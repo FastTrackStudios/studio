@@ -1,6 +1,7 @@
-//! A song file in another song's folder, opened in a window drawn by Blitz:
-//! it's asked about before anything is left, and opens as a song of its own
-//! in a folder of its own, playing the same files. The pictures are in
+//! A song that can't open where it is (its file in another song's folder, or
+//! its folder locked), opened in a window drawn by Blitz: it's asked about
+//! before anything is left, and opens as a song of its own in a folder of
+//! its own, playing the same files. The pictures are in
 //! `target/tmp/own-song`. And a song an agent opens is read beside the
 //! window, as one a person opens is.
 
@@ -41,13 +42,13 @@ struct Opened {
 
 impl Opened {
     /// A window with Home on the song `engine` has open, its folders in `root`.
-    fn on(engine: &Arc<Engine>, home: Rc<crate::launcher::Places>) -> Opened {
+    fn on(engine: &Arc<Engine>, home: &Rc<crate::launcher::Places>) -> Opened {
         let mut room = Room::new(engine.clone(), 0);
         let cody = room.join(1, "Cody");
         cody.borrow_mut().set_recorder(engine.clone());
         room.follows(&cody);
         room.pump();
-        let (window, screen) = draw_with_home(cody.clone(), "Session", Some(room.hub.clone()), Some(home));
+        let (window, screen) = draw_with_home(cody.clone(), "Session", Some(room.hub.clone()), Some(home.clone()));
         Opened {
             room,
             cody,
@@ -131,7 +132,7 @@ fn a_song_file_in_another_songs_folder_opens_as_its_own() {
     let kept = std::fs::read(&beside).unwrap();
 
     let home = Rc::new(super::launcher::places(root.path()));
-    let mut opened = Opened::on(&engine, home.clone());
+    let mut opened = Opened::on(&engine, &home);
     opened.until("the song", |opened| opened.tracks() == ["Drums"]);
 
     // Asked first: the song open stays as it is, and closing it opens nothing.
@@ -168,6 +169,52 @@ fn a_song_file_in_another_songs_folder_opens_as_its_own() {
     assert!(opened.asks());
 }
 
+/// A song on a disk that can't be written (a backup, another person's):
+/// opening it says so and offers a copy, which has what wasn't saved too.
+#[cfg(unix)]
+#[test]
+fn a_song_in_a_locked_folder_opens_as_a_copy() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = |path: &Path, mode| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let maker = engine();
+    let song = song_at(&maker, &root.path().join("Backup/Harbour"), "Drums");
+    let track = Track::new(TrackId(2), "Choir, not saved");
+    maker.project.execute(TrackAction::AddTrack { track }.into()).unwrap();
+    maker.finish();
+    drop(maker);
+    let folder = song.parent().unwrap();
+    let kept = std::fs::read(&song).unwrap();
+    mode(folder, 0o555);
+
+    let engine = engine();
+    song_at(&engine, &root.path().join("Songs/Now"), "Bass");
+    let home = Rc::new(super::launcher::places(root.path()));
+    let relay = root.path().join("relay.sock");
+    let _relay = std::os::unix::net::UnixListener::bind(&relay).unwrap();
+    home.locks.share_on(relay);
+    let mut opened = Opened::on(&engine, &home);
+    opened.until("the song", |opened| opened.tracks() == ["Bass"]);
+
+    opened.open(folder);
+    assert!(opened.asks() && opened.tracks() == ["Bass"]);
+    opened.picture("locked.png");
+    opened.window.key("Enter", opened.at_ms);
+    opened.until("the copy", |opened| opened.tracks() == ["Drums", "Choir, not saved"]);
+    let copy = root.path().join("Songs/Harbour");
+    assert!(!opened.asks());
+    assert_eq!(engine.session_folder(), Some(copy.clone()));
+    assert_eq!(engine.save().unwrap(), copy.join("Harbour.session"));
+    assert_eq!(opened.screen.refused.peek().clone(), None);
+    assert!(std::fs::read(&song).unwrap() == kept);
+
+    // Started on it, the first window asks the same.
+    home.asks.set(Some(folder.to_path_buf()));
+    opened.frame();
+    assert!(opened.asks());
+    mode(folder, 0o755);
+}
+
 /// It was read on the window's own thread, which stood still for as long as
 /// a big song takes, and its folder was left for anybody to open.
 #[test]
@@ -184,7 +231,7 @@ fn a_song_an_agent_opens_is_read_beside_the_window_and_its_folder_is_held() {
     let home = Rc::new(super::launcher::places(root.path()));
     home.locks.share_on(root.path().join("relay.sock"));
     home.locks.take(river.parent().unwrap()).unwrap();
-    let mut opened = Opened::on(&engine, home.clone());
+    let mut opened = Opened::on(&engine, &home);
     opened.until("the song", |opened| opened.tracks() == ["Drums"]);
 
     let inbox = Inbox::default();

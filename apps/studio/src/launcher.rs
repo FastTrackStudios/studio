@@ -44,8 +44,8 @@ pub struct Places {
     pub home: launcher_home::Places,
     /// The folder Home opened, locked.
     pub locks: FolderLocks,
-    /// The song file Studio was started on that's in another song's folder,
-    /// for the first window to ask about (`own_song`).
+    /// The song Studio was started on that can't open where it is, for the
+    /// first window to ask about (`own_song`).
     pub asks: std::cell::RefCell<Option<PathBuf>>,
 }
 
@@ -574,20 +574,20 @@ pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, no
     )
 }
 
-/// Open the song file `text`, in another song's folder, as a song of its
-/// own: a copy in a new folder beside that one, its media where it is.
+/// Open the song at `from`, which can't open where it is, as a song of its
+/// own: a copy in the new `folder`, its media where it is.
 ///
 /// # Errors
 ///
 /// As [`open_project`]'s.
-fn open_as_its_own_song(hub: &mut Hub, places: &std::rc::Rc<Places>, text: &Path, now_ms: f64) -> Result<(), String> {
-    let _span = tracing::info_span!("home.open_as_its_own_song", file = %text.display()).entered();
+fn open_as_its_own_song(hub: &mut Hub, places: &std::rc::Rc<Places>, from: &Path, folder: &Path, now_ms: f64) -> Result<(), String> {
+    let _span = tracing::info_span!("home.open_as_its_own_song", song = %from.display(), folder = %folder.display()).entered();
     crate::machines::back_first(hub, places, now_ms)?;
-    let folder = studio_engine::folder_for(text);
     leave_setlist(hub, now_ms);
-    let (picked, to, locks, places) = (text.to_path_buf(), folder.clone(), places.locks.clone(), places.clone());
+    let (picked, to, folder) = (from.to_path_buf(), folder.to_path_buf(), folder.to_path_buf());
+    let (locks, places) = (places.locks.clone(), places.clone());
     hub.open_apart(
-        &studio_engine::song_name(text),
+        &studio_engine::song_name(from),
         loading::Opening::Session,
         move |engine| {
             locks.opening(&to, || {
@@ -651,12 +651,12 @@ pub fn press_open(screen: &Screen, path: &str) {
     act(screen, Does::Open(path.to_owned()));
 }
 
-/// The song file at `path`, in another song's folder, opened as its own.
-pub(crate) fn press_open_as_its_own_song(screen: &Screen, path: &Path) {
+/// The song at `path` opened as one of its own, in `folder`.
+pub(crate) fn press_open_as_its_own_song(screen: &Screen, path: &Path, folder: &Path) {
     let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
         return;
     };
-    let opened = open_as_its_own_song(&mut hub.borrow_mut(), &places, path, (screen.platform.now_ms)());
+    let opened = open_as_its_own_song(&mut hub.borrow_mut(), &places, path, folder, (screen.platform.now_ms)());
     shown_or_refused(screen, opened, PROJECT);
 }
 
@@ -755,6 +755,15 @@ fn act(screen: &Screen, does: Does) {
             return;
         }
     };
+    // Its folder can't be written, nothing left for it yet: a copy, or not.
+    if let (Does::Open(path), Err(why)) = (&does, &done)
+        && let Some(asked) = crate::own_song::locked(&places, Path::new(path))
+    {
+        tracing::info!(%why, "a song in a locked folder: asked about");
+        let mut asking = screen.status.own_song;
+        asking.set(Some(asked));
+        return;
+    }
     shown_or_refused(screen, done, on);
     span.record("ms", started.elapsed().as_secs_f64() * 1e3);
 }

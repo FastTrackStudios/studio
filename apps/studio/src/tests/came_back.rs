@@ -153,6 +153,27 @@ fn unsaved_changes_are_said_and_the_saved_file_is_one_press_and_one_undo() {
     assert!(!opened.shows("went-back"));
 }
 
+/// Undo pressed while the saved file is still being brought back is for
+/// that: it isn't refused, and one press is enough.
+#[test]
+fn an_undo_pressed_before_the_saved_file_is_back_takes_it_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    left_unsaved(&folder);
+    let mut opened = opened(&folder);
+    opened.press("came-back-go");
+    assert!(opened.screen.still_working().0 > 0, "still being worked out");
+    let screen = opened.screen.clone();
+    let run = |opened: &mut Opened, history: project::HistoryAction| opened.window.in_runtime(|| screen.run_action(history.into()));
+    run(&mut opened, project::HistoryAction::Undo);
+    opened.until("worked out", |opened| opened.screen.still_working().0 == 0);
+    assert_eq!(opened.tracks(), ["Kick", "Snare"]);
+    assert_eq!(opened.screen.refused.peek().clone(), None);
+    // It was brought back, and undone: redo has it.
+    run(&mut opened, project::HistoryAction::Redo);
+    opened.until("redone", |opened| opened.names() == ["Kick"]);
+}
+
 #[test]
 fn a_file_changed_outside_under_unsaved_changes_is_asked_about() {
     let dir = tempfile::tempdir().unwrap();

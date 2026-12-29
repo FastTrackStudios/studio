@@ -94,15 +94,10 @@ struct Studio {
 
 impl Studio {
     fn start(name: &'static str, folder: &Path, places: &Places, extra: &[&str]) -> Studio {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_studio"))
-            .arg(folder)
+        let mut child = places
+            .studio(folder)
             .arg("--drive")
             .args(extra)
-            .env("OTEL_SDK_DISABLED", "true")
-            .env("XDG_RUNTIME_DIR", &places.runtime)
-            .env("HOME", &places.home)
-            .env("XDG_CONFIG_HOME", places.home.join("config"))
-            .env("XDG_DATA_HOME", places.home.join("data"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -207,6 +202,19 @@ impl Places {
         }
         places
     }
+
+    /// `studio` on `folder`, in these folders.
+    fn studio(&self, folder: &Path) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_studio"));
+        command
+            .arg(folder)
+            .env("OTEL_SDK_DISABLED", "true")
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("HOME", &self.home)
+            .env("XDG_CONFIG_HOME", self.home.join("config"))
+            .env("XDG_DATA_HOME", self.home.join("data"));
+        command
+    }
 }
 
 #[test]
@@ -236,14 +244,9 @@ fn a_folder_left_locked_by_a_host_that_died_is_hosted_again() {
 /// Spawn `studio --drive` on `folder` without waiting for it, its stderr
 /// kept in `said`.
 fn spawn(folder: &Path, places: &Places, said: &Path) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_studio"))
-        .arg(folder)
+    places
+        .studio(folder)
         .args(["--drive", "--null"])
-        .env("OTEL_SDK_DISABLED", "true")
-        .env("XDG_RUNTIME_DIR", &places.runtime)
-        .env("HOME", &places.home)
-        .env("XDG_CONFIG_HOME", places.home.join("config"))
-        .env("XDG_DATA_HOME", places.home.join("data"))
         .env("RUST_LOG", "warn")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -431,6 +434,19 @@ fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
         },
     );
     host.shows(json!({ "item": [2, 2, 4.0] }));
+
+    // Saved from the second window: the host's folder, so the host does it.
+    guest.does("project_file.save_session", json!({}));
+    let begun = std::time::Instant::now();
+    loop {
+        let text = std::fs::read_to_string(song.join("Song.session")).expect("the song's file");
+        let saved = session_text::from_text(&text).expect("a session");
+        if saved.items.get(ItemId(2)).is_some_and(|item| item.position == 4.0) {
+            break;
+        }
+        assert!(begun.elapsed() < ANSWER, "the second window's save never reached the song's file");
+        host.ask(json!({ "cmd": "status" }));
+    }
     let still = host.ask(json!({ "cmd": "status" }));
     assert!(
         still["seconds"].as_f64().unwrap_or(0.0) > playing["seconds"].as_f64().unwrap_or(0.0),
@@ -482,6 +498,38 @@ fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
         (TrackId(2), 4.0),
         "the item moved in the second window"
     );
+}
+
+/// One kept running for agents (`--headless --keep`) that joined: going on
+/// after its host died, it would take edits nobody writes any more.
+#[test]
+#[ignore = "integration: two real Studio processes (the studio binary), one hosting the session and one joining over a socket"]
+fn one_kept_for_agents_ends_when_the_host_it_joined_dies() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = Places::under(root.path());
+    let song = root.path().join("Song");
+    let mut host = Studio::start("the host", &song, &places, &["--null"]);
+    let mut kept = places
+        .studio(&song)
+        .args(["--headless", "--keep"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("studio starts");
+    // Its stdout closes as it ends, however it does.
+    let (ended, told) = mpsc::channel();
+    let mut said = kept.stdout.take().expect("its stdout");
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut said, &mut std::io::sink());
+        let _ = ended.send(());
+    });
+    host.shows(json!({ "others": 1 }));
+    host.child.kill().expect("killed");
+    let told = told.recv_timeout(ANSWER);
+    let _ = kept.kill();
+    let status = kept.wait().expect("reaped");
+    assert!(told.is_ok(), "it went on without its host");
+    assert!(status.success(), "{status}");
 }
 
 /// An agent on the running Studio, through MCP (`studio mcp`).

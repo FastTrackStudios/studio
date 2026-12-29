@@ -9,11 +9,15 @@
 //! before are kept beside it as copies.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+
+use project::ProjectState;
 
 use crate::store::StoreResult;
 use crate::{
-    EXTENSION, Folder, HISTORY, OnDisk, SessionError, Store, Written, disk, file_error, hash_of, history_error, name_of, shown, stamp,
+    EXTENSION, Folder, HISTORY, OnDisk, SessionError, SessionHistory, Store, Written, disk, file_error, hash_of, history_error, name_of,
+    shown, stamp,
 };
 
 /// The `meta` row: the text the song is saved in.
@@ -142,23 +146,85 @@ pub fn folder_for(text: &Path) -> PathBuf {
     { free }.find(|folder| !folder.exists()).expect("some number is free")
 }
 
-/// The song `text` says, its light show too, as `folder`'s: its media named
-/// where it is. The new text; `text` stays as it is.
+/// Whether nothing can be written in `folder` by who's here: it's locked, or
+/// its disk is. Tried, so asked once writing there has failed.
+pub fn is_locked(folder: &Path) -> bool {
+    let tried = folder.join(format!(".session-tried-{}", std::process::id()));
+    match fs::File::create_new(&tried) {
+        Ok(_) => {
+            let _ = fs::remove_file(&tried); // Its own, and empty.
+            false
+        }
+        Err(why) => matches!(why.kind(), ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem),
+    }
+}
+
+/// The song `from` is (a text, or a song's folder), its light show too, as
+/// `folder`'s: its media named where it is, and what was done in its own
+/// folder since the last save in it. The new text; `from` stays as it is.
 ///
 /// # Errors
 ///
 /// It doesn't read, `folder` has a song, or can't be written.
-pub fn copy_into(text: &Path, folder: &Path) -> Result<PathBuf, SessionError> {
+pub fn copy_into(from: &Path, folder: &Path) -> Result<PathBuf, SessionError> {
     if folder.join(HISTORY).exists() || song_file(folder).exists() {
         return Err(SessionError::AlreadyASession { path: shown(folder) });
     }
-    let whole = crate::read_text(text)?;
-    let state = session_text::from_text(&whole).map_err(|error| SessionError::Text { path: shown(text), error })?;
-    let state = crate::kept::named_whole(state, of_path(text).0);
+    let (own, asked) = of_path(from);
+    let text = asked.map_or_else(|| song_file(own), Path::to_path_buf);
     fs::create_dir_all(folder).map_err(file_error(folder))?;
+    let desk = folder.join(".session-copying");
+    let state = as_it_opens(own, &text, &desk);
+    if desk.exists() {
+        fs::remove_dir_all(&desk).map_err(file_error(&desk))?;
+    }
+    let state = state.inspect_err(|_| {
+        let _ = fs::remove_dir(folder); // Only when nothing is in it.
+    })?;
+    let state = crate::kept::named_whole(state, own);
     let file = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
     disk::write_over(&file, &session_text::to_text(&state), None)?.ok_or_else(|| SessionError::AlreadyASession { path: shown(folder) })?;
     Ok(file)
+}
+
+/// The song `text` in `own`, as opening it would have it: with what was done
+/// since its last save. Opening writes in a song's folder, which may be
+/// locked, so what opens is a copy of its files at `desk`.
+fn as_it_opens(own: &Path, text: &Path, desk: &Path) -> Result<ProjectState, SessionError> {
+    let said = || {
+        let whole = crate::read_text(text)?;
+        session_text::from_text(&whole).map_err(|error| SessionError::Text { path: shown(text), error })
+    };
+    if !own.join(HISTORY).is_file() || refuse_in_another_songs_folder(text).is_err() {
+        return said();
+    }
+    let shows = Path::new(session_text::light_show::FOLDER);
+    fs::create_dir_all(desk.join(shows)).map_err(file_error(desk))?;
+    let histories = ["", "-wal", "-shm"].map(|part| own.join(format!("{HISTORY}{part}")));
+    let shown_by = fs::read_dir(own.join(shows))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()));
+    for file in histories
+        .into_iter()
+        .chain(texts(own))
+        .chain(shown_by)
+        .filter(|file| file.is_file())
+    {
+        let to = desk.join(file.strip_prefix(own).unwrap_or(&file));
+        let copied = fs::read(&file).and_then(|bytes| fs::write(&to, bytes)); // Not its being locked, as `fs::copy` would.
+        copied.map_err(file_error(&file))?;
+    }
+    let session = SessionHistory::new(crate::fresh_peer());
+    match session.open(&desk.join(text.file_name().unwrap_or_default())) {
+        Ok(_) => {
+            session.flush();
+            Ok(session.state())
+        }
+        // Its history couldn't be read where it is: another's after all.
+        Err(SessionError::InAnotherSongsFolder { .. }) => said(),
+        Err(why) => Err(why),
+    }
 }
 
 /// A folder's texts, told apart.

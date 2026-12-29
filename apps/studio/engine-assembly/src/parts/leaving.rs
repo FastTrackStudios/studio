@@ -122,8 +122,13 @@ pub(crate) struct Leaving {
     kept_in: Mutex<Option<PathBuf>>,
     /// In a session joined, whether its others are there.
     joined: Mutex<Option<Others>>,
+    /// Asks whoever hosts the song joined to save it.
+    host_saves: Mutex<Option<HostSaves>>,
     told: Told,
 }
+
+/// The host of a song joined, asked to save it: what it answers.
+type HostSaves = Arc<dyn Fn() -> Result<Option<serde_json::Value>, actions::Refusal> + Send + Sync>;
 
 /// What was kept once: the steps alone don't tell, for a window filled again
 /// goes on counting its person's from the same place.
@@ -565,6 +570,34 @@ impl Engine {
     /// new folder for a name.
     pub fn keep_refused_in(&self, new: impl Fn(&str) -> PathBuf + Send + 'static) {
         *self.leaving.beside.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(new));
+    }
+
+    /// How a second window on a song has it saved: its folder is the first
+    /// one's, which is asked by `host`.
+    pub fn saved_by_its_host(&self, host: impl Fn() -> Result<Option<serde_json::Value>, actions::Refusal> + Send + Sync + 'static) {
+        *self.leaving.host_saves.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(host));
+    }
+
+    /// Who saves the song open, when that's its host; none: this one does.
+    fn host_saves(&self) -> Option<HostSaves> {
+        let joined = matches!(self.session_service.status().connection, carrier::Connection::Joined { .. });
+        let host = self.leaving.host_saves.lock().unwrap_or_else(PoisonError::into_inner);
+        host.clone().filter(|_| joined && self.session.folder().is_none())
+    }
+
+    /// Whether saving the song open is asked of another window's Session,
+    /// which takes as long as it takes.
+    pub fn is_saved_by_its_host(&self) -> bool {
+        self.host_saves().is_some()
+    }
+
+    /// `file`, when it saves a song that's its host's to save.
+    pub(crate) fn save_by_its_host(
+        &self,
+        file: &project_file::ProjectFileAction,
+    ) -> Option<Result<Option<serde_json::Value>, actions::Refusal>> {
+        let save = matches!(file, project_file::ProjectFileAction::SaveSession { to: None });
+        self.host_saves().filter(|_| save).map(|host| host())
     }
 
     /// Whether everybody else in the session joined is gone.

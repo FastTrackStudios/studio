@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::{Opened, SessionError, SessionHistory, copy_into, folder_for, refuse_in_another_songs_folder, song_file};
+use crate::{Opened, SessionError, SessionHistory, copy_into, folder_for, is_locked, refuse_in_another_songs_folder, song_file};
 use mixer::MixerAction;
 use project::{ProjectAction, ProjectState};
 use project_file::{ProjectFileAction, ProjectFileError, ProjectFiles as _, When};
@@ -358,4 +358,58 @@ fn a_text_in_another_songs_folder_opens_as_its_own_beside_it_playing_the_same_fi
     assert!(matches!(copy_into(&loud, &folder), Err(SessionError::AlreadyASession { .. })));
     session.run(own, When(3)).unwrap();
     assert_eq!(session.text_file(), Some(dir.path().join("River/Loud 2/Loud 2.session")));
+}
+
+/// Take writing from `folder` and all in it, or give it back.
+#[cfg(unix)]
+fn lock(folder: &Path, locked: bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            lock(&path, locked);
+        } else {
+            fs::set_permissions(&path, fs::Permissions::from_mode(if locked { 0o444 } else { 0o644 })).unwrap();
+        }
+    }
+    fs::set_permissions(folder, fs::Permissions::from_mode(if locked { 0o555 } else { 0o755 })).unwrap();
+}
+
+/// A song on a locked disk can't be worked in there. A copy has all of it,
+/// what was done since its last save too, and nothing there is touched.
+#[cfg(unix)]
+#[test]
+fn a_song_in_a_locked_folder_is_copied_with_its_unsaved_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = text_at(&dir.path().join("Backup/Harbour/Mix/Harbour.session"), 0.5);
+    let folder = song.parent().unwrap();
+    worked(&song, 0.6);
+    let session = opened(&song);
+    session.execute_all(&[gain(0.7)]).unwrap();
+    session.flush();
+    drop(session);
+    assert!(!is_locked(folder));
+    lock(folder, true);
+    let there = || {
+        let mut all: Vec<_> = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()).collect();
+        all.sort();
+        all.into_iter()
+            .map(|path| (fs::read(&path).unwrap_or_default(), path))
+            .collect::<Vec<_>>()
+    };
+    let before = there();
+
+    assert!(is_locked(folder));
+    assert!(SessionHistory::new(1).open(&song).is_err());
+    for (from, name) in [(song.as_path(), "Harbour"), (folder, "Harbour 2")] {
+        let copy = copy_into(from, &dir.path().join("Songs").join(name)).unwrap();
+        assert_eq!(copy, dir.path().join(format!("Songs/{name}/{name}.session")));
+        assert_eq!(says(&copy), 0.7);
+        assert_eq!(at(&opened(&copy)), 0.7);
+        let around: Vec<_> = texts(copy.parent().unwrap());
+        assert_eq!(around, [(format!("{name}.session"), 0.7)]);
+        assert!(!copy.with_file_name(".session-copying").exists());
+    }
+    assert!(there() == before, "the locked folder was written in");
+    lock(folder, false);
 }

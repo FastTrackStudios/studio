@@ -764,14 +764,17 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     });
     let mut nowhere = None;
     let claimed = match claimed {
+        // A song in a folder that can't be written: a window starts with
+        // none, and asks.
+        Some(Err(why)) if windowed && options.join.is_none() && folder.as_deref().is_some_and(studio_engine::is_locked) => {
+            eprintln!("session: {}", String::from(why));
+            asks = options.path.take();
+            folder = None;
+            None
+        }
         // Another Session takes long to close it: the app is there all the
         // same, with none, and it opens from Home once that one is gone.
-        Some(Err(why))
-            if windowed
-                && folder
-                    .as_deref()
-                    .is_some_and(|folder| studio_assembly::folder_closing(folder).is_some()) =>
-        {
+        Some(Err(NotClaimed::Closing(why))) if windowed => {
             eprintln!("session: {why}: started with none");
             nowhere = Some(why);
             options.path = None;
@@ -782,6 +785,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         // either (the songs' folder can't be written), the app is there all
         // the same, with none.
         Some(Err(why)) if chosen_here => {
+            let why = String::from(why);
             let new = instead_in.as_ref().map(|songs| launcher_home::new_project_folder(songs, None));
             let made = new.map(|new| {
                 let claimed = local.as_ref().map(|network| claim(network, &new, false, windowed)).transpose();
@@ -795,7 +799,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                     claimed
                 }
                 none => {
-                    let why = none.and_then(Result::err).unwrap_or(why);
+                    let why = none.and_then(Result::err).map_or(why, String::from);
                     eprintln!("session: no song could be opened or made ({why}): started with none");
                     nowhere = Some(format!("No new song could be made: {why}"));
                     options.path = None;
@@ -875,6 +879,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     if let (Some(_), Some(folder)) = (&joining, &folder) {
         engine.use_media_of(folder);
+        let folder = folder.clone();
+        engine.saved_by_its_host(move || save_by_its_host(&folder));
     }
     // The configuration, read once: where the songs and setlists are, who one is.
     let (config, accounts) = crate::library::open(&engine, env, &crate::library::platform(), &crate::library::read_file)
@@ -982,6 +988,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                     (Err(why), Some(songs)) if not_opened.is_none() => {
                         let new = launcher_home::new_project_folder(songs, None);
                         let claimed = local.as_ref().map(|network| claim(network, &new, false, windowed)).transpose();
+                        let claimed = claimed.map_err(String::from);
                         match claimed.and_then(|claimed| open(&engine, &new, None).map(|()| claimed)) {
                             Ok(claimed) => {
                                 lock = match claimed {
@@ -1359,6 +1366,18 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         {
             crate::lights_link::configure(settings);
         }
+        // A joined one ends when its host does, as a joined window: going
+        // on, it would say "done" to edits nobody writes any more.
+        if let (Some(_), Some(host_gone)) = (&joining, host_gone.filter(|_| options.keep)) {
+            std::thread::Builder::new()
+                .name("host watch".into())
+                .spawn(move || {
+                    host_gone.wait(None);
+                    eprintln!("studio: the host closed the session; stopping");
+                    STOPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+                })
+                .map_err(|why| format!("watching the host: {why}"))?;
+        }
         headless(&platforms, &engine, options.keep)
     } else {
         // Each window's title: the stage desk's own (what the desktop places
@@ -1583,6 +1602,27 @@ fn is_project_file(path: &Path) -> bool {
         .is_some_and(|extension| PROJECT_FILES.iter().any(|known| extension.eq_ignore_ascii_case(known)))
 }
 
+/// The song in `folder` saved by the Session that hosts it, asked as an
+/// agent asks one: its folder is that one's to write.
+fn save_by_its_host(folder: &Path) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    use action_surface::Runner as _;
+    let action: actions::Action = project_file::ProjectFileAction::SaveSession { to: None }.into();
+    let refused = |why: String| {
+        let path = folder.display().to_string();
+        actions::Refusal::ProjectFile(project_file::ProjectFileError::Disk { path, why })
+    };
+    let host = studio_assembly::folder_host(folder).ok_or_else(|| refused("no window hosts it any more".into()))?;
+    let card = agent_socket::running(&agent_socket::runtime_path())
+        .into_iter()
+        .find(|card| card.pid == host.pid)
+        .ok_or_else(|| refused("save it in the window it was opened in first (that one can't be asked from here)".into()))?;
+    let client = agent_socket::Client::connect(&card).map_err(|why| refused(format!("the window that hosts it didn't answer: {why}")))?;
+    client.run(actions::Request {
+        by: session::Author::LOCAL,
+        action,
+    })
+}
+
 /// The session Session opens when it's handed none: the latest one still
 /// on the disk, else a new empty one (`new`, made when it's opened). None,
 /// and it opens on Home, when there's no place for one, or the one opened
@@ -1619,13 +1659,34 @@ enum Claimed {
     Join(Invite),
 }
 
+/// Why a session folder is neither hosted nor joined, in words.
+enum NotClaimed {
+    /// Another Session is still closing it, as far as was waited for that.
+    Closing(String),
+    Other(String),
+}
+
+impl From<String> for NotClaimed {
+    fn from(why: String) -> NotClaimed {
+        NotClaimed::Other(why)
+    }
+}
+
+impl From<NotClaimed> for String {
+    fn from(why: NotClaimed) -> String {
+        match why {
+            NotClaimed::Closing(why) | NotClaimed::Other(why) => why,
+        }
+    }
+}
+
 /// Host `folder`, or join whoever hosts it on this machine. The relay is
 /// readied first (its socket answers), the lock taken naming it, and only
 /// then is the folder opened, by the winner alone; a loser's relay stops
 /// unshared. One that's closing it is waited for, not joined: `windowed`,
 /// with a window that says so. `only_join`: hosting isn't asked for
 /// (`--join <folder>`).
-fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool, windowed: bool) -> Result<Claimed, String> {
+fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool, windowed: bool) -> Result<Claimed, NotClaimed> {
     let join = |holder: studio_assembly::FolderHost| {
         eprintln!(
             "studio: {} is open in Studio already (process {}): joining it",
@@ -1643,7 +1704,7 @@ fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool
         return Ok(join(holder));
     }
     if only_join {
-        return Err(format!("nobody hosts {} on this machine", folder.display()));
+        return Err(format!("nobody hosts {} on this machine", folder.display()).into());
     }
     launcher_home::drive::make(folder)?;
     let socket = network.ready_to_share().map_err(|why| format!("the session's relay: {why}"))?;
@@ -1688,7 +1749,7 @@ const JUST_STARTED: std::time::Duration = std::time::Duration::from_secs(8);
 ///
 /// # Errors
 /// It's still closing after [`CLOSES_WITHIN`] ([`CLOSES_WITHIN_SHOWN`]).
-fn until_closed(folder: &Path, windowed: bool) -> Result<(), String> {
+fn until_closed(folder: &Path, windowed: bool) -> Result<(), NotClaimed> {
     let name = folder
         .file_name()
         .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
@@ -1706,9 +1767,11 @@ fn until_closed(folder: &Path, windowed: bool) -> Result<(), String> {
         }
     });
     drop(said);
-    closed
-        .then_some(())
-        .ok_or_else(|| format!("{name} isn't open: another Session is still closing it. Open it again in a moment."))
+    closed.then_some(()).ok_or_else(|| {
+        NotClaimed::Closing(format!(
+            "{name} isn't open: another Session is still closing it. Open it again in a moment."
+        ))
+    })
 }
 
 /// This program from its start, in this process, with what it was started

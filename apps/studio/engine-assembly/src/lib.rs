@@ -133,7 +133,7 @@ use project_import::NotCarried;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use session_history::{Opened, SessionError, SessionHistory};
-pub use session_history::{Pending, folder_for, song_file};
+pub use session_history::{Pending, folder_for, is_locked, song_file};
 use set_performance::Performer;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};

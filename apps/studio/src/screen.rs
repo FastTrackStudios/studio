@@ -1300,6 +1300,11 @@ impl Screen {
         // word for word the same.
         self.unrefuse();
         let output = matches!(&action, Action::AudioOutput(_));
+        let history = if let Action::History(history) = &action {
+            Some(*history)
+        } else {
+            None
+        };
         let done = self.run_request(action);
         if output
             && done.is_ok()
@@ -1319,9 +1324,39 @@ impl Screen {
             Ok(_) => {}
             Err(why) => {
                 tracing::info!(refusal = %why, "refused");
-                refused.set(Some(why.to_string()));
+                match history {
+                    Some(history) if self.nearly_made() => self.once_worked_out(history, why.to_string()),
+                    _ => refused.set(Some(why.to_string())),
+                }
             }
         }
+    }
+
+    /// An undo pressed while an edit is worked out is meant for that edit:
+    /// done once it's made. Taking longer than anyone waits, it's said
+    /// (`why`) instead of coming out of nowhere.
+    fn once_worked_out(&self, history: project::HistoryAction, why: String) {
+        let screen = self.clone();
+        let song = self.studio().borrow().song();
+        let began = std::time::Instant::now();
+        dioxus::core::spawn_forever(async move {
+            while screen.nearly_made() {
+                if began.elapsed() > UNDO_WAITS {
+                    let mut refused = screen.refused;
+                    refused.set(Some(why));
+                    return;
+                }
+                futures_timer::Delay::new(std::time::Duration::from_millis(16)).await;
+            }
+            if screen.studio().borrow().song() == song {
+                screen.run_action(history.into());
+            }
+        });
+    }
+
+    /// Whether an edit is made in a moment, not one that takes [`long`].
+    fn nearly_made(&self) -> bool {
+        self.working.get() != 0 || self.one_lands()
     }
 
     /// `run`, and the refusal it said on the window's line, for the control
@@ -1707,6 +1742,11 @@ impl Screen {
                 crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
             )
             && (self.song_file().0.is_some()
+                || self
+                    .platform
+                    .hub
+                    .as_ref()
+                    .is_some_and(|hub| hub.borrow().engine().is_saved_by_its_host())
                 || matches!(
                     &action,
                     Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: Some(_) })
@@ -4406,10 +4446,12 @@ impl Screen {
             let _span = tracing::info_span!("ui.step_opening").entered();
             self.platform.hub.as_ref().and_then(|hub| hub.borrow_mut().step_opening(now))
         };
-        // The song file this was started on, another song's folder around it.
-        if let Some(file) = self.platform.home.as_ref().and_then(|places| places.asks.take()) {
+        // The song this was started on, which can't open where it is.
+        if let Some(places) = &self.platform.home
+            && let Some(song) = places.asks.take()
+        {
             let mut asked = self.status.own_song;
-            asked.set(crate::own_song::asked(&file));
+            asked.set(crate::own_song::asked(&song).or_else(|| crate::own_song::locked(places, &song)));
         }
         let stepped = match (&self.platform.hub, &self.platform.home) {
             (Some(hub), Some(places)) => crate::machines::step(&mut hub.borrow_mut(), places, now, opened.as_ref()),
@@ -9427,6 +9469,9 @@ fn KeyLine() -> Element {
         }
     }
 }
+
+/// How long an undo waits for the edit it's meant for.
+const UNDO_WAITS: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub(crate) fn wait_for_disk(action: &Action) -> bool {
     // In-place save has its own writer barrier. Save As must also work

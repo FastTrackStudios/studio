@@ -61,7 +61,7 @@ use session_text::TextError;
 use track::{TrackAction, TrackError, Tracks};
 
 use disk::{OnDisk, Stamps, stamp, write_over};
-pub use own_file::{copy_into, folder_for, refuse_in_another_songs_folder, song_file};
+pub use own_file::{copy_into, folder_for, is_locked, refuse_in_another_songs_folder, song_file};
 pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use store::{Store, Written};
 use sync::{SyncError, Update, Version};

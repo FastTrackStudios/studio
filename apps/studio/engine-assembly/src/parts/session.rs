@@ -162,6 +162,9 @@ impl Engine {
             // The song's files: what opens or makes a session finds its media there.
             Action::ProjectFile(file) => {
                 use project_file::{ProjectFileAction, ProjectFiles as _};
+                if let Some(saved) = self.save_by_its_host(file) {
+                    return saved;
+                }
                 if let ProjectFileAction::OpenSession {
                     name: None,
                     path: Some(path),
