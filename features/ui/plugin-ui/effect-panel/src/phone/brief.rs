@@ -21,6 +21,7 @@ pub fn brief(text: &str, signed: bool) -> String {
     let decimals = number.split_once('.').map_or(0, |(_, after)| after.len());
     let short = |value: f64| usize::from(value < 100.0 && value.fract() != 0.0);
     match unit {
+        note if note.starts_with('/') => text.into(),
         "Hz" if value >= 1000.0 => of(value / 1000.0, short(value / 1000.0)) + "k",
         "kHz" | "k" => of(value, short(value)) + "k",
         "ms" if value >= 1000.0 => of(value / 1000.0, 2) + "s",
