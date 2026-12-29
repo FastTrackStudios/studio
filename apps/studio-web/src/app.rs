@@ -62,11 +62,14 @@ const WEB_CSS: &str = "
 @keyframes note-passes { to { opacity: 0; visibility: hidden; } }
 ";
 
-/// Session's page keeps clear of a phone's notch, its ground under it. Not of
-/// the home bar: the foot is low in its band, as iOS's own are. Ignition's
-/// stage is laid out to the whole window.
+/// Session's page keeps clear of a phone's notch, its ground under it: at the
+/// sides all of it, at the top the song's pages (the lists' bar does so by
+/// itself, its colour running up to the glass). Not of the home bar: the foot
+/// is low in its band, as iOS's own are. Ignition's stage is laid out to the
+/// whole window.
 const NOTCH_CSS: &str = "
-[data-studio-web] { box-sizing: border-box; padding: env(safe-area-inset-top, 0px) var(--notch-right, 0px) 0 var(--notch-left, 0px); --top: 0px; }
+[data-studio-web] { box-sizing: border-box; padding: 0 var(--notch-right, 0px) 0 var(--notch-left, 0px); }
+[data-studio-web] .st { padding-top: env(safe-area-inset-top, 0px); }
 ";
 
 /// Whether `tab` shows the song: Chart, Lyrics, and the Session set's views.
