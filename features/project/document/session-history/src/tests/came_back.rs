@@ -461,3 +461,56 @@ fn a_window_goes_back_to_the_saved_file_and_to_what_was_here_as_the_song_does() 
     go(&session, &window_of(&session), mine);
     assert_eq!(session.stands(), Some((Some(false), None)));
 }
+
+/// This older writer recorded the save point, without recording the exact texts.
+#[test]
+fn keep_mine_on_an_older_builds_song_survives_reopening_before_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    session.flush();
+    session.inner().folder.as_ref().unwrap().store.store().keep_write(-1).unwrap();
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    write_outside(&folder, "name Bass", "name Bass, gain -6.0dB");
+    look(&session);
+    let other = session.came_back().unwrap().file_kept_as.unwrap();
+    session.keep_mine();
+    drop(session);
+    let again = opened(&folder);
+    assert_eq!(gains(&again), (0.5, 1.0));
+    assert_eq!(says_unsaved(&again), Some(true));
+    assert!(!again.came_back().is_some_and(|said| said.is_a_question()));
+    go_back(&again, RestoreTo::Version { name: other });
+    assert_eq!(gains(&again), (1.0, 0.5));
+}
+
+#[test]
+fn a_kill_while_an_outside_file_waits_keeps_both_edits() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    const CHILD: &str = "SESSION_TEST_OUTSIDE_FOLDER";
+    if let Some(folder) = std::env::var_os(CHILD) {
+        let session = written_over(Path::new(&folder));
+        assert!(session.came_back().unwrap().waiting);
+        session.flush();
+        println!("waiting for the choice");
+        std::io::stdout().flush().unwrap();
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        panic!("the parent should kill this child");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "tests::came_back::a_kill_while_an_outside_file_waits_keeps_both_edits", "--nocapture"])
+        .env(CHILD, &folder)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let ready = BufReader::new(child.stdout.take().unwrap()).lines().any(|line| line.unwrap().contains("waiting for the choice"));
+    if ready { child.kill().unwrap(); }
+    let status = child.wait().unwrap();
+    assert!(ready && !status.success(), "{status}");
+    let again = opened(&folder);
+    assert_eq!(gains(&again), (0.5, 0.5));
+    assert!(again.came_back().unwrap().is_a_question());
+    assert!(fs::read_to_string(folder.join("Song.session")).unwrap().contains("gain -6.0dB"));
+}
