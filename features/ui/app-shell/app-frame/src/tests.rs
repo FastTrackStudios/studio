@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::frame::Frame;
 use crate::slots::{Filled, Layout, Part, PartKind, Registry, SIDEBAR_RANGE, Slot, SlotAction, SlotRefusal, Space, Spaces};
-use crate::song::{NoteValue, home_bpm, shown_bpm, typed_bpm, typed_meter};
+use crate::song::{Asks, NoteValue, Song, SongDisplay, home_bpm, shown_bpm, typed_bpm, typed_meter};
 use crate::transport::record_title;
 
 mod title;
@@ -402,6 +402,52 @@ fn a_tempo_is_shown_and_typed_in_its_note() {
         assert_eq!(NoteValue::counted_in(top, bottom), NoteValue::Quarter, "{top}/{bottom}");
     }
     assert_eq!(typed_bpm("900", NoteValue::Quarter), None);
+}
+
+/// The song's display alone, nothing it asks for done.
+#[component]
+fn Displayed(bpm: f64, key_name: &'static str) -> Element {
+    rsx! {
+        SongDisplay {
+            song: Song {
+                bpm,
+                home_bpm: bpm,
+                numerator: 4,
+                denominator: 4,
+                key: key_name.to_owned(),
+                note: NoteValue::Quarter,
+            },
+            asks: Asks {
+                note: None,
+                tempo: EventHandler::new(|_: f64| {}),
+                held: None,
+                meter: EventHandler::new(|_: (u16, u16)| {}),
+                key: EventHandler::new(|_: String| {}),
+                typed: None,
+            },
+        }
+    }
+}
+
+fn displayed(bpm: f64, key_name: &'static str) -> String {
+    let mut dom = VirtualDom::new_with_props(Displayed, DisplayedProps { bpm, key_name });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn the_tempo_is_drawn_with_the_decimals_it_has() {
+    for (bpm, says) in [(160.0, ">160<"), (127.5, ">127.5<"), (127.25, ">127.25<")] {
+        let html = displayed(bpm, "C");
+        assert!(html.contains(says), "{bpm}: {html}");
+    }
+}
+
+#[test]
+fn a_song_with_no_key_says_key_and_draws_no_chip() {
+    let (without, with) = (displayed(120.0, ""), displayed(120.0, "F#m"));
+    assert!(without.contains(">Key<") && !without.contains(crate::look::RAISED), "{without}");
+    assert!(with.contains(">F#<") && with.contains(crate::look::RAISED), "{with}");
 }
 
 #[test]

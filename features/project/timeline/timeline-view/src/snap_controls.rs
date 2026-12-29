@@ -88,14 +88,14 @@ pub fn SnapControls(
                 "{label}"
                 span { style: "color:{DIM}; font-size:9px;", "▾" }
             }
-            // Absolute or relative.
+            // Relative, or landing on a line.
             div {
                 "data-snap-relative": "{relative}",
-                title: if relative { "Relative: items move in grid steps, keeping their distance from it" } else { "Absolute: an item's start lands on a line" },
-                style: "{bar_button(None)} width:38px; padding:0;",
+                title: "Relative snap: items keep their distance from the grid",
+                style: "{bar_switch(relative)} width:38px; padding:0;",
                 onpointerdown: move |event| event.stop_propagation(),
                 onclick: move |_| on_action.call(TimelineAction::SetSnapRelative { on: !relative }),
-                if relative { "Rel" } else { "Abs" }
+                "Rel"
             }
             {menu.here()}
         }
@@ -128,6 +128,32 @@ fn grids(grid: Grid) -> (Vec<components::MenuRow>, Vec<Option<Grid>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The controls with the magnet off, so what's lit is Rel alone.
+    #[component]
+    fn Controls(relative: bool) -> Element {
+        rsx! {
+            SnapControls {
+                ripple: timeline::Ripple::Off,
+                snap: false,
+                grid: Grid::Smart,
+                label: "Smart".to_owned(),
+                relative,
+                on_action: |_: TimelineAction| {},
+            }
+        }
+    }
+
+    #[test]
+    fn the_relative_button_says_rel_either_way_and_lights_when_on() {
+        for relative in [false, true] {
+            let mut dom = VirtualDom::new_with_props(Controls, ControlsProps { relative });
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            assert!(html.contains(">Rel<"), "{relative}: {html}");
+            assert_eq!(html.contains(LIT), relative, "{html}");
+        }
+    }
 
     #[test]
     fn a_row_of_the_grids_menu_picks_the_grid_it_says() {

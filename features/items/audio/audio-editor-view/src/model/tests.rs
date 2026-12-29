@@ -172,6 +172,32 @@ fn an_item_in_no_kit_opens_its_own_track_and_nothing_selected_opens_nothing() {
     assert_eq!(shown(&project, &[], &AudioView::default()), None);
 }
 
+/// A press on a shut folder's sound picks its tracks' items: the editor
+/// showed the first track's only, an empty one where another played.
+#[test]
+fn clips_picked_on_several_tracks_of_one_folder_are_shown_together() {
+    let project = ProjectState::from_parts(
+        [
+            Track::new(TrackId(1), "Mix"),
+            inside(2, "Bass", 1),
+            inside(3, "Clean", 2),
+            inside(4, "Crunch", 2),
+            inside(5, "Vocal", 1),
+        ],
+        [audio(30, 3, 0.0, 4.0), audio(40, 4, 4.0, 4.0), audio(50, 5, 0.0, 8.0)],
+    );
+    let opens = |picked: &[u64]| {
+        let picked: Vec<ItemId> = picked.iter().copied().map(ItemId).collect();
+        let open = shown(&project, &picked, &AudioView::default()).expect("something");
+        assert!(!open.is_kit());
+        (open.name.clone(), open.mics.iter().map(|mic| mic.track.0).collect::<Vec<_>>())
+    };
+    assert_eq!(opens(&[30, 40]), ("Bass".to_owned(), vec![3, 4]));
+    assert_eq!(opens(&[40, 30]), ("Bass".to_owned(), vec![3, 4]), "in the project's order");
+    assert_eq!(opens(&[40]), ("Crunch".to_owned(), vec![4]));
+    assert_eq!(opens(&[30, 50]), ("Clean".to_owned(), vec![3]), "not one of another folder");
+}
+
 #[test]
 fn a_folder_opened_shows_the_audio_in_it_until_something_outside_it_is_picked() {
     let project = song();

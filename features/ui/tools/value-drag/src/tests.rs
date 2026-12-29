@@ -126,3 +126,9 @@ fn a_fine_drag_moves_ten_times_less_for_the_same_travel() {
     assert!((moved(0.5, 100.0, 0.001, Does::AdjustFine, (0.0, 1.0)) - 0.51).abs() < 1e-12);
     assert_eq!(moved(0.9, 1000.0, 0.001, Does::Adjust, (0.0, 1.0)), 1.0, "kept in range");
 }
+
+#[test]
+fn a_tempo_is_written_with_the_decimals_it_has() {
+    let written = [160.0, 127.5, 97.25, 200.0 / 3.0, 119.999].map(tempo_text);
+    assert_eq!(written, ["160", "127.5", "97.25", "66.67", "120"]);
+}

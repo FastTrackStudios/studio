@@ -414,5 +414,12 @@ pub fn moved(from: f64, travel: f64, per_px: f64, does: Does, range: (f64, f64))
     (from + travel * scale).clamp(range.0, range.1)
 }
 
+/// A tempo as it's written: two decimals at most, no zeros after them
+/// (`160`, `127.5`, `97.25`).
+#[must_use]
+pub fn tempo_text(bpm: f64) -> String {
+    format!("{bpm:.2}").trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
 #[cfg(test)]
 mod tests;

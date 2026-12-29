@@ -127,14 +127,15 @@ pub const ONE_ROW: f64 = 1.0;
 /// Two times this close (seconds) are one place.
 const SAME: f64 = 1e-3;
 
-/// Condensed, whether any name hangs under the ruler: some marker or key
-/// change of `shown` falls where a section starts ([`Meets`]).
+/// Condensed, whether any name hangs under the ruler: some marker that has
+/// one or key change of `shown` falls where a section starts ([`Meets`]).
 #[must_use]
 pub fn hangs(shown: &Shown<'_>) -> bool {
     let meets = Meets::of(shown);
     shown
         .markers
         .iter()
+        .filter(|marker| !marker.name.trim().is_empty())
         .map(|marker| marker.at)
         .chain(condensed_chips(shown).map(|(_, at, _)| at))
         .any(|at| meets.place(at))
@@ -146,6 +147,13 @@ pub fn hangs(shown: &Shown<'_>) -> bool {
 pub fn tag_width(text: &str) -> f64 {
     let wide = |c: char| if c.is_uppercase() { 7.0 } else { 5.4 };
     text.chars().map(wide).sum::<f64>() + 12.0
+}
+
+/// Whether `width` px of a section on screen say its whole name
+/// (`band.region`, 10 px semibold, 4 px in); no name always is.
+#[must_use]
+pub fn says_whole(name: &str, width: f64) -> bool {
+    name.is_empty() || (tag_width(name) - 12.0) * 10.0 / 9.0 + 5.0 <= width
 }
 
 /// The regions the lanes draw: condensed, the sections, not a region that
@@ -217,8 +225,15 @@ pub fn chip_width(text: &str, typing: bool) -> f64 {
 
 /// How far a marker's page reaches, for its flag and name.
 const MARKER_W: f64 = 160.0;
-/// How far after its tempo a meter's chip is drawn.
+/// How far after its tempo a meter's chip is drawn, at least.
 pub const METER_AFTER: f64 = 30.0;
+
+/// How far after the chip saying `tempo` its meter's is drawn: further on
+/// after a tempo with decimals (127.5), whose end it would cover.
+#[must_use]
+pub fn meter_after(tempo: &str) -> f64 {
+    METER_AFTER.max(chip_width(tempo, false) - 3.0)
+}
 
 /// The bands, `top` the first one's and each `height` tall, and what's on
 /// them.
@@ -252,7 +267,7 @@ pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band
     let mut marks = Vec::new();
     let mut drops = Vec::new();
     let accent = ::theme::pages::paint_of(look.chrome.accent);
-    let ink = ::theme::pages::paint_of(look.ruler.ink);
+    let plain = ::theme::pages::paint_of(look.ruler.marker);
     let mark_values = |label: &str, colour: Option<u32>| {
         Values::new()
             .text("marker.label", label)
@@ -289,9 +304,11 @@ pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band
         }
     }
     for (at, names, color) in together {
-        let label = names.join(" · ");
-        // On a section's start, its flag alone, its name hung under the ruler.
-        let hangs = meets.place(at);
+        let named: Vec<&str> = names.into_iter().filter(|name| !name.trim().is_empty()).collect();
+        let label = named.join(" · ");
+        // On a section's start, its flag alone, its name (if it has one)
+        // hung under the ruler.
+        let hangs = !label.is_empty() && meets.place(at);
         let values = mark_values(&label, color)
             .flag("marker.hangs", hangs)
             .num("tag.width", tag_width(&label));
@@ -306,7 +323,7 @@ pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band
             values,
             yields: false,
         });
-        let tint = color.map_or(ink, |c| ::theme::pages::paint_of(rgb(c)));
+        let tint = color.map_or(plain, |c| ::theme::pages::paint_of(rgb(c)));
         drops.push((marker_band, true, at, tint.multiply_alpha(0.7)));
     }
     let mut chip = |band: usize, page: &'static str, at: f64, nudge: f64, chip: &Chip| {
@@ -333,7 +350,7 @@ pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band
     };
     for mark in tempo {
         chip(2, "band.tempo", mark.at, 0.0, &mark.tempo);
-        chip(2, "band.signature", mark.at, METER_AFTER, &mark.meter);
+        chip(2, "band.signature", mark.at, meter_after(&mark.tempo.text), &mark.meter);
     }
     if shown.compact {
         // Condensed, the key's changes in the merged lane, with the markers.
@@ -477,6 +494,30 @@ mod tests {
                 (2, "band.signature", METER_AFTER, chip_width("7/", true)),
                 (3, "band.key", 0.0, chip_width("Eb", false))
             ]
+        );
+    }
+
+    #[test]
+    fn a_meter_stands_clear_of_a_tempo_with_decimals() {
+        assert_eq!(meter_after("120"), METER_AFTER);
+        let tempo = [Tempo {
+            at: 0.0,
+            tempo: Chip::says("127.5"),
+            meter: Chip::says("4/4"),
+        }];
+        let shown = Shown {
+            regions: &[],
+            markers: &[],
+            tempo: &tempo,
+            more: &[],
+            compact: false,
+        };
+        let (_, marks, _) = bands(&Look::fts(), &shown, 0.0, 16.0);
+        assert_eq!(marks[1].page, "band.signature");
+        assert!(
+            marks[1].nudge >= marks[0].width - 3.0,
+            "{} px in: as close as after 120",
+            marks[1].nudge
         );
     }
 
