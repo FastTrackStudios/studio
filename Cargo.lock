@@ -18638,6 +18638,7 @@ dependencies = [
  "plugin-host-fake",
  "processor",
  "processor-conformance",
+ "realtime-thread",
  "serde",
  "serde_json",
  "time 26.12.3",
