@@ -414,7 +414,7 @@ pub fn show(
 }
 
 /// Whether `track` has tracks in it.
-fn folder_itself(song: &ProjectState, track: TrackId) -> bool {
+fn folder_itself(song: &ProjectState, track: track::TrackId) -> bool {
     song.tracks.all().iter().any(|t| t.parent == Some(track))
 }
 
