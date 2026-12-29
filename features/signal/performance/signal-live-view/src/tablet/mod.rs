@@ -227,6 +227,16 @@ pub(crate) struct SongTempo(pub Signal<Option<f64>>);
 #[derive(Clone, Copy)]
 pub(crate) struct SignalKeys(pub Signal<key_bindings::KeyBindings>);
 
+/// What's done with a file chosen, which may be after its asker is gone
+/// from the screen.
+pub type FileChosen = Rc<dyn Fn(std::path::PathBuf)>;
+
+/// Asks for a file of these kinds (`nam`, `wav`) on this computer, and hands
+/// the one chosen on: the app's own dialog, lent as a context where it has
+/// one.
+#[derive(Clone, Copy, PartialEq)]
+pub struct AskFile(pub Callback<(Vec<&'static str>, FileChosen)>);
+
 /// The playing patch's blocks whose file isn't on this machine, looked for
 /// again as the rig is edited.
 fn use_missing(rig: &Rig) -> Memo<Vec<crate::rig::Missing>> {

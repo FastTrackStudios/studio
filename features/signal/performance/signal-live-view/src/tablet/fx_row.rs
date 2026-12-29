@@ -4,6 +4,8 @@
 //! plain cards in the tablet's tokens, or the block's own frame face.
 //! Where a face is drawn is [`face_box`].
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use parameters::Parameter;
 
@@ -141,6 +143,7 @@ pub fn FxRow(
     let _ = (rig.song.read(), rig.scope.read());
     let blocks: Vec<signal::Block> = rig::blocks(&profile).iter().map(|block| rig.shown(block)).collect();
     let wanted = rig.selected.read().clone();
+    let missing = super::use_missing(&rig);
     // Nothing picked: the drive board's first pedal (the Kilt), else the
     // amp, else the first block — the preset bar's block too.
     let Some(block) = wanted
@@ -154,6 +157,7 @@ pub fn FxRow(
         };
     };
     let on = !block.bypass;
+    let missing = missing.read().iter().find(|each| each.block == block.id).cloned();
     let name = rig::block_name(&block);
     let kind = rig::block_kind(&block);
     let parameters = rig.live.rig.parameters_of(&block).unwrap_or_default();
@@ -193,6 +197,9 @@ pub fn FxRow(
                 div { style: "height: {FX_HEADER_H}px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; border-bottom: 1px solid {RULE}; box-sizing: border-box;",
                     span { style: "flex-shrink: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
                     span { style: "flex: 1; min-width: 0; font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
+                    if let Some(missing) = missing.clone() {
+                        FileMissing { missing, compact: true }
+                    }
                     super::song_scope::ScopePicker { compact: true }
                     if let Some(done) = on_done.filter(|_| phone_full(main_width, window_h)) {
                         button { "data-fx-done": "", title: "Back to the rig",
@@ -213,6 +220,9 @@ pub fn FxRow(
                 div { style: "width: {side}px; flex-shrink: 0; display: flex; flex-direction: column; gap: {gap}px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
                     span { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
                     span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
+                    if let Some(missing) = missing {
+                        FileMissing { missing, compact: false }
+                    }
                     super::song_scope::ScopePicker {}
                     super::song_scope::OverrideMarks { block: block.id.clone(), names: names.clone() }
                     span { style: "flex: 1;" }
@@ -233,6 +243,38 @@ pub fn FxRow(
                 div { style: "flex: 1; display: flex; align-items: center; justify-content: center; color: {INK_3}; font-size: 15px;", "No controls for this block." }
             } else {
                 Cards { block: block.id.clone(), parameters: parameters.iter().map(|p| (p.clone(), block.params.get(&signal::parameter_key(&p.id)).copied().unwrap_or(p.default))).collect::<Vec<_>>() }
+            }
+        }
+    }
+}
+
+/// The file the block plays without, and, where the computer can be asked
+/// for one, the button that puts another in its place.
+#[component]
+fn FileMissing(missing: rig::Missing, compact: bool) -> Element {
+    let rig = use_context::<Rig>();
+    let ask = try_use_context::<super::AskFile>();
+    let kinds = if missing.file.to_ascii_lowercase().ends_with(".wav") {
+        vec!["wav"]
+    } else {
+        vec!["nam"]
+    };
+    let path = missing.path.clone();
+    let choose = move |super::AskFile(ask): super::AskFile| {
+        let (rig, path) = (rig.clone(), path.clone());
+        ask.call((kinds.clone(), Rc::new(move |file: std::path::PathBuf| rig.stand_in(&path, &file))));
+    };
+    rsx! {
+        if !compact {
+            span { "data-fx-missing": "{missing.file}", style: "font-size: 13px; font-weight: 650; line-height: 1.35; color: {WARN}; overflow: hidden; text-overflow: ellipsis;", "File missing: {missing.file}" }
+        }
+        if let Some(ask) = ask {
+            button {
+                "data-fx-choose-file": "",
+                title: "{missing.file}",
+                style: "flex-shrink: 0; height: {pick(compact, 34, 40)}px; padding: 0 12px; border: 1px solid {WARN}; border-radius: {R_MD}; background: transparent; color: {WARN}; font-size: 14px; font-weight: 700; font-family: {FONT}; white-space: nowrap; cursor: pointer;",
+                onclick: move |_| choose(ask),
+                "Choose file…"
             }
         }
     }
