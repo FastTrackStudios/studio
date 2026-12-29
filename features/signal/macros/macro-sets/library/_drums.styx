@@ -7,7 +7,7 @@ macros (
     {
         id kick-gate, name Gate, about "Closes between the hits: less of the other drums"
         effect gate, phase rescue, family dynamics, reads level, shares true
-        moves ({param threshold, off -70, by (0 44)})
+        moves ({param threshold, off -70, to (-70 -26)})
         adds ({param threshold, value -70} {param range, value 40} {param attack, value 0.2} {param hold, value 30} {param release, value 120})
     }
     {
@@ -37,7 +37,7 @@ macros (
             {param sustain, by (4 -6)}
             {param output, by (3.4 -4)}
             {effect comp, param attack, times (0.5 1.5)}
-            {effect eq, param gain, hz 60, by (-1 1)}
+            {effect eq, param gain, hz 60, by (-1 1), offset true}
         )
         adds ({param attack, value 0} {param sustain, value 0} {param output, value 0})
     }
@@ -45,7 +45,7 @@ macros (
         id kick-weight, name Weight, about "The thump in the chest, 60 to 145 Hz"
         effect eq, phase tone, family low, reads relative, rest 0.5, shares true
         moves (
-            {param gain, region Weight, by (-9 6)}
+            {param gain, region Weight, by (-9 6), offset true}
             {param output_gain, by (2.4 -2.3), offset true}
         )
     }
@@ -97,10 +97,10 @@ macros (
         id kick-room, name Room, about "A short room of its own around the kick"
         effect reverb, phase depth, family space, reads wet, shares true
         moves (
-            {param mix, to (0 0.25)}
+            {param level, times (0 2)}
             {param decay_time, times (0.7 1.4)}
             {effect strip, param volume, times (1 1.25)}
         )
-        adds ({param mix, value 0} {param decay_time, value 0.35} {param predelay, value 4} {param size, value 0.3} {param diffusion, value 1})
+        adds ({param mix, value 0} {param decay_mode, value 1} {param decay_time, value 0.4} {param predelay, value 4} {param size, value 0.3} {param diffusion, value 1})
     }
 )

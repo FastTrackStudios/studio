@@ -10,7 +10,7 @@
 //! (the gate's meter shows its threshold only).
 
 use dioxus::prelude::*;
-use macro_cells::{Follow, Knob, MacroCell, MacroCells, Reads, Turn};
+use macro_cells::{Follow, Knob, MacroCell, MacroCells, Reads, Size, Turn};
 use signal_widgets::PopupHost;
 use signal_widgets::drag_bus::{DragBus, DragEvent};
 
@@ -98,6 +98,12 @@ fn reaction(id: &str, v: f64, h: Heard) -> (f64, Option<(f64, f64)>) {
     }
 }
 
+/// What a drag on macro `name` of `patch` is told by: another patch's of the
+/// same name isn't it, when that is switched to under the finger.
+fn id_of(patch: &str, name: &str) -> String {
+    format!("{patch}/{name}")
+}
+
 /// The playing patch's macros, as the cells draw them.
 fn knobs(rig: &Rig) -> Vec<Knob> {
     let profile = rig.profile.read().clone();
@@ -120,6 +126,7 @@ fn knobs(rig: &Rig) -> Vec<Knob> {
             let works = if off && reads == Reads::Level { 0.0 } else { value };
             let (glow, meter) = reaction(&m.name.to_lowercase(), works, heard);
             Knob {
+                id: id_of(&profile.playing_id(), &m.name),
                 name: m.name.clone(),
                 label: m.name.clone(),
                 colour: colour.into(),
@@ -138,7 +145,8 @@ fn knobs(rig: &Rig) -> Vec<Knob> {
 /// A press on a cell, followed over the whole window: a drag that leaves the
 /// bar goes on.
 fn follow(bus: DragBus, press: Follow) {
-    bus.begin(move |event| match event {
+    let Some(pointer) = press.pointer() else { return };
+    bus.begin_of(pointer, move |event| match event {
         DragEvent::Move { x, y } => {
             if !press.to(x, y) {
                 bus.end();
@@ -148,9 +156,9 @@ fn follow(bus: DragBus, press: Follow) {
     });
 }
 
-/// A field at `x` and `y` to type macro `name`'s value in.
-fn type_value(rig: &Rig, popups: Option<PopupHost>, name: &str, x: f64, y: f64) {
-    let Some(knob) = knobs(rig).into_iter().find(|knob| knob.name == name) else {
+/// A field at `x` and `y` to type the value of macro `id` in.
+fn type_value(rig: &Rig, popups: Option<PopupHost>, id: &str, x: f64, y: f64) {
+    let Some(knob) = knobs(rig).into_iter().find(|knob| knob.id == id) else {
         return;
     };
     let says = format!("{} · {}", knob.label, macro_cells::readout(&knob));
@@ -186,12 +194,18 @@ fn RigCells(
         MacroCells {
             style,
             scrolls,
-            on_turn: move |(name, turn): (String, Turn)| match turn {
-                Turn::To(to) => rig.set_macro(&name, to),
-                Turn::Rest => rig.set_macro(&name, rig.macro_rest(&name)),
-                Turn::Took | Turn::Let => {}
+            on_turn: move |(id, turn): (String, Turn)| {
+                let patch = id_of(&rig.profile.peek().playing_id(), "");
+                let name = id.strip_prefix(&patch);
+                match (turn, name) {
+                    (Turn::Took, _) => rig.hold(true),
+                    (Turn::Let, _) => rig.hold(false),
+                    (Turn::To(to), Some(name)) => rig.set_macro(name, to),
+                    (Turn::Rest, Some(name)) => rig.set_macro(name, rig.macro_rest(name)),
+                    (_, None) => {}
+                }
             },
-            on_type: move |(name, x, y): (String, f64, f64)| type_value(&typing, popups, &name, x, y),
+            on_type: move |(id, x, y): (String, f64, f64)| type_value(&typing, popups, &id, x, y),
             on_follow: bus.map(|_| followed),
             {children}
         }
@@ -220,7 +234,7 @@ pub fn PhoneMacros() -> Element {
                 }
                 for knob in knobs {
                     div { key: "{knob.name}", style: "min-height: 0; display: flex; flex-direction: column;",
-                        MacroCell { knob, tall: true }
+                        MacroCell { knob, size: Size::Wide }
                     }
                 }
             }
@@ -237,13 +251,13 @@ pub fn TouchMacroBar() -> Element {
         div {
             style: "position: relative;",
             RigCells {
-                style: "display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); row-gap: 1px; background: {SHEET_2};",
+                style: "display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 1px; background: #000;",
                 for knob in knobs {
                     MacroCell { key: "{knob.name}", knob }
                 }
                 // An empty slot: the bar's ground, as the old panel padded a row.
                 for n in 0..pad {
-                    span { key: "pad{n}", style: "height: 44px;" }
+                    span { key: "pad{n}", style: "height: 44px; background: {SHEET_2};" }
                 }
             }
         }

@@ -3,7 +3,7 @@
 use effect_chains::Owner;
 use mixer::{PanMode, Strip};
 use project::ProjectState;
-use signal::Chain;
+use signal::{Chain, Macro};
 use track::TrackId;
 
 /// A track inside another, however deep, that is heard; or one beside it that
@@ -28,6 +28,8 @@ pub struct Place<'a> {
     pub has_width: bool,
     /// In their order.
     pub inside: Vec<Inside<'a>>,
+    /// The macros of every other track: its folders' may move its effects.
+    pub others: Vec<&'a Macro>,
 }
 
 impl<'a> Place<'a> {
@@ -50,6 +52,10 @@ impl<'a> Place<'a> {
             strip,
             has_width: strip.pan_mode.unwrap_or(project.mixer.pan_mode) == PanMode::StereoPan,
             inside,
+            others: {
+                let others = project.effects.chains().iter().filter(|owned| owned.owner != owner);
+                others.flat_map(|owned| &owned.chain.macros).collect()
+            },
         })
     }
 

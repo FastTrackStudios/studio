@@ -3,11 +3,11 @@
 
 use dioxus::prelude::*;
 use effect_chains::{BlockId, Owner};
-use macro_cells::{Follow, Knob, MacroCell, MacroCells, Reads, Turn, colour};
+use macro_cells::{Follow, Knob, MacroCell, MacroCells, Reads, Size, Turn};
 use macro_sets::{Cell, Detail, LOW_CUT, Page, REGION};
 
-use crate::all::Rows;
-use crate::hand::{Ground, use_hand};
+use crate::all::{ACROSS, Rows, even};
+use crate::hand::{Ground, colour, use_hand};
 use crate::{Caption, Host, Slot, use_page, use_sets};
 
 /// The macros shown beside `cell`: of an EQ its regions, else its phase's.
@@ -43,6 +43,7 @@ fn drawn(detail: &Detail, colour: &str) -> Knob {
         }),
         says: Some(detail.text()),
         sweep: detail.swept_at().map(|[from, to]| (from, to)),
+        quiet: true,
         ..Knob::default()
     }
 }
@@ -60,6 +61,7 @@ pub fn OneMacro(whose: Owner, name: String, width: f64, on_macro: EventHandler<S
     let page = use_page(host, whose);
     let hand = use_hand(whose, page);
     let mut follow = use_signal(|| None);
+    let behind = use_signal(|| None);
     let Some(shown) = page() else { return rsx! {} };
     let Some(cell) = shown.cell(&name).cloned() else {
         return rsx! {
@@ -69,7 +71,7 @@ pub fn OneMacro(whose: Owner, name: String, width: f64, on_macro: EventHandler<S
     let sisters = beside(&shown, &cell);
     let effect = cell.shown.map(|shown| shown.block).zip(host.effect_of(&cell));
     rsx! {
-        Ground { set: shown.set.clone(), width, close: name.clone(), follow,
+        Ground { set: shown.set.clone(), width, close: name.clone(), follow, also: behind,
             Slot { whose, cell: cell.clone(), width, is_large: true }
             div { class: "mp-all",
                 MacroCells {
@@ -79,13 +81,13 @@ pub fn OneMacro(whose: Owner, name: String, width: f64, on_macro: EventHandler<S
                     on_tap: move |id: String| if let Some(name) = hand.name_of(&id) { on_macro.call(name) },
                     on_type: host.on_type,
                     on_follow: move |press| follow.set(Some(press)),
-                    Rows { whose, cells: sisters, pictured: name.clone() }
+                    Rows { whose, columns: even(sisters.len(), ACROSS), cells: sisters, pictured: name.clone(), size: Size::Small }
                 }
-                Caption { cell: cell.clone(), is_large: true }
-                if cell.adds.is_some() {
-                    p { class: "mp-none", "Turn it up: its effect goes in with the first turn." }
+                Caption { cell: cell.clone() }
+                if cell.is_waiting() {
+                    p { class: "mp-none", "Turn it: it comes in with the first turn." }
                 } else {
-                    Details { whose, cell: cell.clone(), follow }
+                    Details { whose, cell: cell.clone(), follow: behind }
                 }
                 if let Some((effect, title)) = effect {
                     button { class: "mp-open", "data-macro-effect": "{effect.0}", onclick: move |_| on_effect.call(effect), "Open {title}" }
@@ -101,10 +103,15 @@ fn Details(whose: Owner, cell: Cell, follow: Signal<Option<Follow>>) -> Element 
     let mut follow = follow;
     let host = use_context::<Host>();
     let sets = use_sets();
-    let ink = colour(&cell.knob.family);
+    let ink = colour(&cell);
     let details = sets.details(&host.project.read(), whose, &cell);
     let shown: Vec<Knob> = details.iter().map(|detail| drawn(detail, ink)).collect();
     let set = move |id: String, turn: Turn| {
+        // Let go of in any case: a control may have gone under the finger.
+        if turn == Turn::Let {
+            host.held.call(false);
+            return;
+        }
         let found = details.iter().find(|detail| key(detail) == id);
         let Some(detail) = found else { return };
         match turn {
@@ -119,7 +126,7 @@ fn Details(whose: Owner, cell: Cell, follow: Signal<Option<Follow>>) -> Element 
                     host.run.call(action);
                 }
             }
-            Turn::Let => host.held.call(false),
+            Turn::Let => {}
         }
     };
     rsx! {
@@ -129,7 +136,7 @@ fn Details(whose: Owner, cell: Cell, follow: Signal<Option<Follow>>) -> Element 
             on_turn: move |(id, turn): (String, Turn)| set(id, turn),
             on_follow: move |press| follow.set(Some(press)),
             for knob in shown {
-                MacroCell { key: "{knob.id}", knob, tall: true }
+                MacroCell { key: "{knob.id}", knob, size: Size::Wide }
             }
         }
     }

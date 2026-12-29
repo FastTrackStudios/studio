@@ -39,6 +39,7 @@ impl ProjectState {
             self.groups = self.groups.without_track(gone.id);
             self.timebases = self.timebases.clone().without_track(gone.id);
             self.editing = self.editing.without_track(gone.id);
+            self.effects = self.effects.without_track(gone.id);
         }
         let (tracks, items) = (&self.tracks, &self.items);
         self.effects = self.effects.with_owners(|owner| owner_is_there(owner, tracks, items));

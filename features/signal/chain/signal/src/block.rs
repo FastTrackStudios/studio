@@ -442,6 +442,7 @@ impl Block {
     #[must_use]
     pub fn without_view(mut self) -> Self {
         self.face = None;
+        self.texts.clear();
         self.fallback = self.fallback.map(|block| Box::new(block.without_view()));
         self
     }

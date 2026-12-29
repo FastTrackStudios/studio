@@ -111,6 +111,8 @@ pub struct History {
     forward: Vec<Step>,
     /// The knob the last step turned, and when it last moved.
     turning: Option<(String, Instant)>,
+    /// A finger is on it: it is one step however long it rests.
+    held: bool,
 }
 
 impl History {
@@ -125,6 +127,12 @@ impl History {
         self.forward.clear();
     }
 
+    /// A finger takes a knob, or lets go of it.
+    pub fn hold(&mut self, held: bool) {
+        self.turning = None;
+        self.held = held;
+    }
+
     /// Knob `knob` turned at `now`, from what `was` puts back: a step of its
     /// own, or more of the last one while the same knob is on the move.
     /// Whether it was a new step.
@@ -132,7 +140,7 @@ impl History {
         let goes_on = self
             .turning
             .as_ref()
-            .is_some_and(|(last, at)| last == knob && now.duration_since(*at) < TURN);
+            .is_some_and(|(last, at)| last == knob && (self.held || now.duration_since(*at) < TURN));
         if !goes_on {
             self.did(was());
         }

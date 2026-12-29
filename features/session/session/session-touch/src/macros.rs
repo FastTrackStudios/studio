@@ -73,8 +73,9 @@ pub(crate) fn MacrosPage(id: StripId, width: f64, name: Option<String>, side: Si
         div { class: "st-in", "data-touch-whole": "{strip.name}",
             match name {
                 None => rsx! {
-                    Head { id, strip, side }
-                    AllMacros { key: "{song} {id:?}", whose: owner, width, on_macro }
+                    // (The first one's key is that of both.)
+                    Head { key: "{song} {id:?}", id, strip: strip.clone(), side }
+                    AllMacros { whose: owner, width, on_macro }
                 },
                 Some(name) => {
                     let from = name.clone();

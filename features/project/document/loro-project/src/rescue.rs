@@ -1158,7 +1158,30 @@ fn chains_with_lost(
             }
         }
     }
+    for OwnedChain { owner, chain } in &mut chains {
+        if let Some(then) = was.effects.chain(*owner) {
+            macros_follow(chain, then, homes);
+        }
+    }
     chains
+}
+
+/// A macro of `chain` goes on moving what it did on other tracks, under the
+/// new numbers. (Those of a chain put back have them already.)
+fn macros_follow(chain: &mut signal::Chain, then: &signal::Chain, homes: &Homes) {
+    let is_ours = |name: &str, target: &signal::MacroTarget| {
+        let knob = then.macros.iter().find(|knob| knob.name == name);
+        knob.is_some_and(|knob| knob.targets.iter().any(|was| was.moves_the_same(target)))
+    };
+    for knob in &mut chain.macros {
+        for target in knob.targets.iter_mut().filter(|target| target.on.is_some()) {
+            if !is_ours(&knob.name, target) {
+                continue;
+            }
+            target.block = block_id_home(&target.block, homes);
+            target.on = target.on.map(|on| homes.chain_owner(on.into()).into());
+        }
+    }
 }
 
 /// Whether `block` was in the chain `then`, and wasn't lost since.

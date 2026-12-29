@@ -329,6 +329,31 @@ impl MacroTarget {
         (now - left).abs() <= SAME * (high - low).abs().max(left.abs()).max(f64::MIN_POSITIVE)
     }
 
+    /// Whether it has one value anywhere but at its middle.
+    fn is_switched(&self) -> bool {
+        self.apart && self.min.to_bits() == self.max.to_bits()
+    }
+
+    /// Whether with the knob at `knob` what it switches on is off yet.
+    #[must_use]
+    pub fn is_waiting(&self, knob: Normalized) -> bool {
+        self.is_a_switch() && !self.is_near(f64::from(self.min), self.value_at(knob))
+    }
+
+    /// Whether what it switches is itself a switch: a whole effect's, or a
+    /// band's.
+    fn is_a_switch(&self) -> bool {
+        self.is_switched() && (self.param == BYPASS || self.param.starts_with("on_"))
+    }
+
+    /// Whether it moves something of what `switch` switches: of its effect,
+    /// or of its band (`gain_3` of `on_3`).
+    fn is_behind(&self, switch: &Self) -> bool {
+        let band = switch.param.strip_prefix("on_");
+        (self.on, &self.block) == (switch.on, &switch.block)
+            && band.is_none_or(|band| self.param.rsplit_once('_').is_some_and(|(_, of)| of == band))
+    }
+
     /// This target with its middle where the parameter is `now`, if someone
     /// has moved it since the knob, at `knob`, last set it. One with no
     /// middle has none to move. One switched keeps what it was switched to by
@@ -339,11 +364,16 @@ impl MacroTarget {
         if self.is_near(self.value_at(knob), now) {
             return self;
         }
-        if self.apart && self.min.to_bits() == self.max.to_bits() {
-            if (now - middle.value).abs() > SAME * now.abs() {
+        if self.is_switched() {
+            let is_other = (now - middle.value).abs() > SAME * now.abs();
+            if is_other && !self.is_a_switch() {
                 #[allow(clippy::cast_possible_truncation)]
                 let now = now as f32;
                 (self.min, self.max) = (now, now);
+            }
+            // Set where the knob is at rest it is so there, too.
+            if knob == middle.knob {
+                self.middle = Some(Middle { knob, value: now });
             }
         } else {
             self.apart = false;
@@ -373,6 +403,63 @@ pub struct Turned {
     pub outside: Vec<(MacroTarget, f64)>,
 }
 
+impl Macro {
+    /// Takes over what was done by hand to what it switches on, before it is
+    /// turned. `now`: what a target is on, if anything says.
+    ///
+    /// - Switched on while the knob is at rest, an effect or a band sounds as
+    ///   it is there: the rest goes on from that, and doesn't start over.
+    /// - Set while the knob is elsewhere, it has a sound at the knob's old
+    ///   place too, so it stays on there.
+    fn takes_over(&mut self, now: impl Fn(&MacroTarget) -> Option<f64>) {
+        let was = self.value;
+        let switches: Vec<MacroTarget> = self.targets.iter().filter(|target| target.is_a_switch()).cloned().collect();
+        for switch in switches {
+            let Some(middle) = switch.middle else { continue };
+            if middle.knob == was {
+                let is_on = |now: f64| !switch.is_near(middle.value, now) && switch.is_near(f64::from(switch.min), now);
+                if !now(&switch).is_some_and(is_on) {
+                    continue;
+                }
+                let behind = |target: &&mut MacroTarget| target.is_behind(&switch) && !target.is_a_switch() && !target.offset;
+                for target in self.targets.iter_mut().filter(behind) {
+                    let Some(Middle { value, .. }) = target.middle else { continue };
+                    let here = now(target).unwrap_or(value);
+                    if target.is_switched() {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let end = here as f32;
+                        (target.min, target.max) = (end, end);
+                    } else {
+                        target.apart = false;
+                    }
+                    target.middle = Some(Middle { knob: was, value: here });
+                }
+                continue;
+            }
+            // At an end there is nothing of it: it may be off there.
+            if middle.knob.get() <= 0.0 || middle.knob.get() >= 1.0 {
+                continue;
+            }
+            let is_set = |target: &MacroTarget| {
+                target.apart && !target.is_switched() && now(target).is_some_and(|now| !target.is_near(target.value_at(was), now))
+            };
+            let is_taken = self.targets.iter().any(|target| target.is_behind(&switch) && is_set(target));
+            if is_taken {
+                for target in self
+                    .targets
+                    .iter_mut()
+                    .filter(|target| target.is_behind(&switch) && target.is_switched())
+                {
+                    target.middle = Some(Middle {
+                        knob: middle.knob,
+                        value: f64::from(target.min),
+                    });
+                }
+            }
+        }
+    }
+}
+
 impl Chain {
     /// This chain with macro `name` turned to `value`: each target it sets
     /// follows, from where its parameter is now. `now` reads what a target
@@ -389,6 +476,13 @@ impl Chain {
             .position(|m| m.name == name)
             .ok_or_else(|| SignalError::NoSuchMacro { name: name.into() })?;
         let mut knob = chain.macros[at].clone();
+        knob.takes_over(|target| {
+            if target.is_outside() {
+                return now(target);
+            }
+            let mut blocks = chain.lanes.iter().flat_map(|layer| &layer.blocks);
+            blocks.find(|block| block.id == target.block)?.is_on(&target.param)
+        });
         let was = core::mem::replace(&mut knob.value, value);
         let (mut inside, mut outside) = (Vec::new(), Vec::new());
         for target in knob.targets.iter_mut().filter(|target| target.mode == MacroMode::Set) {

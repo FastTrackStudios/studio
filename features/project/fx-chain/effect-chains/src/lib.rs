@@ -500,10 +500,15 @@ impl EffectChains {
 
     /// No macro of another chain moves `block` any more.
     fn let_go_of(&mut self, block: &str) {
-        let moves = |target: &signal::MacroTarget| target.is_outside() && target.block == block;
+        self.let_go_where(|target| target.block == block);
+    }
+
+    /// No macro moves something outside its chain that `is_gone`.
+    fn let_go_where(&mut self, is_gone: impl Fn(&signal::MacroTarget) -> bool) {
+        let is_gone = |target: &signal::MacroTarget| target.is_outside() && is_gone(target);
         for at in 0..self.chains.len() {
-            if self.chains[at].chain.macros.iter().flat_map(|knob| &knob.targets).any(moves) {
-                self.chains[at].chain.retarget_outside(|target| !moves(target));
+            if self.chains[at].chain.macros.iter().flat_map(|knob| &knob.targets).any(is_gone) {
+                self.chains[at].chain.retarget_outside(|target| !is_gone(target));
             }
         }
     }
@@ -533,12 +538,7 @@ impl EffectChains {
                 ids.contains(&target.block)
             }
         };
-        let is_gone = |target: &signal::MacroTarget| target.is_outside() && !is_there(target);
-        for at in 0..self.chains.len() {
-            if self.chains[at].chain.macros.iter().flat_map(|knob| &knob.targets).any(is_gone) {
-                self.chains[at].chain.retarget_outside(|target| !is_gone(target));
-            }
-        }
+        self.let_go_where(|target| !is_there(target));
     }
 
     /// Every owner's chain, in owner order.
@@ -569,12 +569,28 @@ impl EffectChains {
         })
     }
 
-    /// Without the chains of owners that aren't `there` any more.
+    /// Without the chains of owners that aren't `there` any more, and with no
+    /// macro of another that moves their effects: their numbers are given out
+    /// again.
     #[must_use]
     pub fn with_owners(&self, there: impl Fn(Owner) -> bool) -> EffectChains {
-        EffectChains {
+        let mut next = EffectChains {
             chains: self.chains.kept(|owned| there(owned.owner)),
+        };
+        let gone = self.chains.iter().filter(|owned| !there(owned.owner));
+        for block in gone.flat_map(|owned| blocks(&owned.chain)) {
+            next.let_go_of(&block.id);
         }
+        next
+    }
+
+    /// Without the macros' hold on the strip of `track`, which is gone: its
+    /// number is given out again.
+    #[must_use]
+    pub fn without_track(&self, track: track::TrackId) -> EffectChains {
+        let mut next = self.clone();
+        next.let_go_where(|target| target.is_strip() && target.on.is_some_and(|on| Owner::from(on) == Owner::Track(track)));
+        next
     }
 
     /// The chains after a block moved into another owner's chain: taken
@@ -607,7 +623,7 @@ impl EffectChains {
             },
             &there,
         )?;
-        taken.apply(
+        let mut next = taken.apply(
             &EffectsAction {
                 owner: *owner,
                 action: ChainAction::AddBlock {
@@ -617,7 +633,18 @@ impl EffectChains {
                 },
             },
             &there,
-        )
+        )?;
+        // It was only gone in between: a folder's macro moves it where it is.
+        for at in 0..next.chains.len() {
+            let owned = &next.chains[at];
+            let was = self
+                .chain(owned.owner)
+                .filter(|was| owned.owner != from && was.macros != owned.chain.macros);
+            if let Some(was) = was {
+                next.chains[at].chain.macros.clone_from(&was.macros);
+            }
+        }
+        Ok(next)
     }
 
     /// The chains after `action`, or why it's refused: the owner must be
@@ -663,9 +690,11 @@ impl EffectChains {
                 next.chains.insert(at, OwnedChain { owner, chain });
             }
         }
-        let left = |block: &Block| next.block_named(owner, &block.id).is_none();
-        if blocks(&now).any(left) {
-            next.let_go_of_gone(there);
+        // Only of what left with this: one that isn't there yet may come with
+        // the next edit of the same step.
+        let left: Vec<&Block> = blocks(&now).filter(|block| next.block_named(owner, &block.id).is_none()).collect();
+        for block in left {
+            next.let_go_of(&block.id);
         }
         Ok(next)
     }

@@ -97,13 +97,13 @@ macros (
         id bus-drive, name Drive, about "Tape pushed harder: denser and warmer, not louder"
         effect saturation, phase tone, family drive, reads level
         moves (
-            {param mix, off 0, to (0 1)}
-            {param drive, by (0 0.4)}
+            {param drive, off 0, by (0 0.5)}
+            {param mix, to (0 1)}
             {param output, by (0 -2.6)}
         )
         adds (
             {param profile, value 2}
-            {param drive, value 0.1}
+            {param drive, value 0}
             {param mix, value 0}
             {param output, value 0}
         )
@@ -124,6 +124,7 @@ macros (
         moves ({param mix, off 0, to (0 0.14)})
         adds (
             {param wet_gain, value 8}
+            {param decay_mode, value 1}
             {param decay_time, value 0.6}
             {param predelay, value 8}
             {param mix, value 0}

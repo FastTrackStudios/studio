@@ -401,7 +401,7 @@ mod tests {
         let mut replacement = signal::Block::signal("9", "eq");
         replacement.replaces = Some("8".into());
         chain.lanes[0].blocks = vec![signal::Block::signal("8", "eq"), replacement];
-        fresh_chain(&mut chain, None, &mut 15).unwrap();
+        fresh_chain(&mut chain, None, &mut 15, &mut BTreeMap::new()).unwrap();
         assert_eq!(chain.lanes[0].blocks[1].replaces.as_deref(), Some("15"));
     }
 }

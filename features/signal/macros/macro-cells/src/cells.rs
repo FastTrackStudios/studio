@@ -55,6 +55,12 @@ impl Follow {
         self.holds() && self.hand.peek().pointer() == Some(pointer)
     }
 
+    /// Whose press it is.
+    #[must_use]
+    pub fn pointer(self) -> Option<i32> {
+        self.hand.try_peek().ok()?.pointer()
+    }
+
     /// The pointer is at `x` and `y` in the window. False once there is
     /// nothing to follow: it scrolls the page, or the cells are gone.
     #[must_use]

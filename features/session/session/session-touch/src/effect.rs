@@ -223,13 +223,11 @@ impl Shown {
         })
     }
 
-    /// Control `key` put back to where it starts, if it was moved. An older
-    /// song's value under its place would show through once the key's is let
-    /// go of, so that one is set.
+    /// Control `key` put back to where it starts, if it isn't there. One that
+    /// is known is set to that, not let go of: an older song's value under its
+    /// place would show through, and a macro would take it for untouched.
     pub fn reset(&self, key: &str) -> Option<ProjectAction> {
-        let older = self.place(key).filter(|at| self.block.params.contains_key(&at.to_string()));
-        let older = older.map(|at| &self.parameters[at]);
-        if let Some(control) = older.filter(|control| matches!(control.id, ParameterId::Name(_))) {
+        if let Some(control) = self.control(key) {
             return (self.value(key, control.default) != control.default).then(|| self.set(key, control.default));
         }
         self.block.params.contains_key(key).then(|| {

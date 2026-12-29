@@ -24,8 +24,8 @@ use self::hand::drawn;
 pub use self::one::OneMacro;
 
 const STYLE: &str = include_str!("page.css");
-/// A picture's height by its width: at most, and at least (16:9).
-const TALL: [f64; 2] = [0.63, 0.5625];
+/// A picture's height by its width: at most (16:9), and at least.
+const TALL: [f64; 2] = [0.5625, 0.44];
 
 /// What the pages need of whoever shows them.
 #[derive(Clone, Copy, PartialEq)]
@@ -94,8 +94,8 @@ pub const BESIDE: f64 = 660.0;
 /// A finger that went further than this didn't press, px.
 const STILL: f64 = 8.0;
 
-/// The picture's place, as wide as the page. It gives way to the macros down
-/// to 16:9; from there the macros scroll. An effect with no picture has the
+/// The picture's place, as wide as the page. It gives way to the macros as
+/// far as it can; from there they scroll. An effect with no picture has the
 /// macro's own name and value there, so that nothing under it moves.
 #[component]
 fn Slot(whose: Owner, cell: Option<Cell>, width: f64, #[props(default)] is_large: bool, on_press: Option<EventHandler<()>>) -> Element {
@@ -145,15 +145,14 @@ fn Slot(whose: Owner, cell: Option<Cell>, width: f64, #[props(default)] is_large
     }
 }
 
-/// A macro's name and its effect's, over what is about it (`is_large`: as the
-/// page's title).
+/// A macro's name, in its colour, and its effect's.
 #[component]
-fn Caption(cell: Cell, #[props(default)] is_large: bool) -> Element {
+fn Caption(cell: Cell) -> Element {
     let host = use_context::<Host>();
     let effect = host.effect_of(&cell);
     rsx! {
-        div { class: if is_large { "mp-title" } else { "mp-line" },
-            b { "{cell.knob.name}" }
+        div { class: "mp-title",
+            b { style: "color: color-mix(in oklab, {hand::colour(&cell)} 78%, white);", "{cell.knob.name}" }
             if let Some(effect) = effect { span { "{effect}" } }
         }
     }

@@ -246,6 +246,7 @@ pub fn assign_macro(owner: Owner, name: &str, layer: &str, block: &str, paramete
         mode: MacroMode::Set,
         min: min as f32,
         max: max as f32,
+        ..MacroTarget::default()
     };
     effects(owner, ChainAction::AssignMacro { name: name.into(), target })
 }

@@ -64,12 +64,14 @@ pub struct Knob {
     pub meter: Option<(f64, f64)>,
     /// There is more behind it: the small arrow.
     pub more: bool,
-    /// It is the one that is open, or whose picture is shown: its name is as
-    /// bright as its value.
+    /// It is the one that is open, or whose picture is shown: a ring.
     pub open: bool,
     /// The stretch a macro takes it through, 0 to 1 at either end, where it
-    /// is a control of an effect: marked on its line.
+    /// is a control of an effect: a line along the foot.
     pub sweep: Option<(f64, f64)>,
+    /// A control of an effect, not a macro: its name in ink, not in its
+    /// colour, and its value larger.
+    pub quiet: bool,
 }
 
 /// What of a cell is filled, 0 to 1 across.
@@ -114,12 +116,7 @@ impl Knob {
         held.unwrap_or(self.value).clamp(0.0, 1.0)
     }
 
-    /// Whether it says "off" at `at`: there is no tick then.
-    pub(crate) fn reads_off(&self, at: f64) -> bool {
-        matches!(self.reads, Reads::Level | Reads::Wet) && self.is_idle(at)
-    }
-
-    /// Whether it does nothing at `at`: it reads faint.
+    /// Whether it does nothing at `at`: it reads faint, with no tick of its own.
     pub(crate) fn is_idle(&self, at: f64) -> bool {
         self.count(at) == 0
     }
@@ -174,6 +171,22 @@ fn rounded(count: f64) -> i32 {
     #[allow(clippy::cast_possible_truncation)]
     let whole = count.round() as i32;
     whole
+}
+
+/// The colour of what lies about `hz` in the sound, from the lowest's red to
+/// the highest's violet, as an EQ's picture has them.
+#[must_use]
+pub fn colour_at(hz: f64) -> &'static str {
+    const UNDER: [(f64, &str); 7] = [
+        (70.0, "#ff7a5c"),
+        (180.0, "#ff9f4a"),
+        (450.0, "#ffc94d"),
+        (1_000.0, "#a8dc5a"),
+        (2_200.0, "#4fd9a0"),
+        (4_500.0, "#4fcbf0"),
+        (9_000.0, "#6aa9ff"),
+    ];
+    UNDER.iter().find(|(top, _)| hz < *top).map_or("#a08bff", |(_, colour)| colour)
 }
 
 /// The colour of a family of macros, by `signal::family`'s word; grey for one

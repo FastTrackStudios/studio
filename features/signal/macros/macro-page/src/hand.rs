@@ -2,17 +2,30 @@
 
 use dioxus::prelude::*;
 use effect_chains::{EffectsAction, Owner};
-use macro_cells::{Follow, Knob, Reads, Turn, colour};
+use macro_cells::{Follow, Knob, Reads, Turn};
 use macro_sets::{Cell, Page};
 use parameters::Normalized;
 use signal::ChainAction;
 
 use crate::{BESIDE, Host, STYLE};
 
+/// It takes away what nobody hears: no colour of its own.
+const LOW_CUT_COLOUR: &str = "#94a3b8";
+
 /// What a drag on `name` of `owner` is told by: it is that macro's alone, and
 /// never the same name's on another track that comes under the finger.
 fn id_of(owner: Owner, name: &str) -> String {
     format!("{owner:?}/{name}")
+}
+
+/// The colour of `cell`: of the place in the sound it is about, else of what
+/// it does.
+pub(crate) fn colour(cell: &Cell) -> &'static str {
+    if cell.knob.origin == macro_sets::LOW_CUT {
+        return LOW_CUT_COLOUR;
+    }
+    cell.hz
+        .map_or_else(|| macro_cells::colour(&cell.knob.family), macro_cells::colour_at)
 }
 
 /// `cell` of `owner` as it is drawn. `glow`: how hard its effect works.
@@ -25,7 +38,7 @@ pub(crate) fn drawn(owner: Owner, cell: &Cell, is_open: bool, glow: f64) -> Knob
         id: id_of(owner, &knob.name),
         name: knob.name.clone(),
         label: knob.name.clone(),
-        colour: colour(&knob.family).to_owned(),
+        colour: colour(cell).to_owned(),
         value: knob.value.get(),
         rest: knob.rest().get(),
         reads,
@@ -44,20 +57,32 @@ pub(crate) struct Hand {
     host: Host,
     owner: Owner,
     page: Memo<Option<Page>>,
-    /// The macro this drag wrote first, by name. The song may show it a
-    /// moment later (it plays on another computer): it isn't written twice.
-    written: Signal<Option<String>>,
+    /// The macro this drag put on the track, if it did.
+    made: Signal<Option<Made>>,
+}
+
+/// A macro a drag wrote with its first move.
+#[derive(Debug, Clone, PartialEq)]
+struct Made {
+    name: String,
+    /// The song has had it since. It shows it a moment later where it plays on
+    /// another computer, and isn't written twice till then; gone after that,
+    /// someone took it away under the finger.
+    is_seen: bool,
 }
 
 pub(crate) fn use_hand(owner: Owner, page: Memo<Option<Page>>) -> Hand {
     let host = use_context::<Host>();
-    let written = use_signal(|| None);
-    Hand {
-        host,
-        owner,
-        page,
-        written,
-    }
+    let mut made = use_signal(|| None::<Made>);
+    use_effect(move || {
+        let page = page.read();
+        let is_here = |name: &str| page.as_ref().and_then(|page| page.cell(name)).is_some_and(|cell| cell.is_stored);
+        let is_new = made.peek().as_ref().is_some_and(|made| !made.is_seen && is_here(&made.name));
+        if is_new && let Some(made) = made.write().as_mut() {
+            made.is_seen = true;
+        }
+    });
+    Hand { host, owner, page, made }
 }
 
 impl Hand {
@@ -77,14 +102,19 @@ impl Hand {
         let name = name.as_str();
         match turn {
             Turn::Took => {
-                self.written.set(None);
+                self.made.set(None);
                 self.host.held.call(true);
             }
             Turn::To(to) => self.write(name, to),
             Turn::Rest => {
-                let rest = self.page.peek().as_ref().and_then(|page| Some(page.cell(name)?.knob.rest().get()));
+                // One that is only offered is at rest.
+                let rest = {
+                    let page = self.page.peek();
+                    let cell = page.as_ref().and_then(|page| page.cell(name)).filter(|cell| cell.is_stored);
+                    cell.map(|cell| cell.knob.rest().get())
+                };
                 let Some(rest) = rest else { return };
-                self.written.set(None);
+                self.made.set(None);
                 self.host.held.call(true);
                 self.write(name, rest);
                 self.host.held.call(false);
@@ -95,23 +125,29 @@ impl Hand {
 
     fn write(mut self, name: &str, to: f64) {
         let to = Normalized::new(to);
-        let is_written = self.written.peek().as_deref() == Some(name);
-        let actions = {
+        let was_made = self.made.peek().as_ref().filter(|made| made.name == name).map(|made| made.is_seen);
+        let (actions, is_seen) = {
             let page = self.page.peek();
             let Some(cell) = page.as_ref().and_then(|page| page.cell(name)) else {
                 return;
             };
-            if is_written && !cell.is_stored {
-                let action = ChainAction::SetMacro {
-                    name: name.to_owned(),
-                    value: to,
-                };
-                vec![EffectsAction { owner: self.owner, action }.into()]
-            } else {
-                cell.turned(&self.host.project.peek(), self.owner, to)
-            }
+            let actions = match was_made {
+                Some(true) if !cell.is_stored => return,
+                Some(false) if !cell.is_stored => {
+                    let action = ChainAction::SetMacro {
+                        name: name.to_owned(),
+                        value: to,
+                    };
+                    vec![EffectsAction { owner: self.owner, action }.into()]
+                }
+                _ => cell.turned(&self.host.project.peek(), self.owner, to),
+            };
+            (actions, cell.is_stored)
         };
-        self.written.set(Some(name.to_owned()));
+        self.made.set(Some(Made {
+            name: name.to_owned(),
+            is_seen,
+        }));
         for action in actions {
             self.host.run.call(action);
         }
@@ -128,31 +164,40 @@ pub(crate) fn Ground(
     width: f64,
     #[props(default)] close: Option<String>,
     follow: Signal<Option<Follow>>,
+    /// Those of other cells on it, that another finger may be on.
+    #[props(default)]
+    also: Option<Signal<Option<Follow>>>,
     children: Element,
 ) -> Element {
-    let mut follow = follow;
-    let is_followed = move |event: &PointerEvent| follow.peek().filter(|follow| follow.is_of(event.pointer_id()));
+    // Whose press it is, and where that is kept.
+    let followed = move |event: &PointerEvent| {
+        let pointer = event.pointer_id();
+        [Some(follow), also].into_iter().flatten().find_map(|kept| {
+            let held = (*kept.peek()).filter(|held| held.is_of(pointer))?;
+            Some((kept, held))
+        })
+    };
     rsx! {
         style { {STYLE} }
         div { class: "mp", class: if width >= BESIDE { "mp-wide" }, "data-macro-page": "{set}", "data-macro-close": close,
             onpointermove: move |event: PointerEvent| {
-                let Some(held) = is_followed(&event) else { return };
+                let Some((mut kept, held)) = followed(&event) else { return };
                 let at = event.client_coordinates();
                 if held.to(at.x, at.y) {
                     event.prevent_default();
                 } else {
-                    follow.set(None);
+                    kept.set(None);
                 }
             },
             onpointerup: move |event: PointerEvent| {
-                if let Some(held) = is_followed(&event) {
-                    follow.set(None);
+                if let Some((mut kept, held)) = followed(&event) {
+                    kept.set(None);
                     held.up();
                 }
             },
             onpointerleave: move |event: PointerEvent| {
-                if let Some(held) = is_followed(&event) {
-                    follow.set(None);
+                if let Some((mut kept, held)) = followed(&event) {
+                    kept.set(None);
                     held.up();
                 }
             },

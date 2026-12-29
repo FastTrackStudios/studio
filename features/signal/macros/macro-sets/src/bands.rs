@@ -229,6 +229,8 @@ impl Sets {
             (id::BAND_ON, 1.0),
             (id::BAND_SHAPE, LOW_CUT_SHAPE as f64),
             (id::BAND_SLOPE, LOW_CUT_SLOPE),
+            // (One that was a narrow bell before would ring.)
+            (id::BAND_Q, 1.0),
             (id::BAND_PLACEMENT, 0.0),
             (id::BAND_DYN_RANGE, 0.0),
             (id::BAND_BYPASS, 0.0),

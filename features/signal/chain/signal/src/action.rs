@@ -524,12 +524,15 @@ impl Chain {
         self.macros.iter_mut().find(|m| m.name == name).ok_or_else(|| no_macro(name))
     }
 
-    /// Drop the macro targets on `layer` (and on `block` of it, if given).
+    /// Drop the macro targets on `layer` (and on `block` of it, if given). One
+    /// of a starting set goes with its last: it is offered again.
     pub(crate) fn drop_targets(&mut self, layer: &str, block: Option<&str>) {
-        for m in &mut self.macros {
+        self.macros.retain_mut(|m| {
+            let had = !m.targets.is_empty();
             m.targets
                 .retain(|t| t.is_outside() || !(t.lane == layer && block.is_none_or(|b| t.block == b)));
-        }
+            !had || !m.targets.is_empty() || m.origin.is_empty()
+        });
     }
 
     /// Who feeds layer `name` (routes into it or sends to it), if anyone

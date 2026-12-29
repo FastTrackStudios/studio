@@ -100,10 +100,10 @@ impl Detail {
 impl Sets {
     /// What `cell`, a macro of `owner`'s, moves; and after those the other
     /// controls of the effect it shows, the ones reached for first. None
-    /// while its effect isn't there.
+    /// while that isn't there or on.
     #[must_use]
     pub fn details(&self, project: &ProjectState, owner: Owner, cell: &Cell) -> Vec<Detail> {
-        if cell.adds.is_some() {
+        if cell.is_waiting() {
             return Vec::new();
         }
         let is_switched = |target: &&MacroTarget| target.apart && target.min.to_bits() == target.max.to_bits();

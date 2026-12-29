@@ -56,6 +56,8 @@ pub struct Cell {
     /// Its effect isn't there yet.
     pub adds: Option<Added>,
     pub shown: Option<Shown>,
+    /// About which place in the sound it is, where it is about one.
+    pub hz: Option<f64>,
     /// What it reads, where that isn't how far it is turned.
     pub says: Option<String>,
     /// Every effect it moves is off.
@@ -88,12 +90,22 @@ impl Page {
 }
 
 impl Cell {
+    /// Whether what it does isn't there yet, or not on: its first turn brings
+    /// it in.
+    #[must_use]
+    pub fn is_waiting(&self) -> bool {
+        self.adds.is_some() || self.knob.targets.iter().any(|target| target.is_waiting(self.knob.value))
+    }
+
     /// What turning it to `to` writes on `owner`: the first time the macro
     /// too, and the effect it needs.
     #[must_use]
     pub fn turned(&self, project: &ProjectState, owner: Owner, to: Normalized) -> Vec<ProjectAction> {
         let mut actions = Vec::new();
         let mut knob = self.knob.clone();
+        // What it does to its effect may read as another phase: it stays
+        // where it was offered, under the finger.
+        knob.phase = self.phase;
         if let Some(Added { layer, block, at }) = &self.adds {
             let number = project.next_block().to_string();
             for target in knob.targets.iter_mut().filter(|target| target.block == NEW) {
@@ -221,11 +233,14 @@ impl<'a> Offers<'a> {
         for knob in place.chain.into_iter().chain(inside).flat_map(|chain| &chain.macros) {
             let recipe = sets.recipe(&knob.origin).filter(|recipe| !recipe.shares);
             for target in &knob.targets {
-                reserved.keep(&target.block, &target.param);
                 if let Some(recipe) = recipe {
                     effects.keep(&target.block, &recipe.effect);
                 }
             }
+        }
+        let own = place.chain.into_iter().flat_map(|chain| &chain.macros);
+        for target in own.chain(place.others.iter().copied()).flat_map(|knob| &knob.targets) {
+            reserved.keep(&target.block, &target.param);
         }
         Self {
             sets,
@@ -317,8 +332,11 @@ impl<'a> Offers<'a> {
             // Of each track its own; and of the track itself, for a macro
             // that is about a place in its sound and not about one EQ,
             // whichever of its EQs has that band.
-            let is_here = |eq: &Found<'b>| self.eqs.iter().any(|own| own.found.block.id == eq.block.id);
-            let groups: Vec<Vec<Read<'b>>> = if recipe.shares && is_its_own && moved.when.is_empty() && found.iter().any(is_here) {
+            // (One whose bands can't be read, a model of an old desk, is an EQ
+            // of its own all the same.)
+            let is_here = |eq: &Found<'b>| eq.on.is_none() && eq.block.id != NEW;
+            let is_a_place = recipe.shares && is_its_own && moved.when.is_empty() && !self.eqs.is_empty();
+            let groups: Vec<Vec<Read<'b>>> = if is_a_place && found.iter().any(is_here) {
                 vec![self.eqs_for(recipe.phase.into())]
             } else {
                 found.iter().filter_map(|eq| Some(vec![self.sets.read(*eq)?])).collect()
@@ -346,12 +364,8 @@ impl<'a> Offers<'a> {
     /// The band `moved` is about, of `eqs`.
     fn band(&self, moved: &Move, eqs: &[Read<'_>], reserved: &mut Reserved) -> Vec<Aim> {
         if let Some(name) = moved.region.as_deref() {
-            // A set for several kinds of an instrument names a region as the
-            // first of them has it.
-            let usual = self.set.usual_profile.as_deref().and_then(|id| self.sets.profiles.find(id));
-            let mut profiles = std::iter::once(self.profile).chain(usual);
-            let found = profiles.find_map(|profile| Some((profile, profile.region(name)?)));
-            return found
+            return self
+                .region(name)
                 .map(|(profile, region)| self.sets.region_moved(eqs, profile, region, moved, reserved))
                 .unwrap_or_default();
         }
@@ -359,6 +373,25 @@ impl<'a> Offers<'a> {
             .hz
             .map(|hz| self.sets.place_moved(eqs, hz, moved, reserved))
             .unwrap_or_default()
+    }
+
+    /// The region called `name`: a set for several kinds of an instrument
+    /// names one as the first of them has it.
+    fn region(&self, name: &str) -> Option<(&'a Profile, &'a Region)> {
+        let usual = self.set.usual_profile.as_deref().and_then(|id| self.sets.profiles.find(id));
+        let mut profiles = std::iter::once(self.profile).chain(usual);
+        profiles.find_map(|profile| Some((profile, profile.region(name)?)))
+    }
+
+    /// The place in the sound a macro from `origin` is about.
+    fn place_in_the_sound(&self, origin: &str) -> Option<f64> {
+        let middle = |name: &str| Some(self.region(name)?.1.middle());
+        if let Some(name) = origin.strip_prefix(REGION) {
+            return middle(name);
+        }
+        let recipe = self.sets.recipe(origin)?;
+        let first = recipe.moves.first().filter(|first| recipe.effect_of(first) == EQ)?;
+        first.region.as_deref().map_or(first.hz, middle)
     }
 
     /// The track's own strip, or those inside it that `moved` names.
@@ -422,6 +455,10 @@ impl<'a> Offers<'a> {
     }
 
     fn with_added(&self, knob: Macro, phase: Phase, adds: Added) -> Cell {
+        let knob = Macro {
+            phase: Some(phase),
+            ..knob
+        };
         let says = self.says(&knob, Some(&adds.block));
         Cell {
             says,
@@ -429,6 +466,7 @@ impl<'a> Offers<'a> {
             is_stored: false,
             adds: Some(adds),
             shown: None,
+            hz: self.place_in_the_sound(&knob.origin),
             is_off: false,
             knob,
         }
@@ -571,6 +609,7 @@ impl<'a> Offers<'a> {
             is_stored,
             adds: None,
             shown: shown(&knob),
+            hz: self.place_in_the_sound(&knob.origin),
             says: self.says(&knob, blocks.first().copied()),
             is_off,
             knob,
@@ -587,7 +626,10 @@ impl<'a> Offers<'a> {
         if is_waiting {
             return Some("off".to_owned());
         }
-        let value = first.value_at(knob.value);
+        // What it is on: someone may have moved it since the knob was.
+        let is_on = block.filter(|_| !first.is_strip());
+        let is_on = is_on.and_then(|block| self.sets.value(block, &first.param));
+        let value = is_on.unwrap_or_else(|| first.value_at(knob.value));
         let parameter = if first.is_strip() {
             own_strip(&first.param, value)?.parameter
         } else {

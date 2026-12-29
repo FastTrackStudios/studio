@@ -256,28 +256,15 @@ impl Profile {
                 stack: playing.stack.clone(),
                 patch: playing.patch.clone(),
             })?;
-        let chain = &mut patch.chain;
-        let knob = chain
-            .macros
-            .iter_mut()
-            .find(|knob| knob.name == name)
-            .ok_or_else(|| PerformError::NoMacro(name.to_owned()))?;
-        knob.value = parameters::Normalized::new(value.clamp(0.0, 1.0));
-        let moved: Vec<(String, String, f64)> = knob
-            .targets
-            .iter()
-            .map(|target| (target.block.clone(), target.param.clone(), f64::from(target.at(knob.value))))
+        let to = parameters::Normalized::new(value.clamp(0.0, 1.0));
+        let turned = patch.chain.turned(name, to, |_| None);
+        let turned = turned.map_err(|_| PerformError::NoMacro(name.to_owned()))?;
+        patch.chain = turned.chain;
+        let moved = turned
+            .inside
+            .into_iter()
+            .map(|(target, plain)| (target.block, target.param, plain))
             .collect();
-        for (block, param, plain) in &moved {
-            if let Some(found) = chain
-                .lanes
-                .iter_mut()
-                .flat_map(|lane| lane.blocks.iter_mut())
-                .find(|b| &b.id == block)
-            {
-                found.params.insert(param.clone(), *plain);
-            }
-        }
         Ok(moved)
     }
 

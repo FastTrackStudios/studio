@@ -31,7 +31,21 @@ type Handler = Rc<dyn Fn(DragEvent)>;
 /// The app root's drag forwarder. `Copy`: a signal handle.
 #[derive(Clone, Copy)]
 pub struct DragBus {
-    active: Signal<Option<Handler>>,
+    active: Signal<Option<Drag>>,
+}
+
+/// A drag that is on.
+#[derive(Clone)]
+struct Drag {
+    /// Whose moves it hears. `None`: anyone's.
+    pointer: Option<i32>,
+    handler: Handler,
+}
+
+impl Drag {
+    fn is_of(&self, event: &PointerEvent) -> bool {
+        self.pointer.is_none_or(|pointer| pointer == event.pointer_id())
+    }
 }
 
 impl DragBus {
@@ -49,9 +63,19 @@ impl DragBus {
     }
 
     /// Start a drag: `handler` receives every move until the release.
-    pub fn begin(mut self, handler: impl Fn(DragEvent) + 'static) {
+    pub fn begin(self, handler: impl Fn(DragEvent) + 'static) {
+        self.start(None, Rc::new(handler));
+    }
+
+    /// Start a drag of `pointer`: another finger on the screen neither moves
+    /// nor ends it.
+    pub fn begin_of(self, pointer: i32, handler: impl Fn(DragEvent) + 'static) {
+        self.start(Some(pointer), Rc::new(handler));
+    }
+
+    fn start(mut self, pointer: Option<i32>, handler: Handler) {
         self.end();
-        self.active.set(Some(Rc::new(handler)));
+        self.active.set(Some(Drag { pointer, handler }));
     }
 
     /// A drag is live.
@@ -62,9 +86,9 @@ impl DragBus {
 
     /// End the live drag, if any.
     pub fn end(mut self) {
-        let handler = self.active.write().take();
-        if let Some(h) = handler {
-            h(DragEvent::End);
+        let drag = self.active.write().take();
+        if let Some(drag) = drag {
+            (drag.handler)(DragEvent::End);
         }
     }
 
@@ -73,17 +97,19 @@ impl DragBus {
     /// scrolling panel would scroll the panel too (Blitz pans on a finger's
     /// move unless a handler prevents it).
     pub fn root_move(self, e: &PointerEvent) {
-        let handler = self.active.read().clone();
-        let Some(h) = handler else { return };
+        let drag = self.active.read().clone();
+        let Some(drag) = drag.filter(|drag| drag.is_of(e)) else { return };
         e.prevent_default();
         let p = e.client_coordinates();
-        h(DragEvent::Move { x: p.x, y: p.y });
+        (drag.handler)(DragEvent::Move { x: p.x, y: p.y });
     }
 
     /// The root element's `onpointerup` — and its `onpointercancel`: a
     /// touch the system took back (a notification, a gesture) ends the drag
     /// just as a release does.
-    pub fn root_up(self) {
-        self.end();
+    pub fn root_up(self, e: &PointerEvent) {
+        if self.active.read().as_ref().is_some_and(|drag| drag.is_of(e)) {
+            self.end();
+        }
     }
 }
