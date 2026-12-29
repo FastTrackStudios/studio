@@ -53,8 +53,14 @@
         <Frame name="@output" y=44 w=36 h=20 bind:x="6" bind:w="w - 12" fill="#0a0a0c">
           <Text name="Value" w=36 h=20 y=4 size=9 text-align="center" bind:w="pw" fill="#a1a1aa" bind:text="track.output"></Text>
         </Frame>
-        <Frame name="@sends" y=66 w=36 h=20 bind:x="6" bind:w="w - 12" fill="#0a0a0c">
-          <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 5 L 9 5 M 6 2 L 9 5 L 6 8" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" />
+        <Frame name="@sends" y=66 w=36 h=20 bind:x="6" bind:w="track.send_name != \"\" && w >= 78 ? w - 45 : w - 12" fill="#0a0a0c">
+          <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 5 L 9 5 M 6 2 L 9 5 L 6 8" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" bind:visible="track.send_name == \"\" || w < 78" />
+          <Text name="Value" x=4 w=36 h=20 y=4 size=9 bind:w="pw - 4" bind:text="track.send_name" bind:visible="track.send_name != \"\" && w >= 78" fill="#a1a1aa"></Text>
+        </Frame>
+        <!-- The level of that send: turned, reset and typed here, so a new
+             one need not be looked for in a list. -->
+        <Frame name="@send-level" y=66 w=30 h=20 bind:x="w - 36" bind:visible="track.send_name != \"\" && w >= 78" bind:fill="ui.hover == \"send-level\" ? #27272a : #0a0a0c">
+          <Text name="Value" w=27 h=20 y=4 size=9 text-align="right" bind:text="track.send_level" bind:fill="track.send_quiet ? #71717a : #e4e4e7"></Text>
         </Frame>
         <Frame name="@automation" y=88 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" fill="#0a0a0c">
           <Vector name="Mark" y=5 w=12 h=10 geometry="M 0 9 L 3 3 L 6 6 L 9 1 L 12 4" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" bind:visible="track.automation == \"\"" />

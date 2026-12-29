@@ -58,6 +58,11 @@ pub(crate) fn held_drafts(track: &mut Track, drafts: mixer_store::Drafts) {
             *value = draft;
         }
     }
+    if let Some(send) = &mut track.send
+        && let Some(draft) = drafts.get(&track.guid, Held::Send(send.id))
+    {
+        send.gain = draft;
+    }
 }
 
 /// The control of strip `guid` in the hand, as its page's `ui.pressed` names
@@ -83,6 +88,19 @@ pub fn strip_width(look: &Look) -> f32 {
 pub(crate) fn level_label(gain: f64) -> String {
     let db = if gain > 0.0 { 20.0 * gain.log10() } else { f64::NEG_INFINITY };
     if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() }
+}
+
+/// What a strip's sends section says: where the send it shows goes, and how
+/// many more there are.
+fn send_label(send: &mixer_view_model::StripSend) -> String {
+    const ROOM: f64 = 36.0;
+    let more = if send.others == 0 {
+        String::new()
+    } else {
+        format!(" +{}", send.others)
+    };
+    let (name, _) = ::theme::pages::fit_label(&send.name, ROOM - 5.0 * more.len() as f64, 9.0, 9.0, 0.0);
+    format!("{name}{more}")
 }
 
 /// A meter reading (amplitude) as a meter's travel, 0 to 1: the meters'
@@ -171,6 +189,12 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
             },
         )
         .text("track.output", &track.output)
+        .text("track.send_name", &track.send.as_ref().map(send_label).unwrap_or_default())
+        .text(
+            "track.send_level",
+            &track.send.as_ref().map(|send| level_label(send.gain)).unwrap_or_default(),
+        )
+        .flag("track.send_quiet", track.send.as_ref().is_some_and(|send| send.muted || send.rides))
         .text(
             "track.automation",
             mixer_view_model::modes::mode_label(track.automation_mode).unwrap_or("Trim"),
@@ -449,6 +473,7 @@ mod tests {
         };
         track.armed = true;
         track.record_input = Some(mixer::Input::Audio { channel: 0 });
+        track.send = Some(to_the_verb());
         let values = strip_values(&look, &track, 900.0, Levels::default(), None);
         let places = look.pages.places(STRIP, (86.0, 900.0), &values);
         let missing: Vec<&str> = Control::ALL
@@ -489,6 +514,44 @@ mod tests {
             let still = drawn("", height);
             assert!(!still.contains("-12.0") && !still.contains("L30"), "nothing held, {height} px");
         }
+    }
+
+    fn to_the_verb() -> mixer_view_model::StripSend {
+        mixer_view_model::StripSend {
+            id: mixer_view_model::SendId(1),
+            name: "Verb".into(),
+            gain: 0.5,
+            muted: false,
+            rides: false,
+            others: 0,
+        }
+    }
+
+    /// The sends section of a tall strip says where its send goes and how
+    /// loud, in two areas side by side; with none it is one button.
+    #[test]
+    fn a_tall_strip_says_where_its_send_goes_and_how_loud() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        let (at, size) = (900.0, (86.0, 900.0));
+        let values = |track: &Track| strip_values(&look, track, at, Levels::default(), None);
+        let none = look.pages.places(STRIP, size, &values(&track));
+        assert_eq!(none.target("send-level"), None);
+        assert_eq!(none.target("sends").expect("its button").width(), 74.0);
+        track.send = Some(mixer_view_model::StripSend {
+            others: 2,
+            ..to_the_verb()
+        });
+        let values = values(&track);
+        let places = look.pages.places(STRIP, size, &values);
+        let (to, level) = (
+            places.target("sends").expect("where"),
+            places.target("send-level").expect("how loud"),
+        );
+        assert!(to.x1 <= level.x0 && to.y0 == level.y0 && level.x1 <= 80.0, "{to:?} {level:?}");
+        let drawn = look.pages.draw(STRIP, size, &values, "k", look.chrome.text, &mut |_, _| {});
+        let svg = drawn.expect("drawn").svg;
+        assert!(svg.contains("Verb +2</text>") && svg.contains("-6.0</text>"));
     }
 
     /// The input is named on a tall strip and dropped on a short one (FTS's

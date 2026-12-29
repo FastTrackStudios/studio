@@ -188,7 +188,7 @@ pub fn held_selection(
             })
             .collect()
         }
-        (Drag::Width | Drag::Trim, _) => held(project, id, drag, seen, alone)
+        (Drag::Width | Drag::Trim | Drag::Send(_), _) => held(project, id, drag, seen, alone)
             .into_iter()
             .map(|(id, value)| plain(id, value))
             .collect(),
@@ -235,6 +235,8 @@ fn held_for(project: &ProjectState, id: StripId, drag: Drag, value: f64, alone: 
             StripId::Track(id) => MixerAction::SetTrim { id, db: value },
             _ => return vec![(id, value)],
         },
+        // One track's own: its group has other sends, or none.
+        Drag::Send(_) => return vec![(id, value)],
     };
     if alone {
         return vec![(id, value)];

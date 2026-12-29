@@ -203,6 +203,44 @@ fn a_strips_sends_open_and_a_track_picked_there_is_sent_to() {
     assert!(room.engine.project.state().routing.sends()[0].muted, "and in the engine");
 }
 
+/// A new send's level is on its strip, and the hand sets it there: dragged,
+/// it's written once let go; a double click is 0 dB.
+#[test]
+fn a_new_sends_level_is_set_on_its_strip() {
+    let song = ProjectState::from_parts((1..=6).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
+    let (_room, cody, mut window, screen) = mixing_over(song, (2560, 1440));
+    let add = mixer_view_model::sends::add(&cody.borrow().project(), KICK, VERB);
+    window
+        .in_runtime(|| screen.answered(|screen| screen.run(add.into())))
+        .expect("sent");
+    settle(&mut window, 100.0);
+    let gain = || cody.borrow().project().routing.sends()[0].gain;
+    let input = PointerInput::Place {
+        at: Target::parse(&format!("mixer.send-level[track={}]", value("Track 2"))).expect("a target"),
+    };
+    let there = window
+        .in_runtime(|| crate::control::point_in(&screen, input))
+        .expect("its level is on the strip");
+    let [x, y] = [0, 1].map(|n| there["at"][n].as_f64().expect("a point") as f32);
+    picture(&mut window, "a-sends-level.png");
+    window.down((x, y), 300.0);
+    settle(&mut window, 320.0);
+    window.move_to((x, y + 30.0), true, 400.0);
+    settle(&mut window, 420.0);
+    picture(&mut window, "a-sends-level-held.png");
+    assert_eq!(gain(), 1.0, "nothing is written while it's held");
+    window.up((x, y + 30.0), 500.0);
+    settle(&mut window, 520.0);
+    assert!(gain() < 0.9, "turned down: {}", gain());
+    assert!(window.find("[data-menu]").is_none(), "no list opened over it");
+    for at in [900.0, 900.0] {
+        window.down((x, y), at);
+        window.up((x, y), at);
+    }
+    settle(&mut window, 1_000.0);
+    assert_eq!(gain(), 1.0, "a double click is 0 dB");
+}
+
 /// A press anywhere else in the window shuts a strip's list, the
 /// arrangement above the mixer included.
 #[test]

@@ -46,6 +46,8 @@ pub enum Held {
     Width,
     /// The input trim, dB.
     Trim,
+    /// A send's level.
+    Send(mixer_view_model::SendId),
 }
 
 impl Held {
@@ -58,6 +60,7 @@ impl Held {
             Drag::Pan => Held::Pan,
             Drag::Width => Held::Width,
             Drag::Trim => Held::Trim,
+            Drag::Send(id) => Held::Send(id),
         }
     }
 }

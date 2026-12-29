@@ -1264,6 +1264,7 @@ impl Typing {
             Entry::Volume => &["readout", "fader"],
             Entry::Pan => &["pan"],
             Entry::Trim => &["trim"],
+            Entry::Send(_) => &["send-level"],
             Entry::Name => &["name"],
             Entry::Notes => &["notes"],
         };
