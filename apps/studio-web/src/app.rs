@@ -72,6 +72,20 @@ const NOTCH_CSS: &str = "
 [data-studio-web] .st { padding-top: env(safe-area-inset-top, 0px); }
 ";
 
+/// Session kept on a phone's Home Screen: its own icon (`apps/session/web`),
+/// and no browser round it, the page under the status bar (NOTCH_CSS).
+#[component]
+fn OnHomeScreen() -> Element {
+    rsx! {
+        document::Meta { name: "apple-mobile-web-app-capable", content: "yes" }
+        document::Meta { name: "mobile-web-app-capable", content: "yes" }
+        document::Meta { name: "apple-mobile-web-app-title", content: "Session" }
+        document::Meta { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" }
+        document::Link { rel: "manifest", href: "/manifest.webmanifest" }
+        document::Link { rel: "apple-touch-icon", href: "/icon-192.png" }
+    }
+}
+
 /// Whether `tab` shows the song: Chart, Lyrics, and the Session set's views.
 fn reads_song(tab: Tab) -> bool {
     matches!(
@@ -390,7 +404,7 @@ pub fn Studio(ready: Ready) -> Element {
             let (known, act) = (away.known, away.clone());
             let on = Callback::new(move |asked| act.act(asked));
             provide_context(launcher_view::AlsoOnHome(Callback::new(move |()| {
-                rsx! { elsewhere_view::Computers { known, on: move |asked| on.call(asked) } }
+                rsx! { elsewhere_view::Computers { known, apart: browser::on_home_screen(), on: move |asked| on.call(asked) } }
             })));
         }
     });
@@ -1193,6 +1207,7 @@ pub fn Studio(ready: Ready) -> Element {
             style { {WEB_CSS} }
             if keeps_clear {
                 style { {NOTCH_CSS} }
+                OnHomeScreen {}
             }
             if let Some(sandbox) = sandbox {
                 crate::demo::Banner { sandbox, playing: position.read().playing, song: position.read().song.as_ref().map(|song| song.song) }

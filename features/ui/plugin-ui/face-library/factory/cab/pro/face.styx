@@ -6,12 +6,17 @@ name "Cabinet"
 version 1.0.0
 author FastTrackStudios
 license CC-BY-4.0
-description "Every part of the cabinet: the level after its impulse response. The response is a file the block holds, not a parameter."
+description "Every part of the cabinet: its recorded response, what that does to every frequency, and how loud it comes out."
 kind pro
 effect cab
 schema 1
 document face.frame
-size (960 360)
+size (1040 660)
+
+sizes (
+    {place tablet, document tablet.frame, size (1180 820)}
+    {place strip, document strip.frame, size (94 96)}
+)
 
 controls {
     "cab/on" {
@@ -30,10 +35,10 @@ controls {
 }
 
 files {
-    "cab/choose" { label "Impulse response", accepts (wav), asset true }
+    "cab/choose" { label "Cabinet", accepts (wav), asset true }
 }
 
 meters {
-    "cab/in" input
+    "cab/response" spectrum_response
     "cab/out" output
 }
