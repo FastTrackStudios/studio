@@ -1,0 +1,32 @@
+[package]
+name = "envelope-manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The envelope manager: every parameter a song can automate, by track, send and effect, searched, and shown, armed, bypassed or cleared one or many at a time"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a row shows: the tracks, their sends, effects and envelopes.
+project.workspace = true
+automation.workspace = true
+effect-chains.workspace = true
+mixer.workspace = true
+parameters.workspace = true
+track.workspace = true
+# The controls' names, as their lanes and strips have them.
+mixer-view-model.workspace = true
+timeline-view-model.workspace = true
+# What a gesture sends: the named actions, one `execute` each.
+actions.workspace = true
+timeline.workspace = true
+window-parts.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+curve.workspace = true
+routing.workspace = true
+signal.workspace = true

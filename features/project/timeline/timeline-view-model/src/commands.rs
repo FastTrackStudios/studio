@@ -483,6 +483,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleMediaBay
         | Command::ToggleFxBay
         | Command::ToggleTrackManager
+        | Command::ToggleEnvelopeManager
         | Command::ToggleCleanUp
         | Command::ToggleRoutingMatrix
         | Command::OpenSettings
