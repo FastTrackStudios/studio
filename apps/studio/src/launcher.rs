@@ -172,7 +172,7 @@ impl FolderLocks {
         let mut locks = self.locks();
         let left = [std::mem::take(&mut locks.letting_go), std::mem::take(&mut locks.noting)];
         drop(locks);
-        left.map(Behind::wait);
+        left.into_iter().for_each(Behind::wait);
     }
 
     /// The folder Home holds the lock on, if one.
