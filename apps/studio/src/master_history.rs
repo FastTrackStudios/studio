@@ -271,6 +271,7 @@ fn Panel() -> Element {
     rsx! {
         crate::dialogs::Escape { close: move |_| open.set(false) }
         window_parts::Dialog { title: "Master loudness", width: 834, onclose: move |()| open.set(false), onkey,
+            "data-loudness-of": over().name(),
             beside: part.map(|_| rsx! {
                 window_parts::Choices {
                     mark: "loudness-of",
