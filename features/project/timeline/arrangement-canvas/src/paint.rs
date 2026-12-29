@@ -1406,7 +1406,7 @@ impl Painter {
                     (head.key, head.key),
                     head.page,
                     size,
-                    &head.values,
+                    &head.values_at(size.1),
                     Some(&*noting),
                     (started, true),
                     &mut painted,
@@ -2559,7 +2559,7 @@ impl Painter {
     fn fitted_head(&mut self, lanes: &Lanes, head: &crate::model::Head, size: (f64, f64), painted: &mut Painted) -> Fitting {
         let inputs = [size.0, size.1, 0.0, 0.0];
         let spans = [(size.0, size.0), octave(size.1), (0.0, 0.0), (0.0, 0.0)];
-        let values = || crate::fits::ValuesOf::Fixed(head.values.clone());
+        let values = || crate::fits::ValuesOf::Head(head.clone());
         self.fitted_page(lanes, ((head.key, head.page), head.page), (inputs, spans), &values, painted)
     }
 

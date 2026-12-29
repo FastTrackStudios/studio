@@ -181,12 +181,14 @@ pub(crate) fn lanes(
                 ),
                 strip: track.guid.clone(),
             });
+        let by_height = crate::tcp::ByHeight::of_row(look, track, at.depth);
         let head = Some(arrangement_canvas::Head {
             strip: Some(track.guid.clone()),
             page: "tcp.row",
             key: key_of(head_values.key()),
             values: head_values,
             meter,
+            at_height: Some(Arc::new(move |values, height| by_height.put(values, height as f32))),
         });
         // Its take lanes when they're shown, stacked under its head (what
         // plays, at the track's own height: old Studio's lane stack), and
@@ -263,6 +265,7 @@ pub(crate) fn lanes(
         values: Values::new(),
         key: 0,
         meter: None,
+        at_height: None,
     });
     lanes.under.sort_by(|a, b| a.row.cmp(&b.row).then(a.start.total_cmp(&b.start)));
     for item in items.iter().filter(|item| !item.take_marks.is_empty()) {
@@ -524,6 +527,28 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         .map(|(folder, mut peaks)| (folder, folder_scale(&mut peaks)))
         .collect();
     let mut gates = kit_gate::Gates::default();
+    // Where each track with a muted clip is heard: what's under that has no
+    // name of its own to show through.
+    let muted: std::collections::HashSet<&str> = items.iter().filter(|item| item.muted).map(|item| &*item.track_guid).collect();
+    let mut heard: HashMap<&str, Vec<(f64, f64)>> = HashMap::new();
+    for item in items.iter().filter(|item| !item.muted && muted.contains(&*item.track_guid)) {
+        // Of its take lanes, only what plays lies over the rest.
+        let plays = item
+            .lane
+            .zip(below.lanes.get(&*item.track_guid))
+            .is_none_or(|(lane, lanes)| lanes.plays.contains(&lane));
+        if plays {
+            let start = item.position.as_seconds();
+            heard
+                .entry(&*item.track_guid)
+                .or_default()
+                .push((start, start + item.length.as_seconds()));
+        }
+    }
+    let heard: HashMap<&str, timeline_view_model::cover::Heard> = heard
+        .into_iter()
+        .map(|(track, clips)| (track, clips.into_iter().collect()))
+        .collect();
     // Folded rows are appended in span order. Advance before any culling.
     let mut folded = spans.iter();
     for item in items {
@@ -562,6 +587,11 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         {
             band = Some((1.0, (head - 3.0).max(1.0)));
         }
+        let covered = item.muted
+            && heard.get(&*item.track_guid).is_some_and(|heard| {
+                let start = item.position.as_seconds();
+                heard.over_name(start, start + item.length.as_seconds())
+            });
         let colour = index.get(&*item.track_guid).and_then(|i| tracks[*i].color);
         // Offline: its media isn't here and there's nothing of it to draw.
         // Peaks the session carries draw as a waveform (the golden session
@@ -595,7 +625,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     item.position.as_seconds().to_bits(),
                     item.length.as_seconds().to_bits(),
                     &item.label,
-                    item.muted,
+                    (item.muted, covered),
                     item.selected,
                     &item.kind,
                 ),
@@ -818,6 +848,13 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                         .then(|| key_of((page, &item.label, colour, item.selected, item.muted, offline, &item.kind)));
                     mine.push(shown(values, Some((1.0, (head - 3.0).max(1.0))), true, (run, alike(None))));
                 }
+            }
+            // Under what's heard: no name of its own, so not drawn from a
+            // page shared with those that have one.
+            None if covered => {
+                let mut under = shown(values.text("item.name", ""), band, sounds, (None, None));
+                under.name = Arc::default();
+                mine.push(under);
             }
             None => mine.push(shown(values, band, sounds, (run, alike(None)))),
         }
@@ -1208,6 +1245,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         key: key_of(head_values.key()),
         values: head_values,
         meter: None,
+        at_height: None,
     });
     lanes.rows.push(Row {
         top,
