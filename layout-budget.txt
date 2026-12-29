@@ -152,6 +152,7 @@
    7 engine-readings
   38 engraver
   33 engraving-canvas
+   4 envelope-manager
   76 eq
   45 eq-dsp
   11 eq-engine
