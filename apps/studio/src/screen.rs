@@ -8652,7 +8652,7 @@ pub fn ArrangementHere(
         div { style: "position:relative; flex:1 1 0; min-width:0; height:100%; display:flex;",
         ArrangementView {
             // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
-            view_settle_ms: 120,
+            view_settle_ms: if only_tracks { 0 } else { 120 },
             driver: Some(screen.driver.clone()),
             pointer: Some(screen.agent_pointer.clone()),
             meter: Some(screen.arrangement.clone()),

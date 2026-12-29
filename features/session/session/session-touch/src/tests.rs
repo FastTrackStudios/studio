@@ -1,6 +1,5 @@
 //! What the pages decide, as plain values.
 
-
 use effect_chains::Owner;
 use marker::{MarkId, MarkerAction, Region};
 use mixer::{Levels, MixerAction, StripId};

@@ -425,6 +425,8 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
     run.shot("an-effect");
     run.step = "the arrangement by finger";
     arrange::is_used_by_finger(&mut run, setlist);
+    run.step = "back from FX to the same track";
+    arrange::tracks_back_from_fx(&mut run);
     run.step = "the next song on the Session tab";
     run.go(&format!("setlist={setlist},set=session,tab=session,song=1"));
     run.run_for(Duration::from_millis(1500));

@@ -248,9 +248,8 @@ pub fn TouchSession(
                 match (slots.of(on), on) {
                     (Some(own), _) => rsx! { {own} },
                     (None, Page::Play) => rsx! { play::PlayPage { wide } },
-                    (None, Page::Tracks) => rsx! { mix::MixerPage { width, wide } },
                     (None, Page::Mix) => rsx! { upright::MixPage {} },
-                    (None, Page::Arrange) => rsx! {},
+                    (None, Page::Tracks | Page::Arrange) => rsx! {},
                     (None, Page::Fx) => rsx! { strip::FxPage { width } },
                     (None, Page::Takes) => rsx! { record::TakesPage {} },
                     (None, Page::Songs) => rsx! { play::SongsPage {} },

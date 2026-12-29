@@ -684,7 +684,7 @@ the master fixed at the right. **FX** is a page with a track
 (`Frame::open_fx`): reached from a track's FX button, Back goes from the effect
 out to the page it was pressed on.
 
-**Arrange** in the phone app is the desktop's own `ArrangementView`, narrow
+**Arrange** on the phone and in the narrow browser view is the desktop's own `ArrangementView`, narrow
 (`narrow`, `apps/studio/src/touch_arrange.rs`): the same items, waveforms,
 fades, commands and undo, drawn by the look's own pages with a few lighter
 ones over them (`features/ui/themes/fts/themes/phone/arrange.frame`). Its
@@ -702,7 +702,7 @@ fingers are the component's, in any window (`timeline_view_model::fingers`):
 A finger that moves at once scrolls, whatever is under it. The playhead is
 followed until a finger leaves it out of sight, and again once it's back.
 
-**TCP** in the phone app is the same component's track panel alone
+**TCP** in both hosts is the same component's track panel alone
 (`only_tracks`), its rows drawn by the look's `tcp.finger`: the folder's arrow,
 the name with its level under it, FX, M and S, and record arm in Record mode.
 A finger along a name turns the track's volume, one up or down scrolls, two

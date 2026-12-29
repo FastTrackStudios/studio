@@ -425,6 +425,20 @@ fn a_finger_along_the_name_or_its_level_takes_the_volume_with_it_as_one_step() {
 }
 
 #[test]
+fn a_finger_moves_the_master_fader_as_one_step() {
+    let mut view = tracks_page(2000);
+    let (x, y, w, h) = view.anchor("tcp:master@volume").expect("the master fader");
+    let at = (x + w / 2.0, y + h / 2.0);
+    let before = view.project().mixer.master.gain;
+    let steps = undoable(&view);
+    view.finger_down(1, at);
+    slid(&mut view, 1, at, (-80.0, 0.0));
+    view.finger_up(1);
+    assert!(view.project().mixer.master.gain < before);
+    assert_eq!(undoable(&view), steps + 1);
+}
+
+#[test]
 fn a_finger_that_brings_the_volume_back_changes_nothing() {
     let mut view = tracks_page(500);
     let at = on_control(&view, song::KICK, "name");

@@ -31,8 +31,9 @@ pub fn Arrange() -> Element {
 /// folders and controls, with no lanes beside them. Record arm is among them
 /// while `recording`, the frame's mode for it.
 #[component]
-pub fn Tracks(recording: ReadSignal<bool>) -> Element {
+pub fn Tracks() -> Element {
+    let recording = use_context::<session_touch::Frame>().mode() == session_touch::Mode::Record;
     rsx! {
-        ArrangementHere { phone: true, only_tracks: true, arm: recording() }
+        ArrangementHere { phone: true, only_tracks: true, arm: recording }
     }
 }

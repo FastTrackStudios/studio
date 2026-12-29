@@ -955,7 +955,8 @@ pub fn ArrangementView(
                     retyped.set(Some(typing));
                 }
                 timeline_view_model::tools::Act::Menu { target, at, rename } => {
-                    if rename && matches!(target, timeline_view_model::tools::Target::Automation(mixer::StripId::Master(_)))
+                    if rename
+                        && matches!(target, timeline_view_model::tools::Target::Automation(mixer::StripId::Master(_)))
                         && let Some(open) = on_master_fx
                     {
                         open.call(());

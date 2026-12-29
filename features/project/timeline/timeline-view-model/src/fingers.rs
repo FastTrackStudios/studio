@@ -591,7 +591,9 @@ mod tests {
     fn a_long_press_survives_a_late_timer_and_opens_only_once() {
         let mut fingers = Fingers::default();
         let at = p(20.0, 40.0);
-        let Said::Wait(turn) = fingers.down(&[at], 0.0, Holds::Rested, false) else { panic!("timer") };
+        let Said::Wait(turn) = fingers.down(&[at], 0.0, Holds::Rested, false) else {
+            panic!("timer")
+        };
         assert_eq!(fingers.up(0, REST_MS as f64), Said::Rested(at));
         assert_eq!(fingers.rested(turn), Said::Nothing);
     }
