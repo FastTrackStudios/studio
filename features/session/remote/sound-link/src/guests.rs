@@ -1,0 +1,215 @@
+//! Those who come by a link: strangers who may hear the mix, and that's all.
+//!
+//! - A link's endpoint is its own ([`crate::device::open_to_guests`]) and
+//!   answers [`crate::LISTEN`] alone, so there is nothing else on it to ask for.
+//! - They show a proof first ([`listen_link::Key`]), on a stream of its own.
+//!   One is looked at at a time, and a wrong one holds up the next for a
+//!   second, so a password isn't found by trying.
+//! - What they're sent says nothing but the sound: where the song is, and how
+//!   long this machine has been on, are taken out of it.
+//! - When the link ends ([`Guests::end`]) they're told so and gone at once.
+
+use std::{sync::Arc, time::Duration};
+
+use iroh::{Endpoint, endpoint::Connection};
+use listen_link::Given;
+use n0_future::{task::JoinSet, time};
+use sound_stream::{Packet, Place};
+use tokio::sync::{Mutex, Semaphore, watch};
+
+use crate::{
+    LinkError,
+    home::{Home, Listening, Mix, NOT_LET_IN, Source},
+    wire,
+};
+
+/// Closed because the link has ended.
+pub(crate) const OVER: u32 = 2;
+/// Closed because as many listen as may.
+pub(crate) const FULL: u32 = 3;
+
+/// How long a caller has to show their proof.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// How long a wrong one holds up the next.
+const WRONG: Duration = Duration::from_secs(1);
+/// Callers who haven't been let in yet, at a time: another is turned away.
+const AT_THE_DOOR: usize = 16;
+/// How long whoever listened is given to be told it's over.
+const GOODBYE: Duration = Duration::from_millis(500);
+
+/// One link's listeners. Clones are the same.
+#[derive(Clone)]
+pub struct Guests(Arc<Inner>);
+
+struct Inner {
+    home: Home,
+    link: Given,
+    door: Semaphore,
+    /// Held while a proof is looked at.
+    looking: Mutex<()>,
+    places: Semaphore,
+    over: watch::Sender<bool>,
+}
+
+impl Guests {
+    /// Of `link`, at most `most` at a time, hearing `source`. `apart` is how far the clock they're told is from this
+    /// machine's: any number, another for each link.
+    #[must_use]
+    pub fn new(source: Arc<dyn Source>, link: Given, most: usize, apart: u32) -> Guests {
+        let sound = Arc::new(OnlySound {
+            source,
+            apart: u64::from(apart),
+        });
+        Guests(Arc::new(Inner {
+            // Whoever comes this far has shown they have the link.
+            home: Home::new(sound, Arc::new(|_| true)),
+            link,
+            door: Semaphore::new(AT_THE_DOOR),
+            looking: Mutex::new(()),
+            places: Semaphore::new(most),
+            over: watch::Sender::new(false),
+        }))
+    }
+
+    /// Everyone listening by it now.
+    #[must_use]
+    pub fn listeners(&self) -> Vec<Listening> {
+        self.0.home.listeners()
+    }
+
+    /// The link is good no more: whoever listens is told, and nobody else is
+    /// answered.
+    pub fn end(&self) {
+        self.0.over.send_replace(true);
+    }
+
+    /// Answer whoever calls `endpoint`, the link's own, until it has ended.
+    pub async fn answer(self, endpoint: Endpoint) {
+        let mut over = self.0.over.subscribe();
+        let mut calls = JoinSet::new();
+        loop {
+            let incoming = tokio::select! {
+                biased;
+                _ = over.wait_for(|over| *over) => break,
+                Some(_) = calls.join_next(), if !calls.is_empty() => continue,
+                incoming = endpoint.accept() => incoming,
+            };
+            let Some(incoming) = incoming else { break };
+            // Counted before anything of theirs is read.
+            if self.0.door.available_permits() == 0 {
+                incoming.refuse();
+                continue;
+            }
+            let guests = self.clone();
+            calls.spawn(async move {
+                let Ok(at_the_door) = guests.0.door.acquire().await else { return };
+                if let Ok(Ok(connection)) = time::timeout(PATIENCE, incoming).await {
+                    guests.hear(connection, at_the_door).await;
+                }
+            });
+        }
+        // Each hears that it's over from its own task.
+        let _: Result<(), _> = time::timeout(GOODBYE, async { while calls.join_next().await.is_some() {} }).await;
+        endpoint.close().await;
+    }
+
+    async fn hear(&self, connection: Connection, at_the_door: tokio::sync::SemaphorePermit<'_>) {
+        let mut over = self.0.over.subscribe();
+        let heard = async {
+            let shown = shown(&connection).await?;
+            self.look(&connection, &shown).await?;
+            let _place = self.0.places.try_acquire().map_err(|_| LinkError::Full)?;
+            drop(at_the_door);
+            self.0.home.answer(connection.clone()).await
+        };
+        let ended = tokio::select! {
+            biased;
+            _ = over.wait_for(|over| *over) => Err(LinkError::Over),
+            ended = heard => ended,
+        };
+        let code = match &ended {
+            Err(LinkError::Over) => OVER,
+            Err(LinkError::Full) => FULL,
+            Err(LinkError::NotLetIn) => NOT_LET_IN,
+            // Whatever they said wrong, they needn't be told what.
+            _ => 0,
+        };
+        connection.close(code.into(), b"");
+        if let Err(why) = ended {
+            tracing::debug!(%why, "somebody who came by a link is gone");
+        }
+    }
+
+    /// Whether `proof` is this link's. The next one's turn comes after, and
+    /// later still when this was wrong, whether or not its caller waits.
+    async fn look(&self, connection: &Connection, proof: &[u8; 32]) -> Result<(), LinkError> {
+        let looking = self.0.looking.lock().await;
+        let caller = connection.remote_id();
+        let link = &self.0.link;
+        if link.key.is_proved_by(proof, caller.as_bytes(), &link.home) {
+            return Ok(());
+        }
+        time::sleep(WRONG).await;
+        drop(looking);
+        Err(LinkError::NotLetIn)
+    }
+}
+
+/// The proof they show.
+async fn shown(connection: &Connection) -> Result<[u8; 32], LinkError> {
+    let shown = async {
+        let mut showing = connection.accept_uni().await.map_err(wire::dropped)?;
+        let bytes = showing.read_to_end(32).await.map_err(wire::dropped)?;
+        <[u8; 32]>::try_from(bytes).map_err(|_| LinkError::NotLetIn)
+    };
+    time::timeout(PATIENCE, shown).await.map_err(wire::dropped)?
+}
+
+/// The mix without anything it says besides: where the song is, and since
+/// when this machine's device has run.
+struct OnlySound {
+    source: Arc<dyn Source>,
+    apart: u64,
+}
+
+impl Source for OnlySound {
+    fn rate(&self) -> u32 {
+        self.source.rate()
+    }
+
+    fn read(&self, back: u64, since: u64) -> Box<dyn Mix> {
+        Box::new(JustHeard {
+            // As a listener's buffer needs, whatever they ask for.
+            mix: self.source.read(back.min(u64::from(self.rate()) * MOST_BACK), since.saturating_sub(self.apart)),
+            apart: self.apart,
+            told: false,
+        })
+    }
+}
+
+/// Seconds of what has been made that a guest is given at the start, at most.
+const MOST_BACK: u64 = 5;
+
+struct JustHeard {
+    mix: Box<dyn Mix>,
+    apart: u64,
+    told: bool,
+}
+
+impl Mix for JustHeard {
+    fn take(&mut self, frames: usize) -> Option<Packet> {
+        let mut packet = self.mix.take(frames)?;
+        packet.clock += self.apart;
+        packet.places.clear();
+        // A player tells what it has heard from a place on: this one is
+        // nowhere, and the only one.
+        if !std::mem::replace(&mut self.told, true) {
+            packet.places.push(Place {
+                clock: packet.clock,
+                position: 0.,
+                rate: 0.,
+            });
+        }
+        Some(packet)
+    }
+}

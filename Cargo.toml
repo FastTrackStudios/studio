@@ -111,6 +111,7 @@ drive-walk = { path = "features/session/drive/drive-walk" }
 elsewhere-view = { path = "features/session/remote/elsewhere-view" }
 home-link = { path = "features/session/remote/home-link" }
 home-machine = { path = "features/session/remote/home-machine" }
+listen-link = { path = "features/session/remote/listen-link" }
 ignition-desk = { path = "features/lighting/ignition/ignition-desk" }
 ignition-pages = { path = "features/lighting/ignition/ignition-pages" }
 clean-up-view = { path = "features/items/audio/clean-up-view" }

@@ -21,9 +21,9 @@ use crate::{
 
 /// A mix that's all there at once: `packets` of them, any floats at all.
 #[derive(Clone)]
-struct Whole {
-    packets: u64,
-    readers: Arc<AtomicU32>,
+pub(super) struct Whole {
+    pub(super) packets: u64,
+    pub(super) readers: Arc<AtomicU32>,
 }
 
 struct Reading {
@@ -31,7 +31,7 @@ struct Reading {
     whole: Whole,
 }
 
-fn packet(n: u64, frames: usize) -> Packet {
+pub(super) fn packet(n: u64, frames: usize) -> Packet {
     let clock = 1_000 + n * frames as u64;
     let mut dice = Dice(clock);
     let places = if n.is_multiple_of(7) {
@@ -86,7 +86,7 @@ struct Rig {
     _answering: JoinHandle<()>,
 }
 
-async fn endpoint(address: &str, protocols: Vec<Vec<u8>>) -> Endpoint {
+pub(super) async fn endpoint(address: &str, protocols: Vec<Vec<u8>>) -> Endpoint {
     let from = Reach::From(address.parse().expect("an address"));
     open(SecretKey::generate(), &from, protocols).await.expect("an endpoint")
 }
@@ -279,7 +279,11 @@ async fn a_listener_who_says_anything_else_is_gone_and_the_others_hear_on() {
 
 impl Mouth {
     /// What no listener of ours would say.
-    async fn raw(mut self, bytes: &[u8]) {
+    pub(super) async fn raw(mut self, bytes: &[u8]) {
         self.sending.write_all(bytes).await.expect("sent");
+    }
+
+    pub(super) fn line(&self) -> &iroh::endpoint::Connection {
+        &self.connection
     }
 }

@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use iroh::{Endpoint, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, endpoint::QuicTransportConfig, endpoint::presets};
+use iroh::{Endpoint, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, endpoint::QuicTransportConfig, endpoint::QuicTransportConfigBuilder, endpoint::presets};
 
 use crate::{LinkError, steady::Steady};
 
@@ -46,11 +46,30 @@ pub async fn open(key: SecretKey, reach: &Reach, protocols: Vec<Vec<u8>>) -> Res
     let builder = builder(reach)?;
     builder
         .secret_key(key)
-        .transport_config(transport())
+        .transport_config(transport().build())
         .alpns(protocols)
         .bind()
         .await
         .map_err(no_endpoint)
+}
+
+/// An endpoint for whoever has a link: strangers. It answers only them, and
+/// holds next to nothing of what they send.
+///
+/// # Errors
+///
+/// [`LinkError::NoEndpoint`].
+pub async fn open_to_guests(key: SecretKey, reach: &Reach) -> Result<Endpoint, LinkError> {
+    // The proof on one stream, what a listener says on the other.
+    let one = 1_u8.into();
+    let transport = transport()
+        .max_concurrent_uni_streams(one)
+        .max_concurrent_bidi_streams(one)
+        .stream_receive_window((16_u32 << 10).into())
+        .receive_window((32_u32 << 10).into())
+        .datagram_receive_buffer_size(Some(1 << 10));
+    let builder = builder(reach)?.secret_key(key).transport_config(transport.build());
+    builder.alpns(vec![crate::LISTEN.to_vec()]).bind().await.map_err(no_endpoint)
 }
 
 /// An endpoint's start, for `reach`.
@@ -96,14 +115,13 @@ fn relay_map(relays: &[String]) -> Result<RelayMap, LinkError> {
 /// What a connection is allowed. A listener that stops reading holds up a
 /// second or two of sound here at most; the rest is lost to it alone. One
 /// that's gone without a word is missed after ten seconds.
-fn transport() -> QuicTransportConfig {
+fn transport() -> QuicTransportConfigBuilder {
     let gone = Duration::from_secs(10).try_into().expect("ten seconds is a time QUIC can write");
     QuicTransportConfig::builder()
         .send_window(1 << 20)
         .max_idle_timeout(Some(gone))
         .keep_alive_interval(Duration::from_secs(3))
         .congestion_controller_factory(Arc::new(Steady::default()))
-        .build()
 }
 
 fn no_endpoint(why: impl std::fmt::Display) -> LinkError {

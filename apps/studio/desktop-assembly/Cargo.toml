@@ -129,6 +129,7 @@ sound-stream.workspace = true
 iroh-carrier.workspace = true
 home-link.workspace = true
 home-machine.workspace = true
+listen-link.workspace = true
 live-tap.workspace = true
 iroh.workspace = true
 getrandom.workspace = true

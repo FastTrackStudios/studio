@@ -497,9 +497,9 @@ async fn answer_all(remote: Remote, endpoint: Endpoint, answers: Answers) {
 }
 
 /// The finished mix, as `sound-link` reads it.
-struct Tap {
-    mix: live_tap::Outgoing,
-    rate: u32,
+pub(crate) struct Tap {
+    pub(crate) mix: live_tap::Outgoing,
+    pub(crate) rate: u32,
 }
 
 struct Reading(live_tap::OutgoingReader);
@@ -545,7 +545,7 @@ fn read(file: &Path) -> io::Result<Machines> {
 }
 
 /// Whole or not at all, and for its user alone.
-fn write(file: &Path, machines: &Machines) -> io::Result<()> {
+pub(crate) fn write(file: &Path, kept: &impl serde::Serialize) -> io::Result<()> {
     use std::io::Write as _;
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
@@ -556,7 +556,7 @@ fn write(file: &Path, machines: &Machines) -> io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut made = options.open(&part)?;
-    made.write_all(&serde_json::to_vec_pretty(machines)?)?;
+    made.write_all(&serde_json::to_vec_pretty(kept)?)?;
     made.sync_all()?;
     std::fs::rename(part, file)
 }

@@ -10,6 +10,7 @@ description = "The finished mix from one machine to another over iroh: a device'
 kind = "impl"
 
 [dependencies]
+listen-link.workspace = true
 sound-stream.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
