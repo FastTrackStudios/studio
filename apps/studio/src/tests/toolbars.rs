@@ -248,4 +248,42 @@ pub(super) mod drawn {
         assert_eq!(cody.borrow().project().recording.post_roll.measures, 2.0);
         picture(&mut window, "record.png");
     }
+
+    /// The editor opened with nothing selected was half a window of black.
+    #[test]
+    fn the_editor_is_one_line_tall_till_a_clip_is_picked() {
+        use item::{Item, ItemId};
+        let song = ProjectState::from_parts(
+            [Track::new(TrackId(1), "Click")],
+            [Item::new(ItemId(10), TrackId(1), "audio", 0.0, 60.0)],
+        );
+        let (_room, _cody, mut window, screen) = super::super::strip_lists::shown_over(song, (1280, 800), "Session");
+        let lanes = |window: &headless_window::Headless| window.find("[data-pointer-capture=lanes]").expect("the arrangement").3;
+        window.in_runtime(|| {
+            let kind = "midi editor".to_owned();
+            screen.run_action(workspace::DockAction::TogglePanelKind { kind }.into());
+        });
+        window.settle(100.0);
+        window.settle(120.0);
+        picture(&mut window, "editor-with-nothing.png");
+        let line = window.find("[data-midi-editor=none]").expect("the editor").3;
+        assert!((30.0..=44.0).contains(&line), "one line: {line}");
+        let roomy = lanes(&window);
+        let mut pick = |window: &mut headless_window::Headless, items: Vec<ItemId>, at: f64| {
+            window.in_runtime(|| {
+                let how = timeline::Pick::Only;
+                screen.run_action(timeline::TimelineAction::SelectItems { items, how }.into());
+            });
+            window.settle(at);
+            window.settle(at + 20.0);
+            let _ = window.pixels();
+        };
+        pick(&mut window, vec![ItemId(10)], 200.0);
+        picture(&mut window, "editor-with-a-clip.png");
+        assert!(window.find("[data-midi-editor=none]").is_none(), "the clip's editor");
+        let with_a_clip = lanes(&window);
+        assert!(with_a_clip < roomy - 100.0, "as tall as it was: {with_a_clip} of {roomy}");
+        pick(&mut window, Vec::new(), 300.0);
+        assert_eq!(lanes(&window), with_a_clip, "nothing jumps as the selection goes");
+    }
 }

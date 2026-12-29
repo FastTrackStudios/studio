@@ -8782,8 +8782,12 @@ pub fn MixerPanelHere() -> Element {
 /// alone: saved layouts hold it).
 const EDITOR: &str = "midi editor";
 
+/// How tall the editor is with nothing to edit, px: its one line.
+const NO_EDITOR: f32 = 44.0;
+
 /// The editor of what's selected: a MIDI item's notes, or an audio item's
-/// track, its kit, or the folder opened.
+/// track, its kit, or the folder opened. Opened with nothing selected it's
+/// one line tall, and as tall as it was left from the first item on.
 #[component]
 pub(crate) fn EditorPanel() -> Element {
     let screen: Screen = use_context();
@@ -8805,6 +8809,16 @@ pub(crate) fn EditorPanel() -> Element {
                 .is_some_and(|folder| project.tracks.get(folder).is_some()),
         }
     });
+    let nothing = use_memo(move || {
+        !audio() && midi_editor_view::model::opened(screen.project.read().items.all(), &screen.timeline.read().presence.items).is_none()
+    });
+    // Not small again as the selection comes and goes: the arrangement above
+    // it would jump at every click beside a clip.
+    let used = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    if !nothing() {
+        used.set(true);
+    }
+    dock::host::use_fit((nothing() && !used.get()).then_some(NO_EDITOR));
     // The notes sung on one audio item's track, while they're asked for.
     let notes = use_memo(move || audio() && screen.tuning_shown.read().open && screen.audio_shown.read().folder.is_none());
     if notes() {
