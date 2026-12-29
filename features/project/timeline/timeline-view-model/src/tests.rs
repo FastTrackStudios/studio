@@ -362,14 +362,14 @@ fn a_double_click_on_empty_track_panel_space_adds_the_next_track() {
     use track::{Track, TrackAction, TrackId};
     let empty = ProjectState::default();
     assert_eq!(
-        crate::gesture::add_track(&empty),
+        crate::gesture::add_track(&empty).edit,
         crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack {
             track: Track::new(TrackId(1), "Track 1")
         }))
     );
     let two = ProjectState::from_parts([Track::new(TrackId(1), "Drums"), Track::new(TrackId(7), "Bass")], []);
     assert_eq!(
-        crate::gesture::add_track(&two),
+        crate::gesture::add_track(&two).edit,
         crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack {
             track: Track::new(TrackId(8), "Track 3")
         })),
@@ -377,7 +377,7 @@ fn a_double_click_on_empty_track_panel_space_adds_the_next_track() {
     );
     let named = ProjectState::from_parts([Track::new(TrackId(1), "Track 1"), Track::new(TrackId(7), "Track 3")], []);
     assert_eq!(
-        crate::gesture::add_track(&named),
+        crate::gesture::add_track(&named).edit,
         crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack {
             track: Track::new(TrackId(8), "Track 4")
         })),
@@ -405,9 +405,9 @@ fn a_new_track_goes_right_under_the_selected_one_and_into_an_open_folder() {
     );
     let placed = |folded: &[u64], selected: &[u64]| {
         let ids = |ids: &[u64]| ids.iter().copied().map(TrackId).collect::<Vec<_>>();
-        let edit = crate::gesture::add_track_under(&song, &ids(folded), &ids(selected));
-        assert_eq!(crate::gesture::made_track(&edit), Some(TrackId(6)));
-        let after = match edit {
+        let new = crate::gesture::add_track_under(&song, &ids(folded), &ids(selected));
+        assert_eq!(new.id, TrackId(6));
+        let after = match new.edit {
             crate::Edit::Project(action) => song.apply(&action),
             crate::Edit::Together(actions) => song.apply_all(&actions),
             other => panic!("{other:?}"),

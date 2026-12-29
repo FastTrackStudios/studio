@@ -151,13 +151,25 @@ pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackI
     PointerAt { seconds, track, across }
 }
 
+/// A new track, said to be one where it's made. An edit that only adds a
+/// track (a plain one duplicated) isn't.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewTrack {
+    pub id: TrackId,
+    /// Added, and put in its place: one step.
+    pub edit: Edit,
+}
+
 /// A double-click on the track panel's empty space, below the last track:
 /// a new track at the end, named by its number ("Track 4", or the next no
 /// track has), with the next id after the highest in the project (REAPER's
 /// `MM_CTX_TCP_DBLCLK` on empty space: insert a track).
-pub fn add_track(project: &project::ProjectState) -> Edit {
+pub fn add_track(project: &project::ProjectState) -> NewTrack {
     let track = next_track(project);
-    Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track }))
+    NewTrack {
+        id: track.id,
+        edit: Edit::Project(track::TrackAction::AddTrack { track }.into()),
+    }
 }
 
 /// A new track right under the lowest of the `selected` ones, in the same
@@ -165,7 +177,7 @@ pub fn add_track(project: &project::ProjectState) -> Edit {
 /// A folder that's `folded` stays shut: the new track goes after all that's
 /// in it, in sight. At the end with nothing selected.
 #[must_use]
-pub fn add_track_under(project: &project::ProjectState, folded: &[TrackId], selected: &[TrackId]) -> Edit {
+pub fn add_track_under(project: &project::ProjectState, folded: &[TrackId], selected: &[TrackId]) -> NewTrack {
     let tracks = &project.tracks;
     let Some(at) = selected.iter().filter_map(|id| tracks.index_of(*id)).max() else {
         return add_track(project);
@@ -188,11 +200,13 @@ pub fn add_track_under(project: &project::ProjectState, folded: &[TrackId], sele
     track.parent = parent;
     let id = track.id;
     let add = project::ProjectAction::Track(track::TrackAction::AddTrack { track });
-    if to == tracks.all().len() {
-        return Edit::Project(add);
-    }
-    let place = track::TrackAction::MoveTrack { id, to: to as u32, parent };
-    Edit::Together(vec![add, place.into()])
+    let edit = if to == tracks.all().len() {
+        Edit::Project(add)
+    } else {
+        let place = track::TrackAction::MoveTrack { id, to: to as u32, parent };
+        Edit::Together(vec![add, place.into()])
+    };
+    NewTrack { id, edit }
 }
 
 /// The next track of a song: the next id, and the first number no track is
@@ -205,22 +219,6 @@ fn next_track(project: &project::ProjectState) -> track::Track {
         .find(|name| tracks.iter().all(|track| track.name != *name))
         .expect("some number is free");
     track::Track::new(TrackId(id), name)
-}
-
-/// The track an edit makes, if one new track (put in its place) is all it
-/// does.
-#[must_use]
-pub fn made_track(edit: &Edit) -> Option<TrackId> {
-    use project::ProjectAction::Track;
-    use track::TrackAction::{AddTrack, MoveTrack};
-    match edit {
-        Edit::Project(Track(AddTrack { track })) => Some(track.id),
-        Edit::Together(actions) => match actions.as_slice() {
-            [Track(AddTrack { track }), Track(MoveTrack { id, .. })] if track.id == *id => Some(*id),
-            _ => None,
-        },
-        _ => None,
-    }
 }
 
 /// A track's name being typed in the track panel (view state, this

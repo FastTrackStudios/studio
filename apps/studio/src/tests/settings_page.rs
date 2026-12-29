@@ -156,8 +156,8 @@ fn settings_reach_the_arrangement_new_tracks_and_render_setup() {
     assert_eq!(view.fades.split_ms, 5);
     window.does(|screen| screen.open_editor(timeline_view_model::tools::Opens::Item(item::ItemId(1))));
     assert_eq!(user.borrow().timeline().presence.items, [item::ItemId(1)]);
-    let add = timeline_view_model::gesture::add_track(&user.borrow().project());
-    window.does(|screen| screen.run(add));
+    let new = timeline_view_model::gesture::add_track(&user.borrow().project());
+    window.does(|screen| screen.run_new_track(new));
     let state = user.borrow().project();
     assert_eq!(state.mixer.strip(TrackId(1)).monitoring, mixer::Monitoring::Off);
     assert_eq!(state.mixer.strip(TrackId(2)).monitoring, mixer::Monitoring::Auto);

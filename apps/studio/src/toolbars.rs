@@ -513,8 +513,8 @@ fn WidgetHere(widget: Widget, screen: crate::screen::ScreenHandle) -> Element {
             return rsx! {
                 timeline_view::NewTrackBelow {
                     on_press: move |()| {
-                        let edit = timeline_view_model::gesture::add_track(&adding.project.peek());
-                        adding.run(edit);
+                        let new = timeline_view_model::gesture::add_track(&adding.project.peek());
+                        adding.run_new_track(new);
                     },
                 }
             };

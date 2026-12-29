@@ -232,7 +232,10 @@ pub struct Screen {
     pub(crate) platform: Platform,
     pub project: Signal<ProjectState>,
     pub timeline: Signal<Timeline>,
+    /// The new track an arrangement is to scroll to and name, and when it
+    /// was made.
     new_track: Signal<Option<track::TrackId>>,
+    new_track_at: Rc<Cell<f64>>,
     pub hit_selection: Signal<timeline_view_model::hits::Selection>,
     pub hit_quantize: Signal<timeline_view_model::hits::Quantize>,
     /// The notes this person has selected in the MIDI editor, and what
@@ -832,6 +835,7 @@ impl Screen {
             scroll: Signal::new((0.0, 0.0)),
             geometry: Rc::default(),
             new_track: Signal::new(None),
+            new_track_at: Rc::default(),
             mixer_geometry: Rc::default(),
             keys: Rc::new(RefCell::new(key_files.profiles.configured(None, None))),
             keys_from: Rc::default(),
@@ -2827,12 +2831,12 @@ impl Screen {
             return self.run_midi_key(key);
         }
         if command == key_bindings::Command::InsertTrack {
-            let edit = {
+            let new = {
                 let studio = self.platform.studio.borrow();
                 let timeline = studio.timeline();
                 timeline_view_model::gesture::add_track_under(&studio.project(), &timeline.view.folded, &timeline.presence.tracks)
             };
-            return self.run(edit);
+            return self.run_new_track(new);
         }
         if let Some(zoom) = command.zoom() {
             return self.frame(zoom);
@@ -3241,14 +3245,11 @@ impl Screen {
         Some(mixer::MixerAction::SetMonitoring { id, monitoring }.into())
     }
 
-    /// A panel's edit, as the named action it is.
-    pub fn run(&self, edit: Edit) {
-        let made = timeline_view_model::gesture::made_track(&edit);
-        if let Some(id) = made {
-            let mut requested = self.new_track;
-            requested.set(Some(id));
-        }
-        let edit = match (edit, made.and_then(|id| self.monitored_as_set(id))) {
+    /// A new track, with its input monitoring as the settings say, as one
+    /// step. It's selected at once, arrangement shown or not: the next one
+    /// goes under it. An arrangement scrolls to it and opens its name.
+    pub fn run_new_track(&self, new: timeline_view_model::gesture::NewTrack) {
+        let edit = match (new.edit, self.monitored_as_set(new.id)) {
             (Edit::Project(action), Some(monitored)) => Edit::Together(vec![action, monitored]),
             (Edit::Together(mut actions), Some(monitored)) => {
                 actions.push(monitored);
@@ -3256,6 +3257,19 @@ impl Screen {
             }
             (edit, _) => edit,
         };
+        // Refused, it's said on the window's line: there's none to select.
+        if self.answered(|screen| screen.run(edit)).is_err() {
+            return;
+        }
+        self.platform.studio.borrow_mut().leave_selection_for(new.id);
+        self.pick_track(new.id);
+        self.new_track_at.set(self.now());
+        let mut waiting = self.new_track;
+        waiting.set(Some(new.id));
+    }
+
+    /// A panel's edit, as the named action it is.
+    pub fn run(&self, edit: Edit) {
         let action = match edit {
             Edit::Project(action) if self.rides_a_send(&action) => return,
             Edit::Project(action) => match named(action) {
@@ -4347,6 +4361,12 @@ impl Screen {
         self.frames.set(frame);
         let now = self.now();
         self.progress(now);
+        // No arrangement took the new track to name: one shown later doesn't
+        // open its name, and take the keys.
+        if self.new_track.peek().is_some() && now - self.new_track_at.get() >= NEW_TRACK_MS {
+            let mut waiting = self.new_track;
+            waiting.set(None);
+        }
         // The song shown's view as it is, before a switch swaps its copy.
         self.song_views
             .borrow_mut()
@@ -8458,6 +8478,10 @@ fn VideoPanelHere() -> Element {
 /// The least time between two arrangement renders for new peaks, ms.
 const PEAKS_EVERY_MS: f64 = 150.0;
 
+/// How long a new track waits for an arrangement to scroll to it and open
+/// its name, ms.
+const NEW_TRACK_MS: f64 = 1_000.0;
+
 #[component]
 fn ArrangementPanel() -> Element {
     // This panel's own track panel width, from its state in the dock.
@@ -8537,6 +8561,9 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
     // controls a return's sends. Keep the same writer and release rules.
     let panel = screen.clone();
     use_context_provider(|| timeline_view::NewTrack(screen.new_track));
+    let making = screen.clone();
+    let make = use_callback(move |new| making.run_new_track(new));
+    use_context_provider(|| timeline_view::MakeTrack(make));
     use_context_provider(move || {
         let hand = std::cell::RefCell::new(FaderTouches::default());
         timeline_view_model::tools::PanelWriter {
