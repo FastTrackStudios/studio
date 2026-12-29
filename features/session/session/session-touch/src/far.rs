@@ -155,13 +155,20 @@ pub fn Cut(down: Down) -> Element {
             }
         };
     };
-    let problem = closed.problem.as_ref().filter(|_| !closed.opens);
+    let opens = closed.opens;
+    let problem = closed.problem.as_ref().filter(|_| !opens);
+    let again = move |_| {
+        // Not every window keeps a press from a button that's disabled.
+        if !opens {
+            touch.again.call(());
+        }
+    };
     rsx! {
         div { class: "st-cut closed", role: "alert", "data-touch-cut": "closed",
             b { "{closed.song} was closed on {far.name}" }
             if let Some(problem) = problem { span { "{problem}" } }
-            button { "data-touch": "open-again", disabled: closed.opens, onclick: move |_| touch.again.call(()),
-                if closed.opens { "Opening…" } else { "Open again" }
+            button { "data-touch": "open-again", disabled: opens, onclick: again,
+                if opens { "Opening…" } else { "Open again" }
             }
         }
     }
