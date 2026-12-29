@@ -30,4 +30,4 @@ A file that can't be read is left out, and the log says why.
 
 ## For agents
 
-A block keeps its words beside its numbers, in `texts`: `name_3` is what band 3 is called by hand, `profile` the instrument chosen by hand (its file's name). `effects.set_block_text` sets one, or with no text takes it away. The song's history says a band by its name: "Kick: EQ Mud at 280 Hz, -2 → -3 dB".
+A block keeps its words beside its numbers, in `texts`: `name_3` is what band 3 is called by hand, `profile` the instrument chosen by hand (its file's name). `effects.set_block_text` sets one, or with no text takes it away. `effects_read.get_block` answers an equaliser with its `bands` in words: "Mud -3 dB at 280 Hz". The song's history says a band by its name: "Kick: EQ Mud at 280 Hz, -2 → -3 dB".
