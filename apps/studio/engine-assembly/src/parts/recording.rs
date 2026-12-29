@@ -151,13 +151,25 @@ impl Engine {
     /// [`finish_recording`](Self::finish_recording).
     ///
     /// # Errors
-    /// The recorder's refusal; an input the open device hasn't got.
+    /// The recorder's refusal; an input the open device hasn't got; a song on
+    /// another computer, whose takes would be here.
     pub fn start_recording(
         &self,
         mode: recording::RecordMode,
         by: session::Author,
         confirmed: bool,
     ) -> Result<f64, recording::RecordingError> {
+        if self.config.heard_beside {
+            // Its device is none: a take would be silence.
+            return Err(recording::RecordingError::NoRecorder {
+                why: "this window has only joined the song, and another Session has the inputs: record in that one".into(),
+            });
+        }
+        if self.is_elsewhere() {
+            return Err(recording::RecordingError::NoRecorder {
+                why: "the song is on another computer".into(),
+            });
+        }
         if !self.recorder.state().recording() {
             self.home_before_recording();
         }

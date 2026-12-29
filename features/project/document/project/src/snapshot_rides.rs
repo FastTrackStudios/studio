@@ -122,11 +122,21 @@ impl ProjectState {
     /// The kept rides put back, but for what `recall` left as newer.
     fn restore_rides(&mut self, snapshot: &Snapshot, recall: &Recall) -> Result<(), ProjectError> {
         let Some(saved) = &snapshot.rides else { return Ok(()) };
+        // With no inventory of sends or effects, only replace rides we
+        // actually captured. A control added later must keep its own ride.
+        let unknown = |target: &Address| {
+            let absent = match target.holder {
+                Holder::Send(_) => !snapshot.only.contains(&Category::Sends),
+                Holder::Slot(_) => snapshot.only.is_disjoint(&Category::fx()),
+                _ => false,
+            };
+            absent && !saved.envelopes.iter().any(|e| e.target == *target)
+        };
         let keep = self
             .automation
             .envelopes()
             .iter()
-            .filter(|e| !self.covered_ride(snapshot, &e.target) || is_newer(recall, &e.target))
+            .filter(|e| !self.covered_ride(snapshot, &e.target) || is_newer(recall, &e.target) || unknown(&e.target))
             .cloned();
         let mut rides = Automation::from_parts(keep, self.automation.modes().clone());
         let mut items = self.automation_items.retain_envelopes(|id| rides.get(id).is_some());
@@ -187,6 +197,18 @@ impl ProjectState {
         Ok(())
     }
 
+    /// The rides back that were there before the compare `previous` had on,
+    /// unless they were changed while it was.
+    fn rides_before_the_compare(&mut self, previous: &Self) -> Result<(), ProjectError> {
+        if let Some((heard, before)) = &previous.snapshots.comparing
+            && let Some(s) = previous.snapshots.get(*heard)
+            && s.rides.as_ref() == Some(&previous.capture_rides(s))
+        {
+            self.restore_rides(before, &Recall::default())?;
+        }
+        Ok(())
+    }
+
     pub(super) fn snapshot_rides(&mut self, previous: &Self, action: &Action, recall: &Recall) -> Result<(), ProjectError> {
         match action {
             Action::TakeSnapshot { id, .. } | Action::UpdateSnapshot { id } => {
@@ -197,7 +219,11 @@ impl ProjectState {
                     self.snapshots.keep_rides(*id, rides);
                 }
             }
+            Action::DeleteSnapshot { .. } if previous.snapshots.comparing.is_some() && self.snapshots.comparing.is_none() => {
+                self.rides_before_the_compare(previous)?;
+            }
             Action::RecallSnapshot { id, only, scope } => {
+                self.rides_before_the_compare(previous)?;
                 if let Some(s) = self.snapshots.get(*id)
                     && s.only.contains(&Category::Automation)
                     && only.as_ref().is_none_or(|k| k.is_empty() || k.contains(&Category::Automation))
@@ -206,12 +232,7 @@ impl ProjectState {
                 }
             }
             Action::CompareSnapshot { id } => {
-                if let Some((heard, before)) = &previous.snapshots.comparing
-                    && let Some(s) = previous.snapshots.get(*heard)
-                    && s.rides.as_ref() == Some(&previous.capture_rides(s))
-                {
-                    self.restore_rides(before, &Recall::default())?;
-                }
+                self.rides_before_the_compare(previous)?;
                 if let Some(s) = self.snapshots.get(*id).cloned()
                     && s.rides.is_some()
                     && self.snapshots.comparing.is_some()

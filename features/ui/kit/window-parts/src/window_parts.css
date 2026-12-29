@@ -39,6 +39,7 @@
   line-height: 1; white-space: nowrap; cursor: pointer; user-select: none; outline: none;
 }
 .fts-w-tick:hover, .fts-w-tick.lit { color: #e8e9ec; }
+.fts-w-tick.off { opacity: 0.45; cursor: default; }
 .fts-w-tick-box {
   box-sizing: border-box; flex: none; width: 14px; height: 14px; display: flex; align-items: center;
   justify-content: center; border-radius: 4px; border: 1px solid #4a4e57; background: #111214;

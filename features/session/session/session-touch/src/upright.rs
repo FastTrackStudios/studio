@@ -17,6 +17,7 @@ use crate::frame::Frame;
 use crate::icon::{I, Icon};
 use crate::mix::{
     Goes, Into, Opened, Row, TWICE_MS, asks_mute, asks_solo, buses, dragged, goes, leaves, meter, row_of, rows, set_gain, track_of,
+    use_hold,
 };
 use crate::sheet::Showing;
 use crate::strip::effect_count;
@@ -100,6 +101,7 @@ pub fn MixPage() -> Element {
     let Hand {
         mut held, mut tapped, way, ..
     } = hand;
+    let hold = use_hold();
     // One taken away (undone, or by someone else) is left.
     let into = use_memo(move || bus().filter(|id| touch.project.read().tracks.get(*id).is_some()));
     let shown = use_memo(move || columns(&touch.project.read(), &open.read(), into()));
@@ -124,7 +126,7 @@ pub fn MixPage() -> Element {
         }
         let Some(now) = held.write().take() else { return };
         if now.moving {
-            touch.held.call(false);
+            hold.ends();
             return;
         }
         let at = (touch.now_ms)();
@@ -137,12 +139,6 @@ pub fn MixPage() -> Element {
             touch.run.call(edit.into());
         }
     };
-    // Gone with a finger still on it: that drag is over.
-    use_drop(move || {
-        if held.peek().as_ref().is_some_and(|now| now.moving) {
-            touch.held.call(false);
-        }
-    });
     rsx! {
         div { class: "st-mix",
             onpointermove: move |event| {
@@ -166,7 +162,7 @@ pub fn MixPage() -> Element {
                     now.moving = true;
                     now.y = at.y;
                     held.set(Some(now));
-                    touch.held.call(true);
+                    hold.begins();
                     event.prevent_default();
                     return;
                 }

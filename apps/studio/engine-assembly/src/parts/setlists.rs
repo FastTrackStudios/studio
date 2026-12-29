@@ -1043,7 +1043,7 @@ impl set_performance::Engine for SetStage {
         // before. A preset may have changed without a notification.
         self.writing.hear_editors(&self.project, &self.mix, at, std::time::Instant::now());
         let open = self.writing.blocks_with_open_editors(&self.mix);
-        self.writing.keep_changes(&self.session, &self.project, &self.mix, open);
+        self.writing.keep_changes(&self.session, &self.project, &self.mix, open)?;
         self.media_moves(folder);
         // Its lights built ahead, offered to the build its coming in makes.
         if let Some(cooked) = self.lighting.take(folder) {

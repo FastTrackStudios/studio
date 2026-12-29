@@ -23,12 +23,13 @@ pub(crate) struct Pair {
     samples: [Vec<[f32; 2]>; 2],
 }
 
-/// Where a comparison starts, and what that is called: the loop, when one is
-/// on, for that is what's being mixed; else the cursor.
-fn starts(shown: &crate::screen::Shown, cursor: f64) -> (f64, &'static str) {
+/// Where a comparison starts, what it never goes past, and what that is
+/// called: in the loop, when one is on, for that is what's being mixed; else
+/// from the cursor.
+fn starts(shown: &crate::screen::Shown, cursor: f64) -> (f64, Option<f64>, &'static str) {
     match shown.loop_range.filter(|_| shown.looping) {
-        Some((start, _)) => (start, "Measuring the loop…"),
-        None => (cursor, "Measuring from the cursor…"),
+        Some((start, end)) => (start, Some(end), "Measuring in the loop…"),
+        None => (cursor, None, "Measuring from the cursor…"),
     }
 }
 
@@ -39,7 +40,7 @@ fn loudness(data: &[f32], rate: u32) -> Result<f64, String> {
         .loudness_global()
         .ok()
         .filter(|l| l.is_finite())
-        .ok_or_else(|| "Silent excerpt. Move the cursor and try again.".into())
+        .ok_or_else(|| "Silent excerpt. Try another part of the song.".into())
 }
 fn matched(name: String, data: [Vec<f32>; 2], rate: u32) -> Result<Pair, String> {
     let levels = [loudness(&data[0], rate)?, loudness(&data[1], rate)?];
@@ -83,12 +84,14 @@ pub(crate) fn execute(screen: &Screen, op: Op, id: Option<u64>) -> Result<Option
             let name = screen.project.peek().snapshots.get(id).ok_or("No such snapshot")?.name.clone();
             let e = engine()?;
             e.audition.stop();
-            let (from, measuring) = starts(&screen.transport.peek(), screen.timeline.peek().presence.edit_cursor);
+            let (from, until, measuring) = starts(&screen.transport.peek(), screen.timeline.peek().presence.edit_cursor);
             let token = Arc::new(());
             preview.set(Preview::Working(token.clone(), measuring));
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                let result = e.snapshot_pair(id, from).and_then(|data| matched(name, data, e.audition.rate));
+                let result = e
+                    .snapshot_pair(id, from, until)
+                    .and_then(|data| matched(name, data, e.audition.rate));
                 let _ = tx.send(result);
             });
             spawn(async move {
@@ -299,11 +302,12 @@ mod tests {
             loop_range: Some((80.0, 100.0)),
             ..Default::default()
         };
-        assert_eq!(starts(&shown, 3.0).0, 3.0);
+        let from_the_cursor = (3.0, None, "Measuring from the cursor…");
+        assert_eq!(starts(&shown, 3.0), from_the_cursor);
         shown.looping = true;
-        assert_eq!(starts(&shown, 3.0).0, 80.0);
+        assert_eq!(starts(&shown, 3.0), (80.0, Some(100.0), "Measuring in the loop…"));
         shown.loop_range = None;
-        assert_eq!(starts(&shown, 3.0).0, 3.0);
+        assert_eq!(starts(&shown, 3.0), from_the_cursor);
     }
 
     #[test]
@@ -350,7 +354,12 @@ fn snapshot_song_preview() {
         ])
         .unwrap();
     let before = engine.project.state();
-    let pair = matched("Full mix".into(), engine.snapshot_pair(id, 48.).unwrap(), engine.audition.rate).unwrap();
+    let pair = matched(
+        "Full mix".into(),
+        engine.snapshot_pair(id, 48., None).unwrap(),
+        engine.audition.rate,
+    )
+    .unwrap();
     assert_eq!(engine.project.state(), before);
     let heard = pair
         .samples

@@ -2,6 +2,8 @@
 //! say now ([`Moving`]), and a window's edits as the rides they are while
 //! the song plays and its track writes ([`ridden`]). An envelope holds a parameter normalized.
 
+use std::collections::BTreeMap;
+
 use effect_chains::EffectsAction;
 use parameters::{Address, Holder, Normalized, Parameter, ParameterId};
 use project::ProjectState;
@@ -109,15 +111,35 @@ pub fn ridden(
 
 /// `edits` less each value its block has already in `project`, the song as it
 /// is now: a hand that only took hold of a control and let go changed
-/// nothing, and there is no step to undo. Values that come with something
-/// else (another algorithm) stay: that may move them first.
+/// nothing, and there is no step to undo. Of several values for one control
+/// the last is where the hand left it: that one is compared, the others go.
+/// Values that come with something else (another algorithm) stay: that may
+/// move them first.
 #[must_use]
 pub fn moving(project: &ProjectState, edits: Vec<EffectsAction>, parameters: &dyn Fn(u64) -> Vec<Parameter>) -> Vec<EffectsAction> {
     let is_value = |edit: &EffectsAction| matches!(edit.action, ChainAction::SetBlockParameter { .. } | ChainAction::EditBlock { .. });
     if !edits.iter().all(is_value) {
         return edits;
     }
+    // How many values are still to come for each control.
+    let mut to_come: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for edit in &edits {
+        let (block, keys): (&String, Vec<&String>) = match &edit.action {
+            ChainAction::SetBlockParameter { block, parameter, .. } => (block, vec![parameter]),
+            ChainAction::EditBlock { block, changes, .. } => (block, changes.iter().map(|(key, _)| key).collect()),
+            _ => continue,
+        };
+        for key in keys {
+            *to_come.entry((block.clone(), key.clone())).or_default() += 1;
+        }
+    }
     less(edits, &mut |block, key, value| {
+        if let Some(to_come) = to_come.get_mut(&(block.to_owned(), key.to_owned())) {
+            *to_come -= 1;
+            if *to_come > 0 {
+                return true;
+            }
+        }
         let Ok(id) = block.parse::<u64>() else { return false };
         let Some((_, _, block)) = project.effects.block(id) else {
             return false;
@@ -270,6 +292,21 @@ mod tests {
         assert_eq!(left(&moved, with(turned(&[(DRIVE, 12.0)]))), with(turned(&[(DRIVE, 12.0)])));
         let unknown = || turned(&[("unknown", 1.0)]);
         assert_eq!(left(&moved, unknown()), unknown());
+    }
+
+    /// A switch thrown twice before the window is drawn again is where it
+    /// was, and a knob turned on is where it was turned to last.
+    #[test]
+    fn of_several_values_for_one_control_the_last_is_kept() {
+        let song = song(Mode::Read);
+        let left = |edits| moving(&song, edits, &|_| parameters());
+        let there_and_back = [(DRIVE, 12.0), (DRIVE, 5.0)];
+        assert_eq!(left(turned(&there_and_back)), [], "in one edit");
+        assert_eq!(left(there_and_back.iter().flat_map(|one| turned(&[*one])).collect()), [], "in two");
+        assert_eq!(
+            left(turned(&[(DRIVE, 5.0), (DRIVE, 12.0), ("mix", 1.0), (DRIVE, 8.0)])),
+            turned(&[("mix", 1.0), (DRIVE, 8.0)])
+        );
     }
 
     /// A knob shows where its envelope has it, by its name or its place;

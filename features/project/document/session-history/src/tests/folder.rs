@@ -537,7 +537,7 @@ fn reopening_checks_for_damage_and_outside_edits_with_one_saved_text_read() {
 }
 
 #[test]
-fn torn_song_text_recovers_the_latest_edit_and_preserves_the_damage() {
+fn torn_song_text_stays_in_place_until_a_person_chooses_what_to_open() {
     for left in [b"version 1\ntracks (".as_slice(), b"version 1\n", &[0xff, 0xfe], b""] {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("Song");
@@ -546,14 +546,17 @@ fn torn_song_text_recovers_the_latest_edit_and_preserves_the_damage() {
         session.execute_all(&[volume(1, 0.625)]).unwrap();
         let wanted = session.state();
         drop(session);
+        let original = fs::read(&file).unwrap();
         fs::write(&file, left).unwrap();
         let again = SessionHistory::new(2);
-        assert_eq!(again.open(&folder).unwrap(), Opened::History);
+        let error = again.open(&folder).unwrap_err();
+        assert_eq!(error.read_failure(), Some(crate::ReadFailure::Damaged), "{error}");
+        assert!(SessionHistory::has_readable_history(&file));
+        assert_eq!(fs::read(&file).unwrap(), left);
+        assert!(!folder.join("Song.session.changed-outside").exists());
+        fs::write(&file, original).unwrap();
+        again.open(&folder).unwrap();
         assert_eq!(again.state(), wanted);
-        assert!(again.take_recovery().unwrap().contains("Recovered"));
-        assert!(again.take_recovery().is_none());
-        again.save().unwrap();
-        assert_eq!(fs::read(folder.join("Song.session.changed-outside")).unwrap(), left);
     }
 }
 
@@ -628,15 +631,12 @@ fn a_damaged_last_history_update_keeps_unsaved_steps_before_it() {
     assert!(after.take_recovery().is_none());
 }
 
-/// A song file written by hand with a value too far: the history is what
-/// opens, and the word about it says so, with the line and the value.
 #[test]
-fn a_refused_song_file_says_what_was_refused_and_that_the_history_is_open() {
+fn a_refused_song_file_names_the_line_and_the_value_and_stays_in_place() {
     let root = tempfile::tempdir().unwrap();
     let folder = root.path().join("Song");
     let song = made(&folder);
     song.save().unwrap();
-    let wanted = song.state();
     drop(song);
     let file = folder.join("Song.session");
     let text = fs::read_to_string(&file).unwrap();
@@ -645,13 +645,11 @@ fn a_refused_song_file_says_what_was_refused_and_that_the_history_is_open() {
     assert_ne!(written, text);
     fs::write(&file, &written).unwrap();
     let again = SessionHistory::new(2);
-    again.open(&folder).unwrap();
-    assert_eq!(again.state(), wanted);
-    let said = again.take_recovery().unwrap();
-    for part in ["history", &format!("line {}", line + 1), "trim is 30 dB", "24 dB", "not that file"] {
+    let said = again.open(&folder).unwrap_err().to_string();
+    for part in ["Song.session", &format!("line {}", line + 1), "trim is 30 dB", "24 dB"] {
         assert!(said.contains(part), "{part}: {said}");
     }
-    assert_eq!(fs::read_to_string(folder.join("Song.session.changed-outside")).unwrap(), written);
+    assert_eq!(fs::read_to_string(file).unwrap(), written);
 }
 
 #[test]

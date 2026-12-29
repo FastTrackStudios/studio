@@ -278,6 +278,12 @@ song as it was here, `file_kept_as` the version the file was kept as).
 version the file keeps, the version open staying the one open. Saving keeps
 everything as it is.
 
+`waiting` in it means the file was written over by another program while the
+song is open, and nothing of it is in the song yet: `differences` lists what it
+has otherwise, `file_kept_as` is the version it was kept as. In the window,
+saving asks the person first. A save from a script takes both together, and
+says so in `came_back` afterwards.
+
 ## Made, not yet on the disk
 
 An edit is answered once it's in the song's history file, which takes a few
@@ -621,10 +627,11 @@ of track 7 via `mix_snapshot.recall_snapshot` with
 `{"id":1,"scope":[7],"only":["volume","automation"]}`.
 Omit scope and only to restore all the settings kept in that snapshot.
 
-Compare A/B renders up to 12 seconds, from the loop's start when the loop is
-on and else from the cursor, from two offline copies, one current and one with
-the saved version recalled. It turns the louder excerpt down to match the
-quieter one. Both buttons start there again.
+Compare A/B renders up to 12 seconds from two offline copies, one current and
+one with the saved version recalled: of the loop when one is on, never past
+its end (a loop shorter than a second is repeated to fill one), else from the
+cursor. It turns the louder excerpt down to match the quieter one. Both
+buttons start the excerpt again.
 Use `mixer_view.mix_versions` with `{"operation":"prepare","id":1}`,
 then `{"operation":"status"}` for the original integrated LUFS readings.
 Use operations `a`, `b`, `stop`, `show` and `close` for the monitor and window.
