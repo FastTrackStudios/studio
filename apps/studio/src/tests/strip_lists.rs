@@ -121,7 +121,7 @@ fn the_routing_bars_open_a_list_and_change_nothing() {
     let (_room, cody, mut window, screen) = mixing();
     let before = cody.borrow().project().routing.clone();
     press(&mut window, &screen, "mixer.routing[track=Kick]", 200.0);
-    assert!(window.find("[data-menu-item=Master]").is_some(), "where it goes");
+    assert!(window.find("[data-menu-item=Drums]").is_some(), "where it goes");
     assert_eq!(cody.borrow().project().routing, before, "nothing is picked yet");
     hover(&mut window, "Sends and receives", 300.0);
     picture(&mut window, "routing.png");
