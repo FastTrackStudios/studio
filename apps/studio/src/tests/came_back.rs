@@ -57,6 +57,7 @@ fn opened(folder: &Path) -> Opened {
     let mut room = Room::new(engine.clone(), 0);
     let cody = room.join(1, "Cody");
     cody.borrow_mut().set_recorder(engine.clone());
+    room.follows(&cody);
     room.pump();
     let (window, screen) = draw_with_hub(cody.clone(), "Session", Some(room.hub.clone()));
     let mut opened = Opened {
