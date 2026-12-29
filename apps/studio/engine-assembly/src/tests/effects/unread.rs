@@ -15,8 +15,17 @@ fn heard(block: Block) -> Vec<f32> {
     let engine = engine(None);
     click_track(&engine, 1, 0.0);
     // As a song file's: past the check an edit from outside gets.
+    let given = block.params.clone();
     add(&engine, 1, block);
-    from_the_start(&engine, 24_000)
+    let heard = from_the_start(&engine, 24_000);
+    engine.report();
+    let project = engine.project.state();
+    let kept = project_graph::effects::find(&project.effects, project_graph::Effect::Block(10)).expect("the effect");
+    assert_eq!(
+        kept.block.params, given,
+        "playing it takes nothing off the song, to be saved without"
+    );
+    heard
 }
 
 #[test]
