@@ -303,6 +303,11 @@ pub async fn email() -> Option<String> {
     claim(&fresh_token(0.0).await?, "email")
 }
 
+/// The name of the person whose the kept sign-in is, if its token says it.
+pub async fn name() -> Option<String> {
+    claim(&fresh_token(0.0).await?, "name")
+}
+
 /// Ask the account server `issuer` for `path` with `body`, as JSON, for
 /// whoever `token` is about: its status and JSON; none: it wasn't reached.
 pub async fn ask_server(issuer: &str, path: &str, token: Option<String>, body: &serde_json::Value) -> Option<(u16, serde_json::Value)> {
@@ -498,6 +503,8 @@ mod page {
         pub token: String,
         /// The account's address, if the login says it.
         pub email: Option<String>,
+        /// The person's name, if the login says it.
+        pub name: Option<String>,
     }
 
     /// On the callback page: the login [`begin_once`] went for, or why
@@ -513,6 +520,7 @@ mod page {
         let login = match super::parse_callback(&search, Some(&pending.state)) {
             Ok(code) => trade(&pending, &code, callback).await.map(|tokens| Once {
                 email: super::claim(&tokens.access_token, "email"),
+                name: super::claim(&tokens.access_token, "name"),
                 token: tokens.access_token,
             }),
             Err(why) => Err(why),

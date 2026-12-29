@@ -320,6 +320,7 @@ fn SongViews(screen: ScreenHandle) -> Element {
     };
     let ink = |on: bool| if on { "#ffffff" } else { INK };
     let (chart, lyrics, notes) = (shows("chart"), shows(dock::builtin::kind::LYRICS), shows("notes"));
+    let review = shows(key_bindings::command::REVIEW);
     // The progress bar is the top edge's transport panel: shown or hidden.
     let progress = dock.is_some_and(|dock| dock.space().edges.top.shown == dock_model::dockspace::Shown::Open);
     let showing = screen.clone();
@@ -339,12 +340,14 @@ fn SongViews(screen: ScreenHandle) -> Element {
         rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: lyrics_ink, stroke_width: "1.3", stroke_linecap: "round" } };
     let notes_ink = ink(notes);
     let notes_glyph = rsx! { path { d: "M3 2.5h7l3 3v8H3z M10 2.5v3h3 M5.5 8.5l1.5 1.5 3-3", fill: "none", stroke: notes_ink, stroke_width: "1.3", stroke_linejoin: "round", stroke_linecap: "round" } };
+    let review_glyph = rsx! { path { d: "M2.5 3h11v8H8l-3 2.5V11H2.5z", fill: "none", stroke: ink(review), stroke_width: "1.3", stroke_linejoin: "round" } };
     rsx! {
         Pill {
             {pill_button("progress", (if progress { "Hide the progress bar" } else { "Show the progress bar" }).to_owned(), progress.then_some("#3b82f6"), progress_glyph, toggle_progress)}
             {pill_button("chart", "Chart".to_owned(), chart.then_some("#3b82f6"), chart_glyph, toggle("chart"))}
             {pill_button("lyrics", "Lyrics".to_owned(), lyrics.then_some("#3b82f6"), lyrics_glyph, toggle(dock::builtin::kind::LYRICS))}
             {pill_button("notes", "Notes: what to check, by where in the song".to_owned(), notes.then_some("#3b82f6"), notes_glyph, toggle("notes"))}
+            {pill_button("review", "Review: the comments on the mix".to_owned(), review.then_some("#3b82f6"), review_glyph, toggle(key_bindings::command::REVIEW))}
         }
     }
 }
