@@ -60,6 +60,15 @@ pub fn found(offered: &[MenuRow], typed: &str, most: usize) -> Found {
     out
 }
 
+/// Whether a menu that finds keeps `key` from the window under it, which would
+/// take it for a shortcut: Backspace on an empty field deletes the clips
+/// picked in the arrangement, Ctrl+A picks them all. Every key but the space
+/// bar before anything is typed, which plays the song still.
+#[must_use]
+pub fn keeps(now: &str, key: &str, whole: bool) -> bool {
+    whole || key != " " || !now.is_empty()
+}
+
 /// What's typed after `key` (as the platform names it) is pressed, or none
 /// when the key types nothing. Backspace takes the last letter, or with
 /// `whole` all of it.
@@ -121,11 +130,25 @@ mod tests {
     fn keys_spell_and_take_back() {
         assert_eq!(typed("ver", "b", false).as_deref(), Some("verb"));
         assert_eq!(typed("vox", " ", false).as_deref(), Some("vox "));
-        assert_eq!(typed("", " ", false), None, "the space bar plays the song still");
+        assert_eq!(typed("", " ", false), None);
         assert_eq!(typed("verb", "Backspace", false).as_deref(), Some("ver"));
         assert_eq!(typed("verb", "Backspace", true).as_deref(), Some(""));
         assert_eq!(typed("", "Backspace", false), None);
         assert_eq!(typed("", "ArrowDown", false), None);
         assert_eq!(typed("a", "z", true), None, "a shortcut is no letter");
+    }
+
+    #[test]
+    fn no_key_but_the_space_bar_gets_past_the_field() {
+        for now in ["", "verb"] {
+            for key in ["Backspace", "Delete", "s", "Tab", "F2", "Home"] {
+                assert!(keeps(now, key, false), "{key} with {now:?} typed");
+            }
+            for key in ["a", "x", "z", " ", "Backspace"] {
+                assert!(keeps(now, key, true), "Ctrl+{key} with {now:?} typed");
+            }
+        }
+        assert!(!keeps("", " ", false), "the space bar plays the song still");
+        assert!(keeps("vox", " ", false));
     }
 }

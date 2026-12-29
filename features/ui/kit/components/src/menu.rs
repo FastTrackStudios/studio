@@ -24,7 +24,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
-use crate::menu_find::{MOST, found, typed};
+use crate::menu_find::{MOST, found, keeps, typed};
 
 /// The platform's own menus, where the app has them (a Mac's): a [`Menu`]
 /// pops one up instead of drawing its own. Given its rows, where in the
@@ -392,9 +392,13 @@ pub fn Menu(
                 "Escape" if !asked.peek().is_empty() => find(String::new()),
                 "Escape" => on_close.call(()),
                 key => {
-                    let spelt = typed(&asked.peek(), key, shortcut).filter(|_| searches);
-                    let Some(spelt) = spelt else { return };
-                    find(spelt);
+                    let now = asked.peek().clone();
+                    if !searches || !keeps(&now, key, shortcut) {
+                        return;
+                    }
+                    if let Some(spelt) = typed(&now, key, shortcut) {
+                        find(spelt);
+                    }
                 }
             }
             event.prevent_default();
