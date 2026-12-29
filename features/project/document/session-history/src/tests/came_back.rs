@@ -306,6 +306,124 @@ fn a_song_with_no_file_has_none_to_go_back_to() {
     assert!(refused.is_err());
 }
 
+/// As the engine looks, every moment or so.
+fn look(session: &SessionHistory) {
+    session.look_outside(|mine, theirs| {
+        let bass = |state: &ProjectState| state.mixer.strip(TrackId(2)).gain;
+        vec![format!("Bass {} {}", bass(mine), bass(theirs))]
+    });
+}
+
+/// A song open with an unsaved change, its file written over by another
+/// program: said as it happens, and nothing in the song until it's chosen.
+fn written_over(folder: &Path) -> SessionHistory {
+    let session = saved(folder);
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    look(&session);
+    assert_eq!(session.came_back(), None, "nothing else wrote it");
+    write_outside(folder, "name Bass", "name Bass, gain -6.0dB");
+    look(&session);
+    session
+}
+
+#[test]
+fn a_file_written_over_while_its_song_is_open_is_said_and_nothing_comes_in_by_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = written_over(&dir.path().join("Song"));
+    let said = session.came_back().expect("said as it happens");
+    assert!(said.waiting && said.is_a_question() && said.outside.is_some() && said.unsaved.is_some());
+    assert_eq!(said.differences.len(), 1, "{:?}", said.differences);
+    assert_eq!(gains(&session), (0.5, 1.0), "the song is as it was");
+    // Looked at again, it's the same question, and the file is kept once.
+    look(&session);
+    assert_eq!(session.came_back(), Some(said.clone()));
+
+    // The file.
+    go_back(
+        &session,
+        RestoreTo::Version {
+            name: said.file_kept_as.clone().unwrap(),
+        },
+    );
+    assert_eq!(gains(&session), (1.0, 0.5));
+    assert_eq!(
+        (session.came_back(), says_unsaved(&session)),
+        (None, Some(false)),
+        "as its file has it"
+    );
+    undo(&session);
+    assert_eq!(gains(&session), (0.5, 1.0), "one undo back to mine");
+    assert_eq!(says_unsaved(&session), Some(true));
+}
+
+#[test]
+fn mine_kept_is_what_the_next_save_writes_and_the_other_stays_a_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = written_over(&folder);
+    let kept = session.came_back().unwrap().file_kept_as.unwrap();
+    session.keep_mine().unwrap();
+    look(&session);
+    assert_eq!((session.came_back(), says_unsaved(&session)), (None, Some(true)));
+    session.save().unwrap();
+    assert_eq!(gains(&session), (0.5, 1.0), "nothing of the other came in");
+    assert_eq!(says_unsaved(&session), Some(false));
+    drop(session);
+    let again = opened(&folder);
+    assert_eq!((gains(&again), again.came_back()), ((0.5, 1.0), None));
+    go_back(&again, RestoreTo::Version { name: kept });
+    assert_eq!(gains(&again), (1.0, 0.5), "the other is still there");
+}
+
+#[test]
+fn both_come_together_when_asked_and_a_save_that_met_them_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = written_over(&dir.path().join("Song"));
+    session.take_both().unwrap();
+    assert_eq!((gains(&session), session.came_back()), ((0.5, 0.5), None));
+    assert_eq!(says_unsaved(&session), Some(true));
+
+    // Saved by a script before anybody chose: neither lost, and still said.
+    let session = written_over(&dir.path().join("Other").join("Song"));
+    let waiting = session.came_back().unwrap();
+    session.save().unwrap();
+    assert_eq!(gains(&session), (0.5, 0.5));
+    let said = session.came_back().expect("two versions met");
+    assert!(said.is_a_question() && !said.waiting);
+    assert_eq!(said.file_kept_as, waiting.file_kept_as, "kept once");
+    go_back(
+        &session,
+        RestoreTo::Step {
+            revision: Revision(said.before.unwrap()),
+        },
+    );
+    assert_eq!(gains(&session), (0.5, 1.0));
+}
+
+#[test]
+fn a_file_only_touched_or_half_written_asks_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    let file = folder.join("Song.session");
+    let text = fs::read_to_string(&file).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    // Copied over itself, with and without a change here.
+    for change in [None, Some(gain(1, 0.5))] {
+        session.execute_all(change.as_slice()).unwrap();
+        fs::write(&file, &text).unwrap();
+        fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+        look(&session);
+        assert_eq!((session.came_back(), says_unsaved(&session)), (None, Some(change.is_some())));
+    }
+    fs::write(&file, &text[..text.len() / 2]).unwrap();
+    look(&session);
+    assert_eq!(gains(&session), (0.5, 1.0), "nothing of it came in");
+    fs::remove_file(&file).unwrap();
+    look(&session);
+    assert_eq!(gains(&session), (0.5, 1.0));
+}
+
 /// Another copy of `session`'s song, as a window has it.
 fn window_of(session: &SessionHistory) -> SessionHistory {
     use sync::SharedDocument as _;
@@ -342,4 +460,82 @@ fn a_window_goes_back_to_the_saved_file_and_to_what_was_here_as_the_song_does() 
     };
     go(&session, &window_of(&session), mine);
     assert_eq!(session.stands(), Some((Some(false), None)));
+}
+
+/// This older writer recorded the save point, without recording the exact texts.
+#[test]
+fn keep_mine_on_an_older_builds_song_survives_reopening_before_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = saved(&folder);
+    session.flush();
+    session.inner().folder.as_ref().unwrap().store.store().keep_write(-1).unwrap();
+    session.execute_all(&[gain(1, 0.5)]).unwrap();
+    write_outside(&folder, "name Bass", "name Bass, gain -6.0dB");
+    look(&session);
+    let other = session.came_back().unwrap().file_kept_as.unwrap();
+    session.keep_mine().unwrap();
+    drop(session);
+    let again = opened(&folder);
+    assert_eq!(gains(&again), (0.5, 1.0));
+    assert_eq!(says_unsaved(&again), Some(true));
+    assert!(!again.came_back().is_some_and(|said| said.is_a_question()));
+    go_back(&again, RestoreTo::Version { name: other });
+    assert_eq!(gains(&again), (1.0, 0.5));
+}
+
+#[test]
+fn a_kill_while_an_outside_file_waits_keeps_both_edits() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    const CHILD: &str = "SESSION_TEST_OUTSIDE_FOLDER";
+    if let Some(folder) = std::env::var_os(CHILD) {
+        let session = written_over(Path::new(&folder));
+        assert!(session.came_back().unwrap().waiting);
+        session.flush();
+        println!("waiting for the choice");
+        std::io::stdout().flush().unwrap();
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        panic!("the parent should kill this child");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::came_back::a_kill_while_an_outside_file_waits_keeps_both_edits",
+            "--nocapture",
+        ])
+        .env(CHILD, &folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ready = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .any(|line| line.unwrap().contains("waiting for the choice"));
+    if ready {
+        child.kill().unwrap();
+    }
+    let status = child.wait().unwrap();
+    assert!(ready && !status.success(), "{status}");
+    let again = opened(&folder);
+    assert_eq!(gains(&again), (0.5, 0.5));
+    assert!(again.came_back().unwrap().is_a_question());
+    assert!(fs::read_to_string(folder.join("Song.session")).unwrap().contains("gain -6.0dB"));
+}
+
+#[test]
+fn a_second_outside_write_is_not_answered_by_the_first_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = written_over(&folder);
+    write_outside(&folder, "gain -6.0dB", "gain -12.0dB");
+    assert!(session.keep_mine().is_err());
+    assert!(session.take_both().is_err());
+    assert_eq!(gains(&session), (0.5, 1.0));
+    look(&session);
+    session.take_both().unwrap();
+    assert_eq!(gains(&session), (0.5, 0.25));
 }

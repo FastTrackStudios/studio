@@ -146,8 +146,8 @@ impl Renders {
 }
 
 /// A panel its key hid, and the layout on show when it did: the
-/// screenset and form class it was hidden in, and the layout to put back
-/// there, the panel where it was and the room it had.
+/// screenset and form class it was hidden in, and the layout that says
+/// where the panel was there and the room it had.
 #[derive(Debug, Clone)]
 struct Hidden {
     kind: String,
@@ -1615,6 +1615,32 @@ impl Screen {
         Ok(())
     }
 
+    /// The song at `path` opened for an agent or a script, as a press on
+    /// Open does it: its folder held, read on a thread of its own while the
+    /// window goes on. Told once it's open, or why it isn't.
+    pub(crate) fn socket_open(&self, path: &str) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, project_file::ProjectFileError> {
+        let not_yet = |why: String| project_file::ProjectFileError::NotYet { why };
+        let action = Action::ProjectFile(project_file::ProjectFileAction::OpenSession {
+            name: None,
+            path: Some(path.to_owned()),
+        });
+        self.waits(&action).map_err(|why| not_yet(why.to_string()))?;
+        self.hear(|| serde_json::to_value(&action).unwrap_or_default());
+        let (Some(places), Some(hub)) = (&self.platform.home, &self.platform.hub) else {
+            return Err(not_yet("this window has no Home to open it from".into()));
+        };
+        let mut hub = hub.borrow_mut();
+        hub.engine().may_open(path)?;
+        crate::launcher::open_project(&mut hub, places, std::path::Path::new(path), self.now()).map_err(not_yet)?;
+        let opened = hub.when_opened();
+        drop(hub);
+        // Shown, not left behind Home. (A phone's Home goes to the song's pages.)
+        if !cfg!(feature = "phone") && self.screenset().as_deref() == Some(crate::launcher::LAUNCHER) {
+            crate::launcher::recall(self, crate::launcher::PROJECT);
+        }
+        Ok(opened)
+    }
+
     /// Run one named action as this window's person and say what it
     /// answered: what a press does ([`Screen::run_action`]), and what a
     /// request from outside the process runs (`crate::control`).
@@ -1676,6 +1702,18 @@ impl Screen {
             return Ok(None);
         }
         self.waits(&action)?;
+        // Its file was written over by something else: which one is wanted
+        // is asked before it's written over again.
+        if matches!(
+            action,
+            Action::ProjectFile(project_file::ProjectFileAction::SaveSession { to: None })
+        ) && matches!(
+            self.platform.studio.borrow().source.get(),
+            crate::studio::Source::Key | crate::studio::Source::Menu | crate::studio::Source::Window
+        ) && self.status.came_back.asks_before_saving()
+        {
+            return Ok(None);
+        }
         // Saving a named song includes encoding the whole arrangement and
         // syncing it to disk. Explicit destinations also run on the writer.
         if matches!(action, Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. }))
@@ -1949,8 +1987,8 @@ impl Screen {
 
     /// A panel of `kind` shown in this window, or hidden. Hidden, the
     /// panels beside it take its room; shown again in the same screenset
-    /// (and form class), the layout it was hidden from comes back, the
-    /// panel where it was. Anywhere else it opens where its kind lives.
+    /// (and form class), it's where it was, and what was closed or moved
+    /// meanwhile stays so. Anywhere else it opens where its kind lives.
     /// Where it's all the middle holds (the mixer in Mix), hiding it shows
     /// the arrangement, the Session screenset's, and never an empty window.
     pub fn toggle_panel(&self, kind: &str) -> Result<(), String> {
@@ -2012,14 +2050,15 @@ impl Screen {
                 class,
                 layout,
             });
-        } else if let Some(at) = hidden
-            .iter()
-            .position(|each| each.kind == kind && each.set == set && each.class == class)
-        {
-            let back = hidden.remove(at).layout;
-            dock.edit(|space| *space = back);
-        } else if !dock.toggle_kind(kind) {
-            return Err(format!("this window has no {kind} to show"));
+        } else {
+            let was = hidden
+                .iter()
+                .position(|each| each.kind == kind && each.set == set && each.class == class)
+                .map(|at| hidden.remove(at).layout);
+            let back = was.is_some_and(|was| dock.edit(|space| space.put_back(kind, &was)));
+            if !back && !dock.toggle_kind(kind) {
+                return Err(format!("this window has no {kind} to show"));
+            }
         }
         drop(hidden);
         self.redraw();
@@ -3837,6 +3876,13 @@ impl Screen {
                 self.saving_since.set(None);
                 saving.set(false);
             }
+            // Saved elsewhere, the song is in that folder from here on.
+            if matches!(asked, AskedFor::SaveAs(_))
+                && ran.answer.is_ok()
+                && let (Some(places), Some(hub)) = (&self.platform.home, &self.platform.hub)
+            {
+                places.holds_the_open_song(&hub.borrow());
+            }
             let mut failure = self.status.save_error;
             failure.set(ran.answer.err().map(|why| why.to_string()));
             return;
@@ -3967,6 +4013,7 @@ impl Screen {
                 shown.set(why);
             }
         }
+        engine.look_outside();
         let playing = self.transport.peek().playing;
         // While it's being changed it says nothing: as it was, till then.
         if let Some((_, said)) = engine.song_stands() {
