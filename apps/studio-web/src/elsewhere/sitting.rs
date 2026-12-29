@@ -450,7 +450,15 @@ impl Sitting {
                     }
                 }
                 Heard::Down => now.keeps = now.keeps.line(false, crate::show::now_ms()),
+                Heard::Unknown => {
+                    drop(now);
+                    self.say(Err(format!(
+                        "this page is out of date: load it again, for {} says things it doesn't know",
+                        at.name
+                    )));
+                }
                 Heard::News(News::Open(open)) => {
+                    let open = open.as_it_is();
                     let was = now.song.as_ref().and_then(|song| song.project.clone());
                     let another = now.song.is_some() && (was != open.project || now.keeps == Keeps::Not);
                     now.open = open.clone();
