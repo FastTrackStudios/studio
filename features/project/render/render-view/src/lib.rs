@@ -77,12 +77,14 @@ const RIM: &str = "#2e2e33";
 const ACCENT: &str = "#3b82f6";
 const CLIP: &str = "#e02424";
 const SOLO: &str = "#facc15";
+const WARNING: &str = "#ffc181";
 
 /// The window: the setup, or the render as it goes (`report`, file
 /// `selected` shown). `tracks` are a stem render's; `past` the renders
 /// from before the setup offers to open; `soloed` the names of what's
-/// soloed now, all a master render has; `close_when_done` and
-/// `back_when_done` its two checkboxes.
+/// soloed now, all a master render has; `refused` why the last press on
+/// Render made nothing; `close_when_done` and `back_when_done` its two
+/// checkboxes.
 #[component]
 pub fn RenderWindow(
     masters: Option<Element>,
@@ -99,6 +101,7 @@ pub fn RenderWindow(
     selected: usize,
     tracks: Vec<TrackId>,
     #[props(default)] soloed: Vec<String>,
+    #[props(default)] refused: Option<String>,
     close_when_done: bool,
     back_when_done: bool,
     on: EventHandler<Ask>,
@@ -119,7 +122,7 @@ pub fn RenderWindow(
             match (page, report) {
                 (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { masters, defaults, tracks, soloed, in_a_set, past, on } },
+                _ => rsx! { SetupPage { masters, defaults, tracks, soloed, refused, in_a_set, past, on } },
             }
         }
     }
@@ -169,6 +172,7 @@ fn SetupPage(
     defaults: Setup,
     tracks: Vec<TrackId>,
     soloed: Vec<String>,
+    refused: Option<String>,
     in_a_set: bool,
     past: Vec<RenderReport>,
     on: EventHandler<Ask>,
@@ -299,7 +303,10 @@ fn SetupPage(
             }
         }
         div { style: "flex:1;" }
-        div { style: "display:flex; justify-content:flex-end; gap:8px;",
+        div { style: "display:flex; justify-content:flex-end; align-items:center; gap:8px;",
+            if let Some(why) = refused.as_deref().map(sentence) {
+                span { "data-render-refused": "{why}", role: "alert", style: "flex:1; min-width:0; text-align:right; color:{WARNING};", "{why}" }
+            }
             {button("Close", "close", false, move |_| on.call(Ask::Close))}
             button {
                 "data-render-button": "render",
@@ -309,6 +316,14 @@ fn SetupPage(
             }
         }
     }
+}
+
+/// A refusal as a sentence of its own: its first letter a capital.
+fn sentence(why: &str) -> String {
+    let mut letters = why.chars();
+    letters
+        .next()
+        .map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
 /// What's soloed in a line: "Solo: Kick, Snare and 3 more".
