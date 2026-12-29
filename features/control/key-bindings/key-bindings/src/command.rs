@@ -40,6 +40,7 @@ pub const INSPECTOR: &str = "inspector";
 pub const MEDIA_BAY: &str = "media bay";
 pub const FX_BAY: &str = "fx bay";
 pub const TRACK_MANAGER: &str = "track manager";
+pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
 /// The Clean Up window's panel kind, which [`Command::ToggleCleanUp`] shows or hides.
@@ -345,6 +346,9 @@ pub enum Command {
     ToggleFxBay,
     /// The Track Manager: every track as a row of a table (REAPER's).
     ToggleTrackManager,
+    /// The envelope manager: everything the song can automate, by track, send
+    /// and effect (REAPER's).
+    ToggleEnvelopeManager,
     /// Clean Up: silence, breaths, timing and levels of the selected parts (E).
     ToggleCleanUp,
     /// The drum markers with no hit under them, listed: each put on its hit,
@@ -690,6 +694,7 @@ impl Command {
             Command::ToggleMediaBay => "command.toggle_media_bay",
             Command::ToggleFxBay => "command.toggle_fx_bay",
             Command::ToggleTrackManager => "command.toggle_track_manager",
+            Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
             Command::ToggleNoHitMarkers => "command.toggle_no_hit_markers",
             Command::ToggleRoutingMatrix => "command.toggle_routing_matrix",
@@ -863,6 +868,7 @@ impl Command {
             | Command::ToggleMediaBay
             | Command::ToggleFxBay
             | Command::ToggleTrackManager
+            | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
             | Command::ToggleNoHitMarkers
             | Command::ToggleRoutingMatrix
@@ -927,6 +933,7 @@ impl Command {
             Command::ToggleMediaBay => Some(MEDIA_BAY),
             Command::ToggleFxBay => Some(FX_BAY),
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
+            Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
             Command::ToggleNoHitMarkers => Some(NO_HIT_MARKERS),
             Command::ToggleRoutingMatrix => Some(ROUTING_MATRIX),

@@ -84,6 +84,8 @@ mod insert_compare;
 mod insert_media;
 /// The Inspector: the selected track's rig or effects, in groups; a press focuses the browser.
 pub mod inspector;
+#[cfg(feature = "window")]
+mod kept_view;
 pub mod keys;
 mod kit;
 pub mod late_parts;
@@ -110,6 +112,7 @@ mod mix_overview;
 mod mix_transfer;
 mod monitor;
 pub mod opening;
+mod own_song;
 mod page_turn;
 #[cfg(feature = "phone")]
 pub mod phone;

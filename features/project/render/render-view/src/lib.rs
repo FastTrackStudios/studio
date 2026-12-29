@@ -17,12 +17,14 @@ mod bounce;
 pub mod geometry;
 pub mod setup;
 
+use std::path::PathBuf;
+
 use dioxus::prelude::*;
 use render::{BounceReport, BounceRequest, FileReport, Phase, RenderReport, RenderRequest};
 use track::TrackId;
 
 use crate::bounce::BounceStatus;
-use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, waveform};
+use crate::geometry::{hold_text, loudness_line, loudness_y, meter_at, meter_marks, readout, silent_end, waveform};
 use crate::setup::{ALWAYS_WHOLE, HEARD, Heard, LEVELS, OVER, Over, SAMPLES, SONGS, Setup, Songs, TAIL};
 
 /// What a press in the window asks of its host.
@@ -33,6 +35,11 @@ pub enum Ask {
     Render(RenderRequest),
     /// Bounce this: a mix and its buses, or a whole set.
     Bounce(BounceRequest),
+    /// Choose the folder the files go in, starting at the one in the form.
+    ChooseFolder {
+        from: String,
+        chosen: EventHandler<PathBuf>,
+    },
     /// Stop the render under way.
     Cancel,
     /// Let go of every solo: the master is the whole mix again.
@@ -80,7 +87,8 @@ const SOLO: &str = "#facc15";
 const WARNING: &str = "#ffc181";
 
 /// The window: the setup, or the render as it goes (`report`, file
-/// `selected` shown). `tracks` are a stem render's; `past` the renders
+/// `selected` shown). The form starts as `defaults` and stays as it's left
+/// until the window closes. `tracks` are a stem render's; `past` the renders
 /// from before the setup offers to open; `soloed` the names of what's
 /// soloed now, all a master render has; `refused` why the last press on
 /// Render made nothing; `close_when_done` and `back_when_done` its two
@@ -102,10 +110,15 @@ pub fn RenderWindow(
     tracks: Vec<TrackId>,
     #[props(default)] soloed: Vec<String>,
     #[props(default)] refused: Option<String>,
+    /// Whether a folder can be chosen here ([`Ask::ChooseFolder`]).
+    #[props(default)]
+    browses: bool,
     close_when_done: bool,
     back_when_done: bool,
     on: EventHandler<Ask>,
 ) -> Element {
+    // Kept while a render is shown: Back finds the form as it was left.
+    let setup = use_signal(|| defaults);
     rsx! {
         div {
             "data-render-window": "",
@@ -122,7 +135,7 @@ pub fn RenderWindow(
             match (page, report) {
                 (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { masters, defaults, tracks, soloed, refused, in_a_set, past, on } },
+                _ => rsx! { SetupPage { masters, setup, tracks, soloed, refused, browses, in_a_set, past, on } },
             }
         }
     }
@@ -169,15 +182,16 @@ fn choices<T: Copy + PartialEq + 'static>(label: &str, options: &[(T, &str)], no
 #[component]
 fn SetupPage(
     masters: Option<Element>,
-    defaults: Setup,
+    mut setup: Signal<Setup>,
     tracks: Vec<TrackId>,
     soloed: Vec<String>,
     refused: Option<String>,
+    browses: bool,
     in_a_set: bool,
     past: Vec<RenderReport>,
     on: EventHandler<Ask>,
 ) -> Element {
-    let mut setup = use_signal(|| defaults);
+    let chosen = use_callback(move |folder: PathBuf| setup.write().folder = folder.display().to_string());
     let now = setup();
     let rates: [(u32, &str); 4] = [(44_100, "44.1 kHz"), (48_000, "48 kHz"), (88_200, "88.2 kHz"), (96_000, "96 kHz")];
     let bounce_rates: Vec<(Option<u32>, &str)> = std::iter::once((None, "Project"))
@@ -228,14 +242,15 @@ fn SetupPage(
                 {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
             }
             if seconds {
+                // Not "number": the window's renderer draws no text in one.
                 div { style: "display:flex; gap:8px; align-items:center; padding-left:104px;",
                     label { "Start (s) "
-                        input { r#type: "number", min: "0", step: "any", value: "{now.start}",
+                        input { r#type: "text", inputmode: "decimal", "data-render-start": "", value: "{now.start}",
                             style: "width:108px; padding:4px; background:{GROUND}; color:{INK}; border:1px solid {RIM};",
                             oninput: move |event| setup.write().start = event.value() }
                     }
                     label { "End (s) "
-                        input { r#type: "number", min: "0", step: "any", value: "{now.end}",
+                        input { r#type: "text", inputmode: "decimal", "data-render-end": "", value: "{now.end}",
                             style: "width:108px; padding:4px; background:{GROUND}; color:{INK}; border:1px solid {RIM};",
                             oninput: move |event| setup.write().end = event.value() }
                     }
@@ -269,14 +284,25 @@ fn SetupPage(
                         style: "flex:1; padding:4px 8px; background:{GROUND}; color:{INK}; border:1px solid {RIM}; border-radius:6px;",
                         oninput: move |event| setup.write().pattern = event.value(),
                     }
-                    span { style: "color:{FAINT};", "in" }
-                    input {
-                        "data-render-folder": "",
-                        value: "{now.folder}",
-                        style: "width:140px; padding:4px 8px; background:{GROUND}; color:{INK}; border:1px solid {RIM}; border-radius:6px;",
-                        oninput: move |event| setup.write().folder = event.value(),
-                    }
                 }
+            }
+            div { style: "display:flex; align-items:center; gap:8px;",
+                span { style: "width:96px; color:{FAINT};", "Folder" }
+                input {
+                    "data-render-folder": "{now.folder}",
+                    value: "{now.folder}",
+                    title: "In the song's folder, or a whole path",
+                    style: "flex:1; min-width:0; padding:4px 8px; background:{GROUND}; color:{INK}; border:1px solid {RIM}; border-radius:6px;",
+                    oninput: move |event| setup.write().folder = event.value(),
+                }
+                if browses {
+                    {button("Choose…", "folder", false, move |_| {
+                        let from = setup.peek().folder.clone();
+                        on.call(Ask::ChooseFolder { from, chosen });
+                    })}
+                }
+            }
+            if !bouncing {
                 div { style: "color:{FAINT};", "{render::format_line(request.format)} · $project, $track, $tracknumber, $region name the files" }
             }
         }
@@ -336,7 +362,8 @@ pub fn solo_line(soloed: &[String]) -> String {
     }
 }
 
-/// A past render in a line: its first file, how many more, its loudness.
+/// A past render in a line: its first file, how many more, its loudness,
+/// and its folder where that isn't in the song's.
 #[must_use]
 pub fn past_line(report: &RenderReport) -> String {
     let first = report.files.first().map(render_page::row);
@@ -348,7 +375,13 @@ pub fn past_line(report: &RenderReport) -> String {
     let loudness = first
         .filter(|row| row.integrated != "–")
         .map_or_else(String::new, |row| format!(" · {} LUFS-I, peak {}", row.integrated, row.peak));
-    format!("{name}{more}{loudness} · {}", report.format)
+    let place = report
+        .files
+        .first()
+        .filter(|file| render::is_whole(&file.path))
+        .and_then(|file| file.path.rsplit_once(['/', '\\']))
+        .map_or_else(String::new, |(folder, _)| format!(" · in {folder}"));
+    format!("{name}{more}{loudness} · {}{place}", report.format)
 }
 
 /// A button, `main` the one lit.
@@ -383,6 +416,12 @@ fn checkbox(label: &str, mark: &str, on: bool, onclick: impl FnMut(MouseEvent) +
     }
 }
 
+/// Seconds as `m:ss`.
+fn minutes(seconds: f64) -> String {
+    let seconds = seconds.round() as u64;
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
 /// The render as it goes, and after.
 #[component]
 fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_when_done: bool, on: EventHandler<Ask>) -> Element {
@@ -397,6 +436,15 @@ fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_whe
     let progress = (report.progress.clamp(0.0, 1.0) * 100.0) as f32;
     let status = report.status();
     let done = matches!(report.phase, Phase::Finished);
+    // Of the whole song at the master: a stem is silent where it doesn't play.
+    let whole = matches!(
+        (&report.request.request.source, report.request.request.range),
+        (render::Source::Master, render::Range::WholeSong)
+    );
+    let late_end = file
+        .as_ref()
+        .filter(|_| done && whole)
+        .and_then(|file| silent_end(file).map(|silent| (minutes(file.length_s - silent), minutes(silent))));
     rsx! {
         div { style: "text-align:center; color:{FAINT};", "data-render-format": "", "{report.format}" }
         div { style: "display:flex; flex-direction:column; gap:6px;",
@@ -409,6 +457,11 @@ fn Status(report: RenderReport, selected: usize, close_when_done: bool, back_whe
         MasterMeter { meter: report.meter.clone() }
         if let Some(selected)=file.as_ref(){
             for loss in &selected.losses {div {style:"color:#ffc181;","{loss}"}}
+        }
+        if let Some((from, silent)) = late_end {
+            div { "data-render-silent-end": "{silent}", style: "color:#ffc181;",
+                "Nothing sounds after {from}: {silent} of silence at the end. A marker named {render::END_MARKER} says where the song ends."
+            }
         }
         if !running && report.files.len() > 1 {
             {

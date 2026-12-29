@@ -1,6 +1,7 @@
 //! Render the running order once. The monitor and file writer use the
 //! same frames, down to the gap following each entry.
 use crate::{files, measure};
+use jobs::{JobId, Jobs as _, JobsRef};
 use render::{AlbumMeasurement, AlbumReport, Hears, Mixdown, Span};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{
@@ -467,12 +468,45 @@ struct Cursor {
     entries: Vec<(Option<u64>, usize)>,
 }
 
+/// Why an album isn't prepared when somebody stopped it.
+const STOPPED: &str = "Stopped before it was ready";
+
 #[derive(Clone)]
 pub struct Album {
     state: Arc<Mutex<State>>,
     requests: Arc<Mutex<rtrb::Producer<Option<Cue>>>>,
     retired: Arc<Mutex<rtrb::Consumer<Cue>>>,
     rate: u32,
+    jobs: Option<JobsRef>,
+}
+
+/// An album being prepared, told as one job, each song a hundredth at a
+/// time. Dropped, it's off the board, however the preparing ended.
+struct Told {
+    jobs: JobsRef,
+    id: JobId,
+}
+
+impl Told {
+    fn stopped(&self) -> bool {
+        self.jobs.is_cancelled(self.id)
+    }
+
+    fn progress(&self, songs: &[(u64, u8)]) {
+        let done = songs.iter().map(|(_, percent)| u64::from(*percent)).sum();
+        // One that is no longer on the board is stopping.
+        let _ = self.jobs.progress(self.id, done, 100 * songs.len() as u64);
+    }
+
+    fn finish(&self) {
+        self.jobs.finish(self.id);
+    }
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        self.finish();
+    }
 }
 
 pub fn album(rate: u32) -> (Album, Monitor) {
@@ -484,6 +518,7 @@ pub fn album(rate: u32) -> (Album, Monitor) {
             requests: Arc::new(Mutex::new(send)),
             retired: Arc::new(Mutex::new(receive)),
             rate,
+            jobs: None,
         },
         Monitor {
             requests,
@@ -521,48 +556,62 @@ impl State {
     }
 }
 
-// The offline engines dominate working memory. Recheck headroom before
-// starting each additional song. The ordered stereo copy is built only
-// after the last engine has been dropped.
+/// The most songs of an album that render at the same time.
+const SONGS_AT_ONCE: usize = 3;
+/// What one song's render needs beside the open song, MiB: its offline
+/// engine, its decoders and its finished stereo samples (1.8 GB measured for
+/// a song of four minutes with a full mix).
+const SONG_MIB: usize = 2048;
+
+/// The computer's memory, MiB.
+#[derive(Clone, Copy)]
+struct Memory {
+    /// All of it.
+    total: usize,
+    /// What programs can still have without the system swapping.
+    available: usize,
+}
+
+impl Memory {
+    /// From what Linux tells in `/proc/meminfo`.
+    fn of(meminfo: &str) -> Option<Memory> {
+        let mib = |name: &str| {
+            let line = meminfo.lines().find_map(|line| line.strip_prefix(name))?;
+            Some(line.split_whitespace().next()?.parse::<usize>().ok()? / 1024)
+        };
+        Some(Memory {
+            total: mib("MemTotal:")?,
+            available: mib("MemAvailable:")?,
+        })
+    }
+
+    /// What stays free for everything else: an eighth of the memory, from
+    /// 2 GB on a small computer to 8 GB on a large one.
+    fn reserve(self) -> usize {
+        (self.total / 8).clamp(2048, 8192)
+    }
+}
+
+/// How many songs render at the same time: what the cores carry (fewer when
+/// the computer is busy already), as long as the memory left over holds them.
+/// It isn't asked how much Session holds itself: with a big song open that is
+/// gigabytes, and the album rendered one song at a time beside 100 GB free.
+fn songs_at_once(cpus: usize, load: f32, memory: Option<Memory>) -> usize {
+    let cores = if load > cpus as f32 * 0.75 { cpus / 16 } else { cpus / 6 };
+    let room = memory.map_or(SONGS_AT_ONCE, |memory| memory.available.saturating_sub(memory.reserve()) / SONG_MIB);
+    cores.min(room).clamp(1, SONGS_AT_ONCE)
+}
+
+/// [`songs_at_once`] now: read again before each batch, when the engines of
+/// the one before are gone. The ordered stereo copy is built after the last.
 fn parallelism() -> usize {
     let cpus = std::thread::available_parallelism().map_or(1, usize::from);
     let load = std::fs::read_to_string("/proc/loadavg")
         .ok()
         .and_then(|s| s.split_whitespace().next()?.parse::<f32>().ok())
         .unwrap_or(0.);
-    let rss = std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find(|l| l.starts_with("VmRSS:"))?
-                .split_whitespace()
-                .nth(1)?
-                .parse::<usize>()
-                .ok()
-        })
-        .unwrap_or(0)
-        / 1024;
-    let available = std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find(|l| l.starts_with("MemAvailable:"))?
-                .split_whitespace()
-                .nth(1)?
-                .parse::<usize>()
-                .ok()
-        })
-        .unwrap_or(6 * 1024 * 1024)
-        / 1024;
-    let lanes = if load > cpus as f32 * 0.75 { cpus / 16 } else { cpus / 6 };
-    // Allow room for the offline graph, decoder and completed stereo
-    // samples for each worker, in addition to the resident cache.
-    const WORKER_MIB: usize = 1430;
-    lanes
-        .min(3)
-        .min(available / WORKER_MIB)
-        .min(5650usize.saturating_sub(rss) / WORKER_MIB)
-        .max(1)
+    let memory = std::fs::read_to_string("/proc/meminfo").ok().and_then(|text| Memory::of(&text));
+    songs_at_once(cpus, load, memory)
 }
 
 impl Album {
@@ -712,6 +761,14 @@ impl Album {
         Ok(())
     }
 
+    /// Preparing is then a job of `jobs`: seen from anywhere in the app,
+    /// and stopped there.
+    #[must_use]
+    pub fn with_jobs(mut self, jobs: JobsRef) -> Album {
+        self.jobs = Some(jobs);
+        self
+    }
+
     pub fn prepare(&self, setlist: String, sources: Vec<Source>, reference: Option<String>) -> Result<(), String> {
         self.prepare_remembering(setlist, sources, reference, None)
     }
@@ -753,10 +810,19 @@ impl Album {
         };
         let state = self.state.clone();
         let rate = self.rate;
+        let told = self.jobs.clone().map(|jobs| Told {
+            id: jobs.start("Preparing the album".into(), 100 * sources.len() as u64, true),
+            jobs,
+        });
         let worker = std::thread::Builder::new().name("album".into()).spawn(move || {
+            let told = told;
+            let stopped = || told.as_ref().is_some_and(Told::stopped);
             let render = || -> Result<_, String> {
                 let order = sources.iter().map(|s| (s.entry, (s.gap_ms, s.crossfade_ms))).collect::<Vec<_>>();
                 let worker = |source: Source| -> Result<(), String> {
+                    if stopped() {
+                        return Err(STOPPED.into());
+                    }
                     let title = source.title.clone();
                     let id = source.entry;
                     let song = Prepared::render(source, rate, &cache, |percent| {
@@ -764,12 +830,18 @@ impl Album {
                         if held.revision != revision {
                             return Err("set changed".into());
                         }
+                        if stopped() {
+                            return Err(STOPPED.into());
+                        }
                         if let Some(p) = held.report.progress.iter_mut().find(|p| p.0 == id) {
                             p.1 = percent;
                         }
+                        if let Some(told) = &told {
+                            told.progress(&held.report.progress);
+                        }
                         Ok(())
                     })
-                    .map_err(|e| format!("{title}: {e}"))?;
+                    .map_err(|e| if e == STOPPED { e } else { format!("{title}: {e}") })?;
                     let mut held = state.lock().unwrap();
                     if held.revision != revision {
                         return Err("set changed".into());
@@ -835,6 +907,10 @@ impl Album {
                 let looking = scope.spawn(move || (remember.as_ref().and_then(|lookup| lookup()), remember));
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(render))
                     .unwrap_or_else(|_| Err("album render stopped unexpectedly".into()));
+                // Ready now, however long the recordings are still read.
+                if let Some(told) = &told {
+                    told.finish();
+                }
                 let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
                 if state.revision != revision {
                     return;
@@ -993,6 +1069,49 @@ mod tests {
     }
 
     #[test]
+    fn preparing_an_album_is_a_job_that_can_be_stopped_from_anywhere() {
+        let board = Arc::new(jobs_fake::BoardJobs::new());
+        let (album, _monitor) = album(RATE);
+        let album = album.with_jobs(board.clone());
+        let ended = |album: &Album| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while album.read().preparing {
+                assert!(std::time::Instant::now() < until, "it is never done");
+                std::thread::park_timeout(std::time::Duration::from_millis(1));
+            }
+            while !board.list().is_empty() {
+                assert!(std::time::Instant::now() < until, "the job is left on the board");
+                std::thread::park_timeout(std::time::Duration::from_millis(1));
+            }
+            album.read()
+        };
+
+        // The first song waits to be read, so it's stopped while it's going on.
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        let mut first = source(1, 0.6);
+        let load = first.load;
+        first.load = Box::new(move || {
+            let _ = held.recv();
+            load()
+        });
+        album.prepare("set".into(), vec![first, source(2, 0.3)], None).unwrap();
+        let jobs = board.list();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(
+            (jobs[0].label.as_str(), jobs[0].total, jobs[0].cancellable),
+            ("Preparing the album", 200, true)
+        );
+        board.cancel(jobs[0].id).unwrap();
+        drop(go);
+        let report = ended(&album);
+        assert_eq!(report.error.as_deref(), Some(STOPPED), "and no song is blamed for it");
+
+        album.prepare("set".into(), vec![source(1, 0.6), source(2, 0.3)], None).unwrap();
+        let report = ended(&album);
+        assert_eq!((report.error, report.measured.len()), (None, 2), "it can be started again");
+    }
+
+    #[test]
     fn album_last_sound_follows_both_channels_at_24_bits() {
         let mut samples = vec![0.0; 48000 * 2];
         samples[21] = -0.00000007;
@@ -1041,6 +1160,32 @@ mod tests {
         third.append(track, RATE, &mut cache).unwrap();
         assert!(!third.tracks[0].stats.reused);
         assert!((third.tracks[0].stats.loudness.integrated_lufs - first.tracks[0].stats.loudness.integrated_lufs + 6.).abs() < 0.1);
+    }
+
+    #[test]
+    fn as_many_songs_render_at_once_as_the_computer_has_cores_and_memory_for() {
+        let gb = |total: usize, available: usize| {
+            Some(Memory {
+                total: total * 1024,
+                available: available * 1024,
+            })
+        };
+        // A big computer with a big song open: nothing says "one at a time".
+        assert_eq!(songs_at_once(32, 2., gb(186, 138)), 3);
+        assert_eq!(songs_at_once(32, 80., gb(186, 138)), 2, "busy already");
+        // Not much left: what fits beside the reserve, and one always.
+        assert_eq!(songs_at_once(32, 2., gb(186, 12)), 2);
+        assert_eq!(songs_at_once(32, 2., gb(186, 3)), 1);
+        // A laptop: its cores decide first, then its memory.
+        assert_eq!(songs_at_once(8, 1., gb(16, 12)), 1);
+        assert_eq!(songs_at_once(12, 1., gb(16, 10)), 2);
+        assert_eq!(songs_at_once(12, 1., gb(8, 4)), 1);
+        // Where the memory can't be read (a Mac), the cores alone.
+        assert_eq!(songs_at_once(12, 0., None), 2);
+
+        let read = Memory::of("MemTotal:       195948544 kB\nMemFree: 1 kB\nMemAvailable:   144703488 kB\n").expect("both lines");
+        assert_eq!((read.total, read.available), (191356, 141312));
+        assert!(Memory::of("MemTotal: 1 kB").is_none());
     }
 
     #[test]

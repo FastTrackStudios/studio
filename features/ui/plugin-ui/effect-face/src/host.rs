@@ -1,8 +1,10 @@
-//! What a face's header has of the window it is in: the track the effect is
-//! on, its preset, undo, the two settings compared. A document binds these
+//! What a face has of the window it is in. For its header: the track the
+//! effect is on, its preset, undo, the two settings compared. For all of it:
+//! whether less motion is wanted ([`LESS_MOTION`]). A document binds these
 //! addresses as it does a control's; the window fills and answers them, and
-//! where no window does ([`HERE`] is 0) the face leaves them out. They are
-//! no part of the effect: nothing here is a parameter, nothing is saved.
+//! where no window does ([`HERE`] is 0) the face leaves its header's out and
+//! moves as it is drawn. They are no part of the effect: nothing here is a
+//! parameter, nothing is saved.
 
 /// 1 where a window answers what is asked here.
 pub const HERE: &str = "host/here";
@@ -11,6 +13,10 @@ pub const TRACK: &str = "host/track";
 pub const PRESET: &str = "host/preset";
 /// Which of the two settings compared is heard: 0 is A, 1 is B.
 pub const ON_B: &str = "host/on_b";
+/// 1 where whoever looks at it has asked their system for less motion: what
+/// only decorates stands still then, what tells something goes on. A face
+/// that doesn't read it moves as before.
+pub const LESS_MOTION: &str = "host/less_motion";
 
 /// Something a header asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

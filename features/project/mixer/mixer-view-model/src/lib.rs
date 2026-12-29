@@ -63,6 +63,18 @@ pub mod sends;
 pub mod staging;
 pub mod transfer;
 
+/// The send a strip shows: where the last one made goes, and its level.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StripSend {
+    pub id: routing::SendId,
+    /// The track or the outputs it goes to, by name.
+    pub name: String,
+    pub gain: f64,
+    pub muted: bool,
+    /// How many more the track sends.
+    pub others: usize,
+}
+
 /// One channel strip as the mixer draws it: old `daw_proto::Track`'s
 /// fields that the strip reads, under their old names.
 #[derive(Debug, Clone, PartialEq)]
@@ -131,6 +143,8 @@ pub struct Strip {
     /// How deep it is: 0 at the top.
     pub depth: u32,
     pub send_count: u32,
+    /// The send its strip shows ([`sends::shown`]).
+    pub send: Option<StripSend>,
     pub receive_count: u32,
     /// Effects on its chain, and on its input chain.
     pub fx_count: u32,
@@ -195,6 +209,7 @@ impl Strip {
             is_folder: false,
             depth: 0,
             send_count: 0,
+            send: None,
             receive_count: 0,
             fx_count: 0,
             input_fx_count: 0,
@@ -295,6 +310,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 is_folder: tracks.iter().any(|other| other.parent == Some(track.id)),
                 depth: depths[index],
                 send_count: project.routing.sends_from(track.id).count() as u32,
+                send: sends::shown(project, track.id),
                 receive_count: project.routing.receives(track.id).count() as u32,
                 fx_count: block_count(project, effect_chains::Owner::Track(track.id)) as u32,
                 input_fx_count: input_chain as u32,
@@ -349,6 +365,7 @@ pub fn master(project: &ProjectState) -> Strip {
         is_folder: false,
         depth: 0,
         send_count: 0,
+        send: None,
         receive_count: 0,
         fx_count: block_count(project, effect_chains::Owner::Master) as u32,
         input_fx_count: 0,

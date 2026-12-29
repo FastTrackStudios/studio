@@ -57,9 +57,9 @@ fn render(grouped: bool) -> Vec<f32> {
         let from = graph.add(source).unwrap();
         graph.set_substitute(from).unwrap();
         let (eq, processor) = eq_engine::Eq::new(rate, frames);
-        eq.set(&ParameterId::name(&eq::band_id(eq::id::BAND_GAIN, i)), Normalized::new(0.8))
+        eq.set(&ParameterId::name(eq::band_id(eq::id::BAND_GAIN, i)), Normalized::new(0.8))
             .unwrap();
-        eq.set(&ParameterId::name(&eq::band_id(eq::id::BAND_ON, i)), Normalized::new(1.))
+        eq.set(&ParameterId::name(eq::band_id(eq::id::BAND_ON, i)), Normalized::new(1.))
             .unwrap();
         let filter = graph.add(Observed(processor, eq_calls.clone())).unwrap();
         let (comp, processor) = comp_engine::Comp::new(rate, frames);

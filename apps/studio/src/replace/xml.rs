@@ -40,16 +40,27 @@ fn read(root: Node<'_, '_>, new: &mut Block) -> Option<&'static str> {
             // The high shelf damps recirculating sound. Post EQ alone
             // also darkens the first reflections. On the measured hall
             // and plate, split the shelf and compensate the wet path.
-            let (level, post, decay, cutoff) = match mode {
-                8 => (-7.5 - 0.21 * shelf, 0., shelf / 2., (1.4 * cut).min(20000.)),
+            let low = 10. + 1490. * v("LowCut")?;
+            let (level, post, decay, cutoff, low) = match mode {
+                8 => (-7.5 - 0.21 * shelf, 0., shelf / 2., (1.4 * cut).min(20000.), low),
                 12 => {
                     // On sparse plates the tail filter alone accounts for
                     // the measured treble loss. Fade in the post shelf as
                     // reflections become dense and offset its level change.
                     let dense = ((diffusion - 0.7) / 0.3).clamp(0., 1.);
-                    (-11.2 - 0.135 * shelf - 1.15 * dense, 0.4 * dense * shelf, shelf / 2., cut)
+                    // Our low cut takes more bass off a plate at the same
+                    // corner: 5 dB at 125 Hz with the corner at 490 Hz.
+                    // The lower corner also gets 1.1 dB less make-up gain, so
+                    // with the return the mids and highs drop by 2.6 dB.
+                    (
+                        -12.7 - 0.135 * shelf - 1.15 * dense,
+                        0.4 * dense * shelf,
+                        shelf / 2.,
+                        cut,
+                        0.7 * low,
+                    )
                 }
-                _ => (0., shelf, 0., cut),
+                _ => (0., shelf, 0., cut, low),
             };
             let mut params = vec![
                 ("profile", profile),
@@ -62,7 +73,7 @@ fn read(root: Node<'_, '_>, new: &mut Block) -> Option<&'static str> {
                 ("diffusion", diffusion),
                 ("modulation", v("ModDepth")?),
                 ("pshape_1", 3.),
-                ("pfreq_1", (10. + 1490. * v("LowCut")?).max(20.)),
+                ("pfreq_1", low.max(20.)),
                 ("pshape_2", 4.),
                 ("pfreq_2", cutoff),
                 ("pshape_3", 2.),
@@ -155,8 +166,8 @@ mod tests {
     fn damping_reaches_the_tail_and_leaves_the_direct_signal_alone() {
         for (mode, diffusion, post, rate, gain) in [
             (0.333333, 1., 0., -12., -2.46),
-            (0.5, 1., -9.6, -12., -9.11),
-            (0.5, 0.7, 0., -12., -7.96),
+            (0.5, 1., -9.6, -12., -10.61),
+            (0.5, 0.7, 0., -12., -9.46),
             (0.541667, 1., -24., 0., 0.),
         ] {
             let mut block = Block::signal("1", "reverb");
@@ -171,6 +182,23 @@ mod tests {
             assert_eq!(p.get("drate_2").copied().unwrap_or_default(), rate);
             assert!((p["wet_gain"] - gain).abs() < 0.001);
             assert!(p["pfreq_2"] <= 20000.);
+        }
+    }
+
+    #[test]
+    fn a_plates_low_cut_comes_over_lower_and_the_others_as_it_is() {
+        for (mode, corner) in [(0.5, 340.76), (0.333333, 486.8), (0.541667, 486.8)] {
+            let mut block = Block::signal("1", "reverb");
+            let xml = format!(
+                r#"<ValhallaVintageVerb ReverbMode="{mode}" Mix="1" Size=".4" PreDelay="0" Decay=".5" BassMult=".5" BassXover=".5" EarlyDiffusion="1" LateDiffusion="1" ModDepth=".5" LowCut=".32" HighCut="1" HighFreq=".5" HighShelf="1"/>"#
+            );
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            read(doc.root_element(), &mut block).unwrap();
+            assert!(
+                (block.params["pfreq_1"] - corner).abs() < 0.01,
+                "{mode}: {}",
+                block.params["pfreq_1"]
+            );
         }
     }
 

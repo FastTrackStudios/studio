@@ -602,6 +602,7 @@ mod hit {
             (Control::Routing, Press::Open(Menu::Routing)),
             (Control::Fx, Press::Open(Menu::Fx)),
             (Control::Sends, Press::Open(Menu::Sends)),
+            (Control::SendLevel, Press::Open(Menu::Sends)),
             (Control::Input, Press::Open(Menu::Input)),
             (Control::Output, Press::Open(Menu::Output)),
             (Control::PanMode, Press::Open(Menu::PanMode)),

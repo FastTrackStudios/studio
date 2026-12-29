@@ -1,4 +1,4 @@
-# Every action, version 1.24
+# Every action, version 1.25
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -135,6 +135,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_media_bay` | The Project Media Bay: every media file the session uses (REAPER's Project Bay, media tab). | changes |  | 1.0 |
 | `toggle_fx_bay` | The FX Bay: every effect in the project (REAPER's Project Bay, FX tab). | changes |  | 1.0 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
+| `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
 | `toggle_no_hit_markers` | The drum markers with no hit under them, listed: each put on its hit, taken out or kept. | changes |  | 1.0 |
 | `toggle_routing_matrix` | The routing matrix: every track against where its sound goes (REAPER's). | changes |  | 1.0 |
@@ -1726,6 +1727,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `prune_checkpoints` | Let go of older automatic checkpoints ([`prune_plan`]): keeping the newest `keep`, or none older than `older_than_days`; at least one of the two. | destroys | `dry_run`?, `keep`?, `older_than_days`? | 1.0 |
 | `check_saved_session` | Reopen a saved file as a second song and set it beside the one open (old `SESSION_CHECK_SAVED`). | reads | `path` | 1.0 |
 | `import_old_session` | Open a song old Studio saved (`from`: its song folder, a file in it, or its Styx folder) as a new session at `to`, built from it as one step and saved there. | changes | `from`, `to` | 1.0 |
+| `open_as_its_own_song` | Leave the song open and open the `.session` at `path` as a song of its own, whichever folder it's in: a copy of it in a new folder beside that one, its media named where it is, never copied. | changes | `path` | 1.0 |
 | `choose_light_show` | Play the light show `name` (its file `Ignition/<name>.ignition` in the song's folder) in place of the one the song plays, as one undo step, and save the song naming it. | changes | `name`? | 1.0 |
 
 ## project_file_read

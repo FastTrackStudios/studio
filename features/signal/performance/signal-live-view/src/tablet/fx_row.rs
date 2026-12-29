@@ -4,6 +4,8 @@
 //! plain cards in the tablet's tokens, or the block's own frame face.
 //! Where a face is drawn is [`face_box`].
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use parameters::Parameter;
 
@@ -141,6 +143,7 @@ pub fn FxRow(
     let _ = (rig.song.read(), rig.scope.read());
     let blocks: Vec<signal::Block> = rig::blocks(&profile).iter().map(|block| rig.shown(block)).collect();
     let wanted = rig.selected.read().clone();
+    let missing = super::use_missing(&rig);
     // Nothing picked: the drive board's first pedal (the Kilt), else the
     // amp, else the first block — the preset bar's block too.
     let Some(block) = wanted
@@ -154,6 +157,7 @@ pub fn FxRow(
         };
     };
     let on = !block.bypass;
+    let missing = missing.read().iter().find(|each| each.block == block.id).cloned();
     let name = rig::block_name(&block);
     let kind = rig::block_kind(&block);
     let parameters = rig.live.rig.parameters_of(&block).unwrap_or_default();
@@ -176,10 +180,10 @@ pub fn FxRow(
         FX_SIDE_W
     };
     let row_h = fx_h(main_width, window_h);
-    // A song on: its scope picker and marks share the side, so the ON
-    // button and the gaps give them room.
+    // A song on: its scope picker and marks share the side, or a missing
+    // file's name and button do, so the ON button and the gaps give them room.
     let song_on = rig.song.read().is_some();
-    let (gap, on_h) = if song_on { (8, 44) } else { (10, 64) };
+    let (gap, on_h) = if song_on || missing.is_some() { (8, 44) } else { (10, 64) };
     let on_button = format!(
         "display: flex; align-items: center; justify-content: center; border: none; border-radius: {R_MD}; background: {}; color: {}; font-weight: 800; letter-spacing: 0.06em; font-family: {FONT}; cursor: pointer;",
         pick(on, LIVE, FILL_ON),
@@ -193,6 +197,9 @@ pub fn FxRow(
                 div { style: "height: {FX_HEADER_H}px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; border-bottom: 1px solid {RULE}; box-sizing: border-box;",
                     span { style: "flex-shrink: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
                     span { style: "flex: 1; min-width: 0; font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
+                    if let Some(missing) = missing.clone() {
+                        FileMissing { missing, compact: true }
+                    }
                     super::song_scope::ScopePicker { compact: true }
                     if let Some(done) = on_done.filter(|_| phone_full(main_width, window_h)) {
                         button { "data-fx-done": "", title: "Back to the rig",
@@ -212,7 +219,10 @@ pub fn FxRow(
             } else {
                 div { style: "width: {side}px; flex-shrink: 0; display: flex; flex-direction: column; gap: {gap}px; padding: 16px; border-right: 1px solid {RULE}; box-sizing: border-box;",
                     span { style: "font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
-                    span { style: "font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
+                    span { style: "flex-shrink: 0; font-size: 22px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
+                    if let Some(missing) = missing {
+                        FileMissing { missing, compact: song_on }
+                    }
                     super::song_scope::ScopePicker {}
                     super::song_scope::OverrideMarks { block: block.id.clone(), names: names.clone() }
                     span { style: "flex: 1;" }
@@ -233,6 +243,46 @@ pub fn FxRow(
                 div { style: "flex: 1; display: flex; align-items: center; justify-content: center; color: {INK_3}; font-size: 15px;", "No controls for this block." }
             } else {
                 Cards { block: block.id.clone(), parameters: parameters.iter().map(|p| (p.clone(), block.params.get(&signal::parameter_key(&p.id)).copied().unwrap_or(p.default))).collect::<Vec<_>>() }
+            }
+        }
+    }
+}
+
+/// The file the block plays without, and, where the computer can be asked
+/// for one of its kind, the button that puts another in its place.
+#[component]
+fn FileMissing(missing: rig::Missing, compact: bool) -> Element {
+    let rig = use_context::<Rig>();
+    let kind = ["nam", "wav"]
+        .into_iter()
+        .find(|kind| missing.file.to_ascii_lowercase().ends_with(&format!(".{kind}")));
+    let ask = try_use_context::<super::AskFile>().zip(kind);
+    let path = missing.path.clone();
+    let choose = move |(super::AskFile(ask), kind): (super::AskFile, &'static str)| {
+        let (rig, missing) = (rig.clone(), path.clone());
+        ask.call(super::FileAsked {
+            missing: path.clone(),
+            kind,
+            chosen: Rc::new(move |file| match file {
+                Ok(file) => rig.stand_in(&missing, &file),
+                Err(why) => rig.say(format!("Not changed: {why}")),
+            }),
+        });
+    };
+    rsx! {
+        if !compact {
+            div { "data-fx-missing": "{missing.file}", title: "{missing.file}", style: "flex-shrink: 0; display: flex; flex-direction: column; min-width: 0; font-size: 13px; line-height: 17px; color: {WARN};",
+                span { style: "font-weight: 700;", "File missing" }
+                span { style: "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{missing.file}" }
+            }
+        }
+        if let Some(ask) = ask {
+            button {
+                "data-fx-choose-file": "",
+                title: "{missing.file}",
+                style: "flex-shrink: 0; height: {pick(compact, 34, 40)}px; padding: 0 12px; border: 1px solid {WARN}; border-radius: {R_MD}; background: transparent; color: {WARN}; font-size: 14px; font-weight: 700; font-family: {FONT}; white-space: nowrap; cursor: pointer;",
+                onclick: move |_| choose(ask),
+                "Choose file…"
             }
         }
     }

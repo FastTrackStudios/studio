@@ -17,13 +17,15 @@ const CLOSE: f64 = 0.010;
 /// How long a jump takes where two rides are made one, seconds.
 const JUMP: f64 = 1e-6;
 
+type ItemTarget = fn(ItemId) -> Target;
+
 /// The rides on one item, each as it plays.
 #[derive(Default)]
 struct Rides {
     volume: Option<Ride>,
     /// Each take's own volume, by its lane.
     takes: BTreeMap<LaneId, Ride>,
-    others: Vec<(fn(ItemId) -> Target, Ride)>,
+    others: Vec<(ItemTarget, Ride)>,
 }
 
 /// An envelope as it plays: its points in seconds from the item's start,

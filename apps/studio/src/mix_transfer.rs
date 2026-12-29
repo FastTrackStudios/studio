@@ -164,6 +164,7 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
     rsx! {
         div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
             onkeydown:move |e|{e.stop_propagation();if e.key().to_string()=="Escape"{if choosing.peek().is_some(){choosing.set(None);}else{open.set(false);}}},
+            components::OnTop {on_close:move |()|if choosing.peek().is_some(){choosing.set(None);}else{open.set(false);}}
             div {class:"mix-transfer",style:"background:#181a20;border:1px solid #414651;border-radius:10px;padding:18px;width:840px;max-width:92%;max-height:90%;overflow:auto;display:flex;flex-direction:column;gap:10px;",
                 style {" .mix-transfer button,.mix-transfer input {{background:#282c34;color:#e2e6ec;border:1px solid #454c59;border-radius:4px;padding:6px 10px;}} .mix-transfer button:hover {{background:#394864;}} "}
                 div {style:"display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:16px;",
@@ -215,14 +216,14 @@ pub(crate) fn Dialog(mut open: Signal<bool>) -> Element {
                     }
                     div {style:"display:flex;gap:5px;flex-wrap:wrap;",
                         if !performances(){
-                            button {style:if options.read().folders{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|o.folders=!o.folders),"Folders / buses"}
-                            button {style:if options.read().colours{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|o.colours=!o.colours),"Colours"}
+                            button {style:if options.read().folders{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|o.folders = !o.folders),"Folders / buses"}
+                            button {style:if options.read().colours{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|o.colours = !o.colours),"Colours"}
                             for (mode,name) in ["As saved","Session effects","Original plug-ins"].into_iter().enumerate(){
                                 button {style:if mode==if options.read().native{1}else if options.read().originals{2}else{0}{"background:#255db7;"}else{""},onclick:move |_|options.with_mut(|o|{o.native=mode==1;o.originals=mode==2;}),"{name}"}
                             }
                         }
                         if !performances(){for (i,name) in PARTS.iter().enumerate(){
-                            button {key:"{i}",style:if parts()[i]{"background:#255db7;"}else{""},onclick:move |_|parts.with_mut(|p|p[i]=!p[i]),"{name}"}
+                            button {key:"{i}",style:if parts()[i]{"background:#255db7;"}else{""},onclick:move |_|parts.with_mut(|p|p[i] = !p[i]),"{name}"}
                         }}
                     }
                     span {style:"color:#b7bfca;",if performances(){"Replace items, lanes, takes, fades and rides on matched tracks. Media stays in the source folder. Muted copies go in a new folder."}else{"{SCOPE}"}}
@@ -364,6 +365,17 @@ impl Surface for Tools {
     }
 }
 
+pub(crate) fn mapped_mix(source: &ProjectState, target: &ProjectState, map: &Mapping, options: Value) -> Result<transfer::Plan, String> {
+    let mut parts = [false; 7];
+    for name in options["parts"].as_array().ok_or("Select mix parts")? {
+        let i = PARTS.iter().position(|p| name == p).ok_or("Unknown mix part")?;
+        parts[i] = true;
+    }
+    let opts: mix::Options = serde_json::from_value(options).map_err(|e| e.to_string())?;
+    let selected = opts.groups.as_ref().map(|g| mix::selected(source, map, g));
+    mix::plan(source, target, selected.as_ref().unwrap_or(map), &parts, &opts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,15 +400,4 @@ mod tests {
         assert!(!name.starts_with(&result_key(&before).unwrap()));
         assert!(!name.starts_with(&result_key(&copied.apply(&gain(0.4)).unwrap()).unwrap()));
     }
-}
-
-pub(crate) fn mapped_mix(source: &ProjectState, target: &ProjectState, map: &Mapping, options: Value) -> Result<transfer::Plan, String> {
-    let mut parts = [false; 7];
-    for name in options["parts"].as_array().ok_or("Select mix parts")? {
-        let i = PARTS.iter().position(|p| name == p).ok_or("Unknown mix part")?;
-        parts[i] = true;
-    }
-    let opts: mix::Options = serde_json::from_value(options).map_err(|e| e.to_string())?;
-    let selected = opts.groups.as_ref().map(|g| mix::selected(source, map, g));
-    mix::plan(source, target, selected.as_ref().unwrap_or(map), &parts, &opts)
 }

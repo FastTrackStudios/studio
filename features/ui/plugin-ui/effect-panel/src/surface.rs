@@ -26,6 +26,9 @@ use crate::view::{Change, changes};
 /// Later than any edit is held back.
 const CLOSING_MS: f64 = 1000.0;
 
+/// Where a file's name goes, while none is chosen.
+const NO_FILE: &str = "Choose a file";
+
 /// How far apart paintings are that only the music asks for: 60 a second,
 /// with a frame of a fast screen to spare.
 const READINGS_MS: f64 = 15.0;
@@ -254,7 +257,8 @@ impl PanelSurface {
         out.extend(changes(edits.map(|(id, value)| (id.to_owned(), value)).collect()));
     }
 
-    /// The block's files now: each picker shows its file's name (or "None").
+    /// The block's files now: each picker shows its file's name, or
+    /// [asks for one](NO_FILE).
     pub fn show_files(&mut self, files: &effect_face::Files) {
         let texts: Vec<frame::surface::proto::TextValue> = self
             .package
@@ -266,7 +270,7 @@ impl PanelSurface {
                     .package
                     .face
                     .file(key, files)
-                    .map_or_else(|| "None".to_string(), |p| crate::view::file_name(&p)),
+                    .map_or_else(|| NO_FILE.to_string(), |p| crate::view::file_name(&p)),
             })
             .collect();
         self.embed.runtime_mut().apply_texts(texts);
@@ -291,6 +295,19 @@ impl PanelSurface {
         let bar = bar.cloned().unwrap_or_default();
         let texts = vec![text(host::TRACK, &bar.track), text(host::PRESET, &bar.preset)];
         self.embed.runtime_mut().apply_texts(texts);
+        self.stale = true;
+    }
+
+    /// Whether `less` motion is wanted: then what only decorates stands
+    /// still ([`host::LESS_MOTION`]). Where nobody says, it moves.
+    pub fn show_less_motion(&mut self, less: bool) {
+        self.embed.apply_values([ParamValue {
+            addr: ParamAddr::new(host::LESS_MOTION),
+            value: if less { 1.0 } else { 0.0 },
+        }]);
+        if let Some((tail, _)) = &mut self.tail {
+            tail.runs_off = !less;
+        }
         self.stale = true;
     }
 

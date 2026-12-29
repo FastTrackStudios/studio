@@ -180,6 +180,41 @@ pub fn use_tempo(bpm: impl Fn() -> Option<f64> + 'static) {
     });
 }
 
+/// Whether whoever looks at the window has asked their system for less
+/// motion ([`effect_face::host::LESS_MOTION`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LessMotion(pub bool);
+
+/// How often a window looks whether less motion is wanted.
+const MOTION_LOOKED_AT: Duration = Duration::from_millis(500);
+
+/// Tell every panel below whether less motion is wanted, `less()`: the
+/// system's answer, which it can't tell a page of, so it's looked at now
+/// and then and an open panel follows the setting. A window drawn headless
+/// isn't told, and moves whatever this machine is set to.
+pub fn use_less_motion(less: impl Fn() -> bool + Clone + 'static) {
+    let mut shared = use_context_provider(|| Signal::new(LessMotion(less())));
+    use_future(move || {
+        let less = less.clone();
+        async move {
+            loop {
+                let now = LessMotion(less());
+                if *shared.peek() != now {
+                    shared.set(now);
+                }
+                futures_timer::Delay::new(MOTION_LOOKED_AT).await;
+            }
+        }
+    });
+}
+
+/// Whether less motion is wanted in this window ([`use_less_motion`]): what
+/// reads it is drawn again when that changes.
+#[must_use]
+pub fn less_motion() -> bool {
+    try_consume_context::<Signal<LessMotion>>().is_some_and(|less| less.read().0)
+}
+
 /// The look every effect below opens with ([`Looks`]), kept current by its
 /// host: open panels change as it does. Without one, the factory's.
 #[derive(Clone, Copy)]
@@ -327,6 +362,8 @@ struct Played {
     /// Held while text on the face is typed into: the window's own keys
     /// stand aside.
     typing: Option<keyboard_focus::Claim>,
+    /// The window's it's in: its hand is heard outside the runtime.
+    keyboard: keyboard_focus::Keyboard,
     /// What was done, until the drawing hands it on.
     heard: Heard,
     /// Has the drawing hand on what was done, and the window draw it.
@@ -342,6 +379,7 @@ impl Played {
             started: Instant::now(),
             pressed: (0.0, 0.0),
             typing: None,
+            keyboard: keyboard_focus::Keyboard::here(),
             heard: Heard::default(),
             update,
         }
@@ -357,7 +395,7 @@ impl Played {
         let t = self.t();
         let done = act(&mut self.hand, &mut self.panel, t);
         if self.panel.is_edited() {
-            self.typing.get_or_insert_with(keyboard_focus::claim);
+            self.typing.get_or_insert_with(|| self.keyboard.claim());
         } else {
             self.typing = None;
         }
@@ -699,6 +737,7 @@ pub fn EffectPanel(
         let (_, spec) = package.face.files().find(|(k, _)| *k == key)?;
         Some((key, spec.label.clone(), spec.accepts.clone()))
     });
+    let picks = picker.is_some();
     let sources = try_use_context::<FileSources>();
     let (face_width, face_height) = package.face.size();
     // The native canvas takes the wheel for its knobs. Give each
@@ -746,8 +785,18 @@ pub fn EffectPanel(
                         playing.act(|hand, panel, _| hand.modifier(panel, modifier, true));
                         return;
                     }
-                    // Typing in the header's field or the file picker's, its
-                    // keys are its own.
+                    // Over the list of files, the keys are its field's, and
+                    // Escape puts the list away (not the window).
+                    if picks {
+                        if face_key(&e.key()) == Some(FaceKey::Escape) {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            picking.set(None);
+                            take_keyboard(root);
+                        }
+                        return;
+                    }
+                    // Typing in the header's field, its keys are its own.
                     let typing = entry.peek().clone();
                     // Escape leaves the value as it was, and the keys are
                     // the panel's again.
@@ -759,7 +808,7 @@ pub fn EffectPanel(
                         return;
                     }
                     let to_face = || {
-                        if typing.is_some() || picking.peek().is_some() {
+                        if typing.is_some() {
                             return false;
                         }
                         let Some(heard) = playing.key_down(&e) else { return false };
@@ -899,9 +948,13 @@ pub fn EffectPanel(
                                 on_change.call(vec![change]);
                             }
                             picking.set(None);
+                            take_keyboard(root);
                         }
                     },
-                    on_close: move |_| picking.set(None),
+                    on_close: move |_| {
+                        picking.set(None);
+                        take_keyboard(root);
+                    },
                 }
             }
         }
@@ -917,11 +970,11 @@ fn accent() -> &'static str {
     try_consume_context::<Accent>().map_or("#38bdf8", |accent| accent.0)
 }
 
-/// The panel's own element takes the keyboard back from a value typed.
-fn take_keyboard(root: Signal<Option<Rc<MountedData>>>) {
-    if let Some(root) = root.peek().clone() {
+/// `element` takes the keyboard: the panel's own, back from what was typed.
+fn take_keyboard(element: Signal<Option<Rc<MountedData>>>) {
+    if let Some(element) = element.peek().clone() {
         spawn(async move {
-            let _ = root.set_focus(true).await;
+            let _ = element.set_focus(true).await;
         });
     }
 }
@@ -955,7 +1008,8 @@ pub struct FileSources(pub Arc<Offering>);
 pub type Offering = dyn Fn(&[String]) -> Vec<crate::files::Offered> + Send + Sync;
 
 /// The picker over the panel: the files on offer, narrowed by what's typed,
-/// the chosen one lit.
+/// the chosen one lit. It holds the keyboard while it's open, ready to be
+/// typed in.
 #[component]
 fn FilePicker(
     label: String,
@@ -965,6 +1019,8 @@ fn FilePicker(
     on_pick: EventHandler<String>,
     on_close: EventHandler<()>,
 ) -> Element {
+    let _typing = use_hook(|| Rc::new(keyboard_focus::claim()));
+    let mut field: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     let typed = narrow.read().to_lowercase();
     let shown: Vec<crate::files::Offered> = offered
         .iter()
@@ -975,10 +1031,17 @@ fn FilePicker(
     let accent = accent();
     rsx! {
         div { "data-file-picker": "{label}",
+            // A click in the list leaves the typing on.
+            onpointerup: move |_| take_keyboard(field),
             style: "position:absolute; left:0; top:0; right:0; bottom:0; z-index:20; display:flex; flex-direction:column; background:#121419f2; font-family:Fira Sans, DejaVu Sans, sans-serif; color:#d9dde5;",
             div { style: "display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid #2c313b;",
                 span { style: "font-size:12px; color:{accent};", "Choose the {label}" }
-                input { "data-file-narrow": "", style: "flex:1; background:#14171c; color:#d9dde5; border:1px solid #2c313b; border-radius:4px; padding:3px 8px; font-size:12px;",
+                input { "data-file-narrow": "",
+                    onmounted: move |e| {
+                        field.set(Some(e.data()));
+                        take_keyboard(field);
+                    },
+                    style: "flex:1; background:#14171c; color:#d9dde5; border:1px solid #2c313b; border-radius:4px; padding:3px 8px; font-size:12px;",
                     placeholder: "Type to narrow", value: "{narrow}", oninput: move |e| narrow.set(e.value()) }
                 span { style: "font-size:11px; color:#8b93a3;", "{count} files" }
                 button { "data-file-close": "", style: "padding:2px 10px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#d9dde5;", onclick: move |_| on_close.call(()), "Cancel" }
@@ -1082,6 +1145,12 @@ fn Drawn(
             host.drawn.set(has_header);
         }
     });
+    let less = less_motion();
+    let mut less_shown = use_signal(|| false);
+    if *less_shown.peek() != less {
+        played.borrow_mut().panel.show_less_motion(less);
+        less_shown.set(less);
+    }
     let mut shown: Signal<Option<Held>> = use_signal(|| None);
     if shown.peek().as_ref() != Some(&held) {
         played.borrow_mut().panel.show(&held);
@@ -1201,14 +1270,16 @@ fn is_other_finger(id: BlitzPointerId) -> bool {
     matches!(id, BlitzPointerId::Finger(n) if n > 0)
 }
 
-/// How many notches up a wheel turned. Shift turns a wheel sideways on some
-/// systems; the turn is the same one.
+/// How many notches up a wheel turned. This is the window's own turn, above
+/// nought going up; only what a web handler hears (`onwheel`) is turned
+/// round. Shift turns a wheel sideways on some systems; the turn is the
+/// same one.
 fn notches(delta: &BlitzWheelDelta, mods: Modifiers) -> f64 {
     let (dx, dy) = match delta {
         BlitzWheelDelta::Lines(dx, dy) => (*dx, *dy),
         BlitzWheelDelta::Pixels(dx, dy) => (dx / 40.0, dy / 40.0),
     };
-    if mods.fine && dy == 0.0 { -dx } else { -dy }
+    if mods.fine && dy == 0.0 { dx } else { dy }
 }
 
 impl Widget for Painted {
@@ -1404,5 +1475,27 @@ pub fn ViewLabel(effect: String, held: Held, face: Option<String>) -> Element {
                 span { title: "{label.pro_settings} Pro settings kept", style: "width:6px; height:6px; border-radius:3px; background:#f7b955;" }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NONE: Modifiers = Modifiers {
+        fine: false,
+        alt: false,
+        option: false,
+    };
+    const SHIFT: Modifiers = Modifiers { fine: true, ..NONE };
+
+    /// The window's own turn, as a mouse sends it: up is above nought.
+    #[test]
+    fn a_wheel_turned_up_is_notches_up() {
+        assert_eq!(notches(&BlitzWheelDelta::Lines(0.0, 1.0), NONE), 1.0);
+        assert_eq!(notches(&BlitzWheelDelta::Lines(0.0, -3.0), NONE), -3.0);
+        assert_eq!(notches(&BlitzWheelDelta::Pixels(0.0, 80.0), NONE), 2.0);
+        assert_eq!(notches(&BlitzWheelDelta::Lines(0.0, 1.0), SHIFT), 1.0);
+        assert_eq!(notches(&BlitzWheelDelta::Lines(1.0, 0.0), SHIFT), 1.0, "turned sideways by Shift");
     }
 }

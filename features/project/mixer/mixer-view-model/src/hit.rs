@@ -23,6 +23,8 @@ pub enum Control {
     Phase,
     Fx,
     Sends,
+    /// The level of the send its strip shows ([`crate::StripSend`]).
+    SendLevel,
     Routing,
     Input,
     Output,
@@ -45,6 +47,7 @@ impl Control {
         Control::Phase,
         Control::Fx,
         Control::Sends,
+        Control::SendLevel,
         Control::Routing,
         Control::Output,
         Control::PanMode,
@@ -83,6 +86,7 @@ impl Control {
             Control::Phase => "phase",
             Control::Fx => "fx",
             Control::Sends => "sends",
+            Control::SendLevel => "send-level",
             Control::Routing => "routing",
             Control::Input => "input",
             Control::Output => "output",
@@ -108,7 +112,7 @@ impl Control {
     #[must_use]
     pub const fn cursor(self) -> Cursor {
         match self {
-            Control::Fader | Control::Pan | Control::Width | Control::Trim => Cursor::Drag,
+            Control::Fader | Control::Pan | Control::Width | Control::Trim | Control::SendLevel => Cursor::Drag,
             Control::Name | Control::Notes | Control::Readout => Cursor::Text,
             _ => Cursor::Press,
         }
@@ -145,6 +149,8 @@ pub enum Drag {
     Pan,
     Width,
     Trim,
+    /// A send's level.
+    Send(routing::SendId),
 }
 
 /// A list a press opens, to pick from.
@@ -194,6 +200,8 @@ pub enum Entry {
     Pan,
     /// The trim's readout, dB.
     Trim,
+    /// A send's level, as a fader's.
+    Send(routing::SendId),
     Name,
     Notes,
 }
@@ -241,6 +249,10 @@ pub fn press(control: Control, strip: &Strip) -> Press {
         Control::Routing => Press::Nothing,
         Control::Fx => Press::Open(Menu::Fx),
         Control::Sends => Press::Open(Menu::Sends),
+        Control::SendLevel => match &strip.send {
+            Some(send) => Press::Hold(Drag::Send(send.id)),
+            None => Press::Open(Menu::Sends),
+        },
         Control::Input if strip.is_track() => Press::Open(Menu::Input),
         Control::Input => Press::Nothing,
         Control::Output => Press::Open(Menu::Output),

@@ -68,7 +68,7 @@ pub use parts::import_export::song_name;
 pub use parts::in_place::OnceInPlace;
 pub(crate) use parts::leaving::Windows;
 pub use parts::leaving::{ANOTHER_SONG_IN_IT, CAME_LATE, NOT_IN_THE_SONG, NOT_OF_THE_SONG, NOT_THERE_IN_TIME, Unkept, UntitledHome};
-pub use parts::lighting::LightingHold;
+pub use parts::lighting::{LightingHold, desk_steps, venue_steps};
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
 pub(crate) use parts::midi::MidiHost;
@@ -76,10 +76,10 @@ pub use parts::mix::SilentPlugin;
 pub use parts::mix::monitor::{LowLatency, MonitorRoute, PartLate};
 pub(crate) use parts::mix::{Live, Mix, wire};
 pub use parts::playing::NotPlayed;
-pub use parts::project::{WorkedOut, snapshot_report, unless_compared, with_following_edits, worked_out};
+pub use parts::project::{WorkedOut, edit_report, unless_compared, with_following_edits, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
-pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, refuse_in_another_songs_folder, window_host};
+pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, refuse_in_another_songs_folder, song_it_is_beside, window_host};
 pub use parts::setlists::{HeardNow, Readiness, RolledOn};
 pub(crate) use parts::setlists::{Rolled, Setlists};
 pub use parts::songs::FoundSong;
@@ -132,7 +132,7 @@ use project_import::NotCarried;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use session_history::{Opened, SessionError, SessionHistory};
-pub use session_history::{Pending, song_file};
+pub use session_history::{Pending, folder_for, song_file};
 use set_performance::Performer;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};
@@ -1328,7 +1328,7 @@ fn start_shared(
         outgoing,
         history,
         files,
-        album,
+        album: album.with_jobs(jobs.clone()),
         audition,
         monitor_pair,
         bounces: render_engine::bounce::Bounces::new(jobs.clone()),

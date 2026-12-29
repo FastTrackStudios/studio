@@ -851,7 +851,9 @@ the Launcher as before. The factory profile and the captures it names are
 served beside the rig (`signal/factory/`, `scripts/factory-into.sh` in
 `just signal-into`, the same files the macOS app bundles); a path that
 isn't the factory's is read from Drive (`Studio/Signal/<path>`) when
-signed in.
+signed in. A block whose file is in neither says "File missing", with
+Choose file… for one of the player's own, kept in that browser and read
+before the site.
 
 | Piece | Where |
 |---|---|

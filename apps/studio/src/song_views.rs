@@ -7,7 +7,9 @@
 //!
 //! Kept here, not in the session: a window's view never leaves the window
 //! (`timeline::View`), and each song's session copy is a new one each time
-//! it's shown, its view the default. So the views last as long as the app.
+//! it's shown, its view the default. So a set's views last as long as the
+//! app; a song opened on its own has its last one put back
+//! ([`SongViews::put_back`], `crate::kept_view`).
 //!
 //! A song's view that is still its fit is fitted again when the lanes
 //! change width (a window made fullscreen after it opened: the stage desk's
@@ -99,6 +101,22 @@ impl SongViews {
         }
     }
 
+    /// The song opened on its own is as it was left the last time it was
+    /// open here (`crate::kept_view`): where a hand left it, or fitted.
+    pub fn put_back(&mut self, left: Option<Framed>) {
+        self.kept.insert(None, left.map_or(Kept::Fit(None), Kept::Hand));
+        if self.shown == Some(None) {
+            self.put = None;
+            self.settling = Some(0);
+        }
+    }
+
+    /// Whether a hand moved the view of the song opened on its own.
+    #[must_use]
+    pub fn by_hand(&self) -> bool {
+        matches!(self.kept.get(&None), Some(Kept::Hand(_)))
+    }
+
     /// What a fitted view does as the song grows, from now on.
     pub fn grow(&mut self, growing: Growing) {
         self.growing = growing;
@@ -110,13 +128,6 @@ impl SongViews {
     /// to put the window at, if it isn't there.
     pub fn follow(&mut self, key: Key, span: Option<(f64, f64)>, now: Framed, lanes: Option<&Lanes>) -> Option<Framed> {
         if self.shown != Some(key) {
-            #[cfg(feature = "window")]
-            if self.shown.is_none()
-                && key.is_none()
-                && let Some(position) = crate::launch::viewport::take_view()
-            {
-                self.kept.insert(key, Kept::Hand(position));
-            }
             self.shown = Some(key);
             self.put = None;
             self.settling = Some(0);
@@ -234,6 +245,40 @@ mod tests {
             }
         }
         panic!("never held");
+    }
+
+    /// A song opened again: as it was left the last time, before its first
+    /// frame or once it arrived; one never moved fits, a set's never asks.
+    #[test]
+    fn a_song_opened_on_its_own_is_where_it_was_left() {
+        let mut views = SongViews::default();
+        views.put_back(Some(view(120.0, 31.0)));
+        assert_eq!(
+            settle(&mut views, None, (0.0, 100.0), fresh()),
+            view(120.0, 31.0),
+            "before it's shown"
+        );
+        assert!(views.by_hand());
+        views.another_song();
+        assert_eq!(
+            settle(&mut views, None, (0.0, 50.0), fresh()),
+            view(20.0, 0.0),
+            "one never opened here fits"
+        );
+        assert!(!views.by_hand());
+        views.put_back(Some(view(300.0, 7.0)));
+        assert_eq!(
+            settle(&mut views, None, (0.0, 50.0), view(20.0, 0.0)),
+            view(300.0, 7.0),
+            "after it arrived"
+        );
+        views.put_back(None);
+        assert_eq!(
+            settle(&mut views, None, (0.0, 50.0), view(300.0, 7.0)),
+            view(20.0, 0.0),
+            "left as fitted: fitted again"
+        );
+        assert!(!views.by_hand());
     }
 
     #[test]

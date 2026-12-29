@@ -5,8 +5,9 @@
 //! a panel drawn as the menus' (`menu::MenuPanel`'s frame and rows):
 //!
 //!   engine warning  the Panic glyph, amber while something's wrong: a rig
-//!                   that failed to load, an xrun in the last five seconds,
-//!                   input dropped; quiet ink when all is well
+//!                   that failed to load, a block whose file isn't here, an
+//!                   xrun in the last five seconds, input dropped; quiet ink
+//!                   when all is well
 //!   MIDI            green while the foot controller (the AIRSTEP) or a
 //!                   keyboard is heard, red when a foot controller is
 //!                   expected and isn't, amber when a rig with an
@@ -30,6 +31,7 @@ use super::menu::MENU_W;
 use super::shell::Indicator;
 use super::tokens::*;
 use crate::adapter::{Health, Rig};
+use crate::rig::Missing;
 use signal_performance::KeyboardsHeard;
 
 /// "Signal's own": following nothing, the rig's own playback.
@@ -81,11 +83,16 @@ fn struggling(health: &Health) -> bool {
 /// What's wrong with the engine, each in a line: the rig that failed to
 /// load, an xrun just now, input dropped. None: all is well.
 #[must_use]
-pub fn engine_warnings(failed: Option<&str>, health: &Health) -> Vec<String> {
+pub fn engine_warnings(failed: Option<&str>, missing: &[Missing], health: &Health) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(why) = failed {
         out.push(format!("The rig didn't load: {why}"));
     }
+    out.extend(
+        missing
+            .iter()
+            .map(|each| format!("{} plays without its file: {}", each.name, each.file)),
+    );
     if struggling(health) {
         out.push(format!(
             "Audio dropped out just now ({} xruns since start)",
@@ -333,12 +340,11 @@ fn ChoiceRow(kind: &'static str, name: String, on: bool, on_press: EventHandler<
 }
 
 /// The engine warning: old Signal's Panic glyph (the amber "!" in its
-/// octagon), amber while something's wrong; a press says what.
+/// octagon), amber while something's wrong ([`engine_warnings`]); a press
+/// says what.
 #[component]
-pub fn EngineWarning(failed: Option<String>) -> Element {
-    let rig = use_context::<Rig>();
+pub fn EngineWarning(warnings: Vec<String>) -> Element {
     let host = PopupHost::try_use();
-    let warnings = engine_warnings(failed.as_deref(), &rig.health.read());
     let on = !warnings.is_empty();
     let ink = pick(on, "#fbbf24", INK_3);
     let says = if on { warnings.join("; ") } else { "The engine is well".to_owned() };
@@ -456,18 +462,25 @@ mod tests {
     }
 
     #[test]
-    fn the_warning_says_a_failed_load_a_fresh_xrun_and_dropped_input() {
-        assert!(engine_warnings(None, &clean()).is_empty());
+    fn the_warning_says_a_failed_load_a_missing_file_a_fresh_xrun_and_dropped_input() {
+        assert!(engine_warnings(None, &[], &clean()).is_empty());
         let rough = Health {
             xruns: Some(3),
             last_xrun: Some(Instant::now()),
             dropped: 2,
             ..clean()
         };
-        let said = engine_warnings(Some("no interface"), &rough);
-        assert_eq!(said.len(), 3, "{said:?}");
+        let amp = Missing {
+            block: "amp".into(),
+            name: "Deluxe (Clean)".into(),
+            file: "clean.nam".into(),
+            path: "/c/clean.nam".into(),
+        };
+        let said = engine_warnings(Some("no interface"), &[amp], &rough);
+        assert_eq!(said.len(), 4, "{said:?}");
         assert!(said[0].contains("no interface"));
-        assert!(said[1].contains("3 xruns"));
+        assert_eq!(said[1], "Deluxe (Clean) plays without its file: clean.nam");
+        assert!(said[2].contains("3 xruns"));
     }
 
     #[test]

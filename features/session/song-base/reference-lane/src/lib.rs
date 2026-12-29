@@ -37,6 +37,7 @@ pub fn lane(base: &SongBase, peaks: &dyn Fn(&str) -> Option<Arc<MediaPeaks>>) ->
                 Arc::new(PeaksWave {
                     peaks,
                     warp: audio_item::warp::Warp::straight(clip.offset, 1.0),
+                    looped: false,
                     length: clip.length,
                 }) as Arc<dyn arrangement_canvas::Wave>
             }),

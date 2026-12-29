@@ -433,6 +433,23 @@ fn a_dragged_divider_stays_dragged_in_its_screenset() {
     );
 }
 
+/// Mix is the mixer alone: its button pressed there shows the arrangement
+/// (it left an empty window), and Mix is still the mixer after it.
+#[test]
+fn the_mixer_hidden_where_it_is_alone_shows_the_arrangement() {
+    let (_room, person) = person();
+    let mut window = Window::open_on(person, None, "Mix");
+    let dock = window.does(|screen| screen.dock().expect("the dock is built"));
+    let shows = |window: &mut Window| window.dom.in_runtime(|| ["arrangement", "mixer"].map(|kind| dock.shows(kind)));
+    assert_eq!(shows(&mut window), [false, true]);
+    window.does(|screen| screen.toggle_panel("mixer")).expect("it hides");
+    assert_eq!(shows(&mut window), [true, false]);
+    window.does(|screen| screen.toggle_panel("mixer")).expect("it shows");
+    assert_eq!(shows(&mut window), [true, true], "with the arrangement now");
+    window.does(|screen| screen.run_action(recall(ScreensetRef::Name("Mix".into()))));
+    assert_eq!(shows(&mut window), [false, true], "Mix as it was");
+}
+
 #[test]
 fn a_divider_an_edge_and_the_progress_bar_change_by_named_action_as_session_do_does() {
     let (_room, cody) = person();

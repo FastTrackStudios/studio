@@ -1240,6 +1240,7 @@ actions! {
         ToggleMediaBay "toggle_media_bay" Changes,
         ToggleFxBay "toggle_fx_bay" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
+        ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
         ToggleNoHitMarkers "toggle_no_hit_markers" Changes,
         ToggleRoutingMatrix "toggle_routing_matrix" Changes,
@@ -2568,6 +2569,7 @@ actions! {
         PruneCheckpoints "prune_checkpoints" Destroys,
         CheckSavedSession "check_saved_session" Reads,
         ImportOldSession "import_old_session" Changes,
+        OpenAsItsOwnSong "open_as_its_own_song" Changes,
         ChooseLightShow "choose_light_show" Changes,
     }
     ProjectFileRead("project_file_read", project_file::ProjectFileQuery, project_file::ProjectFileQuery) {

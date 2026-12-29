@@ -173,3 +173,38 @@ fn a_name_taken_during_the_bounce_is_never_overwritten() {
     assert!(crate::files::write_new(&path, &[0.0; 8], asked().format(RATE)).is_err());
     assert_eq!(std::fs::read(path).unwrap(), b"another recording");
 }
+
+/// A stick pulled out as the second song plays: the song made is whole, the
+/// others say why they weren't, and nothing is made where the stick was.
+#[test]
+fn a_drive_that_goes_during_a_set_is_said_and_not_made_again() {
+    let places = tempfile::tempdir().unwrap();
+    let (drive, away) = (places.path().join("USB"), places.path().join("away"));
+    std::fs::create_dir(&drive).unwrap();
+    let (from, to) = (drive.clone(), away.clone());
+    let two = song("Two");
+    let unplugged = SongToBounce {
+        title: "Two".into(),
+        load: Box::new(move || {
+            std::fs::rename(from, to).unwrap();
+            (two.load)()
+        }),
+    };
+    let bounces = bounces();
+    let folder = drive.join("Mixes");
+    let request = BounceRequest { stems: false, ..asked() };
+    bounces
+        .start(vec![song("One"), unplugged, song("Three")], request, folder.clone())
+        .unwrap();
+    bounces.wait();
+    let report = bounces.read(None).unwrap();
+    let said = BouncePhase::Failed {
+        why: format!("{} isn't there any more. Is its drive still connected?", folder.display()),
+    };
+    let phases: Vec<_> = report.songs.iter().map(|song| song.phase.clone()).collect();
+    assert_eq!(phases, [BouncePhase::Finished, said.clone(), said]);
+    assert!(!drive.exists(), "nothing made where the stick was");
+    assert_eq!(names(&away.join("Mixes")), ["01 One.wav"]);
+    let one = hound::WavReader::open(away.join("Mixes/01 One.wav")).unwrap();
+    assert!(one.duration() >= 2 * RATE, "whole");
+}

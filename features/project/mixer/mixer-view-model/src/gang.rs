@@ -188,7 +188,18 @@ pub fn held_selection(
             })
             .collect()
         }
-        (Drag::Width | Drag::Trim, _) => held(project, id, drag, seen, alone)
+        // Played times its envelope as a fader is; no group goes with it.
+        (Drag::Send(send), Some(_)) => {
+            let level = project.routing.send(send).map_or(0.0, |send| send.gain);
+            let own = rides::own(rides, id, drag, seen).filter(|_| !reads(id));
+            vec![Moved {
+                id,
+                seen,
+                own: own.map(|own| own.min(routing::MAX_GAIN)),
+                told: (level > 0.0).then(|| seen / level),
+            }]
+        }
+        (Drag::Width | Drag::Trim | Drag::Send(_), _) => held(project, id, drag, seen, alone)
             .into_iter()
             .map(|(id, value)| plain(id, value))
             .collect(),
@@ -221,7 +232,6 @@ pub fn release(project: &ProjectState, moved: &[Moved], drag: Drag, written: &[S
 
 /// `drag` on strip `id` held at `value`: every strip that shows it move and
 /// what each shows, the held one first (stopped where its group stops).
-
 #[must_use]
 pub fn held(project: &ProjectState, id: StripId, drag: Drag, value: f64, alone: bool) -> Vec<(StripId, f64)> {
     held_for(project, id, drag, value, alone, &[])
@@ -235,6 +245,8 @@ fn held_for(project: &ProjectState, id: StripId, drag: Drag, value: f64, alone: 
             StripId::Track(id) => MixerAction::SetTrim { id, db: value },
             _ => return vec![(id, value)],
         },
+        // One track's own: its group has other sends, or none.
+        Drag::Send(_) => return vec![(id, value)],
     };
     if alone {
         return vec![(id, value)];

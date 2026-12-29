@@ -340,6 +340,41 @@ fn following() -> Following {
 
 changes_conformance::suite!(following);
 
+/// An old project clicked at its owner on Play: a song from a file is heard
+/// as it is until the metronome is turned on.
+#[test]
+fn a_song_opened_or_imported_starts_without_the_metronome() {
+    use project::Project as _;
+    let root = tempfile::tempdir().expect("a folder");
+    let engine = offline();
+    let on = || engine.transport.sent().metronome;
+    let [river, shore, more] = ["River", "Shore", "More"].map(|name| root.path().join(name));
+    engine.new_session(&river).expect("a new song");
+    let track = track::Track::new(track::TrackId(1), "Keys");
+    engine
+        .project
+        .execute(track::TrackAction::AddTrack { track }.into())
+        .expect("a track");
+    engine.save().expect("saved");
+    engine.new_session(&shore).expect("a new song");
+    assert!(on(), "a new song: on, as ever");
+    engine.open(&root.path().join("Nowhere")).map(drop).expect_err("no song there");
+    assert!(on(), "what didn't open changes nothing");
+
+    engine.open(&river).expect("opens");
+    assert!(!on(), "opened");
+    engine.transport.execute(SetMetronome { on: true }).expect("on");
+    engine.open(&river).expect("opens");
+    assert!(on(), "the song open already keeps it");
+    engine.new_session(&more).expect("a new song");
+    assert!(on(), "a new song again");
+
+    let old = root.path().join("Old.json");
+    std::fs::write(&old, serde_json::to_string(&engine.project.state()).expect("text")).expect("a file");
+    engine.open_song_file(&old).map(drop).expect("imports");
+    assert!(!on(), "imported");
+}
+
 #[test]
 fn a_metronome_switched_off_just_before_a_render_stays_off_after_it() {
     use transport::Transport as _;

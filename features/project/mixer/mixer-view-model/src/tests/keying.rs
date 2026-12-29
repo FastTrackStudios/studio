@@ -84,7 +84,7 @@ fn key_from_makes_one_undo_step() {
 /// that says so.
 fn listening(project: &ProjectState, id: BlockId) -> bool {
     let block = project.effects.block(id.0).expect("there").2;
-    let on = switches(block).iter().filter(|switch| is_on(block, switch)).count();
+    let on = switches(block).iter().filter(|switch| switch.is_on(block)).count();
     assert!(on == 0 || on == switches(block).len(), "all or none: {:?}", block.params);
     on > 0
 }
@@ -104,7 +104,8 @@ fn an_effect_keyed_is_told_to_listen_and_let_go_listens_to_itself() {
     }
 }
 
-/// The parameters named here are the effects' own, and off to begin with.
+/// The parameters named here are the effects' own, at these places in their
+/// lists, and off to begin with.
 #[test]
 fn the_switches_are_the_effects_parameters() {
     let ours = [
@@ -118,9 +119,55 @@ fn the_switches_are_the_effects_parameters() {
         let block = Block::new("1", signal::BlockKind::from_processor(&id, effect));
         assert!(!switches(&block).is_empty());
         for switch in switches(&block) {
-            let own = parameters.iter().find(|each| each.id == parameters::ParameterId::name(&switch));
-            assert_eq!(own.unwrap_or_else(|| panic!("{effect}'s {switch}")).default, 0.0);
+            let own = &parameters[switch.place];
+            assert_eq!(
+                (&own.id, own.default),
+                (&parameters::ParameterId::name(&switch.name), 0.0),
+                "{effect}"
+            );
         }
+    }
+}
+
+/// `keyed` as a song from before effects kept names has it: what effect `id`
+/// says is under its place in the list.
+fn older(keyed: &ProjectState, id: BlockId) -> ProjectState {
+    let (owner, layer, block) = keyed.effects.block(id.0).expect("there");
+    let places = switches(block).into_iter().filter(|switch| switch.is_on(block));
+    let old = Block {
+        params: places.map(|switch| (switch.place.to_string(), 1.0)).collect(),
+        ..block.clone()
+    };
+    let mut chain = keyed.effects.chain(owner).expect("its chain").clone();
+    let there = chain.lanes.iter_mut().find(|each| each.name == layer).expect("its layer");
+    there.blocks = vec![old];
+    let load = crate::inserts::effects(owner, ChainAction::ReplaceChain { chain });
+    keyed.apply(&load).expect("allowed")
+}
+
+/// An older song's effect that listens to its key is shown with it, and let
+/// go of it, it listens to itself: the number it has doesn't come through.
+#[test]
+fn an_older_songs_key_is_shown_and_let_go_of() {
+    let tracks = [Track::new(KICK, "Kick"), Track::new(SNARE, "Snare"), Track::new(BASS, "Bass")];
+    let empty = ProjectState::from_parts(tracks, []);
+    for effect in ["fts:comp", "fts:gate", "fts:de-esser", "fts:eq"] {
+        let (id, song) = with(&empty, effect);
+        let song = older(&picked(&song, id, "Kick"), id);
+        assert!(listening(&song, id), "{effect}");
+        assert_eq!(list(&song, id).expect("still").0, "Key from: Kick", "{effect}");
+
+        let off = picked(&song, id, "Nothing");
+        assert!(!listening(&off, id), "{effect}");
+        assert_eq!(
+            (heard(&off, id), list(&off, id).expect("still").0),
+            ((Vec::new(), None), "Key from".to_owned()),
+            "{effect}"
+        );
+
+        let again = picked(&off, id, "Snare");
+        assert!(listening(&again, id), "{effect}");
+        assert_eq!(list(&again, id).expect("still").0, "Key from: Snare", "{effect}");
     }
 }
 
@@ -134,7 +181,7 @@ fn a_key_nothing_listens_to_is_picked_again() {
         let reset = ChainAction::ResetBlockParameter {
             layer: signal::MAIN.into(),
             block: comp.0.to_string(),
-            parameter: switch,
+            parameter: switch.name,
         };
         deaf = deaf.apply(&inserts::effects(Owner::Track(BASS), reset)).expect("allowed");
     }
@@ -306,7 +353,11 @@ fn a_keys_send_taken_off_or_its_effect_copied_beside_it_shuts_no_gate() {
 fn loading(song: &ProjectState, id: BlockId, on: bool) -> ProjectState {
     let (owner, layer, block) = song.effects.block(id.0).expect("there");
     let saved = Block {
-        params: switches(block).into_iter().filter(|_| on).map(|switch| (switch, 1.0)).collect(),
+        params: switches(block)
+            .into_iter()
+            .filter(|_| on)
+            .map(|switch| (switch.name, 1.0))
+            .collect(),
         ..block.clone()
     };
     let mut chain = song.effects.chain(owner).expect("its chain").clone();

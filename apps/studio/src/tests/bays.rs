@@ -44,6 +44,7 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
         ("command.toggle_media_bay", "media bay", "data-media-bay"),
         ("command.toggle_fx_bay", "fx bay", "data-fx-bay"),
         ("command.toggle_track_manager", "track manager", "data-track-manager"),
+        ("command.toggle_envelope_manager", "envelope manager", "data-envelope-manager"),
         ("command.toggle_clean_up", "clean up", "data-clean-up"),
         ("command.toggle_no_hit_markers", "no hit markers", "data-no-hit"),
         ("command.toggle_routing_matrix", "routing matrix", "data-routing-matrix"),
@@ -377,6 +378,29 @@ fn undo_waits_for_an_edit_run_by_name_and_then_takes_it_back() {
     undo(&mut window).expect("undone now");
     // The edit taken back, on the window's worker, not the take.
     until(&mut window, "the undo", |_| position(&studio) == 1.0);
+}
+
+/// A line further back in the list of steps is several undos: each waits
+/// for the one before it, which the window's worker is still taking back.
+#[test]
+fn going_several_steps_back_takes_back_every_one_and_forward_brings_them_again() {
+    let (_room, studio) = person();
+    let (engine, hold) = slow();
+    studio.borrow_mut().set_recorder(engine);
+    record(&studio, 1.0);
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    for _ in 0..3 {
+        window.does(|screen| screen.run_request(nudge(0.5))).expect("asked of the engine");
+        hold.begun();
+        hold.go_on();
+        until(&mut window, "the edit", |window| working(window) == 0);
+    }
+    assert_eq!(position(&studio), 2.5);
+    window.does(|screen| crate::steps::go(screen, -3));
+    until(&mut window, "all three back", |_| position(&studio) == 1.0);
+    window.does(|screen| crate::steps::go(screen, 2));
+    until(&mut window, "two of them again", |_| position(&studio) == 2.0);
+    assert_eq!(window.does(|screen| screen.refused.peek().clone()), None);
 }
 
 #[test]

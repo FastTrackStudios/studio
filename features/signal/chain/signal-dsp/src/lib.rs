@@ -75,6 +75,8 @@ pub use crate::block::{Backend, BlockFactory, BlockStatus, BuiltinFactory, Chain
 pub use crate::engine::{Controller, Processor, processor_pair};
 pub use crate::midi::MidiEvent;
 pub use graph::{BuildOptions, BuildReport, Graph};
+#[cfg(feature = "disk")]
+pub use host::DiskHost;
 pub use host::{NoHost, SignalHost};
 pub use state::StateBlob;
 

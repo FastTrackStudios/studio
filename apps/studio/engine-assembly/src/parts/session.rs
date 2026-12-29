@@ -145,6 +145,7 @@ impl Engine {
             }
             Action::ProjectFile(
                 project_file::ProjectFileAction::OpenSession { path: Some(path), .. }
+                | project_file::ProjectFileAction::OpenAsItsOwnSong { path }
                 | project_file::ProjectFileAction::NewSession(project_file::NewSong { from: Some(path), .. }),
             ) if self.old_song(Path::new(path)).is_some() => {
                 let format = self.old_song(Path::new(path)).map(|found| found.format).unwrap_or_default();
@@ -152,6 +153,18 @@ impl Engine {
                     path: path.clone(),
                     format,
                 }))
+            }
+            Action::ProjectFile(project_file::ProjectFileAction::OpenAsItsOwnSong { path }) if !path.trim().is_empty() => {
+                let text = Path::new(path);
+                let opened = self.open_as_its_own_song(text, &session_history::folder_for(text));
+                opened.map_err(|why| {
+                    Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                        path: path.clone(),
+                        why: why.to_string(),
+                    })
+                })?;
+                let path = self.session.text_file().map(|file| file.display().to_string()).unwrap_or_default();
+                Ok(answer(serde_json::to_value(project_file::FileDone::Saved { path })))
             }
             // The song's files: what opens or makes a session finds its media there.
             Action::ProjectFile(file) => {
@@ -162,8 +175,18 @@ impl Engine {
                 } = file
                 {
                     // Before the song open is left.
-                    session_history::refuse_in_another_songs_folder(Path::new(path))
-                        .map_err(|_| Refusal::ProjectFile(project_file::ProjectFileError::InAnotherSongsFolder { path: path.clone() }))?;
+                    session_history::refuse_in_another_songs_folder(Path::new(path)).map_err(|why| {
+                        let why = match why {
+                            session_history::SessionError::InAnotherSongsFolder { path, song } => {
+                                project_file::ProjectFileError::InAnotherSongsFolder { path, song }
+                            }
+                            why => project_file::ProjectFileError::Disk {
+                                path: path.clone(),
+                                why: why.to_string(),
+                            },
+                        };
+                        Refusal::ProjectFile(why)
+                    })?;
                 }
                 if matches!(file, ProjectFileAction::NewSession(_) | ProjectFileAction::OpenSession { .. }) {
                     self.leave_song().map_err(|unkept| {
@@ -323,6 +346,21 @@ impl Engine {
         self.open_path(path, true, None)
     }
 
+    /// Open the `.session` `text`, which may be in another song's folder, as
+    /// a song of its own: a copy in `folder` ([`session_history::folder_for`]
+    /// names one), its media named where it is. `text` stays as it is.
+    ///
+    /// # Errors
+    ///
+    /// It doesn't read, `folder` can't be written or has a song, or the song
+    /// open can't be left.
+    pub fn open_as_its_own_song(&self, text: &Path, folder: &Path) -> Result<Open, OpenError> {
+        self.refuse_old(text)?;
+        self.leave_song()?;
+        let own = session_history::copy_into(text, folder)?;
+        self.open_song_file(&own)
+    }
+
     /// `in_window`: the song opens in a running window, which does this once
     /// it's in place ([`open_song_in_window`](Self::open_song_in_window)).
     pub(crate) fn open_path(&self, path: &Path, new_document: bool, in_window: Option<OnceInPlace>) -> Result<Open, OpenError> {
@@ -374,25 +412,26 @@ impl Engine {
                 path.parent().unwrap_or(Path::new("."))
             };
             self.loading.reading_folder(folder);
-            let another = new_document && self.opens_another(folder);
+            let opened = self.opens_another(folder);
+            let another = new_document && opened;
             if in_window.is_some() {
                 self.opens_at(if another { 0.0 } else { self.playhead() });
             }
             let was = self.song_opens_in(folder);
-            let opened = {
+            let how = {
                 // A recording just stopping is put in its song first.
                 let _step = self.recording_step();
-                self.comes_in_place(another, in_window);
+                self.comes_in_place(another, opened, in_window);
                 self.session.open(path)
             };
             // One that doesn't open leaves the song open its own media.
-            let opened = opened.inspect_err(|_| {
+            let how = how.inspect_err(|_| {
                 self.in_place.is_not();
                 self.media_in(&was);
             })?;
             // The mix followed it from its folder as it came in place.
             self.followed_open.store(self.session.opens(), std::sync::atomic::Ordering::Release);
-            let (how, actions) = SessionOpened::of(opened);
+            let (how, actions) = SessionOpened::of(how);
             // Its on-open steps: the venue paired, the drums' markers made
             // hit items (as every other way a song opens).
             self.song_opened_if_new();
@@ -422,6 +461,8 @@ impl Engine {
         let was = self.song_opens_in(path.parent().unwrap_or(Path::new("")));
         // File > Open and imports over an automatically kept song both
         // leave the previous history and save destination behind.
+        let into_nothing = self.session.folder().is_none() && self.project.state().tracks.is_empty();
+        let opened = new_document || into_nothing || self.is_kept_here();
         if new_document || self.is_kept_here() {
             {
                 let _step = self.recording_step();
@@ -433,7 +474,7 @@ impl Engine {
         }
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
-        self.comes_in_place(new_document, in_window);
+        self.comes_in_place(new_document, opened, in_window);
         self.filled_by(|| self.project.execute_all(actions)).inspect_err(|_| {
             self.in_place.is_not();
             self.media_in(&was);
@@ -456,6 +497,7 @@ impl Engine {
             self.session.create(folder)
         };
         let (how, _) = SessionOpened::of(made?);
+        self.song_transport.made();
         // Opened as every song is (nothing to move in an empty one): what
         // is put in it later isn't taken for a song just opened.
         self.song_opened_if_new();
@@ -546,9 +588,15 @@ impl Engine {
         self.session.once_written(then);
     }
 
-    /// Location and version of the read-only opening display.
-    pub fn picture_cache(&self) -> Option<(std::path::PathBuf, String)> {
-        self.session.picture_cache()
+    /// Whether the song open has all that a copy of it at `version` had: not,
+    /// it's another song. `Pending` while it's being changed; never waits.
+    pub fn has_version(&self, version: &sync::Version) -> std::task::Poll<bool> {
+        self.session.has(version)
+    }
+
+    /// This computer's folder for what was worked out of songs' files.
+    pub fn reads_folder(&self) -> Option<std::path::PathBuf> {
+        self.session.reads_folder()
     }
 
     /// The session folder open, if one is.
@@ -736,6 +784,15 @@ pub enum OpenError {
 /// [`SessionError::InAnotherSongsFolder`], as [`OpenError::Session`].
 pub fn refuse_in_another_songs_folder(path: &Path) -> Result<(), OpenError> {
     Ok(session_history::refuse_in_another_songs_folder(path)?)
+}
+
+/// The song whose folder `path` is in, when it's not `path` itself: what
+/// [`refuse_in_another_songs_folder`] refuses, to be asked about.
+pub fn song_it_is_beside(path: &Path) -> Option<String> {
+    match session_history::refuse_in_another_songs_folder(path) {
+        Err(session_history::SessionError::InAnotherSongsFolder { song, .. }) => Some(song),
+        Err(_) | Ok(()) => None,
+    }
 }
 
 /// Every action there is, as the command line and MCP list them: its

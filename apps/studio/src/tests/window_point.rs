@@ -715,6 +715,26 @@ fn status_keeps_notices_reachable_and_opens_once_for_a_write_fault() {
     assert_eq!(window.find("[data-lanes=origin]").unwrap(), origin);
 }
 
+/// The bar's readings stay where they are when a track is armed (the
+/// drive's time left), a notice comes, or a number gets longer.
+#[cfg(not(feature = "phone"))]
+#[test]
+fn the_status_bars_readings_stay_put() {
+    let (_room, person) = person();
+    let (mut window, screen) = drawn(person, "Edit");
+    window.in_runtime(|| screen.status.show_device(9, 2, None));
+    settle_layout(&mut window, 100.);
+    let at = |window: &mut headless_window::Headless| window.find("[data-testid=status-readings]").expect("the readings");
+    let before = at(&mut window);
+    window.in_runtime(|| {
+        screen.status.show_device(100, 139, Some(2 * 3600));
+        let mut told = screen.told;
+        told.set(Some("Song saved".into()));
+    });
+    settle_layout(&mut window, 200.);
+    assert_eq!(at(&mut window), before);
+}
+
 #[cfg(feature = "phone")]
 #[test]
 fn a_phone_shows_no_status_bar_until_something_is_refused() {

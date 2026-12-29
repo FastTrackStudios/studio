@@ -647,6 +647,11 @@ const MCP_STRIP: &[&str] = &[
     "track.volume_locked",
     "track.automation",
     "track.output",
+    // The send a strip shows: where it goes, its level, and that it is
+    // muted or its envelope's.
+    "track.send_name",
+    "track.send_level",
+    "track.send_quiet",
     "track.notes",
     "track.has_notes",
     "track.icon",
@@ -672,6 +677,7 @@ const MCP_TARGETS: &[&str] = &[
     "phase",
     "fx",
     "sends",
+    "send-level",
     "routing",
     "output",
     "pan-mode",
@@ -1687,6 +1693,7 @@ pub const FIELDS: &[Field] = &[
     field("sheet.title"),
     // A mixer strip's (#839), set rarely.
     field("track.output"),
+    field("track.send_name"),
     field("track.notes"),
     field("track.has_notes"),
     field("track.icon"),
@@ -1724,6 +1731,8 @@ pub const FIELDS: &[Field] = &[
     // painted over the strip's recording.
     live("track.trim"),
     live("track.trim_label"),
+    live("track.send_level"),
+    live("track.send_quiet"),
     live("track.width"),
     live("track.pan_mode"),
     live("track.pan_left"),
@@ -1774,7 +1783,7 @@ pub fn schema() -> Schema {
 pub enum Moving {
     /// Its meters.
     Meters,
-    /// And the controls an envelope rides: the fader and the pan.
+    /// And the controls an envelope rides: the fader, the pan and the send.
     Ridden,
 }
 
@@ -1788,6 +1797,7 @@ impl Moving {
             "track.volume_label",
             "track.volume_label_w",
             "track.pan",
+            "track.send_level",
         ];
         name.starts_with("meter.") || (self == Moving::Ridden && ridden.contains(&name))
     }

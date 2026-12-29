@@ -227,6 +227,52 @@ pub(crate) struct SongTempo(pub Signal<Option<f64>>);
 #[derive(Clone, Copy)]
 pub(crate) struct SignalKeys(pub Signal<key_bindings::KeyBindings>);
 
+/// A file to choose on this computer, for the blocks that play without theirs.
+#[derive(Clone)]
+pub struct FileAsked {
+    /// The file that isn't there, as the rig names it.
+    pub missing: String,
+    /// What it may be (`nam`, `wav`).
+    pub kind: &'static str,
+    /// Given the one chosen, or why it can't be used, which may be after its
+    /// asker is gone from the screen. A page has no paths: it keeps the
+    /// file's bytes as `missing`, and says only what's wrong.
+    pub chosen: Rc<dyn Fn(Result<std::path::PathBuf, String>)>,
+}
+
+impl FileAsked {
+    /// Whether `bytes` are a file its block plays: an amp's capture (`nam`)
+    /// or a cabinet's sound (`wav`).
+    ///
+    /// # Errors
+    ///
+    /// They aren't: what to say about it.
+    pub fn plays(&self, bytes: &[u8]) -> Result<(), String> {
+        if self.kind == "wav" {
+            return if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+                Ok(())
+            } else {
+                Err("that isn't a WAV file".to_owned())
+            };
+        }
+        match serde_json::from_slice::<serde_json::Value>(bytes) {
+            Ok(model) if model.get("architecture").is_some() => Ok(()),
+            _ => Err("that isn't an amp capture (.nam)".to_owned()),
+        }
+    }
+}
+
+/// Asks for a file: the app's own dialog, lent as a context where it has one.
+#[derive(Clone, Copy, PartialEq)]
+pub struct AskFile(pub Callback<FileAsked>);
+
+/// The playing patch's blocks whose file isn't on this machine, looked for
+/// again as the rig is edited.
+fn use_missing(rig: &Rig) -> Memo<Vec<crate::rig::Missing>> {
+    let (profile, files) = (rig.profile, rig.live.files.clone());
+    use_memo(move || crate::rig::missing(&profile.read(), |path| files.has(path)))
+}
+
 /// A command's keys as this computer writes them, for a tooltip ("" when
 /// none, or no screen).
 pub(crate) fn key_hint(command: keys::Command) -> String {
@@ -1008,6 +1054,27 @@ fn TabletFoot(
                     path { d: "M2 6h0.8M7.2 6H16M2 12h8.8M15.2 12H16", stroke: ink(fx), stroke_width: "1.4", stroke_linecap: "round" }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod chosen_tests {
+    use std::rc::Rc;
+
+    use super::FileAsked;
+
+    #[test]
+    fn a_file_chosen_is_one_its_block_plays() {
+        let asked = |kind| FileAsked {
+            missing: "/c/amp".to_owned(),
+            kind,
+            chosen: Rc::new(|_| {}),
+        };
+        assert_eq!(asked("nam").plays(br#"{"version":"0.5.4","architecture":"WaveNet"}"#), Ok(()));
+        assert_eq!(asked("wav").plays(b"RIFF\x24\0\0\0WAVEfmt "), Ok(()));
+        for (kind, other) in [("nam", &b"RIFF\x24\0\0\0WAVE"[..]), ("nam", b"{}"), ("wav", b"RIFF"), ("wav", b"")] {
+            assert!(asked(kind).plays(other).is_err(), "{kind}: {other:?}");
         }
     }
 }
