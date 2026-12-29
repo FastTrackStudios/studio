@@ -271,9 +271,11 @@ impl Theme {
                 );
                 y += head;
                 for row in family.rows {
+                    let there = row.there.clone();
                     let (line, item) = self.menu_row(b, root, row, (x, y, col, tall));
                     let over = b.add(line, passed_over((0.0, 0.0, col - 6.0, tall), 0.13));
-                    let under = Control::new(ControlKind::Button { mode: ButtonMode::Trigger });
+                    let mut under = Control::new(ControlKind::Button { mode: ButtonMode::Trigger });
+                    under.show_if = there;
                     b.controls.insert(line, under.slot(SlotRole::Hovered, over.0));
                     items.push(item);
                     y += tall;
@@ -319,15 +321,19 @@ impl Theme {
         if let Some(sign) = row.icon {
             icon(b, line, sign, (24.0, mid), SCALE);
         }
-        text(
-            b,
-            line,
-            "label",
-            &row.label,
-            (left, mid),
-            w - left - 8.0,
-            set(13.0, 450.0, NAME, TextAlign::Left),
-        );
+        let label = |b: &mut Builder<'_>, into: NodeId, colour: &str| {
+            let into = match &row.said {
+                Some(_) => b.add(into, draw::frame("said", 0.0, 0.0, w, tall)),
+                None => into,
+            };
+            let kind = set(13.0, 450.0, colour, TextAlign::Left);
+            let words = text(b, into, "label", &row.label, (left, mid), w - left - 8.0, kind);
+            if let Some(address) = &row.said {
+                let says = Control::new(ControlKind::Readout).bound(Binding::param(&**address));
+                b.controls.insert(into, says.slot(SlotRole::Value, words.0));
+            }
+        };
+        label(b, line, NAME);
         let mut item = MenuItem::action(line.0, row.commands);
         if let Some(checked) = row.checked {
             let on = b.add(line, draw::frame("on", 0.0, 0.0, w, tall));
@@ -338,15 +344,7 @@ impl Theme {
                 b.add(on, soft_dot("light", (20.0, mid), 5.0, 3.0, self.light, 0.75));
                 b.add(on, draw::circle("bead", 20.0, mid, 2.6, draw::solid(WHITE)));
             }
-            text(
-                b,
-                on,
-                "label",
-                &row.label,
-                (left, mid),
-                w - left - 8.0,
-                set(13.0, 450.0, WHITE, TextAlign::Left),
-            );
+            label(b, on, WHITE);
             item.check = Some(on.0);
             item.checked = Some(checked);
         }
@@ -665,6 +663,11 @@ pub fn mark(b: &mut Builder<'_>, parent: NodeId, (x, y): (f64, f64), colour: &st
 /// One line of a menu.
 pub struct Row {
     pub label: String,
+    /// The address of the text it says instead, where that is only known
+    /// when it is open.
+    pub said: Option<String>,
+    /// When it is there; always, without one.
+    pub there: Option<Condition>,
     pub icon: Option<Icon>,
     pub commands: Vec<Command>,
     pub checked: Option<Condition>,
@@ -675,6 +678,8 @@ impl Row {
     pub fn option(label: &str, address: &str, value: f64) -> Self {
         Self {
             label: label.into(),
+            said: None,
+            there: None,
             icon: None,
             commands: vec![Command::Set {
                 addr: ParamAddr::new(address),
@@ -686,6 +691,16 @@ impl Row {
 
     pub const fn with(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    pub fn said_by(mut self, address: String) -> Self {
+        self.said = Some(address);
+        self
+    }
+
+    pub fn while_there(mut self, there: Condition) -> Self {
+        self.there = Some(there);
         self
     }
 

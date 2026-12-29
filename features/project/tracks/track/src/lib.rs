@@ -138,6 +138,19 @@ impl Tracks {
         false
     }
 
+    /// What `track` is called, then the folders it is in, from the inside
+    /// out: what says the instrument on it.
+    pub fn names(&self, track: TrackId) -> Vec<&str> {
+        let mut names = Vec::new();
+        let mut at = self.get(track);
+        // (A loop is stopped instead of gone round.)
+        while let Some(track) = at.filter(|_| names.len() < self.list.len()) {
+            names.push(track.name.as_str());
+            at = track.parent.and_then(|folder| self.get(folder));
+        }
+        names
+    }
+
     fn track_mut(&mut self, id: TrackId) -> Result<&mut Track, TrackError> {
         self.list
             .iter_mut()

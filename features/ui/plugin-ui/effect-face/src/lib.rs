@@ -25,6 +25,7 @@ mod face;
 pub mod host;
 pub mod law;
 pub mod manifest;
+pub mod named;
 mod schema;
 
 pub use self::check::{Refusal, check, dimensions};

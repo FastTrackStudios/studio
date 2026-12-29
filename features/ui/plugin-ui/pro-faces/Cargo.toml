@@ -18,6 +18,7 @@ comp.workspace = true
 gate.workspace = true
 deesser.workspace = true
 eq.workspace = true
+eq-regions.workspace = true
 limiter.workspace = true
 transient.workspace = true
 bass-enhancer.workspace = true

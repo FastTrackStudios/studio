@@ -12,11 +12,14 @@ use effect_face::{Held, Refused, Role};
 use face_library::Package;
 use frame::document::proto::NodeId;
 use frame::embed::{Button, DocumentView, Embed, EmbedHost, Handled, Modifiers, PanelLayer, Pointer};
-use frame::surface::proto::{Axis, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source};
+use frame::surface::proto::{
+    Axis, ButtonMode, Control, ControlKind, EntryId, FeedFrame, ParamAddr, ParamValue, SlotRole, Source, TextValue,
+};
 use frame::surface::runtime::{EngineCall, Key, KeyCode, Surface};
 use kurbo::Affine;
 
 use crate::modulation::{self, Ring, Set};
+use crate::names::{Named, Names};
 use crate::rest::{self, Watch};
 use crate::sync;
 use crate::tail::{self, Tail};
@@ -83,6 +86,8 @@ pub struct PanelSurface {
     keys: Vec<HeldKey>,
     /// The control the pointer last pressed: Space and Enter are for it.
     touched: Option<NodeId>,
+    /// What an equaliser's regions and bands are called, where that is said.
+    named: Option<Named>,
 }
 
 impl PanelSurface {
@@ -147,6 +152,7 @@ impl PanelSurface {
             pressed: false,
             keys: Vec::new(),
             touched: None,
+            named: None,
         };
         panel.embed.set_key_ups(true);
         panel.show(&Held::new());
@@ -182,6 +188,39 @@ impl PanelSurface {
             places.clear();
         }
         self.show_tail();
+        self.show_named();
+    }
+
+    /// What an equaliser's regions and its bands are called; a face with no
+    /// place for it says nothing.
+    pub fn show_names(&mut self, names: Names) {
+        let news = match &mut self.named {
+            Some(named) => named.set(names),
+            None => {
+                self.named = Some(Named::new(names));
+                true
+            }
+        };
+        if news {
+            self.show_named();
+        }
+    }
+
+    /// Puts the names on the face as the block's values have them.
+    fn show_named(&mut self) {
+        let Some(named) = &mut self.named else { return };
+        let (numbers, texts) = named.news(&self.held);
+        if !texts.is_empty() {
+            let texts = texts.into_iter().map(|(address, text)| TextValue {
+                addr: ParamAddr::new(address),
+                text,
+            });
+            self.embed.runtime_mut().apply_texts(texts);
+            self.stale = true;
+        }
+        if !numbers.is_empty() {
+            self.put(numbers);
+        }
     }
 
     /// Controls at real values, on the face alone.
@@ -679,6 +718,15 @@ impl PanelSurface {
                 }
                 continue;
             }
+            if let EngineCall::SetText { addr, text } = &call {
+                out.extend(
+                    self.named
+                        .as_mut()
+                        .and_then(|named| named.typed(&addr.0, text, &self.held))
+                        .unwrap_or_default(),
+                );
+                continue;
+            }
             let EngineCall::SetParam { addr, value, .. } = call else { continue };
             let Some(info) = self.package.catalog.param(&addr) else { continue };
             let real = info.range.to_real(value);
@@ -686,6 +734,10 @@ impl PanelSurface {
                 && let Some(edits) = tail.moved(&addr.0, real, &self.held, self.shown_of_tail())
             {
                 out.extend(changes(edits));
+                continue;
+            }
+            if let Some(changes) = self.named.as_mut().and_then(|named| named.moved(&addr.0, real, &self.held)) {
+                out.extend(changes);
                 continue;
             }
             if let Some(ring) = Ring::at(&addr.0) {
@@ -716,6 +768,12 @@ impl PanelSurface {
         // The next move may come before the block is shown again.
         for change in &out {
             change.apply(&mut self.held, &mut None);
+            if let Some(named) = &mut self.named {
+                named.heard(change);
+            }
+        }
+        if !out.is_empty() {
+            self.show_named();
         }
         out
     }

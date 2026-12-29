@@ -357,6 +357,14 @@ fn packaged_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -
     // synced times and a note value typed on a time follow it.
     let song = try_consume_context::<super::SongTempo>().and_then(|tempo| *tempo.0.read());
     held.insert(effect_face::TEMPO.into(), song.unwrap_or_else(|| rig.profile.read().tempo_bpm));
+    // Whatever says an instrument: the lane it's on, the sound, the player.
+    let tracks = {
+        let profile = rig.profile.read();
+        let patch = profile.playing_patch();
+        let lane = (patch.chain.lanes.iter()).find(|lane| lane.blocks.iter().any(|each| each.id == block.id));
+        let names = lane.map(|lane| lane.name.clone()).into_iter();
+        names.chain([patch.name.clone(), profile.name.clone()]).collect::<Vec<String>>()
+    };
     let (rig, id) = (rig.clone(), block.id.clone());
     let on_change = move |changes: Vec<effect_panel::Change>| {
         for change in changes {
@@ -366,7 +374,8 @@ fn packaged_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -
                 effect_panel::Change::Face(face) => rig.set_face(&id, face),
                 effect_panel::Change::Asset(path) => rig.set_asset(&id, path),
                 effect_panel::Change::State(state) => rig.set_state(&id, state),
-                effect_panel::Change::Pick(_) | effect_panel::Change::Ask(_) => {}
+                effect_panel::Change::Word { key, text } => rig.set_text(&id, key, text),
+                effect_panel::Change::Pick(_) | effect_panel::Change::Ask(_) | effect_panel::Change::Regions(_) => {}
             }
         }
     };
@@ -374,7 +383,7 @@ fn packaged_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -
     let top = try_consume_context::<crate::StripAbove>().map_or(0.0, |above| *above.0.read());
     Some(rsx! {
         div { key: "{block.id}", "data-fx-panel": "{named}", style: "width: 100%; height: 100%;",
-            effect_panel::window::EffectPanel { effect, held, top, place: effect_face::Place::Tablet, face: block.face.clone(), files: effect_face::Files { asset: block.asset.as_ref().map(|a| a.path.clone()), state: block.state.clone() }, on_change }
+            effect_panel::window::EffectPanel { effect, held, top, place: effect_face::Place::Tablet, face: block.face.clone(), files: effect_face::Files { asset: block.asset.as_ref().map(|a| a.path.clone()), state: block.state.clone() }, words: block.texts.clone(), tracks, on_change }
         }
     })
 }
