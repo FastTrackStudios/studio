@@ -11,7 +11,7 @@ use routing::{RoutingAction, Send, SendId};
 use signal::{Block, BlockKind, ChainAction, MAIN};
 use track::{Track, TrackAction, TrackId};
 
-use crate::said;
+use crate::{said, went_back};
 
 const KICK: TrackId = TrackId(1);
 const SNARE: TrackId = TrackId(2);
@@ -247,4 +247,65 @@ fn a_track_deleted_is_one_change_with_its_clips_and_sends() {
         name: "Snare Top".into(),
     };
     assert_eq!(words(&song, &[named.into()]), "Snare Top: renamed from \u{201c}Snare\u{201d}");
+}
+
+#[test]
+fn a_snapshot_stored_renamed_and_deleted_is_named() {
+    use mix_snapshot::{SnapshotAction, SnapshotId};
+    let id = SnapshotId(1);
+    let take = |name: &str| SnapshotAction::TakeSnapshot {
+        id,
+        name: name.into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    assert_eq!(words(&song(), &[take("Mix 1").into()]), "Snapshot \u{201c}Mix 1\u{201d} stored");
+    let kept = song().apply(&take("Mix 1").into()).unwrap();
+    let rename = SnapshotAction::RenameSnapshot { id, name: "Loud".into() };
+    assert_eq!(words(&kept, &[rename.into()]), "Snapshot \u{201c}Loud\u{201d} renamed");
+    let delete = SnapshotAction::DeleteSnapshot { id };
+    assert_eq!(words(&kept, &[delete.into()]), "Snapshot \u{201c}Mix 1\u{201d} deleted");
+}
+
+#[test]
+fn going_back_to_a_mix_says_its_name_and_what_it_left() {
+    use mix_snapshot::{Category, SnapshotAction, SnapshotId};
+    let id = SnapshotId(1);
+    let take = SnapshotAction::TakeSnapshot {
+        id,
+        name: "Mix 1".into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    let kept = song().apply_all(&[take.into(), volume(SNARE, 0.5)]).unwrap();
+    let recall = |only: Option<&[Category]>| SnapshotAction::RecallSnapshot {
+        id,
+        scope: None,
+        only: only.map(|only| only.iter().copied().collect()),
+    };
+    let words = |song: &ProjectState, recall: SnapshotAction| went_back(&song.apply(&recall.clone().into()).unwrap(), &recall);
+    assert_eq!(words(&kept, recall(None)).unwrap(), "Back to \u{201c}Mix 1\u{201d}");
+    let new = |id, name| TrackAction::AddTrack {
+        track: Track::new(TrackId(id), name),
+    };
+    let one = kept.apply(&new(6, "Sampler").into()).unwrap();
+    assert_eq!(
+        words(&one, recall(None)).unwrap(),
+        "Back to \u{201c}Mix 1\u{201d}, 1 newer track left as it is"
+    );
+    let send = RoutingAction::AddSend {
+        send: Send::to_track(SendId(1), KICK, TrackId(5)).beside(),
+    };
+    let more = one.apply_all(&[new(7, "Hall").into(), send.into(), add("1", "eq")]).unwrap();
+    assert_eq!(
+        words(&more, recall(None)).unwrap(),
+        "Back to \u{201c}Mix 1\u{201d}, 2 newer tracks, 1 newer send and 1 newer effect left as they are"
+    );
+    assert_eq!(
+        words(&more, recall(Some(&[Category::Volume]))).unwrap(),
+        "Part of \u{201c}Mix 1\u{201d} put back, 2 newer tracks left as they are"
+    );
+    assert_eq!(went_back(&more, &SnapshotAction::CompareSnapshot { id }), None);
 }

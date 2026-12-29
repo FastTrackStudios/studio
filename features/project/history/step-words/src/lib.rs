@@ -3,7 +3,9 @@
 //!
 //! The words come from the song, not from the action that made the step: a
 //! fader, a key and an agent's batch of forty actions read the same, and a
-//! step says what it came to, not what was asked for.
+//! step says what it came to, not what was asked for. The one that needs its
+//! action is a mix gone back to ([`went_back`]): a hundred settings, and what
+//! was made since and left.
 
 mod chains;
 mod items;
@@ -15,6 +17,7 @@ mod tests;
 use std::collections::BTreeSet;
 
 use history::ChangeKind;
+use mix_snapshot::SnapshotAction;
 use project::{ProjectState, lanes::Owner};
 use track::{TrackId, Tracks};
 
@@ -91,6 +94,42 @@ pub fn said(before: &ProjectState, after: &ProjectState) -> Option<Said> {
         kind,
         track,
     })
+}
+
+/// A mix gone back to by `recall`, in `after`, the song it left: its name, and
+/// how much newer than it there is, left as it was: "Back to “Mix 1”, 2 newer
+/// tracks and 1 newer effect left as they are". None for another action.
+#[must_use]
+pub fn went_back(after: &ProjectState, recall: &SnapshotAction) -> Option<String> {
+    let SnapshotAction::RecallSnapshot { id, scope, only } = recall else {
+        return None;
+    };
+    let snapshot = after.snapshots.get(*id)?;
+    let whole = scope.is_none() && only.as_ref().is_none_or(|only| only.is_empty() || only.is_superset(&snapshot.only));
+    let name = quoted(&snapshot.name);
+    let back = if whole {
+        format!("Back to {name}")
+    } else {
+        format!("Part of {name} put back")
+    };
+    let newer = mix_snapshot::newer(snapshot, scope.as_ref(), only.as_ref(), after.mix());
+    let counted = [
+        (newer.tracks.len(), "newer track"),
+        (newer.sends.len(), "newer send"),
+        (newer.effects.len(), "newer effect"),
+    ];
+    let counted: Vec<String> = counted
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}{}", if count == 1 { "" } else { "s" }))
+        .collect();
+    let list = match counted.as_slice() {
+        [] => return Some(back),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    };
+    let left = if newer.len() == 1 { "left as it is" } else { "left as they are" };
+    Some(format!("{back}, {list} {left}"))
 }
 
 /// Tracks made, taken away, renamed and moved.

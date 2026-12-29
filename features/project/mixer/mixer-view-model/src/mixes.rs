@@ -1,9 +1,10 @@
 //! The master's list of mixes kept: the mix as it stands kept under the
 //! next name, and each kept one put back, heard against the mix as it is,
-//! kept over, or taken away. A mix put back is one step to undo.
+//! kept over, or taken away. A mix put back is one step to undo, and leaves
+//! what was made since it was kept as it is.
 
 use effect_chains::{BlockId, Owner};
-use mix_snapshot::{Category, Missing, Snapshot, SnapshotAction, SnapshotId};
+use mix_snapshot::{Category, Missing, Newer, Snapshot, SnapshotAction, SnapshotId};
 use project::ProjectState;
 
 use crate::Edit;
@@ -48,21 +49,22 @@ fn track_name(project: &ProjectState, id: track::TrackId) -> String {
     named.map_or_else(|| format!("Track #{}", id.0), |t| t.name.clone())
 }
 
-fn missing(project: &ProjectState, snapshot: &Snapshot, gone: Missing) -> String {
+/// A send as the list names it: its number and its two ends.
+fn send_between(project: &ProjectState, send: &routing::Send) -> String {
     let track = |id| track_name(project, id);
+    let to = match send.to {
+        routing::Destination::Track { track: id, .. } => track(id),
+        routing::Destination::Hardware { outputs } => format!("Out {}", crate::sends::channels(outputs)),
+    };
+    format!("Send #{} · {} → {to}", send.id.0, track(send.from))
+}
+
+fn missing(project: &ProjectState, snapshot: &Snapshot, gone: Missing) -> String {
     match gone {
-        Missing::Track(id) => track(id),
+        Missing::Track(id) => track_name(project, id),
         Missing::Send(id) => {
-            let send = snapshot
-                .sends
-                .iter()
-                .find(|s| s.id == id)
-                .expect("a missing send belongs to the snapshot");
-            let to = match send.to {
-                routing::Destination::Track { track: id, .. } => track(id),
-                routing::Destination::Hardware { outputs } => format!("Out {}", crate::sends::channels(outputs)),
-            };
-            format!("Send #{} · {} → {to}", id.0, track(send.from))
+            let send = snapshot.sends.iter().find(|s| s.id == id);
+            send_between(project, send.expect("a missing send belongs to the snapshot"))
         }
         Missing::Effect(id) => {
             let effect = &snapshot.fx[&id];
@@ -89,9 +91,13 @@ fn effect_at(project: &ProjectState, owner: Owner, name: &str, id: BlockId) -> S
     format!("{place} · {name} #{}", id.0)
 }
 
-/// Each effect added since a mix was kept, which going back to it switches off.
-fn switched_off(project: &ProjectState, ids: Vec<BlockId>) -> Vec<Row> {
-    let named = ids.into_iter().filter_map(|id| {
+/// Each track, send and effect made since a mix was kept, which going back to
+/// it leaves as it is.
+fn newer(project: &ProjectState, newer: &Newer) -> Vec<Row> {
+    let tracks = newer.tracks.iter().map(|id| Row::Dim(track_name(project, *id)));
+    let sends = newer.sends.iter().filter_map(|id| project.routing.send(*id));
+    let sends = sends.map(|send| Row::Dim(send_between(project, send)));
+    let effects = newer.effects.iter().filter_map(|&id| {
         let (owner, _, block) = project.effects.block(id.0)?;
         let name = if block.name.is_empty() {
             block.kind.processor().to_string()
@@ -100,7 +106,7 @@ fn switched_off(project: &ProjectState, ids: Vec<BlockId>) -> Vec<Row> {
         };
         Some(Row::Dim(effect_at(project, owner, &name, id)))
     });
-    named.collect()
+    tracks.chain(sends).chain(effects).collect()
 }
 
 /// What the master's strip offers for the song's kept mixes.
@@ -154,10 +160,10 @@ pub fn menu(project: &ProjectState) -> Vec<Row> {
             if !choices.is_empty() {
                 rows.insert(1, Row::Sub("Recall only".into(), choices));
             }
-            let recall = mix_snapshot::recall(snapshot, None, project.mix());
-            let off = switched_off(project, recall.switched_off);
-            if !off.is_empty() {
-                rows.insert(0, Row::Sub(format!("Switches off ({})", off.len()), folded(off, MOST)));
+            let recall = mix_snapshot::go_back(snapshot, None, None, project.mix());
+            let since = newer(project, &recall.newer);
+            if !since.is_empty() {
+                rows.insert(0, Row::Sub(format!("Newer, left as it is ({})", since.len()), folded(since, MOST)));
             }
             let gone = recall.missing;
             if !gone.is_empty() {
@@ -265,29 +271,36 @@ mod tests {
     }
 
     #[test]
-    fn a_mix_names_the_effects_added_since_that_it_switches_off() {
+    fn a_mix_names_what_was_made_since_and_leaves_it() {
         let kept = picked(&ProjectState::from_parts([Track::new(VOX, "Vox")], []), &["Keep as Mix 1"]);
         let Some((id, Edit::Project(add))) = crate::inserts::add(&kept, Owner::Track(VOX), "fts:reverb") else {
             panic!("reverb")
         };
-        let since = kept.apply(&add).unwrap();
-        let Some(Row::Sub(_, rows)) = menu(&since).pop() else {
-            panic!("Mix 1")
+        let bus = Track::new(TrackId(2), "Hall");
+        let since = kept.apply_all(&[add, TrackAction::AddTrack { track: bus }.into()]).unwrap();
+        let Edit::Project(send) = crate::sends::add(&since, VOX, TrackId(2)) else {
+            panic!("send")
         };
-        let Row::Sub(label, off) = &rows[0] else {
-            panic!("what it switches off")
+        let louder = MixerAction::SetVolume { id: VOX.into(), gain: 0.2 };
+        let since = since.apply_all(&[send, louder.into()]).unwrap();
+        let said = |project: &ProjectState| {
+            let Some(Row::Sub(_, rows)) = menu(project).pop() else {
+                panic!("Mix 1")
+            };
+            let Row::Sub(label, newer) = &rows[0] else { panic!("what's newer") };
+            assert_eq!(label, "Newer, left as it is (3)");
+            newer.iter().map(|row| row.label().to_owned()).collect::<Vec<_>>()
         };
-        assert_eq!(label, "Switches off (1)");
+        let names = said(&since);
+        assert_eq!(names[..2], ["Hall", "Send #1 · Vox → Hall"]);
         assert!(
-            off[0].label().starts_with("Vox · ") && off[0].label().ends_with(&format!("#{}", id.0)),
-            "{off:?}"
+            names[2].starts_with("Vox · ") && names[2].ends_with(&format!("#{}", id.0)),
+            "{names:?}"
         );
-        // Switched off, there's nothing more to say.
         let back = picked(&since, &["Mix 1", "Go back to it"]);
-        let Some(Row::Sub(_, rows)) = menu(&back).pop() else {
-            panic!("Mix 1")
-        };
-        assert_eq!(rows[0].label(), "Go back to it");
+        assert_eq!(back.mixer.strip(VOX).gain, 1.0, "the fader is back");
+        assert_eq!((&back.routing, &back.effects), (&since.routing, &since.effects));
+        assert_eq!(said(&back), names, "and they are still newer");
     }
 
     #[test]
