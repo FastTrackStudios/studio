@@ -159,10 +159,6 @@ impl Deck<'_> {
         b.add(root, draw::rect("deck", 0.0, g.deck, g.right + 4.0, g.bottom - g.deck, fall));
     }
 
-    pub fn address(&self, id: &str) -> String {
-        self.sheet.address(id)
-    }
-
     /// Parameter `id`'s control, recorded once however often it is drawn.
     pub fn own(&mut self, id: &str) -> String {
         let address = self.sheet.address(id);

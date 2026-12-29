@@ -27,10 +27,8 @@ pub struct Shown {
 
 /// The rows of feed `repeats` that are there.
 pub fn rows(feed: &[f64]) -> impl Iterator<Item = Shown> + '_ {
-    feed.chunks_exact(ROW).filter_map(|row| {
-        let &[left, right, level_left, level_right, lit_left, lit_right, trip, tap] = row else {
-            return None;
-        };
+    feed.as_chunks::<ROW>().0.iter().filter_map(|row| {
+        let &[left, right, level_left, level_right, lit_left, lit_right, trip, tap] = row;
         (left >= 0.0 && right >= 0.0).then_some(Shown {
             time_ms: [left, right],
             level_db: [level_left, level_right],

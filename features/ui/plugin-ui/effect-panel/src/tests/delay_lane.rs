@@ -20,7 +20,7 @@ fn delay_pro(library: &Library, held: &[(&str, f64)]) -> PanelSurface {
     panel
 }
 
-fn written<'a>(changes: &'a [Change]) -> Vec<&'a str> {
+fn written(changes: &[Change]) -> Vec<&str> {
     let mut ids: Vec<&str> = changes
         .iter()
         .filter_map(|c| match c {

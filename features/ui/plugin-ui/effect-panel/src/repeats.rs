@@ -73,8 +73,9 @@ fn outline(name: &str, hills: &[Hill], wide: f64, width: f64, shape: &[f64; 33],
         }
         let (middle, half) = (hill.at * width, wide / 2.0);
         let first = (middle - half).max(0.0).ceil() as usize;
-        for x in first..=((middle + half).max(0.0) as usize).min(last) {
-            tall[x] = tall[x].max(over(shape, hill.trip, db, (x as f64 - middle) / half));
+        let end = ((middle + half).max(0.0) as usize).min(last);
+        for (x, tall) in tall.iter_mut().enumerate().take(end + 1).skip(first) {
+            *tall = tall.max(over(shape, hill.trip, db, (x as f64 - middle) / half));
         }
     }
     // Only the hills are drawn, down to the ground on either side.
