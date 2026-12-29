@@ -232,7 +232,7 @@ fn a_track_rendered_alone_has_nothing_of_its_folder_and_a_stem_has() {
     }
     let gain = |id, gain| run(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id, gain }));
     gain(StripId::Track(TrackId(3)), 0.25);
-    gain(StripId::Master, 0.5);
+    gain(StripId::Master(mixer::MasterWord::Master), 0.5);
 
     assert_eq!(made("alone", render::Source::Alone { tracks: tracks() }), before);
     let stems = made("stem", render::Source::Stems { tracks: tracks() });
