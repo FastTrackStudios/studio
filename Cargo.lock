@@ -5111,6 +5111,7 @@ dependencies = [
  "clack-host",
  "clap-extensions",
  "clap-sys",
+ "crossbeam-utils",
  "midi",
  "parameters",
  "plugin-audio",
