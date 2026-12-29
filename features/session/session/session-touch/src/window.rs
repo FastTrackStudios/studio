@@ -2,15 +2,17 @@
 //! band's song, and touched. `SESSION_TOUCH_SHOTS=<folder>` keeps the pictures.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use dioxus::prelude::*;
 use headless_window::Headless;
+use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
 use track::TrackId;
 
-use crate::{Page, SetSong, Touch, TouchSession};
+use crate::{Far, Page, SetSong, Touch, TouchSession};
 
 const PHONE: (u32, u32) = (402, 874);
 const TABLET: (u32, u32) = (820, 1180);
@@ -24,7 +26,7 @@ thread_local! {
 }
 
 #[component]
-fn Held(page: Page, wide: bool) -> Element {
+fn Held(page: Page, wide: bool, #[props(default)] far: Option<Far>) -> Element {
     let mut project = use_signal(|| view_fixtures::named("band").expect("the band").project);
     let playhead = use_signal(|| 5.0_f64);
     let playing = use_signal(|| true);
@@ -62,8 +64,11 @@ fn Held(page: Page, wide: bool) -> Element {
         }
     });
     let nothing = use_callback(|_: bool| {});
+    let far = use_signal(|| far.clone());
     let open = use_callback(|_: usize| {});
     let record = use_callback(|()| {});
+    let known = use_signal(|| 0_u64);
+    let shaped = use_callback(|media: MediaId| Some(recorded(&media)));
     use_context_provider(|| Touch {
         project: project.into(),
         playhead: playhead.into(),
@@ -78,6 +83,11 @@ fn Held(page: Page, wide: bool) -> Element {
         undo: nothing,
         record: Some(record),
         recording: off.into(),
+        far: far.into(),
+        shapes: Some(crate::Shapes {
+            of: shaped,
+            version: known.into(),
+        }),
         now_ms: || 0.0,
     });
     let width = f64::from(if wide { TABLET.0 } else { PHONE.0 });
@@ -87,16 +97,34 @@ fn Held(page: Page, wide: bool) -> Element {
     }
 }
 
+/// A made-up recording: beats that die away, slower the longer its name.
+fn recorded(media: &MediaId) -> Arc<MediaPeaks> {
+    const HZ: u32 = 4_000;
+    let beats = 0.5 / (1.0 + (media.0.len() % 3) as f32);
+    let heard = (0..HZ * 60)
+        .map(|n| {
+            let at = n as f32 / HZ as f32 * beats;
+            (1.0 - at.fract()).powi(3) * if n % 2 == 0 { 0.8 } else { -0.8 }
+        })
+        .collect();
+    Arc::new(MediaPeaks::of(&Decoded::new(HZ, HZ, vec![heard])))
+}
+
 fn opened(page: Page, wide: bool) -> Headless {
+    opened_far(page, wide, None)
+}
+
+fn opened_far(page: Page, wide: bool, far: Option<Far>) -> Headless {
+    let kind = far.as_ref().map_or("", |far| if far.cut { "-cut" } else { "-far" });
     let mut window = Headless::new(
-        VirtualDom::new_with_props(Held, HeldProps { page, wide }),
+        VirtualDom::new_with_props(Held, HeldProps { page, wide, far }),
         if wide { TABLET } else { PHONE },
         0.0,
     );
     window.settle(0.0);
     window.settle(50.0);
     if let Some(folder) = std::env::var_os("SESSION_TOUCH_SHOTS") {
-        let name = format!("native-{page:?}-{}.png", if wide { 820 } else { 402 }).to_lowercase();
+        let name = format!("native-{page:?}{kind}-{}.png", if wide { 820 } else { 402 }).to_lowercase();
         headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).expect("kept");
     }
     window
@@ -146,4 +174,104 @@ fn a_finger_along_a_fader_moves_that_strip_only() {
             .collect::<Vec<_>>()
     };
     assert_eq!(others(&after), others(&before));
+}
+
+fn far(cut: bool) -> Far {
+    Far {
+        name: "Studio".into(),
+        says: if cut { "Lost" } else { "38 ms" }.into(),
+        cut,
+        heard: !cut,
+    }
+}
+
+#[test]
+fn while_the_line_is_down_every_page_says_so_and_nothing_pressed_is_made() {
+    for page in [Page::Play, Page::Mixer, Page::Arrange, Page::Record] {
+        let up = opened_far(page, false, Some(far(false)));
+        assert!(up.find("[data-touch-cut]").is_none(), "{page:?}");
+        assert!(up.find("[data-touch-line]").is_some(), "{page:?}: the mark for the line");
+        let cut = opened_far(page, false, Some(far(true)));
+        let (_, _, wide, _) = cut.find("[data-touch-cut]").expect("said over the page");
+        assert!(wide > 350.0, "{page:?}: across the phone");
+    }
+    let mute = "[data-touch=mute]";
+    let pressed = |cut: bool| {
+        NOW.with_borrow_mut(|now| now.1.clear());
+        let mut window = opened_far(Page::Mixer, false, Some(far(cut)));
+        // The button's own colour, beside its letter.
+        let looks = |window: &mut Headless| {
+            let (x, y) = window.middle(mute).expect("a mute");
+            let picture = window.pixels();
+            let at = 4 * (y as usize * picture.width as usize + x as usize - 16);
+            picture.rgba[at..at + 3].to_vec()
+        };
+        let before = looks(&mut window);
+        let at = window.middle(mute).expect("a mute");
+        window.down(at, 60.0);
+        window.up(at, 70.0);
+        window.settle(100.0);
+        (NOW.with_borrow(|now| now.1.len()), looks(&mut window) != before)
+    };
+    assert_eq!(pressed(false), (1, true));
+    assert_eq!(pressed(true), (0, false), "not made, and not shown as if it were");
+}
+
+#[test]
+fn the_arrangement_shows_its_recordings() {
+    let window = opened(Page::Arrange, false);
+    let (_, _, wide, high) = window.find("[data-touch-wave]").expect("a waveform");
+    assert!(wide > 20.0 && high > 50.0, "{wide} x {high}");
+}
+
+/// Pressed and let go in the middle of `selector`, at `at` ms.
+fn tap(window: &mut Headless, selector: &str, at: f64) {
+    let middle = window.middle(selector).unwrap_or_else(|| panic!("{selector} is there"));
+    window.down(middle, at);
+    window.up(middle, at + 10.0);
+    window.settle(at + 20.0);
+    window.settle(at + 60.0);
+}
+
+fn keep(window: &mut Headless, name: &str) {
+    if let Some(folder) = std::env::var_os("SESSION_TOUCH_SHOTS") {
+        headless_window::write_png(&std::path::Path::new(&folder).join(name), &window.pixels()).expect("kept");
+    }
+}
+
+#[test]
+fn a_thumbs_way_over_the_mixer_moves_no_fader() {
+    NOW.with_borrow_mut(|now| now.1.clear());
+    let mut window = opened(Page::Mixer, false);
+    let (x, y) = window.middle("[data-touch-fader]").expect("a fader");
+    window.down((x, y), 0.0);
+    // Upwards, and a good deal sideways as a thumb goes.
+    for n in 1..12_u8 {
+        let by = f32::from(n) * 9.0;
+        window.move_to((x + by * 0.7, y - by), true, 10.0);
+    }
+    window.up((x + 70.0, y - 99.0), 20.0);
+    assert_eq!(NOW.with_borrow(|now| now.1.len()), 0);
+}
+
+#[test]
+fn every_page_plays_undoes_and_leaves_a_marker_under_the_thumb() {
+    for page in [Page::Play, Page::Mixer, Page::Arrange] {
+        NOW.with_borrow_mut(|now| now.1.clear());
+        let mut window = opened(page, false);
+        let (_, y, wide, high) = window.find("[data-touch=play]").expect("play");
+        assert!(y > 600.0 && wide >= 52.0 && high >= 52.0, "{page:?}: play in the lower third");
+        tap(&mut window, "[data-touch=marker]", 100.0);
+        let left = NOW.with_borrow(|now| now.0.marks.markers().iter().any(|mark| mark.at == 5.0));
+        assert!(left, "{page:?}: where it plays");
+        let sheet = window.find("[data-touch=marker-name]").expect("its name is asked for");
+        assert!(sheet.1 > 400.0, "{page:?}: from the foot");
+        keep(&mut window, &format!("native-{page:?}-marker-402.png").to_lowercase());
+        tap(&mut window, "[data-touch=marker-done]", 300.0);
+        assert!(window.find("[data-touch-sheet]").is_none(), "{page:?}: away again");
+    }
+    let mut window = opened(Page::Mixer, false);
+    tap(&mut window, "[data-touch=places]", 100.0);
+    assert!(window.find("[data-touch-place=Chorus]").is_some(), "the song's places");
+    keep(&mut window, "native-places-402.png");
 }

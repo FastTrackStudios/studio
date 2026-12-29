@@ -14,13 +14,17 @@
 //! What it says is worked out first, as plain values ([`Card::of`]).
 
 use dioxus::prelude::*;
-use loading::{Problem, ProblemKind, Progress, Stage, StageProgress, StageState};
+use loading::{Opening, Problem, ProblemKind, Progress, Stage, StageProgress, StageState};
 
 /// The splash window's size, px: the card, every stage, room for a few problems.
 pub const WINDOW: (f64, f64) = (560.0, 540.0);
 
 /// The brief card's size over a window.
 const BRIEF: (f64, f64) = (420.0, 112.0);
+
+/// The card's size over a window while another computer opens the song:
+/// there's a name and a line to say.
+const ELSEWHERE: (f64, f64) = (560.0, 200.0);
 
 /// The problems the splash has room for, the newest.
 pub const PROBLEMS_SHOWN: usize = 4;
@@ -108,8 +112,9 @@ pub struct Card {
     pub item: String,
     /// The current stage's counts.
     pub counts: String,
-    /// How far along, 0 to 100, never back.
-    pub percent: u32,
+    /// How far along, 0 to 100, never back; none when nobody here knows
+    /// (another computer opens it): no bar and no stages then.
+    pub percent: Option<u32>,
     pub rows: Vec<Row>,
     /// `2 problems: it loads without them`, none without any.
     pub problems: Option<String>,
@@ -122,15 +127,21 @@ impl Card {
     pub fn of(progress: &Progress, room: usize) -> Card {
         let stage = progress.stage(progress.current_stage());
         let count = progress.problem_count();
+        let here = progress.opening != Opening::Elsewhere;
         Card {
             name: progress.name.clone(),
-            stage: if progress.finished() { "Ready" } else { stage.stage.label() },
+            stage: match stage.stage {
+                _ if progress.finished() => "Ready",
+                Stage::Reading if !here => "Opened by your other computer",
+                stage => stage.label(),
+            },
             item: progress.now.as_ref().map(|(_, item)| item.clone()).unwrap_or_default(),
             counts: counts(stage),
-            percent: (progress.fraction() * 100.0).round() as u32,
+            percent: here.then(|| (progress.fraction() * 100.0).round() as u32),
             rows: progress
                 .stages
                 .iter()
+                .filter(|_| here)
                 .map(|stage| Row {
                     label: stage.stage.label(),
                     counts: counts(stage),
@@ -182,7 +193,7 @@ pub fn LoadingView(
             style { {STYLE} }
             div { class: "loading brief", "data-loading": "{card.name}",
                 div { class: "title", "{card.name}" }
-                div { class: "bar", div { class: "fill", style: "width:{card.percent}%;" } }
+                if let Some(percent) = card.percent { div { class: "bar", div { class: "fill", style: "width:{percent}%;" } } }
             }
         };
     }
@@ -201,17 +212,21 @@ pub fn LoadingView(
                 div { class: "stage", "{card.stage}" }
                 div { class: "item", "{card.item}" }
             }
-            div { class: "bar", div { class: "fill", style: "width:{card.percent}%;" } }
-            div { class: "line",
-                span { "{card.counts}" }
-                span { class: "percent", "{card.percent}%" }
+            if let Some(percent) = card.percent {
+                div { class: "bar", div { class: "fill", style: "width:{percent}%;" } }
+                div { class: "line",
+                    span { "{card.counts}" }
+                    span { class: "percent", "{percent}%" }
+                }
             }
-            div { class: "stages",
-                for row in card.rows.iter() {
-                    div { class: "row {row.state}",
-                        span { class: "dot" }
-                        span { class: "label", "{row.label}" }
-                        span { class: "counts", "{row.counts}" }
+            if !card.rows.is_empty() {
+                div { class: "stages",
+                    for row in card.rows.iter() {
+                        div { class: "row {row.state}",
+                            span { class: "dot" }
+                            span { class: "label", "{row.label}" }
+                            span { class: "counts", "{row.counts}" }
+                        }
                     }
                 }
             }
@@ -243,10 +258,12 @@ pub fn LoadingOver(
     #[props(default = "Studio")] app: &'static str,
     #[props(default)] brief: bool,
 ) -> Element {
-    if progress.read().is_none() {
-        return rsx! {};
-    }
-    let (w, h) = if brief { BRIEF } else { WINDOW };
+    let (w, h) = match &*progress.read() {
+        None => return rsx! {},
+        Some(_) if brief => BRIEF,
+        Some(progress) if progress.opening == Opening::Elsewhere && progress.problems.is_empty() => ELSEWHERE,
+        Some(_) => WINDOW,
+    };
     rsx! {
         div { class: "loading-over", "data-loading-over": "true",
             div { class: "card", style: "width:min({w}px, calc(100% - 32px)); height:min({h}px, calc(100% - 32px));",

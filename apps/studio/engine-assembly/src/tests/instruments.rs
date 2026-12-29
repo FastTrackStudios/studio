@@ -41,7 +41,7 @@ fn notes() -> MidiItem {
 
 /// The same notes as (frame, message), as worked out above; `moved` puts
 /// the E on beat 2.5 (60,000 to 72,000) instead.
-fn by_frame(moved: bool) -> Vec<(u64, MidiEvent)> {
+pub(super) fn by_frame(moved: bool) -> Vec<(u64, MidiEvent)> {
     let e = if moved { 60_000 } else { 72_000 };
     vec![
         (24_000, MidiEvent::note_on(0, 0, 60, 100)),
@@ -492,9 +492,14 @@ fn moving_a_hit_moves_the_sampler_attack_without_a_midi_item() {
 #[test]
 fn midi_items_and_instruments_sound_the_same_across_blocks() {
     let sine = Sine::new();
+    let pack = super::kit::Pack::new();
     for &name in studio_parts::built_in_effects::INSTRUMENTS {
         let effect = format!("fts:{name}");
-        let state = (name == "sampler").then(|| sine.spec.display().to_string());
+        let state = match name {
+            "sampler" => Some(sine.spec.display().to_string()),
+            "layers" => Some(super::kit::text(&pack.kit())),
+            _ => None,
+        };
         super::audio_across_blocks(name, |block| {
             let engine = with_block(&effect, state.clone(), block);
             assert!(matches!(engine.effects()[0].status, EffectStatus::Ready { .. }), "{effect}");
