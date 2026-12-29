@@ -368,24 +368,10 @@ mod tests {
             at_ms: 0,
         };
         There {
-            key: "k".into(),
-            name: "Studio".into(),
-            line: Line::Up,
             open: open.map(|(_, name)| name.into()),
             open_id: open.map(|(id, _)| id),
-            opening: None,
-            closed: None,
             projects: [(1, "A song"), (2, "Another")].map(offered).into(),
-            inside: false,
-            closely: false,
-            sounds: false,
-            waits_for_a_tap: false,
-            direct: None,
-            delay_ms: None,
-            round_trip_ms: None,
-            breaks: 0,
-            rates_differ: None,
-            converted: None,
+            ..There::called("k".into(), "Studio".into())
         }
     }
 
