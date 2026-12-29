@@ -11,6 +11,8 @@ pub(crate) struct Status {
     pub(crate) standstill: Signal<Option<String>>,
     device: Signal<Device>,
     pub overload: Signal<Option<(track::TrackId, u32)>>,
+    /// The recorded parts that play late while somebody plays live.
+    pub late_parts: Signal<Vec<crate::late_parts::LatePart>>,
     pub read_until: Signal<Option<f64>>,
     pub saving: Signal<bool>,
     pub save_error: Signal<Option<String>>,
@@ -37,6 +39,13 @@ impl Status {
         }
         if !slow {
             return;
+        }
+        // While the mix is being changed, what was said last stays.
+        if let Ok(late) = engine.parts_late() {
+            let now = crate::late_parts::of_the_song(&screen.project.peek(), &late, engine.config.rate.hz());
+            if *self.late_parts.peek() != now {
+                self.late_parts.set(now);
+            }
         }
         let status = engine.device_status();
         let mut parts = Vec::new();
@@ -129,9 +138,13 @@ pub(crate) fn urgent_message(message: &str) -> Option<&'static str> {
         Some("Recording stopped")
     } else if message.contains("couldn't be saved") || message.contains("wasn't kept") {
         Some("Changes not saved")
-    } else if [studio_engine::NOT_OF_THE_SONG, studio_engine::NOT_IN_THE_SONG]
-        .iter()
-        .any(|begins| message.starts_with(begins))
+    } else if [
+        studio_engine::NOT_OF_THE_SONG,
+        studio_engine::NOT_IN_THE_SONG,
+        studio_engine::CAME_LATE,
+    ]
+    .iter()
+    .any(|begins| message.starts_with(begins))
     {
         Some("Changes not taken")
     } else if message.starts_with(studio_engine::ANOTHER_SONG_IN_IT) {
@@ -183,6 +196,10 @@ fn notices(screen: &Screen) -> Notices {
     if off > 0 {
         list.other.push(count(off, "effect off", "effects off"));
     }
+    let late = screen.status.late_parts.read().len();
+    if late > 0 {
+        list.other.push(count(late, "recorded part late", "recorded parts late"));
+    }
     let skipped = screen.not_imported.read().len();
     if skipped > 0 {
         list.other.push(format!("{skipped} not imported"));
@@ -220,7 +237,7 @@ pub(crate) fn describe(screen: &Screen) -> serde_json::Value {
         "effects_off":screen.effects_not_running.peek().iter().map(crate::effects_not_running::row).collect::<Vec<_>>(),
         "not_imported":&**screen.not_imported.peek(), "unwritten":&*screen.unwritten.peek(),
         "message":&*screen.told.peek(),"refused":&*screen.refused.peek(),"saving":*screen.status.saving.peek(),"save_error":&*screen.status.save_error.peek(),
-        "overload":&*screen.status.overload.peek()
+        "overload":&*screen.status.overload.peek(),"late_parts":&*screen.status.late_parts.peek()
     })
 }
 
@@ -431,6 +448,7 @@ pub(crate) fn Bar() -> Element {
                 if open() { JobsList {} }
                 crate::missing_media::MissingMediaHere {}
                 crate::effects_not_running::EffectsNotRunningHere { review }
+                crate::late_parts::LatePartsHere {}
                 crate::listed_line::NotImportedHere {}
                 crate::freeze::LoadWarning {}
                 if list.following {

@@ -103,12 +103,63 @@ fn main() {
             -10.0 * (1.0 + (140.0 / hz).powi(4)).log10() - 10.0 * (1.0 + (hz / 5200.0).powi(4)).log10()
         })
         .collect();
+    // A reverb's tail: `TAIL="<s in the lows> <s in the highs>"`, a dip or a
+    // rise wherever a decay band is on, and a sung line it dies after.
+    let tail: Option<(f64, f64)> = std::env::var("TAIL").ok().map(|text| {
+        let (low, high) = text.split_once(' ').unwrap();
+        (low.parse().unwrap(), high.parse().unwrap())
+    });
+    let rings = |bands: bool| -> Vec<f64> {
+        let (low, high) = tail.unwrap_or((2.0, 1.0));
+        let value = |id: &str, n: usize, or: f64| held.get(&reverb::band_id(id, n)).copied().unwrap_or(or);
+        (0..480)
+            .map(|i| {
+                let hz = 20.0 * 1000f64.powf(f64::from(i) / 479.0);
+                let part = 1.0 / (1.0 + (hz / 2600.0).powf(1.4));
+                let plain = high * (low / high).powf(part) * (1.0 - 0.25 / (1.0 + (hz / 70.0).powi(2)));
+                let of = |n: usize| {
+                    let (f, q) = (value(reverb::id::DECAY_FREQ, n, 1000.0), value(reverb::id::DECAY_Q, n, 1.0));
+                    value(reverb::id::DECAY_RATE, n, 0.0) / (1.0 + ((hz / f).log2() * q * 2.0).powi(2))
+                };
+                let gain: f64 = if bands { (0..reverb::DECAY_BANDS).map(of).sum() } else { 0.0 };
+                plain * 10f64.powf(gain / 20.0)
+            })
+            .collect()
+    };
+    let (rings, plain) = (rings(true), rings(false));
+    // A saturator's: a bend that leans to one side, as hard as it is driven.
+    let bent = |drive: f64| -> [Vec<f64>; 3] {
+        let k = 1.0 + 7.0 * drive;
+        let curve = |x: f64| {
+            let y = (x * k + 0.12 * drive * k).tanh() - (0.12 * drive * k).tanh();
+            if x < 0.0 { y * (1.0 - 0.2 * drive) } else { y }
+        };
+        let most = curve(1.0).max(-curve(-1.0));
+        let transfer = (0..=64).map(|i| curve(f64::from(i) / 32.0 - 1.0) / most).collect();
+        let far = 0.72;
+        let harmonics = (2..=8).map(|h| {
+            let odd = h % 2 == 1;
+            (drive * if odd { 1.5 } else { 0.8 } * 2.2 / f64::from(h)).min(1.0)
+        });
+        [transfer, vec![far, curve(-far) / most, curve(far) / most], harmonics.collect()]
+    };
+    let drive = |id: &str| held.get(id).copied().unwrap_or(0.35);
     let mut t = 0.0;
     // Before the clicks, and again after them: what a click opens has heard
     // nothing yet.
     let play = |panel: &mut PanelSurface, t: &mut f64| {
-        for _ in 0..30 {
+        for _ in 0..if tail.is_some() { 420 } else { 30 } {
             let now = *t;
+            if let Some((low, high)) = tail {
+                let sung = -16.0 * ((now / 1000.0 * 1.9).sin() * 0.5 + 0.5) - 10.0 * ((now / 1000.0 * 0.7).sin() * 0.5 + 0.5);
+                let wet: Vec<f64> = spectrum(-2.0).iter().map(|db| db + sung - 6.0).collect();
+                panel.feed("tail_span", &[0.3, 12.0], now);
+                panel.feed("tail_plain", &plain, now);
+                panel.feed("tail_curve", &rings, now);
+                panel.feed("tail_seconds", &[(low * high).sqrt()], now);
+                panel.feed("wet", &[-15.0, -17.0], now);
+                panel.feed("spectrum_wet", &wet, now);
+            }
             panel.feed("spectrum", &spectrum(6.0), now);
             panel.feed("spectrum_input", &spectrum(0.0), now);
             panel.feed("output", &[-12.0, -13.5], now);
@@ -128,6 +179,26 @@ fn main() {
             panel.feed("spectrum_sidechain", &spectrum(3.0), now);
             for n in 1..=6 {
                 panel.feed(&format!("band_reduction_{n}"), &[-f64::from(n) * 2.0], now);
+            }
+            let mut shape = |of: String, drive: f64| {
+                for (name, values) in ["transfer", "reach", "harmonics"].iter().zip(bent(drive)) {
+                    panel.feed(&format!("{name}{of}"), &values, now);
+                }
+            };
+            shape(String::new(), drive("drive"));
+            for n in 1..=6 {
+                shape(format!("_band_{n}"), drive(&format!("mb_drive_{n}")));
+            }
+            for n in 1..=6 {
+                panel.feed(&format!("band_input_{n}"), &[-11.0 - 3.0 * f64::from(n)], now);
+                panel.feed(&format!("band_drive_{n}"), &[drive(&format!("mb_drive_{n}"))], now);
+            }
+            for n in 1..=8 {
+                let beat = (now / 536.0 / f64::from(n)).fract();
+                panel.feed(&format!("source_{n}"), &[(beat * std::f64::consts::TAU).sin() * 0.8], now);
+                panel.feed(&format!("source_phase_{n}"), &[beat], now);
+                panel.feed(&format!("source_input_{n}"), &[-8.0 - 40.0 * beat], now);
+                panel.feed(&format!("slot_{n}"), &[(beat * std::f64::consts::TAU).sin() * 0.3], now);
             }
             for n in 1..=24 {
                 let gain = if n == 5 {

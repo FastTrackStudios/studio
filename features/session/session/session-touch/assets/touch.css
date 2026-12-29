@@ -13,6 +13,16 @@
 .st-head .title { flex: 1 1 0; min-width: 0; height: 48px; display: flex; align-items: center; gap: 8px; font-size: 21px; font-weight: 700; text-align: left; }
 .st-head .name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-head .of { font-size: 13px; font-weight: 600; color: var(--ink-3); flex: none; }
+/* The line to the computer that plays the song, and its loss. */
+.st-head .far { flex: none; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.st-head .far i { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+.st-head .far.waits i { background: var(--warn); }
+.st-head .far.cut { color: var(--err-strong); }
+.st-head .far.cut i { background: var(--err-strong); }
+.st-cut { flex: none; display: flex; flex-direction: column; gap: 3px; margin: 0 12px 8px; padding: 12px 16px; border-radius: 14px; background: color-mix(in srgb, var(--err-strong) 72%, black); color: #fff; font-size: 14px; font-weight: 600; }
+.st-cut b { font-size: 18px; font-weight: 750; }
+.st.cut > *:not(.st-head):not(.st-cut):not(.st-under):not(.st-list):not(.st-scrim):not(.st-sheet) { opacity: .35; }
+.st-under { flex: none; }
 .st-fact { flex: none; font-size: 15px; font-weight: 650; color: var(--ink-2); }
 .st-fact.key { color: var(--accent-hover); }
 
@@ -49,6 +59,7 @@
 /* The transport, within the thumb's reach, over the foot. */
 .st-transport { flex: none; display: grid; grid-template-columns: 1fr 1fr 1.5fr 1fr 1fr; gap: 6px; padding: 8px 12px 10px; }
 .st .st-transport button { height: 64px; border-radius: 16px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
+.st-transport.six { grid-template-columns: 1fr 1fr 1.4fr 1fr 1fr 1fr; }
 .st .st-transport button:active { background: var(--rule); }
 .st .st-transport .play { background: var(--accent); color: var(--accent-ink); }
 .st .st-transport .play:active { background: var(--accent-press); }
@@ -56,19 +67,38 @@
 .st .st-transport .st-rec { color: var(--err-strong); }
 .st .st-transport .st-rec[aria-pressed=true] { background: var(--err-strong); color: #fff; box-shadow: none; }
 
-/* A thin strip of what's playing, on every page but Play. */
-.st-strip { flex: none; display: flex; align-items: center; gap: 12px; height: 52px; margin: 0 12px 8px; border-radius: 14px; overflow: hidden; position: relative; background: color-mix(in srgb, var(--c) 26%, var(--desk)); padding: 0 4px 0 16px; }
-.st-strip .fill { position: absolute; inset: 0; transform-origin: 0 50%; background: color-mix(in srgb, var(--c) 55%, var(--desk)); }
-.st-strip > :not(.fill) { position: relative; }
-.st-strip .name { flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.st-strip .num { font-size: 19px; font-weight: 700; }
-.st .st-strip button { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; }
+/* What's playing, over the foot of every page without a transport of its own. */
+.st-nowbar { flex: none; display: grid; grid-template-columns: 52px minmax(0,1fr) 52px 72px; gap: 6px; padding: 8px 12px 10px; }
+.st .st-nowbar > button:not(.st-here) { height: 56px; border-radius: 16px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
+.st .st-nowbar > button:not(.st-here):active { background: var(--rule); }
+.st .st-nowbar > button.play { background: var(--accent); color: var(--accent-ink); }
+.st .st-nowbar > button.play:active { background: var(--accent-press); }
+.st .st-here { position: relative; width: 100%; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 16px; overflow: hidden; text-align: left; background: color-mix(in srgb, var(--c) 26%, var(--desk)); }
+.st-here .fill { position: absolute; inset: 0; transform-origin: 0 50%; background: color-mix(in srgb, var(--c) 55%, var(--desk)); }
+.st-here > :not(.fill) { position: relative; }
+.st-here .name { flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-here .num { font-size: 18px; font-weight: 700; }
+.st-top { flex: none; padding: 0 12px 8px; }
+
+/* A sheet, up from the foot over the page. */
+.st-scrim { position: absolute; inset: 0; z-index: 8; background: rgba(0,0,0,.5); }
+.st-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 78%; display: flex; flex-direction: column; padding-bottom: var(--st-foot); border-radius: 22px 22px 0 0; background: var(--surface); }
+.st-sheet > .st-scroll { flex: 0 1 auto; }
+.st-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 60px; padding: 0 8px 0 20px; font-size: 19px; font-weight: 700; }
+.st .st-sheet-head button { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.st-sheet .st-section, .st-sheet .st-markrow { background: var(--surface-2); }
+.st-markrow { display: flex; border-radius: 12px; overflow: hidden; }
+.st .st-markrow .go { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0 4px 0 16px; text-align: left; font-size: 17px; font-weight: 600; }
+.st-markrow .flag { flex: none; display: flex; color: var(--c); }
+.st-markrow .n { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-markrow .b { font-size: 14px; color: var(--ink-3); }
+.st .st-markrow .pen { flex: none; width: 56px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.st-name { display: flex; gap: 8px; padding: 4px 12px 16px; }
+.st-name input { flex: 1 1 0; min-width: 0; height: 52px; box-sizing: border-box; padding: 0 16px; border: 1px solid var(--rule); border-radius: 14px; background: var(--desk); color: var(--ink); font: 600 17px var(--font); }
+.st .st-name button { flex: none; height: 52px; padding: 0 16px; border-radius: 14px; background: var(--surface-2); font-weight: 650; text-align: center; }
+.st .st-name .main { background: var(--accent); color: var(--accent-ink); }
 
 /* The mixer: a row a strip, the whole row the fader. */
-.st-pick { flex: none; display: flex; gap: 6px; overflow-x: auto; padding: 0 12px 10px; scrollbar-width: none; }
-.st-pick::-webkit-scrollbar { display: none; }
-.st .st-pick button { text-align: center; flex: none; height: 44px; padding: 0 16px; border-radius: 22px; background: var(--surface); color: var(--ink-2); font-weight: 650; }
-.st .st-pick button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 .st-rows { padding: 0 12px 8px; display: grid; gap: 8px; align-content: start; }
 .st-row { display: grid; grid-template-columns: minmax(0,1fr) 48px 48px; gap: 6px; height: 62px; }
 .st-row.tall { height: 68px; }
@@ -88,7 +118,7 @@
 .st .st-key { text-align: center; border-radius: 14px; background: var(--surface); color: var(--ink-2); font-size: 18px; font-weight: 700; }
 .st .st-key.m[aria-pressed=true] { background: var(--err-strong); color: #fff; }
 .st .st-key.s[aria-pressed=true] { background: var(--warn); color: #1c1400; }
-.st-master { flex: none; padding: 8px 12px 6px; }
+.st-master { flex: none; padding: 8px 12px 0; }
 .st-master .st-fader { background: var(--surface-2); }
 .st .st-up { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 12px; font-size: 19px; font-weight: 700; color: var(--accent-hover); }
 
@@ -105,8 +135,10 @@
 .st-lane .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-item { position: absolute; top: 2px; bottom: 2px; border-radius: 5px; background: color-mix(in srgb, var(--c) 42%, var(--surface)); border-left: 2px solid var(--c); }
 .st-item.muted { opacity: .35; }
+.st-item { overflow: hidden; }
+.st-item svg { position: absolute; top: 0; display: block; pointer-events: none; }
 .st-head-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; z-index: 4; pointer-events: none; left: 0; }
-.st-zoom { position: absolute; right: 12px; bottom: calc(var(--st-foot) + 12px); z-index: 5; display: flex; gap: 6px; }
+.st-zoom { position: absolute; right: 12px; bottom: calc(var(--st-foot) + 86px); z-index: 5; display: flex; gap: 6px; }
 .st .st-zoom button { min-width: 52px; height: 52px; padding: 0 14px; border-radius: 26px; background: var(--pill); border: 1px solid var(--rule); font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .st .st-zoom button[aria-pressed=true] { color: var(--accent-hover); border-color: var(--accent); }
 

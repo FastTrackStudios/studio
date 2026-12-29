@@ -14,7 +14,7 @@ use drive_access::SignIn;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 
-use super::{After, Attempt, Fresh, Tokens};
+use super::{After, Attempt, Fresh, Login, Tokens};
 use crate::native;
 
 /// The path of the address the browser comes back to.
@@ -50,6 +50,11 @@ pub fn is_callback(_callback: &str) -> bool {
 
 /// Nothing: an app signs in with [`by_browser`] or [`by_sheet`].
 pub fn begin(_issuer: &SignIn, _callback: &str, _home: &str) {}
+
+/// Nothing, as [`begin`].
+pub fn begin_with(_issuer: &SignIn, _callback: &str, _home: &str, _login: Login) {}
+
+pub(super) use native::post_json;
 
 /// # Errors
 ///
@@ -145,7 +150,16 @@ fn token_url(issuer: &str) -> String {
 /// Declined, not done in five minutes, or refused by the issuer; the
 /// browser couldn't be opened.
 pub async fn by_browser(issuer: &SignIn, open: impl FnOnce(&str) -> Result<(), String>) -> Result<(), String> {
-    keep(browser(issuer, BACK, open).await?)
+    by_browser_with(issuer, Login::Kept, open).await
+}
+
+/// [`by_browser`], and the person logs in there as `login` says.
+///
+/// # Errors
+///
+/// As [`by_browser`]'s.
+pub async fn by_browser_with(issuer: &SignIn, login: Login, open: impl FnOnce(&str) -> Result<(), String>) -> Result<(), String> {
+    keep(browser(issuer, BACK, login, open).await?)
 }
 
 /// Sign in on the page the phone's system shows over the app: `show` is given
@@ -159,29 +173,41 @@ pub async fn by_sheet<F>(issuer: &SignIn, redirect: &str, show: impl FnOnce(Stri
 where
     F: Future<Output = Result<String, String>>,
 {
-    keep(sheet(issuer, redirect, show).await?)
+    by_sheet_with(issuer, redirect, Login::Kept, show).await
 }
 
-async fn sheet<F>(issuer: &SignIn, redirect: &str, show: impl FnOnce(String) -> F) -> Result<Tokens, String>
+/// [`by_sheet`], and the person logs in there as `login` says.
+///
+/// # Errors
+///
+/// As [`by_sheet`]'s.
+pub async fn by_sheet_with<F>(issuer: &SignIn, redirect: &str, login: Login, show: impl FnOnce(String) -> F) -> Result<(), String>
+where
+    F: Future<Output = Result<String, String>>,
+{
+    keep(sheet(issuer, redirect, login, show).await?)
+}
+
+async fn sheet<F>(issuer: &SignIn, redirect: &str, login: Login, show: impl FnOnce(String) -> F) -> Result<Tokens, String>
 where
     F: Future<Output = Result<String, String>>,
 {
     let attempt = Attempt::new(random).ok_or("this device gave no randomness to sign in with")?;
-    let ended = show(super::authorize_url(issuer, redirect, &attempt)).await?;
+    let ended = show(super::authorize_url(issuer, redirect, &attempt, login)).await?;
     let query = ended.split_once('?').map_or("", |(_, query)| query);
     let query = query.split('#').next().unwrap_or_default();
     let code = super::parse_callback(query, Some(&attempt.state))?;
     trade(issuer, &attempt, redirect, &code).await
 }
 
-async fn browser(issuer: &SignIn, back: Duration, open: impl FnOnce(&str) -> Result<(), String>) -> Result<Tokens, String> {
+async fn browser(issuer: &SignIn, back: Duration, login: Login, open: impl FnOnce(&str) -> Result<(), String>) -> Result<Tokens, String> {
     let attempt = Attempt::new(random).ok_or("this computer gave no randomness to sign in with")?;
     let waiting = |why: std::io::Error| format!("this program couldn't wait for the browser: {why}");
     let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(waiting)?;
     listener.set_nonblocking(true).map_err(waiting)?;
     let port = listener.local_addr().map_err(waiting)?.port();
     let redirect = format!("http://{}:{port}{CALLBACK}", Ipv4Addr::LOCALHOST);
-    open(&super::authorize_url(issuer, &redirect, &attempt))?;
+    open(&super::authorize_url(issuer, &redirect, &attempt, login))?;
     let state = attempt.state.clone();
     let caught = drive_client::on_runtime(async move {
         let listener = TcpListener::from_std(listener).map_err(waiting)?;

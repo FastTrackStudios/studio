@@ -16,12 +16,13 @@ mod arcs;
 mod feeds;
 mod hand;
 mod rest;
+mod reverb_axis;
 mod small;
 mod views;
 
 const LA2A: &str = "fts.comp.la2a-gray";
 
-fn library() -> Library {
+pub(crate) fn library() -> Library {
     let factory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../face-library/factory");
     let library = Library::open(vec![(factory, Origin::Factory)], effect_schemas::all());
     assert!(library.refused().is_empty(), "{:#?}", library.refused());
@@ -518,18 +519,55 @@ fn saturation_pro(library: &Library, held: &Held) -> PanelSurface {
     panel
 }
 
-/// The saturator Pro's page selector: five segments across 520 px at
-/// (132, 10), 28 tall.
-fn saturation_page(page: usize) -> (f64, f64) {
-    (132.0 + 520.0 / 5.0 * (page as f64 + 0.5), 24.0)
+/// Where things of the saturator's Pro are, on its face of 1040 by 660.
+mod sat {
+    pub const DRIVE: (f64, f64) = (465.0, 475.0);
+    pub const BANDS: (f64, f64) = (100.0, 642.0);
+    pub const MODULATION: (f64, f64) = (253.0, 642.0);
+    pub const ROUTES: (f64, f64) = (165.0, 102.0);
+    pub const PADS: (f64, f64) = (225.0, 102.0);
+    /// The second ten routes, and the first of the ten shown.
+    pub const SECOND_TEN: (f64, f64) = (714.0, 102.0);
+    pub const TARGET: (f64, f64) = (400.0, 166.0);
+    pub const AMOUNT: (f64, f64) = (660.0, 166.0);
+
+    pub fn source(n: usize) -> (f64, f64) {
+        (118.0 + 114.0 * (n as f64 - 1.0), 155.0)
+    }
+
+    pub fn step(n: usize) -> (f64, f64) {
+        (64.0 + 57.0 * (n as f64 - 0.5), 267.0)
+    }
 }
 
-/// Turn to `page` (and show the block's values again, as a host does).
-fn turn_to(pro: &mut PanelSurface, held: &Held, page: usize) {
-    let at = saturation_page(page);
-    assert_eq!(pro.control_at(at.0, at.1).as_deref(), Some("sat/page"));
-    assert!(pro.click(at, 0.0).is_empty(), "the page is the face's own");
+/// Presses something that is the face's own, and shows the block's values
+/// again, as a host does.
+fn press(pro: &mut PanelSurface, held: &Held, at: (f64, f64)) {
+    let changes = pro.click(at, 0.0);
+    assert!(changes.is_empty(), "the face's own: {changes:?}");
     pro.show(held);
+}
+
+/// Writes what a hand changed, as a host does.
+fn write(pro: &mut PanelSurface, held: &mut Held, changes: &[Change]) {
+    for change in changes {
+        change.apply(held, &mut None);
+    }
+    pro.show(held);
+}
+
+/// What the saturator's engine tells while it plays.
+fn play(pro: &mut PanelSurface) {
+    let bent: Vec<f64> = (0..65).map(|i| ((f64::from(i) / 32.0 - 1.0) * 2.4).tanh() * 0.8).collect();
+    let harmonics = [0.5, 0.8, 0.2, 0.4, 0.1, 0.2, 0.05];
+    for band in ["", "_band_1", "_band_2", "_band_3"] {
+        pro.feed(&format!("transfer{band}"), &bent, 0.0);
+        pro.feed(&format!("reach{band}"), &[0.7, -0.75, 0.75], 0.0);
+        pro.feed(&format!("harmonics{band}"), &harmonics, 0.0);
+    }
+    pro.feed("input", &[-10.0, -11.0], 0.0);
+    pro.feed("spectrum", &pink(128), 0.0);
+    pro.feed("spectrum_input", &pink(128), 0.0);
 }
 
 #[test]
@@ -538,86 +576,82 @@ fn the_saturator_shows_its_pro() {
 }
 
 #[test]
-fn a_page_hides_what_is_in_it_and_stops_it_taking_the_hand() {
+fn the_saturators_two_ways_stand_in_one_place() {
     let library = library();
-    let held = Held::new();
+    let mut held = Held::new();
     let mut pro = saturation_pro(&library, &held);
-    let drive = pro.centre_of("sat/drive").expect("the circuit's drive");
-    let band_drive = pro.centre_of("sat/mb_drive_1").expect("band 1's drive");
-    assert_eq!(pro.control_at(drive.0, drive.1).as_deref(), Some("sat/drive"));
-    // Band 1 is the selected band, and its container's own condition holds:
-    // still nothing of it takes the hand while its page is hidden.
-    assert_ne!(pro.control_at(band_drive.0, band_drive.1).as_deref(), Some("sat/mb_drive_1"));
+    assert_eq!(pro.control_at(sat::DRIVE.0, sat::DRIVE.1).as_deref(), Some("sat/drive"));
 
-    turn_to(&mut pro, &held, 1);
-    assert_eq!(pro.control_at(band_drive.0, band_drive.1).as_deref(), Some("sat/mb_drive_1"));
-    assert_ne!(pro.control_at(drive.0, drive.1).as_deref(), Some("sat/drive"));
-    let changes = pro.drag(band_drive, (band_drive.0, band_drive.1 - 40.0), 0.0);
+    let changes = pro.click(sat::BANDS, 0.0);
+    assert_eq!(parameter(&changes, "mb_enabled"), Some(1.0), "{changes:?}");
+    write(&mut pro, &mut held, &changes);
+    assert_eq!(pro.control_at(sat::DRIVE.0, sat::DRIVE.1).as_deref(), Some("sat/mb_drive_1"));
+    let changes = pro.drag(sat::DRIVE, (sat::DRIVE.0, sat::DRIVE.1 - 40.0), 0.0);
     assert!(parameter(&changes, "mb_drive_1").is_some(), "{changes:?}");
-    // The global strip is on every page.
-    let input = pro.centre_of("sat/mb_input").unwrap();
-    assert_eq!(pro.control_at(input.0, input.1).as_deref(), Some("sat/mb_input"));
+    assert!(parameter(&changes, "drive").is_none(), "{changes:?}");
 }
 
 #[test]
-fn the_band_strip_selects_the_band_under_the_hand() {
+fn a_press_on_a_band_picks_it() {
     let library = library();
-    // Three bands: the third tab is there, the fourth isn't.
+    // Three bands: the third is there, the fourth isn't.
     let mut held: Held = [
-        ("mb_enabled".to_string(), 1.0),
-        ("mb_band_count".to_string(), 2.0),
-        ("mb_style_3".to_string(), 7.0),
-        ("mb_drive_3".to_string(), 0.7),
-        ("mb_tone_3".to_string(), -0.4),
-        ("mb_bass_3".to_string(), 4.5),
+        ("mb_enabled", 1.0),
+        ("mb_band_count", 2.0),
+        ("mb_xover_1", 160.0),
+        ("mb_xover_2", 1400.0),
+        ("mb_style_3", 7.0),
+        ("mb_drive_3", 0.7),
+        ("mb_tone_3", -0.4),
+        ("mb_bass_3", 4.5),
     ]
-    .into_iter()
-    .collect();
+    .map(|(id, value)| (id.to_string(), value))
+    .into();
     let mut pro = saturation_pro(&library, &held);
-    turn_to(&mut pro, &held, 1);
-    // The strip: six tabs across 1156 px at (22, 106), 30 tall.
-    let tab = |band: usize| (22.0 + 1156.0 / 6.0 * (band as f64 + 0.5), 121.0);
-    let fourth = tab(3);
-    assert_ne!(pro.control_at(fourth.0, fourth.1).as_deref(), Some("sat/band"));
-    let split = pro.centre_of("sat/mb_xover_2").unwrap();
-    assert_eq!(pro.control_at(split.0, split.1).as_deref(), Some("sat/mb_xover_2"));
-    let hidden = pro.centre_of("sat/mb_xover_3").unwrap();
-    assert_ne!(pro.control_at(hidden.0, hidden.1).as_deref(), Some("sat/mb_xover_3"));
-
-    let third = tab(2);
-    assert_eq!(pro.control_at(third.0, third.1).as_deref(), Some("sat/band"));
-    assert!(pro.click(third, 0.0).is_empty());
+    play(&mut pro);
+    // The first split, by its frequency's tag; a double click puts it back.
+    let split = (487.0, 375.0);
+    let moved = pro.drag(split, (split.0 + 40.0, split.1), 0.0);
+    assert!(parameter(&moved, "mb_xover_1").is_some_and(|hz| hz > 200.0), "{moved:?}");
     pro.show(&held);
-    let drive = pro.centre_of("sat/mb_drive_1").unwrap();
-    assert_eq!(pro.control_at(drive.0, drive.1).as_deref(), Some("sat/mb_drive_3"));
-    let turned = pro.drag(drive, (drive.0, drive.1 - 30.0), 0.0);
+    let (x, y) = split;
+    let button = frame::embed::Button::Left;
+    let reset = pro.pointer(frame::embed::Pointer::DoubleClick { x, y, button }, 0.0);
+    assert!(
+        parameter(&reset, "mb_xover_1").is_some_and(|hz| (hz - 120.0).abs() < 1e-6),
+        "{reset:?}"
+    );
+    pro.show(&held);
+    // Nothing of a band that is not there takes the hand.
+    for x in (300..920).step_by(8) {
+        let taken = pro.click((f64::from(x), 300.0), 0.0);
+        assert!(parameter(&taken, "mb_xover_3").is_none(), "{taken:?}");
+        pro.show(&held);
+    }
+
+    press(&mut pro, &held, (800.0, 90.0));
+    assert_eq!(pro.control_at(sat::DRIVE.0, sat::DRIVE.1).as_deref(), Some("sat/mb_drive_3"));
+    let turned = pro.drag(sat::DRIVE, (sat::DRIVE.0, sat::DRIVE.1 - 30.0), 0.0);
     assert!(parameter(&turned, "mb_drive_3").is_some(), "{turned:?}");
     assert!(parameter(&turned, "mb_drive_1").is_none(), "{turned:?}");
-    for change in &turned {
-        change.apply(&mut held, &mut None);
-    }
-    pro.show(&held);
+    write(&mut pro, &mut held, &turned);
     shot(&mut pro, "saturation-pro-multiband.png");
 }
 
 #[test]
-fn the_source_selector_shows_one_sources_steps() {
+fn the_picked_source_shows_its_steps() {
     let library = library();
-    let mut held: Held = [("mod_mode_4".to_string(), 6.0), ("mod_sync_4".to_string(), 1.0)]
-        .into_iter()
-        .collect();
+    let mut held: Held = [("mb_enabled", 1.0), ("mod_kind_4", 0.0), ("mod_mode_4", 6.0), ("mod_sync_4", 1.0)]
+        .map(|(id, value)| (id.to_string(), value))
+        .into();
     for step in 1..=16 {
         held.insert(format!("mod_step_{step}_4"), ((step as f64) / 2.5).sin());
         held.insert(format!("mod_shape_{step}_4"), (step % 4) as f64);
     }
     let mut pro = saturation_pro(&library, &held);
-    turn_to(&mut pro, &held, 2);
-    // The selector: eight segments across 1176 px at (12, 48), 28 tall.
-    let fourth = (12.0 + 1176.0 / 8.0 * 3.5, 62.0);
-    assert_eq!(pro.control_at(fourth.0, fourth.1).as_deref(), Some("sat/source"));
-    assert!(pro.click(fourth, 0.0).is_empty());
-    pro.show(&held);
-    let step = pro.centre_of("sat/mod_step_5_1").unwrap();
+    press(&mut pro, &held, sat::MODULATION);
+    press(&mut pro, &held, sat::source(4));
+    let step = sat::step(5);
     assert_eq!(pro.control_at(step.0, step.1).as_deref(), Some("sat/mod_step_5_4"));
     let drawn = pro.drag(step, (step.0, step.1 - 30.0), 0.0);
     assert!(parameter(&drawn, "mod_step_5_4").is_some(), "{drawn:?}");
@@ -625,51 +659,53 @@ fn the_source_selector_shows_one_sources_steps() {
 }
 
 #[test]
-fn the_matrix_shows_ten_routes_at_a_time() {
+fn the_routes_are_shown_ten_at_a_time() {
     let library = library();
-    let held: Held = [
-        ("mod_target_11".to_string(), 10.0),
-        ("mod_depth_11".to_string(), 0.45),
-        ("mod_target_12".to_string(), 125.0),
-        ("mod_depth_12".to_string(), -0.3),
-        ("mod_invert_12".to_string(), 1.0),
+    let mut held: Held = [
+        ("mb_enabled", 1.0),
+        ("mod_target_11", 10.0),
+        ("mod_depth_11", 0.45),
+        ("mod_target_12", 125.0),
+        ("mod_depth_12", -0.3),
+        ("mod_invert_12", 1.0),
     ]
-    .into_iter()
-    .collect();
+    .map(|(id, value)| (id.to_string(), value))
+    .into();
     let mut pro = saturation_pro(&library, &held);
-    turn_to(&mut pro, &held, 3);
-    let second = (12.0 + 1176.0 / 5.0 * 1.5, 62.0);
-    assert_eq!(pro.control_at(second.0, second.1).as_deref(), Some("sat/routes"));
-    assert!(pro.click(second, 0.0).is_empty());
-    pro.show(&held);
-    let target = pro.centre_of("sat/mod_target_1").unwrap();
+    for at in [sat::MODULATION, sat::ROUTES, sat::SECOND_TEN] {
+        press(&mut pro, &held, at);
+    }
+    let (target, amount) = (sat::TARGET, sat::AMOUNT);
     assert_eq!(pro.control_at(target.0, target.1).as_deref(), Some("sat/mod_target_11"));
     assert_eq!(
         pro.readout("sat/mod_target_11").map(|(_, text)| text).as_deref(),
         Some("Band 1 Dynamics")
     );
-    let moved = pro.drag(target, (target.0 + 40.0, target.1), 0.0);
-    assert!(parameter(&moved, "mod_target_11").is_some(), "{moved:?}");
+    let moved = pro.drag(amount, (amount.0 + 40.0, amount.1), 0.0);
+    assert!(parameter(&moved, "mod_depth_11").is_some_and(|depth| depth > 0.45), "{moved:?}");
     shot(&mut pro, "saturation-pro-matrix.png");
+
+    // The menu is about the route it was opened on: its first row is nothing.
+    press(&mut pro, &held, target);
+    let taken = pro.click((target.0, target.1 + 40.0), 0.0);
+    assert_eq!(parameter(&taken, "mod_target_11"), Some(0.0), "{taken:?}");
+    write(&mut pro, &mut held, &taken);
 }
 
 #[test]
 fn a_hand_on_a_pad_moves_both_its_axes() {
     let library = library();
-    let held = Held::new();
+    let mut held: Held = [("mb_enabled".to_string(), 1.0)].into();
     let mut pro = saturation_pro(&library, &held);
-    turn_to(&mut pro, &held, 4);
-    // Pad 1's well: 270 px square at (24, 78); its handle starts centred.
-    let centre = (24.0 + 135.0, 78.0 + 135.0);
-    let moved = pro.drag(centre, (centre.0 + 54.0, centre.1 - 27.0), 0.0);
+    press(&mut pro, &held, sat::MODULATION);
+    press(&mut pro, &held, sat::PADS);
+    // The first pad's middle, where its handle starts.
+    let centre = (210.5, 235.0);
+    let moved = pro.drag(centre, (centre.0 + 58.0, centre.1 - 27.0), 0.0);
     let x = parameter(&moved, "pad_X_1").expect("X written");
     let y = parameter(&moved, "pad_Y_1").expect("Y written");
     assert!(x > 0.6 && y > 0.55, "{moved:?}");
-    let mut held = held;
-    for change in &moved {
-        change.apply(&mut held, &mut None);
-    }
-    pro.show(&held);
+    write(&mut pro, &mut held, &moved);
     shot(&mut pro, "saturation-pro-pads.png");
 }
 
@@ -739,22 +775,6 @@ fn the_reverbs_decay_mode_shows_its_control() {
         Some("reverb/decay"),
         "the % knob in its place"
     );
-}
-
-#[test]
-fn the_reverbs_eq_page_turns() {
-    let library = library();
-    let package = view::shown(&library, "reverb", None).expect("a Pro");
-    let mut pro = PanelSurface::new(Arc::clone(package));
-    pro.show(&Held::new());
-    let tab = pro.centre_of("reverb/eq_page").expect("the EQ's page");
-    // The segment row's second half: After the Tail.
-    let changes = pro.click((tab.0 + 60.0, tab.1), 0.0);
-    assert!(changes.is_empty(), "the page is the face's own: {changes:?}");
-    pro.show(&Held::new());
-    let band = pro.centre_of("reverb/pgain_6").expect("band 6's gain");
-    assert_eq!(pro.control_at(band.0, band.1).as_deref(), Some("reverb/pgain_6"));
-    shot(&mut pro, "reverb-pro-after-the-tail.png");
 }
 
 #[test]

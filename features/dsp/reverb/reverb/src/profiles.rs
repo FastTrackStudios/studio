@@ -46,6 +46,12 @@ impl Profile {
     pub const fn decay_bands(&self) -> bool {
         self.algorithm.decay_bands()
     }
+
+    /// Whether its decay is a time ([`AlgorithmType::decay_is_a_time`]).
+    #[must_use]
+    pub const fn decay_is_a_time(&self) -> bool {
+        self.algorithm.decay_is_a_time()
+    }
 }
 
 /// A rail entry: one family, and the profiles that cycle inside it.

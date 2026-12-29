@@ -467,6 +467,43 @@ fn a_song_made_today_takes_no_whole_other_song() {
     assert_eq!(names(&home).len(), 3);
 }
 
+/// One made today and left for another takes no other song either, however
+/// small: what was begun in it is let in first.
+#[test]
+fn a_song_made_today_and_left_takes_no_small_song() {
+    let root = tempfile::tempdir().unwrap();
+    let home = song(&root.path().join("B"), "B1");
+    let left = home.document();
+    song(&root.path().join("A"), "A1");
+    home.open(&root.path().join("A")).unwrap();
+    assert_ne!(home.document(), left);
+    let begun = |author: u64, name: &str| {
+        let other = SessionHistory::new(author);
+        add_track(&other, author, name);
+        whole(&other)
+    };
+    for name in ["small", "again"] {
+        assert!(home.receive_of(left, begun(8, name)).is_err());
+    }
+    let early = begun(9, "early");
+    assert_eq!(home.begins_in(left, &early[0]).unwrap().authors, [9]);
+    home.lets_in(left, &[9]);
+    assert_eq!(home.receive_of(left, early), Ok(true));
+    home.open(&root.path().join("B")).unwrap();
+    let mut both = names(&home);
+    both.sort();
+    assert_eq!(both, ["B1", "early"]);
+    // One left with nothing in it isn't anybody's to fill.
+    home.create(&root.path().join("C")).unwrap();
+    let left = home.document();
+    home.open(&root.path().join("B")).unwrap();
+    assert!(home.receive_of(left, begun(8, "small")).is_err());
+    home.lets_in(left, &[9]);
+    assert_eq!(home.receive_of(left, begun(9, "early")), Ok(true));
+    home.open(&root.path().join("C")).unwrap();
+    assert_eq!(names(&home), ["early"]);
+}
+
 /// What a person does in a window before the song they joined has come is
 /// kept as its name does.
 #[test]

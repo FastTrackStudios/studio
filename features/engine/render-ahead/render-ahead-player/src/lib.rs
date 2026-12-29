@@ -335,6 +335,9 @@ pub struct Control {
     pub paused: AtomicBool,
     /// The frame of the run the render ahead goes on from.
     pub restart_frame: AtomicU64,
+    /// Jumps already obsolete when this run began. A later jump can
+    /// arrive before the worker first sees the new generation.
+    restart_jumps: AtomicU64,
     /// Frames of the run the player has played.
     pub played: AtomicU64,
     /// The newest edition, and each edition's cut: the frame of the run it
@@ -368,6 +371,7 @@ impl Default for Control {
             into_block: AtomicUsize::new(0),
             paused: AtomicBool::new(true),
             restart_frame: AtomicU64::new(0),
+            restart_jumps: AtomicU64::new(0),
             played: AtomicU64::new(0),
             edition: AtomicU64::new(0),
             cuts: std::array::from_fn(|_| AtomicU64::new(0)),
@@ -486,6 +490,7 @@ pub struct Player {
     /// isn't checked: a jump foreseen plays the old place up to where it
     /// is heard.
     lenient: u64,
+    jump_pending: bool,
 }
 
 /// The two ends of the player's rings the render ahead holds: chunks to
@@ -539,6 +544,7 @@ impl Player {
             tail: Tail::with_room(lanes),
             rising: 0,
             lenient: 0,
+            jump_pending: false,
         };
         (
             player,
@@ -613,6 +619,7 @@ impl Player {
         c.block.store(prime.course.block, Ordering::Relaxed);
         c.into_block.store(prime.course.into_block, Ordering::Relaxed);
         c.restart_frame.store(prime.produced, Ordering::Relaxed);
+        c.restart_jumps.store(c.jumps.load(Ordering::Relaxed), Ordering::Relaxed);
         c.generation.store(self.generation, Ordering::Release);
         c.paused.store(false, Ordering::SeqCst);
         if let Some(worker) = c.worker.get() {
@@ -738,6 +745,11 @@ impl Player {
     /// The newest edition and how far each edition is fresh: up to the
     /// earliest cut of any edition after it.
     fn learn_cuts(&mut self) {
+        // The worker publishes the cut before acknowledging the jump.
+        // Read the acknowledgement first so a pick cannot see the new
+        // acknowledgement with the old cut table halfway through a block.
+        self.jump_pending =
+            self.lenient > 0 && self.control.jumps_taken.load(Ordering::Acquire) != self.control.jumps.load(Ordering::Relaxed);
         let latest = self.control.edition.load(Ordering::Acquire);
         if latest == self.latest && latest != 0 {
             return;
@@ -772,16 +784,18 @@ impl Player {
     fn pick(&self, frame: u64) -> Option<Pick> {
         // A jump not yet taken in: nothing from where it is heard on is
         // the new place yet (the old place there would be wrong).
-        if frame >= self.lenient
-            && self.lenient > 0
-            && self.control.jumps_taken.load(Ordering::Acquire) != self.control.jumps.load(Ordering::Acquire)
-        {
+        if frame >= self.lenient && self.jump_pending {
             return None;
         }
         let mut fresh: Option<(u64, usize)> = None;
         let mut stale: Option<(u64, usize)> = None;
         for (slot, c) in self.pending.iter().enumerate() {
             if !c.covers(frame) {
+                continue;
+            }
+            // An old edit can cover a late edit, but audio from before
+            // a locate can never stand in for the new timeline.
+            if self.lenient > 0 && frame >= self.lenient && self.fresh_until(c.edition) <= self.lenient {
                 continue;
             }
             let best = if frame < self.fresh_until(c.edition) {
@@ -799,6 +813,11 @@ impl Player {
             (None, None) => return None,
         };
         let mut until = self.pending[slot].end();
+        // Even before the worker publishes the cut, a chunk spanning
+        // the landing can vouch only for the frames on the old side.
+        if frame < self.lenient {
+            until = until.min(self.lenient);
+        }
         if !is_stale {
             until = until.min(self.fresh_until(edition));
         }

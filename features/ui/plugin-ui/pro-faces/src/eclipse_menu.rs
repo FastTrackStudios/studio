@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use frame::document::proto::{NodeId, TextAlign};
+use frame::document::proto::{Node, NodeId, TextAlign};
 use frame::feed::proto::ValueFormat;
 use frame::surface::kit::draw;
 use frame::surface::proto::{Binding, ButtonMode, Command, Condition, Control, ControlKind, Interact, MenuItem, ParamAddr, SlotRole};
@@ -222,7 +222,66 @@ impl Theme {
     /// is about, if it is about one.
     pub fn menu(&self, b: &mut Builder<'_>, above: Above, name: &str, w: f64, rows: Vec<Row>, item: Option<NodeId>) -> NodeId {
         let tall = above.on.pick(30.0, 40.0);
-        let h = rows.len() as f64 * tall + 12.0;
+        let root = self.menu_ground(b, above, name, (w, rows.len() as f64 * tall + 12.0));
+        let hover = b.add(root, passed_over((6.0, 6.0, w - 12.0, tall), 0.13));
+        let items = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, row)| self.menu_row(b, root, row, (0.0, 6.0 + i as f64 * tall, w, tall)).1)
+            .collect();
+        let menu = Control::new(ControlKind::Menu {
+            items,
+            context: item.map(|id| id.0),
+        })
+        .slot(SlotRole::Highlight, hover.0);
+        b.controls.insert(root, menu);
+        root
+    }
+
+    /// A menu of many things in `columns`, each families under their names.
+    /// Every row has its own light under the pointer: a menu's one highlight
+    /// knows how far down it is and not in which column.
+    pub fn menu_in_columns(&self, b: &mut Builder<'_>, above: Above, name: &str, col: f64, columns: Vec<Vec<Family>>) -> NodeId {
+        let tall = above.on.pick(30.0, 40.0);
+        let (head, gap) = (28.0, 2.0);
+        let height = |families: &[Family]| -> f64 { families.iter().map(|f| head + f.rows.len() as f64 * tall + gap).sum() };
+        let h = columns.iter().map(|c| height(c)).fold(0.0, f64::max) + 16.0;
+        let w = columns.len() as f64 * col + 20.0;
+        let root = self.menu_ground(b, above, name, (w, h));
+        let band = b.add(root, passed_over((6.0, 6.0, w - 12.0, tall), 0.035));
+        let mut items = Vec::new();
+        for (c, families) in columns.into_iter().enumerate() {
+            let x = 10.0 + c as f64 * col;
+            let mut y = 6.0;
+            for family in families {
+                text(
+                    b,
+                    root,
+                    family.name,
+                    family.name,
+                    (x + 12.0, y + 15.0),
+                    col - 16.0,
+                    set(12.0, 450.0, FAINT, TextAlign::Left),
+                );
+                y += head;
+                for row in family.rows {
+                    let (line, item) = self.menu_row(b, root, row, (x, y, col, tall));
+                    let over = b.add(line, passed_over((0.0, 0.0, col - 6.0, tall), 0.13));
+                    let under = Control::new(ControlKind::Button { mode: ButtonMode::Trigger });
+                    b.controls.insert(line, under.slot(SlotRole::Hovered, over.0));
+                    items.push(item);
+                    y += tall;
+                }
+                y += gap;
+            }
+        }
+        let menu = Control::new(ControlKind::Menu { items, context: None }).slot(SlotRole::Highlight, band.0);
+        b.controls.insert(root, menu);
+        root
+    }
+
+    /// What a menu's rows stand on.
+    fn menu_ground(&self, b: &mut Builder<'_>, above: Above, name: &str, (w, h): (f64, f64)) -> NodeId {
         let root = b.add(above.root, draw::frame(name, 0.0, 0.0, w, h));
         for i in 0..6 {
             let by = 22.0 - f64::from(i) * 4.0;
@@ -235,61 +294,49 @@ impl Theme {
         );
         let edge = round(draw::frame("rim", 0.5, 0.5, w - 1.0, h - 1.0), 15.5);
         b.add(root, outline(edge, vertical(&at(RIM, 0.32), &at(RIM, 0.08)), 1.0));
-        let hover = b.add(
-            root,
-            round(
-                draw::rect("under the pointer", 6.0, 6.0, w - 12.0, tall, draw::solid(&at(HAIR, 0.13))),
-                11.0,
-            ),
+        root
+    }
+
+    /// One row of a menu, `(x, y, w, tall)` in it.
+    fn menu_row(&self, b: &mut Builder<'_>, root: NodeId, row: Row, (x, y, w, tall): (f64, f64, f64, f64)) -> (NodeId, MenuItem) {
+        let line = b.add(root, draw::frame(&row.label, x, y, w, tall));
+        let mid = tall / 2.0;
+        let left = if row.icon.is_some() { 44.0 } else { 34.0 };
+        if let Some(sign) = row.icon {
+            icon(b, line, sign, (24.0, mid), SCALE);
+        }
+        text(
+            b,
+            line,
+            "label",
+            &row.label,
+            (left, mid),
+            w - left - 8.0,
+            set(13.0, 450.0, NAME, TextAlign::Left),
         );
-        let mut items = Vec::new();
-        for (i, row) in rows.into_iter().enumerate() {
-            let line = b.add(root, draw::frame(&row.label, 0.0, 6.0 + i as f64 * tall, w, tall));
-            let mid = tall / 2.0;
-            let left = if row.icon.is_some() { 44.0 } else { 34.0 };
+        let mut item = MenuItem::action(line.0, row.commands);
+        if let Some(checked) = row.checked {
+            let on = b.add(line, draw::frame("on", 0.0, 0.0, w, tall));
             if let Some(sign) = row.icon {
-                icon(b, line, sign, (24.0, mid), SCALE);
+                b.add(on, soft_dot("light", (24.0, mid), 9.0, 3.0, self.light, 0.75));
+                icon(b, on, sign, (24.0, mid), WHITE);
+            } else {
+                b.add(on, soft_dot("light", (20.0, mid), 5.0, 3.0, self.light, 0.75));
+                b.add(on, draw::circle("bead", 20.0, mid, 2.6, draw::solid(WHITE)));
             }
             text(
                 b,
-                line,
+                on,
                 "label",
                 &row.label,
                 (left, mid),
                 w - left - 8.0,
-                set(13.0, 450.0, NAME, TextAlign::Left),
+                set(13.0, 450.0, WHITE, TextAlign::Left),
             );
-            let mut item = MenuItem::action(line.0, row.commands);
-            if let Some(checked) = row.checked {
-                let on = b.add(line, draw::frame("on", 0.0, 0.0, w, tall));
-                if let Some(sign) = row.icon {
-                    b.add(on, soft_dot("light", (24.0, mid), 9.0, 3.0, self.light, 0.75));
-                    icon(b, on, sign, (24.0, mid), WHITE);
-                } else {
-                    b.add(on, soft_dot("light", (20.0, mid), 5.0, 3.0, self.light, 0.75));
-                    b.add(on, draw::circle("bead", 20.0, mid, 2.6, draw::solid(WHITE)));
-                }
-                text(
-                    b,
-                    on,
-                    "label",
-                    &row.label,
-                    (left, mid),
-                    w - left - 8.0,
-                    set(13.0, 450.0, WHITE, TextAlign::Left),
-                );
-                item.check = Some(on.0);
-                item.checked = Some(checked);
-            }
-            items.push(item);
+            item.check = Some(on.0);
+            item.checked = Some(checked);
         }
-        let menu = Control::new(ControlKind::Menu {
-            items,
-            context: item.map(|id| id.0),
-        })
-        .slot(SlotRole::Highlight, hover.0);
-        b.controls.insert(root, menu);
-        root
+        (line, item)
     }
 
     /// A choice: its value, a mark, and the menu it opens. `icons` stand before
@@ -624,6 +671,17 @@ impl Row {
         self.commands.extend(more);
         self
     }
+}
+
+/// Rows that belong together, under their name.
+pub struct Family {
+    pub name: &'static str,
+    pub rows: Vec<Row>,
+}
+
+/// The light on a menu's row that the pointer is on.
+fn passed_over((x, y, w, h): (f64, f64, f64, f64), much: f64) -> Node {
+    round(draw::rect("under the pointer", x, y, w, h, draw::solid(&at(HAIR, much))), 11.0)
 }
 
 /// Where menus and drawers are: over everything, for the screen they are on.
