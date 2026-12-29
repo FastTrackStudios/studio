@@ -188,6 +188,17 @@ pub fn held_selection(
             })
             .collect()
         }
+        // Played times its envelope as a fader is; no group goes with it.
+        (Drag::Send(send), Some(_)) => {
+            let level = project.routing.send(send).map_or(0.0, |send| send.gain);
+            let own = rides::own(rides, id, drag, seen).filter(|_| !reads(id));
+            vec![Moved {
+                id,
+                seen,
+                own: own.map(|own| own.min(routing::MAX_GAIN)),
+                told: (level > 0.0).then(|| seen / level),
+            }]
+        }
         (Drag::Width | Drag::Trim | Drag::Send(_), _) => held(project, id, drag, seen, alone)
             .into_iter()
             .map(|(id, value)| plain(id, value))

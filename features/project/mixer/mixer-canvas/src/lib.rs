@@ -118,19 +118,21 @@ impl Reading {
     }
 }
 
-/// Where a strip's fader and pan are played to by its envelopes, over the
-/// values it's drawn with: none, its own.
+/// Where a strip's fader, pan and send are played to by their envelopes, over
+/// the values it's drawn with: none, its own.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Moved {
     /// The fader's travel (0 to 1), its gain, and how it reads (`-6.0`).
     pub fader: Option<(f64, f64, String)>,
     pub pan: Option<f64>,
+    /// The level of the send it shows, and how it reads.
+    pub send: Option<(f64, String)>,
 }
 
 impl Moved {
     /// What of its strip moves by itself.
     fn moving(&self) -> Moving {
-        if self.fader.is_some() || self.pan.is_some() {
+        if self.fader.is_some() || self.pan.is_some() || self.send.is_some() {
             Moving::Ridden
         } else {
             Moving::Meters
@@ -145,6 +147,9 @@ impl Moved {
                 .num("track.volume", *gain)
                 .text("track.volume_label", label)
                 .num("track.volume_label_w", wide);
+        }
+        if let Some((_, label)) = &self.send {
+            values = values.text("track.send_level", label);
         }
         match self.pan {
             Some(pan) => values.num("track.pan", pan),
@@ -507,6 +512,7 @@ impl Painter {
                 key,
                 moved.fader.as_ref().map(|(travel, gain, _)| (travel.to_bits(), gain.to_bits())),
                 moved.pan.map(f64::to_bits),
+                moved.send.as_ref().map(|(gain, _)| gain.to_bits()),
                 [
                     size.0,
                     size.1,

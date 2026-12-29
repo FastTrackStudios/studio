@@ -93,14 +93,12 @@ pub fn shown(project: &ProjectState, track: TrackId) -> Option<StripSend> {
     };
     let own = |send: &&Send| send.audio.is_some() && Some(send.id) != way_out;
     let last = project.routing.sends_from(track).filter(own).max_by_key(|send| send.id)?;
-    let level = parameters::Address::new(parameters::Holder::Send(last.id.0), parameters::strip::VOLUME);
     let SendRow { id, name, gain, muted, .. } = row(project, last, last.to_track_id());
     Some(StripSend {
         id,
         name,
         gain,
         muted,
-        rides: project.automation.on(&level).is_some_and(|envelope| project.plays(envelope)),
         others: project.routing.sends_from(track).filter(own).count() - 1,
     })
 }

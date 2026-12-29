@@ -52,7 +52,12 @@ pub(super) fn RideCopy(meters: mixer_canvas::Meters, drafts: mixer_store::Drafts
         }
         let strip = scene.strips.iter_mut().find(|strip| strip.id == id);
         let to = moved.entry(guid).or_default();
-        if drag == Drag::Volume {
+        if let Drag::Send(send) = drag {
+            to.send = Some((ride.value, super::strip::level_label(ride.value)));
+            if let Some(shown) = strip.and_then(|strip| strip.send.as_mut()).filter(|shown| shown.id == send) {
+                shown.gain = ride.value;
+            }
+        } else if drag == Drag::Volume {
             to.fader = Some((
                 mixer_view_model::fader::fader_position(ride.value),
                 ride.value,

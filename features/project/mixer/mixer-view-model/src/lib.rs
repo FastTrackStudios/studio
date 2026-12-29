@@ -71,8 +71,6 @@ pub struct StripSend {
     pub name: String,
     pub gain: f64,
     pub muted: bool,
-    /// An envelope plays its level.
-    pub rides: bool,
     /// How many more the track sends.
     pub others: usize,
 }
