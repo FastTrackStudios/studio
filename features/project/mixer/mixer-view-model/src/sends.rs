@@ -132,7 +132,7 @@ pub struct Target {
 /// Every other track, in order, as where a new send from `from` could go.
 #[must_use]
 pub fn targets(project: &ProjectState, from: TrackId) -> Vec<Target> {
-    let id = fresh(project);
+    let id = project.next_send();
     others(project, from, |to| Send::to_track(id, from, to))
 }
 
@@ -152,31 +152,11 @@ pub(crate) fn others(project: &ProjectState, than: TrackId, made: impl Fn(TrackI
         .collect()
 }
 
-/// An id no send has: past the highest, or a gap when there's none past it.
-pub(crate) fn fresh(project: &ProjectState) -> SendId {
-    let taken = |id: u64| project.routing.send(SendId(id)).is_some();
-    let past = project
-        .routing
-        .sends()
-        .iter()
-        .map(|send| send.id.0)
-        .max()
-        .map_or(Some(1), |most| most.checked_add(1));
-    SendId(past.or_else(|| (1..=u64::MAX).find(|id| !taken(*id))).unwrap_or_default())
-}
-
-/// Ids no send has, as many as are asked for.
-pub(crate) fn free_ids(project: &ProjectState) -> impl Iterator<Item = SendId> + '_ {
-    let first = fresh(project);
-    let ids = (first.0..=u64::MAX).chain(1..first.0).map(SendId);
-    ids.filter(|id| project.routing.send(*id).is_none())
-}
-
 /// A new send from `from` to `to`, post-fader, at unity.
 #[must_use]
 pub fn add(project: &ProjectState, from: TrackId, to: TrackId) -> Edit {
     RoutingAction::AddSend {
-        send: Send::to_track(fresh(project), from, to).beside(),
+        send: Send::to_track(project.next_send(), from, to).beside(),
     }
     .into()
 }
@@ -193,7 +173,7 @@ pub fn add_aside(project: &ProjectState, from: TrackId, to: TrackId) -> Edit {
     RoutingAction::AddSend {
         send: Send {
             tap: Tap::PreFader,
-            ..Send::new(fresh(project), from, to).beside()
+            ..Send::new(project.next_send(), from, to).beside()
         },
     }
     .into()
@@ -473,7 +453,7 @@ pub(crate) fn refused(target: &Target, why: RoutingError) -> Row {
 #[must_use]
 pub fn finds(project: &ProjectState, track: TrackId, picked: &[TrackId]) -> Vec<Row> {
     let tracks = crate::output::chosen(track, picked);
-    let ids: Vec<SendId> = free_ids(project).take(tracks.len()).collect();
+    let ids: Vec<SendId> = project.next_sends().take(tracks.len()).collect();
     let sent = |to: TrackId| {
         let actions = tracks.iter().zip(&ids).filter(|(from, _)| **from != to).filter_map(|(&from, &id)| {
             if let Some(muted) = whole_send(project, from, to).filter(|send| send.muted) {

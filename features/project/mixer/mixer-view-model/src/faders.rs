@@ -109,7 +109,7 @@ pub fn sends_there(project: &ProjectState, to: TrackId, id: StripId) -> bool {
 pub fn moves(project: &ProjectState, to: TrackId, id: StripId, drag: Drag) -> bool {
     let Some(from) = sending(to, id) else { return true };
     let new = || RoutingAction::AddSend {
-        send: Send::to_track(sends::fresh(project), from, to),
+        send: Send::to_track(project.next_send(), from, to),
     };
     match drag {
         Drag::Volume => sends_there(project, to, id) || project.routing.apply(&project.tracks, &new()).is_ok(),
@@ -136,7 +136,7 @@ pub fn edit(project: &ProjectState, to: TrackId, edit: Edit) -> Edit {
             MixerAction::SetVolume { gain, .. } if *gain > 0.0 => {
                 let send = Send {
                     gain: gain.min(routing::MAX_GAIN),
-                    ..Send::to_track(sends::fresh(project), from, to).beside()
+                    ..Send::to_track(project.next_send(), from, to).beside()
                 };
                 RoutingAction::AddSend { send }.into()
             }

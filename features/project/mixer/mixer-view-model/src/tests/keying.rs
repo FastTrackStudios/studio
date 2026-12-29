@@ -84,8 +84,8 @@ fn key_from_makes_one_undo_step() {
 /// that says so.
 fn listening(project: &ProjectState, id: BlockId) -> bool {
     let block = project.effects.block(id.0).expect("there").2;
-    let on = switches(block).iter().filter(|switch| switch.is_on(block)).count();
-    assert!(on == 0 || on == switches(block).len(), "all or none: {:?}", block.params);
+    let on = block.key_switches().iter().filter(|switch| switch.is_on(block)).count();
+    assert!(on == 0 || on == block.key_switches().len(), "all or none: {:?}", block.params);
     on > 0
 }
 
@@ -117,8 +117,8 @@ fn the_switches_are_the_effects_parameters() {
     for (effect, parameters) in ours {
         let id = plugin_host::PluginId::parse(&format!("fts:{effect}")).expect("ours");
         let block = Block::new("1", signal::BlockKind::from_processor(&id, effect));
-        assert!(!switches(&block).is_empty());
-        for switch in switches(&block) {
+        assert!(!block.key_switches().is_empty());
+        for switch in block.key_switches() {
             let own = &parameters[switch.place];
             assert_eq!(
                 (&own.id, own.default),
@@ -133,7 +133,7 @@ fn the_switches_are_the_effects_parameters() {
 /// says is under its place in the list.
 fn older(keyed: &ProjectState, id: BlockId) -> ProjectState {
     let (owner, layer, block) = keyed.effects.block(id.0).expect("there");
-    let places = switches(block).into_iter().filter(|switch| switch.is_on(block));
+    let places = block.key_switches().into_iter().filter(|switch| switch.is_on(block));
     let old = Block {
         params: places.map(|switch| (switch.place.to_string(), 1.0)).collect(),
         ..block.clone()
@@ -177,7 +177,7 @@ fn an_older_songs_key_is_shown_and_let_go_of() {
 fn a_key_nothing_listens_to_is_picked_again() {
     let (comp, song) = song();
     let mut deaf = picked(&song, comp, "Kick");
-    for switch in switches(deaf.effects.block(comp.0).expect("there").2) {
+    for switch in deaf.effects.block(comp.0).expect("there").2.key_switches() {
         let reset = ChainAction::ResetBlockParameter {
             layer: signal::MAIN.into(),
             block: comp.0.to_string(),
@@ -353,7 +353,7 @@ fn a_keys_send_taken_off_or_its_effect_copied_beside_it_shuts_no_gate() {
 fn loading(song: &ProjectState, id: BlockId, on: bool) -> ProjectState {
     let (owner, layer, block) = song.effects.block(id.0).expect("there");
     let saved = Block {
-        params: switches(block)
+        params: block.key_switches()
             .into_iter()
             .filter(|_| on)
             .map(|switch| (switch.name, 1.0))

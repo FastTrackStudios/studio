@@ -143,7 +143,7 @@ pub fn default_steps(project: &project::ProjectState, span: f64) -> Vec<actions:
     // track that holds one), so a session with none lights nothing, the
     // desk's presses included. One empty item, on a track of its own.
     if !has_lights(project) {
-        let track = track::TrackId(project.tracks.all().iter().map(|t| t.id.0).max().map_or(1, |most| most + 1));
+        let track = project.next_track();
         let item = item::ItemId(project.items.all().iter().map(|i| i.id.0).max().map_or(1, |most| most + 1));
         steps.push(actions::Action::Track(track::TrackAction::AddTrack {
             track: track::Track::new(track, "Lights"),

@@ -293,9 +293,10 @@ pub fn chart_text(song: &SongHead, typed: &str) -> Option<String> {
     ))
 }
 
-/// Past every id the project has (a track, an item, a marker or region).
+/// Past every id the project has (a track, also one of a kept mix, an item,
+/// a marker or region).
 fn fresh_after(project: &ProjectState) -> u64 {
-    let tracks = project.tracks.all().iter().map(|track| track.id.0);
+    let track = project.next_track().0 - 1;
     let items = project.items.all().iter().map(|item| item.id.0);
     let marks = project
         .marks
@@ -303,7 +304,7 @@ fn fresh_after(project: &ProjectState) -> u64 {
         .iter()
         .map(|mark| mark.id.0)
         .chain(project.marks.regions().iter().map(|region| region.id.0));
-    tracks.chain(items).chain(marks).max().unwrap_or(0)
+    items.chain(marks).fold(track, u64::max)
 }
 
 /// One chord the chord band draws: its symbol, when it sounds (seconds on

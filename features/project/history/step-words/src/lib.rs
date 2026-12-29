@@ -96,9 +96,10 @@ pub fn said(before: &ProjectState, after: &ProjectState) -> Option<Said> {
     })
 }
 
-/// A mix gone back to by `recall`, in `after`, the song it left: its name, and
-/// how much newer than it there is, left as it was: "Back to “Mix 1”, 2 newer
-/// tracks and 1 newer effect left as they are". None for another action.
+/// A mix gone back to by `recall`, in `after`, the song it left: its name,
+/// how much newer than it there is, left as it was, and how much of it the
+/// song no longer has: "Back to “Mix 1”, 2 newer tracks and 1 newer effect
+/// left as they are, 1 thing missing". None for another action.
 #[must_use]
 pub fn went_back(after: &ProjectState, recall: &SnapshotAction) -> Option<String> {
     let SnapshotAction::RecallSnapshot { id, scope, only } = recall else {
@@ -107,12 +108,13 @@ pub fn went_back(after: &ProjectState, recall: &SnapshotAction) -> Option<String
     let snapshot = after.snapshots.get(*id)?;
     let whole = scope.is_none() && only.as_ref().is_none_or(|only| only.is_empty() || only.is_superset(&snapshot.only));
     let name = quoted(&snapshot.name);
-    let back = if whole {
+    let mut said = if whole {
         format!("Back to {name}")
     } else {
         format!("Part of {name} put back")
     };
-    let newer = mix_snapshot::newer(snapshot, scope.as_ref(), only.as_ref(), after.mix());
+    let left = mix_snapshot::go_back(snapshot, scope.as_ref(), only.as_ref(), after.mix());
+    let newer = left.newer;
     let counted = [
         (newer.tracks.len(), "newer track"),
         (newer.sends.len(), "newer send"),
@@ -124,12 +126,20 @@ pub fn went_back(after: &ProjectState, recall: &SnapshotAction) -> Option<String
         .map(|(count, what)| format!("{count} {what}{}", if count == 1 { "" } else { "s" }))
         .collect();
     let list = match counted.as_slice() {
-        [] => return Some(back),
+        [] => String::new(),
         [one] => one.clone(),
         [first @ .., last] => format!("{} and {last}", first.join(", ")),
     };
-    let left = if newer.len() == 1 { "left as it is" } else { "left as they are" };
-    Some(format!("{back}, {list} {left}"))
+    if !list.is_empty() {
+        let as_is = if newer.len() == 1 { "left as it is" } else { "left as they are" };
+        said.push_str(&format!(", {list} {as_is}"));
+    }
+    match left.missing.len() {
+        0 => {}
+        1 => said.push_str(", 1 thing missing"),
+        many => said.push_str(&format!(", {many} things missing")),
+    }
+    Some(said)
 }
 
 /// Tracks made, taken away, renamed and moved.

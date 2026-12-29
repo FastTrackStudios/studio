@@ -330,7 +330,7 @@ impl Lens {
         let made_track = args["track"].is_null();
         let track = match args["track"].as_u64() {
             Some(track) => track,
-            None => project.tracks.all().iter().map(|each| each.id.0).max().unwrap_or(0) + 1,
+            None => project.next_track().0,
         };
         if !made_track && !project.tracks.all().iter().any(|each| each.id.0 == track) {
             return Err(Fault::new(Class::NotFound, format!("there's no track {track}"))

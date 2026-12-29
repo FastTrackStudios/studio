@@ -55,15 +55,12 @@ pub fn subtree(template: &TrackTemplate, name: &str) -> Option<TrackTemplate> {
     })
 }
 
-/// `template` inserted into `project` at the bottom, new track ids after
-/// the highest: one step. Refused (with why) when the project already has
+/// `template` inserted into `project` at the bottom, each new track, send
+/// and effect under a number nothing has: one step. Refused (with why) when the project already has
 /// a top-level track called what the template's top track is.
 pub fn insert(project: &ProjectState, template: &TrackTemplate) -> Result<Edit, String> {
-    let mut next = project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0);
-    let mut fresh = || {
-        next += 1;
-        next
-    };
+    let mut free = project.next_numbers();
+    let mut fresh = || free.next().expect("numbers left");
     let song = Song {
         tracks: &project.tracks,
         mixer: &project.mixer,

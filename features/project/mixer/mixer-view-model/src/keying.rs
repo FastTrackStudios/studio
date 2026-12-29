@@ -4,7 +4,7 @@
 //! another picked takes the first's place.
 //!
 //! An effect of ours listens to itself until it's told to listen to its key
-//! ([`switches`]), so both go together: the switch on with the key, off
+//! ([`Block::key_switches`]), so both go together: the switch on with the key, off
 //! without it. Off matters as much: a gate listening to a key nothing feeds
 //! never opens. So a source deleted lets go of what it keyed
 //! ([`sources_gone`]), and an effect copied or moved to another track is
@@ -17,10 +17,9 @@
 //! heard everything is held to what it had.
 
 use effect_chains::{EffectChains, Owner};
-use plugin_host::Format;
 use project::{ProjectAction, ProjectState};
 use routing::{Channels, Destination, RoutingAction, Send, SendId, Tap};
-use signal::{Block, ChainAction};
+use signal::{Block, ChainAction, KeySwitch};
 use track::TrackId;
 
 use crate::{
@@ -30,82 +29,23 @@ use crate::{
     sends::{self, Target},
 };
 
-/// Our effects that take a key, as the engine's built-ins say (`key_in`).
-const OURS: [&str; 5] = ["gate", "eq", "comp", "de-esser", "saturation"];
 /// The most channels a track has.
 const MOST_CHANNELS: u32 = 64;
 
-/// Whether `block` may be keyed: ours by name; a hosted plug-in is asked
-/// nothing here, and one without a sidechain plays on as it was.
-fn takes_a_key(block: &Block) -> bool {
-    let id = block.kind.processor();
-    id.format != Format::BuiltIn || OURS.contains(&id.id.as_str())
-}
-
-/// A parameter that says what its effect listens to, 1 its key and 0 itself:
-/// its name, and its place in the effect's list.
-struct Switch {
-    name: String,
-    place: usize,
-}
-
-impl Switch {
-    fn new(name: impl Into<String>, place: usize) -> Self {
-        Self { name: name.into(), place }
-    }
-
-    /// Whether `block` has it on. A song from before effects kept names has
-    /// it under its place, which counts while nothing is said under its name
-    /// (as in [`Block::held`]; from 0 to 1, a switch is the same there).
-    fn is_on(&self, block: &Block) -> bool {
-        let value = block.params.get(&self.name).or_else(|| block.params.get(&self.place.to_string()));
-        value.is_some_and(|value| *value >= 0.5)
-    }
-}
-
-/// The switches of ours. The saturator has none: its key is one of the
-/// things its modulation follows. The places stay: the effects' lists only
-/// grow at their ends.
-fn switches(block: &Block) -> Vec<Switch> {
-    let bands = |id: &'static str, count: usize, first: usize, apart: usize| {
-        (0..count).map(move |band| Switch::new(format!("{id}_{}", band + 1), first + band * apart))
-    };
-    let id = block.kind.processor();
-    match id.id.as_str() {
-        _ if id.format != Format::BuiltIn => Vec::new(),
-        "comp" => std::iter::once(Switch::new("scsrc", 64))
-            .chain(bands("mb_scsrc", 6, 86, 15))
-            .collect(),
-        "gate" => vec![Switch::new("key", 8), Switch::new("sidechain", 14)],
-        "de-esser" => vec![Switch::new("key", 10)],
-        "eq" => bands("dynkey", 24, 73, 21).collect(),
-        _ => Vec::new(),
-    }
-}
-
 /// Whether `block` listens to its key, should it have one.
 fn listens(block: &Block) -> bool {
-    let switches = switches(block);
+    let switches = block.key_switches();
     switches.is_empty() || switches.iter().any(|switch| switch.is_on(block))
 }
 
 /// The channels `block`'s key names (`sidechain:5-6`), if it names any.
 fn named(block: &Block) -> Option<Channels> {
-    let (first, last) = block.key.as_deref()?.strip_prefix("sidechain:")?.split_once('-')?;
-    let (first, last) = (first.parse::<u32>().ok()?, last.parse::<u32>().ok()?);
-    (1 <= first && first <= last).then(|| Channels {
-        start: first - 1,
-        count: last - first + 1,
-    })
+    block.key_channels().map(|(start, count)| Channels { start, count })
 }
 
 /// A key naming `channels`, as [`named`] reads it.
 fn key_of(channels: Channels) -> String {
     format!("sidechain:{}-{}", channels.start + 1, channels.start + channels.count)
-}
-
-fn meet(a: Channels, b: Channels) -> bool {
-    a.start < b.start + b.count && b.start < a.start + a.count
 }
 
 /// A send onto channels past a track's first pair.
@@ -144,11 +84,11 @@ fn keyed(project: &ProjectState, track: TrackId) -> Vec<Keyed<'_>> {
         .lanes
         .iter()
         .flat_map(|layer| layer.blocks.iter().map(|block| (layer.name.as_str(), block)))
-        .filter(|(_, block)| takes_a_key(block))
+        .filter(|(_, block)| block.takes_a_key())
         .collect();
     let said = blocks.iter().any(|(_, block)| block.key.is_some());
     let heard = |n: usize, block: &Block| match named(block) {
-        Some(pair) => asides.iter().filter(|aside| meet(aside.onto, pair)).copied().collect(),
+        Some(pair) => asides.iter().filter(|aside| aside.onto.meet(pair)).copied().collect(),
         None if block.key.is_some() || (!said && n == 0) => asides.clone(),
         None => Vec::new(),
     };
@@ -183,7 +123,7 @@ fn told(owner: Owner, layer: &str, block: &Block) -> Option<ProjectAction> {
             ChainAction::EditBlock {
                 layer: layer.to_owned(),
                 block: block.id.clone(),
-                changes: switches(block).into_iter().map(|switch| (switch.name, 1.0)).collect(),
+                changes: block.key_switches().into_iter().map(|switch| (switch.name, 1.0)).collect(),
                 editor: None,
             },
         )
@@ -192,7 +132,7 @@ fn told(owner: Owner, layer: &str, block: &Block) -> Option<ProjectAction> {
 
 /// `block` with no key, listening to itself.
 fn left_alone(owner: Owner, layer: &str, block: &Block) -> Vec<ProjectAction> {
-    let off = |switch: Switch| {
+    let off = |switch: KeySwitch| {
         let (layer, id) = (layer.to_owned(), block.id.clone());
         // Its name taken away would let what's kept under its place through.
         if block.params.contains_key(&switch.place.to_string()) {
@@ -210,7 +150,7 @@ fn left_alone(owner: Owner, layer: &str, block: &Block) -> Vec<ProjectAction> {
             }
         }
     };
-    let on = switches(block).into_iter().filter(|switch| switch.is_on(block));
+    let on = block.key_switches().into_iter().filter(|switch| switch.is_on(block));
     let key = block.key.is_some().then(|| ChainAction::SetBlockKey {
         layer: layer.to_owned(),
         block: block.id.clone(),
@@ -282,12 +222,12 @@ fn keyed_onto(
     let pairs = (sends::ASIDE.start..MOST_CHANNELS)
         .step_by(2)
         .map(|start| Channels { start, count: 2 });
-    let mut free = pairs.filter(|pair| !taken.iter().any(|other| meet(*pair, *other)));
+    let mut free = pairs.filter(|pair| !taken.iter().any(|other| pair.meet(*other)));
     let Some(channels) = free.next() else { return Vec::new() };
     let send = Send {
         // As loud whatever the source's fader does.
         tap: Tap::PreFader,
-        ..Send::new(sends::fresh(project), from, Destination::Track { track, channels }).beside()
+        ..Send::new(project.next_send(), from, Destination::Track { track, channels }).beside()
     };
     actions.push(RoutingAction::AddSend { send }.into());
     actions.push(set_key(track, of, Some(key_of(channels))));
@@ -299,7 +239,7 @@ fn keyed_onto(
 /// hears a send because it's the first to take a key wasn't: that send may
 /// be another pair of the track's sound.
 fn is_keyed(block: &Block) -> bool {
-    block.key.is_some() || (!switches(block).is_empty() && listens(block))
+    block.key.is_some() || (!block.key_switches().is_empty() && listens(block))
 }
 
 /// The tracks that key an effect of `owner`'s.
@@ -429,7 +369,7 @@ pub(crate) fn replaced(project: &ProjectState, owner: Owner, block: &Block, repl
     let Some((_, layer, new)) = now.effects.block(id) else {
         return actions;
     };
-    if heard && takes_a_key(new) {
+    if heard && new.takes_a_key() {
         actions.extend(told(owner, layer, new));
     } else {
         actions.extend(sends_gone(project, owner, &[block]));
@@ -448,8 +388,6 @@ pub fn loaded(project: &ProjectState, loading: Vec<ProjectAction>) -> Vec<Projec
     let Ok(now) = project.apply_all(&actions) else {
         return actions;
     };
-    // A key can be a layer of the chain itself, which came with it.
-    let within = |block: &Block| block.key.as_deref().is_some_and(|key| !key.starts_with("sidechain"));
     let changed = |owned: &&effect_chains::OwnedChain| project.effects.chain(owned.owner) != Some(&owned.chain);
     for owned in now.effects.chains().iter().filter(changed) {
         let fed: Vec<&str> = match owned.owner {
@@ -461,7 +399,8 @@ pub fn loaded(project: &ProjectState, loading: Vec<ProjectAction>) -> Vec<Projec
             _ => Vec::new(),
         };
         for layer in &owned.chain.lanes {
-            for block in layer.blocks.iter().filter(|block| !within(block)) {
+            // A key can be a layer of the chain itself, which came with it.
+            for block in layer.blocks.iter().filter(|block| !block.keyed_by_a_layer()) {
                 let was = block.id.parse().ok().and_then(|id| project.effects.block(id));
                 let was = was.filter(|(owner, ..)| *owner == owned.owner).map(|(.., was)| was);
                 if was == Some(block) {
@@ -552,7 +491,7 @@ pub(crate) fn rows(project: &ProjectState, owner: Owner, block: &Block) -> Optio
     let of = all.iter().find(|each| each.block.id == block.id)?;
     let sources = listening_to(of);
     let label = source_title(project, &sources);
-    let id = sends::fresh(project);
+    let id = project.next_send();
     let to = Destination::Track {
         track,
         channels: sends::ASIDE,

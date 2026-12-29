@@ -610,7 +610,7 @@ impl Lens {
 
     fn start_show(&self, args: &Value) -> Result<Value, Fault> {
         let project = self.project()?;
-        let track = project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0) + 1;
+        let track = project.next_track().0;
         let item = project.items.all().iter().map(|item| item.id.0).max().unwrap_or(0) + 1;
         let name = args["name"].as_str().unwrap_or("Lights");
         self.inner

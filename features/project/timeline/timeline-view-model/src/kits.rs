@@ -293,11 +293,8 @@ pub fn add(project: &ProjectState, golden: &TrackTemplate, selected: &[TrackId],
         kit.name.to_owned()
     };
     let template = template(golden, kit, reused, &named)?;
-    let mut next = project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0);
-    let mut fresh = || {
-        next += 1;
-        next
-    };
+    let mut free = project.next_numbers();
+    let mut fresh = || free.next().expect("numbers left");
     let song = Song {
         tracks: &project.tracks,
         mixer: &project.mixer,

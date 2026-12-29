@@ -20,7 +20,7 @@ pub fn plan(song: &ProjectState, selected: &[TrackId], command: Command) -> Vec<
     let Some(&first) = roots.first() else { return vec![] };
     let all = song.tracks.all();
     let inside = |t: &&Track| roots.iter().any(|root| song.tracks.is_within(t.id, *root));
-    let mut next = all.iter().map(|t| t.id.0).max().unwrap_or(0);
+    let mut next = song.next_track().0 - 1;
     let mut out = Vec::new();
     match command {
         Command::WrapTracks => {
@@ -269,7 +269,7 @@ impl Copies {
             );
             lanes(song, Owner::Item(original.id), Owner::Item(id), out);
         }
-        let mut number = song.routing.sends().iter().map(|s| s.id.0).max().unwrap_or(0);
+        let mut number = song.next_send().0 - 1;
         for original in song.routing.sends() {
             let Some(&from) = self.tracks.get(&original.from) else { continue };
             number += 1;
