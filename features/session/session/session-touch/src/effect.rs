@@ -92,6 +92,9 @@ const CUTS: [usize; 2] = [3, 4];
 const REACH: f64 = 40.0;
 /// The curve's height, px.
 const TALL: f64 = 214.0;
+/// From this width on, the curve has the controls beside it: a phone on its
+/// side has no room for them under it.
+const BESIDE: f64 = 660.0;
 /// The curve's points.
 const POINTS: usize = 120;
 
@@ -340,7 +343,9 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     let Some((effect, (whose, name, enabled, together))) = shown().zip(facts()) else {
         return rsx! {};
     };
-    let row = width - 24.0;
+    let curve = effect.is_eq() && effect.model() == 0;
+    let beside = curve && width >= BESIDE;
+    let row = if beside { width / 2.0 } else { width } - 24.0;
     let (first, others) = effect.keys(on());
     rsx! {
         div { class: "st-in", "data-touch-effect-page": "{name}",
@@ -356,15 +361,16 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
                     }
                 } }
             }
-            div { class: "st-scroll", class: if !(enabled && together) { "st-off" },
+            div { class: "st-scroll", class: if !(enabled && together) { "st-off" }, class: if beside { "st-beside" },
                 if !together {
                     AllEffects { of: strip, on: false }
                 }
                 if effect.parameters.is_empty() {
                     p { class: "st-none", "Its controls open on {away}" }
                 }
-                if effect.is_eq() && effect.model() == 0 {
+                if curve {
                     Curve { effect: effect.clone(), band: on(), width: row, on_band: move |n| band.set(Some(n)) }
+                    Bands { effect: effect.clone(), band: on(), on_band: move |n| band.set(Some(n)) }
                 }
                 Slides {
                     on_slide: move |(key, at): (String, f64)| {
@@ -511,7 +517,6 @@ fn Curve(effect: Shown, band: Option<usize>, width: f64, on_band: EventHandler<u
     let at_dot = bands.clone();
     let moved = effect.clone();
     let lifted = effect.clone();
-    let gone = effect.clone();
     rsx! {
         div {
             class: "st-curve",
@@ -574,6 +579,17 @@ fn Curve(effect: Shown, band: Option<usize>, width: f64, on_band: EventHandler<u
                 i { key: "{each.n}", class: "num", class: if band == Some(each.n) { "on" }, "data-touch-dot": "{each.n}", style: "left:{graph.dot(each).0}px; top:{graph.dot(each).1}px;", "{each.n}" }
             }
         }
+    }
+}
+
+/// Its bands by number, another one, and the one looked at taken off.
+#[component]
+fn Bands(effect: Shown, band: Option<usize>, on_band: EventHandler<usize>) -> Element {
+    let touch = use_context::<Touch>();
+    let bands = effect.bands();
+    let gone = effect.clone();
+    let run = move |action: ProjectAction| touch.run.call(action.into());
+    rsx! {
         div { class: "st-bands",
             for each in bands.iter().copied() {
                 button { key: "{each.n}", class: "num", "data-touch-band": "{each.n}", aria_pressed: "{band == Some(each.n)}", onclick: move |_| on_band.call(each.n), "{each.n}" }

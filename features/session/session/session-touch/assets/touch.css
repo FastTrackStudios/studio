@@ -177,6 +177,11 @@
 .st .st-bands button { flex: none; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--surface); font-size: 16px; font-weight: 700; }
 .st .st-bands button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-hover); box-shadow: inset 0 0 0 2px var(--accent); }
 .st .st-bands .away { margin-left: auto; color: var(--ink-2); }
+/* Beside the curve, which stays, the controls go by. */
+.st-beside { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-content: start; }
+.st-beside > * { grid-column: 2; }
+.st-beside > .st-curve { grid-column: 1; grid-row: 1 / span 6; align-self: start; position: sticky; top: 0; }
+.st-beside > .st-bands { padding-top: 0; }
 .st-master { flex: none; padding: 8px 12px 0; }
 .st-master .st-fader { background: var(--surface-2); }
 .st .st-up { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 12px; font-size: 19px; font-weight: 700; color: var(--accent-hover); }
