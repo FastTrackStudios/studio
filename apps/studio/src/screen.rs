@@ -9177,7 +9177,7 @@ fn ParameterEnvelopeMenu() -> Element {
     let Some(descriptor) = catalog.get(&processor) else {
         return rsx! {};
     };
-    let Some((address, _)) = mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
+    let Some((address, parameter)) = mixer_view_model::effect_rides::panel_parameter(&song, request.slot, &request.key, &descriptor.parameters)
     else {
         return rsx! {};
     };
@@ -9188,7 +9188,7 @@ fn ParameterEnvelopeMenu() -> Element {
         div {style:"position:fixed;inset:0;z-index:1000;",onmousedown:move |_|menu.set(None),
             components::OnTop {on_close:move |()|menu.set(None)}
             div {style:"position:fixed;left:clamp(0px,{x}px,100vw - 206px);top:clamp(0px,{y}px,100vh - 190px);width:200px;display:flex;flex-direction:column;padding:5px;background:#25282d;color:#ebedf0;border:1px solid #474c54;font-size:13px;",onmousedown:move |e|e.stop_propagation(),
-                span {style:"padding:5px;color:#9ab5c9;","{request.key}"}
+                span {style:"padding:5px;color:#9ab5c9;","{parameter.name}"}
                 for row in rows {
                     match row {
                         Row::Pick{label,checked,edit}=>rsx!{
