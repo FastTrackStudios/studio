@@ -857,8 +857,12 @@ fn a_track_added_beside_one_of_its_name_is_numbered() {
         let song = engine.project.state();
         song.tracks.all().iter().map(|track| track.name.clone()).collect::<Vec<_>>()
     };
-    engine.run(actions::Request { by, action: add(1) }).unwrap();
-    engine.run(actions::Request { by, action: add(2) }).unwrap();
+    assert_eq!(engine.run(actions::Request { by, action: add(1) }).unwrap(), None);
+    assert_eq!(
+        engine.run(actions::Request { by, action: add(2) }).unwrap(),
+        Some(serde_json::json!({ "id": 2, "name": "Drum samples 2" })),
+        "whoever added it is told"
+    );
     assert_eq!(names(), ["Drum samples", "Drum samples 2"]);
     engine
         .run_batch(actions::Batch {

@@ -124,7 +124,8 @@ Stop with `{"command":{"op":"stop"}}`.
    short term, true peak), crest, spectrum. `listen_listen` measures a point of
    a chain.
    A track added with a name its folder already has is numbered
-   (`Drum samples 2`): look for the first before adding one, and go by the id.
+   (`Drum samples 2`), and the answer says so (`{id, name}`; a batch's
+   doesn't). Look for the first before adding one.
 5. **Save.** `project_file_save_session` writes the song; `history_undo` takes a
    step back; `mix_snapshot_recall_snapshot` puts a mix back.
 
