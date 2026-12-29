@@ -5,6 +5,12 @@ use crate::weights::{CROSSOVER, HIGH, HIGH_TONE, MID, MID_TONE};
 
 use std::f64::consts::PI;
 
+#[allow(
+    clippy::approx_constant,
+    reason = "The fitted filter uses this exact Q. Rounding it differently changes the audio."
+)]
+const CUTOFF_Q: f64 = 0.7071;
+
 const HZ: [f64; 18] = [
     65., 90., 120., 155., 210., 315., 460., 630., 800., 1050., 1400., 1900., 2600., 3600., 5000., 7200., 11000., 16000.,
 ];
@@ -42,12 +48,12 @@ impl<const N: usize> Bank<N> {
             p.tune(HZ[i * stride], rate, 1.5);
         }
         let mut cut = Pole::default();
-        cut.tune(hz, rate, 0.7071);
+        cut.tune(hz, rate, CUTOFF_Q);
         Self { poles, cut }
     }
     fn process(&mut self, x: f64, mix: &[f64]) -> f64 {
         let (band, low) = self.cut.tick(x);
-        let input = x - low - band / 0.7071;
+        let input = x - low - band / CUTOFF_Q;
         let mut sum = input * mix[0];
         for (pole, pair) in self.poles.iter_mut().zip(mix[1..].chunks_exact(2)) {
             let (band, low) = pole.tick(input);
@@ -97,7 +103,7 @@ impl Drive {
         }
     }
     pub fn update(&mut self, amount: f64, hz: f64, input_db: f64) {
-        self.pre.cut.tune(hz, self.rate, 0.7071);
+        self.pre.cut.tune(hz, self.rate, CUTOFF_Q);
         // The two models are calibrated at half drive. Input gain is
         // linear in dB. Output trim tapers towards the end of the dial.
         let span = if self.high { 45. } else { 50. };
