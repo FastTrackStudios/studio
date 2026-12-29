@@ -168,6 +168,7 @@ fn the_state_says_how_late_the_patch_is() {
 #[test]
 fn a_synth_in_a_layer_plays_the_keys() {
     for name in crate::effects::INSTRUMENTS {
+        assert!(Block::signal("x", *name).kind.is_instrument(), "{name}");
         let mut rig = WebRig::load(&one(Block::signal("x", *name)), Arc::new(Assets::default()), RATE, QUANTUM)
             .unwrap_or_else(|why| panic!("{name}: {why}"));
         let mut plays = |keys: &[midi::MidiEvent], frames: usize| {

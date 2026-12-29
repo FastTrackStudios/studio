@@ -16,7 +16,9 @@ use std::{
 
 use dioxus::prelude::*;
 use parameters::{Normalized, Parameter};
-use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformAction, Playing, Profile, ProfileDocument, RigFiles, StackId};
+use signal_performance::{
+    FootController, KeyboardsHeard, LiveRig, Outcome, PatchId, PerformAction, Playing, Profile, ProfileDocument, RigFiles, StackId,
+};
 use tuner_dsp::{self as pitch, TunerReading};
 use web_time::Instant;
 
@@ -285,6 +287,13 @@ pub struct Health {
     pub peak_db: f32,
     /// The foot controller is heard.
     pub midi: bool,
+    /// The keyboards the rig is played from, where it's played from any here.
+    pub keyboards: Option<KeyboardsHeard>,
+}
+
+/// The first keyboard in `now` pulled out since `was`.
+fn pulled_out<'a>(was: Option<&KeyboardsHeard>, now: Option<&'a KeyboardsHeard>) -> Option<&'a String> {
+    now?.gone.iter().find(|name| was.is_some_and(|was| !was.gone.contains(name)))
 }
 
 impl Health {
@@ -1869,6 +1878,12 @@ impl Rig {
             .footswitch
             .as_ref()
             .is_some_and(|footswitch| footswitch.connected().is_some());
+        let keyboards = self.live.rig.keyboards();
+        let pulled = pulled_out(health.keyboards.as_ref(), keyboards.as_ref()).filter(|_| self.profile.peek().plays_keys());
+        if let Some(name) = pulled {
+            self.say(format!("{name} was pulled out"));
+        }
+        health.keyboards = keyboards;
         if *signal.peek() != health {
             signal.set(health);
         }

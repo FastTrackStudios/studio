@@ -56,6 +56,9 @@ impl AssetRef {
     }
 }
 
+/// Signal's own instruments, by name.
+pub const INSTRUMENTS: &[&str] = &["synth", "sampler", "guide"];
+
 /// What a block is.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -76,6 +79,13 @@ impl BlockKind {
             Self::Signal(name) => PluginId::new(Format::BuiltIn, name.clone()),
             Self::Plugin(plugin) => PluginId::new(plugin.format.host_format(), plugin.id.clone()),
         }
+    }
+
+    /// Whether it's one of Signal's own instruments: played by notes, in a
+    /// layer beside its effects.
+    #[must_use]
+    pub fn is_instrument(&self) -> bool {
+        matches!(self, Self::Signal(name) if INSTRUMENTS.contains(&name.as_str()))
     }
 
     /// The block kind for `processor`; `name` is what a person calls a

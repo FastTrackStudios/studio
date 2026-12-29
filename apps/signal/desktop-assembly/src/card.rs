@@ -22,7 +22,7 @@ use signal_engine::beside::{Filler, beside};
 use signal_engine::patches::PatchesControl;
 use signal_engine::rack::{Rack, Seat, rack};
 use signal_performance::setup::RigSetup;
-use signal_performance::{DeviceHealth, LiveRig, Profile, RigError};
+use signal_performance::{DeviceHealth, KeyboardsHeard, LiveRig, Profile, RigError};
 use sound_card::{Choice, SoundCard};
 use time::{Block, SampleRate};
 
@@ -468,6 +468,9 @@ impl LiveRig for CardRig {
             input_dropped: status.input_dropped,
             round_trip_frames: status.latency.input_frames + status.latency.output_frames + self.control.latency(),
         }
+    }
+    fn keyboards(&self) -> Option<KeyboardsHeard> {
+        Some(self.card.keyboards.as_ref().map(Keyboards::heard).unwrap_or_default())
     }
     fn rate(&self) -> u32 {
         rate_and_block(&self.card.setup).0

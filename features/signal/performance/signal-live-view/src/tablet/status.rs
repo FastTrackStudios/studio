@@ -7,8 +7,11 @@
 //!   engine warning  the Panic glyph, amber while something's wrong: a rig
 //!                   that failed to load, an xrun in the last five seconds,
 //!                   input dropped; quiet ink when all is well
-//!   MIDI            green while the foot controller (the AIRSTEP) is
-//!                   heard, red when one is expected and isn't
+//!   MIDI            green while the foot controller (the AIRSTEP) or a
+//!                   keyboard is heard, red when a foot controller is
+//!                   expected and isn't, amber when a rig with an
+//!                   instrument has no keyboard; beside it the keyboard's
+//!                   name ([`keys_line`])
 //!   audio           green while the rig runs clean, amber for five seconds
 //!                   after an xrun, red when no rig runs
 //!   engine status   new here (old Signal had none): the mode, the link,
@@ -27,6 +30,7 @@ use super::menu::MENU_W;
 use super::shell::Indicator;
 use super::tokens::*;
 use crate::adapter::{Health, Rig};
+use signal_performance::KeyboardsHeard;
 
 /// "Signal's own": following nothing, the rig's own playback.
 pub const OWN: &str = "Signal's own";
@@ -113,11 +117,45 @@ pub fn audio_notes(running: bool, device: &str, health: &Health) -> (&'static st
     (pick(struggling(health), WARN, LIVE), notes)
 }
 
-/// The MIDI light's tone and what its press says: the foot controller's
-/// port when it's heard, red when one is expected and isn't, quiet when
-/// none is.
+/// What the bar says beside the MIDI light, for a rig that `plays` keys: the
+/// keyboard it's played from; in amber, that there's none, or which one was
+/// pulled out.
 #[must_use]
-pub fn midi_notes(expected: bool, port: Option<&str>) -> (&'static str, Vec<Note>) {
+pub fn keys_line(plays: bool, keyboards: Option<&KeyboardsHeard>) -> Option<Note> {
+    let keys = keyboards.filter(|_| plays)?;
+    Some(match (keys.heard.as_slice(), keys.gone.last()) {
+        ([], Some(gone)) => note("KEYS", format!("{gone} pulled out"), true),
+        ([], None) if !keys.wanted.is_empty() => note("KEYS", format!("{} not found", keys.wanted), true),
+        ([], None) => note("KEYS", "No keyboard", true),
+        ([one], _) => note("KEYS", one, false),
+        (many, _) => note("KEYS", format!("{} keyboards", many.len()), false),
+    })
+}
+
+/// The MIDI light's tone and what its press says: the foot controller's
+/// ([`foot_notes`]), then every keyboard heard and every one pulled out.
+#[must_use]
+pub fn midi_notes(expected: bool, port: Option<&str>, plays: bool, keyboards: Option<&KeyboardsHeard>) -> (&'static str, Vec<Note>) {
+    let (foot, mut notes) = foot_notes(expected, port);
+    let line = keys_line(plays, keyboards);
+    if let Some(keys) = keyboards {
+        notes.extend(keys.heard.iter().map(|name| note("KEYS", name, false)));
+        notes.extend(keys.gone.iter().map(|name| note("KEYS", format!("{name} was pulled out"), plays)));
+        if keys.heard.is_empty() && keys.gone.is_empty() {
+            notes.push(line.clone().unwrap_or_else(|| note("KEYS", "No keyboard", false)));
+        }
+    }
+    let tone = match line {
+        _ if foot == VOID => foot,
+        Some(line) => pick(line.warn, WARN, LIVE),
+        None => foot,
+    };
+    (tone, notes)
+}
+
+/// The foot controller's port when it's heard, red when one is expected and
+/// isn't, quiet when none is.
+fn foot_notes(expected: bool, port: Option<&str>) -> (&'static str, Vec<Note>) {
     match (expected, port) {
         (_, Some(port)) => (LIVE, vec![note("MIDI", format!("The foot controller is connected: {port}"), false)]),
         (true, None) => (VOID, vec![note("MIDI", "The foot controller (AIRSTEP) isn't connected", true)]),
@@ -264,8 +302,12 @@ pub fn MidiLight() -> Element {
     let host = PopupHost::try_use();
     let expected = rig.live.footswitch.is_some();
     let port = rig.live.footswitch.as_ref().and_then(|footswitch| footswitch.connected());
-    let _ = rig.health.read();
-    let (tone, notes) = midi_notes(expected, port.as_deref());
+    let (tone, notes) = midi_notes(
+        expected,
+        port.as_deref(),
+        rig.profile.read().plays_keys(),
+        rig.health.read().keyboards.as_ref(),
+    );
     rsx! {
         span { "data-signal-icon": "midi", "data-signal-icon-state": "{tone_word(tone)}", style: "align-self: stretch; display: flex;",
             Indicator { kind: "midi", tone, onclick: move |e: MouseEvent| open_panel(host, &e, "MIDI", notes.clone(), None) }
@@ -370,9 +412,47 @@ mod tests {
 
     #[test]
     fn midi_is_the_foot_controller() {
-        assert_eq!(midi_notes(true, Some("AIRSTEP")).0, LIVE);
-        assert_eq!(midi_notes(true, None).0, VOID);
-        assert_eq!(midi_notes(false, None).0, INK_3);
+        assert_eq!(midi_notes(true, Some("AIRSTEP"), false, None).0, LIVE);
+        assert_eq!(midi_notes(true, None, false, None).0, VOID);
+        assert_eq!(midi_notes(false, None, false, None).0, INK_3);
+    }
+
+    fn keys(heard: &[&str], gone: &[&str], wanted: &str) -> KeyboardsHeard {
+        let named = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
+        KeyboardsHeard {
+            heard: named(heard),
+            gone: named(gone),
+            wanted: wanted.into(),
+        }
+    }
+
+    #[test]
+    fn a_rig_with_an_instrument_says_its_keyboard_or_that_theres_none() {
+        let said = |keys: KeyboardsHeard| keys_line(true, Some(&keys)).map(|line| (line.words, line.warn));
+        assert_eq!(said(keys(&["Stage 88"], &[], "")), Some(("Stage 88".into(), false)));
+        assert_eq!(said(keys(&["Stage 88", "Little"], &[], "")), Some(("2 keyboards".into(), false)));
+        assert_eq!(said(keys(&[], &[], "")), Some(("No keyboard".into(), true)));
+        assert_eq!(said(keys(&[], &["Stage 88"], "")), Some(("Stage 88 pulled out".into(), true)));
+        assert_eq!(said(keys(&[], &[], "stage")), Some(("stage not found".into(), true)));
+        assert_eq!(keys_line(false, Some(&keys(&[], &[], ""))), None, "a guitar rig needs none");
+        assert_eq!(keys_line(true, None), None, "a track's keys are the session's");
+    }
+
+    #[test]
+    fn the_midi_light_is_amber_without_a_keyboard_and_names_every_one() {
+        let (tone, notes) = midi_notes(false, None, true, Some(&keys(&["Little"], &["Stage 88"], "")));
+        assert_eq!(tone, LIVE, "still played from the other");
+        assert!(notes.iter().any(|n| n.words == "Little" && !n.warn));
+        assert!(notes.iter().any(|n| n.words.contains("Stage 88") && n.warn));
+        assert_eq!(midi_notes(false, None, true, Some(&keys(&[], &[], ""))).0, WARN);
+        assert_eq!(
+            midi_notes(true, None, true, Some(&keys(&["Little"], &[], ""))).0,
+            VOID,
+            "the foot is missing"
+        );
+        let (tone, notes) = midi_notes(false, None, false, Some(&keys(&[], &[], "")));
+        assert_eq!(tone, INK_3, "a guitar rig isn't warned");
+        assert!(notes.iter().all(|n| !n.warn));
     }
 
     #[test]

@@ -78,6 +78,15 @@ impl Profile {
             .flat_map(|lane| lane.blocks.iter().cloned())
             .collect()
     }
+
+    /// Whether a patch of it holds an instrument, so that it's played from
+    /// a keyboard.
+    #[must_use]
+    pub fn plays_keys(&self) -> bool {
+        let chains = self.stacks.iter().flat_map(|stack| &stack.patches).map(|patch| &patch.chain);
+        let mut blocks = chains.flat_map(|chain| &chain.lanes).flat_map(|lane| &lane.blocks);
+        blocks.any(|block| block.kind.is_instrument())
+    }
 }
 
 /// Why the rig refused, or couldn't be built.
@@ -143,6 +152,17 @@ pub struct DeviceHealth {
     /// output, and what the patch playing (and the mix it goes through)
     /// holds the sound back by.
     pub round_trip_frames: u32,
+}
+
+/// The MIDI keyboards a rig is played from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyboardsHeard {
+    /// The ports heard now, by name.
+    pub heard: Vec<String>,
+    /// Those pulled out while they were heard, until they're back.
+    pub gone: Vec<String>,
+    /// Part of the name of the port asked for; empty: every keyboard.
+    pub wanted: String,
 }
 
 /// The rig playing: what the screen, the switches and the macros reach.
@@ -218,6 +238,11 @@ pub trait LiveRig: Send + Sync {
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>>;
     /// The audio device's health.
     fn health(&self) -> DeviceHealth;
+    /// The keyboards plugged in here that it's played from; none for a rig
+    /// whose keys come another way (a session's track).
+    fn keyboards(&self) -> Option<KeyboardsHeard> {
+        None
+    }
     /// The rate the rig plays at, Hz.
     fn rate(&self) -> u32;
     /// Follow a song's tempo, or a tapped one: what turns in time (a
@@ -449,6 +474,9 @@ impl<T: LiveRig + ?Sized> LiveRig for alloc::sync::Arc<T> {
     }
     fn health(&self) -> DeviceHealth {
         (**self).health()
+    }
+    fn keyboards(&self) -> Option<KeyboardsHeard> {
+        (**self).keyboards()
     }
     fn rate(&self) -> u32 {
         (**self).rate()

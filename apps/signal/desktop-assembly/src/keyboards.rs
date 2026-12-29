@@ -15,6 +15,7 @@ use midi::MidiEvent;
 use midi_device::{Direction, MidiDevice as _, MidiDeviceAction, MidiDeviceError, PortInfo};
 use midi_ports::{Clock, InputReader, MidiPorts};
 use processor::Events;
+use signal_performance::KeyboardsHeard;
 use time::Block;
 
 /// How often the ports are looked through for a keyboard.
@@ -48,6 +49,7 @@ impl Choice {
 /// The keyboards, open until this is dropped.
 pub struct Keyboards {
     choice: Arc<Mutex<Choice>>,
+    seen: Arc<Mutex<KeyboardsHeard>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -77,19 +79,31 @@ impl Keyboards {
             events: Events::with_capacity(signal_engine::rack::EVENTS),
         };
         let (choice, stop) = (Arc::new(Mutex::new(choice)), Arc::new(AtomicBool::new(false)));
-        look(&ports, &now(&choice));
-        let (chosen, stopped) = (choice.clone(), stop.clone());
+        let seen = Arc::new(Mutex::new(look(&ports, &now(&choice), &KeyboardsHeard::default())));
+        let (chosen, stopped, told) = (choice.clone(), stop.clone(), seen.clone());
         let thread = std::thread::Builder::new()
             .name("keyboards".into())
             .spawn(move || {
                 while !stopped.load(Relaxed) {
                     std::thread::park_timeout(LOOK_EVERY);
-                    look(&ports, &now(&chosen));
+                    let before = now(&told);
+                    *told.lock().unwrap_or_else(PoisonError::into_inner) = look(&ports, &now(&chosen), &before);
                 }
             })
             .map_err(|why| driver(why.to_string()))?;
         let thread = Some(thread);
-        Ok((Keyboards { choice, stop, thread }, played))
+        let keyboards = Keyboards {
+            choice,
+            seen,
+            stop,
+            thread,
+        };
+        Ok((keyboards, played))
+    }
+
+    /// Those heard, and those pulled out.
+    pub fn heard(&self) -> KeyboardsHeard {
+        now(&self.seen)
     }
 
     /// Played from what `choice` takes from now on.
@@ -128,12 +142,13 @@ impl Played {
     }
 }
 
-fn now(choice: &Mutex<Choice>) -> Choice {
-    choice.lock().unwrap_or_else(PoisonError::into_inner).clone()
+fn now<T: Clone>(of: &Mutex<T>) -> T {
+    of.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-/// Open every port `choice` takes and close the others.
-fn look(ports: &MidiPorts, choice: &Choice) {
+/// Open every port `choice` takes and close the others: those heard now, and
+/// which of those heard `before` were pulled out.
+fn look(ports: &MidiPorts, choice: &Choice, before: &KeyboardsHeard) -> KeyboardsHeard {
     if let Err(why) = ports.rescan() {
         tracing::debug!(%why, "signal: a MIDI port didn't open");
     }
@@ -151,6 +166,21 @@ fn look(ports: &MidiPorts, choice: &Choice) {
             Ok(()) => tracing::info!(port = %port.name, enabled, "signal: a keyboard"),
             Err(why) => tracing::warn!(port = %port.name, %why, "signal: a keyboard can't be heard"),
         }
+    }
+    let listed = ports.listed();
+    let inputs = || listed.ports.iter().filter(|port| port.direction == Direction::Input);
+    let heard = inputs().filter(|port| choice.takes(port) && listed.input(&port.id).enabled);
+    let heard: Vec<String> = heard.map(|port| port.name.clone()).collect();
+    // One no longer chosen is still there: it isn't gone.
+    let is_gone = |name: &&String| !inputs().any(|port| port.name == **name);
+    let mut gone: Vec<String> = before.gone.iter().chain(&before.heard).filter(is_gone).cloned().collect();
+    if choice.keyboard != before.wanted {
+        gone.clear();
+    }
+    KeyboardsHeard {
+        heard,
+        gone,
+        wanted: choice.keyboard.clone(),
     }
 }
 
@@ -172,6 +202,32 @@ mod tests {
         }
     }
 
+    fn none() -> KeyboardsHeard {
+        KeyboardsHeard::default()
+    }
+
+    /// What the window says of them.
+    #[test]
+    fn one_pulled_out_is_said_until_its_back_and_one_not_chosen_isnt_gone() {
+        let computer = Computer::new();
+        let keys = computer.source("Stage 88", "Stage 88 MIDI 1");
+        let _little = computer.source("Little Keys", "Little Keys MIDI 1");
+        let ports = computer.stepped("Signal keys", Clock::manual(0)).expect("ports");
+        let both = look(&ports, &choice(""), &none());
+        assert_eq!((both.heard.len(), both.gone.len()), (2, 0), "{both:?}");
+        drop(keys);
+        let one = look(&ports, &choice(""), &both);
+        assert_eq!((one.heard.len(), one.gone.len()), (1, 1), "{one:?}");
+        assert!(one.gone[0].contains("Stage 88"));
+        let still = look(&ports, &choice(""), &one);
+        assert_eq!(still, one, "said until it's back");
+        let _keys = computer.source("Stage 88", "Stage 88 MIDI 1");
+        assert_eq!(look(&ports, &choice(""), &still).gone, Vec::<String>::new());
+        let chosen = look(&ports, &choice("stage"), &both);
+        assert_eq!((chosen.heard.len(), chosen.gone.len()), (1, 0), "{chosen:?}");
+        assert_eq!(chosen.wanted, "stage");
+    }
+
     #[test]
     fn a_keyboard_plugged_in_is_played_and_the_pedal_is_not() {
         let computer = Computer::new();
@@ -180,7 +236,7 @@ mod tests {
         let mut echo = computer.source("Midi Through", "Midi Through Port-0");
         let clock = Clock::manual(0);
         let ports = computer.stepped("Signal keys", clock.clone()).expect("ports");
-        look(&ports, &choice(""));
+        look(&ports, &choice(""), &none());
         let mut played = Played {
             reader: ports.take_reader().expect("once"),
             clock: clock.clone(),
@@ -199,13 +255,13 @@ mod tests {
 
         // Pulled out with the key down.
         drop(keys);
-        look(&ports, &choice(""));
+        look(&ports, &choice(""), &none());
         clock.set(20_000);
         assert_eq!(played.read(&block())[0].bytes, [0x80, 60, 0]);
 
         // Back again, and heard.
         let mut keys = computer.source("Stage 88", "Stage 88 MIDI 1");
-        look(&ports, &choice(""));
+        look(&ports, &choice(""), &none());
         keys.send(&[0x90, 62, 100]);
         clock.set(30_000);
         assert_eq!(played.read(&block())[0].bytes, [0x90, 62, 100]);
@@ -213,7 +269,7 @@ mod tests {
         // Out and in between two looks, the key down.
         drop(keys);
         let mut keys = computer.source("Stage 88", "Stage 88 MIDI 1");
-        look(&ports, &choice(""));
+        look(&ports, &choice(""), &none());
         keys.send(&[0x90, 64, 100]);
         clock.set(40_000);
         let heard: Vec<_> = played.read(&block()).iter().map(|event| event.bytes).collect();
@@ -228,7 +284,7 @@ mod tests {
         let clock = Clock::manual(0);
         let mut apps = ["Session", "Signal keys"].map(|client| {
             let ports = computer.stepped(client, clock.clone()).expect("ports");
-            look(&ports, &choice(""));
+            look(&ports, &choice(""), &none());
             let reader = ports.take_reader().expect("once");
             let events = Events::with_capacity(16);
             let clock = clock.clone();
@@ -255,9 +311,9 @@ mod tests {
                 .filter(|port| !port.is_virtual_keyboard() && state.input(&port.id).enabled);
             on.map(|port| port.name.clone()).collect::<Vec<_>>()
         };
-        look(&ports, &choice(""));
+        look(&ports, &choice(""), &none());
         assert_eq!(on(&ports).len(), 2);
-        look(&ports, &choice("little"));
+        look(&ports, &choice("little"), &none());
         let left = on(&ports);
         assert!(left.len() == 1 && left[0].contains("Little"), "{left:?}");
     }
