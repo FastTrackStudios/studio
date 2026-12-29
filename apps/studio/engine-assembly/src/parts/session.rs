@@ -335,13 +335,15 @@ impl Engine {
     /// and so is a `.session` in another song's folder
     /// ([`refuse_in_another_songs_folder`]).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
-        self.open_path(path, false)
+        self.open_path(path, false, None)
     }
 
     /// File > Open switches songs. An imported file gets a fresh document,
     /// even when a named session was open. Parse it before leaving that document.
+    /// It starts at its beginning: the playhead and the loop were places in
+    /// the song before.
     pub fn open_song_file(&self, path: &Path) -> Result<Open, OpenError> {
-        self.open_path(path, true)
+        self.open_path(path, true, None)
     }
 
     /// Open the `.session` `text`, which may be in another song's folder, as
@@ -359,10 +361,15 @@ impl Engine {
         self.open_song_file(&own)
     }
 
-    fn open_path(&self, path: &Path, new_document: bool) -> Result<Open, OpenError> {
+    /// `in_window`: the song opens in a running window, which does this once
+    /// it's in place ([`open_song_in_window`](Self::open_song_in_window)).
+    pub(crate) fn open_path(&self, path: &Path, new_document: bool, in_window: Option<OnceInPlace>) -> Result<Open, OpenError> {
         self.refuse_old(path)?;
         refuse_in_another_songs_folder(path)?;
         self.leave_song()?;
+        if new_document {
+            self.leave_loop();
+        }
         // A load of its own, unless the caller began one (and finishes it).
         let name = path
             .file_stem()
@@ -373,7 +380,7 @@ impl Engine {
             loading::Opening::Import
         };
         let own = self.loading.begin_unless_loading(&name, opening);
-        let opened = self.open_reported(path, new_document);
+        let opened = self.open_reported(path, new_document, in_window);
         if let Err(why) = &opened {
             self.loading
                 .problem_once(loading::Stage::Reading, &name, loading::ProblemKind::Unreadable, why.to_string());
@@ -385,8 +392,18 @@ impl Engine {
         opened
     }
 
+    /// The loop is a stretch of the song left: the next doesn't go round it.
+    fn leave_loop(&self) {
+        use transport::Transport as _;
+        if self.transport.sent().looping
+            && let Err(error) = self.move_transport(transport::TransportAction::SetLooping { on: false })
+        {
+            tracing::warn!(%error, "the song opened goes round the last one's loop");
+        }
+    }
+
     /// [`open`](Self::open)'s work, reported into the load going on.
-    fn open_reported(&self, path: &Path, new_document: bool) -> Result<Open, OpenError> {
+    fn open_reported(&self, path: &Path, new_document: bool, in_window: Option<OnceInPlace>) -> Result<Open, OpenError> {
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
         if path.is_dir() || is(session_history::EXTENSION) {
             let folder = if path.is_dir() {
@@ -395,14 +412,24 @@ impl Engine {
                 path.parent().unwrap_or(Path::new("."))
             };
             self.loading.reading_folder(folder);
+            let another = new_document && self.opens_another(folder);
+            if in_window.is_some() {
+                self.opens_at(if another { 0.0 } else { self.playhead() });
+            }
             let was = self.song_opens_in(folder);
             let opened = {
                 // A recording just stopping is put in its song first.
                 let _step = self.recording_step();
+                self.comes_in_place(another, in_window);
                 self.session.open(path)
             };
             // One that doesn't open leaves the song open its own media.
-            let opened = opened.inspect_err(|_| self.media_in(&was))?;
+            let opened = opened.inspect_err(|_| {
+                self.in_place.is_not();
+                self.media_in(&was);
+            })?;
+            // The mix followed it from its folder as it came in place.
+            self.followed_open.store(self.session.opens(), std::sync::atomic::Ordering::Release);
             let (how, actions) = SessionOpened::of(opened);
             // Its on-open steps: the venue paired, the drums' markers made
             // hit items (as every other way a song opens).
@@ -427,6 +454,9 @@ impl Engine {
             let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
             (opened.building_actions(), Vec::new(), BTreeMap::new())
         };
+        if in_window.is_some() {
+            self.opens_at(0.0);
+        }
         let was = self.song_opens_in(path.parent().unwrap_or(Path::new("")));
         // File > Open and imports over an automatically kept song both
         // leave the previous history and save destination behind.
@@ -441,8 +471,11 @@ impl Engine {
         }
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
-        self.filled_by(|| self.project.execute_all(actions))
-            .inspect_err(|_| self.media_in(&was))?;
+        self.comes_in_place(new_document, in_window);
+        self.filled_by(|| self.project.execute_all(actions)).inspect_err(|_| {
+            self.in_place.is_not();
+            self.media_in(&was);
+        })?;
         *self.not_imported.lock().unwrap_or_else(PoisonError::into_inner) =
             Arc::new(not_carried.iter().map(|entry| entry.said.clone()).collect());
         self.heard_afresh();

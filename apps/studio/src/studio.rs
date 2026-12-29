@@ -123,6 +123,8 @@ pub struct RanApart {
     pub answer: Result<Option<Value>, Refusal>,
     pub stepped_from: Option<sync::Version>,
     pub song: u64,
+    /// Whether it was an undo, a redo or a step of its own.
+    pub way: crate::steps::Way,
 }
 
 /// What a step run apart answers, and the version it was made from.
@@ -132,7 +134,11 @@ impl Apart {
     /// Run `action`: a computed edit or a project action as one step on
     /// this copy, a read of it, anything else on the engine's.
     pub fn run(&self, action: Action) -> RanApart {
-        self.ran(self.run_steps(action))
+        let way = crate::steps::Way::of(&action);
+        RanApart {
+            way,
+            ..self.ran(self.run_steps(action))
+        }
     }
 
     /// Run `edits` (computed edits and project actions), each on what the
@@ -202,6 +208,7 @@ impl Apart {
             answer,
             stepped_from,
             song: self.song,
+            way: crate::steps::Way::New,
         }
     }
 
@@ -388,6 +395,14 @@ pub struct Studio {
     dragging: bool,
     /// Whose edits the open step holds: one undo of it takes back all of them.
     grouped_edits: GroupedEdits,
+    /// Every step made here, with who made it.
+    steps: crate::steps::Steps,
+    /// Which way the action running now goes through the undo.
+    way: crate::steps::Way,
+    /// The time last heard, seconds: when a step was made.
+    clock: i64,
+    /// Where steps are told to the engine's history, off this thread.
+    telling: Option<std::sync::mpsc::Sender<(Author, sync::Version, history::NewStep)>>,
     /// Which step that is, by the history's own rule (no steps kept here):
     /// another isn't begun over it, nor it ended by another's name, and one
     /// left open ends by itself, or the next undo takes a person's own work
@@ -466,6 +481,10 @@ pub trait Recording {
     fn monitor_description(&self, _track: track::TrackId) -> Option<String> {
         None
     }
+    /// A step this window made on its own copy, for the song's history and
+    /// whoever reads it (an agent: what changed since it looked). Waits for
+    /// the engine's copy to have it: never call it on the window's thread.
+    fn tell_step(&self, _by: Author, _version: &sync::Version, _step: history::NewStep) {}
     /// The devices a track can record from, each with whether it's open.
     fn input_devices(&self) -> Vec<(String, bool)>;
     /// The computer's MIDI ports in device order (a track's
@@ -519,6 +538,10 @@ impl Recording for studio_engine::Engine {
 
     fn recording(&self) -> bool {
         self.recorder_state().recording()
+    }
+
+    fn tell_step(&self, by: Author, version: &sync::Version, step: history::NewStep) {
+        self.tell_step(by, version, step);
     }
 
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal> {
@@ -799,6 +822,10 @@ impl Studio {
             grouped: None,
             dragging: false,
             grouped_edits: GroupedEdits::default(),
+            steps: Default::default(),
+            way: Default::default(),
+            clock: (now_ms / 1_000.0) as i64,
+            telling: None,
             named: history::History::default(),
             heard: 0,
             source: std::cell::Cell::default(),
@@ -825,6 +852,8 @@ impl Studio {
         // A step still open was of that song: what it holds goes there.
         self.end_step();
         (self.named, self.dragging) = (history::History::default(), false);
+        // The new song's undo is empty.
+        self.steps = Default::default();
         // What's still worked out for the old song is for nobody now.
         self.touched_control = None;
         self.copied_points = None;
@@ -1000,7 +1029,27 @@ impl Studio {
 
     /// Record through `recorder` (the engine's) from now on.
     pub fn set_recorder(&mut self, recorder: std::sync::Arc<dyn Recording + Send + Sync>) {
+        let (tell, told) = std::sync::mpsc::channel::<(Author, sync::Version, history::NewStep)>();
+        let engine = recorder.clone();
+        // Ends with this window. Without it the engine's history has no
+        // steps of this window's; nothing else waits for it.
+        let telling = std::thread::Builder::new()
+            .name("steps-told".into())
+            .spawn(move || told.iter().for_each(|(by, version, step)| engine.tell_step(by, &version, step)));
+        self.telling = telling.is_ok().then_some(tell);
         self.recorder = Some(recorder);
+    }
+
+    /// Every step made in this window, oldest first.
+    #[must_use]
+    pub fn steps(&self) -> &[crate::steps::Line] {
+        self.steps.lines()
+    }
+
+    /// The time steps are made by, seconds.
+    #[must_use]
+    pub fn clock(&self) -> i64 {
+        self.clock
     }
 
     /// What runs apart from the window's frames, for a thread to hold.
@@ -1034,8 +1083,9 @@ impl Studio {
 
     /// A step made apart ([`Apart::run`]) on `song` since `before`: sent to
     /// everyone, as one made here is. Of a song no longer open, nothing is.
-    pub fn stepped_apart(&mut self, song: u64, before: sync::Version) {
+    pub fn stepped_apart(&mut self, song: u64, before: sync::Version, way: crate::steps::Way) {
         if song == self.song() {
+            self.way = way;
             self.stepped(before);
         }
     }
@@ -1152,6 +1202,8 @@ impl Studio {
         }
         self.may(action.needs())?;
         let now = history::When((now_ms / 1_000.0) as i64);
+        self.clock = now.0;
+        self.way = crate::steps::Way::of(&action);
         if self.named.is_abandoned(now) {
             self.named = self.named.expire(now);
             self.end_step();
@@ -1166,7 +1218,7 @@ impl Studio {
             let ran = apart.run(action);
             if let Some(before) = ran.stepped_from {
                 self.named = self.named.joined(now);
-                self.stepped_apart(ran.song, before);
+                self.stepped_apart(ran.song, before, ran.way);
             }
             return ran.answer;
         }
@@ -1359,6 +1411,7 @@ impl Studio {
                 // No window gesture can land between ending this step and its undo.
                 let discarded = discard_if_exclusive && agents && !persons;
                 if discarded {
+                    self.way = crate::steps::Way::Undo;
                     self.project.execute(ProjectAction::History(project::HistoryAction::Undo))?;
                     self.stepped(before);
                 }
@@ -1491,6 +1544,8 @@ impl Studio {
         let project = studio_engine::with_following_edits(&state, project);
         let before = self.shared.version();
         self.project.execute_all(project)?;
+        self.clock = (now_ms / 1_000.0) as i64;
+        self.way = crate::steps::Way::New;
         self.stepped(before);
         Ok(())
     }
@@ -1503,6 +1558,12 @@ impl Studio {
             self.pointer = pointer;
             self.presence_changed = true;
         }
+    }
+
+    /// Whether a hand is dragging in the arrangement.
+    #[must_use]
+    pub fn gesturing(&self) -> bool {
+        self.gesture.is_some()
     }
 
     /// The tool our pointer would take up and what we're in the middle of
@@ -1550,6 +1611,13 @@ impl Studio {
             self.project.begin_group();
         } else if !on && std::mem::take(&mut self.dragging) && self.grouped.is_none() {
             self.project.end_group();
+            self.made(crate::steps::By::of(self.source.get()));
+            let project::Latest { project, current } = self.project.latest();
+            // Read later, it's described when that's done ([`Studio::prune`]).
+            self.prune_behind |= !current;
+            if current {
+                self.read_steps(&project);
+            }
         }
     }
 
@@ -1557,8 +1625,12 @@ impl Studio {
     /// sent to everyone.
     fn end_step(&mut self) {
         self.project.end_group();
-        self.grouped_edits = GroupedEdits::default();
+        let GroupedEdits { agents, persons } = std::mem::take(&mut self.grouped_edits);
         if let Some((opened, _)) = self.grouped.take() {
+            if agents || persons {
+                self.way = crate::steps::Way::New;
+                self.made(if agents { crate::steps::By::Agent } else { crate::steps::By::You });
+            }
             self.host.announce_since(opened);
             self.prune();
         }
@@ -1581,9 +1653,48 @@ impl Studio {
                 self.host.announce_since(opened);
                 self.grouped = Some((self.shared.version(), std::time::Instant::now()));
             }
-            None => self.host.announce_since(before),
+            None => {
+                if !self.dragging && self.shared.version() != before {
+                    self.made(crate::steps::By::of(self.source.get()));
+                }
+                self.host.announce_since(before);
+            }
         }
         self.prune();
+    }
+
+    /// `by` made a step, or went through the undo: listed when the song
+    /// after it is read ([`Studio::read_steps`]).
+    fn made(&mut self, by: crate::steps::By) {
+        let way = std::mem::take(&mut self.way);
+        self.steps.made(by, way, self.clock);
+    }
+
+    /// The steps made since the song was last read, described by what they
+    /// changed, and told to the engine's history.
+    fn read_steps(&mut self, project: &ProjectState) {
+        // What an open step holds is one step, when it ends.
+        if self.grouped.is_some() || self.dragging {
+            return;
+        }
+        let told = self.steps.read(project);
+        let Some(telling) = self.telling.as_ref().filter(|_| !told.is_empty()) else {
+            return;
+        };
+        let (person, device) = (self.who.author.person.0, self.who.author.device.0);
+        for crate::steps::Told { by, words, kind, track } in told {
+            let agents = by == crate::steps::By::Agent;
+            let step = history::NewStep {
+                by: history::By { person, device },
+                label: if agents { format!("{words} (agent)") } else { words },
+                kind,
+                track,
+                when: history::When(self.clock),
+                ..history::NewStep::default()
+            };
+            // Its thread is gone only with this window.
+            let _ = telling.send((self.who.author, self.shared.version(), step));
+        }
     }
 
     /// Drop from our selection and view what's no longer in the project.
@@ -1592,6 +1703,7 @@ impl Studio {
         self.prune_behind = !current;
         if current {
             self.shut_on_open(&project);
+            self.read_steps(&project);
         }
         let mut pruned = self.timeline.prune(
             |track| project.tracks.get(track).is_some(),
@@ -1621,6 +1733,7 @@ impl Studio {
     /// Take in what arrived: changes to the project, versions to answer,
     /// others' presence. Someone new is told who we are.
     pub fn receive(&mut self, now_ms: f64) -> Arrived {
+        self.clock = (now_ms / 1_000.0) as i64;
         let arrived = self.host.receive(now_ms);
         self.end_recording_over();
         self.heard += (arrived.frames + arrived.joined.len()) as u64;

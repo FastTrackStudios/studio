@@ -1,0 +1,25 @@
+[package]
+name = "step-words"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What a step of the song did, in a person's words, read from the song before it and after it: \"Snare: volume -6.0 to -9.0 dB\""
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+automation.workspace = true
+effect-chains.workspace = true
+history.workspace = true
+item.workspace = true
+mixer.workspace = true
+# What the mixer calls an effect, and a gain as its fader reads it.
+mixer-view-model.workspace = true
+project.workspace = true
+routing.workspace = true
+signal.workspace = true
+# What the arrangement calls an envelope.
+timeline-view-model.workspace = true
+track.workspace = true

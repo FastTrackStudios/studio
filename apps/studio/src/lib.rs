@@ -110,6 +110,7 @@ mod mix_transfer;
 mod monitor;
 pub mod opening;
 mod own_song;
+mod page_turn;
 #[cfg(feature = "phone")]
 pub mod phone;
 pub mod presses;
@@ -134,6 +135,7 @@ pub mod stage;
 pub mod stage_pane;
 mod status;
 pub mod status_icons;
+pub mod steps;
 pub mod studio;
 pub mod surface_pane;
 pub mod sync_check;

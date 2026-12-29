@@ -21702,17 +21702,22 @@ name = "session-touch"
 version = "26.12.3"
 dependencies = [
  "audio-item",
+ "comp",
  "comping",
  "dioxus",
+ "effect-chains",
+ "eq",
  "headless-window",
  "item",
  "marker",
  "media",
  "mixer",
  "mixer-view-model",
+ "parameters",
  "progress-view-model",
  "project",
  "routing",
+ "signal",
  "song-key",
  "tempo-map",
  "time 26.12.3",
@@ -23729,6 +23734,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "step-words"
+version = "26.12.3"
+dependencies = [
+ "automation",
+ "effect-chains",
+ "history",
+ "item",
+ "mixer",
+ "mixer-view-model",
+ "project",
+ "routing",
+ "signal",
+ "timeline-view-model",
+ "track",
+]
+
+[[package]]
 name = "str_indices"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24009,6 +24031,7 @@ dependencies = [
  "effect-panel",
  "effect-schemas",
  "elsewhere-view",
+ "eq-view",
  "face",
  "face-form",
  "face-library",
@@ -24039,6 +24062,7 @@ dependencies = [
  "item-editing",
  "jiff 0.2.46",
  "jobs",
+ "jobs-fake",
  "key-bindings",
  "key-sequence",
  "keyboard-focus",
@@ -24146,6 +24170,7 @@ dependencies = [
  "stage-link",
  "stage-picture",
  "stage-view",
+ "step-words",
  "studio-assembly",
  "studio-config",
  "studio-engine",
@@ -24709,6 +24734,7 @@ dependencies = [
  "drive-access",
  "effect-chains",
  "elsewhere-view",
+ "eq-view",
  "futures-channel",
  "futures-timer",
  "futures-util",
@@ -24746,6 +24772,7 @@ dependencies = [
  "signal",
  "signal-live-view",
  "signal-performance",
+ "signal-view",
  "song",
  "song-arrangement",
  "song-key",

@@ -3,8 +3,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use effect_chains::Owner;
 use item::ItemId;
-use marker::{MarkId, MarkerAction, Region};
+use marker::{MarkId, Marker, MarkerAction, Region};
 use media::{Decoded, MediaId, MediaPeaks};
 use mixer::{Levels, MixerAction, StripId};
 use mixer_view_model::Edit;
@@ -14,7 +15,8 @@ use routing::{RoutingAction, Send, SendId};
 use track::{Track, TrackAction, TrackId};
 use transport::TransportAction;
 
-use crate::arrange::{Block, in_sight, lanes, shape, ticks, zoomed};
+use crate::arrange::{Block, Pinch, flags, in_sight, is_tap, lanes, shape, ticks, zoomed};
+use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
 use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
 use crate::places::{Spot, left_at, spots};
@@ -195,6 +197,42 @@ fn bar_lines_thin_out_as_the_song_shrinks() {
 }
 
 #[test]
+fn what_is_between_two_fingers_stays_between_them() {
+    // At 10 px a second, scrolled to 100: 30 s is under the middle of a phone.
+    let pinch = Pinch::begin(80.0, 200.0, 100.0, 10.0);
+    let (zoom, left) = pinch.to(160.0, 200.0, 1.0);
+    assert_eq!((zoom, (left + 200.0) / zoom), (20.0, 30.0));
+    let (zoom, left) = pinch.to(160.0, 120.0, 1.0);
+    assert_eq!((left + 120.0) / zoom, 30.0, "and goes where they go");
+    assert_eq!(pinch.to(1.0, 200.0, 4.0), (4.0, 0.0), "the whole song at least");
+}
+
+#[test]
+fn a_press_that_stops_the_lanes_goes_nowhere() {
+    assert!(!is_tap(1_000.0, 950.0));
+    assert!(is_tap(1_000.0, 700.0));
+    assert!(is_tap(0.0, f64::NEG_INFINITY), "never moved");
+}
+
+#[test]
+fn a_marker_has_the_room_before_the_next() {
+    let add = |id, at| {
+        ProjectAction::from(MarkerAction::AddMarker {
+            marker: Marker::new(MarkId(id), at, "Fill"),
+        })
+    };
+    let project = after(ProjectState::default(), [add(1, 20.0), add(2, 10.0), add(3, 21.0)]);
+    let seen = |from, to| {
+        flags(&project, from, to, 10.0)
+            .into_iter()
+            .map(|(mark, room)| (mark.at, room))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(seen(0.0, 20.5), [(10.0, 98.0), (20.0, 30.0)], "one a thumb still finds");
+    assert_eq!(seen(20.5, 30.0), [(21.0, 220.0)]);
+}
+
+#[test]
 fn every_track_but_a_group_can_be_armed() {
     let project = after(a_song(), [MixerAction::SetRecordArm { id: VOX, armed: true }.into()]);
     let armed: Vec<_> = armables(&project).into_iter().map(|row| (row.name, row.armed)).collect();
@@ -361,4 +399,107 @@ fn places_are_the_sections_and_markers_as_they_come() {
         })
         .collect();
     assert_eq!(named, ["section 0", "section 1", "Drop"]);
+}
+
+#[test]
+fn a_strips_pan_and_an_effects_controls_are_taken_back() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:comp").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let song = after(song, [add]);
+    let shown = |song: &ProjectState| Shown::of(song, id, |_| comp::parameters()).expect("there");
+    let mut history = History::default();
+    let mut made = song.clone();
+    let steps = [
+        vec![shown(&song).set("threshold", -20.5), shown(&song).set("threshold", -31.0)],
+        vec![
+            shown(&song).set("ratio", 6.0),
+            shown(&song).set("threshold", -12.0),
+            shown(&song).set("ratio", 8.0),
+        ],
+        vec![
+            MixerAction::SetPan {
+                id: StripId::Track(VOX),
+                pan: -0.5,
+            }
+            .into(),
+        ],
+    ];
+    let mut seen = vec![made.clone()];
+    for step in steps {
+        history.hold(true);
+        for action in step {
+            history.did(&made, &action);
+            made = after(made, [action]);
+        }
+        history.hold(false);
+        seen.push(made.clone());
+    }
+    let back = shown(&made).reset("ratio").expect("it was moved");
+    history.did(&made, &back);
+    made = after(made, [back]);
+    assert_eq!(shown(&made).value("ratio", 0.0), 4.0, "where it starts");
+    assert_eq!(shown(&made).reset("ratio"), None, "and there's nothing to put back");
+    for before in seen.iter().rev() {
+        made = after(made, history.step(true));
+        assert_eq!(&made, before);
+    }
+}
+
+#[test]
+fn a_compressor_shows_what_is_reached_for_first() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:comp").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let shown = Shown::of(&after(song, [add]), id, |_| comp::parameters()).expect("there");
+    let (first, others) = shown.keys(None);
+    assert_eq!(first[..4], ["threshold", "ratio", "attack", "release"]);
+    assert_eq!(first.len(), 10, "each is one of its controls");
+    assert!(others.iter().all(|key| !key.starts_with("mb_")), "it has one band");
+}
+
+#[test]
+fn an_eqs_dots_are_where_its_bands_are() {
+    let song = a_song();
+    let (id, add) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:eq").expect("offered");
+    let Edit::Project(add) = add else { panic!("one action") };
+    let song = after(song, [add]);
+    let shown = |song: &ProjectState| Shown::of(song, id, |_| eq::parameters()).expect("there");
+    assert_eq!(shown(&song).bands().iter().map(|band| band.n).collect::<Vec<_>>(), [1, 2]);
+    let (n, add) = shown(&song).new_band().expect("room for one");
+    let song = after(song, add);
+    let band = shown(&song).bands()[2];
+    assert_eq!((n, band.n, band.hz, band.gain), (3, 3, 1_000.0, Some(0.0)));
+    let graph = Graph { width: 378.0, room: 15.0 };
+    let (x, y) = (graph.x(band.hz), graph.y(0.0));
+    assert_eq!(graph.at(&shown(&song).bands(), x + 20.0, y - 20.0), Some(band), "a thumb is wide");
+    assert_eq!(graph.at(&shown(&song).bands(), x, y - 60.0), None);
+    assert!((graph.hz(x) - 1_000.0).abs() < 1e-6 && graph.db(y).abs() < 1e-9);
+    let (first, others) = shown(&song).keys(Some(3));
+    assert_eq!(first, ["freq_3", "gain_3", "q_3", "type_3", "output_gain", "model"]);
+    assert!(others.contains(&"dynrange_3".to_owned()) && !others.contains(&"dynrange_2".to_owned()));
+    let neve = shown(&after(song.clone(), [shown(&song).set("model", 2.0)]));
+    assert!(
+        neve.keys(None)
+            .0
+            .iter()
+            .all(|key| key.starts_with("neve_") || key == "output_gain" || key == "model")
+    );
+}
+
+#[test]
+fn effects_off_together_are_each_as_they_were() {
+    let song = a_song();
+    let (_, eq) = mixer_view_model::inserts::add(&song, Owner::Track(VOX), "fts:eq").expect("offered");
+    let Edit::Project(eq) = eq else { panic!("one action") };
+    let strip = StripId::Track(VOX);
+    let shown = |song: &ProjectState| {
+        let shown = crate::strip::whole(song, strip).expect("there");
+        (shown.effects_on, shown.effects.iter().map(|row| row.enabled).collect::<Vec<_>>())
+    };
+    let song = after(song, [eq]);
+    assert_eq!(shown(&song), (true, vec![true]));
+    let off = after(song, [crate::strip::effects_on(strip, false)]);
+    assert_eq!(shown(&off), (false, vec![true]));
+    assert_eq!(shown(&after(off, [crate::strip::effects_on(strip, true)])), (true, vec![true]));
 }

@@ -496,6 +496,8 @@ pub struct Screen {
     /// Each song's view of the arrangement as this window left it, for the
     /// run: a song shown first fits across the lanes (`crate::song_views`).
     song_views: Rc<RefCell<crate::song_views::SongViews>>,
+    /// The arrangement's page, turned as the song plays (`crate::page_turn`).
+    page_turn: Rc<Cell<crate::page_turn::PageTurn>>,
     /// What the last key did: the bottom line.
     pub key_line: Signal<Option<String>>,
     /// While a sequence waits for its next key, what can follow it: shown
@@ -586,6 +588,9 @@ pub struct Screen {
     taps: Rc<RefCell<crate::live::Taps>>,
     /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
     pub presets: Signal<signal::Presets>,
+    /// Whether the effect window last left had its own bars out: the next
+    /// one opened begins so.
+    effect_bars: Signal<bool>,
     /// The files the look is drawn from (a pack read from disk), as last
     /// seen, and when they were last looked at: a change to any redraws
     /// the window in them ([`THEME_EVERY_MS`]).
@@ -835,6 +840,7 @@ impl Screen {
             pointer_on: Rc::default(),
             zooms: Rc::default(),
             song_views: Rc::default(),
+            page_turn: Rc::default(),
             key_line: Signal::new(None),
             which_key: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
@@ -871,6 +877,7 @@ impl Screen {
             live: Signal::new(None),
             live_beat: Signal::new(0),
             taps: Rc::default(),
+            effect_bars: Signal::new(false),
             presets: Signal::new(platform.hub.as_ref().map(|hub| hub.borrow().engine().presets()).unwrap_or_default()),
             theme_files: Rc::default(),
             theme_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
@@ -1420,6 +1427,7 @@ impl Screen {
         }
         *self.presentation.borrow_mut() = Presentation::default();
         self.choices.switched();
+        self.song_views.borrow_mut().another_song();
         self.item_views.clear();
         if let Some(queue) = self.engine_asks.borrow_mut().as_mut() {
             queue.lag = None;
@@ -2501,12 +2509,7 @@ impl Screen {
     /// shown in this run, as it was left after (`crate::song_views`).
     #[tracing::instrument(skip_all, name = "ui.follow_song_view")]
     fn follow_song_view(&self) {
-        let set = self.set.peek();
-        let key = set.current;
-        let part = key
-            .and_then(|entry| set.songs.iter().find(|song| song.entry == entry))
-            .and_then(|song| song.part);
-        drop(set);
+        let (key, part) = (self.set.peek().current, self.part_shown());
         let geometry = self.geometry.borrow().clone();
         let to = {
             let studio = self.platform.studio.borrow();
@@ -2530,6 +2533,42 @@ impl Screen {
         if let Some(actions) = to.filter(|actions| !actions.is_empty()) {
             self.run_actions(actions.into_iter().map(Action::from).collect());
         }
+    }
+
+    /// The arrangement turns its page as the playhead leaves it.
+    fn turn_page(&self) {
+        let playing = self.transport.peek().playing;
+        let Some(across_px) = self.geometry.borrow().as_deref().map(|geometry| geometry.visible.w) else {
+            return;
+        };
+        let (view, gesturing) = {
+            let studio = self.platform.studio.borrow();
+            let view = &studio.timeline().view;
+            ((view.zoom, view.scroll), studio.gesturing())
+        };
+        if view.0 <= 0.0 || across_px <= 0.0 || gesturing || self.song_views.borrow().settling() {
+            return;
+        }
+        let page = crate::page_turn::Page {
+            from: view.1,
+            across: across_px / view.0,
+        };
+        let Some(song) = self.song_views.borrow_mut().span_of(self.part_shown(), &self.project.peek()) else {
+            return;
+        };
+        let mut turning = self.page_turn.get();
+        let to = turning.turn(playing.then(|| f64::from(*self.playhead.peek())), page, song);
+        self.page_turn.set(turning);
+        if let Some(at) = to {
+            self.run_actions(vec![timeline::TimelineAction::ScrollTo { at }.into()]);
+        }
+    }
+
+    /// The part of a show that is the song shown, when it's one.
+    fn part_shown(&self) -> Option<(f64, f64)> {
+        let set = self.set.peek();
+        let entry = set.current?;
+        set.songs.iter().find(|song| song.entry == entry)?.part
     }
 
     /// A zoom key's frame (`z z`, `z v`…), fitted to the arrangement's
@@ -3617,7 +3656,7 @@ impl Screen {
             return;
         }
         if let Some(before) = ran.stepped_from {
-            self.platform.studio.borrow_mut().stepped_apart(ran.song, before);
+            self.platform.studio.borrow_mut().stepped_apart(ran.song, before, ran.way);
         }
         if matches!(asked, AskedFor::Reverse(_)) {
             self.platform.studio.borrow().host().finish_reversal();
@@ -4194,6 +4233,7 @@ impl Screen {
         // window follows before any takes in what arrived.
         self.follow_sets(now);
         self.follow_song_view();
+        self.turn_page();
         let song = self.platform.studio.borrow().songs();
         let mut heard = self.tuning_heard;
         if heard.peek().song() != song {
@@ -4850,9 +4890,7 @@ impl Screen {
             denominator: state.meter.denominator,
             rate: state.rate.hz(),
             play_rate: state.play_rate,
-            loop_range: state
-                .loop_range
-                .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
+            loop_range: self.platform.studio.borrow().loop_range(),
         };
         let mut transport = self.transport;
         // Where a playback starts: what Play pressed again goes back to.
@@ -5164,6 +5202,7 @@ pub fn App() -> Element {
         }
     });
     use_context_provider(|| components::WindowKeys(keys_home));
+    let lost_keys = try_use_context::<crate::dialogs::KeysHome>();
     #[cfg(feature = "window")]
     let close_prompt = rsx! {crate::closing::ConfirmClose {}};
     #[cfg(not(feature = "window"))]
@@ -5181,10 +5220,15 @@ pub fn App() -> Element {
             tabindex: "0",
             // The window takes keys from the start, before anything in it is
             // clicked (a key otherwise goes nowhere until a click focuses it).
-            onmounted: move |evt: MountedEvent| async move {
+            onmounted: move |evt: MountedEvent| {
                 body.set(Some(evt.data()));
-                // A host that can't focus leaves keys to the first click.
-                let _ = evt.set_focus(true).await;
+                if let Some(lost) = &lost_keys {
+                    lost.is(evt.data());
+                }
+                async move {
+                    // A host that can't focus leaves keys to the first click.
+                    let _ = evt.set_focus(true).await;
+                }
             },
             onmousedown: move |_| presses += 1,
             // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…),
@@ -5221,6 +5265,7 @@ pub fn App() -> Element {
             }
             SignalPedalHere {}
             crate::status::Bar {}
+            crate::steps::List {}
             // An open inside the window, over everything while it runs.
             crate::opening::OpeningOver {}
             // The lights link's menu, as the mode selector's.
@@ -5584,8 +5629,10 @@ pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent) {
     // Home isn't a session: no transport, no which-key; its
     // own fields take the typing.
     // (A panel that said the key is its own, Ignition's arrangement
-    // there, takes the profile's keys all the same.)
-    if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
+    // there, takes the profile's keys all the same.) Open and New are
+    // asked for here as over a song.
+    let at_home = screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER);
+    if at_home && !screen.key_claimed() && !opens_a_song(&e.key().to_string(), held) {
         return;
     }
     // Typing, then the focused panel's tools (a key one used
@@ -5605,6 +5652,26 @@ pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent) {
         && screen.key(chord, e.is_auto_repeating(), used)
     {
         e.prevent_default();
+    }
+}
+
+/// Whether `key` is Open's or New's: Ctrl (⌘ on a Mac) with O or N.
+fn opens_a_song(key: &str, held: Modifiers) -> bool {
+    let one = held.ctrl() != held.meta() && !held.alt() && !held.shift();
+    one && matches!(key, "o" | "O" | "n" | "N")
+}
+
+#[cfg(test)]
+#[test]
+fn on_home_open_and_new_are_keys_and_typing_is_not() {
+    assert!(opens_a_song("o", Modifiers::CONTROL) && opens_a_song("n", Modifiers::META));
+    for (key, held) in [
+        ("o", Modifiers::empty()),
+        ("O", Modifiers::SHIFT),
+        ("s", Modifiers::CONTROL),
+        ("o", Modifiers::CONTROL | Modifiers::ALT),
+    ] {
+        assert!(!opens_a_song(key, held), "{key} {held:?}");
     }
 }
 
@@ -7903,6 +7970,10 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
         played
     });
     let owner = chains.block(block()).map(|(owner, ..)| owner);
+    let mut left = screen.effect_bars;
+    let bars = use_signal(|| *left.peek());
+    use_context_provider(|| signal_view::window::OwnBars(bars));
+    use_effect(move || left.set(bars()));
     // Undo can remove the focused button with its insert. Without a focused
     // ancestor the next keystroke goes to the webview, outside the keymap.
     let home = try_use_context::<components::WindowKeys>();

@@ -34,6 +34,7 @@
 mod batch;
 mod came_back;
 mod disk;
+mod first_snapshot;
 mod kept;
 mod own_file;
 mod pending;
@@ -359,6 +360,9 @@ struct Folder {
     /// Updates appended since the last snapshot: one is taken every
     /// [`SNAPSHOT_EVERY`].
     since_snapshot: i64,
+    /// The snapshot a large history without one gets as it's first opened,
+    /// taken once the song is open ([`first_snapshot`]).
+    first_snapshot: first_snapshot::FirstSnapshot,
     /// The light show the song plays, kept in its own file
     /// (`Ignition/<name>.ignition`, `session_text::light_show`); none
     /// when the song's text holds its lighting itself.
@@ -691,9 +695,12 @@ impl SessionHistory {
     /// held here that's `gone` from there.
     fn read_ready(&self, folder: &Path, gone: Option<Gone>) -> Result<Prepared, SessionError> {
         let before = self.inner().kept.files.clone();
-        let (inner, _) = Self::read(folder, None, &before)?;
+        let (mut inner, _) = Self::read(folder, None, &before)?;
         gone.into_iter().for_each(|gone| gone.keep_beside(&inner));
         let state = inner.doc.state();
+        if let Some(folder) = &mut inner.folder {
+            folder.take_first_snapshot();
+        }
         Ok(Prepared::new(inner, state))
     }
 
@@ -838,10 +845,11 @@ impl SessionHistory {
         // A peer of its own for each opening: what the history already
         // holds is then another peer's, never a step this copy's undo takes back.
         let mut recovered = false;
+        let mut first_snapshot = None;
         let mut doc = if had_history {
             let stored = store.load().map_err(history_error(&history))?;
             // A large imported song can stay below the periodic snapshot
-            // interval for years. Warm it once, keeping every update.
+            // interval for years. Give it one, once, keeping every update.
             let cache = stored.snapshot.is_none()
                 && stored.updates.iter().map(Vec::len).sum::<usize>() >= 1 << 20
                 && store.saved_by().is_ok_and(|by| !by.is_some_and(|v| newer(&v, VERSION)));
@@ -852,12 +860,7 @@ impl SessionHistory {
                     if warm {
                         read_cache::warm(folder, &doc, &all);
                     }
-                    if cache
-                        && let Some(snapshot) = doc.replay_snapshot()
-                        && let Err(error) = store.cache_initial(all.len() as i64, snapshot)
-                    {
-                        tracing::warn!(%error, "could not cache the initial song snapshot");
-                    }
+                    first_snapshot = cache.then_some(all);
                     doc
                 }
                 Err(why) => {
@@ -879,6 +882,11 @@ impl SessionHistory {
             .and_then(|last| Ok(last - store.last_snapshot()?))
             .map_err(history_error(&history))?;
         let mut folder = Folder::new(folder, store, doc.version(), since_snapshot);
+        if let Some(updates) = first_snapshot {
+            // On its way: an edit doesn't take one of its own in its place.
+            folder.since_snapshot = 0;
+            folder.first_snapshot = first_snapshot::FirstSnapshot::Due(updates);
+        }
         let has_updates = doc.version().len() > 1;
         folder.settle_file(asked, had_history)?;
         folder.recall(&doc).map_err(history_error(&history))?;
@@ -1666,6 +1674,10 @@ impl SessionHistory {
         drop(reading);
         self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.changed();
+        // Only opening asks for it, so it waits till the song is there.
+        if let Some(folder) = &mut self.inner().folder {
+            folder.take_first_snapshot();
+        }
         Ok(opened)
     }
 
@@ -1800,7 +1812,10 @@ impl SessionHistory {
         let Ok(mut inner) = self.shared.inner.try_lock() else {
             return std::task::Poll::Pending;
         };
-        let why = inner.folder.as_ref().and_then(|folder| folder.store.failed());
+        let why = inner.folder.as_ref().and_then(|folder| {
+            folder.store.queue_aside();
+            folder.store.failed()
+        });
         if why.is_some() {
             inner.keep();
             if let Some(folder) = &inner.folder {
@@ -2119,6 +2134,7 @@ impl Folder {
             append_failed: std::sync::Arc::default(),
             once_written: std::sync::Arc::default(),
             since_snapshot,
+            first_snapshot: Default::default(),
             show: None,
             seen: Stamps::default(),
             saved_text: None,

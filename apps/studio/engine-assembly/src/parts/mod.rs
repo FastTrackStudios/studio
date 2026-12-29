@@ -10,6 +10,7 @@ pub(crate) mod gain_staging;
 pub(crate) mod health;
 pub(crate) mod hosting;
 pub(crate) mod import_export;
+pub(crate) mod in_place;
 pub(crate) mod leaving;
 pub(crate) mod lighting;
 pub(crate) mod media;

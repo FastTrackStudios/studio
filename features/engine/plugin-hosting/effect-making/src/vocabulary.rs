@@ -13,6 +13,8 @@
 //! parameter of an algorithm this machine doesn't have; anything at all in
 //! an app with no effects of its own ([`NoBuiltIns`](crate::NoBuiltIns)).
 
+use std::collections::HashSet;
+
 use effect_chains::{EffectChains, EffectsAction, EffectsError};
 use project_graph::effects::numbered;
 use signal::{Block, BlockKind, Chain, ChainAction, SignalError};
@@ -122,7 +124,21 @@ impl Vocabulary<'_> {
         if self.built_ins.names().is_empty() || self.kind(block, "").is_err() {
             return Vec::new();
         }
-        block.params.keys().filter_map(|key| self.parameter(block, key, "").err()).collect()
+        let BlockKind::Signal(name) = &block.kind else {
+            return Vec::new();
+        };
+        // What it has is worked out once for all its values: an EQ holds
+        // hundreds of them, of hundreds.
+        let Some(has) = self.parameters(block) else {
+            return Vec::new();
+        };
+        let known: HashSet<&str> = has.iter().map(String::as_str).collect();
+        block
+            .params
+            .keys()
+            .filter(|key| numbered(key).is_some() || !known.contains(key.as_str()))
+            .filter_map(|key| self.among(&has, block, name, key, "").err())
+            .collect()
     }
 
     /// `new`, but for what `before` holds already. `inside`: where it is,
@@ -217,6 +233,12 @@ impl Vocabulary<'_> {
         let BlockKind::Signal(name) = &block.kind else { return Ok(()) };
         self.kind(block, inside)?;
         let Some(has) = self.parameters(block) else { return Ok(()) };
+        self.among(&has, block, name, key, inside)
+    }
+
+    /// Refuse `key` when `block`, a `name` with the parameters `has`, takes
+    /// no such value.
+    fn among(&self, has: &[String], block: &Block, name: &str, key: &str, inside: &str) -> Result<(), SignalError> {
         let there = match numbered(key) {
             Some(place) => self.numbered(block, name, has.len()).is_none_or(|count| (place as usize) < count),
             None => has.iter().any(|each| each == key) || self.built_ins.reads_old(name, block.algorithm.as_deref(), key),
@@ -227,7 +249,7 @@ impl Vocabulary<'_> {
         let names: Vec<&str> = has.iter().map(String::as_str).collect();
         Err(SignalError::UnknownParameter {
             block: format!("{inside}{}", block.id),
-            kind: name.clone(),
+            kind: name.to_owned(),
             parameter: key.to_owned(),
             nearest: nearest(key, &names).into(),
             has: folded(&names).into(),

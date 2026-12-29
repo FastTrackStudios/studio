@@ -432,7 +432,7 @@ impl ShowRoom {
                     .map_err(|why| format!("rejoining the relay: {why}"))
             }));
             for studio in &studios {
-                hub.add_window(studio.clone(), studio_assembly::copy);
+                hub.add_window(studio.clone(), crate::hub::Reads::InPlace);
             }
         }
         room.pump();

@@ -1,0 +1,255 @@
+//! What a step of the song did, in a person's words: [`said`] compares the
+//! song before it with the song after it.
+//!
+//! The words come from the song, not from the action that made the step: a
+//! fader, a key and an agent's batch of forty actions read the same, and a
+//! step says what it came to, not what was asked for.
+
+mod chains;
+mod items;
+mod strips;
+
+#[cfg(test)]
+mod tests;
+
+use history::ChangeKind;
+use project::ProjectState;
+use track::{TrackId, Tracks};
+
+/// What a step did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    /// As a person reads it: "Snare: volume -6.0 → -9.0 dB".
+    pub words: String,
+    /// What it changed, as the history groups it.
+    pub kind: ChangeKind,
+    /// The one track it changed, when it changed one.
+    pub track: Option<TrackId>,
+}
+
+/// How many different changes a step names before it counts the rest.
+const NAMED: usize = 2;
+/// How many tracks a change names before it counts the rest.
+const TRACKS: usize = 3;
+
+/// One change of a step, on one track or on none (the master, the song).
+#[derive(Debug, Clone, PartialEq)]
+struct Change {
+    on: On,
+    /// "volume -6.0 → -9.0 dB", "muted", "EQ added".
+    what: String,
+    kind: ChangeKind,
+}
+
+/// Where a change was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum On {
+    Track(TrackId),
+    /// Something with a name of its own: the master, the monitoring chain.
+    Named(&'static str),
+    /// The song as a whole.
+    Song,
+}
+
+impl Change {
+    fn on(track: TrackId, kind: ChangeKind, what: impl Into<String>) -> Change {
+        Change {
+            on: On::Track(track),
+            what: what.into(),
+            kind,
+        }
+    }
+
+    fn song(kind: ChangeKind, what: impl Into<String>) -> Change {
+        Change {
+            on: On::Song,
+            what: what.into(),
+            kind,
+        }
+    }
+}
+
+/// What came of `before` to make `after`; none when nothing a person would
+/// call a change did.
+#[must_use]
+pub fn said(before: &ProjectState, after: &ProjectState) -> Option<Said> {
+    let mut changes = tracks(&before.tracks, &after.tracks);
+    strips::changes(before, after, &mut changes);
+    chains::changes(before, after, &mut changes);
+    items::changes(before, after, &mut changes);
+    rest(before, after, &mut changes);
+    let kind = changes.first()?.kind;
+    let mut on = changes.iter().map(|change| change.on);
+    let track = match on.next() {
+        Some(On::Track(track)) if on.all(|other| other == On::Track(track)) => Some(track),
+        _ => None,
+    };
+    Some(Said {
+        words: together(&changes, before, after),
+        kind,
+        track,
+    })
+}
+
+/// Tracks made, taken away, renamed and moved.
+fn tracks(before: &Tracks, after: &Tracks) -> Vec<Change> {
+    if before == after {
+        return Vec::new();
+    }
+    let on = |id, what: &str| Change::on(id, ChangeKind::Track, what);
+    let mut changes = Vec::new();
+    for track in after.all() {
+        match before.get(track.id) {
+            None => changes.push(on(track.id, "track added")),
+            Some(was) if was.name != track.name => changes.push(Change::on(
+                track.id,
+                ChangeKind::Track,
+                format!("renamed from {}", quoted(&was.name)),
+            )),
+            Some(was) if was.parent != track.parent => changes.push(on(track.id, "moved to another folder")),
+            Some(_) => {}
+        }
+    }
+    let gone = before.all().iter().filter(|track| after.get(track.id).is_none());
+    changes.extend(gone.map(|track| on(track.id, "track deleted")));
+    let order = |tracks: &Tracks| tracks.all().iter().map(|track| track.id).collect::<Vec<_>>();
+    if changes.is_empty() && order(before) != order(after) {
+        changes.push(Change::song(ChangeKind::Track, "tracks in another order"));
+    }
+    changes
+}
+
+/// What isn't a strip, a chain or a clip: automation, comps, and the song's
+/// own parts, each by its name.
+fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
+    envelopes(before, after, changes);
+    let mut song = |changed: bool, kind, what: &str| {
+        if changed {
+            changes.push(Change::song(kind, what));
+        }
+    };
+    song(before.compings != after.compings, ChangeKind::Items, "comp changed");
+    song(before.marks != after.marks, ChangeKind::Marker, "markers changed");
+    song(before.tempo != after.tempo, ChangeKind::Song, "tempo changed");
+    song(before.key != after.key, ChangeKind::Song, "key changed");
+    song(before.chart != after.chart, ChangeKind::Song, "chart changed");
+    song(before.groups != after.groups, ChangeKind::Mix, "groups changed");
+    song(before.snapshots != after.snapshots, ChangeKind::Mix, "snapshots changed");
+    song(before.mix_variants != after.mix_variants, ChangeKind::Mix, "mixes changed");
+    song(before.levelers != after.levelers, ChangeKind::Mix, "vocal leveler changed");
+    song(before.editing != after.editing, ChangeKind::Items, "drum edit changed");
+    song(before.recording != after.recording, ChangeKind::Song, "recording settings changed");
+    song(before.show != after.show, ChangeKind::Song, "light show changed");
+    if changes.is_empty() && !after.same_as(before) {
+        changes.push(Change::song(ChangeKind::Song, "song settings changed"));
+    }
+}
+
+/// Automation drawn, moved, added and taken away.
+fn envelopes(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) {
+    if before.automation == after.automation {
+        return;
+    }
+    let mut push = |song: &ProjectState, envelope: &automation::Envelope, how: &str| {
+        let what = format!("{} automation {how}", timeline_view_model::envelope_name(song, &envelope.target));
+        let on = automation::mode_owner_of(&envelope.target)
+            .or_else(|| song.mode_owner(&envelope.target))
+            .map_or(On::Song, |owner| match owner {
+                automation::ModeOwner::Track(track) => On::Track(track),
+                automation::ModeOwner::Master => On::Named("Master"),
+            });
+        changes.push(Change {
+            on,
+            what,
+            kind: ChangeKind::Mix,
+        });
+    };
+    for envelope in after.automation.envelopes() {
+        match before.automation.get(envelope.id) {
+            None => push(after, envelope, "added"),
+            Some(was) if was.points != envelope.points => push(after, envelope, "changed"),
+            Some(was) if was.bypassed != envelope.bypassed => push(after, envelope, if envelope.bypassed { "off" } else { "on" }),
+            Some(_) => {}
+        }
+    }
+    for envelope in before.automation.envelopes() {
+        if after.automation.get(envelope.id).is_none() && before.has_target(&envelope.target) && after.has_target(&envelope.target) {
+            push(before, envelope, "deleted");
+        }
+    }
+}
+
+/// The changes as one line: the same change on several tracks once, with
+/// their names, and what's left counted.
+fn together(changes: &[Change], before: &ProjectState, after: &ProjectState) -> String {
+    let mut lines: Vec<(&str, Vec<On>)> = Vec::new();
+    for change in changes {
+        match lines.iter_mut().find(|(what, _)| *what == change.what) {
+            Some((_, on)) if on.contains(&change.on) => {}
+            Some((_, on)) => on.push(change.on),
+            None => lines.push((&change.what, vec![change.on])),
+        }
+    }
+    let name = |on: &On| match on {
+        On::Track(track) => {
+            let there = after.tracks.get(*track).or_else(|| before.tracks.get(*track));
+            there.map_or_else(|| "A track".to_owned(), |track| shown(&track.name))
+        }
+        On::Named(name) => (*name).to_owned(),
+        On::Song => String::new(),
+    };
+    let more = lines.len().saturating_sub(NAMED);
+    let mut said = Vec::new();
+    let mut last: Option<&[On]> = None;
+    for (what, on) in lines.iter().take(NAMED) {
+        // The same track again isn't named again.
+        if last == Some(on.as_slice()) || on == &[On::Song] {
+            said.push((*what).to_owned());
+        } else {
+            said.push(format!("{}: {what}", listed(on.iter().map(name).collect())));
+        }
+        last = Some(on);
+    }
+    let line = said.join(", ");
+    match more {
+        0 => sentence(line),
+        1 => sentence(format!("{line} and 1 more change")),
+        more => sentence(format!("{line} and {more} more changes")),
+    }
+}
+
+/// "Kick", "Kick and Snare", "Kick, Snare, Hat and 4 more".
+fn listed(names: Vec<String>) -> String {
+    let more = names.len().saturating_sub(TRACKS);
+    if more > 0 {
+        return format!("{} and {more} more", names[..TRACKS].join(", "));
+    }
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// A line starts with a capital.
+fn sentence(line: String) -> String {
+    let mut letters = line.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => line,
+    }
+}
+
+/// A track's name, or what one without a name is called.
+fn shown(name: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() { "A track".to_owned() } else { name.to_owned() }
+}
+
+fn quoted(name: &str) -> String {
+    if name.trim().is_empty() {
+        "no name".to_owned()
+    } else {
+        format!("\u{201c}{}\u{201d}", name.trim())
+    }
+}

@@ -392,15 +392,15 @@ pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, no
     }
     leave_setlist(hub, now_ms);
     let name = studio_engine::song_name(path);
-    let (picked, noted) = (path.to_path_buf(), (places.clone(), folder));
-    hub.open_apart(
+    let noted = (places.clone(), folder);
+    hub.open_song(
         &name,
         if import {
             loading::Opening::Import
         } else {
             loading::Opening::Session
         },
-        move |engine| engine.open_song_file(&picked).map(drop).map_err(|why| why.to_string()),
+        path.to_path_buf(),
         Box::new(move |hub, now_ms| {
             hub.follow(now_ms);
             if import {

@@ -373,9 +373,9 @@ mod tests {
     #[test]
     fn a_typed_path_goes_to_its_folder_opens_its_project_or_is_said_to_be_unknown() {
         let root = tempfile::tempdir().unwrap();
-        let song = root.path().join("heavy/Mix");
+        let song = root.path().join("shore/Mix");
         std::fs::create_dir_all(&song).unwrap();
-        let (file, notes) = (song.join("heavy.session"), song.join("notes.txt"));
+        let (file, notes) = (song.join("shore.session"), song.join("notes.txt"));
         std::fs::write(&file, "").unwrap();
         std::fs::write(&notes, "").unwrap();
         let typed = |path: &Path, opening| Typed::of(&format!(" {} ", path.display()), opening);
@@ -384,7 +384,7 @@ mod tests {
         let unknown = |path: &Path| Some(Typed::Unknown(path.display().to_string()));
         assert_eq!(typed(&file, false), unknown(&file), "choosing a folder");
         assert_eq!(typed(&notes, true), unknown(&notes));
-        assert_eq!(typed(&song.join("Heavi.session"), true), unknown(&song.join("Heavi.session")));
+        assert_eq!(typed(&song.join("Shor.session"), true), unknown(&song.join("Shor.session")));
         assert_eq!(Typed::of("  ", true), None);
     }
 }

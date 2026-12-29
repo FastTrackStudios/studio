@@ -169,7 +169,7 @@ fn a_session_folder_with_no_song_file_is_a_song() {
 #[test]
 fn songs_with_a_folder_for_each_of_their_sessions_are_all_in_the_library_by_name() {
     let root = tempfile::tempdir().unwrap();
-    for song in ["heavy", "the plague "] {
+    for song in ["shore", "the river "] {
         let folder = root.path().join("Songs/The album").join(song);
         fs::create_dir_all(folder.join("Mix")).unwrap();
         fs::write(folder.join("Mix").join(format!("{song}.session")), "version 1\n").unwrap();
@@ -188,11 +188,11 @@ fn songs_with_a_folder_for_each_of_their_sessions_are_all_in_the_library_by_name
     assert_eq!(
         listed,
         [
-            ("album", "heavy · Album", "The album/heavy/Album"),
+            ("album", "shore · Album", "The album/shore/Album"),
             ("drive-to-la-jt", "Drive", "Drive To LA - JT"),
-            ("heavy", "Heavy", "The album/heavy/Mix"),
-            ("the-plague", "The plague", "The album/the plague /Mix"),
-            ("the-plague-album", "the plague · Album", "The album/the plague /Album"),
+            ("shore", "Shore", "The album/shore/Mix"),
+            ("the-river", "The river", "The album/the river /Mix"),
+            ("the-river-album", "the river · Album", "The album/the river /Album"),
         ]
     );
     assert!(store.problems().is_empty(), "{:?}", store.problems());
