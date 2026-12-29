@@ -175,6 +175,7 @@ impl Sitting {
     pub fn act(self: &Rc<Self>, asked: Do) {
         let sitting = Rc::clone(self);
         match asked {
+            Do::SignIn | Do::Confirm | Do::SignOut => {}
             Do::Pair { code } => {
                 self.now.borrow_mut().pairing = Some(Pairing::Trying);
                 self.tell();
@@ -592,6 +593,8 @@ impl Sitting {
     fn tell(&self) {
         let now = self.now.borrow();
         let next = Known {
+            // Signing in isn't in the browser yet: a code is the way.
+            account: None,
             computers: self.here.known(),
             pairing: now.pairing.clone(),
             problem: now.problem.clone(),

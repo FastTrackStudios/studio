@@ -734,7 +734,9 @@ without an account.
 The account server is `https://auth.fasttrackstudio.app`. It's asked nothing
 until somebody signs in. `STUDIO_ACCOUNT_SERVER` names another one (an `https`
 address, or one on this computer for a trial); empty, it takes the sign-in away.
-A phone and the browser have no sign-in yet and use the code.
+The iPhone app signs in on the system's sheet over the app, from the list of
+computers on its Home; its own songs aren't opened from elsewhere. The browser
+has no sign-in yet and uses the code.
 
 - **Signing in** is in Settings, Devices & Sharing, on the system's browser, and
   always asks for a fresh login. Beside the button is the switch that lets the
