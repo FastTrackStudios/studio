@@ -564,15 +564,15 @@ can work between compatible settings and stay put at other settings.
 | Built-in effect | Settings that can require a new graph or loaded model |
 |---|---|
 | Bass Channel | Transpose |
-| Bass Enhancer | Oversampling |
+| Bass enhancer | Oversampling |
 | Compressor | Lookahead, oversampling |
 | De-esser | Lookahead |
 | Delay, reverb | Profile, including changes to the convolution source |
 | EQ | Model, character, phase mode |
 | Gate | Style |
-| Mic modeling | Source, models, dual and stereo routing |
+| Microphone | Source, models, dual and stereo routing |
 | Modulation | Circuit |
-| Pitch correction | Voice and latency |
+| Tuning | Voice and latency |
 | Pitch | Algorithm |
 | Saturation | Profile, multiband mode and band layout |
 

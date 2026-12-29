@@ -802,6 +802,7 @@ fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
         C::SetBlockWet { .. } => "Effect wet",
         C::SetBlockFace { .. } => "Effect view",
         C::SetBlockParameter { .. } | C::ResetBlockParameter { .. } => "Effect parameter",
+        C::SetBlockText { .. } => "Name in effect",
         C::SetBlockState { .. } => "Effect state",
         C::BypassChain { .. } => "Bypass effects",
         C::ReplaceChain { .. } => "Replace effects",

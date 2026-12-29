@@ -1,0 +1,10 @@
+// Brass and saxophones.
+name Brass
+tracks (brass trumpet trombone sax saxophone horn tuba)
+low_cut 60
+regions (
+    {name Mud, low 200, high 500, usual cut}
+    {name Squawk, low 1000, high 2000, usual cut}
+    {name Round, low 1000, high 5000, usual sweet}
+    {name Definition, low 5000, high 10000, usual boost}
+)

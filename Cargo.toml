@@ -211,6 +211,7 @@ engraving-canvas = { path = "features/music/engraving/engraving-canvas" }
 eq = { path = "features/dsp/eq/eq" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-engine = { path = "features/dsp/eq/eq-engine" }
+eq-regions = { path = "features/dsp/eq/eq-regions" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 event-dsp = { path = "features/project/editing-tools/event-dsp" }
 event-report = { path = "features/setlists/events/event-report" }
