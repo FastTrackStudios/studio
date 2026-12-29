@@ -829,8 +829,7 @@ mod tests {
         assert_eq!(rows(&song), named(&[("EQ", false), ("Compressor", true)]));
         assert_eq!(Print::of(&song, KICK), None);
 
-        let mut print = item::Item::new(item::ItemId(1), TrackId(1), 0.0, 4.0);
-        print.kind = "audio".into();
+        let mut print = item::Item::new(item::ItemId(1), TrackId(1), "audio", 0.0, 4.0);
         print.data.insert("freeze_post_fx".into(), item::KindValue::Flag(true));
         let with = |print: &item::Item| {
             song.apply(&item::ItemAction::AddItem { item: print.clone() }.into())
