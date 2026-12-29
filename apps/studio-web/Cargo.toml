@@ -146,6 +146,8 @@ carrier-fake.workspace = true
 home-machine.workspace = true
 session.workspace = true
 sound-stream.workspace = true
+# A kit in a track (src/engine.rs).
+signal.workspace = true
 # The rig's page and the setlists over it, pressed with no screen.
 headless-window.workspace = true
 pollster.workspace = true
