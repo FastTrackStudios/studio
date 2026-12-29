@@ -12,6 +12,16 @@
 //! (two amps in parallel), each waiting for the latest where they meet
 //! ([`crate::align`]). A send by a block's port isn't run here.
 //!
+//! **In time with the tracks beside it** ([`PatchesControl::line_up`]): a
+//! part recorded through the rig waits, whichever patch plays, as long as
+//! for the patch that holds its sound back the most, its blocks switched
+//! off counted, and says so as its [`Processor::latency`]. So a switch, of a
+//! patch or of a block, moves nothing in time. Somebody playing live is
+//! never made to wait: without it (as it is built), a patch is as late as
+//! its own blocks that are switched on, and declares nothing.
+//! A block whose latency is another now takes it once the graph waits that
+//! long ([`Processor::compensate`]).
+//!
 //! **A switch** ([`PatchesControl::play`], or the block's
 //! [`signal::PATCH`] value) fades the input out of the patch that was
 //! playing and into the new one over [`signal::FADE_MS`] (equal power, old
@@ -50,7 +60,7 @@ use signal::{Chain, HEARD_FRAMES, Patches, PatchesError};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
-use crate::align::Wait;
+use crate::align::{LONGEST, Wait};
 use crate::ringing::{Lengths, Ringing, equal_power};
 
 /// How many patches left ring on at once: each costs what a patch playing
@@ -76,7 +86,10 @@ pub type Values = BTreeMap<String, f64>;
 /// audio side has finished with.
 pub struct MadeBlock {
     pub processor: Box<dyn Processor>,
-    pub parameters: Box<dyn Fn(&Values) + Send + Sync>,
+    pub parameters: Setter,
+    /// The most latency it can have, when its values change it: 0 for one
+    /// whose latency is always its processor's.
+    pub most_latency: u32,
     pub collect: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -202,6 +215,13 @@ struct Stage {
     /// A key went down that it wasn't told of: it was the left patch's.
     missed: bool,
     bypass: Arc<AtomicBool>,
+    /// The latency its values ask for, and the one it plays with.
+    asked: Arc<AtomicU32>,
+    holds: usize,
+    /// Its values change its latency: it's told which to play with.
+    told: bool,
+    /// What goes past it, as late as what goes through it.
+    past: Wait,
     /// The sound going through it or past it, and what it rings on with.
     ring: Ringing,
     running: bool,
@@ -234,6 +254,53 @@ struct Patch {
     stale: Arc<AtomicBool>,
     /// How late its sound was behind its input as it last ran, frames.
     late: usize,
+    /// Its sound waiting for the slowest patch of the rig.
+    waits: Wait,
+}
+
+/// Where a lane's sound goes, and when it's there.
+#[derive(Clone)]
+struct Route {
+    mute: bool,
+    /// The lane it feeds, by place, instead of the output.
+    to: Option<usize>,
+    /// The lanes it sends to, by place, and whether before its blocks.
+    sends: Vec<(usize, bool)>,
+    /// How many frames its blocks hold the sound back.
+    holds: usize,
+    /// How late the sound is as it goes into its blocks, and as it comes
+    /// out of them, frames after the instrument.
+    starts: usize,
+    ends: usize,
+}
+
+/// How late each lane's sound is, `order` having each after those that feed
+/// it: a lane starts with the latest that feeds it. How late the output is.
+/// Real-time safe.
+fn line_up<L>(lanes: &mut [L], order: &[usize], route: impl Fn(&mut L) -> &mut Route) -> usize {
+    lanes.iter_mut().for_each(|lane| route(lane).starts = 0);
+    let mut latest = 0;
+    for &i in order {
+        let from = route(&mut lanes[i]);
+        if from.mute {
+            continue;
+        }
+        from.ends = from.starts + from.holds;
+        let (starts, ends, to) = (from.starts, from.ends, from.to);
+        for s in 0..from.sends.len() {
+            let (to, pre) = route(&mut lanes[i]).sends[s];
+            let to = route(&mut lanes[to]);
+            to.starts = to.starts.max(if pre { starts } else { ends });
+        }
+        match to {
+            Some(to) => {
+                let to = route(&mut lanes[to]);
+                to.starts = to.starts.max(ends);
+            }
+            None => latest = latest.max(ends),
+        }
+    }
+    latest
 }
 
 /// One lane of a patch: its blocks, where its sound comes from and goes.
@@ -242,15 +309,9 @@ struct Lane {
     /// It hears the patch's input (a layer with input channels).
     takes_input: bool,
     gain: f32,
-    mute: bool,
-    /// The lane it feeds, by place, instead of the output.
-    to: Option<usize>,
-    /// Copies into other lanes.
+    route: Route,
+    /// Copies into other lanes, as `route` has them.
     sends: Vec<SendTo>,
-    /// How late the sound is as it goes into its blocks, and as it comes
-    /// out of them, frames after the instrument.
-    starts: usize,
-    ends: usize,
     /// The instrument waiting for the lanes that feed it, and it for the
     /// lanes it's summed with.
     instrument: Wait,
@@ -274,6 +335,8 @@ struct SendTo {
 /// room to work in, and where the patches are summed.
 struct Through<'a> {
     lengths: &'a Lengths,
+    /// Lined up with the tracks beside the rig: how late all of it is.
+    lined_up: Option<usize>,
     instrument: &'a AudioBuffer,
     work: &'a mut AudioBuffer,
     out: &'a mut AudioBuffer,
@@ -283,6 +346,7 @@ struct Through<'a> {
 #[derive(Clone, Copy)]
 struct Run<'a> {
     lengths: &'a Lengths,
+    lined_up: Option<usize>,
     fresh: bool,
     /// It was left, and rings on: a note played now is the next patch's.
     left: bool,
@@ -298,9 +362,13 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
         if run.fresh {
             stage.ring = Ringing::new(on, lengths);
             stage.running = on;
+            stage.past.clear();
         }
         stage.running |= on;
+        // Played live, what goes past it waits for nothing.
+        let waits = if run.lined_up.is_some() { stage.holds } else { 0 };
         if !stage.running {
+            stage.past.hold(waits, work, frames);
             continue;
         }
         let steady = stage.ring.steady(on, lengths);
@@ -361,18 +429,25 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
             continue;
         };
         let last = output.channels().saturating_sub(1);
-        if steady {
+        if steady && stage.past.is_silent() {
             for (n, to) in work.channels_mut().enumerate() {
                 to[..frames].copy_from_slice(&output.channel(n.min(last))[..frames]);
             }
             continue;
         }
         // What didn't go in goes past.
+        for channel in work.channels_mut() {
+            let mut ring = stage.ring;
+            for sample in &mut channel[..frames] {
+                *sample *= 1.0 - ring.next_in(on, lengths);
+            }
+        }
+        stage.past.hold(waits, work, frames);
         let mut loudest = 0.0f32;
         for (n, to) in work.channels_mut().enumerate() {
             let mut ring = stage.ring;
             for (to, from) in to[..frames].iter_mut().zip(&output.channel(n.min(last))[..frames]) {
-                *to = *to * (1.0 - ring.next_in(on, lengths)) + from * ring.next_out(on, lengths);
+                *to += from * ring.next_out(on, lengths);
                 loudest = loudest.max(from.abs());
             }
         }
@@ -399,27 +474,27 @@ fn send(lanes: &mut [Lane], from: usize, pre: bool, frames: usize) {
         let to = lanes[from].sends[s].to;
         let Some((source, target)) = both(lanes, from, to) else { continue };
         let Lane {
-            sends,
-            work,
-            gain,
-            starts,
-            ends,
-            ..
+            sends, work, gain, route, ..
         } = source;
         let send = &mut sends[s];
         if send.pre != pre {
             continue;
         }
-        let (late, gain) = if pre { (*starts, send.gain) } else { (*ends, send.gain * *gain) };
+        let (late, gain) = if pre {
+            (route.starts, send.gain)
+        } else {
+            (route.ends, send.gain * *gain)
+        };
         send.wait
-            .add(target.starts.saturating_sub(late), work, &mut target.fed, gain, frames);
+            .add(target.route.starts.saturating_sub(late), work, &mut target.fed, gain, frames);
     }
 }
 
-/// How many frames `stages` hold the sound back, those switched on.
-fn latency(stages: &[Stage]) -> usize {
-    let on = stages.iter().filter(|stage| !stage.bypass.load(Relaxed));
-    on.map(|stage| stage.processor.latency() as usize).sum()
+/// How many frames `stages` hold the sound back: those switched on, or
+/// (`all`) every one, what goes past one switched off waiting as long.
+fn latency(stages: &[Stage], all: bool) -> usize {
+    let holding = stages.iter().filter(|stage| all || !stage.bypass.load(Relaxed));
+    holding.map(|stage| stage.holds).sum()
 }
 
 fn silence(buffer: &mut AudioBuffer, frames: usize) {
@@ -429,19 +504,61 @@ fn silence(buffer: &mut AudioBuffer, frames: usize) {
 }
 
 impl Patch {
+    /// How late it is with its blocks holding back what `holds` says.
+    fn late(&mut self, holds: impl Fn(&[Stage]) -> usize) -> usize {
+        for lane in &mut self.lanes {
+            lane.route.holds = holds(&lane.stages);
+        }
+        line_up(&mut self.lanes, &self.order, |lane| &mut lane.route)
+    }
+
+    /// Each block plays with the latency its values ask for: lined up, one
+    /// that holds back longer only once the whole patch is within what the
+    /// graph waits for it. How late the patch is. Real-time safe.
+    fn hold_back(&mut self, lined_up: Option<usize>) -> usize {
+        let asked = |stage: &Stage| stage.asked.load(Relaxed) as usize;
+        let stages = self.lanes.iter().flat_map(|lane| &lane.stages);
+        if stages.clone().any(|stage| stage.told && asked(stage) != stage.holds) {
+            let fits = lined_up.is_none_or(|within| self.late(|stages| stages.iter().map(asked).sum()) <= within);
+            for stage in self.lanes.iter_mut().flat_map(|lane| &mut lane.stages).filter(|stage| stage.told) {
+                let asked = asked(stage);
+                if asked < stage.holds || (fits && asked != stage.holds) {
+                    stage.holds = asked;
+                    stage.processor.compensate(asked as u32);
+                }
+            }
+        }
+        for stage in self.lanes.iter_mut().flat_map(|lane| &mut lane.stages).filter(|stage| !stage.told) {
+            stage.holds = stage.processor.latency() as usize;
+        }
+        self.late(|stages| latency(stages, lined_up.is_some()))
+    }
+
     /// `work` (the patch's input; its output after) through the patch.
     /// Real-time safe.
-    fn run(&mut self, on: bool, block: &Block, told: Told<'_>, lengths: &Lengths, work: &mut AudioBuffer) {
+    fn run(&mut self, on: bool, block: &Block, told: Told<'_>, through: (&Lengths, Option<usize>), work: &mut AudioBuffer) {
+        let (lengths, lined_up) = through;
         let run = Run {
             lengths,
+            lined_up,
             fresh: std::mem::take(&mut self.fresh),
             left: !on,
         };
+        if run.fresh {
+            self.waits.clear();
+        }
+        self.late = self.hold_back(lined_up);
+        self.run_lanes(block, told, run, work);
+        let waits = lined_up.map_or(0, |slowest| slowest.saturating_sub(self.late));
+        self.waits.hold(waits, work, block.frames as usize);
+    }
+
+    /// `work` through the lanes. Real-time safe.
+    fn run_lanes(&mut self, block: &Block, told: Told<'_>, run: Run<'_>, work: &mut AudioBuffer) {
         if let [lane] = self.lanes.as_mut_slice() {
-            self.late = latency(&lane.stages);
             run_stages(&mut lane.stages, block, told, run, work);
             // The patch's level.
-            let gain = if lane.mute { 0.0 } else { lane.gain };
+            let gain = if lane.route.mute { 0.0 } else { lane.gain };
             if gain != 1.0 {
                 let frames = block.frames as usize;
                 work.channels_mut()
@@ -453,15 +570,13 @@ impl Patch {
         let frames = block.frames as usize;
         for lane in &mut self.lanes {
             silence(&mut lane.fed, frames);
-            lane.starts = 0;
             if run.fresh {
                 lane.instrument.clear();
                 lane.summed.clear();
                 lane.sends.iter_mut().for_each(|send| send.wait.clear());
             }
         }
-        let latest = self.line_up();
-        self.late = latest;
+        let latest = self.late;
         silence(&mut self.out, frames);
         for at in 0..self.order.len() {
             let i = self.order[at];
@@ -470,36 +585,36 @@ impl Patch {
                     work: lane_work,
                     fed,
                     takes_input,
-                    starts,
+                    route,
                     instrument,
                     ..
                 } = &mut self.lanes[i];
                 silence(lane_work, frames);
                 if *takes_input {
-                    instrument.add(*starts, work, lane_work, 1.0, frames);
+                    instrument.add(route.starts, work, lane_work, 1.0, frames);
                 }
                 for (n, to) in lane_work.channels_mut().enumerate() {
                     let fed = &fed.channel(n)[..frames];
                     to[..frames].iter_mut().zip(fed).for_each(|(to, fed)| *to += fed);
                 }
             }
-            if self.lanes[i].mute {
+            if self.lanes[i].route.mute {
                 continue;
             }
             send(&mut self.lanes, i, true, frames);
             let lane = &mut self.lanes[i];
             run_stages(&mut lane.stages, block, told, run, &mut lane.work);
             send(&mut self.lanes, i, false, frames);
-            match self.lanes[i].to {
+            match self.lanes[i].route.to {
                 Some(to) => {
                     if let Some((lane, target)) = both(&mut self.lanes, i, to) {
-                        let wait = target.starts.saturating_sub(lane.ends);
+                        let wait = target.route.starts.saturating_sub(lane.route.ends);
                         lane.summed.add(wait, &lane.work, &mut target.fed, lane.gain, frames);
                     }
                 }
                 None => {
                     let lane = &mut self.lanes[i];
-                    let wait = latest.saturating_sub(lane.ends);
+                    let wait = latest.saturating_sub(lane.route.ends);
                     lane.summed.add(wait, &lane.work, &mut self.out, lane.gain, frames);
                 }
             }
@@ -509,36 +624,13 @@ impl Patch {
         }
     }
 
-    /// How late each lane's sound is as this block starts: a lane starts
-    /// with the latest that feeds it. How late the output is.
-    fn line_up(&mut self) -> usize {
-        let mut latest = 0;
-        for &i in &self.order {
-            let lane = &mut self.lanes[i];
-            if lane.mute {
-                continue;
-            }
-            lane.ends = lane.starts + latency(&lane.stages);
-            let (starts, ends, to) = (lane.starts, lane.ends, lane.to);
-            for s in 0..lane.sends.len() {
-                let SendTo { to, pre, .. } = self.lanes[i].sends[s];
-                let late = if pre { starts } else { ends };
-                self.lanes[to].starts = self.lanes[to].starts.max(late);
-            }
-            match to {
-                Some(to) => self.lanes[to].starts = self.lanes[to].starts.max(ends),
-                None => latest = latest.max(ends),
-            }
-        }
-        latest
-    }
-
     /// `through`'s instrument (for `block`) through it, faded in or out as
     /// it is playing (`on`) or left, added into its output from frame
     /// `told.at`. Real-time safe.
     fn sound(&mut self, on: bool, block: &Block, told: Told<'_>, through: &mut Through<'_>) {
         let Through {
             lengths,
+            lined_up,
             instrument,
             work,
             out,
@@ -566,7 +658,7 @@ impl Patch {
             self.tempo = told.tempo;
         }
         let told = Told { tempo: self.tempo, ..told };
-        self.run(on, block, told, lengths, work);
+        self.run(on, block, told, (lengths, *lined_up), work);
         let (mut loudest, mut ran_away) = (0.0f32, false);
         for (n, to) in out.channels_mut().enumerate() {
             let mut ring = self.ring;
@@ -625,7 +717,7 @@ fn run_order(lanes: &mut [Lane]) -> Vec<usize> {
                 continue;
             }
             let fed_by_waiting =
-                (0..n).any(|j| !done[j] && j != i && (lanes[j].to == Some(i) || lanes[j].sends.iter().any(|send| send.to == i)));
+                (0..n).any(|j| !done[j] && j != i && (lanes[j].route.to == Some(i) || lanes[j].sends.iter().any(|send| send.to == i)));
             if !fed_by_waiting {
                 done[i] = true;
                 order.push(i);
@@ -637,7 +729,8 @@ fn run_order(lanes: &mut [Lane]) -> Vec<usize> {
         }
         if !progressed {
             for i in (0..n).filter(|i| !done[*i]) {
-                lanes[i].to = None;
+                lanes[i].route.to = None;
+                lanes[i].route.sends.clear();
                 lanes[i].sends.clear();
             }
         }
@@ -661,6 +754,8 @@ pub struct PatchesControl {
     peak: Arc<AtomicU32>,
     /// How late the patch playing is, frames.
     late: Arc<AtomicU32>,
+    /// In time with the tracks beside it ([`Self::line_up`]).
+    lined_up: Arc<AtomicBool>,
     /// Blocks the rig processed.
     blocks: Arc<AtomicU64>,
     /// The instrument muted into the chain (the tuner's), tails ringing on.
@@ -731,7 +826,9 @@ impl PatchesControl {
         let built = &mut tables[p];
         let (block_values, send) = &mut built.values[b];
         block_values.insert(parameter.to_owned(), value);
-        send(block_values);
+        if let Some(latency) = send(block_values) {
+            built.asked[b].1.store(latency, Relaxed);
+        }
         if let Some(kept) = blocks_of(&mut built.chain).nth(b) {
             kept.params.clone_from(block_values);
         }
@@ -771,9 +868,34 @@ impl PatchesControl {
 
     /// How late the patch playing is behind the instrument, frames: what its
     /// blocks that are switched on hold the sound back by, as of the last
-    /// block played (0 before the first).
+    /// block played (0 before the first, and while it's lined up: the graph
+    /// has it in its own latency).
     pub fn latency(&self) -> u32 {
         self.late.load(Relaxed)
+    }
+
+    /// The most any of the patches holds its sound back, frames, its blocks
+    /// switched off counted: how long the graph is to wait for the rig while
+    /// it's lined up.
+    pub fn holds_back(&self) -> u32 {
+        let mut tables = self.tables();
+        let slowest = tables.iter_mut().map(Built::holds_back).max().unwrap_or(0);
+        slowest.min(LONGEST - 1) as u32
+    }
+
+    /// Keep what plays in time with the tracks beside the rig (`on`: a part
+    /// recorded through it), all of it as late as the slowest patch; or play
+    /// each patch as soon as it can (somebody playing live).
+    pub fn line_up(&self, on: bool) {
+        self.lined_up.store(on, Release);
+    }
+
+    /// The patches as they are now: their values and bypasses as last set,
+    /// and the one playing.
+    pub fn now(&self) -> Patches {
+        let playing = self.playing();
+        let patches = self.tables().iter().map(|built| (built.id.clone(), built.chain.clone())).collect();
+        Patches { patches, playing }
     }
 
     /// Blocks processed so far.
@@ -925,8 +1047,9 @@ struct Panics {
     built: AtomicU64,
 }
 
-/// What sets all of one block's values at once.
-type Setter = Box<dyn Fn(&Values) + Send + Sync>;
+/// What sets all of one block's values at once: the latency they ask for,
+/// when they change it.
+pub type Setter = Box<dyn Fn(&Values) -> Option<u32> + Send + Sync>;
 
 /// What the control side knows of one patch: its id (`stack/patch`), its
 /// blocks' ids, each block's values (whole) and where they go, its bypass
@@ -935,11 +1058,28 @@ struct Built {
     id: String,
     blocks: Vec<String>,
     values: Vec<(Values, Setter)>,
+    /// Each block's lane, and the latency its values ask for.
+    asked: Vec<(usize, Arc<AtomicU32>)>,
+    /// Its lanes, and the order they run in.
+    routes: Vec<Route>,
+    order: Vec<usize>,
     bypass: Vec<Arc<AtomicBool>>,
     collect: Box<dyn Fn() + Send + Sync>,
     /// It as it is now: its values and bypasses as last set.
     chain: Chain,
     stale: Arc<AtomicBool>,
+}
+
+impl Built {
+    /// How late the patch is with every block holding back what it's asked
+    /// for, switched off or not.
+    fn holds_back(&mut self) -> usize {
+        self.routes.iter_mut().for_each(|route| route.holds = 0);
+        for (lane, asked) in &self.asked {
+            self.routes[*lane].holds += asked.load(Relaxed) as usize;
+        }
+        line_up(&mut self.routes, &self.order, |route| route)
+    }
 }
 
 /// `chain`'s blocks in the order [`Built`] keeps them.
@@ -965,6 +1105,7 @@ fn format_of(making: Making) -> Format {
 /// control side keeps of it. A block that can't be built fails it, named.
 fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &MakeBlock) -> Result<(Patch, Built), PatchesError> {
     let mut values = Vec::new();
+    let mut asked = Vec::new();
     let mut bypass = Vec::new();
     let mut blocks = Vec::new();
     let mut collects = Vec::new();
@@ -980,28 +1121,34 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
             make,
             (&mut values, &mut bypass, &mut blocks, &mut collects),
         )?;
+        asked.extend(stages.iter().map(|stage| (at, stage.asked.clone())));
+        // A send by a block's port has no equivalent here: left out.
+        let sends: Vec<SendTo> = layer
+            .sends
+            .iter()
+            .filter(|send| send.port.is_none())
+            .filter_map(|send| {
+                Some(SendTo {
+                    to: place(&send.to).filter(|to| *to != at)?,
+                    gain: 10f32.powf(send.gain_db / 20.0),
+                    pre: send.pre,
+                    wait: Wait::new(met),
+                })
+            })
+            .collect();
         lanes.push(Lane {
             stages,
             takes_input: !layer.input.is_empty(),
             gain: 10f32.powf(layer.gain_db / 20.0),
-            mute: layer.mute,
-            to: layer.to.as_deref().and_then(place).filter(|to| *to != at),
-            // A send by a block's port has no equivalent here: left out.
-            sends: layer
-                .sends
-                .iter()
-                .filter(|send| send.port.is_none())
-                .filter_map(|send| {
-                    Some(SendTo {
-                        to: place(&send.to).filter(|to| *to != at)?,
-                        gain: 10f32.powf(send.gain_db / 20.0),
-                        pre: send.pre,
-                        wait: Wait::new(met),
-                    })
-                })
-                .collect(),
-            starts: 0,
-            ends: 0,
+            route: Route {
+                mute: layer.mute,
+                to: layer.to.as_deref().and_then(place).filter(|to| *to != at),
+                sends: sends.iter().map(|send| (send.to, send.pre)).collect(),
+                holds: 0,
+                starts: 0,
+                ends: 0,
+            },
+            sends,
             instrument: Wait::new(met),
             summed: Wait::new(met),
             work: AudioBuffer::new(2, making.max_frames),
@@ -1016,6 +1163,9 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
         id: id.to_owned(),
         blocks,
         values,
+        asked,
+        routes: lanes.iter().map(|lane| lane.route.clone()).collect(),
+        order: order.clone(),
         bypass,
         collect: Box::new(move || collects.iter().for_each(|collect| collect())),
     };
@@ -1030,6 +1180,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
         fresh: true,
         stale,
         late: 0,
+        waits: Wait::new(true),
     };
     Ok((patch, built))
 }
@@ -1037,7 +1188,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
 /// What the control side keeps of each block, as it's built: values and
 /// their setter, bypass switches, ids, collectors.
 type Kept<'a> = (
-    &'a mut Vec<(Values, Box<dyn Fn(&Values) + Send + Sync>)>,
+    &'a mut Vec<(Values, Setter)>,
     &'a mut Vec<Arc<AtomicBool>>,
     &'a mut Vec<String>,
     &'a mut Vec<Box<dyn Fn() + Send + Sync>>,
@@ -1057,8 +1208,9 @@ fn build_stages(
     let lengths = Lengths::at(f64::from(making.rate.hz()));
     for block in &layer.blocks {
         let MadeBlock {
-            processor,
+            mut processor,
             parameters,
+            most_latency,
             collect,
         } = make(block, making).map_err(|why| PatchesError::Unbuilt {
             patch: id.to_owned(),
@@ -1080,12 +1232,18 @@ fn build_stages(
             });
         };
         let block_values: Values = block.params.clone();
-        parameters(&block_values);
+        let asks = parameters(&block_values);
         let off = Arc::new(AtomicBool::new(block.bypass));
         let midi = first(Direction::Input, Kind::of::<Midi>());
+        let timeline = first(Direction::Input, Kind::of::<Timeline>());
+        let latency = asks.unwrap_or_else(|| processor.latency());
+        if most_latency > 0 {
+            processor.compensate(latency);
+        }
+        let asked = Arc::new(AtomicU32::new(latency));
         stages.push(Stage {
             midi,
-            timeline: first(Direction::Input, Kind::of::<Timeline>()),
+            timeline,
             unled: (block.kind == signal::BlockKind::Signal("modulation".into())).then_some(120.0),
             heard_to: 0,
             missed: false,
@@ -1094,6 +1252,10 @@ fn build_stages(
             input,
             output,
             bypass: off.clone(),
+            asked,
+            holds: latency as usize,
+            told: most_latency > 0,
+            past: Wait::up_to(most_latency.max(latency) as usize),
             ring: Ringing::new(!block.bypass, &lengths),
             running: !block.bypass,
         });
@@ -1133,6 +1295,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
     let wanted = Arc::new(AtomicUsize::new(first));
     let peak = Arc::new(AtomicU32::new(0));
     let late = Arc::new(AtomicU32::new(0));
+    let lined_up = Arc::new(AtomicBool::new(false));
     let blocks = Arc::new(AtomicU64::new(0));
     let muted = Arc::new(AtomicBool::new(false));
     let panics = Arc::new(Panics::default());
@@ -1152,6 +1315,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         make,
         peak: peak.clone(),
         late: late.clone(),
+        lined_up: lined_up.clone(),
         blocks: blocks.clone(),
         muted: muted.clone(),
         tempo: tempo.clone(),
@@ -1159,6 +1323,8 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         heard: Mutex::new((ring, Vec::with_capacity(2 * HEARD_FRAMES))),
     });
     let processor = PatchesProcessor {
+        waited: control.holds_back(),
+        lined_up,
         patches: built,
         playing: first,
         retired: Vec::with_capacity(RETIRED),
@@ -1200,6 +1366,9 @@ pub struct PatchesProcessor {
     wanted: Arc<AtomicUsize>,
     peak: Arc<AtomicU32>,
     late: Arc<AtomicU32>,
+    lined_up: Arc<AtomicBool>,
+    /// How long the graph waits for it, frames, while it's lined up.
+    waited: u32,
     blocks: Arc<AtomicU64>,
     tempo: Arc<AtomicU64>,
     /// The transport's tempo, where the rig is on a track: bpm, 0 while unheard.
@@ -1321,6 +1490,15 @@ impl Processor for PatchesProcessor {
 
     fn never_ahead(&self) -> bool {
         true
+    }
+
+    /// Declared while it's lined up; played live it's as late as it is.
+    fn latency(&self) -> u32 {
+        if self.lined_up.load(Acquire) { self.waited } else { 0 }
+    }
+
+    fn compensate(&mut self, frames: u32) {
+        self.waited = frames;
     }
 
     /// One block. Real-time safe.
@@ -1470,11 +1648,13 @@ impl PatchesProcessor {
             }
         }
         self.make_room();
+        let lined_up = self.lined_up.load(Acquire).then_some(self.waited as usize);
         for channel in out.channels_mut() {
             channel[at..at + frames].fill(0.0);
         }
         let mut through = Through {
             lengths: &self.lengths,
+            lined_up,
             instrument: &self.instrument,
             work: &mut self.work,
             out: &mut *out,
@@ -1482,7 +1662,9 @@ impl PatchesProcessor {
         for (n, patch) in self.patches.iter_mut().enumerate() {
             patch.sound(n == self.playing, block, told, &mut through);
         }
-        self.late.store(self.patches[self.playing].late as u32, Relaxed);
+        // Lined up, the graph says how late: it waits for the slowest.
+        let late = if lined_up.is_some() { 0 } else { self.patches[self.playing].late };
+        self.late.store(late as u32, Relaxed);
         for patch in &mut self.retired {
             patch.sound(false, block, told, &mut through);
         }

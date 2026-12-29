@@ -192,7 +192,8 @@ impl Processor for Drone {
 fn plain(processor: Box<dyn Processor>) -> MadeBlock {
     MadeBlock {
         processor,
-        parameters: Box::new(|_| {}),
+        parameters: Box::new(|_| None),
+        most_latency: 0,
         collect: Box::new(|| {}),
     }
 }
@@ -209,6 +210,7 @@ pub fn make() -> MakeBlock {
                     at: 0,
                 })));
             }
+            "turned" => return Ok(turned()),
             "tempo" => return Ok(plain(Box::new(Tempo))),
             "drone" => return Ok(plain(Box::new(Drone))),
             "fragile" => return Ok(plain(Box::new(Fragile(0.0)))),
@@ -231,7 +233,9 @@ pub fn make() -> MakeBlock {
                 if let Some(value) = values.get("gain") {
                     set.store((*value as f32).to_bits(), Relaxed);
                 }
+                None
             }),
+            most_latency: 0,
             collect: Box::new(|| {}),
         })
     })
@@ -277,6 +281,57 @@ impl Processor for Ahead {
             self.at = (self.at + 1) % AHEAD;
             output.channels_mut().for_each(|channel| channel[n] = late);
         }
+    }
+}
+
+/// The most a [`Turned`] can hold its sound back, frames.
+pub const TURNED: usize = 255;
+
+/// The sound as many frames late as its `ahead` value says, once it's told
+/// to play that late.
+struct Turned {
+    line: Vec<f32>,
+    at: usize,
+    late: usize,
+}
+
+impl Processor for Turned {
+    fn name(&self) -> &'static str {
+        "turned"
+    }
+    fn ports(&self) -> &[Port] {
+        SOUND
+    }
+    fn latency(&self) -> u32 {
+        self.late as u32
+    }
+    fn compensate(&mut self, frames: u32) {
+        self.late = frames as usize;
+    }
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(input), Some(output)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        let len = self.line.len();
+        for n in 0..block.frames as usize {
+            self.line[self.at] = input.channel(0)[n];
+            let late = self.line[(self.at + len - self.late) % len];
+            self.at = (self.at + 1) % len;
+            output.channels_mut().for_each(|channel| channel[n] = late);
+        }
+    }
+}
+
+fn turned() -> MadeBlock {
+    MadeBlock {
+        processor: Box::new(Turned {
+            line: vec![0.0; TURNED + 1],
+            at: 0,
+            late: 0,
+        }),
+        parameters: Box::new(|values| Some(values.get("ahead").copied().unwrap_or(0.0) as u32)),
+        most_latency: TURNED as u32,
+        collect: Box::new(|| {}),
     }
 }
 

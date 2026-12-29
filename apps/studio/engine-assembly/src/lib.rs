@@ -1057,7 +1057,7 @@ fn start_shared(
         fault: None,
         rig_unmade: None,
         input,
-        monitoring: parts::mix::monitor::Monitoring::new(config.loopback.is_some()),
+        monitoring: parts::mix::monitor::Monitoring::new(config.loopback.is_some(), config.inputs > 0),
         inputs: BTreeMap::new(),
         taps: BTreeMap::new(),
         made_effects: 0,

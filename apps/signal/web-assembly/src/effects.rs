@@ -130,7 +130,8 @@ pub fn make_block(assets: Arc<Assets>) -> MakeBlock {
         Ok(made) => Ok(made),
         Err(_) if misses_its_file(block) => Ok(MadeBlock {
             processor: Box::new(effect_slot::Unavailable::new(true, false)),
-            parameters: Box::new(|_: &Values| {}),
+            parameters: Box::new(|_: &Values| None),
+            most_latency: 0,
             collect: Box::new(|| {}),
         }),
         Err(why) => Err(why),
@@ -168,7 +169,7 @@ pub fn make(block: &Block, assets: &Assets, making: Making) -> Result<MadeBlock,
                 .filter_map(|(key, value)| place(&contract, key, *value))
                 .map(|(number, value)| (number.to_string(), value))
                 .collect();
-            set(&placed);
+            set(&placed)
         }),
         ..made
     })
@@ -272,7 +273,9 @@ macro_rules! made {
             parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
                 let _ = controller.set_all(slot_values(values));
+                None
             }),
+            most_latency: 0,
             collect: Box::new(|| {}),
         });
     }};
@@ -291,7 +294,9 @@ macro_rules! made {
                 let mut refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
                 let values: Vec<(u32, Normalized)> = slot_values(values).collect();
                 *refused = (!controller.set_all(values.iter().copied()).taken()).then_some(values);
+                None
             }),
+            most_latency: 0,
             collect: Box::new(move || {
                 kept.collect();
                 let mut refused = again.lock().unwrap_or_else(PoisonError::into_inner);
