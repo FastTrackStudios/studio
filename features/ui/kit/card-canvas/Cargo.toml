@@ -1,0 +1,32 @@
+[package]
+name = "card-canvas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A Frame canvas the graphics card draws by itself: boxes and small shapes, an instance each, for what moves many times a second"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The canvas a look's pages are painted on.
+frame = { workspace = true, features = ["theme"] }
+kurbo.workspace = true
+peniko.workspace = true
+wgpu.workspace = true
+rustc-hash.workspace = true
+bytemuck = { workspace = true, features = ["derive"] }
+# One span for each frame drawn.
+tracing.workspace = true
+
+[dev-dependencies]
+# The shader checked as wgpu checks it, with no graphics card.
+naga = { version = "30", features = ["wgsl-in"] }
+# A graphics card asked for in a test, where there is one.
+pollster.workspace = true
+# A strip as our look draws it, by vello on the processor and by the card.
+theme.workspace = true
+anyrender.workspace = true
+anyrender_vello_cpu.workspace = true
+frame = { workspace = true, features = ["theme", "host-scene"] }

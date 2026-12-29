@@ -28,6 +28,8 @@ fts-audio-ui.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
 web-time.workspace = true
+# The meters, drawn by the graphics card itself where there is one.
+card-canvas.workspace = true
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]
