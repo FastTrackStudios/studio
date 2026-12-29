@@ -341,6 +341,8 @@ fn plain_send(state: &ProjectState, send: &routing::Send, actions: &mut Vec<Proj
 fn plain_fader(state: &ProjectState, strip: StripId, actions: &mut Vec<ProjectAction>) {
     use parameters::{Holder, strip as of};
     for action in [
+        // A fader the person locked is theirs to move; this is a copy.
+        MixerAction::SetVolumeLocked { id: strip, locked: false },
         MixerAction::SetVolume { id: strip, gain: 1.0 },
         MixerAction::SetPan { id: strip, pan: 0.0 },
         MixerAction::SetPanMode {
@@ -502,6 +504,24 @@ fn nothing_soloed(state: &ProjectState) -> Vec<ProjectAction> {
 /// seconds: past any latency the copy plays on for.
 const NEAR: f64 = 2.0;
 
+/// How long before a passage its copy starts playing, unheard, seconds:
+/// what a compressor, a leveller, a gate or an echo is at by then is what it
+/// is at there in the whole song. Started cold, a passage's first second was
+/// up to 6 dB from what's heard when the song plays.
+const RUN_UP: f64 = 4.0;
+
+/// Where a copy heard from `from` starts, seconds, and the frames it plays
+/// before that: whole frames, so the passage is the song's, frame for frame.
+fn run_up(from: f64, rate: u32) -> (f64, u64) {
+    let rate = f64::from(rate);
+    let first = (from * rate).round().max(0.0);
+    let before = (RUN_UP * rate).min(first);
+    if before == 0.0 {
+        return (from, 0);
+    }
+    ((first - before) / rate, before as u64)
+}
+
 /// The project with only the items that sound between `from` and `upto`:
 /// a copy is built an item at a time, and a kit cut at every hit has twenty
 /// thousand of them (25 s before the first sample of a listen).
@@ -569,6 +589,8 @@ struct Copy {
     engine: Engine,
     failures: failures::Watch,
     from: f64,
+    /// The frames it plays, unheard, before what it's asked for ([`run_up`]).
+    before: u64,
     lined_up: bool,
     /// Where its effects' sleep is added up when it's done.
     slept: Arc<std::sync::atomic::AtomicU64>,
@@ -630,8 +652,8 @@ impl Mixing for Copy {
     fn warnings(&self) -> Vec<String> {
         failures::without_speaker(&self.engine.project.state())
     }
-    /// The next `frames` frames. The first time, the graph's latency is
-    /// played and dropped first, as the old engine's render did (its
+    /// The next `frames` frames. The first time, its run-up ([`run_up`]) and
+    /// the graph's latency are played and dropped first, as the old engine's render did (its
     /// master `line_up` by the song's latency, `listen/render.rs`): the
     /// render is the song in time, whatever its effects' latency.
     fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String> {
@@ -642,11 +664,10 @@ impl Mixing for Copy {
             self.lined_up = true;
             let late = self.engine.latency().map_err(|why| why.to_string())?;
             self.failures.begin(&self.engine, late);
-            if late > 0 {
+            let unheard = u64::from(late) + self.before;
+            if unheard > 0 {
                 let mut dropped = Vec::new();
-                self.engine
-                    .render_into(u64::from(late), &mut dropped)
-                    .map_err(|why| why.to_string())?;
+                self.engine.render_into(unheard, &mut dropped).map_err(|why| why.to_string())?;
             }
         }
         self.engine.render_into(frames, out).map_err(|why| why.to_string())?;
@@ -658,6 +679,7 @@ impl SongAsItWas {
     /// A copy of the song playing from `from` to `upto`, hearing `hears`,
     /// with taps on `tapped`.
     fn copy(&self, hears: &Hears, (from, upto): (f64, f64), tapped: &[TrackId]) -> Result<Copy, String> {
+        let (from, before) = run_up(from, self.config.rate.hz());
         let state = sounding(self.state.clone(), from, upto);
         // The live engine's plug-in host, and what its instances held:
         // the copy makes instances of its own (the live ones play on,
@@ -716,6 +738,7 @@ impl SongAsItWas {
             engine: copy,
             failures: Default::default(),
             from,
+            before,
             alerts: self.alerts.clone(),
             lined_up: false,
             slept: Arc::clone(&self.slept),
@@ -933,5 +956,17 @@ impl Engine {
         });
         song.state = saved;
         Ok([a, play(&song)?])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_up;
+
+    #[test]
+    fn a_song_from_its_start_has_nothing_played_before_it_and_a_passage_four_seconds() {
+        assert_eq!(run_up(0.0, 48_000), (0.0, 0));
+        assert_eq!(run_up(10.0, 48_000), (6.0, 192_000));
+        assert_eq!(run_up(1.5, 48_000), (0.0, 72_000), "no further back than the song's start");
     }
 }
