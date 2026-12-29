@@ -103,6 +103,28 @@ fn a_muted_print_is_drawn_under_the_clips_heard_with_it() {
     }
 }
 
+/// A print under clips over nearly all of it has no name to show through
+/// theirs; one that looks out past them keeps it.
+#[test]
+fn a_covered_print_has_no_name_and_one_that_looks_out_has() {
+    let covering = add(Item::new(ItemId(4), BASS, "audio", 8.0, 2.0));
+    for (more, named) in [(Vec::new(), true), (vec![covering], false)] {
+        let song = [printed(None, 2.0), more].concat();
+        let project = ProjectState::default().apply_all(&song).expect("the song");
+        let peaks: media::PeakStoreRef = std::sync::Arc::new(media::FakePeakStore::new());
+        let lanes = crate::lanes_for(&project, &theme::Look::fts(), &peaks, false, (&[], &[]));
+        let name_of = |id| {
+            let guid = timeline_view_model::item_guid(id);
+            let item = lanes.items.iter().find(|item| *item.id == *guid).expect("it's drawn");
+            let name = item.values.text_of("item.name").unwrap_or_default();
+            assert_eq!(name, &*item.name);
+            !name.is_empty()
+        };
+        assert_eq!(name_of(PRINT), named);
+        assert!(name_of(EARLY), "a clip that's heard keeps its name");
+    }
+}
+
 #[test]
 fn a_print_on_no_lane_stays_over_the_open_lanes() {
     let project = ProjectState::default().apply_all(&printed(Some(LaneId(2)), 0.0)).expect("the song");
