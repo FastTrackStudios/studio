@@ -356,6 +356,97 @@ pub fn apply_best_comp(project: &ProjectState, folder: TrackId, choices: &[BestC
     (!actions.is_empty()).then_some(Edit::Together(actions))
 }
 
+/// A take can contribute only where there is recorded sound.
+fn recorded(item: &item::Item, selection: Option<timeline::Range>) -> Option<(f64, f64)> {
+    let start = selection.map_or(item.position, |r| r.start.max(item.position));
+    let end = selection.map_or(item.end(), |r| r.end.min(item.end()));
+    (!item.muted && item.kind == audio_item::KIND && start < end).then_some((start, end))
+}
+
+/// Whether the track menu can offer promotion.
+pub fn can_promote(project: &ProjectState, track: TrackId, selection: Option<timeline::Range>) -> bool {
+    project.comping(Owner::Track(track)).lanes().len() >= 2
+        && project
+            .items
+            .on(track)
+            .any(|item| item.lane.is_some() && recorded(item, selection).is_some())
+}
+
+/// Takes available here, in lane order, with the mics missing each pass.
+pub fn promotions(project: &ProjectState, track: TrackId, selection: Option<timeline::Range>) -> Vec<(comping::LaneId, String, String)> {
+    let takes = project.comping(Owner::Track(track));
+    if takes.lanes().len() < 2 {
+        return Vec::new();
+    }
+    let present: std::collections::BTreeSet<_> = project
+        .items
+        .on(track)
+        .filter(|item| recorded(item, selection).is_some())
+        .filter_map(|item| item.lane)
+        .collect();
+    let group = project.editing.group_of(track);
+    takes
+        .lanes()
+        .iter()
+        .enumerate()
+        .filter(|(_, lane)| present.contains(&lane.id))
+        .map(|(n, lane)| {
+            let name = if lane.name.is_empty() {
+                format!("Take {}", n + 1)
+            } else {
+                lane.name.clone()
+            };
+            let missing = group
+                .into_iter()
+                .flat_map(|g| &g.tracks)
+                .map(|m| m.track)
+                .filter(|&other| {
+                    other != track && project::lanes::matching_lane(&project.comping(Owner::Track(other)), lane.id, &lane.name).is_none()
+                })
+                .filter_map(|other| project.tracks.get(other).map(|t| t.name.as_str()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            (lane.id, name, missing)
+        })
+        .collect()
+}
+
+/// Promote the recorded parts of a take. Holes between clips keep the
+/// previous comp, as if the person had swiped each clip in turn.
+pub fn promote(project: &ProjectState, track: TrackId, lane: comping::LaneId, selection: Option<timeline::Range>) -> Option<Edit> {
+    let takes = project.comping(Owner::Track(track));
+    takes.lane(lane)?;
+    let mut ranges: Vec<_> = project
+        .items
+        .on(track)
+        .filter(|item| item.lane == Some(lane))
+        .filter_map(|item| recorded(item, selection))
+        .collect();
+    ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    ranges.dedup_by(|next, prior| {
+        if next.0 > prior.1 {
+            return false;
+        }
+        prior.1 = prior.1.max(next.1);
+        true
+    });
+    let comp = crate::drag::swipe_comp(project, track);
+    let mut areas = ranges.into_iter().map(|(start, end)| CompingAction::AddCompArea {
+        comp,
+        area: crate::drag::seamed(start, end, lane),
+    });
+    let first = areas.next()?;
+    let mut actions = if takes.comp(comp).is_some() {
+        vec![first]
+    } else {
+        crate::drag::first_comp(project, track, comp, first)
+    };
+    actions.extend(areas);
+    let heard = crate::drag::heard(project, track, comp, actions);
+    let spread = project.comped_across_group(track, &heard).ok()?;
+    Some(Edit::Together(spread.into_iter().map(ProjectAction::from).collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,6 +472,74 @@ mod tests {
             .chain([2, 3, 4].map(|id| audio(id).into()))
             .collect();
         ProjectState::default().apply_all(&actions).unwrap()
+    }
+
+    #[test]
+    fn promote_a_take_keeps_gaps_and_uses_matching_passes_across_the_kit() {
+        use comping::{Lane, LaneId};
+        let kick = TrackId(2);
+        let snare = TrackId(3);
+        let mut group = EditGroup::new(EditGroupId(1), "Kit", editing::Preset::plain());
+        group.tracks = vec![
+            GroupTrack::new(kick, []),
+            GroupTrack::new(snare, []),
+            GroupTrack::new(TrackId(4), []),
+        ];
+        let mut setup = vec![ProjectAction::from(EditingAction::AddEditGroup { group })];
+        for (track, pass) in [(kick, 2), (snare, 7)] {
+            let mut add = |action| {
+                setup.push(
+                    LaneAction {
+                        owner: Owner::Track(track),
+                        action,
+                    }
+                    .into(),
+                )
+            };
+            for (lane, name) in [(1, "First"), (pass, "Second")] {
+                add(CompingAction::AddLane {
+                    lane: Lane::new(LaneId(lane), name),
+                    at: None,
+                });
+            }
+            add(CompingAction::CreateComp {
+                id: CompId(1),
+                name: "Comp".into(),
+            });
+            add(CompingAction::CompWholeLane {
+                comp: CompId(1),
+                lane: LaneId(1),
+                start: 0.,
+                end: 8.,
+            });
+            add(CompingAction::SetActiveComp { id: Some(CompId(1)) });
+            for (i, start) in [0., 1., 3., 5.].into_iter().enumerate() {
+                let mut item = Item::new(ItemId(track.0 * 10 + i as u64), track, "audio", start, 2.);
+                item.lane = Some(LaneId(pass));
+                item.muted = i == 2;
+                setup.push(ItemAction::AddItem { item }.into());
+            }
+        }
+        let project = kit().apply_all(&setup).unwrap();
+        let span = Some(timeline::Range { start: 2., end: 6. });
+        assert_eq!(promotions(&project, kick, span), [(LaneId(2), "Second".into(), "Bass".into())]);
+        assert_eq!(promote(&project, kick, LaneId(9), span), None);
+        assert_eq!(
+            promote(&project, kick, LaneId(2), Some(timeline::Range { start: 3., end: 5. })),
+            None
+        );
+        let Some(Edit::Together(actions)) = promote(&project, kick, LaneId(2), span) else {
+            panic!("one edit")
+        };
+        let after = project.apply_all(&actions).unwrap();
+        for (track, pass) in [(kick, 2), (snare, 7)] {
+            let takes = after.comping(Owner::Track(track));
+            let areas = &takes.comp(CompId(1)).unwrap().areas;
+            assert_eq!(
+                areas.iter().map(|a| (a.start, a.end, a.lane.0)).collect::<Vec<_>>(),
+                [(0., 2., 1), (2., 3., pass), (3., 5., 1), (5., 6., pass), (6., 8., 1)]
+            );
+        }
     }
 
     #[test]

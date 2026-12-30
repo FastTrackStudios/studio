@@ -51,7 +51,9 @@ pub fn show(
     }
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..) | Target::Sends(_));
     let clips = crate::clip_menu::of(target, song, presence);
-    let height = if matches!(target, Target::Curve(..)) || menu.finger && matches!(target, Target::Track(_) | Target::Slice { .. }) {
+    let height = if matches!(target, Target::Curve(..))
+        || menu.finger && matches!(target, Target::Track(_) | Target::Promote(_) | Target::Slice { .. })
+    {
         550.
     } else {
         380.
@@ -67,7 +69,7 @@ pub fn show(
     }
     let width = match target {
         Target::Automation(_) => 410.,
-        Target::Track(_) | Target::RemoveTracks(_) if !menu.finger => 220.,
+        Target::Track(_) | Target::Promote(_) | Target::RemoveTracks(_) if !menu.finger => 220.,
         Target::Slice { .. } if !menu.finger => 210.,
         _ if manager => 324.,
         _ if clips.is_some() || menu.finger => 264.,
@@ -497,6 +499,26 @@ pub fn show(
                 },if tracks>selected.len(){"Delete with children"}else{"Delete"}}
             }
         }
+        Target::Promote(id) => {
+            let selection = presence.time_selection;
+            let choices = editing_ui::promotions(song, id, selection);
+            let song = std::rc::Rc::new(song.clone());
+            rsx! {
+                button { class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Track(id),..menu})),"‹ Track menu" }
+                div {style:"padding:4px 10px;color:#abb4c4;",
+                    if selection.is_some() { "Promote selection into comp" } else { "Promote full take into comp" }
+                }
+                for (lane,name,missing) in choices {
+                    button { "data-promote":"{lane.0}", class:"fts-track-menu-item",style:"{button}overflow-wrap:anywhere;",
+                        onclick:{let song=song.clone();move |_| if let Some(edit)=editing_ui::promote(&song,id,lane,selection){finish(edit)}},
+                        "{name}"
+                        if !missing.is_empty() {
+                            div {style:"font-size:12px;opacity:0.85;", "Missing on {missing}"}
+                        }
+                    }
+                }
+            }
+        }
         Target::Track(id) => {
             let path = try_consume_context::<crate::PrintPath>();
             let prints = project::prints::returns(song, id);
@@ -512,6 +534,7 @@ pub fn show(
             let hits = row.finds_hits(id).then(|| ("Hits", editing_ui::hits(song, id)));
             let comp = row.can_comp(id).then(|| ("Best comp", editing_ui::best_comp(id)));
             let tools = hits.into_iter().chain(comp);
+            let promote = editing_ui::can_promote(song, id, presence.time_selection);
             let song = song.clone();
             let choose = move |command| finish(Edit::Together(track_edits::plan(&song, &selected, command)));
             rsx! {
@@ -525,6 +548,9 @@ pub fn show(
                 }
                 for (label,edit) in tools {
                     button {"data-track-tool":label,class:"fts-track-menu-item",style:button,onclick:move |_|finish(edit.clone()),"{label}"}
+                }
+                if promote {
+                    button {"data-track-tool":"promote",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Promote(id),..menu})),"Promote to comp…"}
                 }
                 div {style:"display:flex;gap:3px;",
                     for (label,height) in [("Short",Some(36)),("Tall",Some(112)),("Reset",None)] {
