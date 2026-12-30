@@ -117,7 +117,21 @@ struct Update {
 
 const UNCERTAIN: &str = "The link may still be open. Check Drive and try End link again.";
 
-fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<Result<Update, &'static str>>) {
+type Response = (Result<Update, &'static str>, bool);
+type PendingEnds = std::collections::BTreeSet<Option<String>>;
+
+// Ending one link must never swallow another link's one-time address.
+fn report(response: super::drive::Result<Update>, pending: &mut PendingEnds) -> Response {
+    if let Ok(update) = &response {
+        pending.retain(|target| match target {
+            Some(id) => update.others.iter().any(|(key, _)| key == id),
+            None => !update.key.is_empty(),
+        });
+    }
+    (response.map_err(|e| super::agent::problem(&e.to_string())), !pending.is_empty())
+}
+
+fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<Response>) {
     let Ok(mut home) = Home::configured() else { return };
     if home.space != space {
         return;
@@ -125,18 +139,13 @@ fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results:
     if home.location.is_empty()
         && let Err(e) = home.prepare(Some(&space))
     {
-        let _ = results.send(Err(super::agent::problem(&e.to_string())));
+        let _ = results.send((Err(super::agent::problem(&e.to_string())), false));
         return;
     }
     let mut command = None;
-    let mut uncertain = None;
+    let mut pending = PendingEnds::new();
     let mut link = None;
     loop {
-        match &command {
-            Some(Action::End) => uncertain = Some(None),
-            Some(Action::EndOther(key)) => uncertain = Some(Some(key.clone())),
-            _ => {}
-        }
         let response = (|| -> super::drive::Result<Update> {
             let mut published = false;
             let mut posted = false;
@@ -154,12 +163,14 @@ fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results:
                 }
                 Some(Action::Share { rights, password }) => link = Some(home.share(rights, password)?),
                 Some(Action::EndOther(key)) => {
+                    pending.insert(Some(key.clone()));
                     home.end_other(&key)?;
-                    uncertain = None;
+                    pending.remove(&Some(key));
                 }
                 Some(Action::End) => {
+                    pending.insert(None);
                     home.end()?;
-                    uncertain = None;
+                    pending.remove(&None);
                     ended = true;
                     link = None;
                 }
@@ -182,21 +193,7 @@ fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results:
                 ended,
             })
         })();
-        if let (Some(target), Ok(update)) = (&uncertain, &response) {
-            let gone = match target {
-                Some(id) => !update.others.iter().any(|(k, _)| k == id),
-                None => update.key.is_empty(),
-            };
-            if gone {
-                uncertain = None;
-            }
-        }
-        let response = if uncertain.is_some() {
-            Err(UNCERTAIN)
-        } else {
-            response.map_err(|e| super::agent::problem(&e.to_string()))
-        };
-        if results.send(response).is_err() {
+        if results.send(report(response, &mut pending)).is_err() {
             return;
         }
         match commands.recv_timeout(Duration::from_secs(2)) {
@@ -215,6 +212,7 @@ fn Publisher(mix: Render, root: PathBuf, space: String) -> Element {
     let mut link = use_signal(String::new);
     let mut clipboard = use_hook(|| CopyValue::new(None::<arboard::Clipboard>));
     let mut error = use_signal(String::new);
+    let mut uncertain = use_signal(|| false);
     let mut label = use_signal(String::new);
     let mut title = use_signal(String::new);
     let mut busy = use_signal(|| true);
@@ -246,22 +244,20 @@ fn Publisher(mix: Render, root: PathBuf, space: String) -> Element {
                     continue;
                 }
                 busy.set(false);
-                let update = match result {
-                    Ok(Ok(update)) => update,
-                    Ok(Err(message)) => {
-                        error.set(message.into());
+                let Ok((response, warning)) = result else {
+                    if error.peek().is_empty() {
+                        error.set("Check Drive and reopen this panel.".into());
+                    }
+                    break;
+                };
+                uncertain.set(warning);
+                let update = match response {
+                    Ok(update) => update,
+                    Err(message) => {
+                        error.set(if warning { String::new() } else { message.into() });
                         continue;
                     }
-                    Err(_) => {
-                        if error.peek().is_empty() {
-                            error.set("Check Drive and reopen this panel.".into());
-                        }
-                        break;
-                    }
                 };
-                if error.peek().as_str() == UNCERTAIN {
-                    error.set(String::new());
-                }
                 if folder(&screen).as_ref() != Some(&root) {
                     return;
                 }
@@ -307,9 +303,6 @@ fn Publisher(mix: Render, root: PathBuf, space: String) -> Element {
     });
     let current = mix.id.clone();
     let send = move |action: Action| {
-        if error.peek().as_str() == UNCERTAIN && !matches!(action, Action::End | Action::EndOther(_)) {
-            return;
-        }
         error.set(String::new());
         if let Action::Play(mut p) = action {
             if p.playing {
@@ -349,8 +342,30 @@ fn Publisher(mix: Render, root: PathBuf, space: String) -> Element {
                 div{key:"{id}","{title}" button{disabled:busy(),onclick:move |_|send.call(Action::EndOther(id.clone())),"End link"}}
             }
         }
+        if uncertain(){p{role:"alert","{UNCERTAIN}"}}
         if !error.read().is_empty(){p{role:"alert","{error}"}}
         if busy(){p{role:"status","Working…"}}
         if !link.read().is_empty(){label{"Review link" input{readonly:true,value:"{link}"}}}
     }
+}
+
+#[test]
+fn failed_end_does_not_hide_another_link() {
+    let mut pending = PendingEnds::from([Some("previous".into())]);
+    assert!(report(Err("offline".into()), &mut pending).1);
+    let mut update = Update {
+        key: "new".into(),
+        data: Manifest::default(),
+        others: vec![("previous".into(), String::new())],
+        link: Some("one-time link".into()),
+        published: false,
+        posted: false,
+        ended: false,
+    };
+    let (result, warning) = report(Ok(update), &mut pending);
+    update = result.unwrap();
+    assert_eq!(update.link.take().as_deref(), Some("one-time link"));
+    assert!(warning);
+    update.others.clear();
+    assert!(!report(Ok(update), &mut pending).1);
 }
