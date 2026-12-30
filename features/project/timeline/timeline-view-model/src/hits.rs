@@ -217,8 +217,16 @@ mod tests {
             panic!("a quantize")
         };
         assert!(
-            matches!(asks.as_slice(),[EngineAsk::Edit(EditRequest::SetUpLanes{reset:false,..}),EngineAsk::Edit(EditRequest::QuantizeEvents{group:EditGroupId(9),place,..})] if place.spans[0].contains(1.) && !place.spans[0].contains(2.))
+            matches!(asks.as_slice(),[EngineAsk::Edit(EditRequest::SetUpLanes{reset:false,..}),EngineAsk::Edit(EditRequest::QuantizeEvents{group:EditGroupId(9),place,settings,..})] if settings.xfade_ms.is_none() && place.spans[0].contains(1.) && !place.spans[0].contains(2.))
         );
+        let q = Quantize {
+            xfade_ms: Some(10.),
+            ..Default::default()
+        };
+        let Some(Edit::Engine(asks)) = selected.timing(&project, Some(q), false) else {
+            panic!("a quantize")
+        };
+        assert!(matches!(asks.last(), Some(EngineAsk::Edit(EditRequest::QuantizeEvents{settings,..})) if settings.xfade_ms == Some(10.)));
         selected.ids.clear();
         assert!(selected.timing(&project, None, true).is_none());
     }
@@ -632,6 +640,7 @@ mod gestures {
 pub struct Quantize {
     pub grid: u32,
     pub strength: f64,
+    pub xfade_ms: Option<f64>,
     pub open: bool,
 }
 
@@ -640,6 +649,7 @@ impl Default for Quantize {
         Self {
             grid: 16,
             strength: 1.,
+            xfade_ms: None,
             open: false,
         }
     }
@@ -692,6 +702,7 @@ impl Selection {
                 settings: editing::Patch {
                     grid: Some(q.grid),
                     strength: Some(q.strength),
+                    xfade_ms: q.xfade_ms,
                     ..Default::default()
                 },
                 lock: None,
