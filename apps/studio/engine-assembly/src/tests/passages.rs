@@ -227,6 +227,14 @@ fn a_stem_of_an_edits_hits_has_them_all() {
         .into_iter()
         .step_by(2)
         .collect();
+    let span = exported(
+        &engine,
+        &dir.path().join("Song"),
+        "Explicit",
+        render::Range::Span { from: 0., to: 20. },
+    );
+    assert_eq!(levels(&span, 0.01).len(), HITS);
+    assert!(whole == span, "the whole export must reach the end of the final edit slice");
     assert_eq!(levels(&stem, 0.01), levels(&whole, 0.01));
 }
 
