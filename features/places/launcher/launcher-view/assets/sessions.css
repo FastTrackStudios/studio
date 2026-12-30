@@ -110,7 +110,6 @@
 .st .library-top .st-capsule::before { top:2px; bottom:2px; }
 .st .library-tools { min-width:0; flex:1; display:flex; height:44px; align-items:center; }
 .st .library-tools button { height:44px; min-width:40px; display:flex; align-items:center; justify-content:center; padding:0 7px; font-size:15px; font-weight:600; color:var(--t2); }
-.st .library-tools button[aria-pressed=true] { color:var(--tx); box-shadow:inset 0 -2px var(--acc); }
 .st .library-tools .library-icon { width:44px; color:var(--tx); }
 .st .library-tools .find { margin-left:auto; }
 .st .library-tools input { background:var(--glass); color:var(--tx); border:none; border-radius:12px; height:36px; padding:0 10px; font:inherit; font-size:16px; flex:1; min-width:0; margin-right:6px; }
@@ -119,7 +118,7 @@
 .st .library-options button { display:flex; gap:7px; align-items:center; height:44px; font-size:14px; color:var(--t2); }
 .st .library-list .ss.ss-phone .ss-entry .ss-row, .st .library-list .ss button.library-folder { min-height:52px; height:52px; }
 .st .library-list .ss-more, .st .library-list .ss-device { top:4px; }
-.st .library-song { flex:none; display:flex; align-items:center; padding:0 12px var(--st-home) 20px; border-top:1px solid var(--hair); background:var(--tile); }
+.st .library-song { flex:none; display:flex; align-items:center; padding:0 12px 0 20px; border-top:1px solid var(--hair); background:var(--tile); }
 .st .library-song button { display:flex; gap:8px; align-items:center; justify-content:center; min-width:44px; height:48px; }
 .st .library-song button:first-child { flex:1; min-width:0; justify-content:flex-start; font-size:16px; font-weight:550; }
 .st .library-song button:first-child span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
@@ -137,3 +136,8 @@
 .ss-collect label { display: grid; gap: 6px; min-width: 0; }
 .ss-collect input, .ss-collect textarea { min-width: 0; padding: 10px; border-radius: 8px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--rule); font: inherit; }
 .ss-entry:has(.ss-more) .ss-row { padding-right: 92px; }
+
+/* Keep the shared places pill in flow so the list and return line end above it. */
+.library-frame { display:flex; flex-direction:column; width:100%; min-height:0; }
+.library-content { position:relative; flex:1 1 0; min-height:0; }
+.library-frame > .ln-foot { position:static; flex:none; padding:6px 12px max(8px, var(--ln-home, env(safe-area-inset-bottom, 0px))); }

@@ -44,7 +44,8 @@ pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandle
     let shelf_sets: Vec<(usize, &SetlistCard)> = home.loose().filter(|(n, _)| !listed(*n)).collect();
     let signed_out = use_sign_in();
     let also = try_use_context::<AlsoOnHome>();
-    let unified = try_use_context::<crate::OtherSessions>().is_some();
+    let library = try_use_context::<crate::PhoneHome>();
+    let unified = library.is_none() && try_use_context::<crate::OtherSessions>().is_some();
     let nothing = !unified
         && next.is_none()
         && home.recent.is_empty()
@@ -62,8 +63,8 @@ pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandle
     });
     rsx! {
         Page {
-            PlaceBar { phone, on_press, tools }
-            div { class: "body",
+            if library.is_none() { PlaceBar { phone, on_press, tools } }
+            super::sessions::PlaceBody { scroll: library.map(|state|state.home_scroll),
                 div { class: "ln-home",
                     if let Some(next) = next {
                         button {

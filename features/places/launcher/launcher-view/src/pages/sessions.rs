@@ -5,6 +5,7 @@
 //! artist, sets, key, length, saved); a phone's is two lines a session.
 
 use dioxus::prelude::*;
+use launcher_model::navigation::Place;
 use launcher_model::{Press, RecordCard, SessionCard, length_words, stage_hue, when_words};
 use setlist::Date;
 
@@ -366,7 +367,7 @@ pub fn SessionsView(
                     }
                     if compact && words.is_empty() && trail.is_empty() && !recent() {
                         div { class:"library-options",
-                            button { onclick:move |_| recent.set(true), Icon { name:I::Clock,size:17 } "Recent" }
+                            button { "data-library-recent":"", onclick:move |_| recent.set(true), Icon { name:I::Clock,size:17 } "Recent" }
                             if others.is_some() {button {onclick:move |_| devices.set(true), Icon { name:I::Link,size:17 } "Devices" }}
                         }
                     }
@@ -655,9 +656,11 @@ fn Destination(
 #[derive(Clone, Copy, PartialEq)]
 pub struct PhoneHome {
     pub visible: Signal<bool>,
-    pub sets: Signal<bool>,
+    pub(crate) place: Signal<Place>,
     pub(crate) finding: Signal<bool>,
     pub(crate) set_query: Signal<String>,
+    pub(crate) home_scroll: Signal<f64>,
+    pub(crate) sets_scroll: Signal<f64>,
     browse: Browse,
 }
 
@@ -665,11 +668,20 @@ impl PhoneHome {
     pub(crate) fn new(browse: Browse) -> Self {
         Self {
             visible: Signal::new(false),
-            sets: Signal::new(false),
+            place: Signal::new(Place::Sessions),
             finding: Signal::new(false),
             set_query: Signal::new(String::new()),
+            home_scroll: Signal::new(0.),
+            sets_scroll: Signal::new(0.),
             browse,
         }
+    }
+
+    pub(crate) fn select(mut self, place: Place) {
+        if *self.finding.peek() && *self.place.peek() != Place::Home {
+            self.back();
+        }
+        self.place.set(place);
     }
 
     fn back(mut self) {
@@ -685,6 +697,23 @@ impl PhoneHome {
     }
 }
 
+/// Keep a place’s offset when another place replaces it.
+#[component]
+pub(super) fn PlaceBody(scroll: Option<Signal<f64>>, children: Element) -> Element {
+    rsx! {
+        div { class:"body",
+            onscroll: move |event| if let Some(mut offset) = scroll { offset.set(event.scroll_top()); },
+            onmounted: move |event| async move {
+                if let Some(offset) = scroll {
+                    let y = *offset.peek();
+                    if y > 0. { let _ = event.data().scroll(dioxus::html::geometry::PixelsVector2D::new(0.,y),ScrollBehavior::Instant).await; }
+                }
+            },
+            {children}
+        }
+    }
+}
+
 /// The same controls above either list. Search takes the place of the title.
 #[component]
 pub fn LibraryTools() -> Element {
@@ -694,12 +723,12 @@ pub fn LibraryTools() -> Element {
     let other = try_use_context::<crate::OtherSessions>();
     let sheets = use_sheets();
     let edits = use_editing().is_some();
-    let sets = (state.sets)();
+    let sets = (state.place)() == Place::Setlists;
     let searching = (state.finding)();
     let mut query = if sets { state.set_query } else { state.browse.search };
     let recent = (state.browse.recent)();
     let path = state.browse.path.read().join(" / ");
-    let inside = !sets && (recent || !path.is_empty());
+    let inside = (state.place)() == Place::Sessions && (recent || !path.is_empty());
     let new = move |_| {
         if sets {
             sheets.open(Sheet::New { event: None, date: None });
@@ -728,12 +757,11 @@ pub fn LibraryTools() -> Element {
             } else {
                 if inside {
                     span {class:"library-path", if recent {"Recent"} else {"{path}"}}
-                } else {
-                    for (to,name) in [(false,"Sessions"),(true,"Setlists")] {
-                        button {aria_pressed:"{to==sets}", "data-library-place":"{name}",onclick:move |_|state.sets.set(to),"{name}"}
-                    }
                 }
-                button { class:"library-icon find", aria_label:"Search", "data-library-find":"",onclick:move |_|state.finding.set(true),
+                button { class:"library-icon find", aria_label:"Search", "data-library-find":"",onclick:move |_| {
+                    if *state.place.peek() == Place::Home { launcher.press.call(Press::Place(Place::Sessions)); }
+                    state.finding.set(true);
+                },
                     Icon{name:I::Search,size:19}
                 }
                 if !sets || edits {
@@ -760,7 +788,7 @@ pub fn LibraryBody() -> Element {
     let mut scroll = state.browse.scroll;
     let on_press = launcher.press;
     rsx! {
-        div { class:"st-scroll library-list", style:if (state.sets)() {"display:none"},
+        div { class:"st-scroll library-list", style:if (state.place)() != Place::Sessions {"visibility:hidden;position:absolute;inset:0;pointer-events:none;"},
             "data-library":"sessions",
             onscroll:move |event| scroll.set(event.scroll_top()),
             onmounted:move |event| async move {
@@ -771,7 +799,11 @@ pub fn LibraryBody() -> Element {
                 here:home.sessions.iter().map(|card|home.session_here(card)).collect::<Vec<_>>(),
                 folder:home.songs_folder.clone(),today:home.today,phone:true,on_press }
         }
-        if (state.sets)() {
+        if (state.place)() == Place::Home {
+            div { class:"library-sets", "data-library":"home",
+                super::home::HomeView {home,phone:true,lights:false,on_press}
+            }
+        } else if (state.place)() == Place::Setlists {
             div { class:"library-sets", "data-library":"setlists",
                 super::shows::SetlistsView {home,phone:true,on_press}
             }

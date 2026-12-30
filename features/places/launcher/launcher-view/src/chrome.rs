@@ -393,6 +393,7 @@ fn NowPlayingBar(now: NowPlaying, on_now: EventHandler<NowPress>) -> Element {
 #[component]
 pub fn Foot(
     at: Where,
+    #[props(default)] new_in_header: bool,
     phone: bool,
     #[props(default)] cued: bool,
     /// The tabs this app has no page for: not in the pill.
@@ -480,8 +481,7 @@ pub fn Foot(
                 .collect();
             (
                 tabs,
-                at.app
-                    .makes_projects()
+                (at.app.makes_projects() && !new_in_header)
                     .then(|| ("New project".to_owned(), I::Plus, "new-project-round", "round prim ln-prim")),
             )
         }

@@ -764,8 +764,9 @@ fn opening_a_reaper_file_from_the_window_imports_without_claiming_its_folder() {
 }
 
 #[test]
-fn session_opens_the_setlist_editor_without_changing_studio_home() {
+fn session_starts_at_home_on_phone_and_setlists_on_desktop() {
     use launcher_model::navigation::{App, Place};
-    assert_eq!(home::first_page(App::Session).place, Place::Setlists);
+    let first = if cfg!(feature = "phone") { Place::Home } else { Place::Setlists };
+    assert_eq!(home::first_page(App::Session).place, first);
     assert_eq!(home::first_page(App::Studio).place, Place::Home);
 }
