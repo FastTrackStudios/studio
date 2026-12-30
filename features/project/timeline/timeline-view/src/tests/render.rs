@@ -435,3 +435,40 @@ fn making_marks_in_empty_bands() {
         headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
     }
 }
+
+#[test]
+fn dragging_the_foot_of_selected_rows_changes_both_heights() {
+    use view_fixtures::song::{BASS, DRUMS, KICK};
+    let mut fixture = view_fixtures::song();
+    fixture.timeline.presence.tracks = vec![KICK, BASS];
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1080, 740));
+    let row = |view: &view_test::Mounted, id: track::TrackId| view.anchor(&format!("tcp:{}", id.0)).unwrap();
+    let (x, y, w, h) = row(&view, KICK);
+    view.drag((x + w * 0.55, y + h - 2.), (x + w * 0.55, y + h + 48.));
+    view.settle();
+    assert!((row(&view, KICK).3 - h - 50.).abs() < 2.);
+    assert_eq!(row(&view, KICK).3, row(&view, BASS).3);
+    assert_eq!(view.project().tracks.get(DRUMS).unwrap().height, None);
+    if let Some(path) = std::env::var_os("HEIGHT_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+    let (x, y, w, h) = row(&view, KICK);
+    let foot = (x + w * 0.55, y + h - 2.);
+    view.click(foot).click(foot);
+    view.settle();
+    for id in [KICK, BASS] {
+        assert_eq!(view.project().tracks.get(id).unwrap().height, None);
+    }
+}
+
+#[test]
+fn folding_at_this_level_closes_both_folders() {
+    use view_fixtures::song::{DRUMS, GUITARS};
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, view_fixtures::song(), (1080, 740));
+    let (x, y, w, h) = view.anchor(&format!("tcp:{}@folder", DRUMS.0)).unwrap();
+    view.hold(view_test::Modifiers::CONTROL).click((x + w / 2., y + h / 2.));
+    view.settle();
+    let shown = view.timeline().view;
+    assert!(shown.is_folded(DRUMS) && shown.is_folded(GUITARS));
+}

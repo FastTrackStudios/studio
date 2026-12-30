@@ -2449,6 +2449,7 @@ pub const PANEL_CONTROLS: &[&str] = &[
 /// it; a press anywhere else on a row selects its track (Ctrl adds it); a
 /// double-click on the panel under the last track adds one.
 pub struct Panel {
+    resize: Option<RowHeight>,
     scene: SceneRef,
     /// A knob held: which, whose, its value and where it was grabbed, and
     /// whether its track moves alone, as the press said (whatever keys are
@@ -2511,12 +2512,37 @@ impl KnobDrag {
     }
 }
 
+struct RowHeight {
+    tracks: Vec<TrackId>,
+    press: f64,
+    height: f64,
+    scale: f64,
+}
+
+impl RowHeight {
+    fn at(&self, y: f64) -> u32 {
+        ((self.height + y - self.press) / self.scale)
+            .round()
+            .clamp(24., f64::from(track::MAX_HEIGHT)) as u32
+    }
+
+    fn change(&self, height: Option<u32>) -> Out<Act> {
+        let actions = self
+            .tracks
+            .iter()
+            .map(|&id| track::TrackAction::SetHeight { id, height }.into())
+            .collect();
+        Out::Commit(vec![Act::Edit(Edit::Together(actions))])
+    }
+}
+
 impl Panel {
     #[must_use]
     pub fn new(scene: SceneRef) -> Panel {
         Panel {
             scene,
             knob: None,
+            resize: None,
             row: None,
             select_on_release: None,
             anchor: None,
@@ -2537,6 +2563,31 @@ impl Panel {
             return Out::Nothing;
         };
         let track = TrackId(row.num("track") as u64);
+        if !row.flag("master") && row.rect.y + row.rect.h - at.y <= 4. {
+            let scene = self.scene.borrow();
+            let view = &scene.timeline.view;
+            let lanes = if view.lanes_shown.contains(&track) {
+                crate::folds::stack(&scene.project, &view.folded, track).lanes().len()
+            } else {
+                0
+            };
+            let selected = &scene.timeline.presence.tracks;
+            let resize = RowHeight {
+                tracks: if selected.contains(&track) && !keys.alt {
+                    selected.clone()
+                } else {
+                    vec![track]
+                },
+                press: at.y,
+                height: row.rect.h,
+                scale: view.rows * (1. + lanes as f64 * drag::TAKE_LANE_SHARE),
+            };
+            if clicks >= 2 {
+                return resize.change(None);
+            }
+            self.resize = Some(resize);
+            return Out::Nothing;
+        }
         let control = under.iter().find_map(|anchor| anchor.kind.strip_prefix("tcp-row@"));
         let scene = self.scene.borrow();
         let master = row.flag("master");
@@ -2627,6 +2678,26 @@ impl Panel {
             }
             (Some("phase"), Some(strip)) => Some(mixer_view_model::gesture::toggle_phase(strip).into()),
             (Some("routing"), Some(strip)) => mixed(mixer_view_model::gesture::toggle_parent_send(strip)),
+            (Some("folder" | "folder-art"), Some(_)) if keys.alt || keys.ctrl || keys.meta => {
+                let tracks = &scene.project.tracks;
+                let depth = |id| std::iter::successors(Some(id), |id| tracks.get(*id)?.parent).count();
+                let level = depth(track);
+                let folded = !scene.timeline.view.is_folded(track);
+                let folders: std::collections::BTreeSet<_> = tracks.all().iter().filter_map(|t| t.parent).collect();
+                let edits = folders
+                    .into_iter()
+                    .filter(|&id| {
+                        if keys.alt {
+                            tracks.is_within(id, track)
+                        } else {
+                            depth(id) >= level
+                        }
+                    })
+                    .filter(|&id| scene.timeline.view.is_folded(id) != folded)
+                    .map(|track| Act::Edit(timeline::TimelineAction::FoldTrack { track, folded }.into()))
+                    .collect();
+                return Out::Commit(edits);
+            }
             (Some("folder" | "folder-art"), Some(strip)) => mixer_view_model::fold(strip, &scene.timeline).map(Edit::from),
             (Some("envelopes"), _) if keys.shift => crate::envelope::show_envelopes(&scene.project, track),
             (Some("envelopes"), _) => {
@@ -2712,6 +2783,12 @@ impl Tool for Panel {
                 self.pressed(geometry, *at, *keys, *clicks)
             }
             Input::Move { at, held } => {
+                if let Some(resize) = &self.resize {
+                    return Out::Preview {
+                        actions: Vec::new(),
+                        readout: Some(format!("{} px", resize.at(at.y))),
+                    };
+                }
                 if let Some(knob) = &self.knob {
                     return knob.turn(&self.scene.borrow(), *at, held.shift, false);
                 }
@@ -2726,6 +2803,13 @@ impl Tool for Panel {
                 }
             }
             Input::Release { at, held: keys } => {
+                if let Some(resize) = self.resize.take() {
+                    return if (at.y - resize.press).abs() < 3. {
+                        Out::Nothing
+                    } else {
+                        resize.change(Some(resize.at(at.y)))
+                    };
+                }
                 if let Some(knob) = self.knob.take() {
                     return knob.turn(&self.scene.borrow(), *at, keys.shift, true);
                 }
@@ -2756,6 +2840,7 @@ impl Tool for Panel {
                 }
             }
             Input::Cancel => {
+                self.resize = None;
                 if self.knob.take().is_some() {
                     let scene = self.scene.borrow();
                     *scene.knobs.borrow_mut() = Some(Vec::new());
@@ -3083,6 +3168,14 @@ pub fn tool_of(scene: &Scene, geometry: &Geometry, at: Point, keys: tool::Held) 
 /// when its tool's own isn't right.
 #[must_use]
 pub fn over(scene: &Scene, geometry: &Geometry, at: Point, keys: tool::Held) -> (timeline::Tool, Option<&'static str>) {
+    if at.x < 0.
+        && geometry
+            .at(at)
+            .iter()
+            .any(|a| a.kind == "tcp-row" && !a.flag("master") && a.rect.y + a.rect.h - at.y <= 4.)
+    {
+        return (timeline::Tool::Pointer, Some("ns-resize"));
+    }
     taken(scene, geometry, at, held(keys)).map_or((timeline::Tool::Pointer, None), |grab| (drag::tool_of(&grab), grab.cursor()))
 }
 

@@ -54,6 +54,7 @@ pub fn show(
     let height = if matches!(target, Target::Curve(..)) { 550. } else { 380. };
     let width = match target {
         Target::Automation(_) => 410.,
+        Target::Track(_) if !menu.finger => 220.,
         Target::Slice { .. } => 238.,
         _ if manager => 324.,
         _ if clips.is_some() || menu.finger => 264.,
@@ -410,6 +411,8 @@ pub fn show(
             let back = prints.iter().any(|i| project::prints::owners(i).contains(&id.0));
             let printable = back || prints.iter().any(|i| !i.muted);
             let selected = if selection.contains(&id) { selection.to_vec() } else { vec![id] };
+            let rows = selected.clone();
+            let folders: std::collections::BTreeSet<_> = song.tracks.all().iter().filter_map(|track| track.parent).collect();
             let locked = song.mixer.strip(id).volume_locked;
             let folder = song.tracks.all().iter().any(|t| t.parent.is_some_and(|p| selected.contains(&p)));
             // On the row itself where they're mostly wanted (`tcp.frame`).
@@ -430,6 +433,20 @@ pub fn show(
                 }
                 for (label,edit) in tools {
                     button {"data-track-tool":label,class:"fts-track-menu-item",style:button,onclick:move |_|finish(edit.clone()),"{label}"}
+                }
+                div {style:"display:flex;gap:3px;",
+                    for (label,height) in [("Short",Some(36)),("Tall",Some(112)),("Reset",None)] {
+                        button {class:"fts-track-menu-item",style:button,title:"Track height",onclick:{let rows=rows.clone();move |_|finish(Edit::Together(rows.iter().map(|&id|track::TrackAction::SetHeight{id,height}.into()).collect()))},"{label}"}
+                    }
+                }
+                if folder {
+                    div{style:"display:flex;gap:3px;",
+                    for (label,folded) in [("Fold all",true),("Unfold all",false)] {
+                        button {class:"fts-track-menu-item",style:button,onclick:{let folders=folders.clone();move |_|{
+                            open.set(None);
+                            for &track in &folders{run(Some(timeline::TimelineAction::FoldTrack{track,folded}.into()))}
+                        }},"{label}"}
+                    }}
                 }
                 for (label,command) in [("Duplicate tracks",Command::DuplicateTracks),("Wrap in folder",Command::WrapTracks),("Dissolve folder",Command::DissolveFolders)] {
                     if folder || command!=Command::DissolveFolders {

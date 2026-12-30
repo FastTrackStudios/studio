@@ -1204,7 +1204,7 @@ pub fn ArrangementView(
     // Both sides of the splitter share their plan, including after a pinch.
     if rows_for != RowsFor::Mouse {
         for track in &mut tracks {
-            track.height = None;
+            track.height = track.height.map(|own| own.max(rows_for.height(&look) as u32));
         }
     }
     let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
@@ -1460,8 +1460,14 @@ pub fn ArrangementView(
     let _ = rested();
     let layout = use_hook(|| Rc::new(crate::builder::Layout::default()));
     // The height a panel row's hit areas are laid out at: a finger's row's
-    // own, as it's drawn; a mouse's the look's at the rows' zoom.
-    let laid_h = move |height: f32| if rows_for == RowsFor::Mouse { row_h } else { height };
+    // own, and the mouse row head without any take lanes beneath it.
+    let laid_h = |height: f32, own: Option<u32>| {
+        if rows_for == RowsFor::Mouse {
+            own.map_or(row_h, |h| h as f32 * view.rows as f32)
+        } else {
+            height
+        }
+    };
     // Each panel row's hit areas, by its track, with what they were laid
     // out from: laid out again only when its row changed.
     let row_targets_memo = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(HashMap::<track::TrackId, RowTargets>::new())));
@@ -1896,7 +1902,7 @@ pub fn ArrangementView(
                             let from = (
                                 tracks[*i].clone(),
                                 *i as u32,
-                                (rows_for, row_w.to_bits(), laid_h(*height).to_bits()),
+                                (rows_for, row_w.to_bits(), laid_h(*height, tracks[*i].height).to_bits()),
                                 depths[*i],
                                 view.is_folded(track),
                                 std::sync::Arc::as_ptr(&look) as usize,
@@ -1907,7 +1913,7 @@ pub fn ArrangementView(
                                     &look,
                                     rows_for,
                                     &tracks[*i],
-                                    (row_w, laid_h(*height)),
+                                    (row_w, laid_h(*height, tracks[*i].height)),
                                     depths[*i],
                                     tracks[*i].selected,
                                     view.is_folded(track),
@@ -1924,7 +1930,7 @@ pub fn ArrangementView(
                                 &look,
                                 rows_for,
                                 &tracks[*i],
-                                (row_w, laid_h(*height)),
+                                (row_w, laid_h(*height, tracks[*i].height)),
                                 0,
                                 false,
                                 false,
