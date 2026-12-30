@@ -43,6 +43,7 @@
 //! a map keeps one of them: the copy whose thing is gone puts it back under
 //! a fresh number when it takes the other's change in (`rescue`).
 
+mod key;
 mod rescue;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -213,7 +214,7 @@ const UNSTEPPED: &str = "unstepped";
 pub const A_SONG: usize = 1000;
 
 fn validated(shown: &ProjectState, before: &ProjectState, actions: &[ProjectAction], mending: bool) -> Result<ProjectState, ProjectError> {
-    let mut after = shown.apply_all(actions)?;
+    let mut after = key::apply(shown, actions)?;
     let changed = if mending {
         mend_recordings(before, &mut after);
         before.changed_items(&after)

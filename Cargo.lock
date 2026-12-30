@@ -14383,7 +14383,9 @@ name = "loro-project"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "chart",
  "chart-document",
+ "chart-editing",
  "comment",
  "comping",
  "curve",
@@ -14409,6 +14411,7 @@ dependencies = [
  "show",
  "signal",
  "song-chart",
+ "song-key",
  "tempo-map",
  "timebase",
  "tracing",
