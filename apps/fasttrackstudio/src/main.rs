@@ -6,6 +6,14 @@
 //! pages. `just web-app-fasttrackstudio` bundles it.
 
 fn main() {
+    #[cfg(target_arch = "wasm32")]
+    if web_sys::window()
+        .and_then(|w| w.location().pathname().ok())
+        .is_some_and(|p| p.starts_with("/review/"))
+    {
+        dioxus::launch(review_view::album::guest::Guest);
+        return;
+    }
     studio_web::launch(studio_web::Product {
         app: launcher_model::navigation::App::FastTrackStudio,
         base: "",

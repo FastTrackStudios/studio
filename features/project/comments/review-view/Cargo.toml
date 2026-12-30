@@ -21,7 +21,15 @@ progress-view-model.workspace = true
 # Everyone's own colour, as their cursor has it.
 theme.workspace = true
 
-[dev-dependencies]
+mix-review.workspace = true
+jiff.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+dioxus = { workspace = true, features = ["web", "launch"] }
+web-sys = { version = "0.3", features = ["Location"] }
+serde_json.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 headless-window.workspace = true
 media.workspace = true
 track.workspace = true

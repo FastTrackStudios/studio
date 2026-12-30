@@ -595,6 +595,14 @@ pub fn RenderHere() -> Element {
             start(ask);
         }
     };
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    let review = rsx! {
+                if let Some(finished) = shown.as_ref().filter(|r| Some(r.id)==now.id && r.phase==render::Phase::Finished && std::env::var_os("SESSION_REVIEW_TRIAL").is_some()) {
+                    crate::review::publish::ReviewMix { key:"{finished.id}-{now.selected}", report:finished.clone(), selected:now.selected }
+                }
+    };
+    #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+    let review = rsx! {};
     rsx! {
         // Centred by the backdrop's flex, not a transform: what finds an
         // element to point at places it where it's drawn.
@@ -606,6 +614,7 @@ pub fn RenderHere() -> Element {
                 if now.page == Page::Album {
                     album::AlbumPage { on,bounce:bounce() }
                 } else {
+                {review}
                 RenderWindow { masters: rsx!{crate::delivery::Masters { bounce: bounce() }}, defaults: again(&screen, &now), browses: BROWSES, page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, without, refused: refusal(), close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
                 }
             }

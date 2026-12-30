@@ -6,7 +6,7 @@ use review_view::{Review, ReviewPage, Shapes};
 use crate::Touch;
 
 #[component]
-pub fn ReviewHere(width: f64, me: ReadSignal<Writer>) -> Element {
+pub fn ReviewHere(width: f64, me: ReadSignal<Writer>, send_mix: Option<Element>) -> Element {
     let touch = use_context::<Touch>();
     let frame = use_context::<crate::Frame>();
     let playhead = use_memo(move || frame.at(touch));
@@ -30,7 +30,7 @@ pub fn ReviewHere(width: f64, me: ReadSignal<Writer>) -> Element {
     rsx! {
         ReviewPage {
             width,
-            heading: rsx! { crate::play::Listening {} },
+            heading: rsx! { crate::play::Listening {} {send_mix} },
             after: rsx! { crate::play::After {} },
         }
     }

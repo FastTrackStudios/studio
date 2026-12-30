@@ -17,6 +17,7 @@ pub(crate) mod doorkeeper;
 mod here;
 mod left;
 pub(crate) mod rests;
+pub(crate) mod send_mix;
 mod shown;
 pub(crate) mod songs;
 mod turn;
@@ -69,6 +70,8 @@ pub(crate) struct Machines {
     engine: Arc<Engine>,
     /// This computer's own session, shared here.
     local: Arc<dyn Network>,
+    #[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
+    inbox: Option<crate::review::background::Inbox>,
     here: Arc<here::Here>,
     now: Mutex<Now>,
 }
@@ -203,6 +206,7 @@ struct Arriving {
     /// Whether it was said that this Session is older than the one there.
     is_behind: AtomicBool,
     open: Mutex<Open>,
+    review: Mutex<Option<(u64, home_machine::desk::ReviewReport)>>,
     /// The song this window is at, once it isn't open there any more.
     closed: Mutex<Option<(u64, String)>>,
 }
@@ -237,6 +241,9 @@ impl Arrives for Arriving {
 
     fn news(&self, news: News) {
         match news {
+            News::Review { project, report } if self.is_inside() => {
+                *self.review.lock().unwrap_or_else(PoisonError::into_inner) = Some((project, report));
+            }
             News::Open(open) => {
                 let open = open.as_it_is();
                 let mut now = self.open.lock().unwrap_or_else(PoisonError::into_inner);
@@ -325,6 +332,8 @@ pub(crate) fn start(
         folder,
         engine: Arc::clone(engine),
         local: Arc::clone(local),
+        #[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
+        inbox: crate::review::background::Inbox::start(engine),
         here: Arc::new(here::Here::new(Arc::clone(engine), places)),
         now: Mutex::new(Now {
             invite: Some(invite.clone()),
@@ -658,6 +667,7 @@ impl Machines {
                     was_up: AtomicBool::new(false),
                     is_behind: AtomicBool::new(false),
                     open: Mutex::default(),
+                    review: Mutex::default(),
                     closed: Mutex::default(),
                 });
                 let rate = rate_of(&self.engine);
@@ -951,6 +961,10 @@ pub(crate) fn step(hub: &mut Hub, places: &Rc<Places>, now_ms: f64, opened: Opti
     let begun = machines.here.step(hub, places, now_ms, opened);
     if hub.opening_in_window() {
         return Ok(begun);
+    }
+    #[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
+    if let Some(inbox) = &machines.inbox {
+        inbox.apply(&machines.engine);
     }
     let looks = {
         let mut now = machines.now();

@@ -262,6 +262,11 @@ const COUNTS: Duration = Duration::from_millis(500);
 const LEADS: Duration = Duration::from_secs(8);
 
 impl House for Here {
+    #[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
+    fn review(&self, who: &str, project: u64, title: Option<String>) -> home_machine::desk::ReviewReport {
+        super::send_mix::request(&self.engine, who, project, title)
+    }
+
     fn library(&self) -> Vec<home_machine::desk::Listing> {
         songs::library(&self.places, self.open_now().project, self.local_folder().as_deref())
     }
