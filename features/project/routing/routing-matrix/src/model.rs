@@ -13,13 +13,64 @@ use track::TrackId;
 
 /// A row's track, or a column's: where sound comes from, where it goes.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Head {
-    pub id: StripId,
+pub struct Head<T = StripId> {
+    pub id: T,
     pub name: String,
     /// `0xRRGGBB`, or none.
     pub colour: Option<u32>,
     /// How deep in folders it is.
     pub depth: u32,
+}
+
+/// A hardware pair has its own identity even when a device is offline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum To {
+    Strip(StripId),
+    Hardware(routing::Channels),
+}
+
+impl To {
+    pub fn key(self) -> String {
+        match self {
+            Self::Strip(id) => key_of(id),
+            Self::Hardware(outputs) => format!("out-{}-{}", outputs.start + 1, outputs.start + outputs.count),
+        }
+    }
+
+    pub fn cell(self, project: &ProjectState, from: StripId) -> Cell {
+        let outputs = match self {
+            Self::Strip(to) => return cell(project, from, to),
+            Self::Hardware(outputs) => outputs,
+        };
+        let StripId::Track(track) = from else { return Cell::Nothing };
+        let mut sends = project
+            .routing
+            .sends_from(track)
+            .filter(|s| s.to == routing::Destination::Hardware { outputs });
+        match (sends.next(), sends.count()) {
+            (Some(s), 0) => sends::row_of(project, s.id).map_or(Cell::Nothing, Cell::Send),
+            (Some(_), n) => Cell::Several(n + 1),
+            _ => Cell::Open,
+        }
+    }
+
+    pub fn press(self, project: &ProjectState, from: StripId) -> Press {
+        let StripId::Track(track) = from else { return Press::Nothing };
+        match self {
+            Self::Strip(to) => press(project, from, to),
+            Self::Hardware(outputs) => match self.cell(project, from) {
+                Cell::Open => Press::Do(
+                    RoutingAction::AddSend {
+                        send: routing::Send::new(project.next_send(), track, routing::Destination::Hardware { outputs }).beside(),
+                    }
+                    .into(),
+                ),
+                Cell::Send(send) => Press::Open(send.id),
+                Cell::Several(_) => Press::List(track),
+                _ => Press::Nothing,
+            },
+        }
+    }
 }
 
 /// What stands where a row's track meets a column's.
@@ -44,7 +95,7 @@ pub enum Cell {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Matrix {
     pub rows: Vec<Head>,
-    pub columns: Vec<Head>,
+    pub columns: Vec<Head<To>>,
 }
 
 /// The matrix of `project`: a row for every track whose name holds
@@ -75,7 +126,41 @@ pub fn matrix(project: &ProjectState, filter: &str, all: bool) -> Matrix {
         .iter()
         .filter(|strip| all || strip.is_folder || strip.receive_count > 0)
         .map(head);
-    let columns: Vec<Head> = std::iter::once(master).chain(taking).collect();
+    let mut columns: Vec<_> = std::iter::once(master)
+        .chain(taking)
+        .map(|h| Head {
+            id: To::Strip(h.id),
+            name: h.name,
+            colour: h.colour,
+            depth: h.depth,
+        })
+        .collect();
+    // The project can be routed away from its device. Show every standard
+    // stereo pair and mono output, plus any other mapped channel range.
+    let mut outputs: Vec<_> = project
+        .routing
+        .sends()
+        .iter()
+        .filter_map(|s| match s.to {
+            routing::Destination::Hardware { outputs } => Some(outputs),
+            _ => None,
+        })
+        .collect();
+    for count in [2, 1] {
+        outputs.extend(
+            (0..routing::MAX_CHANNELS)
+                .step_by(count as usize)
+                .map(|start| routing::Channels { start, count }),
+        );
+    }
+    outputs.sort_unstable_by_key(|o| (std::cmp::Reverse(o.count), o.start));
+    outputs.dedup();
+    columns.extend(outputs.into_iter().map(|o| Head {
+        id: To::Hardware(o),
+        name: format!("Out {}", sends::channels(o)),
+        colour: None,
+        depth: 0,
+    }));
     Matrix { rows, columns }
 }
 
@@ -168,7 +253,7 @@ pub fn says(cell: &Cell, from: &str, to: &str) -> String {
         Cell::Send(send) => {
             let onto = send
                 .onto
-                .map(|onto| format!(", onto its channels {}", sends::channels(onto)))
+                .map(|onto| format!(", onto its channels {}{}", sends::channels(onto), send.listener_label()))
                 .unwrap_or_default();
             let muted = if send.muted { ", muted" } else { "" };
             if send.audio {

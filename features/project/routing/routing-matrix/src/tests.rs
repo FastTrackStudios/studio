@@ -39,7 +39,7 @@ fn project() -> ProjectState {
         .expect("sends")
 }
 
-fn names(heads: &[Head]) -> Vec<&str> {
+fn names<T>(heads: &[Head<T>]) -> Vec<&str> {
     heads.iter().map(|head| head.name.as_str()).collect()
 }
 
@@ -66,12 +66,12 @@ fn every_track_is_a_row_and_what_takes_sound_a_column() {
     let shown = matrix(&project, "", false);
     assert_eq!(names(&shown.rows), ["Drums", "Kick", "Snare", "Verb"]);
     assert_eq!(
-        names(&shown.columns),
+        names(&shown.columns[..3]),
         ["Master", "Drums", "Verb"],
         "the folder, and the track sent to"
     );
     assert_eq!(
-        names(&matrix(&project, "", true).columns),
+        names(&matrix(&project, "", true).columns[..5]),
         ["Master", "Drums", "Kick", "Snare", "Verb"]
     );
     assert_eq!(names(&matrix(&project, " SN", false).rows), ["Snare"]);
@@ -79,7 +79,8 @@ fn every_track_is_a_row_and_what_takes_sound_a_column() {
         shown
             .columns
             .iter()
-            .map(|column| cell(&project, shown.rows[row].id, column.id))
+            .take(3)
+            .map(|column| column.id.cell(&project, shown.rows[row].id))
             .collect::<Vec<_>>()
     };
     let snare = line(2);
@@ -193,7 +194,15 @@ fn a_level_is_dragged_along_the_faders_taper_and_nudged_a_decibel() {
 fn only_the_cells_in_view_are_worked_out() {
     let big = Matrix {
         rows: heads(150),
-        columns: heads(40),
+        columns: heads(40)
+            .into_iter()
+            .map(|h| Head {
+                id: To::Strip(h.id),
+                name: h.name,
+                colour: h.colour,
+                depth: h.depth,
+            })
+            .collect(),
     };
     let window = Window {
         at: (0.0, 0.0),
@@ -289,6 +298,15 @@ fn a_cell_pressed_sends_and_a_sends_list_sets_its_level_or_takes_it_off() {
         window.settle(now + 30.0);
     };
     let cell = |(from, to): (StripId, StripId)| format!("[data-routing-cell=\"{}:{}\"]", key_of(from), key_of(to));
+    click(&mut window, "[data-routing-cell=\"2:out-3-4\"]");
+    let routed = after(&project(), &sent.0.take()[0]);
+    assert!(routed.routing.parent_send(KICK));
+    assert!(matches!(
+        routed.routing.sends_from(KICK).next().unwrap().to,
+        routing::Destination::Hardware {
+            outputs: routing::Channels { start: 2, count: 2 }
+        }
+    ));
     click(&mut window, &cell(at(KICK, VERB)));
     assert_eq!(sent.0.take(), [done(&project(), KICK, VERB)]);
     click(&mut window, &cell(at(SNARE, VERB)));
@@ -344,5 +362,21 @@ fn a_send_is_dragged_to_a_level_and_the_keys_do_the_same() {
             .into(),
             done(&project(), KICK, VERB)
         ]
+    );
+}
+#[test]
+fn mono_hardware_sends_reopen_on_their_own_channel() {
+    let p = project();
+    let target = To::Hardware(routing::Channels { start: 3, count: 1 });
+    let Press::Do(add) = target.press(&p, KICK.into()) else { panic!() };
+    let wired = after(&p, &add);
+    assert_eq!(
+        target.press(&wired, KICK.into()),
+        Press::Open(wired.routing.sends_from(KICK).next().unwrap().id)
+    );
+    assert_eq!(matrix(&wired, "", false).columns.iter().filter(|c| c.id == target).count(), 1);
+    assert_eq!(
+        To::Hardware(routing::Channels { start: 2, count: 2 }).cell(&wired, KICK.into()),
+        Cell::Open
     );
 }

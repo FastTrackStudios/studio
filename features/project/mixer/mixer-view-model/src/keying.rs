@@ -103,6 +103,15 @@ fn keyed(project: &ProjectState, track: TrackId) -> Vec<Keyed<'_>> {
         .collect()
 }
 
+/// Match by send, not just by source: two keys can use separate pairs.
+pub(crate) fn listeners(project: &ProjectState, track: TrackId, id: SendId) -> Vec<String> {
+    keyed(project, track)
+        .into_iter()
+        .filter(|k| listens(k.block) && k.hears.iter().any(|a| a.id == id))
+        .map(|k| crate::inserts::block_name(k.block))
+        .collect()
+}
+
 fn set_key(track: TrackId, of: &Keyed<'_>, key: Option<String>) -> ProjectAction {
     crate::inserts::effects(
         Owner::Track(track),

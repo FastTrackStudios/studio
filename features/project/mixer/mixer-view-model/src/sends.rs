@@ -45,6 +45,17 @@ pub struct SendRow {
     pub audio: bool,
     /// The channels its sound lands on, when not the track's first pair.
     pub onto: Option<Channels>,
+    pub listeners: Vec<String>,
+}
+
+impl SendRow {
+    pub fn listener_label(&self) -> String {
+        if self.listeners.is_empty() {
+            String::new()
+        } else {
+            format!(" → {}", self.listeners.join(", "))
+        }
+    }
 }
 
 /// `Outputs 3/4`, or `Output 3` for one.
@@ -70,6 +81,12 @@ fn row(project: &ProjectState, send: &Send, other: Option<TrackId>) -> SendRow {
         muted: send.muted,
         tap: send.tap,
         audio: send.audio.is_some(),
+        listeners: match send.to {
+            Destination::Track { track, .. } if send.audio.is_some() && landing.start >= ASIDE.start => {
+                crate::keying::listeners(project, track, send.id)
+            }
+            _ => Vec::new(),
+        },
         onto: (send.audio.is_some() && matches!(send.to, Destination::Track { .. }) && landing.start >= ASIDE.start).then_some(landing),
     }
 }
@@ -320,6 +337,9 @@ pub fn send_rows(project: &ProjectState, row: &SendRow) -> Vec<Row> {
         edit: toggle_mute(row),
     }];
     if row.audio {
+        if let Some(onto) = row.onto {
+            rows.insert(0, Row::Heading(format!("Channels {}{}", channels(onto), row.listener_label())));
+        }
         let holder = parameters::Holder::Send(row.id.0);
         for (label, name) in [
             ("Envelope · Level", parameters::strip::VOLUME),
@@ -361,7 +381,7 @@ fn line(row: &SendRow) -> String {
     let level = if row.audio { db_label(row.gain) } else { "MIDI".to_owned() };
     let mut line = format!("{}  {level}", row.name);
     if let Some(onto) = row.onto {
-        line.push_str(&format!("  on {}", channels(onto)));
+        line.push_str(&format!("  on {}{}", channels(onto), row.listener_label()));
     }
     if row.muted {
         line.push_str("  muted");

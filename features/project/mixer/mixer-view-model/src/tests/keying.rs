@@ -278,6 +278,8 @@ fn two_effects_on_a_track_are_keyed_apart() {
     assert_eq!(list(&both, comp).expect("a list").0, "Key from: Kick");
     assert_eq!(list(&both, gate).expect("a list").0, "Key from: Snare");
     assert_eq!(heard(&both, gate).1.as_deref(), Some("sidechain:5-6"));
+    assert_eq!(sends::out_of(&both, KICK)[0].listeners, ["Compressor"]);
+    assert_eq!(sends::out_of(&both, SNARE)[0].listeners, ["Gate"]);
     let one = picked(&both, gate, "Nothing");
     assert_eq!(heard(&one, comp), heard(&song, comp), "the other's as it was");
 }
@@ -433,4 +435,14 @@ fn recalling_a_key_replaces_the_new_source_instead_of_mixing_them() {
         .unwrap();
     assert_eq!(heard(&back, comp), heard(&kick, comp));
     assert!(listening(&back, comp));
+}
+
+#[test]
+fn a_sidechain_without_a_listener_keeps_the_channel_label() {
+    let (_, song) = song();
+    let wired = done(&song, sends::add_aside(&song, KICK, BASS));
+    let row = sends::out_of(&wired, KICK).remove(0);
+    assert_eq!(row.onto, Some(pair(2)));
+    assert!(row.listeners.is_empty());
+    assert!(matches!(&sends::send_rows(&wired,&row)[0],Row::Heading(name) if name=="Channels 3/4"));
 }
