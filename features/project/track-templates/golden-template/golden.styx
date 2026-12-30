@@ -88,7 +88,7 @@ groups (
                     @group{
                         name Kick
                         patterns (kick kik bd bassdrum bass_drum)
-                        color "#b91c1c"
+                        color "#ef4444"
                         icon kick
                         uses (multi_mic)
                         descriptors (
@@ -110,7 +110,7 @@ groups (
                     @group{
                         name Snare
                         patterns (snare snr sn snareloop snare_loop "snare loop")
-                        color "#ea580c"
+                        color "#ef4444"
                         icon snare
                         uses (multi_mic)
                         descriptors (
@@ -158,7 +158,7 @@ groups (
                     @group{
                         name Cymbals
                         patterns (cymbal cymbals oh ohd ohl ohr ohs ovh overhead overheads hat hh hihat hi-hat ride crash china splash bell)
-                        color "#fbbf24"
+                        color "#ef4444"
                         icon cymbal
                         uses (multi_mic)
                         descriptors (
@@ -178,7 +178,7 @@ groups (
                             @group{
                                 name OH
                                 patterns (oh ohd ohl ohr ohs ovh overhead overheads)
-                                color "#fbbf24"
+                                color "#ef4444"
                                 icon cymbal
                                 uses (multi_mic)
                                 descriptors (
@@ -218,7 +218,7 @@ groups (
                 name "Electronic Kit"
                 blocked-prefixes (D)
                 patterns (electronic e-kit ekit 808 909 707 "drum machine" machine "midi drum" "vst drum")
-                color "#dc2626"
+                color "#ef4444"
                 icon drum_machine
                 uses (variant)
                 descriptors (
@@ -239,7 +239,7 @@ groups (
                         name Kick
                         patterns (808)
                         requires-parent-match true
-                        color "#b91c1c"
+                        color "#ef4444"
                         icon kick
                         uses (multi_mic)
                         fields (
@@ -253,7 +253,7 @@ groups (
                         name Snare
                         patterns (snare snr sn)
                         requires-parent-match true
-                        color "#ea580c"
+                        color "#ef4444"
                         icon snare
                         uses (multi_mic variant)
                         descriptors (
@@ -295,7 +295,7 @@ groups (
             @group{
                 name Tambourine
                 patterns (tambourine tamb tambo)
-                color "#ea580c"
+                color "#f97316"
                 icon percussion
             }
             @group{
@@ -333,19 +333,19 @@ groups (
             @group{
                 name Conga
                 patterns (conga congas)
-                color "#c2410c"
+                color "#f97316"
                 icon percussion
             }
             @group{
                 name Bongo
                 patterns (bongo)
-                color "#ea580c"
+                color "#f97316"
                 icon percussion
             }
             @group{
                 name Cowbell
                 patterns (cowbell)
-                color "#fbbf24"
+                color "#f97316"
                 icon percussion
             }
             @group{
@@ -357,13 +357,13 @@ groups (
             @group{
                 name Clap
                 patterns (clap claps handclap handclaps)
-                color "#fb923c"
+                color "#f97316"
                 icon percussion
             }
             @group{
                 name Triangle
                 patterns (triangle)
-                color "#fde047"
+                color "#f97316"
                 icon percussion
             }
             @group{
@@ -476,7 +476,7 @@ groups (
                 name Synth
                 patterns (synth_bass synthbass "bass synth" bass_synth sub_bass "sub bass")
                 exclude (808)
-                color "#eab308"
+                color "#facc15"
                 icon synth_bass
                 uses (layers)
                 fields (
@@ -488,7 +488,7 @@ groups (
             @group{
                 name "Upright Bass"
                 patterns (upright double_bass acoustic_bass)
-                color "#b45309"
+                color "#facc15"
                 icon upright_bass
             }
         )
@@ -498,7 +498,7 @@ groups (
         prefix GTR
         patterns (guitar guitars gtr gtrs gui)
         exclude (bass_guitar bassguitar bg tb talkback vca hp headphone)
-        color "#0369a1"
+        color "#3b82f6"
         icon guitar
         bus "GUITAR BUS"
         groups (
@@ -508,7 +508,7 @@ groups (
                 patterns (electric elec guitar gtr eg "lead guitar" lead_guitar leadguitar strat stratocaster tele telecaster "les paul" lespaul sg gretsch jazzmaster jaguar firebird explorer "flying v")
                 exclude ("gtr a" gtr-a gtr_a "guitar a" tb vca hp headphone talkback bass piano pno keys keyboard)
                 nest-secondary-mics true
-                color "#0369a1"
+                color "#3b82f6"
                 icon electric_guitar
                 bus "ELECTRIC BUS"
                 band "Electric Gtr"
@@ -594,13 +594,13 @@ groups (
                 name Steel
                 patterns (steel "pedal steel" "lap steel" "steel guitar" pedal_steel lap_steel)
                 exclude ("steel string" steel-string steelstring)
-                color "#38bdf8"
+                color "#3b82f6"
                 icon pedal_steel
             }
             @group{
                 name Banjo
                 patterns (banjo bjo)
-                color "#d97706"
+                color "#3b82f6"
                 icon banjo
             }
         )
@@ -624,7 +624,7 @@ groups (
             @group{
                 name Electric
                 patterns (electric_piano "electric piano" elec_piano elecpiano "elec piano" ep e_piano "e piano")
-                color "#16a34a"
+                color "#22c55e"
                 icon electric_piano
                 groups (
                     @group{
@@ -668,7 +668,7 @@ groups (
             @group{
                 name Organ
                 patterns (organ hammond b3 leslie church_organ pipe_organ)
-                color "#15803d"
+                color "#22c55e"
                 icon organ
                 uses (arrangement)
                 fields (
@@ -681,13 +681,13 @@ groups (
             @group{
                 name Harpsichord
                 patterns (harpsichord harpsi)
-                color "#86efac"
+                color "#22c55e"
                 icon harpsichord
             }
             @group{
                 name Clavichord
                 patterns (clavichord clavi)
-                color "#4ade80"
+                color "#22c55e"
                 icon clavichord
             }
             @group{
@@ -709,7 +709,7 @@ groups (
         prefix SY
         patterns (synth synths synthesizer bells sampler)
         exclude (tb talkback vca hp headphone)
-        color "#8b5cf6"
+        color "#a855f7"
         icon synth
         bus "KEYS BUS"
         band Synths
@@ -717,14 +717,14 @@ groups (
             @group{
                 name Prophet
                 patterns (prophet)
-                color "#8b5cf6"
+                color "#a855f7"
                 icon synth
             }
             @group{
                 name Lead
                 patterns ("synth lead" "lead synth" "lead line")
                 requires-parent-match true
-                color "#8b5cf6"
+                color "#a855f7"
                 icon synth_lead
                 uses (layers channel)
                 fields (
@@ -740,7 +740,7 @@ groups (
             @group{
                 name Pad
                 patterns (pad pads ambient)
-                color "#a78bfa"
+                color "#a855f7"
                 icon synth_pad
                 uses (layers channel)
                 fields (
@@ -756,7 +756,7 @@ groups (
             @group{
                 name Arp
                 patterns (arp arpeggio)
-                color "#7c3aed"
+                color "#a855f7"
                 icon synth_arp
                 uses (layers channel)
                 fields (
@@ -772,7 +772,7 @@ groups (
             @group{
                 name Chord
                 patterns (chord stab)
-                color "#c4b5fd"
+                color "#a855f7"
                 icon synth
                 uses (layers channel)
                 fields (
@@ -788,7 +788,7 @@ groups (
             @group{
                 name Keys
                 patterns (polysynth poly)
-                color "#6d28d9"
+                color "#a855f7"
                 icon synth_keys
                 uses (layers channel)
                 fields (
@@ -804,7 +804,7 @@ groups (
             @group{
                 name FX
                 patterns ("synth fx" "synth effect" "synth sweep" "synth riser")
-                color "#5b21b6"
+                color "#a855f7"
                 icon synth_fx
                 uses (layers channel)
                 fields (
@@ -1102,7 +1102,7 @@ groups (
             @group{
                 name Percussion
                 patterns (timpani timps timp snare snare_drum bass_drum gran_cassa cymbals crash suspended_cymbal triangle tambourine gong tam-tam tamtam glockenspiel glock xylophone xylo marimba vibraphone vibes tubular_bells chimes crotales wood_block woodblock temple_blocks castanets ratchet slapstick whip)
-                color "#ea580c"
+                color "#f97316"
                 icon percussion
             }
         )
@@ -1209,9 +1209,9 @@ buses (
     {name "DRUM BUS", parent "INST BUS", sources (Drums), color "#ef4444"}
     {name "PERC BUS", parent "INST BUS", sources (Percussion), aliases ("PERCUSSION BUS"), color "#f97316"}
     {name "BASS BUS", parent "INST BUS", sources (Bass), color "#facc15"}
-    {name "GUITAR BUS", parent "INST BUS", sources (Guitars), aliases ("GTR BUS" "GTRS BUS" "GUITARS BUS"), color "#0369a1"}
+    {name "GUITAR BUS", parent "INST BUS", sources (Guitars), aliases ("GTR BUS" "GTRS BUS" "GUITARS BUS"), color "#3b82f6"}
     {name "ACOUSTIC BUS", parent "GUITAR BUS", sources ("Guitars/Acoustic"), aliases ("Guitar A BUS" "GTR A BUS" "AC GTR BUS" "ACOUSTIC GTR BUS"), color "#22d3ee"}
-    {name "ELECTRIC BUS", parent "GUITAR BUS", sources ("Guitars/Electric"), aliases ("Guitar E BUS" "GTR E BUS" "EL GTR BUS" "ELECTRIC GTR BUS"), color "#0369a1"}
+    {name "ELECTRIC BUS", parent "GUITAR BUS", sources ("Guitars/Electric"), aliases ("Guitar E BUS" "GTR E BUS" "EL GTR BUS" "ELECTRIC GTR BUS"), color "#3b82f6"}
     {name "KEYS BUS", parent "INST BUS", sources (Keys Synths), aliases ("KEY BUS" "SYNTH BUS"), color "#22c55e"}
     {name "ORCH BUS", parent "INST BUS", sources (Orchestra Horns Fiddle Harmonica), color "#57534e"}
     {name "FX BUS", parent "INST BUS", sources (SFX Tracks), aliases ("SFX BUS" "TRACKS BUS" "TRK BUS"), color "#14b8a6"}

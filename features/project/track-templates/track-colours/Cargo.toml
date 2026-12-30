@@ -15,3 +15,6 @@ mixer.workspace = true
 track-template.workspace = true
 project.workspace = true
 golden-template.workspace = true
+
+[dev-dependencies]
+color-palette.workspace = true

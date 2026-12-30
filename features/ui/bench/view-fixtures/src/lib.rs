@@ -319,7 +319,10 @@ pub fn song() -> Fixture {
     .iter()
     .try_fold(Timeline::default(), |timeline, action| timeline.apply(action))
     .expect("the song's selection is plain values the timeline takes");
-    built("song", &actions, timeline)
+    let mut fixture = built("song", &actions, timeline);
+    let colours = golden_template::prepare::family_colours(&fixture.project, &golden_template::golden());
+    fixture.project = fixture.project.apply_all(&colours).expect("the template colours existing tracks");
+    fixture
 }
 
 /// The song with automation in lanes: the bass's volume (a dip in the

@@ -20,11 +20,19 @@ fn the_song_has_what_its_doc_says() {
     let song = song();
     let project = &song.project;
     assert_eq!(project.tracks.len(), 12);
+    for id in [song::DRUMS, song::KICK, song::SNARE, song::OVERHEADS] {
+        assert_eq!(project.mixer.look(id).color, Some(0xef4444));
+    }
+    assert_eq!(project.mixer.look(song::BASS).color, Some(0xfacc15));
     assert_eq!(
         project.tracks.get(song::KICK).and_then(|track| track.parent),
         Some(song::DRUMS),
         "the kick is in the drums folder"
     );
+    for id in [song::GUITARS, song::GUITAR_L, song::GUITAR_R] {
+        assert_eq!(project.mixer.look(id).color, Some(0x3b82f6));
+    }
+    assert_eq!(project.mixer.look(song::KEYS).color, Some(0x22c55e));
     assert_eq!(project.marks.regions().len(), song::SECTIONS.len());
     assert_eq!(project.marks.markers().len(), 2);
     assert_eq!(project.tempo.tempo_at(time::Seconds(76.0)), 100.0, "a tempo change into the outro");

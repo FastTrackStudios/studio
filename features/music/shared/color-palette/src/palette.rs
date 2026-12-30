@@ -16,7 +16,7 @@
 use crate::Color;
 
 /// Red shades - warm, energetic colors
-/// Commonly used for: Drums, errors, warnings
+/// Commonly used for: Drums including snares, hats and cymbals, errors, warnings
 pub mod red {
     use super::Color;
     pub const S50: Color = Color::hex(0xFEF2F2);
@@ -33,7 +33,7 @@ pub mod red {
 }
 
 /// Orange shades - energetic, warm colors
-/// Commonly used for: Percussion, snare drums
+/// Commonly used for: Percussion
 pub mod orange {
     use super::Color;
     pub const S50: Color = Color::hex(0xFFF7ED);
@@ -50,7 +50,7 @@ pub mod orange {
 }
 
 /// Amber shades - warm gold/honey colors
-/// Commonly used for: Bass, horns, acoustic guitars
+/// Commonly used for: Horns
 pub mod amber {
     use super::Color;
     pub const S50: Color = Color::hex(0xFFFBEB);
@@ -67,7 +67,7 @@ pub mod amber {
 }
 
 /// Yellow shades - bright, attention-grabbing colors
-/// Commonly used for: Hi-hats, cymbals, warnings
+/// Commonly used for: Bass including synth bass, warnings
 pub mod yellow {
     use super::Color;
     pub const S50: Color = Color::hex(0xFEFCE8);
@@ -118,7 +118,7 @@ pub mod green {
 }
 
 /// Emerald shades - rich blue-green
-/// Commonly used for: Acoustic guitars, woodwinds
+/// Commonly used for: Woodwinds
 pub mod emerald {
     use super::Color;
     pub const S50: Color = Color::hex(0xECFDF5);
@@ -152,7 +152,7 @@ pub mod teal {
 }
 
 /// Cyan shades - bright aqua colors
-/// Commonly used for: Interlude sections
+/// Commonly used for: Acoustic guitars, interlude sections
 pub mod cyan {
     use super::Color;
     pub const S50: Color = Color::hex(0xECFEFF);
@@ -169,7 +169,7 @@ pub mod cyan {
 }
 
 /// Sky shades - light, airy blue
-/// Commonly used for: Electric guitars
+/// Commonly used for: Sky accents
 pub mod sky {
     use super::Color;
     pub const S50: Color = Color::hex(0xF0F9FF);
@@ -186,7 +186,7 @@ pub mod sky {
 }
 
 /// Blue shades - classic, professional blue
-/// Commonly used for: Intro sections, default highlight color
+/// Commonly used for: Electric guitars, intro sections, default highlight color
 pub mod blue {
     use super::Color;
     pub const S50: Color = Color::hex(0xEFF6FF);
@@ -203,7 +203,7 @@ pub mod blue {
 }
 
 /// Indigo shades - deep blue-violet
-/// Commonly used for: Outro sections, synth bass
+/// Commonly used for: Outro sections
 pub mod indigo {
     use super::Color;
     pub const S50: Color = Color::hex(0xEEF2FF);
@@ -220,7 +220,7 @@ pub mod indigo {
 }
 
 /// Violet shades - rich purple-blue
-/// Commonly used for: Synths, bridge sections
+/// Commonly used for: Bridge sections
 pub mod violet {
     use super::Color;
     pub const S50: Color = Color::hex(0xF5F3FF);
@@ -237,7 +237,7 @@ pub mod violet {
 }
 
 /// Purple shades - classic purple
-/// Commonly used for: Orchestra, bridge sections
+/// Commonly used for: Synths, bridge sections
 pub mod purple {
     use super::Color;
     pub const S50: Color = Color::hex(0xFAF5FF);
