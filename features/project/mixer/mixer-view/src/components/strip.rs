@@ -171,6 +171,7 @@ pub(crate) fn strip_values(look: &Look, track: &Track, (width, height): (f32, f3
         .num("row.icon_kind", mixer_view_model::icon_kind(track).number())
         .flag("ui.mixing", false)
         .flag("ui.fingers", false)
+        .flag("ui.compact", false)
         .flag("ui.recording", true)
         .flag("track.mute", track.muted)
         .flag("track.vca_control", track.vca_control)
@@ -533,6 +534,33 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn compact_finger_controls_fit_at_92_pixels() {
+        let look = ::theme::Look::fts();
+        for (height, folder) in [(92., false), (92., true), (120., false), (210., true)] {
+            let mut track = Track::new(track::TrackId(1), 0, "Kick");
+            track.is_folder = folder;
+            let width = super::super::fingers::compact_width(height);
+            let values = strip_values(&look, &track, (width, height), Levels::default(), None)
+                .flag("ui.fingers", true)
+                .flag("ui.mixing", true)
+                .flag("ui.compact", true);
+            let places = look.pages.places(STRIP, (width.into(), height.into()), &values);
+            assert_eq!(places.target("folder").is_some(), folder);
+            for name in ["mute", "solo", "fader"].into_iter().chain(folder.then_some("folder")) {
+                let rect = places.target(name).expect(name);
+                assert!(
+                    rect.height() >= 44. && rect.width() >= 44. && rect.y0 >= 0. && rect.y1 <= f64::from(height),
+                    "{name} {rect:?}"
+                );
+                for (other, area) in &places.targets {
+                    assert!(other == name || rect.intersect(*area).is_zero_area(), "{name} and {other}");
+                }
+            }
+            assert!(places.target("fx").is_none() && places.target("pan").is_none());
         }
     }
 

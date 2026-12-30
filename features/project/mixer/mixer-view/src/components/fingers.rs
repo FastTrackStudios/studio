@@ -6,6 +6,11 @@ use mixer::StripId;
 use mixer_view_model::{Strip, fader, gesture};
 use track::TrackId;
 
+/// A compact strip keeps its full touch width at every height.
+pub fn compact_width(_height: f32) -> f32 {
+    88.
+}
+
 /// In a short window the switches and fader need a column each.
 pub fn width(height: f32) -> f32 {
     if height < 414. { 134. } else { 67. }
@@ -241,7 +246,9 @@ impl Controls {
             "fader" | "pan" => {
                 let pan = area == "pan";
                 let from = if pan { track.pan } else { fader::position(track.volume) };
-                let way = (rect.height() - 24.).max(1.);
+                // A short readout is dragged beyond its edges. Give it enough
+                // travel to make small changes with a finger.
+                let way = (rect.height() - 24.).max(128.);
                 let disabled = !pan && track.volume_locked;
                 rsx! {
                     div {
