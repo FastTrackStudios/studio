@@ -1323,7 +1323,7 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
     if by == 0.0 || areas.is_empty() {
         return Vec::new();
     }
-    let actions = match razored(project, timeline, by, copy) {
+    let actions = match razored(project, timeline, areas, by, copy, true) {
         Ok(actions) => actions,
         Err(why) => {
             tracing::info!(%why, "a razor area's drag came to nothing");
@@ -1354,11 +1354,68 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
     edits
 }
 
+/// A hand-drawn area names its own lanes. Follow items governs implicit
+/// rides only, even when this edit also takes the clips on those tracks.
+pub fn lane_slice(
+    project: &ProjectState,
+    timeline: &Timeline,
+    range: Range,
+    ids: &[automation::EnvelopeId],
+    copy: bool,
+    clips: bool,
+) -> Option<Edit> {
+    let by = timeline.presence.edit_cursor - range.start;
+    if by.abs() < 1e-10 || range.end <= range.start {
+        return None;
+    }
+    let selected = automation::Automation::from_envelopes(ids.iter().filter_map(|id| project.automation.get(*id).cloned()));
+    let owner = |address: &_| match project.mode_owner(address) {
+        Some(automation::ModeOwner::Track(id)) => Some(id.0),
+        _ => None,
+    };
+    let mut tracks: Vec<_> = selected.envelopes().iter().filter_map(|env| owner(&env.target)).collect();
+    tracks.sort_unstable();
+    tracks.dedup();
+    let moves: Vec<_> = tracks
+        .iter()
+        .map(|&track| automation::follow::ItemMove {
+            from_track: track,
+            to_track: track,
+            copy,
+            by,
+            span: automation::Span {
+                from: range.start,
+                to: range.end,
+            },
+        })
+        .collect();
+    let mut actions = if clips {
+        let areas: Vec<_> = tracks.into_iter().map(|id| RazorArea { track: TrackId(id), range }).collect();
+        razored(project, timeline, &areas, by, copy, false).ok()?
+    } else {
+        Vec::new()
+    };
+    actions.extend(
+        automation::follow::follow_all(&selected, &moves, &project.tempo, owner)
+            .actions
+            .into_iter()
+            .map(ProjectAction::from),
+    );
+    (!actions.is_empty()).then_some(Edit::Together(actions))
+}
+
 /// What takes the parts of items inside the razor areas `by` seconds on, or
 /// puts copies of them there, with what hangs on them.
-fn razored(project: &ProjectState, timeline: &Timeline, by: f64, copy: bool) -> Result<Vec<ProjectAction>, ArrangeError> {
+fn razored(
+    project: &ProjectState,
+    timeline: &Timeline,
+    areas: &[RazorArea],
+    by: f64,
+    copy: bool,
+    follow: bool,
+) -> Result<Vec<ProjectAction>, ArrangeError> {
     let lanes = TakeLanes::of(project, timeline);
-    let stretches = razor_stretches(&over_kits(project, &timeline.presence.razor));
+    let stretches = razor_stretches(&over_kits(project, areas));
     let mut edited = Edited::new(project);
     if copy {
         for (range, tracks) in &stretches {
@@ -1395,7 +1452,7 @@ fn razored(project: &ProjectState, timeline: &Timeline, by: f64, copy: bool) -> 
     edited.carried.extend(comps_along(project, &edited.landed));
     // The razor selects time, including the space between clips. Plan
     // from the uncut lanes once, even where two clips overlap.
-    if !project.automation.leave_points && !project.automation.envelopes().is_empty() {
+    if follow && !project.automation.leave_points && !project.automation.envelopes().is_empty() {
         let moves: Vec<_> = stretches
             .iter()
             .flat_map(|(range, tracks)| {

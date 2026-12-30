@@ -33,6 +33,7 @@ pub fn show(
     mut open: Signal<Option<Menu>>,
     curve: Signal<CurveMenu>,
     (song, timeline): (&ProjectState, &timeline::Timeline),
+    crossed: impl Fn(f64, f64) -> Vec<(automation::EnvelopeId, f32, f32)>,
     (origin, size, whole): ((f32, f32), (f32, f32), bool),
     run: impl Fn(Option<Edit>) + Copy + 'static,
 ) -> Element {
@@ -53,6 +54,7 @@ pub fn show(
     let height = if matches!(target, Target::Curve(..)) { 550. } else { 380. };
     let width = match target {
         Target::Automation(_) => 410.,
+        Target::Slice { .. } => 238.,
         _ if manager => 324.,
         _ if clips.is_some() || menu.finger => 264.,
         // Room for "Automate (track to Touch)" on one line.
@@ -76,16 +78,56 @@ pub fn show(
     };
     let button = if menu.finger { FINGER_BUTTON } else { BUTTON };
     let swatch = if menu.finger { 35 } else { 21 };
+    let mut highlights = Vec::new();
     let contents = match target {
         Target::Clip(..) | Target::Lane(..) => {
             let Some(clips) = clips else { return rsx! {} };
             crate::clip_menu::show(clips, open, run)
+        }
+        Target::Slice {
+            range,
+            top,
+            bottom,
+            destination,
+        } => {
+            let rows = crossed(top, bottom);
+            let count = rows.len();
+            let cursor = destination.unwrap_or(presence.edit_cursor);
+            let to = if destination.is_some() { "here" } else { "edit cursor" };
+            let x = origin.0 + (range.start * timeline.view.zoom) as f32;
+            let width = ((range.end - range.start) * timeline.view.zoom) as f32;
+            let mut ids = Vec::new();
+            for (id, y, h) in rows {
+                ids.push(id);
+                highlights.push(format!("position:absolute;pointer-events:none;left:{x}px;top:{}px;width:{width}px;height:{h}px;background:rgba(70,140,255,0.17);border:1px solid #649dff;",origin.1+y));
+            }
+            let mut timeline = timeline.clone();
+            timeline.presence.edit_cursor = cursor;
+            let input = std::rc::Rc::new((song.clone(), timeline, ids));
+            rsx! {
+                div {style:"padding:6px 10px;color:#a4caff;", "{count} lanes · to {to}"}
+                if (cursor-range.start).abs()<1e-10 {
+                    div {style:"padding:6px 10px;", "Place the cursor at a different destination first"}
+                }else{
+                    for (label, copy, clips) in [("Copy automation",true,false),("Move automation",false,false),("Copy with clips",true,true),("Move with clips",false,true)] {
+                        {
+                            let input=input.clone();
+                            rsx!{button {class:"fts-track-menu-item",style:button,"data-slice":label,onclick:move |_|{
+                                if let Some(edit)=timeline_view_model::drag::lane_slice(&input.0,&input.1,range,&input.2,copy,clips){finish(edit)}
+                            },"{label}"}}
+                        }
+                    }
+                }
+            }
         }
         Target::Curve(envelope, seconds) => {
             let (buttons, sections) = curve.read().buttons(song, presence, envelope, seconds);
             let pool = timeline_view_model::automation_items::at(song, envelope, seconds).map(|i| i.pool.0);
             let empty = buttons.is_empty();
             rsx! {
+                if let Some(range)=presence.time_selection && (seconds-range.start).abs()>1e-10 && crossed(0.,f64::MAX).len()>1{
+                    button{class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Slice{range,top:0.,bottom:f64::MAX,destination:Some(seconds)},..menu})), "Time selection on all shown lanes…"}
+                }
                 if empty {div {style:"padding:6px;", "Ctrl+Alt-drag to select points between two times"}}
 
                 div {style:"display:grid;grid-template-columns:1fr 1fr;",
@@ -463,6 +505,7 @@ pub fn show(
             // A finger's tap sends no press, only the click.
             onclick:move |_|open.set(None),
             onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
+            for highlight in highlights {div {style:highlight}}
             components::OnTop {on_close:move |()|open.set(None)}
             div {class:if menu.finger {"fts-menu-by-finger"},style:"position:absolute;left:{left}px;{edge}:{away}px;width:{width}px;max-height:{height}px;overflow-y:auto;display:flex;flex-direction:column;padding:5px;background:#1d1e22;color:#e5e7eb;border:1px solid #34363c;border-radius:9px;box-shadow:0 10px 28px rgba(0,0,0,0.45);font-size:13px;",
                 onmousedown:move |e|e.stop_propagation(),

@@ -2154,6 +2154,30 @@ impl Tool for Envelope {
             }
             Input::Release { at, .. } => {
                 let Some(mut held) = self.holding.take() else { return Out::Nothing };
+                if matches!(held.holds, Holding::Slice) {
+                    let top = held.at.y.min(at.y);
+                    let bottom = held.at.y.max(at.y);
+                    let end = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(held.from.0).max(0.);
+                    let range = timeline::Range {
+                        start: held.from.0.min(end),
+                        end: held.from.0.max(end),
+                    };
+                    let mut lanes = geometry
+                        .of_kind("envelope-lane")
+                        .filter(|lane| lane.rect.y < bottom && lane.rect.y + lane.rect.h > top);
+                    if range.end > range.start && lanes.nth(1).is_some() {
+                        return Out::Commit(vec![Act::Menu {
+                            target: Target::Slice {
+                                range,
+                                top,
+                                bottom,
+                                destination: None,
+                            },
+                            at: *at,
+                            rename: false,
+                        }]);
+                    }
+                }
                 // The curve in the time selection clicked, not dragged: the
                 // point under the click, or a new one there.
                 if matches!(held.holds, Holding::Stretch(_)) && !held.scale && (at.y - held.at.y).abs() < 1. {

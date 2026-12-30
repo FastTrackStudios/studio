@@ -369,3 +369,45 @@ fn a_pencil_drawn_in_the_arrangement_keeps_the_middle_of_a_ride() {
         headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
     }
 }
+
+#[test]
+fn crossing_lanes_moves_or_copies_only_the_chosen_material() {
+    use view_test::{Modifiers, Mounted};
+    for (label, copy, clips) in [
+        ("Copy automation", true, false),
+        ("Copy with clips", true, true),
+        ("Move automation", false, false),
+        ("Move with clips", false, true),
+    ] {
+        let mut fixture = view_fixtures::automation();
+        fixture.timeline.presence.edit_cursor = 10.;
+        fixture.project.automation.leave_points = copy;
+        let mut view = Mounted::sized(view_shell::View::Arrangement, fixture, (1080, 1100));
+        let (x, y, _, h) = view.anchor("envelope:1").unwrap();
+        let (_, bottom, _, height) = view.anchor("envelope:2").unwrap();
+        let pps = view.timeline().view.zoom as f32;
+        let before = view.project().items.all().len();
+        view.hold(Modifiers::CONTROL | Modifiers::ALT)
+            .drag((x + pps, y + h * 0.8), (x + 5. * pps, bottom + height * 0.6));
+        view.settle();
+
+        if let Some(path) = std::env::var_os("SLICE_PICTURE") {
+            let (width, height, rgba) = view.pixels();
+            headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+        }
+        let (left, top, w, h) = view
+            .find("data-slice", label)
+            .unwrap_or_else(|| panic!("crossed lanes menu {x} {y} {bottom} {pps}"));
+        view.hold(Modifiers::empty()).click((left + w / 2., top + h / 2.));
+        view.settle();
+        let song = view.project();
+        assert!((song.automation.get(EnvelopeId(1)).unwrap().value_at(12.).unwrap() - 0.35).abs() < 0.01);
+        assert!((song.automation.get(EnvelopeId(2)).unwrap().value_at(13.).unwrap() - 0.8).abs() < 0.01);
+        assert_eq!(song.automation.get(EnvelopeId(1)).unwrap().value_at(3.).unwrap() < 0.5, copy);
+        assert_eq!(song.items.all().len() > before, clips);
+        assert_eq!(
+            song.items.on(view_fixtures::song::BASS).any(|i| i.position <= 3. && i.end() > 3.),
+            copy || !clips
+        );
+    }
+}

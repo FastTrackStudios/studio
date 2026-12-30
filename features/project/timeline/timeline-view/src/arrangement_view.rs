@@ -3052,6 +3052,19 @@ pub fn ArrangementView(
         agent.serve(feed, arm);
     }
     let quantize_scene = scene.clone();
+    let crossed = |top: f64, bottom: f64| {
+        plan.iter()
+            .filter_map(|(kind, y, h)| {
+                let ArrangeRowKind::EnvelopeLane { track, lane } = kind else {
+                    return None;
+                };
+                if f64::from(*y) >= bottom || f64::from(*y + *h) <= top {
+                    return None;
+                }
+                Some((env_lanes_snapshot.get(&tracks[*track].guid)?.get(*lane)?.id, *y, *h))
+            })
+            .collect::<Vec<_>>()
+    };
     rsx! {
         div {
             style: "height:100%; width:100%; outline:none; overflow:hidden; display:flex; flex-direction:column;",
@@ -3399,7 +3412,7 @@ pub fn ArrangementView(
                 }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
-                {crate::arrangement_menu::show(menu, curve_menu, (&project, &timeline), {
+                {crate::arrangement_menu::show(menu, curve_menu, (&project, &timeline), crossed, {
                     use timeline_view_model::tools::Target;
                     let (across, down) = scrolled.get();
                     let left = match menu().map(|menu| menu.target) {
@@ -3407,7 +3420,7 @@ pub fn ArrangementView(
                         _ => row_w - across as f32,
                     };
                     let top = match menu().map(|menu| menu.target) {
-                        Some(Target::Track(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..) | Target::Clip(..) | Target::Lane(..)) => -down as f32,
+                        Some(Target::Track(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..) | Target::Slice{..} | Target::Clip(..) | Target::Lane(..)) => -down as f32,
                         _ => 0.0,
                     } + header_tall;
                     (
