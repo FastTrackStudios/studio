@@ -295,7 +295,7 @@ impl Screen {
 
 impl UnderWay {
     pub(super) fn measures(&self) -> bool {
-        matches!(self.asked, AskedFor::Staging(_))
+        matches!(self.asked, AskedFor::Staging(..))
     }
 }
 

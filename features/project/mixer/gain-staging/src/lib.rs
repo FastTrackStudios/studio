@@ -56,6 +56,8 @@ pub enum Where {
     Trim,
     /// The fader: measured and moved after them.
     Fader,
+    /// Match one post-fader maximum (three seconds), then lock its fader.
+    LockShortTerm,
 }
 
 impl Where {
@@ -64,7 +66,7 @@ impl Where {
     pub fn range(self) -> (f64, f64) {
         match self {
             Where::Trim => (mixer::MIN_TRIM, mixer::MAX_TRIM),
-            Where::Fader => (-150.0, 12.0),
+            Where::Fader | Where::LockShortTerm => (-150.0, 12.0),
         }
     }
 }
@@ -75,6 +77,8 @@ impl Where {
 pub struct Heard {
     pub track: TrackId,
     pub integrated_lufs: f64,
+    #[serde(default)]
+    pub short_term_max_lufs: f64,
     pub true_peak_dbtp: f64,
     /// The trim or the fader now, dB.
     pub set_db: f64,
@@ -111,6 +115,8 @@ pub enum Held {
 pub struct Move {
     pub track: TrackId,
     pub integrated_lufs: f64,
+    #[serde(default)]
+    pub short_term_max_lufs: f64,
     pub true_peak_dbtp: f64,
     /// Where its control goes, dB.
     pub to_db: f64,
@@ -130,10 +136,14 @@ pub const GATE: f64 = -70.0;
 pub fn moves(heard: &[Heard], target: Target, control: Where, together: bool) -> Vec<Move> {
     let (low, high) = control.range();
     let out_of_reach = |of: &Heard| control == Where::Trim && of.received;
-    let moved = |of: &&Heard| of.integrated_lufs > GATE && !out_of_reach(of) && !of.nested;
+    let level = |of: &Heard| match control {
+        Where::LockShortTerm => of.short_term_max_lufs,
+        _ => of.integrated_lufs,
+    };
+    let moved = |of: &&Heard| level(of) > GATE && !out_of_reach(of) && !of.nested;
     // How far one may go, and what stops it there.
     let wanted = |of: &Heard| -> (f64, Option<Held>) {
-        if of.integrated_lufs <= GATE {
+        if level(of) <= GATE {
             return (0.0, Some(Held::Silent));
         }
         if out_of_reach(of) {
@@ -142,7 +152,7 @@ pub fn moves(heard: &[Heard], target: Target, control: Where, together: bool) ->
         if of.nested {
             return (0.0, Some(Held::Nested));
         }
-        let mut by = target.lufs - of.integrated_lufs;
+        let mut by = target.lufs - level(of);
         let mut held = None;
         let room = target.max_true_peak - of.true_peak_dbtp;
         // Peaks hold back a move up; they never ask for one down.
@@ -150,7 +160,7 @@ pub fn moves(heard: &[Heard], target: Target, control: Where, together: bool) ->
             (by, held) = (room.max(0.0), Some(Held::Peak));
         }
         let within = (of.set_db + by).clamp(low, high) - of.set_db;
-        if within != by {
+        if (within - by).abs() > 1e-9 {
             (by, held) = (within, Some(Held::Range));
         }
         (by, held)
@@ -171,6 +181,7 @@ pub fn moves(heard: &[Heard], target: Target, control: Where, together: bool) ->
             Move {
                 track: of.track,
                 integrated_lufs: of.integrated_lufs,
+                short_term_max_lufs: of.short_term_max_lufs,
                 true_peak_dbtp: of.true_peak_dbtp,
                 to_db: of.set_db + by,
                 by_db: by,
@@ -216,6 +227,9 @@ impl MatchLoudness {
     pub fn check(&self) -> Result<(), Refused> {
         if self.tracks.is_empty() {
             return Err(Refused::NoTracks);
+        }
+        if self.control == Where::LockShortTerm && self.tracks.len() != 1 {
+            return Err(Refused::OneFader);
         }
         if let Some(span) = self.span
             && span.check().is_err()
@@ -264,6 +278,12 @@ impl Staged {
 pub enum Refused {
     #[error("no tracks to bring to a level")]
     NoTracks,
+    #[error("Choose one track or bus to level and lock")]
+    OneFader,
+    #[error("Unlock the fader before matching its level")]
+    Locked,
+    #[error("The target exceeds the peak limit or fader range. The fader was left unchanged")]
+    Unreachable,
     #[error("no track {}", track.0)]
     NoSuchTrack { track: TrackId },
     #[error("that stretch of the song is empty")]

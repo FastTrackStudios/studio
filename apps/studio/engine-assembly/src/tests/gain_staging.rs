@@ -16,6 +16,10 @@ const RATE: u32 = 48_000;
 /// Track `n`, a second of a 1 kHz sine on both sides at each of
 /// `amplitudes` (LUFS is the amplitude in dB), and a silent track.
 fn song(dir: &std::path::Path, amplitudes: &[f64]) -> Engine {
+    tones(dir, amplitudes, 2)
+}
+
+fn tones(dir: &std::path::Path, amplitudes: &[f64], seconds: u32) -> Engine {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: RATE,
@@ -27,7 +31,12 @@ fn song(dir: &std::path::Path, amplitudes: &[f64]) -> Engine {
     for (n, amplitude) in amplitudes.iter().enumerate() {
         let id = n + 1;
         let mut writer = hound::WavWriter::create(dir.join(format!("Media/{id}.wav")), spec).unwrap();
-        for k in 0..2 * RATE {
+        for k in 0..seconds * RATE {
+            let amplitude = if k < seconds.saturating_sub(3) * RATE {
+                amplitude * 0.45
+            } else {
+                *amplitude
+            };
             writer
                 .write_sample(((f64::from(k) / 48.0 * std::f64::consts::TAU).sin() * amplitude) as f32)
                 .unwrap();
@@ -35,7 +44,7 @@ fn song(dir: &std::path::Path, amplitudes: &[f64]) -> Engine {
         writer.finalize().unwrap();
         tracks.push(json!({"id": id, "name": format!("Sine {id}")}));
         items.push(
-            json!({"id": id, "track": id, "kind": "audio", "position": 0, "length": 2.0, "data": {"source": format!("Media/{id}.wav")}}),
+            json!({"id": id, "track": id, "kind": "audio", "position": 0, "length": seconds, "data": {"source": format!("Media/{id}.wav")}}),
         );
     }
     tracks.push(json!({"id": 9, "name": "Silent"}));
@@ -256,4 +265,29 @@ fn prepared_trim_and_fader_match_the_offline_strip() {
     assert_eq!(files, 2);
     request.fresh = false;
     assert_eq!(engine.levels.get(&request).unwrap(), reference);
+}
+
+#[test]
+fn stage_the_loudest_three_seconds_and_lock_in_one_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = tones(dir.path(), &[0.1], 9);
+    let strip = || engine.project.state().mixer.strip(TrackId(1));
+    let mut wanted = ask(&[1]);
+    wanted.control = serde_json::from_value(json!("lock_short_term")).unwrap();
+    wanted.dry_run = true;
+    let preview = stage(&engine, wanted.clone()).unwrap();
+    assert!((preview.moves[0].by_db + 3.).abs() < 0.1, "{preview:?}");
+    assert!(!strip().volume_locked && strip().gain == 1.);
+    wanted.dry_run = false;
+    stage(&engine, wanted.clone()).unwrap();
+    assert!(strip().volume_locked);
+    assert!((20. * strip().gain.log10() + 3.).abs() < 0.1);
+    assert!(stage(&engine, wanted.clone()).is_err());
+    wanted.dry_run = true;
+    assert!(stage(&engine, wanted).unwrap().moves[0].by_db.abs() < 0.1);
+    engine
+        .project
+        .execute(project::ProjectAction::History(project::HistoryAction::Undo))
+        .unwrap();
+    assert!(!strip().volume_locked && strip().gain == 1.);
 }

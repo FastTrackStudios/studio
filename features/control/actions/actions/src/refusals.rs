@@ -301,7 +301,7 @@ reasons! {
     }
     gain_staging::Refused {
         NotFound: NoSuchTrack;
-        Refused: NoTracks EmptySpan NoSuchLevel Silent Stopped;
+        Refused: NoTracks OneFader Locked Unreachable EmptySpan NoSuchLevel Silent Stopped;
         Failed: NotMeasured;
     }
     timebase::TimebaseError {

@@ -6,6 +6,7 @@ fn heard(track: u64, integrated_lufs: f64, true_peak_dbtp: f64, set_db: f64) -> 
     Heard {
         track: TrackId(track),
         integrated_lufs,
+        short_term_max_lufs: integrated_lufs,
         true_peak_dbtp,
         set_db,
         received: false,
@@ -161,6 +162,7 @@ fn a_staging_that_moved_nothing_says_the_peak_that_held_it() {
     let moved = |by_db, held, true_peak_dbtp| Move {
         track: TrackId(1),
         integrated_lufs: -23.8,
+        short_term_max_lufs: -23.8,
         true_peak_dbtp,
         to_db: by_db,
         by_db,

@@ -404,6 +404,7 @@ pub struct Screen {
     /// When the meters are next read, and when they last were (ms).
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
+    level_preview: Signal<Option<gain_staging::Staged>>,
     pub(crate) low_space: Signal<Option<u64>>,
     /// This window's edits of the looks and colour presets, to take back.
     pub look_history: Rc<RefCell<desk_items::look_history::LookHistory>>,
@@ -835,6 +836,7 @@ impl Screen {
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
+            level_preview: Signal::new(None),
             low_space: Signal::new(None),
             look_history: Rc::default(),
             missing_media: Signal::new(None),
@@ -1526,6 +1528,7 @@ impl Screen {
         self.mixer_scope.clone().set(None);
         self.insert_panel.clone().set(None);
         self.print_path.clone().set(None);
+        self.level_preview.clone().set(None);
         self.versions.clone().set(false);
         self.master_history.clone().set(false);
         self.matched.clone().set(Default::default());
@@ -3759,7 +3762,7 @@ impl Screen {
     /// [`send_asks`](Self::send_asks), each ask's edits one step.
     fn send_steps(&self, apart: &crate::studio::Apart, asks: Vec<(Vec<Action>, AskedFor)>) {
         self.follow_open_song();
-        let long = self.take_long(&asks) || asks.iter().any(|(_, asked)| matches!(asked, AskedFor::Staging(_)));
+        let long = self.take_long(&asks) || asks.iter().any(|(_, asked)| matches!(asked, AskedFor::Staging(..)));
         let waited = asks.iter().filter(|(_, asked)| asked.is_waited_for()).count();
         if waited > 0 {
             let mut busy = self.engine_busy;
@@ -3786,7 +3789,7 @@ impl Screen {
             }
             let queue = if matches!(asked, AskedFor::Save(_)) {
                 &self.saves
-            } else if matches!(asked, AskedFor::Staging(_)) {
+            } else if matches!(asked, AskedFor::Staging(..)) {
                 &self.measurements
             } else if matches!(asked, AskedFor::MissingMedia) {
                 &self.searches
@@ -4125,13 +4128,22 @@ impl Screen {
                 }
             }
             // Another song opened while the engine listened.
-            (Ok(_), AskedFor::Staging(song)) if song != self.song_file() => {
+            (Ok(_), AskedFor::Staging(song, _)) if song != self.song_file() => {
                 let mut refused = self.refused;
                 refused.set(Some("Another song is open now: no gain was staged".into()));
             }
-            (Ok(Some(value)), AskedFor::Staging(_)) => {
+            (Ok(Some(value)), AskedFor::Staging(_, preview)) => {
                 // Set here, not in the engine: one step this window undoes.
                 if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
+                    if preview {
+                        self.level_preview.clone().set(Some(staged));
+                        return;
+                    }
+                    if staged.control == gain_staging::Where::LockShortTerm && staged.moves.iter().any(|m| m.held.is_some()) {
+                        let mut refused = self.refused;
+                        refused.set(Some(gain_staging::Refused::Unreachable.to_string()));
+                        return;
+                    }
                     if let Some(peak) = staged.peak_that_held_all() {
                         let mut refused = self.refused;
                         let most = staged.target.max_true_peak;
@@ -4337,7 +4349,7 @@ impl Screen {
         let measured = gain_staging::MatchLoudness { dry_run: true, ..wanted };
         self.ask_apart(vec![(
             gain_staging::GainStagingAction::MatchLoudness(measured).into(),
-            AskedFor::Staging(self.song_file()),
+            AskedFor::Staging(self.song_file(), wanted.dry_run),
         )]);
     }
 
@@ -5784,6 +5796,7 @@ pub fn App() -> Element {
                 }
             }
             crate::record_space::Confirm {}
+            leveling::Preview {}
             KeyLine {}
             // Updating even display:none text submits a frame in Blitz.
             if dev_display() == "block" {
@@ -7173,7 +7186,7 @@ enum AskedFor {
     MissingMedia,
     /// The gains proposed are set, in the song they were asked for
     /// ([`Screen::song_file`]).
-    Staging((Option<std::path::PathBuf>, Option<std::path::PathBuf>)),
+    Staging((Option<std::path::PathBuf>, Option<std::path::PathBuf>), bool),
     /// The audio editor draws what a quantise would do, by its number.
     Preview(u64),
     /// Its list of what to hear.
@@ -7208,7 +7221,7 @@ impl AskedFor {
     fn is_waited_for(&self) -> bool {
         !matches!(
             self,
-            AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_) | AskedFor::NoHit(_) | AskedFor::Staging(_)
+            AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_) | AskedFor::NoHit(_) | AskedFor::Staging(..)
         )
     }
 
@@ -7221,7 +7234,7 @@ impl AskedFor {
             | AskedFor::Reverse(_)
             | AskedFor::Pieces(_)
             | AskedFor::BestComp(_)
-            | AskedFor::Staging(_) => true,
+            | AskedFor::Staging(..) => true,
             AskedFor::CleanUp(_)
             | AskedFor::NoHit(_)
             | AskedFor::Cursor
@@ -7340,6 +7353,7 @@ fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Opti
 
 pub(crate) mod item_views;
 mod lag;
+mod leveling;
 pub(crate) mod long;
 #[cfg(feature = "window")]
 mod looks;

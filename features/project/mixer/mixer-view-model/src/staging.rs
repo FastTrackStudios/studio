@@ -15,7 +15,7 @@ const OFFERED: [f64; 2] = [-23.0, -18.0];
 
 /// What `track`'s strip offers, with these tracks `picked`.
 #[must_use]
-pub fn menu(track: TrackId, picked: &[TrackId]) -> Vec<Row<Ask>> {
+pub fn menu(track: TrackId, picked: &[TrackId], locked: bool) -> Vec<Row<Ask>> {
     let tracks: std::collections::BTreeSet<TrackId> = crate::output::chosen(track, picked).into_iter().collect();
     let rows = |together: bool| {
         let tracks = tracks.clone();
@@ -47,7 +47,37 @@ pub fn menu(track: TrackId, picked: &[TrackId]) -> Vec<Row<Ask>> {
         list.push(Row::Heading("Together, their balance kept".into()));
         list.extend(rows(true));
     } else {
-        list.extend(rows(false));
+        list.push(Row::Pick {
+            label: if locked {
+                "Check loudest 3 s…"
+            } else {
+                "Loudest 3 s to -23 LUFS…"
+            }
+            .into(),
+            checked: false,
+            edit: Ask::Stage(MatchLoudness {
+                tracks: tracks.clone(),
+                control: Where::LockShortTerm,
+                target: Target::default(),
+                together: false,
+                dry_run: true,
+                span: None,
+            }),
+        });
+        if locked {
+            list.push(Row::Pick {
+                label: "Unlock fader".into(),
+                checked: false,
+                edit: Ask::Edit(Edit::Project(
+                    MixerAction::SetVolumeLocked {
+                        id: mixer::StripId::Track(track),
+                        locked: false,
+                    }
+                    .into(),
+                )),
+            });
+        }
+        list.extend(rows(false).filter(|row| !locked || !matches!(row,Row::Pick{edit:Ask::Stage(w),..} if w.control==Where::Fader)));
     }
     list
 }
@@ -89,15 +119,18 @@ mod tests {
 
     #[test]
     fn a_strip_is_staged_alone_or_with_those_selected_with_it() {
-        let alone = asked(menu(TrackId(1), &[TrackId(2), TrackId(3)]));
+        let alone = asked(menu(TrackId(1), &[TrackId(2), TrackId(3)], false));
         assert!(
             alone
                 .iter()
                 .all(|wanted| wanted.tracks.iter().eq(&[TrackId(1)]) && !wanted.together),
             "{alone:?}"
         );
-        assert_eq!(alone.len(), 4, "the trim or the fader, to either loudness");
-        let picked = asked(menu(TrackId(2), &[TrackId(2), TrackId(3)]));
+        assert_eq!(alone.len(), 5);
+        assert_eq!(alone[0].control, Where::LockShortTerm);
+        assert_eq!(alone[0].target.lufs, -23.);
+        assert!(asked(menu(TrackId(1), &[], true)).iter().all(|w| w.control != Where::Fader));
+        let picked = asked(menu(TrackId(2), &[TrackId(2), TrackId(3)], false));
         assert!(picked.iter().all(|wanted| wanted.tracks.len() == 2 && wanted.check().is_ok()));
         assert_eq!(picked.iter().filter(|wanted| wanted.together).count(), 4);
     }
