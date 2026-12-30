@@ -1,4 +1,6 @@
 //! A kit follows the edit group's markers. Never write a second MIDI part.
+mod measure;
+pub(crate) mod view;
 use super::{Plan, change};
 use editing::{EditGroup, Flag, Playing};
 use effect_chains::Owner;
@@ -18,7 +20,12 @@ use track::{Track, TrackAction, TrackId};
 struct Kit {
     group: Option<u64>,
     preset: String,
+    #[serde(default)]
     routes: Vec<Route>,
+    #[serde(default)]
+    measure: bool,
+    #[serde(default)]
+    repair: bool,
     #[serde(default)]
     align_ms: BTreeMap<u8, f64>,
     #[serde(default)]
@@ -27,7 +34,7 @@ struct Kit {
     _confirm: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Route {
     output: u32,
@@ -66,8 +73,12 @@ fn group(song: &ProjectState, selected: Option<u64>) -> Result<&EditGroup, Strin
     Ok(group)
 }
 
-pub(crate) fn plan(song: &ProjectState, args: &serde_json::Value) -> Result<Plan, String> {
-    let kit: Kit = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+#[cfg(test)]
+fn plan(song: &ProjectState, args: &serde_json::Value) -> Result<Plan, String> {
+    build(song, args, Path::new(""))
+}
+pub(crate) fn build(song: &ProjectState, args: &serde_json::Value, folder: &Path) -> Result<Plan, String> {
+    let mut kit: Kit = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
     let group = group(song, kit.group)?;
     let key = format!("hits:{}", group.id.0);
     if song
@@ -127,6 +138,14 @@ pub(crate) fn plan(song: &ProjectState, args: &serde_json::Value) -> Result<Plan
         "{} · group {} · new kit track {} · {}",
         group.name, group.id.0, track.0, kit.preset
     )];
+    if kit.routes.is_empty() {
+        kit.routes = measure::suggest(song, group, &preset);
+    }
+    let mut edits = if kit.repair || kit.measure {
+        measure::inspect(song, group, &mut kit, folder, &mut lines)?
+    } else {
+        vec![]
+    };
     for ((class, note), count) in &counts {
         if !preset
             .note_routing
@@ -136,7 +155,7 @@ pub(crate) fn plan(song: &ProjectState, args: &serde_json::Value) -> Result<Plan
             return Err(format!("{} needs note {note} in the preset", class.0));
         }
         let ms = kit.align_ms.get(note).copied().unwrap_or_default();
-        lines.push(format!("{} · {count} playable markers · note {note} · {ms} ms", class.0));
+        lines.push(format!("{} · {count} playable markers · note {note} · {ms:.2} ms", class.0));
     }
     for (note, ms) in kit.align_ms {
         if !counts.keys().any(|(_, n)| *n == note) || !(-50.0..=50.0).contains(&ms) {
@@ -144,7 +163,7 @@ pub(crate) fn plan(song: &ProjectState, args: &serde_json::Value) -> Result<Plan
         }
         block.params.insert(format!("align_ms_{note}"), ms);
     }
-    let mut edits: Vec<ProjectAction> = vec![
+    edits.extend::<[ProjectAction; 3]>([
         TrackAction::AddTrack {
             track: Track::new(track, "Kit"),
         }
@@ -158,7 +177,7 @@ pub(crate) fn plan(song: &ProjectState, args: &serde_json::Value) -> Result<Plan
             },
         ),
         RoutingAction::SetParentSend { track, on: false }.into(),
-    ];
+    ]);
     let mut expected: BTreeSet<u32> = preset
         .routing
         .iter()
@@ -190,7 +209,7 @@ pub(crate) fn plan(song: &ProjectState, args: &serde_json::Value) -> Result<Plan
         send.gain = route.gain.unwrap_or(1.);
         send.inverted = route.invert;
         lines.push(format!(
-            "Output {} → {} ({}) · gain {} · polarity {}",
+            "Output {} → {} ({}) · gain {:.2} · polarity {}",
             route.output,
             to.name,
             route.track,
@@ -215,7 +234,9 @@ pub(crate) fn plan(song: &ProjectState, args: &serde_json::Value) -> Result<Plan
         lines.push(format!("Mute print track {id}"));
         edits.push(mixer::MixerAction::SetMute { id: t.into(), muted: true }.into());
     }
-    lines.push("No markers moved. Timing, polarity and gain use supplied values, not automatic measurements.".into());
+    if !kit.repair && !kit.measure {
+        lines.push("No markers moved. Timing, polarity and gain use supplied values.".into());
+    }
     song.apply_all(&edits).map_err(|e| format!("{e:?}"))?;
     serde_json::to_vec(&(song, &edits)).map_err(|e| e.to_string())?.hash(&mut hash);
     let actions = edits
@@ -277,11 +298,11 @@ mod tests {
         )
         .unwrap();
         for i in 0..4800 {
-            w.write_sample(if i < 48 { 8000i16 } else { 0 }).unwrap();
+            w.write_sample(if (72..120).contains(&i) { 8000i16 } else { 0 }).unwrap();
         }
         w.finalize().unwrap();
         let spec = root.join("kit.styx");
-        fs::write(&spec,"name Hit\narticulations ( { id Sus, label Sustain, kind @Sustain, rr 1 } )\nzones ( { file hit.wav, key_min 0, key_max 127, root_key 36, articulation Sus } )\n").unwrap();
+        fs::write(&spec,"name Hit\narticulations ( { id Sus, label Sustain, kind @Sustain, rr 1 } )\nzones ( { file hit.wav, key_min 36, key_max 36, root_key 36, articulation Sus }\n { file hit.wav, key_min 38, key_max 38, root_key 38, articulation Sus }\n { file hit.wav, key_min 41, key_max 41, root_key 41, articulation Sus } )\n").unwrap();
         sample_stream::cache::create_signal_pack(&root.join("hit.signalpack"), &spec, root, std::iter::once(wave.as_path())).unwrap();
         fs::write(root.join("hit.signalengine"), "name Hit\nblock { pack hit.signalpack }\n").unwrap();
         let path = root.join("kit.signalpreset");
@@ -317,7 +338,42 @@ routing (
             })
             .collect();
         setup.push(item::ItemAction::AddItem { item: print }.into());
-        setup.push(ProjectAction::Editing(editing::EditingAction::AddEditGroup { group: drums(1) }));
+        let mut group = drums(1);
+        group.events[0].at += 0.005;
+        group.events.push(Event::new(EventId::new("right"), ClassLabel::new("Kick"), 1.));
+        let mic = root.join("mic.wav");
+        let mut w = hound::WavWriter::create(
+            &mic,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for i in 0..144000 {
+            let pos = i % 24000;
+            let start = if i >= 120000 {
+                48
+            } else if i >= 72000 {
+                24
+            } else {
+                0
+            };
+            w.write_sample(if i >= 24000 && (start..start + 48).contains(&pos) {
+                -8000i16
+            } else {
+                0
+            })
+            .unwrap();
+        }
+        w.finalize().unwrap();
+        for n in 1..=3 {
+            let item = audio_item::AudioItem::new(&*mic.to_string_lossy()).item(item::ItemId(10 + n), TrackId(n), 0., 3.);
+            setup.push(item::ItemAction::AddItem { item }.into());
+        }
+        setup.push(ProjectAction::Editing(editing::EditingAction::AddEditGroup { group }));
         engine.project.execute_all(setup).unwrap();
         let song = engine.project.state();
         let args = json!({"preset":path,"align_ms":{"36":-1.5},"routes":[{"output":1,"track":1},{"output":2,"track":2,"invert":true},{"output":3,"track":3,"gain":0.5}],"mute_prints":[4]});
@@ -363,6 +419,32 @@ routing (
         let mut audio = [0.0; 1024];
         bank.render(&mut audio);
         assert!(audio.iter().any(|s| s.abs() > 0.001));
+        let measured = plan(&song,&json!({"preset":path,"measure":true,"repair":true,"routes":[{"output":1,"track":1},{"output":2,"track":2},{"output":3,"track":3}]})).unwrap();
+
+        engine
+            .run_batch(actions::Batch {
+                by,
+                actions: measured.actions,
+                label: None,
+                if_revision: None,
+            })
+            .unwrap();
+        let aligned = engine.project.state();
+        let hits = &aligned.editing.groups()[0].events;
+        assert!((hits[0].at - 0.5).abs() < 0.0001);
+        assert_eq!(hits.iter().find(|e| e.id.0 == "right").unwrap().at, 1.);
+        let params = &aligned.effects.block(slot).unwrap().2.params;
+        for (note, expected) in [(36, -1.5), (38, -1.), (41, -0.5)] {
+            assert!((params[&format!("align_ms_{note}")] - expected).abs() < 0.1, "{params:?}");
+        }
+        assert!(aligned.routing.sends().iter().all(|s| s.inverted));
+        engine
+            .run(actions::Request {
+                by,
+                action: project::HistoryAction::Undo.into(),
+            })
+            .unwrap();
+        assert!(engine.project.state() == song);
         let mut missing = args.clone();
         missing["routes"].as_array_mut().unwrap().pop();
         assert!(plan(&song, &missing).is_err());

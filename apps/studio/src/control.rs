@@ -1160,7 +1160,10 @@ impl agent_socket::Host for Host {
             return Err("Window unavailable".into());
         };
         let (plan, label) = if let Some(kit) = args.get("kit") {
-            (crate::replace::kit::plan(&before, kit)?, "Kit on the hits")
+            (
+                crate::replace::kit::build(&before, kit, &self.engine.session_folder().unwrap_or_default())?,
+                "Kit on the hits",
+            )
         } else {
             let choice: crate::replace::Choice = serde_json::from_value(args.clone()).map_err(|e| format!("Invalid selection {e}"))?;
             if choice.needs_missing() {

@@ -24377,6 +24377,7 @@ dependencies = [
  "group",
  "headless-window",
  "history",
+ "hits-dsp",
  "home-machine",
  "hound",
  "ignition-arrangement",
