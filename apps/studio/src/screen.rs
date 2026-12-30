@@ -506,6 +506,8 @@ pub struct Screen {
     #[cfg(feature = "window")]
     fitted: Rc<RefCell<Option<looks::Fitted>>>,
     removed_windows: Rc<RefCell<Vec<(u64, signal::BlockKind)>>>,
+    /// The last song whose inserts have reached this window.
+    insert_song: Rc<Cell<u64>>,
     /// The mixer shown: an agent's pointer on it, its scroll
     /// (`mixer_view.*`), where its strips are.
     pub mixer_remote: mixer_view::MixerRemote,
@@ -882,6 +884,7 @@ impl Screen {
             fitted: Rc::default(),
             panels_across: Rc::default(),
             removed_windows: Rc::default(),
+            insert_song: Rc::new(Cell::new(song)),
             pinned_effects: Signal::new(Vec::new()),
             mixer_remote: mixer_view::MixerRemote::default(),
             midi_remote: midi_editor_view::MidiRemote::default(),
@@ -1262,8 +1265,9 @@ impl Screen {
             }
             let effects_changed = project.effects != project_signal.peek().effects;
             let previous = project_signal.replace(project);
-            if effects_changed {
-                self.follow_insert_windows(&previous);
+            let song = self.studio().borrow().song();
+            if effects_changed || self.insert_song.get() != song {
+                self.follow_insert_windows(&previous, song);
             }
         }
         if *timeline_signal.peek() != timeline {
@@ -2123,10 +2127,28 @@ impl Screen {
 
     /// Close the whole panel when an edit takes its insert away. Redo
     /// restores the window with its remembered bounds, as well as the face.
-    fn follow_insert_windows(&self, previous: &project::ProjectState) {
+    fn follow_insert_windows(&self, previous: &project::ProjectState, song: u64) {
         let Some(dock) = self.dock.get() else { return };
         let current = self.project.peek();
+        let switching = self.insert_song.get() != song;
         let mut removed = self.removed_windows.borrow_mut();
+        if switching {
+            // follow_session starts with an empty copy. A missing insert
+            // only means something once the new document has arrived.
+            use sync::SharedDocument as _;
+            removed.clear();
+            if self.project_behind.get()
+                || current.tracks.is_empty()
+                    && self
+                        .platform
+                        .hub
+                        .as_ref()
+                        .is_some_and(|hub| self.studio().borrow().version() != hub.borrow().engine().shared().version())
+            {
+                return;
+            }
+            self.insert_song.set(song);
+        }
         let mut reopen = Vec::new();
         removed.retain(|(id, kind)| {
             let Some((_, _, block)) = current.effects.block(*id) else {
@@ -2142,9 +2164,13 @@ impl Screen {
         for panel in space.of_kind(EFFECT) {
             if let Ok(id) = panel.state.parse::<u64>()
                 && current.effects.block(id).is_none()
-                && let Some((_, _, block)) = previous.effects.block(id)
             {
-                removed.push((id, block.kind.clone()));
+                if !switching {
+                    let Some((_, _, block)) = previous.effects.block(id) else {
+                        continue;
+                    };
+                    removed.push((id, block.kind.clone()));
+                }
                 close.push(panel.id);
             }
         }

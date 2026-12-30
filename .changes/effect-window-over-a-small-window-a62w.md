@@ -1,5 +1,5 @@
 ---
-"session" = "patch"
+"session-app" = "patch"
 "song-view" = "patch"
 "studio" = "patch"
 ---

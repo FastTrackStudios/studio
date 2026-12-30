@@ -808,7 +808,7 @@ fn loop_pressed_in_the_next_song_is_that_songs_own() {
 #[test]
 fn an_effects_window_over_the_next_song_has_each_effects_size() {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/effect-next-song");
-    let (songs, setlists) = two_songs(&base);
+    let (songs, setlists) = songs(&base, &[("One", 2., 30.), ("Two", 5., 30.), ("Three", 0., 30.)]);
     for title in ["One", "Two"] {
         let on = track::TrackId(1);
         let adds = |id: &str, kind: &str| {
@@ -863,4 +863,11 @@ fn an_effects_window_over_the_next_song_has_each_effects_size() {
     harness.settle_on_the_engines().expect("the windows follow");
     assert_eq!(does(&mut harness, &shows(10)), eq, "as big over the next song");
     assert_eq!(does(&mut harness, &shows(11)), bass, "and whole");
+    crate::harness::script(&mut harness, r#"Cody: do {"action": "perform.next_song"}"#, &base).expect("the third song");
+    harness.settle_on_the_engines().expect("the window follows");
+    let person = &mut harness.people[0];
+    person.window.in_runtime(|| {
+        let dock = person.screen.shown_dock().expect("a dock");
+        assert!(dock.space().of_kind("effect").next().is_none(), "no insert on the third song");
+    });
 }
