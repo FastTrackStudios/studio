@@ -475,7 +475,7 @@ impl LoroProject {
             let is_on_both = owner_at(map, key).is_some_and(|owner| !hit.iter().any(|(at, _)| *at == owner));
             if let Some(now) = now.filter(|_| !is_moved && !is_on_both) {
                 ours.push(Replaced {
-                    map: *map,
+                    map,
                     key: key.clone(),
                     ours: now,
                     theirs: made_by(&ValueOrContainer::Container(loro::Container::Map(back))),

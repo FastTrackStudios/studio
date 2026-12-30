@@ -447,3 +447,84 @@ fn change(chart: &mut ChartDocument, pick: &mut impl FnMut(usize) -> usize, next
         _ => "nothing",
     }
 }
+
+#[test]
+fn the_song_key_moves_the_chart_and_bass_in_one_undo_step() {
+    use item::{Item, ItemId};
+    use song_key::{Key, KeyChange, SongKeyAction};
+    use track::{Track, TrackId};
+
+    let song = ProjectState::from_parts(
+        [Track::new(TrackId(1), "Bass")],
+        [Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.0)],
+    );
+    let mut copy = LoroProject::new(1);
+    copy.execute_all(&song.building_actions()).unwrap();
+    let text = "#C 120bpm 4/4\n\nVS 4\nC\nF\nG\nC\n";
+    let chart = session_chart::edit(&song, &chart::ChartAction::SetChartText { text: text.into() }).unwrap();
+    copy.execute_all(&chart).unwrap();
+    let from = SongKeyAction::SetKeyChange {
+        change: KeyChange {
+            at: 0.,
+            key: Key::major(0),
+        },
+    };
+    copy.execute_all(&[from.into()]).unwrap();
+    let before = copy.state();
+    copy.execute_all(&[SongKeyAction::ChangeSongKey { root: 2, sharps: true }.into()])
+        .unwrap();
+    let moved = copy.state();
+    assert_eq!(moved.items.get(ItemId(1)).unwrap().pitch, 2.);
+    let text = session_chart::text_of(&moved, moved.chart.document.as_ref().unwrap());
+    assert!(text.contains("\nD\nG\nA\nD"), "{text}");
+    let midi = chart_editing::chart_text(&moved, "Test").unwrap();
+    assert!(midi.contains("\nD\nG\nA\nD"), "{midi}");
+    assert_eq!(moved.marks, before.marks);
+    assert_eq!(moved.tempo, before.tempo);
+    copy.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+    assert_eq!(copy.state(), before);
+}
+
+#[test]
+fn a_song_key_supplied_in_the_batch_also_moves_legacy_chart_text() {
+    use song_key::{Key, KeyChange, SongKeyAction};
+    let mut copy = LoroProject::new(1);
+    let text = "#C 120bpm 4/4\n\nVS 4\nC\nF\nG\nC\n";
+    copy.execute_all(&[SongChartAction::SetChart { text: text.into() }.into()]).unwrap();
+    copy.execute_all(&[
+        SongKeyAction::SetKeyChange {
+            change: KeyChange {
+                at: 0.,
+                key: Key::major(0),
+            },
+        }
+        .into(),
+        SongKeyAction::ChangeSongKey { root: 2, sharps: true }.into(),
+    ])
+    .unwrap();
+    let moved = copy.state();
+    assert_eq!(moved.chart.text.as_deref(), Some("#D 120bpm 4/4\n\nVS 4\nD\nG\nA\nD\n"));
+    assert!(moved.chart.document.is_none());
+    assert!(moved.items.all().is_empty());
+}
+
+#[test]
+fn a_song_key_change_that_cannot_move_the_chart_leaves_the_song_alone() {
+    use song_key::{Key, KeyChange, SongKeyAction};
+    let mut copy = LoroProject::new(1);
+    copy.execute_all(&[
+        SongKeyAction::SetKeyChange {
+            change: KeyChange {
+                at: 0.,
+                key: Key::major(0),
+            },
+        }
+        .into(),
+        SongChartAction::SetChart { text: "; draft".into() }.into(),
+    ])
+    .unwrap();
+    let before = copy.state();
+    let change = SongKeyAction::ChangeSongKey { root: 2, sharps: true }.into();
+    assert!(copy.execute_all(&[change]).is_err());
+    assert_eq!(copy.state(), before);
+}
