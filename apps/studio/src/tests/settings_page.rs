@@ -127,6 +127,12 @@ fn recording_settings_draw_the_current_depth_and_change_the_songs_timing() {
     window.settle(16.);
     let _ = window.pixels();
     assert!(window.find("[data-settings-pick=pcm24-0][data-settings-on=true]").is_some());
+    assert!(window.find("[data-settings-pick=monitor_ms-10][data-settings-on=true]").is_some());
+    headless_window::write_png(
+        &std::path::Path::new(crate::tests::target_tmpdir()).join("a66-budget.png"),
+        &window.pixels(),
+    )
+    .unwrap();
     press(&mut window, "[data-settings-toggle=count-in]", 100.);
     press(&mut window, "[data-settings-pick=post-bars-4]", 200.);
     assert_eq!(

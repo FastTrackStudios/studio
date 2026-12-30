@@ -195,7 +195,7 @@ fn heard(engine: &Engine, project: &ProjectState, track: TrackId) -> (String, Op
         _ if missing => Some(format!("{input} isn't connected")),
         (_, false, _) => Some("Arm the track to hear its input through the chain".to_owned()),
         (_, true, mixer::Monitoring::Off) => Some("Turn monitoring on to hear its input through the chain".to_owned()),
-        _ => None,
+        _ => engine.monitor_warning(track),
     };
     (status, note)
 }

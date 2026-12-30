@@ -83,6 +83,10 @@ fn play_route(monitoring: Option<Monitoring>, mode: crate::LowLatency, frames: u
     }
     assert!(engine.set_low_latency(mode));
     engine.project.execute_all(actions).unwrap();
+    if monitoring == Some(Monitoring::On) {
+        let warning = engine.monitor_warning(TrackId(2)).unwrap();
+        assert!(warning.contains("12.50 ms exceeds 10 ms"), "{warning}");
+    }
     let route = engine.monitor_route(TrackId(2));
     assert_eq!(
         route.direct,
@@ -312,10 +316,15 @@ fn disarming_returns_the_track_ahead_without_a_click_of_its_own() {
 
 #[test]
 fn a_direct_input_is_heard_once_at_its_fader_level() {
-    for frames in [32, 64] {
+    for frames in [32, 64, 128, 256] {
+        let dry = play_route(None, crate::LowLatency::Off, frames);
+        let start = dry.iter().position(|s| s.abs() > 1e-6).unwrap();
         let ordinary = play_route(Some(Monitoring::On), crate::LowLatency::Off, frames);
         for mode in [crate::LowLatency::Always, crate::LowLatency::Automatic] {
             let direct = play_route(Some(Monitoring::On), mode, frames);
+            let returned = direct.iter().zip(&dry).position(|(a, b)| (a - b).abs() > 5e-7).unwrap();
+            assert_eq!(returned - start, DELAY, "{mode:?} at {frames}");
+            eprintln!("{mode:?} at {frames} frames, loopback {} frames", returned - start);
             assert!(direct.iter().any(|v| *v != 0.));
             assert_eq!(direct.iter().zip(&ordinary).position(|(x, y)| x != y), None, "{mode:?} at {frames}");
         }
