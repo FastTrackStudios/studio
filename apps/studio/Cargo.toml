@@ -413,6 +413,7 @@ audio-session.workspace = true
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
 mix-review.workspace = true
 blake3.workspace = true
+arboard.workspace = true
 uuid.workspace = true
 reqwest = {workspace = true, features = ["blocking","json"]}
 webbrowser = "1"

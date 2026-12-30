@@ -46,6 +46,7 @@ fn render(id: String, n: u64, length: u64) -> Version {
         published: Some(n * DAY),
         bars: (0..(seconds - start) / 2)
             .map(|i| Bar {
+                beats: Some(4),
                 number: i as i32 + 1,
                 at: (start + i * 2) * u64::from(rate),
             })
@@ -105,7 +106,7 @@ impl Home {
             },
             rights: None,
             password: String::new(),
-            now: 4 * DAY,
+            now: 1798617600000,
             online: true,
             archived: vec![],
             alias: String::new(),
@@ -196,7 +197,8 @@ mod tests {
     fn fake_rights_and_history() {
         let mut h = Home::new();
         h.rights = Some(Rights {
-            song: Some("s1".into()),
+            songs: vec!["s1".into()],
+            lossless: true,
             both: false,
             comments: true,
             expires: h.now + DAY,
@@ -207,6 +209,9 @@ mod tests {
         let m = h.open("test").unwrap();
         assert_eq!((m.songs.len(), m.songs[0].versions.len()), (1, 1));
         assert!(!m.songs[0].versions[0].online);
+        h.rights.as_mut().unwrap().lossless = false;
+        assert!(h.open("test").unwrap().songs[0].versions[0].lossless.is_none());
+        assert!(h.all.songs[1].versions[0].lossless.is_some());
         let p = Post {
             song: "s1".into(),
             version: "s1v3".into(),

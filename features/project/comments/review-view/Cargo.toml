@@ -22,6 +22,7 @@ progress-view-model.workspace = true
 theme.workspace = true
 
 mix-review.workspace = true
+jiff.workspace = true
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 dioxus = { workspace = true, features = ["web", "launch"] }

@@ -51,6 +51,7 @@ pub struct Media {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bar {
+    pub beats: Option<u32>,
     pub number: i32,
     pub at: u64,
 }
@@ -148,7 +149,8 @@ impl Version {
 /// Link choices. Passwords go only in the creation/exchange request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rights {
-    pub song: Option<String>,
+    pub songs: Vec<String>,
+    pub lossless: bool,
     pub both: bool,
     pub comments: bool,
     pub expires: u64,
@@ -162,8 +164,13 @@ impl Manifest {
         let mut result = self.clone();
         result.expires = rights.expires;
         result.comments = rights.comments;
-        result.songs.retain(|s| rights.song.as_ref().is_none_or(|id| id == &s.id));
+        result.songs.retain(|s| rights.songs.contains(&s.id));
         for song in &mut result.songs {
+            if !rights.lossless {
+                for version in &mut song.versions {
+                    version.lossless = None;
+                }
+            }
             song.versions.truncate(if rights.both { 2 } else { 1 });
         }
         result.threads.retain(|n| {

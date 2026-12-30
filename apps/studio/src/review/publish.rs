@@ -41,6 +41,7 @@ fn render(screen: &Screen, report: &render::RenderReport, selected: usize) -> Op
         .map(|n| (n, tempo.seconds_at_bar(tempo_map::BarPosition::in_bar(n, 0, 1)).0 - start))
         .take_while(|(_, s)| *s <= file.length_s)
         .filter(|(_, s)| *s >= 0.)
+        .map(|(number, t)| (number, t, tempo.signature_at(time::Seconds(t + start)).numerator))
         .collect();
     Some(Render {
         path: root.join(&file.path),
@@ -64,8 +65,9 @@ pub(crate) fn ReviewMix(report: render::RenderReport, selected: usize) -> Elemen
     };
     rsx! {
         if open(){
-            div{style:"position:absolute;inset:5%;background:black;z-index:2;display:flex;flex-direction:column;color:white;",
-                button{onclick:move |_|open.set(false),"Return to render"}
+            div{class:"review-trial",style:"position:absolute;inset:5%;background:black;z-index:2;display:flex;flex-direction:column;color:white;",
+                style{".review-trial .album-review header{{padding-right:68px}} .review-trial .album-review{{min-height:0;flex:1}}"}
+                button{aria_label:"Return to render",style:"position:absolute;right:12px;top:10px;background:none;border:none;color:white;width:44px;height:44px;z-index:1",onclick:move |_|open.set(false),svg{width:"20",height:"20",view_box:"0 0 24 24",stroke:"currentColor",stroke_width:"2",path{d:"M5 5L19 19M19 5L5 19"}}}
                 Trial{mix,root:PathBuf::from(&report.folder)}
             }
         }else{button{style:"position:absolute;right:5%;top:5%;z-index:2",onclick:move |_|open.set(true),"Review this mix"}}
@@ -138,6 +140,7 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
     let writer = use_writer(&screen);
     let mut album = use_signal(|| Album::member(Manifest::default(), "", false, unix_ms(), String::new(), String::new()));
     let mut link = use_signal(String::new);
+    let mut clipboard = use_hook(|| CopyValue::new(None::<arboard::Clipboard>));
     let mut error = use_signal(String::new);
     let mut label = use_signal(String::new);
     let mut busy = use_signal(|| true);
@@ -179,7 +182,16 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
                     return;
                 }
                 if let Some(url) = update.link {
-                    link.set(url);
+                    let mut board = clipboard.write();
+                    if board.is_none() {
+                        *board = arboard::Clipboard::new().ok();
+                    }
+                    if board.as_mut().is_some_and(|c| c.set_text(url.clone()).is_ok()) {
+                        error.set("Link copied".into());
+                    } else {
+                        link.set(url);
+                        error.set("Select the link to copy it".into());
+                    }
                 }
                 if update.ended {
                     link.set(String::new());
@@ -241,9 +253,7 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
     };
     let send = use_callback(send);
     rsx! {
-        if !error.read().is_empty(){p{role:"alert","{error}"}}
-        if busy(){p{role:"status","Working…"}}
-        if !link.read().is_empty(){label{"Review link" input{readonly:true,value:"{link}"}}}
+
         if !album.read().data.songs.is_empty(){
             AlbumReview{screen:album,send}
         }else{
@@ -251,5 +261,8 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
             label{"Version name" input{value:"{label}",maxlength:"80",oninput:move |e|label.set(e.value())}}
             button{disabled:busy()||label().trim().is_empty(),onclick:move |_|send.call(Action::Publish{label:label(),note:String::new()}),"Export & publish"}
         }
+        if !error.read().is_empty(){p{role:"alert","{error}"}}
+        if busy(){p{role:"status","Working…"}}
+        if !link.read().is_empty(){label{"Review link" input{readonly:true,value:"{link}"}}}
     }
 }

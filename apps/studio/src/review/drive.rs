@@ -36,7 +36,7 @@ pub struct Render {
     pub label: String,
     pub note: String,
     pub start: f64,
-    pub bars: Vec<(i32, f64)>,
+    pub bars: Vec<(i32, f64, u32)>,
     pub sections: Vec<(String, f64)>,
     pub lufs: Option<f64>,
 }
@@ -51,7 +51,8 @@ struct Catalog {
 struct Grant {
     id: String,
     both: bool,
-    song: Option<String>,
+    songs: Vec<String>,
+    lossless: bool,
     comments: bool,
     expires: u64,
 }
@@ -153,11 +154,18 @@ impl Home {
         let mut songs: Vec<_> = c
             .songs
             .iter()
-            .filter(|s| g.song.as_ref().is_none_or(|key| s["id"] == *key))
+            .filter(|s| g.songs.iter().any(|key| s["id"] == *key))
             .cloned()
             .collect();
         if songs.is_empty() {
             return Err("Publish a mix first".into());
+        }
+        if !g.lossless {
+            for song in &mut songs {
+                for version in song["versions"].as_array_mut().ok_or("Missing versions")? {
+                    version.as_object_mut().ok_or("Missing version")?.remove("lossless");
+                }
+            }
         }
         if !g.both {
             for s in &mut songs {
@@ -215,7 +223,7 @@ impl Home {
         let bars: Vec<_> = r
             .bars
             .into_iter()
-            .map(|(number, t)| json!({"number":number,"at":samples(t)}))
+            .map(|(number, t, beats)| json!({"beats":beats,"number":number,"at":samples(t)}))
             .collect();
         let sections: Vec<_> = r
             .sections
@@ -237,7 +245,7 @@ impl Home {
             c.songs.push(json!({"id":r.id,"title":r.title,"versions":[mix]}));
         }
         if let Some(g) = &c.grant
-            && g.song.as_ref().is_none_or(|song| *song == r.id)
+            && g.songs.contains(&r.id)
         {
             self.call(Method::PUT, &format!("/{}", id(&g.id)?), Some(self.selection(&c, g)?))?;
         }
@@ -252,7 +260,8 @@ impl Home {
         }
         let mut g = Grant {
             id: String::new(),
-            song: rights.song,
+            songs: rights.songs,
+            lossless: rights.lossless,
             both: rights.both,
             comments: rights.comments,
             expires: rights.expires,
@@ -340,14 +349,15 @@ mod tests {
         let mut c = Catalog {
             songs: vec![
                 json!({"id":"one","versions":[{"id":"a"},{"id":"b"}]}),
-                json!({"id":"two","versions":[{"id":"c"},{"id":"d"}]}),
+                json!({"id":"two","versions":[{"id":"c","lossless":{"path":"original"}},{"id":"d"}]}),
             ],
             grant: None,
         };
         let mut grant = Grant {
             id: String::new(),
             both: false,
-            song: Some("two".into()),
+            songs: vec!["two".into()],
+            lossless: false,
             comments: false,
             expires: 1,
         };
@@ -355,7 +365,8 @@ mod tests {
         assert_eq!(selection["songs"], json!([{"id":"two","versions":[{"id":"c"}]}]));
         assert!(selection.get("token").is_none());
         grant.both = true;
-        grant.song = None;
+        grant.songs.push("one".into());
+        grant.lossless = true;
         assert_eq!(home.selection(&c, &grant).unwrap()["songs"], json!(c.songs));
         c.songs.clear();
         assert!(home.selection(&c, &grant).is_err());

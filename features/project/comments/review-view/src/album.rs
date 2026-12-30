@@ -114,8 +114,27 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
         next.playing = !next.playing;
         send.call(Action::Play(next));
     };
-    let label = if playing { "Ⅱ" } else { "▶" };
-    let back = if album { "Track list" } else { "‹　Album" };
+    let label = if playing { "Pause" } else { "Play" };
+    let icon = if playing {
+        "M6 4h4.2v16H6zM13.8 4H18v16h-4.2z"
+    } else {
+        "M7 4.5v15l12.5-7.5z"
+    };
+    let mut selection = use_signal(|| None::<(f64, f64)>);
+    let mut anchor = use_signal(|| None::<f64>);
+    let share = page == Page::Share;
+    let comments = page == Page::Comments;
+    let progress = 100. * p.seconds / duration;
+    let version_key = format!("{}-{}", song.id, v.id);
+    use_effect(use_reactive((&version_key,), move |_| {
+        selection.set(None);
+        anchor.set(None);
+    }));
+    let back = if matches!(page, Page::Comments | Page::Share | Page::Publish) {
+        if owner { "Versions" } else { "Compare" }
+    } else {
+        "Album"
+    };
     rsx! {
         style { {STYLE} }
         div { class:"album-review",
@@ -124,29 +143,31 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
                     img { src:"{state.mark}",alt:"" }
                     b { if owner {"Session"} else {"FastTrackStudio"} }
                     span { "Album review" }
-                    if !album {button {class:"push",onclick:move |_|screen.write().page=Page::Album,"{back}"}}
+                    if !album {button {class:"push",onclick:move |_|screen.write().page=if page==Page::Versions {Page::Album}else{Page::Versions},"{back}"}}
                 }
-                main {
+                main {class:if share {"sharing"}else if comments {"conversation"}else{""},
                     aside {
                         div {class:if album {"summary"}else{"summary compact"},
                             img {class:"art",src:"{state.cover}",alt:""}
                             div { h1 {"{title}"} p {"{state.artist} · {subtitle}"} }
                         }
                         if album {
-                            div {class:"actions",button {class:"primary",onclick:move |_|move_to(0),"▶　Play album"}}
-                        } else {
-                            Wave { version:v.clone(), position:p.seconds,
+                            div {class:"actions",button {class:"primary",onclick:move |_|move_to(0),svg{class:"i",view_box:"0 0 24 24",path{d:"M7 4.5v15l12.5-7.5z"}} " Play album"}}
+                        } else if !share {
+                            Wave { version:v.clone(),selection:selection(), position:p.seconds,
                                 pins:state.data.threads.iter().filter(|n|n.post.song==song.id && n.post.version==v.id && n.post.parent.is_none()).map(|n|(n.post.at,n.post.until)).collect::<Vec<_>>(), seek:move |seconds| {
                                 let mut next=screen.peek().player.clone();
                                 next.seconds=seconds;
+                                if let Some(t)=anchor(){selection.set(Some((t.min(seconds),t.max(seconds))))}
                                 send.call(Action::Play(next))
                             }}
-                            div {class:"spread",time {"{clock(p.seconds)}"} time {"{clock(duration)}"}}
+                            div {class:"track",span {style:"width:{progress}%" }}
+                            div {class:"spread",time {"{position(v,(p.seconds*f64::from(v.rate)) as u64)}"} time {"{clock(duration)}"}}
                             if !online {p {role:"status","Home is offline" if playing {" · Waiting to play"}}}
                             if matches!(page,Page::Versions|Page::Comments) {
-                                div {class:"transport",button {disabled:index==0,onclick:move |_|move_to(index-1),"◀Ⅰ"}
-                                    button { class:"play",onclick:play,"{label}" }
-                                    button { disabled:index+1==size,onclick:move |_|move_to(index+1),"Ⅰ▶" }
+                                div {class:"transport",button {aria_label:"Previous song",disabled:index==0,onclick:move |_|move_to(index-1),svg{class:"i",view_box:"0 0 24 24",path{d:"M12.2 12L22 5.6v12.8zM2 12l9.8-6.4v12.8z"}}}
+                                    button { class:"play",onclick:play,aria_label:label,svg{class:"i",view_box:"0 0 24 24",path{d:icon}} }
+                                    button {aria_label:"Next song",disabled:index+1==size,onclick:move |_|move_to(index+1),svg{class:"i",view_box:"0 0 24 24",path{d:"M11.8 12L2 5.6v12.8zM22 12l-9.8-6.4v12.8z"}}}
                                 }
                             }
                         }
@@ -202,7 +223,7 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
                                     if owner {button {class:"primary",onclick:move |_|screen.write().page=Page::Share,"Share review"}}
                                 }
                             },
-                            Page::Comments if state.data.comments=>rsx!{Conversation {screen,send}},
+                            Page::Comments if state.data.comments=>rsx!{Conversation {key:"{version_key}",screen,send,selection,anchor}},
                             Page::Publish if owner=>rsx!{Publish {screen,send}},
                             Page::Share if owner=>rsx!{Share {screen,send}},
                             _=>rsx!{"Access ended."}
@@ -211,8 +232,8 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
                 }
                 if album {
                     footer {div {class:"row",img{class:"art",src:"{state.cover}",alt:""} div {b{"{song.title}"}small{"{v.label} · {clock(p.seconds)}"}}}
-                    button {onclick:play,"{label}"}}
-                } else if page!=Page::Versions {
+                    button {onclick:play,aria_label:label,svg{class:"i",view_box:"0 0 24 24",path{d:icon}}}}
+                } else if page==Page::Publish {
                     footer {button {onclick:move |_|screen.write().page=Page::Versions,"‹　Versions"}}
                 }
             }
@@ -228,7 +249,7 @@ fn Switch(name: String, on: bool, change: EventHandler<bool>) -> Element {
 }
 
 #[component]
-fn Wave(version: Version, position: f64, pins: Vec<(u64, Option<u64>)>, seek: EventHandler<f64>) -> Element {
+fn Wave(selection: Option<(f64, f64)>, version: Version, position: f64, pins: Vec<(u64, Option<u64>)>, seek: EventHandler<f64>) -> Element {
     let duration = version.length as f64 / f64::from(version.rate);
     let x = position / duration * 100.;
     rsx! {
@@ -248,6 +269,7 @@ fn Wave(version: Version, position: f64, pins: Vec<(u64, Option<u64>)>, seek: Ev
                         rsx!{rect {x:"{360.*t}",y:"{top}",width:"{600./version.waveform.len() as f64}",height:"{height}",fill:"rgb({r},{g},{b})"}}
                     }
                 }
+                if let Some((from,to))=selection{rect{x:"{360.*from/duration}",y:"19",height:"77",width:"{360.*(to-from)/duration}",fill:"white",opacity:"0.25"}}
                 for (start,end) in pins {
                     {
                         let unit=360./version.length as f64;
@@ -261,72 +283,94 @@ fn Wave(version: Version, position: f64, pins: Vec<(u64, Option<u64>)>, seek: Ev
                 }
                 rect {x:"{x}%",y:"18",width:"2",height:"78",fill:"white"}
             }
-            input {r#type:"range",aria_label:"Seek",min:"0",max:"{duration}",step:"0.01",value:"{position}",
+            input {r#type:"range",aria_label:"Seek",min:"0",max:"{duration}",step:"0.001",value:"{position}",
                 oninput:move |e|if let Ok(at)=e.value().parse(){seek.call(at)}}
         }
     }
 }
 
+fn position(v: &Version, at: u64) -> String {
+    if let Some(pair) = v.bars.windows(2).find(|b| (b[0].at..b[1].at).contains(&at)) {
+        let ticks = (at - pair[0].at) as u128 * 100 * u128::from(pair[0].beats.unwrap_or(4)) / (pair[1].at - pair[0].at) as u128;
+        return format!("{}.{}.{:02}", pair[0].number, ticks / 100 + 1, ticks % 100);
+    }
+    clock(at as f64 / f64::from(v.rate))
+}
+
 #[component]
-fn Conversation(screen: Signal<Screen>, send: EventHandler<Action>) -> Element {
+fn Conversation(
+    screen: Signal<Screen>,
+    send: EventHandler<Action>,
+    mut selection: Signal<Option<(f64, f64)>>,
+    mut anchor: Signal<Option<f64>>,
+) -> Element {
     let state = screen.read();
     let p = &state.player;
     let song = &state.data.songs[p.song];
-    let version = &song.versions[p.version];
-    let rate = f64::from(version.rate);
-    let mut body = use_signal(String::new);
+    let v = &song.versions[p.version];
+    let rate = f64::from(v.rate);
     let mut name = use_signal(|| state.alias.clone());
-    let mut parent = use_signal(|| None::<String>);
-    let mut at = use_signal(|| p.seconds);
-    let mut until = use_signal(String::new);
-    let post = Post {
-        song: song.id.clone(),
-        version: version.id.clone(),
-        at: (at() * rate).round() as u64,
-        until: until().parse::<f64>().ok().map(|s| (s * rate).round() as u64),
-        by: name(),
-        body: body(),
-        parent: parent(),
-    };
-    let valid = state.data.accepts(&post) && (until().is_empty() || post.until.is_some());
+    let mut body = use_signal(String::new);
+    let mut draft = use_signal(|| None::<(u64, Option<u64>, Option<String>)>);
+    let range = selection();
+    let start = range.map_or(p.seconds, |r| r.0);
+    let at = ((start * rate).round() as u64).min(v.length.saturating_sub(1));
+    let until = range.map(|r| (r.1 * rate).round() as u64).filter(|t| *t > at);
+    let rows = state
+        .data
+        .threads
+        .iter()
+        .filter(|n| n.post.version == v.id && n.post.song == song.id)
+        .collect::<Vec<_>>();
     rsx! {
-        div {class:"spread",h2{"Comments"}small{"{version.label}"}}
-        for n in state.data.threads.iter().filter(|n|n.post.song==song.id && n.post.version==version.id) {
-            {
-                let id=n.id.clone();
-                let key=id.clone();
-                let done=n.done;
-                let start=n.post.at as f64/rate;
-                let end=n.post.until.map(|s|(s as f64/rate).to_string()).unwrap_or_default();
-                rsx!{div {class:"note",key:"{n.id}",
-                    div {class:"spread", b{if n.post.parent.is_some() {"↳ "}"{n.post.by}"}
-                        button {onclick:move |_|{let mut next=screen.peek().player.clone();next.seconds=start;send.call(Action::Play(next))},
-                            "{clock(start)}" if let Some(stop)=n.post.until {" – {clock(stop as f64/rate)}"}
-                        }
+        div{class:"spread",h2{"Comments"} small{"{v.label}"}}
+        div{class:"notes",
+            for root in rows.iter().filter(|n|n.post.parent.is_none()){
+                for note in std::iter::once(root).chain(rows.iter().filter(|r|r.post.parent.as_ref()==Some(&root.id))){
+                    {
+                        let id=note.id.clone();
+                        let reply=id.clone();
+                        let done=note.done;
+                        let top=note.post.parent.is_none();
+                        let t=note.post.at;
+                        let end=note.post.until;
+                        rsx!{div{class:if top{"note"}else{"note answer"},key:"{id}",
+                            div{class:"row",
+                                b{"{note.post.by}"}
+                                button{class:"stamp",onclick:move |_|{
+                                    let mut next=screen.peek().player.clone();next.seconds=t as f64/rate;
+                                    anchor.set(None);selection.set(end.map(|e|(next.seconds,e as f64/rate)));send.call(Action::Play(next));
+                                },"{position(v,t)}" if let Some(to)=end{" – {position(v,to)}"}}
+                                if top && state.owner{
+                                    button{class:if done{"push blue"}else{"push"},aria_label:if done{"Reopen"}else{"Resolve"},onclick:move |_|send.call(Action::Resolve(id.clone(),!done)),
+                                        svg{width:"18",height:"18",view_box:"0 0 24 24",fill:"none",stroke:"currentColor",stroke_width:"2",path{d:"M4 12l5 5L20 6"}}
+                                    }
+                                }else if done{small{class:"push","Resolved"}}
+                            }
+                            p{"{note.post.body}"}
+                            if top{button{class:"reply",onclick:move |_|draft.set(Some((t,end,Some(reply.clone())))),"Reply"}}
+                        }}
                     }
-                    p{"{n.post.body}"}
-                    if n.post.parent.is_none() {
-                        div {class:"actions",
-                            button{onclick:move |_|{parent.set(Some(id.clone()));at.set(start);until.set(end.clone());},"Reply"}
-                            if state.owner {button {onclick:move |_|send.call(Action::Resolve(key.clone(),!done)),if done {"Reopen"}else{"Resolve"}}}
-                            else if done {small{"Resolved"}}
-                        }
-                    }
-                }}
+                }
             }
         }
-        if state.alias.is_empty() {
-            label {"Your name" input {maxlength:"60",value:"{name}",oninput:move |e|name.set(e.value())}}
-        }
-        if parent().is_none() {
-            div {class:"row",
-                label {"From (s)" input {r#type:"number",min:"0",step:"0.01",value:"{at}",oninput:move |e|if let Ok(t)=e.value().parse(){at.set(t)}}}
-                label {"To (optional)" input {r#type:"number",min:"0",step:"0.01",value:"{until}",oninput:move |e|until.set(e.value())}}
+        div{class:"composer",
+            if let Some((t,to,parent))=draft(){
+                {
+                    let post=Post{song:song.id.clone(),version:v.id.clone(),at:t,until:to,by:name(),body:body(),parent};
+                    rsx!{
+                        div{class:"spread",time{"{position(v,t)}" if let Some(end)=to{" – {position(v,end)}"}} button{onclick:move |_|draft.set(None),"Cancel"}}
+                        if state.alias.is_empty(){input{aria_label:"Your name",placeholder:"Your name",maxlength:"60",value:"{name}",oninput:move |e|name.set(e.value())}}
+                        textarea{autofocus:true,placeholder:"Add a comment",maxlength:"2000",value:"{body}",oninput:move |e|body.set(e.value())}
+                        button{class:"primary",disabled:!state.data.accepts(&post),onclick:move |_|{send.call(Action::Post(post.clone()));draft.set(None);body.set(String::new());selection.set(None);anchor.set(None);},if post.parent.is_some(){"Send reply"}else{"Post comment"}}
+                    }
+                }
+            }else{
+                div{class:"spread",
+                    button{class:"plain",onclick:move |_|draft.set(Some((at,until,None))),"Add a comment"}
+                    button{class:"reply",onclick:move |_|{if anchor().is_some()||selection().is_some(){anchor.set(None);selection.set(None);}else{anchor.set(Some(start));}},if range.is_some(){"Clear range"}else if anchor().is_some(){"Seek to end"}else{"Select range"}}
+                }
             }
-        } else {button {onclick:move |_|parent.set(None),"Cancel reply"}}
-        textarea {placeholder:"What did you hear?",maxlength:"2000",value:"{body}",oninput:move |e|body.set(e.value())}
-        button {class:"primary",disabled:!valid,onclick:move |_|{send.call(Action::Post(post.clone()));body.set(String::new());parent.set(None);},
-            if parent().is_some() {"Send reply"}else{"Post comment"}
         }
     }
 }
@@ -351,32 +395,48 @@ fn Publish(screen: Signal<Screen>, send: EventHandler<Action>) -> Element {
 #[component]
 fn Share(screen: Signal<Screen>, send: EventHandler<Action>) -> Element {
     let state = screen.read();
-    let song = &state.data.songs[state.player.song];
-    let mut album = use_signal(|| true);
-    let mut comments = use_signal(|| true);
+    let mut songs = use_signal(|| state.data.songs.iter().map(|s| s.id.clone()).collect::<Vec<_>>());
+    let mut choosing = use_signal(|| false);
     let mut both = use_signal(|| true);
+    let mut comments = use_signal(|| true);
+    let mut lossless = use_signal(|| false);
     let mut password = use_signal(String::new);
-    let mut days = use_signal(|| 30u64);
-    let id = song.id.clone();
     let now = state.now;
+    let mut end = use_signal(|| {
+        jiff::Timestamp::from_millisecond((now + 30 * 86_400_000) as i64)
+            .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+            .to_string()[..10]
+            .to_owned()
+    });
+    let expires = format!("{}T23:59:59Z", end())
+        .parse::<jiff::Timestamp>()
+        .map_or(0, |t| t.as_millisecond().max(0) as u64);
+    let count = songs.read().len();
     rsx! {
         h2{"Review link"}
-        if state.active_link {
-            p{"This link is active. Ending it stops playback for everyone using it."}
-            button {class:"red",onclick:move |_|send.call(Action::End),"End link now"}
-        } else {
-            div {class:"choice",
-                button {class:if album() {"active"}else{""},onclick:move |_|album.set(true),"{state.data.title}"}
-                button {class:if !album() {"active"}else{""},onclick:move |_|album.set(false),"{song.title}"}
+        if state.active_link{
+            p{"Ending this link stops playback for everyone using it."}
+            button{class:"red",onclick:move |_|send.call(Action::End),"End link now"}
+        }else{
+            button{class:"item spread",onclick:move |_|choosing.toggle(),b{"Songs"} span{if count==state.data.songs.len(){"All {count} songs"}else{"{count} selected"}"　›"}}
+            if choosing(){
+                for song in &state.data.songs{
+                    {
+                        let id=song.id.clone();
+                        let checked=songs.read().contains(&id);
+                        rsx!{button{class:"item spread",aria_pressed:"{checked}",onclick:move |_|{if checked{songs.write().retain(|s|s!=&id)}else{songs.write().push(id.clone());}},"{song.title}" if checked{span{class:"blue","✓"}}}}
+                    }
+                }
             }
-            Switch {name:"Allow comments",on:comments(),change:move |v|comments.set(v)}
-            Switch {name:"Include previous mix",on:both(),change:move |v|both.set(v)}
-            label {"Password (optional)" input {r#type:"password",autocomplete:"new-password",value:"{password}",oninput:move |e|password.set(e.value())}}
-            label {"Expires in days" input {r#type:"number",min:"1",max:"365",value:"{days}",oninput:move |e|days.set(e.value().parse().unwrap_or_default())}}
-            button {class:"primary",disabled:!(1..=365).contains(&days()),onclick:move |_|{
-                send.call(Action::Share{rights:Rights{song:(!album()).then(||id.clone()),both:both(),comments:comments(),expires:now+days()*86_400_000},password:password()});
-                password.set(String::new());
-            },"Create link"}
+            div{class:"spread item",b{"Versions"} div{class:"choice",button{class:if !both(){"active"}else{""},onclick:move |_|both.set(false),"Current"}button{class:if both(){"active"}else{""},onclick:move |_|both.set(true),"Both"}}}
+            Switch{name:"Allow comments",on:comments(),change:move|on|comments.set(on)}
+            Switch{name:"Allow lossless",on:lossless(),change:move|on|lossless.set(on)}
+            label{class:"item spread",b{"End date (UTC)"}input{r#type:"date",value:"{end}",oninput:move |e|end.set(e.value())}}
+            label{class:"item spread",b{"Password"}input{r#type:"password",placeholder:"Optional",autocomplete:"new-password",value:"{password}",oninput:move|e|password.set(e.value())}}
+            p{"Anyone with the link" if !password.read().is_empty(){" and password"} " can listen" if comments(){" and comment"} " until the end of that day."}
+            div{class:"copy",button{class:"primary",disabled:count==0||expires<=now||expires>now+365*86_400_000,onclick:move |_|{
+                send.call(Action::Share{rights:Rights{songs:songs(),both:both(),comments:comments(),lossless:lossless(),expires},password:password()});password.set(String::new());
+            },"Copy link"}}
         }
     }
 }
