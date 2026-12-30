@@ -20,6 +20,19 @@ pub struct Panels {
     /// The effects whose windows stay when another's opens.
     #[serde(default)]
     pub pinned: Vec<u64>,
+    /// What a hand did to the effects' windows; the others opened as they
+    /// are by themselves. None in what was written before: a hand may have
+    /// put and sized any of them.
+    #[serde(default)]
+    pub by_hand: Option<ByHand>,
+}
+
+/// The effects whose windows a hand put where they are, and of those the
+/// ones it made as big as they are.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ByHand {
+    pub placed: Vec<u64>,
+    pub sized: Vec<u64>,
 }
 
 impl Panels {
@@ -32,6 +45,7 @@ impl Panels {
             made: made_of(made),
             layout: serde_json::from_str(&text).ok()?,
             pinned: pinned.to_vec(),
+            by_hand: None,
         })
     }
 

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use dock_model::dockspace::{Shown, Side};
+use dock_model::dockspace::{Rect, Shown, Side};
 use item::{Item, ItemAction, ItemId};
 use project::Project as _;
 use sync::SharedDocument as _;
@@ -399,6 +399,152 @@ fn a_window_made_bigger_has_its_panels_as_they_were_left() {
     app.high(200.0);
     big(&mut app);
     assert_eq!(app.mixer(), Some(200.0), "as somebody made it");
+}
+
+/// An effect's window left open comes back where it was. Only one a hand
+/// put there is known as that: the others open beside their strips again,
+/// as big as the window there is then has room for.
+#[test]
+fn an_effects_window_left_open_is_put_there_by_hand_only_when_it_was() {
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let song = app.new_song();
+    let block = signal::Block::signal("10", "eq");
+    let adds = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
+    let adds = effect_chains::EffectsAction {
+        owner: effect_chains::Owner::Track(KICK),
+        action: adds,
+    };
+    app.engine.project.execute_all(vec![adds.into()]).expect("an EQ");
+    app.arrives();
+    app.window.does(|screen| {
+        let dock = screen.shown_dock().expect("a dock");
+        let panel = dock.open("effect").expect("its window");
+        dock.set_state(panel, "10".into());
+    });
+    app.frames(4);
+    // Its bounds, whether a hand put it there, and whether it sized it.
+    let is = |app: &mut App| {
+        app.window.does(|screen| {
+            let space = screen.shown_dock().expect("a dock").space();
+            assert_eq!(space.of_kind("effect").count(), 1, "its window is open");
+            let by_hand = screen.by_hand(&space);
+            (space.floats[0].bounds, by_hand.placed == [10], by_hand.sized == [10])
+        })
+    };
+    let same = |one: Rect, other: Rect| {
+        let apart = [one.x - other.x, one.y - other.y, one.w - other.w, one.h - other.h];
+        assert!(apart.iter().all(|apart| apart.abs() < 0.1), "{one:?}, not {other:?}");
+    };
+    let measured = |app: &mut App, size: (f32, f32)| {
+        app.window.does(|screen| screen.measured(size));
+        app.frames(4);
+    };
+    let to = |app: &mut App, change: fn(Rect) -> Rect| {
+        app.window.does(|screen| {
+            screen.shown_dock().expect("a dock").edit(|space| {
+                let (id, was) = (space.floats[0].id, space.floats[0].bounds);
+                space.set_float_bounds(id, change(was)).expect("there");
+            });
+        });
+        app.frames(4);
+    };
+    let (_, placed, sized) = is(&mut app);
+    assert!(!placed && !sized, "it opened there");
+    app.quit();
+
+    let mut app = App::start(computer.path(), Some(&song));
+    let (whole, placed, sized) = is(&mut app);
+    assert!(!placed && !sized, "nobody put it there");
+    measured(&mut app, (900.0, 500.0));
+    let (small, placed, sized) = is(&mut app);
+    assert!(!placed && !sized, "the main window was made smaller, that's all");
+    assert!(small.w < whole.w && small.h < whole.h, "{small:?} of {whole:?}");
+    measured(&mut app, (1600.0, 978.0));
+    let (again, placed, sized) = is(&mut app);
+    same(again, whole);
+    assert!(!placed && !sized, "and big again");
+    to(&mut app, |was| Rect { x: was.x + 60.0, ..was });
+    let (moved, placed, sized) = is(&mut app);
+    assert!(placed && !sized, "moved, its size nobody's");
+    same(
+        moved,
+        Rect {
+            x: whole.x + 60.0,
+            ..whole
+        },
+    );
+    app.quit();
+
+    let mut app = App::start(computer.path(), Some(&song));
+    let (again, placed, sized) = is(&mut app);
+    same(again, moved);
+    assert!(placed && !sized, "and known the next time");
+    to(&mut app, |was| Rect { w: 700.0, h: 480.0, ..was });
+    let (sized, ..) = is(&mut app);
+    assert_eq!((sized.w, sized.h), (700.0, 480.0));
+    app.quit();
+    assert_eq!(
+        is(&mut App::start(computer.path(), Some(&song))),
+        (sized, true, true),
+        "a hand's size"
+    );
+}
+
+/// A drum kit's window has one size, less high only where the window lets it
+/// be no higher. It grows with the window by itself: the panels are still
+/// as they were left. The effect after it has its own size, not the kit's.
+#[test]
+fn a_drum_kits_window_growing_with_the_window_leaves_the_panels_as_they_were() {
+    let computer = tempfile::tempdir().expect("a folder");
+    let mut app = App::start(computer.path(), None);
+    let song = app.new_song();
+    let adds = [("10", "layers"), ("11", "eq")].map(|(id, kind)| {
+        let action = signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block: signal::Block::signal(id, kind),
+            at: None,
+        };
+        let owner = effect_chains::Owner::Track(KICK);
+        effect_chains::EffectsAction { owner, action }.into()
+    });
+    app.engine.project.execute_all(adds.to_vec()).expect("a kit and an EQ");
+    app.arrives();
+    let shows = |app: &mut App, block: u64| {
+        app.window.does(|screen| {
+            let dock = screen.shown_dock().expect("a dock");
+            let panel = dock.space().of_kind("effect").next().expect("its window").id;
+            dock.set_state(panel, block.to_string());
+        });
+        app.frames(4);
+        app.window.does(|screen| {
+            let bounds = screen.shown_dock().expect("a dock").space().floats[0].bounds;
+            (bounds.w, bounds.h)
+        })
+    };
+    app.window.does(|screen| {
+        screen.toggle_panel("mixer").expect("the mixer opens");
+        screen.open_effect(effect_chains::BlockId(10), crate::screen::OpenedFrom::Elsewhere);
+    });
+    app.high(600.0);
+    let eq = shows(&mut app, 11);
+    let kit = shows(&mut app, 10);
+    assert_ne!(eq, kit);
+    app.quit();
+
+    let mut app = App::start(computer.path(), Some(&song));
+    assert_eq!(app.mixer(), Some(600.0));
+    for (size, high) in [((1280.0, 704.0), 544.0), ((1600.0, 978.0), 600.0)] {
+        app.window.does(|screen| screen.measured(size));
+        app.frames(4);
+        assert_eq!(app.mixer(), Some(high), "in {size:?}");
+    }
+    assert_eq!(shows(&mut app, 10), kit);
+    assert_eq!(shows(&mut app, 11), eq, "its own size");
 }
 
 #[test]

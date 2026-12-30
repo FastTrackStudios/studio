@@ -707,6 +707,267 @@ fn an_effects_window_opens_by_its_strip_wherever_the_mixer_is() {
     }
 }
 
+/// How big an effect's window opens, with plain numbers: as made over a big
+/// main window, over a small one two thirds of it at most and in its shape.
+#[test]
+fn an_effects_window_leaves_a_small_main_window_in_sight() {
+    use crate::screen::beside_the_song;
+    let effect = dock_model::dockspace::Rect::new(160.0, 12.0, 1120.0, 760.0);
+    // The last one has said no size yet: its bars are all that's known.
+    for big in [(1920.0, 1200.0), (2560.0, 1440.0), (3440.0, 1440.0), (0.0, 96.0)] {
+        for room in [None, Some(962.0), Some(700.0)] {
+            assert_eq!(beside_the_song(effect, big, room), effect, "as made at {big:?}, {room:?} beside it");
+        }
+    }
+    for (width, height) in [(1280.0, 800.0), (1440.0, 900.0), (900.0, 1400.0)] {
+        let opened = beside_the_song(effect, (width, height), None);
+        assert!(
+            opened.w <= width * 2.0 / 3.0 + 0.1 && opened.h <= height * 2.0 / 3.0 + 0.1,
+            "{opened:?} at {width} by {height}"
+        );
+        let shape = |rect: dock_model::dockspace::Rect| rect.w / (rect.h - 30.0);
+        assert!((shape(opened) - shape(effect)).abs() < 0.001, "its shape at {width} by {height}");
+    }
+    let beside = |room: f32| beside_the_song(effect, (1280.0, 800.0), Some(room)).w;
+    let two_thirds = beside(1200.0);
+    assert_eq!(beside(700.0), 700.0, "beside its strip");
+    assert_eq!(beside(400.0), two_thirds, "too small to read there: over it");
+}
+
+/// Over a small main window an effect's window leaves its strip in sight; one
+/// a hand has put somewhere opens there again, over a small one too.
+#[test]
+fn an_effects_window_over_a_small_main_window_leaves_its_strip_in_sight() {
+    // What's drawn here is the main window below its own bar.
+    let bar = (crate::tab_strip::STRIP_H + crate::tab_strip::CONTROL_BAR_H) as u32;
+    for size in [(1280, 800), (1440, 900), (3440, 1440)] {
+        for track in [1, 6] {
+            let song = ProjectState::from_parts((1..=24).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
+            let (_room, _cody, mut window, _screen) = mixing_over(song, (size.0, size.1 - bar));
+            let add = format!("[data-fx-add=Track(TrackId({track}))]");
+            let (left, _, width, _) = window.find(&add).unwrap_or_else(|| panic!("strip {track} in sight at {size:?}"));
+            click(&mut window, &add, 200.0);
+            click(&mut window, "[data-menu-item=EQ]", 300.0);
+            settle(&mut window, 400.0);
+            let at = |window: &Headless| window.find("[data-effect-window]").expect("open");
+            let (x, y, w, h) = at(&window);
+            picture(&mut window, &format!("over-{}-{track}.png", size.0));
+            assert!(
+                x >= left + width || x + w <= left,
+                "strip {track} at {left}, {width} wide; its window {x} to {} at {size:?}",
+                x + w
+            );
+            let (most_w, most_h) = (size.0 as f32 * 2.0 / 3.0, size.1 as f32 * 2.0 / 3.0);
+            assert!(w <= most_w + 1.0 && h <= most_h + 1.0, "{w} by {h} at {size:?}");
+            // Without its edges and title, what's in it is 1118 by 730.
+            assert!((w / h - 1118.0 / 730.0).abs() < 0.01, "its shape, {w} by {h} at {size:?}");
+            let close = window.middle("[data-float-close]").expect("its title");
+            let (title, put) = ((close.0 - 200.0, close.1), (close.0 - 260.0, close.1 + 40.0));
+            window.down(title, 1_300.0);
+            settle(&mut window, 1_320.0);
+            window.move_to(put, true, 1_400.0);
+            settle(&mut window, 1_420.0);
+            window.up(put, 1_500.0);
+            settle(&mut window, 1_520.0);
+            let moved = at(&window);
+            assert_ne!(moved, (x, y, w, h), "it went with the hand at {size:?}");
+            click(&mut window, "[data-float-close]", 1_700.0);
+            settle(&mut window, 1_750.0);
+            click(&mut window, "[data-fx-slot-named=EQ]", 1_900.0);
+            settle(&mut window, 1_950.0);
+            assert_eq!(at(&window), moved, "where it was put at {size:?}");
+        }
+    }
+}
+
+/// A chain on the first track with a `kind` and an EQ after it, in this
+/// `screenset` of a main window this big.
+fn chained_before_an_eq(kind: &str, size: (u32, u32), screenset: &str) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+    let song = ProjectState::from_parts((1..=8).map(|id| Track::new(TrackId(id), format!("Track {id}"))), []);
+    let (mut room, cody, mut window, screen) = shown_over(song, size, screenset);
+    for (id, name, kind) in [("10", "First", kind), ("11", "Second", "eq")] {
+        let action = signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block: signal::Block {
+                name: name.into(),
+                ..signal::Block::signal(id, kind)
+            },
+            at: None,
+        };
+        let owner = effect_chains::Owner::Track(TrackId(1));
+        window.in_runtime(|| screen.run_action(actions::Action::Effects(effect_chains::EffectsAction { owner, action })));
+    }
+    room.pump();
+    settle(&mut window, 200.0);
+    (room, cody, window, screen)
+}
+
+/// The same in the mixer, the first's window open.
+fn before_an_eq(kind: &str, size: (u32, u32)) -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
+    let (room, cody, mut window, screen) = chained_before_an_eq(kind, size, "Mix");
+    click(&mut window, "[data-fx-slot-named=First]", 300.0);
+    settle(&mut window, 400.0);
+    (room, cody, window, screen)
+}
+
+/// The one effect's window that's open, as the panels have it.
+fn effects_bounds(window: &mut Headless, screen: &Screen) -> dock_model::dockspace::Rect {
+    window.in_runtime(|| {
+        let space = screen.shown_dock().expect("a dock").space();
+        assert_eq!(space.floats.len(), 1, "one window");
+        space.floats[0].bounds
+    })
+}
+
+/// That window put where `change` says, as a hand's drag does.
+fn put_the_effect(window: &mut Headless, screen: &Screen, at_ms: f64, change: impl FnOnce(&mut dock_model::dockspace::Rect)) {
+    window.in_runtime(|| {
+        let dock = screen.shown_dock().expect("a dock");
+        dock.edit(|space| change(&mut space.floats[0].bounds));
+    });
+    settle(window, at_ms);
+}
+
+/// That window on effect `block`, as the arrows in its bar do.
+fn step_to(window: &mut Headless, screen: &Screen, at_ms: f64, block: u64) -> dock_model::dockspace::Rect {
+    window.in_runtime(|| {
+        let dock = screen.shown_dock().expect("a dock");
+        let panel = dock.space().of_kind("effect").next().expect("its window").id;
+        dock.set_state(panel, block.to_string());
+    });
+    settle(window, at_ms);
+    effects_bounds(window, screen)
+}
+
+/// What a hand did to the effects' windows on screen.
+fn done_by_hand(window: &mut Headless, screen: &Screen) -> song_view::ByHand {
+    window.in_runtime(|| screen.by_hand(&screen.shown_dock().expect("a dock").space()))
+}
+
+/// A drum kit and a bass channel aren't drawn smaller in a smaller window,
+/// they are cut off: theirs opens as big as they are, or as high as the main
+/// window lets it be.
+#[test]
+fn an_effect_that_has_one_size_is_shown_whole_over_a_small_main_window() {
+    let bar = (crate::tab_strip::STRIP_H + crate::tab_strip::CONTROL_BAR_H) as u32;
+    for (kind, whole) in [("layers", (916.0, 738.0)), ("bass-channel", (1120.0, 620.0_f32))] {
+        for size in [(1280, 800), (1440, 900), (1920, 1080)] {
+            let (_room, _cody, mut window, screen) = before_an_eq(kind, (size.0, size.1 - bar));
+            let opened = effects_bounds(&mut window, &screen);
+            picture(&mut window, &format!("whole-{kind}-{}.png", size.0));
+            // Less the line along the bottom and a rim above and below.
+            let highest = (size.1 - bar) as f32 - 22.0 - 12.0;
+            assert_eq!((opened.w, opened.h), (whole.0, whole.1.min(highest)), "{kind} at {size:?}");
+        }
+    }
+}
+
+/// The effect before or after it in the same window has the size it would
+/// have had, opened by itself.
+#[test]
+fn the_next_effect_in_the_window_has_its_own_size() {
+    for size in [(2560, 1440), (1280, 726)] {
+        let alone = {
+            let (_room, _cody, window, _screen) = before_an_eq("eq", size);
+            window.find("[data-effect-window]").map(|(_, _, w, h)| (w, h)).expect("open")
+        };
+        let (_room, _cody, mut window, _screen) = before_an_eq("bass-channel", size);
+        let of = |window: &Headless| window.find("[data-effect-window]").map(|(_, _, w, h)| (w, h)).expect("open");
+        let first = of(&window);
+        assert_ne!(first, alone, "a bass channel's is another size");
+        click(&mut window, "[data-effect-after]", 1_000.0);
+        settle(&mut window, 1_100.0);
+        assert!(window.find("[data-effect-window=11]").is_some(), "the EQ's");
+        assert_eq!(of(&window), alone, "at {size:?}");
+        windows_own_bar(&mut window, 1_200.0);
+        click(&mut window, "[data-effect-before]", 2_000.0);
+        settle(&mut window, 2_100.0);
+        assert_eq!(of(&window), first, "and back at {size:?}");
+    }
+}
+
+/// Moved, closed and opened again, an effect's window is where it was put;
+/// its size is still each effect's own.
+#[test]
+fn a_window_moved_by_hand_still_has_room_for_the_next_effect() {
+    let (_room, _cody, mut window, _screen) = before_an_eq("bass-channel", (1280, 726));
+    let at = |window: &Headless| window.find("[data-effect-window]").expect("open");
+    let whole = at(&window);
+    click(&mut window, "[data-effect-after]", 1_000.0);
+    settle(&mut window, 1_100.0);
+    let close = window.middle("[data-float-close]").expect("its title");
+    let (title, put) = ((close.0 - 200.0, close.1), (close.0 - 230.0, close.1 + 30.0));
+    window.down(title, 1_300.0);
+    settle(&mut window, 1_320.0);
+    window.move_to(put, true, 1_400.0);
+    settle(&mut window, 1_420.0);
+    window.up(put, 1_500.0);
+    settle(&mut window, 1_520.0);
+    let moved = at(&window);
+    click(&mut window, "[data-float-close]", 1_700.0);
+    settle(&mut window, 1_750.0);
+    click(&mut window, "[data-fx-slot-named=Second]", 1_900.0);
+    settle(&mut window, 1_950.0);
+    assert_eq!(at(&window), moved, "where it was put");
+    windows_own_bar(&mut window, 2_100.0);
+    click(&mut window, "[data-effect-before]", 3_000.0);
+    settle(&mut window, 3_100.0);
+    let bass = at(&window);
+    assert_eq!((bass.2, bass.3), (whole.2, whole.3), "the bass channel is whole");
+}
+
+/// The size a hand gave an effect's window is that effect's: shown less high
+/// for another in the same window, moved there, closed and opened again.
+#[test]
+fn a_size_a_hand_gave_an_effects_window_stays() {
+    let (_room, _cody, mut window, screen) = before_an_eq("bass-channel", (2560, 1440));
+    step_to(&mut window, &screen, 1_000.0, 11);
+    put_the_effect(&mut window, &screen, 1_100.0, |bounds| (bounds.w, bounds.h) = (1200.0, 900.0));
+    let size = |bounds: dock_model::dockspace::Rect| (bounds.w, bounds.h);
+    let bass = step_to(&mut window, &screen, 1_200.0, 10);
+    assert_eq!(size(bass), (1200.0, 620.0), "no higher than it is");
+    put_the_effect(&mut window, &screen, 1_300.0, |bounds| bounds.x += 50.0);
+    let moved = step_to(&mut window, &screen, 1_400.0, 11);
+    assert_eq!((size(moved), moved.x), ((1200.0, 900.0), bass.x + 50.0), "moved on the way");
+
+    click(&mut window, "[data-float-close]", 1_500.0);
+    settle(&mut window, 1_600.0);
+    window.in_runtime(|| screen.open_effect(effect_chains::BlockId(11), crate::screen::OpenedFrom::Strip));
+    settle(&mut window, 1_700.0);
+    assert_eq!(effects_bounds(&mut window, &screen), moved, "opened again");
+    step_to(&mut window, &screen, 1_800.0, 10);
+    let by_hand = song_view::ByHand {
+        placed: vec![10],
+        sized: vec![10],
+    };
+    assert_eq!(
+        done_by_hand(&mut window, &screen),
+        by_hand,
+        "the one shown there now is where a hand put it"
+    );
+}
+
+/// The mixer hidden and shown again puts back the panels as they were
+/// then, and the effect shown in its window since: no hand did that.
+#[test]
+fn the_mixer_shown_again_is_no_hand_on_an_effects_window() {
+    let (_room, _cody, mut window, screen) = chained_before_an_eq("bass-channel", (1280, 726), "Edit");
+    window.in_runtime(|| screen.open_effect(effect_chains::BlockId(11), crate::screen::OpenedFrom::Elsewhere));
+    settle(&mut window, 300.0);
+    let eq = effects_bounds(&mut window, &screen);
+    window.in_runtime(|| screen.toggle_panel("mixer")).expect("it hides");
+    settle(&mut window, 400.0);
+    let bass = step_to(&mut window, &screen, 500.0, 10);
+    assert_ne!((bass.w, bass.h), (eq.w, eq.h));
+    window.in_runtime(|| screen.toggle_panel("mixer")).expect("it shows");
+    settle(&mut window, 600.0);
+    let shown = step_to(&mut window, &screen, 700.0, 11);
+    assert_eq!((shown.w, shown.h), (eq.w, eq.h));
+    let shown = step_to(&mut window, &screen, 800.0, 10);
+    assert_eq!((shown.w, shown.h), (bass.w, bass.h), "the bass channel is whole");
+    assert_eq!(done_by_hand(&mut window, &screen), song_view::ByHand::default());
+}
+
 /// An effect's window put somewhere by hand opens there again.
 #[test]
 fn an_effects_window_moved_by_hand_opens_where_it_was_put() {

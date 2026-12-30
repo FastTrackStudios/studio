@@ -33,7 +33,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use song_view::{Arrangement, Looped, Panels, SongView};
+use song_view::{Arrangement, ByHand, Looped, Panels, SongView};
 use studio_engine::Engine;
 use sync::SharedDocument as _;
 use transport::Transport as _;
@@ -101,7 +101,7 @@ struct Waiting {
 /// What was noted last, to see a change by.
 struct Noted {
     arrangement: Arrangement,
-    layout: Option<(String, dock_model::dockspace::Dockspace, Vec<u64>)>,
+    layout: Option<NotedLayout>,
     asked: Option<Asked>,
 }
 
@@ -110,6 +110,16 @@ struct Noted {
 struct Asked {
     click: bool,
     looped: Option<Looped>,
+}
+
+/// The screen shown and its layout, the effects pinned and what a hand did
+/// to their windows.
+#[derive(Clone)]
+struct NotedLayout {
+    screen: String,
+    layout: dock_model::dockspace::Dockspace,
+    pinned: Vec<u64>,
+    by_hand: ByHand,
 }
 
 /// The window whose songs' views are kept: the app's first.
@@ -265,10 +275,15 @@ impl Window {
             return;
         };
         let studio = self.studio.borrow();
-        if let Some((name, layout, pinned)) = &noted.layout
-            && let Some(made) = screen.made(name)
+        if let Some(now) = &noted.layout
+            && let Some(made) = screen.made(&now.screen)
         {
-            shown.panels = left.map_or_else(|| Panels::of(name, &made, layout, pinned), |left| Some((*left).clone()));
+            let of = || {
+                let mut panels = Panels::of(&now.screen, &made, &now.layout, &now.pinned)?;
+                panels.by_hand = Some(now.by_hand.clone());
+                Some(panels)
+            };
+            shown.panels = left.map_or_else(of, |left| Some((*left).clone()));
         }
         let mut view = SongView::new(studio.version().0, noted.arrangement.clone(), shown.panels.clone());
         view.click = noted.asked.map(|asked| asked.click);
@@ -319,9 +334,15 @@ fn noted(screen: &Screen, asked: Option<Asked>, before: Option<&Noted>) -> Optio
     let (timeline, met, by_hand) = (studio.timeline(), studio.folders_met(), screen.left_by_hand());
     let arranged = before.is_some_and(|before| before.arrangement.is_of(timeline, by_hand, met.len()));
     let layout = screen.with_layout(|name, layout, pinned| {
-        let same = |(was, at, pins): &&(String, dock_model::dockspace::Dockspace, Vec<u64>)| was == name && at == layout && pins == pinned;
+        let windows = screen.by_hand(layout);
+        let same = |was: &&NotedLayout| was.screen == name && was.layout == *layout && was.pinned == pinned && was.by_hand == windows;
         let before = before.and_then(|before| before.layout.as_ref()).filter(same);
-        before.is_none().then(|| (name.to_owned(), layout.clone(), pinned.to_vec()))
+        before.is_none().then(|| NotedLayout {
+            screen: name.to_owned(),
+            layout: layout.clone(),
+            pinned: pinned.to_vec(),
+            by_hand: windows,
+        })
     });
     let layout = layout.flatten();
     if arranged && layout.is_none() && before.is_some_and(|before| before.asked == asked) {

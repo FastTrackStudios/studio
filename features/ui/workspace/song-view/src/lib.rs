@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 pub use self::arrangement::{Across, Arrangement};
-pub use self::panels::Panels;
+pub use self::panels::{ByHand, Panels};
 
 /// The format written. Another isn't read.
 const FORMAT: u32 = 1;

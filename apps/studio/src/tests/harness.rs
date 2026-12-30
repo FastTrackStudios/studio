@@ -802,3 +802,72 @@ fn loop_pressed_in_the_next_song_is_that_songs_own() {
     assert_eq!(start, 0.0);
     assert!(end > 4.0, "four bars from the start, not {end}");
 }
+
+/// The next song of a set has an effect of the same number: the window left
+/// open is on that one, as big as it opened, and so is the next in it.
+#[test]
+fn an_effects_window_over_the_next_song_has_each_effects_size() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/effect-next-song");
+    let (songs, setlists) = songs(&base, &[("One", 2., 30.), ("Two", 5., 30.), ("Three", 0., 30.)]);
+    for title in ["One", "Two"] {
+        let on = track::TrackId(1);
+        let adds = |id: &str, kind: &str| {
+            let action = signal::ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: signal::Block::signal(id, kind),
+                at: None,
+            };
+            let owner = effect_chains::Owner::Track(on);
+            project::ProjectAction::from(effect_chains::EffectsAction { owner, action })
+        };
+        let track = track::Track::new(on, title);
+        let track = project::ProjectAction::Track(track::TrackAction::AddTrack { track });
+        let project = project::ProjectState::default()
+            .apply_all(&[track, adds("10", "eq"), adds("11", "bass-channel")])
+            .expect("a song");
+        std::fs::write(songs.join(title).join(format!("{title}.session")), session_text::to_text(&project)).expect("its session");
+    }
+    let options = crate::harness::Options {
+        size: (1280, 726),
+        screenset: "Mix".to_owned(),
+        ..crate::harness::Options::default()
+    };
+    let mut harness = crate::harness::Harness::open(&songs.join("One"), options).expect("the session opens");
+    harness.join("Cody").expect("a window");
+    harness
+        .setlist(&songs.display().to_string(), &setlists.display().to_string(), "set")
+        .expect("the setlist opens");
+    harness.settle_on_the_engines().expect("the first song");
+    let does = |harness: &mut crate::harness::Harness, what: &dyn Fn(&crate::screen::Screen)| {
+        let person = &mut harness.people[0];
+        let screen = person.screen.clone();
+        person.window.in_runtime(|| what(&screen));
+        harness.frames(6);
+        let window = harness.people[0].window.find("[data-effect-window]");
+        window.map(|(_, _, w, h)| (w, h)).expect("its window")
+    };
+    let shows = |block: u64| {
+        move |screen: &crate::screen::Screen| {
+            let dock = screen.shown_dock().expect("a dock");
+            let panel = dock.space().of_kind("effect").next().expect("its window").id;
+            dock.set_state(panel, block.to_string());
+        }
+    };
+    let eq = does(&mut harness, &|screen| {
+        screen.open_effect(effect_chains::BlockId(10), crate::screen::OpenedFrom::Elsewhere);
+    });
+    let bass = does(&mut harness, &shows(11));
+    assert_ne!(eq, bass);
+    assert_eq!(does(&mut harness, &shows(10)), eq);
+    crate::harness::script(&mut harness, r#"Cody: do {"action": "perform.next_song"}"#, &base).expect("the next song");
+    harness.settle_on_the_engines().expect("the windows follow");
+    assert_eq!(does(&mut harness, &shows(10)), eq, "as big over the next song");
+    assert_eq!(does(&mut harness, &shows(11)), bass, "and whole");
+    crate::harness::script(&mut harness, r#"Cody: do {"action": "perform.next_song"}"#, &base).expect("the third song");
+    harness.settle_on_the_engines().expect("the window follows");
+    let person = &mut harness.people[0];
+    person.window.in_runtime(|| {
+        let dock = person.screen.shown_dock().expect("a dock");
+        assert!(dock.space().of_kind("effect").next().is_none(), "no insert on the third song");
+    });
+}

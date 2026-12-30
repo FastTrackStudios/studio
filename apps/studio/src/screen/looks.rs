@@ -4,11 +4,14 @@
 use std::rc::Rc;
 
 use dock::host::Dock;
-use dock_model::dockspace::{Dockspace, Panel};
+use dock_model::dockspace::{Dockspace, Float, FloatId, InstanceId, Panel, Rect};
 use dock_model::screenset::FormClass;
-use song_view::{Panels, SongView};
+use song_view::{ByHand, Panels, SongView};
 
-use super::{EFFECT, SHELL_TOP_BAR, STATUS_LINE, Screen, Viewport, WindowSize, catalog, holds};
+use super::{
+    EFFECT, EFFECT_MADE, EffectPlace, EffectWindow, OpenedOver, SHELL_TOP_BAR, STATUS_LINE, Screen, Viewport, WindowSize, catalog,
+    fit_effect, holds, own_size,
+};
 use crate::keys::zoom::Framed;
 use dioxus::prelude::*;
 
@@ -25,6 +28,18 @@ pub(super) struct Fitted {
     layout: Dockspace,
     pinned: Vec<u64>,
     size: (f32, f32),
+}
+
+/// The panels in `layout` that are an effect's window, each with its effect.
+fn effects_in(layout: &Dockspace) -> Vec<(InstanceId, u64)> {
+    let effects = layout.panels.iter().filter(|panel| panel.kind.as_str() == EFFECT);
+    effects.filter_map(|panel| Some((panel.id, panel.state.parse().ok()?))).collect()
+}
+
+/// The floating window `panel` is in.
+fn float_of(layout: &mut Dockspace, panel: InstanceId) -> Option<&mut Float> {
+    let holds_it = |float: &&mut Float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&panel));
+    layout.floats.iter_mut().find(holds_it)
 }
 
 impl Screen {
@@ -103,21 +118,42 @@ impl Screen {
             kind => catalog.get(kind).is_some(),
         };
         let Some(made) = self.made(&panels.screen) else { return };
-        let Some(layout) = panels.layout(&made, keeps, self.size.get()) else {
+        let Some(mut layout) = panels.layout(&made, keeps, self.size.get()) else {
             return;
         };
         if shown != panels.screen {
             crate::launcher::recall(self, &panels.screen);
         }
-        let mut places = self.effect_places.borrow_mut();
-        for float in &layout.floats {
-            let tabs = float.root.stacks().into_iter().flat_map(|stack| &stack.tabs);
-            let effects = tabs
-                .filter_map(|tab| layout.panel(*tab))
-                .filter(|panel| panel.kind.as_str() == EFFECT);
-            places.extend(effects.filter_map(|panel| Some((panel.state.parse().ok()?, float.bounds))));
+        let (mut places, mut windows) = (self.effect_places.borrow_mut(), self.effect_windows.borrow_mut());
+        for (panel, block) in effects_in(&layout) {
+            let Some(float) = float_of(&mut layout, panel) else { continue };
+            let by_hand = |which: fn(&ByHand) -> &Vec<u64>| panels.by_hand.as_ref().is_none_or(|did| which(did).contains(&block));
+            let place = by_hand(|did| &did.placed).then(|| EffectPlace {
+                at: float.bounds,
+                is_sized: by_hand(|did| &did.sized),
+            });
+            let kind = project.effects.block(block).map(|(_, _, block)| &block.kind);
+            let over = OpenedOver {
+                made: Rect {
+                    x: float.bounds.x,
+                    y: float.bounds.y,
+                    ..EFFECT_MADE
+                },
+                window: self.main_window(),
+                // It was no wider, beside its strip: one of a size of its
+                // own says nothing of that.
+                room: kind.and_then(own_size).is_none().then_some(float.bounds.w),
+            };
+            let mut window = EffectWindow::opened(over, place, kind);
+            window.applied = fit_effect(window.applied, self.size.get());
+            (window.desired.x, window.desired.y) = (window.applied.x, window.applied.y);
+            float.bounds = window.applied;
+            if let Some(place) = place {
+                places.insert(block, place);
+            }
+            windows.insert(panel, window);
         }
-        drop(places);
+        drop((places, windows));
         let mut pinned = self.pinned_effects;
         let stay: Vec<u64> = panels.pinned.iter().copied().filter(|block| own_window(*block)).collect();
         *self.fitted.borrow_mut() = Some(Fitted {
@@ -152,6 +188,31 @@ impl Screen {
             self.put_panels(dock, left);
         }
         left
+    }
+
+    /// An effect's window fitted itself, from `was` to `now`: what was put
+    /// back is still as it was left.
+    pub(super) fn fitted_itself(&self, window: FloatId, was: Rect, now: Rect) {
+        let mut fitted = self.fitted.borrow_mut();
+        let floats = fitted.iter_mut().flat_map(|fitted| &mut fitted.layout.floats);
+        for float in floats.filter(|float| float.id == window && float.bounds == was) {
+            float.bounds = now;
+        }
+    }
+
+    /// What a hand did to the effects' windows in `layout`.
+    pub(crate) fn by_hand(&self, layout: &Dockspace) -> ByHand {
+        let places = self.effect_places.borrow();
+        let mut by_hand = ByHand::default();
+        for (_, block) in effects_in(layout) {
+            if let Some(place) = places.get(&block) {
+                by_hand.placed.push(block);
+                if place.is_sized {
+                    by_hand.sized.push(block);
+                }
+            }
+        }
+        by_hand
     }
 
     /// The panels shown are nobody's from before: another song's window.
