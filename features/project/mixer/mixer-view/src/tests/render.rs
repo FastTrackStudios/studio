@@ -143,6 +143,8 @@ fn the_masters_loudness_reads_to_a_tenth_and_silence_as_a_dash() {
             vec![(
                 mixer::StripId::MASTER,
                 mixer::Levels {
+                    rms_left: 0.1,
+                    hold_left: 0.8,
                     loudness: Some(loudness),
                     ..mixer::Levels::default()
                 },
@@ -153,6 +155,7 @@ fn the_masters_loudness_reads_to_a_tenth_and_silence_as_a_dash() {
         rsx! { crate::MasterLoudness { levels, playhead, playing, length, history, reference: Some((true, -4.46)), on_reset: |()| {} } }
     }
     let page = render(app);
+    assert!(page.contains("data-meter-scale=\"dBFS\"") && page.contains("-20.0"));
     let reading = |name: &str| {
         let from = page
             .find(&format!("data-reading=\"{name}\""))

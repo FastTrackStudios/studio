@@ -105,6 +105,7 @@ pub struct Reading {
     pub hold_right: f64,
     pub peak: f64,
     pub clip: bool,
+    pub correlation: f64,
 }
 
 impl Reading {
@@ -129,6 +130,7 @@ impl Reading {
             .num("meter.hold_left", self.hold_left)
             .num("meter.hold_right", self.hold_right)
             .num("meter.peak", self.peak)
+            .num("meter.correlation", self.correlation)
             .flag("meter.clip", self.clip)
     }
 }
@@ -598,6 +600,7 @@ impl Painter {
                     reading.hold_left,
                     reading.hold_right,
                     reading.peak,
+                    reading.correlation,
                     scale,
                 ]
                 .map(f64::to_bits),
@@ -974,6 +977,7 @@ mod tests {
                         hold_right: peak * 0.9,
                         peak,
                         clip: false,
+                        correlation: 0.,
                     },
                 );
             }
@@ -1259,6 +1263,9 @@ mod tests {
         reading.left += 0.0001;
         meters.set("0", reading);
         assert_eq!(paint(Parts::Live, &strips, &meters).0.live, 0, "less than a pixel is no change");
+        reading.correlation = -1.;
+        meters.set("0", reading);
+        assert_eq!(paint(Parts::Live, &strips, &meters).0.live, 1, "phase alone moves the meter");
         let ride = |travel: f64| {
             let fader = Some((travel, 0.5, "-6.0".to_owned()));
             meters.move_to([("0".to_owned(), Moved { fader, ..Moved::default() })].into());

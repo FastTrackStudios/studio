@@ -182,6 +182,7 @@ pub fn MasterLoudness(
             style: "width:132px; height:100%; box-sizing:border-box; padding:8px 8px 8px 12px; display:flex; flex-direction:column; gap:6px; overflow:auto; background:{ground}; border-left:1px solid rgba(255,255,255,0.06); font-variant-numeric:tabular-nums; color:{ink}; user-select:none;",
             ondoubleclick: move |_| on_reset.call(()),
             {display}
+            Calibrated {levels}
             if let Some(open)=on_history{
                 button{"data-master-history":"open",title:"The loudness of the song, or of the selection or loop · Ctrl+Alt+H",
                     style:BUTTON,
@@ -223,4 +224,97 @@ pub fn MasterLoudness(
         {edge}
         }
     }
+}
+
+/// The reference changes the markings, never the engine's hold or clip threshold.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Scale {
+    #[default]
+    Full,
+    K20,
+    K14,
+    K12,
+}
+
+impl Scale {
+    fn next(self) -> Self {
+        match self {
+            Self::Full => Self::K20,
+            Self::K20 => Self::K14,
+            Self::K14 => Self::K12,
+            Self::K12 => Self::Full,
+        }
+    }
+
+    fn reference(self) -> (&'static str, f32) {
+        match self {
+            Self::Full => ("dBFS", 0.),
+            Self::K20 => ("K-20", 20.),
+            Self::K14 => ("K-14", 14.),
+            Self::K12 => ("K-12", 12.),
+        }
+    }
+
+    fn reading(self, amplitude: f32) -> Option<i32> {
+        (amplitude > 0.).then(|| ((20. * amplitude.log10() + self.reference().1) * 10.).round() as i32)
+    }
+}
+
+/// A separate leaf so a moving RMS value leaves the history alone.
+#[component]
+fn Calibrated(levels: ReadSignal<Vec<(StripId, Levels)>>) -> Element {
+    let mut scale = use_signal(Scale::default);
+    let reading = use_memo(move || {
+        let value = levels
+            .read()
+            .iter()
+            .find(|(id, _)| *id == StripId::MASTER)
+            .map(|(_, value)| *value)
+            .unwrap_or_default();
+        (
+            scale().reading(value.rms_left.max(value.rms_right)),
+            scale().reading(value.hold_left.max(value.hold_right)),
+        )
+    });
+    let (name, offset) = scale().reference();
+    let zero = 0. - offset;
+    let (rms, peak) = reading();
+    let label = |value: Option<i32>| value.map_or_else(|| "–".to_owned(), |n| format!("{:+.1}", n as f32 / 10.));
+    let rms = label(rms);
+    let peak = label(peak);
+    rsx! {
+        button {
+            "data-meter-scale":name,
+            style:"{BUTTON} height:36px; padding:0 6px; display:grid; grid-template-columns:auto 1fr auto; align-items:center; font-size:10px; font-variant-numeric:tabular-nums;",
+            title:"Master post-fader · louder side · zero at {zero} dBFS · click to change scale",
+            onclick:move |_| scale.set(scale().next()),
+            ondoubleclick:move |event| { event.stop_propagation(); scale.set(Scale::Full); },
+            span {style:"grid-row:span 2; font-weight:600;", "{name}"}
+            span {style:"color:#a1a1aa;", "RMS"} span {style:"text-align:right;", "{rms}"}
+            span {style:"color:#a1a1aa;", "Hold"} span {style:"text-align:right;", "{peak}"}
+        }
+    }
+}
+
+#[test]
+fn calibration_preserves_hold_decay_and_full_scale_clips() {
+    let mut scale = Scale::Full;
+    for offset in [0., 20., 14., 12.] {
+        assert_eq!(scale.reading(10_f32.powf(-offset / 20.)), Some(0));
+        assert_eq!(scale.reading(0.), None);
+        let levels = Levels {
+            clips: 1,
+            ..Default::default()
+        }
+        .after_block(1.1, 0.);
+        assert!(levels.clipped());
+        assert!(!levels.after_block(1., 0.).clipped());
+        let held = scale.reading(levels.hold_left).unwrap();
+        let next = scale.reading(levels.after_block(0., 0.).hold_left).unwrap();
+        assert!((3..=4).contains(&(held - next)));
+        assert!(levels.clipped_since(0));
+        assert!(!levels.clipped_since(1));
+        scale = scale.next();
+    }
+    assert!(scale == Scale::Full);
 }
