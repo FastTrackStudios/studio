@@ -6,6 +6,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// At 48 kHz, 322 streamed channels with 5.5 seconds each occupy
+/// 325 MiB. Leave room for graph ports on Linux, which locks on fault.
+/// Platforms that fault every page in immediately keep a smaller cap.
+pub const LIVE_BYTES: usize = if cfg!(target_os = "linux") { 384 << 20 } else { 160 << 20 };
+
 #[derive(Clone)]
 pub struct Budget(Arc<Mutex<Pages>>);
 
@@ -212,7 +217,7 @@ impl Code {
                 continue;
             }
             let len = end - start;
-            if len > 256 << 20 || allowed() < len + (160 << 20) {
+            if len > 256 << 20 || allowed() < len + LIVE_BYTES {
                 eprintln!("Session audio: skipping code lock for {len} bytes to preserve the buffer allowance");
                 return None;
             }

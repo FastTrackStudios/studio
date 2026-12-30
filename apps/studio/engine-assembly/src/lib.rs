@@ -670,9 +670,8 @@ fn start_shared(
     let (mut graph, mut player) = graph_engine::graph_with_workers(format, config.capacity, workers);
     let sound_clock = (!matches!(config.output, Output::Offline)).then(|| player.watch_sound());
     let callback_clock = sound_clock.clone();
-    // Up to 64 stereo windows (2 MiB each at 48 kHz), plus graph ports.
     let resident = sound_clock.as_ref().map(|_| {
-        let budget = realtime_thread::resident::Budget::new(160 << 20);
+        let budget = realtime_thread::resident::Budget::new(realtime_thread::resident::LIVE_BYTES);
         graph.keep_audio_resident(budget.clone());
         budget
     });
