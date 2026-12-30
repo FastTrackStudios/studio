@@ -1052,6 +1052,18 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     } else {
         "page"
     };
+    // After a move the arrow under the pointer may be disabled. Leave
+    // the keyboard with the page so the next undo still reaches it.
+    let mut page = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let move_song = use_callback(move |(entry, edit)| {
+        change.call((edit, 0));
+        selected.set(Some(entry));
+        if let Some(body) = page.peek().clone() {
+            spawn(async move {
+                let _ = body.set_focus(true).await;
+            });
+        }
+    });
     let mut dismiss = move |()| match dialog {
         "choosing" => choosing.set(None),
         "picking" => picking.set(false),
@@ -1068,7 +1080,7 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
             crate::dialogs::Escape{key:"{layer}",close:dismiss}
         }
         div {class:if opened().is_some(){"album editing"}else{"album"},"data-album":"",tabindex:"0",
-            onmounted:move|e|async move{let _=e.set_focus(true).await;},
+            onmounted:move|e|async move{page.set(Some(e.data()));let _=e.set_focus(true).await;},
             onmouseup:move |_|drag.set(None),
             onkeyup:move|e|e.stop_propagation(),onkeydown:move|e|{
                 e.stop_propagation();
@@ -1206,8 +1218,8 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                                         }
                                     }
                                     td {
-                                        button {aria_label:"Move {title} up","data-album-up":"{entry_id.0}",disabled:busy||up.is_none(),onclick:move |_|{change.call((up.clone().ok_or("First song".into()),0));selected.set(Some(entry_id));},"↑"}
-                                        button {aria_label:"Move {title} down","data-album-down":"{entry_id.0}",disabled:busy||down.is_none(),onclick:move |_|{change.call((down.clone().ok_or("Last song".into()),0));selected.set(Some(entry_id));},"↓"}
+                                        button {aria_label:"Move {title} up","data-album-up":"{entry_id.0}",disabled:busy||up.is_none(),onclick:move |_|{move_song.call((entry_id,up.clone().ok_or("First song".into())));},"↑"}
+                                        button {aria_label:"Move {title} down","data-album-down":"{entry_id.0}",disabled:busy||down.is_none(),onclick:move |_|{move_song.call((entry_id,down.clone().ok_or("Last song".into())));},"↓"}
                                     }
                                 }
                             }
