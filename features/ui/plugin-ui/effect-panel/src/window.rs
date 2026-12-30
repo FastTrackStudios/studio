@@ -1521,6 +1521,9 @@ impl Widget for Painted {
 /// strip's slot, a rack row. Its gestures are the panel's.
 #[component]
 pub fn EffectView(
+    /// The insert rack offers the effect's two main controls under its picture.
+    #[props(default)]
+    strip_controls: bool,
     #[props(default)] fill_graph: bool,
     slot: Option<String>,
     effect: String,
@@ -1561,8 +1564,9 @@ pub fn EffectView(
         hold(false);
     };
     use_let_go(&playing, on_heard);
+    let size = if strip_controls { "flex:1; min-height:0;" } else { "height:100%;" };
     rsx! {
-        div { "data-effect-view": "{effect}", "data-face": "{package.face.id()}", style: "width:100%; height:100%; outline:none;",
+        div { "data-effect-view": "{effect}", "data-face": "{package.face.id()}", style: "width:100%; {size} outline:none;",
             onkeydown: {
                 let playing = playing.clone();
                 move |e: KeyboardEvent| {
@@ -1584,12 +1588,15 @@ pub fn EffectView(
                 move |_| on_heard(playing.unfocus())
             },
             if fill_graph && effect=="reverb" && package.face.control(crate::tail::RING).is_some() {
-                decay::Decay {held,live,on_change,on_hold}
+                decay::Decay {held:held.clone(),live,on_change,on_hold}
             } else {
                 for key in [key.clone()] {
                 Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), slot:slot.clone(), fill_graph, embedded: true, live, playing: playing.clone(), on_heard }
                 }
             }
+        }
+        if strip_controls {
+            crate::phone::StripKnobs { package: Shared(original), held, on_change, on_hold }
         }
     }
 }

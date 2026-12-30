@@ -399,16 +399,68 @@ fn an_inserts_controls_in_the_strip_are_its_blocks_face() {
     assert!(matches!(sent(&mut view).last(), Some(ChainAction::SetBlockParameter { block, .. }) if block == "6"));
 }
 
-/// An effect whose look has a small picture of its own shows that in the
-/// strip, as large as the slot, in place of the compact face.
+/// Controls below a live picture use the same face mappings as the window.
 #[test]
-fn an_insert_with_a_small_picture_of_its_own_shows_it_as_large_as_its_slot() {
-    let view = in_the_strip(Vec::new(), "1");
-    let slot = view.find("data-strip-face", "1").expect("the drive's strip face");
-    let picture = view.find("data-effect-view", "saturation").expect("its small picture");
-    assert_eq!(picture, slot, "the whole slot");
-    assert!(slot.2 > 0.0 && slot.3 > 0.0, "{slot:?}");
-    assert!(view.find("data-form", crate::strip::strip_form(slot.2).id()).is_none(), "not both");
+fn both_knobs_under_each_strip_picture_turn_and_reset() {
+    let library = face_library::Library::open(
+        vec![(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ui/plugin-ui/face-library/factory"),
+            face_library::Origin::Factory,
+        )],
+        effect_schemas::all(),
+    );
+    for (effect, controls) in [
+        ("eq", ["eq/b1_freq", "eq/b1_gain"]),
+        ("comp", ["comp/threshold", "comp/ratio"]),
+        ("delay", ["delay/div_l", "delay/mix"]),
+        ("reverb", ["reverb/decay", "reverb/mix"]),
+        ("saturation", ["sat/drive", "sat/mix"]),
+    ] {
+        let face = &library.pro(effect).expect("factory package").face;
+        let mut view = in_the_strip(
+            vec![ChainAction::AddBlock {
+                layer: "Board".into(),
+                block: signal::Block::signal("6", effect),
+                at: Some(0),
+            }],
+            "6",
+        );
+        if let Some(out) = std::env::var_os("STRIP_SHOTS") {
+            let (width, height, rgba) = view.pixels();
+            headless_window::write_png(
+                &std::path::Path::new(&out).join(format!("strip-{effect}.png")),
+                &headless_window::Picture { width, height, rgba },
+            )
+            .unwrap();
+        }
+        let (_, y, _, h) = view.find("data-effect-view", effect).expect("picture");
+        assert!(h > 0.);
+        for address in controls {
+            let (x, top, width, height) = view.find("data-phone-knob", address).unwrap_or_else(|| panic!("missing {address}"));
+            assert!(
+                width >= 44. && height >= 44. && top >= y + h - 1.,
+                "{address} {width}x{height} at {top}, picture {y}+{h}"
+            );
+            let at = (x + width / 2., top + height / 2.);
+            let read = |view: &mut Mounted| {
+                sent(view)
+                    .into_iter()
+                    .rev()
+                    .find_map(|action| match action {
+                        ChainAction::EditBlock { block, changes, .. } if block == "6" => Some(changes),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{address} sent no edit"))
+            };
+            let dy = if address == "sat/mix" { 65.0 } else { -65.0 };
+            view.drag(at, (at.0, at.1 + dy));
+            let turned = read(&mut view);
+            view.click(at).click(at);
+            let reset = read(&mut view);
+            assert_ne!(turned, reset, "{address}");
+            assert_eq!(reset, face.reset(address).unwrap(), "{address}");
+        }
+    }
 }
 
 /// The insert rack by the mouse: its lamp bypasses, a row dragged below the

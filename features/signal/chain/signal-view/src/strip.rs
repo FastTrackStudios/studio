@@ -121,9 +121,9 @@ fn StripFace(fx: EmbeddedFx) -> Element {
                 if !small {
                     effect_panel::window::ViewLabel { effect: effect.clone(), held: held.clone(), face: block.view.clone() }
                 }
-                div { style: "flex:1; min-height:0; overflow:auto;",
+                div { style: "flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column;",
                     if wide {
-                        effect_panel::window::EffectView { slot:block.id.clone(),effect, held, face: block.view.clone(), live: small.then_some(live), on_change: on_panel, on_hold }
+                        effect_panel::window::EffectView { strip_controls:small && !is_face,slot:block.id.clone(),effect, held, face: block.view.clone(), live: small.then_some(live), on_change: on_panel, on_hold }
                     } else {
                         ProcessorFace {
                             registry: faces.registry.clone(),

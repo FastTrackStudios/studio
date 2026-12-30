@@ -13,6 +13,8 @@ mod brief;
 mod controls;
 mod deck;
 mod knob;
+mod strip;
+pub(crate) use strip::StripKnobs;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

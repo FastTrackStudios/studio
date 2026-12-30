@@ -1147,6 +1147,23 @@ fn place_on_the_face(window: &Headless, place: impl FnOnce(&PanelSurface) -> Opt
     (left + x as f32, top + y as f32)
 }
 
+#[test]
+fn turning_the_compressor_in_the_strip_is_one_undo() {
+    let (_room, studio, mut window, _screen) = an_effects_window();
+    click(&mut window, "[data-float-close]", 1300.0);
+    settle(&mut window, 1350.0);
+    let (x, y, w, h) = window.find("[data-fx-slot-named=Compressor]").expect("the insert");
+    let menu = (x + w - 6.0, y + h / 2.0);
+    window.down(menu, 1400.0);
+    window.up(menu, 1440.0);
+    settle(&mut window, 1450.0);
+    click(&mut window, &format!("[data-menu-item={}]", value("Controls in the strip")), 1600.0);
+    settle(&mut window, 1700.0);
+    picture(&mut window, "compressor-in-strip.png");
+    let at = window.middle("[data-phone-knob=comp/ratio]").expect("the ratio");
+    one_turn(&mut window, studio, at);
+}
+
 /// A knob dragged on an effect's face is one undo, however many values it
 /// went through.
 #[test]
@@ -1155,26 +1172,30 @@ fn a_knob_dragged_on_an_effects_face_is_one_undo() {
     windows_own_bar(&mut window, 1_200.0);
     click(&mut window, "[data-effect-after]", 1_800.0);
     settle(&mut window, 1_850.0);
-    let comp = || cody.borrow().project().effects.block(2).expect("the compressor").2.clone();
+    let at = on_the_face(&window, "comp/attack");
+    one_turn(&mut window, cody, at);
+}
+
+fn one_turn(window: &mut Headless, studio: Rc<RefCell<Studio>>, (x, y): (f32, f32)) {
+    let comp = || studio.borrow().project().effects.block(2).expect("the compressor").2.clone();
     let before = comp();
-    let (x, y) = on_the_face(&window, "comp/attack");
     window.down((x, y), 2_000.0);
     for n in 1..=6_u8 {
         let at = 2_000.0 + f64::from(n) * 60.0;
         window.move_to((x, y - f32::from(n) * 6.0), true, at);
-        settle(&mut window, at);
+        settle(window, at);
     }
     window.up((x, y - 36.0), 2_500.0);
-    settle(&mut window, 2_520.0);
+    settle(window, 2_520.0);
     assert_ne!(comp().params, before.params, "the knob turned");
     let turned = comp();
     // With its window in front the keys that take back and bring again are
     // the song's still.
     assert!(window.press("ctrl+z", 2_700.0));
-    settle(&mut window, 2_720.0);
+    settle(window, 2_720.0);
     assert_eq!(comp(), before, "the drag taken back whole");
     assert!(window.press("ctrl+shift+z", 2_900.0));
-    settle(&mut window, 2_920.0);
+    settle(window, 2_920.0);
     assert_eq!(comp(), turned, "and brought again");
 }
 

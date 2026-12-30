@@ -67,8 +67,18 @@ pub enum Spot {
 }
 
 impl Rack {
+    /// The two touch targets stack when the column is narrower than 88 px.
+    #[must_use]
+    pub fn controls_height(&self) -> f64 {
+        if self.width < 88.0 { CONTROLS + 44.0 } else { CONTROLS }
+    }
+
     fn height_of(&self, row: &FxRow) -> f64 {
-        if self.open.contains(&row.slot) { ROW + CONTROLS } else { ROW }
+        if self.open.contains(&row.slot) {
+            ROW + self.controls_height()
+        } else {
+            ROW
+        }
     }
 
     /// Where each of a column's rows starts, then its originals' if it keeps
@@ -388,9 +398,18 @@ mod tests {
     fn controls_shown_under_a_row_push_the_rest_down() {
         let song = song();
         let rack = rack(&song, vec![BlockId(1)]);
+        assert_eq!(rack.controls_height(), CONTROLS + 44.0);
+        assert_eq!(
+            Rack {
+                width: 88.0,
+                ..rack.clone()
+            }
+            .controls_height(),
+            CONTROLS
+        );
         assert_eq!(rack.at(40.0, 30.0), None, "the controls' own");
-        assert_eq!(rack.at(40.0, ROW + CONTROLS + 5.0), Some(Spot::Name(BlockId(2))));
-        assert_eq!(rack.height(), 3.0 * ROW + CONTROLS);
+        assert_eq!(rack.at(40.0, ROW + rack.controls_height() + 5.0), Some(Spot::Name(BlockId(2))));
+        assert_eq!(rack.height(), 3.0 * ROW + rack.controls_height());
         assert_eq!(rack.gap(40.0, 30.0), Some((0, 0)));
         assert_eq!(rack.gap(40.0, 100.0), Some((0, 1)));
     }
