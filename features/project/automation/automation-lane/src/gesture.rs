@@ -154,17 +154,20 @@ pub fn pencil(envelope: &Envelope, path: &[(f64, f64)], tolerance: f64) -> Optio
         .map(|&(at, height)| Point::new(at.max(0.0), scale.value(height)))
         .collect();
     points.sort_by(|a, b| a.at.total_cmp(&b.at));
+    pencil_values(envelope, points, Some(tolerance))
+}
+
+/// A host with its own taper and clock has already converted the samples.
+/// Preserve every grid line when snapped. Free strokes are thinned against
+/// the envelope's playback interpolation.
+pub fn pencil_values(envelope: &Envelope, points: Vec<Point>, tolerance: Option<f64>) -> Option<AutomationAction> {
     if points.is_empty() {
         return None;
     }
-    let in_space: Vec<Point> = points
-        .iter()
-        .map(|p| Point {
-            value: automation::edits::to_space(&envelope.target, p.value),
-            ..*p
-        })
-        .collect();
-    let keep = curve::thin(&in_space, tolerance);
+    let Some(tolerance) = tolerance else {
+        return Some(AutomationAction::WritePoints { id: envelope.id, points });
+    };
+    let keep = automation::edits::thinned(envelope, &points, tolerance);
     let points = points
         .into_iter()
         .zip(keep)

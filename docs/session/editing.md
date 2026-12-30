@@ -137,3 +137,9 @@ Turn **Follow items** off to leave track automation in place during moves, copie
 Hold **Ctrl+Alt** and drag across an envelope lane to select all its points between two times. Drag a selected point to move the group, or press Delete to remove it. The media stays in place.
 
 Right-click empty space in a different lane where the first point should land. **Copy points here** keeps matching values. **Fit points here** maps a different continuous control across the destination range. Check the new level before playing, since the top of a pan sweep can become maximum gain. Undo removes the copy in one step.
+
+## Draw a ride
+
+**Ctrl-drag** from open space in an envelope lane to draw a ride. Drag back over a section to redraw it. With Snap on, the pencil fills the grid lines you cross. With Snap off, it removes redundant points while preserving bends. Release to keep the stroke in one undo step, or press Escape to cancel.
+
+**Ctrl+Shift-drag** on empty space draws a straight line. On the curve between two points, the same gesture raises or lowers both ends. On a selected group or a selected stretch of curve it still scales the ride. **Ctrl-drag** from an existing point to lock the drag to its first direction. Start vertically to keep the timing or horizontally to keep the value.

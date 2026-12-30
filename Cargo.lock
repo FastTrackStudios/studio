@@ -26599,6 +26599,7 @@ dependencies = [
  "action-call",
  "audio-item",
  "automation",
+ "automation-lane",
  "automation-writing",
  "chart",
  "chart-apply",

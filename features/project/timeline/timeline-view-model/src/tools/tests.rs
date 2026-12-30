@@ -2651,3 +2651,110 @@ fn a_horizontal_slice_takes_every_point_in_time_on_just_this_lane() {
         assert!(after.presence.razor.is_empty());
     }
 }
+
+#[test]
+fn pencil_keeps_the_bend_and_writes_one_ride() {
+    let (scene, geometry, mut tool) = pan_lane();
+    scene.borrow_mut().timeline.view.snap = false;
+    let held = tool::Held {
+        ctrl: true,
+        ..Default::default()
+    };
+    let at = |second, y| Point { x: second * PPS, y };
+    tool.input(&geometry, &press(at(4., 247.), held));
+    for p in [at(4.5, 232.), at(5., 217.), at(5.5, 232.)] {
+        let out = tool.input(&geometry, &Input::Move { at: p, held });
+        assert!(matches!(out, Out::Preview { .. }));
+    }
+    let out = tool.input(&geometry, &Input::Release { at: at(6., 247.), held });
+    assert!(matches!(&out,Out::Commit(actions) if actions.len()==1));
+    assert_eq!(pan_after(&scene, &out), [(1., 0.), (3., 0.5), (4., -0.5), (5., 0.5), (6., -0.5)]);
+}
+
+#[test]
+fn a_control_drag_on_a_point_stays_on_its_first_axis() {
+    let (scene, geometry, mut tool) = pan_lane();
+    let held = tool::Held {
+        ctrl: true,
+        ..Default::default()
+    };
+    let at = Point { x: PPS, y: 232. };
+    tool.input(&geometry, &press(at, held));
+    tool.input(
+        &geometry,
+        &Input::Move {
+            at: Point { x: PPS + 1., y: 241. },
+            held,
+        },
+    );
+    let out = tool.input(
+        &geometry,
+        &Input::Release {
+            at: Point { x: 2. * PPS, y: 247. },
+            held,
+        },
+    );
+    assert_eq!(pan_after(&scene, &out), [(1., -0.5), (3., 0.5)]);
+}
+
+#[test]
+fn the_pencil_fills_grid_lines_and_replaces_what_it_crosses_going_back() {
+    let (scene, geometry, mut tool) = pan_lane();
+    {
+        let mut scene = scene.borrow_mut();
+        scene.timeline.view.snap = true;
+        scene.timeline.view.grid = timeline::Grid::Note { value: 4, triplet: false };
+    }
+    let held = tool::Held {
+        ctrl: true,
+        ..Default::default()
+    };
+    let at = |second, y| Point { x: second * PPS, y };
+    tool.input(&geometry, &press(at(4., 247.), held));
+    tool.input(&geometry, &Input::Move { at: at(6., 217.), held });
+    let out = tool.input(&geometry, &Input::Release { at: at(5., 247.), held });
+    let result = pan_after(&scene, &out);
+    assert_eq!(&result[2..], &[(4., -0.5), (4.5, -0.25), (5., -0.5), (5.5, 0.), (6., 0.5)]);
+}
+
+#[test]
+fn the_straight_line_ignores_a_wobble_and_cancel_drops_the_pencil() {
+    let (scene, geometry, mut tool) = pan_lane();
+    let at = |second, y| Point { x: second * PPS, y };
+    let held = tool::Held {
+        ctrl: true,
+        ..Default::default()
+    };
+    tool.input(&geometry, &press(at(4., 247.), held));
+    tool.input(&geometry, &Input::Move { at: at(5., 217.), held });
+    assert_eq!(tool.input(&geometry, &Input::Cancel), Out::Cancel);
+    assert_eq!(tool.input(&geometry, &Input::Release { at: at(6., 247.), held }), Out::Nothing);
+    let held = tool::Held { shift: true, ..held };
+    tool.input(&geometry, &press(at(4., 247.), held));
+    tool.input(&geometry, &Input::Move { at: at(5., 217.), held });
+    let out = tool.input(&geometry, &Input::Release { at: at(6., 247.), held });
+    assert_eq!(pan_after(&scene, &out), [(1., 0.), (3., 0.5), (4., -0.5), (6., -0.5)]);
+}
+
+#[test]
+fn raising_a_segment_moves_both_ends_without_adding_a_point() {
+    let (scene, geometry, mut tool) = pan_lane();
+    let held = tool::Held {
+        ctrl: true,
+        shift: true,
+        ..Default::default()
+    };
+    let at = Point { x: 2. * PPS, y: 224.5 };
+    tool.input(&geometry, &press(at, held));
+    let out = tool.input(
+        &geometry,
+        &Input::Release {
+            at: Point {
+                x: at.x + 20.,
+                y: at.y - 6.,
+            },
+            held,
+        },
+    );
+    assert_eq!(pan_after(&scene, &out), [(1., 0.2), (3., 0.7)]);
+}

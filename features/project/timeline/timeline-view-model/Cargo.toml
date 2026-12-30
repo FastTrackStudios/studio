@@ -67,6 +67,7 @@ mixer.workspace = true
 routing.workspace = true
 effect-chains.workspace = true
 automation.workspace = true
+automation-lane.workspace = true
 # Rides being written, drawn before they're in the song.
 automation-writing.workspace = true
 timebase.workspace = true
