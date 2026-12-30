@@ -86,7 +86,7 @@ pub fn show(
             let pool = timeline_view_model::automation_items::at(song, envelope, seconds).map(|i| i.pool.0);
             let empty = buttons.is_empty();
             rsx! {
-                if empty {div {style:"padding:6px;", "Select a time range or two points"}}
+                if empty {div {style:"padding:6px;", "Ctrl+Alt-drag to select points between two times"}}
 
                 div {style:"display:grid;grid-template-columns:1fr 1fr;",
                     for (index,choice) in buttons.into_iter().enumerate() {
@@ -604,7 +604,7 @@ impl CurveMenu {
     ) -> (Vec<(String, Choice)>, Sections) {
         use timeline::{ItemCurve, ItemWave};
         let mut buttons = Vec::new();
-        let mut sections = vec![(0, "Position")];
+        let mut sections = Vec::new();
         let selected = presence
             .envelope_points
             .as_ref()
@@ -617,8 +617,18 @@ impl CurveMenu {
                 buttons.push((label.into(), Choice::Commit(action(ItemCurve::Capture { envelope, points }))));
             }
         }
+        if !buttons.is_empty() || items::at(song, envelope, seconds).is_some() {
+            sections.push((0, "Position"));
+        }
         if items::at(song, envelope, seconds).is_none() {
             use timeline_view_model::stretch;
+            if let Some(set) = presence.envelope_points.as_ref().filter(|set| set.envelope != envelope)
+                && let Some(points) = timeline_view_model::envelope::Copied::of(song, set)
+                && let Some((label, edit)) = points.here(song, envelope, seconds.max(0.))
+            {
+                sections.push((buttons.len(), "Selected points"));
+                buttons.push((label.into(), Choice::Commit(edit)));
+            }
             for (name, edits) in [
                 ("Selected time", stretch::choices(song, presence, envelope)),
                 ("Copy selected time to", stretch::copies(song, presence, envelope)),
@@ -797,5 +807,47 @@ mod tests {
                 amplitude: 1.
             }))
         );
+    }
+}
+
+#[cfg(test)]
+mod transfer {
+    use super::*;
+    use automation::{AutomationAction, Envelope, EnvelopeId, PointSet};
+    fn example() -> (ProjectState, timeline::Timeline) {
+        let mut song = view_fixtures::one_track().project;
+        let mut pan = Envelope::new(EnvelopeId(51), automation::Target::MasterPan);
+        pan.visible = true;
+        pan.points = vec![curve::Point::new(1., -1.), curve::Point::new(3., 1.)];
+        let mut gain = Envelope::new(EnvelopeId(52), automation::Target::MasterVolume);
+        gain.visible = true;
+        for envelope in [pan, gain] {
+            song = song.apply(&AutomationAction::AddEnvelope { envelope }.into()).unwrap();
+        }
+        let mut line = timeline::Timeline::default();
+        line.presence.envelope_points = Some(PointSet {
+            envelope: EnvelopeId(51),
+            ids: song.automation.get(EnvelopeId(51)).unwrap().point_ids.clone(),
+        });
+        (song, line)
+    }
+
+    #[test]
+    fn fit_the_selected_points_here_even_on_an_empty_lane() {
+        let (song, line) = example();
+        let (buttons, _) = CurveMenu::default().buttons(&song, &line.presence, EnvelopeId(52), 6.);
+        let (_, Choice::Commit(Edit::Project(action))) = buttons
+            .iter()
+            .find(|(name, _)| name == "Fit points here")
+            .expect("offer the conversion")
+        else {
+            panic!("one undo")
+        };
+        let next = song.apply(action).unwrap();
+        assert_eq!(next.automation.get(EnvelopeId(51)), song.automation.get(EnvelopeId(51)));
+        let points = &next.automation.get(EnvelopeId(52)).unwrap().points;
+        assert_eq!((points[0].at, points[1].at), (6., 8.));
+        assert_eq!(points[0].value, 0.);
+        assert!((points[1].value - automation::MAX_GAIN).abs() < 1e-6);
     }
 }

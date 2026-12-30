@@ -2625,3 +2625,29 @@ fn a_right_click_near_a_clips_edge_is_never_put_outside_it_by_the_grid() {
         assert!(start < *at && *at < end, "{at} in {start}..{end}");
     }
 }
+
+#[test]
+fn a_horizontal_slice_takes_every_point_in_time_on_just_this_lane() {
+    let (scene, geometry, mut tool) = pan_lane();
+    let keys = tool::Held {
+        ctrl: true,
+        alt: true,
+        ..Default::default()
+    };
+    let at = Point { x: 0.5 * PPS, y: 250. };
+    let to = Point { x: 3.5 * PPS, y: 250. };
+    for (from, to) in [(at, to), (to, at)] {
+        tool.input(&geometry, &press(from, keys));
+        let Out::Commit(actions) = tool.input(&geometry, &Input::Release { at: to, held: keys }) else {
+            panic!("points")
+        };
+        let [Act::Edit(Edit::Timeline(select))] = actions.as_slice() else {
+            panic!("a selection must not draw a line")
+        };
+        let after = scene.borrow().timeline.apply(select).unwrap();
+        let points = after.presence.envelope_points.unwrap();
+        assert_eq!(points.envelope, automation::EnvelopeId(7));
+        assert_eq!(points.ids, [automation::PointId(1), automation::PointId(2)]);
+        assert!(after.presence.razor.is_empty());
+    }
+}
