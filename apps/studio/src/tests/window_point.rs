@@ -74,7 +74,16 @@ pub(crate) fn draw_with_home(
     hub: Option<Rc<RefCell<crate::hub::Hub>>>,
     home: Option<Rc<crate::launcher::Places>>,
 ) -> (headless_window::Headless, Screen) {
-    let size = (1600, 900);
+    draw_at(studio, screenset, hub, home, (1600, 900))
+}
+
+pub(crate) fn draw_at(
+    studio: Rc<RefCell<Studio>>,
+    screenset: &str,
+    hub: Option<Rc<RefCell<crate::hub::Hub>>>,
+    home: Option<Rc<crate::launcher::Places>>,
+    size: (u32, u32),
+) -> (headless_window::Headless, Screen) {
     let slot = Rc::new(RefCell::new(None));
     let platform = Platform {
         kind: "headless",

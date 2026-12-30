@@ -1,5 +1,6 @@
 //! A kit follows the edit group's markers. Never write a second MIDI part.
 mod measure;
+mod review;
 pub(crate) mod view;
 use super::{Plan, change};
 use editing::{EditGroup, Flag, Playing};
@@ -421,6 +422,13 @@ routing (
         assert!(audio.iter().any(|s| s.abs() > 0.001));
         let measured = plan(&song,&json!({"preset":path,"measure":true,"repair":true,"routes":[{"output":1,"track":1},{"output":2,"track":2},{"output":3,"track":3}]})).unwrap();
 
+        let rows = review::rows(&song, &song.editing.groups()[0], &path, &measured, true).unwrap();
+        assert_eq!(rows.len(), 3);
+        let clip = review::listen(&song, &song.editing.groups()[0], root, &measured, 48000).unwrap();
+        let (dry, wet) = clip.split_at(clip.len() / 2);
+        assert!(dry.iter().any(|s| s[0].abs() > 0.01));
+        assert!(dry.iter().zip(wet).any(|(a, b)| (a[0] - b[0]).abs() > 0.01));
+        assert!(engine.project.state() == song);
         engine
             .run_batch(actions::Batch {
                 by,

@@ -182,6 +182,13 @@ fn markers_with_no_hit_are_listed_gone_to_put_right_and_dragged_in_the_arrangeme
 
 #[test]
 fn kit_on_hits_from_the_align_window() {
+    kit_window((1600, 900), "kit-on-hits.png");
+}
+#[test]
+fn kit_on_hits_at_phone_width() {
+    kit_window((402, 874), "kit-on-hits-phone.png");
+}
+fn kit_window(size: (u32, u32), picture: &str) {
     use dioxus::prelude::WritableExt as _;
     use std::fs;
     let dir = tempfile::tempdir().unwrap();
@@ -198,10 +205,32 @@ fn kit_on_hits_from_the_align_window() {
     }
     writer.finalize().unwrap();
     let spec = folder.join("kit.styx");
-    fs::write(&spec,"name Hit\narticulations ( { id Hit, label Hit, kind @OneShot, rr 1 } )\nzones ( { file sample.wav, key_min 36, key_max 36, root_key 36, articulation Hit } )\n").unwrap();
+    fs::write(&spec,"name Hit\narticulations ( { id Hit, label Hit, kind @OneShot, rr 1 } )\nzones ( { file sample.wav, key_min 36, key_max 41, root_key 36, articulation Hit } )\n").unwrap();
     sample_stream::cache::create_signal_pack(&folder.join("hit.signalpack"), &spec, &folder, std::iter::once(hit.as_path())).unwrap();
     fs::write(folder.join("kick.signalengine"), "name Kick\nblock { pack hit.signalpack }\n").unwrap();
-    fs::write(folder.join("Studio.signalpreset"),"name Studio\nengines ( { id kick, engine kick.signalengine } )\nnote_routing ( { note 36, targets (kick) } )\nrouting ( { from kick, to master } )\n").unwrap();
+    let preset = r#"name Studio
+engines (
+    { id Punch, engine kick.signalengine }
+    { id Maple, engine kick.signalengine }
+    { id Floor, engine kick.signalengine }
+)
+note_routing (
+    { note 36, targets (Punch) }
+    { note 38, targets (Maple) }
+    { note 41, targets (Floor) }
+)
+routing (
+    { from Punch, to master }
+    { from Maple, to main2 }
+    { from Floor, to main3 }
+)
+"#;
+    fs::write(folder.join("Studio.signalpreset"), preset).unwrap();
+    fs::write(
+        folder.join("Soft.signalpreset"),
+        preset.replace("Studio", "Soft").replace("Punch", "Felt"),
+    )
+    .unwrap();
     let mut room = Room::new(engine.clone(), 0);
     let studio = room.join(1, "Someone");
     studio.borrow_mut().set_recorder(engine.clone());
@@ -226,9 +255,29 @@ fn kit_on_hits_from_the_align_window() {
     .unwrap();
     let item = audio_item::AudioItem::new(&*wav.to_string_lossy()).item(ItemId(1), KICK, 0., 3.);
     run(&studio, ItemAction::AddItem { item }).unwrap();
+    for (id, name, note) in [(2, "Snare", 38), (3, "Tom", 41)] {
+        let class = ClassLabel::new(name);
+        group.tracks.push(GroupTrack::new(TrackId(id), [class.clone()]));
+        group.note_map.insert(class.clone(), note);
+        for (i, at) in STRUCK.iter().enumerate().skip(id as usize) {
+            group
+                .events
+                .push(Event::new(EventId::new(format!("{name}{i}")), class.clone(), *at));
+        }
+        run(
+            &studio,
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(id), name),
+            },
+        )
+        .unwrap();
+        let item = audio_item::AudioItem::new(&*wav.to_string_lossy()).item(ItemId(id), TrackId(id), 0., 3.);
+        run(&studio, ItemAction::AddItem { item }).unwrap();
+    }
+    group.events.sort_by(|a, b| a.at.total_cmp(&b.at));
     run(&studio, EditingAction::AddEditGroup { group }).unwrap();
     room.pump();
-    let (mut window, mut screen) = draw_with_hub(studio.clone(), "Session", Some(room.hub.clone()));
+    let (mut window, mut screen) = super::window_point::draw_at(studio.clone(), "Session", Some(room.hub.clone()), None, size);
     window.in_runtime(|| screen.align.set(true));
     let mut now = 1000.;
     let mut until = |window: &mut headless_window::Headless, selector: &str| {
@@ -256,13 +305,35 @@ fn kit_on_hits_from_the_align_window() {
         click(&mut window, selector, at);
     }
     let at = until(&mut window, "[data-kit-apply]");
+    assert!(window.find("[data-kit-drum]").is_some(), "one editable drum row");
+    assert!(window.find("[data-kit-listen]").is_some());
+    assert!(window.find("[data-kit-details]").is_none());
     let out = Path::new(crate::tests::target_tmpdir());
     fs::create_dir_all(out).unwrap();
-    headless_window::write_png(&out.join("kit-on-hits.png"), &window.pixels()).unwrap();
+    headless_window::write_png(&out.join(picture), &window.pixels()).unwrap();
+    click(&mut window, "[data-kit-next]", at);
+    let at = until(&mut window, "[data-kit-level]");
+    click(&mut window, "[data-kit-level]", at);
+    let at = until(&mut window, "[data-kit-level=\"-12\"]");
+    click(&mut window, "[data-kit-toggle=\"1\"]", at);
+    let at = until(&mut window, "[data-kit-apply]");
     click(&mut window, "[data-kit-apply]", at);
     until(&mut window, "[data-kit-applied=\"true\"]");
-    assert_eq!(studio.borrow().state().tracks.all().len(), 2);
+    assert_eq!(studio.borrow().state().tracks.all().len(), 4);
+    let current = studio.borrow().state().clone();
+    let block = current
+        .effects
+        .chains()
+        .iter()
+        .flat_map(|c| &c.chain.lanes)
+        .flat_map(|l| &l.blocks)
+        .find(|b| b.key.as_deref() == Some("hits:1"))
+        .unwrap();
+    let saved = sampler_bank::PresetSpec::from_file(Path::new(block.state.as_ref().unwrap())).unwrap();
+    assert!(!saved.note_routing.iter().any(|r| r.note == 38));
+    assert!(saved.routing.iter().any(|r| r.gain_db == -12.));
+    assert_eq!(fs::read_to_string(folder.join("Studio.signalpreset")).unwrap(), preset);
     window.in_runtime(|| screen.run_action(actions::Action::History(project::HistoryAction::Undo)));
-    assert_eq!(studio.borrow().state().tracks.all().len(), 1);
+    assert_eq!(studio.borrow().state().tracks.all().len(), 3);
     assert_eq!(studio.borrow().state().editing.groups()[0].events[1].at, 1.005);
 }
