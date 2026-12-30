@@ -724,8 +724,8 @@ async function run() {
     // Chart opens with CHORD and Bells visible. Fold it to bring Drums up.
     await touch(22, 30);
     check(`${tag}: the chart folder closes`, (await until(`${folded} === 1`, 3000)) === true);
-    // A 72 px row and a one-pixel divider. Hold the volume knob
-    // past the 150 ms drag threshold, then pull it down.
+    // A 72 px row and a one-pixel divider. Hold the fader
+    // past the 150 ms drag threshold, then drag it.
     const row = (index) => 73 * index + 36;
     const swipe = async (x, y, dx, dy, hold = 0) => {
       const move = (type, t) => page("Input.dispatchTouchEvent", {
@@ -737,7 +737,8 @@ async function run() {
       await move("touchEnd", 1);
       await wait(200);
     };
-    await swipe(panel[0] + panel[2] - 206, panel[1] + row(1), 0, 84, 200);
+    // The row's fader lies flat under the name: its cap goes left to turn down.
+    await swipe(panel[0] + panel[2] - 216, panel[1] + row(1) + 12, -60, 0, 200);
     await touch(panel[2] - 67, row(1));
     await shot(`${app.name}-${label}-tcp`);
     await touch(22, 30);
@@ -749,7 +750,7 @@ async function run() {
     check(`${tag}: Back from there is the page it was pressed on`, (await until(`!!document.querySelector("[data-session-touch=Tracks]")`, 3000)) === true);
 
     await go("Mix", mix);
-    check(`${tag}: pulling down the track knob reduces the mix level`, (await js(position)) < was, `${was} -> ${await js(position)}`);
+    check(`${tag}: dragging a track row's fader left turns the track down`, (await js(position)) < was, `${was} -> ${await js(position)}`);
     check(`${tag}: Mute mutes`, (await js(muted)) === "true");
     const slot = await js(`(() => { const r = ${fader}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     const louder = await js(position);
