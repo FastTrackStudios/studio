@@ -89,16 +89,17 @@ pub(crate) fn ReviewMix(report: render::RenderReport, selected: usize) -> Elemen
 fn OpenReview(mix: Render, root: PathBuf) -> Element {
     let mut agreed = use_signal(|| false);
     let setup = use_hook(|| {
-        let home = Home::configured().ok()?;
-        let song = home.song_id(&root).ok()?;
-        Some((home.space, home.location.is_empty(), song))
+        let home = Home::configured().map_err(|e| super::agent::problem(&e.to_string()))?;
+        let song = home.song_id(&root).map_err(|_| "Reopen the saved song and try again.")?;
+        Ok::<_, &'static str>((home.space, home.location.is_empty(), song))
     });
-    let Some((space, needs_permission, id)) = setup else {
-        return rsx! {p{"Check the Drive review agent in Devices & Sharing and sign in with the same account as Session."}};
+    let (space, needs_permission, id) = match setup {
+        Ok(info) => info,
+        Err(message) => return rsx! {p{role:"alert","{message}"}},
     };
     if needs_permission && !agreed() {
         return rsx! {
-            p{"Use the Drive review folder? Members of {space} can access these mixes, including lossless files. The folder stays on this computer."}
+            p{"Use the Drive review folder? Members of {space} can access these mixes, including lossless files."}
             button{onclick:move |_|agreed.set(true),"Use review folder"}
         };
     }
@@ -152,7 +153,6 @@ fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results:
             let mut ended = false;
             match command.take() {
                 Some(Action::Publish { label, note, title }) => {
-                    home.online()?;
                     home.publish(Render {
                         title: title.unwrap_or_default(),
                         label,
@@ -254,7 +254,7 @@ fn Publisher(mix: Render, root: PathBuf, space: String) -> Element {
                 let update = match response {
                     Ok(update) => update,
                     Err(message) => {
-                        error.set(if warning { String::new() } else { message.into() });
+                        error.set(message.into());
                         continue;
                     }
                 };

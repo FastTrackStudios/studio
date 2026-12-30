@@ -100,13 +100,13 @@ pub(crate) fn SendMix() -> Element {
                     Some(Report::Ready(url))=>rsx!{p{"Press and hold to copy your review link."} textarea{style:"width:100%;height:140px;user-select:text;font-size:16px",readonly:true,value:"{url}"}},
                     Some(Report::Working(text))=>rsx!{p{role:"status","{text}"}},
                     Some(Report::Folder(space))=>rsx!{
-                        p{"Use the Drive review folder on the home computer? Members of {space} can access its mixes, including lossless files. The folder stays on that computer."}
+                        p{"Use the Drive review folder on the home computer? Members of {space} can access its mixes, including lossless files."}
                         button{style:"min-height:44px",onclick:move |_|ask(Some(title())),"Use folder and send"}
                     },
                     state=>rsx!{
                         if let Some(Report::Problem(text))=state{p{role:"alert","{text}"}}
                         label{"Song title" input{style:"width:100%;height:44px;font-size:16px",maxlength:"120",value:"{title}",oninput:move|e|title.set(e.value())}}
-                        p{"The computer with the song will render it. Anyone with the link can listen and comment for 30 days. The link excludes lossless audio."}
+                        p{"Sending requires the Drive review agent on the home computer. Anyone with the link can listen and comment for 30 days. The link excludes lossless audio."}
                         button{style:"background:#85c8ff;color:black;border:0;min-height:44px;padding:0 20px;border-radius:24px",disabled:title().trim().is_empty(),onclick:{
                             let mut start=ask.clone();
                             move |_|start(Some(title()))
