@@ -1807,3 +1807,43 @@ block. The compensated mix with a 64-frame delay insert reported 13.83 ms
 (664 frames). Automatic selected the direct route at the default 10 ms
 budget. The take still aligned with the original click. This measures
 software timing with a fixed simulated delay. Physical interfaces vary.
+
+## Session with 500 tracks and 2,000 effects (2026-12-30, #993)
+
+Run on an otherwise quiet Linux machine with a release build.
+
+```sh
+cargo test --release --locked -p studio --lib five_hundred_tracks_open_edit_save_and_undo -- --ignored --nocapture --test-threads=1
+```
+
+The test generates 500 tracks with 100 audio items and four built-in
+compressors each. They share one two-second, 48 kHz mono file. The engine
+runs offline. The clock starts after fixture creation and engine startup.
+All 2,000 effects must be available and the first 4,096 rendered frames
+must contain audio. For each of 100 consecutive item mute edits on one
+track the timer covers request execution. A 256-frame render drains
+pending changes between requests outside the timer. Save waits for the
+file. The window can dispatch that work in the background.
+
+| Operation | Release time |
+| --- | ---: |
+| Open from text | 6.221 s |
+| Open through first completed render | 6.351 s |
+| Edit median | 372.26 ms |
+| Edit p99 | 459.29 ms |
+| Synchronous save | 182.48 ms |
+| Undo | 493.33 ms |
+| Redo | 490.30 ms |
+
+The run used a reserved measurement slot. A build was still running when
+the slot began. Open exceeded the five-second target and edit p99 exceeded
+five milliseconds. The benchmark does not separate graph work from
+document work or measure how long the window blocks on save.
+
+A separate release desktop baseline with the same track, item and effect
+counts drew the first project frame in 8.101 s on a 5120 × 1440 display.
+During playback the null output at 48 kHz and 256 frames reported three
+dropouts. The counter stayed at three during the subsequent edits and
+saves, while the late-block count continued to rise. This run used a
+generated stereo source on a memory filesystem. Neither run establishes
+the load limit on a physical device.
