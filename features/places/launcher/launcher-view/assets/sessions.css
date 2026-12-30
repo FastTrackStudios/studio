@@ -132,3 +132,8 @@
   .st .library-tools button { padding:0 4px; font-size:14px; }
   .st .library-tools .library-icon { width:40px; }
 }
+
+.ss-collect { display: grid; gap: 10px; padding: 16px; margin: 8px 0 16px; background: var(--surface); color: var(--ink-2); border-radius: 12px; font-size: 14px; overflow-wrap: anywhere; }
+.ss-collect label { display: grid; gap: 6px; min-width: 0; }
+.ss-collect input, .ss-collect textarea { min-width: 0; padding: 10px; border-radius: 8px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--rule); font: inherit; }
+.ss-entry:has(.ss-more) .ss-row { padding-right: 92px; }

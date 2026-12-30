@@ -453,15 +453,15 @@ fn end(session: &Child) {
 
 impl House for Keeper {
     fn library(&self) -> Vec<home_machine::desk::Listing> {
-        songs::library(&self.places, self.open_now().project)
+        songs::library(&self.places, self.open_now().project, None)
     }
 
     fn projects(&self) -> Vec<Offered> {
-        songs::offered(&self.places).into_iter().map(|(_, offered)| offered).collect()
+        songs::offered(&self.places, None).into_iter().map(|(_, offered)| offered).collect()
     }
 
     fn open(&self, project: u64, copy: bool) -> Result<Open, String> {
-        self.opened(songs::find(&self.places, project)?, copy)
+        self.opened(songs::find(&self.places, project, None)?, copy)
     }
 
     fn new_song(&self, name: &str, bpm: Option<f64>) -> Result<Open, String> {

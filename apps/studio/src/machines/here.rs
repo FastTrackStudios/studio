@@ -130,9 +130,13 @@ impl Here {
         opened.map(|()| self.what_is_open())
     }
 
+    fn local_folder(&self) -> Option<std::path::PathBuf> {
+        self.engine.session_folder().filter(|_| !self.engine.is_elsewhere())
+    }
+
     fn what_is_open(&self) -> Open {
         // A song played from another computer isn't this one's to give.
-        let folder = self.engine.session_folder().filter(|_| !self.engine.is_elsewhere());
+        let folder = self.local_folder();
         let project = folder.map(|folder| (project_id(&folder.display().to_string()), self.name_of(&folder)));
         let mut now = self.now();
         let holds = match now.holds {
@@ -259,11 +263,14 @@ const LEADS: Duration = Duration::from_secs(8);
 
 impl House for Here {
     fn library(&self) -> Vec<home_machine::desk::Listing> {
-        songs::library(&self.places, self.open_now().project)
+        songs::library(&self.places, self.open_now().project, self.local_folder().as_deref())
     }
 
     fn projects(&self) -> Vec<Offered> {
-        songs::offered(&self.places).into_iter().map(|(_, offered)| offered).collect()
+        songs::offered(&self.places, self.local_folder().as_deref())
+            .into_iter()
+            .map(|(_, offered)| offered)
+            .collect()
     }
 
     fn open(&self, project: u64, copy: bool) -> Result<Open, String> {
@@ -275,7 +282,7 @@ impl House for Here {
                 return Ok(open);
             }
         }
-        self.opened(songs::find(&self.places, project)?, copy)
+        self.opened(songs::find(&self.places, project, self.local_folder().as_deref())?, copy)
     }
 
     fn new_song(&self, name: &str, bpm: Option<f64>) -> Result<Open, String> {
@@ -384,5 +391,74 @@ mod tests {
         assert_eq!(here.engine.came_back(), None, "nothing in it is news");
         let song = project::Project::state(&*here.engine.project);
         assert_eq!(song.tracks.all().len(), 1, "with all that's in the song");
+    }
+
+    #[test]
+    fn collection_joins_the_open_session_and_lists_each_external_directory_once() {
+        let root = tempfile::tempdir().unwrap();
+        let places = songs::tests::places_in(root.path());
+        let paths: Vec<_> = (0..10).map(|n| root.path().join(format!("External {n}"))).collect();
+        let engine = crate::tests::common::engine();
+        engine.new_session(&paths[0]).unwrap();
+        engine
+            .run(actions::Request {
+                by: Author::LOCAL,
+                action: ProjectFileAction::SaveSession { to: None }.into(),
+            })
+            .unwrap();
+        for path in &paths[1..] {
+            std::fs::create_dir(path).unwrap();
+            std::fs::write(path.join("Same title.session"), "").unwrap();
+        }
+        places.note(&paths[0], 1);
+        places.add_sessions("Set", &paths).unwrap();
+        let mut local = Vec::new();
+        let report = places.group_sessions(&mut local, places.recents().list(), Some(&paths[0]));
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!(launcher_model::folders_under(local.iter(), &[])["Set"].count, 10);
+        let here = Here::new(engine, places);
+        let id = project_id(&paths[0].display().to_string());
+        let rows = here.library();
+        assert_eq!(rows.len(), 10);
+        assert!(rows.iter().all(|row| row.folders == ["Set"]));
+        assert_eq!(rows.iter().filter(|r| r.open).map(|r| r.project.id).collect::<Vec<_>>(), [id]);
+        assert_eq!(here.projects().len(), 10);
+        let known = elsewhere_view::Known {
+            computers: vec![home_machine::machines::Machine {
+                key: "desk".into(),
+                name: "Desk".into(),
+                offers: true,
+                named_itself: false,
+                may: Default::default(),
+                by_account: None,
+            }],
+            ..Default::default()
+        };
+        let mut library = elsewhere_view::Library::default();
+        library.heard("desk", Some(rows));
+        let remote = library.list(&known, None);
+        assert_eq!(launcher_model::folders_under(remote.rows.iter(), &[])["Set"].count, 10);
+        assert!(remote.rows.iter().all(|c| c.path.starts_with("device:")));
+        let second = project_id(&paths[1].display().to_string());
+        assert_eq!(songs::find(&here.places, second, None).unwrap().folder, paths[1]);
+        here.engine
+            .run(actions::Request {
+                by: Author::LOCAL,
+                action: track::TrackAction::AddTrack {
+                    track: track::Track::new(TrackId(1), "Live"),
+                }
+                .into(),
+            })
+            .unwrap();
+        here.put(TransportAction::SeekNow { seconds: 13. });
+        let before = here.transport().1;
+        assert_ne!(before.anchor.0, 0);
+        here.open(id, false).unwrap().for_join(Some(id)).unwrap();
+        assert_eq!(here.transport().1, before);
+        assert_eq!(project::Project::state(&*here.engine.project).tracks.all().len(), 1);
+        std::fs::remove_file(paths[1].join("Same title.session")).unwrap();
+        assert_eq!(here.library().len(), 9);
+        assert!(songs::find(&here.places, second, None).is_err());
+        assert_eq!(here.places.group_sessions(&mut Vec::new(), &[], None).unavailable.len(), 1);
     }
 }
