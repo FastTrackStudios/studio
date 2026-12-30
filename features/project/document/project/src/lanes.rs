@@ -123,6 +123,17 @@ pub enum TakesAction {
     ImplodeTakes { items: Vec<ItemId> },
 }
 
+/// The same take on a second mic. Different lane numbers are common
+/// after separate imports, so accept a unique nonempty name as well.
+pub fn matching_lane(takes: &Comping, lane: LaneId, name: &str) -> Option<LaneId> {
+    let same = takes.lane(lane).filter(|l| l.name == name).map(|l| l.id);
+    let named = || {
+        let mut of = takes.lanes().iter().filter(|l| !name.is_empty() && l.name == name);
+        of.next().filter(|_| of.next().is_none()).map(|l| l.id)
+    };
+    same.or_else(named)
+}
+
 impl ProjectState {
     /// Where `item` is last heard, in seconds: its end on no lane or on the
     /// lane that plays; in a comp, no later than the last of it the comp
@@ -345,12 +356,7 @@ impl ProjectState {
             // Its lane of the same id and name, else its one lane of that name.
             let lane_for = |lane: LaneId| -> Option<LaneId> {
                 let name = after.lane(lane).map(|l| l.name.as_str()).unwrap_or_default();
-                let same = was.lane(lane).filter(|l| l.name == name).map(|l| l.id);
-                let named = || {
-                    let mut of = was.lanes().iter().filter(|l| !name.is_empty() && l.name == name);
-                    of.next().filter(|_| of.next().is_none()).map(|l| l.id)
-                };
-                same.or_else(named)
+                matching_lane(&was, lane, name)
             };
             let mut now = was.clone();
             let mut follow = |now: &mut Comping, action: CompingAction| -> Result<(), ProjectError> {

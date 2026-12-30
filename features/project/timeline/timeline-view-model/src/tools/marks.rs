@@ -6,6 +6,7 @@ use track::TrackId;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Target {
     Track(TrackId),
+    Promote(TrackId),
     RemoveTracks(TrackId),
     Automation(mixer::StripId),
     Sends(track::TrackId),

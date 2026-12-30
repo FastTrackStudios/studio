@@ -878,6 +878,63 @@ fn track_and_ruler_menus_accept_pointer_edits_and_undo() {
 /// A copy of a track isn't a new one: its input is heard as the track's it's
 /// a copy of, the selection stays, and no name field takes the keys.
 #[test]
+fn promote_a_take_from_the_track_menu_and_undo() {
+    use super::common::run;
+    use comping::{Choice, CompingAction, Lane, LaneId};
+    use item::{ItemAction, ItemId};
+    use project::lanes::{LaneAction, Owner};
+    let (_room, studio) = person();
+    let track = TrackId(1);
+    let owner = Owner::Track(track);
+    for n in [1, 2] {
+        run(
+            &studio,
+            LaneAction {
+                owner,
+                action: CompingAction::AddLane {
+                    lane: Lane::new(LaneId(n), format!("Take {n}")),
+                    at: None,
+                },
+            },
+        )
+        .unwrap();
+        let mut item = audio_item::AudioItem::new("mic.wav").item(ItemId(n), track, 1., 4.);
+        item.lane = Some(LaneId(n));
+        run(&studio, ItemAction::AddItem { item }).unwrap();
+    }
+    let before = studio.borrow().project().comping(owner);
+    let (mut window, screen) = drawn(studio.clone(), "Edit");
+    gesture(
+        &mut window,
+        &screen,
+        vec![
+            PointerInput::Press {
+                at: place("tcp:1@name"),
+                held: Held::NONE,
+                button: Button::Right,
+                clicks: 1,
+            },
+            release(),
+        ],
+    );
+    let choose = window.middle("[data-track-tool=promote]").expect("promote into comp");
+    click_pixel(&mut window, choose, 240.);
+    std::fs::create_dir_all(super::target_tmpdir()).unwrap();
+    let at = window.middle("[data-promote=2]").expect("the second take");
+    headless_window::write_png(&std::path::Path::new(super::target_tmpdir()).join("promote.png"), &window.pixels()).unwrap();
+    click_pixel(&mut window, at, 540.);
+    let result = studio.borrow().project().comping(owner);
+    let Some(Choice::Comp(id)) = result.choice() else {
+        panic!("the comp plays")
+    };
+    let areas = &result.comp(id).unwrap().areas;
+    assert_eq!(areas.len(), 1);
+    assert_eq!((areas[0].lane, areas[0].start, areas[0].end), (LaneId(2), 1., 5.));
+    run(&studio, project::HistoryAction::Undo).unwrap();
+    assert_eq!(studio.borrow().project().comping(owner), before);
+}
+
+#[test]
 fn a_track_duplicated_from_its_menu_is_only_a_copy() {
     let (room, studio) = person();
     // New tracks are heard as the settings say.

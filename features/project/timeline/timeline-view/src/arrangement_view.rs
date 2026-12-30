@@ -3470,11 +3470,11 @@ pub fn ArrangementView(
                     use timeline_view_model::tools::Target;
                     let (across, down) = scrolled.get();
                     let left = match menu().map(|menu| menu.target) {
-                        Some(Target::Track(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_)) => row_w,
+                        Some(Target::Track(_) | Target::Promote(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_)) => row_w,
                         _ => row_w - across as f32,
                     };
                     let top = match menu().map(|menu| menu.target) {
-                        Some(Target::Track(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..) | Target::Slice{..} | Target::Clip(..) | Target::Lane(..)) => -down as f32,
+                        Some(Target::Track(_) | Target::Promote(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..) | Target::Slice{..} | Target::Clip(..) | Target::Lane(..)) => -down as f32,
                         _ => 0.0,
                     } + header_tall;
                     (
