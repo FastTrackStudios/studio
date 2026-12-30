@@ -79,6 +79,7 @@ pub(crate) struct Writing {
     /// The window consumes a gesture once. Keeping it here until the next
     /// UI tick also covers a press and release in a single audio block.
     editor_touch: Mutex<Option<Address>>,
+    pub(super) faders: Mutex<BTreeMap<(String, u8), automation_writing::Touch>>,
     /// Where a hand holds an effect's parameters, for whoever shows them.
     held: Mutex<BTreeMap<Address, f64>>,
     /// The effect parameters let go of, held till what was written of them
@@ -172,6 +173,7 @@ impl Default for Writing {
             modes_seen: Mutex::default(),
             own_windows: Mutex::default(),
             editor_touch: Mutex::default(),
+            faders: Mutex::default(),
             held: Mutex::default(),
             letting_go: Mutex::default(),
             elsewhere: Arc::default(),
@@ -964,6 +966,7 @@ impl Writing {
         self.letting_go.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.from_away.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.own_windows.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.faders.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.editor_touch.lock().unwrap_or_else(PoisonError::into_inner).take();
         self.openers.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.handed.lock().unwrap_or_else(PoisonError::into_inner).clear();
@@ -1206,6 +1209,26 @@ fn neutral(address: &Address) -> Option<project::ProjectAction> {
 }
 
 impl Engine {
+    pub(super) fn begin_surface_ride(&self, address: Address) -> Result<Option<automation_writing::Touch>, actions::Refusal> {
+        let state = self.project.state();
+        if !self.transport.sent().playing
+            || !self.writing.mode_writes(&state, &address)
+            || state
+                .automation
+                .on(&address)
+                .is_some_and(|lane| !lane.armed && !nothing_on(&state, lane))
+        {
+            return Ok(None);
+        }
+        let at = self.hear_transport();
+        self.writing.touched_by(&address, session::Author::LOCAL);
+        self.make_ready(&address);
+        self.follow_writer();
+        let touch = self.writing.writer.begin(address, at)?;
+        self.deliver_writing()?;
+        Ok(Some(touch))
+    }
+
     /// The latest parameter reported by an open plug-in editor since the
     /// last UI tick. Reading it leaves the writer and its undo passes alone.
     pub fn take_editor_touch(&self) -> Option<Address> {

@@ -290,3 +290,36 @@ fn monitor_dim_can_be_mapped_to_a_desk_button() {
     assert!(engine.device_settings().output.monitor.dim);
     assert!(!engine.project.state().mixer.strip(TrackId(1)).muted);
 }
+
+#[test]
+fn surface_touch_and_release_write_the_original_banked_track() {
+    use automation::{AutomationAction, Mode, ModeOwner};
+    let engine = three_tracks();
+    engine
+        .project
+        .execute(project::ProjectAction::Automation(AutomationAction::SetTrackMode {
+            owner: ModeOwner::Track(TrackId(1)),
+            mode: Mode::Touch,
+        }))
+        .unwrap();
+    run(&engine, "transport.play", json!({})).unwrap();
+    engine.render_wav(4800).unwrap();
+    let send = |bytes: &[u8]| assert_eq!(engine.surface_bytes("desk", bytes).len(), 0);
+    send(&[0x90, 0x68, 127]);
+    send(&mcu::encode_fader(0, 9000));
+    engine.render_wav(4800).unwrap();
+    send(&[0x90, 0x31, 127]);
+    send(&mcu::encode_fader(0, 10000));
+    engine.render_wav(4800).unwrap();
+    send(&[0x90, 0x68, 0]);
+    let state = engine.project.state();
+    let volume = parameters::Address::new(
+        parameters::Holder::Track(1),
+        parameters::ParameterId::from(parameters::strip::VOLUME),
+    );
+    let lane = state.automation.on(&volume).expect("released fader left a pass");
+    for pos in [9000, 10000] {
+        assert!(lane.points.iter().any(|p| (p.value - taper::fader_to_volume(pos)).abs() < 1e-6));
+    }
+    assert_eq!(state.mixer.strip(TrackId(2)).gain, 1.);
+}
