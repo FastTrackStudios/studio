@@ -23,7 +23,8 @@ pub(crate) struct Monitoring {
     /// The device has inputs: a render's copy has none, and nobody plays it.
     inputs: bool,
     mode: LowLatency,
-    pending: Option<LowLatency>,
+    pending: Option<(LowLatency, u32)>,
+    room: Option<u32>,
     decisions: BTreeMap<TrackId, bool>,
     paths: BTreeMap<TrackId, Path>,
     reasons: BTreeMap<TrackId, String>,
@@ -31,14 +32,18 @@ pub(crate) struct Monitoring {
 
 impl Engine {
     pub fn set_low_latency(&self, mode: LowLatency) -> bool {
+        let device = self.device_status().latency;
+        let frames = (u64::from(self.config.rate.hz()) * u64::from(self.device_settings().recording.monitor_ms) / 1000) as u32;
+        let room = frames.saturating_sub(device.input_frames).saturating_sub(device.output_frames);
         if self.transport.sent().playing {
-            self.mix.lock().unwrap_or_else(PoisonError::into_inner).monitoring.pending = Some(mode);
+            self.mix.lock().unwrap_or_else(PoisonError::into_inner).monitoring.pending = Some((mode, room));
             return false;
         }
         let project = self.project.state();
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.monitoring.pending = None;
-        if mix.monitoring.mode != mode {
+        if mix.monitoring.mode != mode || mix.monitoring.room != Some(room) {
+            mix.monitoring.room = Some(room);
             mix.monitoring.mode = mode;
             mix.follow(&project);
         }
@@ -386,12 +391,14 @@ impl Mix {
                 LowLatency::Off => false,
                 LowLatency::Always => true,
                 LowLatency::Automatic => {
-                    u64::from(if self.uncommitted {
+                    let delay = if self.uncommitted {
                         self.graph.planned_latency()
                     } else {
                         self.graph.latency()
-                    }) * 1000
-                        > u64::from(self.rate.hz()) * 3
+                    };
+                    // Keep the existing 3 ms ceiling, switching earlier if
+                    // the buffers leave less of the musician's budget.
+                    delay > self.monitoring.room.unwrap_or(u32::MAX) || u64::from(delay) * 1000 > u64::from(self.rate.hz()) * 3
                 }
             };
         // An unrelated latency edit must not change an already armed
@@ -607,7 +614,8 @@ impl LowLatency {
 impl Monitoring {
     pub(crate) fn take_pending(&mut self) -> bool {
         let reassess = self.mode == LowLatency::Automatic && !self.decisions.is_empty();
-        if let Some(mode) = self.pending.take() {
+        if let Some((mode, room)) = self.pending.take() {
+            self.room = Some(room);
             self.mode = mode;
             true
         } else {
@@ -616,6 +624,39 @@ impl Monitoring {
     }
 }
 impl Engine {
+    /// Report the dominant insert on the live copy, or in the compensated
+    /// mix. A delay on a different track can hold the whole mix back.
+    pub fn monitor_warning(&self, track: TrackId) -> Option<String> {
+        let budget = self.device_settings().recording.monitor_ms;
+        let device = self.device_status().latency;
+        let hardware = device.input_frames.saturating_add(device.output_frames);
+        let processing = self.monitored_late(track);
+        let ms = |frames: u32| f64::from(frames) * 1000. / f64::from(self.config.rate.hz());
+        let total = ms(hardware.saturating_add(processing));
+        if total <= f64::from(budget) {
+            return None;
+        }
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let largest = match mix.monitoring.paths.get(&track) {
+            Some(path) => path
+                .inserts
+                .iter()
+                .map(|i| (mix.graph.latency_of(i.node).unwrap_or(0), i.block.shown_name()))
+                .max_by_key(|p| p.0),
+            None => mix
+                .effects
+                .values()
+                .map(|node| (node.compensated(), node.made.shown_name()))
+                .max_by_key(|p| p.0),
+        };
+        let cause = match largest {
+            Some((frames, name)) if frames > 0 && !name.is_empty() => format!("largest insert {name} · {:.2} ms", ms(frames)),
+            _ if hardware >= processing => format!("device {:.2} ms", ms(hardware)),
+            _ => format!("mix {:.2} ms", ms(processing)),
+        };
+        Some(format!("{total:.2} ms exceeds {budget} ms · {cause}"))
+    }
+
     pub fn monitor_description(&self, track: TrackId) -> Option<String> {
         let route = self.monitor_route(track);
         if !self.mix.lock().unwrap_or_else(PoisonError::into_inner).inputs.contains_key(&track) {
@@ -624,6 +665,12 @@ impl Engine {
         let name = if route.direct { "Direct" } else { "Through mix" };
         let ms = f64::from(self.monitored_late(track)) * 1000.0 / f64::from(self.config.rate.hz());
         let reason = route.reason.map(|why| format!(" · {why}")).unwrap_or_default();
-        Some(format!("{name} · {ms:.2} ms + buffers{reason}"))
+        let device = self.device_status().latency;
+        let buffers = f64::from(device.input_frames.saturating_add(device.output_frames)) * 1000. / f64::from(self.config.rate.hz());
+        let warning = self.monitor_warning(track).map(|w| format!(" · {w}")).unwrap_or_default();
+        Some(format!(
+            "{name} · {:.2} ms (device {buffers:.2} + mix {ms:.2}){reason}{warning}",
+            ms + buffers
+        ))
     }
 }

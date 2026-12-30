@@ -1796,3 +1796,14 @@ of the previous one. Times are in milliseconds.
 The synchronous engine path alone took 1.498 s to undo and another 2 ms
 to render. The desktop path can show and play the retained step before
 the document finishes reversing it.
+
+### Input monitoring round trip (2026-12-30, offline)
+
+Run `cargo test --locked -p studio-engine --lib -- input_monitoring:: recording_latency:: --nocapture`.
+At 48 kHz the simulated device delays input by 200 frames and output by 400.
+Comparing the first returning click against dry playback gave 600 frames
+(12.50 ms) in both Always and Automatic at 32, 64, 128 and 256 frames per
+block. The compensated mix with a 64-frame delay insert reported 13.83 ms
+(664 frames). Automatic selected the direct route at the default 10 ms
+budget. The take still aligned with the original click. This measures
+software timing with a fixed simulated delay. Physical interfaces vary.

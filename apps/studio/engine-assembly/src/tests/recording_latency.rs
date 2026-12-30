@@ -65,7 +65,7 @@ fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 2.0);
     MidiRole::Click.write_into(&mut item.data);
-    let mut gain_delay = effect_block(10, &format!("clap:{}", test_plugins::GAIN_DELAY), "");
+    let mut gain_delay = effect_block(10, &format!("clap:{}", test_plugins::GAIN_DELAY), "Delayed click");
     // Gain's range is -60 to 12 dB, linear: 0 dB.
     gain_delay.params.insert("0".into(), 60.0 / 72.0);
     engine
@@ -97,6 +97,11 @@ fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_
         ])
         .unwrap();
     assert_eq!(engine.latency().unwrap(), sound::DELAY);
+    assert!(engine.set_low_latency(crate::LowLatency::Off));
+    let warning = engine.monitor_warning(TrackId(2)).unwrap();
+    assert!(warning.contains("Delayed click") && warning.contains("13.83 ms"), "{warning}");
+    assert!(engine.set_low_latency(crate::LowLatency::Automatic));
+    assert!(engine.monitor_route(TrackId(2)).direct);
     assert!(engine.set_low_latency(crate::LowLatency::Always));
     assert!(engine.monitor_route(TrackId(2)).direct);
     assert_eq!(engine.latency().unwrap(), sound::DELAY);

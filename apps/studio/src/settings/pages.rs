@@ -146,8 +146,9 @@ pub(super) fn Recording(p: RecordingDefaults, song: recording::RecordingSettings
             }
         }
         Group{title:"Inputs",
+            Choice{label:"Round-trip budget",group:"recording",field:"monitor_ms",value:p.monitor_ms,options:&[(6,"6 ms"),(10,"10 ms"),(20,"20 ms"),(50,"50 ms")]}
             Choice{label:"Low-latency monitoring",group:"recording",field:"low_latency",value:p.low_latency,options:&[(0,"Automatic"),(1,"Always"),(2,"Off")]}
-            Note{"Automatic uses a direct route above 3 ms of mix delay. Changes during playback apply at the next start."}
+            Note{"Automatic routes directly when mix delay exceeds 3 ms or the remaining budget. Changes apply at the next start."}
             Choice{label:"Monitor new tracks",group:"recording",field:"monitor",value:p.monitor,options:&[(0,"Off"),(1,"Auto"),(2,"On")]}
             if inputs.is_empty() { Field{label:"Input names","No open inputs"} }
             for name in inputs {

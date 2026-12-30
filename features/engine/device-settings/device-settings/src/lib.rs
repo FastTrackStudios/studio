@@ -89,6 +89,8 @@ pub struct RecordingDefaults {
     pub monitor: u32,
     /// 0 Automatic, 1 Always, 2 Off.
     pub low_latency: u32,
+    /// Target round trip including the interface and processing, milliseconds.
+    pub monitor_ms: u32,
 }
 
 impl Default for RecordingDefaults {
@@ -101,6 +103,7 @@ impl Default for RecordingDefaults {
             warn_minutes: 1,
             monitor: 0,
             low_latency: 0,
+            monitor_ms: 10,
         }
     }
 }
@@ -226,6 +229,9 @@ impl DeviceSettings {
             if !folder.is_empty() && !folder.starts_with('/') && !folder.as_bytes().get(1..3).is_some_and(|s| s == b":\\" || s == b":/") {
                 return Err("Choose a full recording or backup folder path");
             }
+        }
+        if !(1..=50).contains(&record.monitor_ms) {
+            return Err("Choose a monitoring budget from 1 to 50 ms");
         }
         if record.warn_minutes > 1440
             || record.monitor > 2

@@ -280,3 +280,22 @@ fn what_the_default_inputs_channels_were_called_stays_with_them() {
     assert_eq!(inputs.get("Galaxy 32 5").map(String::as_str), Some("Bass"));
     assert_eq!(inputs.len(), 2, "none twice");
 }
+
+#[test]
+fn monitoring_has_a_round_trip_budget() {
+    let store = in_a_folder(|_| true);
+    let settings = store.settings();
+    assert!(text(&settings).contains("monitor_ms"));
+    assert_eq!(settings.recording.monitor_ms, 10);
+    for ms in [0, 1, 6, 50, 51] {
+        let mut edited = settings.clone();
+        edited.recording.monitor_ms = ms;
+        let valid = (1..=50).contains(&ms);
+        assert_eq!(edited.validate_defaults().is_ok(), valid);
+        assert_eq!(crate::import(&text(&edited)).is_ok(), valid);
+        if valid {
+            store.change(DeviceAction::Recording(edited.recording)).unwrap();
+            assert_eq!(SettingsFile::open(store.path(), |_| true).settings().recording.monitor_ms, ms);
+        }
+    }
+}
