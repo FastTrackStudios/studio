@@ -85,6 +85,12 @@ impl SoundClock {
         self.workers.unwoken()
     }
 
+    /// Linux task running this pool slot, for the control-side stall observer.
+    #[cfg(target_os = "linux")]
+    pub fn worker_tid(&self, worker: usize) -> Option<usize> {
+        self.workers.tid(worker)
+    }
+
     pub fn claims(&self) -> Vec<Claim> {
         let now = self.now_ms();
         let mut claims = Vec::new();

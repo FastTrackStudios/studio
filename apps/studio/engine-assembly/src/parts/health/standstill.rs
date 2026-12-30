@@ -37,6 +37,14 @@ impl Watch {
                 line.push_str(": waiting for ");
                 line.push_str(&label);
             }
+            // The local journal may identify a strip. Keep names out of OTLP.
+            eprintln!("Session audio: {line:?} jobs={claims:?}");
+            #[cfg(target_os = "linux")]
+            for claim in &claims {
+                if let Some(tid) = claim.worker.and_then(|worker| clock.worker_tid(worker)) {
+                    log_wait(tid);
+                }
+            }
             self.incident = Some(Incident {
                 line,
                 claims,
@@ -48,6 +56,26 @@ impl Watch {
         }
         None
     }
+}
+
+// Read only a stalled worker, from the observer. Classify blocked I/O,
+// mutex waits and runnable work without logging paths or process names.
+#[cfg(target_os = "linux")]
+fn log_wait(tid: usize) {
+    let read = |file: &str| std::fs::read_to_string(format!("/proc/self/task/{tid}/{file}")).unwrap_or_default();
+    let stat = read("stat");
+    let Some((_, fields)) = stat.rsplit_once(") ") else { return };
+    let field = |n: usize| fields.split_whitespace().nth(n - 3).unwrap_or("?");
+    eprintln!(
+        "Session audio: tid={tid} state={} major_faults={} cpu={} rt_priority={} policy={} wait={} schedstat={}",
+        field(3),
+        field(12),
+        field(39),
+        field(40),
+        field(41),
+        read("wchan").trim(),
+        read("schedstat").trim()
+    );
 }
 
 fn machine_load() -> Option<f64> {
@@ -65,6 +93,16 @@ fn exporting(label: &str) -> bool {
     label == "Rendering" || label.starts_with("Exporting ") || label.starts_with("Bouncing ")
 }
 
+fn device_available<T>(device: &std::sync::Mutex<T>, lost: impl FnOnce(&T) -> bool) -> bool {
+    match device.try_lock() {
+        Ok(device) => !lost(&device),
+        // The keeper can be reading the same device. Contention says
+        // nothing about recovery. Only progress or a real stop ends it.
+        Err(std::sync::TryLockError::WouldBlock) => true,
+        Err(std::sync::TryLockError::Poisoned(_)) => false,
+    }
+}
+
 impl Engine {
     /// A single warning until another device block completes. Never take a
     /// device lock behind a driver being reopened.
@@ -72,7 +110,7 @@ impl Engine {
         let clock = self.sound_clock.as_deref()?;
         let playing = self.transport.sent().playing
             && !jobs.iter().any(|j| exporting(&j.label))
-            && self.device.try_lock().is_ok_and(|device| !device.as_device().status().lost);
+            && device_available(&self.device, |device| device.as_device().status().lost);
         let mut watch = self.sound_watch.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = clock.now_ms();
         if let Some(event) = watch.observe(clock, playing, now, |node| self.waiting_for(node)) {
@@ -97,7 +135,25 @@ impl Engine {
                 .find(|m| m.node == Some(node))
                 .map(|m| m.meter.name().to_string())
         };
-        let Some(Role::Effect(effect)) = role else { return fallback() };
+        let Some(Role::Effect(effect)) = role else {
+            let name = fallback()?;
+            let Some(role) = role else { return Some(name) };
+            let track = match role {
+                Role::Player { track, .. }
+                | Role::Fader(track)
+                | Role::PreFx(track)
+                | Role::Trim(track)
+                | Role::MidiInput(track)
+                | Role::Input(track)
+                | Role::MidiOutput(track)
+                | Role::MidiOutlet(track)
+                | Role::Click(track)
+                | Role::VideoOutlet(track)
+                | Role::Meter(track) => state.tracks.get(*track),
+                _ => None,
+            };
+            return Some(track.map_or_else(|| name.clone(), |track| format!("{name} on {}", track.name)));
+        };
         let Some(effect_node) = mix.effects.get(effect) else {
             return fallback();
         };
@@ -212,6 +268,16 @@ mod tests {
         assert!(watch.incident.is_none());
         assert!(clock.claims().is_empty());
         assert_eq!(clock.progress().0, 1);
+    }
+
+    #[test]
+    fn sound_standstill_survives_a_busy_device_lock() {
+        let device = std::sync::Mutex::new(false);
+        let mut held = device.lock().unwrap();
+        assert!(device_available(&device, |lost| *lost));
+        *held = true;
+        drop(held);
+        assert!(!device_available(&device, |lost| *lost));
     }
 
     #[test]
