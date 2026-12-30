@@ -1,12 +1,10 @@
 //! Strip levels, groups and sends shared by the mixer and the bus sheet.
 
-use std::collections::BTreeSet;
-
 use dioxus::prelude::*;
-use mixer::{Levels, MixerAction, StripId};
-use mixer_view_model::{Edit as Asked, Strip as Shown, gesture, strips};
+use mixer::StripId;
+use mixer_view_model::{Edit as Asked, strips};
 use project::ProjectState;
-use routing::{RoutingAction, Send, SendId};
+
 use track::TrackId;
 
 use crate::Touch;
@@ -20,26 +18,6 @@ const SLOP: f64 = 10.0;
 const ALONG: f64 = 1.7;
 /// Two taps within this reset the fader.
 pub(crate) const TWICE_MS: f64 = 320.0;
-/// The foot of a meter, dB.
-const METER_FLOOR: f64 = -60.0;
-
-/// A row: a strip, its colour, and the level it shows (its own, or into a
-/// bus).
-#[derive(Debug, Clone, PartialEq)]
-pub struct Row {
-    pub id: StripId,
-    pub name: String,
-    pub colour: String,
-    pub gain: f64,
-    pub muted: bool,
-    pub soloed: bool,
-    /// Heard: not silenced by another's solo.
-    pub heard: bool,
-    pub folder: bool,
-    /// The send this row's level is, or none yet, when mixing into a bus.
-    pub send: Option<SendId>,
-}
-
 pub(crate) fn track_of(id: StripId) -> Option<TrackId> {
     match id {
         StripId::Track(track) => Some(track),
@@ -51,42 +29,6 @@ pub(crate) fn colour_of(color: Option<u32>) -> String {
     color.map_or_else(|| "#4d6f94".to_owned(), |rgb| format!("#{:06x}", rgb & 0xff_ffff))
 }
 
-pub(crate) fn row_of(strip: &Shown) -> Row {
-    Row {
-        id: strip.id,
-        name: strip.name.clone(),
-        colour: colour_of(strip.color),
-        gain: strip.volume,
-        muted: strip.muted,
-        soloed: strip.soloed,
-        heard: !strip.silenced_by_solo,
-        folder: strip.is_folder,
-        send: None,
-    }
-}
-
-/// The rows in `group` (none: the top), as levels into `bus` when one is
-/// mixed; the bus itself is left out.
-pub fn rows(project: &ProjectState, group: Option<TrackId>, bus: Option<TrackId>) -> Vec<Row> {
-    strips(project, None)
-        .iter()
-        .filter(|strip| !strip.hidden_in_mixer)
-        .filter_map(|strip| Some((strip, track_of(strip.id)?)))
-        .filter(|(_, track)| project.tracks.get(*track).is_some_and(|here| here.parent == group) && Some(*track) != bus)
-        .map(|(strip, track)| {
-            let row = row_of(strip);
-            let Some(bus) = bus else { return row };
-            let send = project.routing.sends_from(track).find(|send| send.to_track_id() == Some(bus));
-            Row {
-                gain: send.map_or(0.0, |send| send.gain),
-                muted: send.is_some_and(|send| send.muted),
-                send: send.map(|send| send.id),
-                ..row
-            }
-        })
-        .collect()
-}
-
 /// The buses others send to, by name.
 pub fn buses(project: &ProjectState) -> Vec<(TrackId, String)> {
     let tracks = project.tracks.all().iter();
@@ -94,47 +36,6 @@ pub fn buses(project: &ProjectState) -> Vec<(TrackId, String)> {
         .filter(|track| project.routing.receives(track.id).next().is_some())
         .map(|track| (track.id, track.name.clone()))
         .collect()
-}
-
-/// `row` to `gain`: its fader, or its send into `bus` (made if there's none).
-pub fn set_gain(project: &ProjectState, row: &Row, bus: Option<TrackId>, gain: f64) -> Asked {
-    match (bus, row.send, track_of(row.id)) {
-        (Some(_), Some(id), _) => RoutingAction::SetSendLevel { id, gain }.into(),
-        (Some(bus), None, Some(from)) => {
-            // Beside the track's own way out, whatever else it has: made with
-            // nothing said, the track's only send would be taken for its output.
-            let send = Send::to_track(project.next_send(), from, bus).beside();
-            RoutingAction::AddSend {
-                send: Send { gain, ..send },
-            }
-            .into()
-        }
-        _ => gesture::set_volume(row.id, gain),
-    }
-}
-
-pub(crate) fn asks_mute(row: &Row, bus: bool) -> Option<Asked> {
-    match (bus, row.send) {
-        (true, Some(id)) => Some(RoutingAction::SetSendMute { id, muted: !row.muted }.into()),
-        (true, None) => None,
-        (false, _) => Some(Asked::Project(
-            MixerAction::SetMute {
-                id: row.id,
-                muted: !row.muted,
-            }
-            .into(),
-        )),
-    }
-}
-
-pub(crate) fn asks_solo(row: &Row) -> Option<Asked> {
-    Some(Asked::Project(
-        MixerAction::SetSolo {
-            id: track_of(row.id)?,
-            soloed: !row.soloed,
-        }
-        .into(),
-    ))
 }
 
 /// Where a fader held at `from` (0 to 1) is, dragged `by` px along `width`.
@@ -197,16 +98,6 @@ pub(crate) fn use_hold() -> Hold {
     hold
 }
 
-/// How far along its row a meter reaches, 0 to 1.
-pub fn meter(levels: &Levels) -> f64 {
-    let peak = f64::from(levels.hold_left.max(levels.hold_right));
-    if peak <= 0.0 {
-        0.0
-    } else {
-        (1.0 - 20.0 * peak.log10() / METER_FLOOR).clamp(0.0, 1.0)
-    }
-}
-
 /// The mixer’s horizontal position before opening FX.
 #[derive(Clone, Copy)]
 pub(crate) struct Scroll {
@@ -225,48 +116,62 @@ impl Scroll {
     }
 }
 
-#[component]
-pub(crate) fn Scrolled(mut offset: Signal<f64>, children: Element) -> Element {
-    rsx! {
-        div {
-            class: "strips",
-            onscroll: move |event| offset.set(event.scroll_left()),
-            onmounted: move |event| {
-                let at = *offset.peek();
-                async move {
-                    if at > 0.0 {
-                        use dioxus::html::geometry::PixelsVector2D;
-                        let to = PixelsVector2D::new(at, 0.0);
-                        // Hosts without programmatic scroll open at the beginning.
-                        let _ = event.scroll(to, ScrollBehavior::Instant).await;
-                    }
-                }
-            },
-            {children}
-        }
-    }
-}
-
 /// The bus the levels go into, none for the mix: the pages' and its sheet's.
 #[derive(Clone, Copy)]
 pub(crate) struct Into(pub Signal<Option<TrackId>>);
 
-/// The groups opened, which stay so while another page is looked at.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) struct Opened {
-    /// Those whose tracks stand beside them among the strips.
-    pub strips: Signal<BTreeSet<TrackId>>,
+#[derive(Clone, Copy)]
+pub(crate) struct Folded(pub Signal<Vec<TrackId>>);
+
+pub(crate) fn folders(project: &ProjectState) -> Vec<TrackId> {
+    strips(project, None)
+        .iter()
+        .filter(|s| s.is_folder)
+        .filter_map(|s| track_of(s.id))
+        .collect()
 }
 
-impl Opened {
-    pub fn shut(mut self) {
-        self.strips.set(BTreeSet::new());
-    }
-}
-
-pub(crate) fn use_opened() -> Opened {
-    Opened {
-        strips: use_signal(BTreeSet::new),
+/// The same panel as a docked mixer. Session owns the bank and open folders
+/// across page changes, and provides the track and master FX destinations.
+#[component]
+pub fn MixPage() -> Element {
+    let touch = use_context::<Touch>();
+    let frame = use_context::<Frame>();
+    let Folded(folded) = use_context();
+    let Into(bus) = use_context();
+    let bank = use_context::<Scroll>().strips;
+    use_context_provider(|| mixer_view::FadersShown(bus));
+    let project = (touch.project)();
+    let execute = use_callback(move |edit: Asked| {
+        touch.run.call(edit.into());
+        Ok(())
+    });
+    let mut shows = frame.shows;
+    let choose = use_callback(move |()| shows.set(Some(crate::sheet::Showing::Buses)));
+    let fingers = mixer_view::Fingers {
+        bank,
+        folded,
+        hold: touch.held,
+        fx: use_callback(move |id| frame.open_fx(id)),
+        now: use_callback(move |()| (touch.now_ms)()),
+        buses: (!buses(&project).is_empty()).then_some(choose),
+    };
+    let mut width = use_signal(|| mixer_view::components::fingers::width(600.));
+    rsx! {
+        div {style:"position:absolute; inset:0; display:flex; overflow-y:auto;",
+            onresize:move |event| {
+                if let Ok(size)=event.get_content_box_size(){
+                    let next=mixer_view::components::fingers::width(size.height as f32);
+                    if *width.peek()!=next {width.set(next);}
+                }
+            },
+            div {style:"flex:1 1 0; min-width:0; min-height:244px;",
+                mixer_view::MixerPanel{project:project.clone(),execute,levels:Some(touch.levels),fingers}
+            }
+            div {"data-touch-master":"", style:"width:{width}px; flex:none; min-height:244px;",
+                mixer_view::MixerPanel{project,execute,levels:Some(touch.levels),fingers,master:true}
+            }
+        }
     }
 }
 

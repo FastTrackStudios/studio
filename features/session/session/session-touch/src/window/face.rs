@@ -214,7 +214,7 @@ fn a_compressor_fills_the_phone_with_its_picture_and_eight_knobs() {
         assert!((0.439..=0.63).contains(&share), "{share}");
         keep(&mut comp.window, &format!("face-comp-{}.png", size.0));
         assert!(comp.is_there("[data-touch=play]"), "the transport stays");
-        let foot = comp.window.find("[data-touch-progress]").expect("the section bar stays").1;
+        let foot = comp.window.find("[data-progress-song]").expect("the section bar stays").1;
         let picture_end = y + h;
         for id in ["threshold", "ratio", "attack", "release", "knee", "makeup", "mix"] {
             let (x, top, w, h) = comp

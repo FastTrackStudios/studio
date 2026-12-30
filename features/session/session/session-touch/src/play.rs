@@ -3,8 +3,8 @@
 //! set's songs.
 
 use dioxus::prelude::*;
-use mix_wave::{MixWave, Travels};
-use progress_view_model::{Song, current, place, seek_to_section, song};
+use mix_wave::MixWave;
+use progress_view_model::{Song, current, seek_to_section, song};
 pub(crate) use progress_view_model::{back, forward};
 use project::ProjectState;
 use tempo_map::TempoMap;
@@ -39,8 +39,6 @@ pub struct Now {
 pub struct Place {
     pub song: Memo<Song>,
     pub now: Memo<Now>,
-    /// Through the section, 0 to 1.
-    pub through: Memo<f64>,
     /// What comes, and in how many bars.
     pub next: Memo<String>,
     pub facts: Memo<Facts>,
@@ -54,10 +52,6 @@ pub fn use_place(frame: Frame) -> Place {
     Place {
         song,
         now: use_memo(move || now(&song.read(), at())),
-        through: use_memo(move || {
-            // To a five-hundredth: finer than any screen's pixel here.
-            (place(&song.read(), at()).through_section * 500.0).round() / 500.0
-        }),
         next: use_memo(move || comes(&touch.project.read().tempo, &song.read(), at())),
         facts: use_memo(move || facts(&touch.project.read(), at())),
     }
@@ -217,12 +211,12 @@ fn NowBlock() -> Element {
     }
 }
 
-/// The wave's height, px, and what of it the sections' names have.
-const WAVE: (f64, f64) = (132.0, 22.0);
+/// The wave's height, px.
+const WAVE: f64 = 132.0;
 /// Px a second on the wave: two bars or so to a finger's width.
 const SCALE: f64 = 8.5;
 
-/// The mix's wave with the sections' names over it, and under it the time
+/// The mix's wave and under it the time
 /// and what key, tempo and meter are here.
 #[component]
 fn Wave(width: f64) -> Element {
@@ -231,8 +225,6 @@ fn Wave(width: f64) -> Element {
     let place = use_context::<Place>();
     // As wide as it's drawn: beside the sections on a phone on its side.
     let mut drawn = use_signal(|| None::<f64>);
-    let on = use_memo(move || place.now.read().section);
-    let song = place.song.read();
     let Facts { key, tempo, meter } = (place.facts)();
     rsx! {
         div { class: "st-wave",
@@ -244,11 +236,8 @@ fn Wave(width: f64) -> Element {
                     drawn.set(Some(size.width));
                 }
             },
-            MixWave { project: touch.project, playhead: touch.playhead, finger: frame.scrub, shapes: touch.shapes, width: drawn().unwrap_or(width), height: WAVE.0, top: WAVE.1, scale: SCALE,
+            MixWave { project: touch.project, playhead: touch.playhead, finger: frame.scrub, shapes: touch.shapes, width: drawn().unwrap_or(width), height: WAVE, top: 0.0, scale: SCALE,
                 on_go: move |seconds| frame.seek(seconds),
-                for (n, section) in song.sections.iter().enumerate() {
-                    Travels { key: "{n}", at: section.start, span { class: if on() == Some(n) { "st-over-wave on" } else { "st-over-wave" }, "{section.name}" } }
-                }
             }
             div { class: "st-facts num",
                 if let Some(key) = key { span { "data-touch-key": "", "{key}" } }

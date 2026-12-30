@@ -4,7 +4,7 @@
       <Rectangle name="Ground" w=86 h=400 bind:w="w" bind:h="h" bind:fill="track.ground" />
       <Rectangle name="Edge" w=1 h=400 bind:h="h" bind:fill="$text.bright" bind:visible="track.has_edge" />
       <Rectangle name="Selected" w=86 h=2 bind:fill="$accent" bind:w="w" bind:visible="track.selected && !ui.rack" />
-      <Rectangle name="Band" y=33 w=86 h=87 bind:w="w" bind:y="0" bind:h="98" bind:fill="track.tint" />
+      <Rectangle name="Band" y=33 w=86 h=87 bind:w="ui.fingers ? 67 : w" bind:y="0" bind:h="ui.fingers ? 176 : 98" bind:fill="track.tint" />
       <Frame name="Input" x=6 w=75 h=16 bind:x="6" bind:y="h - 73" bind:w="(w >= 172 ? 86 : w) - 12" bind:visible="!ui.mixing && w >= 78 && h >= 340 && track.number > 0" fill="#0a0a0c">
         <Text name="Label" x=3 y=2.5 w=60 bind:w="pw - 14" truncate="middle" h=14 size=10 fill="#a1a1aa" bind:text="track.input">Input</Text>
         <Vector name="Caret" y=6 w=7 h=4 geometry="M 0 0 L 7 0 L 3.5 4 Z" fill="#71717a" bind:x="pw - 9" />
@@ -16,40 +16,46 @@
       <Vector name="Fold open" w=14 h=12 geometry="M 4 4.2 L 7 7.8 L 10 4.2 Z" bind:fill="luminance(track.band) > 0.179 ? #000000 : #ffffff" bind:y="h - 12" bind:visible="track.folder && !track.collapsed" />
       <Vector name="Fold shut" w=14 h=12 geometry="M 5.2 3 L 8.8 6 L 5.2 9 Z" bind:fill="luminance(track.band) > 0.179 ? #000000 : #ffffff" bind:y="h - 12" bind:visible="track.folder && track.collapsed" />
       <Frame name="@input" x=6 w=75 h=16 bind:x="6" bind:y="h - 73" bind:w="(w >= 172 ? 86 : w) - 12" bind:visible="!ui.mixing && w >= 78 && h >= 340 && track.number > 0" />
-      <Frame name="@name" w=10 h=10 bind:x="0" bind:y="h - 38" bind:w="w" bind:h="26" />
-      <Frame name="@folder" w=10 h=10 bind:x="0" bind:y="h - 12" bind:w="14" bind:h="12" />
+      <Frame name="@name" w=10 h=10 bind:x="0" bind:y="ui.fingers ? h - 66 : h - 38" bind:w="w" bind:h="ui.fingers ? 66 : 26" bind:visible="!ui.fingers || !track.folder" />
+      <Frame name="@folder" w=10 h=10 bind:x="0" bind:y="ui.fingers ? h - 66 : h - 12" bind:w="ui.fingers ? w : 14" bind:h="ui.fingers ? 66 : 12" bind:visible="!ui.fingers || track.folder" />
       <!-- Fader, scale and hit area end 41 px above the foot in mixing mode.
            Otherwise reserve 19 more for Arm and 18 only for a visible input.
            The first positive travel is above 128 + 41 (or 128 + 60) px. -->
-      <Frame name="@fader" w=10 h=10 bind:x="(((w >= 172 ? 86 : w) - 30) / 2)" bind:y="h >= 480 ? 284 : 128" bind:w="30" bind:h="max(h - (h >= 480 ? 284 : 128) - (ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" />
-      <Frame name="@clip" w=10 h=10 bind:x="(((w >= 172 ? 86 : w) - 30) / 2)" bind:y="h >= 480 ? 284 : 128" bind:w="30" bind:h="8" bind:visible="h > (ui.mixing ? 169 : 188)" />
-      <Instance name="@pan" of="pan" w=24 h=25 bind:x="(((w >= 172 ? 86 : w) - 24) / 2)" bind:y="101 + (h >= 480 ? 156 : 0)" bind:visible="w >= 26" arg:value="track.pan" />
-      <Instance name="@fx" of="fx" w=72 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="4" bind:w="(w >= 46 ? max(w - 14, 36) : 26)" bind:visible="w >= 26 && w >= 46" arg:count="track.fx" />
-      <Instance name="@fx" of="fx.compact" w=26 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="4" bind:visible="w >= 26 && w < 46" arg:count="track.fx" />
-      <Instance name="@routing" of="routing" w=28 h=22 bind:x="max((((w >= 172 ? 86 : w) - 28) / 2), 1)" bind:y="28" bind:visible="w >= 30 && track.number > 0" arg:parent_send="track.parent_send" arg:sends="track.sends" arg:receives="track.receives" />
+      <Frame name="@fader" w=10 h=10 bind:x="ui.fingers ? w - 67 : (((w >= 172 ? 86 : w) - 30) / 2)" bind:y="ui.fingers ? (w >= 120 ? 18 : 194) : h >= 480 ? 284 : 128" bind:w="ui.fingers ? 67 : 30" bind:h="max(h - (ui.fingers ? (w >= 120 ? 18 : 194) : h >= 480 ? 284 : 128) - (ui.fingers ? 69 : ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" />
+      <Frame name="@clip" w=10 h=10 bind:x="(((w >= 172 ? 86 : w) - 30) / 2)" bind:y="ui.fingers ? (w >= 120 ? 18 : 194) : h >= 480 ? 284 : 128" bind:w="ui.fingers ? w : 30" bind:h="8" bind:visible="!ui.fingers && h > (ui.mixing ? 169 : 188)" />
+      <Frame name="@pan" w=44 h=44 y=132 bind:w="67" bind:visible="ui.fingers" />
+      <Frame name="@pan" w=24 h=25 bind:x="ui.fingers ? ((w - 32) / 2) : ((((w >= 172 ? 86 : w) - 24) / 2))" bind:y="ui.fingers ? (136) : (101 + (h >= 480 ? 156 : 0))" bind:visible="!ui.fingers && w >= 26" />
+      <Instance name="pan" of="pan" w=24 h=25 bind:x="ui.fingers ? 17.5 : ((((w >= 172 ? 86 : w) - 24) / 2))" bind:y="ui.fingers ? (136) : (101 + (h >= 480 ? 156 : 0))" bind:visible="w >= 26" arg:value="track.pan" bind:scale="ui.fingers ? 1.45 : 1" />
+      <Frame name="@fx" w=44 h=44 y=0 bind:w="67" bind:visible="ui.fingers" />
+      <Frame name="@fx" w=72 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="ui.fingers ? (10) : (4)" bind:w="(w >= 46 ? max(w - 14, 36) : 26)" bind:visible="!ui.fingers && w >= 26 && w >= 46" />
+      <Instance name="fx" of="fx" w=72 h=22 bind:x="ui.fingers ? 7 : (w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="ui.fingers ? (10) : (4)" bind:w="ui.fingers ? 53 : (w >= 46 ? max(w - 14, 36) : 26)" bind:visible="w >= 26 && w >= 46" arg:count="track.fx" />
+      <Frame name="@fx" w=26 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="ui.fingers ? (10) : (4)" bind:visible="!ui.fingers && w >= 26 && w < 46" />
+      <Instance name="fx" of="fx.compact" w=26 h=22 bind:x="(w - (w >= 46 ? max(w - 14, 36) : 26)) / 2" bind:y="ui.fingers ? (10) : (4)" bind:visible="w >= 26 && w < 46" arg:count="track.fx" />
+      <Instance name="@routing" of="routing" w=28 h=22 bind:x="max((((w >= 172 ? 86 : w) - 28) / 2), 1)" bind:y="28" bind:visible="ui.mixing ? (false) : (w >= 30 && track.number > 0)" arg:parent_send="track.parent_send" arg:sends="track.sends" arg:receives="track.receives" />
       <!-- A strip too short for its sends section says its send either side of
            the routing: where it goes, and how loud. -->
-      <Frame name="@sends" x=2 y=28 w=27 h=22 bind:visible="h < 480 && w >= 78 && track.send_name != \"\"">
+      <Frame name="@sends" x=2 y=28 w=27 h=22 bind:visible="!ui.fingers && h < 480 && w >= 78 && track.send_name != \"\"">
         <Text name="Small send" x=1 y=5 w=27 h=13 size=9 fill="#a1a1aa" bind:text="track.send_name"></Text>
       </Frame>
-      <Frame name="@send-level" y=28 w=27 h=22 radius=3 bind:x="(w >= 172 ? 86 : w) - 29" bind:visible="h < 480 && w >= 78 && track.send_name != \"\"" bind:fill="ui.hover == \"send-level\" ? #27272a : #00000000">
+      <Frame name="@send-level" y=28 w=27 h=22 radius=3 bind:x="(w >= 172 ? 86 : w) - 29" bind:visible="!ui.fingers && h < 480 && w >= 78 && track.send_name != \"\"" bind:fill="ui.hover == \"send-level\" ? #27272a : #00000000">
         <Text name="Small send level" y=5 w=26 h=13 size=9 text-align="right" bind:text="track.send_level" bind:fill="track.send_quiet ? #71717a : #e4e4e7"></Text>
       </Frame>
       <Instance name="@arm" of="arm" w=20 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2)" bind:y="h - 54" bind:visible="!ui.mixing && w >= 22 && track.number > 0" arg:armed="track.armed" />
       <Instance name="@monitor" of="monitor" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 20) / 2) + 20" bind:y="h - 54" bind:visible="!ui.mixing && (w >= 172 ? 86 : w) >= 66 && track.armed" arg:mode="track.monitor" />
-      <Frame name="@automation" x=2 y=52 w=28 h=42 bind:visible="h < 480 && w >= 78" fill="#17171b">
+      <Frame name="@automation" x=2 y=52 w=28 h=42 bind:visible="!ui.fingers && h < 480 && w >= 78" fill="#17171b">
         <!-- Its sign, what it is and the mode, in the gain's three rows: "Trim"
              beside "Gain" read as one more gain. -->
         <Vector name="Small mark" x=8 y=5 w=12 h=9 geometry="M 0 8 L 3 3 L 6 5.5 L 9 1 L 12 3.5" stroke-weight=1.2 bind:stroke="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))" />
         <Text name="Small auto" w=28 h=12 y=15 size=8 text-align="center" fill="#a1a1aa">Auto</Text>
         <Text name="Small mode" w=28 h=13 y=26 size=9 text-align="center" bind:text="track.automation" bind:fill="(track.automation == \"Write\" ? #ff6b7d : (track.automation == \"Latch\" ? #c98be0 : (track.automation == \"Touch\" ? #ffcb40 : (track.automation == \"Prev\" ? #4fbcff : (track.automation == \"Read\" ? #41ce7c : #d4d4d8)))))"></Text>
       </Frame>
-      <Frame name="@trim" x=56 bind:x="(w >= 172 ? 86 : w) - 30" y=52 w=28 h=42 bind:visible="h < 480 && w >= 84 && track.trim_label != \"\"" fill="#17171b">
+      <Frame name="@trim" x=56 bind:x="(w >= 172 ? 86 : w) - 30" y=52 w=28 h=42 bind:visible="!ui.fingers && h < 480 && w >= 84 && track.trim_label != \"\"" fill="#17171b">
         <Vector name="Small gain mark" x=8 y=4 w=12 h=10 geometry="M 1.5 9 A 5 5 0 1 1 10.5 9 M 6 6 L 8.5 3" stroke-weight=1.2 stroke="#a1a1aa" />
         <Text name="Trim" w=28 h=12 y=15 size=8 text-align="center" fill="#a1a1aa">Gain</Text>
         <Text name="Gain" w=28 h=13 y=26 size=9 text-align="center" bind:text="track.trim_label" fill="#d4d4d8"></Text>
       </Frame>
-      <Frame name="Channel" x=0 y=50 w=86 h=154 bind:w="w" bind:visible="h >= 480">
+      <Instance name="Tile" of="track.tile" w=24 h=24 bind:x="ui.fingers ? (w - 24) / 2 : 3" bind:y="ui.fingers ? h - 65 : 30" bind:scale="ui.fingers ? 1 : 0.75" bind:visible="track.number > 0 && (ui.fingers || w >= 80)" />
+      <Frame name="Channel" x=0 y=50 w=86 h=154 bind:w="w" bind:visible="h >= 480 && !ui.mixing">
         <Frame name="@trim" y=0 w=36 h=20 bind:x="6" bind:w="(w - 15) / 2" bind:visible="track.number > 0" fill="#0a0a0c">
           <Vector name="Mark" y=5 w=12 h=10 geometry="M 1 9 A 5 5 0 1 1 11 9 M 6 4 L 6 7" stroke-weight=1.2 stroke="#a1a1aa" bind:x="pw / 2 - 6" />
         </Frame>
@@ -94,9 +100,12 @@
           <Text name="Value" x=3 w=30 h=20 y=4 size=9 text-align="center" truncate="middle" bind:w="pw - 6" fill="#a1a1aa" bind:text="track.output != \"\" ? \"→ \" + track.output : \"\""></Text>
         </Frame>
       </Frame>
-      <Frame name="@icon" w=14 h=12 bind:x="w - 14" bind:y="h - 12" />
-      <Instance name="@mute" of="mute" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 21) / 2)" bind:y="74 + (h >= 480 ? 156 : 0)" arg:on="track.mute" />
-      <Instance name="@solo" of="solo" w=21 h=20 bind:x="(((w >= 172 ? 86 : w) - 21) / 2)" bind:y="52 + (h >= 480 ? 156 : 0)" bind:visible="track.number > 0" arg:on="track.solo" />
+      <Frame name="@icon" bind:visible="!ui.fingers" w=14 h=12 bind:x="w - 14" bind:y="h - 12" />
+      <Frame name="@mute" w=44 h=44 y=88 bind:w="67" bind:visible="ui.fingers" />
+      <Frame name="@mute" w=21 h=20 bind:x="ui.fingers ? ((w - 32) / 2) : ((((w >= 172 ? 86 : w) - 21) / 2))" bind:y="ui.fingers ? (95) : (74 + (h >= 480 ? 156 : 0))" bind:visible="!ui.fingers" />
+      <Instance name="mute" of="mute" w=21 h=20 bind:x="ui.fingers ? 17.5 : ((((w >= 172 ? 86 : w) - 21) / 2))" bind:y="ui.fingers ? (90) : (74 + (h >= 480 ? 156 : 0))" arg:on="track.mute" bind:scale="ui.fingers ? 1.45 : 1" />
+      <Frame name="@solo" w=21 h=20 bind:x="ui.fingers ? 0 : ((w >= 172 ? 86 : w) - 21) / 2" bind:y="ui.fingers ? 44 : 52 + (h >= 480 ? 156 : 0)" bind:w="ui.fingers ? 67 : 21" bind:h="ui.fingers ? 44 : 20" bind:visible="track.number > 0" />
+      <Instance name="solo" of="solo" w=21 h=20 bind:x="ui.fingers ? 17.5 : ((((w >= 172 ? 86 : w) - 21) / 2))" bind:y="ui.fingers ? (56) : (52 + (h >= 480 ? 156 : 0))" bind:visible="track.number > 0" arg:on="track.solo" bind:scale="ui.fingers ? 1.45 : 1" />
       <Rectangle name="Pan readout" w=29 h=15 radius=3 fill="#09090b" stroke="#52525b" stroke-weight=1 bind:x="(w >= 172 ? 86 : w) / 2 + 13" bind:y="106 + (h >= 480 ? 156 : 0)" bind:visible="ui.pressed == \"pan\" && w >= 78" />
       <Text name="Pan readout value" w=29 h=15 size=10 text-align="center" fill="#fafafa" bind:x="(w >= 172 ? 86 : w) / 2 + 13" bind:y="106 + (h >= 480 ? 156 : 0) + 1" bind:text="round(track.pan * 100) == 0 ? \"C\" : (track.pan < 0 ? \"L\" : \"R\") + fmt(abs(track.pan) * 100, 0)" bind:visible="ui.pressed == \"pan\" && w >= 78">C</Text>
       <Rectangle name="Name selected" w=86 h=21 fill="#ffffff2b" bind:w="w" bind:y="h - 33" bind:visible="track.selected" />
@@ -105,7 +114,7 @@
       <Text name="Long name" letter-spacing=-0.4 x=1 w=86 h=16 size=9 text-align="center" bind:w="w - 2" bind:y="h - 30.2" bind:visible="!(track.label_size > 9)" bind:text="track.label" bind:fill="track.solo ? #eab308 : track.mute ? #71717a : track.selected ? #e4e4e7 : #a1a1aa">Track</Text>
       <!-- The meter's scale, 0 kept on the lowest strip. The rest show where
            they are ten pixels from the next. -->
-      <Frame name="Scale" w=24 h=200 bind:x="max((((w >= 172 ? 86 : w) - 30) / 2) - 24, 1)" bind:y="h >= 480 ? 284 : 128" bind:h="max(h - (h >= 480 ? 284 : 128) - (ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="w >= 46 && h > (ui.mixing ? 169 : 188)">
+      <Frame name="Scale" w=24 h=200 bind:x="ui.fingers && w >= 120 ? 61.5 : max((((w >= 172 ? 86 : w) - 30) / 2) - 24, 1)" bind:y="ui.fingers ? (w >= 120 ? 18 : 194) : h >= 480 ? 284 : 128" bind:h="max(h - (ui.fingers ? (w >= 120 ? 18 : 194) : h >= 480 ? 284 : 128) - (ui.fingers ? 69 : ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="w >= 46 && h > (ui.mixing ? 169 : 188)">
         <Rectangle name="Tick +6" x=19 w=5 h=1 bind:y="ph * 0.08823529411764708 - 0.5" bind:visible="ph >= 113.5" bind:fill="meter.peak >= 0.9117647058823529 ? #f16430c8 : #71717a5a" />
         <Text name="Mark +6" x=-192.5 w=400 h=12 size=8 text-align="center" bind:y="ph * 0.08823529411764708 - 4.733333333333333" bind:visible="ph >= 113.5" bind:fill="meter.peak >= 0.9117647058823529 ? #f16430 : #92929c">+6</Text>
         <Rectangle name="Tick 0" x=19 w=5 h=1 bind:y="ph * 0.17647058823529416 - 0.5" bind:visible="true" bind:fill="meter.peak >= 0.8235294117647058 ? #f3841cc8 : #71717a5a" />
@@ -124,16 +133,17 @@
       <!-- The fader's own 0, on the readout's side: its travel is a taper, the
            meter's is straight decibels, so the scale's 0 isn't where a cap at
            0 dB stands. -->
-      <Frame name="Unity" w=20 h=200 bind:x="((w >= 172 ? 86 : w) + 30) / 2 - 3" bind:y="h >= 480 ? 284 : 128" bind:h="max(h - (h >= 480 ? 284 : 128) - (ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="w >= 46 && h > (ui.mixing ? 169 : 188)">
+      <Frame name="Unity" w=20 h=200 bind:x="ui.fingers && w >= 120 ? 112.5 : ((w >= 172 ? 86 : w) + 30) / 2 - 3" bind:y="ui.fingers ? (w >= 120 ? 18 : 194) : h >= 480 ? 284 : 128" bind:h="max(h - (ui.fingers ? (w >= 120 ? 18 : 194) : h >= 480 ? 284 : 128) - (ui.fingers ? 69 : ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="w >= 46 && h > (ui.mixing ? 169 : 188)">
         <Rectangle name="Tick" w=5 h=1 fill="#a1a1aa" bind:y="ph * 0.2920542 - 0.5" />
         <Text name="Mark" x=8 w=8 h=12 size=8 text-align="center" fill="#e4e4e7" bind:y="ph * 0.2920542 - 4.733333333333333" bind:visible="w >= 60 && ph >= 78">0</Text>
       </Frame>
       <!-- The level its fader is at, over the empty side of the travel: the same
            row on every strip, and typed over with a press. -->
-      <Frame name="@readout" w=27 h=14 radius=3 bind:x="((w >= 172 ? 86 : w) + 30) / 2" bind:y="h >= 480 ? 284 : 128" bind:visible="w >= 78 && h > (ui.mixing ? 169 : 188)" bind:fill="ui.hover == \"readout\" ? #27272a : #00000000">
+      <Frame name="@readout" w=27 h=14 bind:x="((w >= 172 ? 86 : w) + 30) / 2" bind:y="h >= 480 ? 284 : 128" bind:visible="!ui.fingers && w >= 78 && h > (ui.mixing ? 169 : 188)" />
+      <Frame name="Level readout" w=27 h=14 radius=3 bind:x="ui.fingers ? w - 47 : ((w >= 172 ? 86 : w) + 30) / 2" bind:y="ui.fingers ? (w >= 120 ? 0 : 176) : h >= 480 ? 284 : 128" bind:visible="ui.fingers || w >= 78 && h > (ui.mixing ? 169 : 188)" bind:fill="ui.hover == \"readout\" ? #27272a : #00000000">
         <Text name="Level" w=26 h=13 y=1 size=9 text-align="center" bind:text="track.volume_label" bind:fill="track.volume <= 0 ? #71717a : #e4e4e7">0.0</Text>
       </Frame>
-      <Frame name="Fader" w=30 h=200 bind:x="(((w >= 172 ? 86 : w) - 30) / 2)" bind:y="h >= 480 ? 284 : 128" bind:h="max(h - (h >= 480 ? 284 : 128) - (ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="h > (ui.mixing ? 169 : 188)">
+      <Frame name="Fader" w=30 h=200 bind:x="ui.fingers && w >= 120 ? 85.5 : (((w >= 172 ? 86 : w) - 30) / 2)" bind:y="ui.fingers ? (w >= 120 ? 18 : 194) : h >= 480 ? 284 : 128" bind:h="max(h - (ui.fingers ? (w >= 120 ? 18 : 194) : h >= 480 ? 284 : 128) - (ui.fingers ? 69 : ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="h > (ui.mixing ? 169 : 188)">
         <Rectangle name="Groove" x=14.5 y=0.5 w=1 h=100 fill="#050506" bind:h="ph - 1" />
         <Rectangle name="Lit left" x=10.5 w=4 h=200 bind:h="ph" bind:inset-top="ph - 0.5 - (ph - 1) * clamp(meter.left, 0, 1)" bind:inset-bottom="0.5" bind:visible="(ph - 1) * clamp(meter.left, 0, 1) > 0.5" fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#22c55e","position":0},{"color":"#22c55e","position":0.5238234996795654},{"color":"#f59e0b","position":0.5938235521316528},{"color":"#f59e0b","position":0.7002940773963928},{"color":"#ef4444","position":0.7702941298484802},{"color":"#ef4444","position":0.7885293960571289},{"color":"#f58585","position":0.8235294222831726},{"color":"#f58585","position":1}],"transform":{"a":0,"b":1,"c":-1,"d":0,"tx":0,"ty":1}}}}]} />
         <Rectangle name="Hold left" x=10.5 w=4 h=2 bind:y="max((ph - 1) * -clamp(meter.hold_left, 0, 1) + ph - 0.5 - 1, 0.5)" bind:fill="clamp(meter.hold_left, 0, 1) <= 0.75 ? mix(#22c55e, #f59e0b, clamp(meter.hold_left, 0, 1) / 0.75) : mix(#f59e0b, #ef4444, (clamp(meter.hold_left, 0, 1) - 0.75) / 0.25)" bind:visible="meter.hold_left > 0.001" />

@@ -24,10 +24,6 @@ pub const FILES: &[(&str, &str)] = &[
     ("themes/console/tokens.frame", include_str!("../themes/console/tokens.frame")),
 ];
 
-/// A phone's pages over the look's own: the same parts of the arrangement
-/// with less around them.
-pub const PHONE: (&str, &str) = ("themes/phone/arrange.frame", include_str!("../themes/phone/arrange.frame"));
-
 /// The pack's folder in the source tree: what a development build reads it
 /// from instead (`theme::look::Look::find`), so editing a file here redraws a
 /// running window, no rebuild.

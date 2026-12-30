@@ -1,7 +1,4 @@
-//! The desktop's arrangement on a phone's pages: the same view over the same
-//! session. Its lanes ([`Arrange`]) in the narrow style (`timeline_view::PhoneLook`):
-//! no track panel, each track's name on its lane, and nothing over the lanes
-//! but what they hold. Or its track panel alone ([`Tracks`]).
+//! Two positions of the same arrangement splitter.
 
 use dioxus::prelude::*;
 use timeline::TimelineAction;
@@ -12,6 +9,7 @@ use crate::screen::{ArrangementHere, Screen};
 /// goes along with the playhead until a finger takes it elsewhere.
 #[component]
 pub fn Arrange() -> Element {
+    let recording = use_context::<session_touch::Frame>().mode() == session_touch::Mode::Record;
     let screen: Screen = use_context();
     let (transport, timeline) = (screen.transport, screen.timeline);
     let playing = use_memo(move || transport.read().playing);
@@ -23,7 +21,7 @@ pub fn Arrange() -> Element {
         opened.set(true);
     });
     rsx! {
-        timeline_view::PhoneLook { ArrangementHere { tcp: 0.0, phone: true } }
+        ArrangementHere { tcp: 0.0, phone: true, arm: recording }
     }
 }
 

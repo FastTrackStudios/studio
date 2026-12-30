@@ -1,0 +1,277 @@
+//! Finger input for the mixer's canvas. The active theme places every
+//! target. Native horizontal scrolling moves the same camera as the wheel.
+use crate::controls::{Execute, run};
+use dioxus::prelude::*;
+use mixer::StripId;
+use mixer_view_model::{Strip, fader, gesture};
+use track::TrackId;
+
+/// In a short window the switches and fader need a column each.
+pub fn width(height: f32) -> f32 {
+    if height < 414. { 134. } else { 67. }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Fingers {
+    pub bank: Signal<f64>,
+    pub folded: Signal<Vec<TrackId>>,
+    pub fx: Callback<StripId>,
+    pub hold: Callback<bool>,
+    pub now: Callback<(), f64>,
+    pub buses: Option<Callback<()>>,
+}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    id: StripId,
+    pointer: i32,
+    pan: bool,
+    from: f64,
+    x: f64,
+    y: f64,
+    way: f64,
+    moving: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Hand {
+    drag: Signal<Option<Drag>>,
+    tap: Signal<Option<(StripId, bool, f64)>>,
+}
+
+pub(super) fn use_hand(host: Option<Fingers>) -> Hand {
+    let hand = Hand {
+        drag: use_signal(|| None),
+        tap: use_signal(|| None),
+    };
+    use_drop(move || {
+        if let Some(host) = host
+            && hand.drag.peek().is_some_and(|d| d.moving)
+        {
+            host.hold.call(false)
+        }
+    });
+    hand
+}
+
+impl Hand {
+    fn finish(mut self, host: Fingers, execute: Execute, pointer: i32, up: bool) {
+        let Some(d) = self.drag.peek().filter(|d| d.pointer == pointer) else {
+            return;
+        };
+        self.drag.set(None);
+        if d.moving {
+            host.hold.call(false);
+            return;
+        }
+        let now = host.now.call(());
+        let twice = up
+            && self
+                .tap
+                .peek()
+                .is_some_and(|(id, pan, then)| id == d.id && pan == d.pan && now - then < 320.);
+        self.tap.set((up && !twice).then_some((d.id, d.pan, now)));
+        if twice {
+            run(
+                execute,
+                "reset",
+                if d.pan {
+                    gesture::set_pan(d.id, 0.)
+                } else {
+                    gesture::set_volume(d.id, 1.)
+                },
+            );
+        }
+    }
+
+    fn moved(mut self, host: Fingers, execute: Execute, event: PointerEvent) {
+        let Some(mut d) = self.drag.peek().filter(|d| d.pointer == event.pointer_id()) else {
+            return;
+        };
+        let at = event.client_coordinates();
+        if !d.moving {
+            let (dx, dy) = ((at.x - d.x).abs(), (at.y - d.y).abs());
+            if dx.hypot(dy) < 10. {
+                return;
+            }
+            self.tap.set(None);
+            if dy <= dx * 1.7 {
+                self.drag.set(None);
+                return;
+            }
+            d.y = at.y;
+            d.moving = true;
+            self.drag.set(Some(d));
+            host.hold.call(true);
+        } else {
+            let delta = d.y - at.y;
+            run(
+                execute,
+                "mixer",
+                if d.pan {
+                    gesture::set_pan(d.id, (d.from + delta / 90.).clamp(-1., 1.))
+                } else {
+                    gesture::set_volume(d.id, fader::gain((d.from + delta / d.way).clamp(0., 1.)))
+                },
+            );
+        }
+        event.prevent_default();
+    }
+}
+
+pub(super) fn surface(
+    mut host: Fingers,
+    hand: Hand,
+    execute: Execute,
+    strips: &mixer_canvas::Strips,
+    shown: &[(Strip, bool, bool)],
+    layout: &[std::cell::OnceCell<::theme::pages::Places>],
+    (viewport, height): (f64, f64),
+    master: bool,
+    scroll_by: crate::remote::Scroll,
+) -> Element {
+    let left = if master { 0. } else { (host.bank)() };
+    let width = strips.width;
+    let length = strips.length();
+    // The canvas and finger targets use the same cached hit areas. Leave
+    // a bank on each side ready for a fast native scroll.
+    let room = viewport.max(width * 5.);
+    let visible = strips.between(left - room, left + 2. * room);
+    let offset = visible.start as f64 * width;
+    let controls = Controls {
+        host,
+        hand,
+        execute,
+        master,
+    };
+    rsx! {
+        div {
+            style: "position:absolute; inset:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior:contain;",
+            onmousedown: move |e| e.stop_propagation(),
+            ondoubleclick: move |e| e.stop_propagation(),
+            onwheel: move |e| e.stop_propagation(),
+            onmounted: move |evt| async move {
+                if left > 0. {
+                    let _ = evt.scroll(dioxus::html::geometry::PixelsVector2D::new(left, 0.), ScrollBehavior::Instant).await;
+                }
+            },
+            onscroll: move |evt| {
+                if !master {
+                    let x = evt.scroll_left();
+                    if scroll_by(mixer::MixerViewAction::ScrollMixerTo { x }).is_ok() {
+                        host.bank.set(x);
+                    }
+                }
+            },
+            onpointermove: move |e| hand.moved(host, execute, e),
+            onpointerup: move |e| hand.finish(host, execute, e.pointer_id(), true),
+            onpointercancel: move |e| hand.finish(host, execute, e.pointer_id(), false),
+            onpointerleave: move |e| if e.pointer_type() != "touch" { hand.finish(host, execute, e.pointer_id(), false) },
+            div { style: "display:flex; box-sizing:border-box; padding-left:{offset}px; width:{length}px; height:100%;",
+                for index in visible {
+                    {
+                        let (track, stepped, _) = &shown[index];
+                        let strip = &strips.strips[index];
+                        let top = if *stepped { strips.step_h } else { 0. };
+                        let places = layout[index].get_or_init(|| {
+                            strips.pages.places(mixer_canvas::STRIP, (width, (height - top).max(1.)), &strip.values)
+                        });
+                        rsx! {
+                            div {
+                                key: "{track.guid}", "data-touch-strip": "{track.name}",
+                                style: "position:relative; flex:none; width:{width}px; height:100%;",
+                                for (area, rect) in &places.targets {
+                                    {controls.target(track, area, *rect, top)}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Controls {
+    host: Fingers,
+    hand: Hand,
+    execute: Execute,
+    master: bool,
+}
+
+impl Controls {
+    fn target(self, track: &Strip, area: &str, rect: kurbo::Rect, top: f64) -> Element {
+        let Self {
+            mut host,
+            mut hand,
+            execute,
+            master,
+        } = self;
+        let style = format!(
+            "position:absolute; left:{}px; top:{}px; width:{}px; height:{}px; min-width:0; min-height:0; padding:0; border:0; background:transparent;",
+            rect.x0,
+            top + rect.y0,
+            rect.width(),
+            rect.height()
+        );
+        let (name, id) = (&track.name, track.id);
+        match area {
+            "fader" | "pan" => {
+                let pan = area == "pan";
+                let from = if pan { track.pan } else { fader::position(track.volume) };
+                let way = (rect.height() - 24.).max(1.);
+                let disabled = !pan && track.volume_locked;
+                rsx! {
+                    div {
+                        style: "{style} touch-action:pan-x;", "data-touch-fader": if !pan { "" },
+                        "data-pointer-capture": "", role: "slider", aria_label: "{name} {area}",
+                        aria_orientation: "vertical", aria_valuemin: if pan { "-1" } else { "0" },
+                        aria_valuemax: "1", aria_valuenow: "{from}", aria_disabled: "{disabled}",
+                        onpointerdown: move |e: PointerEvent| {
+                            if disabled || hand.drag.peek().is_some() { return; }
+                            let at = e.client_coordinates();
+                            hand.drag.set(Some(Drag {
+                                id, pointer: e.pointer_id(), pan, from, x: at.x, y: at.y, way, moving: false,
+                            }));
+                        }
+                    }
+                }
+            }
+            "fx" => rsx! {
+                button { style, "data-touch": "effects", aria_label: "{name} effects", onclick: move |_| host.fx.call(id) }
+            },
+            "mute" | "solo" => {
+                let edit = if area == "mute" {
+                    Some(gesture::toggle_mute(track))
+                } else {
+                    gesture::toggle_solo(track)
+                };
+                let on = if area == "mute" { track.muted } else { track.soloed };
+                rsx! {
+                    button {
+                        style, "data-touch": "{area}", aria_label: "{area} {name}", aria_pressed: "{on}",
+                        onclick: move |_| run(execute, "mixer", edit.clone())
+                    }
+                }
+            }
+            "folder" if let StripId::Track(track) = id => rsx! {
+                button {
+                    style, "data-touch-into": "", aria_label: "Fold {name}",
+                    onclick: move |_| {
+                        let mut folded = host.folded.write();
+                        if let Some(i) = folded.iter().position(|f| *f == track) {
+                            folded.remove(i);
+                        } else {
+                            folded.push(track);
+                        }
+                    }
+                }
+            },
+            "name" if master && let Some(open) = host.buses => rsx! {
+                button { style, "data-touch": "buses", aria_label: "Choose monitor mix", onclick: move |_| open.call(()) }
+            },
+            _ => rsx! {},
+        }
+    }
+}

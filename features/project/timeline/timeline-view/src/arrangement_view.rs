@@ -178,14 +178,6 @@ pub fn plan_rows(
     out
 }
 
-/// The plan of the track panel by itself: a row for each of so many
-/// `tracks`, each `tall`. Envelope and take lanes are for beside the lanes.
-fn panel_plan(tracks: usize, tall: f32) -> Vec<(ArrangeRowKind, f32, f32)> {
-    (0..tracks)
-        .map(|i| (ArrangeRowKind::Track(i), i as f32 * (tall + 1.0), tall))
-        .collect()
-}
-
 /// How many take lanes each track shows, by its guid: what its row grows by.
 pub(crate) fn take_lane_counts(project: &ProjectState, view: &timeline::View) -> HashMap<String, usize> {
     timeline_view_model::lanes_shown(project, view)
@@ -233,14 +225,6 @@ const RULER_H: f32 = 20.0;
 /// unified-scroll layout (see its module doc); `ArrangePreview`'s
 /// screenshot path doesn't have live marker/region data to show.
 const MARKER_BAND_H: f32 = 20.0;
-/// The narrow style's: the sections' names over their line, and the bar
-/// numbers under it.
-const NAMES_H: f32 = 28.0;
-const NUMBERS_H: f32 = 22.0;
-
-/// What stands over the lanes: the bar numbers' row and the bands under it,
-/// or in the narrow style (a phone's page) the sections first, the numbers
-/// under their line.
 #[derive(Clone, Copy)]
 struct Header {
     /// All of it.
@@ -255,22 +239,13 @@ struct Header {
 
 impl Header {
     /// Over `bands` bands; over a panel with no lanes, nothing at all.
-    fn of(bands: f32, narrow: bool, only_tracks: bool) -> Header {
+    fn of(bands: f32, only_tracks: bool) -> Header {
         if only_tracks {
             return Header {
                 tall: 0.0,
                 ruler: (0.0, 0.0),
                 page: 0.0,
                 bands: (0.0, 0.0),
-            };
-        }
-        if narrow {
-            let tall = NAMES_H + NUMBERS_H;
-            return Header {
-                tall,
-                ruler: (NAMES_H, NUMBERS_H),
-                page: tall,
-                bands: (0.0, NAMES_H),
             };
         }
         Header {
@@ -410,11 +385,6 @@ pub fn ArrangementView(
     /// A phone opens the master's effects on the same page as a track's.
     #[props(default)]
     on_master_fx: Option<EventHandler<()>>,
-    /// The narrow style, a phone's page: no ground of its own, the sections'
-    /// names over the bar numbers, each track's name on its lane (with a
-    /// `track_panel_width` of none at all), the lanes for fingers.
-    #[props(default)]
-    narrow: bool,
     /// Draws the list of effects to add to a track that has none, under its FX
     /// button. Without it the press asks `on_open` for the track's effects.
     add_effect: Option<Callback<AddEffect, Element>>,
@@ -711,7 +681,7 @@ pub fn ArrangementView(
         (false, true) => bands(key_and_chords),
         (false, false) => rows,
     };
-    let header = Header::of(band_count, narrow, only_tracks);
+    let header = Header::of(band_count, only_tracks);
     let header_tall = header.tall;
     // The rows' zoom the panel's bounds and the geometry are laid out at
     // (this render's), and the one moved to since. The canvas's lanes are
@@ -1001,13 +971,13 @@ pub fn ArrangementView(
             }
         }
     };
-    let row_h = crate::tcp::row_height(&look) * view.rows as f32;
+    let row_h = rows_for.height(&look) * view.rows as f32;
 
     for strip in strips.iter_mut().filter(|strip| strip.hidden_in_arrangement) {
         strip.hidden_in_arrangement = !ridden.read().is_on(&project, strip.id);
     }
     let (mut tracks, mut depths) = mixer_view_model::visible(&strips, &view.folded);
-    let master_shown = only_tracks || timeline_view_model::envelope::master_shown(ridden_song.as_ref().unwrap_or(&project), &view);
+    let master_shown = timeline_view_model::envelope::master_shown(ridden_song.as_ref().unwrap_or(&project), &view);
     if master_shown {
         tracks.push(mixer_view_model::master(&project));
         depths.push(0);
@@ -1125,10 +1095,13 @@ pub fn ArrangementView(
     // the mixer makes, for the same reason.
     let (w, h) = size.read().unwrap_or(UNMEASURED);
     let full_w = panel_width(&look);
-    let row_w = match track_panel_width {
+    let sliding = track_panel_width == Some(0.) && !only_tracks;
+    let panel = use_signal(|| None::<f32>);
+    let row_w = match panel().filter(|_| sliding).or(track_panel_width) {
         _ if only_tracks => w,
         // None at all: the lanes from edge to edge.
         Some(width) if width <= 0.0 => 0.0,
+        Some(width) if sliding => width.min(w),
         Some(width) => width.clamp(40.0, full_w),
         None => full_w,
     };
@@ -1219,19 +1192,14 @@ pub fn ArrangementView(
                 .collect();
         }
     }
-    // With only the tracks to see, the rows' zoom (kept for the lanes)
-    // changes nothing: what the canvas's camera scales by is taken out.
-    let (plan, base_plan) = if only_tracks {
-        let tall = rows_for.height(&look);
-        let rows = (view.rows as f32).max(f32::EPSILON);
-        (panel_plan(tracks.len(), tall), panel_plan(tracks.len(), tall / rows))
-    } else {
-        // The canvas's rows, at the look's height: its camera scales them.
-        (
-            plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts),
-            plan_rows(&tracks, &env_lanes_snapshot, (crate::tcp::row_height(&look), 1.0), &take_counts),
-        )
-    };
+    // Both sides of the splitter share their plan, including after a pinch.
+    if rows_for != RowsFor::Mouse {
+        for track in &mut tracks {
+            track.height = None;
+        }
+    }
+    let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);
+    let base_plan = plan_rows(&tracks, &env_lanes_snapshot, (rows_for.height(&look), 1.0), &take_counts);
 
     // Where each ridden control's lane is, on the canvas's rows.
     let ride_rows: Vec<RideRow> = base_plan
@@ -1607,7 +1575,7 @@ pub fn ArrangementView(
                 lanes.bar_beats = song_lanes::bar_beats(&project.tempo, &bar_starts);
                 lanes.bars = bar_starts;
                 (lanes.ruler, lanes.top) = (f64::from(header.page), f64::from(header_tall));
-                lanes.narrow = narrow;
+                lanes.narrow = row_w == 0.0;
                 // (The edit cursor and the time selection: the moving layer's.)
                 let typing = retyping.peek().clone();
                 let shown = crate::song_bands::song_bands(
@@ -1670,7 +1638,14 @@ pub fn ArrangementView(
         lanes_signal.set(lanes_now);
     }
     let lanes_h = (h - header_h - header_tall).max(0.0);
-    let rows_range = crate::zoom_sliders::rows_range(f64::from(lanes_h), f64::from(crate::tcp::row_height(&look)));
+    let mut rows_range = crate::zoom_sliders::rows_range(f64::from(lanes_h), f64::from(crate::tcp::row_height(&look)));
+    if rows_for != RowsFor::Mouse {
+        rows_range.0 = rows_range.0.max(if matches!(rows_for, RowsFor::Fingers { arm: true }) {
+            1.0
+        } else {
+            44. / 72.
+        });
+    }
     rows_limits.set(rows_range);
     let aim_at = {
         let (aim, rows_moved) = (aim.clone(), rows_moved.clone());
@@ -2191,7 +2166,7 @@ pub fn ArrangementView(
     // canvas's).
     let header = crate::toolbars::ground(&look, w.max(1.0), HEADER_H);
     // On a phone's page the page's own ground shows.
-    let lanes_ground = if narrow || only_tracks {
+    let lanes_ground = if only_tracks {
         "transparent".to_owned()
     } else {
         look.arrange.ground.css()
@@ -2876,6 +2851,12 @@ pub fn ArrangementView(
     });
     let finger_follows = use_callback(move |on: bool| run(Some(Edit::Timeline(timeline::TimelineAction::SetFollow { on }))));
     hand.does(crate::fingers::Does {
+        panel: sliding.then(|| crate::fingers::Panel {
+            width: row_w,
+            room: w,
+            split: panel,
+            pages: look.pages.clone(),
+        }),
         pointing: pointing.clone(),
         drop_it: {
             let (tools, geometry, scene) = (tools.clone(), drawn_geometry.clone(), scene.clone());

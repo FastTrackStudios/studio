@@ -9180,8 +9180,7 @@ pub fn ArrangementHere(
             on_master_fx: frame.map(|frame| EventHandler::new(move |()| frame.open_fx(mixer::StripId::MASTER))),
             add_effect: desk.then_some(add_effect),
             track_panel_width: tcp,
-            narrow: phone && !only_tracks,
-            rows_for: if only_tracks { RowsFor::Fingers { arm } } else { RowsFor::Mouse },
+            rows_for: if phone { RowsFor::Fingers { arm } } else { RowsFor::Mouse },
             only_tracks,
             // The window's title bar carries its commands (`WindowButtons`);
             // the toolbars are the window's (`toolbars.rs`).

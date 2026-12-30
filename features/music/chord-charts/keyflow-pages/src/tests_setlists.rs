@@ -736,3 +736,20 @@ fn an_accounts_setlists_are_chosen_above_the_list_and_a_song_goes_on_in_the_set_
     }
     ACCOUNT.set(false);
 }
+
+#[test]
+fn a_phone_section_press_moves_the_chart_to_its_start() {
+    let mut person = Person::at_the_set(PHONE);
+    person.press("[data-home-song=Harbor]");
+    person.does(|keyflow| {
+        keyflow.change_as(false, |chart| {
+            chart.type_text("Harbor\n#C 120bpm 4/4\n\nVS 4\nC | Am | F | G\n\nCH 4\nF | G | Am | C\n\nBR 4\nAm | F | G | C\n".into())
+        });
+        keyflow.touch_done();
+    });
+    person.look();
+    person.press("[data-progress-section=1]");
+    assert_eq!(person.does(|keyflow| keyflow.at()), 8.0);
+    assert!(person.window.find("[data-progress-song]").unwrap().3 >= 44.);
+    person.picture("phone-progress");
+}

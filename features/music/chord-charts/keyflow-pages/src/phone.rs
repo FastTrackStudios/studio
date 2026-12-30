@@ -201,7 +201,7 @@ impl Keyflow {
 /// the first as tall as the shell's top bar, so the chart stays put as they
 /// change places.
 const TOP_ROW: f64 = 45.0;
-const PROGRESS_ROW: f64 = 45.0;
+const PROGRESS_ROW: f64 = 49.0;
 const TRANSPORT_ROW: f64 = 52.0;
 
 /// The least height of a window whose chart keeps its progress while it's
@@ -234,7 +234,7 @@ fn SongProgress(first: bool) -> Element {
                 project: song,
                 playhead: at,
                 on_seek: move |seconds: f64| keyflow.seek(seconds),
-                height: "2.25rem",
+                height: "44px",
                 compact: true,
                 expected_width: wide,
             }

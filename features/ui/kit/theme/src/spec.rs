@@ -612,6 +612,8 @@ const MCP_STRIP: &[&str] = &[
     "ui.rack",
     "mixer.h",
     "ui.mixing",
+    "row.icon_kind",
+    "ui.fingers",
     "ui.recording",
     "track.mute",
     "track.solo",
@@ -749,6 +751,7 @@ const TCP_ROW: &[&str] = &[
     "row.renaming",
     "track.automation",
     "ui.recording",
+    "ui.fingers",
     "ui.automation",
     "ui.hover",
     "ui.pressed",
@@ -774,9 +777,6 @@ const TCP_TARGETS: &[&str] = &[
     "best-comp",
     "lanes",
 ];
-
-/// Where a track panel row for fingers is hit.
-const TCP_FINGER_TARGETS: &[&str] = &["name", "folder", "arm", "volume", "fx", "mute", "solo"];
 
 /// What a track's lane binds.
 const LANE: &[&str] = &[
@@ -855,13 +855,6 @@ pub const PARTS: &[Part] = &[
         &["steps", "icon", "meter"],
     ),
     drawn(
-        "tcp.finger",
-        "one track control panel row for fingers (a phone's), the track's height",
-        TCP_ROW,
-        TCP_FINGER_TARGETS,
-        &["meter", "mark"],
-    ),
-    drawn(
         "tcp.envelope",
         "an envelope lane's row in the track panel, the lane's height",
         &[
@@ -888,13 +881,6 @@ pub const PARTS: &[Part] = &[
         "lane.name",
         "a track's name on its lane, where there's no track panel (a phone's page), from the lanes' left edge",
         TCP_ROW,
-        &[],
-        &[],
-    ),
-    drawn(
-        "lane.ahead",
-        "over a track's lane from the play cursor on: what's still to come (a phone's page)",
-        &[],
         &[],
         &[],
     ),
@@ -1021,13 +1007,6 @@ pub const PARTS: &[Part] = &[
     drawn(
         "band.region",
         "a region (section) on its band (marker.from: how far from the view's left edge it starts, up to 20, on a phone's page)",
-        &["marker.label", "marker.color", "marker.has_color", "marker.from"],
-        &[],
-        &[],
-    ),
-    drawn(
-        "band.region.now",
-        "the section the playhead is in, over its band.region (a phone's page)",
         &["marker.label", "marker.color", "marker.has_color", "marker.from"],
         &[],
         &[],
@@ -1746,6 +1725,7 @@ pub const FIELDS: &[Field] = &[
     field("track.held_color"),
     layout("mixer.h"),
     layout("ui.mixing"),
+    layout("ui.fingers"),
     layout("ui.recording"),
     layout("ui.automation"),
     live("track.mute"),

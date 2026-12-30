@@ -1,5 +1,17 @@
 <Document>
   <Page name="controls">
+    <Component name="track.tile" w=24 h=24>
+      <Frame name="Tile" w=24 h=24>
+          <Rectangle name="Tile" w=24 h=24 radius=5 bind:fill="alpha(track.band, 0.92)" />
+          <Vector name="Audio" w=24 h=24 geometry="M5,10 L5,14 M8.5,7 L8.5,17 M12,4.5 L12,19.5 M15.5,7.5 L15.5,16.5 M19,10 L19,14" stroke-weight=2 stroke-join="round" bind:visible="row.icon_kind == 0" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Instrument" w=24 h=24 geometry="M4,6 L20,6 L20,18 L4,18 Z M9.3,6 L9.3,18 M14.7,6 L14.7,18" stroke-weight=1.6 stroke-join="round" bind:visible="row.icon_kind == 1" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Instrument keys" w=24 h=24 geometry="M7.8,6 L10.8,6 L10.8,12.5 L7.8,12.5 Z M13.2,6 L16.2,6 L16.2,12.5 L13.2,12.5 Z" bind:visible="row.icon_kind == 1" bind:fill="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Folder" w=24 h=24 geometry="M4,7 L9.5,7 L11.5,9 L20,9 L20,18 L4,18 Z" stroke-weight=1.8 stroke-join="round" bind:visible="row.icon_kind == 2" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Vocals" w=24 h=24 geometry="M10,4 L14,4 L14,13 L10,13 Z M7,10.5 L7,13 L9,16 L15,16 L17,13 L17,10.5 M12,16 L12,20 M9,20 L15,20" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 3" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Drums" w=24 h=24 geometry="M5,11 L19,11 L19,18 L5,18 Z M5,11 L19,18 M19,11 L5,18 M7,4 L11,9 M17,4 L13,9" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 4" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+          <Vector name="Guitar" w=24 h=24 geometry="M19,4 L13,10 M17,3 L20,6 M13,10 L10,9 L6,12 L5,16 L8,19 L12,18 L15,14 L14,11 Z M9,14 L10,15" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 5" bind:stroke="(luma(track.band) > 0.179 ? #18181b : #f4f4f5)" />
+        </Frame>
+    </Component>
     <Component name="pan" w=24 h=25 arg:value="0">
       <Frame name="Pan" x=5 y=35 w=24 h=25 bind:x="0" bind:y="0" bind:visible="true">
         <Vector w=24 h=25 geometry="M21.369999999999997,12.08 C21.369999999999997,17.254908105914534 17.174908105914533,21.45 12,21.45 C6.8250918940854675,21.45 2.6300000000000026,17.254908105914534 2.630000000000001,12.080000000000002 C2.629999999999999,6.9050918940854675 6.825091894085465,2.7100000000000026 11.999999999999998,2.710000000000001 C17.174908105914533,2.709999999999999 21.369999999999997,6.905091894085464 21.369999999999997,12.079999999999998" fill="#151517" />

@@ -24,7 +24,7 @@ pub struct Seen {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Room {
     /// The lanes' box, pixels. No width: only the tracks are seen, and
-    /// nothing moves across or zooms.
+    /// the time stays put while the rows scroll and zoom.
     pub width: f64,
     pub height: f64,
     /// Where the song ends, seconds.
@@ -93,11 +93,16 @@ impl Seen {
 
     /// Zoomed `by` (the time, the rows) with what was under `from` under
     /// `to`: both from the lanes' corner, pixels. With the tracks alone two
-    /// fingers scroll, and the lanes elsewhere keep their zoom.
+    /// fingers move and resize only the rows.
     #[must_use]
     pub fn pinched(self, by: (f64, f64), (from, to): (Point, Point), room: &Room) -> Seen {
         if !room.has_lanes() {
-            return self.scrolled(Point { x: 0.0, y: to.y - from.y }, room);
+            let rows = if by.1 == 1. { self.rows } else { room.tallened(self.rows * by.1) };
+            return Seen {
+                rows,
+                down: ((self.down + from.y) * rows / self.rows - to.y).clamp(0.0, (room.tall * rows - room.height).max(0.0)),
+                ..self
+            };
         }
         let zoom = if by.0 == 1.0 { self.zoom } else { room.zoomed(self.zoom * by.0) };
         let rows = if by.1 == 1.0 { self.rows } else { room.tallened(self.rows * by.1) };
@@ -288,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn with_the_tracks_alone_only_the_rows_scroll() {
+    fn with_the_tracks_alone_only_the_rows_scroll_and_zoom() {
         let tracks = Room { width: 0.0, ..ROOM };
         let on = SEEN.scrolled(p(-30.0, -20.0), &tracks);
         assert_eq!(on, Seen { down: 420.0, ..SEEN });
@@ -296,7 +301,11 @@ mod tests {
         assert_eq!(SEEN.pinched((2.0, 1.0), (at(200.0), at(200.0)), &tracks), SEEN);
         assert_eq!(
             SEEN.pinched((1.0, 2.0), (at(200.0), at(170.0)), &tracks),
-            Seen { down: 430.0, ..SEEN }
+            Seen {
+                down: 1030.0,
+                rows: SEEN.rows * 2.0,
+                ..SEEN
+            }
         );
         assert_eq!(SEEN.whole(&tracks), SEEN);
         let item = Rect {

@@ -31,7 +31,6 @@ mod slide;
 pub mod strip;
 pub mod strips;
 pub mod undo;
-pub mod upright;
 
 use dioxus::prelude::*;
 use mixer::{Levels, StripId};
@@ -208,8 +207,8 @@ pub fn TouchSession(
     use_context_provider(|| mix::Into(bus));
     let scroll = mix::use_scroll();
     use_context_provider(|| scroll);
-    let opened = mix::use_opened();
-    use_context_provider(|| opened);
+    let mut folded = use_signal(|| mix::folders(&host.project.peek()));
+    use_context_provider(|| mix::Folded(folded));
     let heard = heard::here(&use_context::<Touch>());
     let by_reference = heard.is_some_and(|heard| (heard.by_reference)());
     let mut compared = frame.compared;
@@ -251,7 +250,7 @@ pub fn TouchSession(
             let (mut fx, mut bus) = (frame.fx, bus);
             fx.set(FxPlace::default());
             bus.set(None);
-            opened.shut();
+            folded.set(mix::folders(&host.project.peek()));
             let (mut shows, mut scrub) = (frame.shows, frame.scrub);
             shows.set(None);
             scrub.set(None);
@@ -286,6 +285,8 @@ pub fn TouchSession(
     let kept = (frame.kept)();
     let on = frame.page();
     let transport = frame.has_transport(host);
+    let at = use_memo(move || frame.at(host) as f32);
+    let mut preview = frame.scrub;
     // Where the reference is heard, no fader or effect changes that.
     let compares = heard.filter(|_| by_reference && matches!(on, Page::Tracks | Page::Mix | Page::Fx));
     rsx! {
@@ -299,7 +300,7 @@ pub fn TouchSession(
                 match (slots.of(on), on) {
                     (Some(own), _) => rsx! { {own} },
                     (None, Page::Play) => rsx! { play::PlayPage { width, wide } },
-                    (None, Page::Mix) => rsx! { upright::MixPage {} },
+                    (None, Page::Mix) => rsx! { mix::MixPage {} },
                     (None, Page::Tracks | Page::Arrange) => rsx! {},
                     (None, Page::Fx) => rsx! { strip::FxPage { width } },
                     (None, Page::Takes) => rsx! { record::TakesPage {} },
@@ -309,7 +310,22 @@ pub fn TouchSession(
             }
             if let Some(heard) = compares { div { class: "st-compare", heard::Switch { heard } } }
             div { class: "st-bars", class: if transport { "beside" },
-                if kept.progress { bars::Progress { width } }
+                if kept.progress {
+                    div { style: "grid-column:1 / 3; padding:4px 8px 0;",
+                        progress_view::ProgressBar {
+                            project: host.project,
+                            playhead: at,
+                            height: "44px",
+                            compact: true,
+                            expected_width: width - 16.,
+                            comments: on == Page::Review,
+                            disabled: (host.recording)(),
+                            on_seek: move |seconds| frame.seek(seconds),
+                            on_preview: move |seconds| preview.set(seconds),
+                            snap: move |fraction| bars::landing(&place.song.peek(), &host.project.peek().tempo, fraction),
+                        }
+                    }
+                }
                 if transport { bars::Transport {} }
                 bars::Foot {}
             }
