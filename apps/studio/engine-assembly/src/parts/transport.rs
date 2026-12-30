@@ -14,6 +14,23 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+/// Measured on the control thread, once per edit while playing.
+#[derive(Clone, Copy)]
+pub(crate) struct PlaybackEnd {
+    revision: u64,
+    seconds: f64,
+    effects: bool,
+}
+
+impl PlaybackEnd {
+    fn reached(self, start: f64, position: f64, speed: f64, quiet_seconds: f64) -> bool {
+        let past = (position - self.seconds) / speed;
+        // A dry song stops straight away. Leave a gap between echoes, but
+        // bound a feedback loop or live input that never falls silent.
+        start < self.seconds && past >= 0.0 && (!self.effects || quiet_seconds >= 1.0 || past >= 10.0)
+    }
+}
+
 /// How often a song an outside player is in, not here, is asked for again.
 const ENTRY_ASKED_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -408,6 +425,7 @@ impl Engine {
             tracing::info!(lighting.freeze = "let go", "the transport started: the stage's freeze let go");
         }
         self.levels_land();
+        self.stop_at_song_end();
         self.roll_on();
         self.recording_over();
         self.others_watched();
@@ -739,6 +757,56 @@ impl Engine {
             let round = state.rate.seconds(range.end).0;
             self.heading() < round && round <= end + 0.001
         })
+    }
+
+    /// The host alone stops. Phone and web clients receive the same
+    /// transport change (and optional return seek) as a press on Stop.
+    fn stop_at_song_end(&self) {
+        use std::sync::atomic::Ordering;
+        let state = self.transport.sent();
+        if !state.playing || state.looping || state.locating.is_some_and(|locate| self.transport.now() < locate.at) || self.is_elsewhere() {
+            return;
+        }
+        let Some(start) = self.started_at() else { return };
+        let revision = self.wake.revision.load(Ordering::Acquire);
+        let end = {
+            let mut cached = self.playback_end.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(end) = cached.filter(|end| end.revision == revision) {
+                end
+            } else {
+                let now = self.project.latest();
+                if !now.current {
+                    return;
+                }
+                let end = PlaybackEnd {
+                    revision,
+                    seconds: crate::mixdown::playback_end(&now.project, state.rate),
+                    effects: !now.project.effects.chains().is_empty(),
+                };
+                *cached = Some(end);
+                end
+            }
+        };
+        let quiet = self.wake.silent_frames.load(Ordering::Relaxed) as f64 / f64::from(state.rate.hz());
+        if !end.reached(start, self.playhead(), state.play_rate, quiet) {
+            return;
+        }
+        if self.recorder_state().recording()
+            || self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+            || self.followed_source().is_some()
+            || self
+                .set()
+                .is_some_and(|set| set.performer.performance().is_some_and(|show| show.live))
+            || self.device_settings().transport.keep_playing
+        {
+            return;
+        }
+        if revision == self.wake.revision.load(Ordering::Acquire)
+            && state == self.transport.sent()
+            && self.move_transport(TransportAction::Stop).is_ok()
+        {
+            self.hear_transport();
+        }
     }
 
     /// Whether the set goes on to its next song within `seconds`.
@@ -1621,6 +1689,20 @@ mod remote_tests {
     use midi_sync::osc::Command;
     use transport::TransportError;
     use transport_link::{LinkAction, Remote, Source};
+
+    #[test]
+    fn song_end_allows_echoes_until_quiet_or_ten_seconds() {
+        let end = super::PlaybackEnd {
+            revision: 1,
+            seconds: 12.0,
+            effects: true,
+        };
+        assert!(!end.reached(0.0, 11.9, 1.0, 4.0));
+        assert!(!end.reached(0.0, 12.5, 1.0, 0.4));
+        assert!(end.reached(0.0, 13.5, 1.0, 1.0));
+        assert!(!end.reached(0.0, 16.9, 0.5, 0.0));
+        assert!(end.reached(0.0, 17.0, 0.5, 0.0));
+    }
 
     fn controlling(host: &str) -> LinkHost {
         let link = transport_link::Link::default()

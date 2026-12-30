@@ -93,6 +93,7 @@ fn sample(name: &str) -> Option<Value> {
         "key_bindings.reset_all" => json!({}),
         "key_bindings.bind_mouse" => json!({"binding": {"place": "item", "held": {"alt": true}, "does": "drag.slip"}}),
         "key_bindings.unbind_mouse" | "key_bindings.reset_mouse" => json!({"place": "item", "held": {"alt": true}}),
+        "transport_preferences.set_keep_playing" => json!({"on": true}),
         "transport_preferences.set_stop_behaviour" => json!({"behaviour": "stay"}),
         "render_ahead.set_render_ahead" => json!({"depth_ms": 400}),
         "audio_output.choose_output" => json!({"output_device": "Scarlett", "sample_rate": 48000}),
@@ -118,7 +119,7 @@ fn every_device_setting_name_is_served() {
         .filter(|e| e.effect != actions::Effect::Reads)
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 20, "{names:?}");
+    assert_eq!(names.len(), 21, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();
@@ -233,6 +234,83 @@ fn stop_returns_where_play_started_unless_this_device_says_stay() {
     run(&engine, "transport_preferences.set_stop_behaviour", json!({"behaviour": "stay"})).unwrap();
     let stayed = play_a_second_and_stop(&engine);
     assert!((stayed - 3.0).abs() < 0.05, "where it stopped: {stayed}");
+}
+
+fn short_song(engine: &Engine) {
+    run(engine, "marker.add_marker", json!({"marker":{"id":1,"at":0.5,"name":"=END"}})).unwrap();
+}
+
+fn pass_end(engine: &Engine) {
+    engine.render_into(72_000, &mut Vec::new()).unwrap();
+    engine.link_tick(1_500_000);
+}
+
+#[test]
+fn song_end_returns_or_stays_and_the_device_can_keep_playing() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let engine = engine(dir.path());
+        short_song(&engine);
+        run(&engine, "transport.seek", json!({"seconds":0.25})).unwrap();
+        run(&engine, "transport.play", json!({})).unwrap();
+        pass_end(&engine);
+        assert!(!engine.transport.sent().playing);
+        assert_eq!(here(&engine), 0.25);
+        engine.render_into(240_000, &mut Vec::new()).unwrap();
+        assert_eq!(run(&engine, "read.get_transport", json!({})).unwrap().unwrap()["playing"], false);
+        assert!(engine.wake.rested.load(std::sync::atomic::Ordering::Relaxed) > 0);
+        run(&engine, "transport_preferences.set_stop_behaviour", json!({"behaviour":"stay"})).unwrap();
+        run(&engine, "transport.play", json!({})).unwrap();
+        pass_end(&engine);
+        assert!(!engine.transport.sent().playing);
+        assert!(here(&engine) > 1.5);
+        run(&engine, "transport_preferences.set_keep_playing", json!({"on":true})).unwrap();
+    }
+    let engine = engine(dir.path());
+    short_song(&engine);
+    run(&engine, "transport.play", json!({})).unwrap();
+    pass_end(&engine);
+    assert!(engine.transport.sent().playing);
+}
+
+#[test]
+fn song_end_leaves_late_starts_loops_and_followers_alone() {
+    for start in [0.5, 1.0] {
+        let engine = offline();
+        short_song(&engine);
+        run(&engine, "transport.seek", json!({"seconds":start})).unwrap();
+        run(&engine, "transport.play", json!({})).unwrap();
+        pass_end(&engine);
+        assert!(engine.transport.sent().playing);
+    }
+    let engine = offline();
+    short_song(&engine);
+    run(&engine, "transport.set_looping", json!({"on":true})).unwrap();
+    run(&engine, "transport.play", json!({})).unwrap();
+    pass_end(&engine);
+    assert!(engine.transport.sent().playing);
+    run(&engine, "transport.set_looping", json!({"on":false})).unwrap();
+    run(
+        &engine,
+        "transport_link.follow_clock",
+        json!({"source":{"kind":"midi_clock","port":"in:Clock"}}),
+    )
+    .unwrap();
+    pass_end(&engine);
+    assert!(engine.transport.sent().playing);
+}
+
+#[test]
+fn song_end_does_not_finish_a_take() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = super::recording::engine(dir.path());
+    super::recording::click_and_mic(&engine);
+    short_song(&engine);
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    pass_end(&engine);
+    assert!(engine.recorder_state().recording());
+    assert!(engine.transport.sent().playing);
+    run(&engine, "recorder.stop_recording", json!({})).unwrap();
 }
 
 /// The gate's "null device 2 s, no xruns", through the whole engine: two

@@ -804,6 +804,50 @@ impl SongAsItWas {
     }
 }
 
+/// Playback ignores annotations and unused space after the last note.
+/// Export additionally needs the individual stem lengths and its fallback
+/// for documents with nothing routed to the master.
+pub(crate) fn playback_end(state: &ProjectState, rate: time::SampleRate) -> f64 {
+    if let Some(end) = render::end_marker(&state.marks) {
+        return end;
+    }
+    let heard = crate::quiet::tracks_in_the_mix(state);
+    let song = item::Song::new(&state.tempo, &state.timebases);
+    let (end, _) = heard_ends(state, &heard, |item, until| match item.kind.as_str() {
+        audio_item::KIND => Some(until),
+        midi_item::KIND => midi_item_player::schedule(&[item], &song, rate)
+            .notes
+            .iter()
+            .filter(|note| note.start as f64 / f64::from(rate.hz()) < until)
+            .map(|note| (note.end as f64 / f64::from(rate.hz())).min(until))
+            .reduce(f64::max),
+        _ => None,
+    });
+    end
+}
+
+fn heard_ends(
+    state: &ProjectState,
+    heard: &std::collections::BTreeSet<TrackId>,
+    until: impl Fn(&item::Item, f64) -> Option<f64>,
+) -> (f64, BTreeMap<TrackId, f64>) {
+    let mut each: BTreeMap<TrackId, f64> = BTreeMap::new();
+    for item in state.items.all().iter().filter(|item| !item.muted) {
+        let end = each.entry(item.track).or_default();
+        if item.end() > *end
+            && let Some(until) = state.heard_until(item).and_then(|end| until(item, end))
+        {
+            *end = until.max(*end);
+        }
+    }
+    let mix = each
+        .iter()
+        .filter(|(track, _)| heard.contains(track))
+        .map(|(_, end)| *end)
+        .fold(0.0, f64::max);
+    (mix, each)
+}
+
 /// Where the last item heard in the mix ends, seconds: a click for the
 /// headphones, a muted folder kept for comparing or a muted item isn't heard
 /// in a render, and would end it in minutes of silence. With nothing in the
@@ -812,17 +856,7 @@ impl SongAsItWas {
 /// what it plays, holds and is sent ends.
 fn ends(state: &ProjectState) -> (f64, Vec<(TrackId, f64)>) {
     let heard = crate::quiet::tracks_in_the_mix(state);
-    let mut each: BTreeMap<TrackId, f64> = BTreeMap::new();
-    for item in state.items.all().iter().filter(|item| !item.muted) {
-        let end = each.entry(item.track).or_default();
-        if item.end() > *end
-            && let Some(until) = state.heard_until(item)
-        {
-            *end = until.max(*end);
-        }
-    }
-    let mix = each.iter().filter(|(track, _)| heard.contains(track)).map(|(_, end)| *end);
-    let mix = mix.fold(0.0, f64::max);
+    let (mix, mut each) = heard_ends(state, &heard, |_, end| Some(end));
     if mix == 0.0 {
         return (state.items_end(), Vec::new());
     }
@@ -1063,6 +1097,29 @@ mod tests {
     use track::{Track, TrackId};
 
     use super::{ends, run_up};
+
+    #[test]
+    fn playback_end_counts_notes_and_audio_but_not_empty_space_or_text() {
+        let track = TrackId(1);
+        let mut notes = midi_item::MidiItem::new();
+        notes.notes.insert(midi_item::NoteId(1), midi_item::Note::new(0, 960, 60, 100));
+        let mut items = vec![
+            Item::new(ItemId(1), track, "lyrics", 0.0, 500.0),
+            Item::new(ItemId(2), track, "comment", 0.0, 400.0),
+            midi_item::MidiItem::new().item(ItemId(3), track, 0.0, 300.0),
+        ];
+        let end = |items: &[Item]| {
+            let state = ProjectState::from_parts([Track::new(track, "Keys")], items.iter().cloned());
+            super::playback_end(&state, time::SampleRate::constant(48_000))
+        };
+        assert_eq!(end(&items), 0.0);
+        items.push(notes.item(ItemId(4), track, 1.0, 100.0));
+        assert_eq!(end(&items), 1.5);
+        items.push(Item::new(ItemId(5), track, "audio", 0.0, 2.0));
+        assert_eq!(end(&items), 2.0);
+        items.last_mut().unwrap().muted = true;
+        assert_eq!(end(&items), 1.5);
+    }
 
     /// A song of four minutes with a click for the headphones ten minutes
     /// long was exported ten minutes long, six of them silent.

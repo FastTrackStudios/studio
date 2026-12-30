@@ -276,6 +276,15 @@ pub struct Song<'a> {
 pub const START_MARKER: &str = "=START";
 pub const END_MARKER: &str = "=END";
 
+/// The explicit end, shared by playback and export.
+pub fn end_marker(marks: &Marks) -> Option<f64> {
+    marks
+        .markers()
+        .iter()
+        .find(|marker| marker.name == END_MARKER)
+        .map(|marker| marker.at)
+}
+
 /// Where a whole song starts: an `=START` marker, else 0.
 pub fn song_start(marks: &Marks) -> f64 {
     marks
@@ -289,8 +298,8 @@ pub fn song_start(marks: &Marks) -> f64 {
 /// where the last item ends (`items_end`), the last marker and the last
 /// region's end. 0 for a song with none of them.
 pub fn song_end(items_end: f64, marks: &Marks) -> f64 {
-    if let Some(end) = marks.markers().iter().find(|marker| marker.name == END_MARKER) {
-        return end.at;
+    if let Some(end) = end_marker(marks) {
+        return end;
     }
     let markers = marks
         .markers()

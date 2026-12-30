@@ -523,6 +523,7 @@ pub struct Engine {
     settings: Mutex<device_settings::DeviceSettingsStoreRef>,
     /// Where play started, for a stop that returns there.
     play_started: Arc<Mutex<Option<f64>>>,
+    playback_end: Mutex<Option<parts::transport::PlaybackEnd>>,
     /// A seek's pre-roll under way: the play it ends in, until it plays or
     /// another transport action takes it back.
     pub(crate) preroll: Arc<Mutex<parts::transport::Preroll>>,
@@ -1402,6 +1403,7 @@ fn start_shared(
         plugin_roots: Mutex::default(),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Arc::new(Mutex::new(None)),
+        playback_end: Mutex::default(),
         roll_refused: Default::default(),
         roll_waits: Default::default(),
         rolls_in_at: Default::default(),

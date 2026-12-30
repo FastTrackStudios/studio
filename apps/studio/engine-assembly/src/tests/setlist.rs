@@ -142,6 +142,7 @@ fn a_setlist_plays_song_1_into_song_2_on_the_sample_then_goes_to_song_3() {
     let start = engine.device_status().frames as usize;
     for _ in 0..(RATE * 3 / 4 / 1000) {
         engine.render_into(1000, &mut samples).unwrap();
+        engine.link_tick(engine.midi_now_us());
     }
     assert_eq!(performer.performance().unwrap().current, EntryId(2), "song 2 is current");
     assert!(engine.session_folder().unwrap().ends_with("Song 2"));

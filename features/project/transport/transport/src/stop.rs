@@ -35,13 +35,20 @@ pub enum StopBehaviour {
 pub struct TransportPreferences {
     #[serde(default)]
     pub stop: StopBehaviour,
+    /// Continue past the song end, even without a loop.
+    #[serde(default)]
+    pub keep_playing: bool,
 }
 
 impl TransportPreferences {
     /// The preferences after `action`. Nothing is refused.
     pub fn apply(&self, action: &TransportPreferenceAction) -> TransportPreferences {
         match action {
-            TransportPreferenceAction::SetStopBehaviour { behaviour } => TransportPreferences { stop: *behaviour },
+            TransportPreferenceAction::SetStopBehaviour { behaviour } => TransportPreferences { stop: *behaviour, ..*self },
+            TransportPreferenceAction::SetKeepPlaying { on } => TransportPreferences {
+                keep_playing: *on,
+                ..*self
+            },
         }
     }
 }
@@ -52,6 +59,8 @@ impl TransportPreferences {
 pub enum TransportPreferenceAction {
     /// Choose what Stop does with the cursor (old `SESSION_STOP_BEHAVIOUR`).
     SetStopBehaviour { behaviour: StopBehaviour },
+    /// Choose whether playback continues past the song end.
+    SetKeepPlaying { on: bool },
 }
 
 /// Where play started, after `action` was applied with the playhead at
@@ -84,6 +93,20 @@ pub fn preference_action_schema() -> schemars::Schema {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_preferences_stop_at_song_end_and_the_choices_are_independent() {
+        let old: TransportPreferences = serde_json::from_str(r#"{"stop":"stay"}"#).unwrap();
+        assert!(!old.keep_playing);
+        let on = old.apply(&TransportPreferenceAction::SetKeepPlaying { on: true });
+        assert_eq!(on.stop, StopBehaviour::Stay);
+        assert!(
+            on.apply(&TransportPreferenceAction::SetStopBehaviour {
+                behaviour: StopBehaviour::Return
+            })
+            .keep_playing
+        );
+    }
 
     #[test]
     fn set_stop_behaviour() {
