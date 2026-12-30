@@ -1350,9 +1350,9 @@ mix {
             @piece{name Snare, one-note {name Fund, beside-sum false, fed-by sources}, verb (Plate Hall Nonlin)}
         )
         /// Toms (`golden_toms`, `apply/live.rs:1191`): `T1`…`T4` each in a
-        /// `Tom N` folder with its trigger, a `TN Sample` and a Fund it feeds;
+        /// `Tom N` folder with its trigger, a `Sample` and a Fund it feeds;
         /// then a verb bank fed by every tom.
-        toms {count 4, folder "Tom {n}", mic "T{n}", trigger "T{n} Trig", sample "T{n} Sample", one-note Fund, verb (Room Nonlin)}
+        toms {count 4, folder "Tom {n}", mic "T{n}", trigger "T{n} Trig", sample Sample, one-note Fund, verb (Room Nonlin)}
     }
 
     /// A drum piece's own verb returns (`drum_return`, `mix_chains.rs:192`):
@@ -1476,13 +1476,13 @@ mix {
     /// first, then the instruments in `instruments` order (unknown last),
     /// then these last.
     order {
-        first (Guide Chart Keyflow)
+        first ()
         instruments (Drums Process Percussion Bass Guitars Keys Synths Strings Orchestra Horns Harmonica Vocals Choir SFX)
-        last (REFERENCES "CLICK + GUIDE BUS" "MIX BUS" UNSORTED)
+        last (Guide Chart Keyflow REFERENCES "UTILITY BUS" "CLICK + GUIDE BUS" "MIX BUS" UNSORTED)
         /// Folders the arrangement shows shut when a project opens, at any
         /// depth: the utility and reference tracks and the bus tree, out of
         /// the way; each drum's mics and the drums' processing; the bass;
         /// each guitar part's sides; the keys.
-        shut (REFERENCES "UTILITY BUS" "MIX BUS" Kick Snare Toms Cymbals Rooms Process Bass Clean Rhythm Lead "Lead Harm" Solo Keys)
+        shut (REFERENCES "UTILITY BUS" "MIX BUS" Kick Snare Toms Cymbals Rooms Process Sample Bass Clean Rhythm Lead "Lead Harm" Solo Keys)
     }
 }

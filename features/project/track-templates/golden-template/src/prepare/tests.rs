@@ -150,12 +150,12 @@ fn a_multitrack_is_filed_routed_and_given_its_chains() {
     assert_eq!(
         session.outline(),
         [
-            "Guide",
-            "Guide/Click",
             "Bass",
             "Bass/Bass",
             "Keys",
             "Keys/Keys",
+            "Guide",
+            "Guide/Click",
             "CLICK + GUIDE BUS",
             "MIX BUS",
             "MIX BUS/INST BUS",
@@ -371,8 +371,6 @@ fn a_kit_becomes_the_golden_kit() {
     assert_eq!(
         session.outline(),
         [
-            "Guide",
-            "Guide/Click",
             "Drums",
             "Drums/Kick",
             "Drums/Kick/Sum",
@@ -394,7 +392,8 @@ fn a_kit_becomes_the_golden_kit() {
             "Drums/Snare/Verb/Plate",
             "Drums/Snare/Verb/Hall",
             "Drums/Snare/Verb/Nonlin",
-            "Drums/OH",
+            "Drums/Cymbals",
+            "Drums/Cymbals/OH",
             "Drums/Process",
             "Drums/Process/Compress",
             "Drums/Process/Compress/Dry",
@@ -411,6 +410,9 @@ fn a_kit_becomes_the_golden_kit() {
             "Drums/Process/FX/Verb/RMX 16",
             "Drums/Process/FX/Verb/Nonlin",
             "Drums/Process/FX/Verb/Brick Wall",
+            "Drums/Process/Samples",
+            "Guide",
+            "Guide/Click",
             "CLICK + GUIDE BUS",
             "MIX BUS",
             "MIX BUS/INST BUS",
@@ -436,7 +438,7 @@ fn a_kit_becomes_the_golden_kit() {
     assert!(!session.muted("Drums/Snare/Verb/Plate"));
     assert!(session.muted("Drums/Snare/Verb/Hall"));
     assert!(session.muted("Drums/Process/Compress/Smash"));
-    assert_eq!(session.sends("Drums/OH").len(), 12, "every piece feeds every Process return");
+    assert_eq!(session.sends("Drums/Cymbals").len(), 12, "every piece feeds every Process return");
     // Staged: the kick's in to 0 dBFS, its out to -6.2.
     let gain = |path: &str| {
         let item = session.state.items.on(session.named(path)).next().expect("its item");
@@ -526,7 +528,7 @@ fn a_song_with_sections_gets_its_guide_heard_beside_its_own_click() {
     session.prepare();
     let outline = session.outline();
     assert_eq!(
-        outline[..6],
+        outline[4..10],
         [
             "Guide",
             "Guide/Click",
@@ -643,4 +645,91 @@ fn family_colours_follow_the_folder_even_for_ambiguous_names() {
     }
     assert_eq!(state.mixer.look(TrackId(11)).color, None);
     assert!(family_colours(&state, &palette).is_empty());
+}
+
+#[test]
+fn only_a_second_kit_needs_the_acoustic_wrapper() {
+    let mut s = Session::of(&[
+        ("Kick In", None, Some(0.5)),
+        ("Snare Top", None, Some(0.5)),
+        ("DRUM REF", None, Some(0.25)),
+    ]);
+    s.prepare();
+    let paths = s.outline();
+    assert!(paths.contains(&"REFERENCES/DRUM REF".to_string()), "{paths:?}");
+    assert!(paths.contains(&"Drums/Kick/Sum/Sample".to_string()), "{paths:?}");
+    assert!(!paths.iter().any(|p| p.contains("Drum Kit")));
+    let mut both = Session::of(&[("Kick In", None, Some(0.5)), ("Electronic Kit", None, Some(0.4))]);
+    both.prepare();
+    assert!(both.outline().iter().any(|p| p == "Drums/Drum Kit/Kick"), "{:?}", both.outline());
+}
+
+#[test]
+fn samples_lead_controls_only_the_piece_samples() {
+    let mut tracks = drum_kit();
+    tracks.extend([("Toms", Some(1), None), ("T1", Some(11), Some(0.5)), ("T2", Some(11), Some(0.3))]);
+    let mut s = Session::of(&tracks);
+    s.prepare();
+    let lead = s.named("Drums/Process/Samples");
+    assert!(!s.state.routing.parent_send(lead));
+    let followers: Vec<_> = s
+        .state
+        .tracks
+        .all()
+        .iter()
+        .filter(|t| s.state.groups.vca_leads(t.id).contains(&lead))
+        .map(|t| s.path(t.id))
+        .collect();
+    assert_eq!(
+        followers,
+        [
+            "Drums/Kick/Sum/Sample",
+            "Drums/Snare/Sum/Sample",
+            "Drums/Toms/Tom 1/Sample",
+            "Drums/Toms/Tom 2/Sample"
+        ]
+    );
+    for name in ["Kick", "Snare", "Toms", "Cymbals", "Rooms", "Process", "Sample"] {
+        assert!(golden().mix.order.shut.iter().any(|n| n == name));
+    }
+    assert!(s.prepare().actions.is_empty());
+}
+
+#[test]
+fn lead_layers_share_a_folder_and_keep_their_tracks() {
+    let mut s = Session::of(&[
+        ("Guitars", None, None),
+        ("Electric", Some(0), None),
+        ("Lead", Some(1), None),
+        ("Amp", Some(2), Some(0.3)),
+        ("Lead Harm", Some(1), None),
+        ("Harmony", Some(4), Some(0.2)),
+        ("Solo", Some(1), None),
+        ("Solo DI", Some(6), Some(0.2)),
+        ("Guitar FX", Some(1), None),
+        ("Echo", Some(8), Some(0.2)),
+    ]);
+    s.prepare();
+    assert_eq!(s.named("Guitars/Electric/Lead/Lead Main"), TrackId(3));
+    assert_eq!(s.named("Guitars/Electric/Lead/Lead Harm"), TrackId(5));
+    assert_eq!(s.named("Guitars/Electric/FX"), TrackId(9));
+    assert!(s.state.mixer.look(s.named("MIX BUS")).hidden_in_arrangement);
+    assert!(s.prepare().actions.is_empty());
+}
+
+#[test]
+fn a_layered_piece_keeps_its_recorded_layers_in_one_sample_folder() {
+    let mut s = Session::of(&[
+        ("Drums", None, None),
+        ("Kick", Some(0), None),
+        ("Kick In", Some(1), Some(0.6)),
+        ("Close Sample", Some(1), Some(0.4)),
+        ("Kick Shot", Some(1), Some(0.3)),
+    ]);
+    s.prepare();
+    let sample = s.named("Drums/Kick/Sum/Sample");
+    for id in [TrackId(4), TrackId(5)] {
+        assert_eq!(s.state.tracks.get(id).unwrap().parent, Some(sample));
+    }
+    assert!(s.prepare().actions.is_empty());
 }
