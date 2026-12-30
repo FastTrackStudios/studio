@@ -2887,7 +2887,13 @@ impl Tool for Bands {
                     if (at.x - d.press.x).abs() < 3. {
                         Out::Commit(acts(crate::gesture::seek(at.x, scene.pixels_per_second)))
                     } else if let Some(change) = d.moved(&scene, at.x, held.shift) {
-                        Out::Commit(vec![Act::Edit(Edit::Project(change.into()))])
+                        // A section's own levels go with it, in the same step.
+                        let rides = scene.project.rides_carried(std::slice::from_ref(&change));
+                        let edit = match rides {
+                            Some(rides) => Edit::Together(vec![change.into(), rides.into()]),
+                            None => Edit::Project(change.into()),
+                        };
+                        Out::Commit(vec![Act::Edit(edit)])
                     } else {
                         Out::Cancel
                     }

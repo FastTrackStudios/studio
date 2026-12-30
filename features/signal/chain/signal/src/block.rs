@@ -345,6 +345,12 @@ pub(crate) fn new_block<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Bl
 }
 
 impl Block {
+    /// The slot number if the id is its canonical decimal spelling.
+    #[must_use]
+    pub fn slot_number(&self) -> Option<u64> {
+        self.id.parse::<u64>().ok().filter(|n| n.to_string() == self.id)
+    }
+
     /// A block of `kind`, with its defaults.
     #[must_use]
     pub fn new(id: impl Into<String>, kind: BlockKind) -> Self {

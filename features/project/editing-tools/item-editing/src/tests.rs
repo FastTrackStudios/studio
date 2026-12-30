@@ -2482,3 +2482,48 @@ fn staggered_group_splits_use_the_same_global_cut() {
     assert_ne!(group(AMP, 1.), group(DI, 3.));
     assert_eq!(group(AMP, 3.), group(DI, 3.));
 }
+
+/// A section's own level goes with the time taken out or put in once: its
+/// region goes along in the same edit, and takes nothing with it a second
+/// time.
+#[test]
+fn a_sections_own_level_closes_up_and_makes_room_once() {
+    use automation::Span;
+    use marker::{MarkId, MarkerAction, Region};
+    use mixer::StripId;
+    let amp = StripId::Track(AMP);
+    let id = MarkId(1);
+    let project = with([piece(1, AMP, 0.0, 12.0, 0.0), piece(2, DI, 0.0, 12.0, 0.0)])
+        .apply(
+            &MarkerAction::AddRegion {
+                region: Region::new(id, 6.0, 10.0, "Chorus"),
+            }
+            .into(),
+        )
+        .unwrap();
+    let chorus = project.set_fader_over(amp, Some(1.5), &[Span { from: 6.0, to: 10.0 }]);
+    let project = project.apply(&chorus.into()).unwrap();
+    let of = |project: &ProjectState| {
+        let region = project.marks.region(id).unwrap();
+        let trim = parameters::Address::new(parameters::Holder::Track(AMP.0), parameters::strip::TRIM_VOLUME);
+        let held = project.parts_on(&trim).expect("still written in parts").held;
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert!(
+            (held[0].from - region.start).abs() < 1e-9 && (held[0].to - region.end).abs() < 1e-9,
+            "{held:?} {region:?}"
+        );
+        (region.start, region.end)
+    };
+    let on = whole_song(1.0, 3.0);
+    let (closed, _) = after(&project, &R::RemoveItems { on, close: true });
+    assert_eq!(of(&closed), (4.0, 8.0));
+    let insert = |at| R::InsertTime {
+        at,
+        seconds: 2.0,
+        tracks: vec![],
+    };
+    assert_eq!(of(&after(&project, &insert(1.0)).0), (8.0, 12.0));
+    assert_eq!(of(&after(&project, &insert(7.0)).0), (6.0, 12.0));
+    assert_eq!(of(&after(&project, &insert(6.0)).0), (8.0, 12.0));
+    assert_eq!(of(&after(&project, &insert(10.0)).0), (6.0, 12.0));
+}

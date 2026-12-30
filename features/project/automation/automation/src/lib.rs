@@ -32,6 +32,9 @@
 //!   envelopes as items; [`AutomationItemAction`] and
 //!   [`AutomationItems::apply`] (`items.rs`). [`by_section`]: a move made
 //!   section by section, as points or pooled items.
+//! - [`Over`] (`over.rs`): a parameter with a value of its own over some
+//!   parts of the song, and what a ride written so says of them again
+//!   ([`Envelope::parts`]).
 //!
 //! **Not here:** what touch, latch and write do while playing (the engine's), the
 //! global override, the vocal leveler's stages.
@@ -49,6 +52,7 @@ pub mod generate;
 mod items;
 pub mod manager;
 mod modes;
+mod over;
 pub mod stretch;
 pub mod timebase;
 
@@ -64,6 +68,7 @@ pub use self::items::{
     MOST_RATE, Pool, PoolId, curve_between, flatten, flatten_in_seconds, item_action_schema,
 };
 pub use self::modes::{ModeOwner, OwnedMode, TrackModes};
+pub use self::over::{Carried, Held, LEAD, Over, Part, Parts};
 pub use self::timebase::EnvelopeTime;
 use curve::{Point, Shape, value_at};
 
@@ -899,6 +904,37 @@ impl Automation {
         Ok(())
     }
 
+    /// `over` on its parameter's ride: made when there is none, and gone
+    /// with its last part unless its lane is open.
+    fn set_over(&mut self, over: &Over) -> Result<(), AutomationError> {
+        check_address(&over.address)?;
+        let place = self.envelopes.iter().position(|envelope| envelope.target == over.address);
+        let mut ride = match place {
+            Some(place) => self.envelopes[place].clone(),
+            None => {
+                let last = self.envelopes.iter().map(|envelope| envelope.id.0).max().unwrap_or(0);
+                Envelope::new(EnvelopeId(last + 1), over.address.clone())
+            }
+        };
+        over.set_on(&mut ride)?;
+        self.put(ride);
+        Ok(())
+    }
+
+    /// `ride` in place of the one with its id, or beside the others; one
+    /// with no points goes, unless its lane is open.
+    pub fn put(&mut self, ride: Envelope) {
+        let kept = !ride.points.is_empty() || ride.visible || ride.armed;
+        match (self.envelopes.iter().position(|envelope| envelope.id == ride.id), kept) {
+            (Some(place), true) => self.envelopes[place] = ride,
+            (Some(place), false) => {
+                self.envelopes.remove(place);
+            }
+            (None, true) => self.envelopes.push(ride),
+            (None, false) => {}
+        }
+    }
+
     /// The automation after `action`, or why it's refused.
     pub fn apply(&self, action: &AutomationAction) -> Result<Automation, AutomationError> {
         let mut next = self.clone();
@@ -1032,10 +1068,34 @@ impl Automation {
                 next.planned(*id, |envelope| stretch::plan_smooth(envelope, *span, *reach))?;
             }
             AutomationAction::ShiftSpan { id, from, by } => {
-                next.planned(*id, |envelope| edits::plan_shift(envelope, *from, *by))?;
+                // Refused as it is for any other ride.
+                let there = next.envelope_mut(*id)?;
+                let shifted = edits::plan_shift(there, *from, *by)?;
+                if !there.change_parts(|parts| parts.shift(*from, *by)) {
+                    *there = shifted;
+                }
             }
             AutomationAction::CutSpan { id, span, close } => {
-                next.planned(*id, |envelope| edits::plan_cut(envelope, *span, *close))?;
+                let there = next.envelope_mut(*id)?;
+                let cut = edits::plan_cut(there, *span, *close)?;
+                if !there.change_parts(|parts| parts.cut(*span, *close)) {
+                    *there = cut;
+                }
+            }
+            AutomationAction::CarryOver { rides } => {
+                for Carried { id, held } in rides {
+                    let there = next.envelope_mut(*id)?.clone();
+                    let parts = Some(&there)
+                        .filter(|ride| ride.time == EnvelopeTime::Seconds)
+                        .and_then(Envelope::parts);
+                    let parts = parts.ok_or(AutomationError::RiddenByHand { id: *id })?;
+                    next.put(there.with_parts(parts.carried(held)?));
+                }
+            }
+            AutomationAction::SetOver { rides } => {
+                for over in rides {
+                    next.set_over(over)?;
+                }
             }
             AutomationAction::CopySpan {
                 from,
@@ -1349,6 +1409,16 @@ pub enum AutomationAction {
         #[serde(default)]
         keep_user_edits: bool,
     },
+    /// "Only here": parameters with a value of their own over some parts of
+    /// the song, and as they are everywhere else. Sets, never adds; a part
+    /// with no value is taken away, and a ride goes with its last one. The
+    /// ride is made where there is none, and refused where somebody has
+    /// automated the parameter by hand.
+    SetOver { rides: Vec<Over> },
+    /// Values set over parts of the song (`set_over`) somewhere else in it,
+    /// as when their sections are moved: every part of each ride, where it
+    /// is now. No value changes, so a locked fader's go along too.
+    CarryOver { rides: Vec<Carried> },
     /// Delete the points `author` wrote (the leveler's, a plug-in's).
     ClearAuthored { id: EnvelopeId, author: Author },
     /// Delete the points from `from` to `to` (all of them when not given).
@@ -1409,6 +1479,8 @@ pub enum AutomationError {
     BadRatio { ratio: f64 },
     #[error("those two parameters' units differ: copy them normalised")]
     CannotConvert,
+    #[error("it's already automated by hand: change it in its lane, or clear the lane first")]
+    RiddenByHand { id: EnvelopeId },
 }
 
 /// The JSON Schema of [`AutomationAction`], for the command line's and MCP's lists.
@@ -1418,5 +1490,7 @@ pub fn action_schema() -> schemars::Schema {
 
 #[cfg(test)]
 mod items_tests;
+#[cfg(test)]
+mod over_tests;
 #[cfg(test)]
 mod tests;

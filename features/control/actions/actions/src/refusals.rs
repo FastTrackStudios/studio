@@ -270,7 +270,7 @@ reasons! {
     }
     automation::AutomationError {
         NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated;
-        Conflict: EnvelopeExists TargetTaken PointIdTaken HasPoints;
+        Conflict: EnvelopeExists TargetTaken PointIdTaken HasPoints RiddenByHand;
         Refused: NotATime ValueOutOfRange TensionOutOfRange OutOfOrder BackwardsRange NotAutomatable Unreadable PointIdsDontMatch
             NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert;
     }
@@ -349,7 +349,7 @@ reasons! {
     project::ProjectRefusal {
         NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane;
         Conflict: LaneInUse;
-        Refused: Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo;
+        Refused: Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo AutomationOff;
         Failed: Unreadable;
     }
     timeline::TimelineError {

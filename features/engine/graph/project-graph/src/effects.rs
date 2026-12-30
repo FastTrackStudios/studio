@@ -1,9 +1,9 @@
 //! Which effect nodes a project's chains are (`ProjectState::effects`, a
 //! `signal::Chain` per owner), read from the chains alone.
 //!
-//! - **A plain chain** (one layer, macros already applied to block values
-//!   or no macros, no routing, hit detection, layer gain or mute, and
-//!   every block id a slot's number) is one node per block, keyed by the
+//! - **A plain chain** has one layer, no routing, hit detection, layer gain
+//!   or mute, and no macro that needs to run at playback. With
+//!   every block id a slot's number, it has one node per block, keyed by the
 //!   block's id ([`Effect::Block`]), as a track's effects always were: a
 //!   hosted plug-in, an instrument at the head, a gate with a key, each
 //!   latency compensated on its own. How a block is run (by its processor,
@@ -54,24 +54,9 @@ pub fn numbered(key: &str) -> Option<u32> {
     key.parse::<u32>().ok().filter(|n| n.to_string() == key)
 }
 
-/// The block id that is a slot's number.
-fn block_number(block: &Block) -> Option<u64> {
-    block.id.parse::<u64>().ok().filter(|n| n.to_string() == block.id)
-}
-
 /// The layer of `chain` when it is plain: its blocks are nodes of their own.
 pub fn plain(chain: &Chain) -> Option<&Layer> {
-    let [layer] = chain.lanes.as_slice() else { return None };
-    let plain = chain.macros_are_in_the_values()
-        && layer.to.is_none()
-        && layer.sends.is_empty()
-        && layer.trigger.is_none()
-        && layer.midi_hits.is_empty()
-        && layer.notes.is_all()
-        && layer.gain_db == 0.0
-        && !layer.mute
-        && layer.blocks.iter().all(|block| block_number(block).is_some());
-    plain.then_some(layer)
+    chain.plain()
 }
 
 /// `chain` as a `fts:signal` block: what runs it whole.
@@ -121,7 +106,7 @@ pub fn of(chain: &Chain, owner: Owner) -> Vec<(Effect, Run<'_>)> {
             .blocks
             .iter()
             .filter(|block| !block.unloaded)
-            .filter_map(|block| Some((Effect::Block(block_number(block)?), block_run(owner, chain, layer, block))))
+            .filter_map(|block| Some((Effect::Block(block.slot_number()?), block_run(owner, chain, layer, block))))
             .collect(),
         None if chain.lanes.is_empty() => Vec::new(),
         None => vec![(Effect::Chain(owner), chain_run(owner, chain))],
@@ -136,7 +121,7 @@ pub fn places(chain: &Chain, owner: Owner) -> Vec<Option<Effect>> {
         Some(layer) => layer
             .blocks
             .iter()
-            .map(|block| block_number(block).filter(|_| !block.unloaded).map(Effect::Block))
+            .map(|block| block.slot_number().filter(|_| !block.unloaded).map(Effect::Block))
             .collect(),
         None if chain.lanes.is_empty() => Vec::new(),
         None => vec![Some(Effect::Chain(owner))],

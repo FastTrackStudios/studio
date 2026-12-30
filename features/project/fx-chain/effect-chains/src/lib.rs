@@ -362,17 +362,7 @@ fn is_number(id: &str) -> bool {
 /// chain is run as one, and no parameter in it plays an envelope.
 #[must_use]
 pub fn plain(chain: &Chain) -> Option<&Layer> {
-    let [layer] = chain.lanes.as_slice() else { return None };
-    let plain = chain.macros_are_in_the_values()
-        && layer.to.is_none()
-        && layer.sends.is_empty()
-        && layer.trigger.is_none()
-        && layer.midi_hits.is_empty()
-        && layer.notes.is_all()
-        && layer.gain_db == 0.0
-        && !layer.mute
-        && layer.blocks.iter().all(|block| is_number(&block.id));
-    plain.then_some(layer)
+    chain.plain()
 }
 
 /// `chain` without the macro targets that move a block it doesn't have (one
