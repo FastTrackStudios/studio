@@ -404,6 +404,14 @@ pub struct EffectSlot {
     levels: Arc<Levels>,
 }
 
+/// Test a vector at a time through long stretches of silence. Keep the
+/// same floating-point comparisons for signed zero, subnormals and NaNs.
+#[inline]
+fn all_samples(samples: &[f32], test: impl Fn(f32) -> bool) -> bool {
+    let (chunks, tail) = samples.as_chunks::<16>();
+    chunks.iter().all(|chunk| chunk.iter().fold(true, |ok, &x| ok & test(x))) && tail.iter().all(|&x| test(x))
+}
+
 /// Whether effects may sleep in this process (`FTS_PLUGIN_SLEEP=0`: no):
 /// read where a slot is made, on the control side.
 fn sleep_allowed() -> bool {
@@ -963,10 +971,16 @@ impl EffectSlot {
         let (mut input_silent, mut events) = (true, false);
         let ins = self.ports.iter().filter(|port| port.direction == Direction::Input).count();
         for n in 0..ins {
+            if !input_silent || events {
+                break;
+            }
             if let Some(sound) = inputs.get::<Audio>(n) {
                 for channel in 0..sound.channels() {
                     let samples = sound.channel(channel);
-                    input_silent &= samples[..frames.min(samples.len())].iter().all(|sample| *sample == 0.0);
+                    if !all_samples(&samples[..frames.min(samples.len())], |x| x == 0.) {
+                        input_silent = false;
+                        break;
+                    }
                 }
             } else if let Some(midi) = inputs.get::<Midi>(n) {
                 events |= !midi.is_empty();
@@ -988,13 +1002,21 @@ impl EffectSlot {
         }
         self.automate(block, inputs);
         self.effect.process(block, inputs, outputs);
-        let mut output_quiet = !automated;
+        // SleepState clears both counters on any event or non-silent
+        // input. In those blocks it never needs to read the output.
+        let mut output_quiet = !automated && input_silent && !events;
         for (n, port) in self.ports.iter().filter(|port| port.direction == Direction::Output).enumerate() {
+            if !output_quiet {
+                break;
+            }
             if port.kind.is::<Audio>() {
                 if let Some(sound) = outputs.get_mut::<Audio>(n) {
                     for channel in 0..sound.channels() {
                         let samples = sound.channel(channel);
-                        output_quiet &= samples[..frames.min(samples.len())].iter().all(|sample| sample.abs() <= SILENCE);
+                        if !all_samples(&samples[..frames.min(samples.len())], |x| x.abs() <= SILENCE) {
+                            output_quiet = false;
+                            break;
+                        }
                     }
                 }
             } else if port.kind.is::<Midi>()
