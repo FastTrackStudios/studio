@@ -235,6 +235,8 @@ pub enum Held {
 pub struct Hold {
     pub volume: Held,
     pub pan: Held,
+    pub width: Held,
+    pub mute: Held,
     /// Frames a release glides over, from the held value back to the envelope.
     pub return_frames: u32,
 }
@@ -292,13 +294,13 @@ impl Lanes {
     /// [`gains`](Self::gains) through `cursors`, and whether a mute
     /// envelope mutes there. No search per frame; no allocation.
     pub fn gains_at(&self, settings: &Settings, seconds: f64, block: f64, cursors: &mut Cursors) -> (Gains, bool) {
-        let values = self.values_at(seconds, block, cursors);
+        let values = self.values_at(seconds, block, cursors, Held::Free);
         self.mixed(settings, values)
     }
 
     /// Each envelope's value at `seconds` through `cursors` (volume,
     /// trim, pan, pre-FX pan, mute, width; `None` with no envelope).
-    fn values_at(&self, seconds: f64, block: f64, cursors: &mut Cursors) -> [Option<f64>; 6] {
+    fn values_at(&self, seconds: f64, block: f64, cursors: &mut Cursors, mute: Held) -> [Option<f64>; 6] {
         let at = |lane: &Option<Lane>, cursor: &mut curve::Cursor| {
             lane.as_ref().and_then(|lane| {
                 cursor
@@ -312,7 +314,10 @@ impl Lanes {
             let _ = cursor.value(&lane.points, seconds);
             mute_level(lane, cursor.segment(), seconds)
         };
-        let own_mute = self.mute.as_ref().map(|lane| level(lane, &mut cursors.mute));
+        let own_mute = match mute {
+            Held::Value(value) => Some(value),
+            _ => self.mute.as_ref().map(|lane| level(lane, &mut cursors.mute)),
+        };
         let vca_mute = self.vca_mute().map(|lane| level(lane, &mut cursors.vca_mute));
         [
             at(&self.volume, &mut cursors.volume),
@@ -498,8 +503,8 @@ pub struct StripFader {
     crossfade: u32,
     /// What was held last block (volume, pan), and the glides back under way:
     /// (from, frames left).
-    held: [Held; 2],
-    gliding: [Option<(f64, u32)>; 2],
+    held: [Held; 3],
+    gliding: [Option<(f64, u32)>; 3],
     /// Whether the last block played envelopes along a timeline: only then
     /// has what's replaced been heard, and a change needs a crossfade.
     heard: bool,
@@ -550,8 +555,8 @@ impl StripFader {
             Cursors::default(),
             None,
             ((f64::from(rate.hz()) * CROSSFADE_SECONDS).round() as u32).max(1),
-            [Held::Free; 2],
-            [None; 2],
+            [Held::Free; 3],
+            [None; 3],
             false,
             ManualMute {
                 at: 0,
@@ -665,7 +670,7 @@ impl StripFaderProcessor {
         let mut settings = *self.settings.read();
         let hold = *self.hold.read();
         // A release starts a glide back from what was held.
-        for (n, now) in [hold.volume, hold.pan].into_iter().enumerate() {
+        for (n, now) in [hold.volume, hold.pan, hold.width].into_iter().enumerate() {
             if let (Held::Value(from), Held::Free) = (self.held[n], now) {
                 self.gliding[n] = Some((from, hold.return_frames.max(1)));
             }
@@ -674,7 +679,11 @@ impl StripFaderProcessor {
             }
             self.held[n] = now;
         }
-        let touched = hold.volume != Held::Free || hold.pan != Held::Free || self.gliding.iter().any(Option::is_some);
+        let touched = hold.volume != Held::Free
+            || hold.pan != Held::Free
+            || hold.width != Held::Free
+            || hold.mute != Held::Free
+            || self.gliding.iter().any(Option::is_some);
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };
@@ -733,21 +742,28 @@ impl StripFaderProcessor {
             let position = if at.playing { at.position.0 + into } else { at.position.0 };
             let seconds = position as f64 / self.rate;
             let block_seconds = f64::from(BLOCK_FRAMES) / self.rate;
-            let mut values = self.playing.values_at(seconds, block_seconds, &mut self.cursors);
+            let mut values = self.playing.values_at(seconds, block_seconds, &mut self.cursors, hold.mute);
             let mut lanes_settings = settings;
             // A hand's value instead of the envelope (or the setting), a trim
             // on it, or a glide back to it.
-            for (n, (slot, neutral)) in [(0_usize, 1.0), (2, 0.0)].into_iter().enumerate() {
+            for (n, (slot, neutral)) in [(0_usize, 1.0), (2, 0.0), (5, 1.0)].into_iter().enumerate() {
                 // What's heard with no hand on it: the envelope through the
                 // strip's own setting, as `mixed` plays them.
-                let under = if n == 0 {
+                let under = if n == 2 {
+                    let knob = if self.playing.width_replaces && self.playing.width.is_some() {
+                        1.
+                    } else {
+                        settings.width
+                    };
+                    knob * values[slot].unwrap_or(1.)
+                } else if n == 0 {
                     self.playing.fader(&settings) * values[slot].unwrap_or(1.0)
                 } else {
                     (self.playing.knob(&settings) + values[slot].unwrap_or(0.0)).clamp(-1.0, 1.0)
                 };
                 let played = match self.held[n] {
                     Held::Value(value) => Some(value),
-                    Held::Trim(by) => Some(if n == 0 { under * by } else { (under + by).clamp(-1.0, 1.0) }),
+                    Held::Trim(by) => Some(if n != 1 { under * by } else { (under + by).clamp(-1.0, 1.0) }),
                     Held::Free => match self.gliding[n].as_mut() {
                         Some((from, left)) => {
                             // Never longer than it's to take now: a song left
@@ -767,7 +783,9 @@ impl StripFaderProcessor {
                 if let Some(value) = played {
                     values[slot] = Some(value);
                     // What's held is the whole value: the setting under it goes.
-                    if n == 0 {
+                    if n == 2 {
+                        lanes_settings.width = neutral;
+                    } else if n == 0 {
                         lanes_settings.gain = 1.0;
                     } else {
                         lanes_settings.pan = neutral;

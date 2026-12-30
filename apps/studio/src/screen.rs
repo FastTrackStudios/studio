@@ -3438,7 +3438,7 @@ impl Screen {
     /// A panel's edit, as the named action it is.
     pub fn run(&self, edit: Edit) {
         let action = match edit {
-            Edit::Project(action) if self.rides_a_send(&action) => return,
+            Edit::Project(action) if self.rides_strip_control(&action) || self.rides_a_send(&action) => return,
             Edit::Project(action) => match named(action) {
                 Some(action) => action,
                 None => {
@@ -4962,6 +4962,32 @@ impl Screen {
         }
         let mut beat = self.live_beat;
         beat += 1;
+    }
+
+    /// A button press or a width entered as one value has no drag to release.
+    fn rides_strip_control(&self, action: &project::ProjectAction) -> bool {
+        if !self.transport.peek().playing {
+            return false;
+        }
+        let (id, name, value) = match action {
+            project::ProjectAction::Mixer(mixer::MixerAction::SetMute { id, muted }) => (*id, parameters::strip::MUTE, f64::from(*muted)),
+            project::ProjectAction::Mixer(mixer::MixerAction::SetWidth { id, width }) => (*id, parameters::strip::WIDTH, *width),
+            _ => return false,
+        };
+        let holder = match id {
+            mixer::StripId::Track(track) => parameters::Holder::Track(track.0),
+            mixer::StripId::Master(_) => parameters::Holder::Master,
+        };
+        let address = parameters::Address::new(holder, name);
+        if !mixer_view_model::modes::is_written(&self.project.peek(), &address) {
+            return false;
+        }
+        self.run_on_engine(Action::AutomationWriting(WritingAction::UntouchedValue {
+            address,
+            value,
+            at: None,
+        }))
+        .is_ok()
     }
 
     /// A send's level or pan picked or typed while the song plays: on its
@@ -9338,12 +9364,39 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     // selected tracks and shut folders (an edit cursor moved neither).
     let (project_now, timeline_now) = (screen.project, screen.timeline);
     let views = screen.item_views.clone();
+    // A second press toggles the mute now held by the writer. Keep this
+    // out of the document until the pass ends.
+    let riding = screen.riding;
+    let held_mutes = use_memo(move || {
+        riding
+            .read()
+            .under_way
+            .iter()
+            .filter_map(|ride| {
+                if ride.address.parameter != parameters::ParameterId::from(parameters::strip::MUTE) {
+                    return None;
+                }
+                let id = match ride.address.holder {
+                    parameters::Holder::Track(track) => mixer::StripId::Track(track::TrackId(track)),
+                    parameters::Holder::Master => mixer::StripId::MASTER,
+                    _ => return None,
+                };
+                Some((id, ride.held? >= 0.5))
+            })
+            .collect::<Vec<_>>()
+    });
     let project = use_memo(move || {
         let project = project_now.read();
+        let mut mixer = project.mixer.clone();
+        for &(id, muted) in held_mutes.read().iter() {
+            if let Ok(next) = mixer.apply(&project.tracks, &mixer::MixerAction::SetMute { id, muted }) {
+                mixer = next;
+            }
+        }
         project::ProjectState {
             tracks: project.tracks.clone(),
             items: views.of(&project.items).mixer(),
-            mixer: project.mixer.clone(),
+            mixer,
             routing: project.routing.clone(),
             effects: project.effects.clone(),
             groups: project.groups.clone(),

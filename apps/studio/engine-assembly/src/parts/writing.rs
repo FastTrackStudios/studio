@@ -568,7 +568,14 @@ impl Writing {
                 FaderOf::Master => mixer::StripId::MASTER,
                 FaderOf::Send(_) => return Ok(()),
             };
-            let action = if which == 0 {
+            let action = if which == 2 {
+                mixer::MixerAction::SetWidth { id: strip, width: value }
+            } else if which == 3 {
+                mixer::MixerAction::SetMute {
+                    id: strip,
+                    muted: value >= 0.5,
+                }
+            } else if which == 0 {
                 mixer::MixerAction::SetVolume { id: strip, gain: value }
             } else {
                 mixer::MixerAction::SetPan { id: strip, pan: value }
@@ -628,7 +635,12 @@ impl Writing {
         let mut holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
         let hold = holds.entry(fader).or_default();
         hold.return_frames = (self.settings.return_seconds * f64::from(mix.rate.hz())).round() as u32;
-        let slot = if which == 0 { &mut hold.volume } else { &mut hold.pan };
+        let slot = match which {
+            0 => &mut hold.volume,
+            1 => &mut hold.pan,
+            2 => &mut hold.width,
+            _ => &mut hold.mute,
+        };
         *slot = held;
         let hold = *hold;
         let controller = match fader {
@@ -1152,12 +1164,14 @@ fn hosted_value(mix: &Mutex<Mix>, address: &Address, shown: Option<&std::collect
     Some(host.value(instance, address.parameter.clone()).ok()?.get())
 }
 
-/// The fader and which of its two holds (volume 0, pan 1) `address` is.
+/// The fader and which hold (volume 0, pan 1, width 2, mute 3) `address` is.
 fn fader_of(address: &Address) -> Option<(FaderOf, usize)> {
     let ParameterId::Name(name) = &address.parameter else { return None };
     let which = match name.as_str() {
         strip::VOLUME => 0,
         strip::PAN => 1,
+        strip::WIDTH if !matches!(address.holder, Holder::Send(_)) => 2,
+        strip::MUTE if !matches!(address.holder, Holder::Send(_)) => 3,
         _ => return None,
     };
     let fader = match address.holder {
@@ -1175,10 +1189,22 @@ fn own_value(state: &project::ProjectState, address: &Address) -> Option<f64> {
     let (gain, pan) = match fader {
         FaderOf::Track(track) => {
             let strip = state.mixer.strip(track);
+            if which == 2 {
+                return Some(strip.width);
+            }
+            if which == 3 {
+                return Some(f64::from(strip.muted));
+            }
             (strip.gain, strip.pan)
         }
         FaderOf::Master => {
             let master = &state.mixer.master;
+            if which == 2 {
+                return Some(master.width);
+            }
+            if which == 3 {
+                return Some(f64::from(master.muted));
+            }
             (master.gain, master.pan)
         }
         FaderOf::Send(send) => {
@@ -1199,7 +1225,11 @@ fn neutral(address: &Address) -> Option<project::ProjectAction> {
         FaderOf::Send(id) => return Some(routing::RoutingAction::SetSendPan { id, pan: 0.0 }.into()),
     };
     Some(
-        if which == 0 {
+        if which == 2 {
+            mixer::MixerAction::SetWidth { id: strip, width: 1.0 }
+        } else if which == 3 {
+            mixer::MixerAction::SetMute { id: strip, muted: false }
+        } else if which == 0 {
             mixer::MixerAction::SetVolume { id: strip, gain: 1.0 }
         } else {
             mixer::MixerAction::SetPan { id: strip, pan: 0.0 }

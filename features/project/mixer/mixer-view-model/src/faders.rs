@@ -160,6 +160,7 @@ pub fn address(project: &ProjectState, to: Option<TrackId>, id: StripId, drag: D
         Drag::Send(send) => return Some(Address::new(Holder::Send(send.0), ParameterId::from(named::VOLUME))),
         Drag::Volume => named::VOLUME,
         Drag::Pan => named::PAN,
+        Drag::Width if to.is_none() => named::WIDTH,
         Drag::Width | Drag::Trim => return None,
     };
     let holder = match (to.and_then(|to| Some((to, sending(to, id)?))), id) {
