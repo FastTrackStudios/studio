@@ -133,6 +133,55 @@ fn align_recovers_the_sample_and_polarity_and_the_copy_nulls() {
         })
         .unwrap();
     assert_eq!(engine.project.state().effects, song.effects);
+    let apply_items = serde_json::json!({"tracks":[1,2,3,4,5],"reference":1,"item_offsets":true,"preview_anchors":true,"apply":true});
+    let (preview, actions) = requested(&engine, &song, &apply_items).unwrap();
+    assert!(!actions.is_empty());
+    assert!(preview["mics"][1]["anchors"].as_array().is_some_and(|rows| !rows.is_empty()));
+    engine
+        .run_batch(actions::Batch {
+            by: session::Author::LOCAL,
+            actions,
+            label: None,
+            if_revision: None,
+        })
+        .unwrap();
+    let slipped = engine.project.state();
+    assert_eq!(slipped.effects, song.effects);
+    let shifted = measure(&engine, &slipped, &[1, 2, 3, 5].map(TrackId), Some(TrackId(1)), 0.).unwrap();
+    for mic in &shifted.mics[1..] {
+        assert!(mic.audio.as_slice() == shifted.mics[0].audio.as_slice(), "the corrected copy nulls");
+    }
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: project::HistoryAction::Undo.into(),
+        })
+        .unwrap();
+    assert_eq!(engine.project.state().items, song.items);
+    let mut check = kit.clone();
+    check.mics = vec![tone.clone(), tone];
+    check.mics[1].apply = true;
+    check.mics[1].proposed.samples = 96;
+    assert!(check.item_edits(&song, 0.).unwrap_err().contains("unique"));
+    let mut pair = kit.clone();
+    pair.mics.truncate(2);
+    let overlap = audio_item::AudioItem::new("other.wav").item(item::ItemId(20), TrackId(2), 0., 1.);
+    let both = song.apply_all(&[item::ItemAction::AddItem { item: overlap }.into()]).unwrap();
+    assert!(pair.item_edits(&both, 0.).unwrap_err().contains("one unlocked"));
+    if let Some(folder) = std::env::var_os("STUDIO_SHOTS") {
+        let dom = VirtualDom::new(page).with_root_context(kit);
+        let mut window = headless_window::Headless::new(dom, (1100, 650), 0.);
+        window.settle(10.);
+        let at = window.middle("[data-anchors=toggle]").unwrap();
+        window.down(at, 11.);
+        window.up(at, 12.);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while window.find("[data-anchor=onset]").is_none() {
+            assert!(std::time::Instant::now() < until, "the phrase is shown");
+            window.settle(20.);
+        }
+        headless_window::write_png(&std::path::PathBuf::from(folder).join("880.png"), &window.pixels()).unwrap();
+    }
 }
 
 fn page() -> Element {

@@ -41,13 +41,17 @@ fn Load() -> Element {
         stop.audition.stop();
     });
     let song = use_hook(|| screen.project.peek().clone());
+    let from = use_hook(|| {
+        let timeline = screen.timeline.peek();
+        timeline.presence.time_selection.map_or(timeline.presence.edit_cursor, |r| r.start)
+    });
     let mut ready = use_signal(|| None::<Result<Kit, String>>);
     use_hook(|| {
         let engine = engine.clone();
         let song = song.clone();
         let timeline = screen.timeline.peek();
         let tracks = timeline.presence.tracks.clone();
-        let from = timeline.presence.time_selection.map_or(timeline.presence.edit_cursor, |r| r.start);
+
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || drop(tx.send(measure(&engine, &song, &tracks, None, from))));
         spawn(async move {
@@ -70,9 +74,14 @@ fn Load() -> Element {
     match ready() {
         Some(Ok(data)) => rsx! {Page{data,
             close:move |_|open.set(false),
-            apply:move |kit:Kit|{
+            apply:move |(kit,items):(Kit,bool)|{
                 if *screen.project.peek()!=song{refused.set(Some("Song changed. Measure again.".into()));open.set(false);return}
-                let edits=kit.edits(&song);
+                let edits=if items {
+                    match kit.item_edits(&song,from) {
+                        Ok(edits) => edits,
+                        Err(why) => { refused.set(Some(why)); return }
+                    }
+                } else { kit.edits(&song) };
                 if !edits.is_empty(){screen.run_actions(edits)}
                 open.set(false);
             },
@@ -115,7 +124,7 @@ fn delay(f: Fix) -> String {
 }
 
 #[component]
-pub(super) fn Page(data: Kit, close: EventHandler<()>, apply: EventHandler<Kit>, listen: EventHandler<Vec<f32>>) -> Element {
+pub(super) fn Page(data: Kit, close: EventHandler<()>, apply: EventHandler<(Kit, bool)>, listen: EventHandler<Vec<f32>>) -> Element {
     let mut kit = use_signal(|| data);
     let mut first = use_signal(|| true);
     let mut focus = use_signal(|| {
@@ -126,6 +135,7 @@ pub(super) fn Page(data: Kit, close: EventHandler<()>, apply: EventHandler<Kit>,
             .unwrap_or(0)
     });
     let mut after = use_signal(|| true);
+    let mut phrase = use_signal(|| false);
     let k = kit.read();
     let selected = focus();
     let a = &k.mics[k.reference];
@@ -180,6 +190,12 @@ pub(super) fn Page(data: Kit, close: EventHandler<()>, apply: EventHandler<Kit>,
             div{style:"display:flex;gap:10px;color:#9caebe;",
                 span{style:"color:#75b8ff;","{a.name}"} span{style:"color:#ffb865;","Microphone"}
                 span{if after(){"After"}else{"Before"}}
+                button{style:button, "data-anchors":"toggle",disabled:selected==k.reference,onclick: move |_| phrase.toggle(),
+                    if phrase() {"Hide phrase anchors"} else {"Preview phrase anchors"}
+                }
+            }
+            if phrase() && selected!=k.reference {
+                Phrase { key:"{k.reference}-{selected}", reference:a.clone(),target:b.clone() }
             }
             div{style:"display:flex;gap:10px;",
                 for (n,(title,mic)) in [("Kick",kick),("Snare",b)].into_iter().enumerate(){
@@ -226,8 +242,45 @@ pub(super) fn Page(data: Kit, close: EventHandler<()>, apply: EventHandler<Kit>,
                 }
                 button{style:button,onclick:move |_|listen.call(Vec::new()),"Stop"}
                 span{style:"color:#9fafc0;","Level matched · 48 kHz"}
-                button{style:"{button}margin-left:auto;background:#196bc1;",onclick:move |_|apply.call(kit()),"Apply selected"}
+                button{style:"{button}margin-left:auto;",onclick:move |_| apply.call((kit(),true)),"Apply to items"}
+                button{style:"{button}background:#196bc1;",onclick:move |_|apply.call((kit(),false)),"Apply to tracks"}
             }
+        }
+    }
+}
+
+/// Matching a phrase can take longer than a frame. Changing either mic
+/// drops the old receiver, so the preview can never show another pair.
+#[component]
+fn Phrase(reference: Mic, target: Mic) -> Element {
+    let name = target.name.clone();
+    let rows = use_resource(move || {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (a, b) = (reference.clone(), target.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(items::anchors(&a, &b));
+        });
+        async move {
+            loop {
+                match rx.try_recv() {
+                    Ok(anchors) => return anchors,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => futures_timer::Delay::new(std::time::Duration::from_millis(20)).await,
+                    Err(_) => return Vec::new(),
+                }
+            }
+        }
+    });
+    rsx! {
+        div { style:"display:flex;flex-wrap:wrap;gap:10px;max-height:90px;overflow:auto;padding:8px;background:#10151b;",
+            strong {"{name} · phrase preview only"}
+            if let Some(points) = rows.read().as_ref() {
+                if points.is_empty() { span { "No shared onsets" } }
+                for point in points {
+                    span { "data-anchor":"onset", style:"color:#b5cbe0;",
+                        {format!("{:.3} → {:.3} s  ({:+.1} ms)",point.source,point.reference,(point.reference-point.source)*1000.)}
+                    }
+                }
+            } else { span {"Matching onsets…"} }
         }
     }
 }

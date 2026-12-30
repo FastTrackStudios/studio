@@ -1,5 +1,5 @@
-//! Measure the current comp before inserts. Delay and polarity belong to
-//! the track, so a take change never strands a correction on an old item.
+//! Measure the current comp before inserts. Track delay is the default.
+//! A single unambiguous source can instead be corrected under its cut.
 use crate::screen::Screen;
 use dioxus::prelude::*;
 use effect_chains::{EffectsAction, Owner};
@@ -7,6 +7,7 @@ use project::ProjectState;
 use std::sync::Arc;
 use studio_engine::Engine;
 use track::TrackId;
+mod items;
 mod pairs;
 mod samples;
 mod view;
@@ -381,9 +382,16 @@ pub(crate) fn requested(
         #[serde(default)]
         apply: bool,
         #[serde(default)]
+        item_offsets: bool,
+        #[serde(default)]
+        preview_anchors: bool,
+        #[serde(default)]
         fixes: std::collections::BTreeMap<u64, Option<Fix>>,
     }
     let ask: Ask = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+    if ask.samples && (ask.item_offsets || ask.preview_anchors) {
+        return Err("Choose microphone alignment for item offsets and phrase anchors".into());
+    }
     if ask.samples {
         let rows = samples::measure(song, &ask.tracks, &engine.session_folder().unwrap_or_default())?;
         let edits = if ask.apply {
@@ -411,9 +419,16 @@ pub(crate) fn requested(
     let a = &kit.mics[kit.reference];
     let rows=kit.mics.iter().enumerate().map(|(i,m)|{
         let at=kit.at(i);
-        serde_json::json!({"track":m.id,"name":m.name,"before":m.old,"proposed":m.proposed,"use":m.apply,"reason":m.reason,"r_before":correlation(a,m,m.old,at),"r_after":correlation(a,m,m.value(true),at)})
+        let anchors = if i != kit.reference && ask.preview_anchors { items::anchors(a,m) } else { Vec::new() };
+        serde_json::json!({"anchors":anchors,"track":m.id,"name":m.name,"before":m.old,"proposed":m.proposed,"use":m.apply,"reason":m.reason,"r_before":correlation(a,m,m.old,at),"r_after":correlation(a,m,m.value(true),at)})
     }).collect::<Vec<_>>();
-    let actions = if ask.apply { kit.edits(song) } else { Vec::new() };
+    let actions = if !ask.apply {
+        Vec::new()
+    } else if ask.item_offsets {
+        kit.item_edits(song, ask.from)?
+    } else {
+        kit.edits(song)
+    };
     Ok((
         serde_json::json!({"rate":RATE,"reference":a.id,"mics":rows,"pairs":kit.readings(),"edits":actions.len()}),
         actions,
