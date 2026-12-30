@@ -84,6 +84,7 @@ pub(crate) struct Laid<'a> {
 /// An envelope lane as laid out: its envelope and name, its track, its top
 /// and height, and its points (seconds, value 0 to 1).
 pub(crate) struct EnvelopeLane {
+    pub over_media: bool,
     pub id: automation::EnvelopeId,
     pub name: String,
     pub track: mixer::StripId,
@@ -265,6 +266,7 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         for envelope in laid.envelopes {
             key = key
                 .add(envelope.id.0)
+                .add(envelope.over_media)
                 .add(&envelope.name)
                 .add(envelope.track)
                 .add(envelope.top.to_bits())
@@ -749,49 +751,59 @@ fn envelopes(look: &Look, laid: &Laid<'_>, pps: f64, name_of: &dyn Fn(TrackId) -
     for envelope in laid.envelopes {
         let lane = Name::from(format!("envelope:{}", envelope.id.0));
         let (top, height) = (f64::from(envelope.top), f64::from(envelope.height));
-        let anchor = Anchor::new(&lane, "envelope-lane", rect(0.0, top, f64::from(laid.size.0), height))
-            .with("envelope", Value::Num(envelope.id.0 as f64))
-            .with("name", Value::Text((&envelope.name).into()));
-        anchors.push(match envelope.track {
-            mixer::StripId::Track(id) => anchor
-                .with("track", Value::Num(id.0 as f64))
-                .with("track_name", Value::Text(name_of(id))),
-            mixer::StripId::Master(_) => anchor.with("track_name", Value::Text("MASTER".into())),
-        });
-        let values = ::theme::pages::Values::new().text("lane.name", &envelope.name);
-        let width = f64::from(laid.panel.0);
-        let head = Name::from(format!("{lane}:head"));
-        anchors
-            .push(Anchor::new(&head, "envelope-head", rect(-width, top, width, height)).with("envelope", Value::Num(envelope.id.0 as f64)));
-        for (area, at) in look.pages.places("tcp.envelope", (width, height + 1.), &values).targets {
+        let point_kind = if envelope.over_media {
             anchors.push(
-                Anchor::new(
-                    format!("{head}@{area}"),
-                    format!("envelope-head@{area}"),
-                    rect(-width + at.x0, top + at.y0, at.width(), at.height()),
-                )
-                .inside(&head),
+                Anchor::new(&lane, "media-envelope", rect(0., top, f64::from(laid.size.0), height))
+                    .with("envelope", Value::Num(envelope.id.0 as f64)),
             );
-        }
-        for (area, at) in look
-            .pages
-            .places("lane.envelope", (f64::from(laid.size.0), height + 1.0), &values)
-            .targets
-        {
+            "media-envelope@point"
+        } else {
+            let anchor = Anchor::new(&lane, "envelope-lane", rect(0.0, top, f64::from(laid.size.0), height))
+                .with("envelope", Value::Num(envelope.id.0 as f64))
+                .with("name", Value::Text((&envelope.name).into()));
+            anchors.push(match envelope.track {
+                mixer::StripId::Track(id) => anchor
+                    .with("track", Value::Num(id.0 as f64))
+                    .with("track_name", Value::Text(name_of(id))),
+                mixer::StripId::Master(_) => anchor.with("track_name", Value::Text("MASTER".into())),
+            });
+            let values = ::theme::pages::Values::new().text("lane.name", &envelope.name);
+            let width = f64::from(laid.panel.0);
+            let head = Name::from(format!("{lane}:head"));
             anchors.push(
-                Anchor::new(
-                    format!("{lane}@{area}"),
-                    format!("envelope-lane@{area}"),
-                    // Keep the full scale clickable, including the zero line.
-                    if area == "foot" {
-                        rect(-width, top + height - at.height(), width, at.height())
-                    } else {
-                        rect(at.x0, top + at.y0, at.width(), at.height())
-                    },
-                )
-                .inside(&lane),
+                Anchor::new(&head, "envelope-head", rect(-width, top, width, height)).with("envelope", Value::Num(envelope.id.0 as f64)),
             );
-        }
+            for (area, at) in look.pages.places("tcp.envelope", (width, height + 1.), &values).targets {
+                anchors.push(
+                    Anchor::new(
+                        format!("{head}@{area}"),
+                        format!("envelope-head@{area}"),
+                        rect(-width + at.x0, top + at.y0, at.width(), at.height()),
+                    )
+                    .inside(&head),
+                );
+            }
+            for (area, at) in look
+                .pages
+                .places("lane.envelope", (f64::from(laid.size.0), height + 1.0), &values)
+                .targets
+            {
+                anchors.push(
+                    Anchor::new(
+                        format!("{lane}@{area}"),
+                        format!("envelope-lane@{area}"),
+                        // Keep the full scale clickable, including the zero line.
+                        if area == "foot" {
+                            rect(-width, top + height - at.height(), width, at.height())
+                        } else {
+                            rect(at.x0, top + at.y0, at.width(), at.height())
+                        },
+                    )
+                    .inside(&lane),
+                );
+            }
+            "envelope-lane@point"
+        };
         // Its points, 7 px boxes where they're drawn (the canvas's dots).
         for (n, (time, value)) in envelope.points.iter().enumerate() {
             let (x, y) = (
@@ -799,13 +811,9 @@ fn envelopes(look: &Look, laid: &Laid<'_>, pps: f64, name_of: &dyn Fn(TrackId) -
                 top + 2.0 + (1.0 - f64::from(value.clamp(0.0, 1.0))) * (height - 4.0),
             );
             anchors.push(
-                Anchor::new(
-                    format!("{lane}@point:{}", n + 1),
-                    "envelope-lane@point",
-                    rect(x - 3.5, y - 3.5, 7.0, 7.0),
-                )
-                .inside(&lane)
-                .with("index", Value::Num((n + 1) as f64)),
+                Anchor::new(format!("{lane}@point:{}", n + 1), point_kind, rect(x - 3.5, y - 3.5, 7.0, 7.0))
+                    .inside(&lane)
+                    .with("index", Value::Num((n + 1) as f64)),
             );
         }
     }

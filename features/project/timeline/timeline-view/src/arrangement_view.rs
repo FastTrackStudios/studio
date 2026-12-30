@@ -1976,24 +1976,30 @@ pub fn ArrangementView(
             *memo = now;
             rows
         };
-        let envelopes: Vec<crate::geometry::EnvelopeLane> = plan
-            .iter()
-            .filter_map(|(kind, top, height)| match kind {
-                ArrangeRowKind::EnvelopeLane { track, lane } => {
-                    let id = tracks[*track].id;
-                    let view = env_lanes_snapshot.get(&tracks[*track].guid)?.get(*lane)?;
-                    Some(crate::geometry::EnvelopeLane {
-                        id: view.id,
-                        name: view.envelope.name.clone(),
-                        track: id,
-                        top: *top,
-                        height: *height,
-                        points: view.envelope.points.clone(),
-                    })
+        let mut envelopes = Vec::new();
+        for (kind, top, height) in &plan {
+            let (track, own) = match *kind {
+                ArrangeRowKind::Track(track) => (track, None),
+                ArrangeRowKind::EnvelopeLane { track, lane } => (track, Some(lane)),
+            };
+            let Some(lanes) = env_lanes_snapshot.get(&tracks[track].guid) else {
+                continue;
+            };
+            for (index, view) in lanes.iter().enumerate() {
+                if !own.map_or(view.over_media, |lane| lane == index) {
+                    continue;
                 }
-                ArrangeRowKind::Track(_) => None,
-            })
-            .collect();
+                envelopes.push(crate::geometry::EnvelopeLane {
+                    id: view.id,
+                    name: view.envelope.name.clone(),
+                    track: tracks[track].id,
+                    top: *top,
+                    height: *height,
+                    points: view.envelope.points.clone(),
+                    over_media: view.over_media,
+                });
+            }
+        }
         // The bands under the ruler, and the tempo band's chips (each tempo
         // mark's tempo, its meter 30 px on), as the canvas draws them.
         let band_top = header.bands.0 - header_tall;

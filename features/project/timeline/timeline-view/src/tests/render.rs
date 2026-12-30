@@ -584,3 +584,60 @@ fn a_tempo_point_moves_and_offers_ramps_and_taps() {
     assert_eq!(view.project().tempo.points().len(), count - 1, "{remove:?} {:?}", view.applied());
     assert_eq!(view.project().tempo.points()[0].at, 8.0);
 }
+
+#[test]
+fn a_point_over_media_moves_only_with_shift() {
+    use view_test::{Modifiers, Mounted};
+    let mut fixture = view_fixtures::automation();
+    fixture.timeline.view.snap = false;
+    fixture.project.automation = fixture
+        .project
+        .automation
+        .apply(&automation::AutomationAction::SetEnvelopePlacement {
+            id: EnvelopeId(1),
+            placement: automation::Placement::OverMedia,
+        })
+        .unwrap();
+    let mut view = Mounted::sized(view_shell::View::Arrangement, fixture, (1080, 680));
+    let (x, y, w, h) = view.anchor("envelope:1@point:3").expect("point on media");
+    let p = (x + w / 2., y + h / 2.);
+    let before = view.project().items.clone();
+    view.hold(Modifiers::SHIFT).drag(p, (p.0, p.1 + 30.));
+    view.settle();
+    let song = view.project();
+    assert_eq!(song.items, before);
+    assert!(song.automation.get(EnvelopeId(1)).unwrap().points[2].value < 0.35);
+    if let Some(path) = std::env::var_os("OVERLAY_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+    let (x, y, w, h) = view.anchor("envelope:1@point:3").unwrap();
+    let p = (x + w / 2., y + h / 2.);
+    view.hold(Modifiers::empty()).drag(p, (p.0 + 90., p.1));
+    view.settle();
+    assert_ne!(view.project().items, before);
+}
+
+#[test]
+fn a_point_over_media_or_in_its_own_lane_uses_the_chosen_volume_scale() {
+    use view_test::{Modifiers, Mounted};
+    let mut view = Mounted::sized(view_shell::View::Arrangement, view_fixtures::automation(), (1080, 780));
+    let midpoint = |view: &Mounted| view.project().automation.get(EnvelopeId(1)).unwrap().value_at(2.5).unwrap();
+    let initial = midpoint(&view);
+    for expected in [curve::Scaling::Fader, curve::Scaling::Amplitude] {
+        if view.find("data-volume-scale", "1").is_none() {
+            let (x, y, w, h) = view.anchor("envelope:1:head").unwrap();
+            view.hold(Modifiers::empty()).click((x + w * 0.45, y + h * 0.5));
+            view.settle();
+        }
+        if let Some(path) = std::env::var_os("VOLUME_SCALE_PICTURE") {
+            let (width, height, rgba) = view.pixels();
+            headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+        }
+        let (x, y, w, h) = view.find("data-volume-scale", "1").expect("volume interpolation");
+        view.hold(Modifiers::empty()).click((x + w / 2., y + h / 2.));
+        view.settle();
+        assert_eq!(view.project().automation.get(EnvelopeId(1)).unwrap().scaling, expected);
+        assert_eq!(midpoint(&view) == initial, expected == curve::Scaling::Amplitude);
+    }
+}
