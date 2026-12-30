@@ -285,6 +285,8 @@ pub fn TouchSession(
     let kept = (frame.kept)();
     let on = frame.page();
     let transport = frame.has_transport(host);
+    let at = use_memo(move || frame.at(host) as f32);
+    let mut preview = frame.scrub;
     // Where the reference is heard, no fader or effect changes that.
     let compares = heard.filter(|_| by_reference && matches!(on, Page::Tracks | Page::Mix | Page::Fx));
     rsx! {
@@ -308,7 +310,22 @@ pub fn TouchSession(
             }
             if let Some(heard) = compares { div { class: "st-compare", heard::Switch { heard } } }
             div { class: "st-bars", class: if transport { "beside" },
-                if kept.progress { bars::Progress { width } }
+                if kept.progress {
+                    div { style: "grid-column:1 / 3; padding:4px 8px 0;",
+                        progress_view::ProgressBar {
+                            project: host.project,
+                            playhead: at,
+                            height: "44px",
+                            compact: true,
+                            expected_width: width - 16.,
+                            comments: on == Page::Review,
+                            disabled: (host.recording)(),
+                            on_seek: move |seconds| frame.seek(seconds),
+                            on_preview: move |seconds| preview.set(seconds),
+                            snap: move |fraction| bars::landing(&place.song.peek(), &host.project.peek().tempo, fraction),
+                        }
+                    }
+                }
                 if transport { bars::Transport {} }
                 bars::Foot {}
             }

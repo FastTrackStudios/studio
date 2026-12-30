@@ -2,27 +2,17 @@
 //! for, the position and the line; under it the song's sections, the
 //! transport and the pages.
 
-use std::rc::Rc;
-
 use dioxus::prelude::*;
-use progress_view_model::{Song, seek_to_fraction, short};
+use progress_view_model::{Song, seek_to_fraction};
 use tempo_map::{BarPosition, TempoMap};
 use time::Seconds;
 
 use crate::far::Far;
 use crate::frame::{Frame, Kept, Mode, Page, Slots};
 use crate::icon::{I, Icon};
-use crate::mix::{Goes, goes, leaves};
 use crate::sheet::{Showing, Under};
 use crate::{Touch, heard, play};
 
-/// The page's own margin beside the song's sections, px each side.
-const MARGIN: f64 = 16.0;
-/// Between two sections, px.
-const GAP: f64 = 3.0;
-/// A letter of a section's name, px, and what's free between two names.
-const LETTER: f64 = 6.4;
-const APART: f64 = 4.0;
 /// How often a moving position is said, a second.
 const SAID: f64 = 20.0;
 
@@ -189,16 +179,6 @@ fn Sign() -> Element {
     }
 }
 
-/// A finger along the song: where it came down, and from where it moves.
-#[derive(Clone, Copy, PartialEq)]
-struct Drag {
-    pointer: i32,
-    x: f64,
-    /// Along the bar, px.
-    from: f64,
-    moving: bool,
-}
-
 /// Where the song was sent, until the playhead is there: one on another
 /// computer goes on from where it was until that has heard of it.
 #[derive(Clone, Copy, PartialEq)]
@@ -242,148 +222,6 @@ pub(crate) fn use_seek(mut scrub: Signal<Option<f64>>) -> Callback<f64> {
             until: (touch.now_ms)() + STANDS_MS,
         }));
     })
-}
-
-/// The song's sections, each its name over a line that fills as it plays: a
-/// press goes to a section, a finger along it to a bar.
-#[component]
-pub(crate) fn Progress(width: f64) -> Element {
-    let touch = use_context::<Touch>();
-    let frame = use_context::<Frame>();
-    let place = use_context::<play::Place>();
-    let mut scrub = frame.scrub;
-    let mut drag = use_signal(|| None::<Drag>);
-    // As wide as it's drawn, once touched: a phone on its side leaves less
-    // of the window than `width`, and says so late.
-    let mut bar = use_signal(|| None::<Rc<MountedData>>);
-    let mut measured = use_signal(|| (0.0, 0.0));
-    let room = use_memo(use_reactive!(|width| match measured() {
-        (of, room) if of == width => room,
-        _ => (width - 2.0 * MARGIN).max(1.0),
-    }));
-    let measure = move || {
-        spawn(async move {
-            let Some(bar) = bar.peek().clone() else { return };
-            if let Ok(at) = bar.get_client_rect().await
-                && at.size.width > 1.0
-                && *measured.peek() != (width, at.size.width)
-            {
-                measured.set((width, at.size.width));
-            }
-        });
-    };
-    let through =
-        use_memo(move || (progress_view_model::place(&place.song.read(), frame.at(touch)).through_song * 1000.0).round() / 1000.0);
-    // The first section not all played yet, and the one now.
-    let on = use_memo(move || {
-        let (song, at) = (place.song.read(), frame.at(touch));
-        let left = song.sections.iter().position(|section| section.end > at + play::ON_THE_LINE);
-        (left.unwrap_or(song.sections.len()), progress_view_model::current(&song, at))
-    });
-    let mut let_go = move |event: &PointerEvent, up: bool| {
-        // Another finger's: this one is still on it.
-        if drag.peek().is_none_or(|now| now.pointer != event.pointer_id()) {
-            return;
-        }
-        let Some(was) = drag.write().take() else { return };
-        let to = scrub.write().take();
-        if !up {
-            return;
-        }
-        if was.moving {
-            if let Some(seconds) = to {
-                frame.seek(seconds);
-            }
-            return;
-        }
-        let from = (was.from / *room.peek()).clamp(0.0, 1.0);
-        let song = place.song.peek();
-        // At the bar's very end is on its last section.
-        let pressed = seek_to_fraction(&song, from).map(|at| at.min(song.end - play::ON_THE_LINE));
-        let section = pressed.and_then(|at| progress_view_model::current(&song, at));
-        let start = section.map(|n| song.sections[n].start);
-        if let Some(seconds) = start.or_else(|| landing(&song, &touch.project.peek().tempo, from)) {
-            frame.seek(seconds);
-        }
-    };
-    let song = place.song.read();
-    let names = names(&song, room());
-    let last = song.sections.len().wrapping_sub(1);
-    rsx! {
-        div { class: "st-progress",
-            onpointermove: move |event| {
-                let Some(now) = *drag.peek() else { return };
-                if now.pointer != event.pointer_id() {
-                    return;
-                }
-                let by = event.client_coordinates().x - now.x;
-                if !now.moving && goes(by, 0.0) == Goes::Nowhere {
-                    return;
-                }
-                if !now.moving {
-                    drag.set(Some(Drag { moving: true, ..now }));
-                }
-                let to = landing(&place.song.peek(), &touch.project.peek().tempo, (now.from + by) / *room.peek());
-                if *scrub.peek() != to {
-                    scrub.set(to);
-                }
-            },
-            "data-pointer-capture": "",
-            onpointerdown: move |event: PointerEvent| {
-                if !*touch.recording.peek() && (drag.peek().is_none() || event.is_primary()) {
-                    scrub.set(None);
-                    measure();
-                    let from = event.element_coordinates().x - MARGIN;
-                    drag.set(Some(Drag { pointer: event.pointer_id(), x: event.client_coordinates().x, from, moving: false }));
-                }
-            },
-            onpointerup: move |event| let_go(&event, true),
-            onpointercancel: move |event| let_go(&event, false),
-            onpointerleave: move |event| if leaves(&event) { let_go(&event, false) },
-            div { class: "st-parts", onmounted: move |event| bar.set(Some(event.data())), "data-touch-progress": "{song.sections.len()}", "data-touch-through": "{through}", role: "slider", aria_label: "Through the song", aria_valuetext: "{place.now.read().name}",
-                if song.sections.is_empty() { i { class: "on", style: "left:0; width:100%", Played { through } } }
-                for (n, (section, name)) in song.sections.iter().zip(names).enumerate() {
-                    i { key: "{n}", class: if n < on().0 { "past" }, class: if on().1 == Some(n) { "on" }, class: if n == last { "end" }, "data-touch-progress-section": "{section.name}",
-                        style: "left:calc((100% + {GAP}px) * {section.from}); width:calc((100% + {GAP}px) * {section.width()} - {GAP}px)",
-                        span { "{name}" }
-                        if on().1 == Some(n) { Played { through: place.through } }
-                    }
-                }
-            }
-            // The finger may leave the bar and still move along the song.
-            if drag().is_some() { div { class: "st-over" } }
-        }
-    }
-}
-
-/// As much of a section's line as is played.
-#[component]
-fn Played(through: Memo<f64>) -> Element {
-    rsx! { u { "data-touch-played": "", style: "width:{through() * 100.0}%" } }
-}
-
-/// The sections' names on a bar `room` px wide, all of one kind: whole where
-/// every one fits, else each in its short form, or none where not even that
-/// fits. The last one ends with the bar, over the end of the one before.
-pub fn names(song: &Song, room: f64) -> Vec<String> {
-    let needs = |name: &str| name.chars().count() as f64 * LETTER + APART;
-    let sections = &song.sections;
-    if sections.iter().all(|section| needs(&section.name) <= section.width() * room) {
-        return sections.iter().map(|section| section.name.clone()).collect();
-    }
-    let brief: Vec<String> = sections.iter().map(|section| short(&section.name)).collect();
-    let ends = sections.len().saturating_sub(1);
-    let fits = |n: usize| {
-        let own = sections[n].width() * room;
-        let free = if n == ends && n > 0 {
-            sections[n - 1].width() * room - needs(&brief[n - 1])
-        } else {
-            0.0
-        };
-        needs(&brief[n]) <= own + free.max(0.0)
-    };
-    let shown = |n: usize| if fits(n) { brief[n].clone() } else { String::new() };
-    (0..sections.len()).map(shown).collect()
 }
 
 #[component]

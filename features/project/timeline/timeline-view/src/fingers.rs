@@ -651,7 +651,7 @@ impl Panel {
 
 /// Stop at the main controls, with a further pull revealing the whole panel.
 fn panel_stop(width: f32, room: f32) -> f32 {
-    let open = (room * 0.8).clamp(320., 343.).min(room);
+    let open = 180_f32.min(room);
     if width < open * 0.5 {
         0.
     } else if width > (open + room) * 0.5 {
@@ -663,8 +663,8 @@ fn panel_stop(width: f32, room: f32) -> f32 {
 
 #[test]
 fn finger_panel_stops_at_the_controls_or_either_edge() {
-    assert_eq!(panel_stop(120., 402.), 0.);
-    assert_eq!(panel_stop(290., 402.), 402. * 0.8);
+    assert_eq!(panel_stop(80., 402.), 0.);
+    assert_eq!(panel_stop(210., 402.), 180.);
     assert_eq!(panel_stop(390., 402.), 402.);
     assert_eq!(panel_stop(280., 280.), 280.);
 }

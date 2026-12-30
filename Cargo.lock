@@ -21959,6 +21959,7 @@ dependencies = [
  "mixer-view",
  "mixer-view-model",
  "parameters",
+ "progress-view",
  "progress-view-model",
  "project",
  "reverb",

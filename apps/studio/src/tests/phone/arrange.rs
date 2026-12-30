@@ -93,11 +93,11 @@ fn slide_panel(run: &mut Run) {
     }
     run.harness.people[0].window.finger_up(1, 240.);
     run.until("panel beside the lanes", Duration::from_secs(3), |run| {
-        (60.0..90.0).contains(&drawn_across(run))
+        (221.0..223.0).contains(&drawn_across(run))
     });
     aligned(run);
     assert_eq!(view(run).scroll, before);
-    run.harness.swipe("Phone", (314., 400.), (-275., 0.), 12).expect("close the panel");
+    run.harness.swipe("Phone", (172., 400.), (-150., 0.), 12).expect("close the panel");
     run.until("closed panel", Duration::from_secs(3), |run| drawn_across(run) > 401.);
     assert_eq!(view(run).scroll, before);
 }
@@ -189,7 +189,7 @@ pub(super) fn tracks_back_from_fx(run: &mut Run) {
         .swipe("Phone", (24., y), (270., 0.), 12)
         .expect("open beside the scrolled tracks");
     run.until("joined rows", Duration::from_secs(5), |run| {
-        (60.0..90.0).contains(&drawn_across(run))
+        (221.0..223.0).contains(&drawn_across(run))
     });
     assert!(view(run).top > 0.);
     aligned(run);

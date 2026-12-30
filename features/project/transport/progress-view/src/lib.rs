@@ -160,6 +160,16 @@ pub fn ProgressBar(
     /// Studio's 1,200, which let a phone's narrow sections name themselves).
     #[props(default)]
     expected_width: Option<f64>,
+    /// Snap a scrub fraction to a song position in seconds (for example a bar line).
+    #[props(default)]
+    snap: Option<Callback<f64, Option<f64>>>,
+    /// Preview a drag without committing seeks. None clears the preview.
+    #[props(default)]
+    on_preview: Option<Callback<Option<f64>>>,
+    /// Show the project's comment positions, as in Review.
+    #[props(default)]
+    comments: bool,
+    #[props(default)] disabled: bool,
 ) -> Element {
     // Read only in memos, never here: this body reads no signal, so
     // nothing re-renders it.
@@ -170,11 +180,24 @@ pub fn ProgressBar(
     let section_fill = use_memo(move || at().through_section);
     let heading = use_memo(move || heading(&song.read(), f64::from(playhead())));
     let strip = use_memo(move || strip(&song.read(), section()));
+    let marks = use_memo(use_reactive!(|comments| {
+        if !comments {
+            return Vec::new();
+        }
+        project
+            .read()
+            .comments
+            .all()
+            .iter()
+            .filter(|comment| !comment.is_reply())
+            .map(|comment| comment.at.seconds)
+            .collect::<Vec<_>>()
+    }));
     let height = height.unwrap_or_else(|| BAR_HEIGHT.to_owned());
     if compact {
         return rsx! {
             div { style: "display: flex; flex-direction: column; width: 100%; box-sizing: border-box;",
-                SongBar { song, fill: song_fill, on_seek, height, cards: false, expected_width }
+                SongBar { song, fill: song_fill, on_seek, height, cards: false, expected_width, marks, snap, on_preview, disabled }
                 SectionNow { section }
             }
         };
@@ -184,7 +207,7 @@ pub fn ProgressBar(
             // Room over the bar for the meter cards (old Studio hung them
             // 4.25rem over it).
             style: "display: flex; flex-direction: column; width: 100%; gap: 0.5rem; padding-top: 4.5rem; box-sizing: border-box;",
-            SongBar { song, fill: song_fill, on_seek, height, cards: true, expected_width }
+            SongBar { song, fill: song_fill, on_seek, height, cards: true, expected_width, marks, snap, on_preview, disabled }
             SectionHeading { heading }
             SectionBar { song, section, strip, fill: section_fill, on_seek }
             SectionNow { section }
@@ -212,6 +235,10 @@ fn SongBar(
     height: String,
     cards: bool,
     expected_width: Option<f64>,
+    marks: ReadSignal<Vec<f64>>,
+    snap: Option<Callback<f64, Option<f64>>>,
+    on_preview: Option<Callback<Option<f64>>>,
+    disabled: bool,
 ) -> Element {
     count(|renders| &renders.bar);
     let ink = use_ink();
@@ -237,6 +264,15 @@ fn SongBar(
     };
     let across = move |x: f64| (*bar.peek()).map(|(left, width)| ((x - left) / width).clamp(0.0, 1.0));
     let shown = use_memo(move || drag().and_then(|drag| drag.moved.then_some(drag.at)).unwrap_or_else(&*fill));
+    let landing = move |fraction| match snap {
+        Some(snap) => snap.call(fraction),
+        None => seek_to_fraction(&song.peek(), fraction),
+    };
+    let preview = move |at| {
+        if let Some(show) = on_preview {
+            show.call(at);
+        }
+    };
     let song_now = song;
     let song = song.read();
     let percent = |fraction: f64| fraction * 100.0;
@@ -247,47 +283,82 @@ fn SongBar(
         div {
             style: "position: relative; display: flex; flex-direction: column; align-items: center; \
                     justify-content: center; width: 100%; height: {height};",
+            "data-progress-song": "",
+            "data-pointer-capture": "",
+            onresize: move |_| measure(),
+            "data-mouse-place": "{value_drag::Place::ProgressScrub.name()}",
+            onmounted: move |event: MountedEvent| {
+                mounted.set(Some(event.data()));
+                measure();
+            },
+            onpointerdown: move |event: PointerEvent| {
+                if disabled || !event.is_primary() {
+                    return;
+                }
+                dragged.set(false);
+                preview(None);
+                let modifiers = event.modifiers();
+                let held = value_drag::Held { ctrl: modifiers.ctrl() || modifiers.meta(), shift: modifiers.shift(), alt: modifiers.alt() };
+                if values.drag(value_drag::Place::ProgressScrub, held).is_none() {
+                    return;
+                }
+                measure();
+                let x = event.client_coordinates().x;
+                drag.set(Some(Drag { pointer: event.pointer_id(), from: x, at: across(x).unwrap_or(0.0), moved: false }));
+            },
+            onpointermove: move |event: PointerEvent| {
+                let Some(was) = drag.peek().filter(|was| was.pointer == event.pointer_id()) else { return };
+                let x = event.client_coordinates().x;
+                let moved = was.moved || (x - was.from).abs() > DRAG_AFTER;
+                if let Some(at) = across(x) {
+                    if moved && !disabled {
+                        preview(landing(at));
+                    }
+                    drag.set(Some(Drag { at, moved, ..was }));
+                }
+            },
+            onpointerup: move |event: PointerEvent| {
+                if drag.peek().is_none_or(|was| was.pointer != event.pointer_id()) {
+                    return;
+                }
+                let Some(was) = drag.take() else { return };
+                preview(None);
+                if disabled {
+                    return;
+                }
+                let x = event.client_coordinates().x;
+                if was.moved || (x - was.from).abs() > DRAG_AFTER {
+                    dragged.set(true);
+                    if let Some(at) = across(x).and_then(landing) {
+                        on_seek.call(at);
+                    }
+                } else if !cards && let Some(fraction) = across(was.from) {
+                    // Pointer capture keeps the finger on the bar even off its edge.
+                    let start = song_now.peek().sections.iter().rev()
+                        .find(|part| part.from <= fraction && (fraction < part.to || fraction == 1. && part.to == 1.))
+                        .map(|part| part.start);
+                    if let Some(seconds) = start.or_else(|| landing(fraction)) {
+                        on_seek.call(seconds);
+                    }
+                }
+            },
+            onpointercancel: move |event| {
+                if drag.peek().is_some_and(|was| was.pointer == event.pointer_id()) {
+                    drag.set(None);
+                    preview(None);
+                }
+            },
+            if !cards {
+                // A press in the phone's side padding belongs to the nearest end.
+                div { style: "position:absolute; inset:0 -8px; touch-action:none;" }
+            }
             for (index, card) in song.cards.iter().enumerate().filter(|_| cards) {
                 CardMark { key: "card-{index}", card: card.clone(), height: height.clone(), meter_line: meter_line.clone(), ink: ink.clone() }
             }
             div {
                 style: "position: relative; width: 100%; height: {height}; overflow: hidden; \
                         border-radius: 0.5rem; background-color: {ink.ground}; touch-action: none;",
-                "data-progress-song": "",
-                "data-mouse-place": "{value_drag::Place::ProgressScrub.name()}",
-                onmounted: move |event: MountedEvent| {
-                    mounted.set(Some(event.data()));
-                    measure();
-                },
-                onpointerdown: move |event: PointerEvent| {
-                    let modifiers = event.modifiers();
-                    let held = value_drag::Held { ctrl: modifiers.ctrl() || modifiers.meta(), shift: modifiers.shift(), alt: modifiers.alt() };
-                    if values.drag(value_drag::Place::ProgressScrub, held).is_none() {
-                        return;
-                    }
-                    measure();
-                    let x = event.client_coordinates().x;
-                    drag.set(Some(Drag { from: x, at: across(x).unwrap_or(0.0), moved: false }));
-                },
-                onpointermove: move |event: PointerEvent| {
-                    let Some(was) = *drag.peek() else { return };
-                    let x = event.client_coordinates().x;
-                    let moved = was.moved || (x - was.from).abs() > DRAG_AFTER;
-                    if let Some(at) = across(x) {
-                        drag.set(Some(Drag { at, moved, ..was }));
-                    }
-                },
-                onpointerup: move |event: PointerEvent| {
-                    let Some(was) = drag.take() else { return };
-                    let x = event.client_coordinates().x;
-                    if was.moved || (x - was.from).abs() > DRAG_AFTER {
-                        dragged.set(true);
-                        if let Some(at) = across(x).and_then(|at| seek_to_fraction(&song_now.peek(), at)) {
-                            on_seek.call(at);
-                        }
-                    }
-                },
-                onpointercancel: move |_| drag.set(None),
+
                 // The sections, as background layers.
                 for (index, section) in song.sections.iter().enumerate() {
                     div {
@@ -301,7 +372,7 @@ fn SongBar(
                             let song = song.clone();
                             move |_| {
                                 // The end of a drag: it seeked already.
-                                if dragged.replace(false) {
+                                if disabled || !cards || dragged.replace(false) {
                                     return;
                                 }
                                 if let Some(at) = seek_to_section(&song, index) {
@@ -323,6 +394,13 @@ fn SongBar(
                     }
                 }
                 Unplayed { fill: shown, colour: ink.unplayed.clone() }
+                for (index, seconds) in marks.read().iter().enumerate() {
+                    div {
+                        key: "comment-{index}",
+                        "data-progress-comment": "{seconds}",
+                        style: "position:absolute; pointer-events:none; z-index:25; top:1px; left:{percent(place(&song, *seconds).through_song)}%; width:5px; height:5px; border-radius:50%; background:{ink.name};",
+                    }
+                }
                 // The names, over everything: judged on the bar as wide as it's laid out.
                 for (index, section) in song.sections.iter().enumerate() {
                     if let Some(name) = label(&short(&section.name), section.width(), bar().map_or(expected_width.unwrap_or(BAR_PIXELS), |(_, wide)| wide)).map(str::to_owned) {
@@ -343,6 +421,9 @@ fn SongBar(
                     }
                 }
             }
+            if !cards && drag().is_some() {
+                div { style: "position:fixed; inset:0; z-index:40; touch-action:none;" }
+            }
         }
     }
 }
@@ -355,6 +436,7 @@ const DRAG_AFTER: f64 = 6.0;
 /// across), and whether it's moved enough to be one.
 #[derive(Clone, Copy, PartialEq)]
 struct Drag {
+    pointer: i32,
     from: f64,
     at: f64,
     moved: bool,
@@ -369,6 +451,7 @@ fn Unplayed(fill: ReadSignal<f64>, colour: String) -> Element {
     let left = 100.0 - played;
     rsx! {
         div {
+            "data-progress-through": "{fill()}",
             style: "position: absolute; top: 0; height: 100%; z-index: 10; pointer-events: none; left: {played}%; width: {left}%; \
                     background-color: {colour}; border-top-right-radius: 0.5rem; border-bottom-right-radius: 0.5rem;",
         }

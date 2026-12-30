@@ -740,7 +740,7 @@ fn the_position_hides_the_transport_which_hides_the_songs_sections() {
     let room = |window: &Headless| window.find("[data-test-lanes]").expect("the lanes").3;
     let first = room(&window);
     tap(&mut window, "[data-touch=progress]", 0.0);
-    assert!(window.find("[data-touch-progress]").is_none());
+    assert!(window.find("[data-progress-song]").is_none());
     let second = room(&window);
     tap(&mut window, "[data-touch=position]", 200.0);
     assert!(window.find("[data-touch=play]").is_none());
@@ -758,7 +758,7 @@ fn a_press_on_the_song_goes_to_a_section_and_a_finger_along_it_to_a_bar() {
     NOW.with_borrow_mut(|now| now.1.clear());
     let song = progress_view_model::song(&with_effects());
     let last = song.sections.last().expect("sections");
-    let (left, y, wide, high) = window.find("[data-touch-progress]").expect("the song");
+    let (left, y, wide, high) = window.find("[data-progress-song]").expect("the song");
     let x = |through: f64| left + through as f32 * wide;
     let middle = (x((last.from + last.to) / 2.0), y + high / 2.0);
     window.down(middle, 0.0);
@@ -875,10 +875,10 @@ fn two_quick_jumps_use_the_position_shown_before_the_sound_returns() {
 fn a_song_elsewhere_stands_where_the_finger_let_go_until_its_heard_there() {
     let mut window = opened_far(Page::Play, false, Some(far(false)));
     let line = |window: &Headless| {
-        let (x, _, played, _) = window.find("[data-touch-played]").expect("the line");
-        x + played
+        let (x, _, _, _) = window.find("[data-progress-through]").expect("the line");
+        x
     };
-    let (left, y, wide, high) = window.find("[data-touch-progress]").expect("the song");
+    let (left, y, wide, high) = window.find("[data-progress-song]").expect("the song");
     let (y, was) = (y + high / 2.0, line(&window));
     window.down((left + 0.3 * wide, y), 0.0);
     for n in 1..=5_u8 {
@@ -961,7 +961,7 @@ fn beside_a_notch_a_press_goes_to_the_section_under_it() {
     });
     NOW.with_borrow_mut(|now| now.1.clear());
     let song = progress_view_model::song(&with_effects());
-    let (x, y, wide, high) = window.find("[data-touch-progress]").expect("the song");
+    let (x, y, wide, high) = window.find("[data-progress-song]").expect("the song");
     assert!(x > 62.0 && wide < 750.0, "between the notch and the other edge: {x} {wide}");
     for (n, section) in song.sections.iter().enumerate() {
         let late = section.from + 0.8 * section.width();
@@ -985,7 +985,7 @@ fn a_second_finger_leaves_the_song_where_it_is() {
     let mut window = opened(Page::Play, false);
     window.by_finger(true);
     NOW.with_borrow_mut(|now| now.1.clear());
-    let (left, y, wide, high) = window.find("[data-touch-progress]").expect("the song");
+    let (left, y, wide, high) = window.find("[data-progress-song]").expect("the song");
     let y = y + high / 2.0;
     window.down((left + 0.1 * wide, y), 0.0);
     for n in 1..=5_u8 {
@@ -1192,8 +1192,9 @@ fn review_shares_the_section_bar_and_transport() {
         "[data-review-write]",
         "[data-review-reply]",
         "[data-review-pin]",
-        "[data-touch-progress-section]",
-        "[data-touch-through]",
+        "[data-progress-comment]",
+        "[data-progress-section]",
+        "[data-progress-through]",
         "[data-touch=play]",
     ] {
         assert!(window.find(selector).is_some(), "missing {selector}");
@@ -1243,7 +1244,7 @@ fn a_take_that_runs_is_seen_in_every_mode_and_no_press_moves_the_song() {
         tap(&mut window, &format!("[data-touch={press}]"), 5_000.0 + 200.0 * n as f64);
     }
     tap(&mut window, "[data-touch-section]", 6_000.0);
-    let (left, y, wide, high) = window.find("[data-touch-progress]").expect("the song");
+    let (left, y, wide, high) = window.find("[data-progress-song]").expect("the song");
     for (to, at) in [(0.8, 7_000.0), (0.3, 8_000.0)] {
         window.down((left + to * wide, y + high / 2.0), at);
         window.move_to((left + 0.5 * wide, y + high / 2.0), true, at + 10.0);
