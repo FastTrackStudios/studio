@@ -13,7 +13,7 @@ use ::theme::pages::Values;
 use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
 #[path = "kit_gate.rs"]
 mod kit_gate;
-use midi_editor_view_model::drum_families::{LaneRole, is_kit_folder, kit_role};
+use midi_editor_view_model::drum_families::{LaneRole, is_kit_folder, is_trigger_name, kit_role};
 use mixer_view_model::Strip as Track;
 use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item, drag::lanes::Depth};
 
@@ -466,7 +466,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
     if let Some(waves) = waves {
         let mut sources = std::collections::HashSet::new();
         for span in spans.iter().filter(|span| span.lane.is_some()) {
-            for item in span.items.iter().filter_map(|id| project_items.get(id)) {
+            for item in folder_sources(span, &project_items, below.roles) {
                 let Some(media) = item.media.as_ref() else { continue };
                 if !sources.insert((span.folder, media)) {
                     continue;
@@ -1032,6 +1032,7 @@ pub(crate) type ShownMemo = rustc_hash::FxHashMap<std::sync::Arc<str>, (u64, Vec
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum FolderRole {
     Drum(LaneRole),
+    Trigger,
     Left,
     Right,
 }
@@ -1052,7 +1053,15 @@ pub(crate) fn roles(project: &project::ProjectState) -> HashMap<String, FolderRo
                 at = parent.parent;
             }
             // A backing track called Kick does not turn Tracks into a kit.
-            let role = if is_kit_folder(&track.name) || folders.iter().any(|name| is_kit_folder(name)) {
+            let kit = is_kit_folder(&track.name) || folders.iter().any(|name| is_kit_folder(name));
+            // A person's choice of detection source wins over the name.
+            let source = project
+                .editing
+                .group_of(track.id)
+                .and_then(|group| group.tracks.iter().find(|mic| mic.track == track.id));
+            let role = if source.map_or_else(|| kit && is_trigger_name(&track.name), |mic| mic.key) {
+                FolderRole::Trigger
+            } else if kit {
                 FolderRole::Drum(kit_role(&track.name, &folders))
             } else {
                 std::iter::once(track.name.as_str())
@@ -1235,6 +1244,19 @@ pub(crate) struct Heads<'a> {
     pub width: f32,
 }
 
+/// A trigger is still a member of the span for edits and detection.
+/// Neither the combined waveform nor its gain should follow its pulses.
+fn folder_sources<'a>(
+    span: &'a timeline_view_model::folds::Span,
+    items: &'a HashMap<item::ItemId, &Item>,
+    roles: &'a HashMap<String, FolderRole>,
+) -> impl Iterator<Item = &'a Item> {
+    span.items
+        .iter()
+        .filter_map(|id| items.get(id).copied())
+        .filter(|row| roles.get(&*row.track_guid) != Some(&FolderRole::Trigger))
+}
+
 /// A shut folder's span as its drums, one waveform each over the rest
 /// (old Studio's kit layers): everything else, then the toms, the snare and
 /// the kick on top, each the loudest of its children's waveforms (`fold_waves`),
@@ -1255,8 +1277,7 @@ fn folded_wave(
     let in_kit = matches!(roles.get(&*span_row.track_guid), Some(FolderRole::Drum(_)));
     let mut sides: [Members; 2] = Default::default();
     let mut by_role: Vec<(LaneRole, Members)> = Vec::new();
-    for id in &span.items {
-        let Some(item) = items.get(id) else { continue };
+    for item in folder_sources(span, items, roles) {
         let Some(peaks) = item.media.as_ref().and_then(|media| peaks_for(waves, media)) else {
             continue;
         };
@@ -1447,4 +1468,51 @@ fn folder_scale_ignores_spectral_blocks_after_the_peak_ladder() {
         levels: vec![level(160), level(48000), level(4294967181)],
     };
     assert_eq!(folder_level(&peaks).unwrap().samples_per_peak, 48000);
+}
+
+#[test]
+fn folded_kit_draws_the_mics_without_the_trigger_pulses() {
+    use track::{Track, TrackId};
+    let tracks = [
+        (1, "Drums", None),
+        (2, "Kick", Some(1)),
+        (3, "In", Some(2)),
+        (4, "Trig", Some(2)),
+        (5, "Triggers", Some(1)),
+        (6, "T1 Trig", Some(5)),
+    ];
+    let song = project::ProjectState::from_parts(
+        tracks.map(|(id, name, parent)| Track {
+            parent: parent.map(TrackId),
+            ..Track::new(TrackId(id), name)
+        }),
+        [3, 4, 6].map(|id| item::Item::new(item::ItemId(id), TrackId(id), "audio", 0., 1.)),
+    );
+    let mut rows = timeline_view_model::items(&song, None);
+    for row in &mut rows {
+        row.media = Some(media::MediaId(format!("{}.wav", row.id.0)));
+    }
+    let items = rows.iter().map(|row| (row.id, row)).collect();
+    let spans = timeline_view_model::folds::spans(&song, &[TrackId(1)]);
+    assert_eq!(spans[0].items.len(), 3, "a folder edit still reaches all tracks");
+    let folder = timeline_view_model::folds::rows(&song, &spans, &[]);
+    let store: media::PeakStoreRef = Arc::new(media::FakePeakStore::new());
+    let mut requested = Vec::new();
+    folded_wave(
+        &folder[0],
+        &spans[0],
+        &items,
+        Some(Stores {
+            scale: 1.,
+            store: &store,
+            media: None,
+        }),
+        &mut |_, media| {
+            requested.push(media.0.clone());
+            None
+        },
+        (&mut Default::default(), &[], None),
+        (&roles(&song), [peniko::Color::BLACK; 3]),
+    );
+    assert_eq!(requested, ["3.wav"]);
 }
