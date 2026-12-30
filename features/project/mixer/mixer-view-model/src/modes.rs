@@ -134,7 +134,10 @@ pub fn armed(project: &ProjectState, edit: Edit) -> Edit {
         .collect();
     let faders = |address: &parameters::Address| {
         let is = |name: &str| address.parameter == name.into();
-        is(parameters::strip::VOLUME) || is(parameters::strip::PAN)
+        is(parameters::strip::VOLUME)
+            || is(parameters::strip::PAN)
+            || (matches!(address.holder, Holder::Track(_) | Holder::Master)
+                && (is(parameters::strip::MUTE) || is(parameters::strip::WIDTH)))
     };
     let owner = |address: &parameters::Address| match address.holder {
         Holder::Track(track) => Some(ModeOwner::Track(TrackId(track))),

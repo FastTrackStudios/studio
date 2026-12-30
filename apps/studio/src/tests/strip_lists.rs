@@ -1987,3 +1987,70 @@ fn render_stems_from_the_mixer() {
     assert_eq!(screen.render_sheet.peek().stems.as_deref(), Some([DRUMS, VERB].as_slice()));
     assert!(screen.render_sheet.peek().opened().stems.is_none());
 }
+
+#[test]
+fn send_pan_writes_from_both_the_strip_and_the_matrix() {
+    use transport::TransportAction;
+    for matrix in [false, true] {
+        let (mut room, studio, mut window, screen) = a_send_on_latch();
+        let send = mixer_view_model::sends::out_of(&studio.borrow().project(), KICK)[0].id;
+        if matrix {
+            window.in_runtime(|| screen.run_named("command.toggle_routing_matrix"));
+            settle(&mut window, 100.);
+        }
+        played(&mut room, &mut window, &screen, TransportAction::Play, 200.);
+        if matrix {
+            let cell = format!("[data-routing-cell=\"{}:{}\"]", KICK.0, VERB.0);
+            click(&mut window, &cell, 400.);
+        } else {
+            press(&mut window, &screen, "mixer.sends[track=Kick]", 400.);
+            hover(&mut window, "Verb  0.0", 450.);
+        }
+        hover(&mut window, "Pan", 500.);
+        pick(&mut window, "Pan", "50 left", 550.);
+        half_a_second(&mut room, &mut window, &screen, 600.);
+        played(&mut room, &mut window, &screen, TransportAction::Stop, 700.);
+        let song = room.engine.project.state();
+        let lane = song
+            .automation
+            .on(&automation::Target::SendPan(send).address())
+            .expect("send pan written");
+        assert!(lane.points.iter().any(|p| p.value == -0.5));
+        assert_eq!(song.routing.send(send).unwrap().pan, 0.);
+    }
+}
+
+#[test]
+fn mute_and_width_write_from_the_strip() {
+    use transport::TransportAction;
+    let (mut room, _, mut window, screen) = a_send_on_latch();
+    played(&mut room, &mut window, &screen, TransportAction::Play, 200.);
+    press(&mut window, &screen, "mixer.mute[track=Kick]", 400.);
+    window.in_runtime(|| {
+        screen.run(
+            project::ProjectAction::Mixer(mixer::MixerAction::SetWidth {
+                id: mixer::StripId::Track(KICK),
+                width: 0.5,
+            })
+            .into(),
+        )
+    });
+    half_a_second(&mut room, &mut window, &screen, 600.);
+    picture(&mut window, "a66-held.png");
+    press(&mut window, &screen, "mixer.mute[track=Kick]", 700.);
+    half_a_second(&mut room, &mut window, &screen, 850.);
+    played(&mut room, &mut window, &screen, TransportAction::Stop, 1000.);
+    picture(&mut window, "a66-released.png");
+    let song = room.engine.project.state();
+    for (target, value) in [(automation::Target::Mute(KICK), 1.), (automation::Target::Width(KICK), 0.5)] {
+        let lane = song.automation.on(&target.address()).expect("strip ride written");
+        assert!(lane.points.iter().any(|p| p.value == value));
+        if value == 1. {
+            assert!(
+                lane.points.iter().any(|p| p.at >= 1. && p.value == 0.),
+                "second press: {:?}",
+                lane.points
+            );
+        }
+    }
+}

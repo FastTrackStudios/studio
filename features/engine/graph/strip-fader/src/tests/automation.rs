@@ -674,3 +674,28 @@ fn manual_mute_reverses_continuously_whatever_the_block_split() {
         }
     }
 }
+
+#[test]
+fn unmuting_by_hand_keeps_the_leads_mute() {
+    use crate::{Held, Hold, Vca};
+    for lead in [false, true] {
+        let muted = lane(&[(0., 1., Shape::Linear)]);
+        let lanes = Lanes {
+            mute: muted.clone(),
+            vca: lead.then_some(Vca {
+                gain: 1.,
+                lane: None,
+                mute: muted,
+            }),
+            ..Default::default()
+        };
+        let (controller, mut fader, mut rig) = rig(256, 8, lanes);
+        controller.hold(Hold {
+            mute: Held::Value(0.),
+            ..Default::default()
+        });
+        let mut out = Vec::with_capacity(256);
+        block(&mut rig, &mut fader, &Block::new(0, 256, RATE), &[(0, 0)], &mut out);
+        assert_eq!(out[255], if lead { 0. } else { LEVEL });
+    }
+}
