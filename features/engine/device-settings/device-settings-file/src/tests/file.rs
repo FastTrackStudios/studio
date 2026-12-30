@@ -135,6 +135,7 @@ fn sharing_export_and_display_survive_reopening_and_independent_damage() {
     store
         .change(DeviceAction::Display(Display {
             meter_hz: 30,
+            mixer_master: false,
             pointer_line: true,
             ..Default::default()
         }))

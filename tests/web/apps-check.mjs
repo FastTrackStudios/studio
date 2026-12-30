@@ -284,11 +284,61 @@ async function run() {
     check(`${tag}: Back after a reload goes on to ${first}`, !!further, further ?? (await js(`location.href`)));
   };
 
+  // A small fixture can fit a desktop. Narrow the bank for this gesture
+  // without changing the device or switching to the phone layout.
+  const mixerBank = async (tag, phone) => {
+    const toggle = "[data-mixer-master]";
+    const master = phone ? "[data-touch-master]" : "[data-master]";
+    const band = 'document.querySelector("[data-mixer-overview]")';
+    const button = 'document.querySelector("[data-mixer-master]")';
+    const pinned = `document.querySelector("${master}")`;
+    const room = 'document.querySelector("[data-mixer]").getBoundingClientRect().width';
+    const before = await js(room);
+    const startsOpen = await js(`!!${band}`);
+    const rack = `JSON.stringify([...document.querySelectorAll("[data-fx-add]")].map(e => [e.dataset.fxAdd, e.getBoundingClientRect().x]))`;
+    const originalRack = await js(rack);
+    await press(toggle);
+    check(`${tag}: hiding Master gives its space to the bank`, await until(`!${pinned} && ${room} > ${before}`, 3000));
+    check(`${tag}: hiding Master is remembered in this browser`, await js('localStorage.getItem("fts.mixer.master") === "false"'));
+    await press(toggle);
+    check(`${tag}: Master comes back`, await until(`!!${pinned} && ${room} === ${before}`, 3000));
+    const bank = `${button}.parentElement`;
+    const style = await js(`${bank}.style.cssText`);
+    try {
+      if (!startsOpen) {
+        await js(`${bank}.style.maxWidth = "${phone ? 260 : 380}px"`);
+      }
+      const box = await until(`(() => {const r = ${band}?.getBoundingClientRect(); return r?.width && [r.x, r.y, r.width, r.height]})()`, 3000);
+      check(`${tag}: the mixer overview has room for a press`, box && box[3] >= (phone ? 44 : 30));
+      if (!box) return;
+      const point = (type, fraction) => page("Input.dispatchMouseEvent", {
+        type, x: box[0] + box[2] * fraction, y: box[1] + box[3] / 2,
+        button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1,
+      });
+      await point("mousePressed", 0.01);
+      await point("mouseMoved", 0.8);
+      check(`${tag}: dragging the bank scrolls and names the middle strip`,
+        await until(`Number(${band}?.dataset.scroll) > 0 && !!document.querySelector("[data-bank-name]")?.textContent`, 3000));
+      await point("mouseReleased", 0.8);
+      await point("mousePressed", 0.001);
+      await point("mouseReleased", 0.001);
+      check(`${tag}: pressing outside returns to the first strip`,
+        await until(`Number(${band}?.dataset.scroll) === 0 && !document.querySelector("[data-bank-name]")`, 3000));
+    } finally {
+      await js(`${bank}.style.cssText = ${JSON.stringify(style)}`);
+      // Layout can restore the outer width before the virtualized rack
+      // has put back its controls. Wait for both before opening an effect.
+      check(`${tag}: the mixer restores the original bank`, await until(
+        `${room} === ${before} && !!${band} === ${startsOpen} && ${rack} === ${JSON.stringify(originalRack)}`, 5000));
+    }
+  };
+
   // The desktop's mixer in a browser: the song's name over it, the master's
   // strip, and an effect put on a track, which opens beside the mixer.
   const effectWalk = async (app, tag) => {
     check(`${tag}: the song's name stands over its pages`, !!(await js(`document.querySelector("[data-strip-title]")?.innerText`)));
     check(`${tag}: the mixer has the master's strip`, await js(`!!document.querySelector("[data-master] canvas")`));
+    await mixerBank(tag, false);
     // The last strip there's room for: what opens takes its place.
     const strip = await js(`(() => {
       const room = document.querySelector("[data-master]").getBoundingClientRect().left + 1;
@@ -708,6 +758,7 @@ async function run() {
     const mix = "[data-session-touch=Mix] [data-mixer] [data-touch-strip=Drums] [data-touch-fader]";
     await go("Mix", mix);
     check(`${tag}: the shared mixer pins the master`, await js(`!!document.querySelector("[data-touch-master] [data-mixer] canvas")`));
+    await mixerBank(tag, true);
     const was = await js(position);
     await go("TCP", tracks);
     check(`${tag}: it plays on from page to page`, (await js(`document.querySelector("[data-touch=play]")?.getAttribute("aria-label")`)) === "Pause");

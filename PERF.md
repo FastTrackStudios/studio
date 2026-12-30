@@ -1734,3 +1734,18 @@ to the absolute path of each checkout's `features/ui/themes/fts`.
 Each value is the median of three runs, 20 warmup frames and 400 timed
 frames per run. The optimized test build used the CPU recording path.
 The timer excludes feeding the readings, GPU rasterization and presentation.
+
+### Mixer overview
+
+`cargo test -p mixer-canvas --lib -- --ignored overview_cost --nocapture`
+updates every track each frame with 12 visible strips at 86 × 600. Two
+painters alternate order on each frame. One also records the 1032 × 36
+overview using those same readings. After 20 warmup frames, 400 frames
+on the development workstation gave these CPU recording times in ms.
+
+| Tracks | Strips median | With overview median | Strips p95 | With overview p95 |
+|---|---:|---:|---:|---:|
+| 60 | 0.418 | 0.452 | 0.640 | 0.692 |
+| 200 | 0.417 | 0.507 | 0.622 | 0.763 |
+
+This excludes meter delivery, GPU rasterization and presentation.

@@ -27,6 +27,7 @@ mod prelude {
 pub use components::fingers::Fingers;
 pub use components::loudness::MasterLoudness;
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
+pub use components::overview::{MasterSwitch, use_bank};
 pub use components::rack::{FadersShown, InsertsHost, InsertsShown};
 pub use components::touch::{RidesHost, TouchHost, Touching};
 pub use remote::MixerRemote;

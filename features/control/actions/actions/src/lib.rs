@@ -1256,6 +1256,7 @@ actions! {
         ZoomBack "zoom_back" Changes,
         ZoomForward "zoom_forward" Changes,
         ToggleMasterTrack "toggle_master_track" Changes,
+        ToggleMixerMaster "toggle_mixer_master" Changes,
         ToggleSnap "toggle_snap" Changes,
         RecallScreenset "recall_screenset" Changes,
         ToggleMixer "toggle_mixer" Changes,

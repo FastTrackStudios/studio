@@ -156,21 +156,23 @@ pub fn MixPage() -> Element {
         now: use_callback(move |()| (touch.now_ms)()),
         buses: (!buses(&project).is_empty()).then_some(choose),
     };
+    let (master_visible, inset, master_top, switch) = mixer_view::use_bank(true);
     let mut width = use_signal(|| mixer_view::components::fingers::width(600.));
     rsx! {
-        div {style:"position:absolute; inset:0; display:flex; overflow-y:auto;",
+        div {style:"position:absolute; inset:0; display:flex; overflow-y:auto;box-sizing:border-box;padding-top:{inset}px;",
             onresize:move |event| {
                 if let Ok(size)=event.get_content_box_size(){
                     let next=mixer_view::components::fingers::width(size.height as f32);
                     if *width.peek()!=next {width.set(next);}
                 }
             },
+            {switch}
             div {style:"flex:1 1 0; min-width:0; min-height:244px;",
                 mixer_view::MixerPanel{project:project.clone(),execute,levels:Some(touch.levels),fingers}
             }
-            div {"data-touch-master":"", style:"width:{width}px; flex:none; min-height:244px;",
+            if master_visible { div {"data-touch-master":"", style:"width:{width}px; flex:none; min-height:244px;box-sizing:border-box;padding-top:{master_top}px;",
                 mixer_view::MixerPanel{project,execute,levels:Some(touch.levels),fingers,master:true}
-            }
+            }}
         }
     }
 }

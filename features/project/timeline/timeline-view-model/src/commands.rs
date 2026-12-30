@@ -485,6 +485,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::OpenAudioSettings
         | Command::InsertMedia
         | Command::PrintPath
+            | Command::ToggleMixerMaster
             | Command::MixVersions
             | Command::CompareInserts
             | Command::SpillMixer

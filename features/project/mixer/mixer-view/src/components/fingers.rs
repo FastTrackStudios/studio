@@ -129,6 +129,7 @@ pub(super) fn surface(
     (viewport, height): (f64, f64),
     master: bool,
     scroll_by: crate::remote::Scroll,
+    mut native: Signal<Option<std::rc::Rc<MountedData>>>,
 ) -> Element {
     let left = if master { 0. } else { (host.bank)() };
     let width = strips.width;
@@ -151,6 +152,7 @@ pub(super) fn surface(
             ondoubleclick: move |e| e.stop_propagation(),
             onwheel: move |e| e.stop_propagation(),
             onmounted: move |evt| async move {
+                native.set(Some(evt.data()));
                 if left > 0. {
                     let _ = evt.scroll(dioxus::html::geometry::PixelsVector2D::new(left, 0.), ScrollBehavior::Instant).await;
                 }

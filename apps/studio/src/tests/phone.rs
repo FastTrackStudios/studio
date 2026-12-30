@@ -266,6 +266,21 @@ fn over_the_foot(run: &mut Run) {
                 page => page,
             };
             assert!(run.has(&format!("[data-session-touch={shown}]")), "{mode}: {page}");
+            if page == "Mix" && mode == "Live" {
+                run.tap("[data-mixer-master]");
+                run.until("hidden master", Duration::from_secs(3), |run| !run.has("[data-touch-master]"));
+                run.tap("[data-mixer-master]");
+                run.until("pinned master", Duration::from_secs(3), |run| run.has("[data-touch-master]"));
+                if let Some((x, y, w, h)) = run.window().find("[data-mixer-overview]") {
+                    run.harness.point_at("Phone", (x + 2., y + h / 2.)).unwrap();
+                    run.harness.press("Phone").unwrap();
+                    run.frame();
+                    run.harness.point_at("Phone", (x + w - 2., y + h / 2.)).unwrap();
+                    run.until("the strip in the middle", Duration::from_secs(3), |run| run.has("[data-bank-name]"));
+                    run.harness.release("Phone").unwrap();
+                    run.frame();
+                }
+            }
             run.shot(&format!("{mode}-{page}"));
         }
     }
