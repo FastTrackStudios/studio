@@ -90,8 +90,8 @@ pub fn window_ops() -> Vec<Op> {
             Op::new(
                 "mix.align_tracks",
                 Effect::Changes,
-                "For whole printed sample returns against close mics use samples=true. To apply suggested polarity select explicit track ids in flip_samples and set apply=true. Otherwise measure eight seconds of selected tracks or folders against reference (default overhead). Returns signed sample corrections. Set apply to commit, override individual fixes by track id with samples and flip. Omit a track with null.",
-                json!({"type":"object","required":["tracks"],"additionalProperties":false,"properties":{"tracks":{"type":"array","items":{"type":"integer"}},"reference":{"type":"integer"},"from":{"type":"number","minimum":0},"apply":{"type":"boolean"},"fixes":{"type":"object"},"samples":{"type":"boolean"},"flip_samples":{"type":"array","items":{"type":"integer"}}}}),
+                "For whole printed sample returns against close mics use samples=true. To apply suggested polarity select explicit track ids in flip_samples and set apply=true. Otherwise measure eight seconds of selected tracks or folders against reference (default overhead). Returns signed sample corrections. Set preview_anchors to list matched phrase onsets in seconds from the passage start. Set item_offsets to slip single items and invert their polarity instead of editing track delays. Set apply to commit, override individual fixes by track id with samples and flip. Omit a track with null.",
+                json!({"type":"object","required":["tracks"],"additionalProperties":false,"properties":{"tracks":{"type":"array","items":{"type":"integer"}},"reference":{"type":"integer"},"from":{"type":"number","minimum":0},"apply":{"type":"boolean"},"fixes":{"type":"object"},"samples":{"type":"boolean"},"item_offsets":{"type":"boolean"},"preview_anchors":{"type":"boolean"},"flip_samples":{"type":"array","items":{"type":"integer"}}}}),
             ),
             Op::new(
                 "studio.insert_media",
