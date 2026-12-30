@@ -30,7 +30,14 @@ pub(crate) struct Shelf {
 pub(crate) const WIDTH: f64 = 262.0;
 
 #[component]
-pub(crate) fn Sounds(part: Part, colour: String, browsing: Signal<Browsing>, find: Signal<String>, every: Signal<bool>) -> Element {
+pub(crate) fn Sounds(
+    part: Part,
+    colour: String,
+    browsing: Signal<Browsing>,
+    find: Signal<String>,
+    every: Signal<bool>,
+    below: bool,
+) -> Element {
     let shelf: Shelf = use_context();
     let on = match *browsing.read() {
         Browsing::For(_, layer) => Some(layer),
@@ -49,17 +56,25 @@ pub(crate) fn Sounds(part: Part, colour: String, browsing: Signal<Browsing>, fin
         Some(at) => format!("{}, layer {} of {}", part.name, at + 1, part.layers.len()),
         None => format!("{}, a new layer", part.name),
     };
+    let touch = use_context::<Memo<bool>>()();
+    let line = if touch { 44 } else { 28 };
     let says = match (&all, count) {
         (None, _) => "Looking for sounds…".to_owned(),
+        (Some(all), _) if all.is_empty() && touch => "No drum sounds here. Open the song on a computer with a drum library.".to_owned(),
         (Some(all), _) if all.is_empty() => "There are no drum sounds on this computer.".to_owned(),
         (_, count) => crate::counted(count, "sound"),
+    };
+    let area = if below {
+        "position:relative; flex:1 1 0; min-height:0; width:100%;".to_owned()
+    } else {
+        format!("position:absolute; right:0; top:0; bottom:0; width:{WIDTH}px;")
     };
     let typing = use_hook(|| Rc::new(std::cell::RefCell::new(None)));
     let (holds, lets_go) = (typing.clone(), typing);
     rsx! {
         div { "data-kit-sounds": "{count}",
-            style: "position:absolute; right:0; top:0; bottom:0; width:{WIDTH}px; box-sizing:border-box; padding:12px 0 0 12px; display:flex; flex-direction:column; border-left:1px solid #ffffff18; background:linear-gradient(#202020, #141414);",
-            div { style: "display:flex; align-items:center; gap:8px; height:28px;",
+            style: "{area} box-sizing:border-box; padding:12px 0 0 12px; display:flex; flex-direction:column; border-left:1px solid #ffffff18; background:linear-gradient(#202020, #141414);",
+            div { style: "display:flex; align-items:center; gap:8px; height:{line}px;",
                 span { style: "font-size:16px; font-weight:700; color:#f7f7f7;", "Sounds" }
                 span { style: "flex:0 0 8px; width:8px; height:8px; border-radius:50%; background:{colour};" }
                 span { style: "flex:1 1 0; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:12px; color:#b5b5b5;", "{what}" }
@@ -68,7 +83,7 @@ pub(crate) fn Sounds(part: Part, colour: String, browsing: Signal<Browsing>, fin
             div { style: "display:flex; align-items:center; gap:6px; margin:8px 12px 0 0;",
                 input {
                     "data-kit-find": "", r#type: "text", placeholder: "Find", value: "{find}",
-                    style: "flex:1 1 0; min-width:0; height:28px; box-sizing:border-box; padding:0 12px; border:1px solid #ffffff1c; border-radius:14px; background:#0d0d0d; color:{TEXT}; font-size:12px; outline:none;",
+                    style: "flex:1 1 0; min-width:0; height:{line}px; box-sizing:border-box; padding:0 12px; border:1px solid #ffffff1c; border-radius:14px; background:#0d0d0d; color:{TEXT}; font-size:12px; outline:none;",
                     onfocus: move |_| *holds.borrow_mut() = Some(keyboard_focus::claim()),
                     onblur: move |_| *lets_go.borrow_mut() = None,
                     onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
@@ -96,6 +111,7 @@ pub(crate) fn Sounds(part: Part, colour: String, browsing: Signal<Browsing>, fin
 
 #[component]
 fn Entry(sound: Sound, playing: bool, colour: String, onclick: EventHandler<()>) -> Element {
+    let line = if use_context::<Memo<bool>>()() { 44 } else { 40 };
     let ground = if playing {
         format!("linear-gradient(90deg, {colour}50, {colour}18)")
     } else {
@@ -105,7 +121,7 @@ fn Entry(sound: Sound, playing: bool, colour: String, onclick: EventHandler<()>)
     rsx! {
         div {
             "data-sound": "{sound.pack}", "data-playing": "{playing}",
-            style: "height:40px; box-sizing:border-box; padding:4px 10px; border:1px solid {edge}; border-radius:10px; background:{ground}; cursor:pointer; overflow:hidden; white-space:nowrap;",
+            style: "height:{line}px; box-sizing:border-box; padding:4px 10px; border:1px solid {edge}; border-radius:10px; background:{ground}; cursor:pointer; overflow:hidden; white-space:nowrap;",
             onclick: move |_| onclick.call(()),
             div { style: "font-size:13px; line-height:16px; font-weight:500; color:{TEXT}; overflow:hidden; text-overflow:ellipsis;", "{sound.name}" }
             div { style: "font-size:10px; line-height:13px; color:{DIM}; overflow:hidden; text-overflow:ellipsis;", "{sound.library}, {sound.kind}" }

@@ -17,6 +17,10 @@ keyboard-focus.workspace = true
 note-range.workspace = true
 parameters.workspace = true
 serde_json.workspace = true
+serde.workspace = true
+futures-timer.workspace = true
+home-machine.workspace = true
+web-time.workspace = true
 sound-layers.workspace = true
 
 [dev-dependencies]

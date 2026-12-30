@@ -100,7 +100,7 @@ impl Far {
                     gone,
                 });
             }
-            News::Open(_) | News::Review { .. } => {}
+            News::Kit { .. } | News::Open(_) | News::Review { .. } => {}
         }
     }
 

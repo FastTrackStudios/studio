@@ -15,8 +15,12 @@ mod colour;
 mod controls;
 mod drums;
 mod edit;
+use edit::{read, write};
 mod kit;
+pub use kit::Kit;
 mod panel;
+mod remote;
+pub use remote::{Replies, preview};
 mod sounds;
 mod stage;
 #[cfg(test)]
@@ -35,15 +39,16 @@ pub type Later<T> = Pin<Box<dyn Future<Output = T>>>;
 /// What the kit's screen asks of the app it is in.
 pub trait Host {
     /// The drum sounds on this computer.
-    fn sounds(&self) -> Later<Vec<Sound>>;
+    fn sounds(&self) -> Later<Result<Vec<Sound>, String>>;
     /// What the sound pack `pack` can play, or why it can't be read.
     fn articulations(&self, pack: String) -> Later<Result<Vec<Articulation>, String>>;
     /// Strike `key` of the kit in `block`, `velocity` hard. It is heard
     /// where the song is heard, and nowhere else.
-    fn strike(&self, block: &str, key: u8, velocity: u8);
+    fn strike(&self, block: &str, key: u8, velocity: u8, expected: Option<&str>);
     /// Play the kit in `block` as `state` has it, which isn't in the song
     /// yet: a knob is being turned.
-    fn hear(&self, block: &str, state: String);
+    fn hear(&self, block: &str, state: String, action: &sound_layers::Action);
+    fn release(&self, _block: &str) {}
     /// The next key is the window's: what was clicked may be gone, and
     /// without this the keys go nowhere until the next click.
     fn give_keys_back(&self);
@@ -70,7 +75,7 @@ pub static FACES: ProcessorFaces = ProcessorFaces {
 };
 
 fn whole(face: FaceProps) -> Element {
-    rsx! { kit::KitFace { face } }
+    rsx! { Kit { session: face.session, phone: false } }
 }
 
 /// Where there's no room for a kit: what is in it.

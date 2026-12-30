@@ -206,6 +206,7 @@ struct Arriving {
     /// Whether it was said that this Session is older than the one there.
     is_behind: AtomicBool,
     open: Mutex<Open>,
+    kits: sound_layers_view::Replies,
     review: Mutex<Option<(u64, home_machine::desk::ReviewReport)>>,
     /// The song this window is at, once it isn't open there any more.
     closed: Mutex<Option<(u64, String)>>,
@@ -241,6 +242,7 @@ impl Arrives for Arriving {
 
     fn news(&self, news: News) {
         match news {
+            News::Kit { number, answer } => self.kits.receive(number, answer),
             News::Review { project, report } if self.is_inside() => {
                 *self.review.lock().unwrap_or_else(PoisonError::into_inner) = Some((project, report));
             }
@@ -458,6 +460,12 @@ impl Machines {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn kits(&self) -> Option<sound_layers_view::KitHost> {
+        let visit = self.visit()?;
+        let journey = visit.journey.clone();
+        Some(visit.arrives.kits.host(move |say| journey.say(say)))
+    }
+
     fn visit(&self) -> Option<Arc<Visit>> {
         self.now().visit.clone()
     }
@@ -667,6 +675,7 @@ impl Machines {
                     was_up: AtomicBool::new(false),
                     is_behind: AtomicBool::new(false),
                     open: Mutex::default(),
+                    kits: Default::default(),
                     review: Mutex::default(),
                     closed: Mutex::default(),
                 });

@@ -262,6 +262,10 @@ const COUNTS: Duration = Duration::from_millis(500);
 const LEADS: Duration = Duration::from_secs(8);
 
 impl House for Here {
+    fn kits(&self) -> Option<Arc<dyn home_machine::desk::KitLine>> {
+        Some(crate::kit::line(self.engine.clone()))
+    }
+
     #[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
     fn review(&self, who: &str, project: u64, title: Option<String>, consent: Option<String>) -> home_machine::desk::ReviewReport {
         super::send_mix::request(&self.engine, who, project, title, consent)

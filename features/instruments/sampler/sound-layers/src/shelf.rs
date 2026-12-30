@@ -5,7 +5,7 @@ use alloc::string::{String, ToString};
 use crate::{HitSound, Part, Source};
 
 /// A sound pack a layer can play, as a list of them shows it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Sound {
     /// As a [`Source`] names it.
     pub pack: String,
@@ -17,7 +17,7 @@ pub struct Sound {
 }
 
 /// One thing a pack can play, and the keys that play it there.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Articulation {
     pub name: String,
     pub low_key: u8,

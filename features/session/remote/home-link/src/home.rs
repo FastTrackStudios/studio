@@ -123,6 +123,7 @@ impl Home {
         refused: &mpsc::UnboundedSender<News>,
         touched: &mut bool,
     ) {
+        let kits = self.house.kits();
         while let Some(bytes) = frame::read(&mut receiving, MOST_ASKED).await {
             // The first message only opens the stream.
             if bytes.is_empty() {
@@ -134,7 +135,21 @@ impl Home {
             *touched |= may && matches!(say, Say::Hand { .. });
             let house = Arc::clone(&self.house);
             let to_caller = refused.clone();
+            let kits = kits.clone();
             let said = tokio::task::spawn_blocking(move || match say {
+                Say::Kit { number, request } => {
+                    let answer = if !may {
+                        Err("This device may only listen.".into())
+                    } else if let Some(line) = kits {
+                        line.ask(request)
+                    } else {
+                        Err("Update Session on the computer playing the song.".into())
+                    };
+                    if number != 0 {
+                        let _ = to_caller.send(News::Kit { number, answer });
+                    }
+                    None
+                }
                 Say::Review { project, title, consent } => {
                     if may {
                         let report = house.review(&who.to_string(), project, title, consent);
