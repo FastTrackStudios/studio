@@ -1341,7 +1341,12 @@ fn rows_of(
             };
             let staging = match strip {
                 StripId::Track(track) => mixer_view_model::staging::menu(track, picked, project.mixer.strip(track).volume_locked),
-                StripId::Master(_) => Vec::new(),
+                StripId::Master(_) => mixer_view_model::staging::report(
+                    project.mixer.strips().filter_map(|(id, strip)| strip.volume_locked.then_some(id)),
+                    "Check locked faders…",
+                )
+                .into_iter()
+                .collect(),
             };
             let reference = match strip {
                 StripId::Track(track) => Some(mixer_view_model::staging::reference(track, project.mixer.reference)),

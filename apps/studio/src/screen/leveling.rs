@@ -6,6 +6,66 @@ pub(super) fn Preview() -> Element {
     let screen: Screen = use_context();
     let mut preview = screen.level_preview;
     let Some(staged) = preview() else { return rsx! {} };
+    if staged.control == gain_staging::Where::Fader {
+        let project = screen.project.read();
+        let target = staged.target.lufs;
+        let rows=staged.moves.iter().filter_map(|m|{
+            let track=project.tracks.get(m.track)?;
+            let locked=project.mixer.strip(m.track).volume_locked;
+            let drift=m.short_term_max_lufs-target;
+            let silent=m.held==Some(gain_staging::Held::Silent);
+            let warning=locked && (silent || drift.abs()>0.1);
+            let status=match (locked,silent,warning) {
+                (true,true,_)=>"Locked · silent".into(),
+                (true,false,true)=>format!("Locked · {drift:+.1} LU"),
+                (true,false,false)=>"Locked · on target".into(),
+                (false,true,_)=>"Silent".into(),
+                (false,false,_)=>format!("{drift:+.1} LU"),
+            };
+            let reading=|n:f64|if silent {"—".to_owned()}else{format!("{n:.1}")};
+            let color=if warning {"#ffbc66"} else {"#bac5d6"};
+            let changed=if warning {"yes"}else{"no"};
+            let name=track.name.clone();
+            let short=reading(m.short_term_max_lufs);
+            let integrated=reading(m.integrated_lufs);
+            let peak=reading(m.true_peak_dbtp);
+            let id=m.track;
+            let apply=screen.clone();
+            Some(rsx!{
+                div {"data-level-track":"{id.0}","data-level-drift":"{changed}",style:"display:flex;align-items:center;border-top:1px solid #414550;padding:8px 0",
+                    div {style:"flex:1;min-width:0;overflow:hidden",
+                        strong { "{name}" }
+                        div {style:"color:{color};margin-top:4px","{status}"}
+                    }
+                    for value in [short,integrated,peak] {
+                        span {style:"width:46px;text-align:right","{value}"}
+                    }
+                }
+                if !locked && !silent {
+                    button {style:"min-height:44px;background:#363c46;color:white;padding:0 12px;border-radius:6px",
+                        onclick:move |_|{
+                            preview.set(None);
+                            apply.stage_gains(gain_staging::MatchLoudness{tracks:[id].into(),span:None,target:Default::default(),control:gain_staging::Where::LockShortTerm,together:false,dry_run:true});
+                        },"Preview and lock…"}
+                }
+            })
+        });
+        return rsx! {
+            div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center",
+                components::OnTop {on_close:move |()|preview.set(None)}
+                div {role:"dialog",aria_modal:"true",aria_label:"Track levels",style:"width:520px;max-width:92%;max-height:80%;overflow:auto;padding:16px;background:#1b1e24;color:white;border-radius:10px;font-size:13px;font-variant-numeric:tabular-nums",
+                    strong {"Loudest 3 seconds against {target} LUFS"}
+                    div {style:"display:flex;margin:14px 0 6px;color:#bac5d6",span{style:"flex:1","Track / difference"}
+                        for label in ["3 s","LUFS-I","dBTP"] {span{style:"width:46px;text-align:right","{label}"}}
+                    }
+                    {rows}
+                    div {style:"display:flex;justify-content:flex-end;margin-top:8px",
+                        button {"data-level-close":"",style:"height:44px;padding:0 16px;background:#363c46;color:white;border-radius:6px",onclick:move |_|preview.set(None),"Close"}
+                    }
+                }
+            }
+        };
+    }
     let Some(moved) = staged.moves.first().copied() else {
         return rsx! {};
     };
