@@ -2961,9 +2961,12 @@ impl Tool for Bands {
                     Out::Cancel
                 }
                 Input::Move { at, held, .. } if self.drag.is_some() => {
-                    let change = self.drag.and_then(|d| d.moved(&self.scene.borrow(), at.x, held.shift));
+                    let changes = self
+                        .drag
+                        .and_then(|d| d.changes(&self.scene.borrow(), at.x, *held))
+                        .unwrap_or_default();
                     Out::Preview {
-                        actions: change.into_iter().map(Act::MarkDraft).collect(),
+                        actions: changes.into_iter().map(Act::MarkDraft).collect(),
                         readout: None,
                     }
                 }
@@ -2971,13 +2974,22 @@ impl Tool for Bands {
                     let Some(d) = self.drag.take() else { return Out::Nothing };
                     let scene = self.scene.borrow();
                     if (at.x - d.press.x).abs() < 3. {
+                        if held.alt
+                            && let Some(range) = d.selection(&scene)
+                        {
+                            return Out::Commit(vec![Act::Edit(Edit::Timeline(timeline::TimelineAction::SetTimeSelection {
+                                range: Some(range),
+                            }))]);
+                        }
                         Out::Commit(acts(crate::gesture::seek(at.x, scene.pixels_per_second)))
-                    } else if let Some(change) = d.moved(&scene, at.x, held.shift) {
-                        // A section's own levels go with it, in the same step.
-                        let rides = scene.project.rides_carried(std::slice::from_ref(&change));
-                        let edit = match rides {
-                            Some(rides) => Edit::Together(vec![change.into(), rides.into()]),
-                            None => Edit::Project(change.into()),
+                    } else if let Some(changes) = d.changes(&scene, at.x, *held) {
+                        let rides = scene.project.rides_carried(&changes);
+                        let mut actions: Vec<project::ProjectAction> = changes.into_iter().map(Into::into).collect();
+                        actions.extend(rides.map(project::ProjectAction::from));
+                        let edit = if actions.len() == 1 {
+                            Edit::Project(actions.remove(0))
+                        } else {
+                            Edit::Together(actions)
                         };
                         Out::Commit(vec![Act::Edit(edit)])
                     } else {
@@ -3001,9 +3013,11 @@ impl Tool for Bands {
         let compact = band == "regions" && !geometry.anchors.iter().any(|a| a.kind == "band" && a.text("band") == "markers");
         let flag = compact.then(|| marks::Drag::hit(&scene, "markers", *at)).flatten();
         if let Some(drag) = flag.or_else(|| marks::Drag::hit(&scene, &band, *at)) {
-            if *button == tool::Button::Right || *clicks == 2 {
+            if (*button == tool::Button::Right || *clicks == 2)
+                && let Some(target) = drag.target()
+            {
                 return Out::Commit(vec![Act::Menu {
-                    target: drag.target(),
+                    target,
                     at: *at,
                     rename: *clicks == 2,
                 }]);
@@ -3031,7 +3045,17 @@ impl Tool for Bands {
             })])
         };
         match (band.as_str(), *clicks) {
-            ("regions" | "markers", 1) => Out::Commit(acts(crate::gesture::seek(at.x, scene.pixels_per_second))),
+            ("regions" | "markers", 2) => Out::Commit(vec![Act::Edit(Edit::Project(
+                marker::MarkerAction::AddMarker {
+                    marker: marker::Marker::new(marks::next(&scene.project.marks), seconds, ""),
+                }
+                .into(),
+            ))]),
+            ("regions", 1) => {
+                self.drag = Some(marks::Drag::draw(&scene, *at));
+                Out::Nothing
+            }
+            ("markers", 1) => Out::Commit(acts(crate::gesture::seek(at.x, scene.pixels_per_second))),
             ("tempo", 2) => match (index("band@signature"), index("band@tempo")) {
                 (Some(index), _) => retype(crate::song_lanes::Retype::Signature { index }),
                 (None, Some(index)) => retype(crate::song_lanes::Retype::Tempo { index }),

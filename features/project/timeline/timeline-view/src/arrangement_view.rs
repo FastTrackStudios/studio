@@ -532,7 +532,7 @@ pub fn ArrangementView(
     // A menu opens over the whole window: a short arrangement cut it off.
     let window_room = try_use_context::<components::WindowRoom>().map(|room| (room.0)());
     let mut curve_menu = use_signal(crate::arrangement_menu::CurveMenu::default);
-    let mark_draft = use_signal(|| None::<marker::MarkerAction>);
+    let mark_draft = use_signal(Vec::<project::ProjectAction>::new);
     let drafting = use_signal(|| None::<timeline_view_model::envelope::Draft>);
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
     // An armed track's input list, open under its field (tools' coordinates).
@@ -886,10 +886,13 @@ pub fn ArrangementView(
             timeline_view_model::tools::Act::Draft(draft) => Some((**draft).clone()),
             _ => None,
         });
-        let change = acts.iter().find_map(|act| match act {
-            timeline_view_model::tools::Act::MarkDraft(action) => Some(action.clone()),
-            _ => None,
-        });
+        let change: Vec<_> = acts
+            .iter()
+            .filter_map(|act| match act {
+                timeline_view_model::tools::Act::MarkDraft(action) => Some(project::ProjectAction::from(action.clone())),
+                _ => None,
+            })
+            .collect();
         let mut mark_draft = mark_draft;
         if *mark_draft.peek() != change {
             mark_draft.set(change)
@@ -1088,7 +1091,11 @@ pub fn ArrangementView(
     let hit_guide = use_signal(|| None::<f64>);
     let hit_drag = use_hook(|| Rc::new(std::cell::RefCell::new(None::<hits::Drag>)));
     let hit_snap = timeline_view_model::snapping::Snapping::of(&view, timeline_view_model::ruler(&project), false);
-    let preview = mark_draft().and_then(|change| project.apply(&change.into()).ok());
+    let preview = if mark_draft.read().is_empty() {
+        None
+    } else {
+        project.apply_all(&mark_draft.read()).ok()
+    };
     let shown = preview.as_ref().unwrap_or(&project);
     let markers = timeline_view_model::markers(shown, Some(&timeline));
     let regions = timeline_view_model::regions(shown, Some(&timeline));
