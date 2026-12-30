@@ -318,3 +318,17 @@ fn a_small_cell_waits_one_thirtieth_for_analysis_but_not_for_an_edit() {
     panel.show(&Held::new());
     assert!(panel.cell_due(101.0, false));
 }
+
+#[test]
+fn a_busy_window_can_defer_one_reading_but_never_a_changed_setting() {
+    let mut window = Window::on(&small::package("shared", &small::BENCH_LOOK));
+    window.wait(100.0);
+    let panel = &mut window.panel;
+    panel.paint_layer(PanelLayer::Moving, &mut Recording::new(), Affine::IDENTITY, 100.0);
+    panel.feed("input", &[-10.0, -10.0], 116.0);
+    assert!(panel.window_due(116.0, true));
+    assert!(!panel.window_due(116.0, false));
+    assert!(panel.window_due(131.0, false));
+    panel.show(&Held::new());
+    assert!(panel.window_due(117.0, false));
+}
