@@ -18,25 +18,14 @@ pub struct NotRunning {
     pub on: Vec<String>,
 }
 
-/// The effects of the engine's `slots` (each with why it isn't running), as
-/// the song has them: one of each, those bypassed left out (they'd be as
+/// The effects `off` in the engine, as the song has them: one of each, those bypassed left out (they'd be as
 /// silent running).
 #[must_use]
-pub fn of_the_song(project: &ProjectState, slots: &[(u64, String)]) -> Vec<NotRunning> {
+pub fn of_the_song(project: &ProjectState, off: &[studio_engine::EffectOff]) -> Vec<NotRunning> {
     let mut all: Vec<NotRunning> = Vec::new();
-    for (slot, why) in slots {
-        let Some((owner, _, block)) = project
-            .effects
-            .block(*slot)
-            .filter(|(_, _, block)| !block.bypass && !block.unloaded)
-        else {
-            continue;
-        };
-        let name = if block.name.is_empty() {
-            block.kind.processor().to_string()
-        } else {
-            block.name.clone()
-        };
+    for one in off {
+        let Some((owner, name)) = one.missed_on(project) else { continue };
+        let why = &one.why;
         let on = place(project, owner);
         match all.iter_mut().find(|one| one.name == name && one.why == *why) {
             Some(one) => one.on.push(on),

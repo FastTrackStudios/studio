@@ -569,7 +569,10 @@ mod dying_plugin {
         // No pack is ever called this.
         for losses in said(Some("cabinet:../gone")) {
             assert_eq!(losses.len(), 1);
-            assert!(losses[0].contains("on Low plays without its speaker"), "{losses:?}");
+            assert!(
+                losses[0].starts_with("Low: ") && losses[0].contains("plays without its speaker"),
+                "{losses:?}"
+            );
         }
         assert!(said(None).iter().all(Vec::is_empty));
     }
@@ -770,6 +773,90 @@ fn a_playing_mute_and_unmute_match_an_effect_kept_running() {
     assert!(samples[1023] > 0.2 && samples[4095] > 0.2);
     assert!(samples[2048..3072].iter().all(|s| s.abs() < 1e-6));
     assert!(samples[1023..].windows(2).all(|w| (w[1] - w[0]).abs() < 0.01));
+}
+
+/// An export with a plug-in or a model missing said nothing: only the log
+/// had it. Each is named with its track now, before and after; what nobody
+/// hears there is not (muted, or the headphones' only).
+#[test]
+fn an_export_names_each_effect_it_is_heard_without() {
+    use project::Project as _;
+    use render::Mixdown as _;
+    use routing::{RoutingAction, Send, SendId};
+
+    let host = host();
+    let song = Song::new("left-out", 128, Some(&host));
+    for (track, name) in [(1, "Lead"), (2, "Old take"), (3, "Bass"), (4, "Click"), (5, "Choir")] {
+        song.track(track, name, None);
+        song.audio(track, track, 0., &[0.5; 4096]);
+    }
+    for track in 1..=4 {
+        song.effect(Owner::Track(TrackId(track)), 10 + track, "clap:com.example.not-here", &[]);
+    }
+    // A layer with a gain of its own runs whole, or not at all.
+    let mut chain = signal::Chain::serial("", vec![signal::Block::signal("20", "nothing-here")]);
+    chain.lanes[0].gain_db = -3.0;
+    song.act(project::ProjectAction::Effects(effect_chains::EffectsAction {
+        owner: Owner::Track(TrackId(5)),
+        action: signal::ChainAction::ReplaceChain { chain },
+    }));
+    // The click goes to the headphones, not into the mix.
+    song.act(RoutingAction::SetParentSend {
+        track: TrackId(4),
+        on: false,
+    });
+    song.act(RoutingAction::AddSend {
+        send: Send::to_hardware(SendId(1), TrackId(4)),
+    });
+    song.act(mixer::MixerAction::SetMute {
+        id: mixer::StripId::Track(TrackId(2)),
+        muted: true,
+    });
+    let state = song.engine().project.state();
+    // Apply the pending graph edits before reading the live mix.
+    drop(song.render(128));
+    let off = song.engine().effects_off().expect("settled");
+    let without = |place: &str, slot: u64| {
+        let name = state.effects.block(slot).expect("there").2.shown_name();
+        format!("{place}: {name} isn't running (not on this computer), its sound passes through")
+    };
+    let (lead, bass) = (without("Lead", 11), without("Bass", 13));
+    let before = |state: &project::ProjectState, tracks: &[u64]| {
+        let tracks: Vec<TrackId> = tracks.iter().copied().map(TrackId).collect();
+        crate::left_out_of_exports(state, &off, &tracks)
+    };
+    let plain = before(&state, &[1, 3]);
+    let choir = plain.mix.last().expect("the choir's").clone();
+    assert!(choir.starts_with("Choir: Whole chain isn't running ("), "{choir}");
+    assert_eq!(plain.mix, [lead.clone(), bass.clone(), choir.clone()], "before");
+    assert_eq!(plain.whole_mix, plain.mix);
+    for of_the_two in [plain.stems, plain.alone] {
+        assert_eq!(of_the_two, [lead.clone(), bass.clone()]);
+    }
+    // A solo is what the plain mix has, and nothing else.
+    let soloed = mixer::MixerAction::SetSolo {
+        id: TrackId(3),
+        soloed: true,
+    };
+    let soloed = before(&state.apply(&soloed.into()).unwrap(), &[1]);
+    assert_eq!((soloed.mix, soloed.whole_mix), (vec![bass.clone()], plain.mix));
+    assert_eq!((soloed.stems, soloed.alone), (vec![lead.clone()], vec![lead.clone()]));
+
+    let mut copy = song.engine().mixdown.start(&render::Hears::Master, 0., 1.).unwrap();
+    copy.render(2048, &mut Vec::new()).unwrap();
+    assert_eq!(copy.warnings(), [lead.clone(), bass.clone(), choir.clone()], "and after");
+    let on_the_album: Vec<_> = [&lead, &bass, &choir].map(|said| (None, said.clone())).into();
+    assert_eq!(copy.unavailable(), on_the_album, "on the album page too");
+    drop(copy);
+
+    let points = [1, 3].map(|track| render::Point::post_fader(TrackId(track)));
+    let mut copy = song.engine().mixdown.start_tapped(&points, 0., 1., 2048).unwrap();
+    copy.render(2048, &mut Vec::new()).unwrap();
+    assert_eq!(
+        [copy.tapped_warnings(0), copy.tapped_warnings(1)],
+        [[lead], [bass]],
+        "a stem names its own"
+    );
 }
 
 /// Two mixes compared in a quiet loop were levelled and heard with the loud

@@ -32,7 +32,7 @@ use session_history::SessionHistory;
 use track::TrackId;
 use transport::{TransportAction, TransportState};
 
-use crate::{Config, Engine, Output};
+use crate::{Config, EffectOff, Engine, Output};
 
 /// The engine's mix for renders and listens.
 pub struct EngineMixdown {
@@ -422,6 +422,35 @@ fn effects_out(state: &ProjectState, chain: Chain, from: usize, actions: &mut Ve
     }
 }
 
+/// What each kind of export of `project` as it is now would go without, of
+/// the effects `off` ([`Engine::effects_off`]), in the words its own report
+/// uses. `tracks` are the ones stems are made of. One still loading is
+/// waited for, so it isn't named.
+#[must_use]
+pub fn left_out_of_exports(project: &ProjectState, off: &[EffectOff], tracks: &[TrackId]) -> render::LeftOut {
+    let off: Vec<EffectOff> = off.iter().filter(|one| !one.loading).cloned().collect();
+    let gone = failures::gone(project, &off);
+    if gone.is_empty() {
+        return render::LeftOut::default();
+    }
+    // As it's played for each: what's soloed counts in the plain mix only.
+    let playing = |actions: &[ProjectAction]| project.apply_all(actions).unwrap_or_else(|_| project.clone());
+    let in_the_mix = |state: &ProjectState| said(&failures::Heard::in_the_mix(state).of(state, &gone));
+    let whole = playing(&nothing_soloed(project));
+    let solo = |id: &TrackId| ProjectAction::Mixer(MixerAction::SetSolo { id: *id, soloed: true });
+    let stems: Vec<ProjectAction> = nothing_soloed(project).into_iter().chain(tracks.iter().map(solo)).collect();
+    render::LeftOut {
+        mix: in_the_mix(project),
+        whole_mix: in_the_mix(&whole),
+        stems: in_the_mix(&playing(&stems)),
+        alone: said(&failures::Heard::alone(&whole, tracks).of(&whole, &gone)),
+    }
+}
+
+fn said(gone: &[&failures::Gone]) -> Vec<String> {
+    gone.iter().map(|one| one.said.clone()).collect()
+}
+
 /// What makes the copy hear `hears`.
 fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, String> {
     let mut actions = match hears {
@@ -623,6 +652,12 @@ impl Mixing for TappedCopy {
 }
 
 impl render::TappedMixing for TappedCopy {
+    fn tapped_warnings(&self, point: usize) -> Vec<String> {
+        let Some(point) = self.points.get(point) else { return Vec::new() };
+        let (state, gone) = self.copy.gone();
+        said(&failures::Heard::alone(&state, &[point.track]).of(&state, &gone))
+    }
+
     fn tapped(&mut self, frames: usize) -> Vec<Vec<f32>> {
         self.points
             .iter()
@@ -631,25 +666,27 @@ impl render::TappedMixing for TappedCopy {
     }
 }
 
+impl Copy {
+    /// What it played without. This private render is finished, so no other
+    /// graph owns the lock.
+    fn gone(&self) -> (ProjectState, Vec<failures::Gone>) {
+        let state = self.engine.project.state();
+        let gone = failures::gone(&state, &self.engine.effects_off().unwrap_or_default());
+        (state, gone)
+    }
+}
+
 impl Mixing for Copy {
     fn losses(&self) -> &[String] {
         &self.failures.losses
     }
     fn unavailable(&self) -> Vec<(Option<u64>, String)> {
-        // This private render is finished, so no other graph owns the lock.
-        // Only master slots can be addressed by the album's insert host.
-        let missing = self.engine.not_running().unwrap_or_default();
-        let effects = self.engine.project.state().effects;
-        missing
-            .into_iter()
-            .filter_map(|(id, _)| {
-                let (owner, _, block) = effects.block(id)?;
-                Some(((owner == Chain::Master).then_some(id), block.shown_name().to_owned()))
-            })
-            .collect()
+        let (state, gone) = self.gone();
+        let heard = failures::Heard::in_the_mix(&state).of(&state, &gone);
+        heard.into_iter().map(|one| (one.on_the_master(), one.said.clone())).collect()
     }
     fn warnings(&self) -> Vec<String> {
-        failures::without_speaker(&self.engine.project.state())
+        self.unavailable().into_iter().map(|(_, said)| said).collect()
     }
     /// The next `frames` frames. The first time, its run-up ([`run_up`]) and
     /// the graph's latency are played and dropped first, as the old engine's render did (its
