@@ -227,6 +227,7 @@ pub(crate) fn Header(
     rows: Vec<FxRow>,
     bounds: Option<Signal<(f64, f64)>>,
     #[props(default)] top: f64,
+    #[props(default)] bank: bool,
 ) -> Element {
     let seen = use_memo(use_reactive!(|(top, bounds)| bounds.is_some_and(|bounds| {
         let (at, height) = bounds();
@@ -241,6 +242,7 @@ pub(crate) fn Header(
     let label = name.clone();
     let mut menu = use_signal(|| false);
     let chosen = name.clone();
+    let mut changed = use_signal(|| 0usize);
     rsx! {
         div { class:"rack-head", class:if closed {"closed"}, class:if !active {"bypassed"}, "data-touch-folder":"{name}",
             button { class:"rack-fold", "data-rack-fold":"{name}", aria_expanded:"{!closed}",
@@ -249,7 +251,7 @@ pub(crate) fn Header(
                     if press.write().take().is_some_and(|start| (touch.now_ms)()-start>450.) {menu.set(true)} else {rack.fold(&label)}
                 },
                 Icon {name:if closed {I::Into} else {I::Down},size:12}
-                "{name}" small { "{count}" }
+                "{name}" small { "{count}" } if bank && changed()>0 {small {role:"status","data-bank-changed":"{changed}","{changed} tracks changed"}}
                 if closed && seen() && try_consume_context::<effect_panel::window::Faces>().is_some() {
                     for row in rows.iter().take(5) {
                         span { class:"rack-mark",crate::face::StripPicture {id:row.slot,selected} }
@@ -257,7 +259,17 @@ pub(crate) fn Header(
                 }
             }
             if !rows.is_empty() {
-                button { class:"rack-power","data-rack-power":"{name}", role:"switch", aria_label:"{name} enabled", aria_checked:"{active}", onclick:move |_| bypass(touch,&rows),
+                button { class:"rack-power","data-rack-power":"{name}", role:"switch", aria_label:"{name} enabled", aria_checked:"{active}", onclick:move |_| {
+                    if bank {
+                        let project=touch.project.peek();
+                        let mut owners=Vec::new();
+                        for row in rows.iter().filter(|row|row.enabled==active) {
+                            if let Some((owner,_,_))=project.effects.block(row.slot.0) && !owners.contains(&owner) {owners.push(owner);}
+                        }
+                        changed.set(owners.len());
+                    }
+                    bypass(touch,&rows)
+                },
                     if active { Icon {name:I::Power,size:14} } else {"Off"}
                 }
             }
@@ -289,6 +301,11 @@ pub(crate) fn bypass(touch: Touch, rows: &[FxRow]) {
     touch.held.call(false);
 }
 
+/// Keep a short margin of already-laid-out bank cells during a fling.
+/// Only the intersecting cells subscribe to the analysis clock.
+#[derive(Clone, Copy)]
+pub(crate) struct InView(pub Memo<bool>);
+
 #[component]
 pub(crate) fn Visible(
     row: FxRow,
@@ -302,14 +319,20 @@ pub(crate) fn Visible(
         let (at, room) = bounds();
         room > 0. && top + height > at && top < at + room
     }));
+    use_context_provider(|| InView(visible));
+    let near = use_memo(use_reactive!(|(top, height)| {
+        let (at, room) = bounds();
+        let pad = if height == 42. { height * 4. } else { 0. };
+        room > 0. && top + height > at - pad && top < at + room + pad
+    }));
     let block = row.slot;
     let enabled = row.enabled;
     let picked = use_memo(use_reactive!(|block| selected() == Some(block)));
     rsx! {
         div { "data-rack-live":"{visible()}", class:"rack-slot", style:"height:{height}px;", class:if !enabled {"bypassed"},
-            if visible() { Picture { row, width, selected } }
+            if near() { Picture { row, width, selected } }
         }
-        if picked() { Values {block} }
+        if width>100. && picked() { Values {block} }
     }
 }
 
@@ -327,7 +350,20 @@ fn Picture(row: FxRow, width: f64, mut selected: Signal<Option<BlockId>>) -> Ele
     let faces = try_use_context::<effect_panel::window::Faces>();
     let own = faces.is_some() && row.plugin_name.starts_with("fts:");
 
-    let open = move |_| fx.go(FxDepth::Effect { block, from: None });
+    let frame = use_context::<Frame>();
+    let open = move |_| {
+        if frame.page() != crate::Page::Fx {
+            let id = touch.project.peek().effects.block(block.0).map(|(owner, _, _)| match owner {
+                effect_chains::Owner::Track(id) => StripId::Track(id),
+                effect_chains::Owner::Master => StripId::MASTER,
+                _ => StripId::MASTER,
+            });
+            if let Some(id) = id {
+                frame.open_fx(id);
+            }
+        }
+        fx.go(FxDepth::Effect { block, from: None });
+    };
     let value = shown.read().as_ref().and_then(|effect| {
         let (keys, _) = effect.keys(None);
         let key = match row.plugin_name.as_str() {

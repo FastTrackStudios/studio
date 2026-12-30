@@ -159,6 +159,10 @@ pub fn MixPage() -> Element {
     };
     let (master_visible, inset, master_top, switch) = mixer_view::use_bank(true);
     let mut width = use_signal(|| mixer_view::components::fingers::width(600.));
+    let rack = use_context::<crate::stack::Rack>();
+    if (rack.effects)() {
+        return rsx! {crate::bank::Bank { project,fingers,execute,master_visible,timeline }};
+    }
     rsx! {
         div {style:"position:absolute; inset:0; display:flex; overflow-y:auto;box-sizing:border-box;padding-top:{inset}px;",
             onresize:move |event| {

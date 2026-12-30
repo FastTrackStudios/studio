@@ -31,3 +31,21 @@
 .rack-reading {position:absolute;right:5px;top:3px;font-size:11px;z-index:3;pointer-events:none;text-shadow:0 1px 3px #000}
 .rack-head:has(.rack-options) { z-index:5 }
 .rack-head .rack-options {position:fixed;top:44px;height:44px}
+.rack-mode {display:flex;flex:none;align-items:center}
+.st .st-page-tools .rack-mode button {font-size:12px;padding-inline:5px;min-width:40px}
+.st .rack-mode button[aria-pressed=true] {background:#3c3c41;color:white}
+.st .st-page-tools .rack-bus {margin-left:9px;flex:0 1 auto;min-width:40px;gap:3px;font-size:12px;overflow:hidden}
+.rack-bus span,.rack-name span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rack-bank {position:absolute;inset:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.rack-lane {position:relative;height:42px;overflow:hidden}
+.rack-lane .rack-title {font-size:10px;padding:1px 3px 25px;max-width:95%}
+.rack-lane .rack-reading {font-size:10px;top:auto;bottom:1px;right:4px}
+.rack-lane .rack-values {display:none}
+.rack-bank .rack-band-head {position:sticky;top:0;z-index:3}
+.rack-bank .rack-head {position:relative}
+.rack-empty {font-size:14px;padding:16px;color:#aaa}
+.rack-bank .rack-slot,.rack-bank .pf-fingers {touch-action:pan-x pan-y}
+.rack-bank .rack-scroll {overflow-x:hidden}
+.rack-bank .rack-mark {pointer-events:none}
+.rack-lane .rack-slot::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#0009,transparent 38%,transparent 60%,#0009)}
+.rack-lane .rack-reading {z-index:2}

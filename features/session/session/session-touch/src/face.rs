@@ -99,7 +99,11 @@ struct Wired {
 fn use_block(id: BlockId) -> Wired {
     let touch = use_context::<Touch>();
     let shown = use_memo(use_reactive!(|id| Shown::of(&touch.project.read(), id, touch.effects.parameters)));
+    let in_view = try_use_context::<crate::stack::InView>();
     let live = use_callback(move |()| {
+        if in_view.is_some_and(|seen| !(seen.0)()) {
+            return Vec::new();
+        }
         let Some(live) = touch.live else { return Vec::new() };
         live.beat.read();
         live.of.call(id).unwrap_or_default()
