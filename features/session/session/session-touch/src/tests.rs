@@ -271,7 +271,9 @@ fn a_drag_is_one_step_back_and_again() {
     }
     history.hold(false);
     let dragged = project.clone();
+    let label = history.labels()[0].clone().expect("drag");
     project = after(project, history.step(true));
+    assert_eq!(history.labels()[1].as_ref(), Some(&label));
     assert!(project.routing.send(SendId(8)).is_none(), "one step takes the send away");
     assert!(project.mixer.strip(VOX).muted, "and nothing before it");
     project = after(project, history.step(false));

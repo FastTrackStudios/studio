@@ -421,22 +421,18 @@ impl PanelSurface {
                 self.feed(reverb::live::PAST, &past, t);
             }
         }
-        let ids: Vec<String> = self
-            .package
+        // Own the package for the iteration so each stream id can go
+        // straight from the catalog lookup to Frame, without a list or copy.
+        let package = Arc::clone(&self.package);
+        let mut ids = package
             .face
             .meters()
             .filter(|(_, f)| *f == feed)
-            .map(|(address, _)| address.to_string())
-            .collect();
-        if ids.is_empty() {
+            .map(|(address, _)| EntryId::new(address))
+            .peekable();
+        if ids.peek().is_none() {
             return;
         }
-        let falls = ids
-            .iter()
-            .filter_map(|id| self.package.catalog.stream(&EntryId::new(id.clone())))
-            .map(|stream| rest::falls_for(&stream.kind, values))
-            .fold(0.0, f64::max);
-        self.falling_until = self.falling_until.max(t + falls);
         self.news |= self.is_news(feed, values);
         if let (Ring::SLOW, [slow]) = (feed, values) {
             // What stands still is drawn from it: anew only when it moves.
@@ -448,9 +444,12 @@ impl PanelSurface {
             self.put(stand);
         }
         for id in ids {
+            if let Some(stream) = package.catalog.stream(&id) {
+                self.falling_until = self.falling_until.max(t + rest::falls_for(&stream.kind, values));
+            }
             self.embed.apply_frame(
                 FeedFrame {
-                    id: EntryId::new(id),
+                    id,
                     values: values.to_vec(),
                 },
                 t,

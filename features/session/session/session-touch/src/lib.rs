@@ -23,6 +23,7 @@ pub mod icon;
 pub mod live;
 mod macros;
 pub mod mix;
+pub mod page_tools;
 pub mod places;
 pub mod play;
 pub mod record;
@@ -38,6 +39,7 @@ use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
 
+pub use bars::Options;
 pub use effect::Effects;
 pub use far::{Closed, Far};
 use frame::Left;
@@ -125,12 +127,14 @@ impl Touch {
 /// frame goes between pages by itself, and tells (`on_page`).
 #[component]
 pub fn TouchSession(
+    #[props(default)] timeline: Option<ReadSignal<timeline::Timeline>>,
     page: Page,
     width: f64,
     wide: bool,
     /// The host's own pages.
     #[props(default)]
     slots: Slots,
+    #[props(default)] options: Options,
     /// What this device remembered, and what it has to now.
     #[props(default)]
     kept: Kept,
@@ -206,6 +210,9 @@ pub fn TouchSession(
         on_kept,
     };
     use_context_provider(|| frame);
+    use_context_provider(|| timeline);
+    let master = mixer_view::use_master_switch();
+    use_context_provider(|| master);
     use_context_provider(|| Fx(frame.fx));
     let mut bus = use_signal(|| None);
     use_context_provider(|| mix::Into(bus));
@@ -302,7 +309,7 @@ pub fn TouchSession(
     rsx! {
         Look {}
         div { style: "--st-hue:{hue}", class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if on == Page::Songs { "listed" }, "data-session-touch": "{on:?}",
-            bars::Top { on_back }
+            bars::Top { on_back, width, tools:slots.tools.clone() }
             far::Cut { down }
             // The line down says so itself.
             if let Some(under) = under.filter(|_| !down.cut()) { div { class: "st-under", {under} } }
@@ -319,27 +326,27 @@ pub fn TouchSession(
                 }
             }
             if let Some(heard) = compares { div { class: "st-compare", heard::Switch { heard } } }
-            div { class: "st-bars", class: if transport { "beside" },
-                if kept.progress {
-                    div { style: "grid-column:1 / 3; padding:4px 8px 0;",
-                        progress_view::ProgressBar {
-                            project: host.project,
-                            playhead: at,
-                            height: "44px",
-                            compact: true,
-                            expected_width: width - 16.,
-                            comments: listen,
-                            disabled: (host.recording)(),
-                            on_seek: move |seconds| frame.seek(seconds),
-                            on_preview: move |seconds| preview.set(seconds),
-                            snap: move |fraction| bars::landing(&place.song.peek(), &host.project.peek().tempo, fraction),
-                        }
+            if kept.progress {
+                div { class: "st-progress",
+                    progress_view::ProgressBar {
+                        project: host.project,
+                        playhead: at,
+                        height: "20px",
+                        compact: true,
+                        expected_width: width - 16.,
+                        comments: listen,
+                        disabled: (host.recording)(),
+                        on_seek: move |seconds| frame.seek(seconds),
+                        on_preview: move |seconds| preview.set(seconds),
+                        snap: move |fraction| bars::landing(&place.song.peek(), &host.project.peek().tempo, fraction),
                     }
                 }
+            }
+            div { class: "st-bars", class: if transport { "beside" },
                 if transport { bars::Transport {} }
                 bars::Foot {}
             }
-            Sheets { slots, also, on_also, extra }
+            Sheets { on_back, slots, options, also, on_also, extra }
         }
     }
 }

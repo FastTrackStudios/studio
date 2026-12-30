@@ -101,6 +101,8 @@ struct Shared {
     /// The rest are hot and take the job without a wake-up.
     parked: AtomicU64,
     requested: Box<[AtomicBool]>,
+    #[cfg(target_os = "linux")]
+    tids: Box<[AtomicUsize]>,
     /// How long a worker watches for the next job before it parks, ns
     /// ([`HOT`] unless the engine says otherwise).
     watch_ns: AtomicU64,
@@ -154,6 +156,11 @@ pub struct Workers {
 }
 
 impl Workers {
+    #[cfg(target_os = "linux")]
+    pub(super) fn tid(&self, worker: usize) -> Option<usize> {
+        Some(self.shared.tids.get(worker)?.load(Ordering::Relaxed)).filter(|&tid| tid != 0)
+    }
+
     pub(super) fn unwoken(&self) -> Vec<usize> {
         let parked = self.shared.parked.load(Ordering::Acquire);
         self.shared
@@ -251,6 +258,8 @@ impl Pool {
             quit: AtomicBool::new(false),
             serial_export: AtomicBool::new(false),
             parked: AtomicU64::new(0),
+            #[cfg(target_os = "linux")]
+            tids: (0..workers).map(|_| AtomicUsize::new(0)).collect(),
             requested: (0..workers).map(|_| AtomicBool::new(false)).collect(),
             live_pass: AtomicBool::new(false),
             watch_ns: AtomicU64::new(HOT.as_nanos() as u64),
@@ -444,6 +453,13 @@ fn claim_and_run(shared: &Shared, generation: u32) {
 /// for [`HOT`] after it, then parked until woken; taking the priority asked
 /// when it changes; gone when told to quit.
 fn work(shared: &Shared, n: usize) {
+    // Capture once before promotion. Worker names repeat across pools.
+    #[cfg(target_os = "linux")]
+    if let Ok(path) = std::fs::read_link("/proc/thread-self")
+        && let Some(tid) = path.file_name().and_then(|s| s.to_str()).and_then(|s| s.parse().ok())
+    {
+        shared.tids[n].store(tid, Ordering::Relaxed);
+    }
     super::watch::SLOT.set(n + 1);
     let bit = 1u64 << n;
     let mut seen = 0u32;

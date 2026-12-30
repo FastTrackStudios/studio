@@ -35,7 +35,6 @@ pub enum I {
     Songs,
     Chart,
     Lyrics,
-    Progress,
     Quiet,
 }
 
@@ -73,7 +72,6 @@ impl I {
             I::Songs => "M5 5h14M5 10h14M5 15h9M5 20h6",
             I::Chart => "M9 18V6l10-2v11M6.5 15.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM16.5 12.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
             I::Lyrics => "M4 7h16M4 12h11M4 17h14",
-            I::Progress => "M3 12h18",
             I::Quiet => "M4 9v6h4l5 4V5L8 9zM17 9.5l4 5M21 9.5l-4 5",
         }
     }
@@ -93,7 +91,6 @@ pub fn Icon(name: I, size: u32) -> Element {
             stroke_linecap: "round",
             stroke_linejoin: "round",
             path { d: name.path() }
-            if name == I::Progress { circle { cx: "9", cy: "12", r: "3", fill: "currentColor" } }
         }
     }
 }

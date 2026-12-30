@@ -242,6 +242,29 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     });
     let press = launcher.press;
     let settings = crate::screen::use_open_settings_on(&screen);
+    let master = use_callback({
+        let screen = screen.clone();
+        move |()| screen.run_command(key_bindings::Command::ToggleMasterTrack)
+    });
+    let save = use_callback({
+        let screen = screen.clone();
+        move |()| screen.run_action(project_file::ProjectFileAction::SaveSession { to: None }.into())
+    });
+    let open_settings = use_callback(move |()| settings.call(None));
+    let steps = screen.status.steps.read();
+    let options = session_touch::Options {
+        history: [
+            steps.last().map(|line| line.words.clone()),
+            steps.lines.iter().find(|line| line.undone).map(|line| line.words.clone()),
+        ],
+        sessions: Some(use_callback(move |()| {
+            press.call(Press::Place(launcher_model::navigation::Place::Sessions))
+        })),
+        master: Some(master),
+        settings: Some(open_settings),
+        save: Some(save),
+    };
+    drop(steps);
     let beside = launcher.at.read().beside_session();
     let also: Vec<String> = beside
         .iter()
@@ -281,8 +304,9 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 }
             },
             TouchSession {
+                timeline: Some(screen.timeline.into()),
                 page: page_of(page), width, wide: width > launcher_view::PHONE_WIDTH,
-                slots, also, on_also,
+                slots, options, also, on_also,
                 kept: use_hook(kept), on_kept: keep, folders,
                 on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },
                 on_back: move |()| press.call(Press::Back),

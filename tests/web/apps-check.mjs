@@ -705,14 +705,21 @@ async function run() {
       check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await js(`document.querySelector("[data-session-touch]")?.dataset.sessionTouch`)}`);
       const wide = await js(`[document.querySelector(".st").getBoundingClientRect().width, innerWidth, document.documentElement.scrollWidth]`);
       check(`${tag}: ${tab} is as wide as the screen`, wide[0] === wide[1] && wide[2] <= wide[1], wide.join(" "));
-      const bars = await js(`[...document.querySelectorAll(".st-bars [data-progress-song]")].map(b => b.getBoundingClientRect().height)`);
-      check(`${tag}: ${tab} has one shared progress bar at least 44 px high`, bars.length === 1 && bars[0] >= 44, bars.join(" "));
+      const bars = await js(`[...document.querySelectorAll(".st-progress [data-progress-song]")].map(b => b.getBoundingClientRect().height)`);
+      check(`${tag}: ${tab} has one shared 20 px progress bar`, bars.length === 1 && bars[0] === 20, bars.join(" "));
       // Every button a thumb's: 44 px and up, but the arrangement's names and markers.
       const small = await js(`[...document.querySelectorAll(".st button")].filter((b) => !b.closest(".st-arr, .st-extra")).map((b) => [b.getBoundingClientRect(), b]).filter(([r]) => r.width && (r.width < 44 || r.height < 43)).map(([r, b]) => (b.dataset.touch ?? b.className) + " " + Math.round(r.width) + "x" + Math.round(r.height))`);
       check(`${tag}: ${tab}'s buttons are a thumb's`, small.length === 0, small.slice(0, 5).join(", "));
     };
     const at = `document.querySelector("[data-touch=position]")?.textContent`;
     const tap = (what) => js(`document.querySelector(${JSON.stringify(what)})?.click()`);
+    const undoFromMore = async () => {
+      await tap("[data-touch=more]");
+      await until('!!document.querySelector("[data-touch=undo]:enabled")', 3000);
+      await tap("[data-touch=undo]");
+      check(`${tag}: Undo stays open for another step`, await js('!!document.querySelector("[data-touch=redo]")'));
+      await tap("[data-touch=sheet-away]");
+    };
     await go("Listen", "[data-session-touch=Play] [data-review] input");
     await shot(`${app.name}-${label}-listen`);
     const section = await js(`(() => {
@@ -726,7 +733,7 @@ async function run() {
     check(`${tag}: a section pressed is the one now`, (await until(`document.querySelector('[data-wave-section][aria-current=true]')?.dataset.waveSection === ${JSON.stringify(section[2])}`, 5000)) === true);
     // Once it's there, not on its way.
     await wait(300);
-    const first = await js(`(() => { const b = document.querySelector(".st-bars [data-progress-section]"); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, b.title]; })()`);
+    const first = await js(`(() => { const b = document.querySelector(".st-progress [data-progress-section]"); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, b.title]; })()`);
     await page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: first[0], y: first[1] }] });
     await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     check(`${tag}: tapping the shared bar jumps to its section`, (await until(`document.querySelector("[data-touch-now]")?.dataset.touchNow === ${JSON.stringify(first[2])}`, 3000)) === true, first[2]);
@@ -740,7 +747,7 @@ async function run() {
     await tap("[data-touch=loop]");
     await shot(`${app.name}-${label}-play`);
     // Along the song: a finger let go further on is there, on a bar.
-    const song = await js(`(() => { const r = document.querySelector(".st-bars [data-progress-song]").getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width]; })()`);
+    const song = await js(`(() => { const r = document.querySelector(".st-progress [data-progress-song]").getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width]; })()`);
     const along = (type, through) => page("Input.dispatchMouseEvent", { type, x: song[0] + song[2] * through, y: song[1], button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
     await along("mousePressed", 0.2);
     for (const through of [0.3, 0.45, 0.6]) await along("mouseMoved", through);
@@ -748,7 +755,7 @@ async function run() {
     const shown = await js(at);
     check(`${tag}: a finger along the song shows the bar it is on`, /^[0-9]+\.1\.00$/.test(shown), shown);
     await along("mouseReleased", 0.6);
-    const through = () => js(`Number(document.querySelector(".st-bars [data-progress-through]")?.dataset.progressThrough)`);
+    const through = () => js(`Number(document.querySelector(".st-progress [data-progress-through]")?.dataset.progressThrough)`);
     await wait(200);
     check(`${tag}: and goes there let go`, Math.abs((await through()) - 0.6) < 0.05, String(await through()));
 
@@ -801,6 +808,8 @@ async function run() {
     await touch(panel[2] - 118, row(2));
     check(`${tag}: FX on a track shows its effects`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-touch-whole=Bells]")`, 3000)) === true);
     check(`${tag}: as macros first`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-macro-page] [data-macro]")`, 3000)) === true);
+    await tap("[data-touch=more]");
+    await until('!!document.querySelector("[data-touch=leave]")', 3000);
     await tap("[data-touch=leave]");
     check(`${tag}: Back from there is the page it was pressed on`, (await until(`!!document.querySelector("[data-session-touch=Tracks]")`, 3000)) === true);
 
@@ -812,7 +821,7 @@ async function run() {
     await swipe(slot[0], slot[1], 0, 72);
     check(`${tag}: an upright fader dragged down turns down`, (await js(position)) < louder, `${louder} -> ${await js(position)}`);
     await shot(`${app.name}-${label}-mix`);
-    await tap("[data-touch=undo]");
+    await undoFromMore();
     check(`${tag}: and Undo turns it up again`, (await until(`${position} === ${louder}`, 3000)) === true, `${await js(position)}`);
     await go("FX", "[data-session-touch=Fx] [data-touch-whole]");
     await shot(`${app.name}-${label}-fx`);
@@ -838,15 +847,16 @@ async function run() {
     check(`${tag}: swiping back restores the full lanes`, await js(`${lanes}.width === ${edge[2]}`));
 
     // Undo the mute from Arrange, then the whole TCP drag from Mix.
-    await tap("[data-touch=undo]");
+    await undoFromMore();
     await go("TCP", tracks);
     check(`${tag}: TCP kept the open group`, (await js(folded)) === 0);
     await go("Mix", mix);
     check(`${tag}: Undo takes the mute back`, (await until(`${muted} === "false"`, 3000)) === true);
-    await tap("[data-touch=undo]");
+    await undoFromMore();
     await until(`${position} === ${was}`, 3000);
     check(`${tag}: a drag is one step of undo`, (await js(position)) === was, `${await js(position)}`);
     // The set, from the song's name.
+    await go("Listen", "[data-session-touch=Play]");
     await tap("[data-touch=songs]");
     await until(`document.querySelectorAll("[data-touch-song]").length === 3`, 3000);
     await shot(`${app.name}-${label}-songs`);

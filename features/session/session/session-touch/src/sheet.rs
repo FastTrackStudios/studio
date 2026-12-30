@@ -15,6 +15,7 @@ use crate::strips::StripSheet;
 pub(crate) enum Showing {
     /// Under the mode button.
     Menu,
+    More,
     /// Under the line's sign.
     Line,
     Marker(MarkId),
@@ -26,10 +27,18 @@ pub(crate) enum Showing {
 
 /// The one that's up.
 #[component]
-pub(crate) fn Sheets(slots: Slots, also: Vec<String>, on_also: Callback<usize>, extra: Option<Element>) -> Element {
+pub(crate) fn Sheets(
+    on_back: Callback<()>,
+    options: crate::Options,
+    slots: Slots,
+    also: Vec<String>,
+    on_also: Callback<usize>,
+    extra: Option<Element>,
+) -> Element {
     let shows = use_context::<Frame>().shows;
     match shows() {
         None => rsx! {},
+        Some(Showing::More) => rsx! { crate::bars::More { options, on_back } },
         Some(Showing::Menu) => rsx! { Menu { slots, also, on_also } },
         Some(Showing::Line) => rsx! { LineBox { extra } },
         Some(Showing::Marker(id)) => rsx! { MarkerSheet { key: "{id.0}", id } },

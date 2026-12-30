@@ -99,6 +99,8 @@ impl Mode {
 /// padding, no scrolling and no handlers round it.
 #[derive(Clone, PartialEq, Default)]
 pub struct Slots {
+    /// Optional host controls at the left of the page header.
+    pub tools: Option<Element>,
     /// The host supplies the two views of its timeline.
     pub tracks: Option<Element>,
     pub arrange: Option<Element>,

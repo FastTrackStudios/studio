@@ -8422,6 +8422,7 @@ name = "effect-panel"
 version = "26.12.3"
 dependencies = [
  "anyrender",
+ "architect",
  "blitz-dom",
  "blitz-traits",
  "delay",
@@ -21973,6 +21974,7 @@ dependencies = [
  "song-key",
  "tempo-map",
  "time 26.12.3",
+ "timeline",
  "timeline-lanes",
  "timeline-view-model",
  "track",
