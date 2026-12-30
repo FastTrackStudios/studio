@@ -141,7 +141,7 @@
       <!-- The level its fader is at, over the empty side of the travel: the same
            row on every strip, and typed over with a press. -->
       <Frame name="@readout" w=27 h=14 bind:x="((w >= 172 ? 86 : w) + 30) / 2" bind:y="h >= 480 ? 262 : 128" bind:visible="!ui.fingers && w >= 78 && h > (ui.mixing ? 169 : 188)" />
-      <Frame name="Level readout" w=27 h=16 bind:x="ui.fingers ? w - 67 : ((w >= 172 ? 86 : w) + 30) / 2" bind:y="ui.fingers ? (w >= 120 ? 0 : 184) : h >= 480 ? 262 : 128" bind:w="ui.fingers ? 67 : 27" bind:visible="ui.fingers || w >= 78">
+      <Frame name="Level readout" w=27 h=16 bind:x="ui.fingers ? w - 67 : ((w >= 172 ? 86 : w) + 30) / 2" bind:y="ui.fingers ? (w >= 120 ? 0 : 179) : h >= 480 ? 262 : 128" bind:w="ui.fingers ? 67 : 27" bind:visible="ui.fingers || w >= 78">
         <Text name="Level" w=26 h=16 y=1 size=9 bind:w="pw" bind:size="ui.fingers ? 13 : 9" text-align="center" bind:fill="track.mute ? #ffffff72 : #f4f5f7" bind:text="track.volume_label">0.0</Text>
       </Frame>
       <Frame name="Fader" w=30 h=200 bind:x="ui.fingers && w >= 120 ? 85.5 : (((w >= 172 ? 86 : w) - 30) / 2)" bind:y="ui.fingers ? (w >= 120 ? 18 : 199) : h >= 480 ? 262 : 128" bind:h="max(h - (ui.fingers ? (w >= 120 ? 18 : 199) : h >= 480 ? 262 : 128) - (ui.fingers ? 69 : ui.mixing ? 41 : (w >= 78 && h >= 340 ? 78 : 60)), 0)" bind:visible="h > (ui.mixing ? 169 : 188)">
