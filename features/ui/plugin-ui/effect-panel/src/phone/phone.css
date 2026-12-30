@@ -54,3 +54,6 @@
 .pf-typing input { flex: 1 1 0; min-width: 0; height: 48px; box-sizing: border-box; padding: 0 16px; border: 0; border-radius: 24px; background: rgba(255,255,255,.09); color: #fff; font-family: inherit; font-size: 20px; font-weight: 600; outline: none; }
 .pf .pf-typing button { flex: none; height: 44px; padding: 0 12px; font-size: 15px; font-weight: 500; color: rgba(255,255,255,.56); }
 .pf .pf-typing .main { height: 48px; padding: 0 20px; border-radius: 24px; background: #f5f6f8; color: #0b0c0f; font-weight: 600; }
+
+.strip-knobs .pf-knob { width: 44px; min-height: 44px; }
+.strip-knobs .pf-name { font-size: 10px !important; line-height: 12px; }

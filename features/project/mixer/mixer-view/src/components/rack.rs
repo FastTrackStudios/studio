@@ -9,7 +9,7 @@ use crate::prelude::*;
 use effect_chains::{BlockId, Owner};
 use mixer_view_model::inserts::{self, Ask};
 use mixer_view_model::list::Row;
-use mixer_view_model::rack::{self, CONTROLS, Column, Does, Held, ROW, Rack, Spot};
+use mixer_view_model::rack::{self, Column, Does, Held, ROW, Rack, Spot};
 use project::ProjectState;
 use track::TrackId;
 
@@ -502,9 +502,9 @@ pub(super) fn InsertRack(
                     // surface, since their presses are theirs.
                     for (index, column) in rack.columns.iter().enumerate().filter(|(index, _)| near(*index)) {
                         for (row, top) in column.rows.iter().zip(rack.tops(column)).filter(|(row, _)| rack.open.contains(&row.slot)) {
-                            div { key: "controls{row.guid}", "data-fx-controls": "{row.guid}", style: "position:absolute; left:{index as f64 * width}px; top:{top + ROW}px; width:{width}px; height:{CONTROLS}px; overflow:hidden;",
+                            div { key: "controls{row.guid}", "data-fx-controls": "{row.guid}", style: "position:absolute; left:{index as f64 * width}px; top:{top + ROW}px; width:{width}px; height:{rack.controls_height()}px; overflow:hidden;",
                                 RackFace { viewport, x: index as f64 * width, y: top + ROW,
-                                    slot: EmbeddedFx { fx: row.clone(), width: width as f32, height: CONTROLS as f32 }
+                                    slot: EmbeddedFx { fx: row.clone(), width: width as f32, height: rack.controls_height() as f32 }
                                 }
                             }
                         }
