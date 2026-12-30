@@ -53,6 +53,7 @@ struct Bench {
     rig: Rig,
     input: AudioBuffer,
     clock: u64,
+    source: fn(u64) -> f32,
     folder: tempfile::TempDir,
     /// The media the song names.
     named: Vec<String>,
@@ -74,6 +75,7 @@ impl Bench {
             rig,
             input: AudioBuffer::new(2, BLOCK),
             clock: 0,
+            source: signal,
             folder: tempfile::tempdir().unwrap(),
             named: Vec::new(),
         }
@@ -90,8 +92,8 @@ impl Bench {
         let position = place.floor() as i64;
         for k in 0..BLOCK as usize {
             let frame = self.clock + k as u64;
-            self.input.channel_mut(0)[k] = signal(frame);
-            self.input.channel_mut(1)[k] = -signal(frame);
+            self.input.channel_mut(0)[k] = (self.source)(frame);
+            self.input.channel_mut(1)[k] = -(self.source)(frame);
         }
         self.tap.push(BLOCK, &self.input);
         self.rig.clear_inputs(BLOCK);
@@ -1300,4 +1302,65 @@ fn stopped_input_cost() {
         "{BLOCK} frames, {} ns per idle block",
         start.elapsed().as_nanos() / u128::from(COUNT)
     );
+}
+
+#[test]
+fn a_loop_pass_on_four_tracks_shares_one_pass_id() {
+    let mut bench = Bench::new();
+    let settings = RecordingSettings {
+        mode: RecordMode::Loop {
+            start: 0.,
+            end: seconds(3 * i64::from(BLOCK)),
+        },
+        ..RecordingSettings::default()
+    };
+    let armed = (1..=4)
+        .map(|id| Armed {
+            track: TrackId(id),
+            name: format!("Mic {id}"),
+            ..vocal((id % 2) as u32)
+        })
+        .collect();
+    bench.start(&settings, armed, 0.).unwrap();
+    for _ in 0..2 {
+        bench.play(0, 3);
+    }
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    let placed = items(&done);
+    assert_eq!(placed.len(), 8);
+    let mut passes = std::collections::BTreeMap::new();
+    for item in placed {
+        let Some(pass) = recording::PassId::of(item) else {
+            panic!("missing pass on {:?}", item.id);
+        };
+        assert!(
+            passes
+                .entry(pass)
+                .or_insert_with(std::collections::BTreeSet::new)
+                .insert(item.track)
+        );
+    }
+    assert_eq!(passes.len(), 2);
+    assert!(passes.values().all(|tracks| tracks.len() == 4));
+}
+
+#[test]
+fn two_seconds_of_one_kilohertz_on_two_tracks_is_96000_frames() {
+    let mut bench = Bench::with(Setup { headroom: 4., ..SETUP }, Arc::new(crate::Disk));
+    bench.source = |frame| ((frame % 48) as f32 * std::f32::consts::TAU / 48.).sin();
+    let second = Armed {
+        track: TrackId(2),
+        name: "Second".into(),
+        ..vocal(1)
+    };
+    bench.start(&RecordingSettings::default(), vec![vocal(0), second], 0.).unwrap();
+    bench.play(0, 96_000 / BLOCK);
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    assert_eq!(done.takes.len(), 2);
+    for take in done.takes {
+        let samples = bench.file(&take.media);
+        assert_eq!(samples.len(), 96_000);
+        let sign = if take.track == TrackId(1) { 1. } else { -1. };
+        assert!(samples.iter().enumerate().all(|(i, s)| *s == sign * (bench.source)(i as u64)));
+    }
 }

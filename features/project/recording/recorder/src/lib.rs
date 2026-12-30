@@ -699,6 +699,7 @@ fn place(written: Written, recorded: Recorded, context: StopContext<'_>) -> Done
     } else {
         Vec::new()
     };
+    let mut pass_ids = BTreeMap::new();
     for take in &takes {
         let (Some(comping), Some(on_track), Some((_, on_lanes))) = (
             lanes.get_mut(&take.track),
@@ -728,6 +729,7 @@ fn place(written: Written, recorded: Recorded, context: StopContext<'_>) -> Done
         }
         let mut placed = placement.item;
         if let ItemAction::AddItem { item } = &mut placed {
+            pass_ids.entry(take.pass).or_insert(recording::PassId(id)).stamp(item);
             if !take.gaps.is_empty() {
                 item.data.insert(
                     "recording_gaps".into(),
