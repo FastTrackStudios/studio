@@ -11,6 +11,7 @@ kind = "impl"
 
 [dependencies]
 sound-stream.workspace = true
+telemetry.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 iroh.workspace = true

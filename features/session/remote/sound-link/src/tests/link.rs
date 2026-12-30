@@ -198,6 +198,7 @@ async fn what_arrives_is_what_was_sent_bit_for_bit() {
         };
         let (listener, delay) = tokio::time::timeout(Duration::from_secs(20), said).await.expect("home knows");
         assert_eq!((listener.who, listener.depth, listener.missed), (away.id(), depth, 0));
+        assert!(listener.report.is_none(), "a version 2 listener need not report");
         assert!(delay >= Duration::from_millis(90), "{delay:?}");
         drop((ear, mouth));
         away.close().await;
@@ -373,6 +374,12 @@ async fn a_home_that_makes_no_sound_for_five_seconds_is_late_and_never_called_ag
     tokio::time::sleep_until(stood_still + Duration::from_secs(5)).await;
     let told = listening.told();
     assert!(!told.sounds && told.delay.is_some() && told.round_trip.is_some(), "{told:?}");
+    println!("stopped source delay {:?}", told.delay);
+    assert!(
+        told.delay.unwrap() < Duration::from_millis(100),
+        "a stopped source cannot add five seconds of latency: {told:?}"
+    );
+    assert!(rig.home.listeners()[0].delay.unwrap() < Duration::from_millis(100));
     until(Duration::from_secs(2), &|told| told.sounds, true).await;
     assert_eq!(engine.readers.load(Ordering::Relaxed), 1, "the same line all along");
     hears.abort();
@@ -383,4 +390,140 @@ impl Mouth {
     async fn raw(mut self, bytes: &[u8]) {
         self.sending.write_all(bytes).await.expect("sent");
     }
+}
+
+/// The first device stops requesting frames, although packets keep coming.
+/// The second one records the first frame it receives after the restart.
+#[derive(Clone, Default)]
+struct Interrupted {
+    opens: Arc<AtomicU32>,
+    first: Arc<AtomicU64>,
+    latest: Arc<AtomicU64>,
+    breaks: Arc<AtomicU64>,
+}
+
+struct Output {
+    room: Interrupted,
+    frozen: bool,
+    clock: Option<u64>,
+}
+
+impl Room for Interrupted {
+    type Player = Output;
+
+    fn player(&self, _: u32, _: Buffer) -> Option<Output> {
+        Some(Output {
+            room: self.clone(),
+            frozen: self.opens.fetch_add(1, Ordering::Relaxed) == 0,
+            clock: None,
+        })
+    }
+}
+
+impl Player for Output {
+    fn give(&mut self, packet: Packet) {
+        if self.frozen && self.clock.is_some() {
+            return;
+        }
+        if !self.frozen && self.clock.is_none() {
+            self.room.first.store(packet.clock, Ordering::Relaxed);
+        }
+        self.clock = Some(packet.end());
+        self.room.latest.store(packet.end(), Ordering::Relaxed);
+    }
+
+    fn set_buffer(&mut self, _: Buffer) {}
+
+    fn heard(&self) -> (Option<Moment>, Counts) {
+        (
+            self.clock.map(|clock| Moment {
+                clock,
+                ..Moment::default()
+            }),
+            Counts {
+                breaks: self.room.breaks.load(Ordering::Relaxed),
+                late: 120,
+                repeated: 480,
+                skipped: 24,
+                held: 512,
+                buffer: 960,
+                ..Counts::default()
+            },
+        )
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn frozen_playout_reports_and_restarts_at_the_live_frame() {
+    let engine = Engine::default();
+    let rig = rig_of(Arc::new(engine.clone()), Arc::clone(&engine.readers), None).await;
+    let away = endpoint("127.0.0.1:0", vec![]).await;
+    let room = Interrupted::default();
+    let task = tokio::spawn(keep(away, rig.address(rig.port()), room.clone(), Arc::new(Listening::default())));
+    let mut tick = tokio::time::interval(Duration::from_millis(5));
+    let mut started = None;
+    let mut reported = false;
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        tick.tick().await;
+        let made = engine.made.fetch_add(240, Ordering::Relaxed);
+        if room.latest.load(Ordering::Relaxed) != 0 {
+            started.get_or_insert_with(Instant::now);
+        }
+        for listener in rig.home.listeners() {
+            if let Some(r) = listener.report {
+                assert_eq!((r.late, r.repeated, r.skipped, r.held, r.buffer), (120, 480, 24, 512, 960));
+                // Force a break just after a report. Five seconds is too late.
+                room.breaks.store(1, Ordering::Relaxed);
+                reported |= r.breaks == 1;
+            }
+        }
+        let first = room.first.load(Ordering::Relaxed);
+        if first != 0 && room.latest.load(Ordering::Relaxed) > first + 480 {
+            let elapsed = started.unwrap().elapsed();
+            println!("recovered after {elapsed:?}, {} frames behind", made.saturating_sub(first));
+            assert!(elapsed < Duration::from_millis(2100));
+            assert!(made.saturating_sub(first) < 4800);
+            assert!(reported);
+            break;
+        }
+        assert!(Instant::now() < until);
+    }
+    task.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_older_home_only_gets_version_two_messages() {
+    use sound_stream::message::{Home as Say, Listener};
+    let home = endpoint("127.0.0.1:0", vec![SOUND.to_vec()]).await;
+    let addr = EndpointAddr::new(home.id()).with_ip_addr(home.bound_sockets()[0]);
+    let away = endpoint("127.0.0.1:0", vec![]).await;
+    let task = tokio::spawn(keep(away, addr, Quiet, Arc::new(Listening::default())));
+    let legacy = async {
+        let connection = home.accept().await.unwrap().await.unwrap();
+        let (mut send, recv) = connection.accept_bi().await.unwrap();
+        let mut messages = crate::wire::Messages::new(recv);
+        let mut out = Vec::new();
+        Say::Opened { rate: 48000 }.write(Depth::Float, &mut out);
+        Say::Sound(packet(0, 240)).write(Depth::Float, &mut out);
+        let mut echoes = 0;
+        let mut heard = false;
+        while echoes < 4 {
+            let bytes = messages.next(16).await.unwrap().unwrap();
+            match Listener::read(bytes).unwrap() {
+                Listener::Send { .. } => {}
+                Listener::Heard { .. } => heard = true,
+                Listener::Asked { number } => {
+                    echoes += 1;
+                    Say::Clock { number, clock: 1240 }.write(Depth::Float, &mut out);
+                }
+                Listener::Report(_) => panic!("old home received an extension"),
+            }
+            send.write_all(&out).await.unwrap();
+            out.clear();
+        }
+        assert!(heard);
+    };
+    tokio::time::timeout(Duration::from_secs(10), legacy).await.unwrap();
+    task.abort();
 }

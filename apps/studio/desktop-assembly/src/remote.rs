@@ -112,6 +112,19 @@ pub struct Guest {
     pub direct: Option<bool>,
     /// How far behind this machine they hear it.
     pub delay: Option<Duration>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub playout: Option<Playout>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct Playout {
+    pub breaks: u64,
+    pub late: u64,
+    pub repeated: u64,
+    pub skipped: u64,
+    pub held: u64,
+    pub buffer: u64,
+    pub sounding: bool,
 }
 
 /// One who listens, in numbers.
@@ -202,12 +215,22 @@ impl Remote {
                 name: name(*who),
                 direct: None,
                 delay: None,
+                playout: None,
             });
         }
         for listening in now.answering.iter().flat_map(|answering| answering.sound.listeners()) {
             if let Some(guest) = here.get_mut(&listening.who) {
                 guest.direct = listening.line.map(|line| line.route == sound_link::Route::Direct);
                 guest.delay = listening.delay;
+                guest.playout = listening.report.map(|r| Playout {
+                    breaks: r.breaks,
+                    late: r.late,
+                    repeated: r.repeated,
+                    skipped: r.skipped,
+                    held: r.held,
+                    buffer: r.buffer,
+                    sounding: r.sounding,
+                });
             }
         }
         Status {

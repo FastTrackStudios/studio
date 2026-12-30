@@ -36,6 +36,11 @@ export class FarSound {
     };
     for (const event of FarSound.PRESSES) document.addEventListener(event, this.again, true);
     document.addEventListener('visibilitychange', this.again);
+    window.addEventListener('pageshow', this.again);
+    navigator.mediaDevices?.addEventListener?.('devicechange', this.again);
+    this.context.onstatechange = () => {
+      if (this.context.state === 'interrupted' || this.context.state === 'suspended') this.again();
+    };
     this.resume();
     this.open(base).catch((why) => {
       this.failed = `${why?.message ?? why}`;
@@ -117,6 +122,9 @@ export class FarSound {
   close() {
     for (const event of FarSound.PRESSES) document.removeEventListener(event, this.again, true);
     document.removeEventListener('visibilitychange', this.again);
+    window.removeEventListener('pageshow', this.again);
+    navigator.mediaDevices?.removeEventListener?.('devicechange', this.again);
+    this.context.onstatechange = null;
     this.stayAwake(false);
     this.node?.disconnect();
     this.context.close()?.catch?.(() => {});
