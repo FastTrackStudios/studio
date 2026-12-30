@@ -27301,6 +27301,7 @@ dependencies = [
 name = "track-colours"
 version = "26.12.3"
 dependencies = [
+ "color-palette",
  "golden-template",
  "mixer",
  "project",

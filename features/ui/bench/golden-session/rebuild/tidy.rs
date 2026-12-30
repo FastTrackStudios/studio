@@ -109,6 +109,7 @@ pub fn actions(project: &ProjectState, golden: &Golden) -> Vec<ProjectAction> {
             );
         }
     }
+    actions.extend(golden_template::prepare::family_colours(project, golden));
     // One references folder: the old `Reference` folder's tracks into
     // REFERENCES, after its own; the empty folder goes once they're out.
     let folded = top(OLD_REFERENCE).zip(top(REFERENCES));
