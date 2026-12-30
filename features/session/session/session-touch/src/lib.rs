@@ -30,6 +30,7 @@ pub mod record;
 pub mod review;
 mod sheet;
 mod slide;
+mod stack;
 pub mod strip;
 pub mod strips;
 pub mod undo;
@@ -51,7 +52,7 @@ pub use mix_wave::Shapes;
 use sheet::Sheets;
 use strip::Fx;
 
-const STYLE: &str = include_str!("../assets/touch.css");
+const STYLE: &str = concat!(include_str!("../assets/touch.css"), include_str!("../assets/rack.css"));
 
 /// The pages' look, and their letters.
 #[component]
@@ -138,6 +139,8 @@ pub fn TouchSession(
     /// What this device remembered, and what it has to now.
     #[props(default)]
     kept: Kept,
+    #[props(default)] rack_settings: String,
+    #[props(default)] on_rack_settings: Callback<String>,
     #[props(default)] on_kept: Callback<Kept>,
     /// The host keeps the mixer and arrangement on the same device view.
     #[props(default)]
@@ -193,7 +196,7 @@ pub fn TouchSession(
             if first == Page::Takes && !*records.peek() {
                 Page::Play
             } else {
-                first
+                first.destination()
             }
         }),
         behind: use_signal(|| behind),
@@ -213,6 +216,7 @@ pub fn TouchSession(
     use_context_provider(|| timeline);
     let master = mixer_view::use_master_switch();
     use_context_provider(|| master);
+    stack::use_rack(rack_settings, on_rack_settings);
     use_context_provider(|| Fx(frame.fx));
     let mut bus = use_signal(|| None);
     use_context_provider(|| mix::Into(bus));
@@ -302,6 +306,9 @@ pub fn TouchSession(
     let library = try_use_context::<launcher_view::PhoneHome>();
     let browsing = library.is_some_and(|library| (library.visible)());
     let page_name = if browsing { "Home".to_owned() } else { format!("{on:?}") };
+    // Live keeps its countdown, markers and set navigation on stage.
+    let listen = on == Page::Play && frame.mode() != Mode::Live && slots.review.is_some();
+    let content = if listen { slots.review.clone() } else { slots.of(on) };
     let at = use_memo(move || frame.at(host) as f32);
     let mut preview = frame.scrub;
     // Where the reference is heard, no fader or effect changes that.
@@ -317,7 +324,7 @@ pub fn TouchSession(
                 div { class:"st-page", style:if !browsing {"visibility:hidden;position:absolute;inset:0;pointer-events:none;"}, launcher_view::LibraryBody {} }
             }
             div { class: "st-page", style:if browsing {"visibility:hidden; position:absolute; inset:0; pointer-events:none;"},
-                match (slots.of(on), on) {
+                match (content, on) {
                     (Some(own), _) => rsx! { {own} },
                     (None, Page::Play) => rsx! { play::PlayPage { width, wide } },
                     (None, Page::Mix) => rsx! { mix::MixPage {} },
@@ -338,7 +345,7 @@ pub fn TouchSession(
                         height: "20px",
                         compact: true,
                         expected_width: width - 16.,
-                        comments: on == Page::Review,
+                        comments: listen,
                         disabled: (host.recording)(),
                         on_seek: move |seconds| frame.seek(seconds),
                         on_preview: move |seconds| preview.set(seconds),

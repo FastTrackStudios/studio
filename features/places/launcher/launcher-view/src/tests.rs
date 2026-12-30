@@ -526,10 +526,12 @@ mod phone_library {
         ] {
             t += 400.;
             window.settle(t);
-            let point = window.middle(selector).unwrap_or_else(|| panic!("missing {selector}\n{}",window.tree().snapshot()));
+            let point = window
+                .middle(selector)
+                .unwrap_or_else(|| panic!("missing {selector}\n{}", window.tree().snapshot()));
             window.down(point, t + 10.);
             window.up(point, t + 20.);
-            window.settle(t+100.);
+            window.settle(t + 100.);
         }
         window.settle(t + 400.);
         assert!(window.find("[data-home-session=Local]").is_some());

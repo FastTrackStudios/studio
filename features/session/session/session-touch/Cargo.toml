@@ -11,8 +11,8 @@ kind = "ui"
 
 [dependencies]
 comment.workspace = true
-review-view.workspace = true
 launcher-view.workspace = true
+review-view.workspace = true
 web-time.workspace = true
 dioxus.workspace = true
 # The pages' letters, in their style sheet.

@@ -1196,17 +1196,27 @@ fn a_strips_effects_open_as_macros_and_a_finger_turns_one() {
     assert!(knob.value.get() > knob.rest().get(), "more of it: {:?}", knob.value);
     let puts = asked_of_effects().iter().filter(|asked| asked.starts_with("PutMacro")).count();
     assert_eq!(puts, 1, "once, with the first turn");
-    assert!(window.find("[data-macro-picture=Weight]").is_some(), "and its picture is shown");
+    assert!(window.find("[data-macro=Weight]").is_some(), "and its tile remains");
     keep(&mut window, "macros-turned-402.png");
+}
+
+// A press elsewhere rules out a second tap on this tile, so the cells
+// deliver the first tap without waiting for the double-tap timer.
+fn open_tile(window: &mut Headless, name: &str, other: &str, at: f64) {
+    tap(window, &format!("[data-macro={name}]"), at);
+    let point = window.middle(&format!("[data-macro={other}]")).expect("another tile");
+    window.down(point, at + 80.);
+    window.settle(at + 90.);
+    window.up(point, at + 100.);
+    window.settle(at + 110.);
 }
 
 #[test]
 fn a_tap_on_a_macro_shows_it_close_up_and_back_goes_out_again() {
     let mut window = bass_channel();
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
-    // (Over the picture: a press there needs no waiting for a second.)
     slide(&mut window, "[data-macro=Weight]", 40.0, 300.0);
-    tap(&mut window, "[data-macro-picture=Weight]", 500.0);
+    open_tile(&mut window, "Weight", "Growl", 500.0);
     assert!(window.find("[data-macro-close=Weight]").is_some());
     keep(&mut window, "macro-close-402.png");
     assert!(window.find("[data-macro-effect]").is_some(), "from there to the whole effect");
@@ -1245,11 +1255,53 @@ fn kick_macros_open_from_inside_the_drums() {
     keep(&mut window, "empty-kick-402.png");
     window.by_finger(true);
     slide(&mut window, "[data-macro=Mud]", -35.0, 500.0);
-    assert!(window.find("[data-macro-picture=Mud]").is_some());
+    assert!(window.find("[data-macro=Mud]").is_some());
     keep(&mut window, "kick-402.png");
-    tap(&mut window, "[data-macro-picture=Mud]", 700.0);
+    open_tile(&mut window, "Mud", "Box", 700.0);
     assert!(window.find("[data-macro-close=Mud]").is_some());
     keep(&mut window, "kick-eq-402.png");
+}
+
+#[test]
+fn listen_names_sections_and_tapping_a_name_seeks_to_its_start() {
+    let mut window = opened(Page::Review, false);
+    assert!(window.find("[data-touch-tab=Listen]").is_some());
+    assert!(window.find("[data-touch-tab=Review]").is_none());
+    assert!(window.find("[data-session-touch=Play]").is_some());
+    let tree = window.tree();
+    let (start, (x, y, w, h)) = tree
+        .elements
+        .iter()
+        .find_map(|e| {
+            let start = e.attr("data-wave-section")?.parse::<f64>().ok()?;
+            (e.rect.2 > 20. && e.rect.0 > 0.).then_some((start, e.rect))
+        })
+        .expect("a section in sight");
+    assert!(window.find("[data-review-pin]").is_some());
+    assert!(window.find("[data-touch-now]").is_some());
+    assert!(window.find("[data-touch-tempo]").is_some());
+    keep(&mut window, "listen.png");
+    let at = (x + w / 2., y + h / 2.);
+    window.down(at, 100.);
+    window.up(at, 120.);
+    window.settle(140.);
+    assert!(NOW.with_borrow(|now| {
+        now.1
+            .iter()
+            .any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { seconds }) if (*seconds - start).abs() < 0.001))
+    }));
+}
+
+#[test]
+fn listen_keeps_the_stage_player_in_live_mode() {
+    let mut window = drawn(held(Page::Review, PHONE));
+    tap(&mut window, "[data-touch=mode]", 100.);
+    tap(&mut window, "[data-touch-mode=Live]", 200.);
+    assert!(window.find("[data-touch-section]").is_some());
+    assert!(window.find("[data-review-write]").is_none());
+    tap(&mut window, "[data-touch=mode]", 300.);
+    tap(&mut window, "[data-touch-mode=Mix]", 400.);
+    assert!(window.find("[data-review-write]").is_some());
 }
 
 fn with_keyboard((size, keyboard): ((u32, u32), u32)) -> Element {
@@ -1375,7 +1427,7 @@ fn a_page_left_with_a_finger_on_it_ends_its_drag() {
         // Another finger's lift there isn't this one's.
         window.up((x, y), 2_020.0);
         assert_eq!(HELD.with_borrow(Clone::clone), [true], "{on}: still held");
-        tap(window, "[data-touch-tab=Play]", 2_100.0);
+        tap(window, "[data-touch-tab=Listen]", 2_100.0);
         assert!(shown(window, Page::Play), "{on}");
         HELD.with_borrow(Clone::clone)
     };
@@ -1577,4 +1629,54 @@ fn locked_drag_offers_unlock_without_moving() {
             ..
         })))
     )));
+}
+
+#[test]
+fn track_views_phone_tools_fit_and_recall_without_a_project_edit() {
+    for size in [SMALL, PHONE] {
+        let mut window = at(Page::Arrange, size);
+        assert!(window.find("[data-touch=leave]").is_none());
+        assert!(window.find("[data-touch=songs]").is_none());
+        let mut edge = 0.;
+        for target in [
+            "[data-touch=snap]",
+            "[data-touch=fit]",
+            "[data-touch=insert-track]",
+            "[data-touch=position]",
+            "[data-touch=line]",
+            "[data-track-views=open]",
+            "[data-touch=more]",
+        ] {
+            let (x, _, w, h) = window.find(target).expect(target);
+            assert!(
+                x >= edge - 0.5 && w >= 39.5 && h >= 39.5 && x + w <= size.0 as f32 + 0.5,
+                "{target} at {x} after {edge}, {w} x {h}"
+            );
+            edge = x + w;
+        }
+        NOW.with_borrow_mut(|now| now.1.clear());
+        tap(&mut window, "[data-track-views=open]", 100.);
+        tap(&mut window, "[data-track-view=Overview]", 200.);
+        assert!(NOW.with_borrow(|now| matches!(
+            now.1.as_slice(),
+            [Edit::Timeline(timeline::TimelineAction::ApplyTrackView { layout: Some(_) })]
+        )));
+    }
+}
+
+#[test]
+fn stack_folding_is_local_and_power_is_one_gesture() {
+    let mut window = opened(Page::Tracks, false);
+    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.);
+    NOW.with_borrow_mut(|now| now.1.clear());
+    HELD.with_borrow_mut(Vec::clear);
+    tap(&mut window, "[data-rack-fold=Tone]", 200.);
+    assert!(window.find("[data-touch-effect=Compressor]").is_none());
+    assert!(asked_of_effects().is_empty());
+    tap(&mut window, "[data-rack-power=Tone]", 300.);
+    assert_eq!(asked_of_effects().iter().filter(|a| a.starts_with("BypassBlock")).count(), 2);
+    assert_eq!(HELD.with_borrow(Clone::clone), [true, false]);
+    tap(&mut window, "[data-rack-fold=Tone]", 400.);
+    tap(&mut window, "[data-touch-effect=Compressor]", 500.);
+    assert!(window.find("[data-touch-effect-page]").is_some());
 }

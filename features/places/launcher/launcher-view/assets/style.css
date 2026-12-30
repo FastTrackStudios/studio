@@ -444,9 +444,6 @@ h2 { font-size: 13px; font-weight: 650; color: var(--ink-3); text-transform: upp
 .rec .cover { width: 100% !important; height: auto !important; aspect-ratio: 1; margin-bottom: 6px; }
 .rec .ribbon { height: 4px; margin-top: 6px; gap: 1.5px; }
 .rec.new .cover { background: var(--surface); border: 1px dashed #34343b; color: var(--ink-3); display: grid; place-items: center; }
-.cover { position: relative; display: block; flex: none; border-radius: 12px; overflow: hidden; background: radial-gradient(120% 90% at 20% 10%, oklch(.36 .09 var(--h, 285)), oklch(.14 .03 var(--h, 285)) 62%); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
-.cover i { position: absolute; left: var(--x, 30%); top: var(--y, 18%); width: var(--s, 70%); aspect-ratio: 1; border-radius: 50%; transform: rotate(var(--r, 0deg)); background: conic-gradient(from 200deg, oklch(.8 .14 calc(var(--h, 285) + 60)), oklch(.62 .2 calc(var(--h, 285) - 40)), oklch(.55 .2 var(--h, 285)), oklch(.8 .14 calc(var(--h, 285) + 60))); filter: blur(14px); opacity: .6; }
-.cover b { position: absolute; left: 12%; bottom: 8%; font-size: 2.4em; font-weight: 800; letter-spacing: -0.04em; color: rgba(255,255,255,.9); }
 .srow.file { padding: 8px 0; }
 .srow.file .tile { width: 40px; height: 40px; }
 
@@ -588,7 +585,6 @@ button.stgtag { cursor: pointer; }
 .sart.empty { display: grid; place-items: center; box-shadow: inset 0 0 0 1px #34343b; color: var(--ink-3); }
 .trow.add .sart { height: 44px; align-self: center; }
 .trow.add { text-align: left; }
-.cover u { position: absolute; right: calc(var(--x, 30%) * .6); bottom: calc(var(--y, 18%) * .5); width: 38%; aspect-ratio: 1; border-radius: 50%; background: oklch(.7 .16 calc(var(--h, 285) + 140)); filter: blur(12px); opacity: .35; }
 .sart .cover i { filter: blur(6px); }
 .sart .cover u { filter: blur(5px); }
 
@@ -626,8 +622,6 @@ button.stgtag { cursor: pointer; }
 .tintbg { height: 380px; }
 
 /* Generated covers: soft gradients, no blur filter (Safari bands a blur) */
-.cover i { filter: none !important; opacity: .9; background: radial-gradient(circle at 50% 50%, oklch(.78 .15 calc(var(--h, 285) + 60)) 0%, oklch(.6 .19 calc(var(--h, 285) - 40) / .75) 32%, oklch(.5 .18 var(--h, 285) / .35) 52%, transparent 70%) !important; width: calc(var(--s, 70%) * 1.5); left: calc(var(--x, 30%) - 25%); top: calc(var(--y, 18%) - 20%); }
-.cover u { filter: none !important; opacity: .6; background: radial-gradient(circle, oklch(.72 .15 calc(var(--h, 285) + 140)) 0%, transparent 65%) !important; width: 60%; }
 
 /* The org: a filter, all of them or one */
 .orgpill { height: 44px; padding: 0 12px 0 10px; border-radius: 22px; display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 650; color: var(--ink); background: var(--pill); border: 1px solid var(--rule); box-shadow: var(--shadow); white-space: nowrap; max-width: 190px; overflow: hidden; }

@@ -3336,6 +3336,11 @@ impl Screen {
                     self.print_path.clone().set(Some(id))
                 }
             }
+            Command::ToggleProgressBar => {
+                if let Some(dock) = self.dock() {
+                    self.run_action(crate::dock_actions::progress_toggled(dock.space().edges.top.shown).into());
+                }
+            }
             Command::ToggleMixerMaster => {
                 let shown = !*self.mixer_master.peek();
                 if let Some(hub) = &self.platform.hub
@@ -9331,6 +9336,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         let mut kept = timeline::Timeline::default();
         kept.presence.tracks.clone_from(&timeline.presence.tracks);
         kept.view.folded.clone_from(&timeline.view.folded);
+        kept.view.visibility.clone_from(&timeline.view.visibility);
         kept
     });
     let (project, timeline) = (project.read().clone(), timeline.read().clone());

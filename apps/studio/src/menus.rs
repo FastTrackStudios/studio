@@ -67,6 +67,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
             Menu::new(
                 "View",
                 vec![
+                    action("command.toggle_progress_bar", "Progress Bar"),
                     action("command.toggle_mixer", "Mixer"),
                     action("command.toggle_master_track", "Arrangement Master Track"),
                     action("command.toggle_mixer_master", "Mixer Master Strip"),

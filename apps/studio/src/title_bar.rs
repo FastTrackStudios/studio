@@ -241,7 +241,8 @@ pub(crate) fn TitleRight(screen: ScreenHandle, groups: Groups) -> Element {
         div { style: "flex:none; display:flex; align-items:center; gap:6px; padding:0 8px;",
             if groups.views { SongViews { screen: screen.clone() } }
             Click { screen: screen.clone() }
-            if groups.rate { RateAndTimebase { screen } }
+            if groups.rate { RateAndTimebase { screen: screen.clone() } }
+            mixer_view::views::TrackViews { project:screen.0.project, timeline:screen.0.timeline, run:move |edit:mixer_view_model::Edit| screen.0.run(edit.into()) }
         }
     }
 }
@@ -319,9 +320,7 @@ fn SongViews(screen: ScreenHandle) -> Element {
     // The dock as it is when pressed: one kept from this render may not
     // have been built yet, or be gone (#1402).
     let toggle_progress = EventHandler::new(move |()| {
-        if let Some(dock) = showing.dock() {
-            showing.run_action(crate::dock_actions::progress_toggled(dock.space().edges.top.shown).into());
-        }
+        showing.run_command(key_bindings::Command::ToggleProgressBar);
     });
     let progress_ink = ink(progress);
     let progress_glyph = rsx! { rect { x: "1.5", y: "5", width: "13", height: "6", rx: "1.5", fill: "none", stroke: progress_ink, stroke_width: "1.3" } rect { x: "3", y: "6.5", width: "5", height: "3", rx: "0.6", fill: progress_ink } };

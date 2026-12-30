@@ -331,8 +331,12 @@ pub enum Command {
     ZoomForward,
     /// Show or hide the master in the arrangement.
     ToggleMasterTrack,
+    /// Recall a track layout in this window. Slots 1–6 are the built-ins.
+    RecallTrackView { slot: u8 },
     /// Pin or hide the master strip in the mixer.
     ToggleMixerMaster,
+    /// Show or hide the window’s song progress bar.
+    ToggleProgressBar,
     /// Snapping on or off (1157).
     ToggleSnap,
     /// The workspace's screenset in slot `slot` (40454 to 40463).
@@ -696,8 +700,10 @@ impl Command {
             Command::ZoomItems => "command.zoom_items",
             Command::ZoomBack => "command.zoom_back",
             Command::ZoomForward => "command.zoom_forward",
+            Command::ToggleProgressBar => "command.toggle_progress_bar",
             Command::ToggleMixerMaster => "command.toggle_mixer_master",
             Command::ToggleMasterTrack => "command.toggle_master_track",
+            Command::RecallTrackView { .. } => "command.recall_track_view",
             Command::ToggleSnap => "command.toggle_snap",
             Command::RecallScreenset { .. } => "command.recall_screenset",
             Command::ToggleMixer => "command.toggle_mixer",
@@ -766,7 +772,7 @@ impl Command {
             Command::ChangeItemGain { db } => call.with("db", int(db)),
             Command::RankFolderTake { up } => call.with("up", Value::Bool(up)),
             Command::RateTake { stars } => call.with("stars", Value::Uint(u64::from(stars))),
-            Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
+            Command::RecallTrackView { slot } | Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
             Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
             Command::MidiTransposeNotes { semitones } => call.with("semitones", int(semitones)),
             Command::MidiNudgeNotes { cells } => call.with("cells", int(cells)),
@@ -875,6 +881,7 @@ impl Command {
             | Command::ZoomItems
             | Command::ZoomBack
             | Command::ZoomForward
+            | Command::ToggleProgressBar
             | Command::ToggleMixerMaster
             | Command::ToggleMasterTrack
             | Command::ToggleSnap

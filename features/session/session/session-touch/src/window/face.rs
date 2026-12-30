@@ -400,3 +400,40 @@ fn the_fx_picture_taps_to_zoom_and_drags_in_one_step() {
         assert!(slot.is_there("[data-holds=1010]"), "one hold and release per gesture");
     }
 }
+
+#[test]
+fn stack_shows_live_effects_at_phone_widths() {
+    const CHAIN: &[&str] = &[
+        "fts:comp",
+        "fts:eq",
+        "fts:gate",
+        "fts:saturation",
+        "fts:reverb",
+        "fts:delay",
+        "fts:limiter",
+        "fts:transient",
+        "fts:comp",
+        "fts:eq",
+    ];
+    for size in [(360, 780), (390, 844), (402, 874)] {
+        let dom = VirtualDom::new_with_props(Dressed, DressedProps { size, effects: CHAIN });
+        let mut w = Headless::new(dom, size, 0.);
+        w.settle(0.);
+        w.settle(50.);
+        w.by_finger(true);
+        tap(&mut w, "[data-touch-strip=Bass] [data-touch=effects]", 100.);
+        w.settle(200.);
+        keep(&mut w, &format!("fx-{}.png", size.0));
+        assert!(w.tree().elements.iter().any(|e| e.attr("data-rack-live") == Some("false")));
+        assert!(w.find("[data-phone-picture-of]").is_some());
+        let point = (size.0 as f32 * 0.75, size.1 as f32 * 0.6);
+        let mut costs: Vec<_> = (0..60)
+            .map(|n| {
+                w.wheel_frame(point, if n % 20 < 10 { 0.5 } else { -0.5 }, 250. + f64::from(n) * 16.67)
+                    .cpu()
+            })
+            .collect();
+        costs.sort();
+        eprintln!("FX {} CPU median {:?}, p95 {:?}", size.0, costs[30], costs[56]);
+    }
+}

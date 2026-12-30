@@ -308,6 +308,13 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 page: page_of(page), width, wide: width > launcher_view::PHONE_WIDTH,
                 slots, options, also, on_also,
                 kept: use_hook(kept), on_kept: keep, folders,
+                rack_settings: use_hook(|| frame_file().and_then(|path| std::fs::read_to_string(path.with_extension("rack")).ok()).unwrap_or_default()),
+                on_rack_settings: move |text: String| {
+                    let Some(path) = frame_file().map(|path| path.with_extension("rack")) else { return };
+                    if let Err(why) = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(path, text)) {
+                        tracing::warn!(%why, "could not save mixer folders");
+                    }
+                },
                 on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },
                 on_back: move |()| press.call(Press::Back),
                 extra: elsewhere().then(|| rsx! { crate::machines::Elsewhere { always: true } }),

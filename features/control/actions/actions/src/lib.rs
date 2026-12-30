@@ -1256,7 +1256,9 @@ actions! {
         ZoomBack "zoom_back" Changes,
         ZoomForward "zoom_forward" Changes,
         ToggleMasterTrack "toggle_master_track" Changes,
+        RecallTrackView "recall_track_view" Changes,
         ToggleMixerMaster "toggle_mixer_master" Changes,
+        ToggleProgressBar "toggle_progress_bar" Changes,
         ToggleSnap "toggle_snap" Changes,
         RecallScreenset "recall_screenset" Changes,
         ToggleMixer "toggle_mixer" Changes,
@@ -1431,6 +1433,7 @@ actions! {
         SetShownInMixer "set_shown_in_mixer" Changes,
         SetNotes "set_notes" Changes,
         SetMasterOutputs "set_master_outputs" Changes,
+        SetTrackViews "set_track_views" Changes,
         SetReference "set_reference" Changes,
     }
     Automation("automation", automation::AutomationAction, automation::AutomationAction) {
@@ -1752,6 +1755,7 @@ actions! {
         ScrollTo "scroll_to" Changes,
         ScrollTracks "scroll_tracks" Changes,
         SetRows "set_rows" Changes,
+        ApplyTrackView "apply_track_view" Changes,
         FoldTrack "fold_track" Changes,
         SetTrackHeight "set_track_height" Changes,
         ShowLanes "show_lanes" Changes,

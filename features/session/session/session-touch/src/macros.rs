@@ -2,14 +2,14 @@
 //! (`macro-page`'s pages), over [`Touch`].
 
 use dioxus::prelude::*;
-use macro_page::{AllMacros, Host, OneMacro};
+use macro_page::{Host, OneMacro};
 use mixer::StripId;
 use project::ProjectAction;
 
 use crate::Touch;
 use crate::effect::{Shown, picture_of};
 use crate::frame::FxDepth;
-use crate::strip::{Fx, Head, owner, whole};
+use crate::strip::{Fx, owner, whole};
 
 /// Which side of a strip's effects is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,7 +68,7 @@ pub(crate) fn MacrosPage(id: StripId, width: f64, name: Option<String>, side: Si
         held: touch.held,
         picture: Some(picture),
         title,
-        works: touch.live.map(|_| works),
+        works: name.as_ref().and(touch.live.map(|_| works)),
         on_type: None,
     });
     let shown = use_memo(use_reactive!(|id| whole(&touch.project.read(), id)));
@@ -81,9 +81,7 @@ pub(crate) fn MacrosPage(id: StripId, width: f64, name: Option<String>, side: Si
         div { class: "st-in", "data-touch-whole": "{strip.name}",
             match name {
                 None => rsx! {
-                    // (The first one's key is that of both.)
-                    Head { key: "{song} {id:?}", id, strip: strip.clone(), side }
-                    AllMacros { whose: owner, width, on_macro }
+                    crate::stack::Effects { key: "{song} {id:?}", id, width, side, on_macro }
                 },
                 Some(name) => {
                     let from = name.clone();

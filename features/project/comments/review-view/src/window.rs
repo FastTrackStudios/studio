@@ -68,8 +68,8 @@ fn recorded(media: &MediaId) -> Arc<MediaPeaks> {
 }
 
 #[component]
-fn Held() -> Element {
-    let mut project = use_signal(song);
+fn Held(#[props(default = ROOM.0)] width: u32, #[props(default)] panel: bool) -> Element {
+    let mut project = use_signal(|| NOW.with_borrow(|now| now.0.clone()));
     let mut playhead = use_signal(|| AT.get());
     let playing = use_signal(|| true);
     let known = use_signal(|| 0_u64);
@@ -98,7 +98,9 @@ fn Held() -> Element {
     });
     rsx! {
         style { {TOKENS} }
-        div { class: "st", ReviewPage { width: f64::from(ROOM.0) } }
+        div { class: "st",
+            if panel { crate::ReviewPanel {} } else { ReviewPage { width: f64::from(width) } }
+        }
     }
 }
 
@@ -106,7 +108,7 @@ fn Held() -> Element {
 fn opened(at: f64) -> Headless {
     AT.set(at);
     NOW.with_borrow_mut(|now| *now = (song(), Vec::new()));
-    let mut window = Headless::new(VirtualDom::new(Held), ROOM, 0.0);
+    let mut window = Headless::new(VirtualDom::new(|| rsx! { Held {} }), ROOM, 0.0);
     window.settle(0.0);
     window.settle(50.0);
     window
@@ -278,4 +280,54 @@ fn leaving_the_field_keeps_the_words_and_original_time() {
     assert!(window.find("[data-review-send]").is_some());
     tap(&mut window, "[data-review-send]", 300.);
     assert_eq!(last_said(), (10., None, "keep this".to_owned(), false));
+}
+
+#[test]
+fn long_threads_at_360_keep_the_field_and_last_reply_in_reach() {
+    let author = Writer::person(8, "An author with a very long display name that should not cover the timestamp");
+    let mut project = song();
+    let words = "At the very end please turn this phrase down. ".repeat(12);
+    let mut comments = Vec::new();
+    for n in 0..60 {
+        let root = Comment::new(author.clone(), 10 + n * 2, Moment::at(n as f64), &format!("{n} {words}"));
+        let answer = root.reply(me(), 11 + n * 2, "Listen again near the end of this phrase.");
+        comments.extend([root, answer]);
+    }
+    let last = comments.last().unwrap().id.clone();
+    project.comments = comment::Comments::from_parts(comments);
+    NOW.with_borrow_mut(|now| *now = (project, vec![]));
+    AT.set(0.);
+    let app = VirtualDom::new(|| rsx! { Held { width: 360 } });
+    let mut window = Headless::new(app, (360, 600), 0.);
+    window.settle(50.);
+    window.settle(120.);
+    keep(&mut window, "long-360.png");
+    window.wheel((160., 330.), 3000., 200.);
+    window.settle(700.);
+    window.settle(1200.);
+    let selector = format!("[data-review-reply={last}]");
+    let (x, y, w, h) = window.find(&selector).expect("last reply visible");
+    assert!(x >= 0. && x + w <= 360. && y >= 0. && y + h <= 550., "{x} {y} {w} {h}");
+    tap(&mut window, "[data-review-write]", 1300.);
+    typed(&mut window, "Noted", 1400.);
+    let (x, _, w, _) = window.find("[data-review-send]").expect("send");
+    assert!(x + w <= 360.);
+    keep(&mut window, "last-360.png");
+}
+
+#[test]
+fn desktop_panel_and_phone_share_the_section_wave() {
+    NOW.with_borrow_mut(|now| *now = (song(), vec![]));
+    AT.set(0.);
+    for panel in [false, true] {
+        let app = VirtualDom::new_with_props(Held, HeldProps { width: 360, panel });
+        let mut window = Headless::new(app, (360, 640), 0.);
+        window.settle(0.);
+        window.settle(80.);
+        window.settle(150.);
+        let (x, _, width, _) = window.find("[data-wave-section=0]").expect("opening section");
+        assert!((x - 180.).abs() < 1. && width > 30., "section at the playhead: {x} {width}");
+        assert!(window.find("[data-review-pin]").is_some());
+        keep(&mut window, if panel { "panel-360.png" } else { "review-360.png" });
+    }
 }

@@ -140,6 +140,9 @@ pub(crate) fn Top(on_back: Callback<()>, width: f64, tools: Option<Element>) -> 
                 At {}
                 Sign {}
             }
+            if let Some(timeline) = timeline {
+                mixer_view::views::TrackViews { project:touch.project, timeline, phone:true, run:move |edit:mixer_view_model::Edit| touch.run.call(edit.into()) }
+            }
             button { class: "st-options", "data-touch": "more", aria_label: "More", aria_haspopup: "dialog",
                 onclick: move |_| shows.set(Some(Showing::More)), "•••"
             }

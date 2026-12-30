@@ -29,6 +29,8 @@ pub fn ReviewPanelHere() -> Element {
     });
     let today = use_callback(|()| unix_ms());
     let home = try_use_context::<components::WindowKeys>();
+    let peaks = use_hook(|| screen.peak_store().map(|(store, _)| store));
+    let shapes = session_touch::review::use_shapes(peaks, screen.peaks.into());
     use_context_provider(|| Review {
         project: screen.project.into(),
         playhead: playhead.into(),
@@ -36,7 +38,7 @@ pub fn ReviewPanelHere() -> Element {
         me: me.into(),
         run,
         go,
-        shapes: None,
+        shapes,
         today,
         rest: home.map(|home| home.0),
     });

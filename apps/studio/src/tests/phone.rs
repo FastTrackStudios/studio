@@ -114,7 +114,7 @@ impl Run {
         Self::sized(root, folders, setlist, SCREEN)
     }
 
-    fn sized(root: &Path, folders: &library_bundle::Folders, setlist: &str, size:(u32,u32)) -> Run {
+    fn sized(root: &Path, folders: &library_bundle::Folders, setlist: &str, size: (u32, u32)) -> Run {
         record_panics();
         PANICS.lock().unwrap_or_else(PoisonError::into_inner).clear();
         let follow = root.join("home-at");
@@ -609,8 +609,12 @@ fn home_walk() {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join(format!("Take {n:03}.session")), "").unwrap();
     }
-    let width = if std::env::var_os("STUDIO_HOME_NARROW").is_some() {360} else {SCREEN.0};
-    let mut run = Run::sized(root.path(), &folders, &setlist, (width,SCREEN.1));
+    let width = if std::env::var_os("STUDIO_HOME_NARROW").is_some() {
+        360
+    } else {
+        SCREEN.0
+    };
+    let mut run = Run::sized(root.path(), &folders, &setlist, (width, SCREEN.1));
     let capture = |run: &mut Run, name: &str| {
         run.run_for(Duration::from_millis(400));
         run.shot(name);
@@ -653,10 +657,18 @@ fn home_walk() {
     capture(&mut run, "long-name");
     run.tap("[data-library-folder]");
     capture(&mut run, "many");
-    assert_eq!(run.window().tree().elements.iter().filter(|element|element.attr("data-home-session").is_some_and(|name|name.starts_with("Take "))).count(),200);
+    assert_eq!(
+        run.window()
+            .tree()
+            .elements
+            .iter()
+            .filter(|element| element.attr("data-home-session").is_some_and(|name| name.starts_with("Take ")))
+            .count(),
+        200
+    );
     for selector in ["[data-library-find]", "[data-library-add]", "[data-touch=position]"] {
-        let (x,_,w,_) = run.window().find(selector).unwrap();
-        assert!(x>=0. && x+w<=width as f32, "{selector} fits");
+        let (x, _, w, _) = run.window().find(selector).unwrap();
+        assert!(x >= 0. && x + w <= width as f32, "{selector} fits");
     }
     let row = "[data-home-session=Take\u{a0}008]";
     let before = run.window().middle(row).unwrap();

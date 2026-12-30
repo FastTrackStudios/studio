@@ -1,0 +1,128 @@
+//! Layouts use track identities. Recall changes the window alone.
+use project::ProjectState;
+use timeline::Timeline;
+use track::{TrackId, TrackView};
+
+pub fn capture(project: &ProjectState, timeline: &Timeline, name: String) -> TrackView {
+    let mut view = TrackView {
+        name,
+        folded: timeline.view.folded.clone(),
+        ..Default::default()
+    };
+    for strip in crate::strips(project, Some(timeline)) {
+        let mixer::StripId::Track(id) = strip.id else { continue };
+        view.tracks.push(id);
+        if !strip.hidden_in_arrangement {
+            view.arrangement.push(id);
+        }
+        if !strip.hidden_in_mixer {
+            view.mixer.push(id);
+        }
+    }
+    view
+}
+
+pub fn presets(project: &ProjectState) -> Vec<TrackView> {
+    let tracks = project.tracks.all();
+    let folders: Vec<_> = tracks
+        .iter()
+        .filter(|t| tracks.iter().any(|child| child.parent == Some(t.id)))
+        .collect();
+    let make = |name: &str, focus: Option<TrackId>| {
+        let shown: Vec<_> = tracks
+            .iter()
+            .filter(|t| match focus {
+                None => t.parent.is_some() || folders.contains(t),
+                Some(id) => t.id == id || project.tracks.is_within(t.id, id) || project.tracks.is_within(id, t.id),
+            })
+            .map(|t| t.id)
+            .collect();
+        TrackView {
+            name: name.to_owned(),
+            tracks: tracks.iter().map(|t| t.id).collect(),
+            arrangement: shown.clone(),
+            mixer: shown,
+            folded: folders
+                .iter()
+                .filter(|t| !focus.is_some_and(|id| t.id == id || project.tracks.is_within(id, t.id)))
+                .map(|t| t.id)
+                .collect(),
+        }
+    };
+    if folders.is_empty() {
+        return Vec::new();
+    }
+    let mut views = vec![make("Overview", None)];
+    for (name, aliases) in [
+        ("Drums", &["drums", "drum", "kit"][..]),
+        ("Bass", &["bass"]),
+        ("Guitars", &["guitars", "guitar", "gtrs", "gtr"]),
+        ("Keys", &["keys", "keyboards", "piano"]),
+        ("Vocals", &["vocals", "vocal", "vox"]),
+    ] {
+        if let Some(folder) = folders
+            .iter()
+            .find(|t| aliases.iter().any(|alias| t.name.trim().eq_ignore_ascii_case(alias)))
+        {
+            views.push(make(name, Some(folder.id)));
+        }
+    }
+    views
+}
+
+/// Slots 1–6 always refer to the same family, even on a song missing one.
+/// User views start at 7, in save order.
+pub fn slot(project: &ProjectState, slot: u8) -> Option<TrackView> {
+    if slot >= 7 {
+        return project.mixer.track_views.get(usize::from(slot - 7)).cloned();
+    }
+    let name = ["Overview", "Drums", "Bass", "Guitars", "Keys", "Vocals"].get(usize::from(slot.checked_sub(1)?))?;
+    presets(project).into_iter().find(|view| &view.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use track::{Track, Tracks};
+
+    #[test]
+    fn track_views_recall_only_the_window_and_keep_new_tracks() {
+        let row = |id, name: &str, parent: Option<u64>| Track {
+            parent: parent.map(TrackId),
+            ..Track::new(TrackId(id), name)
+        };
+        let mut project = ProjectState {
+            tracks: Tracks::from_tracks([
+                row(1, "Keys", None),
+                row(2, "Piano", Some(1)),
+                row(3, "Left", Some(2)),
+                row(4, "Click", None),
+            ]),
+            ..Default::default()
+        };
+        let overview = slot(&project, 1).unwrap();
+        assert_eq!(overview.arrangement, [TrackId(1), TrackId(2), TrackId(3)]);
+        assert_eq!(overview.folded, [TrackId(1), TrackId(2)]);
+        let view = slot(&project, 5).unwrap();
+        assert_eq!(view.folded, [TrackId(2)]);
+        assert!(slot(&project, 2).is_none());
+        let action = timeline::TimelineAction::ApplyTrackView { layout: Some(view) };
+        assert!(!action.is_presence());
+        let local = Timeline::default().apply(&action).unwrap();
+        let saved = capture(&project, &local, "Band".into());
+        assert_eq!(saved.mixer, [TrackId(1), TrackId(2), TrackId(3)]);
+        project.mixer.track_views.push(saved.clone());
+        assert_eq!(slot(&project, 7), Some(saved));
+        let strips = crate::strips(&project, Some(&local));
+        assert_eq!(crate::visible_in_mixer(&strips, &local.view.folded).0.len(), 2);
+        assert_eq!(crate::visible(&strips, &local.view.folded).0.len(), 2);
+        assert!(!project.mixer.look(TrackId(4)).hidden_in_mixer);
+        project.tracks = project
+            .tracks
+            .apply(&track::TrackAction::AddTrack {
+                track: row(5, "New", None),
+            })
+            .unwrap();
+        assert!(!crate::strips(&project, Some(&local))[4].hidden_in_mixer);
+    }
+}

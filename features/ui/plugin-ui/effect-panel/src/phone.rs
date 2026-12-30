@@ -241,6 +241,7 @@ fn use_package(effect: &str) -> Result<Arc<Package>, Element> {
 /// band; `on_take`: the parameters a finger took hold of.
 #[component]
 pub fn PhonePicture(
+    #[props(default)] fill_graph: bool,
     effect: String,
     held: Held,
     #[props(default)] files: effect_face::Files,
@@ -275,7 +276,7 @@ pub fn PhonePicture(
         div { class: "pf", "data-phone-picture-of": "{effect}",
             // The picture has already distinguished a press from a drag.
             onclick: move |event| event.stop_propagation(),
-            Picture { package: Shared(package), held, files, live, wired, on_press, on_take }
+            Picture { fill_graph, package: Shared(package), held, files, live, wired, on_press, on_take }
         }
     }
 }
@@ -427,6 +428,7 @@ pub fn PhoneFace(
 /// The picture with the fingers on it, and at its top what they hold.
 #[component]
 fn Picture(
+    #[props(default)] fill_graph: bool,
     package: Shared,
     held: Held,
     files: effect_face::Files,
@@ -489,7 +491,7 @@ fn Picture(
         div { class: "pf-drawn",
             div { class: "pf-fades", div { class: "pf-scene", style: "padding-bottom:{TALL * 100.0}%;", div { class: "pf-whole",
                 for key in [drawn_key(&package.0)] {
-                    Drawn { key: "{key}", package: package.clone(), held: held.clone(), live, files: files.clone(), playing: wired.playing.clone(), by_fingers: true, on_heard: {
+                    Drawn { key: "{key}", fill_graph, package: package.clone(), held: held.clone(), live, files: files.clone(), playing: wired.playing.clone(), by_fingers: true, on_heard: {
                     let heard = heard.clone();
                     move |last| heard.hear(last)
                 } }
@@ -497,7 +499,7 @@ fn Picture(
             } } }
             div { class: "pf-fingers", "data-phone-picture": "", "data-pointer-capture": "",
                 onpointerdown: move |event: PointerEvent| {
-                    event.prevent_default();
+                    if !fill_graph { event.prevent_default(); }
                     event.stop_propagation();
                     let at = event.element_coordinates();
                     let finger = (event.pointer_id(), from.designed(at.x, at.y));

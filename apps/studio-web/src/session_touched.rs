@@ -574,6 +574,8 @@ pub fn TouchedSession(
             page: page_of(tab), width, wide: width > WIDE,
             slots: pages, options, also, extra, under,
             kept: use_hook(kept),
+            rack_settings: use_hook(|| crate::browser::stored("fts.session.rack").unwrap_or_default()),
+            on_rack_settings: |text: String| crate::browser::store("fts.session.rack", &text),
             on_kept: |kept: Kept| crate::browser::store(FRAME, &kept.written()),
             on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },
             on_back: move |()| press.call(Press::Back),

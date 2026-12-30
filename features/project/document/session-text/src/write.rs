@@ -313,6 +313,7 @@ fn mixing_line(settings: &Settings, ganging: bool) -> String {
         solo_mode,
         exclusive_solo,
         master_outputs,
+        track_views,
         reference,
     } = settings;
     let default = Settings::default();
@@ -326,6 +327,9 @@ fn mixing_line(settings: &Settings, ganging: bool) -> String {
             "outputs",
             format!("({})", master_outputs.iter().map(output).collect::<Vec<_>>().join(" ")),
         );
+    }
+    if !track_views.is_empty() {
+        line.field("track-views", mirror::json(&mirror::form(track_views)));
     }
     if let Some(track) = reference {
         line.field("reference", track.0.to_string());
