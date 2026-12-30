@@ -1143,3 +1143,46 @@ fn a_remote_rename_keeps_the_editor_and_caret_until_the_track_disappears() {
         }
     }
 }
+
+#[test]
+fn a_cue_is_a_named_mix_outside_the_master() {
+    let (room, studio) = person();
+    let (mut window, screen) = draw_with_hub(studio.clone(), "Session", Some(room.hub.clone()));
+    let hit = |window: &mut headless_window::Headless, name: &str| {
+        let at = format!("[data-monitor={name}]");
+        gesture(window, &screen, vec![press(&at, 1), release()]);
+    };
+    hit(&mut window, "open");
+    hit(&mut window, "new-cue");
+    let cue = TrackId(3);
+    let song = studio.borrow().project().clone();
+    assert_eq!(song.tracks.get(cue).unwrap().name, "Cue 1");
+    assert!(!song.routing.parent_send(cue));
+    assert_eq!(song.routing.sends().len(), 2);
+    hit(&mut window, "cue-3");
+    assert_eq!(studio.borrow().project().mixer.solo_mode, mixer::SoloMode::Afl);
+    assert!(studio.borrow().project().mixer.strip(cue).soloed);
+    if let Some(path) = std::env::var_os("CUE_PNG") {
+        let picture = window.pixels();
+        let mut encoder = png::Encoder::new(std::fs::File::create(path).unwrap(), picture.width, picture.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&picture.rgba).unwrap();
+    }
+    hit(&mut window, "master");
+    assert!(!studio.borrow().project().mixer.soloing());
+    hit(&mut window, "faders-3");
+    assert_eq!(window.in_runtime(|| *screen.send_faders.peek()), Some(cue));
+    hit(&mut window, "open");
+    hit(&mut window, "export-3");
+    window.in_runtime(|| {
+        let sheet = screen.render_sheet.peek();
+        assert_eq!(sheet.stems.as_deref(), Some([cue].as_slice()));
+        let source = crate::render_window::again(&screen, &sheet).request(&[cue]).source;
+        assert_eq!(source, render::Source::Alone { tracks: [cue].into() });
+        assert_eq!(
+            crate::render_window::again(&screen, &sheet.opened()).request(&[cue]).source,
+            render::Source::Master
+        );
+    });
+}

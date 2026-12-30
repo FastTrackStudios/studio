@@ -79,6 +79,46 @@ pub(crate) fn Window() -> Element {
     rsx! {if (screen.monitor_open)(){Controls{}}}
 }
 
+/// A cue is a return outside the main mix. Its name, balance and output
+/// routing live with ordinary tracks, so rename, undo and recall all work.
+fn cues(song: &project::ProjectState) -> impl Iterator<Item = &track::Track> {
+    song.tracks.all().iter().filter(|t| {
+        !song.routing.parent_send(t.id)
+            && song.routing.receives(t.id).any(|s| s.audio.is_some())
+            && !song.routing.sends_from(t.id).any(|s| s.to_track_id().is_some())
+    })
+}
+
+/// Copy the top-level mix once. A folder already contains its children.
+/// Pre-fader sends let the two balances diverge from here on.
+fn new_cue(song: &project::ProjectState, name: &str) -> Vec<Action> {
+    use routing::{RoutingAction, Send, Tap};
+    let id = song.next_track();
+    let track = track::Track::new(id, name);
+    let mut actions = vec![
+        Action::Track(track::TrackAction::AddTrack { track }),
+        Action::Routing(RoutingAction::SetParentSend { track: id, on: false }),
+    ];
+    let sources = song
+        .tracks
+        .all()
+        .iter()
+        .filter(|t| t.parent.is_none() && song.routing.parent_send(t.id) && !song.vca_control(t.id));
+    actions.extend(sources.zip(song.next_sends()).map(|(source, send)| {
+        let strip = song.mixer.strip(source.id);
+        Action::Routing(RoutingAction::AddSend {
+            send: Send {
+                tap: Tap::PreFader,
+                gain: strip.gain,
+                pan: strip.pan,
+                muted: strip.muted,
+                ..Send::to_track(send, source.id, id).beside()
+            },
+        })
+    }));
+    actions
+}
+
 #[component]
 fn Controls() -> Element {
     crate::screen::use_dialog_keys();
@@ -87,7 +127,29 @@ fn Controls() -> Element {
     let mut typed = use_signal(|| None::<String>);
     let m = (screen.monitor)();
     let solo = screen.project.read().mixer.solo_mode;
-    let send = move |action| screen.run_action(action);
+    let mut typed_name = use_signal(String::new);
+    let project = screen.project.read();
+    let buses: Vec<_> = cues(&project)
+        .map(|t| (t.id, t.name.clone(), solo == SoloMode::Afl && project.mixer.strip(t.id).soloed))
+        .collect();
+    let taken = |name: &str| project.tracks.all().iter().any(|t| t.name == name);
+    let suggested = (1..).map(|n| format!("Cue {n}")).find(|s| !taken(s)).unwrap();
+    let chosen = if typed_name.read().trim().is_empty() {
+        suggested.clone()
+    } else {
+        typed_name.read().trim().to_owned()
+    };
+    let can_add = !taken(&chosen)
+        && project
+            .tracks
+            .all()
+            .iter()
+            .any(|t| t.parent.is_none() && project.routing.parent_send(t.id) && !project.vca_control(t.id));
+    let cue_active = buses.iter().any(|(_, _, active)| *active);
+    drop(project);
+    let change = screen.clone();
+    let dispatch = screen.clone();
+    let send = move |action| dispatch.run_action(action);
     let switch = move |control| Action::AudioOutput(OutputAction::ToggleMonitor { control });
     const ROW: &str = "display:flex;gap:5px;align-items:center;";
     const KEY: &str =
@@ -97,7 +159,7 @@ fn Controls() -> Element {
             onmousedown:move |_|open.set(false),
             onkeydown:move|e|if e.key().to_string()=="Escape"{open.set(false);e.stop_propagation()},
             components::OnTop{on_close:move |()|open.set(false)}
-            div{style:"margin-top:8px;width:360px;padding:16px;display:flex;flex-direction:column;gap:10px;background:#202328;border:1px solid #50555e;border-radius:8px;color:#edf1f6;font-size:13px;box-shadow:0 8px 24px #0009;",
+            div{style:"margin-top:8px;box-sizing:border-box;width:min(392px,100%);max-height:calc(100% - 16px);overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px;background:#202328;border:1px solid #50555e;border-radius:8px;color:#edf1f6;font-size:13px;box-shadow:0 8px 24px #0009;",
                 onmousedown:move|e|e.stop_propagation(),
                 div{style:ROW,
                     strong{style:"flex:1;","Monitor   1–2"}
@@ -140,11 +202,42 @@ fn Controls() -> Element {
                     button{style:KEY,onclick:{let send=send.clone();move |_|send(switch(Switch::Reference))},"Ref  {m.reference_db} dB"}
                     button{style:KEY,onclick:{let send=send.clone();move |_|send(level(None,Some(m.level_db)))},"Set reference"}
                 }
+                div {style:ROW,
+                    strong {style:"flex:1;", "Monitor source"}
+                    button {style:KEY,"data-monitor":"master",title:"Clear solos to hear the master",onclick:{let send=send.clone();move |_|send(Action::Mixer(mixer::MixerAction::ClearSolo))},"Master"}
+                }
+                for (id,name,active) in buses {
+                    {let bg=if active{"#176cbc"}else{"#373c43"}; let listen=screen.clone(); let mut sheet=screen.render_sheet; let mut faders=screen.send_faders;rsx!{
+                        div {key:"{id.0}",style:ROW,
+                            button {style:"{KEY}background:{bg};min-width:0;overflow:hidden;text-overflow:ellipsis;",title:"Listen to {name} alone via AFL","data-monitor":"cue-{id.0}",
+                                onclick:move |_|listen.run_actions(vec![
+                                    Action::Mixer(mixer::MixerAction::SetSoloMode{mode:SoloMode::Afl}),
+                                    Action::Mixer(mixer::MixerAction::SoloOnly{id}),
+                                ]),"{name}"}
+                            button {style:KEY,"data-monitor":"faders-{id.0}",onclick:move |_|{ faders.set(Some(id)); open.set(false); },"On faders"}
+                            button {style:KEY,"data-monitor":"export-{id.0}",title:"Render {name} alone after its fader",onclick:move |_|{
+                                let mut setup=sheet.peek().opened();
+                                setup.stems=Some(vec![id]);
+                                setup.cue=true;
+                                sheet.set(setup);
+                                open.set(false);
+                            },"Export…"}
+                        }
+                    }}
+                }
+                div {style:ROW,
+                    input {style:"{KEY}min-width:0;background:#15181d;",placeholder:"Cue name",value:"{typed_name}",oninput:move |e|typed_name.set(e.value()),onkeydown:move |e|e.stop_propagation()}
+                    button {style:KEY,"data-monitor":"new-cue",disabled:!can_add,onclick:move |_|{
+                        let actions=new_cue(&screen.project.peek(),&chosen);
+                        screen.run_actions(actions);
+                        typed_name.set(String::new());
+                    },"New cue"}
+                }
                 strong{style:"margin-top:5px;","Track solo"}
                 div{style:ROW,
                     for (label,mode) in [("In place",SoloMode::InPlace),("Direct",SoloMode::IgnoreRouting),("PFL",SoloMode::Pfl),("AFL",SoloMode::Afl)]{
-                        {let bg=if mode==solo{"#176cbc"}else{"#373c43"};let send=send.clone();rsx!{
-                            button{style:"{KEY}background:{bg};","data-monitor":"{mode:?}",onclick:move |_|send(Action::Mixer(mixer::MixerAction::SetSoloMode{mode})),"{label}"}
+                        {let bg=if mode==solo{"#176cbc"}else{"#373c43"};let change=change.clone();rsx!{
+                            button{style:"{KEY}background:{bg};","data-monitor":"{mode:?}",onclick:move |_|{ let action=Action::Mixer(mixer::MixerAction::SetSoloMode{mode}); if cue_active && mode!=solo {change.run_actions(vec![Action::Mixer(mixer::MixerAction::ClearSolo),action])}else{change.run_action(action)} },"{label}"}
                         }}
                     }
                 }
