@@ -52,7 +52,7 @@ const APPS = [
     overview: ["Overview", "Teams", "Chart", "Lyrics"],
     view: ["Session", "Mixer", "Editor"],
     // On a phone and a tablet the same set is a thumb's pages (session-touch).
-    touch: ["Play", "TCP", "Arrange", "Mix", "FX", "Review"],
+    touch: ["Listen", "TCP", "Arrange", "Mix", "FX"],
     // Session's is the arrangement over the mixer, the Editor's the arrangement alone.
     shows: (tab) => `[...document.querySelectorAll("[data-session-view=${{ Session: "Session", Mixer: "Mixer" }[tab] ?? "Arrangement"}] canvas")].some((c) => c.width > 0)`,
   },
@@ -713,13 +713,17 @@ async function run() {
     };
     const at = `document.querySelector("[data-touch=position]")?.textContent`;
     const tap = (what) => js(`document.querySelector(${JSON.stringify(what)})?.click()`);
-    await go("Play", "[data-session-touch=Play] [data-touch-section]");
-    await go("Review", "[data-review] input");
-    await shot(`${app.name}-${label}-review`);
-    await go("Play", "[data-session-touch=Play] [data-touch-section]");
-    const names = await js(`[...document.querySelectorAll("[data-touch-section]")].map((b) => b.dataset.touchSection)`);
-    const last = await js(`(() => { const all = [...document.querySelectorAll("[data-touch-section]")]; const b = all[Math.min(2, all.length - 1)]; b.click(); return b.dataset.touchSection; })()`);
-    check(`${tag}: a section pressed is the one now`, (await until(`document.querySelector("[data-touch-now]")?.dataset.touchNow === ${JSON.stringify(last)}`, 5000)) === true, names.join(" · "));
+    await go("Listen", "[data-session-touch=Play] [data-review] input");
+    await shot(`${app.name}-${label}-listen`);
+    const section = await js(`(() => {
+      const all = [...document.querySelectorAll("[data-wave-section]")];
+      const b = all.find(b => b.getAttribute("aria-current") !== "true" && b.getBoundingClientRect().width > 24) || all[0];
+      const r = b.getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2, b.dataset.waveSection];
+    })()`);
+    await page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: section[0], y: section[1] }] });
+    await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    check(`${tag}: a section pressed is the one now`, (await until(`document.querySelector('[data-wave-section][aria-current=true]')?.dataset.waveSection === ${JSON.stringify(section[2])}`, 5000)) === true);
     // Once it's there, not on its way.
     await wait(300);
     const first = await js(`(() => { const b = document.querySelector(".st-bars [data-progress-section]"); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, b.title]; })()`);
@@ -729,8 +733,8 @@ async function run() {
     const stopped = await js(at);
     await tap("[data-touch=play]");
     check(`${tag}: Play plays`, (await until(`${at} !== ${JSON.stringify(stopped)}`, 8000)) === true, `${stopped} -> ${await js(at)}`);
-    const wave = await js(`[document.querySelector("[data-mix-wave]")?.getBoundingClientRect().height, document.querySelectorAll("[data-mix-wave-travels]").length]`);
-    check(`${tag}: the wave leaves section names to the progress bar`, wave[0] > 100 && wave[1] === 0, wave.join(" "));
+    const wave = await js(`[document.querySelector("[data-mix-wave]")?.getBoundingClientRect().height, document.querySelectorAll("[data-wave-section]").length]`);
+    check(`${tag}: the wave has section names`, wave[0] > 100 && wave[1] > 0, wave.join(" "));
     await tap("[data-touch=loop]");
     check(`${tag}: the section loops`, (await until(`document.querySelector("[data-touch=loop]")?.getAttribute("aria-pressed") === "true"`, 3000)) === true);
     await tap("[data-touch=loop]");
@@ -860,12 +864,12 @@ async function run() {
     check(`${tag}: under the mode button is what the foot hasn't`, same(leads, ["Songs", "Chart", "Lyrics", "Notes"]), leads.join(" · "));
     await tap("[data-touch-mode=Live]");
     const live = await until(`(() => { const t = [...document.querySelectorAll("[data-touch-tab]")].map((b) => b.dataset.touchTab); return t.includes("Chart") && t; })()`, 3000);
-    check(`${tag}: Live has the pages for a stage`, same(live, ["Play", "Songs", "Chart", "Lyrics", "Mix", "FX"]), (live || []).join(" · "));
+    check(`${tag}: Live has the pages for a stage`, same(live, ["Listen", "Songs", "Chart", "Lyrics", "Mix", "FX"]), (live || []).join(" · "));
     await go("Chart", "[data-session-touch=Chart] [data-home-chart]");
     await wait(400);
     await shot(`${app.name}-${label}-chart`);
     await go("Lyrics", "[data-session-touch=Lyrics] [data-home-lyrics]");
-    await go("Play", "[data-session-touch=Play] [data-touch-section]");
+    await go("Listen", "[data-session-touch=Play] [data-touch-section]");
     await tap("[data-touch=mode]");
     await tap("[data-touch-mode=Mix]");
     await until(`!!document.querySelector("[data-touch-tab=TCP]")`, 3000);

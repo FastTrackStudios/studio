@@ -48,6 +48,9 @@ mod pages {
     pub mod shows;
 }
 mod pieces;
+pub use pieces::Cover;
+/// The generated song art, also used outside the launcher on Listen.
+pub const COVER_STYLE: &str = include_str!("../assets/cover.css");
 pub mod theme;
 
 pub use chrome::PlaceRail;
@@ -330,6 +333,7 @@ pub fn LauncherPage(
     }
     let app = here.app;
     let sheet = use_memo(use_reactive!(|app| [
+        COVER_STYLE,
         STYLE,
         APP_STYLE,
         HOME_STYLE,

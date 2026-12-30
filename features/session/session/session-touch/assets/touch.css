@@ -349,3 +349,10 @@
   .st-cut { flex-direction: row; align-items: baseline; gap: 12px; padding: 8px 16px; }
   .st-sheet { max-height: 88%; left: 50%; transform: translateX(-50%); width: 480px; }
 }
+
+.st-listen { display: flex; align-items: center; gap: 16px; margin: 8px 10px 18px 20px; }
+.st-cue { flex: 1 1 0; min-width: 0; }
+.st-cue > b, .st-cue > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-cue > b { font-size: 25px; line-height: 30px; letter-spacing: -.02em; }
+.st-cue > span { color: var(--t2); font-size: var(--s-side); }
+.st-cue .num { display: flex; gap: 12px; margin-top: 4px; color: var(--t3); font-size: var(--s-small); }

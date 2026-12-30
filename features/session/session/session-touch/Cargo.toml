@@ -11,6 +11,7 @@ kind = "ui"
 
 [dependencies]
 comment.workspace = true
+launcher-view.workspace = true
 review-view.workspace = true
 web-time.workspace = true
 dioxus.workspace = true

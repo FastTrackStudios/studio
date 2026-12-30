@@ -21,6 +21,7 @@ pub enum Page {
     Arrange,
     Mix,
     Fx,
+    /// Legacy destination, now the first page.
     Review,
     /// What to record on, and what was taken.
     Takes,
@@ -30,15 +31,18 @@ pub enum Page {
 }
 
 impl Page {
+    pub(crate) fn destination(self) -> Self {
+        if self == Self::Review { Self::Play } else { self }
+    }
+
     /// As the foot says it.
     pub fn name(self) -> &'static str {
         match self {
-            Page::Play => "Play",
+            Page::Play | Page::Review => "Listen",
             Page::Tracks => "TCP",
             Page::Arrange => "Arrange",
             Page::Mix => "Mix",
             Page::Fx => "FX",
-            Page::Review => "Review",
             Page::Takes => "Takes",
             Page::Songs => "Songs",
             Page::Chart => "Chart",
@@ -84,8 +88,8 @@ impl Mode {
 
     fn pages(self) -> &'static [Page] {
         match self {
-            Mode::Mix => &[Page::Play, Page::Tracks, Page::Arrange, Page::Mix, Page::Fx, Page::Review],
-            Mode::Record => &[Page::Play, Page::Tracks, Page::Takes, Page::Review],
+            Mode::Mix => &[Page::Play, Page::Tracks, Page::Arrange, Page::Mix, Page::Fx],
+            Mode::Record => &[Page::Play, Page::Tracks, Page::Takes],
             Mode::Live => &[Page::Play, Page::Songs, Page::Chart, Page::Lyrics, Page::Mix, Page::Fx],
         }
     }
@@ -99,7 +103,7 @@ pub struct Slots {
     pub tracks: Option<Element>,
     pub arrange: Option<Element>,
     pub fx: Option<Element>,
-    /// Without one, the page isn't offered.
+    /// Listen with a comment field. Without a writer, show the stage player.
     pub review: Option<Element>,
     pub chart: Option<Element>,
     pub lyrics: Option<Element>,
@@ -371,6 +375,7 @@ impl Frame {
     /// To `page`, as a press on it in the foot; FX pressed again shows all of
     /// the strip.
     pub fn go(mut self, page: Page) {
+        let page = page.destination();
         let was = *self.page.peek();
         self.shows.set(None);
         if was == page {

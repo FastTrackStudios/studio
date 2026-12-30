@@ -1236,6 +1236,48 @@ fn kick_macros_open_from_inside_the_drums() {
     keep(&mut window, "kick-eq-402.png");
 }
 
+#[test]
+fn listen_names_sections_and_tapping_a_name_seeks_to_its_start() {
+    let mut window = opened(Page::Review, false);
+    assert!(window.find("[data-touch-tab=Listen]").is_some());
+    assert!(window.find("[data-touch-tab=Review]").is_none());
+    assert!(window.find("[data-session-touch=Play]").is_some());
+    let tree = window.tree();
+    let (start, (x, y, w, h)) = tree
+        .elements
+        .iter()
+        .find_map(|e| {
+            let start = e.attr("data-wave-section")?.parse::<f64>().ok()?;
+            (e.rect.2 > 20. && e.rect.0 > 0.).then_some((start, e.rect))
+        })
+        .expect("a section in sight");
+    assert!(window.find("[data-review-pin]").is_some());
+    assert!(window.find("[data-touch-now]").is_some());
+    assert!(window.find("[data-touch-tempo]").is_some());
+    keep(&mut window, "listen.png");
+    let at = (x + w / 2., y + h / 2.);
+    window.down(at, 100.);
+    window.up(at, 120.);
+    window.settle(140.);
+    assert!(NOW.with_borrow(|now| {
+        now.1
+            .iter()
+            .any(|edit| matches!(edit, Edit::Transport(TransportAction::Seek { seconds }) if (*seconds - start).abs() < 0.001))
+    }));
+}
+
+#[test]
+fn listen_keeps_the_stage_player_in_live_mode() {
+    let mut window = drawn(held(Page::Review, PHONE));
+    tap(&mut window, "[data-touch=mode]", 100.);
+    tap(&mut window, "[data-touch-mode=Live]", 200.);
+    assert!(window.find("[data-touch-section]").is_some());
+    assert!(window.find("[data-review-write]").is_none());
+    tap(&mut window, "[data-touch=mode]", 300.);
+    tap(&mut window, "[data-touch-mode=Mix]", 400.);
+    assert!(window.find("[data-review-write]").is_some());
+}
+
 fn with_keyboard((size, keyboard): ((u32, u32), u32)) -> Element {
     rsx! {
         div { style: "position:absolute; inset:0 0 {keyboard}px; --st-bars:none;",
@@ -1359,7 +1401,7 @@ fn a_page_left_with_a_finger_on_it_ends_its_drag() {
         // Another finger's lift there isn't this one's.
         window.up((x, y), 2_020.0);
         assert_eq!(HELD.with_borrow(Clone::clone), [true], "{on}: still held");
-        tap(window, "[data-touch-tab=Play]", 2_100.0);
+        tap(window, "[data-touch-tab=Listen]", 2_100.0);
         assert!(shown(window, Page::Play), "{on}");
         HELD.with_borrow(Clone::clone)
     };

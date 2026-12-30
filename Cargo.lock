@@ -21953,6 +21953,7 @@ dependencies = [
  "face-library",
  "headless-window",
  "item",
+ "launcher-view",
  "macro-page",
  "macro-sets",
  "marker",

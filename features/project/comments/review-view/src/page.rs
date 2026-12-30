@@ -16,7 +16,7 @@ const STYLE: &str = include_str!("../assets/review.css");
 /// Pixels per second on Review.
 pub(crate) const SCALE: f64 = 13.0;
 /// Wave height and room above it for pins, in pixels.
-const WAVE: f64 = 104.0;
+const WAVE: f64 = 148.0;
 const OVER: f64 = 26.0;
 /// A pin, px across, and how near its middle a press is its own: a finger is
 /// wider than one.
@@ -110,7 +110,7 @@ fn use_page(review: Review, beside: bool) -> (Page, Memo<Option<CommentId>>) {
 /// The comments on the song in [`Review`] (in context), `width` logical px
 /// wide, filling the box it's in: a phone's page.
 #[component]
-pub fn ReviewPage(width: f64) -> Element {
+pub fn ReviewPage(width: f64, #[props(default)] heading: Option<Element>, #[props(default)] after: Option<Element>) -> Element {
     let (page, playing) = use_page(use_context::<Review>(), false);
     let mut short = use_signal(|| false);
     rsx! {
@@ -126,22 +126,33 @@ pub fn ReviewPage(width: f64) -> Element {
                     short.set(size.height < WAVE + 140.);
                 }
             },
-            if !short() { Mix { width } }
-            Comments { rows: page.rows, playing }
+            Comments { rows: page.rows, playing, after,
+                if !short() {
+                    {heading}
+                    Mix { width }
+                }
+            }
             Field {}
         }
     }
 }
 
-/// The same without the waveform, for a panel beside an arrangement, whose
-/// ruler has the pins.
+/// The same wave beside the arrangement, where the panel has room.
 #[component]
 pub fn ReviewPanel() -> Element {
     let (page, playing) = use_page(use_context::<Review>(), true);
+    let mut width = use_signal(|| None::<f64>);
     rsx! {
         style { {STYLE} }
         div { class: "rv beside", "data-review": "",
-            Comments { rows: page.rows, playing }
+            onresize: move |event| {
+                if let Ok(size) = event.get_content_box_size() {
+                    width.set((size.height >= 360. && size.width > 1.).then_some(size.width));
+                }
+            },
+            Comments { rows: page.rows, playing,
+                if let Some(width) = width() { Mix { width } }
+            }
             Field {}
         }
     }
@@ -149,7 +160,12 @@ pub fn ReviewPanel() -> Element {
 
 /// The list, in song order.
 #[component]
-fn Comments(rows: Memo<Vec<Row>>, playing: Memo<Option<CommentId>>) -> Element {
+fn Comments(
+    rows: Memo<Vec<Row>>,
+    playing: Memo<Option<CommentId>>,
+    #[props(default)] children: Element,
+    #[props(default)] after: Option<Element>,
+) -> Element {
     let page = use_context::<Page>();
     let mut show = page.show;
     rsx! {
@@ -162,9 +178,11 @@ fn Comments(rows: Memo<Vec<Row>>, playing: Memo<Option<CommentId>>) -> Element {
                     }
                 }
             },
+            {children}
             for row in rows.read().iter().cloned() {
                 CommentRow { key: "{row.said.id}", on: playing.read().as_ref() == Some(&row.said.id), row }
             }
+            {after}
         }
     }
 }
@@ -174,6 +192,7 @@ fn Comments(rows: Memo<Vec<Row>>, playing: Memo<Option<CommentId>>) -> Element {
 fn Mix(width: f64) -> Element {
     let review = use_context::<Review>();
     let page = use_context::<Page>();
+    let ink = theme::current::use_look().progress.section.css();
     let lit = use_memo(move || {
         let writing = page.writing.read();
         writing.lit(if writing.has_range() { page.at(review) } else { 0.0 })
@@ -191,7 +210,7 @@ fn Mix(width: f64) -> Element {
         }
     });
     rsx! {
-        MixWave { project: review.project, playhead: review.playhead, finger: page.finger, shapes: review.shapes, width, scale: SCALE, height: WAVE, top: OVER, on_go: review.go, on_press: press,
+        MixWave { section_colour: ink, project: review.project, playhead: review.playhead, finger: page.finger, shapes: review.shapes, width, scale: SCALE, height: WAVE, top: OVER, on_go: review.go, on_press: press,
             for row in page.rows.read().iter() {
                 if let Some(until) = row.until {
                     Lit { key: "{row.said.id}-through", from: row.at, to: until, colour: page.colour(&row.said), top: OVER }
