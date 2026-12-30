@@ -288,6 +288,22 @@ pub struct PhaseTrim {
 }
 
 impl Chain {
+    /// The single layer whose blocks can run as separate graph nodes.
+    #[must_use]
+    pub fn plain(&self) -> Option<&Layer> {
+        let [layer] = self.lanes.as_slice() else { return None };
+        let plain = self.macros_are_in_the_values()
+            && layer.to.is_none()
+            && layer.sends.is_empty()
+            && layer.trigger.is_none()
+            && layer.midi_hits.is_empty()
+            && layer.notes.is_all()
+            && layer.gain_db == 0.0
+            && !layer.mute
+            && layer.blocks.iter().all(|block| block.slot_number().is_some());
+        plain.then_some(layer)
+    }
+
     /// A chain of one stereo layer, `Main`, holding `blocks`: a track's
     /// plain effects.
     #[must_use]

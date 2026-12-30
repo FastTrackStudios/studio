@@ -574,3 +574,28 @@ fn a_starting_sets_macro_goes_with_its_effect() {
     let left: Vec<(&str, usize)> = after.macros.iter().map(|knob| (knob.name.as_str(), knob.targets.len())).collect();
     assert_eq!(left, [("Mine", 0)]);
 }
+
+#[test]
+fn phase_folders_with_stored_macro_values_stay_plain() {
+    let mut chain = chain(vec![threshold(half())], half());
+    let layer = &mut chain.lanes[0];
+    layer.blocks[0].phase = Some(Phase::Tone);
+    layer.blocks[0].module = Some("strip".into());
+    layer.modules.push(Module {
+        id: "strip".into(),
+        name: "Strip".into(),
+        bypass: true,
+    });
+    layer.trims.push(PhaseTrim {
+        phase: Phase::Tone,
+        gain_db: 3.0,
+    });
+    layer.bypass_phases.push(Phase::Tone);
+    assert_eq!(chain.plain(), Some(&chain.lanes[0]));
+
+    chain.macros[0].targets[0].middle = None;
+    assert!(chain.plain().is_none());
+    chain.macros[0].targets[0] = threshold(half());
+    chain.lanes.push(Layer::default());
+    assert!(chain.plain().is_none());
+}

@@ -1473,6 +1473,8 @@ fn a_chain_that_reads_as_slots_is_plain() {
     ] {
         assert_eq!(effect_chains::slots::slots_of(&chain).is_ok(), as_slots, "{chain:?}");
         assert_eq!(effects::plain(&chain).is_some(), as_slots, "{chain:?}");
+        assert_eq!(chain.plain(), effects::plain(&chain));
+        assert_eq!(chain.plain(), effect_chains::plain(&chain));
     }
     let named = signal::Chain::serial("chain", vec![Block::signal("13", "gain").param("gain", -6.0)]);
     assert!(
