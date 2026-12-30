@@ -119,6 +119,7 @@ mod tests {
         meter.reused();
         for (ms, recorded) in [(1.0, 3), (3.0, 0), (2.0, 1)] {
             let painted = Painted {
+                visited: 0,
                 placed: 10 * recorded,
                 recorded,
                 pending: 1,

@@ -465,3 +465,46 @@ mod tests {
         assert_eq!((foot.width(), foot.y1), (5.0, 40.0));
     }
 }
+
+#[cfg(test)]
+mod column_budget {
+    use super::*;
+
+    struct Signal(f64);
+
+    impl Wave for Signal {
+        fn key(&self) -> u64 {
+            1
+        }
+        fn length(&self) -> f64 {
+            self.0
+        }
+        fn columns(&self, _: f64, _: f64, out: &mut [f32]) -> bool {
+            out.fill(0.5);
+            true
+        }
+    }
+
+    #[test]
+    fn at_most_two_distinct_peak_columns_per_pixel() {
+        for pixels in [1, 17, 256, 257, 4_840] {
+            for zoom in [0.5, 1.001, 64.0, 64.01, 100.0, 256.0, 512.5] {
+                let wave = Signal(pixels as f64 / zoom);
+                let step = step_of(level_for(zoom));
+                let mut distinct = 0;
+                for n in 0.. {
+                    let (_, columns) = chunk(&wave, n, step);
+                    // The last column of a full chunk is the next one's first.
+                    distinct += columns.min(CHUNK);
+                    if columns <= CHUNK {
+                        break;
+                    }
+                }
+                assert!(
+                    (pixels..=2 * pixels).contains(&distinct),
+                    "{pixels} px at {zoom} px/s gave {distinct}"
+                );
+            }
+        }
+    }
+}

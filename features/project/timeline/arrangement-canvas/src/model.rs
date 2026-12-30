@@ -246,6 +246,10 @@ pub const RUN_PX: f64 = 24.0;
 /// its waveform the items' joined).
 #[derive(Clone)]
 pub struct Run {
+    // Monotone bounds within this row, even across overlapping takes and
+    // bands whose starts go back to zero. Kept with the shared runs.
+    latest_end: f64,
+    earliest_start: f64,
     pub items: std::ops::Range<usize>,
     pub shown: Shown,
 }
@@ -372,6 +376,15 @@ impl Lanes {
         first..end
     }
 
+    /// Candidates touching the closed time span. A row ordered by both
+    /// edges gives an exact slice. Overlaps may leave gaps inside it.
+    pub(crate) fn runs_between(&self, row: usize, left: f64, right: f64) -> &[Run] {
+        let runs = &self.runs[self.runs_on(row)];
+        let first = runs.partition_point(|run| run.latest_end < left);
+        let end = runs.partition_point(|run| run.earliest_start <= right);
+        &runs[first..end.max(first)]
+    }
+
     /// Join the items (sorted by row, then start) into runs: next to each
     /// other on a row (no more than [`SEAMLESS`] apart, or overlapping),
     /// drawn alike (one [`Shown::run`]) and in the same band. Once, when
@@ -397,8 +410,19 @@ impl Lanes {
                 end = end.max(next.start + next.length);
                 last += 1;
             }
-            runs.push(self.run_of(first..last, end));
+            let mut run = self.run_of(first..last, end);
+            if let Some(previous) = runs.last().filter(|r| r.shown.row == head.row) {
+                run.latest_end = end.max(previous.latest_end);
+            }
+            runs.push(run);
             first = last;
+        }
+        for row in runs.chunk_by_mut(|a, b| a.shown.row == b.shown.row) {
+            let mut earliest = f64::INFINITY;
+            for run in row.iter_mut().rev() {
+                earliest = earliest.min(run.shown.start);
+                run.earliest_start = earliest;
+            }
         }
         self.runs = Arc::new(runs);
     }
@@ -410,6 +434,8 @@ impl Lanes {
             return Run {
                 items,
                 shown: head.clone(),
+                latest_end: end,
+                earliest_start: head.start,
             };
         }
         let tail = &members[members.len() - 1];
@@ -436,7 +462,12 @@ impl Lanes {
             wave,
             ..head.clone()
         };
-        Run { items, shown }
+        Run {
+            items,
+            shown,
+            latest_end: end,
+            earliest_start: head.start,
+        }
     }
 
     /// The spans under the items on row `row`, by index into `under`.

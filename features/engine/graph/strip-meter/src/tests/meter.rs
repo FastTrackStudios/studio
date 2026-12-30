@@ -241,3 +241,32 @@ fn a_reference_heard_in_the_mixs_place_leaves_the_mixs_loudness_as_it_was() {
     playing.play(100, 0.1);
     assert!((integrated() + 20.0).abs() < 0.1, "the mix's: {}", integrated());
 }
+
+/// A stopped window keeps every controller and its last snapshot. Resume
+/// reading only once a second of audio has gone through all 256 strips.
+#[test]
+fn the_audio_thread_never_waits_for_the_window() {
+    let (window, mut meters): (Vec<_>, Vec<_>) = (0..256).map(|_| StripMeter::new()).unzip();
+    let before: Vec<_> = window.iter().map(|strip| strip.levels()).collect();
+    let (done, finished) = std::sync::mpsc::channel();
+    let audio = std::thread::spawn(move || {
+        let mut rig = Rig::new(&meters[0], &FORMAT);
+        let mut block = Block::new(0, FRAMES, RATE);
+        rig.clear_inputs(FRAMES);
+        rig.input::<Audio>(0).unwrap().channel_mut(0).fill(1.25);
+        for _ in 0..100 {
+            for meter in &mut meters {
+                rig.run(meter, &block);
+            }
+            block = block.next();
+        }
+        done.send(()).unwrap();
+        meters
+    });
+    finished
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("audio stalled with no reader");
+    let _meters = audio.join().unwrap();
+    assert!(before.iter().all(|levels| levels.clips == 0));
+    assert!(window.iter().all(|strip| strip.levels().clips == 100));
+}

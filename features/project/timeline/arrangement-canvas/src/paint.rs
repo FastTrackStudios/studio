@@ -355,7 +355,8 @@ fn near(factor: f64) -> bool {
 /// The chunks of row `index` at `zoom` the view reaches: from those whose
 /// items can start left of it and still reach into it, to its right edge.
 fn chunk_span(lanes: &Lanes, index: usize, zoom: f64, camera: &Camera) -> (i64, i64) {
-    let runs = &lanes.runs[lanes.runs_on(index)];
+    let (left_s, right_s) = camera.seconds();
+    let runs = lanes.runs_between(index, left_s, right_s);
     let reach = runs
         .iter()
         .map(|run| run.shown.length * zoom)
@@ -380,6 +381,8 @@ pub struct Painted {
     /// Where the frame's time went, milliseconds: the rows' grounds and the
     /// grid, the take lanes, the items, the heads, the ruler and bands.
     pub sections: [f32; 5],
+    /// Candidate item runs examined by the painter.
+    pub visited: usize,
     pub placed: usize,
     pub recorded: usize,
     /// Pages placed stretched, to be recorded exactly on a later frame:
@@ -963,7 +966,8 @@ impl Painter {
                     self.paint_row_chunks(lanes, index, (row, folded), camera, (device, y0), scene, &mut painted);
                     continue;
                 }
-                for run in &lanes.runs[lanes.runs_on(index)] {
+                for run in lanes.runs_between(index, left_s, right_s) {
+                    painted.visited += 1;
                     if folded && !run.shown.plays {
                         continue;
                     }
@@ -2509,7 +2513,8 @@ impl Painter {
         }
         // Too long for a chunk at the chunks' zoom: this frame's, cut to the view.
         let (left_s, right_s) = camera.seconds();
-        let runs = &lanes.runs[lanes.runs_on(index)];
+        let runs = lanes.runs_between(index, left_s, right_s);
+        painted.visited += runs.len();
         for run in runs.iter().filter(|run| {
             (!folded || run.shown.plays)
                 && run.shown.length * set_zoom > LONG_PX
@@ -2597,8 +2602,8 @@ impl Painter {
         };
         let mut chunk = anyrender::Scene::new();
         let pending = painted.pending;
-        for n in lanes.runs_on(index) {
-            let run = &lanes.runs[n];
+        for run in lanes.runs_between(index, from, to) {
+            painted.visited += 1;
             if (folded && !run.shown.plays) || run.shown.length * zoom > LONG_PX || !(from..to).contains(&run.shown.start) {
                 continue;
             }
