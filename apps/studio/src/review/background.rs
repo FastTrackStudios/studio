@@ -400,7 +400,9 @@ mod tests {
         while handoff.exists() && Instant::now() < deadline {
             thread::park_timeout(Duration::from_millis(200));
         }
+        let ending = Instant::now();
         home.end().unwrap();
+        eprintln!("end confirmed in {:?}", ending.elapsed());
     }
 }
 

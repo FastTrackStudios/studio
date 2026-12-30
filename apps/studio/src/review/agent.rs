@@ -139,15 +139,34 @@ impl Home {
     fn registered(&self, agent: &Agent, name: &str) -> Result<Option<String>> {
         let docs = self.token.parent().ok_or(CONNECT)?.join("state/docs");
         let copy = drive_native::copy_path(&docs, &drive_files::space_doc(&self.space));
+        // The agent acknowledges a live write before its journal reaches disk.
+        // Reopen a fresh copy on this worker, never on the UI or audio thread.
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        loop {
+            if let Some(key) = self.read_registration(&copy, agent, name)? {
+                return Ok(Some(key));
+            }
+            if std::time::Instant::now() >= deadline {
+                return Ok(None);
+            }
+            std::thread::park_timeout(Duration::from_millis(500));
+        }
+    }
+
+    fn read_registration(&self, copy: &std::path::Path, agent: &Agent, name: &str) -> Result<Option<String>> {
         let doc = loro::LoroDoc::new();
-        if !drive_native::copies::import(&doc, &copy) {
+        if !drive_native::copies::import(&doc, copy) {
             return Err(CONNECT.into());
         }
         let mut matching = drive_files::space::locations(&doc).into_iter().filter(|l| {
             l.device == agent.device_id
                 && l.storage.is_empty()
                 && l.mirror_of.is_empty()
-                && l.name == name
+                && (if self.location.is_empty() {
+                    l.name == name
+                } else {
+                    l.id == self.location
+                })
                 && std::path::Path::new(&l.path) == self.root
         });
         let Some(first) = matching.next() else { return Ok(None) };
