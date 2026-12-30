@@ -56,6 +56,7 @@ impl Job {
                         super::agent::SYMLINK,
                         super::agent::SIGN_IN,
                         super::agent::CONNECT,
+                        super::agent::OFFLINE,
                         "End the current review link in Session on the home computer first.",
                         "Select a saved song and enter its title.",
                     ]
@@ -245,12 +246,12 @@ mod tests {
             assert!(home.prepare(Some("another")).is_err());
             home.prepare(Some("fixture")).unwrap();
             let registered = home.location.clone();
-            // Simulate losing the response before Session saved the ID.
+            // Forgetting consent must leave the provider registration intact.
             std::fs::remove_file(home.inputs.join("location")).unwrap();
             home.location.clear();
             home.prepare(Some("fixture")).unwrap();
             assert_eq!(home.location, registered);
-            eprintln!("recovered the same registration after a lost answer");
+            eprintln!("confirmed the same folder after renewing consent");
         } else {
             home.prepare(None).unwrap();
         }

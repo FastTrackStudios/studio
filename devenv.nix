@@ -63,6 +63,7 @@ in
     # openssl-sys finds OpenSSL here.
     OPENSSL_LIB_DIR = "${lib.getLib pkgs.openssl}/lib";
     OPENSSL_INCLUDE_DIR = "${lib.getDev pkgs.openssl}/include";
+    SESSION_LAME_LIB = "${lib.getLib pkgs.lame}/lib";
     OPENSSL_NO_VENDOR = "1";
   } // lib.optionalAttrs pkgs.stdenv.isDarwin {
     # On a Mac, kache stores a linked program with a .dSYM it makes with

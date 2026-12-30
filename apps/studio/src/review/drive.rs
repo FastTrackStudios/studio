@@ -8,8 +8,7 @@ use std::{
     fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
-    process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -117,7 +116,7 @@ fn audio_only(input: &Path, output: &Path) -> Result<()> {
     match spec.sample_format {
         hound::SampleFormat::Float => {
             for sample in reader.samples::<f32>() {
-                writer.write_sample(sample?)?;
+                writer.write_sample(super::mp3::checked(sample?)?)?;
             }
         }
         hound::SampleFormat::Int => {
@@ -289,45 +288,7 @@ impl Home {
         let wav = folder.join("master.wav");
         audio_only(&r.path, &wav)?;
         let (rate, length, waveform) = peaks(&wav)?;
-        // Restrict the decoder to the validated local WAV. Never allow a
-        // playlist, network protocol or embedded artwork to select an input.
-        let mp3 = folder.join("master.mp3");
-        let mut encode = Command::new("ffmpeg");
-        encode
-            .args(["-nostdin", "-v", "error", "-n", "-f", "wav", "-protocol_whitelist", "file", "-i"])
-            .arg(&wav)
-            .args(["-map", "0:a:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "256k"])
-            .arg(&mp3)
-            .stderr(std::process::Stdio::null());
-        let status = if let Some(ready) = ready {
-            // Restart this private encode after recording, without suspending
-            // the live engine or leaving a subprocess behind on disconnect.
-            'encode: loop {
-                while !ready()? {
-                    std::thread::park_timeout(Duration::from_millis(200));
-                }
-                let mut child = encode.spawn()?;
-                loop {
-                    if let Some(status) = child.try_wait()? {
-                        break 'encode status;
-                    }
-                    let resume = ready();
-                    if !matches!(resume, Ok(true)) {
-                        let _ = child.kill();
-                        child.wait()?;
-                        let _ = fs::remove_file(&mp3);
-                        resume?;
-                        continue 'encode;
-                    }
-                    std::thread::park_timeout(Duration::from_millis(80));
-                }
-            }
-        } else {
-            encode.status()?
-        };
-        if !status.success() {
-            return Err("Encoding failed".into());
-        }
+        super::mp3::encode(&wav, &folder.join("master.mp3"), ready)?;
         let samples = |t: f64| (t * f64::from(rate)).round() as i64;
         let bars: Vec<_> = r
             .bars
@@ -370,6 +331,7 @@ impl Home {
     }
 
     fn share_locked(&self, mut c: Catalog, rights: Rights, password: String) -> Result<String> {
+        self.online()?;
         if c.grant.is_some() {
             return Err("End the current link first".into());
         }
@@ -582,4 +544,34 @@ fn wave_keeps_samples_but_drops_private_chunks() {
     assert_eq!(wave.spec(), spec);
     assert_eq!(wave.samples::<i32>().collect::<std::result::Result<Vec<_>, _>>().unwrap(), expected);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn damaged_audio_is_refused_in_either_channel() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("mix.wav");
+    for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e20, -1e20] {
+        for frame in [[x, 0.], [0., x]] {
+            let mut writer = hound::WavWriter::create(
+                &wav,
+                hound::WavSpec {
+                    channels: 2,
+                    sample_rate: 48000,
+                    bits_per_sample: 32,
+                    sample_format: hound::SampleFormat::Float,
+                },
+            )
+            .unwrap();
+            for sample in frame {
+                writer.write_sample(sample).unwrap();
+            }
+            writer.finalize().unwrap();
+            assert_eq!(
+                audio_only(&wav, &dir.path().join(uuid::Uuid::new_v4().to_string()))
+                    .unwrap_err()
+                    .to_string(),
+                "Invalid audio sample"
+            );
+        }
+    }
 }

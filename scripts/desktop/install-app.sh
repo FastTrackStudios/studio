@@ -144,6 +144,11 @@ built="$ROOT/target/$PROFILE/$APP"
 [ -x "$built" ] || { echo "ERROR: no binary at $built" >&2; exit 1; }
 
 mkdir -p "$home" "$PREFIX/bin" "$PREFIX/share/applications"
+if [ "$APP" = session ]; then
+    install -m 755 "$SESSION_LAME_LIB/libmp3lame.so.0" "$home/libmp3lame.so.0.new"
+    mv -f "$home/libmp3lame.so.0.new" "$home/libmp3lame.so.0"
+    install -Dm644 -t "$home/LAME" apps/session/bundle/LAME/*.txt
+fi
 # A new file, then a rename: one running from this folder keeps its own.
 install -m 755 "$built" "$home/$APP.new" && mv -f "$home/$APP.new" "$home/$APP"
 for helper in ${helpers[@]+"${helpers[@]}"}; do

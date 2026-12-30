@@ -65,6 +65,9 @@ fn render(screen: &Screen, report: &render::RenderReport, selected: usize) -> Op
 
 #[component]
 pub(crate) fn ReviewMix(report: render::RenderReport, selected: usize) -> Element {
+    if crate::launch::product() != crate::launch::Product::Session {
+        return rsx! {};
+    }
     let screen: Screen = use_context();
     let mut open = use_signal(|| false);
 
@@ -91,12 +94,12 @@ fn OpenReview(mix: Render, root: PathBuf) -> Element {
         Some((home.space, home.location.is_empty(), song))
     });
     let Some((space, needs_permission, id)) = setup else {
-        return rsx! {p{"Sign in to Drive and Session with the same account and connect Drive to drive.fasttrackstudio.app. Close and reopen this panel to retry."}};
+        return rsx! {p{"Check the Drive review agent in Devices & Sharing and sign in with the same account as Session."}};
     };
     if needs_permission && !agreed() {
         return rsx! {
-            p{"Register a new Session Reviews folder with Drive? Members of {space} can access these mixes, including lossless files. The folder stays on this computer."}
-            button{onclick:move |_|agreed.set(true),"Register review folder"}
+            p{"Use the Drive review folder? Members of {space} can access these mixes, including lossless files. The folder stays on this computer."}
+            button{onclick:move |_|agreed.set(true),"Use review folder"}
         };
     }
     rsx! {Publisher{mix:Render{id,..mix},root,space}}
@@ -112,20 +115,35 @@ struct Update {
     ended: bool,
 }
 
-fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<Option<Update>>) {
+const UNCERTAIN: &str = "The link may still be open. Check Drive and try End link again.";
+
+fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<Result<Update, &'static str>>) {
     let Ok(mut home) = Home::configured() else { return };
-    if home.space != space || home.prepare(Some(&space)).is_err() {
+    if home.space != space {
+        return;
+    }
+    if home.location.is_empty()
+        && let Err(e) = home.prepare(Some(&space))
+    {
+        let _ = results.send(Err(super::agent::problem(&e.to_string())));
         return;
     }
     let mut command = None;
+    let mut uncertain = None;
     let mut link = None;
     loop {
+        match &command {
+            Some(Action::End) => uncertain = Some(None),
+            Some(Action::EndOther(key)) => uncertain = Some(Some(key.clone())),
+            _ => {}
+        }
         let response = (|| -> super::drive::Result<Update> {
             let mut published = false;
             let mut posted = false;
             let mut ended = false;
             match command.take() {
                 Some(Action::Publish { label, note, title }) => {
+                    home.online()?;
                     home.publish(Render {
                         title: title.unwrap_or_default(),
                         label,
@@ -137,9 +155,11 @@ fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results:
                 Some(Action::Share { rights, password }) => link = Some(home.share(rights, password)?),
                 Some(Action::EndOther(key)) => {
                     home.end_other(&key)?;
+                    uncertain = None;
                 }
                 Some(Action::End) => {
                     home.end()?;
+                    uncertain = None;
                     ended = true;
                     link = None;
                 }
@@ -162,7 +182,21 @@ fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results:
                 ended,
             })
         })();
-        if results.send(response.ok()).is_err() {
+        if let (Some(target), Ok(update)) = (&uncertain, &response) {
+            let gone = match target {
+                Some(id) => !update.others.iter().any(|(k, _)| k == id),
+                None => update.key.is_empty(),
+            };
+            if gone {
+                uncertain = None;
+            }
+        }
+        let response = if uncertain.is_some() {
+            Err(UNCERTAIN)
+        } else {
+            response.map_err(|e| super::agent::problem(&e.to_string()))
+        };
+        if results.send(response).is_err() {
             return;
         }
         match commands.recv_timeout(Duration::from_secs(2)) {
@@ -212,13 +246,22 @@ fn Publisher(mix: Render, root: PathBuf, space: String) -> Element {
                     continue;
                 }
                 busy.set(false);
-                let Ok(Some(update)) = result else {
-                    error.set("Check that Drive is connected, then reopen this panel.".into());
-                    if result.is_err() {
+                let update = match result {
+                    Ok(Ok(update)) => update,
+                    Ok(Err(message)) => {
+                        error.set(message.into());
+                        continue;
+                    }
+                    Err(_) => {
+                        if error.peek().is_empty() {
+                            error.set("Check Drive and reopen this panel.".into());
+                        }
                         break;
                     }
-                    continue;
                 };
+                if error.peek().as_str() == UNCERTAIN {
+                    error.set(String::new());
+                }
                 if folder(&screen).as_ref() != Some(&root) {
                     return;
                 }
@@ -264,6 +307,9 @@ fn Publisher(mix: Render, root: PathBuf, space: String) -> Element {
     });
     let current = mix.id.clone();
     let send = move |action: Action| {
+        if error.peek().as_str() == UNCERTAIN && !matches!(action, Action::End | Action::EndOther(_)) {
+            return;
+        }
         error.set(String::new());
         if let Action::Play(mut p) = action {
             if p.playing {

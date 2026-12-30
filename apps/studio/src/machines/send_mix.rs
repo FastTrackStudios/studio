@@ -100,8 +100,8 @@ pub(crate) fn SendMix() -> Element {
                     Some(Report::Ready(url))=>rsx!{p{"Press and hold to copy your review link."} textarea{style:"width:100%;height:140px;user-select:text;font-size:16px",readonly:true,value:"{url}"}},
                     Some(Report::Working(text))=>rsx!{p{role:"status","{text}"}},
                     Some(Report::Folder(space))=>rsx!{
-                        p{"Register a new Session Reviews folder with Drive on the home computer? Members of {space} can access its mixes, including lossless files. The folder stays on that computer."}
-                        button{style:"min-height:44px",onclick:move |_|ask(Some(title())),"Register folder and send"}
+                        p{"Use the Drive review folder on the home computer? Members of {space} can access its mixes, including lossless files. The folder stays on that computer."}
+                        button{style:"min-height:44px",onclick:move |_|ask(Some(title())),"Use folder and send"}
                     },
                     state=>rsx!{
                         if let Some(Report::Problem(text))=state{p{role:"alert","{text}"}}
@@ -146,16 +146,7 @@ pub(super) fn request(
     };
     let home = match crate::review::drive::Home::configured() {
         Ok(h) => h,
-        Err(e) => {
-            return Report::Problem(
-                if e.to_string() == crate::review::agent::CONNECT {
-                    crate::review::agent::CONNECT
-                } else {
-                    crate::review::agent::SIGN_IN
-                }
-                .into(),
-            );
-        }
+        Err(e) => return Report::Problem(crate::review::agent::problem(&e.to_string()).into()),
     };
     if home.location.is_empty() && consent.as_deref() != Some(&home.space) {
         return Report::Folder(home.space);

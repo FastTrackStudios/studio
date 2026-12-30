@@ -26,13 +26,14 @@ short_description = "Session: the setlists, the songs and the show's timeline"
 icon = ["bundle/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png"]
 # Paths are from apps/session (dx runs here). The lighting data: a session's
 # own lighting items are read with it (shown, not played).
-resources = ["../../features/lighting/shared/lighting-data"]
+resources = ["../../features/lighting/shared/lighting-data", "bundle/LAME"]
 # The plug-in hosting's helpers, beside `session` (scripts/bundle/lib.sh's
 # build_plugin_helpers puts them here as `<name>-<target triple>`): a mix's
 # plug-ins run sandboxed and are scanned out of process.
 external_bin = ["../../target/bundle/sandboxed-plugin", "../../target/bundle/clap-scan"]
 
 [bundle.macos]
+frameworks = ["../../target/bundle/libmp3lame.dylib"]
 minimum_system_version = "13.0"
 signing_identity = "Developer ID Application: CODY JAMES WRIGHT (28C2G63DA7)"
 entitlements = "bundle/macos.entitlements"
