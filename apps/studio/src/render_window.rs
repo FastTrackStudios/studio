@@ -34,6 +34,8 @@ pub struct RenderSheet {
     pub selected: usize,
     /// The mixer selection when the strip menu opened, including folder buses.
     pub stems: Option<Vec<track::TrackId>>,
+    /// Open on the selected cue alone, tapped after its fader.
+    pub cue: bool,
     pub close_when_done: bool,
     pub back_when_done: bool,
     /// Where the last render went, as the form had it: the next one's folder.
@@ -71,6 +73,7 @@ impl Default for RenderSheet {
             id: None,
             selected: 0,
             stems: None,
+            cue: false,
             close_when_done: false,
             back_when_done: false,
             folder: None,
@@ -85,6 +88,7 @@ impl RenderSheet {
         RenderSheet {
             open: true,
             stems: None,
+            cue: false,
             page: Page::Setup,
             ..self.clone()
         }
@@ -631,7 +635,7 @@ pub fn RenderHere() -> Element {
 const BROWSES: bool = !cfg!(any(target_os = "ios", target_os = "android", target_arch = "wasm32"));
 
 /// The form as it starts: Settings' choices, in the last render's folder.
-fn again(screen: &Screen, sheet: &RenderSheet) -> render_view::setup::Setup {
+pub(crate) fn again(screen: &Screen, sheet: &RenderSheet) -> render_view::setup::Setup {
     let mut setup = defaults(screen);
     if let Some(stems) = &sheet.stems {
         let project = screen.project.read();
@@ -645,7 +649,11 @@ fn again(screen: &Screen, sheet: &RenderSheet) -> render_view::setup::Setup {
             })
             .collect();
         // Keep the balance and avoid quantisation before the stems are added.
-        setup.heard = render_view::setup::Heard::MixAndBuses;
+        setup.heard = if sheet.cue {
+            render_view::setup::Heard::Alone
+        } else {
+            render_view::setup::Heard::MixAndBuses
+        };
         setup.sample = render::Sample::Float32;
         setup.mono = false;
         setup.dither = false;

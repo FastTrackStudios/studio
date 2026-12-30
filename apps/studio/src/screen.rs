@@ -337,6 +337,7 @@ pub struct Screen {
     /// Browser Focus): a rig's module or slot.
     pub browse_focus: Signal<Option<browser::Focus>>,
     pub monitor_open: Signal<bool>,
+    pub send_faders: Signal<Option<track::TrackId>>,
     pub monitor: Signal<audio_device::Monitor>,
     pub title_prefs: Signal<crate::title_bar::Prefs>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
@@ -796,6 +797,7 @@ impl Screen {
             played_in: Rc::new(Cell::new(None)),
             browse_focus: Signal::new(None),
             monitor_open: Signal::new(false),
+            send_faders: Signal::new(None),
             monitor: Signal::new(settings.output.monitor),
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             held_files: Default::default(),
@@ -1526,6 +1528,7 @@ impl Screen {
             queue.lag = None;
         }
         self.mixer_scope.clone().set(None);
+        self.send_faders.clone().set(None);
         self.insert_panel.clone().set(None);
         self.print_path.clone().set(None);
         self.level_preview.clone().set(None);
@@ -9468,7 +9471,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))),
     );
     // What the faders are: the tracks' own levels, or the sends to one.
-    let faders = use_signal(|| None::<track::TrackId>);
+    let faders = screen.send_faders;
     use_context_provider(|| mixer_view::FadersShown(faders));
     let sends_to = use_memo(move || faders().filter(|to| project_now.read().tracks.get(*to).is_some()));
     let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, *sends_to.peek(), what));

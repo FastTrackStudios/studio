@@ -1695,3 +1695,32 @@ fn phase_trim_and_module_bypass_keep_the_hosted_slot() {
         assert_eq!(nodes[0].1.on, !bypass);
     }
 }
+
+#[test]
+fn monitoring_a_pre_fader_cue_leaves_the_export_graph_unchanged() {
+    use mixer::{MixerAction as M, SoloMode};
+    let song = project(Parts {
+        tracks: vec![track(1, None), track(2, None)],
+        sends: vec![Send {
+            tap: Tap::PreFader,
+            ..send(7, 1, 2).beside()
+        }],
+        parent_send_off: vec![TrackId(2)],
+        ..Parts::default()
+    });
+    let offline = describe(&song, &makes());
+    assert_eq!(into(&offline, Role::Master), [fader(1)]);
+    assert_eq!(into(&offline, Role::Send(SendId(7))), [player(1)]);
+    assert!(into(&offline, fader(2)).contains(&Role::Send(SendId(7))));
+    for mode in [SoloMode::Pfl, SoloMode::Afl] {
+        let listening = song
+            .apply_all(&[M::SetSoloMode { mode }.into(), M::SoloOnly { id: TrackId(2) }.into()])
+            .unwrap();
+        assert_eq!(describe(&listening, &makes()), offline);
+        let device = playback(&listening, &makes());
+        assert_eq!(into(&device, Role::Master), [fader(1)]);
+        if mode == SoloMode::Afl {
+            assert_eq!(into(&device, Role::Outlet), [fader(2)]);
+        }
+    }
+}
