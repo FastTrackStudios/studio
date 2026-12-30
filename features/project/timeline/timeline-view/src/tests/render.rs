@@ -472,3 +472,40 @@ fn folding_at_this_level_closes_both_folders() {
     let shown = view.timeline().view;
     assert!(shown.is_folded(DRUMS) && shown.is_folded(GUITARS));
 }
+
+#[test]
+fn deleting_a_folder_from_its_menu_shows_the_count_before_removing_anything() {
+    use view_fixtures::song::{BASS, DRUMS, KICK};
+    for keep in [false, true] {
+        let mut view = view_test::Mounted::tracks_alone(view_fixtures::song(), (402, 874));
+        let (x, y, w, h) = view.anchor(&format!("tcp:{}@volume", DRUMS.0)).unwrap();
+        view.finger_down(1, (x + w / 2., y + h / 2.))
+            .wait(timeline_view_model::fingers::REST_MS + 60)
+            .finger_up(1);
+        view.settle();
+        for action in ["delete", if keep { "keep" } else { "confirm" }] {
+            let (x, y, w, h) = view.find("data-remove-tracks", action).expect("delete option");
+            assert!(view.project().tracks.get(KICK).is_some());
+            if action != "delete" {
+                assert!(view.find("data-removal-counts", "4 18").is_some());
+            }
+            if action == "confirm"
+                && let Some(path) = std::env::var_os("DELETE_PICTURE")
+            {
+                let (width, height, rgba) = view.pixels();
+                headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+            }
+            assert!(h >= 44. && y + h <= 874.);
+            view.finger_down(1, (x + w / 2., y + h / 2.)).finger_up(1);
+            view.settle();
+        }
+        let song = view.project();
+        assert!(song.tracks.get(DRUMS).is_none());
+        assert_eq!(song.tracks.get(KICK).is_some(), keep);
+        assert_eq!(song.items.on(KICK).next().is_some(), keep);
+        if keep {
+            assert_eq!(song.tracks.get(KICK).unwrap().parent, None);
+        }
+        assert!(song.items.on(BASS).next().is_some());
+    }
+}

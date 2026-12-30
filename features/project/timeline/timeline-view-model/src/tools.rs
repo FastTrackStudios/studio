@@ -2327,10 +2327,33 @@ impl TrackDrag {
 
     /// Let go: when it was a drag, the moves, and what was dragged
     /// selected (one step); none when it lands where it was.
-    fn release(self, scene: &SceneRef) -> Option<Vec<Act>> {
+    fn release(self, scene: &SceneRef, copy: bool) -> Option<Vec<Act>> {
         let (moving, drop) = self.going?;
         let mut scene = scene.borrow_mut();
         scene.gesture = None;
+        if copy && drop.is_some() {
+            let actions = crate::track_edits::at_drop(&scene.project, &moving, key_bindings::Command::DuplicateTracks, drop);
+            if actions.is_empty() {
+                return Some(Vec::new());
+            }
+            let tracks = actions
+                .iter()
+                .filter_map(|action| match action {
+                    project::ProjectAction::Track(track::TrackAction::AddTrack { track }) => Some(track.id),
+                    _ => None,
+                })
+                .collect();
+            return Some(vec![
+                Act::Edit(Edit::Together(actions)),
+                Act::Edit(
+                    timeline::TimelineAction::SelectTracks {
+                        tracks,
+                        how: timeline::Pick::Only,
+                    }
+                    .into(),
+                ),
+            ]);
+        }
         let moves = drop
             .map(|drop| crate::gesture::move_tracks(&scene.project, &moving, drop))
             .unwrap_or_default();
@@ -2398,10 +2421,10 @@ impl Tool for Reorder {
                     Out::Nothing
                 }
             }
-            Input::Release { at, .. } => match self.dragged.take() {
+            Input::Release { at, held } => match self.dragged.take() {
                 Some(mut dragged) => {
                     dragged.moved(&self.scene, geometry, *at);
-                    match dragged.release(&self.scene) {
+                    match dragged.release(&self.scene, held.ctrl || held.meta) {
                         Some(moves) if !moves.is_empty() => Out::Commit(moves),
                         _ => Out::Nothing,
                     }
@@ -2817,7 +2840,7 @@ impl Tool for Panel {
                     if row.going.is_some() {
                         row.moved(&self.scene, geometry, *at);
                     }
-                    row.release(&self.scene)
+                    row.release(&self.scene, keys.ctrl || keys.meta)
                 });
                 let select = self.select_on_release.take();
                 match (dragged, select) {

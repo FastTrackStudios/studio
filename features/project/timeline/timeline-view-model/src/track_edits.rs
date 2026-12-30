@@ -15,6 +15,10 @@ use std::collections::BTreeMap;
 use track::{Track, TrackAction as T, TrackId};
 
 pub fn plan(song: &ProjectState, selected: &[TrackId], command: Command) -> Vec<Action> {
+    at_drop(song, selected, command, None)
+}
+
+pub(crate) fn at_drop(song: &ProjectState, selected: &[TrackId], command: Command, drop: Option<crate::gesture::TrackDrop>) -> Vec<Action> {
     let Some(&first) = selected.first() else { return vec![] };
     let roots = crate::gesture::tracks_dragged(song, first, selected);
     let Some(&first) = roots.first() else { return vec![] };
@@ -25,6 +29,9 @@ pub fn plan(song: &ProjectState, selected: &[TrackId], command: Command) -> Vec<
     match command {
         Command::WrapTracks => {
             let parent = song.tracks.get(first).unwrap().parent;
+            if roots.iter().any(|id| song.tracks.get(*id).is_none_or(|t| t.parent != parent)) {
+                return vec![];
+            }
             let folder = TrackId(next + 1);
             let mut track = Track::new(folder, "Folder");
             track.parent = parent;
@@ -83,15 +90,32 @@ pub fn plan(song: &ProjectState, selected: &[TrackId], command: Command) -> Vec<
                 next += 1;
                 map.tracks.insert(t.id, TrackId(next));
             }
+            let mut names: std::collections::BTreeSet<_> = all.iter().map(|t| t.name.clone()).collect();
+            let insert = drop.map(|drop| match drop.after {
+                None => 0,
+                Some(after) if drop.parent == Some(after) => song.tracks.index_of(after).map_or(0, |i| i + 1),
+                Some(after) => all.iter().rposition(|t| song.tracks.is_within(t.id, after)).map_or(0, |i| i + 1),
+            });
             let mut added = 0;
             for root in roots {
-                let at = all.iter().rposition(|t| song.tracks.is_within(t.id, root)).unwrap() + 1 + added;
+                let at = insert.unwrap_or_else(|| all.iter().rposition(|t| song.tracks.is_within(t.id, root)).unwrap() + 1) + added;
                 for (offset, t) in all.iter().filter(|t| song.tracks.is_within(t.id, root)).enumerate() {
                     let id = map.tracks[&t.id];
-                    let parent = t.parent.map(|p| map.tracks.get(&p).copied().unwrap_or(p));
+                    let parent = if t.id == root {
+                        drop.map_or(t.parent, |d| d.parent)
+                    } else {
+                        t.parent.map(|p| map.tracks[&p])
+                    };
+                    let name = track::free_name(&t.name, |name| names.contains(name));
+                    names.insert(name.clone());
                     out.push(
                         T::AddTrack {
-                            track: Track { id, parent, ..t.clone() },
+                            track: Track {
+                                id,
+                                parent,
+                                name,
+                                ..t.clone()
+                            },
                         }
                         .into(),
                     );
@@ -109,6 +133,18 @@ pub fn plan(song: &ProjectState, selected: &[TrackId], command: Command) -> Vec<
                 }
             }
             map.contents(song, &mut out);
+            // The copy has to accept its volume envelope before it is locked.
+            for (old, copy) in map.tracks {
+                if song.mixer.strip(old).volume_locked {
+                    out.push(
+                        M::SetVolumeLocked {
+                            id: copy.into(),
+                            locked: true,
+                        }
+                        .into(),
+                    );
+                }
+            }
         }
         _ => {}
     }
@@ -321,6 +357,82 @@ impl Copies {
                 .into(),
             );
         }
+        // A copied strip joins only after setting its levels, so membership
+        // cannot turn the originals while the copy is being built.
+        for (id, group) in song.groups.all() {
+            use group::GroupAction as G;
+            for (source, member) in &group.members {
+                let Some(&track) = self.tracks.get(source) else { continue };
+                out.push(
+                    G::AddMember {
+                        id,
+                        track,
+                        role: member.role,
+                    }
+                    .into(),
+                );
+                for (&family, &role) in &member.except {
+                    out.push(
+                        G::SetMemberRole {
+                            id,
+                            track,
+                            family: Some(family),
+                            role,
+                        }
+                        .into(),
+                    );
+                }
+                for &modifier in &member.modifiers {
+                    out.push(
+                        G::SetModifier {
+                            id,
+                            track,
+                            modifier,
+                            on: true,
+                        }
+                        .into(),
+                    );
+                }
+            }
+        }
+        let mut next_mark = crate::commands::fresh_ids(
+            song.track_marks
+                .tracks()
+                .flat_map(|(_, m)| m.markers.iter().map(|m| m.id.0).chain(m.regions.iter().map(|r| r.id.0))),
+        );
+        for (source, marks) in song.track_marks.tracks() {
+            use marker::TrackMarkAction as Mark;
+            let Some(&track) = self.tracks.get(&source) else { continue };
+            if !marks.markers.is_empty() {
+                out.push(
+                    Mark::SetTrackMarkers {
+                        track,
+                        markers: marks
+                            .markers
+                            .iter()
+                            .map(|m| marker::TrackMarker {
+                                id: marker::MarkId(next_mark()),
+                                ..m.clone()
+                            })
+                            .collect(),
+                        replace: None,
+                    }
+                    .into(),
+                );
+            }
+            for region in &marks.regions {
+                out.push(
+                    Mark::AddTrackRegion {
+                        track,
+                        region: marker::TrackRegion {
+                            id: marker::MarkId(next_mark()),
+                            ..region.clone()
+                        },
+                    }
+                    .into(),
+                );
+            }
+        }
         self.automation(song, out);
     }
 
@@ -457,6 +569,11 @@ mod tests {
                     gain: 0.7,
                 }
                 .into(),
+                M::SetVolumeLocked {
+                    id: StripId::Track(voice),
+                    locked: true,
+                }
+                .into(),
                 R::SetParentSend { track: voice, on: false }.into(),
                 R::AddSend {
                     send: Send::to_track(SendId(1), voice, bus),
@@ -470,8 +587,56 @@ mod tests {
                 A::AddEnvelope { envelope }.into(),
             ])
             .unwrap();
+        use group::{Family, GroupAction as G, GroupId, Modifier, Role};
+        let id = GroupId(1);
+        let song = song
+            .apply_all(&[
+                G::CreateGroup {
+                    id,
+                    name: "Doubles".into(),
+                    linked: None,
+                }
+                .into(),
+                G::AddMember {
+                    id,
+                    track: voice,
+                    role: Role::Both,
+                }
+                .into(),
+                G::SetModifier {
+                    id,
+                    track: voice,
+                    modifier: Modifier::PanReverse,
+                    on: true,
+                }
+                .into(),
+                G::SetMemberRole {
+                    id,
+                    track: voice,
+                    family: Some(Family::Mute),
+                    role: None,
+                }
+                .into(),
+                marker::TrackMarkAction::AddTrackMarker {
+                    track: voice,
+                    marker: marker::TrackMarker {
+                        id: marker::MarkId(7),
+                        at: 1.,
+                        name: "In".into(),
+                    },
+                }
+                .into(),
+            ])
+            .unwrap();
         let actions = plan(&song, &[voice, bus], Command::DuplicateTracks);
         let after = song.apply_all(&actions).unwrap();
+        assert!(after.mixer.strip(child).volume_locked);
+        let members = &after.groups.get(id).unwrap().members;
+        assert_eq!(members.get(&child), members.get(&voice));
+        let flag = &after.track_marks.of(child).unwrap().markers[0];
+        assert_ne!(flag.id, marker::MarkId(7));
+        assert_eq!((flag.at, flag.name.as_str()), (1., "In"));
+        assert_eq!(after.tracks.get(copy).unwrap().name, "Bus 2");
         assert_eq!(
             after.tracks.all().iter().map(|t| t.id).collect::<Vec<_>>(),
             [bus, voice, copy, child, aux]
@@ -511,6 +676,7 @@ mod tests {
             ],
             [],
         );
+        assert!(plan(&song, &[b, c], Command::WrapTracks).is_empty());
         let wrapped = song.apply_all(&plan(&song, &[d, a, b], Command::WrapTracks)).unwrap();
         let rows = |s: &ProjectState| s.tracks.all().iter().map(|t| (t.id, t.parent)).collect::<Vec<_>>();
         assert_eq!(
