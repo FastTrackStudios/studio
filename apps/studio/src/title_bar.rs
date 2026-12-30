@@ -221,21 +221,13 @@ fn Soloed(screen: ScreenHandle, words: bool) -> Element {
         soloed.map(|track| track.name.clone()).collect::<Vec<_>>()
     });
     let names = names();
-    if names.is_empty() {
-        return rsx! {};
-    }
     let count = names.len();
+    let title = if count == 0 { "Clear solo".into() } else { soloed(&names) };
     rsx! {
         div { style: "position:absolute; right:100%; top:0; bottom:0; display:flex; align-items:center; padding-right:6px;",
-            button {
-                "data-soloed": "{count}",
-                title: soloed(&names),
-                style: "box-sizing:border-box; height:22px; padding:0 8px; display:flex; align-items:center; gap:5px; background:{YELLOW}; color:#1a1a1a; border:none; \
-                        border-radius:5px; font-family:inherit; font-size:12px; font-weight:600; line-height:1; white-space:nowrap; cursor:pointer;",
-                onpointerdown: move |event| event.stop_propagation(),
-                ondoubleclick: move |event| event.stop_propagation(),
-                onclick: move |_| screen.run_action(mixer::MixerAction::ClearSolo.into()),
-                if words { "Solo {count}" span { style: "font-size:11px;", "×" } } else { "S {count}" }
+            mixer_view::ClearSolo {
+                count, title, words, fingers: false,
+                clear: move |_| screen.run_action(mixer::MixerAction::ClearSolo.into()),
             }
         }
     }

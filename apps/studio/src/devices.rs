@@ -147,7 +147,9 @@ fn keep_sound(engine: &Engine, sound: &mut sound_taken::Sound, wanted: audio_ses
         // An instrument played live has no Play to press: heard again as
         // soon as the phone lets it.
         sound_taken::Card::Leave
-            if wanted == audio_session::Use::Recording && sound.asks(std::time::Instant::now()) && session.activate(wanted).is_ok() =>
+            if ((wanted == audio_session::Use::Recording && sound.asks(std::time::Instant::now()))
+                || (engine.is_elsewhere() && sound.retry_remote(std::time::Instant::now())))
+                && session.activate(wanted).is_ok() =>
         {
             sound.given();
             engine.wake_output()

@@ -26,6 +26,20 @@ pub enum Listener {
     Asked { number: u32 },
     /// The frame of home's clock that's leaving the listener's speakers.
     Heard { clock: u64 },
+    /// Only after home has agreed to receive reports.
+    Report(Report),
+}
+
+/// Cumulative since the player opened. All lengths are source frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Report {
+    pub breaks: u64,
+    pub late: u64,
+    pub repeated: u64,
+    pub skipped: u64,
+    pub held: u64,
+    pub buffer: u64,
+    pub sounding: bool,
 }
 
 /// Where in the mix a listener begins.
@@ -85,7 +99,7 @@ impl Home {
 
 impl Listener {
     /// The most bytes one is: home refuses a longer one unread.
-    pub const MOST_BYTES: usize = 16;
+    pub const MOST_BYTES: usize = 2 + 6 * 8;
 
     /// Written with its length before it, onto the end of `out`.
     pub fn write(&self, out: &mut Vec<u8>) {
@@ -98,6 +112,12 @@ impl Listener {
             Listener::Asked { number } => {
                 out.push(1);
                 out.extend(number.to_le_bytes());
+            }
+            Listener::Report(r) => {
+                out.extend([3, u8::from(r.sounding)]);
+                for n in [r.breaks, r.late, r.repeated, r.skipped, r.held, r.buffer] {
+                    out.extend(n.to_le_bytes());
+                }
             }
             Listener::Heard { clock } => {
                 out.push(2);
@@ -130,6 +150,19 @@ impl Listener {
             [1] => Listener::Asked {
                 number: u32::from_le_bytes(take(&mut rest)?),
             },
+            [3] => Listener::Report(Report {
+                sounding: match take(&mut rest)? {
+                    [0] => false,
+                    [1] => true,
+                    _ => return Err(StreamError::Garbled),
+                },
+                breaks: u64::from_le_bytes(take(&mut rest)?),
+                late: u64::from_le_bytes(take(&mut rest)?),
+                repeated: u64::from_le_bytes(take(&mut rest)?),
+                skipped: u64::from_le_bytes(take(&mut rest)?),
+                held: u64::from_le_bytes(take(&mut rest)?),
+                buffer: u64::from_le_bytes(take(&mut rest)?),
+            }),
             [2] => Listener::Heard {
                 clock: u64::from_le_bytes(take(&mut rest)?),
             },

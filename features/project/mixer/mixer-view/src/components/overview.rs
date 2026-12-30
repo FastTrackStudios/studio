@@ -34,9 +34,8 @@ fn remembered() -> bool {
     true
 }
 
-/// Reserve the row only when scrolling is possible. Both panels share
-/// its inset, so the two sets of faders stay lined up.
-pub fn use_bank(fingers: bool) -> (bool, f64, f64, Element) {
+/// Share the same switch with a menu outside the bank.
+pub fn use_master_switch() -> MasterSwitch {
     let mut local = use_signal(remembered);
     let toggle = use_callback(move |()| {
         local.toggle();
@@ -45,7 +44,13 @@ pub fn use_bank(fingers: bool) -> (bool, f64, f64, Element) {
             let _ = store.set_item(MASTER_KEY, &local.peek().to_string());
         }
     });
-    let switch = try_use_context::<MasterSwitch>().unwrap_or(MasterSwitch { shown: local, toggle });
+    try_use_context::<MasterSwitch>().unwrap_or(MasterSwitch { shown: local, toggle })
+}
+
+/// Reserve the row only when scrolling is possible. Both panels share
+/// its inset, so the two sets of faders stay lined up.
+pub fn use_bank(fingers: bool) -> (bool, f64, f64, Element) {
+    let switch = use_master_switch();
     let shown = (switch.shown)();
     let look = theme::current::use_look();
     let places = look.pages.places(
@@ -201,6 +206,36 @@ mod tests {
             );
             let rect = places.target("master").unwrap();
             assert!(rect.width() >= 44. && rect.height() >= min);
+        }
+    }
+}
+
+/// One press clears even solos inside collapsed folders.
+#[component]
+pub fn ClearSolo(count: usize, title: String, fingers: bool, words: bool, clear: Callback<()>) -> Element {
+    let lit = count != 0;
+    let (bg, ink) = if lit { ("#ffd23f", "#1b1500") } else { ("#ffffff10", "#a1a1aa") };
+    let size = if fingers {
+        "height:44px; min-width:46px; margin-right:6px; border-radius:14px;"
+    } else {
+        "height:22px; border-radius:5px;"
+    };
+    let label = match (words, lit) {
+        (true, true) => format!("Solo {count} ×"),
+        (true, false) => "Clear solo".into(),
+        (false, true) => format!("S {count} ×"),
+        (false, false) => "S ×".into(),
+    };
+    rsx! {
+        button {
+            "data-clear-solo": "{count}",
+            "data-soloed": if lit { "{count}" },
+            title, aria_label: "Clear solo ({count})", disabled: !lit,
+            style: "box-sizing:border-box; flex:none; padding:0 7px; background:{bg}; color:{ink}; border:none; font-family:inherit; font-size:12px; font-weight:600; white-space:nowrap; {size}",
+            onpointerdown: move |event| event.stop_propagation(),
+            ondoubleclick: move |event| event.stop_propagation(),
+            onclick: move |_| if lit { clear.call(()) },
+            "{label}"
         }
     }
 }

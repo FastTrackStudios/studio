@@ -233,6 +233,10 @@ impl Vocabulary<'_> {
     fn parameter(&self, block: &Block, key: &str, inside: &str) -> Result<(), SignalError> {
         let BlockKind::Signal(name) = &block.kind else { return Ok(()) };
         self.kind(block, inside)?;
+        // Hit timing is read by the MIDI player before notes reach the sampler.
+        if project_graph::hit_group(block).is_some() && key.strip_prefix("align_ms_").is_some_and(|pad| pad.parse::<u8>().is_ok()) {
+            return Ok(());
+        }
         let Some(has) = self.parameters(block) else { return Ok(()) };
         self.among(&has, block, name, key, inside)
     }

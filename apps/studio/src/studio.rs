@@ -2148,7 +2148,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
 /// The top-level folders the golden template shows shut on open, by name.
 static SHUT_ON_OPEN: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| golden_template::golden().mix.order.shut);
 
-/// The folders of `project` at the top level, named in `names` (any case,
+/// Folders at the top level or one level down, named in `names` (any case,
 /// at any depth), or holding the whole of a chart (an item of their own
 /// with its text), that `seen` hasn't had yet, now in it. A folder with the
 /// whole song in it stays open, and those in it are the top level: shut, the
@@ -2173,11 +2173,15 @@ fn shut_on_open(project: &ProjectState, names: &[String], seen: &mut std::collec
         }
         top = Some(only.id);
     }
+    let first_families: std::collections::HashSet<_> = inside(top).filter(|t| !seen.contains(&t.id)).map(|t| t.id).collect();
     tracks
         .iter()
         .filter(|track| inside(Some(track.id)).next().is_some())
         .filter(|track| {
-            track.parent == top || names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim())) || holds_chart(track.id)
+            track.parent == top
+                || track.parent.is_some_and(|id| first_families.contains(&id))
+                || names.iter().any(|name| name.eq_ignore_ascii_case(track.name.trim()))
+                || holds_chart(track.id)
         })
         .filter(|track| seen.insert(track.id))
         .map(|track| track.id)
@@ -2216,12 +2220,12 @@ mod shut_tests {
                 ..track::Track::new(sum, "Sum")
             },
         ]);
-        let names = vec!["MIX BUS".to_owned(), "REFERENCES".to_owned(), "Kick".to_owned()];
+        let names = vec!["MIX BUS".to_owned(), "REFERENCES".to_owned()];
         let mut seen = std::collections::HashSet::new();
         assert_eq!(
             shut_on_open(&project, &names, &mut seen),
             [mix, drums, kick],
-            "every top-level folder (old Studio's families), and named ones at any depth; an empty track of the name isn't a folder"
+            "families and their main parts shut even when unnamed; leaves never fold"
         );
         assert!(
             shut_on_open(&project, &names, &mut seen).is_empty(),

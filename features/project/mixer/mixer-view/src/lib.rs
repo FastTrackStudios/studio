@@ -27,7 +27,7 @@ mod prelude {
 pub use components::fingers::Fingers;
 pub use components::loudness::MasterLoudness;
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
-pub use components::overview::{MasterSwitch, use_bank};
+pub use components::overview::{ClearSolo, MasterSwitch, use_bank, use_master_switch};
 pub use components::rack::{FadersShown, InsertsHost, InsertsShown};
 pub use components::touch::{RidesHost, TouchHost, Touching};
 pub use remote::MixerRemote;
@@ -96,6 +96,8 @@ const FIELDS: &[&str] = &[
     "track.pan_right",
     "track.solo_safe",
     "track.volume_locked",
+    "track.vca_control",
+    "track.vca_muted",
     "track.icon",
     "track.trim",
     "track.trim_label",

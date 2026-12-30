@@ -10,7 +10,9 @@
 
 mod drafts;
 mod folders;
+mod locked;
 mod meters;
+pub use locked::{LockNotice, UnlockVolume};
 mod midi_ports;
 mod reach;
 mod sync;

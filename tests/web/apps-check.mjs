@@ -670,7 +670,8 @@ async function run() {
 
   // Back and resume from a song on a phone or tablet.
   const setWalk = async (app, tag, label, chosen, routes) => {
-    await press("[data-touch=leave]");
+    await press("[data-touch=more]");
+    await press("[data-touch=sessions]");
     const home = await until('!!document.querySelector("[data-library-resume]")', 10000);
     check(`${tag}: Back keeps the song in Home`, home === true);
     await shot(`${app.name}-${label}-sessions`);
@@ -700,6 +701,13 @@ async function run() {
     };
     const at = `document.querySelector("[data-touch=position]")?.textContent`;
     const tap = (what) => js(`document.querySelector(${JSON.stringify(what)})?.click()`);
+    const undoFromMore = async () => {
+      await tap("[data-touch=more]");
+      await until('!!document.querySelector("[data-touch=undo]:enabled")', 3000);
+      await tap("[data-touch=undo]");
+      check(`${tag}: Undo stays open for another step`, await js('!!document.querySelector("[data-touch=redo]")'));
+      await tap("[data-touch=sheet-away]");
+    };
     await go("Play", "[data-session-touch=Play] [data-touch-section]");
     await go("Review", "[data-review] input");
     await shot(`${app.name}-${label}-review`);
@@ -784,6 +792,8 @@ async function run() {
     await touch(panel[2] - 118, row(2));
     check(`${tag}: FX on a track shows its effects`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-touch-whole=Bells]")`, 3000)) === true);
     check(`${tag}: as macros first`, (await until(`!!document.querySelector("[data-session-touch=Fx] [data-macro-page] [data-macro]")`, 3000)) === true);
+    await tap("[data-touch=more]");
+    await until('!!document.querySelector("[data-touch=leave]")', 3000);
     await tap("[data-touch=leave]");
     check(`${tag}: Back from there is the page it was pressed on`, (await until(`!!document.querySelector("[data-session-touch=Tracks]")`, 3000)) === true);
 
@@ -795,7 +805,7 @@ async function run() {
     await swipe(slot[0], slot[1], 0, 72);
     check(`${tag}: an upright fader dragged down turns down`, (await js(position)) < louder, `${louder} -> ${await js(position)}`);
     await shot(`${app.name}-${label}-mix`);
-    await tap("[data-touch=undo]");
+    await undoFromMore();
     check(`${tag}: and Undo turns it up again`, (await until(`${position} === ${louder}`, 3000)) === true, `${await js(position)}`);
     await go("FX", "[data-session-touch=Fx] [data-touch-whole]");
     await shot(`${app.name}-${label}-fx`);
@@ -821,15 +831,16 @@ async function run() {
     check(`${tag}: swiping back restores the full lanes`, await js(`${lanes}.width === ${edge[2]}`));
 
     // Undo the mute from Arrange, then the whole TCP drag from Mix.
-    await tap("[data-touch=undo]");
+    await undoFromMore();
     await go("TCP", tracks);
     check(`${tag}: TCP kept the open group`, (await js(folded)) === 0);
     await go("Mix", mix);
     check(`${tag}: Undo takes the mute back`, (await until(`${muted} === "false"`, 3000)) === true);
-    await tap("[data-touch=undo]");
+    await undoFromMore();
     await until(`${position} === ${was}`, 3000);
     check(`${tag}: a drag is one step of undo`, (await js(position)) === was, `${await js(position)}`);
     // The set, from the song's name.
+    await go("Play", "[data-session-touch=Play]");
     await tap("[data-touch=songs]");
     await until(`document.querySelectorAll("[data-touch-song]").length === 3`, 3000);
     await shot(`${app.name}-${label}-songs`);

@@ -143,7 +143,8 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
     let signed_out = use_sign_in();
     let any = !home.shows.is_empty() || !loose.is_empty();
     let mut every = use_signal(|| false);
-    if every() {
+    let library = try_use_context::<crate::PhoneHome>();
+    if every() || library.is_some_and(|state| (state.finding)()) {
         return rsx! { EveryView { home, on_press, on_back: move |()| every.set(false) } };
     }
     let tools = rsx! {
@@ -157,7 +158,7 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
     };
     rsx! {
         Page {
-            PlaceBar { phone, on_press, tools }
+            if library.is_none() { PlaceBar { phone, on_press, tools } }
             div { class: "body",
                 div { class: "ln-page", "data-home-list": "all-setlists",
                     if !any {

@@ -43,7 +43,7 @@ pub fn read(bytes: &[u8]) -> Option<Packet> {
 }
 
 /// How many numbers [`heard`] is.
-pub const HEARD: usize = 14;
+pub const HEARD: usize = 15;
 
 /// What was heard as numbers a page can take: frames fit in them for longer
 /// than anyone listens.
@@ -61,9 +61,10 @@ pub fn heard(moment: Option<Moment>, (counts, held): (Counts, usize)) -> [f64; H
         counts.skipped,
         counts.lost,
         held as u64,
+        counts.buffer,
     ]
     .map(|number| number as f64);
-    let [played, late, breaks, trimmed, padded, repeated, skipped, lost, held] = whole;
+    let [played, late, breaks, trimmed, padded, repeated, skipped, lost, held, buffer] = whole;
     let (here, clock) = (moment.here as f64, moment.clock as f64);
     [
         is,
@@ -80,6 +81,7 @@ pub fn heard(moment: Option<Moment>, (counts, held): (Counts, usize)) -> [f64; H
         skipped,
         lost,
         held,
+        buffer,
     ]
 }
 
@@ -87,7 +89,7 @@ pub fn heard(moment: Option<Moment>, (counts, held): (Counts, usize)) -> [f64; H
 #[must_use]
 pub fn hear(numbers: [f64; HEARD]) -> (Option<Moment>, Counts, usize) {
     let [is, here, clock, position, rate, rest @ ..] = numbers;
-    let [played, late, breaks, trimmed, padded, repeated, skipped, lost, held] = rest.map(|number| number as u64);
+    let [played, late, breaks, trimmed, padded, repeated, skipped, lost, held, buffer] = rest.map(|number| number as u64);
     let moment = (is != 0.0).then_some(Moment {
         here: here as u64,
         clock: clock as u64,
@@ -103,6 +105,8 @@ pub fn hear(numbers: [f64; HEARD]) -> (Option<Moment>, Counts, usize) {
         repeated,
         skipped,
         lost,
+        held,
+        buffer,
     };
     (moment, counts, held as usize)
 }
@@ -147,6 +151,8 @@ mod tests {
             rate: 1.0,
         };
         let counts = Counts {
+            held: 480,
+            buffer: 960,
             played: 5,
             late: 1,
             breaks: 2,

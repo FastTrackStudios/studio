@@ -65,6 +65,7 @@ pub(crate) struct Hand(Rc<Kept>);
 struct Kept {
     fingers: RefCell<Fingers>,
     start: Cell<Option<Point>>,
+    anchor: Cell<Option<(track::TrackId, f64)>>,
     dragging_panel: Cell<Option<f32>>,
     began: Cell<Option<web_time::Instant>>,
     does: RefCell<Option<Does>>,
@@ -156,6 +157,27 @@ impl Hand {
         self.0.does.borrow().clone()
     }
 
+    /// Keep the lane under a resting finger in place when another control
+    /// opens or closes a folder above it.
+    pub fn anchor(&self, folded: &[track::TrackId]) -> Option<(track::TrackId, f64)> {
+        let does = self.doing()?;
+        if does.panel.as_ref()?.folded == folded {
+            return None;
+        }
+        self.0.anchor.take()
+    }
+
+    fn row_at(&self, at: Point) -> Option<(track::TrackId, f64)> {
+        let does = self.doing()?;
+        does.panel.as_ref()?;
+        let on = (does.lanes_at)(at.x, at.y)?;
+        let geometry = (does.geometry)()?;
+        let lane = geometry
+            .of_kind("lane")
+            .find(|lane| (0.0..lane.rect.h).contains(&(on.y - lane.rect.y)))?;
+        Some((track::TrackId(lane.id.strip_prefix("lane:")?.parse().ok()?), lane.rect.y))
+    }
+
     pub fn down(&self, event: &TouchEvent) {
         // Ours: no page under it scrolls, and no mouse is made of it.
         event.prevent_default();
@@ -164,8 +186,10 @@ impl Hand {
             [at] => Some(at),
             _ => None,
         });
+        self.0.anchor.set(self.0.start.get().and_then(|at| self.row_at(at)));
         self.settle_panel();
         let holds = match *down {
+            [at] if self.doing().is_some_and(|does| self.folder(&does, at).is_some()) => Holds::Rested,
             [at] if self.level(at).is_some() => Holds::Along,
             [at] if self.held(at).is_some() => Holds::Still,
             _ => Holds::Rested,
@@ -182,6 +206,7 @@ impl Hand {
 
     pub fn up(&self, event: &TouchEvent) {
         event.prevent_default();
+        self.0.anchor.set(None);
         let said = self.0.fingers.borrow_mut().up(event.touches().len(), self.now());
         if !self.settle_panel() {
             self.act(said);
@@ -192,6 +217,7 @@ impl Hand {
     }
 
     pub fn cancelled(&self) {
+        self.0.anchor.set(None);
         self.settle_panel();
         let said = self.0.fingers.borrow_mut().cancelled();
         self.act(said);
@@ -232,6 +258,14 @@ impl Hand {
 
     fn act(&self, said: Said) {
         let Some(does) = self.doing() else { return };
+        if let Said::Tapped(at) | Said::TappedTwice(at) = &said
+            && let Some(panel) = &does.panel
+            && let Some(action) = self.folder(&does, *at)
+        {
+            self.0.waits.set(self.0.waits.get().wrapping_add(1));
+            panel.fold.call(action);
+            return;
+        }
         match said {
             Said::Nothing => {}
             Said::Wait(turn) => {
@@ -243,6 +277,7 @@ impl Hand {
                 });
             }
             Said::Scrolled(by) => {
+                self.0.anchor.set(None);
                 if let Some(panel) = &does.panel {
                     let drag = self.0.dragging_panel.get();
                     let pull = drag.map(|_| by.x).or_else(|| panel.pull(&does, self.0.start.get()?, by));
@@ -360,6 +395,22 @@ impl Hand {
         let place = (at.x + level.on.x - on.x, at.y + level.on.y - on.y);
         (does.pointing.double)(place, Held::default(), Button::Left);
         true
+    }
+
+    fn folder(&self, does: &Does, at: Point) -> Option<TimelineAction> {
+        let panel = does.panel.as_ref().filter(|panel| panel.width == 0.)?;
+        let (left, top) = (does.corner)();
+        if at.y < top || at.x < left || at.x - left >= 260. {
+            return None;
+        }
+        let on = (does.lanes_at)(at.x, at.y)?;
+        let geometry = (does.geometry)()?;
+        let lane = geometry
+            .of_kind("lane")
+            .find(|lane| (0.0..lane.rect.h).contains(&(on.y - lane.rect.y)))?;
+        let id = track::TrackId(lane.id.strip_prefix("lane:")?.parse().ok()?);
+        let (depth, action) = panel.folders.get(&id)?;
+        folder_hit(&panel.pages, lane.text("name"), *depth, at.x - left, on.y - lane.rect.y).then(|| action.clone())
     }
 
     fn tap(&self, does: &Does, at: Point) {
@@ -610,6 +661,9 @@ pub(crate) struct Panel {
     pub width: f32,
     pub room: f32,
     pub split: Signal<Option<f32>>,
+    pub folded: Vec<track::TrackId>,
+    pub folders: Rc<std::collections::HashMap<track::TrackId, (u32, TimelineAction)>>,
+    pub fold: Callback<TimelineAction>,
     pub pages: ::theme::pages::Pages,
 }
 
@@ -667,4 +721,22 @@ fn finger_panel_stops_at_the_controls_or_either_edge() {
     assert_eq!(panel_stop(210., 402.), 180.);
     assert_eq!(panel_stop(390., 402.), 402.);
     assert_eq!(panel_stop(280., 280.), 280.);
+}
+
+fn folder_hit(pages: &::theme::pages::Pages, name: &str, depth: u32, x: f64, y: f64) -> bool {
+    let inset = f64::from(depth.min(6)) * 8.;
+    (0.0..44.).contains(&y)
+        && (inset..260.).contains(&x)
+        && (x < inset + 44. || arrangement_canvas::over_name(pages, name, x - inset - 18., 0.))
+}
+
+#[test]
+fn finger_folder_caption_includes_the_chevron_and_name_only_on_its_row() {
+    let pages = ::theme::pages::Pages::fts();
+    let hit = |x, y| folder_hit(&pages, "Percussion", 2, x, y);
+    assert!(hit(18., 43.));
+    assert!(hit(85., 10.));
+    assert!(!hit(8., 10.));
+    assert!(!hit(18., 44.));
+    assert!(!hit(250., 10.));
 }

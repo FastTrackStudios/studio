@@ -32,6 +32,8 @@ enum Order {
 /// Kept above the song page so Back restores the filters and the selected row.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Browse {
+    adding: Signal<bool>,
+    devices: Signal<bool>,
     filtering: Signal<bool>,
     kind: Signal<Kind>,
     order: Signal<Order>,
@@ -46,6 +48,8 @@ pub(crate) struct Browse {
 impl Browse {
     pub(crate) fn new() -> Self {
         Self {
+            adding: Signal::new(false),
+            devices: Signal::new(false),
             filtering: Signal::new(false),
             kind: Signal::new(Kind::All),
             order: Signal::new(Order::Recent),
@@ -77,9 +81,9 @@ pub fn SessionsView(
     let others = try_use_context::<crate::OtherSessions>();
     let list = others.map(|other| (other.list)()).unwrap_or_default();
     let signed_out = use_sign_in();
-    let mut adding = use_signal(|| false);
-    let mut devices = use_signal(|| false);
     let Browse {
+        mut adding,
+        mut devices,
         mut filtering,
         mut kind,
         mut order,
@@ -199,20 +203,7 @@ pub fn SessionsView(
                     }
                 } else {
                 div { class: "{layout}",
-                    if compact {
-                        div { class: "library-tools",
-                            label { Icon { name:I::Search,size:18 }
-                                input { placeholder:"Search all sessions", value:"{search}", oninput:move |event| { search.set(event.value()); recent.set(false); } }
-                            }
-                            button { aria_label:"New session", onclick:new_session, Icon { name:I::Plus,size:22 } }
-                        }
-                        if words.is_empty() && trail.is_empty() {
-                            div { class:"library-options",
-                                button { aria_pressed:"{recent}", onclick:move |_| recent.toggle(), Icon { name:I::Clock,size:17 } "Recent" }
-                                if others.is_some() {button {onclick:move |_| devices.set(true), Icon { name:I::Link,size:17 } "Devices" }}
-                            }
-                        }
-                    } else if phone {
+                    if !compact && phone {
                         div { class: "ss-hero",
                             div { class: "ss-sleeve" }
                             h1 { "Sessions" }
@@ -358,6 +349,12 @@ pub fn SessionsView(
                             for (number, (at, card)) in shown.into_iter().enumerate() {
                                 SessionRow { key: "{card.path}", number: number + 1, at, card: card.clone(), today, phone, on_press }
                             }
+                        }
+                    }
+                    if compact && words.is_empty() && trail.is_empty() && !recent() {
+                        div { class:"library-options",
+                            button { onclick:move |_| recent.set(true), Icon { name:I::Clock,size:17 } "Recent" }
+                            if others.is_some() {button {onclick:move |_| devices.set(true), Icon { name:I::Link,size:17 } "Devices" }}
                         }
                     }
                 }
@@ -620,6 +617,8 @@ fn Destination(
 pub struct PhoneHome {
     pub visible: Signal<bool>,
     pub sets: Signal<bool>,
+    pub(crate) finding: Signal<bool>,
+    pub(crate) set_query: Signal<String>,
     browse: Browse,
 }
 
@@ -628,38 +627,82 @@ impl PhoneHome {
         Self {
             visible: Signal::new(false),
             sets: Signal::new(false),
+            finding: Signal::new(false),
+            set_query: Signal::new(String::new()),
             browse,
         }
     }
 
-    pub fn title(self) -> String {
-        if (self.sets)() {
-            return "Setlists".into();
-        }
-        if (self.browse.recent)() {
-            return "Recent".into();
-        }
-        if !self.browse.search.read().is_empty() {
-            return "Search".into();
-        }
-        if self.browse.path.read().is_empty() {
-            "Sessions".into()
-        } else {
-            self.browse.path.read().join(" / ")
-        }
-    }
-
-    pub fn nested(self) -> bool {
-        !(self.sets)() && ((self.browse.recent)() || !self.browse.search.read().is_empty() || !self.browse.path.read().is_empty())
-    }
-
-    pub fn back(mut self) {
-        if !self.browse.search.peek().is_empty() {
+    fn back(mut self) {
+        if *self.finding.peek() {
+            self.finding.set(false);
             self.browse.search.set(String::new());
+            self.set_query.set(String::new());
         } else if *self.browse.recent.peek() {
             self.browse.recent.set(false);
         } else {
             self.browse.path.write().pop();
+        }
+    }
+}
+
+/// The same controls above either list. Search takes the place of the title.
+#[component]
+pub fn LibraryTools() -> Element {
+    use crate::editing::{Sheet, use_editing, use_sheets};
+    let mut state = use_context::<PhoneHome>();
+    let launcher = use_context::<crate::InLauncher>();
+    let other = try_use_context::<crate::OtherSessions>();
+    let sheets = use_sheets();
+    let edits = use_editing().is_some();
+    let sets = (state.sets)();
+    let searching = (state.finding)();
+    let mut query = if sets { state.set_query } else { state.browse.search };
+    let recent = (state.browse.recent)();
+    let path = state.browse.path.read().join(" / ");
+    let inside = !sets && (recent || !path.is_empty());
+    let new = move |_| {
+        if sets {
+            sheets.open(Sheet::New { event: None, date: None });
+        } else if other.is_some_and(|other| !other.list.peek().places.is_empty()) {
+            state.browse.adding.toggle();
+        } else if other.is_some_and(|other| !other.create_here) {
+            state.browse.devices.set(true);
+        } else {
+            launcher.press.call(Press::NewProject);
+        }
+    };
+    rsx! {
+        nav { class:"st-page-tools library-tools",
+            if inside || searching {
+                button { class:"library-icon",aria_label:"Back", "data-library-back":"",onclick:move |_| state.back(),
+                    Icon{name:I::ChevLeft,size:22}
+                }
+            }
+            if searching {
+                input {r#type:"search", placeholder:if sets {"Search setlists"} else {"Search all sessions"},
+                    "data-library-search":"", value:"{query}", autofocus:true,
+                    onmounted:move |event|async move {let _=event.data().set_focus(true).await;},
+                    oninput:move |event| {query.set(event.value());if !sets {state.browse.recent.set(false);}},
+                    onkeydown:move |event| if event.key().to_string()=="Escape" {state.back();}
+                }
+            } else {
+                if inside {
+                    span {class:"library-path", if recent {"Recent"} else {"{path}"}}
+                } else {
+                    for (to,name) in [(false,"Sessions"),(true,"Setlists")] {
+                        button {aria_pressed:"{to==sets}", "data-library-place":"{name}",onclick:move |_|state.sets.set(to),"{name}"}
+                    }
+                }
+                button { class:"library-icon find", aria_label:"Search", "data-library-find":"",onclick:move |_|state.finding.set(true),
+                    Icon{name:I::Search,size:19}
+                }
+                if !sets || edits {
+                    button {class:"library-icon",aria_label:if sets {"New setlist"} else {"New session"}, "data-library-add":"",onclick:new,
+                        Icon{name:I::Plus,size:21}
+                    }
+                }
+            }
         }
     }
 }
@@ -692,20 +735,6 @@ pub fn LibraryBody() -> Element {
         if (state.sets)() {
             div { class:"library-sets", "data-library":"setlists",
                 super::shows::SetlistsView {home,phone:true,on_press}
-            }
-        }
-    }
-}
-
-#[component]
-pub fn LibraryFoot() -> Element {
-    let mut state = use_context::<PhoneHome>();
-    rsx! {
-        nav { class:"library-foot",
-            for (sets, name, icon) in [(false,"Sessions",I::Folder),(true,"Setlists",I::Setlist)] {
-                button { aria_pressed:"{(state.sets)()==sets}", "data-library-place":"{name}", onclick:move |_|state.sets.set(sets),
-                    Icon{name:icon,size:22} "{name}"
-                }
             }
         }
     }

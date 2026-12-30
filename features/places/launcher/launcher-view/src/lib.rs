@@ -72,7 +72,7 @@ pub use icons::{I, Icon};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::home::AlsoOnHome;
-pub use pages::sessions::{LibraryBody, LibraryFoot, PhoneHome};
+pub use pages::sessions::{LibraryBody, LibraryTools, PhoneHome};
 
 #[derive(Clone, Copy)]
 struct ReturnToSong(Callback<()>);
@@ -286,6 +286,11 @@ pub fn LauncherPage(
     });
     let on_press = use_callback(move |press: Press| {
         let press = match press {
+            Press::Place(launcher_model::navigation::Place::Sessions) if integrated && at.peek().set() == Some(TabSet::Session) => {
+                library.sets.set(false);
+                library.visible.set(true);
+                return;
+            }
             Press::Back if integrated && at.peek().set() == Some(TabSet::Session) && !at.peek().sheet => {
                 library.visible.set(true);
                 return;

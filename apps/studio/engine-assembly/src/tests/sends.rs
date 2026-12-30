@@ -600,3 +600,94 @@ fn a_muted_folder_silences_the_sends_of_what_is_in_it() {
     mute(false);
     same(&play(&engine), "opened again");
 }
+
+/// A lead with no output controls track 1. Its own strip never makes sound.
+fn control_vca(engine: &Engine) {
+    use group::{Family, GroupAction, GroupId, Role};
+    bus(engine, 3);
+    parent_send_off(engine, 3);
+    let id = GroupId(1);
+    act(
+        engine,
+        GroupAction::CreateGroup {
+            id,
+            name: "Samples".into(),
+            linked: Some([Family::Vca].into()),
+        }
+        .into(),
+    );
+    for (track, role) in [(TrackId(3), Role::Lead), (TrackId(1), Role::Follow)] {
+        act(engine, GroupAction::AddMember { id, track, role }.into());
+    }
+}
+
+#[test]
+fn control_vca_scales_and_mutes_post_fader_audio_without_editing_the_member() {
+    let dry = dry();
+    let engine = engine();
+    click_track(&engine);
+    bus(&engine, 2);
+    parent_send_off(&engine, 1);
+    send(&engine, to_bus(1, Tap::PostFader));
+    control_vca(&engine);
+    for (track, gain) in [(1, 0.5), (3, 0.25)] {
+        act(
+            &engine,
+            MixerAction::SetVolume {
+                id: TrackId(track).into(),
+                gain,
+            }
+            .into(),
+        );
+    }
+    let check = |out: Vec<f32>| {
+        assert!(out.iter().zip(&dry).skip(512).all(|(a, b)| (a - b * 0.125).abs() < 1e-6));
+        assert!(out.iter().skip(512).any(|v| v.abs() > 1e-5));
+    };
+    check(play(&engine));
+    let own = engine.project.state().mixer.strip(TrackId(1));
+    act(
+        &engine,
+        MixerAction::SetMute {
+            id: TrackId(3).into(),
+            muted: true,
+        }
+        .into(),
+    );
+    assert!(play(&engine).iter().skip(512).all(|v| v.abs() < 1e-6));
+    assert_eq!(engine.project.state().mixer.strip(TrackId(1)), own);
+    act(&engine, ProjectAction::History(project::HistoryAction::Undo));
+    check(play(&engine));
+}
+
+#[test]
+fn control_vca_solo_keeps_member_effects_running_and_clear_wakes_the_rest_immediately() {
+    use project_graph::effects::Effect;
+    let engine = engine();
+    click_track(&engine);
+    bus(&engine, 2);
+    control_vca(&engine);
+    add(&engine, 1, effect_block(10, "fts:delay", "fts:delay"));
+    add(&engine, 2, effect_block(20, "fts:delay", "fts:delay"));
+    act(
+        &engine,
+        MixerAction::SetSolo {
+            id: TrackId(3),
+            soloed: true,
+        }
+        .into(),
+    );
+    assert!(!engine.project.state().mixer.strip(TrackId(1)).soloed);
+    {
+        let mut mix = engine.mix.lock().unwrap();
+        let waited = mix.unheard.clone();
+        assert_eq!(waited, [Effect::Block(20)].into());
+        mix.quiet_after(&waited);
+        assert!(mix.parked_effects.contains_key(&Effect::Block(20)));
+        assert!(!mix.parked_effects.contains_key(&Effect::Block(10)));
+    }
+    act(&engine, MixerAction::ClearSolo.into());
+    let mix = engine.mix.lock().unwrap();
+    assert!(mix.parked_effects.is_empty());
+    assert!(mix.unheard.is_empty());
+}

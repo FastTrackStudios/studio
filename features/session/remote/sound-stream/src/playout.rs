@@ -85,6 +85,9 @@ pub struct Played {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Counts {
     pub played: u64,
+    /// Current reserve target and unplayed frames, at the source rate.
+    pub buffer: u64,
+    pub held: u64,
     /// Silence because nothing had arrived in time, and how often that began.
     pub late: u64,
     pub breaks: u64,
@@ -105,6 +108,11 @@ struct Held {
 
 pub struct Playout {
     buffer: Buffer,
+    /// The route's starting reserve. A dry queue adds 105 ms, up to 300 ms.
+    initial: usize,
+    /// Frames since a significant dip and the high water mark for that dip.
+    steady: usize,
+    highest: usize,
     queue: VecDeque<Held>,
     /// Frames of the first in the queue already played.
     at: usize,
@@ -234,6 +242,9 @@ impl Playout {
         let window = rate as usize * 5;
         Playout {
             buffer,
+            initial: buffer.least,
+            steady: 0,
+            highest: 0,
             queue: VecDeque::with_capacity(MOST_PACKETS),
             at: 0,
             held: 0,
@@ -255,7 +266,11 @@ impl Playout {
 
     #[must_use]
     pub fn counts(&self) -> Counts {
-        self.counts
+        Counts {
+            buffer: self.buffer.least as u64,
+            held: self.held as u64,
+            ..self.counts
+        }
     }
 
     /// Frames that have arrived and aren't played.
@@ -266,7 +281,12 @@ impl Playout {
 
     /// Longer or shorter from now on.
     pub fn set_buffer(&mut self, buffer: Buffer) {
+        self.initial = buffer.least;
         self.buffer = buffer;
+        self.spare = 0;
+        self.owed = 0;
+        self.steady = 0;
+        self.highest = 0;
     }
 
     /// The packets that are done with, for whoever frees them off the
@@ -338,6 +358,14 @@ impl Playout {
             let Some(front) = self.queue.front() else {
                 self.playing = false;
                 self.counts.breaks += 1;
+                if self.buffer.catches_up {
+                    // Add enough for a second burst even on a short route.
+                    let ceiling = (self.window * 3 / 50).min(self.buffer.most);
+                    self.buffer.least = self.buffer.least.max((self.buffer.least + self.growth()).min(ceiling));
+                    self.steady = 0;
+                    self.spare = 0;
+                    self.owed = 0;
+                }
                 self.jump.broke(self.window * 120);
                 break;
             };
@@ -380,11 +408,29 @@ impl Playout {
         }
     }
 
+    fn growth(&self) -> usize {
+        // A window is five seconds of source frames.
+        self.window * 105 / 5000
+    }
+
     /// Every few seconds: what was in hand all along is more than the line
     /// needs, or hardly anything.
     fn look(&mut self, frames: usize) {
         if !self.playing {
             return;
+        }
+        if self.buffer.least > self.initial {
+            self.highest = self.highest.max(self.held);
+            self.steady += frames;
+            // A dip of 50 ms still needed the reserve. Only give it up
+            // after two minutes without one, in two steps per increase.
+            if self.highest.saturating_sub(self.held) >= self.window / 100 {
+                self.steady = 0;
+                self.highest = self.held;
+            } else if self.steady >= self.window * 24 {
+                self.buffer.least = self.initial.max(self.buffer.least.saturating_sub(self.growth() / 2));
+                self.steady = self.window * 18;
+            }
         }
         self.look_at_jumping(frames);
         self.lowest = self.lowest.min(self.held);
@@ -417,6 +463,7 @@ impl Playout {
             return;
         }
         self.keep_for_fading();
+        self.highest = 0;
         self.jump.since = 0;
         self.counts.skipped += self.leave_out(ahead) as u64;
     }

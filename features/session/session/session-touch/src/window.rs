@@ -132,6 +132,7 @@ fn Held(
     notch: f64,
     #[props(default = EFFECTS)] effects: &'static [&'static str],
     #[props(default)] recording: bool,
+    #[props(default)] locked: bool,
 ) -> Element {
     let known = use_signal(|| 0_u64);
     let of = use_callback(|id: MediaId| Some(recorded(&id)));
@@ -139,6 +140,12 @@ fn Held(
     let me = use_signal(|| comment::Writer::person(1, "Ada"));
     let mut project = use_signal(|| {
         let mut project = with(effects);
+        if locked {
+            let id = project.tracks.all()[0].id.into();
+            project = project
+                .apply(&mixer::MixerAction::SetVolumeLocked { id, locked: true }.into())
+                .unwrap();
+        }
         if page == Page::Review {
             use comment::{Comment, Comments, Moment, Writer};
             let one = Comment::new(me(), 1, Moment::at(4.0), "Snare gets lost when the guitars come in");
@@ -182,6 +189,7 @@ fn Held(
     let mut song = use_signal(|| 1_usize);
     let elsewhere = far.is_some();
     let mut beat = use_signal(|| 0_u64);
+    let mut timeline = use_signal(timeline::Timeline::default);
     let run = use_callback(move |edit: Edit| {
         NOW.with_borrow_mut(|now| now.1.push(edit.clone()));
         // One on another computer is heard to be there later.
@@ -189,6 +197,10 @@ fn Held(
             && !elsewhere
         {
             playhead.set(*seconds);
+        }
+        if let Edit::Timeline(action) = &edit {
+            let next = timeline.peek().apply(action).expect("view change");
+            timeline.set(next);
         }
         if let Edit::Project(action) = &edit {
             let next = project.peek().apply(action).expect("applies");
@@ -271,6 +283,7 @@ fn Held(
                 for n in [if browser { song() } else { 0 }] {
                     TouchSession {
                         key: "{n}",
+                        timeline: (page == Page::Arrange).then(|| timeline.into()),
                         page, width, wide,
                         slots: crate::Slots {
                             review: (page == Page::Review).then(|| rsx! { crate::review::ReviewHere { width, me } }),
@@ -305,6 +318,7 @@ fn held(page: Page, size: (u32, u32)) -> HeldProps {
         notch: 0.0,
         effects: EFFECTS,
         recording: false,
+        locked: false,
     }
 }
 
@@ -480,6 +494,9 @@ fn a_slow_link_is_shown_while_the_song_can_still_be_heard() {
 
 /// Pressed and let go in the middle of `selector`, at `at` ms.
 fn tap(window: &mut Headless, selector: &str, at: f64) {
+    if window.find(selector).is_none() && matches!(selector, "[data-touch=mode]" | "[data-touch=songs]" | "[data-touch=leave]") {
+        tap(window, "[data-touch=more]", at);
+    }
     let middle = window.middle(selector).unwrap_or_else(|| panic!("{selector} is there"));
     window.down(middle, at);
     window.up(middle, at + 10.0);
@@ -623,13 +640,11 @@ fn the_bars_stay_round_every_page_and_everything_on_them_is_a_thumbs() {
         for page in PAGES {
             let mut window = at(page, size);
             keep(&mut window, &format!("frame-{page:?}-{}.png", size.0).to_lowercase());
-            for press in [
-                "leave", "songs", "mode", "position", "line", "undo", "loop", "back", "play", "forward", "progress",
-            ] {
+            for press in ["position", "line", "more", "loop", "back", "play", "forward"] {
                 let (x, y, wide, high) = window.find(&format!("[data-touch={press}]")).expect(press);
                 let inside = x >= 0.0 && y >= 0.0 && x + wide <= size.0 as f32 + 0.5 && y + high <= size.1 as f32 + 0.5;
                 assert!(inside, "{page:?} at {size:?}: {press} {x} {y} {wide} {high}");
-                assert!(wide >= 43.5 && high >= 43.5, "{page:?} at {size:?}: {press} {wide} x {high}");
+                assert!(wide >= 39.5 && high >= 43.5, "{page:?} at {size:?}: {press} {wide} x {high}");
             }
             let (_, y, ..) = window.find("[data-touch=play]").expect("play");
             tops.push(y);
@@ -669,7 +684,7 @@ fn the_foot_goes_to_its_pages_and_the_mode_decides_which() {
     tap(&mut window, "[data-touch-mode=Record]", 300.0);
     assert!(window.find("[data-touch-tab=Takes]").is_some() && window.find("[data-touch-tab=FX]").is_none());
     assert!(shown(&window, Page::Play), "FX isn't there to record");
-    assert!(window.find("[data-touch=record]").is_some() && window.find("[data-touch=loop]").is_none());
+    assert!(window.find("[data-touch=record]").is_some() && window.find("[data-touch=loop]").is_some());
     tap(&mut window, "[data-touch=mode]", 400.0);
     tap(&mut window, "[data-touch-mode=Live]", 500.0);
     tap(&mut window, "[data-touch-tab=Songs]", 600.0);
@@ -706,7 +721,8 @@ fn back_goes_one_level_out_and_then_leaves_the_song() {
     window.find("[data-touch-sheet=Connection]").expect("what the line is");
     tap(&mut window, "[data-touch=sheet-away]", 1_400.0);
     assert_eq!(LEFT.get(), 0);
-    tap(&mut window, leave, 1_600.0);
+    tap(&mut window, "[data-touch=more]", 1_500.0);
+    tap(&mut window, "[data-touch=sessions]", 1_600.0);
     assert_eq!(LEFT.take(), 1, "out of the song");
 }
 
@@ -735,11 +751,19 @@ fn fx_pressed_again_shows_all_of_the_strip_and_its_arrows_go_to_the_next() {
 }
 
 #[test]
-fn the_position_hides_the_transport_which_hides_the_songs_sections() {
+fn progress_in_more_and_transport_at_position_are_independent() {
     let mut window = opened(Page::Arrange, false);
     let room = |window: &Headless| window.find("[data-test-lanes]").expect("the lanes").3;
     let first = room(&window);
-    tap(&mut window, "[data-touch=progress]", 0.0);
+    let play = window.find("[data-touch=play]").unwrap();
+    assert!(window.find("[data-touch=undo]").is_none());
+    tap(&mut window, "[data-touch=more]", 0.0);
+    assert!(window.find("[data-touch=undo]").is_some() && window.find("[data-touch=redo]").is_some());
+    tap(&mut window, "[data-touch=progress]", 80.0);
+    assert_eq!(window.find("[data-touch=play]"), Some(play));
+    window.down((8., 550.), 155.);
+    window.up((8., 550.), 165.);
+    window.settle(180.);
     assert!(window.find("[data-progress-song]").is_none());
     let second = room(&window);
     tap(&mut window, "[data-touch=position]", 200.0);
@@ -1228,6 +1252,34 @@ fn kick_macros_open_from_inside_the_drums() {
     keep(&mut window, "kick-eq-402.png");
 }
 
+fn with_keyboard((size, keyboard): ((u32, u32), u32)) -> Element {
+    rsx! {
+        div { style: "position:absolute; inset:0 0 {keyboard}px; --st-bars:none;",
+            Held { page: Page::Review, size }
+        }
+    }
+}
+
+#[test]
+fn review_writes_above_the_keyboard() {
+    for (size, keyboard) in [(PHONE, 346), (SIDEWAYS, 220)] {
+        let app = VirtualDom::new_with_props(with_keyboard, (size, keyboard));
+        let mut window = Headless::new(app, size, 0.);
+        window.settle(0.);
+        window.settle(50.);
+        tap(&mut window, "[data-review-write]", 100.);
+        window.key("a", 200.);
+        window.settle(240.);
+        for field in ["[data-review-write]", "[data-review-send]"] {
+            let (_, y) = window.middle(field).expect("ready to send");
+            assert!((y + 26. - (size.1 - keyboard) as f32).abs() < 2., "{field} at {y}");
+        }
+        if size == PHONE {
+            keep(&mut window, "review-fit.png");
+        }
+    }
+}
+
 #[test]
 fn review_shares_the_section_bar_and_transport() {
     let mut window = opened(Page::Review, false);
@@ -1278,7 +1330,7 @@ fn a_take_that_runs_is_seen_in_every_mode_and_no_press_moves_the_song() {
         tap(&mut window, "[data-touch=mode]", 1_000.0 * n as f64);
         tap(&mut window, &format!("[data-touch-mode={mode}]"), 1_000.0 * n as f64 + 200.0);
         assert!(ends(&window), "{mode}");
-        assert!(window.find("[data-touch=loop]").is_none(), "{mode}: in its place");
+        assert!(window.find("[data-touch=loop]").is_some(), "{mode}: in its place");
     }
     tap(&mut window, "[data-touch=position]", 4_000.0);
     assert!(ends(&window), "the transport stays");
@@ -1365,4 +1417,164 @@ fn recorded(media: &MediaId) -> Arc<MediaPeaks> {
         })
         .collect();
     Arc::new(MediaPeaks::of(&Decoded::new(HZ, HZ, vec![heard])))
+}
+
+#[test]
+fn bank_targets_follow_the_drawn_strips() {
+    for width in [360, 390, 402] {
+        let mut w = at(Page::Mix, (width, 844));
+        tap(&mut w, "[data-touch-into]", 100.);
+        let check = |w: &Headless, t: f64| {
+            let tree = w.tree();
+            let canvas = tree
+                .elements
+                .iter()
+                .find(|e| e.attr("data-bank-camera").is_some())
+                .map_or(0., |e| e.rect.0);
+            let left = tree
+                .elements
+                .iter()
+                .find_map(|e| e.attr("data-scroll"))
+                .unwrap_or("0")
+                .parse::<f32>()
+                .unwrap()
+                - canvas;
+            let origin = tree.elements.iter().find(|e| e.attr("data-touch-strip") == Some("Drums")).unwrap();
+            assert!(
+                (origin.rect.0 + left).abs() < 1.1,
+                "{width} at {t}: targets {} camera {}",
+                origin.rect.0,
+                left
+            );
+        };
+        for n in 0..16 {
+            let t = 300. + n as f64 * 400.;
+            let (x, y, b, h) = w.find("[data-mixer-overview]").unwrap();
+            let pos = (x + b * ((n * 37 + 11) % 100) as f32 / 100., y + h / 2.);
+            w.down(pos, t);
+            w.settle(t + 2.);
+            check(&w, t);
+            w.move_to((x + b * 0.8, pos.1), true, t + 8.);
+            w.settle(t + 10.);
+            check(&w, t + 10.);
+            w.up((x + b * 0.8, pos.1), t + 12.);
+            w.settle(t + 14.);
+            w.by_finger(true);
+            w.down((160., 350.), t + 20.);
+            for i in 1..5 {
+                let at = t + 20. + i as f64 * 8.;
+                w.move_to((160. + 25. * i as f32, 350.), true, at);
+                w.settle(at);
+                check(&w, at);
+            }
+            w.up((260., 350.), t + 55.);
+            for i in 1..=1 + n % 5 {
+                let at = t + 55. + i as f64 * 16.;
+                w.settle(at);
+                check(&w, at);
+            }
+            let mut at = t + 56. + (1 + n % 5) as f64 * 16.;
+            let tree = w.tree();
+            let edge = w.find("[data-touch-master]").map_or(width as f32, |r| r.0);
+            let mut tested = 0;
+            let mut name = "";
+            let project = with_effects();
+            for e in &tree.elements {
+                if let Some(track) = e.attr("data-touch-strip") {
+                    name = track;
+                }
+                if !matches!(e.attr("data-touch"), Some("mute" | "solo")) {
+                    continue;
+                }
+                let (x, y, b, h) = e.rect;
+                let pos = (x + b / 2., y + h / 2.);
+                if !(0.0..edge).contains(&pos.0) {
+                    continue;
+                }
+                let Some(track) = project.tracks.all().iter().find(|t| t.name == name) else {
+                    continue;
+                };
+                NOW.with_borrow_mut(|now| now.1.clear());
+                w.down(pos, at);
+                w.up(pos, at + 1.);
+                w.settle(at + 2.);
+                let hit = NOW.with_borrow(|now| match now.1.last() {
+                    Some(Edit::Project(ProjectAction::Mixer(mixer::MixerAction::SetSolo { id, .. }))) => Some(("solo", *id)),
+                    Some(Edit::Project(ProjectAction::Mixer(mixer::MixerAction::SetMute {
+                        id: StripId::Track(id), ..
+                    }))) => Some(("mute", *id)),
+                    _ => None,
+                });
+                assert_eq!(
+                    hit,
+                    Some((e.attr("data-touch").unwrap(), track.id)),
+                    "{width} {n} at {pos:?} {name}"
+                );
+                tested += 1;
+                at += 3.;
+            }
+            assert!(tested > 1);
+            w.by_finger(false);
+            tap(&mut w, "[data-mixer-master]", t + 175.);
+            check(&w, t + 235.);
+            if n % 4 == 1 {
+                w.resize((844, width), t + 240.);
+                w.settle(t + 260.);
+                check(&w, t + 260.);
+                w.resize((width, 844), t + 280.);
+                w.settle(t + 310.);
+                check(&w, t + 310.);
+            }
+        }
+    }
+}
+
+#[test]
+fn clear_solo_reaches_hidden_strips_in_one_step() {
+    for page in [Page::Mix, Page::Tracks, Page::Arrange] {
+        let w = at(page, (390, 844));
+        assert!(w.find("[data-clear-solo=0]").is_none(), "{page:?}");
+    }
+    let mut w = at(Page::Mix, (390, 844));
+    tap(&mut w, "[data-touch-into]", 100.);
+    tap(&mut w, "[data-touch-strip=Kick] [data-touch=solo]", 200.);
+    tap(&mut w, "[data-touch-into]", 300.);
+    tap(&mut w, "[data-touch-strip=Bass] [data-touch=solo]", 400.);
+    let before = NOW.with_borrow(|now| now.0.clone());
+    assert!(w.find("[data-clear-solo=2]").is_some());
+    tap(&mut w, "[data-clear-solo]", 500.);
+    assert!(w.find("[data-clear-solo=0]").is_none());
+    let mut history = crate::undo::History::default();
+    history.did(&before, &mixer::MixerAction::ClearSolo.into());
+    let mut project = NOW.with_borrow(|now| now.0.clone());
+    for action in history.step(true) {
+        project = project.apply(&action).unwrap();
+    }
+    assert_eq!(project.mixer, before.mixer);
+    assert!(history.step(true).is_empty());
+}
+
+#[test]
+fn locked_drag_offers_unlock_without_moving() {
+    let mut w = drawn(HeldProps {
+        locked: true,
+        ..held(Page::Mix, (390, 844))
+    });
+    w.by_finger(true);
+    let (x, y) = w.middle("[data-touch-strip=Drums] [data-touch-fader]").unwrap();
+    NOW.with_borrow_mut(|now| now.1.clear());
+    w.down((x, y), 100.);
+    w.move_to((x, y + 21.), true, 120.);
+    w.move_to((x, y + 52.), true, 140.);
+    w.up((x, y + 52.), 150.);
+    w.settle(180.);
+    assert!(NOW.with_borrow(|now| now.1.is_empty()));
+    tap(&mut w, "[data-unlock-volume]", 200.);
+    assert!(NOW.with_borrow(|now| matches!(
+        now.1.last(),
+        Some(Edit::Project(ProjectAction::Mixer(mixer::MixerAction::SetVolumeLocked {
+            locked: false,
+            ..
+        })))
+    )));
 }

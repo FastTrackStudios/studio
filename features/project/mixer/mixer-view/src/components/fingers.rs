@@ -31,16 +31,19 @@ struct Drag {
     y: f64,
     way: f64,
     moving: bool,
+    locked: bool,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Hand {
+    pub(super) notice: mixer_store::LockNotice,
     drag: Signal<Option<Drag>>,
     tap: Signal<Option<(StripId, bool, f64)>>,
 }
 
 pub(super) fn use_hand(host: Option<Fingers>) -> Hand {
     let hand = Hand {
+        notice: mixer_store::LockNotice::use_new(),
         drag: use_signal(|| None),
         tap: use_signal(|| None),
     };
@@ -60,6 +63,9 @@ impl Hand {
             return;
         };
         self.drag.set(None);
+        if d.locked {
+            return;
+        }
         if d.moving {
             host.hold.call(false);
             return;
@@ -99,6 +105,11 @@ impl Hand {
                 self.drag.set(None);
                 return;
             }
+            if d.locked {
+                self.drag.set(None);
+                self.notice.show(d.id);
+                return;
+            }
             d.y = at.y;
             d.moving = true;
             self.drag.set(Some(d));
@@ -130,6 +141,8 @@ pub(super) fn surface(
     master: bool,
     scroll_by: crate::remote::Scroll,
     mut native: Signal<Option<std::rc::Rc<MountedData>>>,
+    canvas: Element,
+    camera: f64,
 ) -> Element {
     let left = if master { 0. } else { (host.bank)() };
     let width = strips.width;
@@ -169,6 +182,12 @@ pub(super) fn surface(
             onpointerup: move |e| hand.finish(host, execute, e.pointer_id(), true),
             onpointercancel: move |e| hand.finish(host, execute, e.pointer_id(), false),
             onpointerleave: move |e| if e.pointer_type() != "touch" { hand.finish(host, execute, e.pointer_id(), false) },
+            // A fling advances native layout before the next scroll event.
+            // Put the canvas at its own camera origin in that same content:
+            // the native displacement applies to pixels and targets together.
+            div { "data-bank-camera": "{camera}", style: "position:absolute; top:0; bottom:0; left:{camera}px; width:100%; pointer-events:none;",
+                {canvas}
+            }
             div { style: "display:flex; box-sizing:border-box; padding-left:{offset}px; width:{length}px; height:100%;",
                 for index in visible {
                     {
@@ -231,10 +250,10 @@ impl Controls {
                         aria_orientation: "vertical", aria_valuemin: if pan { "-1" } else { "0" },
                         aria_valuemax: "1", aria_valuenow: "{from}", aria_disabled: "{disabled}",
                         onpointerdown: move |e: PointerEvent| {
-                            if disabled || hand.drag.peek().is_some() { return; }
+                            if hand.drag.peek().is_some() { return; }
                             let at = e.client_coordinates();
                             hand.drag.set(Some(Drag {
-                                id, pointer: e.pointer_id(), pan, from, x: at.x, y: at.y, way, moving: false,
+                                id, pointer: e.pointer_id(), pan, from, x: at.x, y: at.y, way, moving: false, locked: disabled,
                             }));
                         }
                     }

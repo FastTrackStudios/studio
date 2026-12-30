@@ -24,7 +24,7 @@ pub(crate) const QUIET_AFTER: std::time::Duration = std::time::Duration::from_se
 
 /// The tracks whose chain's output reaches nothing heard.
 pub(crate) fn unheard_tracks(project: &ProjectState) -> BTreeSet<TrackId> {
-    let passes = project.mixer.passes(&project.tracks, &project.routing);
+    let passes = project.solo_mix().passes(&project.tracks, &project.routing);
     let pass = |n: usize| passes.as_ref().map_or(Pass::On, |passes| passes[n]);
     let heard = reaching(project, None, pass, |send| match send.to {
         _ if send.audio.is_none() => None,
@@ -62,7 +62,7 @@ pub(crate) fn tracks_in_the_mix(project: &ProjectState) -> BTreeSet<TrackId> {
 /// of `alone` by itself: it, and those that reach it, inside it or through
 /// a send. What only the headphones get isn't.
 pub(crate) fn tracks_heard(project: &ProjectState, alone: Option<&[TrackId]>) -> BTreeSet<TrackId> {
-    let passes = project.mixer.passes(&project.tracks, &project.routing);
+    let passes = project.solo_mix().passes(&project.tracks, &project.routing);
     let pass = |n: usize| passes.as_ref().map_or(Pass::On, |passes| passes[n]);
     reaching(project, alone, pass, |send| match send.to {
         Destination::Track { track, .. } => Some(Way::Track(track)),
@@ -99,7 +99,7 @@ fn reaching(
                 // Its fader and its sends, before the fader or after.
                 continue;
             }
-            let fader_open = !project.mixer.strip(track.id).muted;
+            let fader_open = !project.mixer.strip(track.id).muted && !project.vca_muted(track.id);
             let through_fader = fader_open
                 && ((pass(n) == Pass::Monitor && alone.is_none())
                     || (project.routing.parent_send(track.id)

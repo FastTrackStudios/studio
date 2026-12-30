@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bars;
+pub use bars::ClearSolo;
 pub mod effect;
 pub mod face;
 pub mod far;
@@ -22,6 +23,7 @@ pub mod icon;
 pub mod live;
 mod macros;
 pub mod mix;
+pub mod page_tools;
 pub mod places;
 pub mod play;
 pub mod record;
@@ -37,6 +39,7 @@ use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
 
+pub use bars::Options;
 pub use effect::Effects;
 pub use far::{Closed, Far};
 use frame::Left;
@@ -124,16 +127,21 @@ impl Touch {
 /// frame goes between pages by itself, and tells (`on_page`).
 #[component]
 pub fn TouchSession(
+    #[props(default)] timeline: Option<ReadSignal<timeline::Timeline>>,
     page: Page,
     width: f64,
     wide: bool,
     /// The host's own pages.
     #[props(default)]
     slots: Slots,
+    #[props(default)] options: Options,
     /// What this device remembered, and what it has to now.
     #[props(default)]
     kept: Kept,
     #[props(default)] on_kept: Callback<Kept>,
+    /// The host keeps the mixer and arrangement on the same device view.
+    #[props(default)]
+    folders: Option<Signal<Vec<track::TrackId>>>,
     #[props(default)] on_page: Callback<Page>,
     /// Out of the song.
     #[props(default)]
@@ -202,12 +210,16 @@ pub fn TouchSession(
         on_kept,
     };
     use_context_provider(|| frame);
+    use_context_provider(|| timeline);
+    let master = mixer_view::use_master_switch();
+    use_context_provider(|| master);
     use_context_provider(|| Fx(frame.fx));
     let mut bus = use_signal(|| None);
     use_context_provider(|| mix::Into(bus));
     let scroll = mix::use_scroll();
     use_context_provider(|| scroll);
-    let mut folded = use_signal(|| mix::folders(&host.project.peek()));
+    let local = use_signal(|| mix::folders(&host.project.peek()));
+    let mut folded = folders.unwrap_or(local);
     use_context_provider(|| mix::Folded(folded));
     let heard = heard::here(&use_context::<Touch>());
     let by_reference = heard.is_some_and(|heard| (heard.by_reference)());
@@ -250,7 +262,9 @@ pub fn TouchSession(
             let (mut fx, mut bus) = (frame.fx, bus);
             fx.set(FxPlace::default());
             bus.set(None);
-            folded.set(mix::folders(&host.project.peek()));
+            if folders.is_none() {
+                folded.set(mix::folders(&host.project.peek()));
+            }
             let (mut shows, mut scrub) = (frame.shows, frame.scrub);
             shows.set(None);
             scrub.set(None);
@@ -295,7 +309,7 @@ pub fn TouchSession(
     rsx! {
         Look {}
         div { style: "--st-hue:{hue}", class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if on == Page::Songs { "listed" }, "data-session-touch": "{page_name}",
-            bars::Top { on_back }
+            bars::Top { on_back, width, tools:slots.tools.clone() }
             far::Cut { down }
             // The line down says so itself.
             if let Some(under) = under.filter(|_| !down.cut()) { div { class: "st-under", {under} } }
@@ -315,27 +329,29 @@ pub fn TouchSession(
                 }
             }
             if let Some(heard) = compares.filter(|_| !browsing) { div { class: "st-compare", heard::Switch { heard } } }
-            div { class: "st-bars", class: if transport { "beside" },
-                if kept.progress {
-                    div { style: "grid-column:1 / 3; padding:4px 8px 0;",
-                        progress_view::ProgressBar {
-                            project: host.project,
-                            playhead: at,
-                            height: "44px",
-                            compact: true,
-                            expected_width: width - 16.,
-                            comments: on == Page::Review,
-                            disabled: (host.recording)(),
-                            on_seek: move |seconds| frame.seek(seconds),
-                            on_preview: move |seconds| preview.set(seconds),
-                            snap: move |fraction| bars::landing(&place.song.peek(), &host.project.peek().tempo, fraction),
-                        }
+            if browsing {bars::LibrarySong {}} else {
+            if kept.progress {
+                div { class: "st-progress",
+                    progress_view::ProgressBar {
+                        project: host.project,
+                        playhead: at,
+                        height: "20px",
+                        compact: true,
+                        expected_width: width - 16.,
+                        comments: on == Page::Review,
+                        disabled: (host.recording)(),
+                        on_seek: move |seconds| frame.seek(seconds),
+                        on_preview: move |seconds| preview.set(seconds),
+                        snap: move |fraction| bars::landing(&place.song.peek(), &host.project.peek().tempo, fraction),
                     }
                 }
-                if transport { bars::Transport {} }
-                if browsing { launcher_view::LibraryFoot {} } else { bars::Foot {} }
             }
-            Sheets { slots, also, on_also, extra }
+            div { class: "st-bars", class: if transport { "beside" },
+                if transport { bars::Transport {} }
+                bars::Foot {}
+            }
+            }
+            Sheets { on_back, slots, options, also, on_also, extra }
         }
     }
 }
@@ -376,9 +392,9 @@ pub fn Start() -> Element {
     rsx! {
         Look {}
         div { class:"st", "data-session-touch":"Home",
-            bars::LibraryTitle { song:None }
+            bars::LibraryTitle { playing_song:false }
             div {class:"st-page", launcher_view::LibraryBody {}}
-            launcher_view::LibraryFoot {}
+
         }
     }
 }

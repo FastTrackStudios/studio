@@ -8422,6 +8422,7 @@ name = "effect-panel"
 version = "26.12.3"
 dependencies = [
  "anyrender",
+ "architect",
  "blitz-dom",
  "blitz-traits",
  "delay",
@@ -10875,6 +10876,7 @@ dependencies = [
  "effect-chains",
  "eq",
  "gate",
+ "group",
  "guide",
  "item",
  "marker",
@@ -15502,6 +15504,7 @@ name = "mixer-store"
 version = "26.12.3"
 dependencies = [
  "dioxus",
+ "futures-timer",
  "mixer",
  "mixer-view-model",
  "routing",
@@ -21971,6 +21974,7 @@ dependencies = [
  "song-key",
  "tempo-map",
  "time 26.12.3",
+ "timeline",
  "timeline-lanes",
  "timeline-view-model",
  "track",
@@ -23741,6 +23745,7 @@ dependencies = [
  "n0-future",
  "noq-proto",
  "sound-stream",
+ "telemetry",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

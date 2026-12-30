@@ -9,7 +9,10 @@ use std::{
 
 use iroh::{Endpoint, EndpointAddr};
 use n0_future::time;
-use sound_stream::{Buffer, Counts, Depth, Moment, Packet, message::From};
+use sound_stream::{
+    Buffer, Counts, Depth, Moment, Packet,
+    message::{From, Listener, Report},
+};
 use web_time::Instant;
 
 use crate::{
@@ -148,10 +151,15 @@ pub async fn keep<R: Room>(endpoint: Endpoint, home: EndpointAddr, room: R, list
                 let cannot = playing.is_none();
                 listening.tell(|told| (told.rate, told.cannot, told.sounds) = (rate, cannot, !cannot));
                 match &mut playing {
-                    Some(playing) => {
-                        hear(ear, mouth, playing, &listening).await;
+                    Some(current) => {
+                        let fresh = hear(ear, mouth, current, &listening).await;
                         listening.tell(|told| (told.sounds, told.direct, told.round_trip, told.delay) = (false, None, None, None));
                         wait = AT_FIRST;
+                        if fresh {
+                            // Discard the stream, sorter, device queue and resume cursor together.
+                            playing = None;
+                            continue;
+                        }
                     }
                     None => {
                         drop((ear, mouth));
@@ -166,21 +174,61 @@ pub async fn keep<R: Room>(endpoint: Endpoint, home: EndpointAddr, room: R, list
     }
 }
 
-/// One line, until it ends.
-async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P>, listening: &Listening) {
+/// A stationary source is allowed. Only arriving frames can prove the
+/// player stalled. Measure both a frozen clock and a slowly growing backlog.
+#[derive(Default)]
+struct Progress {
+    last: Option<u64>,
+    next: u64,
+    still: Duration,
+}
+
+impl Progress {
+    fn check(&mut self, clock: Option<u64>, next: u64, elapsed: Duration, rate: u32, listens: Listens) -> (bool, bool) {
+        let moving = clock.is_some() && clock != self.last;
+        let advancing = next > self.next;
+        self.still = if moving || !advancing {
+            Duration::ZERO
+        } else {
+            self.still + elapsed
+        };
+        self.last = clock;
+        self.next = next;
+        let backlog = clock.is_some_and(|heard| next.saturating_sub(heard) > u64::from(rate));
+        let startup = clock.is_none() && listens == Listens::Closely;
+        let stuck = self.still >= if startup { QUIET * 2 } else { QUIET };
+        (moving, stuck || (listens == Listens::Mixing && backlog))
+    }
+}
+
+/// True when the next line must start at the present moment.
+async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P>, listening: &Listening) -> bool {
     let rate = f64::from(ear.rate());
     let mut tells = time::interval(TELLS);
     let mut asked = (0_u32, Instant::now());
-    let mut buffer = None;
+    let mut buffer = Some(listening.listens());
     let mut came = Instant::now();
+    let mut checked = came;
+    let mut progress = Progress::default();
+    let mut reports = false;
+    let mut sent: Option<(Instant, u64)> = None;
+    if mouth.ask(crate::REPORT_QUERY).await.is_err() {
+        return false;
+    }
     loop {
         tokio::select! {
             heard = ear.next() => match heard {
                 Ok(Some(away::Heard::Sound(packet))) => {
+                    // A suspended page or process may wake with minutes of
+                    // unread stream data. Never feed those packets to the device.
+                    if checked.elapsed() > QUIET && playing.next != 0 {
+                        return true;
+                    }
                     came = Instant::now();
                     playing.next = packet.end();
                     playing.player.give(packet);
                 }
+                Ok(Some(away::Heard::Clock { number: crate::REPORT_ACK, .. })) => reports = true,
                 Ok(Some(away::Heard::Clock { number, clock })) if number == asked.0 => {
                     let half = asked.1.elapsed() / 2;
                     let made = clock + (half.as_secs_f64() * rate) as u64;
@@ -188,35 +236,53 @@ async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P
                     listening.tell(|told| told.delay = behind.map(|frames| Duration::from_secs_f64(frames as f64 / rate)));
                 }
                 Ok(Some(_)) => {}
-                Ok(None) => return,
+                Ok(None) => return false,
                 Err(why) => {
                     tracing::info!(%why, "the sound from that machine stopped: it's asked for again");
-                    return;
+                    return came.elapsed() >= QUIET;
                 }
             },
             _ = tells.tick() => {
                 let line = ear.line();
                 let (moment, counts) = playing.player.heard();
+                let chosen = listening.listens();
+                let elapsed = checked.elapsed();
+                checked = Instant::now();
+                let (moving, stale) = progress.check(moment.map(|m| m.clock), playing.next, elapsed, ear.rate(), chosen);
+                let sounding = moving && came.elapsed() < QUIET;
+                if reports && sent.is_none_or(|(at, breaks)| breaks != counts.breaks || at.elapsed() >= Duration::from_secs(5) || stale) {
+                    let report = Report {
+                        breaks: counts.breaks, late: counts.late, repeated: counts.repeated,
+                        skipped: counts.skipped, held: counts.held, buffer: counts.buffer, sounding,
+                    };
+                    if mouth.say(Listener::Report(report)).await.is_err() {
+                        return true;
+                    }
+                    sent = Some((Instant::now(), counts.breaks));
+                }
+                if stale || (elapsed > QUIET && playing.next != 0) {
+                    tracing::info!(moving, "reopening remote sound at the current frame");
+                    return true;
+                }
                 listening.tell(|told| {
-                    told.sounds = came.elapsed() < QUIET;
+                    told.sounds = sounding;
                     told.direct = line.map(|Line { route, .. }| route == Route::Direct);
                     told.round_trip = line.map(|line| line.round_trip);
                     told.counts = counts;
                 });
                 // The buffer is as long as was chosen, if that has changed.
-                let chosen = listening.listens();
                 if buffer.replace(chosen).is_some_and(|before| before != chosen) {
                     let round_trip = line.map_or(Duration::ZERO, |line| line.round_trip);
                     playing.player.set_buffer(chosen.buffer(ear.rate(), round_trip));
                 }
                 asked = (asked.0.wrapping_add(1), Instant::now());
                 if mouth.ask(asked.0).await.is_err() {
-                    return;
+                    return false;
                 }
                 if let Some(moment) = moment
                     && mouth.heard(moment.clock).await.is_err()
                 {
-                    return;
+                    return false;
                 }
             }
         }

@@ -27,6 +27,11 @@ mod wire;
 /// The protocol a listener's connection asks for.
 pub const SOUND: &[u8] = b"fts/session/sound/1";
 
+// A version 2 home echoes the question unchanged. Only an explicit
+// acknowledgement permits a longer listener message on this connection.
+const REPORT_QUERY: u32 = u32::from_le_bytes(*b"rpt?");
+const REPORT_ACK: u32 = u32::from_le_bytes(*b"rpt!");
+
 /// Why there's no sound between here and there.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LinkError {

@@ -87,43 +87,78 @@ impl Line {
 }
 
 #[component]
-pub(crate) fn Top(on_back: Callback<()>) -> Element {
+pub(crate) fn Top(on_back: Callback<()>, width: f64, tools: Option<Element>) -> Element {
     let touch = use_context::<Touch>();
     let frame = use_context::<Frame>();
     let title = use_memo(move || touch.open_song().title);
+    let timeline = use_context::<Option<ReadSignal<timeline::Timeline>>>();
     let mode = frame.mode().name();
-    let home = try_use_context::<launcher_view::PhoneHome>();
-    if let Some(library) = home
+    if let Some(library) = try_use_context::<launcher_view::PhoneHome>()
         && (library.visible)()
     {
-        return rsx! { LibraryTitle {song:Some(title())} };
+        return rsx! { LibraryTitle {playing_song:true} };
     }
     let listed = frame.page() == Page::Songs;
+    let listen = listed || frame.page() == Page::Play;
     let mut shows = frame.shows;
     rsx! {
         div { class: "st-topbar",
-            button { class: "leave", "data-touch": "leave", aria_label: "Back",
-                onclick: move |_| {
-                    if !frame.out() {
-                        if home.is_none() {frame.leave();}
-                        on_back.call(());
+            if listen {
+                button { class: "leave", "data-touch": "leave", aria_label: "Back",
+                    onclick: move |_| {
+                        if !frame.out() {
+                            frame.leave();
+                            on_back.call(());
+                        }
+                    },
+                    span { Icon { name: I::Leave, size: 24 } }
+                }
+                button { class: "title", "data-touch": "songs", aria_expanded: "{listed}",
+                    onclick: move |_| {
+                        if !(listed && frame.out()) {
+                            frame.over(Page::Songs);
+                        }
+                    },
+                    "{title}"
+                }
+            } else {
+                div { class:"st-page-tools",
+                    if let Some(tools) = tools {
+                        {tools}
+                    } else if matches!(frame.page(), Page::Tracks | Page::Arrange) {
+                        if let Some(timeline) = timeline { TrackTools { timeline, width } }
+                        ClearSolo {}
+                    } else {
+                        crate::page_tools::PageTools { page:frame.page() }
                     }
-                },
-                span { Icon { name: I::Leave, size: 24 } }
-            }
-            button { class: "title", "data-touch": "songs", aria_expanded: "{listed}",
-                onclick: move |_| {
-                    if !(listed && frame.out()) {
-                        frame.over(Page::Songs);
-                    }
-                },
-                "{title}"
+                }
             }
             div { class: "st-capsule",
-                button { class: "for", "data-touch": "mode", aria_label: "Mode: {mode}", aria_haspopup: "menu", onclick: move |_| shows.set(Some(Showing::Menu)), "{mode}" }
+                if listen {
+                    button { class: "for", "data-touch": "mode", aria_label: "Mode: {mode}", aria_haspopup: "menu", onclick: move |_| shows.set(Some(Showing::Menu)), "{mode}" }
+                }
                 At {}
                 Sign {}
             }
+            button { class: "st-options", "data-touch": "more", aria_label: "More", aria_haspopup: "dialog",
+                onclick: move |_| shows.set(Some(Showing::More)), "•••"
+            }
+        }
+    }
+}
+
+/// Clear all solos, including tracks outside the visible bank.
+#[component]
+pub fn ClearSolo() -> Element {
+    let touch = use_context::<Touch>();
+    let solos = use_memo(move || touch.project.read().mixer.strips().filter(|(_, strip)| strip.soloed).count());
+    if solos() == 0 {
+        return rsx! {};
+    }
+    rsx! {
+        mixer_view::ClearSolo {
+            count: solos(), title: "Clear solo", words: false, fingers: true,
+            clear: move |_| touch.run.call(project::ProjectAction::from(mixer::MixerAction::ClearSolo).into()),
         }
     }
 }
@@ -180,7 +215,7 @@ fn Sign() -> Element {
                 },
             }
             // A browser lets no sound out before a press: that's all it needs.
-            if line == Line::Asks { span { "Tap to hear" } }
+            if line == Line::Asks { span { class:"st-hear-word", "Tap to hear" } }
         }
     }
 }
@@ -238,18 +273,15 @@ pub(crate) fn Transport() -> Element {
     let playing = (touch.playing)();
     let looping = (touch.looping)();
     let recording = (touch.recording)();
-    let kept = (frame.kept)();
     let armed = use_memo(move || crate::record::is_armed(&touch.project.read()));
     rsx! {
         div { class: "st-transport",
-            button { "data-touch": "undo", aria_label: "Undo", onclick: move |_| touch.undo.call(true), Icon { name: I::Undo, size: 20 } }
-            button { "data-touch": "redo", aria_label: "Redo", onclick: move |_| touch.undo.call(false), Icon { name: I::Redo, size: 20 } }
             button { class: "main", "data-touch": "back", aria_label: "The section before", disabled: recording,
                 onclick: move |_| frame.seek(play::back(&place.song.peek(), frame.peek_at(touch))),
-                Icon { name: I::Back, size: 28 }
+                Icon { name: I::Back, size: 32 }
             }
             button { class: "main play", "data-touch": "play", aria_label: if playing { "Pause" } else { "Play" }, aria_pressed: "{playing}", onclick: move |_| play::toggle(touch),
-                Icon { name: if playing { I::Pause } else { I::Play }, size: 38 }
+                Icon { name: if playing { I::Pause } else { I::Play }, size: 42 }
             }
             button { class: "main", "data-touch": "forward", aria_label: "The section after", disabled: recording,
                 onclick: move |_| {
@@ -257,26 +289,21 @@ pub(crate) fn Transport() -> Element {
                         frame.seek(seconds);
                     }
                 },
-                Icon { name: I::Forward, size: 28 }
+                Icon { name: I::Forward, size: 32 }
             }
             if let Some(record) = touch.record.filter(|_| recording || frame.mode() == Mode::Record) {
                 button { class: "st-rec", "data-touch": "record", aria_label: if recording { "Stop recording" } else { "Record" }, aria_pressed: "{recording}", disabled: !armed() && !recording,
                     onclick: move |_| record.call(()),
                     Icon { name: I::Dot, size: 26 }
                 }
-            } else {
-                button { "data-touch": "loop", aria_label: "Loop this section", aria_pressed: "{looping}",
-                    onclick: move |_| {
-                        for action in play::loop_press(&place.song.peek(), frame.peek_at(touch), looping) {
-                            touch.run.call(action.into());
-                        }
-                    },
-                    Icon { name: I::Loop, size: 20 }
-                }
             }
-            button { "data-touch": "progress", aria_label: "Show or hide the song's sections", aria_pressed: "{kept.progress}",
-                onclick: move |_| frame.keep(Kept { progress: !kept.progress, ..kept }),
-                Icon { name: I::Progress, size: 20 }
+            button { "data-touch": "loop", aria_label: "Loop this section", aria_pressed: "{looping}",
+                onclick: move |_| {
+                    for action in play::loop_press(&place.song.peek(), frame.peek_at(touch), looping) {
+                        touch.run.call(action.into());
+                    }
+                },
+                Icon { name: I::Loop, size: 26 }
             }
         }
     }
@@ -374,28 +401,155 @@ pub(crate) fn LineBox(extra: Option<Element>) -> Element {
     }
 }
 
+/// Commands supplied by the window that owns the song.
+#[derive(Clone, PartialEq, Default)]
+pub struct Options {
+    pub history: [Option<String>; 2],
+    pub sessions: Option<Callback<()>>,
+    pub master: Option<Callback<()>>,
+    pub settings: Option<Callback<()>>,
+    pub save: Option<Callback<()>>,
+}
+
 #[component]
-pub(crate) fn LibraryTitle(song: Option<String>) -> Element {
-    let mut library = use_context::<launcher_view::PhoneHome>();
-    let nested = library.nested();
+pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
+    let touch = use_context::<Touch>();
+    let frame = use_context::<Frame>();
+    let mut shows = frame.shows;
+    let kept = (frame.kept)();
+    let mixer = use_context::<mixer_view::MasterSwitch>();
+    let master = if frame.page() == Page::Mix {
+        Some(mixer.toggle)
+    } else {
+        options.master
+    };
+    let timeline = use_context::<Option<ReadSignal<timeline::Timeline>>>();
+    let sessions = options.sessions.unwrap_or(on_back);
+    let home = use_callback(move |()| {
+        frame.leave();
+        sessions.call(());
+    });
+    let commands = [
+        ("Show master", master),
+        ("View", None),
+        ("Settings", options.settings),
+        ("Save", options.save),
+        ("All sessions", Some(home)),
+    ];
+    rsx! {
+        Under { name: "More", wide: true,
+            div { class: "st-history",
+                for (index, step) in options.history.into_iter().enumerate() {
+                    {
+                        let back = index == 0;
+                        let (id, label, icon) = if back { ("undo", "Undo", I::Undo) } else { ("redo", "Redo", I::Redo) };
+                        rsx! {
+                            button { key: "{id}", "data-touch": id, disabled: step.is_none(),
+                                onclick: move |_| touch.undo.call(back),
+                                Icon { name: icon, size: 20 }
+                                span { "{label}" if let Some(ref words) = step { small { "{words}" } } }
+                            }
+                        }
+                    }
+                }
+            }
+            hr {}
+            button { "data-touch": "progress", role: "switch", aria_checked: "{kept.progress}",
+                onclick: move |_| frame.keep(Kept { progress: !kept.progress, ..kept }),
+                "Show progress bar"
+                span { class: "st-toggle" }
+            }
+            if let Some(timeline) = timeline.filter(|_| matches!(frame.page(),Page::Arrange|Page::Tracks)) {
+                button { onclick:move |_| { shows.set(None); add_track(touch,timeline); }, "Add track" }
+            }
+            if !matches!(frame.page(), Page::Play | Page::Songs) {
+                button { "data-touch": "songs", onclick:move |_| frame.over(Page::Songs), "Songs" }
+                if frame.page() == Page::Fx || frame.is_over() {
+                    button { "data-touch": "leave", onclick:move |_| {
+                        shows.set(None);
+                        if !frame.out() { frame.go(Page::Play); }
+                    }, "Back" }
+                }
+            }
+            for (name, action) in commands {
+                button { key: "{name}", "data-touch-option": name, "data-touch": match name { "View" => Some("mode"), "All sessions" => Some("sessions"), _ => None }, disabled: name == "Save" && action.is_none(),
+                    onclick: move |_| {
+                        if let Some(action) = action {
+                            shows.set(None);
+                            action.call(());
+                        } else {
+                            shows.set(Some(if name == "View" { Showing::Menu } else { Showing::Line }));
+                        }
+                    },
+                    "{name}"
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn TrackTools(timeline: ReadSignal<timeline::Timeline>, width: f64) -> Element {
+    let touch = use_context::<Touch>();
+    let arrange = use_context::<Frame>().page() == Page::Arrange;
+    let snap = timeline.read().view.snap;
+    let solo = use_memo(move || touch.project.read().mixer.strips().any(|(_, strip)| strip.soloed));
+    rsx! {
+        if arrange {
+            button { "data-touch": "snap", aria_label:"Snap", aria_pressed:"{snap}", onclick:move |_| touch.run.call(timeline::TimelineAction::SetSnap { on: !snap }.into()),
+                svg { width: "22", height:"22", view_box:"0 0 24 24",fill:"none",stroke:"currentColor",stroke_width:"2",
+                    path { d:"M4 4v9a8 8 0 0 0 16 0V4h-5v9a3 3 0 0 1-6 0V4zM4 8h5m6 0h5" }
+                }
+            }
+            button { "data-touch":"fit", aria_label:"Zoom to song", onclick:move |_| {
+                let end = timeline_view_model::commands::song_end(&touch.project.peek()).max(1.);
+                let zoom = ((width-8.) / end).clamp(timeline::MIN_ZOOM,timeline::MAX_ZOOM);
+                touch.run.call(timeline::TimelineAction::SetZoom { zoom }.into());
+                touch.run.call(timeline::TimelineAction::ScrollTo { at: 0. }.into());
+            },
+                svg { width:"22", height:"22", view_box:"0 0 24 24",fill:"none",stroke:"currentColor",stroke_width:"1.8",
+                    path { d:"M3 5v14M21 5v14M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3" }
+                }
+            }
+        }
+        if !arrange || !solo() || width >= 390. {
+            button { "data-touch":"insert-track", aria_label:"Add track", onclick:move |_| add_track(touch,timeline), Icon {name:I::More,size:22} }
+        }
+    }
+}
+
+fn add_track(touch: Touch, timeline: ReadSignal<timeline::Timeline>) {
+    let edit = {
+        let here = timeline.peek();
+        timeline_view_model::gesture::add_track_under(&touch.project.peek(), &here.view.folded, &here.presence.tracks).edit
+    };
+    touch.run.call(edit);
+}
+
+#[component]
+pub(crate) fn LibraryTitle(playing_song: bool) -> Element {
     rsx! {
         div {class:"st-topbar library-top",
-            div {class:"st-page-tools",
-            if nested {
-                button {class:"leave",aria_label:"Back", "data-library-back":"",onclick:move |_| library.back(),
-                    span {Icon{name:I::Leave,size:24}}
-                }
+            launcher_view::LibraryTools {}
+            if playing_song {div {class:"st-capsule", At {} Sign {}}}
+        }
+    }
+}
+
+#[component]
+pub(crate) fn LibrarySong() -> Element {
+    let mut library = use_context::<launcher_view::PhoneHome>();
+    let touch = use_context::<Touch>();
+    let title = touch.open_song().title;
+    let playing = (touch.playing)();
+    rsx! {
+        div {class:"library-song",
+            button { "data-library-resume":"", aria_label:"Return to {title}",onclick:move |_|library.visible.set(false),
+                span {"{title}"} Icon{name:I::Leave,size:18}
             }
-            if let Some(title)=song.as_ref() {
-                button {class:"title library-resume", "data-library-resume":"", aria_label:"Return to {title}",
-                    onclick:move |_|library.visible.set(false),
-                    span {"{library.title()}"} small {"↗ {title}"}
-                }
-            } else {
-                div {class:"title", "{library.title()}"}
+            button { "data-library-play":"", aria_label:if playing {"Stop"} else {"Play"},onclick:move |_|play::toggle(touch),
+                if playing {span {class:"stop"}} else {Icon{name:I::Play,size:22}}
             }
-            }
-            if song.is_some() {div {class:"st-capsule", At {} Sign {}}}
         }
     }
 }

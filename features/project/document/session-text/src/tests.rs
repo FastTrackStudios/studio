@@ -4445,3 +4445,51 @@ fn volume_lock_reopens_with_existing_automation_and_refuses_new_writes() {
         assert_eq!(reopened.apply(&change.into()).unwrap_err().to_string(), "Locked");
     }
 }
+
+#[test]
+fn control_vca_round_trips_the_original_group_and_strip_fields() {
+    use group::{Family, GroupAction, GroupId, Role};
+    let (lead, member) = (TrackId(1), TrackId(2));
+    let id = GroupId(1);
+    let project = ProjectState::from_parts([Track::new(lead, "Samples"), Track::new(member, "Snare")], [])
+        .apply_all(&[
+            RoutingAction::SetParentSend { track: lead, on: false }.into(),
+            GroupAction::CreateGroup {
+                id,
+                name: "Samples".into(),
+                linked: Some([Family::Vca].into()),
+            }
+            .into(),
+            GroupAction::AddMember {
+                id,
+                track: lead,
+                role: Role::Lead,
+            }
+            .into(),
+            GroupAction::AddMember {
+                id,
+                track: member,
+                role: Role::Follow,
+            }
+            .into(),
+            MixerAction::SetVolume {
+                id: lead.into(),
+                gain: 0.5,
+            }
+            .into(),
+            MixerAction::SetMute {
+                id: lead.into(),
+                muted: true,
+            }
+            .into(),
+            MixerAction::SetSolo { id: lead, soloed: true }.into(),
+        ])
+        .unwrap();
+    let read = from_text(&to_text(&project)).unwrap();
+    assert!(read.vca_control(lead));
+    assert!(read.vca_muted(member));
+    assert!(read.solo_mix().strip(member).soloed);
+    assert_eq!(read.mixer.strip(member), Strip::default());
+    assert_eq!(read.groups.vca(&read.mixer, member).gain, 0.5);
+    assert_eq!(read.groups, project.groups);
+}

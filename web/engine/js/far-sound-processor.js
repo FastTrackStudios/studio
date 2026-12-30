@@ -11,7 +11,7 @@
 // and hears back {type: 'heard', heard} (Float64Array: `sound_stream::bare`)
 // about fifty times a second, and {type: 'tapped', ref, at, samples}.
 
-const HEARD = 14;
+const HEARD = 15;
 const TELLS = 1 / 50;
 
 class FarSound extends AudioWorkletProcessor {
