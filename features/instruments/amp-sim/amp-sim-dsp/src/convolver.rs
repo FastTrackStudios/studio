@@ -28,6 +28,7 @@ pub const MAX_TAPS: usize = 4096;
 /// A loaded cabinet IR + its delay-line state. Mono in / mono out (broadcast to
 /// stereo by [`process_interleaved`](Self::process_interleaved)).
 pub struct Convolver {
+    _resident: Option<realtime_thread::resident::Resident>,
     /// The impulse response, reversed: `ir[taps - 1]` is the newest-sample
     /// coefficient, so it lines up with the history window oldest → newest.
     ir: Vec<f32>,
@@ -101,8 +102,13 @@ impl Convolver {
         let taps = trim_tail(&ir);
         ir.truncate(taps);
         ir.reverse();
+        let hist = vec![0.0; 2 * taps];
         Self {
-            hist: vec![0.0; 2 * taps],
+            _resident: realtime_thread::resident::prepared(|held| {
+                held.keep(&ir);
+                held.keep(&hist);
+            }),
+            hist,
             ir,
             write: 0,
             ir_path: String::new(),

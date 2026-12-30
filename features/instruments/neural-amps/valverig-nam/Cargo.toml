@@ -21,6 +21,7 @@ kind = "library"
 doctest = false
 
 [dependencies]
+realtime-thread.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"

@@ -116,6 +116,7 @@ impl Mix {
 
 /// The graph, and the processors in it by what each is for.
 pub(crate) struct Mix {
+    pub(crate) resident: Option<realtime_thread::resident::Budget>,
     /// The song is on another machine, whose mix it is: none here.
     pub(crate) elsewhere: bool,
     pub(crate) transport_clock: transport_engine::TransportController,
@@ -2894,10 +2895,12 @@ impl Mix {
                 let made = if let Some((_, made)) = arrived {
                     made
                 } else if crate::rig::holds_patches(&block) {
-                    let made = crate::rig::make(&block, &self.built_ins, making).map(|(control, made)| {
-                        patches = Some(control);
-                        made
-                    });
+                    let made =
+                        realtime_thread::resident::preparing(self.resident.clone(), || crate::rig::make(&block, &self.built_ins, making))
+                            .map(|(control, made)| {
+                                patches = Some(control);
+                                made
+                            });
                     self.rig_unmade = made.as_ref().err().map(ToString::to_string);
                     made
                 } else if (self.opening_at.is_some() || self.discovered)
@@ -2912,7 +2915,9 @@ impl Mix {
                         },
                     })
                 } else {
-                    effects::make_caught(&block, instrument.as_ref().unwrap_or(&self.built_ins), hosting, making)
+                    realtime_thread::resident::preparing(self.resident.clone(), || {
+                        effects::make_caught(&block, instrument.as_ref().unwrap_or(&self.built_ins), hosting, making)
+                    })
                 };
                 let (stage, shown) = loaded_as(&block, &self.built_ins, hosting, run.owner, project);
                 match &made {

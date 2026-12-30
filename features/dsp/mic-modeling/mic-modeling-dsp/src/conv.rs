@@ -38,6 +38,7 @@ const ZERO: Complex<f64> = Complex::new(0.0, 0.0);
 
 /// One FIR filter, run with no latency.
 pub struct Convolver {
+    _resident: Option<realtime_thread::resident::Resident>,
     /// Taps `0..BLOCK`, applied directly.
     head: [f64; BLOCK],
     /// The last `BLOCK` inputs twice over, so the newest `BLOCK` are always
@@ -70,10 +71,22 @@ impl Convolver {
             .max()
             .unwrap_or(BLOCK);
         let mut planner = RealFftPlanner::<f64>::new();
-        let levels = level_spans(max_taps)
+        let levels: Vec<_> = level_spans(max_taps)
             .map(|(block, parts)| Level::new(block, parts, phase, &mut planner))
             .collect();
         Self {
+            _resident: realtime_thread::resident::prepared(|held| {
+                held.keep(&levels);
+                for level in &levels {
+                    held.keep(&level.parts);
+                    held.keep(&level.fdl);
+                    held.keep(&level.input);
+                    held.keep(&level.tail);
+                    held.keep(&level.time);
+                    held.keep(&level.spec);
+                    held.keep(&level.scratch);
+                }
+            }),
             head: [0.0; BLOCK],
             history: [0.0; 2 * BLOCK],
             at: 0,
@@ -354,6 +367,21 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resident_mic_holds_the_partitions_only_for_live_use() {
+        use realtime_thread::resident::{Budget, preparing};
+        let budget = Budget::new(1024 * 1024);
+        let mut mic = preparing(Some(budget.clone()), || Convolver::new(4096));
+        assert!(mic._resident.is_some());
+        let before = budget.bytes();
+        mic.set_kernel(&[0.5; 1024]);
+        mic.process(1.0);
+        assert_eq!(budget.bytes(), before);
+        drop(mic);
+        assert_eq!(budget.bytes(), 0);
+        assert!(Convolver::new(4096)._resident.is_none());
+    }
 
     #[test]
     fn silent_history_keeps_the_fft_phase_and_the_entire_tail() {
