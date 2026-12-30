@@ -888,7 +888,13 @@ impl PanelSurface {
     /// readings) as often as readings come, however fast the screen is.
     #[must_use]
     pub fn is_due(&self, t: f64) -> bool {
-        self.stale || (self.needs_draw() && (self.is_played() || t - self.painted_at >= READINGS_MS))
+        self.window_due(t, true)
+    }
+
+    /// A busy window can defer analysis by one reading. A hand, keyboard,
+    /// menu or change to a setting still takes the very next frame.
+    pub(crate) fn window_due(&self, t: f64, room: bool) -> bool {
+        self.stale || (self.needs_draw() && (self.is_played() || t - self.painted_at >= if room { READINGS_MS } else { 2.0 * READINGS_MS }))
     }
 
     /// Small mixer cells share a frame with many neighbours. Limit their

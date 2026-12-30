@@ -14,6 +14,8 @@
 //! It is painted while something in it moves, and not otherwise
 //! ([`PanelSurface::needs_draw`]).
 
+mod budget;
+use budget::Pictures;
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::hash::{Hash as _, Hasher as _};
@@ -356,6 +358,7 @@ where
 }
 
 fn use_panel_library(library: PanelLibrary) -> Faces {
+    use_context_provider(Pictures::default);
     let mut generation = use_signal(|| 0_u64);
     let shown = use_signal(|| true);
     let faces = use_context_provider(|| Faces {
@@ -1211,8 +1214,14 @@ pub(crate) fn Drawn(
         played.borrow_mut().panel.show_names(names);
     }
     let layers = use_hook(|| {
+        let pictures = if !by_fingers && !embedded {
+            try_consume_context::<Pictures>()
+        } else {
+            None
+        };
         LAYERS.map(|layer| {
             let widget = Painted {
+                pictures: pictures.clone(),
                 embedded,
                 textured: false,
                 tiny: false,
@@ -1296,6 +1305,7 @@ const LAYERS: [PanelLayer; 3] = [PanelLayer::Under, PanelLayer::Moving, PanelLay
 
 /// One layer of a panel on the page.
 struct Painted {
+    pictures: Option<Pictures>,
     embedded: bool,
     textured: bool,
     tiny: bool,
@@ -1361,6 +1371,11 @@ impl Widget for Painted {
         // Rasterized already keeps the texture on a GPU. A recording is
         // needed only when scrolling replays the picture into the page.
         self.textured = self.embedded && ctx.renderer_specific_context().is_some();
+        if self.layer == PanelLayer::Moving
+            && let Some(pictures) = &self.pictures
+        {
+            pictures.drew(Instant::now());
+        }
         self.recorded = None;
     }
 
@@ -1434,6 +1449,9 @@ impl Widget for Painted {
             if playing {
                 return true;
             }
+            if let Some(pictures) = &self.pictures {
+                return played.panel.window_due(t, pictures.room(Instant::now()));
+            }
         }
         played.panel.layer_needs_draw(self.layer, t)
     }
@@ -1479,6 +1497,11 @@ impl Widget for Painted {
         played
             .panel
             .paint_layer(self.layer, &mut AnyRender(&mut scene), Affine::scale(scale) * view, t);
+        if self.layer == PanelLayer::Moving
+            && let Some(pictures) = &self.pictures
+        {
+            pictures.drew(Instant::now());
+        }
         self.recorded = None;
         if self.tiny && !self.textured {
             let commands = if scene.shared.is_empty() {
