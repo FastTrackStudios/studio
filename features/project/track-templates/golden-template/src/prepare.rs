@@ -28,16 +28,18 @@
 //!    **vocal returns**, the **gates** keyed by the triggers, and **the
 //!    chains** (each track with none gets its own: tone, bus, return,
 //!    gate, one-note; the drum returns' set every time).
-//! 6. **The top level's order**: the Guide first, the instruments, the
+//! 6. **The top level's order**: the instruments first, Guide, references and
 //!    buses last.
 //!
 //! Prepared again, a project gives no actions: each step finds its work
 //! done (a folder by its name, a chain by its having one, a level by its
 //! value). Not ported (no project state for them yet, or nothing an old
-//! session plays): hiding tracks from the track panel, the kit's kinds
-//! written on tracks, the REFERENCES and REHEARSAL folders, unwrapping
+//! session plays): the kit's kinds
+//! written on tracks, the REHEARSAL folder, unwrapping
 //! a wrapper folder, and the chart.
 
+mod drums;
+mod parts;
 use audio_item::AudioItemAction;
 use effect_chains::BlockId;
 use effect_chains::{EffectsAction, Owner};
@@ -128,6 +130,8 @@ pub enum PrepareError {
     Template(#[from] TemplateProblem),
     #[error(transparent)]
     Organize(#[from] TemplateError),
+    #[error("No free track group for the Samples VCA")]
+    NoSampleGroup,
     /// One of preparing's own actions was refused: a bug in preparing.
     #[error("preparing's own step was refused: {0}")]
     Refused(#[from] ProjectError),
@@ -518,6 +522,7 @@ pub fn prepare_with(
     };
     let separated = is_separated_record(&work);
     file(&mut work)?;
+    parts::organize(&mut work)?;
     mute_own_stems(&mut work)?;
     mute_triggers(&mut work)?;
     // Before the mixing steps, so the bus a new Guide folder brings is
@@ -530,11 +535,26 @@ pub fn prepare_with(
         gain_stage(&mut work)?;
         kit_level(&mut work)?;
         golden_kit(&mut work)?;
+        drums::samples(&mut work)?;
         vox_fx(&mut work)?;
         key_gates(&mut work)?;
         chains(&mut work)?;
     }
     order_top(&mut work)?;
+    let buses: Vec<_> = work
+        .tracks()
+        .iter()
+        .filter(|track| {
+            work.golden.buses.iter().any(|bus| bus.name.eq_ignore_ascii_case(&track.name))
+                || track.parent.is_some_and(|id| is_bus_track(&work, &work.track(id).name))
+        })
+        .map(|t| t.id)
+        .collect();
+    for id in buses {
+        if !work.state.mixer.look(id).hidden_in_arrangement {
+            work.run(MixerAction::SetShownInArrangement { id, shown: false }.into())?;
+        }
+    }
     for action in family_colours(&work.state, golden) {
         work.run(action)?;
     }
@@ -649,11 +669,12 @@ pub fn is_chart_folder(name: &str) -> bool {
 
 /// 1. Every top-level track filed into the golden template.
 pub(crate) fn file(work: &mut Work) -> Result<(), PrepareError> {
-    let template = work.golden.template()?;
+    let mut template = work.golden.template()?;
+    drums::filing(work, &mut template)?;
     let incoming: Vec<TrackId> = work
         .children(None)
         .into_iter()
-        .filter(|id| !is_chart_folder(&work.track(*id).name))
+        .filter(|id| !is_chart_folder(&work.track(*id).name) && !work.track(*id).name.eq_ignore_ascii_case("references"))
         .collect();
     let state = work.state.clone();
     let song = Song {
@@ -970,7 +991,7 @@ fn golden_kit(work: &mut Work) -> Result<(), PrepareError> {
         for mic in &mics {
             work.move_into(*mic, sum)?;
         }
-        let is_sample = |name: &str| has_word(name, &["sample".into(), "samples".into()]);
+        let is_sample = drums::layer;
         if !mics.iter().any(|m| is_sample(&work.track(*m).name)) {
             let sample = work.add(&kit.sample, sum)?;
             // After the last trigger.

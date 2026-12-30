@@ -134,6 +134,9 @@ pub fn TouchSession(
     #[props(default)]
     kept: Kept,
     #[props(default)] on_kept: Callback<Kept>,
+    /// The host keeps the mixer and arrangement on the same device view.
+    #[props(default)]
+    folders: Option<Signal<Vec<track::TrackId>>>,
     #[props(default)] on_page: Callback<Page>,
     /// Out of the song.
     #[props(default)]
@@ -207,7 +210,8 @@ pub fn TouchSession(
     use_context_provider(|| mix::Into(bus));
     let scroll = mix::use_scroll();
     use_context_provider(|| scroll);
-    let mut folded = use_signal(|| mix::folders(&host.project.peek()));
+    let local = use_signal(|| mix::folders(&host.project.peek()));
+    let mut folded = folders.unwrap_or(local);
     use_context_provider(|| mix::Folded(folded));
     let heard = heard::here(&use_context::<Touch>());
     let by_reference = heard.is_some_and(|heard| (heard.by_reference)());
@@ -250,7 +254,9 @@ pub fn TouchSession(
             let (mut fx, mut bus) = (frame.fx, bus);
             fx.set(FxPlace::default());
             bus.set(None);
-            folded.set(mix::folders(&host.project.peek()));
+            if folders.is_none() {
+                folded.set(mix::folders(&host.project.peek()));
+            }
             let (mut shows, mut scrub) = (frame.shows, frame.scrub);
             shows.set(None);
             scrub.set(None);

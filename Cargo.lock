@@ -10875,6 +10875,7 @@ dependencies = [
  "effect-chains",
  "eq",
  "gate",
+ "group",
  "guide",
  "item",
  "marker",
