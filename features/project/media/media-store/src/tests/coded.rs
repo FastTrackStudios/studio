@@ -134,3 +134,26 @@ fn a_compressed_file_that_comes_back_reads_on() {
         std::thread::park_timeout(AWAY);
     }
 }
+
+#[test]
+fn a_peak_job_decodes_one_piece_at_a_time() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("source.flac");
+    std::fs::copy(fixtures().join("tone.flac"), &path).unwrap();
+    let store = FileStore::new(SampleRate::constant(44_100));
+    let mut reader = store.read(MediaId(path.display().to_string())).unwrap();
+    assert_eq!(reader.rate(), 48_000);
+    let mut piece = vec![0.0; reader.channels() * 256];
+    assert_eq!(reader.read(0, &mut piece), 256);
+    let (rate, whole) = crate::read(&path).unwrap();
+    assert_eq!(reader.rate(), rate);
+    for from in (0..reader.frames()).step_by(256) {
+        let got = reader.read(from, &mut piece);
+        assert_eq!(got, (reader.frames() - from).min(256) as usize);
+        for (n, frame) in piece.chunks_exact(reader.channels()).take(got).enumerate() {
+            for (ch, &sample) in frame.iter().enumerate() {
+                assert_eq!(sample, whole[ch][from as usize + n]);
+            }
+        }
+    }
+}

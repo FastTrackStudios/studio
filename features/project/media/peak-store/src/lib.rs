@@ -235,6 +235,12 @@ impl PeakFiles {
             }
             let read = frames.read(at, &mut buffer);
             if read == 0 {
+                if at < total {
+                    break Err(MediaError::Unreadable {
+                        id: id.clone(),
+                        why: "audio ended before all peaks could be read".into(),
+                    });
+                }
                 break Ok(());
             }
             builder.push_interleaved(&buffer[..read * channels]);

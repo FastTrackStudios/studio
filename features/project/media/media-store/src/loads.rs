@@ -42,6 +42,7 @@ struct Job {
     read_from: PathBuf,
     id: MediaId,
     rate: u32,
+    quality: crate::Quality,
 }
 
 #[derive(Default)]
@@ -85,7 +86,15 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Loads {
     /// Where the load of `id` (held at `key`, read from `read_from`) is:
     /// queued now if it isn't already, or just failed.
-    pub(crate) fn ask(self: &Arc<Self>, held: &Held, key: PathBuf, read_from: PathBuf, id: MediaId, rate: u32) -> Loading {
+    pub(crate) fn ask(
+        self: &Arc<Self>,
+        held: &Held,
+        key: PathBuf,
+        read_from: PathBuf,
+        id: MediaId,
+        rate: u32,
+        quality: crate::Quality,
+    ) -> Loading {
         if lock(held).contains_key(&key) {
             return Loading::Ready;
         }
@@ -106,6 +115,7 @@ impl Loads {
             read_from,
             id,
             rate,
+            quality,
         });
         drop(state);
         let sent = {
@@ -226,7 +236,7 @@ fn work(loads: &Weak<Loads>, held: &Held, receiver: &Mutex<mpsc::Receiver<()>>) 
         let Some(job) = lock(&loads.state).queued.pop_front() else {
             continue;
         };
-        let decoded = crate::decode(&job.read_from, job.rate);
+        let decoded = crate::decode(&job.read_from, job.rate, job.quality);
         match decoded {
             Ok(decoded) => {
                 lock(held).insert(job.key.clone(), decoded);
@@ -253,6 +263,7 @@ fn opening_seek_prefers_the_latest_deadline_without_losing_jobs() {
             read_from: name.into(),
             id: MediaId(name.into()),
             rate: 48000,
+            quality: crate::Quality::Good,
         });
     }
     loads.count.store(4, std::sync::atomic::Ordering::Release);

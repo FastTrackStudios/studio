@@ -32,7 +32,7 @@ fn wav_at(folder: &std::path::Path, rate: u32, frames: u32) -> std::path::PathBu
 /// What `load` holds: the whole file read and resampled to 48 kHz.
 fn whole(path: &std::path::Path) -> Vec<Vec<f32>> {
     let (rate, channels) = crate::read(path).unwrap();
-    resample(channels, rate, 48_000).unwrap()
+    resample(channels, rate, 48_000, crate::Quality::Good).unwrap()
 }
 
 /// `count` frames read from `from`, a channel each.
@@ -148,4 +148,48 @@ fn every_common_rate_reads_what_resampling_it_whole_does() {
             same(&mut stream, &whole, from, count);
         }
     }
+}
+
+#[test]
+fn a_jump_primes_only_the_preceding_fft_block() {
+    struct Counted(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl Frames for Counted {
+        fn rate(&self) -> u32 {
+            44_100
+        }
+        fn frames(&self) -> u64 {
+            44_100 * 3600
+        }
+        fn channels(&self) -> usize {
+            1
+        }
+        fn read(&mut self, _: u64, into: &mut [f32]) -> usize {
+            self.0.fetch_add(into.len(), std::sync::atomic::Ordering::Relaxed);
+            into.fill(0.25);
+            into.len()
+        }
+    }
+    let read = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut stream = Resampled::new(Counted(read.clone()), 48_000).unwrap();
+    let mut block = [0.0; 256];
+    assert_eq!(stream.read(48_000 * 1_801, &mut block), 256);
+    assert!(
+        read.load(std::sync::atomic::Ordering::Relaxed) <= 3 * 588,
+        "read {} source frames to land",
+        read.load(std::sync::atomic::Ordering::Relaxed)
+    );
+}
+
+#[test]
+fn good_keeps_the_previous_whole_file_filter() {
+    use rubato::{FftFixedIn, Resampler};
+    let input: Vec<_> = (0..8192).map(|n| (n as f32 * 0.37).sin()).collect();
+    let mut old = FftFixedIn::<f32>::new(44_100, 48_000, 1_024, 2, 1).unwrap();
+    let mut expected = Vec::new();
+    for part in input.chunks_exact(1_024) {
+        expected.extend_from_slice(&old.process(&[part], None).unwrap()[0]);
+    }
+    let actual = resample(vec![input], 44_100, 48_000, crate::Quality::Good).unwrap();
+    let kept = &expected[old.output_delay()..];
+    assert_eq!(kept, &actual[0][..kept.len()]);
 }

@@ -89,6 +89,7 @@ pub(crate) struct Watch {
     pub(crate) longer_than: Option<u64>,
     pub(crate) loads: Weak<Loads>,
     pub(crate) rate: u32,
+    pub(crate) quality: crate::Quality,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -167,7 +168,7 @@ impl Watch {
             lock(loaded).remove(path);
             return;
         }
-        match crate::decode(path, self.rate) {
+        match crate::decode(path, self.rate, self.quality) {
             Ok(decoded) => {
                 lock(loaded).insert(path.to_path_buf(), decoded);
             }

@@ -61,6 +61,12 @@ pub trait Frames: Send {
     /// Frames from `from` on, interleaved, into `into` (a whole number of
     /// frames long); how many it read: fewer at the end, none on an error.
     fn read(&mut self, from: u64, into: &mut [f32]) -> usize;
+
+    /// Minimum frames to buffer ahead, based on reads of the initial head.
+    /// Consulted only when allocating a window on the control side.
+    fn read_ahead(&self) -> u64 {
+        0
+    }
 }
 
 impl<F: Frames + ?Sized> Frames for alloc::boxed::Box<F> {
@@ -78,6 +84,10 @@ impl<F: Frames + ?Sized> Frames for alloc::boxed::Box<F> {
 
     fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
         (**self).read(from, into)
+    }
+
+    fn read_ahead(&self) -> u64 {
+        (**self).read_ahead()
     }
 }
 
@@ -279,7 +289,8 @@ impl Window {
         let read = read_wrapping(source, head_from, &mut head, channels, frames, looped);
         head.truncate(read * channels);
         let head_end = head_from + read as u64;
-        let capacity = shape.ring.max(1);
+        let behind = shape.behind.min(shape.ring / 2);
+        let capacity = shape.ring.max(1).max(behind.saturating_add(source.read_ahead()));
         let ring = (0..capacity as usize * channels).map(|_| AtomicU32::new(0)).collect();
         // The ring grows from the head's end the way it plays: above it
         // forward, below it reversed.
@@ -297,7 +308,7 @@ impl Window {
             head_end,
             head: head.into_boxed_slice(),
             capacity,
-            behind: shape.behind.min(capacity / 2),
+            behind,
             ring,
             start: AtomicU64::new(ring_at),
             end: AtomicU64::new(ring_at),

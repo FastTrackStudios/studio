@@ -541,3 +541,35 @@ fn a_songs_folder_that_has_gone_isnt_made_again_for_its_peaks() {
     let _ = store.build(elsewhere.as_str().into());
     assert!(song.join("Peaks").is_dir(), "kept once it's there");
 }
+
+#[test]
+fn a_short_decode_never_publishes_partial_peaks() {
+    struct Cut;
+    impl media::Frames for Cut {
+        fn channels(&self) -> usize {
+            1
+        }
+        fn rate(&self) -> u32 {
+            RATE
+        }
+        fn frames(&self) -> u64 {
+            1024
+        }
+        fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
+            if from != 0 {
+                return 0;
+            }
+            into[..128].fill(0.75);
+            128
+        }
+    }
+    let folder = tempfile::tempdir().unwrap();
+    file(folder.path());
+    let fake = FakeMediaStore::new();
+    fake.on_read(|_| Ok(Box::new(Cut)));
+    let peaks = PeakFiles::new(Arc::new(fake));
+    peaks.set_folder(folder.path().display().to_string());
+    assert!(peaks.build("Media/Tone.wav".into()).is_err());
+    assert!(peaks.peaks("Media/Tone.wav".into()).is_none());
+    assert!(!folder.path().join("Media/Peaks/Tone.wav.sessionpeaks").exists());
+}
