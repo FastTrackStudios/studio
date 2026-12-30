@@ -7,8 +7,8 @@
 //! hadn't read yet was a ~14 ms fault inside the callback, measured), and
 //! streamed proxies as chunks decoded near the playhead, silent where a
 //! chunk wasn't there yet, the player saying where it read
-//! ([`Window::want`]). Here a fault can't happen on the audio thread: what
-//! it reads is in memory or it isn't, and it knows which.
+//! ([`Window::want`]). The live store can lock the prepared samples
+//! in RAM so reading the window does not have to bring them back from swap.
 //!
 //! A window holds:
 //! - **the head**: the first frames of the clip it plays, read when it's
@@ -143,6 +143,8 @@ impl Way {
 
 /// A clip's window onto its media. See the module's notes.
 pub struct Window {
+    // Dropped before the sample arrays it protects.
+    resident: Option<Box<dyn Send + Sync>>,
     info: MediaInfo,
     way: Way,
     channels: usize,
@@ -287,6 +289,7 @@ impl Window {
             (head_end, head_from)
         };
         Window {
+            resident: None,
             info: MediaInfo { frames, ..info },
             way: Way { looped, ..way },
             channels,
@@ -322,6 +325,15 @@ impl Window {
         }
     }
 
+    /// Keep the store's page locks alive for exactly as long as these samples.
+    #[must_use]
+    pub fn with_resident_samples(mut self, hold: impl FnOnce(&[f32], [&[AtomicU32]; 3]) -> Box<dyn Send + Sync>) -> Self {
+        if !self.waits() && self.resident.is_none() {
+            self.resident = Some(hold(&self.head, [&self.ring, &self.landing.samples, &self.looping.samples]));
+        }
+        self
+    }
+
     /// Whether it opens its own file to land from.
     pub fn opens_its_file(&self) -> bool {
         self.file.is_some()
@@ -339,7 +351,8 @@ impl Window {
     /// It needs no landing ([`Window::land`] only wants the frame), so it
     /// holds none.
     #[must_use]
-    pub fn waiting(self, rest: fn()) -> Window {
+    pub fn waiting(mut self, rest: fn()) -> Window {
+        self.resident = None;
         Window {
             rest: Some(rest),
             landing: Landing::new(0, 1),

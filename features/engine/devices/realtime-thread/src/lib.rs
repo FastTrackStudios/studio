@@ -19,6 +19,8 @@
 //! ([`Granted`]), and a refusal says why ([`Granted::Normal`]); the engine
 //! shows it in its health readings.
 
+pub mod resident;
+
 use std::{fmt, sync::Arc, time::Duration};
 
 /// What a thread is for: its place among the real-time threads.
@@ -168,6 +170,10 @@ impl Drop for Promoted {
 #[must_use]
 #[allow(unused_variables)]
 pub fn promote_current(role: Role, period: Duration, workgroup: Option<&Arc<Workgroup>>) -> Promoted {
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+    if role != Role::Ahead {
+        resident::stack();
+    }
     #[cfg(target_os = "macos")]
     {
         if role == Role::Ahead {

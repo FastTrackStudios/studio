@@ -347,6 +347,8 @@ pub fn action_schema() -> schemars::Schema {
 
 /// Everything the engine is made of, as the contracts' handles.
 pub struct Engine {
+    #[cfg(target_os = "linux")]
+    _code: Option<realtime_thread::resident::Code>,
     pub clock: ClockRef,
     pub transport: TransportRef,
     pub project: ProjectRef,
@@ -668,6 +670,12 @@ fn start_shared(
     let (mut graph, mut player) = graph_engine::graph_with_workers(format, config.capacity, workers);
     let sound_clock = (!matches!(config.output, Output::Offline)).then(|| player.watch_sound());
     let callback_clock = sound_clock.clone();
+    // Up to 64 stereo windows (2 MiB each at 48 kHz), plus graph ports.
+    let resident = sound_clock.as_ref().map(|_| {
+        let budget = realtime_thread::resident::Budget::new(160 << 20);
+        graph.keep_audio_resident(budget.clone());
+        budget
+    });
     graph.set_event_block_frames(
         config
             .buffer_guard
@@ -959,6 +967,11 @@ fn start_shared(
     let store = match config.output {
         Output::SoundCard | Output::Null => store.streaming(media_store::Streaming::at(config.rate)),
         Output::Offline => store.streaming(media_store::Streaming::offline(config.rate)),
+    };
+    let store = if let Some(budget) = resident {
+        store.resident(budget)
+    } else {
+        store
     };
     let store = Arc::new(Traced(store));
     let streamed = store.clone();
@@ -1338,6 +1351,10 @@ fn start_shared(
     let project: ProjectRef = Arc::new(Traced(session.clone()));
     let link = Arc::new(Mutex::new(LinkHost::default()));
     let engine = Engine {
+        #[cfg(target_os = "linux")]
+        _code: matches!(config.output, Output::SoundCard)
+            .then(realtime_thread::resident::Code::current)
+            .flatten(),
         hearing_now,
         compared_now,
         effect_watch: Mutex::new(None),

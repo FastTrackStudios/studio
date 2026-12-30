@@ -117,6 +117,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
     let (thread_meter, thread) = rt::block_meter("graph");
     let (late_meter, late) = rt::block_meter("wake-up lateness");
     let controller = GraphController {
+        resident: None,
         device_frames: format.max_frames.max(1),
         timeline_drops: Arc::new(AtomicU64::new(0)),
         format,
@@ -173,6 +174,8 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
 /// A processor and its ports' buffers, owned by the real-time side once
 /// it's committed.
 struct Node {
+    // Returned to the controller with the node and dropped before the ports.
+    _resident: Option<realtime_thread::resident::Resident>,
     id: NodeId,
     processor: Box<dyn Processor>,
     inputs: Vec<PortBuffer>,
@@ -406,6 +409,7 @@ struct Edge {
 /// real-time side. Owned by one place (the engine's command handler); every
 /// change is checked as it's made.
 pub struct GraphController {
+    resident: Option<realtime_thread::resident::Budget>,
     format: Format,
     device_frames: u32,
     timeline_drops: Arc<AtomicU64>,
@@ -442,6 +446,11 @@ pub struct GraphController {
 }
 
 impl GraphController {
+    /// Set before staging the first device node. Offline renders use no locks.
+    pub fn keep_audio_resident(&mut self, budget: realtime_thread::resident::Budget) {
+        self.resident = Some(budget);
+    }
+
     /// Timeline events lost in compensation since the graph was made.
     pub fn timeline_drops(&self) -> u64 {
         self.timeline_drops.load(Ordering::Relaxed)
@@ -569,10 +578,24 @@ impl GraphController {
                 .map(|port| PortBuffer::new(port.kind, &self.format))
                 .collect()
         };
+        let inputs: Vec<PortBuffer> = buffers(Direction::Input);
+        let outputs: Vec<PortBuffer> = buffers(Direction::Output);
+        let resident = self.resident.as_ref().map(|budget| {
+            let mut held = budget.resident();
+            for port in inputs.iter().chain(&outputs) {
+                if let Some(audio) = port.get::<Audio>() {
+                    for channel in audio.iter_channels() {
+                        held.keep(channel);
+                    }
+                }
+            }
+            held
+        });
         let node = Node {
+            _resident: resident,
             id,
-            inputs: buffers(Direction::Input),
-            outputs: buffers(Direction::Output),
+            inputs,
+            outputs,
             processor,
             recorder,
         };
