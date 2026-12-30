@@ -122,6 +122,42 @@ impl arrangement_canvas::Wave for PeaksWave {
         ))
     }
 
+    fn next_pass(&self, after: f64) -> Option<f64> {
+        if !self.looped || after >= self.length || self.peaks.rate == 0 {
+            return None;
+        }
+        let period = frames(&self.peaks) / f64::from(self.peaks.rate);
+        if period <= 0.0 {
+            return None;
+        }
+        let reverse = self.warp.reversed.is_some();
+        let source = self.warp.at(after) / period;
+        let edge = if reverse { source.ceil() - 1.0 } else { source.floor() + 1.0 } * period;
+        if self.warp.markers.is_empty() {
+            let at = (edge - self.warp.offset) / self.warp.rate;
+            let at = self.warp.reversed.map_or(at, |end| end - at);
+            return (at > after && at < self.length).then_some(at);
+        }
+        // Invert the same stretched source time the columns use.
+        let before = |at| {
+            if reverse {
+                self.warp.at(at) > edge
+            } else {
+                self.warp.at(at) < edge
+            }
+        };
+        let (mut lo, mut hi) = (after, self.length);
+        for _ in 0..48 {
+            let mid = lo.midpoint(hi);
+            if before(mid) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        (hi < self.length).then_some(hi)
+    }
+
     fn length(&self) -> f64 {
         self.length
     }

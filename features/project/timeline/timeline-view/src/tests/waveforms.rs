@@ -220,3 +220,39 @@ fn an_item_whose_media_is_offline_draws_the_peaks_its_session_carries() {
     );
     assert!(waveform_box(&view).is_some(), "and its waveform is drawn");
 }
+
+#[test]
+fn a_looped_wave_marks_each_new_pass() {
+    let mut fixture = view_fixtures::one_track();
+    let id = view_fixtures::one::ITEM;
+    fixture.project = fixture
+        .project
+        .apply_all(&[
+            item::ItemAction::SetRate { id, rate: 4.0 }.into(),
+            item::ItemAction::SetLoopSource { id, looped: true }.into(),
+            item::ItemAction::TrimItem { id, start: 1.0, end: 5.0 }.into(),
+        ])
+        .unwrap();
+    let held = Arc::new(Mutex::new(Some(Arc::new(peaks()))));
+    let mut view = Mounted::with_peaks(View::Arrangement, fixture, SIZE, store(held, Arc::new(AtomicU64::new(1))));
+    let (x, _, w, _) = view.anchor("item:1").unwrap();
+    let (_, y, _, h, _) = waveform_box(&view).unwrap();
+    let picture = view.pixels();
+    if let Some(path) = std::env::var_os("LOOP_PICTURE") {
+        headless_window::write_png(
+            std::path::Path::new(&path),
+            &headless_window::Picture {
+                width: picture.0,
+                height: picture.1,
+                rgba: picture.2.clone(),
+            },
+        )
+        .unwrap();
+    }
+    let light = |x: f32| luma(&picture.2, picture.0, (x as u32, (y + h - 2.0) as u32));
+    for pass in 1..4 {
+        let edge = x + w * pass as f32 / 4.0;
+        let foot = (-2..=2).map(|i| light(edge + i as f32)).fold(0.0_f32, f32::max);
+        assert!(foot > light(edge + 6.0) + 75.0, "pass {pass}: {foot} beside {}", light(edge + 6.0));
+    }
+}
