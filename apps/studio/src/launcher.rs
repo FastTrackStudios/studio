@@ -754,6 +754,12 @@ fn act(screen: &Screen, does: Does) {
     let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
         return;
     };
+    if let Does::Open(path) = &does
+        && hub.borrow().session_folder().as_deref() == Some(Path::new(path))
+    {
+        shown_or_refused(screen, Ok(()), PROJECT);
+        return;
+    }
     // Another song's folder around it: which is wanted, before anything is left.
     if let Does::Open(path) = &does
         && let Some(asked) = crate::own_song::asked(Path::new(path))
@@ -1101,8 +1107,21 @@ pub fn LauncherPanel() -> Element {
             _ => Launcher::default(),
         }
     };
+    use launcher_view::folders::{Change, Editor, FolderList};
+    let folders = use_signal(FolderList::default);
+    let local = screen.platform.clone();
     let read = move || {
         let mut home = read();
+        if let (Some(places), Some(hub)) = (&local.home, &local.hub) {
+            let active = hub.borrow().session_folder();
+            let report = places.group_sessions(&mut home.sessions, &home.recent, active.as_deref());
+            let mut list = folders;
+            list.set(FolderList {
+                members: report.members,
+                problems: report.problems,
+                unavailable: report.unavailable,
+            });
+        }
         for card in &mut home.sessions {
             if let Some((song, revision)) = crate::machines::songs::identity(std::path::Path::new(&card.path)) {
                 card.song_id = Some(song.id.0);
@@ -1112,6 +1131,21 @@ pub fn LauncherPanel() -> Element {
         home
     };
     let mut listed = use_signal(read.clone());
+    let edit = {
+        let places = screen.platform.home.clone();
+        let refresh = read.clone();
+        use_callback(move |change| {
+            let places = places.as_ref().ok_or_else(|| "No local library".to_owned())?;
+            match change {
+                Change::Add(name, paths) => places.add_sessions(&name, &paths)?,
+                Change::Remove(name, path) => places.remove_session(&name, &path)?,
+                Change::Refresh => {}
+            }
+            listed.set(refresh());
+            Ok(())
+        })
+    };
+    use_context_provider(|| Editor { list: folders, edit });
     let listing = read.clone();
     // The songs come and go with the drive they're on.
     let songs_away = crate::songs_drive::use_away(screen.platform.home.as_ref().map(|places| places.songs.clone()));

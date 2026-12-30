@@ -17,6 +17,7 @@ use launcher_model::{Launcher, Recents, RowKind, RunningOrder, SessionCard, Sess
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore};
 
+pub mod collections;
 pub mod files;
 pub mod keeper;
 pub mod loader;

@@ -406,6 +406,47 @@ mod devices {
     }
 
     #[test]
+    fn collection_controls_are_local_and_remove_only_the_selected_reference() {
+        use crate::folders::{Change, Editor, FolderList};
+        fn home() -> Element {
+            let mut list = use_signal(|| FolderList {
+                members: [("song-0".into(), ("Set".into(), "original".into()))].into(),
+                ..Default::default()
+            });
+            use_context_provider(|| Editor {
+                list,
+                edit: Callback::new(move |change| {
+                    let Change::Remove(name, path) = change else {
+                        panic!("expected removal")
+                    };
+                    assert_eq!(name, "Set");
+                    assert_eq!(path, std::path::Path::new("original"));
+                    list.write().members.clear();
+                    Ok(())
+                }),
+            });
+            rsx! { List { phone:false } }
+        }
+        let mut window = headless_window::Headless::new(VirtualDom::new(home), (1100, 800), 0.);
+        window.settle(500.);
+        for (i, selector) in ["[data-folder-options=true]", "[data-folder-remove]", "[data-folder-add]"]
+            .into_iter()
+            .enumerate()
+        {
+            let point = window.middle(selector).expect(selector);
+            let at = 510. + 100. * i as f64;
+            window.down(point, at);
+            window.up(point, at + 10.);
+            window.settle(at + 50.);
+        }
+        assert!(window.find("[data-folder-remove]").is_none());
+        assert!(window.find("[data-folder-paths]").is_some());
+        let mut remote = headless_window::Headless::new(VirtualDom::new_with_props(List, ListProps { phone: false }), (1100, 800), 0.);
+        remote.settle(500.);
+        assert!(remote.find("[data-folder-add]").is_none());
+    }
+
+    #[test]
     fn sessions_on_other_devices_are_in_the_same_list() {
         for (phone, size) in [(true, (402, 874)), (false, (1100, 720))] {
             let vdom = VirtualDom::new_with_props(List, ListProps { phone });

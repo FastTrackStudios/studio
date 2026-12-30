@@ -220,6 +220,19 @@ pub fn SessionsView(
                     if let Some(problem) = list.problem {
                         div { class: "ss-location", role: "status", "{problem}" }
                     }
+                    if !phone {
+                        crate::folders::AddSessions {
+                            current: path.read().first().cloned().unwrap_or_default(),
+                            added: move |folder| {
+                                kind.set(Kind::All);
+                                search.set(String::new());
+                                set.set(None);
+                                recent.set(false);
+                                path.set(vec![folder]);
+                                scroll.set(0.);
+                            }
+                        }
+                    }
                     if !phone || filtering() {
                     div { class: "ss-tools",
                         if !phone && others.is_some() { button { class: "ln-new", onclick: new_session, "New session" } }
@@ -347,7 +360,7 @@ pub fn SessionsView(
                                 }
                             }
                             for (number, (at, card)) in shown.into_iter().enumerate() {
-                                SessionRow { key: "{card.path}", number: number + 1, at, card: card.clone(), today, phone, on_press }
+                                SessionRow { key: "{card.path}", number: number + 1, at, card: card.clone(), today, phone, on_press, browsing_path: path }
                             }
                         }
                     }
@@ -406,7 +419,15 @@ fn RecordTile(record: RecordCard, on_press: EventHandler<Press>) -> Element {
 /// A session: its art and title, who it's by, the sets that play it, its
 /// key, length and last save; on a phone, the title over the rest.
 #[component]
-fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, phone: bool, on_press: EventHandler<Press>) -> Element {
+fn SessionRow(
+    mut browsing_path: Signal<Vec<String>>,
+    number: usize,
+    at: usize,
+    card: SessionCard,
+    today: Option<Date>,
+    phone: bool,
+    on_press: EventHandler<Press>,
+) -> Element {
     let hue = look::str_hue(card.artist.as_deref().unwrap_or(&card.title));
     let length = card.length.map(length_words).unwrap_or_default();
     let saved = match (card.saved > 0, today) {
@@ -415,6 +436,10 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
     };
     let others = try_use_context::<crate::OtherSessions>();
     let mut details = use_signal(|| false);
+    let mut removal_error = use_signal(String::new);
+    let membership = try_use_context::<crate::folders::Editor>()
+        .filter(|_| !phone && card.device.is_none())
+        .and_then(|editor| editor.list.read().members.get(&card.path).cloned().map(|entry| (editor, entry)));
     let away = card.device.as_ref();
     let offline = away.is_some_and(|device| !device.online);
     let opening = away.is_some_and(|device| device.opening);
@@ -521,8 +546,8 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
                 span { class: "ss-t2 ss-r", "{saved}" }
             }
         }
-        if !card.copies.is_empty() || phone || card.device.is_some() {
-            button { class: "ss-more", aria_label: "Options for {card.title}", onclick: move |_| details.toggle(), Icon { name: I::More, size: 20 } }
+        if membership.is_some() || !card.copies.is_empty() || phone || card.device.is_some() {
+            button { class: "ss-more", "data-folder-options": "{membership.is_some()}", aria_label: "Options for {card.title}", onclick: move |_| details.toggle(), Icon { name: I::More, size: 20 } }
         }
         if let Some(status) = status {
             button { class: "ss-device", aria_label: "{status}", title: "{status}", aria_expanded: "{details}",
@@ -537,6 +562,20 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
         }
         if details() && card.device.is_none() {
             div { class: "ss-location", "On this device" }
+            if let Some((editor,(folder,original))) = membership {
+                button { class: "ss-choice", "data-folder-remove": "true", title: "Keep the session and all its files", onclick: move |_| {
+                    match editor.edit.call(crate::folders::Change::Remove(folder.clone(),original.clone())) {
+                        Ok(()) => {
+                            details.set(false);
+                            if browsing_path.peek().first() == Some(&folder) && !editor.list.peek().members.values().any(|(name,_)|name == &folder) {
+                                browsing_path.set(vec![]);
+                            }
+                        },
+                        Err(why) => removal_error.set(why),
+                    }
+                }, "Remove from folder" }
+                if !removal_error().is_empty() { div { role: "alert", "{removal_error}" } }
+            }
         }
         if let Some(other) = others {
             if details() {

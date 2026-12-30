@@ -40,10 +40,10 @@ pub(crate) fn identity(folder: &Path) -> Option<(song::Song, Option<u64>)> {
     launcher_home::identity(&Disk, folder, |text| studio_assembly::remote::song_from_text(text).ok())
 }
 
-pub(super) fn library(places: &Places, open: Option<(u64, String)>) -> Vec<home_machine::desk::Listing> {
-    let mut rows: Vec<_> = offered(places)
+pub(super) fn library(places: &Places, open: Option<(u64, String)>, active: Option<&Path>) -> Vec<home_machine::desk::Listing> {
+    let mut rows: Vec<_> = listed(places, active)
         .into_iter()
-        .map(|(folder, project)| {
+        .map(|(folder, project, group)| {
             let mut row = home_machine::desk::Listing::from(project);
             row.folders = launcher_home::relative_folders(&places.songs, &folder);
             if let Some((song, revision)) = identity(&folder) {
@@ -57,6 +57,9 @@ pub(super) fn library(places: &Places, open: Option<(u64, String)>) -> Vec<home_
                 row.song = Some(song.id.0);
                 row.artist = song.artist;
                 row.revision = revision;
+            }
+            if let Some(name) = group {
+                row.folders = vec![name];
             }
             row
         })
@@ -74,31 +77,50 @@ pub(super) fn library(places: &Places, open: Option<(u64, String)>) -> Vec<home_
 }
 
 /// The songs here, the latest first, each with its folder.
-pub(super) fn offered(places: &Places) -> Vec<(PathBuf, Offered)> {
-    let mut found: Vec<(PathBuf, Offered)> = Vec::new();
-    let recents = places.recents();
-    let recent = recents.list().iter().map(|one| (&one.path, &one.title, one.at));
-    let sessions = launcher_home::sessions(&Disk, &places.songs);
-    let songs = sessions.iter().map(|one| (&one.path, &one.title, one.saved));
-    for (path, title, at) in recent.chain(songs) {
-        let folder = PathBuf::from(path);
-        if found.iter().any(|(there, _)| *there == folder) {
-            continue;
+pub(super) fn offered(places: &Places, active: Option<&Path>) -> Vec<(PathBuf, Offered)> {
+    listed(places, active)
+        .into_iter()
+        .map(|(path, project, _)| (path, project))
+        .collect()
+}
+
+fn listed(places: &Places, active: Option<&Path>) -> Vec<(PathBuf, Offered, Option<String>)> {
+    let recent = places.recents();
+    let mut cards: Vec<_> = recent
+        .list()
+        .iter()
+        .map(|one| launcher_model::SessionCard {
+            path: one.path.clone(),
+            title: one.title.clone(),
+            saved: one.at,
+            ..Default::default()
+        })
+        .collect();
+    for card in launcher_home::sessions(&Disk, &places.songs) {
+        if !cards.iter().any(|one| Path::new(&one.path) == Path::new(&card.path)) {
+            cards.push(card);
         }
-        let offered = Offered {
-            id: project_id(path),
-            name: title.clone(),
-            at_ms: u64::try_from(at).unwrap_or(0),
-        };
-        found.push((folder, offered));
     }
-    found.sort_by_key(|(_, offered)| std::cmp::Reverse(offered.at_ms));
+    let mut groups = places.group_sessions(&mut cards, recent.list(), active);
+    let mut found: Vec<_> = cards
+        .into_iter()
+        .map(|card| {
+            let offered = Offered {
+                id: project_id(&card.path),
+                name: card.title,
+                at_ms: u64::try_from(card.saved).unwrap_or(0),
+            };
+            let group = groups.members.remove(&card.path).map(|(name, _)| name);
+            (PathBuf::from(card.path), offered, group)
+        })
+        .collect();
+    found.sort_by_key(|(_, offered, _)| std::cmp::Reverse(offered.at_ms));
     found
 }
 
 /// The one offered as `project`.
-pub(super) fn find(places: &Places, project: u64) -> Result<Song, String> {
-    let songs = offered(places).into_iter();
+pub(super) fn find(places: &Places, project: u64, active: Option<&Path>) -> Result<Song, String> {
+    let songs = offered(places, active).into_iter();
     let found = songs.filter(|(_, offered)| offered.id == project).map(|(folder, _)| folder);
     let song = found.map(|folder| Song { folder, new: None }).next();
     song.ok_or_else(|| "that song isn't there any more".into())

@@ -13353,6 +13353,7 @@ dependencies = [
  "lighting-item",
  "progress-view-model",
  "project",
+ "serde",
  "serde_json",
  "session-text",
  "setlist",

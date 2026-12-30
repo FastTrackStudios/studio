@@ -30,6 +30,7 @@ mod tests_editing;
 
 mod chrome;
 pub mod editing;
+pub mod folders;
 mod icons;
 #[allow(dead_code)]
 mod look;
