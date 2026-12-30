@@ -930,7 +930,11 @@ pub fn clip_with<M: Into<Source>>(
         fade_in: fade_frames(&item.fade_in, frames),
         fade_out: fade_frames(&item.fade_out, frames),
         fade_edges: item::FadeEdges::placed(item.position * per_second, item.length * per_second),
-        gain: audio.gain,
+        gain: if audio_item::inverted(&item.data) {
+            -audio.gain
+        } else {
+            audio.gain
+        },
         pan: audio.pan,
         channels: audio.channels,
         media: source,

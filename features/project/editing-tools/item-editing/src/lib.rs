@@ -106,6 +106,8 @@ pub enum Measure {
     Peak,
     /// The average level of what sounds (the quiet between left out).
     Average,
+    /// Integrated loudness of the channels played, in LUFS.
+    Lufs,
 }
 
 /// What a part is tightened to.

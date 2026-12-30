@@ -183,20 +183,25 @@ pub fn Number(
                     _ => {}
                 }
             },
-            "{written(shown, unit, signed)}"
+            "{written(shown, unit, signed, step)}"
         }
     }
 }
 
-fn written(value: f64, unit: &str, signed: bool) -> String {
+fn written(value: f64, unit: &str, signed: bool, step: f64) -> String {
     // No minus sign on nothing.
-    let value = if value.abs() < 0.05 { 0.0 } else { value };
-    let digits = usize::from((value - value.round()).abs() > 0.04);
-    if signed && value > 0.0 {
-        format!("+{value:.digits$}{unit}")
+    let places = if step < 0.01 {
+        3
+    } else if step < 0.1 {
+        2
     } else {
-        format!("{value:.digits$}{unit}")
-    }
+        1
+    };
+    let number = format!("{value:.places$}");
+    let number = number.trim_end_matches('0').trim_end_matches('.');
+    let number = if number == "-0" { "0" } else { number };
+    let sign = if signed && value > 0.0 && number != "0" { "+" } else { "" };
+    format!("{sign}{number}{unit}")
 }
 
 /// A line between two runs of buttons.
@@ -241,9 +246,11 @@ mod tests {
 
     #[test]
     fn a_number_is_written_with_the_digits_it_needs_and_no_sign_on_nothing() {
-        assert_eq!(written(-0.01, " dB", true), "0 dB");
-        assert_eq!(written(3.0, " dB", true), "+3 dB");
-        assert_eq!(written(-6.0, " dB", true), "-6 dB");
-        assert_eq!(written(2.5, " ms", false), "2.5 ms");
+        assert_eq!(written(1.251, " s", false, 0.001), "1.251 s");
+        assert_eq!(written(-0.01, "", true, 0.01), "-0.01");
+        assert_eq!(written(-0.01, " dB", true, 0.1), "0 dB");
+        assert_eq!(written(3.0, " dB", true, 0.1), "+3 dB");
+        assert_eq!(written(-6.0, " dB", true, 0.1), "-6 dB");
+        assert_eq!(written(2.5, " ms", false, 0.5), "2.5 ms");
     }
 }

@@ -1038,3 +1038,13 @@ fn constant_levels_cover_only_the_flat_part_between_placed_fades() {
     assert_eq!(clip.fixed_levels(97, 769), Some(clip.levels(97)));
     assert_eq!(clip.fixed_levels(97, 770), None);
 }
+
+#[test]
+fn an_inverted_item_nulls_against_itself() {
+    let mut opposite = audio(2, 0., 1.);
+    opposite.data.insert("inverted".into(), item::KindValue::Flag(true));
+    let mut player = Player::new();
+    player.controller.play(clips(&[audio(1, 0., 1.), opposite], &ramp(48000)));
+    let (left, right) = player.run(512);
+    assert!(left.iter().chain(&right).all(|s| *s == 0.));
+}

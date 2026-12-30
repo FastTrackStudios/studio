@@ -111,11 +111,12 @@ impl Analysis {
             .collect()
     }
 
-    pub(super) fn level(&self, by: super::Measure) -> f64 {
-        f64::from_bits(match by {
+    pub(super) fn level(&self, by: super::Measure) -> Option<f64> {
+        Some(f64::from_bits(match by {
             super::Measure::Peak => self.peak,
             super::Measure::Average => self.average,
-        })
+            super::Measure::Lufs => return None,
+        }))
     }
 
     pub(super) fn levels(&self) -> Vec<f64> {

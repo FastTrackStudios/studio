@@ -298,3 +298,26 @@ fn cold_edit_reads_the_mics_without_publishing_unverified_measurements() {
     assert_eq!(cold.arrange(&song, &request).unwrap(), expected);
     assert!(!folder.path().join("Peaks").exists());
 }
+
+#[test]
+fn integrated_loudness_keeps_opposite_stereo_channels_separate() {
+    let left: Vec<f32> = (0..48_000).map(|n| (n as f32 * std::f32::consts::TAU / 48.).sin() * 0.25).collect();
+    let right = left.iter().map(|sample| -sample).collect();
+    let media = Memory::with_channels([("tone.wav", vec![left.clone(), right])]);
+    let engine = EditingEngine::new(media);
+    let id = ItemId(1);
+    let item = audio_item::AudioItem::new("tone.wav").item(id, KICK, 0., 1.);
+    let project = ProjectState::from_parts([Track::new(KICK, "Tone")], [item]);
+    let request = ArrangeRequest::NormalizeItems {
+        on: on_the_kick(),
+        db: -18.,
+        by: Measure::Lufs,
+        together: false,
+    };
+    let changes = engine.arrange(&project, &request).unwrap();
+    let actions: Vec<ProjectAction> = changes.items.into_iter().map(Into::into).collect();
+    let after = project.apply_all(&actions).unwrap();
+    let gain = gain_of(after.items.get(id).unwrap());
+    // A stereo 1 kHz sine at quarter scale measures about -12 LUFS.
+    assert!((20.0 * gain.log10() + 6.).abs() < 0.2, "{gain}");
+}

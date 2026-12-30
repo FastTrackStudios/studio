@@ -1986,6 +1986,7 @@ actions! {
         SetSource "set_source" Changes,
         SetItemGain "set_item_gain" Changes,
         SetChannelMode "set_channel_mode" Changes,
+        SetItemPolarity "set_item_polarity" Changes,
         Relink "relink" Changes,
     }
     // The notes sung in an audio item's take, and what's asked of each.

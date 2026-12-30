@@ -696,6 +696,7 @@ fn carried_pitch(new: &Item, held: &Item) -> (f64, bool) {
 /// `new` with what a hand set on `held`, whose sound it plays.
 fn carry(item: &mut Item, held: &Item) {
     item.muted = held.muted;
+    audio_item::set_inverted(&mut item.data, audio_item::inverted(&held.data));
     item.color = held.color;
     item.notes.clone_from(&held.notes);
     (item.pitch, item.preserve_pitch) = carried_pitch(item, held);

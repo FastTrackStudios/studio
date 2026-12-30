@@ -205,7 +205,11 @@ fn mix<'a>(decoded: impl IntoIterator<Item = (&'a Item, Source)>, rate: f64, (fr
             _ => 0..count,
         };
         let looped = Some(length as usize).filter(|frames| item.loop_source && *frames > 0);
-        let gain = gain_of(item);
+        let gain = if audio_item::inverted(&item.data) {
+            -gain_of(item)
+        } else {
+            gain_of(item)
+        };
         let first = (((item.position - from) * rate).ceil().max(0.0)) as usize;
         let last = (((item.end() - from) * rate).ceil().max(0.0) as usize).min(frames);
         if first >= last {

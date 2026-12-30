@@ -40,6 +40,8 @@ tempo-map.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 [dev-dependencies]
+automation.workspace = true
+curve.workspace = true
 sync-conformance.workspace = true
 # The contracts' promises (tests/conformance.rs).
 project-conformance.workspace = true
