@@ -88,10 +88,22 @@ pub(crate) fn Panel() -> Element {
             match result {
                 Err(e) => message.set(e),
                 Ok(plan) if old.as_ref() == Some(&plan.token) => {
+                    let mut refused = screen.refused;
+                    refused.set(None);
                     screen.run_actions(plan.actions);
-                    applied.set(true);
+                    if let Some(reason) = refused.peek().clone() {
+                        message.set(reason);
+                    } else {
+                        applied.set(true);
+                    }
                 }
-                Ok(plan) => {
+                Ok(mut plan) => {
+                    for line in &mut plan.lines {
+                        *line = line.replace(
+                            &preset().display().to_string(),
+                            &preset().file_name().unwrap_or_default().to_string_lossy(),
+                        );
+                    }
                     if old.is_some() {
                         message.set("The preview changed. Check it again.".into());
                     }
@@ -111,7 +123,7 @@ pub(crate) fn Panel() -> Element {
         div{"data-kit-panel":"yes",style:"width:600px;max-width:94%;max-height:92%;box-sizing:border-box;overflow:auto;background:#1c222d;border:1px solid #3c475a;border-radius:12px;color:#eef3fb;padding:18px;font:14px sans-serif;line-height:1.45;",
             div{style:"{ROW} justify-content:space-between;",
                 strong{style:"font-size:19px;","{heading}"}
-                button{style:BUTTON,onclick:move |_|open.set(false),if applied(){span{"data-kit-applied":"yes","Done"}}else{"Cancel"}}
+                button{"data-kit-applied":"{applied}",style:BUTTON,onclick:move |_|open.set(false),if applied(){"Done"}else{"Cancel"}}
             }
             div{style:"color:#9fc6fa;margin:10px 0;","{label}"}
             if busy(){div{"Checking samples and close mics…"}}

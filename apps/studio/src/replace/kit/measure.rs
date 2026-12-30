@@ -255,12 +255,13 @@ pub(super) fn inspect(
             if kit.measure && examined < 12 {
                 examined += 1;
                 let hit = sample.get_or_insert_with(|| strike(&mut bank, note, output));
-                #[cfg(test)]
-                eprintln!("{note} {start} {:?}", hit.iter().position(|s| s.abs() > 0.001));
                 if let Some(result) = fit(&wave, if repair { start } else { BEFORE }, hit) {
                     fits.push(result);
                 }
             }
+        }
+        if kit.measure && examined == 0 && group.events.iter().any(|e| e.class == class) {
+            lines.push(format!("{} · no clear source WAV, check by ear", class.0));
         }
         if !kit.measure || examined == 0 {
             continue;
@@ -286,6 +287,13 @@ pub(super) fn inspect(
             }
         }
     }
-    lines.insert(0, format!("{} kick markers to move", moves.len()));
+    lines.insert(
+        0,
+        match moves.len() {
+            0 => "No kick markers to move".into(),
+            1 => "Move one kick marker".into(),
+            n => format!("Move {n} kick markers"),
+        },
+    );
     Ok(moves)
 }

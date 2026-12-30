@@ -234,7 +234,12 @@ fn kit_on_hits_from_the_align_window() {
     let mut until = |window: &mut headless_window::Headless, selector: &str| {
         let start = Instant::now();
         loop {
-            assert!(start.elapsed() < Duration::from_secs(12), "missing {selector}");
+            assert!(
+                start.elapsed() < Duration::from_secs(12),
+                "missing {selector}, tracks {}, refusal {:?}",
+                studio.borrow().state().tracks.all().len(),
+                screen.refused.peek().clone()
+            );
             now += 80.;
             advance(80.);
             window.in_runtime(|| screen.tick());
@@ -255,7 +260,7 @@ fn kit_on_hits_from_the_align_window() {
     fs::create_dir_all(out).unwrap();
     headless_window::write_png(&out.join("kit-on-hits.png"), &window.pixels()).unwrap();
     click(&mut window, "[data-kit-apply]", at);
-    until(&mut window, "[data-kit-applied]");
+    until(&mut window, "[data-kit-applied=\"true\"]");
     assert_eq!(studio.borrow().state().tracks.all().len(), 2);
     window.in_runtime(|| screen.run_action(actions::Action::History(project::HistoryAction::Undo)));
     assert_eq!(studio.borrow().state().tracks.all().len(), 1);

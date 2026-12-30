@@ -420,7 +420,7 @@ routing (
         bank.render(&mut audio);
         assert!(audio.iter().any(|s| s.abs() > 0.001));
         let measured = plan(&song,&json!({"preset":path,"measure":true,"repair":true,"routes":[{"output":1,"track":1},{"output":2,"track":2},{"output":3,"track":3}]})).unwrap();
-        eprintln!("{:?}", measured.lines);
+
         engine
             .run_batch(actions::Batch {
                 by,
