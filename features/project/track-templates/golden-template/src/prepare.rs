@@ -535,31 +535,8 @@ pub fn prepare_with(
         chains(&mut work)?;
     }
     order_top(&mut work)?;
-    // The mixer reads the strip's own colour. Include sums, samples and
-    // returns added after filing, even when their names are ambiguous.
-    for group in golden
-        .groups
-        .iter()
-        .filter(|group| matches!(group.name.as_str(), "Drums" | "Bass" | "Percussion"))
-    {
-        let Some(color) = group.color else { continue };
-        let Some(root) = work
-            .tracks()
-            .into_iter()
-            .find(|track| track.parent.is_none() && track.name == group.name)
-        else {
-            continue;
-        };
-        for track in work.tracks() {
-            if (track.id == root.id || work.state.tracks.is_within(track.id, root.id))
-                && work.state.mixer.look(track.id).color != Some(color)
-            {
-                work.run(ProjectAction::Mixer(MixerAction::SetColor {
-                    id: track.id,
-                    color: Some(color),
-                }))?;
-            }
-        }
+    for action in family_colours(&work.state, golden) {
+        work.run(action)?;
     }
     // The steps move tracks and move them back (filing puts them in the
     // template's order, the last step in the top level's): the moves made
@@ -587,6 +564,51 @@ pub fn prepare_with(
         actions: redo.actions,
         notes,
     })
+}
+
+/// Assign the family's own colour to each strip, including sums and returns
+/// added after filing. A "Keys" track in Synths stays with the synths.
+pub fn family_colours(state: &ProjectState, golden: &Golden) -> Vec<ProjectAction> {
+    let mut actions = Vec::new();
+    for track in state.tracks.all() {
+        let mut family = None;
+        let mut acoustic = false;
+        let mut next = Some(track);
+        while let Some(node) = next {
+            match node.name.as_str() {
+                "Drums" | "Percussion" | "Bass" | "Guitars" | "Keys" | "Synths" => family = Some(node.name.as_str()),
+                "Electric GTR" | "Electric Guitar" => family = Some("Guitars"),
+                "Acoustic" | "Acoustic Guitar" | "AC GTR" | "AG GTR" => {
+                    family = Some("Guitars");
+                    acoustic = true;
+                }
+                "Synth" => family = Some("Synths"),
+                _ => {}
+            }
+            next = node.parent.and_then(|id| state.tracks.get(id));
+        }
+        let color = match family {
+            Some(name) => golden.groups.iter().find(|group| group.name == name).and_then(|group| {
+                if acoustic && name == "Guitars" {
+                    group.groups.iter().find(|child| child.name == "Acoustic")?.color
+                } else {
+                    group.color
+                }
+            }),
+            None if matches!(
+                track.name.as_str(),
+                "DRUM BUS" | "PERC BUS" | "BASS BUS" | "GUITAR BUS" | "ELECTRIC BUS" | "ACOUSTIC BUS" | "KEYS BUS"
+            ) =>
+            {
+                golden.buses.iter().find(|bus| bus.name == track.name).and_then(|bus| bus.color)
+            }
+            None => None,
+        };
+        if color.is_some() && color != state.mixer.look(track.id).color {
+            actions.push(MixerAction::SetColor { id: track.id, color }.into());
+        }
+    }
+    actions
 }
 
 /// A mix with its stems and nothing tracked (`is_separated_record`,

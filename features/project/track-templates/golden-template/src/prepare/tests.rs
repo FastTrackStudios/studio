@@ -620,3 +620,27 @@ fn a_project_without_sections_gets_no_guide() {
     assert!(prepared.notes.iter().any(|n| n == "no sections: no guide"));
     assert!(!session.outline().iter().any(|p| p.starts_with("Guide")));
 }
+
+#[test]
+fn family_colours_follow_the_folder_even_for_ambiguous_names() {
+    let session = Session::of(&[
+        ("Synths", None, None),
+        ("Keys", Some(0), None),
+        ("Bass", None, None),
+        ("Synth", Some(2), None),
+        ("Guitars", None, None),
+        ("Acoustic", Some(4), None),
+        ("DI", Some(5), None),
+        ("Electric", Some(4), None),
+        ("DI", Some(7), None),
+        ("Vocals", None, None),
+        ("Lead", Some(9), None),
+    ]);
+    let palette = golden();
+    let state = session.state.apply_all(&family_colours(&session.state, &palette)).unwrap();
+    for (id, color) in [(2, 0xa855f7), (4, 0xfacc15), (7, 0x22d3ee), (9, 0x3b82f6)] {
+        assert_eq!(state.mixer.look(TrackId(id)).color, Some(color));
+    }
+    assert_eq!(state.mixer.look(TrackId(11)).color, None);
+    assert!(family_colours(&state, &palette).is_empty());
+}

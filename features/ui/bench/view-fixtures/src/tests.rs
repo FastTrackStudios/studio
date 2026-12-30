@@ -29,6 +29,10 @@ fn the_song_has_what_its_doc_says() {
         Some(song::DRUMS),
         "the kick is in the drums folder"
     );
+    for id in [song::GUITARS, song::GUITAR_L, song::GUITAR_R] {
+        assert_eq!(project.mixer.look(id).color, Some(0x3b82f6));
+    }
+    assert_eq!(project.mixer.look(song::KEYS).color, Some(0x22c55e));
     assert_eq!(project.marks.regions().len(), song::SECTIONS.len());
     assert_eq!(project.marks.markers().len(), 2);
     assert_eq!(project.tempo.tempo_at(time::Seconds(76.0)), 100.0, "a tempo change into the outro");

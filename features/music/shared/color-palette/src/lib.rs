@@ -47,6 +47,7 @@
 //! slate, gray, zinc, neutral, stone.
 
 mod color;
+pub mod instruments;
 pub mod palette;
 
 pub use color::{Color, ColorParseError};

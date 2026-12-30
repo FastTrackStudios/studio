@@ -75,32 +75,59 @@ mod tests {
 
     #[test]
     fn instrument_families_match_by_folder_and_by_name() {
+        use color_palette::instruments as family;
+
         let template = template();
         for (folder, color, names) in [
             (
                 "Drums",
-                0xef4444,
+                family::DRUMS,
                 &["Kick", "Snare", "OH", "Hi Hat", "Sub Kick", "Toms", "Rooms"][..],
             ),
             (
                 "Bass",
-                0xfacc15,
+                family::BASS,
                 &["Bass DI", "Bass Amp", "Bass Guitar", "Synth Bass", "Upright Bass"][..],
             ),
-            ("Percussion", 0xf97316, &["Shaker", "Tambourine", "Cowbell", "Triangle"][..]),
+            (
+                "Percussion",
+                family::PERCUSSION,
+                &["Shaker", "Tambourine", "Cowbell", "Triangle"][..],
+            ),
+            ("Guitars", family::GUITARS, &["Electric GTR", "Electric Guitar"][..]),
+            ("Keys", family::KEYS, &["Rhodes", "Organ", "Harpsichord"][..]),
+            ("Synths", family::SYNTHS, &["Pad", "Arp", "Lead synth"][..]),
         ] {
             for name in core::iter::once(&folder).chain(names) {
-                assert_eq!(colour_of(&template, name), Some(color), "{name}");
+                assert_eq!(colour_of(&template, name), Some(color.to_hex()), "{name}");
             }
             for track in &template.tracks {
                 let mut root = track;
+                let mut acoustic = false;
                 while let Some(parent) = root.parent {
+                    acoustic |= root.name == "Acoustic";
                     root = &template.tracks[parent.0 as usize];
                 }
                 if root.name == folder {
-                    assert_eq!(track.look.color, Some(color), "{}", track.name);
+                    let expected = if acoustic { family::ACOUSTIC_GUITARS } else { color };
+                    assert_eq!(track.look.color, Some(expected.to_hex()), "{}", track.name);
                 }
             }
+        }
+        assert_eq!(colour_of(&template, "Acoustic Guitar"), Some(family::ACOUSTIC_GUITARS.to_hex()));
+        for (name, color) in [
+            ("DRUM BUS", family::DRUMS),
+            ("PERC BUS", family::PERCUSSION),
+            ("BASS BUS", family::BASS),
+            ("GUITAR BUS", family::GUITARS),
+            ("ELECTRIC BUS", family::GUITARS),
+            ("ACOUSTIC BUS", family::ACOUSTIC_GUITARS),
+            ("KEYS BUS", family::KEYS),
+            ("Percussion", family::PERCUSSION),
+        ] {
+            let mut matches = template.tracks.iter().filter(|track| track.name == name).peekable();
+            assert!(matches.peek().is_some(), "{name}");
+            assert!(matches.all(|track| track.look.color == Some(color.to_hex())), "{name}");
         }
     }
 

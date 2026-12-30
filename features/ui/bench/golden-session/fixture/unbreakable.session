@@ -92,46 +92,46 @@ tracks (
     {id 74, name Clean, parent 73, gain 1.5dB, monitor on, input @audio(5), color #facc15}
     {id 75, name Harmonics, parent 73, monitor on, input @audio(5), color #facc15}
     {id 76, name Crunch, parent 73, monitor on, input @audio(5), color #facc15}
-    {id 77, name "Electric GTR", gain -1.53dB, monitor on, input @midi{device 31}, parent-send false, color #0369a1}
-    {id 78, name Clean, parent 77, gain 0.8dB, monitor on, input @midi{device 31}, color #0369a1}
-    {id 79, name L, parent 78, gain -0.566557286041134dB, pan -1, monitor on, input @midi{device 31}, color #0369a1}
-    {id 80, name Main, parent 79, input @audio(0), color #0369a1}
-    {id 81, name DI, parent 80, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
-    {id 82, name R, parent 78, gain -5.632853391526632dB, pan 1, monitor on, input @midi{device 31}, color #0369a1}
-    {id 83, name Main, parent 82, input @audio(0), color #0369a1}
-    {id 84, name DI, parent 83, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
-    {id 85, name Rhythm, parent 77, monitor on, input @midi{device 31}, color #0369a1}
-    {id 86, name L, parent 85, pan -1, monitor on, input @midi{device 31}, color #0369a1}
-    {id 87, name Main, parent 86, input @audio(0), color #0369a1}
-    {id 88, name DI, parent 87, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
-    {id 89, name R, parent 85, pan 1, monitor on, input @midi{device 31}, color #0369a1}
-    {id 90, name Main, parent 89, input @audio(0), color #0369a1}
-    {id 91, name DI, parent 90, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
-    {id 92, name Lead, parent 77, gain 0.5dB, monitor on, input @midi{device 31}, color #0369a1}
-    {id 93, name L, parent 92, pan -1, monitor on, input @midi{device 31}, color #0369a1}
-    {id 94, name Main, parent 93, input @audio(0), color #0369a1}
-    {id 95, name DI, parent 94, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
-    {id 96, name R, parent 92, gain 0.8dB, pan 1, monitor on, input @midi{device 31}, color #0369a1}
-    {id 97, name Main, parent 96, input @audio(0), color #0369a1}
-    {id 98, name DI, parent 97, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
-    {id 99, name "Lead Harm", parent 77, gain 0.92dB, monitor on, input @midi{device 31}, color #0369a1}
-    {id 100, name L, parent 99, pan -1, monitor on, input @midi{device 31}, color #0369a1}
-    {id 101, name Main, parent 100, input @audio(0), color #0369a1}
-    {id 102, name DI, parent 101, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
-    {id 103, name C, parent 99, gain -3.23568958489866dB, pan 0.336, monitor on, input @midi{device 31}, color #0369a1}
-    {id 104, name Main, parent 103, input @audio(0), color #0369a1}
-    {id 105, name DI, parent 104, mute true, input @audio(2), color #0369a1}
-    {id 106, name R, parent 99, pan 1, monitor on, input @midi{device 31}, color #0369a1}
-    {id 107, name Main, parent 106, input @audio(0), color #0369a1}
-    {id 108, name DI, parent 107, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
-    {id 109, name Solo, parent 77, gain 5.22dB, monitor on, input @midi{device 31}, color #0369a1}
-    {id 110, name Main, parent 109, input @audio(0), color #0369a1}
-    {id 111, name DI, parent 110, mute true, input @audio(2), color #0369a1, hidden-in-mixer true}
+    {id 77, name "Electric GTR", gain -1.53dB, monitor on, input @midi{device 31}, parent-send false, color #3b82f6}
+    {id 78, name Clean, parent 77, gain 0.8dB, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 79, name L, parent 78, gain -0.566557286041134dB, pan -1, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 80, name Main, parent 79, input @audio(0), color #3b82f6}
+    {id 81, name DI, parent 80, mute true, input @audio(2), color #3b82f6, hidden-in-mixer true}
+    {id 82, name R, parent 78, gain -5.632853391526632dB, pan 1, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 83, name Main, parent 82, input @audio(0), color #3b82f6}
+    {id 84, name DI, parent 83, mute true, input @audio(2), color #3b82f6, hidden-in-mixer true}
+    {id 85, name Rhythm, parent 77, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 86, name L, parent 85, pan -1, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 87, name Main, parent 86, input @audio(0), color #3b82f6}
+    {id 88, name DI, parent 87, mute true, input @audio(2), color #3b82f6, hidden-in-mixer true}
+    {id 89, name R, parent 85, pan 1, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 90, name Main, parent 89, input @audio(0), color #3b82f6}
+    {id 91, name DI, parent 90, mute true, input @audio(2), color #3b82f6, hidden-in-mixer true}
+    {id 92, name Lead, parent 77, gain 0.5dB, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 93, name L, parent 92, pan -1, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 94, name Main, parent 93, input @audio(0), color #3b82f6}
+    {id 95, name DI, parent 94, mute true, input @audio(2), color #3b82f6, hidden-in-mixer true}
+    {id 96, name R, parent 92, gain 0.8dB, pan 1, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 97, name Main, parent 96, input @audio(0), color #3b82f6}
+    {id 98, name DI, parent 97, mute true, input @audio(2), color #3b82f6, hidden-in-mixer true}
+    {id 99, name "Lead Harm", parent 77, gain 0.92dB, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 100, name L, parent 99, pan -1, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 101, name Main, parent 100, input @audio(0), color #3b82f6}
+    {id 102, name DI, parent 101, mute true, input @audio(2), color #3b82f6, hidden-in-mixer true}
+    {id 103, name C, parent 99, gain -3.23568958489866dB, pan 0.336, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 104, name Main, parent 103, input @audio(0), color #3b82f6}
+    {id 105, name DI, parent 104, mute true, input @audio(2), color #3b82f6}
+    {id 106, name R, parent 99, pan 1, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 107, name Main, parent 106, input @audio(0), color #3b82f6}
+    {id 108, name DI, parent 107, mute true, input @audio(2), color #3b82f6, hidden-in-mixer true}
+    {id 109, name Solo, parent 77, gain 5.22dB, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 110, name Main, parent 109, input @audio(0), color #3b82f6}
+    {id 111, name DI, parent 110, mute true, input @audio(2), color #3b82f6, hidden-in-mixer true}
     {id 140, name Keys, color #22c55e}
     {id 141, name Piano, parent 140, color #22c55e}
-    {id 142, name Synth, color #8b5cf6}
-    {id 143, name Pad, parent 142, color #a78bfa}
-    {id 144, name Arp, parent 142, color #7c3aed}
+    {id 142, name Synth, color #a855f7}
+    {id 143, name Pad, parent 142, color #a855f7}
+    {id 144, name Arp, parent 142, color #a855f7}
     {id 145, name Orchestra, color #57534e}
     {id 146, name Woodwinds, parent 145, color #3b82f6}
     {id 147, name Flute, parent 146, color #bae6fd}
@@ -164,9 +164,9 @@ tracks (
     {id 120, name "OH R - Unbreakable", parent 115, monitor on, input @midi{device 31}, color #ef4444}
     {id 121, name Bass, parent 114, color #facc15}
     {id 122, name "Bass - Unbreakable", parent 121, gain 0.724242081900415dB, mute true, monitor on, input @midi{device 31}, color #facc15}
-    {id 123, name Guitars, parent 114, color #64748b}
-    {id 124, name "Lead - Unbreakable", parent 123, gain -1.41107977121688dB, mute true, monitor on, input @midi{device 31}, color #64748b}
-    {id 125, name "Rhythm - Unbreakable", parent 123, monitor on, input @midi{device 31}, color #64748b}
+    {id 123, name Guitars, parent 114, color #3b82f6}
+    {id 124, name "Lead - Unbreakable", parent 123, gain -1.41107977121688dB, mute true, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 125, name "Rhythm - Unbreakable", parent 123, monitor on, input @midi{device 31}, color #3b82f6}
     {id 126, name Vocals, parent 114, color #64748b}
     {id 127, name "Vocals - Unbreakable", parent 126, mute true, monitor on, input @midi{device 31}, color #64748b}
     {id 139, name "DRUM REF", parent 113, gain 0.312260369604519dB, monitor on, input @midi{device 31}, color #64748b}
@@ -175,8 +175,8 @@ tracks (
     {id 130, name "INST BUS", parent 129, monitor on, input @midi{device 31}}
     {id 131, name "DRUM BUS", parent 130, monitor on, input @midi{device 31}, color #ef4444}
     {id 132, name "BASS BUS", parent 130, monitor on, input @midi{device 31}, color #facc15}
-    {id 133, name "GUITAR BUS", parent 130, monitor on, input @midi{device 31}, color #0369a1}
-    {id 134, name "ELECTRIC BUS", parent 133, monitor on, input @midi{device 31}, color #0369a1}
+    {id 133, name "GUITAR BUS", parent 130, monitor on, input @midi{device 31}, color #3b82f6}
+    {id 134, name "ELECTRIC BUS", parent 133, monitor on, input @midi{device 31}, color #3b82f6}
     {id 135, name "FX BUS", parent 130, monitor on, input @midi{device 31}, color #14b8a6}
     {id 136, name "VOX BUS", parent 129, monitor on, input @midi{device 31}}
     {id 137, name "LEAD VOX BUS", parent 136, monitor on, input @midi{device 31}, color #ec4899}

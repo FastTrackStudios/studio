@@ -498,7 +498,7 @@ groups (
         prefix GTR
         patterns (guitar guitars gtr gtrs gui)
         exclude (bass_guitar bassguitar bg tb talkback vca hp headphone)
-        color "#0369a1"
+        color "#3b82f6"
         icon guitar
         bus "GUITAR BUS"
         groups (
@@ -508,7 +508,7 @@ groups (
                 patterns (electric elec guitar gtr eg "lead guitar" lead_guitar leadguitar strat stratocaster tele telecaster "les paul" lespaul sg gretsch jazzmaster jaguar firebird explorer "flying v")
                 exclude ("gtr a" gtr-a gtr_a "guitar a" tb vca hp headphone talkback bass piano pno keys keyboard)
                 nest-secondary-mics true
-                color "#0369a1"
+                color "#3b82f6"
                 icon electric_guitar
                 bus "ELECTRIC BUS"
                 band "Electric Gtr"
@@ -594,13 +594,13 @@ groups (
                 name Steel
                 patterns (steel "pedal steel" "lap steel" "steel guitar" pedal_steel lap_steel)
                 exclude ("steel string" steel-string steelstring)
-                color "#38bdf8"
+                color "#3b82f6"
                 icon pedal_steel
             }
             @group{
                 name Banjo
                 patterns (banjo bjo)
-                color "#d97706"
+                color "#3b82f6"
                 icon banjo
             }
         )
@@ -624,7 +624,7 @@ groups (
             @group{
                 name Electric
                 patterns (electric_piano "electric piano" elec_piano elecpiano "elec piano" ep e_piano "e piano")
-                color "#16a34a"
+                color "#22c55e"
                 icon electric_piano
                 groups (
                     @group{
@@ -668,7 +668,7 @@ groups (
             @group{
                 name Organ
                 patterns (organ hammond b3 leslie church_organ pipe_organ)
-                color "#15803d"
+                color "#22c55e"
                 icon organ
                 uses (arrangement)
                 fields (
@@ -681,13 +681,13 @@ groups (
             @group{
                 name Harpsichord
                 patterns (harpsichord harpsi)
-                color "#86efac"
+                color "#22c55e"
                 icon harpsichord
             }
             @group{
                 name Clavichord
                 patterns (clavichord clavi)
-                color "#4ade80"
+                color "#22c55e"
                 icon clavichord
             }
             @group{
@@ -709,7 +709,7 @@ groups (
         prefix SY
         patterns (synth synths synthesizer bells sampler)
         exclude (tb talkback vca hp headphone)
-        color "#8b5cf6"
+        color "#a855f7"
         icon synth
         bus "KEYS BUS"
         band Synths
@@ -717,14 +717,14 @@ groups (
             @group{
                 name Prophet
                 patterns (prophet)
-                color "#8b5cf6"
+                color "#a855f7"
                 icon synth
             }
             @group{
                 name Lead
                 patterns ("synth lead" "lead synth" "lead line")
                 requires-parent-match true
-                color "#8b5cf6"
+                color "#a855f7"
                 icon synth_lead
                 uses (layers channel)
                 fields (
@@ -740,7 +740,7 @@ groups (
             @group{
                 name Pad
                 patterns (pad pads ambient)
-                color "#a78bfa"
+                color "#a855f7"
                 icon synth_pad
                 uses (layers channel)
                 fields (
@@ -756,7 +756,7 @@ groups (
             @group{
                 name Arp
                 patterns (arp arpeggio)
-                color "#7c3aed"
+                color "#a855f7"
                 icon synth_arp
                 uses (layers channel)
                 fields (
@@ -772,7 +772,7 @@ groups (
             @group{
                 name Chord
                 patterns (chord stab)
-                color "#c4b5fd"
+                color "#a855f7"
                 icon synth
                 uses (layers channel)
                 fields (
@@ -788,7 +788,7 @@ groups (
             @group{
                 name Keys
                 patterns (polysynth poly)
-                color "#6d28d9"
+                color "#a855f7"
                 icon synth_keys
                 uses (layers channel)
                 fields (
@@ -804,7 +804,7 @@ groups (
             @group{
                 name FX
                 patterns ("synth fx" "synth effect" "synth sweep" "synth riser")
-                color "#5b21b6"
+                color "#a855f7"
                 icon synth_fx
                 uses (layers channel)
                 fields (
@@ -1209,9 +1209,9 @@ buses (
     {name "DRUM BUS", parent "INST BUS", sources (Drums), color "#ef4444"}
     {name "PERC BUS", parent "INST BUS", sources (Percussion), aliases ("PERCUSSION BUS"), color "#f97316"}
     {name "BASS BUS", parent "INST BUS", sources (Bass), color "#facc15"}
-    {name "GUITAR BUS", parent "INST BUS", sources (Guitars), aliases ("GTR BUS" "GTRS BUS" "GUITARS BUS"), color "#0369a1"}
+    {name "GUITAR BUS", parent "INST BUS", sources (Guitars), aliases ("GTR BUS" "GTRS BUS" "GUITARS BUS"), color "#3b82f6"}
     {name "ACOUSTIC BUS", parent "GUITAR BUS", sources ("Guitars/Acoustic"), aliases ("Guitar A BUS" "GTR A BUS" "AC GTR BUS" "ACOUSTIC GTR BUS"), color "#22d3ee"}
-    {name "ELECTRIC BUS", parent "GUITAR BUS", sources ("Guitars/Electric"), aliases ("Guitar E BUS" "GTR E BUS" "EL GTR BUS" "ELECTRIC GTR BUS"), color "#0369a1"}
+    {name "ELECTRIC BUS", parent "GUITAR BUS", sources ("Guitars/Electric"), aliases ("Guitar E BUS" "GTR E BUS" "EL GTR BUS" "ELECTRIC GTR BUS"), color "#3b82f6"}
     {name "KEYS BUS", parent "INST BUS", sources (Keys Synths), aliases ("KEY BUS" "SYNTH BUS"), color "#22c55e"}
     {name "ORCH BUS", parent "INST BUS", sources (Orchestra Horns Fiddle Harmonica), color "#57534e"}
     {name "FX BUS", parent "INST BUS", sources (SFX Tracks), aliases ("SFX BUS" "TRACKS BUS" "TRK BUS"), color "#14b8a6"}
