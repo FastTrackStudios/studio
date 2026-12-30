@@ -1391,6 +1391,7 @@ impl Painter {
                             let found = MeterAt {
                                 bar: slot("meter").unwrap_or((meter.rect, meter.ink)),
                                 mark: slot("mark"),
+                                cap: slot("meter-cap"),
                             };
                             self.meter_spots.push((at, found, meter.strip.clone()));
                         }
@@ -1398,13 +1399,14 @@ impl Painter {
                     }
                     self.heads_fell_back += 1;
                 }
-                let (bar, mark) = (Rc::<NotedSlot>::default(), Rc::<NotedSlot>::default());
+                let (bar, mark, cap) = (Rc::<NotedSlot>::default(), Rc::<NotedSlot>::default(), Rc::<NotedSlot>::default());
                 let noting: Rc<crate::model::Paints> = {
-                    let (bar, mark) = (bar.clone(), mark.clone());
+                    let (bar, mark, cap) = (bar.clone(), mark.clone(), cap.clone());
                     Rc::new(move |_: &mut dyn theme::pages::Canvas, slot: &theme::pages::SlotAt<'_>| {
                         let noted = match slot.name {
                             "meter" => &bar,
                             "mark" => &mark,
+                            "meter-cap" => &cap,
                             _ => return,
                         };
                         noted.set(Some((slot.rect, slot.ink)));
@@ -1422,7 +1424,14 @@ impl Painter {
                 );
                 let at_height = (head.key, (size.1 * 4.0).round() as u32);
                 if let Some(bar) = bar.get() {
-                    self.meters.insert(at_height, MeterAt { bar, mark: mark.get() });
+                    self.meters.insert(
+                        at_height,
+                        MeterAt {
+                            bar,
+                            mark: mark.get(),
+                            cap: cap.get(),
+                        },
+                    );
                 }
                 let at = window * Affine::translate((0.0, y0 + top));
                 scene.append_shared(&recorded, at * fit);
@@ -1431,6 +1440,7 @@ impl Painter {
                     let found = self.meters.get(&at_height).copied().unwrap_or(MeterAt {
                         bar: (meter.rect, meter.ink),
                         mark: None,
+                        cap: None,
                     });
                     self.meter_spots.push((at, found, meter.strip.clone()));
                 }
@@ -2963,6 +2973,8 @@ struct MeterAt {
     bar: (Rect, peniko::Color),
     /// What the page draws over it (`%mark`, a fader's place on its line).
     mark: Option<(Rect, peniko::Color)>,
+    /// A solid fader cap hides the level beneath it. Its slot supplies the hot end of the gradient.
+    cap: Option<(Rect, peniko::Color)>,
 }
 
 /// How many times longer than thick a meter's slot is to be a line across.
@@ -2972,10 +2984,42 @@ const LINE: f64 = 4.0;
 /// slot's bottom as high as its level (0 to 1), in the slot's ink. In a line
 /// across, one round bar from its left as far as the louder, and the page's
 /// mark over it again.
-fn paint_meter(scene: &mut anyrender::Scene, at: Affine, MeterAt { bar: (rect, ink), mark }: MeterAt, (left, right): (f32, f32)) {
+fn paint_meter(
+    scene: &mut anyrender::Scene,
+    at: Affine,
+    MeterAt {
+        bar: (rect, ink),
+        mark,
+        cap,
+    }: MeterAt,
+    (left, right): (f32, f32),
+) {
     if rect.width() > rect.height() * LINE {
         let to = rect.x0 + f64::from(left.max(right).clamp(0.0, 1.0)) * rect.width();
         if to <= rect.x0 {
+            return;
+        }
+        if let Some((cover, hot)) = cap {
+            let mut stops = peniko::ColorStops::new();
+            for (offset, color) in [(0., ink), (0.75, ink), (1., hot)] {
+                stops.push(peniko::ColorStop {
+                    offset,
+                    color: color.into(),
+                });
+            }
+            let gradient = peniko::Gradient::new_linear((rect.x0, rect.y0), (to, rect.y0)).with_stops(stops);
+            for (start, end) in [(rect.x0, to.min(cover.x0)), (cover.x1.max(rect.x0), to)] {
+                if end > start {
+                    let part = Rect::new(start, rect.y0, end, rect.y1);
+                    scene.fill(
+                        peniko::Fill::NonZero,
+                        at,
+                        &gradient,
+                        None,
+                        &part.to_rounded_rect(rect.height() / 2.),
+                    );
+                }
+            }
             return;
         }
         let mut round = |rect: Rect, ink: peniko::Color| {
