@@ -724,6 +724,7 @@ const TCP_ROW: &[&str] = &[
     "track.monitor",
     "track.phase",
     "track.fader",
+    "track.volume_label",
     "track.volume",
     "track.pan",
     "track.fx",
@@ -852,7 +853,7 @@ pub const PARTS: &[Part] = &[
         "one track control panel row, the track's height",
         TCP_ROW,
         TCP_TARGETS,
-        &["steps", "icon", "meter"],
+        &["steps", "icon", "meter", "meter-cap"],
     ),
     drawn(
         "tcp.envelope",

@@ -942,6 +942,54 @@ mod tests {
         }
     }
 
+    /// CPU cost of recording one live layer. Feed every strip a new peak every frame.
+    #[test]
+    #[ignore = "timing run: use --ignored --nocapture"]
+    fn sixty_moving_meters() {
+        let mut shown = strips(60);
+        if let Some(pack) = std::env::var_os("METER_PACK") {
+            shown.pages = theme::Look::open(std::path::Path::new(&pack), None, None).unwrap().pages;
+        }
+        for strip in &mut shown.strips {
+            strip.values = strip.values.clone().num("track.fader", 0.7).num("track.number", 1.);
+        }
+        let camera = Camera {
+            scroll: 0.,
+            width: 5160.,
+            height: 600.,
+        };
+        let meters = Meters::new();
+        let mut painter = Painter::new();
+        let mut times = Vec::new();
+        for frame in 0..420 {
+            for (i, strip) in shown.strips.iter().enumerate() {
+                let peak = ((i * 13 + frame * 7) % 100) as f64 / 100.;
+                meters.set(
+                    &strip.guid,
+                    Reading {
+                        left: peak,
+                        right: peak * 0.9,
+                        hold_left: peak,
+                        hold_right: peak * 0.9,
+                        peak,
+                        clip: false,
+                    },
+                );
+            }
+            let start = std::time::Instant::now();
+            let mut scene = anyrender::Scene::new();
+            let drawn = painter.paint(Parts::Live, &shown, &camera, (Some(&meters), None), 1., &mut scene);
+            std::hint::black_box(&scene);
+            let elapsed = start.elapsed();
+            assert_eq!(drawn.live, 60);
+            if frame >= 20 {
+                times.push(elapsed);
+            }
+        }
+        times.sort_unstable();
+        eprintln!("60 strips, CPU recording: median {:?}, p95 {:?}", times[200], times[379]);
+    }
+
     #[test]
     fn only_the_strips_on_screen_are_drawn_and_each_is_recorded_once() {
         let strips = strips(100);

@@ -681,8 +681,8 @@ mod tests {
         assert!(svg.contains("Verb +2</text>") && svg.contains("-6.0</text>"));
     }
 
-    /// A tall strip says its own name in its middle, then what it is set to,
-    /// and last where it goes; what it hasn't got is drawn under the pointer.
+    /// A tall strip says its name once at the foot, with the output above,
+    /// and offers to add missing sends and groups on hover.
     #[test]
     fn a_tall_strip_says_its_name_and_where_it_goes() {
         let look = ::theme::Look::fts();
@@ -697,7 +697,7 @@ mod tests {
                 .svg
         };
         let svg = drawn(&track, 86.0, None);
-        assert_eq!(svg.matches("Kick</text>").count(), 2, "in the middle and at the foot");
+        assert_eq!(svg.matches("Kick</text>").count(), 1, "only at the foot");
         assert!(svg.contains("→ DRUM BUS</text>") && svg.contains(">12</text>"));
         assert!(!svg.contains("+ Send") && !svg.contains("+ Group"));
         assert!(drawn(&track, 86.0, Some("sends")).contains("+ Send</text>"));

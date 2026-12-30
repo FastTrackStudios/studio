@@ -1718,3 +1718,19 @@ The export is the same byte for byte with one thread and with six. The blocks
 were timed while builds were held for 15 seconds, but the computer still had
 44 to 48 % of its processors at work: one run of the five went over the budget,
 in 31 of its 1,472 blocks. A number from an idle computer is still to come.
+
+### Session Console, 60 moving mixer meters (2026-12-29, THEBATTLESHIP)
+
+`cargo test -p mixer-canvas --lib -- sixty_moving_meters --ignored --nocapture`
+records the live layer for 60 visible 86 × 600 strips with a new peak on
+each strip every frame. To compare packs in one binary, set `METER_PACK`
+to the absolute path of each checkout's `features/ui/themes/fts`.
+
+| Console pack | median frame | p95 frame |
+|---|---:|---:|
+| 44ef0a611c | 4.38 ms | 6.54 ms |
+| Shared fader groove | 2.24 ms | 3.38 ms |
+
+Each value is the median of three runs, 20 warmup frames and 400 timed
+frames per run. The optimized test build used the CPU recording path.
+The timer excludes feeding the readings, GPU rasterization and presentation.

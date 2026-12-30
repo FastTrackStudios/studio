@@ -274,6 +274,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .flag("track.phase", track.phase_inverted)
         .num("track.fader", mixer_view_model::fader::fader_position(track.volume))
         .num("track.volume", track.volume)
+        .text("track.volume_label", &mixer_view_model::db_label(track.volume))
         .num("track.pan", track.pan.clamp(-1.0, 1.0))
         .num("track.fx", f64::from(track.fx_count))
         .num("track.lanes", f64::from(track.lane_count))
@@ -1116,7 +1117,7 @@ mod tests {
             track.muted = true;
             track.soloed = true;
             let lit = draw(&track, false);
-            assert!(lit.contains("rgb(239,68,68)") && lit.contains("rgb(234,179,8)"));
+            assert!(lit.contains("rgb(255,95,87)") && lit.contains("rgb(255,210,63)"));
             track.muted = false;
             track.soloed = false;
             track.armed = true;
