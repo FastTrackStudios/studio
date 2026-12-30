@@ -20,7 +20,8 @@ use std::{
 };
 
 use media::{Availability, Decoded, Frames, MediaError, MediaId, MediaInfo, Shape, Window};
-use rubato::{FftFixedIn, Resampler};
+pub use resampled::Quality;
+use rubato::Resampler;
 use time::SampleRate;
 
 mod coded;
@@ -86,6 +87,8 @@ fn rest_a_moment() {
 /// (the same name in two songs' folders is two files; a file loaded by its
 /// full path is found again by a song naming it from its own folder).
 pub struct FileStore {
+    playback: Quality,
+    render: Quality,
     rate: u32,
     folder: Mutex<PathBuf>,
     loaded: loads::Held,
@@ -130,6 +133,8 @@ impl FileStore {
     /// current folder until told otherwise.
     pub fn new(rate: SampleRate) -> FileStore {
         FileStore {
+            playback: Quality::Good,
+            render: Quality::Best,
             rate: rate.hz(),
             folder: Mutex::new(PathBuf::from(".")),
             loaded: Arc::new(Mutex::new(HashMap::new())),
@@ -144,6 +149,23 @@ impl FileStore {
             coded: Mutex::default(),
             seen: Arc::default(),
             watching: std::sync::Once::new(),
+        }
+    }
+
+    /// Select the filters before opening media. Offline windows wait for
+    /// reads and use the render setting, including short files and jumps.
+    #[must_use]
+    pub fn qualities(mut self, playback: Quality, render: Quality) -> Self {
+        self.playback = playback;
+        self.render = render;
+        self
+    }
+
+    fn quality(&self) -> Quality {
+        if self.streaming.is_some_and(|stream| stream.waits) {
+            self.render
+        } else {
+            self.playback
         }
     }
 
@@ -206,7 +228,7 @@ impl FileStore {
         let long = source.filter(|source| at_rate(source.as_ref()) >= streaming.longer_than);
         let source = long.filter(|_| wave || self.reads_as_it_plays(&path, streaming.most_whole));
         let own_rate = source.as_ref().map(|source| source.rate());
-        let resampled = source.map(|source| at_rate_of(source, self.rate));
+        let resampled = source.map(|source| at_rate_of(source, self.rate, self.quality()));
         match (resampled, own_rate) {
             (Some(Ok(source)), Some(own_rate)) => Some((streaming, path, source, own_rate)),
             (why, _) => {
@@ -342,9 +364,14 @@ impl FileStore {
             channels: u16::try_from(source.channels()).unwrap_or(u16::MAX),
             frames: source.frames(),
         };
-        let (file, rate) = (path.clone(), self.rate);
-        let window = Window::open_way(info, source.as_mut(), from, streaming.shape, way)
-            .landing_from(move || at_rate_of(open_file(&file)?, rate).ok());
+        let (file, rate, quality) = (path.clone(), self.rate, self.quality());
+        let window = if !streaming.waits && streaming.shape == Shape::seconds(rate) {
+            let mut head = stream::Head::new(source.as_mut());
+            Window::open_way(info, &mut head, from, streaming.shape, way)
+        } else {
+            Window::open_way(info, source.as_mut(), from, streaming.shape, way)
+        };
+        let window = window.landing_from(move || at_rate_of(open_file(&file)?, rate, quality).ok());
         let window = Arc::new(if streaming.waits {
             window.waiting(rest_a_moment)
         } else if let Some(budget) = &self.resident {
@@ -403,6 +430,7 @@ impl FileStore {
     /// What looks at the files asked about again.
     fn watch(&self) -> seen::Watch {
         seen::Watch {
+            quality: self.quality(),
             seen: Arc::downgrade(&self.seen),
             loaded: Arc::downgrade(&self.loaded),
             ready: Arc::downgrade(&self.ready),
@@ -435,7 +463,7 @@ impl media::MediaStore for FileStore {
             return Ok(decoded.info);
         }
         let path = self.read_from(&id).ok_or_else(|| MediaError::NotFound { id: id.clone() })?;
-        let decoded = decode(&path, self.rate).map_err(|why| MediaError::Unreadable { id: id.clone(), why })?;
+        let decoded = decode(&path, self.rate, self.quality()).map_err(|why| MediaError::Unreadable { id: id.clone(), why })?;
         let info = decoded.info;
         self.loaded
             .lock()
@@ -454,7 +482,8 @@ impl media::MediaStore for FileStore {
                 why: MediaError::NotFound { id },
             };
         };
-        self.loads.ask(&self.loaded, self.path(&id), read_from, id, self.rate)
+        self.loads
+            .ask(&self.loaded, self.path(&id), read_from, id, self.rate, self.quality())
     }
 
     fn on_loaded(&self, wake: Arc<dyn Fn() + Send + Sync>) {
@@ -517,8 +546,10 @@ impl media::MediaStore for FileStore {
         if !path.is_file() {
             return Err(MediaError::NotFound { id });
         }
-        if let Ok(frames) = stream::WavFrames::open(&path) {
-            return Ok(Box::new(frames));
+        // Peak jobs consume this at the source rate, one chunk at a time.
+        // Keep decoding incremental for formats with a reliable length.
+        if let Some(frames) = open_file(&path) {
+            return Ok(frames);
         }
         let (rate, channels) = read(&path).map_err(|why| MediaError::Unreadable { id, why })?;
         Ok(Box::new(media::Planar { rate, channels }))
@@ -561,11 +592,11 @@ fn open_source(path: &Path) -> (Option<Box<dyn Frames>>, bool) {
 }
 
 /// `source`'s frames at `rate`.
-fn at_rate_of(source: Box<dyn Frames>, rate: u32) -> Result<Box<dyn Frames>, String> {
+fn at_rate_of(source: Box<dyn Frames>, rate: u32, quality: Quality) -> Result<Box<dyn Frames>, String> {
     if source.rate() == rate {
         return Ok(source);
     }
-    Ok(Box::new(resampled::Resampled::new(source, rate)?))
+    Ok(Box::new(resampled::Resampled::with_quality(source, rate, quality)?))
 }
 
 /// What symphonia takes the file at `path` to be; delay and padding off
@@ -718,20 +749,20 @@ fn read_wav(path: &Path) -> Result<(u32, Vec<Vec<f32>>), hound::Error> {
 /// The file at `path` decoded whole at `rate`: read, and resampled when
 /// it's at another. On the caller's thread: [`media::MediaStore::load`]'s,
 /// or a loading thread's.
-fn decode(path: &Path, rate: u32) -> Result<Arc<Decoded>, String> {
+fn decode(path: &Path, rate: u32, quality: Quality) -> Result<Arc<Decoded>, String> {
     let (source_rate, channels) = read(path)?;
     let channels = if source_rate == rate {
         channels
     } else {
-        resample(channels, source_rate, rate)?
+        resample(channels, source_rate, rate, quality)?
     };
     Ok(Arc::new(Decoded::new(source_rate, rate, channels)))
 }
 
-fn resample(channels: Vec<Vec<f32>>, from: u32, to: u32) -> Result<Vec<Vec<f32>>, String> {
+fn resample(channels: Vec<Vec<f32>>, from: u32, to: u32, quality: Quality) -> Result<Vec<Vec<f32>>, String> {
     let frames_in = channels.first().map_or(0, Vec::len);
     let wanted = ((frames_in as u64 * u64::from(to) + u64::from(from) / 2) / u64::from(from)) as usize;
-    let mut resampler = FftFixedIn::<f32>::new(from as usize, to as usize, 1_024, 2, channels.len()).map_err(|why| why.to_string())?;
+    let mut resampler = quality.converter(from, to, channels.len())?;
     let delay = resampler.output_delay();
     let mut out: Vec<Vec<f32>> = vec![Vec::with_capacity(wanted + delay + 4_096); channels.len()];
     let mut at = 0;

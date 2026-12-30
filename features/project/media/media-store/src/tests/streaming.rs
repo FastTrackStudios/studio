@@ -491,3 +491,93 @@ fn resident_take_loads() {
     }
     eprintln!("{} files, {bytes} bytes, sum {sum}, {:?}", paths.len(), start.elapsed());
 }
+
+/// Sparse PCM keeps the fixture small. This measures opening and landing
+/// all the windows, not disk throughput or opening a document in a window.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "release measurement on a filesystem supporting sparse files"]
+fn sixty_four_hours_at_another_rate() {
+    use std::io::{Seek, SeekFrom, Write};
+    let folder = tempfile::tempdir().unwrap();
+    let ids: Vec<_> = (0..64)
+        .map(|n| {
+            let name = format!("source-{n}.wav");
+            let path = folder.path().join(&name);
+            write(&path, 44_100, 256, 16);
+            let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+            let bytes: u32 = 44_100 * 3600 * 4;
+            file.set_len(u64::from(bytes) + 44).unwrap();
+            for (offset, size) in [(4, bytes + 36), (40, bytes)] {
+                file.seek(SeekFrom::Start(offset)).unwrap();
+                file.write_all(&size.to_le_bytes()).unwrap();
+            }
+            MediaId(name)
+        })
+        .collect();
+    let rate = SampleRate::constant(HZ);
+    let started = Instant::now();
+    let store = FileStore::new(rate).streaming(Streaming::at(rate));
+    store.set_folder(folder.path().display().to_string());
+    let windows: Vec<_> = ids
+        .into_iter()
+        .map(|id| store.stream(id, 0, media::Way::FORWARD).unwrap())
+        .collect();
+    assert!(windows.iter().all(|w| w.read(0, 256).is_some()));
+    let open = started.elapsed();
+    let start = Instant::now();
+    let at = 48_000 * 1_801;
+    for window in &windows {
+        window.land(window.file().unwrap().as_mut(), at);
+    }
+    assert!(windows.iter().all(|w| w.ready_to_land(at)));
+    let locate = start.elapsed();
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let kib: usize = status
+        .lines()
+        .find(|line| line.starts_with("VmHWM:"))
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    eprintln!(
+        "open={open:?} locate={locate:?} peak KiB={kib} windows and bytes={:?}",
+        store.streamed()
+    );
+    assert!(open < Duration::from_secs(1));
+    assert!(kib * 1024 < 500_000_000);
+    assert!(locate < Duration::from_millis(50));
+}
+
+#[test]
+fn playback_and_render_select_their_own_filter_for_the_head_landing_and_load() {
+    use crate::Quality;
+    let folder = tempfile::tempdir().unwrap();
+    write(&folder.path().join("rate.wav"), 44_100, 3 * 44_100, 16);
+    let mut results = Vec::new();
+    for waits in [false, true] {
+        let rate = SampleRate::constant(HZ);
+        let store = FileStore::new(rate).qualities(Quality::Fast, Quality::Best).streaming(Streaming {
+            waits,
+            longer_than: 1,
+            ..Streaming::at(rate)
+        });
+        store.set_folder(folder.path().display().to_string());
+        let id = MediaId("rate.wav".into());
+        let window = store.stream(id.clone(), 0, media::Way::FORWARD).unwrap();
+        store.load(id.clone()).unwrap();
+        let whole = store.audio(id).unwrap();
+        let mut file = window.file().unwrap();
+        let mut block = [0.0; 512];
+        assert_eq!(file.read(100_000, &mut block), 256);
+        let head = window.read(0, 256).unwrap();
+        for n in 0..256 {
+            assert_eq!(head.sample(n as u64, 0), whole.channel(0)[n]);
+            assert_eq!(block[2 * n], whole.channel(0)[100_000 + n]);
+        }
+        results.push(block);
+    }
+    assert_ne!(results[0], results[1]);
+}

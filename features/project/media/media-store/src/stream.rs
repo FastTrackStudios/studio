@@ -360,3 +360,85 @@ fn streaming_beyond_four_billion_frames() {
         assert_eq!(out[0], -0.5);
     }
 }
+
+/// Time the reads that prime a live window. The nearest-rank 99th
+/// percentile of at most 64 reads is their maximum. The ring is fixed
+/// before publication, so the audio thread never sees a resize.
+pub(crate) struct Head<'a> {
+    source: &'a mut dyn Frames,
+    longest: Duration,
+}
+
+impl<'a> Head<'a> {
+    pub(crate) fn new(source: &'a mut dyn Frames) -> Self {
+        Self {
+            source,
+            longest: Duration::ZERO,
+        }
+    }
+}
+
+impl Frames for Head<'_> {
+    fn channels(&self) -> usize {
+        self.source.channels()
+    }
+    fn rate(&self) -> u32 {
+        self.source.rate()
+    }
+    fn frames(&self) -> u64 {
+        self.source.frames()
+    }
+
+    fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
+        let channels = self.channels().max(1);
+        let piece = (self.rate() as usize).div_ceil(64).max(1);
+        let mut total = 0;
+        for part in into.chunks_mut(piece * channels) {
+            let start = Instant::now();
+            let read = self.source.read(from + total as u64, part);
+            self.longest = self.longest.max(start.elapsed());
+            total += read;
+            if read < part.len() / channels {
+                break;
+            }
+        }
+        total
+    }
+
+    fn read_ahead(&self) -> u64 {
+        ahead_for(self.longest, self.rate())
+    }
+}
+
+fn ahead_for(latency: Duration, rate: u32) -> u64 {
+    let seconds = (latency.as_secs_f64() * 8.0).clamp(1.2, 10.0);
+    (seconds * f64::from(rate)).ceil() as u64
+}
+
+#[test]
+fn a_slow_source_gets_more_time_without_growing_past_ten_seconds() {
+    assert_eq!(ahead_for(Duration::from_millis(1), 48_000), 57_600);
+    assert_eq!(ahead_for(Duration::from_millis(500), 48_000), 192_000);
+    assert_eq!(ahead_for(Duration::from_secs(2), 48_000), 480_000);
+}
+
+#[test]
+fn a_slow_head_reserves_enough_audio_to_cover_a_two_second_stall() {
+    let mut source = media::Planar {
+        rate: 100,
+        channels: vec![vec![0.5; 2_000]],
+    };
+    let mut head = Head::new(&mut source);
+    head.longest = Duration::from_secs(2);
+    let info = media::MediaInfo {
+        rate: 100,
+        source_rate: 100,
+        channels: 1,
+        frames: 2_000,
+    };
+    let window = Window::open(info, &mut head, 0, media::Shape::seconds(100));
+    let mut scratch = Vec::new();
+    window.fill(&mut source, &mut scratch, 2_000);
+    window.want(200);
+    assert!(window.read(200, 1_200).is_some());
+}
