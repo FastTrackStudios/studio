@@ -216,6 +216,23 @@ pub struct History {
 }
 
 impl History {
+    /// Labels in the same order as the sheet's Undo and Redo.
+    pub fn labels(&self) -> [Option<String>; 2] {
+        [&self.done, &self.undone].map(|steps| {
+            let step = steps.last()?;
+            Some(
+                step.again
+                    .iter()
+                    .find_map(|action| match action.undo() {
+                        project::Undo::Step(name) => Some(name),
+                        _ => None,
+                    })
+                    .unwrap_or("Edit")
+                    .to_owned(),
+            )
+        })
+    }
+
     /// A drag begins or ends.
     pub fn hold(&mut self, on: bool) {
         self.held = on.then_some(false);

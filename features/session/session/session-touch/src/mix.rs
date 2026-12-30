@@ -138,6 +138,7 @@ pub fn MixPage() -> Element {
     let touch = use_context::<Touch>();
     let frame = use_context::<Frame>();
     let Folded(folded) = use_context();
+    let timeline = use_context::<Option<ReadSignal<timeline::Timeline>>>().map(|read| read());
     let Into(bus) = use_context();
     let bank = use_context::<Scroll>().strips;
     use_context_provider(|| mixer_view::FadersShown(bus));
@@ -168,10 +169,10 @@ pub fn MixPage() -> Element {
             },
             {switch}
             div {style:"flex:1 1 0; min-width:0; min-height:244px;",
-                mixer_view::MixerPanel{project:project.clone(),execute,levels:Some(touch.levels),fingers}
+                mixer_view::MixerPanel{project:project.clone(),timeline:timeline.clone(),execute,levels:Some(touch.levels),fingers}
             }
             if master_visible { div {"data-touch-master":"", style:"width:{width}px; flex:none; min-height:244px;box-sizing:border-box;padding-top:{master_top}px;",
-                mixer_view::MixerPanel{project,execute,levels:Some(touch.levels),fingers,master:true}
+                mixer_view::MixerPanel{project,timeline,execute,levels:Some(touch.levels),fingers,master:true}
             }}
         }
     }

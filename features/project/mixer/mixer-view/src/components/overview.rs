@@ -34,9 +34,8 @@ fn remembered() -> bool {
     true
 }
 
-/// Reserve the row only when scrolling is possible. Both panels share
-/// its inset, so the two sets of faders stay lined up.
-pub fn use_bank(fingers: bool) -> (bool, f64, f64, Element) {
+/// Share the same switch with a menu outside the bank.
+pub fn use_master_switch() -> MasterSwitch {
     let mut local = use_signal(remembered);
     let toggle = use_callback(move |()| {
         local.toggle();
@@ -45,7 +44,13 @@ pub fn use_bank(fingers: bool) -> (bool, f64, f64, Element) {
             let _ = store.set_item(MASTER_KEY, &local.peek().to_string());
         }
     });
-    let switch = try_use_context::<MasterSwitch>().unwrap_or(MasterSwitch { shown: local, toggle });
+    try_use_context::<MasterSwitch>().unwrap_or(MasterSwitch { shown: local, toggle })
+}
+
+/// Reserve the row only when scrolling is possible. Both panels share
+/// its inset, so the two sets of faders stay lined up.
+pub fn use_bank(fingers: bool) -> (bool, f64, f64, Element) {
+    let switch = use_master_switch();
     let shown = (switch.shown)();
     let look = theme::current::use_look();
     let places = look.pages.places(
