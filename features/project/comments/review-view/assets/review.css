@@ -15,7 +15,8 @@
 .rv-top { display: flex; align-items: center; height: 26px; gap: 12px; }
 .rv-who { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--c); color: var(--rv-on); font-size: 12px; line-height: 26px; font-weight: 600; text-align: center; }
 .rv-by { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; height: 26px; font-size: var(--rv-side); font-weight: 600; white-space: nowrap; }
-.rv-by b { padding: 2px 7px; border-radius: 7px; background: var(--rv-glass); font-size: var(--rv-small); line-height: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.rv-by span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rv-by b { flex: none; padding: 2px 7px; border-radius: 7px; background: var(--rv-glass); font-size: var(--rv-small); line-height: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
 /* The one that's playing. */
 .rv-comment[aria-current=true] > .rv-top b { background: var(--rv-acc); color: var(--rv-on); }
 .rv .rv-tick { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: var(--rv-t3); }

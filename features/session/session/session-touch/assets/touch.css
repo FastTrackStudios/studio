@@ -369,6 +369,7 @@
 .st .st-capsule .at { min-width:62px; font-size:14px; }
 .st .st-capsule .sign { width:40px; margin:0; padding:0; }
 .st-hear-word { display:none; }
+.st[data-session-touch=Play] .st-hear-word { display:block; padding-right:10px; }
 .st.cut > .st-progress { opacity:.35; }
 
 .st-listen { display: flex; align-items: center; gap: 16px; margin: 8px 10px 18px 20px; }

@@ -273,7 +273,7 @@ fn CommentRow(row: Row, on: bool) -> Element {
             onclick: move |_| page.press(review, &pressed, &pressed.said.id),
             div { class: "rv-top",
                 Who { said: row.said.clone() }
-                div { class: "rv-by", "{row.said.who}" b { "{time}" } }
+                div { class: "rv-by", span { "{row.said.who}" } b { "{time}" } }
                 button { class: "rv-tick", "data-review-done": "{row.done}", aria_label: "Done", aria_pressed: "{row.done}",
                     onclick: move |event| {
                         event.stop_propagation();
@@ -308,7 +308,7 @@ fn Reply(row: Row, said: Said) -> Element {
             },
             Who { said: said.clone() }
             div { class: "rv-answer",
-                div { class: "rv-by", "{said.who}" }
+                div { class: "rv-by", span { "{said.who}" } }
                 div { class: "rv-text", "data-review-go": "{said.id}", "{said.text}" }
                 Does { row: row.clone(), said: said.clone() }
             }

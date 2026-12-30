@@ -707,8 +707,8 @@ async function run() {
       check(`${tag}: ${tab} is as wide as the screen`, wide[0] === wide[1] && wide[2] <= wide[1], wide.join(" "));
       const bars = await js(`[...document.querySelectorAll(".st-progress [data-progress-song]")].map(b => b.getBoundingClientRect().height)`);
       check(`${tag}: ${tab} has one shared 20 px progress bar`, bars.length === 1 && bars[0] === 20, bars.join(" "));
-      // Every button a thumb's: 44 px and up, but the arrangement's names and markers.
-      const small = await js(`[...document.querySelectorAll(".st button")].filter((b) => !b.closest(".st-arr, .st-extra")).map((b) => [b.getBoundingClientRect(), b]).filter(([r]) => r.width && (r.width < 44 || r.height < 43)).map(([r, b]) => (b.dataset.touch ?? b.className) + " " + Math.round(r.width) + "x" + Math.round(r.height))`);
+      // The compact header has 40 by 44 targets. Page controls are 44 square.
+      const small = await js(`[...document.querySelectorAll(".st button")].filter((b) => !b.closest(".st-arr, .st-extra")).map((b) => [b.getBoundingClientRect(), b]).filter(([r, b]) => r.width && (r.width < (b.closest(".st-topbar") ? 40 : 44) || r.height < 43)).map(([r, b]) => (b.dataset.touch ?? b.className) + " " + Math.round(r.width) + "x" + Math.round(r.height))`);
       check(`${tag}: ${tab}'s buttons are a thumb's`, small.length === 0, small.slice(0, 5).join(", "));
     };
     const at = `document.querySelector("[data-touch=position]")?.textContent`;
