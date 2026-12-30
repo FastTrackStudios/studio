@@ -411,14 +411,14 @@ impl RenderEngine {
                 return Ok((samples.clone(), true));
             }
         }
-        let planned = render::PlannedFile {
-            path: String::new(),
-            from: span.from,
-            to: span.to,
-            hears: hears.clone(),
-        };
-        let mut work = Work::start(None, String::new());
-        let samples = Arc::new(files::rendered(&*self.mix, hears, &planned, 0.0, None, &mut work)?);
+        // Interactive listens keep their short run-up, even late in a song.
+        let mut playing = self
+            .mix
+            .start(hears, span.from, span.to)
+            .map_err(|why| ListenError::Failed { why })?;
+        let mut samples = Vec::with_capacity(frames as usize * 2);
+        files::pull(&mut *playing, frames, &mut samples, &mut Work::start(None, String::new()))?;
+        let samples = Arc::new(samples);
         let mut inner = self.inner();
         inner.cache.heard += 1;
         let now = inner.cache.heard;

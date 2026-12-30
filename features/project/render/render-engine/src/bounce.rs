@@ -413,8 +413,9 @@ impl Run {
         let stem = |n: usize| parts.join(format!("{n}.wav"));
         let master = parts.join("mix.wav");
         if !points.is_empty()
-            && let Ok(mut playing) = mix.start_tapped(&points, from, upto, files::TAPPED_CHUNK)
+            && let Ok(mut playing) = mix.start_tapped(&points, from.min(0.), upto, files::TAPPED_CHUNK)
         {
+            files::advance_to(&mut *playing, from, rate, || self.advance(0.))?;
             let paths: Vec<PathBuf> = std::iter::once(master).chain((0..points.len()).map(stem)).collect();
             let mut heard = |frames: u64| -> Result<Vec<Vec<f32>>, String> {
                 let mut played = Vec::with_capacity(frames as usize * 2);
@@ -435,7 +436,8 @@ impl Run {
         }
         self.song_s *= (points.len() + 1) as f64;
         let alone = |run: &mut Run, hears: &Hears, path: PathBuf, length: Length| {
-            let mut playing = mix.start(hears, from, upto).map_err(|why| ListenError::Failed { why })?;
+            let mut playing = mix.start(hears, from.min(0.), upto).map_err(|why| ListenError::Failed { why })?;
+            files::advance_to(&mut *playing, from, rate, || run.advance(0.))?;
             let mut heard = |frames: u64| -> Result<Vec<Vec<f32>>, String> {
                 let mut played = Vec::with_capacity(frames as usize * 2);
                 playing.render(frames, &mut played)?;

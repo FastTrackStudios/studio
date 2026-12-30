@@ -501,3 +501,59 @@ fn a_file_the_song_plays_is_never_rendered_over() {
     assert_eq!(std::fs::read(media.join("Bass.wav")).unwrap(), b"the take");
     assert!(!media.join("Keys.wav").exists(), "nothing is rendered when one can't be");
 }
+
+#[test]
+fn passage_keeps_earlier_hits_and_modulation_phase() {
+    use render::{Hears, Mixdown, Mixing, SongNow};
+    struct Kit(Arc<Tones>);
+    struct Playing {
+        frame: u64,
+        take: f32,
+        phase: u32,
+    }
+    impl Mixdown for Kit {
+        fn rate(&self) -> u32 {
+            RATE
+        }
+        fn song(&self) -> SongNow {
+            self.0.song()
+        }
+        fn start(&self, _: &Hears, from: f64, _: f64) -> Result<Box<dyn Mixing>, String> {
+            Ok(Box::new(Playing {
+                frame: (from * f64::from(RATE)).round() as u64,
+                take: 0.25,
+                phase: 0,
+            }))
+        }
+    }
+    impl Mixing for Playing {
+        fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String> {
+            for _ in 0..frames {
+                // A kit alternating two takes on the left, a free-running modulation on the right.
+                let hit = if self.frame == 10 || self.frame == u64::from(RATE) * 2 + 7 {
+                    self.take = -self.take;
+                    self.take
+                } else {
+                    0.
+                };
+                out.extend([hit, self.phase as f32 / 193.]);
+                self.phase = (self.phase + 1) % 193;
+                self.frame += 1;
+            }
+            Ok(())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let engine = RenderEngine::new(Arc::new(Kit(song(dir.path()))));
+    let play = |range| {
+        engine
+            .render_samples(&request(Source::Master, range), Arc::default(), |_| {})
+            .unwrap()
+            .remove(0)
+            .1
+    };
+    let whole = play(Range::WholeSong);
+    let passage = play(Range::Span { from: 2., to: 3. });
+    assert_eq!(passage[14], 0.25);
+    assert!(passage == whole[4 * RATE as usize..]);
+}
