@@ -111,6 +111,10 @@ fn points(event: &TouchEvent) -> Vec<Point> {
 }
 
 impl Hand {
+    pub fn panning(&self) -> bool {
+        self.0.left.get() || self.0.flying.get()
+    }
+
     /// What a finger does from now on.
     pub fn does(&self, does: Does) {
         *self.0.does.borrow_mut() = Some(does);
@@ -606,32 +610,100 @@ const MARKS: [&str; 2] = ["band:regions", "band:markers"];
 const TURNS: f64 = 0.85;
 const TURNED: f64 = 0.12;
 
-/// The playhead kept in sight while the view follows it, a page at a time:
+/// After a manual pan, wait for the playhead to enter the new page.
+/// When it never left the page, wait until the next turn instead.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub(crate) enum Catch {
+    #[default]
+    Following,
+    Outside,
+    Inside,
+}
+
+impl Catch {
+    pub fn panned(self, x: f64, width: f64) -> Self {
+        if !(0.0..=width * TURNS).contains(&x) {
+            Self::Outside
+        } else if self == Self::Outside {
+            Self::Following
+        } else {
+            Self::Inside
+        }
+    }
+
+    fn waits(self, x: f64, width: f64) -> bool {
+        match self {
+            Self::Following => false,
+            Self::Outside => !(0.0..=width * TURNS).contains(&x),
+            Self::Inside => (0.0..=width * TURNS).contains(&x),
+        }
+    }
+}
+
+fn followed(at: f64, zoom: f64, across: f64, width: f64, continuous: bool) -> Option<f64> {
+    let x = at * zoom - across;
+    if width <= 0.0 || zoom <= 0.0 || !continuous && (0.0..=width * TURNS).contains(&x) {
+        return None;
+    }
+    let fraction = if continuous { 0.5 } else { TURNED };
+    let to = (at - width * fraction / zoom).max(0.0);
+    ((to * zoom - across).abs() >= 0.5).then_some(to)
+}
+
+#[test]
+fn follow_waits_for_the_new_page_and_resumes_in_the_chosen_mode() {
+    assert_eq!(followed(7., 100., 0., 1000., false), None);
+    assert_eq!(followed(7., 100., 0., 1000., true), Some(2.));
+    assert_eq!(followed(9., 100., 0., 1000., false), Some(7.8));
+    let away = Catch::Following.panned(-50., 1000.);
+    assert!(away.waits(-1., 1000.));
+    assert!(!away.waits(1., 1000.));
+    assert_eq!(away.panned(1., 1000.), Catch::Following);
+    let inside = Catch::Following.panned(120., 1000.);
+    assert!(inside.waits(800., 1000.));
+    assert!(!inside.waits(851., 1000.));
+}
+
+/// The playhead kept in sight while the view follows it:
+
 /// a leaf of its own, so a playhead moving renders nothing else.
 #[component]
 pub(crate) fn Following(
     position: ReadSignal<f32>,
     /// Whether the view follows (`timeline::View::follow`).
     follow: bool,
+    continuous: bool,
+    mut catch: Signal<Catch>,
     hand: HandProp,
     move_view: Callback<TimelineAction>,
     scene: SceneProp,
 ) -> Element {
-    let follow = use_memo(use_reactive!(|follow| follow));
+    let mode = use_memo(use_reactive!(|follow, continuous| (follow, continuous)));
     use_effect(move || {
         let at = f64::from(position());
-        if !follow() || hand.0.0.left.get() || hand.0.0.flying.get() {
+        let (follow, continuous) = mode();
+        let pause = catch();
+        if !follow {
+            if pause != Catch::Following {
+                catch.set(Catch::Following);
+            }
+            return;
+        }
+        if hand.0.0.left.get() || hand.0.0.flying.get() {
             return;
         }
         let (zoom, across, width) = {
             let scene = scene.0.borrow();
             (scene.timeline.view.zoom, scene.across, scene.lanes_px)
         };
-        let x = at * zoom - across;
-        if width > 0.0 && (x < 0.0 || x > width * TURNS) {
-            move_view.call(TimelineAction::ScrollTo {
-                at: (at - width * TURNED / zoom.max(f64::EPSILON)).max(0.0),
-            });
+        if pause.waits(at * zoom - across, width) {
+            return;
+        }
+        if pause != Catch::Following {
+            catch.set(Catch::Following);
+        }
+        if let Some(at) = followed(at, zoom, across, width, continuous) {
+            move_view.call(TimelineAction::ScrollTo { at });
         }
     });
     rsx! {}

@@ -95,6 +95,8 @@ pub enum Command {
     MoveCursorBeats { by: i32 },
     /// The edit cursor to the `by`th marker after it (before it below zero; 40173, 40172).
     StepMarker { by: i32 },
+    /// The edit cursor to another region start, optionally on the sections lane only.
+    StepRegion { by: i32, sections: bool },
     /// The edit cursor to marker `number` (the number on it, else the
     /// `number`th from the start; 40161 to 40170).
     GoToMarker { number: u32 },
@@ -597,6 +599,7 @@ impl Command {
             Command::MoveCursorBars { .. } => "command.move_cursor_bars",
             Command::MoveCursorBeats { .. } => "command.move_cursor_beats",
             Command::StepMarker { .. } => "command.step_marker",
+            Command::StepRegion { .. } => "command.step_region",
             Command::GoToMarker { .. } => "command.go_to_marker",
             Command::InsertMarker => "command.insert_marker",
             Command::Undo => "command.undo",
@@ -762,6 +765,7 @@ impl Command {
         match *self {
             Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
+            Command::StepRegion { by, sections } => call.with("by", int(by)).with("sections", Value::Bool(sections)),
             Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
             Command::SwapCompArea { back } | Command::SelectNextItem { back } | Command::NextAttack { back } => {
                 call.with("back", Value::Bool(back))

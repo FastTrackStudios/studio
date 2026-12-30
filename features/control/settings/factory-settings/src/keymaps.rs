@@ -90,6 +90,22 @@ mod tests {
     }
 
     #[test]
+    fn region_and_section_keys_go_both_ways() {
+        let profile = factory().profile(NAME);
+        for (key, by, sections) in [("<A-[>", -1, false), ("<A-]>", 1, false), ("<C-[>", -1, true), ("<C-]>", 1, true)] {
+            let keys = Keys::parse(key).expect("shortcut");
+            let binding = profile
+                .bindings
+                .iter()
+                .find(|b| b.keys == keys && b.context == Context::Global)
+                .expect("bound");
+            let command = Command::StepRegion { by, sections };
+            assert_eq!(Command::of_call(&binding.run), Some(command), "{key}");
+            assert_eq!(Command::of_call(&command.call()), Some(command));
+        }
+    }
+
+    #[test]
     fn item_navigation_keys_step_in_both_directions() {
         let profile = factory().profile(NAME);
         for (keys, back) in [("<A-.>", false), ("<A-,>", true)] {

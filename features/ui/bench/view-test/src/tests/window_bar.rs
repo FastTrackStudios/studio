@@ -69,3 +69,46 @@ fn toggling_a_snap_target_keeps_the_grid_and_other_targets() {
         }
     );
 }
+
+#[test]
+fn continuous_follow_keeps_the_playhead_centred() {
+    let mut fixture = view_fixtures::song();
+    fixture.timeline.view.zoom = 100.0;
+    let mut view = Mounted::hosted_by(View::Arrangement, fixture, (1280, 720), Host::with_window_bar);
+    let button = view.middle("data-follow-mode", "Follow").expect("follow");
+    view.click(button);
+    view.settle();
+    if let Some(path) = std::env::var_os("FOLLOW_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+    let row = view.middle("data-menu-item", "Continuous follow").expect("continuous");
+    assert!(
+        (row.0 - button.0).abs() < 90.0 && row.1 > button.1,
+        "the menu opens below its button"
+    );
+    view.click(row);
+    view.settle();
+    assert!(view.timeline().view.follow && view.timeline().view.continuous);
+    view.run(timeline_view_model::Edit::Transport(transport::TransportAction::Play))
+        .unwrap();
+    view.tick(8000.0);
+    view.settle();
+    let first = view.timeline().view.scroll;
+    assert!(first > 0.0);
+    view.tick(500.0);
+    view.settle();
+    assert!((view.timeline().view.scroll - first - 0.5).abs() < 0.02);
+    view.hold(crate::Modifiers::SHIFT)
+        .wheel((710., 400.), 16.)
+        .hold(crate::Modifiers::empty());
+    view.settle();
+    let manual = view.timeline().view.scroll;
+    assert!(manual > view.playhead(), "manual page {manual}, head {}", view.playhead());
+    view.tick(250.);
+    assert_eq!(view.timeline().view.scroll, manual);
+    assert!(view.find("data-follow-mode", "Paused").is_some());
+    view.tick((manual - view.playhead() + 0.2) * 1000.);
+    assert!(view.find("data-follow-mode", "Smooth").is_some());
+    assert!((view.playhead() - view.timeline().view.scroll - (8. - first)).abs() < 0.02);
+}

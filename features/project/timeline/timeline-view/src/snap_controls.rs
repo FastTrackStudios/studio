@@ -30,6 +30,44 @@ pub(crate) fn bar_switch(on: bool) -> String {
     bar_button(on.then_some((LIT, "#ffffff")))
 }
 
+/// Choose a playback scroll mode. Selecting the active mode catches up
+/// immediately after a manual pan.
+#[component]
+pub(crate) fn FollowButton(follow: bool, continuous: bool, paused: bool, choose: EventHandler<TimelineAction>) -> Element {
+    let menu = components::use_menu_button("playhead-follow");
+    let pick = use_callback(move |i: usize| {
+        choose.call(match i {
+            0 => TimelineAction::SetFollow { on: false },
+            1 | 2 => TimelineAction::SetFollowMode { continuous: i == 2 },
+            _ => return,
+        });
+    });
+    let name = match (follow, paused, continuous) {
+        (false, ..) => "Follow",
+        (true, true, _) => "Paused",
+        (true, false, true) => "Smooth",
+        _ => "Page",
+    };
+    rsx! {
+        div {style:"position:relative; flex:none; display:flex;",
+            button {
+                "data-follow-mode":"{name}", title:"Follow the playhead",
+                style:"{bar_switch(follow && !paused)} min-width:72px;",
+                onpointerdown:move |e|e.stop_propagation(),
+                onmounted:move |e| menu.mounted(&e),
+                onclick:move |_|menu.ask(vec![
+                    components::MenuRow::item("Follow off",!follow),
+                    components::MenuRow::item("Page follow",follow && !continuous),
+                    components::MenuRow::item("Continuous follow",follow && continuous),
+                ],174.,pick),
+                "{name}"
+                span {style:"font-size:9px;","▾"}
+            }
+            {menu.here()}
+        }
+    }
+}
+
 /// The snapping controls: `snap` on, snapping to `grid`, shown as `label`
 /// (Smart with what it stands at now), `relative` or absolute. Each change
 /// is `on_action`'s.
