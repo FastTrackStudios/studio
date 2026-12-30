@@ -10,12 +10,19 @@ description = "Session under a thumb, on a phone and a tablet: Play (the section
 kind = "ui"
 
 [dependencies]
+comment.workspace = true
+review-view.workspace = true
+web-time.workspace = true
 dioxus.workspace = true
+# The pages' letters, in their style sheet.
+base64.workspace = true
 # What the pages draw, and the edits they ask for.
 project.workspace = true
 timeline-view-model.workspace = true
 mixer-view-model.workspace = true
 progress-view-model.workspace = true
+# The mix's wave, gliding by.
+mix-wave.workspace = true
 mixer.workspace = true
 routing.workspace = true
 track.workspace = true
@@ -37,10 +44,16 @@ macro-page.workspace = true
 macro-sets.workspace = true
 signal.workspace = true
 parameters.workspace = true
+# The effects in their own look: a picture to play, and knobs.
+effect-face.workspace = true
+effect-panel = { workspace = true, features = ["window"] }
 
 [dev-dependencies]
 # The pages drawn and touched, over the fixtures' band.
 headless-window.workspace = true
+# The factory's look of an effect.
+face-library.workspace = true
+effect-schemas.workspace = true
 # An effect's own controls.
 comp.workspace = true
 delay.workspace = true

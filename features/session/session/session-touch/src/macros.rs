@@ -2,7 +2,6 @@
 //! (`macro-page`'s pages), over [`Touch`].
 
 use dioxus::prelude::*;
-use effect_chains::BlockId;
 use macro_page::{AllMacros, Host, OneMacro};
 use mixer::StripId;
 use project::ProjectAction;
@@ -51,9 +50,14 @@ pub(crate) fn MacrosPage(id: StripId, width: f64, name: Option<String>, side: Si
     if *room.peek() != own {
         room.set(own);
     }
-    let picture = use_callback(move |(block, band): (BlockId, Option<u32>)| {
+    let picture = use_callback(move |(block, band, on_press): macro_page::PictureRequest| {
         let project = touch.project.read();
         let effect = Shown::of(&project, block, touch.effects.parameters)?;
+        if crate::face::use_has_face(Some(&effect)) != Some(false) {
+            return Some(rsx! {
+                crate::face::BlockPicture { key: "{block.0}", id: block, only: band, on_press }
+            });
+        }
         picture_of(touch, effect, block, band.map(|band| band as usize), room())
     });
     let works = use_callback(move |id| touch.live.map_or(0.0, |live| live.activity(&touch.project.peek(), id)));

@@ -856,6 +856,7 @@ pub fn ArrangementView(
             (calls.0)(call, live);
         }
     });
+    let make_track = try_use_context::<crate::MakeTrack>();
     let writer = try_use_context::<timeline_view_model::tools::PanelWriter>();
     scene.borrow_mut().writer = writer.clone();
     // The host keeps its driver and the driver this scene: a writer left in
@@ -943,6 +944,10 @@ pub fn ArrangementView(
                 timeline_view_model::tools::Act::Edit(edit) | timeline_view_model::tools::Act::View(edit) => run(Some(edit)),
                 timeline_view_model::tools::Act::ReleaseKnob => release_knob.call(()),
                 timeline_view_model::tools::Act::Rows(factor) => zoom_rows.call((f64::from(factor), None)),
+                timeline_view_model::tools::Act::NewTrack(new) => match make_track {
+                    Some(crate::MakeTrack(make)) => make.call(new),
+                    None => run(Some(new.edit)),
+                },
                 timeline_view_model::tools::Act::Rename(track) => {
                     let mut typing = renaming;
                     typing.set(Some(gesture::Renaming {
@@ -1637,11 +1642,16 @@ pub fn ArrangementView(
             }
         }
     };
-    // The bar ruler's meter changes, loop range and the project's end
-    // (Logic's): on the lanes built, a copy made only when they change (a
-    // loop range dragged draws no item again).
+    // The bar ruler's meter changes, loop range, the project's end
+    // (Logic's) and the comments on the mix: on the lanes built, a copy made
+    // only when they change (a loop range dragged draws no item again).
     let lanes_now = {
-        let marks = crate::song_bands::ruler_marks(&song_lanes::tempo_marks(&project), (loop_range, looping), derived.end);
+        let marks = crate::song_bands::ruler_marks(
+            &song_lanes::tempo_marks(&project),
+            (loop_range, looping),
+            derived.end,
+            &project.comments,
+        );
         if lanes_now.ruler_marks == marks {
             lanes_now
         } else {
@@ -1760,17 +1770,21 @@ pub fn ArrangementView(
             .iter()
             .find(|(kind, _, _)| matches!(kind,ArrangeRowKind::Track(i) if tracks[*i].id==mixer::StripId::Track(id)))
     {
-        let reveal = f64::from((top + height - lanes_h).max(0.0));
+        // Scrolled to only if some of it is out of sight.
+        let (first, last) = (f64::from(*top), f64::from(top + height));
+        let reveal = if last > down + f64::from(lanes_h) {
+            Some((last - f64::from(lanes_h)).max(0.0))
+        } else {
+            (first < down).then_some(first)
+        };
         spawn(async move {
             if pending.peek().as_ref() != Some(&id) {
                 return;
             }
             pending.set(None);
-            run(Some(Edit::Timeline(timeline::TimelineAction::SelectTracks {
-                tracks: vec![id],
-                how: timeline::Pick::Only,
-            })));
-            move_view.call(timeline::TimelineAction::ScrollTracks { top: reveal });
+            if let Some(top) = reveal {
+                move_view.call(timeline::TimelineAction::ScrollTracks { top });
+            }
             renaming.set(Some(gesture::Renaming {
                 track: id,
                 typed: String::new(),
@@ -2142,6 +2156,7 @@ pub fn ArrangementView(
                     Box::new(timeline_view_model::tools::Panel::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Bands::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Open::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Clips::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Pan::new(scene.clone())),
                     Box::new(timeline_view_model::tools::Zoom::new(scene.clone())),
                 ],
@@ -3387,7 +3402,7 @@ pub fn ArrangementView(
                         _ => row_w - across as f32,
                     };
                     let top = match menu().map(|menu| menu.target) {
-                        Some(Target::Track(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..)) => -down as f32,
+                        Some(Target::Track(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..) | Target::Clip(..) | Target::Lane(..)) => -down as f32,
                         _ => 0.0,
                     } + header_tall;
                     (

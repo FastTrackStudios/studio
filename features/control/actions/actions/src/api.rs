@@ -52,6 +52,18 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("command.toggle_review", ApiVersion::new(1, 26)),
+    ("comments.add_comment", ApiVersion::new(1, 26)),
+    ("comments.edit_comment", ApiVersion::new(1, 26)),
+    ("comments.set_comment_done", ApiVersion::new(1, 26)),
+    ("comments.remove_comment", ApiVersion::new(1, 26)),
+    ("review.comment", ApiVersion::new(1, 26)),
+    ("review.reply", ApiVersion::new(1, 26)),
+    ("review.mark_done", ApiVersion::new(1, 26)),
+    ("review.rewrite", ApiVersion::new(1, 26)),
+    ("review.take_away", ApiVersion::new(1, 26)),
+    ("review_read.list_comments", ApiVersion::new(1, 26)),
+    ("review_read.wait_for_comments", ApiVersion::new(1, 26)),
     ("effects.set_block_text", ApiVersion::new(1, 26)),
     ("effects.put_macro", ApiVersion::new(1, 26)),
     ("effects.move_macro", ApiVersion::new(1, 26)),

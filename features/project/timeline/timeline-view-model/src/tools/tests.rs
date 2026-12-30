@@ -719,6 +719,24 @@ fn a_lanes_drag_let_go_over_the_ruler_is_dropped() {
     );
 }
 
+#[test]
+fn a_click_on_a_comments_pin_in_the_ruler_goes_exactly_there() {
+    let scene = scene();
+    let by = comment::Writer::person(1, "Ada");
+    let said = comment::Comment::new(by, 5, comment::Moment::at(3.0), "a little louder");
+    scene.borrow_mut().project.comments = comment::Comments::from_parts([said]);
+    let mut ruler = Ruler::new(scene);
+    let mut clicked = |x: f64| {
+        let (at, held) = (Point { x, y: -110.0 }, tool::Held::default());
+        ruler.input(&geometry(), &press(at, held));
+        ruler.input(&geometry(), &Input::Release { at, held })
+    };
+    let to = |x: f64| Out::Commit(acts(crate::gesture::seek(x, PPS)));
+    let pin = 3.0 * PPS;
+    assert_eq!(clicked(pin + 5.0), to(pin));
+    assert_eq!(clicked(pin + 9.0), to(pin + 9.0), "beside it, where it is");
+}
+
 struct RulerRig(Ruler);
 
 impl tool_conformance::Rig for RulerRig {
@@ -1508,7 +1526,7 @@ fn a_double_click_under_the_last_track_adds_one_and_a_single_press_there_does_no
     );
     assert_eq!(
         panel.input(&panel_geometry(), &press_n(Point { x: -100.0, y: 300.0 }, none, 2)),
-        Out::Commit(vec![Act::Edit(crate::gesture::add_track(&scene.borrow().project))])
+        Out::Commit(vec![Act::NewTrack(crate::gesture::add_track(&scene.borrow().project))])
     );
 }
 
@@ -2322,7 +2340,7 @@ fn envelope_keys_start_at_the_cursor_and_extend_in_time_order() {
     let shape = crate::envelope::key(project, set, "3", Default::default()).unwrap();
     let shaped = crate::envelope::draft(project, EnvelopeId(7), &shape, 0.).unwrap();
     assert!(shaped.envelope.points.iter().all(|p| p.shape == curve::Shape::SlowStartEnd));
-    assert!(crate::envelope::reveal(project, shaped.envelope.target).is_none());
+    assert!(crate::envelope::reveal(project, shaped.envelope.target, None).is_none());
 }
 
 #[test]
@@ -2518,5 +2536,78 @@ fn shift_click_at_either_lane_edge_reaches_full_scale() {
         tool.input(&geometry, &press(at, held));
         let out = tool.input(&geometry, &Input::Release { at, held });
         assert_eq!(pan_after(&scene, &out)[1], (2.0, value));
+    }
+}
+
+fn right(at: Point) -> Input {
+    let mut press = press(at, tool::Held::default());
+    if let Input::Press { button, .. } = &mut press {
+        *button = tool::Button::Right;
+    }
+    press
+}
+
+#[test]
+fn a_right_click_on_a_clip_selects_it_and_opens_its_menu_there() {
+    let scene = scene();
+    {
+        let mut scene = scene.borrow_mut();
+        scene.timeline.presence.edit_cursor = 7.0;
+        scene.timeline.view.snap = false;
+    }
+    let mut tool = Clips::new(scene.clone());
+    let geometry = geometry();
+    let at = Point { x: 345.0, y: 30.0 };
+    let menu = |target, at| Act::Menu { target, at, rename: false };
+    let clip = menu(Target::Clip(RIFF, 3.45), at);
+    assert_eq!(
+        tool.input(&geometry, &right(at)),
+        Out::Commit(vec![Act::Edit(crate::gesture::select_item(Some(RIFF), false)), clip.clone()]),
+        "selected as by a click, the cursor left alone"
+    );
+    scene.borrow_mut().timeline.presence.items = vec![RIFF];
+    assert_eq!(
+        tool.input(&geometry, &right(at)),
+        Out::Commit(vec![clip]),
+        "selected already: just the menu"
+    );
+    let empty = Point { x: 345.0, y: 100.0 };
+    assert_eq!(
+        tool.input(&geometry, &right(empty)),
+        Out::Commit(vec![menu(Target::Lane(BASS, 3.45), empty)]),
+        "an empty lane: its own, and what's selected stays"
+    );
+    // What a right press picks up there, by the mouse map's own profile.
+    let profile = profile(&Bindings::default());
+    let press = tool::Trigger::press(tool::Button::Right, 1);
+    for at in [at, empty, Point { x: 201.0, y: 30.0 }] {
+        assert_eq!(profile.pick_on(&geometry, at, tool::Held::default(), &press), Some(CLIPS));
+    }
+}
+
+#[test]
+fn a_right_click_near_a_clips_edge_is_never_put_outside_it_by_the_grid() {
+    let scene = off_the_grid();
+    let mut tool = Clips::new(scene.clone());
+    let mut geometry = geometry();
+    let clip = geometry.anchors.iter_mut().find(|anchor| anchor.id == "item:10");
+    clip.expect("the riff").rect.x = 230.0;
+    let (start, end) = {
+        let scene = scene.borrow();
+        let item = scene.project.items.get(RIFF).expect("the riff");
+        (item.position, item.end())
+    };
+    for seconds in [start + 0.02, end - 0.02] {
+        let Out::Commit(asked) = tool.input(&geometry, &right(Point { x: seconds * PPS, y: 30.0 })) else {
+            panic!("a menu")
+        };
+        let Some(Act::Menu {
+            target: Target::Clip(RIFF, at),
+            ..
+        }) = asked.last()
+        else {
+            panic!("{asked:?}")
+        };
+        assert!(start < *at && *at < end, "{at} in {start}..{end}");
     }
 }

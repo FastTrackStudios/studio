@@ -40,6 +40,7 @@ pub struct PreviewMenu {
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;
+mod clip_menu;
 mod cut_name;
 mod fingers;
 mod phone;
@@ -216,6 +217,23 @@ mod tests;
 #[derive(Clone, Copy)]
 pub struct PrintPath(pub dioxus::prelude::Callback<track::TrackId>);
 
-/// A local insertion waiting for the new track's first laid-out row.
+/// The window's commands, for the arrangement's menus: run as their keys run
+/// them, or where the menu was asked for.
+#[derive(Clone, Copy)]
+pub struct MenuCommands {
+    pub run: dioxus::prelude::Callback<(key_bindings::Command, Option<timeline_view_model::clip_menu::Here>)>,
+    /// The keys a command is bound to, as a person says them.
+    pub keys: dioxus::prelude::Callback<key_bindings::Command, Option<String>>,
+    /// How many tracks what's been copied or cut is from.
+    pub holds: dioxus::prelude::Callback<(), usize>,
+}
+
+/// Makes a new track as the window does: a context the app provides; none:
+/// it's an edit as any other.
+#[derive(Clone, Copy)]
+pub struct MakeTrack(pub dioxus::prelude::Callback<timeline_view_model::gesture::NewTrack>);
+
+/// A new track waiting for its first laid-out row, to be scrolled to and
+/// named.
 #[derive(Clone, Copy)]
 pub struct NewTrack(pub dioxus::prelude::Signal<Option<track::TrackId>>);

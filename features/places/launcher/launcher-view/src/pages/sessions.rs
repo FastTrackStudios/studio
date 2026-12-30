@@ -8,6 +8,7 @@ use dioxus::prelude::*;
 use launcher_model::{Press, RecordCard, SessionCard, length_words, stage_hue, when_words};
 use setlist::Date;
 
+use crate::editing::{AskSignIn, use_sign_in};
 use crate::icons::{I, Icon};
 use crate::look;
 use crate::pieces::{Cover, Page, Picture};
@@ -69,6 +70,7 @@ pub fn SessionsView(
 ) -> Element {
     let others = try_use_context::<crate::OtherSessions>();
     let list = others.map(|other| (other.list)()).unwrap_or_default();
+    let signed_out = use_sign_in();
     let mut adding = use_signal(|| false);
     let mut devices = use_signal(|| false);
     let Browse {
@@ -276,7 +278,9 @@ pub fn SessionsView(
                             }
                         }
                     }
-                    if sessions.is_empty() {
+                    if let Some(sign_in) = signed_out.filter(|_| sessions.is_empty()) {
+                        AskSignIn { sign_in, brings: "Sign in to see your sessions and setlists." }
+                    } else if sessions.is_empty() {
                         p { class: "ss-empty", "Sessions in {folder} show here." }
                     } else if shown.is_empty() {
                         p { class: "ss-empty", "No session matches." }

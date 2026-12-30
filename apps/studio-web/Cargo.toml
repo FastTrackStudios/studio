@@ -23,7 +23,7 @@ default = ["chart-pages", "session-pages", "signal-pages", "lights-pages"]
 # Chart and Lyrics: the engraver and the lyrics view.
 chart-pages = ["dep:notation-view", "dep:lyrics-view"]
 # Session, Mixer, Editor, FX: the desktop's arrangement and mixer.
-session-pages = ["dep:app-frame", "dep:elsewhere-view", "dep:media", "dep:progress-view-model", "dep:effect-panel", "dep:view-shell", "dep:session-touch", "dep:signal-view", "dep:eq-view", "dep:timeline", "dep:timeline-view", "dep:timeline-view-model", "dep:transport"]
+session-pages = ["dep:app-frame", "dep:elsewhere-view", "dep:media", "dep:progress-view-model", "dep:effect-panel", "dep:effect-schemas", "dep:view-shell", "dep:session-touch", "dep:signal-view", "dep:eq-view", "dep:timeline", "dep:timeline-view", "dep:timeline-view-model", "dep:transport"]
 # Signal, Switches, Macros, Browser: Signal's pages over the rig's link.
 signal-pages = ["dep:effect-panel", "dep:signal-live-view", "dep:signal-performance"]
 # Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
@@ -35,6 +35,8 @@ hub-pages = ["chart-pages", "dep:setlist-planner", "dep:setlist-send", "dep:song
 split = ["dioxus/wasm-split", "chart-pages", "session-pages", "signal-pages", "lights-pages"]
 
 [dependencies]
+comment.workspace = true
+account.workspace = true
 # Home: what it shows and what a press does, and its page.
 launcher-model.workspace = true
 # What Home lists and a song as Chart reads it, as desktop and phone read them.
@@ -96,6 +98,7 @@ ignition-arrangement.workspace = true
 signal-live-view = { workspace = true, optional = true }
 # Their effects' panels are told when less motion is wanted.
 effect-panel = { workspace = true, features = ["window"], optional = true }
+effect-schemas = { workspace = true, optional = true }
 signal-performance = { workspace = true, optional = true }
 # The Session set's views: the desktop's arrangement and mixer over the song's session.
 view-shell = { workspace = true, optional = true }

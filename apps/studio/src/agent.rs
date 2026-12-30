@@ -704,15 +704,30 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         .unwrap_or(defaults);
     // Every call to the device chosen (studio.use_device), else this machine's app.
     let surface = crate::agent_devices::targeted(local, &relays, &format!("{me} mcp"))?;
+    let name = crate::signed::Name::of_the_environment();
+    // Over HTTP one request is answered at a time, whoever asks.
+    let longest = if flag(args, "--http").is_some() {
+        crate::signed::ONE_REQUEST
+    } else {
+        crate::signed::AN_HOUR
+    };
+    let surface: Arc<dyn Surface> = Arc::new(crate::signed::Signed::new(surface, name.clone(), longest));
     let runtime: Arc<dyn architect_mcp::Scripts> = Arc::new(crate::scripting::scripts(surface.clone()));
     let server = studio_mcp::server_as(profile, surface, Some(runtime));
     let served = match flag(args, "--http") {
         Some(address) => http(&server, &address),
         None => {
             let mut session = studio_mcp::Session::with_sets(sets);
-            server
-                .serve_stdio(std::io::stdin().lock(), std::io::stdout().lock(), &mut session)
-                .map_err(|why| format!("stdio: {why}"))
+            // A message at a time: the first says what the client is called.
+            std::io::stdin()
+                .lock()
+                .lines()
+                .try_for_each(|line| {
+                    server.serve_stdio(line?.as_bytes(), std::io::stdout().lock(), &mut session)?;
+                    session.client.iter().for_each(|client| name.or_client(client));
+                    Ok(())
+                })
+                .map_err(|why: std::io::Error| format!("stdio: {why}"))
         }
     };
     drop(started);
@@ -1045,7 +1060,11 @@ pub fn act(args: &[String]) -> i32 {
     if let Some(window) = flag(args, "--window").and_then(|window| window.parse().ok()) {
         client.use_window(Some(window));
     }
-    let surface = surface(client.clone());
+    let surface = crate::signed::Signed::new(
+        surface(client.clone()),
+        crate::signed::Name::of_the_environment(),
+        crate::signed::AN_HOUR,
+    );
     // `song=<title | entry | folder>` names the song to run on, unless the
     // action has a `song` of its own; `--song` always does.
     let own_song = surface.op(name).is_ok_and(|op| op.input["properties"].get("song").is_some());

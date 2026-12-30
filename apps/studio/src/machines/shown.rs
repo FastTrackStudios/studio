@@ -47,6 +47,7 @@ pub(crate) fn use_known() -> Memo<Known> {
         let by_code_only = || account.and_then(super::account::by_code_only);
         Known {
             account: account.and_then(super::account::listed),
+            me: account.and_then(|signed| super::account::writer(signed, &crate::agent_devices::host_name())),
             computers: shown.home.known.clone(),
             pairing: shown.pairing.clone(),
             problem: shown.problem.clone().or_else(|| shown.home.problem.clone()).or_else(by_code_only),
@@ -94,6 +95,8 @@ pub(crate) fn use_far() -> Memo<Option<session_touch::Far>> {
         let known = known.read();
         let there = known.there.as_ref().filter(|there| there.inside)?;
         Some(session_touch::Far {
+            project: there.open_id.map(|id| (there.key.clone(), id)),
+            delay_ms: there.delay_ms,
             name: there.name.clone(),
             says: there.mark(),
             asks: there.asks_for_a_tap(),

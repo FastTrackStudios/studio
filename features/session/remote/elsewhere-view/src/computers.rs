@@ -83,6 +83,8 @@ pub fn sentence(words: &str) -> String {
 pub struct Known {
     /// None where nobody can sign in.
     pub account: Option<Account>,
+    /// Who a comment on a song is by, here; none where only the host knows.
+    pub me: Option<comment::Writer>,
     pub computers: Vec<Machine>,
     pub pairing: Option<Pairing>,
     pub problem: Option<String>,

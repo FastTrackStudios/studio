@@ -16,13 +16,14 @@ pub struct Menu {
 }
 
 /// A choice in the menu, as a row of the kit's own menu.
-const BUTTON: &str = "flex-shrink:0;border:0;border-radius:5px;text-align:left;padding:4px 10px;font:inherit;cursor:default;";
+pub(crate) const BUTTON: &str = "flex-shrink:0;border:0;border-radius:5px;text-align:left;padding:4px 10px;font:inherit;cursor:default;";
 /// The same as a finger's target.
 const FINGER_BUTTON: &str =
     "flex-shrink:0;border:0;border-radius:8px;text-align:left;height:44px;padding:0 14px;font:inherit;font-size:16px;cursor:default;";
 /// Lit under the pointer, as the kit's menu is.
 const LIT: &str = ".fts-track-menu-item { background: transparent; color: inherit; }
 .fts-track-menu-item:hover { background: #2f6fea; color: #ffffff; }
+.fts-track-menu-off { background: transparent; color: inherit; }
 .fts-menu-by-finger button { box-sizing: border-box; min-height: 44px; }";
 
 /// The menu `open`, at its point from `origin` in a layer of `size`: the
@@ -48,21 +49,23 @@ pub fn show(
         return rsx! {};
     }
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..) | Target::Sends(_));
+    let clips = crate::clip_menu::of(target, song, presence);
     let height = if matches!(target, Target::Curve(..)) { 550. } else { 380. };
-    let width = if matches!(target, Target::Automation(_)) {
-        410.
-    } else if manager {
-        324.
-    } else if menu.finger {
-        264.
-    } else {
-        184.
+    let width = match target {
+        Target::Automation(_) => 410.,
+        _ if manager => 324.,
+        _ if clips.is_some() || menu.finger => 264.,
+        // Room for "Automate (track to Touch)" on one line.
+        Target::Control(..) => 214.,
+        _ => 184.,
     };
     let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
     let needs = if !offered.is_empty() {
         offered.len() as f32 * if menu.finger { 44. } else { 27. } + 22.
     } else if menu.finger || manager || matches!(target, Target::Point(..)) {
         height + 10.
+    } else if let Some(clips) = &clips {
+        crate::clip_menu::height(clips)
     } else {
         174.
     };
@@ -74,6 +77,10 @@ pub fn show(
     let button = if menu.finger { FINGER_BUTTON } else { BUTTON };
     let swatch = if menu.finger { 35 } else { 21 };
     let contents = match target {
+        Target::Clip(..) | Target::Lane(..) => {
+            let Some(clips) = clips else { return rsx! {} };
+            crate::clip_menu::show(clips, open, run)
+        }
         Target::Curve(envelope, seconds) => {
             let (buttons, sections) = curve.read().buttons(song, presence, envelope, seconds);
             let pool = timeline_view_model::automation_items::at(song, envelope, seconds).map(|i| i.pool.0);
@@ -206,7 +213,7 @@ pub fn show(
             let current = modes::mode_of(song, strip);
             let choices = modes::MODES.map(|mode| (mode, Edit::from(modes::set_mode(song, strip, selection, mode))));
             let apply = move |action: A| {
-                if matches!(action, A::ShowEnvelope { visible: true, .. } | A::Automate { .. }) {
+                if envelope::shows_a_lane(&action) {
                     if strip == mixer::StripId::MASTER {
                         run(Some(Edit::Timeline(timeline::TimelineAction::ShowMaster { on: true })));
                     }
@@ -250,7 +257,10 @@ pub fn show(
                 ("Mute", envelope::mute_address(strip)),
             ]
             .into_iter()
-            .filter_map(|(label, target)| Some((label, envelope::reveal(song, target)?)))
+            .filter_map(|(label, target)| {
+                let unwritten = song.unwritten(&target, None);
+                Some((label, envelope::reveal(song, target, unwritten)?))
+            })
             .collect::<Vec<_>>();
             rsx! {
                 div {style:"padding:7px 9px;color:#969eab;","Automation · {name}"}
@@ -312,11 +322,15 @@ pub fn show(
                     onclick:move |_|finish(Edit::Timeline(timeline::TimelineAction::ShowLastTouched)),"Show last touched    Ctrl+Alt+L"}
                 if menu.rename {
                     for row in picks {
-                        if let mixer_view_model::list::Row::Pick{label,checked,edit}=row {
-                            button {class:"fts-track-menu-item",style:button,onclick:move |_|{
-                                if mixer_view_model::passes::reveal(&edit)==Some(true){run(Some(Edit::Timeline(timeline::TimelineAction::ShowAllAutomation{on:true})));}
-                                finish(edit.clone().into())
-                            },if checked {"✓ "}"{label}"}
+                        match row {
+                            mixer_view_model::list::Row::Pick{label,checked,edit}=>rsx!{
+                                button {class:"fts-track-menu-item",style:button,onclick:move |_|{
+                                    if mixer_view_model::passes::reveal(&edit)==Some(true){run(Some(Edit::Timeline(timeline::TimelineAction::ShowAllAutomation{on:true})));}
+                                    finish(edit.clone().into())
+                                },if checked {"✓ "}"{label}"}
+                            },
+                            mixer_view_model::list::Row::Dim(why)=>rsx!{span {style:"padding:5px 10px;color:#969eab;","{why}"}},
+                            _=>rsx!{},
                         }
                     }
                 }

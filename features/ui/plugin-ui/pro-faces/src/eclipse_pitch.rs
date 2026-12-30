@@ -16,6 +16,8 @@ use crate::eclipse_sound::{DEEP, MARKS, Sound};
 use crate::kit::Sheet;
 use crate::{Drawn, Pro};
 
+mod phone;
+
 /// Pitch, tuning and voices: green.
 pub(crate) const LOOK: Theme = Theme {
     light: "#46e07c",
@@ -64,6 +66,7 @@ pub fn pitch() -> Pro {
             Drawn::tablet(on(Screen::TABLET).0),
             crate::eclipse_strip::sound("fts.pitch.pro strip", NS, LOOK, 12_000.0),
         ],
+        phone: Some((phone::drawn(), phone::controls())),
         controls: sheet.controls,
         views: sheet.views,
         meters: [("before", "spectrum_input"), ("after", "spectrum"), ("out", "output")]

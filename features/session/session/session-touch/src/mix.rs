@@ -207,6 +207,46 @@ pub fn meter(levels: &Levels) -> f64 {
     }
 }
 
+/// The mixer’s horizontal position before opening FX.
+#[derive(Clone, Copy)]
+pub(crate) struct Scroll {
+    pub strips: Signal<f64>,
+}
+
+pub(crate) fn use_scroll() -> Scroll {
+    Scroll {
+        strips: use_signal(|| 0.0),
+    }
+}
+
+impl Scroll {
+    pub fn clear(mut self) {
+        self.strips.set(0.0);
+    }
+}
+
+#[component]
+pub(crate) fn Scrolled(mut offset: Signal<f64>, children: Element) -> Element {
+    rsx! {
+        div {
+            class: "strips",
+            onscroll: move |event| offset.set(event.scroll_left()),
+            onmounted: move |event| {
+                let at = *offset.peek();
+                async move {
+                    if at > 0.0 {
+                        use dioxus::html::geometry::PixelsVector2D;
+                        let to = PixelsVector2D::new(at, 0.0);
+                        // Hosts without programmatic scroll open at the beginning.
+                        let _ = event.scroll(to, ScrollBehavior::Instant).await;
+                    }
+                }
+            },
+            {children}
+        }
+    }
+}
+
 /// The bus the levels go into, none for the mix: the pages' and its sheet's.
 #[derive(Clone, Copy)]
 pub(crate) struct Into(pub Signal<Option<TrackId>>);

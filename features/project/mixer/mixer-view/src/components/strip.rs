@@ -686,6 +686,39 @@ mod tests {
         let svg = drawn(&master, 86.0, None);
         assert!(!svg.contains(">1</text>"), "in no row of the song");
         assert!(!svg.contains('→'), "and goes to no other");
+        for hover in ["sends", "group"] {
+            let svg = drawn(&master, 86.0, Some(hover));
+            assert!(!svg.contains("+ Send") && !svg.contains("+ Group"), "nor offers to");
+        }
+    }
+
+    /// Every button on the master's strip does something: what only a track
+    /// has isn't on it, at any height.
+    #[test]
+    fn the_masters_strip_has_no_button_that_does_nothing() {
+        use mixer_view_model::hit::{Control, Press, press};
+        let look = ::theme::Look::fts();
+        let master = Track {
+            id: mixer::StripId::MASTER,
+            ..Track::new(track::TrackId(1), 0, "MASTER")
+        };
+        for height in [300.0, 371.0, 479.0, 480.0, 900.0] {
+            let values = strip_values(&look, &master, (86.0, height as f32), Levels::default(), None);
+            let places = look.pages.places(STRIP, (86.0, height), &values);
+            assert!(places.target("mute").is_some() && places.target("fader").is_some());
+            for name in ["trim", "sends", "output"] {
+                assert_eq!(places.target(name), None, "@{name}, {height} px");
+            }
+            // (Its number and its picture aren't drawn, so nor is what a press there does.)
+            let drawn = places
+                .targets
+                .iter()
+                .filter(|(name, _)| !["name", "folder", "icon"].contains(&name.as_str()));
+            for (name, _) in drawn {
+                let control = Control::named(name).unwrap_or_else(|| panic!("@{name}"));
+                assert_ne!(press(control, &master), Press::Nothing, "@{name}, {height} px");
+            }
+        }
     }
 
     /// A name too long for its strip keeps its start, and the count of the

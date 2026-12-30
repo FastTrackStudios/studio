@@ -27,6 +27,9 @@ const STYLE: &str = include_str!("page.css");
 /// A picture's height by its width: at most (16:9), and at least.
 const TALL: [f64; 2] = [0.5625, 0.44];
 
+/// The block, optional band, and action for a tap without a drag.
+pub type PictureRequest = (BlockId, Option<u32>, Option<EventHandler<()>>);
+
 /// What the pages need of whoever shows them.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Host {
@@ -36,7 +39,7 @@ pub struct Host {
     pub held: Callback<bool>,
     /// The live picture of an effect, to play with a finger (of an EQ: about
     /// this band, from 1). `None` where there are no pictures.
-    pub picture: Option<Callback<(BlockId, Option<u32>), Option<Element>>>,
+    pub picture: Option<Callback<PictureRequest, Option<Element>>>,
     /// What an effect is called.
     pub title: Callback<Block, String>,
     /// How hard an effect works now, 0 to 1. `None` where nobody can say.
@@ -106,7 +109,7 @@ fn Slot(whose: Owner, cell: Option<Cell>, width: f64, #[props(default)] is_large
     };
     let picture = cell.shown.and_then(|shown| {
         let band = shown.band.and_then(|band| u32::try_from(band + 1).ok());
-        show.call((shown.block, band))
+        show.call((shown.block, band, on_press))
     });
     let [most, least] = TALL.map(|tall| (width * tall).round());
     let least = if is_large { most } else { least };

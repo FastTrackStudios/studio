@@ -47,7 +47,7 @@ pub enum Item {
 /// A control with its own behaviour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Widget {
-    /// A new track at the end.
+    /// A new track under the selected one (`command.insert_track`).
     AddTrack,
     /// A marker where the edit cursor is (`command.insert_marker`).
     InsertMarker,
@@ -513,8 +513,8 @@ fn WidgetHere(widget: Widget, screen: crate::screen::ScreenHandle) -> Element {
             return rsx! {
                 timeline_view::NewTrackBelow {
                     on_press: move |()| {
-                        let edit = timeline_view_model::gesture::add_track(&adding.project.peek());
-                        adding.run(edit);
+                        let new = timeline_view_model::gesture::add_track(&adding.project.peek());
+                        adding.run_new_track(new);
                     },
                 }
             };
@@ -525,10 +525,7 @@ fn WidgetHere(widget: Widget, screen: crate::screen::ScreenHandle) -> Element {
                 "New track",
                 false,
                 "M8 3.5v9M3.5 8h9",
-                Callback::new(move |()| {
-                    let edit = timeline_view_model::gesture::add_track(&adding.project.peek());
-                    adding.run(edit);
-                }),
+                Callback::new(move |()| adding.run_named("command.insert_track")),
             )
         }
         Widget::InsertMarker => {

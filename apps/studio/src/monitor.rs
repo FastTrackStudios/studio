@@ -5,29 +5,50 @@ use audio_device::{ListenMode as Mode, MonitorSwitch as Switch, OutputAction};
 use dioxus::prelude::*;
 use mixer::SoloMode;
 
+/// How wide the bar's button is, px: the longest it says (`RIGHT CUT`), so
+/// Dim or Cut moves nothing beside it.
+pub(crate) const WIDTH: f64 = 70.;
+
+/// What a solo is heard on, when it isn't in place.
+fn listening(solo: SoloMode) -> Option<&'static str> {
+    match solo {
+        SoloMode::Pfl => Some("PFL"),
+        SoloMode::Afl => Some("AFL"),
+        SoloMode::InPlace | SoloMode::IgnoreRouting => None,
+    }
+}
+
+/// What the bar's button says: what's heard (PFL or AFL for plain stereo),
+/// then the level, or Cut or Dim in its place.
+fn says(m: audio_device::Monitor, solo: SoloMode) -> String {
+    let mode = match m.mode {
+        Mode::Stereo => listening(solo).unwrap_or("MON"),
+        Mode::Mono => "MONO",
+        Mode::Difference => "L−R",
+        Mode::Left => "LEFT",
+        Mode::Right => "RIGHT",
+    };
+    if m.cut {
+        format!("{mode} CUT")
+    } else if m.dim {
+        format!("{mode} DIM")
+    } else {
+        format!("{mode} {}", m.level_db)
+    }
+}
+
 #[component]
 pub(crate) fn Button(screen: ScreenHandle) -> Element {
     let screen = screen.0;
     let m = (screen.monitor)();
     let mut open = screen.monitor_open;
     let project = screen.project.read();
-    let solo = match project.mixer.solo_mode {
-        SoloMode::Pfl => " PFL",
-        SoloMode::Afl => " AFL",
-        _ => "",
-    };
-    let mode = match m.mode {
-        Mode::Stereo => "MON",
-        Mode::Mono => "MONO",
-        Mode::Difference => "L−R",
-        Mode::Left => "LEFT",
-        Mode::Right => "RIGHT",
-    };
-    let dim = if m.dim { " DIM" } else { "" };
-    let cut = if m.cut { " CUT" } else { "" };
+    let solo = listening(project.mixer.solo_mode);
+    let heard = solo.map_or_else(String::new, |solo| format!(", {solo}"));
+    let face = says(m, project.mixer.solo_mode);
     let bg = if m.cut {
         "#a83a45"
-    } else if m.dim || (!solo.is_empty() && project.mixer.soloing()) {
+    } else if m.dim || (solo.is_some() && project.mixer.soloing()) {
         "#985516"
     } else if m.mode != Mode::Stereo || m.level_db != 0 || open() {
         "#175e9e"
@@ -35,8 +56,8 @@ pub(crate) fn Button(screen: ScreenHandle) -> Element {
         "#26282d"
     };
     rsx! {
-        button{"data-monitor":"open",title:"Monitor outputs 1–2",style:"box-sizing:border-box;height:22px;padding:0 8px;background:{bg};color:#e8e9ec;border:1px solid #2a2c31;border-radius:5px;font-family:inherit;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;",
-            onclick:move |_|open.toggle(),"{mode} {m.level_db}{dim}{cut}{solo}"
+        button{"data-monitor":"open",title:"Monitor outputs 1–2: {m.level_db} dB{heard}",style:"flex:none;box-sizing:border-box;width:{WIDTH}px;height:22px;padding:0;display:flex;align-items:center;justify-content:center;background:{bg};color:#e8e9ec;border:1px solid #2a2c31;border-radius:5px;font-family:inherit;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;",
+            onclick:move |_|open.toggle(),"{face}"
         }
     }
 }
@@ -128,6 +149,32 @@ fn Controls() -> Element {
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use audio_device::Monitor;
+
+    #[test]
+    fn dim_or_cut_takes_the_levels_place_and_pfl_the_modes() {
+        let down = Monitor {
+            level_db: -12,
+            ..Monitor::default()
+        };
+        let dimmed = Monitor { dim: true, ..down };
+        let cut = Monitor { cut: true, ..dimmed };
+        for (m, solo, face) in [
+            (down, SoloMode::InPlace, "MON -12"),
+            (dimmed, SoloMode::InPlace, "MON DIM"),
+            (cut, SoloMode::InPlace, "MON CUT"),
+            (down, SoloMode::Pfl, "PFL -12"),
+            (dimmed, SoloMode::Afl, "AFL DIM"),
+            (Monitor { mode: Mode::Mono, ..cut }, SoloMode::Pfl, "MONO CUT"),
+        ] {
+            assert_eq!(says(m, solo), face);
         }
     }
 }

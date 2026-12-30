@@ -11,6 +11,7 @@ use dioxus::prelude::*;
 use drive_access::SignIn;
 use elsewhere_view::{Account, Do, Known, Line, Pairing, Shapes, Song, There, Way};
 use home_machine::desk::{News, Offered, Open, Say};
+use home_machine::effects::Question;
 use launcher_model::SongSheet;
 use session::{Author, DeviceId, DeviceKind, PersonId};
 use sound_stream::Moment;
@@ -684,12 +685,25 @@ impl Sitting {
         }
     }
 
+    /// Who a comment is by here: the person whose account this browser is
+    /// on, the same on each of their devices, or the browser itself; none
+    /// before it's known at all.
+    fn writer(&self) -> Option<comment::Writer> {
+        if let Some((account, name)) = self.here.signed().me {
+            let person = account::person_of(&account);
+            return Some(comment::Writer::person(person.0, &name.unwrap_or_else(|| self.here.name())));
+        }
+        let number = self.here.number()?;
+        Some(comment::Writer::signed_out(&number.to_string(), &self.here.name()))
+    }
+
     /// The signals set to how things are.
     fn tell(&self) {
         let now = self.now.borrow();
         let signing_in = now.signing_in.is_some_and(|since| crate::show::now_ms() - since < GOES_MS);
         let next = Known {
             account: self.account.as_ref().map(|_| shown(self.here.signed(), signing_in)),
+            me: self.writer(),
             computers: self.here.known(),
             pairing: now.pairing.clone(),
             problem: now.problem.clone(),
@@ -743,13 +757,15 @@ fn ask_what_they_look_like(visit: &Rc<Visit>, song: &Taken) {
     }
 }
 
-/// The effects drawn asked about, once the last answer is here.
+/// The effects drawn asked about, when it's time to.
 fn ask_what_effects_show(visit: &Rc<Visit>, song: &Rc<RefCell<Song>>) {
-    let Some(slots) = song.borrow_mut().looks_into() else { return };
+    let Some(Question { number, slots }) = song.borrow_mut().looks_into() else {
+        return;
+    };
     let (visit, song) = (Rc::clone(visit), Rc::clone(song));
     spawn_forever(async move {
         let reading = visit.effects_show(slots).await;
-        song.borrow_mut().shows_effects(reading);
+        song.borrow_mut().shows_effects(number, reading);
     });
 }
 

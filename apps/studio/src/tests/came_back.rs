@@ -147,6 +147,7 @@ fn unsaved_changes_are_said_and_the_saved_file_is_one_press_and_one_undo() {
     opened.until("the saved file", |opened| opened.shows("went-back"));
     assert_eq!(opened.tracks(), ["Kick"]);
     assert!(opened.shows("went-back") && !opened.shows("came-back"));
+    assert!(!opened.shows("last-step"), "it's the last step, said once");
     opened.picture("went-back.png");
     opened.press("went-back-undo");
     opened.until("undone", |opened| opened.names().len() == 2);

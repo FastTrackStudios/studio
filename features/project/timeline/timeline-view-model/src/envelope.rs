@@ -5,7 +5,7 @@
 
 use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime};
 use curve::{Point, Shape};
-use project::ProjectState;
+use project::{ProjectState, Unwritten};
 
 use crate::{Edit, lane_value, value_at_lane};
 
@@ -460,16 +460,36 @@ pub fn toggle(project: &ProjectState, tracks: &[track::TrackId], pan: bool, show
         .collect()
 }
 
-/// Reveal a control without changing the arm state of an existing lane.
-pub fn reveal(project: &ProjectState, address: parameters::Address) -> Option<AutomationAction> {
+/// Reveal a control without changing the arm state of an existing lane. One
+/// with none gets one, armed where a hand on it is written; where it isn't
+/// (`unwritten`, [`ProjectState::unwritten`]) the lane is only to draw on,
+/// and none where no curve would play.
+pub fn reveal(project: &ProjectState, address: parameters::Address, unwritten: Option<Unwritten>) -> Option<AutomationAction> {
     if let Some(env) = project.automation.on(&address) {
         return (!env.visible).then_some(AutomationAction::ShowEnvelope { id: env.id, visible: true });
     }
     let mut fresh = crate::commands::fresh_ids(project.automation.envelopes().iter().map(|env| env.id.0));
-    Some(AutomationAction::Automate {
-        address,
-        new_id: EnvelopeId(fresh()),
-    })
+    let new_id = EnvelopeId(fresh());
+    match unwritten {
+        None => Some(AutomationAction::Automate { address, new_id }),
+        Some(Unwritten::SetOnly) => {
+            let mut envelope = Envelope::new(new_id, address);
+            envelope.visible = true;
+            Some(AutomationAction::AddEnvelope { envelope })
+        }
+        Some(Unwritten::InChain | Unwritten::Locked) => None,
+    }
+}
+
+/// Whether `action` brings a lane up: the arrangement's lanes come with it.
+#[must_use]
+pub fn shows_a_lane(action: &AutomationAction) -> bool {
+    match action {
+        AutomationAction::ShowEnvelope { visible, .. } => *visible,
+        AutomationAction::AddEnvelope { envelope } => envelope.visible,
+        AutomationAction::Automate { .. } => true,
+        _ => false,
+    }
 }
 
 /// The envelope button on `track`'s panel: its volume and pan lanes

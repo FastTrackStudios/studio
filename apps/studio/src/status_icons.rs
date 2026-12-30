@@ -3,13 +3,13 @@
 //! Sync, each a light in its state's colour and a press that opens its
 //! panel at the window's top right.
 //!
-//!   Audio  green while the sound card runs clean, amber after a glitch,
-//!          red with no device. Its panel is the engine's audio settings:
-//!          the output device, its rate and block, the input tracks
-//!          record from.
+//!   Audio  green while the sound card runs clean, amber for a minute
+//!          after a dropout, red with no device. Its panel is the
+//!          engine's audio settings: the output device, its rate and
+//!          block, the input tracks record from.
 //!   MIDI   green while a MIDI input is plugged in and has been heard,
-//!          grey with inputs that are quiet, red with none. Its panel
-//!          lists the inputs.
+//!          grey with inputs that are quiet or with none, red when MIDI
+//!          isn't open. Its panel lists the inputs.
 //!   Sync   green while someone else is in the session with you, grey
 //!          alone. Its panel says who is here.
 //!
@@ -49,9 +49,12 @@ pub struct Reading {
     /// Its rate, Hz, and block, frames, once open.
     pub rate: Option<u32>,
     pub block: Option<u32>,
-    /// Glitches since it opened.
-    pub xruns: u64,
+    /// Its gaps since the engine started, as the status bar counts them.
+    pub dropouts: u64,
     pub sampler_late_reads: u64,
+    /// Either grew in the last minute: the window's to say (its status bar
+    /// watches them), and false in what the engine says.
+    pub dropping: bool,
     /// The round trip, in then out, ms, once open.
     pub latency_ms: Option<f64>,
     /// The input's and the output's latency, ms, once open.
@@ -103,8 +106,9 @@ pub(crate) fn reading_for(engine: &studio_engine::Engine, others: Vec<(String, S
         },
         rate,
         block: status.config.map(|config| config.block_frames),
-        xruns: status.xruns,
+        dropouts: engine.dropouts(),
         sampler_late_reads: engine.sampler_late_reads(),
+        dropping: false,
         latency_ms: rate.map(|hz| f64::from(frames) * 1000.0 / f64::from(hz)),
         // Only Settings offers a choice. Listing hardware here blocks
         // the window every second, even during playback.
@@ -118,7 +122,7 @@ pub(crate) fn reading_for(engine: &studio_engine::Engine, others: Vec<(String, S
 }
 
 /// The audio in a line: the device, its rate and buffer, the round trip
-/// and the glitches (`Apollo x8 · 48 kHz · 128 · 5.3 ms · no glitches`).
+/// and the dropouts (`Apollo x8 · 48 kHz · 128 · 5.3 ms · 0 dropouts`).
 #[must_use]
 pub fn stats(reading: &Reading) -> String {
     if reading.lost {
@@ -131,12 +135,8 @@ pub fn stats(reading: &Reading) -> String {
         };
     };
     let latency = reading.latency_ms.map_or_else(String::new, |ms| format!(" · {ms:.1} ms"));
-    let glitches = match reading.xruns {
-        0 => "no glitches".to_owned(),
-        1 => "1 glitch".to_owned(),
-        n => format!("{n} glitches"),
-    };
-    format!("{} · {} kHz · {block}{latency} · {glitches}", reading.device, trim_khz(rate))
+    let dropouts = crate::status::dropouts_word(reading.dropouts);
+    format!("{} · {} kHz · {block}{latency} · {dropouts}", reading.device, trim_khz(rate))
 }
 
 /// A rate in kHz as it's said: 48, 44.1.
@@ -214,16 +214,27 @@ impl AudioChange {
     }
 }
 
+/// Whether nothing is heard: offline the engine only keeps time.
+fn no_device(reading: &Reading) -> bool {
+    reading.lost || matches!(reading.device.as_str(), "" | "null" | "offline")
+}
+
 /// The audio light's colour.
 #[must_use]
 pub fn audio_tone(reading: &Reading) -> &'static str {
-    match (reading.device.as_str(), reading.xruns) {
-        _ if reading.lost => DOWN,
-        // Offline: the engine keeps time and nothing is heard.
-        ("" | "null" | "offline", _) => DOWN,
-        (_, 0) if reading.sampler_late_reads == 0 => OK,
-        _ => WARN,
+    if no_device(reading) {
+        DOWN
+    } else if reading.dropping {
+        WARN
+    } else {
+        OK
     }
+}
+
+/// The audio light's tip.
+fn audio_tip(reading: &Reading) -> String {
+    let device = if no_device(reading) { "no device" } else { reading.device.as_str() };
+    format!("Audio: {device}")
 }
 
 /// The MIDI light's colour.
@@ -231,8 +242,21 @@ pub fn audio_tone(reading: &Reading) -> &'static str {
 pub fn midi_tone(reading: &Reading) -> &'static str {
     match &reading.midi {
         Some((inputs, heard)) if !inputs.is_empty() && *heard > 0 => OK,
-        Some((inputs, _)) if !inputs.is_empty() => QUIET,
-        _ => DOWN,
+        // Quiet, or none plugged in: nothing is wrong.
+        Some(_) => QUIET,
+        None => DOWN,
+    }
+}
+
+/// The MIDI light's tip.
+fn midi_tip(reading: &Reading) -> String {
+    match &reading.midi {
+        None => "MIDI: not open".to_owned(),
+        Some((inputs, _)) => match inputs.len() {
+            0 => "MIDI: no inputs".to_owned(),
+            1 => "MIDI: 1 input".to_owned(),
+            n => format!("MIDI: {n} inputs"),
+        },
     }
 }
 
@@ -294,7 +318,7 @@ fn glyph(panel: Panel, reading: &Reading, open: Signal<Option<Panel>>, on_settin
         Panel::Audio => {
             let tone = audio_tone(reading);
             rsx! {
-                Icon { panel, tone, title: "Audio: {reading.device}", open, on_settings,
+                Icon { panel, tone, title: audio_tip(reading), open, on_settings,
                     path { d: "M1.5 8h2l1.5-4 2.5 8 2-6 1.5 4 1-2h2.5", fill: "none", stroke: tone, stroke_width: "1.4", stroke_linecap: "round", stroke_linejoin: "round" }
                 }
             }
@@ -302,7 +326,7 @@ fn glyph(panel: Panel, reading: &Reading, open: Signal<Option<Panel>>, on_settin
         Panel::Midi => {
             let tone = midi_tone(reading);
             rsx! {
-                Icon { panel, tone, title: "MIDI", open, on_settings,
+                Icon { panel, tone, title: midi_tip(reading), open, on_settings,
                     circle { cx: "8", cy: "8", r: "6.2", fill: "none", stroke: tone, stroke_width: "1.4" }
                     for (x, y) in [(4.6, 8.0), (5.6, 5.4), (8.0, 4.4), (10.4, 5.4), (11.4, 8.0)] {
                         circle { key: "{x}", cx: "{x}", cy: "{y}", r: "0.9", fill: tone }
@@ -404,7 +428,7 @@ pub fn status_rows(panel: Panel, reading: &Reading) -> (Vec<components::MenuRow>
                 "Latency",
                 reading.latency_ms.map_or("–".to_owned(), |ms| format!("{ms:.1} ms round trip")),
             ),
-            info("Glitches", reading.xruns.to_string()),
+            info("Dropouts", reading.dropouts.to_string()),
             info("Sampler", format!("{} late reads", reading.sampler_late_reads)),
             (MenuRow::Separator, None),
             (
@@ -482,7 +506,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn audio_is_red_with_no_device_amber_after_a_glitch_and_green_when_clean() {
+    fn audio_is_red_with_no_device_amber_after_a_dropout_and_green_when_clean() {
         let clean = Reading {
             device: "Apollo x8".into(),
             ..Reading::default()
@@ -496,13 +520,14 @@ mod tests {
             DOWN
         );
         assert_eq!(audio_tone(&clean), OK);
-        assert_eq!(
-            audio_tone(&Reading {
-                sampler_late_reads: 1,
-                ..clean.clone()
-            }),
-            WARN
-        );
+        assert_eq!(audio_tip(&clean), "Audio: Apollo x8");
+        let old = Reading {
+            dropouts: 2,
+            sampler_late_reads: 1,
+            ..clean.clone()
+        };
+        assert_eq!(audio_tone(&old), OK, "counted a while ago");
+        assert_eq!(audio_tone(&Reading { dropping: true, ..old }), WARN);
         for silent in [
             Reading {
                 lost: true,
@@ -514,21 +539,20 @@ mod tests {
             },
         ] {
             assert_eq!(audio_tone(&silent), DOWN);
+            assert_eq!(audio_tip(&silent), "Audio: no device");
         }
-        assert_eq!(audio_tone(&Reading { xruns: 2, ..clean }), WARN);
     }
 
     #[test]
-    fn midi_is_green_once_heard_grey_while_quiet_and_red_with_no_inputs() {
+    fn midi_is_green_once_heard_grey_while_quiet_or_with_no_inputs_and_red_when_not_open() {
         let keys = vec!["Keystation".to_owned()];
-        assert_eq!(midi_tone(&Reading::default()), DOWN);
-        assert_eq!(
-            midi_tone(&Reading {
-                midi: Some((Vec::new(), 0)),
-                ..Reading::default()
-            }),
-            DOWN
-        );
+        let none = Reading {
+            midi: Some((Vec::new(), 0)),
+            ..Reading::default()
+        };
+        assert_eq!((midi_tone(&Reading::default()), midi_tone(&none)), (DOWN, QUIET));
+        assert_eq!(midi_tip(&Reading::default()), "MIDI: not open");
+        assert_eq!(midi_tip(&none), "MIDI: no inputs");
         assert_eq!(
             midi_tone(&Reading {
                 midi: Some((keys.clone(), 0)),
@@ -550,7 +574,7 @@ mod tests {
         let reading = Reading {
             device: "Apollo x8".into(),
             rate: Some(48_000),
-            xruns: 2,
+            dropouts: 2,
             midi: Some((vec!["Keystation".into()], 12)),
             ..Reading::default()
         };
@@ -560,7 +584,7 @@ mod tests {
             value: "Apollo x8".into()
         }));
         assert!(rows.contains(&components::MenuRow::Info {
-            label: "Glitches".into(),
+            label: "Dropouts".into(),
             value: "2".into()
         }));
         assert_eq!(

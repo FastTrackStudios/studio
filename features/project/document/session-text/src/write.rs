@@ -1116,6 +1116,7 @@ pub fn to_text(project: &ProjectState) -> String {
         live_tracks,
         declared,
         seek_preroll,
+        comments,
     } = Parts::from(project.in_place().into_owned());
     let mut out = String::new();
     let _ = writeln!(
@@ -1217,6 +1218,15 @@ pub fn to_text(project: &ProjectState) -> String {
         "points-of-interest",
         points_of_interest.points().iter().map(|p| mirror::json(&mirror::exact_form(p))),
     );
+    // Left out when there are none: an older Session refuses a section it
+    // doesn't know, and a song nobody commented on should still open there.
+    if !comments.is_empty() {
+        list(
+            &mut out,
+            "comments",
+            comments.all().iter().map(|comment| mirror::json(&mirror::exact_form(comment))),
+        );
+    }
     list(
         &mut out,
         "mix-variants",
