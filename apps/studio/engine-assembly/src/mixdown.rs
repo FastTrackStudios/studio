@@ -840,6 +840,36 @@ fn heard_ends(
             *end = until.max(*end);
         }
     }
+    // The sampler hears the edited strikes even with the microphone lanes
+    // turned off. Its notes are made for the player, never stored as items.
+    // Count the last played slice, not unused takes or later empty slices.
+    for (track, strikes) in crate::parts::mix::strikes_in(state) {
+        let Some(last) = strikes.iter().map(|hit| hit.position).reduce(f64::max) else {
+            continue;
+        };
+        let Some(group) = project_graph::sampler_hits(state, track).and_then(|(id, _)| state.editing.group(editing::EditGroupId(id)))
+        else {
+            continue;
+        };
+        let slice = group
+            .tracks
+            .iter()
+            .filter_map(|mic| {
+                let lane = mic.lanes.as_ref()?.edit;
+                state
+                    .items
+                    .on(mic.track)
+                    .filter(|item| !item.muted && item.lane == Some(lane) && item.position <= last && last < item.end())
+                    .map(item::Item::end)
+                    .reduce(f64::max)
+            })
+            .reduce(f64::max);
+        // A bare marker has no slice. Allow one tail detection window
+        // for the attack instead of cutting it at the 5 ms MIDI note-off.
+        let end = slice.unwrap_or(last + f64::from(render::TAIL_QUIET_MS) / 1000.);
+        let entry = each.entry(track).or_default();
+        *entry = entry.max(end);
+    }
     let mix = each
         .iter()
         .filter(|(track, _)| heard.contains(track))
