@@ -35,6 +35,12 @@ use track::TrackId;
 
 use wire::Gesture;
 
+/// The volume addressed by a physical fader.
+pub enum Volume {
+    Track(TrackId),
+    Master,
+}
+
 /// Meters go out at most this often, per surface (10 a second).
 pub const METER_EVERY_US: u64 = 100_000;
 /// A pan ring's step per encoder detent.
@@ -123,6 +129,27 @@ impl SurfaceHost {
             | SurfaceAction::GoToZone { .. } => {}
         }
         Ok(())
+    }
+
+    /// Resolve the current bank and modifiers once, at finger down.
+    pub fn volume_touch(&self, id: &str, strip: u8, project: &ProjectState) -> Option<Volume> {
+        let surface = self.surfaces.surface(id)?;
+        let held: Vec<_> = self.live.get(id)?.held.iter().cloned().collect();
+        let control = if strip == 8 {
+            "master".to_owned()
+        } else {
+            format!("fader{}", strip.checked_add(1)?)
+        };
+        let target = surface.target(&control, &held)?;
+        let Target::Move { call, argument, .. } = target else { return None };
+        if call.name != "mixer.set_volume" || argument != "gain" {
+            return None;
+        }
+        match surface.control(&control)?.strip {
+            Some(index) => Some(Volume::Track(surface.track_of(index, project)?)),
+            None if matches!(call.args.get("id"), Some(Value::Text(word)) if word == "master") => Some(Volume::Master),
+            None => None,
+        }
     }
 
     /// The calls a message from surface `id` makes, against `project` as it

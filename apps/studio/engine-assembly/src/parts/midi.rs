@@ -211,6 +211,9 @@ impl Engine {
         if matches!(change, control_surface::SurfaceAction::AddSurface { .. }) {
             self.listen_surfaces();
         }
+        if let control_surface::SurfaceAction::RemoveSurface { id } = change {
+            self.release_surface(id);
+        }
         Ok(surfaces)
     }
 
@@ -221,6 +224,7 @@ impl Engine {
         let Some(ports) = self.midi_ports() else { return };
         let mut hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
         let surfaces: Vec<control_surface::Surface> = hosted.host.surfaces().all().to_vec();
+        let mut refreshed = Vec::new();
         for surface in surfaces {
             if let Some(output) = &surface.output {
                 let _ = ports.execute(midi_device::MidiDeviceAction::EnableOutput {
@@ -238,6 +242,7 @@ impl Engine {
                     Some(plugged) => hosted.plugged.insert(surface.id.clone(), plugged),
                     None => hosted.plugged.remove(&surface.id),
                 };
+                refreshed.push(surface.id.clone());
                 hosted.host.refresh(&surface.id);
             }
             let Some(input) = &surface.input else { continue };
@@ -249,18 +254,84 @@ impl Engine {
                 hosted.heard.insert(surface.id.clone(), heard);
             }
         }
+        drop(hosted);
+        for id in refreshed {
+            self.release_surface(&id);
+        }
+    }
+
+    fn release_surface(&self, id: &str) {
+        let held: Vec<_> = self
+            .writing
+            .faders
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extract_if(.., |(surface, _), _| surface == id)
+            .map(|(_, touch)| touch)
+            .collect();
+        for touch in held {
+            let _ = self.surface_write(automation_writing::WritingAction::EndTouch { touch, at: None });
+        }
+    }
+
+    fn surface_write(&self, action: automation_writing::WritingAction) -> Vec<actions::Refusal> {
+        self.run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::AutomationWriting(action),
+        })
+        .err()
+        .into_iter()
+        .collect()
     }
 
     /// What `bytes` from surface `surface` do: each call it makes run
     /// through the dispatch every front end uses. The refusals, if any.
     pub fn surface_bytes(&self, surface: &str, bytes: &[u8]) -> Vec<actions::Refusal> {
         let state = self.project.state();
-        let calls = self
-            .surfaces
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .host
-            .input(surface, bytes, &state);
+        use automation_writing::WritingAction;
+        use surface_host::wire;
+        let gesture = wire::gesture(bytes);
+        let (calls, target) = {
+            let mut hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
+            let calls = hosted.host.input(surface, bytes, &state);
+            let target = match gesture {
+                Some(wire::Gesture::Touched { strip, touched: true }) => hosted.host.volume_touch(surface, strip, &state),
+                _ => None,
+            };
+            (calls, target)
+        };
+        let faders = || self.writing.faders.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = |strip| (surface.to_owned(), strip);
+        if let Some(wire::Gesture::Touched { strip, touched }) = gesture {
+            let id = key(strip);
+            if !touched {
+                let held = faders().remove(&id);
+                if let Some(touch) = held {
+                    return self.surface_write(WritingAction::EndTouch { touch, at: None });
+                }
+            } else if !faders().contains_key(&id) {
+                let holder = match target {
+                    Some(surface_host::Volume::Track(track)) => parameters::Holder::Track(track.0),
+                    Some(surface_host::Volume::Master) => parameters::Holder::Master,
+                    _ => return Vec::new(),
+                };
+                let address = parameters::Address::new(holder, parameters::ParameterId::from(parameters::strip::VOLUME));
+                match self.begin_surface_ride(address) {
+                    Ok(Some(touch)) => {
+                        faders().insert(id, touch);
+                    }
+                    Ok(None) => {}
+                    Err(why) => return vec![why],
+                }
+            }
+            return Vec::new();
+        }
+        if let Some((strip, value)) = wire::fader(bytes) {
+            let held = faders().get(&key(strip)).copied();
+            if let Some(touch) = held {
+                return self.surface_write(WritingAction::TouchValue { touch, value, at: None });
+            }
+        }
         calls
             .into_iter()
             .filter_map(|call| {

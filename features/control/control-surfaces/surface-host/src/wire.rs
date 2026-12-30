@@ -150,3 +150,11 @@ mod tests {
         );
     }
 }
+
+/// Physical fader and its gain even while banked past the last track.
+pub fn fader(bytes: &[u8]) -> Option<(u8, f64)> {
+    let SurfaceInput::Fader { strip, pos } = mcu::decode(bytes)? else {
+        return None;
+    };
+    Some((strip, mackie_control::taper::fader_to_volume(pos)))
+}
