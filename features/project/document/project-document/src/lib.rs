@@ -465,20 +465,28 @@ impl ProjectDocument {
             // window reads remote updates in place or on another thread has
             // no bearing on the two local states it can display.
             let mut change = self.write(&mut copy, &from, actions, publish)?;
+            let retained = if publish && matches!(actions, [ProjectAction::History(_)]) {
+                self.view
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_ref()
+                    .and_then(|(_, pair)| {
+                        (!pair.before.items.shares(&pair.after.items))
+                            .then(|| Arc::downgrade(if pair.undone { &pair.before } else { &pair.after }))
+                    })
+            } else {
+                None
+            };
             if let Some(reader) = self.reader.get() {
-                let retained = if publish && matches!(actions, [ProjectAction::History(_)]) {
-                    self.view
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .as_ref()
-                        .and_then(|(_, pair)| {
-                            (!pair.before.items.shares(&pair.after.items))
-                                .then(|| Arc::downgrade(if pair.undone { &pair.before } else { &pair.after }))
-                        })
-                } else {
-                    None
-                };
                 reader.feed(&copy, Some((&from, &change)), retained);
+            } else if let Some(side) = retained.and_then(|side| side.upgrade()) {
+                // As on the reader thread, use the confirmed document's
+                // fields. Preserve the layout only for identical items.
+                let mut project = copy.raw();
+                if project.items == side.items {
+                    project.items = side.items.clone();
+                    copy.adopt(&copy.at(), project);
+                }
             }
             let to = copy.version();
             *self.publication.lock().unwrap_or_else(PoisonError::into_inner) = (publish && from != to && change.len() <= 32 * 1024 * 1024)
