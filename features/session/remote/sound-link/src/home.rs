@@ -358,7 +358,12 @@ impl HomeClock {
 
     fn get(&self) -> u64 {
         let last = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        last.map_or(0, |(clock, rate, at)| clock + (at.elapsed().as_secs_f64() * f64::from(rate)) as u64)
+        last.map_or(0, |(clock, rate, at)| {
+            // Interpolate only to the next packet. If the engine stops,
+            // wall time since the last frame is not listener latency.
+            let frames = (at.elapsed().as_secs_f64() * f64::from(rate)) as u64;
+            clock.saturating_add(frames.min(u64::from(rate / PACKETS)))
+        })
     }
 }
 

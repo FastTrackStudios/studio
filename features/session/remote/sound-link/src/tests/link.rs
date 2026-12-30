@@ -374,6 +374,12 @@ async fn a_home_that_makes_no_sound_for_five_seconds_is_late_and_never_called_ag
     tokio::time::sleep_until(stood_still + Duration::from_secs(5)).await;
     let told = listening.told();
     assert!(!told.sounds && told.delay.is_some() && told.round_trip.is_some(), "{told:?}");
+    println!("stopped source delay {:?}", told.delay);
+    assert!(
+        told.delay.unwrap() < Duration::from_millis(100),
+        "a stopped source cannot add five seconds of latency: {told:?}"
+    );
+    assert!(rig.home.listeners()[0].delay.unwrap() < Duration::from_millis(100));
     until(Duration::from_secs(2), &|told| told.sounds, true).await;
     assert_eq!(engine.readers.load(Ordering::Relaxed), 1, "the same line all along");
     hears.abort();
