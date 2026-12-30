@@ -675,9 +675,14 @@ async function run() {
     const home = await until('!!document.querySelector("[data-library-resume]")', 10000);
     check(`${tag}: Back keeps the song in Home`, home === true);
     await shot(`${app.name}-${label}-sessions`);
-    await press("[data-library-place=Setlists]");
+    const activePlace = place => until(`document.querySelector('[data-home-foot] [data-home-place="${place}"]')?.getAttribute("aria-current") === "page"`, 5000);
+    await press("[data-home-foot] [data-home-place=Home]");
+    check(`${tag}: Home stays over the song`, await activePlace("Home") && await js('!!document.querySelector("[data-library-resume]")'));
+    await press("[data-home-foot] [data-home-place=Setlists]");
+    check(`${tag}: Setlists is marked`, await activePlace("Setlists"));
     check(`${tag}: Setlists lists live sets`, await until('!!document.querySelector("[data-home-setlist]")', 10000));
-    await press("[data-library-place=Sessions]");
+    await press("[data-home-foot] [data-home-place=Sessions]");
+    check(`${tag}: Sessions is marked`, await activePlace("Sessions"));
     await press("[data-library-resume]");
     check(`${tag}: returns to the same page`, await until(chosen(routes[0]), 10000));
   };

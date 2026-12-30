@@ -220,6 +220,7 @@
 .ln-tabs { flex: 0 1 auto; }
 .ln-tabs .tab { width: 76px; flex: 1 1 76px; min-width: 0; }
 .ln-tabs .tab:hover { color: var(--ink); }
+.ln-tabs .tab.place[aria-current="page"] { color: var(--tab-on-ink); }
 .ln-prim { width: 54px; height: 54px; }
 .ln-prim:hover { filter: brightness(.92); }
 /* Ignition's tabs in a set: the song's bar over the transport, and the

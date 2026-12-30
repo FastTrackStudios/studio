@@ -1061,10 +1061,10 @@ fn project_name(screen: &Screen) -> Option<String> {
     screen.song_name.read().clone()
 }
 
-/// Session opens directly into the song. Its + menu opens the setlist editor.
+/// The phone starts at Home. Desktop Session uses the setlist editor from its + menu.
 pub(crate) fn first_page(app: App) -> Where {
     use launcher_model::navigation::Place;
-    if app == App::Session {
+    if app == App::Session && !cfg!(feature = "phone") {
         Where::at(Place::Setlists).within(app)
     } else {
         Where::default().within(app)

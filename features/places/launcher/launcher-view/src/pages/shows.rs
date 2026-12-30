@@ -159,7 +159,7 @@ pub fn SetlistsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) 
     rsx! {
         Page {
             if library.is_none() { PlaceBar { phone, on_press, tools } }
-            div { class: "body",
+            super::sessions::PlaceBody { scroll: library.map(|state|state.sets_scroll),
                 div { class: "ln-page", "data-home-list": "all-setlists",
                     if !any {
                         if let Some(sign_in) = signed_out {

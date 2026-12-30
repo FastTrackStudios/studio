@@ -270,6 +270,14 @@ pub fn LauncherPage(
     let mut library = use_hook(|| PhoneHome::new(browse));
     let integrated = touch && at.read().app == App::Session && start.is_some();
     let opened = at.read().set() == Some(TabSet::Session);
+    // Follow direct links at the root. While a song is open, its route
+    // stays put and the places pill navigates only the library above it.
+    let root_place = (integrated && at.read().top().is_none()).then(|| at.read().place);
+    use_effect(use_reactive!(|root_place| {
+        if let Some(place) = root_place {
+            library.select(place);
+        }
+    }));
     let identity = order
         .read()
         .as_ref()
@@ -290,8 +298,8 @@ pub fn LauncherPage(
     });
     let on_press = use_callback(move |press: Press| {
         let press = match press {
-            Press::Place(launcher_model::navigation::Place::Sessions) if integrated && at.peek().set() == Some(TabSet::Session) => {
-                library.sets.set(false);
+            Press::Place(place) if integrated && at.peek().set() == Some(TabSet::Session) => {
+                library.select(place);
                 library.visible.set(true);
                 return;
             }
@@ -410,7 +418,7 @@ pub fn LauncherPage(
         return rsx! {
             style { {sheet} }
             div { class:"ln", "data-home":"", "data-home-width":"phone", "data-home-finger":"on",
-                LibraryHost { library, body }
+                LibraryHost { library, body, opened }
                 pages::set_sheets::SetSheets {today:listed.today}
                 {over}
             }
@@ -569,7 +577,18 @@ fn set_choices(listed: &Launcher, here: &Where) -> Vec<SetChoice> {
 }
 
 #[component]
-fn LibraryHost(library: PhoneHome, body: Element) -> Element {
+fn LibraryHost(library: PhoneHome, body: Element, opened: bool) -> Element {
     use_context_provider(|| library);
-    body
+    let launcher = use_context::<InLauncher>();
+    rsx! {
+        div { class:"library-frame",
+            div { class:"library-content", {body} }
+            if !opened || (library.visible)() {
+                Foot {
+                    at: Where::at((library.place)()).within(App::Session),
+                    phone:true, new_in_header:true, on_press: launcher.press
+                }
+            }
+        }
+    }
 }
