@@ -389,3 +389,88 @@ fn what_plays_live_from_a_seek_is_the_source_there() {
         assert!(cursor.abs() <= block, "the transport is {:.1} ms off what was heard", cursor * 1e3);
     }
 }
+
+/// Add a processor only to the original graph. Dropping or signalling
+/// the sender releases it even when a test assertion fails.
+pub(super) fn hold_one_block(engine: &Engine) -> std::sync::mpsc::Sender<()> {
+    use std::{sync::mpsc, time::Duration};
+    struct Held(Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>);
+    impl processor::Processor for Held {
+        fn name(&self) -> &'static str {
+            "Held processor"
+        }
+        fn ports(&self) -> &[processor::Port] {
+            const PORTS: &[processor::Port] = &[processor::Port::output::<audio::Audio>("out")];
+            PORTS
+        }
+        fn process(&mut self, _: &time::Block, _: &processor::Inputs<'_>, _: &mut processor::Outputs<'_>) {
+            if let Some((entered, release)) = self.0.take() {
+                let _ = entered.send(());
+                let _ = release.recv_timeout(Duration::from_secs(180));
+            }
+        }
+    }
+    let (entered, waiting) = mpsc::channel();
+    let (release, held) = mpsc::channel();
+    {
+        let mut mix = engine.mix.lock().unwrap();
+        let outlet = mix.nodes[&crate::Role::Outlet];
+        let node = mix.graph.add(Held(Some((entered, held)))).unwrap();
+        mix.graph.connect(node, "out", outlet, "in").unwrap();
+        mix.graph.commit().unwrap();
+    }
+    waiting.recv_timeout(Duration::from_secs(3)).unwrap();
+    release
+}
+
+#[test]
+fn sound_recovery_keeps_the_listener_and_the_stalled_callback_alive() {
+    use std::{
+        sync::{Arc, atomic::Ordering},
+        time::{Duration, Instant},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (project, _) = shaped_like_sleigh_ride(dir.path(), 8.);
+    let engine = Arc::new(
+        studio_parts::start(Config {
+            output: Output::Null,
+            workers: Some(2),
+            ..Config::default()
+        })
+        .unwrap(),
+    );
+    engine.project.execute_all(project.building_actions()).unwrap();
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.transport.execute(TransportAction::Seek { seconds: 2. }).unwrap();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let mut reader = engine.outgoing.read();
+    let release = hold_one_block(&engine);
+    let began = Instant::now();
+    let clock = engine.sound_clock.as_ref().unwrap();
+    let blocks = clock.progress().0;
+    while reader.take(1).is_some() {}
+    engine.keep_device();
+    while engine.sound_source.load(Ordering::Acquire) == 0 {
+        assert!(began.elapsed() < Duration::from_secs(4));
+        std::thread::park_timeout(Duration::from_millis(20));
+    }
+    loop {
+        assert!(began.elapsed() < Duration::from_secs(4));
+        if let Some(heard) = reader.take(256) {
+            if heard.samples.iter().any(|s| s.abs() > 0.001) {
+                assert!(heard.marks.iter().any(|mark| mark.playing() && mark.position >= 95_999.));
+                break;
+            }
+        } else {
+            std::thread::yield_now();
+        }
+    }
+    eprintln!("sound returned in {:?}", began.elapsed());
+    assert_eq!(clock.progress().0, blocks);
+    release.send(()).unwrap();
+    while engine.sound_source.load(Ordering::Acquire) != 0 || clock.progress().0 == blocks {
+        assert!(began.elapsed() < Duration::from_secs(6));
+        std::thread::yield_now();
+    }
+    assert!(engine.transport.sent().playing);
+}

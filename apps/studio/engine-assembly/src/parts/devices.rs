@@ -149,9 +149,8 @@ impl Engine {
     /// bursts out of a system plugged in again minutes later. Only the
     /// output's loss is mended while playing: opening an input again would
     /// cut what's heard.
-    pub fn keep_device(&self) {
-        use jobs::Jobs as _;
-        let _ = self.sound_warning(&self.jobs.list());
+    pub fn keep_device(self: &Arc<Self>) {
+        self.watch_device();
         use transport::Transport as _;
         // Slept in the middle of a song and woken: as silent that long, and
         // it's not to burst out on its own.

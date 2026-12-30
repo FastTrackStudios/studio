@@ -409,6 +409,8 @@ pub struct Engine {
     readings: Mutex<(u64, engine_readings::Health)>,
     dropouts: Arc<std::sync::atomic::AtomicU64>,
     sound_clock: Option<Arc<graph_engine::SoundClock>>,
+    resident: Option<realtime_thread::resident::Budget>,
+    sound_source: Arc<std::sync::atomic::AtomicU64>,
     sound_watch: Mutex<parts::health::standstill::Watch>,
     effect_load: Mutex<parts::health::EffectLoad>,
     /// What renders and listens play the song through.
@@ -654,6 +656,26 @@ fn start_shared(
     built_ins: effects::BuiltInsRef,
     tuner: Option<TunerRef>,
 ) -> Result<Engine, DeviceError> {
+    start_output(config, hosting, built_ins, tuner, None)
+}
+
+struct Standby {
+    project: ProjectRef,
+    resident: Option<realtime_thread::resident::Budget>,
+    monitor: monitor::Control,
+    choice: Option<sound_card::Choice>,
+    outgoing: live_tap::Outgoing,
+    source: Arc<std::sync::atomic::AtomicU64>,
+    number: u64,
+}
+
+fn start_output(
+    config: Config,
+    hosting: Option<Arc<Hosting>>,
+    built_ins: effects::BuiltInsRef,
+    tuner: Option<TunerRef>,
+    standby: Option<Standby>,
+) -> Result<Engine, DeviceError> {
     // The graph's blocks: the device's, or the guard's where longer.
     let format = Format {
         max_frames: config
@@ -671,7 +693,10 @@ fn start_shared(
     let sound_clock = (!matches!(config.output, Output::Offline)).then(|| player.watch_sound());
     let callback_clock = sound_clock.clone();
     let resident = sound_clock.as_ref().map(|_| {
-        let budget = realtime_thread::resident::Budget::new(realtime_thread::resident::LIVE_BYTES);
+        let budget = standby
+            .as_ref()
+            .and_then(|other| other.resident.clone())
+            .unwrap_or_else(|| realtime_thread::resident::Budget::new(realtime_thread::resident::LIVE_BYTES));
         graph.keep_audio_resident(budget.clone());
         budget
     });
@@ -809,11 +834,31 @@ fn start_shared(
         ),
         None => (None, None),
     };
-    let (monitor_pair, mut listening) = monitor::pair(config.rate.hz());
+    let recovery_project = standby.as_ref().map(|other| other.project.clone());
+    let (monitor_pair, mut listening) = match &standby {
+        Some(other) => (other.monitor.clone(), other.monitor.listening(config.rate.hz())),
+        None => monitor::pair(config.rate.hz()),
+    };
     let live_output = !matches!(config.output, Output::Offline);
     let (album, mut album_monitor) = render_engine::album::album(config.rate.hz());
     let (audition, mut browser_monitor) = render_engine::audition::pair(config.rate.hz());
-    let (mut outgoing_tap, outgoing) = live_tap::outgoing(config.rate.hz() as usize * OUTGOING_SECONDS);
+    let (mut outgoing_tap, outgoing, sound_source, number, choice) = match standby {
+        Some(other) => (
+            other.outgoing.replacement(),
+            other.outgoing,
+            other.source,
+            other.number,
+            other.choice,
+        ),
+        None => {
+            let (tap, outgoing) = live_tap::outgoing(config.rate.hz() as usize * OUTGOING_SECONDS);
+            (tap, outgoing, Arc::default(), 0, None)
+        }
+    };
+    let source = sound_source.clone();
+    let listeners = outgoing.clone();
+    let mut next = None;
+    let mut fade = 0;
     let transport_node = nodes[&Role::Transport];
     let (mouth, mut ears) = elsewhere::ears(config.block_frames);
     let wake = Arc::new(idle::Wake::default());
@@ -882,7 +927,31 @@ fn start_shared(
         // The finished sound, before this room's own level, dim and mono. No
         // one listening (a render never has anyone), this is one load.
         let timeline = player.output::<transport::Timeline>(transport_node, 0);
-        outgoing_tap.push(block, out, timeline.into_iter().flat_map(|events| events.iter()), player.latency());
+        // Check after processing. A callback returning after a long wait
+        // must never play its stale block over the replacement device.
+        if source.load(std::sync::atomic::Ordering::Acquire) == number {
+            let mut sent = *block;
+            if number != 0 || fade != 0 || next.is_some() {
+                sent.start = next.unwrap_or_else(|| listeners.end_frame());
+                next = Some(sent.start + u64::from(sent.frames));
+            }
+            if fade != 0 {
+                let length = fade.min(block.frames as usize);
+                for channel in out.channels_mut() {
+                    for (index, sample) in channel[..length].iter_mut().enumerate() {
+                        *sample *= 1.0 - (fade - index) as f32 / 128.0;
+                    }
+                }
+                fade -= length;
+            }
+            outgoing_tap.push(&sent, out, timeline.into_iter().flat_map(|events| events.iter()), player.latency());
+        } else {
+            fade = 128;
+            next = None;
+            for channel in out.channels_mut() {
+                channel[..block.frames as usize].fill(0.);
+            }
+        }
         if live_output {
             listening.process(out, block.frames as usize)
         }
@@ -910,9 +979,9 @@ fn start_shared(
     };
     let mut device = match (config.output, config.loopback) {
         (Output::SoundCard, _) => Device::SoundCard(
-            config
-                .sound_card
-                .map_or_else(SoundCard::new, |choice| SoundCard::choosing(choice.clone()))
+            choice
+                .or_else(|| config.sound_card.cloned())
+                .map_or_else(SoundCard::new, SoundCard::choosing)
                 .with_xruns(driver)
                 .all_outputs(),
         ),
@@ -967,7 +1036,7 @@ fn start_shared(
         Output::SoundCard | Output::Null => store.streaming(media_store::Streaming::at(config.rate)),
         Output::Offline => store.streaming(media_store::Streaming::offline(config.rate)),
     };
-    let store = if let Some(budget) = resident {
+    let store = if let Some(budget) = resident.clone() {
         store.resident(budget)
     } else {
         store
@@ -1351,7 +1420,7 @@ fn start_shared(
     let link = Arc::new(Mutex::new(LinkHost::default()));
     let engine = Engine {
         #[cfg(target_os = "linux")]
-        _code: matches!(config.output, Output::SoundCard)
+        _code: (number == 0 && matches!(config.output, Output::SoundCard))
             .then(realtime_thread::resident::Code::current)
             .flatten(),
         hearing_now,
@@ -1381,6 +1450,8 @@ fn start_shared(
         readings: Mutex::new((0, engine_readings::Health::default())),
         dropouts,
         sound_clock,
+        resident,
+        sound_source,
         sound_watch: Mutex::default(),
         effect_load: Mutex::default(),
         mixdown,
@@ -1474,7 +1545,7 @@ fn start_shared(
         takes_followed: Arc::default(),
     };
     // Media loaded in the background reaches the players as it arrives.
-    engine.follow_media_as_it_loads();
+    engine.follow_media_as_it_loads(recovery_project.as_ref().unwrap_or(&engine.project));
     Ok(engine)
 }
 

@@ -138,7 +138,7 @@ impl Engine {
     }
 
     /// Media is found in `folder` from now on; what plays follows next.
-    fn media_moves(&self, folder: &Path) {
+    pub(crate) fn media_moves(&self, folder: &Path) {
         let folder = folder.to_string_lossy().into_owned();
         let folder = if folder.is_empty() { ".".into() } else { folder };
         let song_folder = std::path::PathBuf::from(&folder);
@@ -230,7 +230,7 @@ impl Engine {
     /// media finishes. Run on the loading thread that finished, coalesced:
     /// loads that end while one follows are taken by a follow straight
     /// after. Holds the mix only weakly.
-    pub(crate) fn follow_media_as_it_loads(&self) {
+    pub(crate) fn follow_media_as_it_loads(&self, project: &ProjectRef) {
         // Weakly: the store holds the wake below, which holds the feed.
         let (pending_of, counted) = (Arc::downgrade(&self.media), self.media_followed.clone());
         let peaks = Arc::downgrade(&self.peak_builder);
@@ -251,7 +251,7 @@ impl Engine {
         }));
         // Weakly, the mix and the project: the store holds this wake, and
         // the project's followers hold the mix, whose players hold the store.
-        let (mix, project, loading) = (Arc::downgrade(&self.mix), Arc::downgrade(&self.project), self.loading.clone());
+        let (mix, project, loading) = (Arc::downgrade(&self.mix), Arc::downgrade(project), self.loading.clone());
         let (media, followed) = (Arc::downgrade(&self.media), self.media_followed.clone());
         let (tuner, takes_followed) = (Arc::downgrade(&self.tuner), self.takes_followed.clone());
         let again = Arc::new(std::sync::atomic::AtomicBool::new(false));

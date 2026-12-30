@@ -784,3 +784,47 @@ fn a_monitored_input_after_sleep_reaches_the_first_frame() {
     engine.render_into(u64::from(BLOCK), &mut samples).unwrap();
     assert_eq!(samples[0], 0.25);
 }
+
+#[test]
+fn sound_recovery_leaves_the_writer_and_its_take_in_place() {
+    use std::time::{Duration, Instant};
+    let folder = tempfile::tempdir().unwrap();
+    let engine = Arc::new(
+        studio_parts::start(Config {
+            output: Output::Null,
+            workers: Some(2),
+            block_frames: BLOCK,
+            ..Config::default()
+        })
+        .unwrap(),
+    );
+    engine.new_session(folder.path()).unwrap();
+    click_and_mic(&engine);
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    let clock = engine.sound_clock.as_ref().unwrap();
+    let advance = || {
+        let before = clock.progress().0;
+        let start = Instant::now();
+        while clock.progress().0 < before + 5 {
+            assert!(start.elapsed() < Duration::from_secs(3));
+            std::thread::park_timeout(Duration::from_millis(2));
+        }
+    };
+    advance();
+    let release = super::playback_position::hold_one_block(&engine);
+    engine.keep_device();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(1850) {
+        assert_eq!(engine.sound_source.load(Ordering::Acquire), 0);
+        std::thread::park_timeout(Duration::from_millis(10));
+    }
+    assert!(engine.sound_warning(&[]).is_some());
+    assert!(engine.recorder_state().recording());
+    release.send(()).unwrap();
+    advance();
+    let stopped = run(&engine, "recorder.stop_recording", json!({})).unwrap().unwrap();
+    assert_eq!(stopped["media"], json!(["Mic-01.wav"]));
+    assert_eq!(stopped["lost"], json!(0));
+    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 1);
+    assert!(read(&folder.path().join("Mic-01.wav")).len() >= 8 * BLOCK as usize);
+}
