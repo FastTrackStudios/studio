@@ -1555,19 +1555,8 @@ fn bank_targets_follow_the_drawn_strips() {
         tap(&mut w, "[data-touch-into]", 100.);
         let check = |w: &Headless, t: f64| {
             let tree = w.tree();
-            let canvas = tree
-                .elements
-                .iter()
-                .find(|e| e.attr("data-bank-camera").is_some())
-                .map_or(0., |e| e.rect.0);
-            let left = tree
-                .elements
-                .iter()
-                .find_map(|e| e.attr("data-scroll"))
-                .unwrap_or("0")
-                .parse::<f32>()
-                .unwrap()
-                - canvas;
+            let canvas = tree.elements.iter().find(|e| e.attr("data-bank-camera").is_some()).unwrap();
+            let left = canvas.attr("data-bank-camera").unwrap().parse::<f32>().unwrap() - canvas.rect.0;
             let origin = tree.elements.iter().find(|e| e.attr("data-touch-strip") == Some("Drums")).unwrap();
             assert!(
                 (origin.rect.0 + left).abs() < 1.1,

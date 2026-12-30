@@ -368,6 +368,25 @@ pub fn MixerPanel(
         }
     };
     publish(scroll.get(), view_w.get());
+    // The overview and input see the viewport. Keep a stable aim for
+    // the touch canvas, including its first frame before measurement.
+    let buffered = use_hook(mixer_canvas::Aim::new);
+    let (paint_aim, paint_left, span) = if fingers.is_some() && !master {
+        let room = view_w.get();
+        let (left, wide) = if room > 0. && length > room {
+            super::fingers::paint_window(scroll.get(), room, length)
+        } else {
+            (scroll.get(), room)
+        };
+        buffered.set(mixer_canvas::Camera {
+            scroll: left,
+            width: wide,
+            ..Default::default()
+        });
+        (buffered, left, (wide > room).then_some(wide))
+    } else {
+        (aim.clone(), scroll.get(), None)
+    };
     // A view action on the strips' scroll: the wheel's, an agent's, `session do`'s.
     let scroll_by: crate::remote::Scroll = {
         let (scroll, view_w, aim) = (scroll.clone(), view_w.clone(), aim.clone());
@@ -988,7 +1007,7 @@ pub fn MixerPanel(
                     let canvas = rsx! {
                         mixer_canvas::Canvas {
                             strips: strips_shown.clone(),
-                            aim: aim.clone(),
+                            aim: paint_aim,
                             meters: Some(meters.clone()),
                             hover: Some(hover.clone()),
                             meter: meter.clone(),
@@ -997,6 +1016,8 @@ pub fn MixerPanel(
                             onsize: {
                                 let view_w = view_w.clone();
                                 move |(width, height): (f64, f64)| {
+                                    // The surface measures the viewport when the canvas extends beyond it.
+                                    if span.is_some() { return; }
                                     view_w.set(width);
                                     if *measured_w.peek() != width {
                                         measured_w.set(width);
@@ -1013,7 +1034,7 @@ pub fn MixerPanel(
                         Some(host) => super::fingers::surface(
                             host, hand, execute, &canvas_strips, &shown, &places,
                             (view_w.get(), f64::from(strip_h)), master, scroll_by.clone(), native,
-                            canvas, scroll.get(), compact,
+                            canvas, paint_left, span, compact,
                         ),
                         None => canvas,
                     }

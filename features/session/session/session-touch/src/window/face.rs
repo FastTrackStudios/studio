@@ -530,3 +530,70 @@ fn inspector_follows_the_selected_strip_and_pins_another() {
         assert!(w.find("[data-inspector=Kick]").is_none());
     }
 }
+
+/// Move the scroll container as the compositor can, before its scroll
+/// notification reaches the page. Inspect what is already there to paint.
+#[test]
+fn advancing_edges_have_strips_and_effects_before_scroll_delivery() {
+    for size in [NARROW, PHONE] {
+        for page in ["Mix", "FX", "Inspector", "Columns"] {
+            let dom = VirtualDom::new_with_props(Dressed, DressedProps { size, effects: CHAIN });
+            let mut w = Headless::new(dom, size, 0.);
+            w.settle(0.);
+            w.settle(50.);
+            if matches!(page, "Mix" | "Columns") {
+                tap(&mut w, "[data-touch-tab=Mix]", 100.);
+                if page == "Columns" {
+                    tap(&mut w, "[data-bank-mode=Effects]", 160.);
+                }
+            } else {
+                tap(&mut w, "[data-touch-strip=Bass] [data-touch=effects]", 100.);
+                if page == "Inspector" {
+                    tap(&mut w, "[data-touch-tab=Inspector]", 140.);
+                }
+            }
+            w.settle(200.);
+            let _ = w.pixels();
+            let (selector, dx, dy) = match page {
+                "Mix" => ("[data-bank-camera]", -112., 0.),
+                "Columns" => ("[data-rack-bank]", -112., 0.),
+                _ => (".rack-scroll", 0., -112.),
+            };
+            let doc = w.document();
+            let id = doc.borrow().query_selector(selector).unwrap().unwrap();
+            assert!(
+                doc.borrow_mut().scroll_node_by_has_changed(id, dx, dy, |_| {}),
+                "{page} at {size:?}"
+            );
+            let tree = w.tree();
+            if page == "Mix" {
+                let canvas = tree.elements.iter().find(|e| e.attr("data-bank-camera").is_some()).unwrap();
+                let end = w.find("[data-touch-master]").unwrap().0;
+                assert!(canvas.rect.0 <= 0. && canvas.rect.0 + canvas.rect.2 >= end, "{size:?}");
+            } else if page == "Columns" {
+                assert!(
+                    tree.elements.iter().any(|e| e.attr("data-touch-effect").is_some()
+                        && e.rect.0 >= size.0 as f32 - 176.
+                        && e.rect.0 < size.0 as f32 - 88.),
+                    "{size:?}"
+                );
+            } else {
+                let mut exposed = 0;
+                for (i, row) in tree.elements.iter().enumerate() {
+                    if row.attr("data-rack-live").is_some() && row.shown.3 > 1. {
+                        exposed += 1;
+                        assert!(
+                            tree.elements[i + 1..]
+                                .iter()
+                                .take_while(|el| el.depth > row.depth)
+                                .any(|el| el.attr("data-touch-effect").is_some()),
+                            "{page} at {size:?}, {:?}",
+                            row.rect
+                        );
+                    }
+                }
+                assert!(exposed > 0);
+            }
+        }
+    }
+}
