@@ -215,6 +215,7 @@ pub(super) fn Rack(
         compare: None,
         scope: None,
         show_only: None,
+        render_stems: None,
         print_path: None,
         versions: None,
         punch: None,

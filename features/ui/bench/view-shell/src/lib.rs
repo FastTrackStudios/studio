@@ -1186,6 +1186,7 @@ fn use_inserts(bench: &Bench, open: Callback<effect_chains::BlockId>) {
         punch: None,
         versions: None,
         transfer,
+        render_stems: None,
         print_path: None,
         freeze,
         presets: bench.presets.into(),

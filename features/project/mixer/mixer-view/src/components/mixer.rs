@@ -1403,6 +1403,14 @@ fn rows_of(
                 })
                 .chain(reference)
                 .chain(match strip {
+                    StripId::Track(id) if host.and_then(|h| h.render_stems).is_some() => Some(Row::Pick {
+                        label: "Render stems…".into(),
+                        checked: false,
+                        edit: Ask::RenderStems(output::chosen(id, picked)),
+                    }),
+                    _ => None,
+                })
+                .chain(match strip {
                     StripId::Track(id) => Some(Row::Pick {
                         label: "Freeze or unfreeze…".into(),
                         checked: false,

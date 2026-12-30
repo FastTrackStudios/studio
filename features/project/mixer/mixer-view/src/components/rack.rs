@@ -32,6 +32,7 @@ pub struct InsertsHost {
     pub punch: Option<Callback<Ask>>,
     pub versions: Option<Callback<()>>,
     pub transfer: Callback<()>,
+    pub render_stems: Option<Callback<Vec<TrackId>>>,
     pub print_path: Option<Callback<TrackId>>,
     pub freeze: Callback<TrackId>,
     pub presets: ReadSignal<signal::Presets>,
@@ -95,6 +96,11 @@ pub(super) fn done(
         Ask::MixVersions => {
             if let Some(open) = host.and_then(|h| h.versions) {
                 open.call(())
+            }
+        }
+        Ask::RenderStems(tracks) => {
+            if let Some(open) = host.and_then(|h| h.render_stems) {
+                open.call(tracks);
             }
         }
         Ask::PrintPath(id) => {

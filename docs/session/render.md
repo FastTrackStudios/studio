@@ -59,6 +59,19 @@ the file itself is clipped at full scale. Checked against EBU Tech 3341
 and 3342 (`render-engine`'s `stats` tests) and against ffmpeg's `ebur128` on a
 rendered song (LUFS-I −13.1 both, LRA 10.5 against 10.3, LRA low −19.1 both).
 
+## Render stems from the mixer
+
+Select the output buses, open the menu on one of them and choose **Render
+stems…**. On a strip outside the selection, this picks just that strip.
+Check the names under **Mix and selected stems**. The default here is a
+single pass at the project rate, with a stereo 32-bit float mix and a file
+for each chosen bus.
+
+To reconstruct the master input, include all audible outputs once, including
+returns. Leave out the children of a bus you already picked. Line up the
+files at unity. Master processing belongs on the sum. A subset of buses
+only gives you that part of the mix.
+
 ## Bouncing a mix with its stems, or the whole set
 
 In the setup, **Songs** picks this song or every song of the set being
