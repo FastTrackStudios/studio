@@ -108,8 +108,8 @@ pub fn window_ops() -> Vec<Op> {
             Op::new(
                 "mix.kit_on_hits",
                 Effect::Changes,
-                "Preview a sampler following an edit group's drum markers. Supply an absolute .signalpreset path and one route per stereo output (1–16) to an existing track. Optional align_ms maps note numbers to measured offsets. Only name verified print tracks in mute_prints. Does not move markers or measure alignment. Repeat with confirm for one undo step.",
-                json!({"type":"object","additionalProperties":false,"required":["preset","routes"],"properties":{
+                "Preview a sampler following an edit group's drum markers. Supply an absolute .signalpreset path and optionally one route per stereo output (1–16) to an existing track. Omit routes to suggest destinations. Optional align_ms maps note numbers to measured offsets. Only name verified print tracks in mute_prints. Set measure for per-drum timing, polarity and gain and repair for late automatic kick markers. Repeat with confirm for one undo step.",
+                json!({"type":"object","additionalProperties":false,"required":["preset"],"properties":{"measure":{"type":"boolean"},"repair":{"type":"boolean"},
                     "group":{"type":"integer"},"preset":{"type":"string"},"confirm":{"type":"string"},
                     "align_ms":{"type":"object","additionalProperties":{"type":"number"}},
                     "mute_prints":{"type":"array","items":{"type":"integer"}},

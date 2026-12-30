@@ -282,6 +282,8 @@ fx-bay.workspace = true
 track-manager.workspace = true
 routing.workspace = true
 sampler-bank.workspace = true
+sample-stream.workspace = true
+hits-dsp.workspace = true
 routing-matrix.workspace = true
 envelope-manager.workspace = true
 action-list.workspace = true
@@ -439,7 +441,6 @@ objc2-foundation = { version = "0.3.2", features = ["NSDictionary", "NSGeometry"
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
-sample-stream.workspace = true
 jobs-fake.workspace = true
 edit-classes-dsp.workspace = true
 group.workspace = true

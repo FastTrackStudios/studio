@@ -179,3 +179,85 @@ fn markers_with_no_hit_are_listed_gone_to_put_right_and_dragged_in_the_arrangeme
     until(&mut window, "taken out", &|window| listed(window, 0));
     assert_eq!(event("nothing"), None);
 }
+
+#[test]
+fn kit_on_hits_from_the_align_window() {
+    use dioxus::prelude::WritableExt as _;
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine();
+    engine.new_session(&dir.path().join("Song")).unwrap();
+    let folder = engine.session_folder().unwrap();
+    let wav = folder.join("kick.wav");
+    kick(&wav);
+    let hit = folder.join("sample.wav");
+    let mut reader = hound::WavReader::open(&wav).unwrap();
+    let mut writer = hound::WavWriter::create(&hit, reader.spec()).unwrap();
+    for sample in reader.samples::<f32>().skip(23928).take(4800) {
+        writer.write_sample(-sample.unwrap()).unwrap();
+    }
+    writer.finalize().unwrap();
+    let spec = folder.join("kit.styx");
+    fs::write(&spec,"name Hit\narticulations ( { id Hit, label Hit, kind @OneShot, rr 1 } )\nzones ( { file sample.wav, key_min 36, key_max 36, root_key 36, articulation Hit } )\n").unwrap();
+    sample_stream::cache::create_signal_pack(&folder.join("hit.signalpack"), &spec, &folder, std::iter::once(hit.as_path())).unwrap();
+    fs::write(folder.join("kick.signalengine"), "name Kick\nblock { pack hit.signalpack }\n").unwrap();
+    fs::write(folder.join("Studio.signalpreset"),"name Studio\nengines ( { id kick, engine kick.signalengine } )\nnote_routing ( { note 36, targets (kick) } )\nrouting ( { from kick, to master } )\n").unwrap();
+    let mut room = Room::new(engine.clone(), 0);
+    let studio = room.join(1, "Someone");
+    studio.borrow_mut().set_recorder(engine.clone());
+    room.pump();
+    let mut group = EditGroup::new(KIT, "Drums", edit_classes_dsp::presets::drums());
+    let drum = ClassLabel::new("Kick");
+    group.tracks.push(GroupTrack::new(KICK, [drum.clone()]));
+    group.note_map.insert(drum.clone(), 36);
+    for (i, at) in STRUCK.iter().enumerate() {
+        group.events.push(Event::new(
+            EventId::new(i.to_string()),
+            drum.clone(),
+            at + if i == 1 { 0.005 } else { 0. },
+        ));
+    }
+    run(
+        &studio,
+        TrackAction::AddTrack {
+            track: Track::new(KICK, "Kick In"),
+        },
+    )
+    .unwrap();
+    let item = audio_item::AudioItem::new(&*wav.to_string_lossy()).item(ItemId(1), KICK, 0., 3.);
+    run(&studio, ItemAction::AddItem { item }).unwrap();
+    run(&studio, EditingAction::AddEditGroup { group }).unwrap();
+    room.pump();
+    let (mut window, mut screen) = draw_with_hub(studio.clone(), "Session", Some(room.hub.clone()));
+    window.in_runtime(|| screen.align.set(true));
+    let mut now = 1000.;
+    let mut until = |window: &mut headless_window::Headless, selector: &str| {
+        let start = Instant::now();
+        loop {
+            assert!(start.elapsed() < Duration::from_secs(12), "missing {selector}");
+            now += 80.;
+            advance(80.);
+            window.in_runtime(|| screen.tick());
+            room.pump();
+            window.settle(now);
+            if window.find(selector).is_some() {
+                let _ = window.pixels();
+                return now;
+            }
+        }
+    };
+    for selector in ["[data-kit-open]", "[data-kit-file=\"Studio.signalpreset\"]", "[data-kit-review]"] {
+        let at = until(&mut window, selector);
+        click(&mut window, selector, at);
+    }
+    let at = until(&mut window, "[data-kit-apply]");
+    let out = Path::new(crate::tests::target_tmpdir());
+    fs::create_dir_all(out).unwrap();
+    headless_window::write_png(&out.join("kit-on-hits.png"), &window.pixels()).unwrap();
+    click(&mut window, "[data-kit-apply]", at);
+    until(&mut window, "[data-kit-applied]");
+    assert_eq!(studio.borrow().state().tracks.all().len(), 2);
+    window.in_runtime(|| screen.run_action(actions::Action::History(project::HistoryAction::Undo)));
+    assert_eq!(studio.borrow().state().tracks.all().len(), 1);
+    assert_eq!(studio.borrow().state().editing.groups()[0].events[1].at, 1.005);
+}
