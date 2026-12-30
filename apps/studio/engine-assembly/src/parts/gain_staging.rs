@@ -11,7 +11,7 @@ use render::Tap;
 fn set_db(strip: &mixer::Strip, control: Where) -> f64 {
     match control {
         Where::Trim => strip.trim,
-        Where::Fader => 20.0 * strip.gain.max(1e-8).log10(),
+        Where::Fader | Where::LockShortTerm => 20.0 * strip.gain.max(1e-8).log10(),
     }
 }
 
@@ -24,6 +24,23 @@ pub fn gain_staged(staged: &Staged, now: &project::ProjectState) -> Vec<project:
         let is = set_db(&now.mixer.strip(moved.track), staged.control);
         now.tracks.get(moved.track).is_some() && (is - (moved.to_db - moved.by_db)).abs() < 1e-6
     };
+    if staged.control == Where::LockShortTerm {
+        let Some(m) = staged
+            .moves
+            .first()
+            .filter(|m| m.held.is_none() && as_measured(m) && !now.mixer.strip(m.track).volume_locked)
+        else {
+            return Vec::new();
+        };
+        let id = mixer::StripId::Track(m.track);
+        return vec![
+            project::ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+                id,
+                gain: 10_f64.powf(m.to_db / 20.),
+            }),
+            project::ProjectAction::Mixer(mixer::MixerAction::SetVolumeLocked { id, locked: true }),
+        ];
+    }
     let moved = staged.moves.iter().filter(|moved| moved.by_db != 0.0 && as_measured(moved));
     moved
         .map(|moved| {
@@ -32,7 +49,7 @@ pub fn gain_staged(staged: &Staged, now: &project::ProjectState) -> Vec<project:
                     id: moved.track,
                     db: moved.to_db,
                 },
-                Where::Fader => mixer::MixerAction::SetVolume {
+                Where::Fader | Where::LockShortTerm => mixer::MixerAction::SetVolume {
                     id: mixer::StripId::Track(moved.track),
                     gain: 10_f64.powf(moved.to_db / 20.0),
                 },
@@ -116,9 +133,12 @@ impl Engine {
         if let Some(track) = asked.tracks.iter().find(|track| state.tracks.get(**track).is_none()) {
             return Err(Refused::NoSuchTrack { track: *track });
         }
+        if asked.control != Where::Trim && !asked.dry_run && asked.tracks.iter().any(|id| state.mixer.strip(*id).volume_locked) {
+            return Err(Refused::Locked);
+        }
         let at = match asked.control {
             Where::Trim => Tap::PreFx,
-            Where::Fader => Tap::PostFader,
+            Where::Fader | Where::LockShortTerm => Tap::PostFader,
         };
         let listen = render::Listen {
             points: asked
@@ -151,6 +171,7 @@ impl Engine {
                 Heard {
                     track: point.track,
                     integrated_lufs: loudness.integrated_lufs,
+                    short_term_max_lufs: loudness.short_term_max_lufs,
                     true_peak_dbtp: loudness.true_peak_dbtp,
                     set_db: set_db(&strip, asked.control),
                     received: receives(&state, point.track),
@@ -161,6 +182,9 @@ impl Engine {
         let moves = moves(&heard, asked.target, asked.control, asked.together);
         if moves.iter().all(|moved| moved.held == Some(gain_staging::Held::Silent)) {
             return Err(Refused::Silent);
+        }
+        if asked.control == Where::LockShortTerm && !asked.dry_run && moves.iter().any(|m| m.held.is_some()) {
+            return Err(Refused::Unreachable);
         }
         Ok(Staged {
             control: asked.control,

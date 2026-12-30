@@ -92,3 +92,66 @@ fn staged(command: bool) {
     window.does(|screen| screen.run_named("history.undo"));
     assert_eq!(trim(), 0.0, "this window's own step");
 }
+
+#[test]
+fn staging_preview_and_lock() {
+    use super::common::{advance, run};
+    use super::toolbars::drawn::click;
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("signal.wav");
+    sine(&file);
+    let mut room = Room::new(engine(), 0);
+    let studio = room.join(1, "Mixer");
+    studio.borrow_mut().set_recorder(room.engine.clone());
+    room.pump();
+    run(
+        &studio,
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Drums"),
+        },
+    )
+    .unwrap();
+    for i in 0..2 {
+        run(
+            &studio,
+            ItemAction::AddItem {
+                item: AudioItem::new(file.display().to_string()).item(ItemId(i + 1), TrackId(1), i as f64 * 2., 2.),
+            },
+        )
+        .unwrap();
+    }
+    room.pump();
+    let (mut window, screen) = super::window_point::draw_at(studio.clone(), "Mix", Some(room.hub.clone()), None, (402, 874));
+    window.in_runtime(|| {
+        screen.stage_gains(MatchLoudness {
+            tracks: [TrackId(1)].into(),
+            span: None,
+            target: Target::default(),
+            control: Where::LockShortTerm,
+            together: false,
+            dry_run: true,
+        })
+    });
+    let mut at = 1000.;
+    let start = std::time::Instant::now();
+    while window.find("[data-level-lock]").is_none() {
+        assert!(start.elapsed().as_secs() < 15, "{:?}", screen.refused.peek().clone());
+        room.pump();
+        advance(80.);
+        at += 80.;
+        window.in_runtime(|| screen.tick());
+        window.settle(at);
+    }
+    let strip = || studio.borrow().project().mixer.strip(TrackId(1));
+    assert!(!strip().volume_locked && strip().gain == 1.);
+    super::strip_lists::settle(&mut window, at);
+    headless_window::write_png(
+        &std::path::Path::new(crate::tests::target_tmpdir()).join("a66-preview-phone.png"),
+        &window.pixels(),
+    )
+    .unwrap();
+    click(&mut window, "[data-level-lock]", at + 100.);
+    assert!(strip().volume_locked && (20. * strip().gain.log10() + 3.).abs() < 0.1);
+    window.in_runtime(|| screen.run_named("history.undo"));
+    assert!(!strip().volume_locked && strip().gain == 1.);
+}

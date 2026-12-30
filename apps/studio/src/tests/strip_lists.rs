@@ -1913,3 +1913,23 @@ fn an_effects_key_is_picked_from_its_list_with_the_mouse() {
     assert!(window.find("[data-key-list]").is_none(), "a press beside it closes it");
     assert_eq!(key(), Some(format!("Key from: {seen}")));
 }
+
+#[test]
+fn a_strip_offers_the_loudest_three_seconds_on_phone_and_desktop() {
+    for (size, file) in [((402, 874), "a66-stage-phone.png"), ((1440, 900), "a66-stage.png")] {
+        let song = ProjectState::from_parts([Track::new(DRUMS, "Drums"), Track::new(VERB, "Verb")], []);
+        let (_room, _studio, mut window, screen) = mixing_over(song, size);
+        let input = PointerInput::Press {
+            at: Target::parse("mixer.name[track=Drums]").unwrap(),
+            held: Held::NONE,
+            button: Button::Right,
+            clicks: 1,
+        };
+        window.in_runtime(|| crate::control::point_in(&screen, input)).unwrap();
+        settle(&mut window, 200.);
+        hover(&mut window, "Gain stage", 400.);
+        picture(&mut window, file);
+        let label = value("Loudest 3 s to -23 LUFS…");
+        assert!(window.find(&format!("[data-menu-item={label}]")).is_some());
+    }
+}

@@ -1340,7 +1340,7 @@ fn rows_of(
                 StripId::Master(_) => Vec::new(),
             };
             let staging = match strip {
-                StripId::Track(track) => mixer_view_model::staging::menu(track, picked),
+                StripId::Track(track) => mixer_view_model::staging::menu(track, picked, project.mixer.strip(track).volume_locked),
                 StripId::Master(_) => Vec::new(),
             };
             let reference = match strip {
