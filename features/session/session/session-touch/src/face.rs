@@ -164,6 +164,7 @@ pub fn BlockFace(id: BlockId, #[props(default)] before: Option<Element>, on_macr
 /// of these parameters of the block.
 #[component]
 pub fn BlockPicture(
+    #[props(default)] fill_graph: bool,
     id: BlockId,
     only: Option<u32>,
     on_press: Option<Callback<()>>,
@@ -188,6 +189,7 @@ pub fn BlockPicture(
     };
     rsx! {
         PhonePicture {
+            fill_graph,
             effect,
             held: shown.held(),
             files: shown.files(),
@@ -197,6 +199,29 @@ pub fn BlockPicture(
             on_hold,
             on_press,
             on_take: on_take.map(|_| took),
+        }
+    }
+}
+
+/// The same strip face the console embeds. Its package selects the compact drawing.
+#[component]
+pub(crate) fn StripPicture(id: BlockId, mut selected: Signal<Option<BlockId>>) -> Element {
+    let Wired {
+        shown,
+        live,
+        on_change,
+        on_hold,
+    } = use_block(id);
+    let Some(shown) = shown() else { return rsx! {} };
+    let Some(effect) = ours(&shown.block.kind.processor().to_string()) else {
+        return rsx! {};
+    };
+    rsx! {
+        effect_panel::window::EffectView { fill_graph:true, effect,held:shown.held(),live,on_change,
+            on_hold:move |held| {
+                if held {selected.set(Some(id));}
+                on_hold.call(held);
+            }
         }
     }
 }

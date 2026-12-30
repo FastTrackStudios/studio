@@ -1126,6 +1126,10 @@ impl PartialEq for Shared {
 
 #[component]
 pub(crate) fn Drawn(
+    /// A graph embedded in a shallow rack fills both axes. Pointer conversion
+    /// uses this same transform in reverse.
+    #[props(default)]
+    fill_graph: bool,
     slot: Option<String>,
     package: Shared,
     held: Held,
@@ -1208,6 +1212,7 @@ pub(crate) fn Drawn(
     let layers = use_hook(|| {
         LAYERS.map(|layer| {
             let widget = Painted {
+                fill_graph,
                 slot,
                 layer,
                 played: Rc::clone(&played),
@@ -1286,6 +1291,7 @@ const LAYERS: [PanelLayer; 3] = [PanelLayer::Under, PanelLayer::Moving, PanelLay
 
 /// One layer of a panel on the page.
 struct Painted {
+    fill_graph: bool,
     slot: Option<u64>,
     layer: PanelLayer,
     played: Rc<RefCell<Played>>,
@@ -1418,7 +1424,11 @@ impl Widget for Painted {
         let (bw, bh) = (f64::from(width) / scale.max(0.01), f64::from(height) / scale.max(0.01));
         let fit = (bw / w).min(bh / h).max(0.01);
         let offset = ((bw - w * fit) / 2.0, (bh - h * fit) / 2.0);
-        let view = Affine::translate(offset) * Affine::scale(fit);
+        let view = if self.fill_graph {
+            Affine::scale_non_uniform(bw / w, bh / h)
+        } else {
+            Affine::translate(offset) * Affine::scale(fit)
+        };
         let mut played = self.played.borrow_mut();
         played.view = view;
         let t = played.t();
@@ -1444,6 +1454,7 @@ impl Widget for Painted {
 /// strip's slot, a rack row. Its gestures are the panel's.
 #[component]
 pub fn EffectView(
+    #[props(default)] fill_graph: bool,
     slot: Option<String>,
     effect: String,
     held: Held,
@@ -1504,7 +1515,7 @@ pub fn EffectView(
                 move |_| on_heard(playing.unfocus())
             },
             for key in [key.clone()] {
-                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), slot:slot.clone(), embedded: true, live, playing: playing.clone(), on_heard }
+                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), slot:slot.clone(), fill_graph, embedded: true, live, playing: playing.clone(), on_heard }
             }
         }
     }

@@ -201,6 +201,42 @@ fn rack_height(height: f64, room: f64) -> f64 {
     height.min((available / ROW).floor().max(2.0) * ROW)
 }
 
+// A finger can scroll the rack. Only a tap activates a row, never a drag.
+fn touch_tap(from: (f64, f64), to: (f64, f64)) -> bool {
+    (from.0 - to.0).hypot(from.1 - to.1) < 8.0
+}
+
+/// A face needs a live feed only while some of its pixels are on screen.
+/// Coordinates are relative to the scrolling part, below any fixed header.
+#[derive(Clone, Copy, PartialEq)]
+pub struct RackViewport {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl RackViewport {
+    pub fn shows(self, x: f64, y: f64, width: f64, height: f64) -> bool {
+        x.max(self.left) < (x + width).min(self.left + self.width) && y.max(self.top) < (y + height).min(self.top + self.height)
+    }
+}
+
+/// Keep the slot in the layout while its provider is unmounted. Scrolling
+/// within a face does not rebuild it or the rows above the strips.
+#[component]
+fn RackFace(viewport: Memo<RackViewport>, x: f64, y: f64, slot: EmbeddedFx) -> Element {
+    let guis = use_embedded_fx_guis();
+    let (width, height) = (f64::from(slot.width), f64::from(slot.height));
+    let visible = use_memo(use_reactive!(|(x, y, width, height)| viewport().shows(x, y, width, height)));
+    if visible()
+        && let Some(draw) = guis.provider_for(&slot.fx.plugin_name)
+    {
+        return draw(slot);
+    }
+    rsx! {}
+}
+
 /// The rack over the strips shown (`owners`, in order), scrolled with them
 /// (`scroll`), in a mixer `room` wide and tall.
 #[component]
@@ -224,12 +260,11 @@ pub(super) fn InsertRack(
     let host = try_use_context::<InsertsHost>();
     let mastering = try_use_context::<AlbumRack>().is_some();
     let kept = presets();
-    let guis = use_embedded_fx_guis();
     let mut copy_on_press = use_signal(|| false);
     let mut held = use_signal(|| None::<Held>);
     let mut list = use_signal(|| None::<(Listed, f64, f64)>);
     // How far down the rack is scrolled: its lists open outside what scrolls.
-    let mut down = use_signal(|| 0.0);
+    let mut down = use_signal(|| 0.0f64);
     // The strips near the view: a song's hundred others cost nothing here.
     let at = scroll();
     let near = |index: usize| {
@@ -247,6 +282,12 @@ pub(super) fn InsertRack(
     // The add target stays outside the scroll area. Adding a processor
     // cannot put its name under the next press on +.
     let tall = rack_height(height, room.1);
+    let viewport = use_memo(use_reactive!(|(room, tall)| RackViewport {
+        left: scroll(),
+        top: down(),
+        width: room.0,
+        height: tall - ROW
+    }));
     let ground = look.mixer.strip.css();
     let (ink, faint, accent) = (look.chrome.text.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
     let rule = "rgba(255,255,255,0.06)";
@@ -394,7 +435,8 @@ pub(super) fn InsertRack(
                         "data-insert-surface": "",
                         "data-tips": "",
                         style: "position:absolute; inset:0; cursor:{cursor};",
-                        onmousedown: move |evt: MouseEvent| {
+                        onpointerdown: move |evt: PointerEvent| {
+                            if !evt.is_primary() { return; }
                             evt.stop_propagation();
                             let on = evt.element_coordinates();
                             let Some(spot) = rack_down.at(on.x, on.y) else { return };
@@ -418,7 +460,8 @@ pub(super) fn InsertRack(
                                 None => {}
                             }
                         },
-                        onmousemove: move |evt: MouseEvent| {
+                        onpointermove: move |evt: PointerEvent| {
+                            if !evt.is_primary() || evt.pointer_type() == "touch" { return; }
                             let on = evt.element_coordinates();
                             let Some(now) = *held.peek() else {
                                 say(on.x, on.y);
@@ -430,15 +473,25 @@ pub(super) fn InsertRack(
                                 held.set(Some(moved));
                             }
                         },
-                        onmouseup: {
+                        onpointerup: {
                             let mut release = release.clone();
-                            move |evt: MouseEvent| {
+                            move |evt: PointerEvent| {
+                                if !evt.is_primary() { return; }
                                 evt.stop_propagation();
+                                if evt.pointer_type() == "touch" {
+                                    let on = evt.element_coordinates();
+                                    if !held.peek().is_some_and(|press| touch_tap(press.from, (on.x, on.y))) {
+                                        held.set(None);
+                                        return;
+                                    }
+                                }
                                 let keys = evt.modifiers();
                                 release(copy_on_press() || keys.ctrl() || keys.alt() || keys.meta(), at);
                             }
                         },
-                        onmouseleave: move |_| {
+                        onpointercancel: move |_| held.set(None),
+                        onpointerleave: move |evt: PointerEvent| {
+                            if !evt.is_primary() { return; }
                             if held.peek().is_some() {
                                 held.set(None);
                             }
@@ -450,8 +503,8 @@ pub(super) fn InsertRack(
                     for (index, column) in rack.columns.iter().enumerate().filter(|(index, _)| near(*index)) {
                         for (row, top) in column.rows.iter().zip(rack.tops(column)).filter(|(row, _)| rack.open.contains(&row.slot)) {
                             div { key: "controls{row.guid}", "data-fx-controls": "{row.guid}", style: "position:absolute; left:{index as f64 * width}px; top:{top + ROW}px; width:{width}px; height:{CONTROLS}px; overflow:hidden;",
-                                if let Some(draw) = guis.provider_for(&row.plugin_name) {
-                                    {draw(EmbeddedFx { fx: row.clone(), width: width as f32, height: CONTROLS as f32 })}
+                                RackFace { viewport, x: index as f64 * width, y: top + ROW,
+                                    slot: EmbeddedFx { fx: row.clone(), width: width as f32, height: CONTROLS as f32 }
                                 }
                             }
                         }
@@ -557,6 +610,74 @@ fn PresetName(project: ProjectState, now: Naming, naming: Signal<Option<Naming>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rack_touch_distinguishes_taps_from_scrolling() {
+        assert!(touch_tap((15., 40.), (17., 43.)));
+        assert!(!touch_tap((15., 40.), (9., 46.)));
+        assert!(!touch_tap((15., 40.), (15., 32.)));
+    }
+
+    #[test]
+    fn rack_only_mounts_faces_inside_both_scroll_axes() {
+        let view = RackViewport {
+            left: 64.,
+            top: 100.,
+            width: 512.,
+            height: 240.,
+        };
+        let visible = |x, y| view.shows(x, y, 64., 80.);
+        assert_eq!((0..100).filter(|i| visible(f64::from(*i) * 64., 100.)).count(), 8);
+        assert!(visible(0.5, 20.5));
+        assert!(visible(575.5, 339.5));
+        assert!(!visible(64., 20.));
+        assert!(!visible(64., 340.));
+        assert!(!RackViewport { width: 0., ..view }.shows(32., 100., 64., 80.));
+    }
+
+    #[test]
+    fn rack_scrolling_mounts_and_drops_the_live_provider() {
+        use std::cell::Cell;
+        thread_local! {
+            static TOP: Cell<Option<Signal<f64>>> = const { Cell::new(None) };
+            static DRAWS: Cell<usize> = const { Cell::new(0) };
+        }
+        fn app() -> Element {
+            let top = use_signal(|| 0.);
+            TOP.set(Some(top));
+            let viewport = use_memo(move || RackViewport {
+                left: 0.,
+                top: top(),
+                width: 64.,
+                height: 80.,
+            });
+            let mut guis = use_embedded_fx_guis();
+            use_hook(move || {
+                guis.register("probe", |_| {
+                    DRAWS.set(DRAWS.get() + 1);
+                    rsx! { "live probe" }
+                })
+            });
+            let fx = mixer_view_model::FxRow {
+                guid: "1".into(),
+                slot: BlockId(1),
+                plugin_name: "probe".into(),
+                name: "Probe".into(),
+                enabled: true,
+            };
+            rsx! { RackFace { viewport, x: 0., y: 80., slot: EmbeddedFx { fx, width: 64., height: 80. } } }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        assert_eq!(DRAWS.get(), 0);
+        let mut top = TOP.take().expect("the rack mounted");
+        for (offset, visible, draws) in [(1., true, 1), (80., true, 1), (160., false, 1), (159., true, 2)] {
+            dom.in_runtime(|| top.set(offset));
+            dom.render_immediate(&mut dioxus::core::NoOpMutations);
+            assert_eq!(dioxus_ssr::render(&dom).contains("live probe"), visible);
+            assert_eq!(DRAWS.get(), draws);
+        }
+    }
 
     /// The mixer docked low shows its faders: the rack gives way first.
     #[test]

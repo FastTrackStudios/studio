@@ -30,6 +30,7 @@ pub mod record;
 pub mod review;
 mod sheet;
 mod slide;
+mod stack;
 pub mod strip;
 pub mod strips;
 pub mod undo;
@@ -51,7 +52,7 @@ pub use mix_wave::Shapes;
 use sheet::Sheets;
 use strip::Fx;
 
-const STYLE: &str = include_str!("../assets/touch.css");
+const STYLE: &str = concat!(include_str!("../assets/touch.css"), include_str!("../assets/rack.css"));
 
 /// The pages' look, and their letters.
 #[component]
@@ -138,6 +139,8 @@ pub fn TouchSession(
     /// What this device remembered, and what it has to now.
     #[props(default)]
     kept: Kept,
+    #[props(default)] rack_settings: String,
+    #[props(default)] on_rack_settings: Callback<String>,
     #[props(default)] on_kept: Callback<Kept>,
     /// The host keeps the mixer and arrangement on the same device view.
     #[props(default)]
@@ -213,6 +216,7 @@ pub fn TouchSession(
     use_context_provider(|| timeline);
     let master = mixer_view::use_master_switch();
     use_context_provider(|| master);
+    stack::use_rack(rack_settings, on_rack_settings);
     use_context_provider(|| Fx(frame.fx));
     let mut bus = use_signal(|| None);
     use_context_provider(|| mix::Into(bus));
