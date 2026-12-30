@@ -21972,6 +21972,7 @@ dependencies = [
  "song-key",
  "tempo-map",
  "time 26.12.3",
+ "timeline",
  "timeline-lanes",
  "timeline-view-model",
  "track",

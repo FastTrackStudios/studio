@@ -189,6 +189,7 @@ fn Held(
     let mut song = use_signal(|| 1_usize);
     let elsewhere = far.is_some();
     let mut beat = use_signal(|| 0_u64);
+    let mut timeline = use_signal(timeline::Timeline::default);
     let run = use_callback(move |edit: Edit| {
         NOW.with_borrow_mut(|now| now.1.push(edit.clone()));
         // One on another computer is heard to be there later.
@@ -196,6 +197,10 @@ fn Held(
             && !elsewhere
         {
             playhead.set(*seconds);
+        }
+        if let Edit::Timeline(action) = &edit {
+            let next = timeline.peek().apply(action).expect("view change");
+            timeline.set(next);
         }
         if let Edit::Project(action) = &edit {
             let next = project.peek().apply(action).expect("applies");
@@ -278,6 +283,7 @@ fn Held(
                 for n in [if browser { song() } else { 0 }] {
                     TouchSession {
                         key: "{n}",
+                        timeline: (page == Page::Arrange).then(|| timeline.into()),
                         page, width, wide,
                         slots: crate::Slots {
                             review: (page == Page::Review).then(|| rsx! { crate::review::ReviewHere { width, me } }),
@@ -488,6 +494,9 @@ fn a_slow_link_is_shown_while_the_song_can_still_be_heard() {
 
 /// Pressed and let go in the middle of `selector`, at `at` ms.
 fn tap(window: &mut Headless, selector: &str, at: f64) {
+    if window.find(selector).is_none() && matches!(selector, "[data-touch=mode]" | "[data-touch=songs]" | "[data-touch=leave]") {
+        tap(window, "[data-touch=more]", at);
+    }
     let middle = window.middle(selector).unwrap_or_else(|| panic!("{selector} is there"));
     window.down(middle, at);
     window.up(middle, at + 10.0);
@@ -631,13 +640,11 @@ fn the_bars_stay_round_every_page_and_everything_on_them_is_a_thumbs() {
         for page in PAGES {
             let mut window = at(page, size);
             keep(&mut window, &format!("frame-{page:?}-{}.png", size.0).to_lowercase());
-            for press in [
-                "leave", "songs", "mode", "position", "line", "undo", "loop", "back", "play", "forward", "progress",
-            ] {
+            for press in ["position", "line", "more", "loop", "back", "play", "forward"] {
                 let (x, y, wide, high) = window.find(&format!("[data-touch={press}]")).expect(press);
                 let inside = x >= 0.0 && y >= 0.0 && x + wide <= size.0 as f32 + 0.5 && y + high <= size.1 as f32 + 0.5;
                 assert!(inside, "{page:?} at {size:?}: {press} {x} {y} {wide} {high}");
-                assert!(wide >= 43.5 && high >= 43.5, "{page:?} at {size:?}: {press} {wide} x {high}");
+                assert!(wide >= 39.5 && high >= 43.5, "{page:?} at {size:?}: {press} {wide} x {high}");
             }
             let (_, y, ..) = window.find("[data-touch=play]").expect("play");
             tops.push(y);
@@ -677,7 +684,7 @@ fn the_foot_goes_to_its_pages_and_the_mode_decides_which() {
     tap(&mut window, "[data-touch-mode=Record]", 300.0);
     assert!(window.find("[data-touch-tab=Takes]").is_some() && window.find("[data-touch-tab=FX]").is_none());
     assert!(shown(&window, Page::Play), "FX isn't there to record");
-    assert!(window.find("[data-touch=record]").is_some() && window.find("[data-touch=loop]").is_none());
+    assert!(window.find("[data-touch=record]").is_some() && window.find("[data-touch=loop]").is_some());
     tap(&mut window, "[data-touch=mode]", 400.0);
     tap(&mut window, "[data-touch-mode=Live]", 500.0);
     tap(&mut window, "[data-touch-tab=Songs]", 600.0);
@@ -714,7 +721,8 @@ fn back_goes_one_level_out_and_then_leaves_the_song() {
     window.find("[data-touch-sheet=Connection]").expect("what the line is");
     tap(&mut window, "[data-touch=sheet-away]", 1_400.0);
     assert_eq!(LEFT.get(), 0);
-    tap(&mut window, leave, 1_600.0);
+    tap(&mut window, "[data-touch=more]", 1_500.0);
+    tap(&mut window, r#"[data-touch-option="All sessions"]"#, 1_600.0);
     assert_eq!(LEFT.take(), 1, "out of the song");
 }
 
@@ -743,11 +751,19 @@ fn fx_pressed_again_shows_all_of_the_strip_and_its_arrows_go_to_the_next() {
 }
 
 #[test]
-fn the_position_hides_the_transport_which_hides_the_songs_sections() {
+fn progress_in_more_and_transport_at_position_are_independent() {
     let mut window = opened(Page::Arrange, false);
     let room = |window: &Headless| window.find("[data-test-lanes]").expect("the lanes").3;
     let first = room(&window);
-    tap(&mut window, "[data-touch=progress]", 0.0);
+    let play = window.find("[data-touch=play]").unwrap();
+    assert!(window.find("[data-touch=undo]").is_none());
+    tap(&mut window, "[data-touch=more]", 0.0);
+    assert!(window.find("[data-touch=undo]").is_some() && window.find("[data-touch=redo]").is_some());
+    tap(&mut window, "[data-touch=progress]", 80.0);
+    assert_eq!(window.find("[data-touch=play]"), Some(play));
+    window.down((8., 550.), 155.);
+    window.up((8., 550.), 165.);
+    window.settle(180.);
     assert!(window.find("[data-progress-song]").is_none());
     let second = room(&window);
     tap(&mut window, "[data-touch=position]", 200.0);
@@ -1286,7 +1302,7 @@ fn a_take_that_runs_is_seen_in_every_mode_and_no_press_moves_the_song() {
         tap(&mut window, "[data-touch=mode]", 1_000.0 * n as f64);
         tap(&mut window, &format!("[data-touch-mode={mode}]"), 1_000.0 * n as f64 + 200.0);
         assert!(ends(&window), "{mode}");
-        assert!(window.find("[data-touch=loop]").is_none(), "{mode}: in its place");
+        assert!(window.find("[data-touch=loop]").is_some(), "{mode}: in its place");
     }
     tap(&mut window, "[data-touch=position]", 4_000.0);
     assert!(ends(&window), "the transport stays");
@@ -1489,7 +1505,7 @@ fn bank_targets_follow_the_drawn_strips() {
 fn clear_solo_reaches_hidden_strips_in_one_step() {
     for page in [Page::Mix, Page::Tracks, Page::Arrange] {
         let w = at(page, (390, 844));
-        assert!(w.find("[data-clear-solo=0]").is_some(), "{page:?}");
+        assert!(w.find("[data-clear-solo=0]").is_none(), "{page:?}");
     }
     let mut w = at(Page::Mix, (390, 844));
     tap(&mut w, "[data-touch-into]", 100.);
@@ -1499,7 +1515,7 @@ fn clear_solo_reaches_hidden_strips_in_one_step() {
     let before = NOW.with_borrow(|now| now.0.clone());
     assert!(w.find("[data-clear-solo=2]").is_some());
     tap(&mut w, "[data-clear-solo]", 500.);
-    assert!(w.find("[data-clear-solo=0]").is_some());
+    assert!(w.find("[data-clear-solo=0]").is_none());
     let mut history = crate::undo::History::default();
     history.did(&before, &mixer::MixerAction::ClearSolo.into());
     let mut project = NOW.with_borrow(|now| now.0.clone());

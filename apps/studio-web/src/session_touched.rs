@@ -372,14 +372,14 @@ pub fn TouchedSession(
         move || save(&unsaved, latest.borrow().keep.as_ref())
     });
     let execute = use_callback({
-        let (source, history, local) = (source.clone(), history.clone(), there.is_none());
+        let (source, history) = (source.clone(), history.clone());
         move |edit: Edit| {
             let actions = match &edit {
                 Edit::Project(action) => vec![action.clone()],
                 Edit::Together(actions) => actions.clone(),
                 _ => Vec::new(),
             };
-            let before = (local && !actions.is_empty()).then(|| source.borrow().project().clone());
+            let before = (!actions.is_empty()).then(|| source.borrow().project().clone());
             source.borrow_mut().execute(edit, now_ms())?;
             if !actions.is_empty() {
                 let after = source.borrow().project().clone();
@@ -409,7 +409,10 @@ pub fn TouchedSession(
         move |back: bool| {
             if let Some(there) = &there {
                 // Nothing left to take back: nothing happens.
-                let _ = there.song.borrow_mut().step(back);
+                if there.song.borrow_mut().step(back).is_ok() {
+                    let _ = history.borrow_mut().step(back);
+                    shown.set(source.borrow().project().clone());
+                }
                 return;
             }
             let actions = history.borrow_mut().step(back);
@@ -418,11 +421,15 @@ pub fn TouchedSession(
             }
         }
     });
+    let labels = history.clone();
     let held = use_callback({
+        let history = history.clone();
         let there = there.clone();
-        move |on: bool| match &there {
-            Some(there) => there.song.borrow().hold(on),
-            None => history.borrow_mut().hold(on),
+        move |on: bool| {
+            history.borrow_mut().hold(on);
+            if let Some(there) = &there {
+                there.song.borrow().hold(on);
+            }
         }
     });
     // Left with a finger still on a control: that drag is over.
@@ -540,11 +547,32 @@ pub fn TouchedSession(
     let launcher = use_context::<InLauncher>();
     let press = launcher.press;
     let beside = launcher.at.read().beside_session();
+    let master = use_callback(move |()| {
+        let on = !timeline_view_model::envelope::master_shown(&shown.peek(), &timeline.peek().view);
+        let _ = execute.call(Edit::Timeline(timeline::TimelineAction::ShowMaster { on }));
+    });
+    let save_now = use_callback({
+        let (unsaved, latest) = (unsaved.clone(), latest.clone());
+        move |()| save(&unsaved, latest.borrow().keep.as_ref())
+    });
+    let options = session_touch::Options {
+        history: {
+            let _ = shown.read();
+            labels.borrow().labels()
+        },
+        sessions: Some(use_callback(move |()| {
+            press.call(Press::Place(launcher_model::navigation::Place::Sessions))
+        })),
+        master: Some(master),
+        settings: None,
+        save: Some(save_now),
+    };
     let also: Vec<String> = beside.iter().map(|(name, _)| (*name).to_owned()).collect();
     rsx! {
         TouchSession {
+                timeline: Some(timeline.into()),
             page: page_of(tab), width, wide: width > WIDE,
-            slots: pages, also, extra, under,
+            slots: pages, options, also, extra, under,
             kept: use_hook(kept),
             on_kept: |kept: Kept| crate::browser::store(FRAME, &kept.written()),
             on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },
