@@ -182,9 +182,38 @@ impl Copied {
         {
             return None;
         }
+        self.converted(project, env, cursor, automation::edits::Convert::Plain)
+    }
+
+    /// The destination lane's own menu names a change of scale explicitly.
+    /// Ordinary paste remains limited to matching controls.
+    pub fn here(&self, project: &ProjectState, id: EnvelopeId, seconds: f64) -> Option<(&'static str, Edit)> {
+        if let Some(action) = self.paste_into(project, id, seconds) {
+            return Some(("Copy points here", Edit::Project(action.into())));
+        }
+        let env = project.automation.get(id)?;
+        if !automation::stretch::is_continuous(env)
+            || !automation::stretch::is_continuous(project.automation.get(self.id)?)
+            || [&self.source, &env.target]
+                .iter()
+                .any(|address| matches!(automation::Target::from_address(address), Some(automation::Target::Other { .. })))
+        {
+            return None;
+        }
+        let action = self.converted(project, env, seconds, automation::edits::Convert::Normalised)?;
+        Some(("Fit points here", Edit::Project(action.into())))
+    }
+
+    fn converted(
+        &self,
+        project: &ProjectState,
+        env: &Envelope,
+        cursor: f64,
+        convert: automation::edits::Convert,
+    ) -> Option<AutomationAction> {
+        let id = env.id;
         let at = time_of(project, env, cursor);
-        let mut points =
-            automation::edits::convert_points(&self.points, &self.source, &env.target, automation::edits::Convert::Plain).ok()?;
+        let mut points = automation::edits::convert_points(&self.points, &self.source, &env.target, convert).ok()?;
         if env.time != self.time {
             for (point, offset) in points.iter_mut().zip(&self.seconds) {
                 point.at = time_of(project, env, cursor + offset) - at;

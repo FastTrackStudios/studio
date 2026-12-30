@@ -1683,6 +1683,8 @@ enum Holding {
     Item(automation::AutomationItemId, crate::automation_items::Grip),
     /// A point there, by its id: another person's edit moves it in the list.
     Point(automation::PointId),
+    /// A horizontal slice spans the whole height of just this lane.
+    Slice,
     Marquee,
     /// A point the press on the curve made.
     New,
@@ -1724,7 +1726,8 @@ pub const ENVELOPE: &str = "fts.envelope";
 /// it, a double-click resets it to the parameter's default; inside the time
 /// selection a drag of the curve, or of one point among many, takes all of
 /// it there up or down ([`crate::stretch`]); Shift or a double-click off the curve adds one
-/// there; Ctrl draws a line from there to where it's let go
+/// there. Ctrl+Alt selects all the points between two times on this lane.
+/// Ctrl draws a line from there to where it's let go
 /// ([`crate::envelope`]'s maths). Times land on the grid, as items do.
 pub struct Envelope {
     scene: SceneRef,
@@ -1836,7 +1839,7 @@ impl Envelope {
                 };
                 crate::stretch::repaired(&scene.project, held.id, span, repair)
             }),
-            Holding::Marquee => {
+            Holding::Marquee | Holding::Slice => {
                 let env = scene.project.automation.get(held.id);
                 let within = |x: f64, a: f64, b: f64| (a.min(b)..=a.max(b)).contains(&x);
                 let ids = env
@@ -1844,7 +1847,8 @@ impl Envelope {
                     .flat_map(|env| {
                         env.identified().filter_map(move |(id, p)| {
                             (within(crate::envelope::seconds_of(&scene.project, env, p.at), held.from.0, seconds)
-                                && within(crate::lane_value(&env.target, p.value), held.from.1, lane))
+                                && (matches!(held.holds, Holding::Slice)
+                                    || within(crate::lane_value(&env.target, p.value), held.from.1, lane)))
                             .then_some(id)
                         })
                     })
@@ -1970,7 +1974,8 @@ impl Tool for Envelope {
                 let binding = scene.bindings.gesture("envelope_point", held(*keys));
                 let ctrl = keys.ctrl || keys.meta;
                 let scale = ctrl && keys.shift;
-                let pick = if scale {
+                let slice = ctrl && keys.alt && !keys.shift && *button == tool::Button::Left;
+                let pick = if scale || slice {
                     timeline::Pick::Only
                 } else if ctrl {
                     timeline::Pick::Toggle
@@ -1981,6 +1986,7 @@ impl Tool for Envelope {
                 };
                 let mut under = None;
                 let holds = match point {
+                    _ if slice => Holding::Slice,
                     Some(_) if double && made == Some(id) => return Out::Nothing,
                     Some(index) if keys.alt && keys.shift || binding == Some("drag.delete_point") && !keys.alt => {
                         return commit(crate::envelope::delete_point(&scene.project, id, index));

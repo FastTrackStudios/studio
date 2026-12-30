@@ -324,3 +324,21 @@ fn a_themes_own_hit_area_is_published_as_an_anchor() {
     assert_eq!((top.rect.y, top.rect.w), (bass.rect.y, bass.rect.w));
     assert!((top.rect.h - bass.rect.h / 2.0).abs() < 0.5, "its top half");
 }
+
+#[test]
+fn a_horizontal_slice_selects_the_dip_without_the_media() {
+    use view_test::{Modifiers, Mounted};
+    let mut view = Mounted::sized(view_shell::View::Arrangement, view_fixtures::automation(), (1080, 580));
+    let (x, y, _, height) = view.anchor("envelope:1").expect("volume");
+    let pps = view.timeline().view.zoom as f32;
+    let along = |seconds: f32| (x + seconds * pps, y + height * 0.82);
+    view.hold(Modifiers::CONTROL | Modifiers::ALT).drag(along(1.5), along(4.5));
+    view.settle();
+    let presence = view.timeline().presence;
+    assert_eq!(presence.envelope_points.as_ref().expect("points").ids.len(), 3);
+    assert!(presence.razor.is_empty());
+    if let Some(path) = std::env::var_os("SLICE_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+}
