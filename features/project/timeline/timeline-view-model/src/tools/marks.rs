@@ -10,6 +10,12 @@ pub enum Target {
     Sends(track::TrackId),
     Control(TrackId, mixer_view_model::hit::Control),
     Curve(automation::EnvelopeId, f64),
+    Slice {
+        destination: Option<f64>,
+        range: timeline::Range,
+        top: f64,
+        bottom: f64,
+    },
     Point(automation::EnvelopeId, automation::PointId),
     Marker(MarkId),
     Region(MarkId),
