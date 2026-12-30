@@ -44,6 +44,9 @@ const READINGS_MS: f64 = 15.0;
 /// ([`effect_face::host`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostBar {
+    /// The window can step along the chain in these directions.
+    pub has_before: bool,
+    pub has_after: bool,
     /// The track the effect is on.
     pub track: String,
     /// Its preset's name.
@@ -378,6 +381,8 @@ impl PanelSurface {
             value,
         };
         self.embed.apply_values([
+            value(host::HAS_BEFORE, is(bar.is_some_and(|b| b.has_before))),
+            value(host::HAS_AFTER, is(bar.is_some_and(|b| b.has_after))),
             value(host::HERE, is(bar.is_some())),
             value(host::ON_B, is(bar.is_some_and(|b| b.on_b))),
             value(host::MISSING, is(bar.is_some_and(|b| b.missing))),

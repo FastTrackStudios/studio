@@ -9,6 +9,9 @@
 
 /// 1 where a window answers what is asked here.
 pub const HERE: &str = "host/here";
+/// Whether the chain has another effect in each direction.
+pub const HAS_BEFORE: &str = "host/has_before";
+pub const HAS_AFTER: &str = "host/has_after";
 /// The name of the track the effect is on, and of its preset.
 pub const TRACK: &str = "host/track";
 pub const PRESET: &str = "host/preset";
@@ -32,6 +35,8 @@ pub fn over(stream: &str) -> String {
 /// Something a header asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
+    EffectBefore,
+    EffectAfter,
     PresetBefore,
     PresetAfter,
     /// The presets there are, to pick from or save to.
@@ -45,7 +50,9 @@ pub enum Ask {
 }
 
 impl Ask {
-    pub const ALL: [Ask; 8] = [
+    pub const ALL: [Ask; 10] = [
+        Ask::EffectBefore,
+        Ask::EffectAfter,
         Ask::PresetBefore,
         Ask::PresetAfter,
         Ask::Presets,
@@ -60,6 +67,8 @@ impl Ask {
     #[must_use]
     pub const fn address(self) -> &'static str {
         match self {
+            Ask::EffectBefore => "host/effect_before",
+            Ask::EffectAfter => "host/effect_after",
             Ask::PresetBefore => "host/preset_before",
             Ask::PresetAfter => "host/preset_after",
             Ask::Presets => "host/presets",
@@ -75,6 +84,8 @@ impl Ask {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
+            Ask::EffectBefore => "The effect before",
+            Ask::EffectAfter => "The effect after",
             Ask::PresetBefore => "The preset before",
             Ask::PresetAfter => "The preset after",
             Ask::Presets => "Presets",

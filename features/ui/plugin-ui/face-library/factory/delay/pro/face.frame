@@ -1785,8 +1785,30 @@
         </Frame>
       </Frame>
       <Frame name="window" id="d0d6c7a6-6697-5896-b75e-ccb9565f5c3a" w=1040 h=48 control={{"kind":"Readout","show_if":{"addr":"host/here","any_of":[1.0],"at_least":0.0,"not":false},"slots":[],"tint_shades":false,"to_edges":false}}>
-        <Frame name="Track" id="e9b25995-6c0f-5657-8a75-af2182febd25" x=116.274 w=277.726 h=48 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"host/track"}}},"kind":"Readout","slots":[{"node":"46104da4-8943-5924-b069-274154f9cb72","role":"Value"}],"tint_shades":false,"to_edges":false}}>
-          <Text name="value" id="46104da4-8943-5924-b069-274154f9cb72" x=-1 y=16.505 w=279.726 h=18 fill="#8f8f8f" font="Instrument Sans" size=13 weight=400 />
+        <Frame name="End of chain" id="5c16c97e-a396-5686-875a-ece226986aaa" x=116.274 w=30 h=24 control={{"kind":"Readout","show_if":{"addr":"host/has_before","any_of":[0.0],"at_least":0.0,"not":false},"slots":[],"tint_shades":false,"to_edges":false}}>
+          <Frame name="icon" id="8d3a58e6-e63b-5429-b4fc-caed75c7ec34" x=3 w=24 h=24>
+            <Vector name="line" id="c5d2d499-9c69-5bbd-b5ac-0103ecad0120" w=24 h=24 stroke="#626262" stroke-weight=1.35 stroke-cap="round" stroke-join="round" geometry="M7 14 L12 9 L17 14" />
+          </Frame>
+        </Frame>
+        <Frame name="The effect before" id="56f819a9-121d-515a-bcc9-bfa8675536fb" x=116.274 w=30 h=24 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Action":{"id":"host/effect_before"}}},"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"host/has_before","any_of":[1.0],"at_least":0.0,"not":false},"slots":[{"node":"fae619dd-9f50-5d60-ab28-d01f24996df4","role":"Hovered"}],"tint_shades":false,"to_edges":false}}>
+          <Rectangle name="hover" id="fae619dd-9f50-5d60-ab28-d01f24996df4" w=30 h=24 radius=12 fill="#c2c2c21f" />
+          <Frame name="icon" id="c318dff7-d3d0-5f9c-8732-50378209523e" x=3 w=24 h=24>
+            <Vector name="line" id="2d81b112-4efb-58af-a868-d61a95d821bc" w=24 h=24 stroke="#b5b5b5" stroke-weight=1.35 stroke-cap="round" stroke-join="round" geometry="M7 14 L12 9 L17 14" />
+          </Frame>
+        </Frame>
+        <Frame name="End of chain" id="e88b7ba0-1d3a-5a6d-9744-9d271e4c1c3e" x=116.274 y=24 w=30 h=24 control={{"kind":"Readout","show_if":{"addr":"host/has_after","any_of":[0.0],"at_least":0.0,"not":false},"slots":[],"tint_shades":false,"to_edges":false}}>
+          <Frame name="icon" id="20f6d182-91ce-5051-9e14-4ca2fd424f63" x=3 w=24 h=24>
+            <Vector name="line" id="06577641-e2c3-534f-80a2-4d485ea511c3" w=24 h=24 stroke="#626262" stroke-weight=1.35 stroke-cap="round" stroke-join="round" geometry="M7 10 L12 15 L17 10" />
+          </Frame>
+        </Frame>
+        <Frame name="The effect after" id="c41dc601-aa38-56b3-a272-326f4309bd0c" x=116.274 y=24 w=30 h=24 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Action":{"id":"host/effect_after"}}},"kind":{"Button":{"mode":"Trigger"}},"show_if":{"addr":"host/has_after","any_of":[1.0],"at_least":0.0,"not":false},"slots":[{"node":"7e75ddfa-0eb6-5932-b3df-4a024644f2bb","role":"Hovered"}],"tint_shades":false,"to_edges":false}}>
+          <Rectangle name="hover" id="7e75ddfa-0eb6-5932-b3df-4a024644f2bb" w=30 h=24 radius=12 fill="#c2c2c21f" />
+          <Frame name="icon" id="b05305dd-01b0-5b1b-bc7d-52e756a4a1cd" x=3 w=24 h=24>
+            <Vector name="line" id="54c13620-d46a-5260-ae7a-47982692c66b" w=24 h=24 stroke="#b5b5b5" stroke-weight=1.35 stroke-cap="round" stroke-join="round" geometry="M7 10 L12 15 L17 10" />
+          </Frame>
+        </Frame>
+        <Frame name="Track" id="e9b25995-6c0f-5657-8a75-af2182febd25" x=150.274 w=243.726 h=48 clip=true control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Param":{"addr":"host/track"}}},"kind":"Readout","slots":[{"node":"46104da4-8943-5924-b069-274154f9cb72","role":"Value"}],"tint_shades":false,"to_edges":false}}>
+          <Text name="value" id="46104da4-8943-5924-b069-274154f9cb72" x=-1 y=16.505 w=245.726 h=18 fill="#8f8f8f" font="Instrument Sans" size=13 weight=400 />
         </Frame>
         <Frame name="The preset before" id="fbfb603c-4fac-5cf1-9806-34834c5bc98b" x=399 y=9 w=30 h=30 control={{"binding":{"curve":"Linear","max":1.0,"min":0.0,"source":{"Action":{"id":"host/preset_before"}}},"kind":{"Button":{"mode":"Trigger"}},"slots":[{"node":"d97bbe8e-e2ea-587a-865c-ddfba523d2f5","role":"Hovered"}],"tint_shades":false,"to_edges":false}}>
           <Rectangle name="hover" id="d97bbe8e-e2ea-587a-865c-ddfba523d2f5" w=30 h=30 radius=15 fill="#c2c2c21f" />

@@ -43,6 +43,8 @@ fn main() {
         panel.show_host(Some(&effect_panel::HostBar {
             track: track.into(),
             preset: preset.into(),
+            has_before: false,
+            has_after: true,
             on_b: false,
             missing: std::env::var_os("MISSING").is_some(),
         }));

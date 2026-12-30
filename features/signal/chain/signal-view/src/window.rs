@@ -132,6 +132,26 @@ pub fn EffectWindow(
     let mut bar = use_signal(HostBar::default);
     let away = use_signal(|| false);
     let mut more = try_use_context::<OwnBars>().map_or(away, |bars| bars.0);
+    let (before, after) = chains
+        .block(block)
+        .and_then(|(owner, ..)| chains.chain(owner))
+        .map(|chain| {
+            let mut order = chain
+                .lanes
+                .iter()
+                .flat_map(|layer| &layer.blocks)
+                .filter(|block| !block.unloaded && matches!(block.kind, signal::BlockKind::Signal(_)))
+                .filter_map(|block| block.id.parse::<u64>().ok());
+            let mut previous = None;
+            while let Some(id) = order.next() {
+                if id == block {
+                    return (previous, order.next());
+                }
+                previous = Some(id);
+            }
+            (None, None)
+        })
+        .unwrap_or_default();
     let ask = use_callback({
         let chains = chains.clone();
         move |ask: Ask| {
@@ -140,6 +160,11 @@ pub fn EffectWindow(
                 Ask::Undo | Ask::Redo => {
                     if let Some(undo) = undo {
                         undo.call(ask == Ask::Redo);
+                    }
+                }
+                Ask::EffectBefore | Ask::EffectAfter => {
+                    if let Some(next) = if ask == Ask::EffectBefore { before } else { after } {
+                        onshow.call(next);
                     }
                 }
                 Ask::Presets => show_presets.toggle(),
@@ -186,15 +211,6 @@ pub fn EffectWindow(
     let Some(shown) = view.block(&layer, &now.id).cloned() else {
         return rsx! {};
     };
-    let order: Vec<u64> = chain
-        .lanes
-        .iter()
-        .flat_map(|layer| &layer.blocks)
-        .filter(|block| !block.unloaded && matches!(block.kind, signal::BlockKind::Signal(_)))
-        .filter_map(|block| block.id.parse().ok())
-        .collect();
-    let at = order.iter().position(|each| *each == block).unwrap_or(0);
-    let (before, after) = (at.checked_sub(1).and_then(|at| order.get(at)).copied(), order.get(at + 1).copied());
     let bypassed = now.bypass;
     let name = mixer_view_model::inserts::block_name(&now);
     let Compare { on_b, .. } = compare();
@@ -204,6 +220,8 @@ pub fn EffectWindow(
         Some(presets.get(set?)?.1.clone())
     });
     let says = HostBar {
+        has_before: before.is_some(),
+        has_after: after.is_some(),
         track: track.clone(),
         preset: preset.unwrap_or_else(|| "Presets".to_owned()),
         on_b,

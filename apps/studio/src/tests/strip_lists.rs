@@ -1021,6 +1021,20 @@ fn an_effects_window() -> (Room, Rc<RefCell<Studio>>, Headless, Screen) {
     (room, cody, window, screen)
 }
 
+#[test]
+fn stepping_from_the_face_leaves_both_effects_as_they_were() {
+    let (_room, studio, mut window, _screen) = an_effects_window();
+    let settings = || studio.borrow().project().effects.clone();
+    let before = settings();
+    picture(&mut window, "effect-steps.png");
+    for (what, block, at) in [(Ask::EffectAfter, 2, 1300.0), (Ask::EffectBefore, 1, 1600.0)] {
+        ask(&mut window, what, at);
+        assert!(window.find(&format!("[data-effect-window={block}]")).is_some());
+        assert!(window.find("[data-effect-after]").is_none());
+        assert_eq!(settings(), before);
+    }
+}
+
 /// The other of the EQ's two settings isn't the compressor's, shown next in
 /// the same window.
 #[test]
