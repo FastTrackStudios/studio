@@ -204,3 +204,29 @@ pub(super) fn tracks_back_from_fx(run: &mut Run) {
     run.until("taller rows", Duration::from_secs(5), |run| view(run).rows > before);
     aligned(run);
 }
+
+#[test]
+#[ignore = "sets the phone window's process environment, run alone"]
+fn the_sliding_panel_edits_the_songs_tempo() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (folders, setlist) = library(root.path(), None);
+    let mut run = Run::open(root.path(), &folders, &setlist);
+    run.go(&format!("setlist={setlist},set=session,tab=editor,song=0"));
+    run.until("the arrangement", Duration::from_secs(20), |run| drawn_across(run) > 401.);
+    run.harness.swipe("Phone", (24., 320.), (270., 0.), 12).expect("open the panel");
+    run.until("the track panel", Duration::from_secs(5), |run| {
+        (221.0..223.0).contains(&drawn_across(run))
+    });
+    run.tap("[data-toolbar-widget=GlobalTracks]");
+    run.until("the tempo band", Duration::from_secs(3), |run| drawn(run, "band@tempo").is_some());
+    run.shot("phone-tempo");
+    let tempo = run.window().middle("[data-title-drag=tempo]").expect("tempo in the panel");
+    let bpm = |run: &Run| run.harness.people[0].screen.project.peek().tempo.bpm;
+    let old = bpm(&run);
+    run.harness.swipe("Phone", tempo, (0., -24.), 8).expect("raise the tempo");
+    run.until("a faster song", Duration::from_secs(3), |run| bpm(run) > old);
+    run.tap("[data-toolbar-widget=GlobalTracks]");
+    run.until("fold the tempo band", Duration::from_secs(3), |run| {
+        drawn(run, "band@tempo").is_none()
+    });
+}
