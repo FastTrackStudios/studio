@@ -54,6 +54,8 @@ pub enum Level {
 /// The form.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Setup {
+    /// Stable identities and labels from the mixer, for this song only.
+    pub buses: Vec<(TrackId, String)>,
     pub songs: Songs,
     pub heard: Heard,
     pub over: Over,
@@ -80,6 +82,7 @@ impl Default for Setup {
     /// stereo WAV as it is, `Renders/<song>.wav`.
     fn default() -> Setup {
         Setup {
+            buses: Vec::new(),
             songs: Songs::This,
             heard: Heard::Master,
             over: Over::WholeSong,
@@ -153,6 +156,11 @@ impl Setup {
                 Songs::Set => BounceSongs::PlayingSet,
             },
             stems: self.heard != Heard::Master,
+            buses: if self.songs == Songs::This {
+                self.buses.iter().map(|(id, _)| format!("#{}", id.0)).collect()
+            } else {
+                Vec::new()
+            },
             sample: self.sample,
             sample_rate: self.bounce_rate,
             tail_ms: if self.tail { asked.tail_ms } else { 0 },

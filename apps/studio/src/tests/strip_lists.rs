@@ -1933,3 +1933,36 @@ fn a_strip_offers_the_loudest_three_seconds_on_phone_and_desktop() {
         assert!(window.find(&format!("[data-menu-item={label}]")).is_some());
     }
 }
+
+#[test]
+fn render_stems_from_the_mixer() {
+    use dioxus::prelude::ReadableExt as _;
+    let (_room, _studio, mut window, screen) = mixing();
+    window.in_runtime(|| {
+        screen.run_action(
+            timeline::TimelineAction::SelectTracks {
+                tracks: vec![DRUMS, VERB],
+                how: timeline::Pick::Only,
+            }
+            .into(),
+        )
+    });
+    settle(&mut window, 100.);
+    let input = PointerInput::Press {
+        at: Target::parse("mixer.name[track=Drums]").unwrap(),
+        held: Held::NONE,
+        button: Button::Right,
+        clicks: 1,
+    };
+    window.in_runtime(|| crate::control::point_in(&screen, input)).unwrap();
+    settle(&mut window, 200.);
+    let selector = format!("[data-menu-item={}]", value("Render stems…"));
+    assert!(window.find(&selector).is_some(), "render stems is on the strip");
+    click(&mut window, &selector, 400.);
+    settle(&mut window, 600.);
+    picture(&mut window, "a66-stems.png");
+    assert!(screen.render_sheet.peek().open);
+    assert!(window.find("[data-render-picked]").is_some());
+    assert_eq!(screen.render_sheet.peek().stems.as_deref(), Some([DRUMS, VERB].as_slice()));
+    assert!(screen.render_sheet.peek().opened().stems.is_none());
+}

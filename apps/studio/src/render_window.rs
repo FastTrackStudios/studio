@@ -32,6 +32,8 @@ pub struct RenderSheet {
     pub page: Page,
     pub id: Option<RenderId>,
     pub selected: usize,
+    /// The mixer selection when the strip menu opened, including folder buses.
+    pub stems: Option<Vec<track::TrackId>>,
     pub close_when_done: bool,
     pub back_when_done: bool,
     /// Where the last render went, as the form had it: the next one's folder.
@@ -68,6 +70,7 @@ impl Default for RenderSheet {
             page: Page::Setup,
             id: None,
             selected: 0,
+            stems: None,
             close_when_done: false,
             back_when_done: false,
             folder: None,
@@ -81,6 +84,7 @@ impl RenderSheet {
     pub fn opened(&self) -> RenderSheet {
         RenderSheet {
             open: true,
+            stems: None,
             page: Page::Setup,
             ..self.clone()
         }
@@ -440,7 +444,7 @@ pub fn RenderHere() -> Element {
         .filter(|(song, _)| Some(*song) == setup())
         .map(|(_, reports)| reports.clone())
         .unwrap_or_default();
-    let tracks = stem_tracks(&screen);
+    let tracks = now.stems.clone().unwrap_or_else(|| stem_tracks(&screen));
     // What a master render would have alone.
     let soloed: Vec<String> = {
         let project = screen.project.read();
@@ -628,7 +632,25 @@ const BROWSES: bool = !cfg!(any(target_os = "ios", target_os = "android", target
 
 /// The form as it starts: Settings' choices, in the last render's folder.
 fn again(screen: &Screen, sheet: &RenderSheet) -> render_view::setup::Setup {
-    let setup = defaults(screen);
+    let mut setup = defaults(screen);
+    if let Some(stems) = &sheet.stems {
+        let project = screen.project.read();
+        setup.buses = stems
+            .iter()
+            .map(|id| {
+                (
+                    *id,
+                    project.tracks.get(*id).map_or_else(|| format!("#{}", id.0), |t| t.name.clone()),
+                )
+            })
+            .collect();
+        // Keep the balance and avoid quantisation before the stems are added.
+        setup.heard = render_view::setup::Heard::MixAndBuses;
+        setup.sample = render::Sample::Float32;
+        setup.mono = false;
+        setup.dither = false;
+        setup.level = render_view::setup::Level::AsItIs;
+    }
     render_view::setup::Setup {
         folder: sheet.folder.clone().unwrap_or(setup.folder),
         ..setup

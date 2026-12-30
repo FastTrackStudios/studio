@@ -1039,3 +1039,58 @@ fn guitar_effects_keep_their_phase_and_tails_in_a_passage() {
         assert!(worst < 1e-5, "{kind} differs by {worst}");
     }
 }
+
+#[test]
+fn selected_bus_stems_sum_to_the_linear_mix_sample_for_sample() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    for (n, name) in [(3, "Drums"), (4, "Guitars")] {
+        let id = TrackId(n);
+        run(
+            &engine,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(id, name),
+            }),
+        );
+    }
+    for (to, id, parent) in [(0, 3, None), (1, 1, Some(TrackId(3))), (2, 4, None), (3, 2, Some(TrackId(4)))] {
+        run(
+            &engine,
+            ProjectAction::Track(TrackAction::MoveTrack {
+                id: TrackId(id),
+                to,
+                parent,
+            }),
+        );
+    }
+    for (n, gain) in [(3, 0.5), (4, 0.75)] {
+        run(
+            &engine,
+            ProjectAction::Mixer(MixerAction::SetVolume {
+                id: StripId::Track(TrackId(n)),
+                gain,
+            }),
+        );
+    }
+    engine
+        .start_bounce(render::BounceRequest {
+            stems: true,
+            buses: vec!["#3".into(), "#4".into()],
+            sample: render::Sample::Float32,
+            folder: Some(dir.path().join("Bounce").display().to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    engine.bounces.wait();
+    let report = engine.bounces.read(None).unwrap();
+    let files = &report.songs[0].files;
+    assert_eq!(files.len(), 3, "{report:?}");
+    let [whole, a, b] = [0, 1, 2].map(|i| samples(Path::new(&files[i].path)));
+    for stem in [&a, &b] {
+        assert_eq!(stem.len(), whole.len());
+        assert!(stem.iter().any(|x| x.abs() > 0.01));
+    }
+    for (i, ((a, b), mix)) in a.iter().zip(b).zip(whole).enumerate() {
+        assert_eq!(a + b, mix, "sample {i}");
+    }
+}

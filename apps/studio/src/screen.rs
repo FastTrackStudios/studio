@@ -9433,7 +9433,14 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     let show_only = use_callback(move |(id, vca)| filter.run_action(mixer::MixerViewAction::ShowOnly { track: Some(id), vca }.into()));
     let all = screen.clone();
     let preview = try_consume_context::<timeline_view::PreviewMenu>();
+    let mut sheet = screen.render_sheet;
+    let render_stems = use_callback(move |tracks| {
+        let mut opened = sheet.peek().opened();
+        opened.stems = Some(tracks);
+        sheet.set(opened);
+    });
     use_context_provider(|| mixer_view::InsertsHost {
+        render_stems: Some(render_stems),
         punch: preview.map(|p| p.punch),
         previews: preview.map(|p| p.previews),
         print_path: try_consume_context::<timeline_view::PrintPath>().map(|v| v.0),

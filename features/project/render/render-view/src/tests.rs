@@ -659,3 +659,19 @@ fn exact_bounds_are_opt_in_and_require_both_times_in_order() {
     setup.over = Over::WholeSong;
     assert_eq!(setup.request(&[]).range, Range::WholeSong);
 }
+
+#[test]
+fn the_mixer_bounces_selected_ids_even_with_duplicate_names_and_forgets_them_for_a_set() {
+    let mut setup = Setup {
+        heard: Heard::MixAndBuses,
+        buses: vec![(TrackId(3), "Room".into()), (TrackId(8), "Room".into())],
+        sample: Sample::Float32,
+        ..Default::default()
+    };
+    let selected = setup.bounce().unwrap();
+    assert!(selected.mix && selected.stems);
+    assert_eq!(selected.buses, ["#3", "#8"]);
+    assert_eq!(selected.sample, Sample::Float32);
+    setup.songs = Songs::Set;
+    assert!(setup.bounce().unwrap().buses.is_empty());
+}

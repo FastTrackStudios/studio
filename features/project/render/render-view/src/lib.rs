@@ -216,7 +216,13 @@ fn SetupPage(
     let bouncing = bounce.is_some();
     let seconds = !bouncing && now.over == Over::Seconds;
     // A set's songs share no tracks: each its own buses.
-    let heard: &[(Heard, &str)] = if now.songs == Songs::Set { &HEARD[..2] } else { &HEARD };
+    let mut sources = HEARD;
+    let picked = now.songs == Songs::This && !now.buses.is_empty();
+    if picked {
+        sources[1].1 = "Mix and selected stems";
+    }
+    let heard: &[(Heard, &str)] = if now.songs == Songs::Set { &HEARD[..2] } else { &sources };
+    let labels = now.buses.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ");
     let without = match now.heard {
         _ if bouncing => &without.whole_mix,
         Heard::Stems => &without.stems,
@@ -243,6 +249,9 @@ fn SetupPage(
                 })}
             }
             {choices("Source", heard, now.heard, move |heard| setup.write().heard = heard)}
+            if picked && now.heard!=Heard::Master {
+                Line {label:"Selected", span {"data-render-picked":"",style:"max-height:64px;overflow:auto", "{labels}"} }
+            }
             if !bouncing && now.heard == Heard::Master && !soloed.is_empty() {
                 div { "data-render-soloed": "{soloed.len()}", style: "display:flex; align-items:center; gap:8px;",
                     span { style: "width:96px;" }

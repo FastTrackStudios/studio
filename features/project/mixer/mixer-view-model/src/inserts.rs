@@ -29,6 +29,8 @@ pub enum Ask {
     MixVersions,
     PunchPreview(Address),
     PrintPath(TrackId),
+    /// Open the render form over the strips picked here.
+    RenderStems(Vec<TrackId>),
     TransferMix,
     CompareInserts(Owner),
     ShowOnly(TrackId, bool),
