@@ -121,7 +121,7 @@ impl Hand {
 
 pub(super) fn surface(
     mut host: Fingers,
-    mut hand: Hand,
+    hand: Hand,
     execute: Execute,
     strips: &mixer_canvas::Strips,
     shown: &[(Strip, bool, bool)],
@@ -138,75 +138,140 @@ pub(super) fn surface(
     let room = viewport.max(width * 5.);
     let visible = strips.between(left - room, left + 2. * room);
     let offset = visible.start as f64 * width;
+    let controls = Controls {
+        host,
+        hand,
+        execute,
+        master,
+    };
     rsx! {
         div {
-            style:"position:absolute; inset:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior:contain;",
-            onmousedown:move |e|e.stop_propagation(),
-            ondoubleclick:move |e|e.stop_propagation(),
-            onwheel:move |e|e.stop_propagation(),
-            onmounted:move |evt|async move {
-                if left>0. {
-                    let _ = evt.scroll(dioxus::html::geometry::PixelsVector2D::new(left,0.), ScrollBehavior::Instant).await;
+            style: "position:absolute; inset:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior:contain;",
+            onmousedown: move |e| e.stop_propagation(),
+            ondoubleclick: move |e| e.stop_propagation(),
+            onwheel: move |e| e.stop_propagation(),
+            onmounted: move |evt| async move {
+                if left > 0. {
+                    let _ = evt.scroll(dioxus::html::geometry::PixelsVector2D::new(left, 0.), ScrollBehavior::Instant).await;
                 }
             },
-            onscroll:move |evt|{
+            onscroll: move |evt| {
                 if !master {
-                    let x=evt.scroll_left();
-                    if scroll_by(mixer::MixerViewAction::ScrollMixerTo{x}).is_ok(){host.bank.set(x);}
+                    let x = evt.scroll_left();
+                    if scroll_by(mixer::MixerViewAction::ScrollMixerTo { x }).is_ok() {
+                        host.bank.set(x);
+                    }
                 }
             },
-            onpointermove:move |e|hand.moved(host,execute,e),
-            onpointerup:move |e|hand.finish(host,execute,e.pointer_id(),true),
-            onpointercancel:move |e|hand.finish(host,execute,e.pointer_id(),false),
-            onpointerleave:move |e|if e.pointer_type()!="touch"{hand.finish(host,execute,e.pointer_id(),false)},
-            div { style:"display:flex; box-sizing:border-box; padding-left:{offset}px; width:{length}px; height:100%;",
+            onpointermove: move |e| hand.moved(host, execute, e),
+            onpointerup: move |e| hand.finish(host, execute, e.pointer_id(), true),
+            onpointercancel: move |e| hand.finish(host, execute, e.pointer_id(), false),
+            onpointerleave: move |e| if e.pointer_type() != "touch" { hand.finish(host, execute, e.pointer_id(), false) },
+            div { style: "display:flex; box-sizing:border-box; padding-left:{offset}px; width:{length}px; height:100%;",
                 for index in visible {
                     {
-                        let (track, stepped, _)=&shown[index];
-                        let strip=&strips.strips[index];
-                        let top=if *stepped {strips.step_h}else{0.};
-                        let places=layout[index].get_or_init(||strips.pages.places(mixer_canvas::STRIP,(width,(height-top).max(1.)),&strip.values));
-                        let id=track.id;
-                        rsx!{
-                            div { key:"{track.guid}", "data-touch-strip":"{track.name}",style:"position:relative; flex:none; width:{width}px; height:100%;",
-                                for (area,rect) in &places.targets {
-                                    {
-                                        let style=format!("position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;min-width:0;min-height:0;padding:0;border:0;background:transparent;",rect.x0,top+rect.y0,rect.width(),rect.height());
-                                        let name=&track.name;
-                                        match area.as_str() {
-                                            "fader"|"pan" => {
-                                                let pan=area=="pan";
-                                                let from=if pan {track.pan}else{fader::position(track.volume)};
-                                                let way=(rect.height()-24.).max(1.);
-                                                let disabled=!pan && track.volume_locked;
-                                                rsx!{div { style:"{style}touch-action:pan-x;", "data-touch-fader":if !pan {""}, "data-pointer-capture":"",role:"slider",aria_label:"{name} {area}",aria_orientation:"vertical",
-                                                    aria_valuemin:if pan {"-1"}else{"0"}, aria_valuemax:"1", aria_valuenow:"{from}",
-                                                    onpointerdown:move |e:PointerEvent|{
-                                                        if disabled || hand.drag.peek().is_some(){return;}
-                                                        let at=e.client_coordinates();
-                                                        hand.drag.set(Some(Drag{id,pointer:e.pointer_id(),pan,from,x:at.x,y:at.y,way,moving:false}));
-                                                    }
-                                                }}
-                                            },
-                                            "fx"=>rsx!{button{style, "data-touch":"effects", aria_label:"{name} effects",onclick:move |_|host.fx.call(id)}},
-                                            "mute"|"solo"=>{
-                                                let edit=if area=="mute"{Some(gesture::toggle_mute(track))}else{gesture::toggle_solo(track)};
-                                                rsx!{button{style, "data-touch":"{area}",aria_label:"{area} {name}",onclick:move |_|run(execute,"mixer",edit.clone())}}
-                                            },
-                                            "folder" if let StripId::Track(track)=id=>rsx!{button{style,"data-touch-into":"",aria_label:"Fold {name}",onclick:move |_|{
-                                                let mut folded=host.folded.write();
-                                                if let Some(i)=folded.iter().position(|f|*f==track){folded.remove(i);}else{folded.push(track);}
-                                            }}},
-                                            "name" if master && host.buses.is_some()=>rsx!{button{style,"data-touch":"buses",aria_label:"Choose monitor mix",onclick:move |_|if let Some(open)=host.buses{open.call(())}}},
-                                            _=>rsx!{}
-                                        }
-                                    }
+                        let (track, stepped, _) = &shown[index];
+                        let strip = &strips.strips[index];
+                        let top = if *stepped { strips.step_h } else { 0. };
+                        let places = layout[index].get_or_init(|| {
+                            strips.pages.places(mixer_canvas::STRIP, (width, (height - top).max(1.)), &strip.values)
+                        });
+                        rsx! {
+                            div {
+                                key: "{track.guid}", "data-touch-strip": "{track.name}",
+                                style: "position:relative; flex:none; width:{width}px; height:100%;",
+                                for (area, rect) in &places.targets {
+                                    {controls.target(track, area, *rect, top)}
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Controls {
+    host: Fingers,
+    hand: Hand,
+    execute: Execute,
+    master: bool,
+}
+
+impl Controls {
+    fn target(self, track: &Strip, area: &str, rect: kurbo::Rect, top: f64) -> Element {
+        let Self {
+            mut host,
+            mut hand,
+            execute,
+            master,
+        } = self;
+        let style = format!(
+            "position:absolute; left:{}px; top:{}px; width:{}px; height:{}px; min-width:0; min-height:0; padding:0; border:0; background:transparent;",
+            rect.x0,
+            top + rect.y0,
+            rect.width(),
+            rect.height()
+        );
+        let (name, id) = (&track.name, track.id);
+        match area {
+            "fader" | "pan" => {
+                let pan = area == "pan";
+                let from = if pan { track.pan } else { fader::position(track.volume) };
+                let way = (rect.height() - 24.).max(1.);
+                let disabled = !pan && track.volume_locked;
+                rsx! {
+                    div {
+                        style: "{style} touch-action:pan-x;", "data-touch-fader": if !pan { "" },
+                        "data-pointer-capture": "", role: "slider", aria_label: "{name} {area}",
+                        aria_orientation: "vertical", aria_valuemin: if pan { "-1" } else { "0" },
+                        aria_valuemax: "1", aria_valuenow: "{from}", aria_disabled: "{disabled}",
+                        onpointerdown: move |e: PointerEvent| {
+                            if disabled || hand.drag.peek().is_some() { return; }
+                            let at = e.client_coordinates();
+                            hand.drag.set(Some(Drag {
+                                id, pointer: e.pointer_id(), pan, from, x: at.x, y: at.y, way, moving: false,
+                            }));
+                        }
+                    }
+                }
+            }
+            "fx" => rsx! {
+                button { style, "data-touch": "effects", aria_label: "{name} effects", onclick: move |_| host.fx.call(id) }
+            },
+            "mute" | "solo" => {
+                let edit = if area == "mute" {
+                    Some(gesture::toggle_mute(track))
+                } else {
+                    gesture::toggle_solo(track)
+                };
+                let on = if area == "mute" { track.muted } else { track.soloed };
+                rsx! {
+                    button {
+                        style, "data-touch": "{area}", aria_label: "{area} {name}", aria_pressed: "{on}",
+                        onclick: move |_| run(execute, "mixer", edit.clone())
+                    }
+                }
+            }
+            "folder" if let StripId::Track(track) = id => rsx! {
+                button {
+                    style, "data-touch-into": "", aria_label: "Fold {name}",
+                    onclick: move |_| {
+                        let mut folded = host.folded.write();
+                        if let Some(i) = folded.iter().position(|f| *f == track) {
+                            folded.remove(i);
+                        } else {
+                            folded.push(track);
+                        }
+                    }
+                }
+            },
+            "name" if master && let Some(open) = host.buses => rsx! {
+                button { style, "data-touch": "buses", aria_label: "Choose monitor mix", onclick: move |_| open.call(()) }
+            },
+            _ => rsx! {},
         }
     }
 }

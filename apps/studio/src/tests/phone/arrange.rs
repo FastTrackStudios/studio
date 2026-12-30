@@ -51,7 +51,7 @@ pub(super) fn is_used_by_finger(run: &mut Run, setlist: &str) {
 }
 
 /// Both sides of the splitter are laid out against the same scrolling rows.
-pub(super) fn aligned(run: &Run) {
+fn aligned(run: &Run) {
     let geometry = run.harness.people[0].screen.geometry.borrow();
     let geometry = geometry.as_ref().expect("arrangement");
     let mut count = 0;
@@ -66,14 +66,18 @@ pub(super) fn aligned(run: &Run) {
     assert!(count > 0);
 }
 
-fn slide_panel(run: &mut Run) {
+fn caption_y(run: &Run) -> f32 {
     let (_, top, _, _) = run.window().find("[data-lanes=origin]").unwrap();
-    let y = {
+    {
         let geometry = run.harness.people[0].screen.geometry.borrow();
         let geometry = geometry.as_ref().unwrap();
         let lane = geometry.of_kind("lane").find(|lane| lane.rect.y >= geometry.visible.y).unwrap();
         top + (lane.rect.y - geometry.visible.y) as f32 + 10.
-    };
+    }
+}
+
+fn slide_panel(run: &mut Run) {
+    let y = caption_y(run);
     let before = view(run).scroll;
     run.harness.people[0].window.finger_down(1, (24., y), 100.);
     for i in 1..=12 {
@@ -99,7 +103,7 @@ fn slide_panel(run: &mut Run) {
 }
 
 /// How wide the lanes are.
-pub(super) fn drawn_across(run: &Run) -> f64 {
+fn drawn_across(run: &Run) -> f64 {
     let geometry = run.harness.people[0].screen.geometry.borrow().clone();
     geometry.map_or(0.0, |geometry| geometry.visible.w)
 }
@@ -175,4 +179,28 @@ pub(super) fn tracks_back_from_fx(run: &mut Run) {
         run.has("[data-session-touch=Tracks]") && fx(run) == Some(pressed)
     });
     assert_eq!(view(run).top, top);
+
+    // Return to the joined view with the rows already scrolled. Pinching on
+    // either side of the splitter must resize both halves of every track.
+    run.tap("[data-touch-tab=Arrange]");
+    run.until("scrolled arrangement", Duration::from_secs(5), |run| drawn_across(run) > 401.);
+    let y = caption_y(run);
+    run.harness
+        .swipe("Phone", (24., y), (270., 0.), 12)
+        .expect("open beside the scrolled tracks");
+    run.until("joined rows", Duration::from_secs(5), |run| {
+        (60.0..90.0).contains(&drawn_across(run))
+    });
+    assert!(view(run).top > 0.);
+    aligned(run);
+    let before = view(run).rows;
+    let window = &mut run.harness.people[0].window;
+    window.finger_down(1, (300., 310.), 500.);
+    window.finger_down(2, (350., 480.), 510.);
+    window.finger_moved(1, (300., 250.), 530.);
+    window.finger_moved(2, (350., 545.), 550.);
+    window.finger_up(2, 560.);
+    window.finger_up(1, 570.);
+    run.until("taller rows", Duration::from_secs(5), |run| view(run).rows > before);
+    aligned(run);
 }
