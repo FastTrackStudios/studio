@@ -56,7 +56,7 @@ pub(crate) fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Re
 }
 
 /// Render `frames` of `mix` into `into`, a block at a time, `work` told.
-fn pull(mixing: &mut dyn render::Mixing, frames: u64, into: &mut Vec<f32>, work: &mut Work<'_>) -> Result<(), ListenError> {
+pub(crate) fn pull(mixing: &mut dyn render::Mixing, frames: u64, into: &mut Vec<f32>, work: &mut Work<'_>) -> Result<(), ListenError> {
     let mut left = frames;
     while left > 0 {
         let now = left.min(BLOCK);
@@ -64,6 +64,27 @@ fn pull(mixing: &mut dyn render::Mixing, frames: u64, into: &mut Vec<f32>, work:
         mixing.render(now, into).map_err(|why| ListenError::Failed { why })?;
         work.heard(&into[from..]);
         work.advance(now)?;
+        left -= now;
+    }
+    Ok(())
+}
+
+/// A fresh export must hear earlier hits and free-running effects from
+/// the same origin as the full song. Keep only one scratch block, and
+/// check cancellation while advancing through the unheard prefix.
+pub(crate) fn advance_to(
+    mix: &mut dyn Mixing,
+    from: f64,
+    rate: u32,
+    mut check: impl FnMut() -> Result<(), ListenError>,
+) -> Result<(), ListenError> {
+    let mut left = (from * f64::from(rate)).round() as u64;
+    let mut scratch = Vec::new();
+    while left > 0 {
+        check()?;
+        let now = left.min(BLOCK);
+        scratch.clear();
+        mix.render(now, &mut scratch).map_err(|why| ListenError::Failed { why })?;
         left -= now;
     }
     Ok(())
@@ -85,7 +106,10 @@ pub fn rendered(
     let tail = ((tail_s * f64::from(rate)) + 0.5) as u64;
     let range = total.saturating_sub(tail.min(total));
     let upto = file.from + total as f64 / f64::from(rate);
-    let mut mixing = mix.start(hears, file.from, upto).map_err(|why| ListenError::Failed { why })?;
+    let mut mixing = mix
+        .start(hears, file.from.min(0.), upto)
+        .map_err(|why| ListenError::Failed { why })?;
+    advance_to(&mut *mixing, file.from, rate, || work.advance(0))?;
     let mut samples = Vec::with_capacity(total as usize * 2);
     pull(&mut *mixing, range, &mut samples, work)?;
     match until_db {
