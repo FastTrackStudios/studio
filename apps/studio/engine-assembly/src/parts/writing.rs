@@ -1217,8 +1217,8 @@ impl Engine {
         let actions::Action::AutomationWriting(action) = action else {
             unreachable!("routed here by `run`")
         };
-        self.hear_transport();
-        let now = |at: Option<f64>| at.unwrap_or_else(|| self.playhead());
+        let heard = self.hear_transport();
+        let now = |at: Option<f64>| at.unwrap_or(heard);
         let writer = &self.writing.writer;
         let answer = match action {
             WritingAction::BeginTouch { address, at } => {
@@ -1264,8 +1264,7 @@ impl Engine {
     /// sense ended. Only instances with an open editor are asked.
     pub fn writing_tick(&self) {
         use sync::SharedDocument as _;
-        self.hear_transport();
-        let at = self.playhead();
+        let at = self.hear_transport();
         self.follow_modes(at);
         let now = std::time::Instant::now();
         let document = self.session.document();
@@ -1285,9 +1284,14 @@ impl Engine {
     /// pass ends at a stop, a locate or a loop's end; write mode starts on
     /// play). Read from the transport itself: a window, the setlist or an
     /// outside player moves it without an action of the engine's.
-    pub(crate) fn hear_transport(&self) {
+    pub(crate) fn hear_transport(&self) -> f64 {
         use transport::Transport as _;
-        let (state, clock) = (self.transport.sent(), self.transport.now());
+        let state = self.transport.sent();
+        // Map the audio clock back before resolving a wrap. Subtracting
+        // seconds from a wrapped song position can put a ride before zero.
+        let delay = self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.latency();
+        let clock = self.transport.now().saturating_sub(u64::from(delay));
+        let heard = state.rate.seconds(state.position_at(clock)).0;
         let before = self
             .writing
             .heard
@@ -1296,7 +1300,7 @@ impl Engine {
             .replace((state, clock));
         let (before, from) = before.unwrap_or((transport::TransportState { playing: false, ..state }, clock));
         let Some((moved, at, landed)) = moved(&before, from, &state, clock) else {
-            return;
+            return heard;
         };
         if moved == Moved::Play {
             self.follow_writer();
@@ -1307,6 +1311,7 @@ impl Engine {
         }
         // A refused write is the project's own refusal, already reported there.
         let _ = self.deliver_writing();
+        heard
     }
 
     /// A pass being written whose track's mode a person changed ends there.
@@ -1484,8 +1489,8 @@ impl Engine {
 
     /// This song is left ([`Writing::end_rides`]).
     pub(crate) fn end_rides(&self) {
-        self.hear_transport();
-        self.writing.end_rides(&self.project, &self.mix, self.playhead());
+        let heard = self.hear_transport();
+        self.writing.end_rides(&self.project, &self.mix, heard);
     }
 
     fn deliver_writing(&self) -> Result<(), actions::Refusal> {
