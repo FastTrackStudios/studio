@@ -60,6 +60,10 @@ impl Wave for Levelled {
         true
     }
 
+    fn next_pass(&self, after: f64) -> Option<f64> {
+        self.wave.next_pass(after)
+    }
+
     fn pins(&self) -> &[f64] {
         &self.pins
     }

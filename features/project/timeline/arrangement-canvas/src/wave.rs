@@ -42,6 +42,11 @@ pub trait Wave: Send + Sync {
         false
     }
 
+    /// The first repeat strictly after this item time, if still inside the clip.
+    fn next_pass(&self, _after: f64) -> Option<f64> {
+        None
+    }
+
     /// Where its sound is pinned (stretch markers), seconds into the item,
     /// in order: a line down the waveform at each.
     fn pins(&self) -> &[f64] {
@@ -77,13 +82,28 @@ const PIN_APART: f64 = 7.0;
 /// `from` seconds at `pixels_per_second`: how far across each is.
 pub(crate) fn pins_shown(wave: &dyn Wave, width: f64, (from, pixels_per_second): (f64, f64)) -> impl Iterator<Item = f64> + '_ {
     let mut last = f64::NEG_INFINITY;
-    wave.pins().iter().map(move |at| (at - from) * pixels_per_second).filter(move |x| {
-        let clear = x - last >= PIN_APART;
-        if clear {
-            last = *x;
+    // Ask only for visible repeats, skipping any closer than a pin's width.
+    let mut after = from.max(0.0);
+    let repeats = std::iter::from_fn(move || {
+        let at = wave.next_pass(after)?;
+        let x = (at - from) * pixels_per_second;
+        if at <= after || x > width {
+            return None;
         }
-        clear && (0.0..=width).contains(x)
-    })
+        after = at + PIN_APART / pixels_per_second;
+        Some(x)
+    });
+    wave.pins()
+        .iter()
+        .map(move |at| (at - from) * pixels_per_second)
+        .filter(move |x| {
+            let clear = x - last >= PIN_APART;
+            if clear {
+                last = *x;
+            }
+            clear && (0.0..=width).contains(x)
+        })
+        .chain(repeats)
 }
 
 /// A pin's line and its foot, `x` across `slot`, a pixel `px` wide.
