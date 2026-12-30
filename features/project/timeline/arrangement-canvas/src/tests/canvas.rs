@@ -9,8 +9,12 @@ use theme::pages::{Pages, Values};
 
 /// 103 tracks of 70 px; 40 items each over four minutes; a bar every 2 s.
 fn session() -> Lanes {
+    fixture(103, 40, 6.0)
+}
+
+fn fixture(tracks: u64, items: u64, spacing: f64) -> Lanes {
     let mut lanes = Lanes::empty(Pages::fts());
-    for track in 0..103u64 {
+    for track in 0..tracks {
         lanes.rows.push(Row {
             top: track as f64 * 71.0,
             height: 70.0,
@@ -23,11 +27,11 @@ fn session() -> Lanes {
             follow: None,
             scales: true,
         });
-        for n in 0..40u64 {
+        for n in 0..items {
             let label = format!("Take {n}");
             std::sync::Arc::make_mut(&mut lanes.items).push(Shown {
                 row: track as usize,
-                start: n as f64 * 6.0,
+                start: n as f64 * spacing,
                 length: 5.0,
                 page: "item.audio",
                 values: Values::new().text("item.name", &label).flag("item.labelled", true),
@@ -328,17 +332,27 @@ fn metered(page: &'static str, values: Values, (panel, height): (f64, f64)) -> (
 }
 
 #[test]
-fn a_heads_meter_is_two_bars_from_its_strips_levels() {
-    for (fingers, size) in [(false, (280., 70.)), (true, (402., 72.))] {
-        let (lanes, mut painter, levels) = metered("tcp.row", Values::new().flag("ui.fingers", fingers), size);
+fn a_meter_tick_draws_the_louder_side_across_or_both_sides_upright() {
+    // The track fader shares one horizontal meter. A page without a meter
+    // slot uses the tall stereo rectangle supplied by the head.
+    for (page, fingers, size, bars) in [
+        ("tcp.row", false, (280., 70.), 1),
+        ("tcp.row", true, (402., 72.), 1),
+        ("lane.track", false, (280., 70.), 2),
+    ] {
+        let (lanes, mut painter, levels) = metered(page, Values::new().flag("ui.fingers", fingers), size);
         let commands = |painter: &mut Painter| {
             let mut scene = anyrender::Scene::new();
             painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
             scene.commands.len()
         };
         let silent = commands(&mut painter);
+        for pair in [(0.5, 0.0), (0.0, 0.5)] {
+            levels.set("7", pair);
+            assert_eq!(commands(&mut painter), silent + 1, "{page}, {pair:?}");
+        }
         levels.set("7", (0.5, 0.25));
-        assert_eq!(commands(&mut painter), silent + 2, "left and right, each a bar");
+        assert_eq!(commands(&mut painter), silent + bars, "{page}, fingers={fingers}");
         levels.set("7", (0.0, 0.0));
         assert_eq!(commands(&mut painter), silent, "nothing at silence");
     }
@@ -1341,4 +1355,77 @@ fn take_marks_stay_on_the_visible_part_of_their_lane() {
     };
     Painter::new().paint_lanes(&lanes, &camera, 1., &mut anyrender::Scene::new());
     assert_eq!(*seen.lock().unwrap(), [kurbo::Rect::new(0., 87., 200., 105.)]);
+}
+
+#[test]
+fn a_frame_visits_only_runs_in_view() {
+    let mut lanes = fixture(1_000, 50, 216.0);
+    lanes.join_runs();
+    assert_eq!(lanes.runs.len(), 50_000);
+    let mut painter = Painter::new();
+    let mut view = camera(5_400.0, 484.0);
+    view.top = 500.0 * 71.0;
+    let painted = painter.paint(&lanes, &view, None, 1.0, &mut anyrender::Scene::new());
+    assert_eq!(painted.visited, 19, "one item in the ten seconds on each visible row");
+}
+
+#[test]
+fn a_long_overlap_and_a_later_band_remain_in_view() {
+    let mut lanes = fixture(2, 5, 10.0);
+    let items = std::sync::Arc::make_mut(&mut lanes.items);
+    items[0].length = 90.0;
+    items[4].start = 20.0;
+    items[4].band = Some((0.5, 0.5));
+    lanes.join_runs();
+    for row in 0..2 {
+        for second in 0..100 {
+            let left = f64::from(second);
+            let right = left + 3.0;
+            let visible = |runs: &[crate::model::Run]| {
+                runs.iter()
+                    .filter(|r| r.shown.start <= right && r.shown.start + r.shown.length >= left)
+                    .map(|r| r.items.start)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                visible(lanes.runs_between(row, left, right)),
+                visible(&lanes.runs[lanes.runs_on(row)])
+            );
+        }
+    }
+}
+
+/// Run with --release --ignored --nocapture in a quiet slot. Measures
+/// scene preparation alone, before the renderer submits the frame.
+#[test]
+#[ignore = "release measurement"]
+fn huge_arrangement_scroll_and_zoom() {
+    let mut lanes = fixture(1_000, 50, 216.0);
+    lanes.join_runs();
+    let mut painter = Painter::new();
+    for gesture in ["scroll", "zoom"] {
+        let mut times = Vec::new();
+        let mut visits = 0;
+        for frame in 0..=200 {
+            let mut view = camera(5400.0, 64.0);
+            if gesture == "scroll" {
+                view.top = f64::from(frame) * 12.0;
+            } else {
+                view.zoom *= 1.01_f64.powi(frame);
+            }
+            let mut scene = anyrender::Scene::new();
+            let start = Instant::now();
+            let painted = painter.paint(&lanes, &view, Some((5400.0 + f64::from(frame) / 60.0, 90.0)), 1.0, &mut scene);
+            let elapsed = start.elapsed().as_secs_f64() * 1e3;
+            if frame > 0 {
+                times.push(elapsed);
+                visits += painted.visited;
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        eprintln!(
+            "{gesture} runs={visits} median={:.3} p99={:.3} max={:.3} ms",
+            times[99], times[197], times[199]
+        );
+    }
 }
