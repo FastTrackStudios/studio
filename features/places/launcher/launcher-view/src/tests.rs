@@ -444,7 +444,7 @@ mod phone_library {
         let library = use_context::<PhoneHome>();
         let launcher = use_context::<InLauncher>();
         if !song || (library.visible)() {
-            return rsx! { div { class:"st", LibraryBody {} } };
+            return rsx! { div { class:"st", style:"position:absolute;inset:0;", crate::LibraryTools {} LibraryBody {} } };
         }
         let title = launcher.order.read().as_ref().unwrap().id.0.clone();
         rsx! {button{"data-song":"{title}", onclick:move |_|launcher.press.call(Press::Back),"Back"}}
@@ -526,9 +526,10 @@ mod phone_library {
         ] {
             t += 400.;
             window.settle(t);
-            let point = window.middle(selector).unwrap_or_else(|| panic!("missing {selector}"));
+            let point = window.middle(selector).unwrap_or_else(|| panic!("missing {selector}\n{}",window.tree().snapshot()));
             window.down(point, t + 10.);
             window.up(point, t + 20.);
+            window.settle(t+100.);
         }
         window.settle(t + 400.);
         assert!(window.find("[data-home-session=Local]").is_some());

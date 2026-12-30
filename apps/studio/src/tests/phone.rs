@@ -111,6 +111,10 @@ struct Run {
 
 impl Run {
     fn open(root: &Path, folders: &library_bundle::Folders, setlist: &str) -> Run {
+        Self::sized(root, folders, setlist, SCREEN)
+    }
+
+    fn sized(root: &Path, folders: &library_bundle::Folders, setlist: &str, size:(u32,u32)) -> Run {
         record_panics();
         PANICS.lock().unwrap_or_else(PoisonError::into_inner).clear();
         let follow = root.join("home-at");
@@ -141,7 +145,7 @@ impl Run {
             .find(|path| library_bundle::session_file(path).is_some_and(|file| file.exists()))
             .expect("a song with a session");
         let options = Options {
-            size: SCREEN,
+            size,
             hz: 60.0,
             mode: Mode::Live,
             screenset: crate::launcher::LAUNCHER.to_owned(),
@@ -599,12 +603,14 @@ fn home_walk() {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("{}.session", dir.file_name().unwrap().to_string_lossy())), "").unwrap();
     }
-    for n in 1..=24 {
-        let folder = folders.songs.join(format!("North Pier/Takes/Take {n:02}"));
+    let takes = "Takes from a very long evening on the pier with the full live band and extra microphones";
+    for n in 1..=200 {
+        let folder = folders.songs.join(format!("North Pier/{takes}/Take {n:03}"));
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join(format!("Take {n:02}.session")), "").unwrap();
+        std::fs::write(folder.join(format!("Take {n:03}.session")), "").unwrap();
     }
-    let mut run = Run::open(root.path(), &folders, &setlist);
+    let width = if std::env::var_os("STUDIO_HOME_NARROW").is_some() {360} else {SCREEN.0};
+    let mut run = Run::sized(root.path(), &folders, &setlist, (width,SCREEN.1));
     let capture = |run: &mut Run, name: &str| {
         run.run_for(Duration::from_millis(400));
         run.shot(name);
@@ -644,8 +650,15 @@ fn home_walk() {
     capture(&mut run, "remote");
     run.harness.engine.come_home();
     run.tap("[data-library-folder=North\u{a0}Pier]");
-    run.tap("[data-library-folder=Takes]");
-    let row = "[data-home-session=Take\u{a0}08]";
+    capture(&mut run, "long-name");
+    run.tap("[data-library-folder]");
+    capture(&mut run, "many");
+    assert_eq!(run.window().tree().elements.iter().filter(|element|element.attr("data-home-session").is_some_and(|name|name.starts_with("Take "))).count(),200);
+    for selector in ["[data-library-find]", "[data-library-add]", "[data-touch=position]"] {
+        let (x,_,w,_) = run.window().find(selector).unwrap();
+        assert!(x>=0. && x+w<=width as f32, "{selector} fits");
+    }
+    let row = "[data-home-session=Take\u{a0}008]";
     let before = run.window().middle(row).unwrap();
     run.harness.point_at("Phone", (170., 380.)).unwrap();
     run.harness.wheel("Phone", 5., Default::default()).unwrap();
