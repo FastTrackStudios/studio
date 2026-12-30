@@ -48,6 +48,7 @@ pub enum Act {
         rename: bool,
     },
     MarkDraft(marker::MarkerAction),
+    TempoDraft(Point, String),
     Edit(Edit),
     Rows(f32),
     /// A change to this person's view (its zoom, its scroll), or what a
@@ -103,7 +104,7 @@ impl Act {
     pub fn is_live(&self) -> bool {
         matches!(
             self,
-            Act::View(_) | Act::RowsTo(_) | Act::Draft(_) | Act::MarkDraft(_) | Act::Call { live: true, .. }
+            Act::View(_) | Act::RowsTo(_) | Act::Draft(_) | Act::MarkDraft(_) | Act::TempoDraft(..) | Act::Call { live: true, .. }
         )
     }
 }
@@ -3070,6 +3071,7 @@ pub const BANDS: &str = "fts.bands";
 /// again, elsewhere on the tempo band adds a tempo point on that bar, on
 /// the key band types a key there, on the chord band types the chord there.
 pub struct Bands {
+    tempo: Option<crate::song_lanes::tempo_band::Drag>,
     drag: Option<marks::Drag>,
     scene: SceneRef,
 }
@@ -3077,7 +3079,11 @@ pub struct Bands {
 impl Bands {
     #[must_use]
     pub fn new(scene: SceneRef) -> Bands {
-        Bands { scene, drag: None }
+        Bands {
+            scene,
+            drag: None,
+            tempo: None,
+        }
     }
 }
 
@@ -3093,7 +3099,34 @@ impl Tool for Bands {
     }
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
-        let Input::Press { at, clicks, button, .. } = input else {
+        use crate::song_lanes::tempo_band;
+        let Input::Press {
+            at, clicks, button, held, ..
+        } = input
+        else {
+            if let Some(drag) = self.tempo {
+                let scene = self.scene.borrow();
+                let change = |at| drag.change(&scene.project.tempo, at, scene.pixels_per_second);
+                return match input {
+                    Input::Cancel => {
+                        self.tempo = None;
+                        Out::Cancel
+                    }
+                    Input::Move { at, .. } => {
+                        let readout = change(*at).map(|(_, text)| text);
+                        let actions = readout
+                            .iter()
+                            .map(|text| Act::TempoDraft(scene.on_screen(*at), text.clone()))
+                            .collect();
+                        Out::Preview { actions, readout }
+                    }
+                    Input::Release { at, .. } => {
+                        self.tempo = None;
+                        change(*at).map_or(Out::Cancel, |(edit, _)| Out::Commit(vec![Act::Edit(edit)]))
+                    }
+                    _ => Out::Nothing,
+                };
+            }
             return match input {
                 Input::Cancel => {
                     self.drag = None;
@@ -3139,6 +3172,7 @@ impl Tool for Bands {
             };
         };
         self.drag = None;
+        self.tempo = None;
         let under = geometry.at(*at);
         let Some(band) = under
             .iter()
@@ -3164,20 +3198,42 @@ impl Tool for Bands {
             self.drag = Some(drag);
             return Out::Nothing;
         }
-        if *button == tool::Button::Right {
-            return Out::Nothing;
-        }
         let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0).max(0.0);
-        let ruler = crate::ruler(&scene.project);
-        let bar = crate::gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar);
+        let bar = || tempo_band::nearest_bar(&scene.project.tempo, seconds);
         let index = |kind: &str| {
             under
                 .iter()
                 .find(|anchor| anchor.kind == kind)
                 .map(|anchor| usize::try_from(anchor.num("index") as i64).ok())
         };
+        let point_id = index("band@tempo")
+            .or_else(|| index("band@signature"))
+            .flatten()
+            .and_then(|i| scene.project.tempo.point_id(i));
+        if *button == tool::Button::Right || (band == "tempo" && held.ctrl) {
+            if band == "tempo" {
+                return Out::Commit(vec![Act::Menu {
+                    target: Target::Tempo(point_id),
+                    at: *at,
+                    rename: false,
+                }]);
+            }
+            return Out::Nothing;
+        }
+        if band == "tempo"
+            && *clicks == 1
+            && let Some(id) = point_id
+        {
+            self.tempo = Some(tempo_band::Drag {
+                id,
+                press: *at,
+                curve: held.alt,
+            });
+            return Out::Nothing;
+        }
         let retype = |what: crate::song_lanes::Retype| {
             Out::Commit(vec![Act::Retype(crate::song_lanes::Retyping {
+                point_id,
                 what,
                 typed: String::new(),
                 song: crate::song_lanes::SongHead::of(&scene.project),
@@ -3198,14 +3254,9 @@ impl Tool for Bands {
             ("tempo", 2) => match (index("band@signature"), index("band@tempo")) {
                 (Some(index), _) => retype(crate::song_lanes::Retype::Signature { index }),
                 (None, Some(index)) => retype(crate::song_lanes::Retype::Tempo { index }),
-                (None, None) => Out::Commit(vec![Act::Edit(crate::song_lanes::add_tempo_point(
-                    &scene.project,
-                    crate::song_lanes::on_bar(seconds, bar),
-                ))]),
+                (None, None) => Out::Commit(vec![Act::Edit(crate::song_lanes::add_tempo_point(&scene.project, bar()))]),
             },
-            ("key", 2) => retype(crate::song_lanes::Retype::Key {
-                at: crate::song_lanes::on_bar(seconds, bar),
-            }),
+            ("key", 2) => retype(crate::song_lanes::Retype::Key { at: bar() }),
             ("chords", 2) => retype(crate::song_lanes::retype_chords_at(&scene.project, seconds)),
             _ => Out::Nothing,
         }

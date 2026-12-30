@@ -92,6 +92,12 @@ Open the grid menu and choose **Snap to** to turn item edges, the cursor, marker
 
 To slide a single clip between two touching neighbours, right-click it and choose **Slide left one grid step** or **Slide right one grid step**. Both cuts move together. The outer edges stay fixed. Each direction appears only when the trims are possible and all three clips are unlocked and outside groups and kits.
 
+## Tempo band
+
+Double-click an empty spot to add a tempo point at the nearest bar. Double-click a tempo or meter to type a new value. Drag a point sideways to move it between its neighbours, or vertically to change BPM.
+
+Right-click a point to choose a ramp to the next point or delete the point. Alt-drag vertically to bend the ramp. To set the song tempo, right-click empty space in the tempo band and press **Tap tempo** in time. Choose **Apply** to accept the reading. Tapping from a point’s menu changes that point alone.
+
 ## Hits on the waveform
 
 Click **Hits** on the closed Drums folder. If the button is hidden, make the row taller. Leave the panel closed. The folder shows all the pieces together. Open it to see the kick and snare separately. A click searches the playing take. **Shift-click Hits** to search all takes. The bottom bar shows progress and lets you cancel. Open **Lanes** to see the other takes’ hits in dimmer ink. Swipe a take into the comp to edit its hits on the playing row. Switching back recalls the corrections you made on that recording. The corresponding action is `edit.detect` with `all_takes: true`.

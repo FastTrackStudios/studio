@@ -536,3 +536,16 @@ fn a_song_s_bars_are_written_each_in_its_own_meter() {
     assert_eq!(seven.bar_at_beats(Beats(3.5 + 3.25)).to_string(), "2.7.50");
     assert_eq!(seven.bar_at_beats(Beats(7.0)).to_string(), "3.1.00");
 }
+
+#[test]
+fn tempo_point_identity_survives_resorting_and_expires_on_delete() {
+    let original = song();
+    let id = original.point_id(0).unwrap();
+    let moved = original.apply(&MoveTempoPoint { index: 0, at: 25.0 }).unwrap();
+    assert_eq!(moved.point_index(id), Some(1));
+    let edited = moved.apply(&SetPointTempo { index: 1, bpm: 110.0 }).unwrap();
+    assert_eq!(edited.point_index(id), Some(1));
+    let gone = edited.apply(&RemoveTempoPoint { index: 1 }).unwrap();
+    let added = gone.apply(&SetTempoAt { at: 10.0, bpm: 140.0 }).unwrap();
+    assert_eq!(added.point_index(id), None);
+}

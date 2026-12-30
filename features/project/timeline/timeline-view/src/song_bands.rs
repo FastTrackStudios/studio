@@ -185,6 +185,7 @@ mod tests {
             name: "Eb".into(),
         }];
         let retyping = song_lanes::Retyping {
+            point_id: None,
             what: song_lanes::Retype::Key { at: 8.0 },
             typed: "C".into(),
             song: song_lanes::SongHead::default(),

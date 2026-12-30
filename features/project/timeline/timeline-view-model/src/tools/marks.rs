@@ -18,6 +18,7 @@ pub enum Target {
         bottom: f64,
     },
     Point(automation::EnvelopeId, automation::PointId),
+    Tempo(Option<tempo_map::TempoPointId>),
     Marker(MarkId),
     Region(MarkId),
     /// A clip and the time pressed, on the grid.

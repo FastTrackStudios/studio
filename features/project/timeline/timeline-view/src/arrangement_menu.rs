@@ -66,6 +66,7 @@ pub fn show(
         }
     }
     let width = match target {
+        Target::Tempo(_) => 236.,
         Target::Automation(_) => 410.,
         Target::Track(_) | Target::RemoveTracks(_) if !menu.finger => 220.,
         Target::Slice { .. } if !menu.finger => 210.,
@@ -90,6 +91,8 @@ pub fn show(
         offered.len() as f32 * if menu.finger { 44. } else { 27. } + 22.
     } else if menu.finger || manager || matches!(target, Target::Point(..)) {
         height + 10.
+    } else if matches!(target, Target::Tempo(_)) {
+        240.
     } else if matches!(target, Target::Slice { .. }) {
         236.
     } else if let Some(clips) = &clips {
@@ -108,6 +111,25 @@ pub fn show(
     let mut grips = Vec::new();
     let mut shaping = None;
     let contents = match target {
+        Target::Tempo(id) => {
+            use timeline_view_model::song_lanes::{self, tempo_band};
+            let index = id.and_then(|id| song.tempo.point_index(id));
+            if id.is_some() && index.is_none() {
+                return rsx! {};
+            }
+            let rows = id.map(|id| tempo_band::choices(&song.tempo, id)).unwrap_or_default();
+            rsx! {
+                TapTempo { on_apply:move |bpm| finish(song_lanes::set_tempo(index,bpm)) }
+                if id.is_some(){
+                    div {style:"padding:4px 10px;color:#aeb5c0;","Drag to move or change BPM"}
+                    if rows.len()>1 {div {style:"padding:4px 10px;color:#aeb5c0;","Alt-drag to bend the ramp"}}
+                }
+                for (label,edit) in rows {
+                    button {"data-tempo-choice":"{label}",class:"fts-track-menu-item",style:button,onclick:move |_|finish(edit.clone()),"{label}"}
+                }
+            }
+        }
+
         Target::Clip(..) | Target::Lane(..) => {
             let Some(clips) = clips else { return rsx! {} };
             crate::clip_menu::show(clips, slides, open, run)
@@ -1046,5 +1068,22 @@ mod transfer {
         assert_eq!((points[0].at, points[1].at), (6., 8.));
         assert_eq!(points[0].value, 0.);
         assert!((points[1].value - automation::MAX_GAIN).abs() < 1e-6);
+    }
+}
+
+/// A tap series stays local until the chosen tempo is applied.
+#[component]
+fn TapTempo(on_apply: EventHandler<f64>) -> Element {
+    let clock = use_hook(web_time::Instant::now);
+    let mut taps = use_signal(timeline_view_model::song_lanes::tempo_band::Taps::default);
+    let mut result = use_signal(|| None::<f64>);
+    rsx! {
+        button { "data-tap-tempo":"", class:"fts-track-menu-item",style:BUTTON,
+            onclick:move |_|result.set(taps.write().tap(clock.elapsed().as_secs_f64())),
+            "Tap tempo"
+        }
+        if let Some(bpm)=result(){
+            button {class:"fts-track-menu-item",style:BUTTON,onclick:move |_|on_apply.call(bpm),"Apply {bpm:.1} BPM"}
+        }
     }
 }

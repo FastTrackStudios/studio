@@ -558,3 +558,29 @@ fn the_edges_and_corners_shape_both_lanes() {
         assert_eq!(pan.value_at(8.), Some(0.));
     }
 }
+
+#[test]
+fn a_tempo_point_moves_and_offers_ramps_and_taps() {
+    use view_test::Modifiers;
+    let mut fixture = view_fixtures::golden::tempo_changes();
+    fixture.timeline.view.zoom = 60.0;
+    let count = fixture.project.tempo.points().len();
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1280, 720));
+    let (x, y, _, h) = view.anchor("band:tempo").expect("tempo band");
+    let at = |seconds: f32| (x + seconds * 60.0 + 10.0, y + h / 2.0);
+    view.drag(at(4.0), at(5.0));
+    view.settle();
+    assert!((view.project().tempo.points()[0].at - 5.0).abs() < 0.02);
+    view.hold(Modifiers::CONTROL).click(at(5.0)).hold(Modifiers::empty());
+    view.settle();
+    if let Some(path) = std::env::var_os("TEMPO_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+    assert!(view.middle("data-tap-tempo", "").is_some());
+    let remove = view.middle("data-tempo-choice", "Delete tempo point").expect("delete");
+    view.click(remove);
+    view.settle();
+    assert_eq!(view.project().tempo.points().len(), count - 1, "{remove:?} {:?}", view.applied());
+    assert_eq!(view.project().tempo.points()[0].at, 8.0);
+}
