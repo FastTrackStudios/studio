@@ -35,6 +35,8 @@ pub enum Say {
     /// A hand on a control as it plays: heard while it moves. What becomes
     /// of it goes in the document, from the window.
     Hand { on: Address, does: Hand },
+    /// A title starts a job. Polls and replies stay on this caller's line.
+    Review { project: u64, title: Option<String> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -54,9 +56,16 @@ pub enum News {
     /// The transport as it will be once what's been sent is applied, by
     /// home's device clock, which reads `clock` now; the window's moves up to
     /// `done` are in it.
-    Transport { clock: u64, done: u32, state: TransportState },
+    Transport {
+        clock: u64,
+        done: u32,
+        state: TransportState,
+    },
     /// A move wasn't made.
-    Refused { number: u32, why: String },
+    Refused {
+        number: u32,
+        why: String,
+    },
     /// What the meters read at `clock`: the master, and those tracks whose
     /// levels have changed since the last. `gone` have no meter any more.
     Levels {
@@ -67,6 +76,24 @@ pub enum News {
     },
     /// What's open there.
     Open(Open),
+    Review {
+        project: u64,
+        report: ReviewReport,
+    },
+}
+
+/// The link is a capability. It must never enter diagnostics.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub enum ReviewReport {
+    Working(String),
+    Ready(String),
+    Problem(String),
+}
+
+impl std::fmt::Debug for ReviewReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ReviewReport")
+    }
 }
 
 /// What home has open.
@@ -263,6 +290,9 @@ pub fn project_id(path: &str) -> u64 {
 ///
 /// None of it is asked on a thread that mustn't wait.
 pub trait House: Send + Sync + 'static {
+    fn review(&self, _who: &str, _project: u64, _title: Option<String>) -> ReviewReport {
+        ReviewReport::Problem("Open the song in Session on that computer.".into())
+    }
     fn projects(&self) -> Vec<Offered>;
     fn library(&self) -> Vec<Listing> {
         self.projects().into_iter().map(Listing::from).collect()

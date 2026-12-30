@@ -133,7 +133,15 @@ impl Home {
             let may = (self.may)(who).edit;
             *touched |= may && matches!(say, Say::Hand { .. });
             let house = Arc::clone(&self.house);
+            let to_caller = refused.clone();
             let said = tokio::task::spawn_blocking(move || match say {
+                Say::Review { project, title } => {
+                    if may {
+                        let report = house.review(&who.to_string(), project, title);
+                        let _ = to_caller.send(News::Review { project, report });
+                    }
+                    None
+                }
                 Say::Move { number, action } => {
                     let made = if may {
                         house.make_move(action).map_err(|why| why.to_string())

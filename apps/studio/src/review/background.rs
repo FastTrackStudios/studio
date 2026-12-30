@@ -1,0 +1,385 @@
+//! A background review renders only a saved trial song in the explicitly
+//! allowed directory. No commands, edits or transport moves on the live mix.
+use super::drive::{Home, Render, Result};
+use home_machine::desk::{ReviewReport as Report, project_id};
+use jobs::Jobs as _;
+use mix_review::album::drive::Rights;
+use project::Project as _;
+use std::{
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use studio_engine::Engine;
+
+pub(crate) type Slot = Mutex<Option<Job>>;
+pub(crate) struct Job {
+    pub caller: String,
+    pub project: u64,
+    status: Arc<Mutex<(Report, Instant)>>,
+}
+
+impl Job {
+    pub fn report(&self) -> Report {
+        let status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        if status.1.elapsed() > Duration::from_secs(600) && matches!(status.0, Report::Ready(_)) {
+            return Report::Problem("Manage the link in Session on the computer.".into());
+        }
+        status.0.clone()
+    }
+    pub fn running(&self) -> bool {
+        matches!(self.report(), Report::Working(_))
+    }
+    pub fn start(engine: Arc<Engine>, caller: String, project: u64, title: String, allowed: impl Fn() -> bool + Send + 'static) -> Self {
+        let status = Arc::new(Mutex::new((Report::Working("Preparing the mix…".into()), Instant::now())));
+        let tell = status.clone();
+        let task = thread::Builder::new().name("review".into()).spawn(move || {
+            lower_priority();
+            let update = |report| *tell.lock().unwrap_or_else(PoisonError::into_inner) = (report, Instant::now());
+            let outcome = run(engine, project, title, allowed, |s| update(Report::Working(s)));
+            update(match outcome {
+                Ok(link) => Report::Ready(link),
+                Err(_) => Report::Problem("Could not send this mix. Check the song, review links and connection on the computer.".into()),
+            });
+        });
+        if task.is_err() {
+            status.lock().unwrap_or_else(PoisonError::into_inner).0 = Report::Problem("Could not start the render.".into());
+        }
+        Self { caller, project, status }
+    }
+}
+
+fn lower_priority() {
+    // Linux schedules threads independently. Never renice the audio process.
+    #[cfg(target_os = "linux")]
+    if let Ok(path) = std::fs::read_link("/proc/thread-self")
+        && let Some(tid) = path.file_name()
+    {
+        let _ = std::process::Command::new("renice").args(["-n", "15", "-p"]).arg(tid).output();
+    }
+}
+
+fn run(engine: Arc<Engine>, project: u64, title: String, allowed: impl Fn() -> bool, progress: impl Fn(String)) -> Result<String> {
+    let home = Home::trial().ok_or("No review trial")?;
+    let folder = engine.session_folder().ok_or("No saved song")?;
+    if project_id(&folder.display().to_string()) != project
+        || !folder.canonicalize()?.starts_with(home.inputs.canonicalize()?)
+        || title.trim().is_empty()
+        || title.chars().count() > 120
+        || title.chars().any(char::is_control)
+    {
+        return Err("Not a trial song".into());
+    }
+    let valid = || allowed() && !engine.is_elsewhere() && engine.session_folder().as_ref() == Some(&folder);
+    let wait = || -> Result<()> {
+        while engine.recorder_state().recording() {
+            if !valid() {
+                return Err("No longer connected".into());
+            }
+            progress("Waiting for recording to finish…".into());
+            thread::park_timeout(Duration::from_millis(250));
+        }
+        if !valid() {
+            return Err("No longer connected".into());
+        }
+        Ok(())
+    };
+    wait()?;
+    if home.has_link()? {
+        return Err("End the existing link first".into());
+    }
+    let id = home.song_id(&folder)?;
+    let state = engine.project.state();
+    let (start, wav, duration) = loop {
+        wait()?;
+        if engine.project.state() != state {
+            return Err("Song changed while waiting".into());
+        }
+        progress("Rendering…".into());
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancellation = stop.clone();
+        let copy = engine.clone();
+        let (tx, rx) = mpsc::channel();
+        let render = thread::Builder::new().name("review-render".into()).spawn(move || {
+            lower_priority();
+            copy.render_range_wav(render::Range::WholeSong, cancellation, |job| {
+                let _ = tx.send(job);
+            })
+        })?;
+        let mut job = None;
+        while !render.is_finished() {
+            if engine.recorder_state().recording() || !valid() {
+                stop.store(true, Ordering::Release);
+            }
+            if let Ok(id) = rx.try_recv() {
+                job = Some(id)
+            }
+            if let Some(j) = engine.jobs.list().iter().find(|j| Some(j.id) == job && j.total > 0) {
+                progress(format!("Rendering · {}%", j.done.saturating_mul(100) / j.total));
+            }
+            thread::park_timeout(Duration::from_millis(80));
+        }
+        let result = render.join().map_err(|_| "Renderer stopped")?;
+        if !valid() {
+            return Err("The song changed".into());
+        }
+        if stop.load(Ordering::Acquire) {
+            continue;
+        }
+        let (start, wav, frames) = result.map_err(|_| "Render failed")?;
+        if engine.project.state() != state {
+            return Err("Song changed during render".into());
+        }
+        break (start, wav, frames);
+    };
+    wait()?;
+    progress("Preparing both qualities…".into());
+    let path = home.inputs.join(format!("{}.wav", uuid::Uuid::new_v4()));
+    let mut file = std::fs::File::create_new(&path)?;
+    use std::io::Write as _;
+    let result = (|| -> Result<()> {
+        file.write_all(&wav)?;
+        let rate = hound::WavReader::new(std::io::Cursor::new(&wav))?.spec().sample_rate;
+        let seconds = duration as f64 / f64::from(rate);
+        let first = state.tempo.bar_at(time::Seconds(start)).bar;
+        let bars = (first..first.saturating_add(8192))
+            .map(|number| {
+                let t = state.tempo.seconds_at_bar(tempo_map::BarPosition::in_bar(number, 0, 1));
+                (number, t.0 - start, state.tempo.signature_at(t).numerator)
+            })
+            .take_while(|(_, t, _)| *t <= seconds)
+            .filter(|(_, t, _)| *t >= 0.)
+            .collect();
+        wait()?;
+        home.publish_inner(
+            Render {
+                path: path.clone(),
+                id: id.clone(),
+                title,
+                label: "Mix".into(),
+                note: String::new(),
+                start,
+                bars,
+                sections: vec![],
+                lufs: None,
+            },
+            Some(&|| {
+                if !valid() {
+                    return Err("No longer connected".into());
+                }
+                let ready = !engine.recorder_state().recording();
+                if !ready {
+                    progress("Waiting for recording to finish…".into());
+                }
+                Ok(ready)
+            }),
+        )
+    })();
+    drop(file);
+    let _ = std::fs::remove_file(path);
+    result?;
+    wait()?;
+    progress("Creating the link…".into());
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
+    home.share(
+        Rights {
+            songs: vec![id],
+            both: false,
+            comments: true,
+            lossless: true,
+            expires: now + 30 * 86_400_000,
+        },
+        String::new(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use audio_item::AudioItem;
+    use item::{ItemAction, ItemId};
+    use track::{Track, TrackAction, TrackId};
+    use transport::{Transport as _, TransportAction};
+
+    /// Explicit local integration test with a disposable Drive node. Never
+    /// points at an installed Session or a user's project.
+    #[test]
+    #[ignore = "requires local disposable review fixture"]
+    fn send_a_mix_while_the_copy_plays() {
+        let home = Home::trial().unwrap();
+        assert_eq!(home.space, "fixture");
+        assert!(!home.has_link().unwrap());
+        let temp = tempfile::tempdir_in(&home.inputs).unwrap();
+        let path = temp.path().join("pulse.wav");
+        let mut signal = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for i in 0..48000 * 16 {
+            let sample = (0.28 + 0.14 * (i as f32 * 0.0007).cos()) * (i as f32 * 0.036).sin();
+            signal.write_sample((sample * 32767.) as i16).unwrap();
+        }
+        signal.finalize().unwrap();
+        let engine = Arc::new(
+            studio_engine::start(studio_engine::Config {
+                output: studio_engine::Output::Null,
+                block_frames: 512,
+                tape_frames: 48000 * 20,
+                ..Default::default()
+            })
+            .unwrap(),
+        );
+        engine.new_session(&temp.path().join("Original")).unwrap();
+        let add = |n| TrackAction::AddTrack {
+            track: Track::new(TrackId(n), "Signal"),
+        };
+        let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0., 16.);
+        engine
+            .project
+            .execute_all(vec![add(1).into(), ItemAction::AddItem { item }.into()])
+            .unwrap();
+        let saved = engine.save().unwrap();
+        let original = std::fs::read(&saved).unwrap();
+        let folder = temp.path().join("Copy");
+        engine.open_as_its_own_song(&saved, &folder).unwrap();
+        let baseline = engine.project.state();
+        engine.project.execute(add(2).into()).unwrap();
+        let before = engine.project.state();
+        engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+        engine.transport.execute(TransportAction::Play).unwrap();
+        let heard = engine.device_heard().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while heard.loudest() < 0.05 {
+            assert!(Instant::now() < deadline, "No playback");
+            thread::park_timeout(Duration::from_millis(10));
+        }
+        let from = heard.frames();
+        let late = heard.late_audio();
+        let number = project_id(&folder.display().to_string());
+        let link = run(engine.clone(), number, "Trial".into(), || true, |_| {}).unwrap();
+        assert!(link.starts_with("http://localhost:4799/review/fixture/"));
+        let to = heard.frames();
+        let (channels, tape) = heard.tape().unwrap();
+        let gap = tape[from as usize * channels..to as usize * channels]
+            .chunks_exact(channels * 512)
+            .filter(|block| !block.iter().any(|x| x.abs() > 0.001))
+            .count();
+        eprintln!(
+            "{} concurrent frames, {} silent blocks, {} late",
+            to - from,
+            gap,
+            heard.late_audio() - late
+        );
+        assert!(to > from + 512);
+        assert_eq!(gap, 0);
+        assert_eq!(heard.late_audio(), late);
+        assert!(engine.transport.sent().playing);
+        assert!(before == engine.project.state());
+        assert!(std::fs::read(&saved).unwrap() == original);
+        engine
+            .project
+            .execute(project::ProjectAction::History(project::HistoryAction::Undo))
+            .unwrap();
+        assert!(baseline == engine.project.state(), "undo still points to our last edit");
+        // Only after checking playback, saved bytes and undo, add a real
+        // review note. No review window is mounted in this process.
+        let inbox = Inbox::start(&engine).unwrap();
+        let id = home.known_song(&folder).unwrap();
+        let (_, manifest) = home.read().unwrap();
+        let song = manifest.songs.iter().find(|song| song.id == id).unwrap();
+        home.reply(mix_review::album::drive::Post {
+            song: id,
+            version: song.versions[0].id.clone(),
+            at: 48000,
+            until: None,
+            by: "Tester".into(),
+            body: "A note with the sheet closed".into(),
+            parent: None,
+        })
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while engine.project.state().comments == baseline.comments {
+            inbox.apply(&engine);
+            assert!(Instant::now() < deadline, "No review note");
+            thread::park_timeout(Duration::from_millis(25));
+        }
+        eprintln!("note arrived with no review window");
+        home.end().unwrap();
+    }
+}
+
+/// Read on a worker. Apply on the window's normal session step so an open
+/// cannot race an import. Never interpret guest text as a command or edit.
+pub(crate) struct Inbox {
+    receive: Mutex<mpsc::Receiver<(u64, Vec<comment::CommentAction>)>>,
+}
+
+impl Inbox {
+    pub fn start(engine: &Arc<Engine>) -> Option<Inbox> {
+        let home = Home::trial()?;
+        let engine = Arc::downgrade(engine);
+        let (send, receive) = mpsc::sync_channel(1);
+        thread::Builder::new()
+            .name("review-comments".into())
+            .spawn(move || {
+                lower_priority();
+                loop {
+                    thread::park_timeout(Duration::from_secs(2));
+                    let Some(engine) = engine.upgrade() else { break };
+                    let document = engine.document();
+                    if engine.is_elsewhere() || engine.recorder_state().recording() || !matches!(home.has_link(), Ok(true)) {
+                        continue;
+                    }
+                    let Some(folder) = engine.session_folder() else { continue };
+                    let Ok(song) = home.known_song(&folder) else { continue };
+                    let Ok((grant, data)) = home.read() else { continue };
+                    if grant.is_empty() || data.threads.is_empty() || engine.document() != document {
+                        continue;
+                    }
+                    let local = engine.project.state().comments;
+                    if let Ok(next) = data.project(&grant, &song, &local) {
+                        let actions = local.actions_to(&next);
+                        if !actions.is_empty() && send.send((document, actions)).is_err() {
+                            break;
+                        }
+                    }
+                }
+            })
+            .ok()?;
+        Some(Inbox {
+            receive: Mutex::new(receive),
+        })
+    }
+
+    pub fn apply(&self, engine: &Engine) {
+        if engine.is_elsewhere() || engine.recorder_state().recording() {
+            return;
+        }
+        let Ok((document, actions)) = self.receive.lock().unwrap_or_else(PoisonError::into_inner).try_recv() else {
+            return;
+        };
+        if engine.document() != document {
+            return;
+        }
+        let by = session::Author {
+            person: session::PersonId(0),
+            device: session::DeviceId(0x726576696577),
+        };
+        for action in actions {
+            let _ = engine.run(actions::Request {
+                by,
+                action: actions::Action::Comments(action),
+            });
+        }
+    }
+}

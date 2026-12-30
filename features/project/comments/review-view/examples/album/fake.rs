@@ -29,6 +29,7 @@ fn render(id: String, n: u64, length: u64) -> Version {
     ];
     Version {
         lossless: Some(Media {
+            changed: false,
             online: true,
             size: seconds * 288000,
             mime: "audio/wav".into(),
@@ -38,6 +39,7 @@ fn render(id: String, n: u64, length: u64) -> Version {
         rate,
         length,
         start: 0,
+        changed: false,
         online: true,
         mime: "audio/mpeg".into(),
         size: seconds * 32_000,
@@ -185,6 +187,8 @@ impl Home {
             notice: String::new(),
             now: self.now,
             alias: "Studio".into(),
+            draft: None,
+            sending: false,
             active_link: self.rights.is_some(),
         }
     }

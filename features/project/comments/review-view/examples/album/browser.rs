@@ -90,7 +90,7 @@ pub fn app() -> Element {
                 s.player = next;
                 sound(&s);
             }
-            Action::Publish { label, note } if s.owner => {
+            Action::Publish { label, note, .. } if s.owner => {
                 h.publish(s.player.song, label, note);
                 s.player.version = 0;
                 s.player.playing = false;
@@ -117,7 +117,9 @@ pub fn app() -> Element {
             Action::Post(post) => {
                 let key = auth();
                 let result = h.record((!s.owner).then_some(key.as_str()), post);
-                if result.is_err() {
+                if result.is_ok() {
+                    s.draft = None;
+                } else {
                     s.notice = "Comment unavailable".into();
                 }
                 if !s.owner {

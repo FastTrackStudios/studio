@@ -40,14 +40,24 @@ pub struct Screen {
     pub active_link: bool,
     pub notice: String,
     pub alias: String,
+    pub draft: Option<Post>,
+    pub sending: bool,
     pub now: u64,
 }
 
 pub enum Action {
     Play(Player),
-    Publish { label: String, note: String },
-    Share { rights: Rights, password: String },
+    Publish {
+        title: Option<String>,
+        label: String,
+        note: String,
+    },
+    Share {
+        rights: Rights,
+        password: String,
+    },
     End,
+    EndOther(String),
     Post(Post),
     Resolve(String, bool),
 }
@@ -163,7 +173,18 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
                             }}
                             div {class:"track",span {style:"width:{progress}%" }}
                             div {class:"spread",time {"{position(v,(p.seconds*f64::from(v.rate)) as u64)}"} time {"{clock(duration)}"}}
-                            if !online {p {role:"status","Home is offline" if playing {" · Waiting to play"}}}
+                            if v.changed || (owner || p.lossless) && v.lossless.as_ref().is_some_and(|m|m.changed) || state.notice==UNAVAILABLE {
+                                if owner {p{role:"status","The file changed. Publish this mix again."}}
+                                else {
+                                    p{role:"status","{UNAVAILABLE}"}
+                                    button{onclick:move |_|{
+                                        let mut next=screen.peek().player.clone();
+                                        next.playing=true;
+                                        send.call(Action::Play(next));
+                                    },"Try again"}
+                                }
+                            }
+                            else if !online {p {role:"status","The computer with this music is off or not connected." if playing {" Playback will resume when it reconnects."}}}
                             if matches!(page,Page::Versions|Page::Comments) {
                                 div {class:"transport",button {aria_label:"Previous song",disabled:index==0,onclick:move |_|move_to(index-1),svg{class:"i",view_box:"0 0 24 24",path{d:"M12.2 12L22 5.6v12.8zM2 12l9.8-6.4v12.8z"}}}
                                     button { class:"play",onclick:play,aria_label:label,svg{class:"i",view_box:"0 0 24 24",path{d:icon}} }
@@ -171,7 +192,7 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
                                 }
                             }
                         }
-                        if !state.notice.is_empty() {p {role:"status","{state.notice}"}}
+                        if !state.notice.is_empty() && state.notice!=UNAVAILABLE {p {role:"status","{state.notice}"}}
                     }
                     article {
                         match page {
@@ -184,7 +205,7 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
                                             screen.write().page=Page::Versions;
                                         },
                                         time {"{i+1:02}"}
-                                        div {b {class:if index==i {"blue"} else {""},"{s.title}"} small {"{current.label}" if !current.online {" · Home is offline"}}}
+                                        div {b {class:if index==i {"blue"} else {""},"{s.title}"} small {"{current.label}" if !current.online {" · Computer disconnected"}}}
                                         time {class:"push","{clock(current.length as f64/f64::from(current.rate))}"}
                                         }
                                     }
@@ -223,7 +244,7 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
                                     if owner {button {class:"primary",onclick:move |_|screen.write().page=Page::Share,"Share review"}}
                                 }
                             },
-                            Page::Comments if state.data.comments=>rsx!{Conversation {key:"{version_key}",screen,send,selection,anchor}},
+                            Page::Comments if state.data.comments || state.draft.is_some()=>rsx!{Conversation {key:"{version_key}",screen,send,selection,anchor}},
                             Page::Publish if owner=>rsx!{Publish {screen,send}},
                             Page::Share if owner=>rsx!{Share {screen,send}},
                             _=>rsx!{"Access ended."}
@@ -299,7 +320,7 @@ fn position(v: &Version, at: u64) -> String {
 
 #[component]
 fn Conversation(
-    screen: Signal<Screen>,
+    mut screen: Signal<Screen>,
     send: EventHandler<Action>,
     mut selection: Signal<Option<(f64, f64)>>,
     mut anchor: Signal<Option<f64>>,
@@ -309,9 +330,23 @@ fn Conversation(
     let song = &state.data.songs[p.song];
     let v = &song.versions[p.version];
     let rate = f64::from(v.rate);
-    let mut name = use_signal(|| state.alias.clone());
-    let mut body = use_signal(String::new);
-    let mut draft = use_signal(|| None::<(u64, Option<u64>, Option<String>)>);
+    let mut begin = move |(at, until, parent)| {
+        let mut s = screen.write();
+        if s.draft.is_some() {
+            return;
+        }
+        let song = &s.data.songs[s.player.song];
+        s.draft = Some(Post {
+            song: song.id.clone(),
+            version: song.versions[s.player.version].id.clone(),
+            at,
+            until,
+            by: s.alias.clone(),
+            body: String::new(),
+            parent,
+        });
+    };
+    let sending = state.sending;
     let range = selection();
     let start = range.map_or(p.seconds, |r| r.0);
     let at = ((start * rate).round() as u64).min(v.length.saturating_sub(1));
@@ -336,7 +371,7 @@ fn Conversation(
                         let end=note.post.until;
                         rsx!{div{class:if top{"note"}else{"note answer"},key:"{id}",
                             div{class:"row",
-                                b{"{note.post.by}"}
+                                b{"{note.post.by}" if !note.member {span{class:"mut"," · Guest"}}}
                                 button{class:"stamp",onclick:move |_|{
                                     let mut next=screen.peek().player.clone();next.seconds=t as f64/rate;
                                     anchor.set(None);selection.set(end.map(|e|(next.seconds,e as f64/rate)));send.call(Action::Play(next));
@@ -348,26 +383,30 @@ fn Conversation(
                                 }else if done{small{class:"push","Resolved"}}
                             }
                             p{"{note.post.body}"}
-                            if top{button{class:"reply",onclick:move |_|draft.set(Some((t,end,Some(reply.clone())))),"Reply"}}
+                            if top && state.draft.is_none(){button{class:"reply",onclick:move |_|begin((t,end,Some(reply.clone()))),"Reply"}}
                         }}
                     }
                 }
             }
         }
         div{class:"composer",
-            if let Some((t,to,parent))=draft(){
+            if let Some(post)=state.draft.clone(){
                 {
-                    let post=Post{song:song.id.clone(),version:v.id.clone(),at:t,until:to,by:name(),body:body(),parent};
+                    let same=post.version==v.id && post.song==song.id;
                     rsx!{
-                        div{class:"spread",time{"{position(v,t)}" if let Some(end)=to{" – {position(v,end)}"}} button{onclick:move |_|draft.set(None),"Cancel"}}
-                        if state.alias.is_empty(){input{aria_label:"Your name",placeholder:"Your name",maxlength:"60",value:"{name}",oninput:move |e|name.set(e.value())}}
-                        textarea{autofocus:true,placeholder:"Add a comment",maxlength:"2000",value:"{body}",oninput:move |e|body.set(e.value())}
-                        button{class:"primary",disabled:!state.data.accepts(&post),onclick:move |_|{send.call(Action::Post(post.clone()));draft.set(None);body.set(String::new());selection.set(None);anchor.set(None);},if post.parent.is_some(){"Send reply"}else{"Post comment"}}
+                        div{class:"spread",
+                            if same{time{"{position(v,post.at)}" if let Some(end)=post.until{" – {position(v,end)}"}}}
+                            else{p{"This draft belongs to a different mix."}}
+                            button{disabled:sending,onclick:move |_|screen.write().draft=None,"Cancel"}
+                        }
+                        if state.alias.is_empty(){input{disabled:sending,aria_label:"Your name",placeholder:"Your name",maxlength:"60",value:"{post.by}",oninput:move |e|if let Some(d)=screen.write().draft.as_mut(){d.by=e.value()}}}
+                        textarea{readonly:sending,autofocus:true,placeholder:"Add a comment",maxlength:"2000",value:"{post.body}",oninput:move |e|if let Some(d)=screen.write().draft.as_mut(){d.body=e.value()}}
+                        button{class:"primary",disabled:sending||!same||!state.data.accepts(&post),onclick:move |_|{send.call(Action::Post(post.clone()));selection.set(None);anchor.set(None);},if post.parent.is_some(){"Send reply"}else{"Post comment"}}
                     }
                 }
             }else{
                 div{class:"spread",
-                    button{class:"plain",onclick:move |_|draft.set(Some((at,until,None))),"Add a comment"}
+                    button{class:"plain",onclick:move |_|begin((at,until,None)),"Add a comment"}
                     button{class:"reply",onclick:move |_|{if anchor().is_some()||selection().is_some(){anchor.set(None);selection.set(None);}else{anchor.set(Some(start));}},if range.is_some(){"Clear range"}else if anchor().is_some(){"Seek to end"}else{"Select range"}}
                 }
             }
@@ -388,7 +427,7 @@ fn Publish(screen: Signal<Screen>, send: EventHandler<Action>) -> Element {
         label{"Version name" input {value:"{label}",maxlength:"80",oninput:move |e|label.set(e.value())}}
         label{"Note for listeners" textarea {value:"{note}",maxlength:"1000",oninput:move |e|note.set(e.value())}}
         h3{"Make current"} p{"{current} becomes the previous mix. Older mixes leave the link and stay on this computer."}
-        div {class:"actions",button {class:"primary",disabled:label().trim().is_empty(),onclick:move |_|send.call(Action::Publish{label:label(),note:note()}),"Export & publish"}}
+        div {class:"actions",button {class:"primary",disabled:label().trim().is_empty(),onclick:move |_|send.call(Action::Publish{title:None,label:label(),note:note()}),"Export & publish"}}
     }
 }
 
@@ -405,12 +444,15 @@ fn Share(screen: Signal<Screen>, send: EventHandler<Action>) -> Element {
     let mut end = use_signal(|| {
         jiff::Timestamp::from_millisecond((now + 30 * 86_400_000) as i64)
             .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
-            .to_string()[..10]
-            .to_owned()
+            .to_zoned(jiff::tz::TimeZone::system())
+            .date()
+            .to_string()
     });
-    let expires = format!("{}T23:59:59Z", end())
-        .parse::<jiff::Timestamp>()
-        .map_or(0, |t| t.as_millisecond().max(0) as u64);
+    let date = end().parse::<jiff::civil::Date>().ok();
+    let display = date.map(|d| d.strftime("%-d %b").to_string()).unwrap_or_default();
+    let expires = date
+        .and_then(|d| d.at(23, 59, 59, 0).to_zoned(jiff::tz::TimeZone::system()).ok())
+        .map_or(0, |d| d.timestamp().as_millisecond().max(0) as u64);
     let count = songs.read().len();
     rsx! {
         h2{"Review link"}
@@ -431,10 +473,11 @@ fn Share(screen: Signal<Screen>, send: EventHandler<Action>) -> Element {
             div{class:"spread item",b{"Versions"} div{class:"choice",button{class:if !both(){"active"}else{""},onclick:move |_|both.set(false),"Current"}button{class:if both(){"active"}else{""},onclick:move |_|both.set(true),"Both"}}}
             Switch{name:"Allow comments",on:comments(),change:move|on|comments.set(on)}
             Switch{name:"Allow lossless",on:lossless(),change:move|on|lossless.set(on)}
-            label{class:"item spread",b{"End date (UTC)"}input{r#type:"date",value:"{end}",oninput:move |e|end.set(e.value())}}
+            label{class:"item spread",b{"End date"}span{class:"end-date","{display}" input{aria_label:"End date",r#type:"date",value:"{end}",oninput:move |e|end.set(e.value())}}}
             label{class:"item spread",b{"Password"}input{r#type:"password",placeholder:"Optional",autocomplete:"new-password",value:"{password}",oninput:move|e|password.set(e.value())}}
+            if !password.read().is_empty() && password.read().chars().count()<8{p{"Use at least 8 characters."}}
             p{"Anyone with the link" if !password.read().is_empty(){" and password"} " can listen" if comments(){" and comment"} " until the end of that day."}
-            div{class:"copy",button{class:"primary",disabled:count==0||expires<=now||expires>now+365*86_400_000,onclick:move |_|{
+            div{class:"copy",button{class:"primary",disabled:(!password.read().is_empty() && password.read().chars().count()<8)||count==0||expires<=now||expires>now+365*86_400_000,onclick:move |_|{
                 send.call(Action::Share{rights:Rights{songs:songs(),both:both(),comments:comments(),lossless:lossless(),expires},password:password()});password.set(String::new());
             },"Copy link"}}
         }
@@ -460,6 +503,8 @@ impl Screen {
             now,
             mark,
             alias,
+            draft: None,
+            sending: false,
             page: Page::Versions,
             notice: String::new(),
             player: Player {
@@ -474,3 +519,5 @@ impl Screen {
         }
     }
 }
+
+const UNAVAILABLE: &str = "This mix is not available. Ask for a new one.";

@@ -66,6 +66,9 @@ pub(crate) fn unix_ms() -> u64 {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-mod drive;
+pub(crate) mod drive;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 pub(crate) mod publish;
+
+#[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
+pub(crate) mod background;

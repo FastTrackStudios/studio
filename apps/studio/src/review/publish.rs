@@ -45,13 +45,18 @@ fn render(screen: &Screen, report: &render::RenderReport, selected: usize) -> Op
         .collect();
     Some(Render {
         path: root.join(&file.path),
-        id: blake3::hash(root.as_os_str().as_encoded_bytes()).to_hex().to_string(),
-        title: root.file_name()?.to_str()?.into(),
+        id: Home::trial()?.song_id(&root).ok()?,
+        title: String::new(),
         label: String::new(),
         note: String::new(),
         start,
         bars,
-        sections: file.marks.iter().map(|m| (m.name.clone(), m.at_s)).collect(),
+        sections: file
+            .marks
+            .iter()
+            .filter(|m| m.end_s.is_some())
+            .map(|m| (m.name.clone(), m.at_s))
+            .collect(),
         lufs: file.stats.as_ref().map(|s| s.integrated_lufs),
     })
 }
@@ -77,8 +82,10 @@ pub(crate) fn ReviewMix(report: render::RenderReport, selected: usize) -> Elemen
 struct Update {
     data: Manifest,
     key: String,
+    others: Vec<(String, String)>,
     link: Option<String>,
     published: bool,
+    posted: bool,
     ended: bool,
 }
 
@@ -94,10 +101,12 @@ fn worker(mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<O
     loop {
         let response = (|| -> super::drive::Result<Update> {
             let mut published = false;
+            let mut posted = false;
             let mut ended = false;
             match command.take() {
-                Some(Action::Publish { label, note }) => {
+                Some(Action::Publish { label, note, title }) => {
                     home.publish(Render {
+                        title: title.unwrap_or_default(),
                         label,
                         note,
                         ..mix.clone()
@@ -105,21 +114,30 @@ fn worker(mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<O
                     published = true;
                 }
                 Some(Action::Share { rights, password }) => link = Some(home.share(rights, password)?),
+                Some(Action::EndOther(key)) => {
+                    home.end_other(&key)?;
+                }
                 Some(Action::End) => {
                     home.end()?;
                     ended = true;
                     link = None;
                 }
                 Some(Action::Resolve(id, done)) => home.resolve(&id, done)?,
-                Some(Action::Post(post)) => home.reply(post)?,
+                Some(Action::Post(post)) => {
+                    home.reply(post)?;
+                    posted = true;
+                }
                 _ => {}
             }
+            let others = home.other_links()?;
             let (key, data) = home.read()?;
             Ok(Update {
                 key,
+                others,
                 data,
                 link: link.take(),
                 published,
+                posted,
                 ended,
             })
         })();
@@ -143,7 +161,9 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
     let mut clipboard = use_hook(|| CopyValue::new(None::<arboard::Clipboard>));
     let mut error = use_signal(String::new);
     let mut label = use_signal(String::new);
+    let mut title = use_signal(String::new);
     let mut busy = use_signal(|| true);
+    let mut others = use_signal(Vec::<(String, String)>::new);
     let (commands, mut results) = use_hook(|| {
         let (send, receive) = mpsc::channel();
         let (updates, results) = mpsc::channel();
@@ -181,6 +201,7 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
                 if folder(&screen).as_ref() != Some(&root) {
                     return;
                 }
+                others.set(update.others);
                 if let Some(url) = update.link {
                     let mut board = clipboard.write();
                     if board.is_none() {
@@ -196,14 +217,6 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
                 if update.ended {
                     link.set(String::new());
                 }
-                if !update.key.is_empty() {
-                    let local = screen.project.peek().comments.clone();
-                    if let Ok(merged) = update.data.project(&update.key, &song, &local) {
-                        for action in local.actions_to(&merged) {
-                            screen.run(project::ProjectAction::from(action).into());
-                        }
-                    }
-                }
                 if !update.data.songs.iter().any(|s| s.id == song) {
                     continue;
                 }
@@ -216,6 +229,9 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
                     writer.peek().name.clone(),
                 );
                 let old = album.peek();
+                if !update.posted {
+                    next.draft = old.draft.clone();
+                }
                 if !old.data.songs.is_empty() && !update.published && old.data.songs == next.data.songs {
                     next.page = old.page;
                     next.player = old.player.clone();
@@ -257,9 +273,14 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
         if !album.read().data.songs.is_empty(){
             AlbumReview{screen:album,send}
         }else{
-            h2{"Publish {mix.title}"}
+            h2{"Publish a mix"}label{"Song title" input{value:"{title}",maxlength:"120",oninput:move |e|title.set(e.value())}}
             label{"Version name" input{value:"{label}",maxlength:"80",oninput:move |e|label.set(e.value())}}
-            button{disabled:busy()||label().trim().is_empty(),onclick:move |_|send.call(Action::Publish{label:label(),note:String::new()}),"Export & publish"}
+            button{disabled:busy()||title().trim().is_empty()||label().trim().is_empty(),onclick:move |_|send.call(Action::Publish{title:Some(title()),label:label(),note:String::new()}),"Export & publish"}
+        }
+        if album.read().page==review_view::album::Page::Share || album.read().data.songs.is_empty(){
+            for (id,title) in others(){
+                div{key:"{id}","{title}" button{disabled:busy(),onclick:move |_|send.call(Action::EndOther(id.clone())),"End link"}}
+            }
         }
         if !error.read().is_empty(){p{role:"alert","{error}"}}
         if busy(){p{role:"status","Working…"}}

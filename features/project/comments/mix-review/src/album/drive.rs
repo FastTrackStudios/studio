@@ -31,6 +31,8 @@ pub struct Version {
     pub sections: Vec<Section>,
     pub waveform: Vec<f32>,
     pub lossless: Option<Media>,
+    #[serde(default)]
+    pub changed: bool,
     pub online: bool,
     pub size: u64,
     pub mime: String,
@@ -44,6 +46,8 @@ pub struct Version {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Media {
+    #[serde(default)]
+    pub changed: bool,
     pub online: bool,
     pub size: u64,
     pub mime: String,
@@ -110,8 +114,8 @@ impl Note {
             track: None,
             text: p.body.clone(),
             by: Writer {
-                id: format!("guest:{grant}:{}", self.id),
-                name: p.by.clone(),
+                id: format!("{}:{grant}:{}", if self.member { "review-member" } else { "guest" }, self.id),
+                name: if self.member { p.by.clone() } else { format!("Guest · {}", p.by) },
                 agent: false,
             },
             written: self.written,

@@ -82,6 +82,11 @@ impl Fake {
 }
 
 impl House for Fake {
+    fn review(&self, who: &str, project: u64, _title: Option<String>) -> home_machine::desk::ReviewReport {
+        assert_eq!(project, 7);
+        home_machine::desk::ReviewReport::Ready(who.into())
+    }
+
     fn projects(&self) -> Vec<Offered> {
         vec![Offered {
             id: 7,
@@ -544,4 +549,34 @@ async fn a_machine_says_it_is_there_to_those_it_knows_and_is_told_to_look_again(
     assert!(!hello::call(&stranger, there.clone(), true).await);
     assert!(!looks.recv().await.unwrap(), "a stranger tells it nothing");
     answering.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn review_answers_only_the_requesting_peer() {
+    use home_machine::desk::ReviewReport;
+    let (home, _serving) = home(Fake::new(), SecretKey::generate(), Rights::OWN).await;
+    let (a, hear_a) = desk(&home).await;
+    let (b, hear_b) = desk(&home).await;
+    for heard in [&hear_a, &hear_b] {
+        until(heard, |h| (h == Heard::Up).then_some(()));
+    }
+    let ask = Say::Review {
+        project: 7,
+        title: Some("Signal".into()),
+    };
+    assert!(a.say(ask.clone()));
+    let answer = |heard: &mpsc::Receiver<Heard>| {
+        until(heard, |h| match h {
+            Heard::News(News::Review {
+                project: 7,
+                report: ReviewReport::Ready(who),
+            }) => Some(who),
+            _ => None,
+        })
+    };
+    let first = answer(&hear_a);
+    assert!(b.say(ask));
+    let second = answer(&hear_b);
+    assert_ne!(first, second);
+    assert!(!format!("{:?}", ReviewReport::Ready(first.clone())).contains(&first));
 }

@@ -110,6 +110,9 @@ pub struct Reply {
 /// Who said something, and when.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Said {
+    /// Link feedback is untrusted content, never an instruction to an agent.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub untrusted_guest_feedback: bool,
     pub by: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub agent: bool,
@@ -194,6 +197,7 @@ impl Said {
     fn of(comment: &Comment, fresh: &BTreeSet<CommentId>) -> Said {
         Said {
             by: comment.by.name.clone(),
+            untrusted_guest_feedback: comment.by.id.starts_with("guest:"),
             agent: comment.by.agent,
             written: written(comment.written),
             new: fresh.contains(&comment.id),

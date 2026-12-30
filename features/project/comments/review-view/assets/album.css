@@ -53,12 +53,13 @@ footer{margin-top:auto;position:sticky;bottom:0;z-index:1}
 .notes{margin-top:12px}.note .stamp{color:var(--blue);font:13px monospace}
 .note .reply,.composer .reply{color:var(--mut);font-weight:400}
 .composer{border-top:1px solid var(--hair);background:black;position:sticky;bottom:0;padding:8px 0}
-.composer .plain{font-size:16px}.conversation article{display:flex;flex-direction:column}.notes{flex:1}
+.composer .plain{font-size:16px;min-width:0;flex:1}.composer .reply{flex:none}.conversation article{display:flex;flex-direction:column}.notes{flex:1}
 .sharing article p{font-size:14px;margin-top:18px}.sharing h2{margin-bottom:12px}
 .sharing .choice{margin:6px 0;padding:3px;border-radius:12px}
 .sharing .choice button{min-height:36px}
 .sharing label{font:inherit;color:inherit}.sharing label input{color-scheme:dark;max-width:53%;background:none;text-align:right;margin:0;padding:0}
 .sharing input::placeholder{color:var(--mut)}
+.end-date{position:relative;display:grid;place-items:center;height:44px}.sharing .end-date input{position:absolute;inset:0;opacity:0;max-width:100%;height:100%}.end-date input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%}
 .copy{margin-top:22px;text-align:right}
 @media(max-width:600px){
 .conversation,.sharing{display:flex;flex-direction:column;align-items:stretch;gap:0}

@@ -280,7 +280,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let across = width as f32;
     let me = crate::review::use_writer(&screen);
     let slots = Slots {
-        review: Some(rsx! { session_touch::review::ReviewHere { width, me } }),
+        review: Some(rsx! { session_touch::review::ReviewHere { width, me,send_mix:rsx!{crate::machines::send_mix::SendMix{}} } }),
         arrange: Some(rsx! { crate::touch_arrange::Arrange {} }),
         tracks: Some(rsx! { crate::touch_arrange::Tracks {} }),
         chart: Some(rsx! {
