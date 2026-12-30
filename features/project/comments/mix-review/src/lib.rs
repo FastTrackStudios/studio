@@ -6,6 +6,7 @@
 //!
 //! No clock and no song of its own: whoever holds the song says when it is.
 
+pub mod album;
 mod place;
 #[cfg(test)]
 mod tests;

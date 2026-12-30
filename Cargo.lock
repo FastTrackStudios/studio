@@ -20579,12 +20579,14 @@ dependencies = [
  "dioxus",
  "headless-window",
  "media",
+ "mix-review",
  "mix-wave",
  "progress-view-model",
  "project",
  "theme",
  "track",
  "view-fixtures",
+ "web-sys",
 ]
 
 [[package]]

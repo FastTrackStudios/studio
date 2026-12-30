@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod album;
 pub mod list;
 mod page;
 pub mod writing;
