@@ -1137,6 +1137,15 @@ impl Screen {
         self.dock.get()
     }
 
+    /// The taskbar follows the front float while it shows an effect.
+    pub(crate) fn front_effect_title(&self) -> Option<String> {
+        let dock = self.shown_dock()?;
+        let sets = dock.sets.read();
+        let space = sets.shown((dock.class)())?;
+        let panel = space.floats.last()?.root.stacks().first()?.active_tab()?;
+        effect_title(self.project, space.panel(panel)?)
+    }
+
     /// The screenset this window shows now, by name.
     pub fn screenset(&self) -> Option<String> {
         let dock = self.dock.get()?;
@@ -5589,6 +5598,8 @@ pub fn App() -> Element {
     let sets = use_hook(move || Signal::new_in_scope(screensets(&starting), ScopeId::ROOT));
     let class = use_window_class(sets);
     let dock = use_dock_provider(sets, class, catalog());
+    let song = screen.project;
+    use_context_provider(move || dock::host::PanelTitles::new(move |panel| effect_title(song, panel)));
     use_hook({
         let screen = screen.clone();
         move || screen.attach(dock)
@@ -8557,6 +8568,29 @@ const KIT_WINDOW: (f32, f32) = (
 /// How high the bar is that an effect's window is moved by.
 const EFFECT_TITLE: f32 = 30.;
 
+fn effect_owner(tracks: &track::Tracks, owner: Option<effect_chains::Owner>) -> String {
+    match owner {
+        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
+            tracks.get(track).map(|track| track.name.clone()).unwrap_or_default()
+        }
+        Some(effect_chains::Owner::Master) => "Master".to_owned(),
+        Some(effect_chains::Owner::Monitoring) => "Monitoring".to_owned(),
+        Some(effect_chains::Owner::Item(_)) => "Item".to_owned(),
+        None => String::new(),
+    }
+}
+
+fn effect_title(song: Signal<ProjectState>, panel: &dock_model::dockspace::Panel) -> Option<String> {
+    if panel.kind.as_str() != EFFECT {
+        return None;
+    }
+    let song = song.read();
+    let (owner, _, block) = song.effects.block(panel.state.parse().ok()?)?;
+    let name = mixer_view_model::inserts::block_name(block);
+    let track = effect_owner(&song.tracks, Some(owner));
+    Some(if track.is_empty() { name } else { format!("{name} · {track}") })
+}
+
 /// One effect's window: the block its panel's state names, while it's there.
 #[component]
 fn EffectPanelHere(panel: InstanceId) -> Element {
@@ -8643,15 +8677,7 @@ fn EffectPanelHere(panel: InstanceId) -> Element {
             }
         }
     });
-    let track = match owner {
-        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
-            tracks.get(track).map(|track| track.name.clone()).unwrap_or_default()
-        }
-        Some(effect_chains::Owner::Master) => "Master".to_owned(),
-        Some(effect_chains::Owner::Monitoring) => "Monitoring".to_owned(),
-        Some(effect_chains::Owner::Item(_)) => "Item".to_owned(),
-        None => String::new(),
-    };
+    let track = effect_owner(&tracks, owner);
     let folders: Vec<String> = match owner {
         Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => {
             tracks.names(track).into_iter().skip(1).map(str::to_owned).collect()
