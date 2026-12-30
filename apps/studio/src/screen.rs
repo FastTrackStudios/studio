@@ -4585,7 +4585,8 @@ impl Screen {
     /// title bar or no setlist is open.
     pub fn setlist_bar_height(&self) -> f32 {
         let shown = self.setlists.read().iter().any(|listed| listed.shown);
-        if shown && !self.in_title_bar.get() {
+        let session_phone = cfg!(feature = "phone") && crate::launch::product() == crate::launch::Product::Session;
+        if shown && !self.in_title_bar.get() && !session_phone {
             setlist_bar::HEIGHT as f32
         } else {
             0.0

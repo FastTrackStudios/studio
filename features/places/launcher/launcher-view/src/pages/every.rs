@@ -18,7 +18,7 @@ pub(crate) fn groups(home: &Launcher, found: impl Fn(&SetlistCard) -> bool) -> V
         .setlists
         .iter()
         .enumerate()
-        .filter(|(_, card)| home.setlist_here(card) && found(card))
+        .filter(|(_, card)| !card.studio && home.setlist_here(card) && found(card))
         .collect();
     let day = |card: &SetlistCard| card.date.map(|date| (date.year, date.month, date.day));
     cards.sort_by(|(_, a), (_, b)| day(b).cmp(&day(a)));

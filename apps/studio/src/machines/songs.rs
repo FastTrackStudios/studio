@@ -45,7 +45,15 @@ pub(super) fn library(places: &Places, open: Option<(u64, String)>) -> Vec<home_
         .into_iter()
         .map(|(folder, project)| {
             let mut row = home_machine::desk::Listing::from(project);
+            row.folders = launcher_home::relative_folders(&places.songs, &folder);
             if let Some((song, revision)) = identity(&folder) {
+                if song
+                    .session
+                    .as_ref()
+                    .is_some_and(|path| !path.as_str().is_empty() && path.as_str() != ".")
+                {
+                    row.folders.pop();
+                }
                 row.song = Some(song.id.0);
                 row.artist = song.artist;
                 row.revision = revision;

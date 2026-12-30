@@ -1029,6 +1029,9 @@ pub struct OnDevice {
 /// A session as Sessions lists it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SessionCard {
+    /// Display names below Songs, excluding the song itself. Never a file locator.
+    pub folders: Vec<String>,
+    pub album_position: Option<usize>,
     pub song_id: Option<String>,
     pub revision: Option<u64>,
     pub copies: Vec<OnDevice>,
@@ -1051,6 +1054,24 @@ pub struct SessionCard {
     /// The sets that play it (shows, services, rehearsals), by name, in
     /// the setlists' order; studio work is in its tags.
     pub sets: Vec<String>,
+}
+
+impl SessionCard {
+    /// A stable key for a standalone session, without putting its path in a URL.
+    pub fn single_id(&self) -> SetlistId {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        self.path.hash(&mut hash);
+        SetlistId(format!("session-{}", hash.finish()))
+    }
+
+    pub fn single(&self) -> RunningOrder {
+        let mut order = RunningOrder::of_one(self.single_id(), self.title.clone(), self.title.clone());
+        if let RowKind::Song { folder, .. } = &mut order.rows[0].what {
+            *folder = Some(self.path.clone());
+        }
+        order
+    }
 }
 
 /// Local entries keep their indices, for the launcher's local presses.
@@ -1088,6 +1109,36 @@ pub struct RecordCard {
     pub art: Option<String>,
 }
 
+/// The ancestors of a song, relative to the library.
+pub fn parent_names(relative: &str) -> Vec<String> {
+    let mut names: Vec<_> = relative.split('/').filter(|name| !name.is_empty()).map(String::from).collect();
+    names.pop();
+    names
+}
+
+/// A folder displayed once even if its songs come from several devices.
+#[derive(Default)]
+pub struct SessionFolder {
+    pub count: usize,
+    pub local: bool,
+    pub art: Option<String>,
+}
+
+pub fn folders_under<'a>(cards: impl Iterator<Item = &'a SessionCard>, path: &[String]) -> BTreeMap<String, SessionFolder> {
+    let mut rows = BTreeMap::<String, SessionFolder>::new();
+    for card in cards {
+        if let Some(name) = card.folders.strip_prefix(path).and_then(|rest| rest.first()) {
+            let row = rows.entry(name.clone()).or_default();
+            row.count += 1;
+            row.local |= card.device.is_none();
+            if row.art.is_none() {
+                row.art.clone_from(&card.art);
+            }
+        }
+    }
+    rows
+}
+
 /// Every song of `library` with a session, as Sessions lists it, its tags
 /// with those `setlists` give it: a show, a service or a rehearsal gives
 /// `live`; studio work gives `studio` and its own name. `root` is the
@@ -1106,6 +1157,7 @@ pub fn library_sessions(
         .songs()
         .map(|placed| (placed.song.title.to_lowercase(), &placed.song.id))
         .collect();
+    let mut positions = BTreeMap::new();
     let mut given: BTreeMap<song::SongId, Vec<String>> = BTreeMap::new();
     let mut played: BTreeMap<song::SongId, Vec<String>> = BTreeMap::new();
     for set in setlists.setlists() {
@@ -1115,7 +1167,7 @@ pub fn library_sessions(
             Kind::Service | Kind::Rehearsal | Kind::Show => vec!["live".to_owned()],
         };
         let live = matches!(set.details.kind, Kind::Service | Kind::Rehearsal | Kind::Show);
-        for entry in &set.entries {
+        for (position, entry) in set.entries.iter().enumerate() {
             if let Piece::Song { song, title, .. } = &entry.piece {
                 let song = match library.get(song) {
                     Some(_) => song.clone(),
@@ -1124,6 +1176,9 @@ pub fn library_sessions(
                         None => continue,
                     },
                 };
+                if set.details.kind == Kind::Studio {
+                    positions.insert((song.clone(), set.name.to_lowercase()), position);
+                }
                 given.entry(song.clone()).or_default().extend(tags.iter().cloned());
                 let sets = played.entry(song).or_default();
                 if live && !sets.contains(&set.name) {
@@ -1150,7 +1205,13 @@ pub fn library_sessions(
                 }
             }
             let song_dir = format!("{}/{}", root.trim_end_matches('/'), placed.folder.as_str());
+            let folders = parent_names(placed.folder.as_str());
+            let album_position = folders
+                .last()
+                .and_then(|name| positions.get(&(placed.song.id.clone(), name.to_lowercase())).copied());
             Some(SessionCard {
+                folders,
+                album_position,
                 device: None,
                 song_id: None,
                 revision: None,

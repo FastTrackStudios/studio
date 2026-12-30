@@ -429,3 +429,108 @@ mod devices {
         }
     }
 }
+
+mod phone_library {
+    use crate::{InLauncher, LauncherPage, LibraryBody, OtherList, OtherSessions, PhoneHome};
+    use dioxus::prelude::*;
+    use launcher_model::{
+        Does, Launcher, OnDevice, Press, RunningOrder, SessionCard,
+        navigation::{App, Opened, Place, Tab, Where},
+    };
+    use setlist::SetlistId;
+
+    #[component]
+    fn Screen(song: bool) -> Element {
+        let library = use_context::<PhoneHome>();
+        let launcher = use_context::<InLauncher>();
+        if !song || (library.visible)() {
+            return rsx! { div { class:"st", LibraryBody {} } };
+        }
+        let title = launcher.order.read().as_ref().unwrap().id.0.clone();
+        rsx! {button{"data-song":"{title}", onclick:move |_|launcher.press.call(Press::Back),"Back"}}
+    }
+
+    fn root() -> Element {
+        let home = use_signal(|| Launcher {
+            sessions: vec![SessionCard {
+                title: "Local".into(),
+                path: "local".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut at = use_signal(|| Where::at(Place::Sessions).within(App::Session));
+        let mut order = use_signal(|| None);
+        let session = use_signal(|| None);
+        let song = use_signal(|| None);
+        let width = use_signal(|| 402.);
+        let list = use_memo(|| OtherList {
+            rows: vec![SessionCard {
+                title: "Remote".into(),
+                path: "remote".into(),
+                device: Some(OnDevice {
+                    name: "Computer".into(),
+                    key: "desk".into(),
+                    project: 42,
+                    online: true,
+                    open: false,
+                    opening: false,
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut open = move |name: &str| {
+            let id = SetlistId(name.into());
+            order.set(Some(RunningOrder::of_one(id.clone(), name.into(), name.into())));
+            at.set(
+                Where::at(Place::Sessions)
+                    .within(App::Session)
+                    .push(Opened::Setlist(id))
+                    .show_tab(Tab::Session),
+            );
+        };
+        use_context_provider(|| OtherSessions {
+            list,
+            create_here: true,
+            set: "remote",
+            settings: Callback::new(|()| VNode::empty()),
+            open: Callback::new(move |device: OnDevice| {
+                assert_eq!(device.project, 42);
+                open("remote");
+            }),
+            leave: Callback::new(|()| -> () { panic!() }),
+            pause: Callback::new(|()| -> () { panic!() }),
+            copy: Callback::new(|_| -> () { panic!() }),
+            new: Callback::new(|_| -> () { panic!() }),
+        });
+        rsx! {
+            div {style:"position:absolute; inset:0;",
+            LauncherPage { home,at,order,session,song,width,touch:true,
+                start:rsx!{Screen {song:false}},page:rsx!{Screen {song:true}},
+                on_does:move |does|if let Does::Open(path)=does {open(&path);}
+            }}
+        }
+    }
+
+    #[test]
+    fn back_keeps_the_song_and_allows_opening_another_computers_song() {
+        let mut window = headless_window::Headless::new(VirtualDom::new(root), (402, 874), 0.);
+        window.by_finger(true);
+        let mut t = 0.;
+        for selector in [
+            "[data-home-session=Local]",
+            "[data-song=local]",
+            "[data-home-session=Remote]",
+            "[data-song=remote]",
+        ] {
+            t += 400.;
+            window.settle(t);
+            let point = window.middle(selector).unwrap_or_else(|| panic!("missing {selector}"));
+            window.down(point, t + 10.);
+            window.up(point, t + 20.);
+        }
+        window.settle(t + 400.);
+        assert!(window.find("[data-home-session=Local]").is_some());
+    }
+}

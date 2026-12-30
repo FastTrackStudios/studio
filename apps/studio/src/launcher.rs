@@ -1409,9 +1409,55 @@ pub fn LauncherPanel() -> Element {
         });
     }
     let on_does = {
+        let read = listing.clone();
         let screen = screen.clone();
         let mut go = go.clone();
         move |does: Does| match does {
+            Does::Open(_) | Does::NewProject if at.peek().app == App::Session && crate::touch_session::is_touched(width()) => {
+                let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
+                    return;
+                };
+                let now = (screen.platform.now_ms)();
+                let result = {
+                    let mut hub = hub.borrow_mut();
+                    match does {
+                        Does::Open(path) => {
+                            let path = PathBuf::from(path);
+                            if hub.session_folder().as_deref() == Some(path.as_path()) {
+                                Ok(path)
+                            } else {
+                                open_project(&mut hub, &places, &path, now).map(|()| path)
+                            }
+                        }
+                        _ => new_project(&mut hub, &places, now),
+                    }
+                };
+                match result {
+                    Ok(path) => {
+                        let title = launcher_home::session_title(&launcher_home::files::Disk, &path);
+                        let id = launcher_model::SessionCard {
+                            path: path.display().to_string(),
+                            ..Default::default()
+                        }
+                        .single_id();
+                        loader.close();
+                        reads.set(std::collections::HashMap::new());
+                        chart.set(None);
+                        song.set(None);
+                        order.set(Some(RunningOrder::of_one(id.clone(), title.clone(), title)));
+                        let next = Where::at(launcher_model::navigation::Place::Sessions)
+                            .within(App::Session)
+                            .push(Opened::Setlist(id))
+                            .show_tab(Tab::Session);
+                        at.set(next);
+                        listed.set(read());
+                    }
+                    Err(why) => {
+                        let mut refused = screen.refused;
+                        refused.set(Some(why));
+                    }
+                }
+            }
             Does::Go(next) => go(next),
             Does::Listen { setlist, from, then } => {
                 go(then);
@@ -1579,7 +1625,7 @@ pub fn LauncherPanel() -> Element {
     });
     rsx! {
         // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone, touch: crate::touch_session::is_touched(width()) }
+        launcher_view::LauncherPage { start:rsx!{session_touch::Start{}}, home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone, touch: crate::touch_session::is_touched(width()) }
         crate::songs_drive::Away { away: songs_away }
     }
 }

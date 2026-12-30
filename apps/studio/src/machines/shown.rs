@@ -563,7 +563,7 @@ pub(crate) fn use_library() {
         });
     };
     use_context_provider(|| OtherSessions {
-        create_here: !cfg!(feature = "phone"),
+        create_here: true,
         set: elsewhere_view::SET,
         settings: Callback::new(move |()| rsx! { Computers {} }),
         list,

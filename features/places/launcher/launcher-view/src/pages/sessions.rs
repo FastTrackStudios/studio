@@ -30,7 +30,7 @@ enum Order {
 }
 
 /// Kept above the song page so Back restores the filters and the selected row.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Browse {
     filtering: Signal<bool>,
     kind: Signal<Kind>,
@@ -38,6 +38,9 @@ pub(crate) struct Browse {
     set: Signal<Option<String>>,
     search: Signal<String>,
     selected: Signal<String>,
+    path: Signal<Vec<String>>,
+    recent: Signal<bool>,
+    scroll: Signal<f64>,
 }
 
 impl Browse {
@@ -49,6 +52,9 @@ impl Browse {
             set: Signal::new(None),
             search: Signal::new(String::new()),
             selected: Signal::new(String::new()),
+            path: Signal::new(Vec::new()),
+            recent: Signal::new(false),
+            scroll: Signal::new(0.),
         }
     }
 }
@@ -79,9 +85,13 @@ pub fn SessionsView(
         mut order,
         mut set,
         mut search,
+        mut path,
+        mut recent,
+        mut scroll,
         ..
     } = use_hook(|| try_consume_context::<Browse>().unwrap_or_else(Browse::new));
 
+    let compact = phone && embedded && try_consume_context::<PhoneHome>().is_some();
     let tagged = |card: &SessionCard, tag: &str| card.tags.iter().any(|t| t == tag);
     let listed: Vec<(usize, &SessionCard)> = sessions
         .iter()
@@ -117,20 +127,38 @@ pub fn SessionsView(
         .filter(|(_, c)| set.read().as_ref().is_none_or(|name| c.sets.contains(name)))
         .filter(|(_, c)| {
             words.is_empty()
+                || c.folders.join("/").to_lowercase().contains(&words)
                 || c.title.to_lowercase().contains(&words)
                 || c.artist.as_deref().is_some_and(|a| a.to_lowercase().contains(&words))
                 || c.sets.iter().any(|s| s.to_lowercase().contains(&words))
                 || c.tags.iter().any(|t| t.contains(&words))
         })
         .collect();
+    let browsing = words.is_empty() && !recent() && kind() == Kind::All && set.read().is_none();
+    let folders = if browsing {
+        launcher_model::folders_under(shown.iter().map(|(_, card)| *card), &path.read())
+    } else {
+        Default::default()
+    };
+    if browsing {
+        shown.retain(|(_, card)| card.folders == *path.read());
+    }
+    let trail = path.read().join(" / ");
     let by_title = |c: &SessionCard| c.title.to_lowercase();
     match order() {
         Order::Recent => shown.sort_by(|a, b| b.1.saved.cmp(&a.1.saved).then_with(|| by_title(a.1).cmp(&by_title(b.1)))),
         Order::Title => shown.sort_by_key(|(_, c)| by_title(c)),
         Order::Artist => shown.sort_by_key(|(_, c)| (c.artist.as_deref().unwrap_or("\u{10FFFF}").to_lowercase(), by_title(c))),
     }
+    if recent() {
+        shown.sort_by_key(|(_, card)| std::cmp::Reverse(card.saved));
+        shown.truncate(10);
+    } else if browsing && !trail.is_empty() {
+        shown.sort_by_key(|(_, card)| (card.album_position.unwrap_or(usize::MAX), by_title(card)));
+    }
     let narrowed = kind() != Kind::All || set.read().is_some() || !words.is_empty();
-    let show_records = !records.is_empty() && kind() != Kind::Live && set.read().is_none() && words.is_empty();
+    let show_records =
+        !compact && trail.is_empty() && !records.is_empty() && kind() != Kind::Live && set.read().is_none() && words.is_empty();
     let layout = if phone { "ss ss-phone" } else { "ss" };
 
     let first = shown
@@ -171,7 +199,20 @@ pub fn SessionsView(
                     }
                 } else {
                 div { class: "{layout}",
-                    if phone {
+                    if compact {
+                        div { class: "library-tools",
+                            label { Icon { name:I::Search,size:18 }
+                                input { placeholder:"Search all sessions", value:"{search}", oninput:move |event| { search.set(event.value()); recent.set(false); } }
+                            }
+                            button { aria_label:"New session", onclick:new_session, Icon { name:I::Plus,size:22 } }
+                        }
+                        if words.is_empty() && trail.is_empty() {
+                            div { class:"library-options",
+                                button { aria_pressed:"{recent}", onclick:move |_| recent.toggle(), Icon { name:I::Clock,size:17 } "Recent" }
+                                if others.is_some() {button {onclick:move |_| devices.set(true), Icon { name:I::Link,size:17 } "Devices" }}
+                            }
+                        }
+                    } else if phone {
                         div { class: "ss-hero",
                             div { class: "ss-sleeve" }
                             h1 { "Sessions" }
@@ -253,12 +294,16 @@ pub fn SessionsView(
                     if show_records {
                         div { class: "ss-head", span { "Records" } span { class: "ss-n", "{records.len()}" } }
                         div { class: "ss-shelf",
-                            for record in records {
+                            for record in records.iter().cloned() {
                                 RecordTile { record, on_press }
                             }
                         }
                     }
+                    if !compact {
                     div { class: "ss-head",
+                        if !trail.is_empty() {
+                            button { class:"ss-choice", onclick:move |_| {path.write().pop();}, "‹ {trail}" }
+                        }
                         if phone {
                             button { class: "ss-find", aria_label: "Search and sort", onclick: move |_| filtering.toggle(), Icon { name: I::Search, size: 18 } }
                         }
@@ -278,11 +323,24 @@ pub fn SessionsView(
                             }
                         }
                     }
+                    }
+                    for (name, row) in folders.iter() {
+                        {let name = name.clone();
+                        let art = records.iter().find(|record| record.name.eq_ignore_ascii_case(&name)).and_then(|record|record.art.clone()).or_else(||row.art.clone());
+                        rsx! {
+                            button { class:"library-folder", key:"{name}", "data-library-folder":"{name}",
+                                onclick:move |_| {path.write().push(name.clone());scroll.set(0.);},
+                                if let Some(src) = art {span {class:"library-art", Picture {src} }} else {Icon{name:I::Folder,size:24}}
+                                b {"{name}"} if !row.local {Icon{name:I::Link,size:16}}
+                                span {"{row.count}"} Icon{name:I::ChevRight,size:18}
+                            }
+                        }}
+                    }
                     if let Some(sign_in) = signed_out.filter(|_| sessions.is_empty()) {
                         AskSignIn { sign_in, brings: "Sign in to see your sessions and setlists." }
                     } else if sessions.is_empty() {
                         p { class: "ss-empty", "Sessions in {folder} show here." }
-                    } else if shown.is_empty() {
+                    } else if shown.is_empty() && folders.is_empty() {
                         p { class: "ss-empty", "No session matches." }
                     } else {
                         div { class: "ss-list", "data-devices": "{sessions.iter().any(|card| card.device.is_some() || !card.copies.is_empty())}",
@@ -305,6 +363,9 @@ pub fn SessionsView(
                 }
                 }
     };
+    if compact {
+        return contents;
+    }
     if embedded {
         return rsx! { div { class: "ss-embedded", {tools} {contents} } };
     }
@@ -375,9 +436,10 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
     });
     let target = card.device.clone();
     let selected = try_use_context::<Browse>().map(|browse| browse.selected);
-    let restore = selected.is_some_and(|selected| *selected.peek() == card.path);
+    let restore = try_consume_context::<PhoneHome>().is_none() && selected.is_some_and(|selected| *selected.peek() == card.path);
     let path = card.path.clone();
     let resume = try_use_context::<crate::ReturnToSong>();
+    let library = try_use_context::<PhoneHome>();
     // Even when this device's copy wins the row, the remote session still
     // has its own Return, Pause and Leave actions.
     let here = others.is_some_and(|other| {
@@ -391,9 +453,14 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
                     .any(|row| row.song_id.as_ref() == Some(id) && row.device.as_ref().is_some_and(same))
             })
     });
-    let artist = card.artist.clone().unwrap_or_default();
+    let found = try_consume_context::<Browse>().is_some_and(|browse| !browse.search.read().trim().is_empty() || (browse.recent)());
+    let artist = if found && !card.folders.is_empty() {
+        card.folders.join(" / ")
+    } else {
+        card.artist.clone().unwrap_or_default()
+    };
     let sets = card.sets.join(", ");
-    let under = [card.key.as_deref().unwrap_or(&artist), length.as_str()]
+    let under = [artist.as_str(), length.as_str()]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
@@ -412,7 +479,7 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
                 }
                 match (&target, others) {
                     (Some(_), _) if offline => details.set(true),
-                    (Some(_), _) if here => { if let Some(back) = resume { back.0.call(()); } },
+                    (Some(_), _) if here => { if let Some(mut library)=library {library.visible.set(false);} else if let Some(back) = resume { back.0.call(()); } },
                     (Some(device), Some(other)) => other.open.call(device.clone()),
                     (None, _) => on_press.call(Press::Session(at)),
                     _ => {}
@@ -428,7 +495,7 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
             }
             if phone {
                 span { class: "ss-mid",
-                    span { class: "ss-t1", "{card.title}" if opening { " · Connecting…" } }
+                    span { class: "ss-t1", "{card.title}" if opening { " · Opening…" } }
                     span { class: "ss-t2", "{under}" }
                 }
                 span { class: "ss-end",
@@ -441,7 +508,7 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
                 }
             } else {
                 span { class: "ss-mid",
-                    span { class: "ss-t1", "{card.title}" if opening { " · Connecting…" } }
+                    span { class: "ss-t1", "{card.title}" if opening { " · Opening…" } }
                     if let Some(stage) = card.stage {
                         span { class: "stgtag", style: "--h:{stage_hue(stage)}", "{stage.label()}" }
                     }
@@ -486,7 +553,7 @@ fn SessionRow(number: usize, at: usize, card: SessionCard, today: Option<Date>, 
             }
             if here {
                 div { class: "ss-actions",
-                    if let Some(back) = resume {
+                    if library.is_none() && let Some(back) = resume {
                         button { onclick: move |_| back.0.call(()), "Return to song" }
                     }
                     button { onclick: move |_| other.pause.call(()), "Pause" }
@@ -544,6 +611,102 @@ fn Destination(
                 adding.set(false);
             }, "Create" }
             button { onclick: move |_| adding.set(false), "Cancel" }
+        }
+    }
+}
+
+/// The launcher keeps this navigation while the same playing song is on screen.
+#[derive(Clone, Copy, PartialEq)]
+pub struct PhoneHome {
+    pub visible: Signal<bool>,
+    pub sets: Signal<bool>,
+    browse: Browse,
+}
+
+impl PhoneHome {
+    pub(crate) fn new(browse: Browse) -> Self {
+        Self {
+            visible: Signal::new(false),
+            sets: Signal::new(false),
+            browse,
+        }
+    }
+
+    pub fn title(self) -> String {
+        if (self.sets)() {
+            return "Setlists".into();
+        }
+        if (self.browse.recent)() {
+            return "Recent".into();
+        }
+        if !self.browse.search.read().is_empty() {
+            return "Search".into();
+        }
+        if self.browse.path.read().is_empty() {
+            "Sessions".into()
+        } else {
+            self.browse.path.read().join(" / ")
+        }
+    }
+
+    pub fn nested(self) -> bool {
+        !(self.sets)() && ((self.browse.recent)() || !self.browse.search.read().is_empty() || !self.browse.path.read().is_empty())
+    }
+
+    pub fn back(mut self) {
+        if !self.browse.search.peek().is_empty() {
+            self.browse.search.set(String::new());
+        } else if *self.browse.recent.peek() {
+            self.browse.recent.set(false);
+        } else {
+            self.browse.path.write().pop();
+        }
+    }
+}
+
+#[component]
+pub fn LibraryBody() -> Element {
+    let state = use_context::<PhoneHome>();
+    let launcher = use_context::<crate::InLauncher>();
+    let mut home = (launcher.home)();
+    home.scope = launcher.at.read().org.clone();
+    if let Some(other) = try_use_context::<crate::OtherSessions>()
+        && home.scope.is_none()
+    {
+        home.sessions = launcher_model::together(home.sessions, &other.list.read().rows);
+    }
+    let mut scroll = state.browse.scroll;
+    let on_press = launcher.press;
+    rsx! {
+        div { class:"st-scroll library-list", style:if (state.sets)() {"display:none"},
+            "data-library":"sessions",
+            onscroll:move |event| scroll.set(event.scroll_top()),
+            onmounted:move |event| async move {
+                let y = *scroll.peek();
+                if y > 0. { let _=event.data().scroll(dioxus::html::geometry::PixelsVector2D::new(0.,y),ScrollBehavior::Instant).await; }
+            },
+            SessionsView { embedded:true, records:home.records.clone(), sessions:home.sessions.clone(),
+                here:home.sessions.iter().map(|card|home.session_here(card)).collect::<Vec<_>>(),
+                folder:home.songs_folder.clone(),today:home.today,phone:true,on_press }
+        }
+        if (state.sets)() {
+            div { class:"library-sets", "data-library":"setlists",
+                super::shows::SetlistsView {home,phone:true,on_press}
+            }
+        }
+    }
+}
+
+#[component]
+pub fn LibraryFoot() -> Element {
+    let mut state = use_context::<PhoneHome>();
+    rsx! {
+        nav { class:"library-foot",
+            for (sets, name, icon) in [(false,"Sessions",I::Folder),(true,"Setlists",I::Setlist)] {
+                button { aria_pressed:"{(state.sets)()==sets}", "data-library-place":"{name}", onclick:move |_|state.sets.set(sets),
+                    Icon{name:icon,size:22} "{name}"
+                }
+            }
         }
     }
 }

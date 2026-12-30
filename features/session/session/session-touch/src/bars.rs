@@ -92,6 +92,12 @@ pub(crate) fn Top(on_back: Callback<()>) -> Element {
     let frame = use_context::<Frame>();
     let title = use_memo(move || touch.open_song().title);
     let mode = frame.mode().name();
+    let home = try_use_context::<launcher_view::PhoneHome>();
+    if let Some(library) = home
+        && (library.visible)()
+    {
+        return rsx! { LibraryTitle {song:Some(title())} };
+    }
     let listed = frame.page() == Page::Songs;
     let mut shows = frame.shows;
     rsx! {
@@ -99,7 +105,7 @@ pub(crate) fn Top(on_back: Callback<()>) -> Element {
             button { class: "leave", "data-touch": "leave", aria_label: "Back",
                 onclick: move |_| {
                     if !frame.out() {
-                        frame.leave();
+                        if home.is_none() {frame.leave();}
                         on_back.call(());
                     }
                 },
@@ -364,6 +370,32 @@ pub(crate) fn LineBox(extra: Option<Element>) -> Element {
                     }
                 },
             }
+        }
+    }
+}
+
+#[component]
+pub(crate) fn LibraryTitle(song: Option<String>) -> Element {
+    let mut library = use_context::<launcher_view::PhoneHome>();
+    let nested = library.nested();
+    rsx! {
+        div {class:"st-topbar library-top",
+            div {class:"st-page-tools",
+            if nested {
+                button {class:"leave",aria_label:"Back", "data-library-back":"",onclick:move |_| library.back(),
+                    span {Icon{name:I::Leave,size:24}}
+                }
+            }
+            if let Some(title)=song.as_ref() {
+                button {class:"title library-resume", "data-library-resume":"", aria_label:"Return to {title}",
+                    onclick:move |_|library.visible.set(false),
+                    span {"{library.title()}"} small {"↗ {title}"}
+                }
+            } else {
+                div {class:"title", "{library.title()}"}
+            }
+            }
+            if song.is_some() {div {class:"st-capsule", At {} Sign {}}}
         }
     }
 }

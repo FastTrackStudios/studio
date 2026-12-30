@@ -149,6 +149,7 @@ pub enum Ask {
         bpm: Option<f64>,
     },
     Library,
+    Folders,
 }
 
 /// Packed, an answer is known by its place here: a new one goes last.
@@ -161,12 +162,65 @@ pub enum Answer {
     Peaks(Option<Peaks>),
     Refused(String),
     Effects(Reading),
-    Library(Vec<Listing>),
+    Library(Vec<FlatListing>),
+    Folders(Vec<Listing>),
 }
 
 /// Basic facts for browsing, without a path, media or document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlatListing {
+    pub project: Offered,
+    pub song: Option<String>,
+    pub revision: Option<u64>,
+    pub artist: Option<String>,
+    pub open: bool,
+}
+
+impl From<FlatListing> for Listing {
+    fn from(row: FlatListing) -> Self {
+        let FlatListing {
+            project,
+            song,
+            revision,
+            artist,
+            open,
+        } = row;
+        Self {
+            project,
+            song,
+            revision,
+            artist,
+            open,
+            folders: vec![],
+        }
+    }
+}
+
+impl From<Listing> for FlatListing {
+    fn from(row: Listing) -> Self {
+        let Listing {
+            project,
+            song,
+            revision,
+            artist,
+            open,
+            ..
+        } = row;
+        Self {
+            project,
+            song,
+            revision,
+            artist,
+            open,
+        }
+    }
+}
+
+/// The current library. The older packed reply must keep its exact row layout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Listing {
+    #[serde(default)]
+    pub folders: Vec<String>,
     pub project: Offered,
     /// Only an id stored in the song file can match a copy on a different device.
     pub song: Option<String>,
@@ -179,6 +233,7 @@ impl From<Offered> for Listing {
     fn from(project: Offered) -> Self {
         Self {
             project,
+            folders: vec![],
             song: None,
             revision: None,
             artist: None,
@@ -346,4 +401,24 @@ fn a_stale_song_row_cannot_join_the_song_that_replaced_it() {
     assert!(Open::default().for_join(Some(7)).is_err());
     assert_eq!(open.clone().for_join(Some(7)), Ok(open.clone()));
     assert_eq!(open.clone().for_join(None), Ok(open));
+}
+
+#[test]
+fn folder_replies_keep_the_flat_library_wire_format() {
+    let mut row = Listing::from(Offered {
+        id: 1,
+        name: "A".into(),
+        at_ms: 0,
+    });
+    row.folders = vec!["Record".into(), "Side".into()];
+    let folders = Answer::Folders(vec![row.clone(), row.clone()]);
+    assert_eq!(hear_told::<Answer>(&told(&folders)), Ok(folders));
+    // Variant five, two old-style rows. An extra field would shift the second row.
+    let old = [5, 2, 1, 1, b'A', 0, 0, 0, 0, 0, 1, 1, b'A', 0, 0, 0, 0, 0];
+    let flat = Answer::Library(vec![row.clone().into(), row.into()]);
+    assert_eq!(told(&flat), old);
+    let Answer::Library(rows) = hear_told(&old).unwrap() else {
+        panic!()
+    };
+    assert!(rows.into_iter().map(Listing::from).all(|row| row.folders.is_empty()));
 }

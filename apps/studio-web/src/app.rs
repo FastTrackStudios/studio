@@ -448,6 +448,14 @@ pub fn Studio(ready: Ready) -> Element {
             if crate::elsewhere::is(&id.0) {
                 return away.order();
             }
+            if id.0.starts_with("session-") {
+                return listed
+                    .peek()
+                    .sessions
+                    .iter()
+                    .find(|card| card.single_id() == *id)
+                    .map(|card| card.single());
+            }
             library::running_order(&store, id)
         }
     };
@@ -525,6 +533,15 @@ pub fn Studio(ready: Ready) -> Element {
             let was = at.peek().clone();
             // Whatever moved keeps this app's places and tabs.
             let next = next.within(was.app);
+            let next = if next.app == launcher_model::navigation::App::Session
+                && session_touched(width())
+                && next.tab() == Some(Tab::Overview)
+                && library::setlist_of(&next.stack).is_some()
+            {
+                next.show_tab(Tab::Session)
+            } else {
+                next
+            };
             match library::setlist_of(&next.stack) {
                 Some(id) if order.peek().as_ref().map(|order| &order.id) != Some(&id) => {
                     let opened = running(&id);
@@ -931,6 +948,15 @@ pub fn Studio(ready: Ready) -> Element {
                 from.and_then(|from| order.peek().as_ref()?.songs().iter().position(|row| row.entry == from))
             };
             match does {
+                Does::Open(path) if session_touched(width()) && at.peek().app == launcher_model::navigation::App::Session => {
+                    let card = listed.peek().sessions.iter().find(|card| card.path == path).cloned();
+                    if let Some(card) = card {
+                        go(Where::at(launcher_model::navigation::Place::Sessions)
+                            .within(launcher_model::navigation::App::Session)
+                            .push(launcher_model::navigation::Opened::Setlist(card.single_id()))
+                            .show_tab(Tab::Session));
+                    }
+                }
                 Does::Go(next) => go(next),
                 Does::Listen { setlist, from, then } => {
                     let n = index(from).unwrap_or(then.song);
@@ -1168,7 +1194,11 @@ pub fn Studio(ready: Ready) -> Element {
             .as_ref()
             .is_some_and(|order| order.songs().get(at.read().song).is_none());
         let touch = session_touched(width()) && !gone;
-        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch, without: vec![Tab::SessionFx] } }
+        #[cfg(feature = "session-pages")]
+        let start = Some(rsx! {session_touch::Start{}});
+        #[cfg(not(feature = "session-pages"))]
+        let start = None::<Element>;
+        rsx! { launcher_view::LauncherPage { start, home: listed, at, order, session, song, width, page, on_does, playing, guide, progress: Some(progress.clone()), foot, touch, without: vec![Tab::SessionFx] } }
     };
     // Ignition is its own window, its pages with their own foot; the other
     // apps are Home's.

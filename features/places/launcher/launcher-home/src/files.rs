@@ -12,6 +12,10 @@ pub trait SongFiles {
     fn entries(&self, folder: &Path) -> Vec<PathBuf>;
     fn is_file(&self, path: &Path) -> bool;
     fn is_dir(&self, path: &Path) -> bool;
+    /// Recursive browsing must not follow links outside the library or back into it.
+    fn descend(&self, _path: &Path) -> bool {
+        true
+    }
     fn exists(&self, path: &Path) -> bool {
         self.is_file(path) || self.is_dir(path)
     }
@@ -46,6 +50,9 @@ impl SongFiles for Disk {
             .unwrap_or_default()
     }
 
+    fn descend(&self, path: &Path) -> bool {
+        !path.is_symlink()
+    }
     fn is_file(&self, path: &Path) -> bool {
         path.is_file()
     }

@@ -152,8 +152,14 @@ pub async fn library(endpoint: Endpoint, home: EndpointAddr, name: String) -> Re
         if desk.way() == Way::NotLetIn {
             return Err(AskError::Refused("this device is no longer paired".into()));
         }
+        match desk.ask(Ask::Folders).await {
+            Ok(Answer::Folders(rows)) => return Ok(rows),
+            Err(AskError::Older) => {}
+            Err(why) => return Err(why),
+            _ => return Err(AskError::Older),
+        }
         match desk.ask(Ask::Library).await {
-            Ok(Answer::Library(rows)) => Ok(rows),
+            Ok(Answer::Library(rows)) => Ok(rows.into_iter().map(Into::into).collect()),
             Err(AskError::Older) => match desk.ask(Ask::Projects).await? {
                 Answer::Projects(rows) => Ok(rows.into_iter().map(Into::into).collect()),
                 _ => Err(AskError::Older),

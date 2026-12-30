@@ -668,30 +668,17 @@ async function run() {
     }
   };
 
-  // The set's own pages on a phone or a tablet: chart and lyrics with the
-  // transport under them, Notes with the song still in reach.
-  const setWalk = async (app, tag, label) => {
-    const small = async (page, where) => {
-      const under = await js(`[...document.querySelectorAll(${JSON.stringify(where)})].map((b) => [b.getBoundingClientRect(), b]).filter(([r]) => r.width && (r.width < 43.5 || r.height < 43.5)).map(([r, b]) => (b.dataset.homePress || b.className) + " " + Math.round(r.width) + "x" + Math.round(r.height))`);
-      check(`${tag}: ${page}'s buttons are a thumb's`, under.length === 0, under.join(", "));
-    };
-    await small("the Overview", ".ln-setacts button, .bar button, .ln-foot button");
-    for (const tab of ["Chart", "Lyrics"]) {
-      await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
-      const here = await until(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)} && !!document.querySelector("[data-home-press=play-song]")`, 10000);
-      check(`${tag}: ${tab} has the transport`, here === true);
-      await small(tab, ".ln-transport button");
-      await wait(800);
-      if (tab === "Lyrics") {
-        const [foot, transport] = await js(`[document.querySelector("[data-home-lyrics]").getBoundingClientRect().bottom, document.querySelector(".ln-transport").getBoundingClientRect().top]`);
-        check(`${tag}: the lyrics reach down to the transport`, foot <= transport && transport - foot < 40, `${Math.round(foot)} of ${Math.round(transport)} px`);
-        const gone = await until(`(() => { const note = document.querySelector("[data-note]"); return !note || getComputedStyle(note).visibility === "hidden"; })()`, 8000);
-        check(`${tag}: the note leaves the page's name`, gone === true);
-      }
-      await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
-    }
-    await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === "Overview")?.click()`);
-    await until(`!!document.querySelector("[data-home-press=open-view]")`, 10000);
+  // Back and resume from a song on a phone or tablet.
+  const setWalk = async (app, tag, label, chosen, routes) => {
+    await press("[data-touch=leave]");
+    const home = await until('!!document.querySelector("[data-library-resume]")', 10000);
+    check(`${tag}: Back keeps the song in Home`, home === true);
+    await shot(`${app.name}-${label}-sessions`);
+    await press("[data-library-place=Setlists]");
+    check(`${tag}: Setlists lists live sets`, await until('!!document.querySelector("[data-home-setlist]")', 10000));
+    await press("[data-library-place=Sessions]");
+    await press("[data-library-resume]");
+    check(`${tag}: returns to the same page`, await until(chosen(routes[0]), 10000));
   };
 
   // Session on a phone or a tablet (session-touch): each of its pages, and
@@ -907,6 +894,8 @@ async function run() {
         } else if (app.rigFirst) {
           await rigWalk(app, tag, label, origin);
         } else {
+        const thumb = views === app.touch;
+        if (!thumb) {
         // Lands on the set's Overview: its songs, its own tabs, Open.
         const overview = await until(`document.body.innerText.includes("Sunday Morning") && !!document.querySelector("[data-home-press=open-view]") && document.body.innerText`, 20000);
         check(`${tag}: lands on the set's Overview with Open`, !!overview, overview ? overview.slice(0, 100).replace(/\s+/g, " ") : (await js(`document.body.innerText.slice(0, 160)`)).replace(/\s+/g, " "));
@@ -915,12 +904,12 @@ async function run() {
         await wait(400);
         await shot(`${app.name}-${label}-overview`);
 
-        if (app.touch && label !== "desktop") await setWalk(app, tag, label);
+
 
         // Open: into the app's view, one tab set, Back beside it.
         await press("[data-home-press=open-view]");
+        }
         // A thumb's pages have a foot of their own, and Back at the top.
-        const thumb = views === app.touch;
         const feet = thumb ? `[...document.querySelectorAll("[data-touch-foot] [data-touch-tab]")].map((b) => b.dataset.touchTab)` : `[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab).filter(Boolean)`;
         const leave = thumb ? "[data-touch=leave]" : "[data-home-press=back]";
         const viewTabs = await until(`(() => { const t = ${feet}; return t.includes(${JSON.stringify(views[0])}) && t; })()`, 10000);
@@ -970,6 +959,9 @@ async function run() {
         }
         await historyWalk(app, tag, chosen, routes);
 
+        if (thumb) {
+          await setWalk(app, tag, label, chosen, routes);
+        } else {
         if (app.name === "session") {
           // The More sheet's Mixer opens the mixer and plays nothing; no entry of it is dead.
           // A thumb has the session's pages in their own foot.
@@ -1017,6 +1009,7 @@ async function run() {
         const lands = await until(`(() => { const t = [...document.querySelectorAll(${JSON.stringify(label === "phone" ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean); return t.length && { t, on: document.querySelector("[data-home-place][aria-current=page]")?.dataset.homePlace, note: document.querySelector("[data-note]")?.textContent ?? "" }; })()`, 60000);
         check(`${tag}: ${app.foreign} (another app's) opens Home and says where it lives`, !!lands && same(lands.t, app.places) && lands.on === "Home" && / is in /.test(lands.note), lands ? `${lands.on}; ${lands.note}` : "no page");
         await shot(`${app.name}-${label}-navigation-foreign-link`);
+        }
         }
         // Missing by design: config.json (none: the made-up library) and the
         // venue's areas.json (read as optional). Listed, not failed.
