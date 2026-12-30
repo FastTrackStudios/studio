@@ -529,7 +529,7 @@ pub fn muted_with_its_fader(project: &ProjectState, track: TrackId, plays: &Play
         .outputs
         .iter()
         .any(|port| Destination::of(port.kind) == Some(Destination::Fader));
-    !makes_sound && (project.mixer.strip(track).muted || project.mixer.pass(&project.tracks, &project.routing, track) == Pass::Off)
+    !makes_sound && (project.mixer.strip(track).muted || project.solo_mix().pass(&project.tracks, &project.routing, track) == Pass::Off)
 }
 
 /// The nodes and connections every engine has, whatever the project: the
@@ -818,7 +818,8 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool) -> Description
         }
     }
 
-    let passes = project.mixer.passes(&project.tracks, &project.routing);
+    let mix = project.solo_mix();
+    let passes = mix.passes(&project.tracks, &project.routing);
     for (n, track) in project.tracks.all().iter().enumerate() {
         let pass = passes.as_ref().map_or(Pass::On, |passes| passes[n]);
         let parent = track
@@ -870,7 +871,7 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool) -> Description
             add: Vec::new(),
             remove: Vec::new(),
         });
-        for (id, _) in project.mixer.strips().filter(|(_, strip)| strip.soloed) {
+        for (id, _) in mix.strips().filter(|(id, strip)| strip.soloed && !project.vca_control(*id)) {
             let fader = Role::Fader(id);
             if !description.has_node(&fader) {
                 continue;

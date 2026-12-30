@@ -76,7 +76,7 @@ pub(crate) struct Heard(Vec<TrackId>, BTreeMap<TrackId, TrackId>);
 
 impl Heard {
     pub(crate) fn in_song(song: &ProjectState) -> Heard {
-        let passes = song.mixer.passes(&song.tracks, &song.routing);
+        let passes = song.solo_mix().passes(&song.tracks, &song.routing);
         let tracks = song.tracks.all();
         let on = |n: usize| passes.as_ref().is_none_or(|passes| passes.get(n) != Some(&Pass::Off));
         let heard = tracks

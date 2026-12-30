@@ -246,6 +246,8 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
     let (number_size, number_x) = number_place(&number, indent);
     let name = match at.renaming {
         Some(typed) => format!("{typed}|"),
+        None if track.vca_muted => format!("VCA M · {}", track.name),
+        None if track.vca_control => format!("VCA · {}", track.name),
         None => track.name.clone(),
     };
     let values = Values::new()
@@ -261,6 +263,8 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .color("track.band", own.map_or(look.tcp.rail, |_| colour))
         .flag("track.parent_send", track.parent_send)
         .flag("track.mute", track.muted)
+        .flag("track.vca_control", track.vca_control)
+        .flag("track.vca_muted", track.vca_muted)
         .flag("track.volume_locked", track.volume_locked)
         .flag("track.solo", track.soloed)
         .flag("track.armed", track.armed)

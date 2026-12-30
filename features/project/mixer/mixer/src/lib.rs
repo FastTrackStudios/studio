@@ -679,6 +679,22 @@ impl Mixer {
         self.tracks.iter().map(|(track, strip)| (*track, strip))
     }
 
+    /// A playback copy including the members of soloed control groups.
+    /// Exclusive solo applies to button presses, never to group expansion.
+    pub fn with_solo_followers(&self, followers: impl IntoIterator<Item = TrackId>) -> Mixer {
+        let mut mix = self.clone();
+        for id in followers {
+            mix.set(
+                id,
+                Strip {
+                    soloed: true,
+                    ..self.strip(id)
+                },
+            );
+        }
+        mix
+    }
+
     /// Whether any track is soloed.
     pub fn soloing(&self) -> bool {
         self.tracks.values().any(|strip| strip.soloed)

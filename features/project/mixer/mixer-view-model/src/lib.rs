@@ -171,6 +171,8 @@ pub struct Strip {
     /// The groups it moves with, and the VCAs it leads or follows, by slot.
     pub groups: Vec<u32>,
     pub vcas: Vec<u32>,
+    pub vca_control: bool,
+    pub vca_muted: bool,
 }
 
 impl Strip {
@@ -228,6 +230,8 @@ impl Strip {
             hidden_in_mixer: false,
             groups: Vec::new(),
             vcas: Vec::new(),
+            vca_control: false,
+            vca_muted: false,
         }
     }
 }
@@ -272,7 +276,7 @@ fn depth_of(tracks: &track::Tracks, track: TrackId) -> u32 {
 /// one) the arrangement's timeline: selection from its presence.
 pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip> {
     let tracks = project.tracks.all();
-    let passes = project.mixer.passes(&project.tracks, &project.routing);
+    let passes = project.solo_mix().passes(&project.tracks, &project.routing);
     let depths: Vec<u32> = tracks.iter().map(|track| depth_of(&project.tracks, track.id)).collect();
     let tools = row_tools::RowTools::of(project);
     tracks
@@ -331,6 +335,8 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 hidden_in_arrangement: project.mixer.look(track.id).hidden_in_arrangement,
                 hidden_in_mixer: project.mixer.look(track.id).hidden_in_mixer,
                 groups,
+                vca_control: project.vca_control(track.id),
+                vca_muted: !vcas.is_empty() && project.vca_muted(track.id),
                 vcas,
             }
         })
@@ -389,6 +395,8 @@ pub fn master(project: &ProjectState) -> Strip {
         hidden_in_mixer: false,
         groups: Vec::new(),
         vcas: Vec::new(),
+        vca_control: false,
+        vca_muted: false,
     }
 }
 

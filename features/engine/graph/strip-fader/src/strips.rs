@@ -118,8 +118,7 @@ fn lanes(
 
 /// A track's fader's settings: its strip, silent while it's muted or left
 /// out of what's soloed (`mixer::Mixer::mix`'s rule). Its VCA leads reach
-/// it through its lanes ([`track_lanes`]): their pans and mute buttons
-/// don't (`group::Groups::vca`).
+/// it through its lanes. Dedicated VCA mutes use the normal mute ramp.
 pub fn track_settings(project: &ProjectState, track: TrackId) -> Settings {
     let strip = project.mixer.strip(track);
     let panning = project.mixer.panning(&strip);
@@ -129,7 +128,9 @@ pub fn track_settings(project: &ProjectState, track: TrackId) -> Settings {
         inverted: strip.inverted,
         silent: project.tracks.get(track).is_none()
             || strip.muted
-            || project.mixer.pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
+            || project.vca_control(track)
+            || project.vca_muted(track)
+            || project.solo_mix().pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
         mode: panning.mode,
         law: panning.law,
         width: panning.width,
@@ -326,7 +327,7 @@ pub fn send_settings(project: &ProjectState, id: SendId) -> Settings {
         gain: send.gain,
         pan: send.pan,
         inverted: send.inverted,
-        silent: send.muted || project.mixer.pass(&project.tracks, &project.routing, send.from) == mixer::Pass::Off,
+        silent: send.muted || project.solo_mix().pass(&project.tracks, &project.routing, send.from) == mixer::Pass::Off,
         ..Settings::UNITY
     }
 }
