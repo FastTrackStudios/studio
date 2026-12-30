@@ -886,6 +886,13 @@ impl PanelSurface {
         self.stale || (self.needs_draw() && (self.is_played() || t - self.painted_at >= READINGS_MS))
     }
 
+    /// Small mixer cells share a frame with many neighbours. Limit their
+    /// analysis to 30 Hz, but always show a changed control immediately.
+    #[cfg(any(feature = "window", test))]
+    pub(crate) fn cell_due(&self, t: f64, playing: bool) -> bool {
+        self.stale || ((playing || self.needs_draw()) && (self.is_played() || t - self.painted_at >= 1000.0 / 30.0))
+    }
+
     /// Whether something still moves in the picture just painted at `t` ms.
     fn moves(&mut self, t: f64) -> bool {
         let runtime = self.embed.runtime();
