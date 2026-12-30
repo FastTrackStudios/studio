@@ -29,6 +29,7 @@
 //! here, so the screens compile and draw it as "none"): whether it's hidden from the track panel or the mixer (always shown),
 //! fixed lanes and comping, and its height and width.
 
+pub mod views;
 use mixer::{Input, Levels, Monitoring, StripId};
 use project::{ProjectAction, ProjectState};
 use routing::RoutingAction;
@@ -284,6 +285,10 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
         .enumerate()
         .map(|(index, track)| {
             let strip = project.mixer.strip(track.id);
+            let visibility = timeline
+                .and_then(|timeline| timeline.view.visibility.as_ref())
+                .filter(|view| view.tracks.contains(&track.id));
+            let look = project.mixer.look(track.id);
             let next_depth = depths.get(index + 1).copied().unwrap_or(0);
             let input_chain = block_count(project, effect_chains::Owner::Input(track.id));
             let (groups, vcas) = groups::slots(project, track.id);
@@ -332,8 +337,8 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 has_takes: tools.has_takes(track.id),
                 silenced_by_solo: passes.as_ref().is_some_and(|passes| passes[index] == mixer::Pass::Off),
                 height: track.height,
-                hidden_in_arrangement: project.mixer.look(track.id).hidden_in_arrangement,
-                hidden_in_mixer: project.mixer.look(track.id).hidden_in_mixer,
+                hidden_in_arrangement: visibility.map_or(look.hidden_in_arrangement, |v| !v.arrangement.contains(&track.id)),
+                hidden_in_mixer: visibility.map_or(look.hidden_in_mixer, |v| !v.mixer.contains(&track.id)),
                 groups,
                 vca_control: project.vca_control(track.id),
                 vca_muted: !vcas.is_empty() && project.vca_muted(track.id),

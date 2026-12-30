@@ -602,6 +602,7 @@ impl Groups {
             | MixerAction::SetShownInArrangement { .. }
             | MixerAction::SetShownInMixer { .. }
             | MixerAction::SetMasterOutputs { .. }
+            | MixerAction::SetTrackViews { .. }
             | MixerAction::SetReference { .. } => {}
         }
         out

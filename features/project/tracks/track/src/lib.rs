@@ -35,6 +35,17 @@ use serde::{Deserialize, Serialize};
 #[serde(transparent)]
 pub struct TrackId(pub u64);
 
+/// A saved layout lists the tracks it knew. Tracks added later keep their
+/// own visibility on each surface.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TrackView {
+    pub name: String,
+    pub tracks: Vec<TrackId>,
+    pub arrangement: Vec<TrackId>,
+    pub mixer: Vec<TrackId>,
+    pub folded: Vec<TrackId>,
+}
+
 /// The name a new track called `name` takes: itself, or numbered past the
 /// ones `taken` (`Kick 2`).
 pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {

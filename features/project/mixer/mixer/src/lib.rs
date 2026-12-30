@@ -487,6 +487,8 @@ pub struct Mixer {
     /// tracks (those named so).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<TrackId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub track_views: Vec<track::TrackView>,
 }
 
 /// The mixer's own settings, as a description or a document holds them
@@ -505,6 +507,8 @@ pub struct Settings {
     pub master_outputs: Vec<MasterOutput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<TrackId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub track_views: Vec<track::TrackView>,
 }
 
 impl Default for Settings {
@@ -528,6 +532,7 @@ impl Default for Mixer {
             exclusive_solo: false,
             master_outputs: first_outputs(),
             reference: None,
+            track_views: Vec::new(),
         }
     }
 }
@@ -564,12 +569,14 @@ impl Mixer {
             exclusive_solo: self.exclusive_solo,
             master_outputs: self.master_outputs.clone(),
             reference: self.reference,
+            track_views: self.track_views.clone(),
         }
     }
 
     /// This mixer with `settings`, a law out of range put back to 0 dB, an
     /// output that can't be dropped, and a reference not in `tracks` none.
     pub fn with_settings(mut self, settings: Settings, tracks: &Tracks) -> Mixer {
+        self.track_views = settings.track_views;
         self.reference = settings.reference.filter(|track| tracks.get(*track).is_some());
         self.pan_mode = settings.pan_mode;
         self.pan_law = if check_pan_law(settings.pan_law).is_ok() {
@@ -595,6 +602,11 @@ impl Mixer {
             out.push(MixerAction::SetDefaultPanning {
                 mode: to.pan_mode,
                 law: to.pan_law,
+            });
+        }
+        if from.track_views != to.track_views {
+            out.push(MixerAction::SetTrackViews {
+                views: to.track_views.clone(),
             });
         }
         if from.solo_mode != to.solo_mode {
@@ -1053,6 +1065,7 @@ impl Mixer {
                 next.pan_mode = *mode;
                 next.pan_law = *law;
             }
+            MixerAction::SetTrackViews { views } => next.track_views.clone_from(views),
             MixerAction::SetSoloMode { mode } => next.solo_mode = *mode,
             MixerAction::SetExclusiveSolo { on } => next.exclusive_solo = *on,
             MixerAction::SetReference { track } => {
@@ -1205,6 +1218,8 @@ fn check_midi_output(output: MidiOutput) -> Result<(), MixerError> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum MixerAction {
+    /// Store the named layouts with the song. Recall is a window action.
+    SetTrackViews { views: Vec<track::TrackView> },
     /// Set a strip's volume as a gain: 1 unchanged, 0 silent, at most 4.
     SetVolume { id: StripId, gain: f64 },
     /// Lock or unlock a fader. Existing automation still plays.
