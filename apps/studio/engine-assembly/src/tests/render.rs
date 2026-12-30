@@ -999,3 +999,43 @@ fn a_track_in_a_muted_folder_is_heard_before_its_fader_and_not_after() {
     let alone: Vec<bool> = heard.points.iter().map(|point| point.figures.loudness.peak_dbfs > -20.0).collect();
     assert_eq!((together, alone), (vec![false, true], vec![false, true]));
 }
+
+#[test]
+fn guitar_effects_keep_their_phase_and_tails_in_a_passage() {
+    for kind in ["delay", "modulation", "reverb", "unison"] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = session(dir.path());
+        let folder = dir.path().join("Song");
+        let path = dir.path().join("Signal.wav");
+        let rate = RATE as usize;
+        let signal: Vec<_> = (0..rate * 10)
+            .map(|n| {
+                let x = n as f64 / rate as f64;
+                (0.13 * (std::f64::consts::TAU * (176. * x + 6. * x * x)).sin() * (1. - (x * 4.7).fract())) as f32
+            })
+            .collect();
+        write(&path, &signal);
+        let item = AudioItem::new(path.display().to_string()).item(ItemId(50), TrackId(1), 2., 10.);
+        run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
+        let block = effect_block(10, &format!("fts:{kind}"), kind);
+        run(&engine, add_block(effect_chains::Owner::Track(TrackId(1)), block));
+        let file = |range, label: &str| {
+            let request = render::RenderRequest {
+                range,
+                naming: render::Naming {
+                    folder: label.into(),
+                    pattern: "$project".into(),
+                },
+                ..Default::default()
+            };
+            samples(&folder.join(&render_mix(&engine, request)[0].path))
+        };
+        let whole = file(render::Range::WholeSong, "All");
+        let passage = file(render::Range::Span { from: 8., to: 11. }, "Part");
+        let part = &whole[16 * rate..22 * rate];
+        assert_eq!(passage.len(), part.len());
+        assert!(part.iter().any(|s| s.abs() > 0.01), "{kind} silent");
+        let worst = passage.iter().zip(part).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        assert!(worst < 1e-5, "{kind} differs by {worst}");
+    }
+}
