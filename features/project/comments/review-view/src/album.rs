@@ -380,3 +380,37 @@ fn Share(screen: Signal<Screen>, send: EventHandler<Action>) -> Element {
         }
     }
 }
+
+#[cfg(target_family = "wasm")]
+pub mod guest;
+
+impl Screen {
+    pub fn member(data: Manifest, song: &str, active_link: bool, now: u64, mark: String, alias: String) -> Self {
+        let index = data.songs.iter().position(|entry| entry.id == song).unwrap_or_default();
+        Self {
+            artist: data.artist.clone().unwrap_or_default(),
+            cover: data
+                .artwork
+                .clone()
+                .filter(|a| a.starts_with("data:image/png;base64,") || a.starts_with("data:image/jpeg;base64,"))
+                .unwrap_or_else(|| mark.clone()),
+            data,
+            owner: true,
+            active_link,
+            now,
+            mark,
+            alias,
+            page: Page::Versions,
+            notice: String::new(),
+            player: Player {
+                song: index,
+                version: 0,
+                seconds: 0.,
+                playing: false,
+                matched: false,
+                lossless: false,
+                alignment: None,
+            },
+        }
+    }
+}

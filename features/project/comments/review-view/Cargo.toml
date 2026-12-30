@@ -23,9 +23,10 @@ theme.workspace = true
 
 mix-review.workspace = true
 
-[target.'cfg(target_family = "wasm")'.dev-dependencies]
+[target.'cfg(target_family = "wasm")'.dependencies]
 dioxus = { workspace = true, features = ["web", "launch"] }
 web-sys = { version = "0.3", features = ["Location"] }
+serde_json.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 headless-window.workspace = true

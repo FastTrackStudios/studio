@@ -1,0 +1,159 @@
+//! A guest link starts outside the signed-in shell.
+use super::{Action, AlbumReview, Manifest, Page, Player, Screen};
+use dioxus::prelude::*;
+use serde_json::{Value, json};
+
+fn sound(bus: document::Eval, s: &Screen, seek: bool) {
+    let p = &s.player;
+    let song = &s.data.songs[p.song];
+    let v = &song.versions[p.version];
+    let gain = if p.matched && song.versions.len() == 2 {
+        v.timing().matched_gain(&song.versions[1 - p.version].timing()).unwrap_or(1.)
+    } else {
+        1.
+    };
+    let online = if p.lossless {
+        v.lossless.as_ref().is_some_and(|m| m.online)
+    } else {
+        v.online
+    };
+    let _ = bus.send(json!({"play":p.playing, "online":online, "song":song.id,"version":v.id,
+        "lossless":p.lossless,"seconds":p.seconds,"seek":seek,"gain":gain}));
+}
+
+fn refresh(s: &mut Screen, data: Manifest) {
+    let p = &mut s.player;
+    let old = s.data.songs.get(p.song);
+    let song = data.songs.iter().position(|song| old.is_some_and(|x| x.id == song.id));
+    let version = song.and_then(|i| {
+        data.songs[i]
+            .versions
+            .iter()
+            .position(|v| old.is_some_and(|x| x.versions[p.version].id == v.id))
+    });
+    if version.is_none() {
+        p.playing = false;
+        p.seconds = 0.;
+        p.alignment = None;
+        p.lossless = false;
+    }
+    p.song = song.unwrap_or_default();
+    p.version = version.unwrap_or_default();
+    s.artist = data.artist.clone().unwrap_or_default();
+    s.cover = data
+        .artwork
+        .clone()
+        .filter(|a| a.starts_with("data:image/png;base64,") || a.starts_with("data:image/jpeg;base64,"))
+        .unwrap_or_else(|| s.mark.clone());
+    s.data = data;
+}
+
+#[component]
+pub fn Guest() -> Element {
+    let mut bus = use_hook(|| document::eval(include_str!("guest.js")));
+    let mut screen = use_signal(|| Screen {
+        data: Manifest {
+            artist: None,
+            artwork: None,
+            title: String::new(),
+            songs: vec![],
+            comments: false,
+            expires: 0,
+            threads: vec![],
+        },
+        player: Player {
+            song: 0,
+            version: 0,
+            seconds: 0.,
+            playing: false,
+            lossless: false,
+            matched: false,
+            alignment: None,
+        },
+        artist: String::new(),
+        cover: String::new(),
+        mark: "/_site/studio.svg".into(),
+        owner: false,
+        page: Page::Album,
+        active_link: false,
+        notice: String::new(),
+        alias: String::new(),
+        now: 0,
+    });
+    let mut status = use_signal(|| "Opening review…".to_string());
+    let mut password = use_signal(String::new);
+    use_drop(move || {
+        let _ = bus.send(json!({"close":true}));
+    });
+    use_future(move || async move {
+        while let Ok(msg) = bus.recv::<Value>().await {
+            let mut s = screen.write();
+            if let Some(text) = msg["status"].as_str() {
+                status.set(text.into());
+                s.data.songs.clear();
+                s.data.threads.clear();
+                s.player.playing = false;
+            } else if let Some(text) = msg["notice"].as_str() {
+                s.notice = text.into();
+            } else if msg.get("songs").is_some() {
+                let Ok(data) = serde_json::from_value::<Manifest>(msg) else {
+                    let _ = bus.send(json!({"close":true}));
+                    status.set("Review unavailable".into());
+                    break;
+                };
+                if data.songs.is_empty()
+                    || data
+                        .songs
+                        .iter()
+                        .any(|song| !(1..=2).contains(&song.versions.len()) || song.versions.iter().any(|v| v.rate == 0 || v.length == 0))
+                {
+                    let _ = bus.send(json!({"close":true}));
+                    status.set("No mixes available".into());
+                    break;
+                }
+                refresh(&mut s, data);
+                status.set(String::new());
+                sound(bus, &s, false);
+            } else if s.player.playing {
+                if let Some(t) = msg["time"].as_f64() {
+                    s.player.seconds = t;
+                } else if msg["ended"] == true {
+                    if s.player.song + 1 < s.data.songs.len() {
+                        s.player = s.choose(s.player.song + 1, 0);
+                    } else {
+                        s.player.playing = false;
+                        s.player.seconds = 0.;
+                    }
+                    sound(bus, &s, true);
+                } else if msg["paused"] == true {
+                    s.player.playing = false;
+                }
+            }
+        }
+    });
+    let send = move |action: Action| {
+        let mut s = screen.write();
+        match action {
+            Action::Play(next) => {
+                let seek = s.player.seconds != next.seconds;
+                s.player = next;
+                sound(bus, &s, seek);
+            }
+            Action::Post(post) => {
+                let _ = bus.send(json!({"post":post}));
+            }
+            _ => {}
+        }
+    };
+    rsx! {
+        style{"body{{margin:0;background:black;color:white;font:15px Archivo,system-ui}} #main{{height:100dvh;display:flex;flex-direction:column}} .gate{{margin:auto}} .gate input,.gate button{{background:#24252a;color:white;border:none;padding:14px;border-radius:10px}}"}
+        if status.read().is_empty(){AlbumReview{screen,send}}else{
+            div{class:"gate",p{role:"status","{status}"}
+                if status()=="Password required" {
+                    input{r#type:"password",aria_label:"Password",value:"{password}",oninput:move |e|password.set(e.value())}
+                    button{onclick:move |_|{let _=bus.send(json!({"password":password()}));password.set(String::new());},"Continue"}
+                }
+            }
+        }
+    }
+}

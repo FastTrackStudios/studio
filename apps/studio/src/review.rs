@@ -64,3 +64,8 @@ pub(crate) fn unix_ms() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
 }
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+mod drive;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+pub(crate) mod publish;

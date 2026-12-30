@@ -3,7 +3,7 @@
 use comment::{Comment, CommentId, Moment, Writer};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
     pub artist: Option<String>,
     pub artwork: Option<String>,

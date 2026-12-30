@@ -9359,7 +9359,9 @@ version = "26.12.3"
 dependencies = [
  "dioxus",
  "launcher-model",
+ "review-view",
  "studio-web",
+ "web-sys",
 ]
 
 [[package]]
@@ -20583,6 +20585,7 @@ dependencies = [
  "mix-wave",
  "progress-view-model",
  "project",
+ "serde_json",
  "theme",
  "track",
  "view-fixtures",
@@ -24307,6 +24310,7 @@ dependencies = [
  "base64 0.22.1",
  "bass-channel",
  "bass-channel-dsp",
+ "blake3",
  "blitz-dom",
  "blitz-shell",
  "blitz-traits",
@@ -24417,6 +24421,7 @@ dependencies = [
  "midi-sync",
  "midir",
  "midly",
+ "mix-review",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -24448,6 +24453,7 @@ dependencies = [
  "render",
  "render-ahead",
  "render-view",
+ "reqwest 0.13.5",
  "review-view",
  "rmcp",
  "routing-matrix",
@@ -24528,6 +24534,7 @@ dependencies = [
  "tuning-editor",
  "tuning-editor-view",
  "url",
+ "uuid",
  "value-drag",
  "video-view",
  "view-fixtures",

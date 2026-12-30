@@ -1,0 +1,255 @@
+//! The trial is opt-in, with a disposable Home and an explicit directory
+//! of synthetic renders. Never publish a saved report or a remote song.
+use super::{
+    Screen,
+    drive::{Home, Render},
+    unix_ms, use_writer,
+};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use dioxus::prelude::*;
+use mix_review::album::drive::Manifest;
+use review_view::album::{Action, AlbumReview, Screen as Album};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+    time::Duration,
+};
+
+fn folder(screen: &Screen) -> Option<PathBuf> {
+    screen.platform.hub.as_ref()?.borrow().session_folder()
+}
+
+fn render(screen: &Screen, report: &render::RenderReport, selected: usize) -> Option<Render> {
+    let root = folder(screen)?;
+    let req = &report.request.request;
+    if root != Path::new(&report.folder)
+        || !matches!(req.source, render::Source::Master)
+        || !matches!(req.format.file_type, render::FileType::Wav)
+    {
+        return None;
+    }
+    let file = report.files.get(selected)?;
+    let project = screen.project.peek();
+    let start = match req.range {
+        render::Range::WholeSong | render::Range::ToMarker { .. } => render::song_start(&project.marks),
+        render::Range::Span { from, .. } => from,
+        _ => return None,
+    };
+    let tempo = &project.tempo;
+    let first = tempo.bar_at(time::Seconds(start)).bar;
+    let bars = (first..first.saturating_add(8192))
+        .map(|n| (n, tempo.seconds_at_bar(tempo_map::BarPosition::in_bar(n, 0, 1)).0 - start))
+        .take_while(|(_, s)| *s <= file.length_s)
+        .filter(|(_, s)| *s >= 0.)
+        .collect();
+    Some(Render {
+        path: root.join(&file.path),
+        id: blake3::hash(root.as_os_str().as_encoded_bytes()).to_hex().to_string(),
+        title: root.file_name()?.to_str()?.into(),
+        label: String::new(),
+        note: String::new(),
+        start,
+        bars,
+        sections: file.marks.iter().map(|m| (m.name.clone(), m.at_s)).collect(),
+        lufs: file.stats.as_ref().map(|s| s.integrated_lufs),
+    })
+}
+
+#[component]
+pub(crate) fn ReviewMix(report: render::RenderReport, selected: usize) -> Element {
+    let screen: Screen = use_context();
+    let mut open = use_signal(|| false);
+    let Some(mix) = use_hook(|| render(&screen, &report, selected)) else {
+        return rsx! {};
+    };
+    rsx! {
+        if open(){
+            div{style:"position:absolute;inset:5%;background:black;z-index:2;display:flex;flex-direction:column;color:white;",
+                button{onclick:move |_|open.set(false),"Return to render"}
+                Trial{mix,root:PathBuf::from(&report.folder)}
+            }
+        }else{button{style:"position:absolute;right:5%;top:5%;z-index:2",onclick:move |_|open.set(true),"Review this mix"}}
+    }
+}
+
+struct Update {
+    data: Manifest,
+    key: String,
+    link: Option<String>,
+    published: bool,
+    ended: bool,
+}
+
+fn worker(mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<Option<Update>>) {
+    let Some(home) = std::env::var_os("SESSION_REVIEW_TRIAL")
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<Home>(&bytes).ok())
+    else {
+        return;
+    };
+    let mut command = None;
+    let mut link = None;
+    loop {
+        let response = (|| -> super::drive::Result<Update> {
+            let mut published = false;
+            let mut ended = false;
+            match command.take() {
+                Some(Action::Publish { label, note }) => {
+                    home.publish(Render {
+                        label,
+                        note,
+                        ..mix.clone()
+                    })?;
+                    published = true;
+                }
+                Some(Action::Share { rights, password }) => link = Some(home.share(rights, password)?),
+                Some(Action::End) => {
+                    home.end()?;
+                    ended = true;
+                    link = None;
+                }
+                Some(Action::Resolve(id, done)) => home.resolve(&id, done)?,
+                Some(Action::Post(post)) => home.reply(post)?,
+                _ => {}
+            }
+            let (key, data) = home.read()?;
+            Ok(Update {
+                key,
+                data,
+                link: link.take(),
+                published,
+                ended,
+            })
+        })();
+        if results.send(response.ok()).is_err() {
+            return;
+        }
+        match commands.recv_timeout(Duration::from_secs(2)) {
+            Ok(cmd) => command = Some(cmd),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => return,
+        }
+    }
+}
+
+#[component]
+fn Trial(mix: Render, root: PathBuf) -> Element {
+    let screen: Screen = use_context();
+    let writer = use_writer(&screen);
+    let mut album = use_signal(|| Album::member(Manifest::default(), "", false, unix_ms(), String::new(), String::new()));
+    let mut link = use_signal(String::new);
+    let mut error = use_signal(String::new);
+    let mut label = use_signal(String::new);
+    let mut busy = use_signal(|| true);
+    let (commands, mut results) = use_hook(|| {
+        let (send, receive) = mpsc::channel();
+        let (updates, results) = mpsc::channel();
+        let mix = mix.clone();
+        std::thread::spawn(move || worker(mix, receive, updates));
+        (send, CopyValue::new(results))
+    });
+    let mark = use_hook(|| {
+        format!(
+            "data:image/svg+xml;base64,{}",
+            STANDARD.encode(include_bytes!("../../../../taste/fasttrackstudio/marks/session.svg"))
+        )
+    });
+    let song = mix.id.clone();
+    use_future(move || {
+        let screen = screen.clone();
+        let root = root.clone();
+        let song = song.clone();
+        let mark = mark.clone();
+        async move {
+            loop {
+                futures_timer::Delay::new(Duration::from_millis(100)).await;
+                let result = results.write().try_recv();
+                if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+                    continue;
+                }
+                busy.set(false);
+                let Ok(Some(update)) = result else {
+                    error.set("Review unavailable. Check Home and the trial render.".into());
+                    if result.is_err() {
+                        break;
+                    }
+                    continue;
+                };
+                if folder(&screen).as_ref() != Some(&root) {
+                    return;
+                }
+                if let Some(url) = update.link {
+                    link.set(url);
+                }
+                if update.ended {
+                    link.set(String::new());
+                }
+                if !update.key.is_empty() {
+                    let local = screen.project.peek().comments.clone();
+                    if let Ok(merged) = update.data.project(&update.key, &song, &local) {
+                        for action in local.actions_to(&merged) {
+                            screen.run(project::ProjectAction::from(action).into());
+                        }
+                    }
+                }
+                if !update.data.songs.iter().any(|s| s.id == song) {
+                    continue;
+                }
+                let mut next = Album::member(
+                    update.data,
+                    &song,
+                    !update.key.is_empty(),
+                    unix_ms(),
+                    mark.clone(),
+                    writer.peek().name.clone(),
+                );
+                let old = album.peek();
+                if !old.data.songs.is_empty() && !update.published && old.data.songs == next.data.songs {
+                    next.page = old.page;
+                    next.player = old.player.clone();
+                }
+                drop(old);
+                album.set(next);
+            }
+        }
+    });
+    let current = mix.id.clone();
+    let send = move |action: Action| {
+        error.set(String::new());
+        if let Action::Play(mut p) = action {
+            if p.playing {
+                error.set("Listen using the guest link in this trial.".into());
+            }
+            p.playing = false;
+            album.write().player = p;
+            return;
+        }
+        if matches!(action, Action::Publish { .. })
+            && album
+                .peek()
+                .data
+                .songs
+                .get(album.peek().player.song)
+                .is_some_and(|s| s.id != current)
+        {
+            error.set("Choose this song’s render to publish it.".into());
+            return;
+        }
+        if !busy() && commands.send(action).is_ok() {
+            busy.set(true);
+        }
+    };
+    let send = use_callback(send);
+    rsx! {
+        if !error.read().is_empty(){p{role:"alert","{error}"}}
+        if busy(){p{role:"status","Working…"}}
+        if !link.read().is_empty(){label{"Review link" input{readonly:true,value:"{link}"}}}
+        if !album.read().data.songs.is_empty(){
+            AlbumReview{screen:album,send}
+        }else{
+            h2{"Publish {mix.title}"}
+            label{"Version name" input{value:"{label}",maxlength:"80",oninput:move |e|label.set(e.value())}}
+            button{disabled:busy()||label().trim().is_empty(),onclick:move |_|send.call(Action::Publish{label:label(),note:String::new()}),"Export & publish"}
+        }
+    }
+}
