@@ -1,5 +1,5 @@
 //! The routing matrix (REAPER's): the tracks down the side, where sound
-//! goes across the top (the master, folders, buses), and a cell where they
+//! goes across the top (the master, folders, buses, hardware outputs), and a cell where they
 //! meet: a track's folder, a send with its level, or nothing yet.
 //!
 //! A press on an empty cell sends there; on a send it opens the send, the
@@ -17,7 +17,7 @@ mod model;
 #[cfg(test)]
 mod tests;
 
-pub use model::{Cell, Head, Matrix, Press, Window, action, cell, key_of, level, matrix, nudged, press, says};
+pub use model::{Cell, Head, Matrix, Press, To, Window, action, cell, key_of, level, matrix, nudged, press, says};
 
 use std::rc::Rc;
 
@@ -82,7 +82,10 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
     // A track gone, or the names filtered: never scrolled past the end.
     let window = view().scrolled((0.0, 0.0), &table);
     let (columns, rows) = window.shown(&table);
-    let count = format!("{} sends", project.routing.sends().len());
+    let count = match project.routing.sends().len() {
+        1 => "1 send".to_owned(),
+        n => format!("{n} sends"),
+    };
     let under = cursor().filter(|(column, row)| *column < table.columns.len() && *row < table.rows.len());
 
     let place = move || {
@@ -106,7 +109,7 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
     // A cell pressed: its action, or its list where it was pressed.
     let act = {
         let (project, table) = (project.clone(), table.clone());
-        move |(column, row): (usize, usize), at: (f64, f64)| match press(&project, table.rows[row].id, table.columns[column].id) {
+        move |(column, row): (usize, usize), at: (f64, f64)| match table.columns[column].id.press(&project, table.rows[row].id) {
             Press::Do(action) => execute.call(vec![action]),
             Press::Open(send) => listed.set(Some((Listed::Send(send), at))),
             Press::List(track) => listed.set(Some((Listed::Sends(track), at))),
@@ -115,7 +118,7 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
     };
     let send_at = {
         let (project, table) = (project.clone(), table.clone());
-        move |(column, row): (usize, usize)| match cell(&project, table.rows.get(row)?.id, table.columns.get(column)?.id) {
+        move |(column, row): (usize, usize)| match table.columns.get(column)?.id.cell(&project, table.rows.get(row)?.id) {
             Cell::Send(send) if send.audio => Some(send),
             _ => None,
         }
@@ -269,11 +272,11 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
                             let lit = if under.is_some_and(|at| at.0 == n) { "c-to lit" } else { "c-to" };
                             rsx! {
                                 span {
-                                    key: "{key_of(column.id)}",
+                                    key: "{column.id.key()}",
                                     class: lit,
                                     style: "left:{n as f64 * CELL.0 - window.at.0}px;",
                                     title: "{column.name}",
-                                    "data-routing-to": "{key_of(column.id)}",
+                                    "data-routing-to": "{column.id.key()}",
                                     "{column.name}"
                                 }
                             }
@@ -306,7 +309,7 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
                     for (column, row) in rows.clone().flat_map(|row| columns.clone().map(move |column| (column, row))) {
                         {
                             let (from, to) = (&table.rows[row], &table.columns[column]);
-                            let mut there = cell(&project, from.id, to.id);
+                            let mut there = to.id.cell(&project,from.id);
                             // The level a hand is dragging, before it's let go.
                             if let (Cell::Send(send), Some((id, _, gain))) = (&mut there, held().and_then(|held| held.send))
                                 && send.id == id
@@ -321,11 +324,11 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
                             };
                             rsx! {
                                 div {
-                                    key: "{key_of(from.id)}:{key_of(to.id)}",
+                                    key: "{key_of(from.id)}:{to.id.key()}",
                                     class: "at{lit}",
                                     style: "left:{column as f64 * CELL.0 - window.at.0}px; top:{row as f64 * CELL.1 - window.at.1}px;",
                                     title: says(&there, &from.name, &to.name),
-                                    "data-routing-cell": "{key_of(from.id)}:{key_of(to.id)}",
+                                    "data-routing-cell": "{key_of(from.id)}:{to.id.key()}",
                                     "data-routing-state": class,
                                     onmousedown: move |event: MouseEvent| {
                                         let at = event.client_coordinates();
