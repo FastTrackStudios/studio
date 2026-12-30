@@ -163,14 +163,15 @@
         <Frame name="Cap" w=46 h=40 bind:x="15 - 23 * min(ui.fingers ? 1 : 0.76, ph / 80)" bind:y="clamp(ph * (1 - track.fader) - 20 * min(ui.fingers ? 1 : 0.76, ph / 80), 0, ph - 40 * min(ui.fingers ? 1 : 0.76, ph / 80))" bind:scale="min(ui.fingers ? 1 : 0.76, ph / 80)">
           <Rectangle name="Shadow" w=46 h=40 y=5 radius=9 fill="#00000077" />
           <Rectangle name="Grip" w=46 h=40 radius=9 fill={[{"kind":{"LinearGradient":{"stops":[{"position":0,"color":"#4d4e55"},{"position":0.45,"color":"#2b2c31"},{"position":1,"color":"#1c1d20"}],"transform":{"a":0,"b":1,"c":1,"d":0,"tx":0,"ty":0}}}}]} stroke="#ffffff22" stroke-weight=0.8 />
-          <Rectangle name="Glow" x=4 y=15 w=38 h=10 radius=5 bind:fill="alpha((track.has_color ? track.band : #d9dce3), 0.10)" />
-          <Rectangle name="Light" x=7 y=19 w=32 h=2.5 radius=1 bind:fill="(track.has_color ? track.band : #d9dce3)" />
+          <Rectangle bind:visible="!track.volume_locked" name="Glow" x=4 y=15 w=38 h=10 radius=5 bind:fill="alpha((track.has_color ? track.band : #d9dce3), 0.10)" />
+          <Rectangle bind:visible="!track.volume_locked" name="Light" x=7 y=19 w=32 h=2.5 radius=1 bind:fill="(track.has_color ? track.band : #d9dce3)" />
           <Rectangle name="Muted grip" w=46 h=40 radius=9 fill="#09090b83" bind:visible="track.mute" />
-          <Frame name="Volume lock" x=7 y=10 w=11 h=13 bind:visible="track.volume_locked">
-            <Rectangle x=2 y=0 w=7 h=8 radius=3 fill="#eff6ff" />
-            <Rectangle x=4 y=2 w=3 h=6 radius=1 fill="#18181b" />
-            <Rectangle x=0 y=5 w=11 h=8 radius=2 fill="#60a5fa" />
-            <Rectangle x=5 y=7 w=1 h=4 fill="#09090b" />
+          <Rectangle name="Locked grip" w=46 h=40 radius=7 fill="#09090b80" bind:visible="track.volume_locked" />
+          <Frame name="Volume lock" x=17 y=13 w=12 h=14 bind:visible="track.volume_locked">
+            <Rectangle x=2 y=0 w=8 h=9 radius=4 fill="#b8bbc3" />
+            <Rectangle x=4 y=2 w=4 h=6 radius=2 fill="#18181b" />
+            <Rectangle x=0 y=6 w=12 h=8 radius=2 fill="#b8bbc3" />
+            <Rectangle x=5 y=8 w=2 h=4 radius=1 fill="#27272a" />
           </Frame>
         </Frame>
         <!-- What the hand reads: beside the cap, inside the strip (the next
@@ -190,6 +191,7 @@
   <Page name="mcp.step">
     <Frame name="Step" w=86 h=12>
       <Rectangle name="Band" w=86 h=12 bind:w="w" bind:h="h" bind:fill="folder.tint" />
+      <Rectangle name="Depth" w=86 h=2 fill="#09090bcc" bind:w="w" bind:h="min(folder.level, 5)" />
     </Frame>
   </Page>
 </Document>

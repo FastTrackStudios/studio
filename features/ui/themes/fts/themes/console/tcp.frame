@@ -35,9 +35,16 @@
           <Frame name="Cap" bind:opacity="track.mute ? 0.5 : 1" w=38 h=24 bind:x="clamp(max((ui.fingers || w < 230 ? (w >= 310 ? w - (w >= 350 || ui.recording ? 162 : 112) : w - 92) : w - (w >= 300 ? 158 : (h >= 38 ? 127 : 106))) - (ui.fingers || w < 230 ? (w >= 310 ? 58 + min(track.depth, w >= 350 ? 3 : 1) * 14 : ui.fingers ? 10 + min(track.depth, 2) * 2 : 14 + min(track.depth, 2) * 4) : (w >= 300 ? 49 : 24) + min(track.depth, w >= 300 ? 3 : 2) * 9), 1) * track.fader - 19 * (ui.fingers ? 1 : 0.65), 0, max(max((ui.fingers || w < 230 ? (w >= 310 ? w - (w >= 350 || ui.recording ? 162 : 112) : w - 92) : w - (w >= 300 ? 158 : (h >= 38 ? 127 : 106))) - (ui.fingers || w < 230 ? (w >= 310 ? 58 + min(track.depth, w >= 350 ? 3 : 1) * 14 : ui.fingers ? 10 + min(track.depth, 2) * 2 : 14 + min(track.depth, 2) * 4) : (w >= 300 ? 49 : 24) + min(track.depth, w >= 300 ? 3 : 2) * 9), 1) - (ui.fingers ? 38 : 25), 0))" bind:y="ui.fingers ? 0 : 4" bind:scale="ui.fingers ? 1 : 0.65" bind:visible="w >= 230 && (!ui.fingers || w >= 310)">
             <Rectangle name="Shadow" y=3 w=38 h=24 radius=7 fill="#00000066" />
             <Rectangle name="Grip" w=38 h=24 radius=7 fill={[{"kind":{"LinearGradient":{"stops":[{"position":0,"color":"#4a4b52"},{"position":1,"color":"#232428"}],"transform":{"a":0,"b":1,"c":1,"d":0,"tx":0,"ty":0}}}}]} stroke="#ffffff23" stroke-weight=0.8 />
-            <Rectangle name="Glow" x=15 y=3 w=8 h=18 radius=4 bind:fill="alpha((track.has_color ? track.band : #d9dce3), 0.14)" />
-            <Rectangle name="Light" x=18 y=4 w=2 h=16 radius=1 bind:fill="(track.has_color ? track.band : #d9dce3)" />
+            <Rectangle bind:visible="!track.volume_locked" name="Glow" x=15 y=3 w=8 h=18 radius=4 bind:fill="alpha((track.has_color ? track.band : #d9dce3), 0.14)" />
+            <Rectangle bind:visible="!track.volume_locked" name="Light" x=18 y=4 w=2 h=16 radius=1 bind:fill="(track.has_color ? track.band : #d9dce3)" />
+          <Rectangle name="Locked grip" w=38 h=24 radius=7 fill="#09090b80" bind:visible="track.volume_locked" />
+          <Frame name="Volume lock" x=13 y=5 w=12 h=14 bind:visible="track.volume_locked">
+            <Rectangle x=2 y=0 w=8 h=9 radius=4 fill="#b8bbc3" />
+            <Rectangle x=4 y=2 w=4 h=6 radius=2 fill="#18181b" />
+            <Rectangle x=0 y=6 w=12 h=8 radius=2 fill="#b8bbc3" />
+            <Rectangle x=5 y=8 w=2 h=4 radius=1 fill="#27272a" />
           </Frame>
+        </Frame>
         </Frame>
         <Frame name="@volume" w=24 h=22 bind:x="w - 178" bind:y="(h - 22) / 2" bind:visible="!ui.fingers && h >= 22 && h < 38 && w >= 300">
           <Rectangle name="Well" x=1 y=9 w=22 h=4 radius=2 bind:fill="track.mute ? #101013 : #08080b" />

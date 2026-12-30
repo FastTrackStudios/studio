@@ -132,6 +132,7 @@ fn Held(
     notch: f64,
     #[props(default = EFFECTS)] effects: &'static [&'static str],
     #[props(default)] recording: bool,
+    #[props(default)] locked: bool,
 ) -> Element {
     let known = use_signal(|| 0_u64);
     let of = use_callback(|id: MediaId| Some(recorded(&id)));
@@ -139,6 +140,12 @@ fn Held(
     let me = use_signal(|| comment::Writer::person(1, "Ada"));
     let mut project = use_signal(|| {
         let mut project = with(effects);
+        if locked {
+            let id = project.tracks.all()[0].id.into();
+            project = project
+                .apply(&mixer::MixerAction::SetVolumeLocked { id, locked: true }.into())
+                .unwrap();
+        }
         if page == Page::Review {
             use comment::{Comment, Comments, Moment, Writer};
             let one = Comment::new(me(), 1, Moment::at(4.0), "Snare gets lost when the guitars come in");
@@ -305,6 +312,7 @@ fn held(page: Page, size: (u32, u32)) -> HeldProps {
         notch: 0.0,
         effects: EFFECTS,
         recording: false,
+        locked: false,
     }
 }
 
@@ -1475,4 +1483,54 @@ fn bank_targets_follow_the_drawn_strips() {
             }
         }
     }
+}
+
+#[test]
+fn clear_solo_reaches_hidden_strips_in_one_step() {
+    for page in [Page::Mix, Page::Tracks, Page::Arrange] {
+        let w = at(page, (390, 844));
+        assert!(w.find("[data-clear-solo=0]").is_some(), "{page:?}");
+    }
+    let mut w = at(Page::Mix, (390, 844));
+    tap(&mut w, "[data-touch-into]", 100.);
+    tap(&mut w, "[data-touch-strip=Kick] [data-touch=solo]", 200.);
+    tap(&mut w, "[data-touch-into]", 300.);
+    tap(&mut w, "[data-touch-strip=Bass] [data-touch=solo]", 400.);
+    let before = NOW.with_borrow(|now| now.0.clone());
+    assert!(w.find("[data-clear-solo=2]").is_some());
+    tap(&mut w, "[data-clear-solo]", 500.);
+    assert!(w.find("[data-clear-solo=0]").is_some());
+    let mut history = crate::undo::History::default();
+    history.did(&before, &mixer::MixerAction::ClearSolo.into());
+    let mut project = NOW.with_borrow(|now| now.0.clone());
+    for action in history.step(true) {
+        project = project.apply(&action).unwrap();
+    }
+    assert_eq!(project.mixer, before.mixer);
+    assert!(history.step(true).is_empty());
+}
+
+#[test]
+fn locked_drag_offers_unlock_without_moving() {
+    let mut w = drawn(HeldProps {
+        locked: true,
+        ..held(Page::Mix, (390, 844))
+    });
+    w.by_finger(true);
+    let (x, y) = w.middle("[data-touch-strip=Drums] [data-touch-fader]").unwrap();
+    NOW.with_borrow_mut(|now| now.1.clear());
+    w.down((x, y), 100.);
+    w.move_to((x, y + 21.), true, 120.);
+    w.move_to((x, y + 52.), true, 140.);
+    w.up((x, y + 52.), 150.);
+    w.settle(180.);
+    assert!(NOW.with_borrow(|now| now.1.is_empty()));
+    tap(&mut w, "[data-unlock-volume]", 200.);
+    assert!(NOW.with_borrow(|now| matches!(
+        now.1.last(),
+        Some(Edit::Project(ProjectAction::Mixer(mixer::MixerAction::SetVolumeLocked {
+            locked: false,
+            ..
+        })))
+    )));
 }

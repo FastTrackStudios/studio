@@ -31,16 +31,19 @@ struct Drag {
     y: f64,
     way: f64,
     moving: bool,
+    locked: bool,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Hand {
+    pub(super) notice: mixer_store::LockNotice,
     drag: Signal<Option<Drag>>,
     tap: Signal<Option<(StripId, bool, f64)>>,
 }
 
 pub(super) fn use_hand(host: Option<Fingers>) -> Hand {
     let hand = Hand {
+        notice: mixer_store::LockNotice::use_new(),
         drag: use_signal(|| None),
         tap: use_signal(|| None),
     };
@@ -60,6 +63,9 @@ impl Hand {
             return;
         };
         self.drag.set(None);
+        if d.locked {
+            return;
+        }
         if d.moving {
             host.hold.call(false);
             return;
@@ -97,6 +103,11 @@ impl Hand {
             self.tap.set(None);
             if dy <= dx * 1.7 {
                 self.drag.set(None);
+                return;
+            }
+            if d.locked {
+                self.drag.set(None);
+                self.notice.show(d.id);
                 return;
             }
             d.y = at.y;
@@ -239,10 +250,10 @@ impl Controls {
                         aria_orientation: "vertical", aria_valuemin: if pan { "-1" } else { "0" },
                         aria_valuemax: "1", aria_valuenow: "{from}", aria_disabled: "{disabled}",
                         onpointerdown: move |e: PointerEvent| {
-                            if disabled || hand.drag.peek().is_some() { return; }
+                            if hand.drag.peek().is_some() { return; }
                             let at = e.client_coordinates();
                             hand.drag.set(Some(Drag {
-                                id, pointer: e.pointer_id(), pan, from, x: at.x, y: at.y, way, moving: false,
+                                id, pointer: e.pointer_id(), pan, from, x: at.x, y: at.y, way, moving: false, locked: disabled,
                             }));
                         }
                     }
