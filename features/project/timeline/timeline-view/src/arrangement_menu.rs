@@ -51,10 +51,14 @@ pub fn show(
     }
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..) | Target::Sends(_));
     let clips = crate::clip_menu::of(target, song, presence);
-    let height = if matches!(target, Target::Curve(..)) { 550. } else { 380. };
+    let height = if matches!(target, Target::Curve(..)) || menu.finger && matches!(target, Target::Track(_)) {
+        550.
+    } else {
+        380.
+    };
     let width = match target {
         Target::Automation(_) => 410.,
-        Target::Track(_) if !menu.finger => 220.,
+        Target::Track(_) | Target::RemoveTracks(_) if !menu.finger => 220.,
         Target::Slice { .. } => 238.,
         _ if manager => 324.,
         _ if clips.is_some() || menu.finger => 264.,
@@ -405,6 +409,35 @@ pub fn show(
                 }
             }
         }
+        Target::RemoveTracks(id) => {
+            let selected = if selection.contains(&id) { selection.clone() } else { vec![id] };
+            let actions = timeline_view_model::gesture::remove_tracks(song, &selected);
+            let keep =
+                (selected.len() == 1 && song.items.on(id).next().is_none() && song.tracks.all().iter().any(|t| t.parent == Some(id)))
+                    .then(|| track_edits::plan(song, &selected, Command::DissolveFolders));
+            let tracks = actions
+                .iter()
+                .filter(|a| matches!(a, project::ProjectAction::Track(track::TrackAction::RemoveTrack { .. })))
+                .count();
+            let clips = actions
+                .iter()
+                .filter(|a| matches!(a, project::ProjectAction::Item(item::ItemAction::RemoveItem { .. })))
+                .count();
+            let track_word = if tracks == 1 { "track" } else { "tracks" };
+            let clip_word = if clips == 1 { "clip" } else { "clips" };
+            rsx! {
+                div {"data-removal-counts":"{tracks} {clips}",style:"padding:7px 10px;", "Delete {tracks} {track_word} and {clips} {clip_word}?"}
+                if tracks>selected.len(){div {style:"padding:3px 10px 8px;color:#bec3cc;", "Includes folder contents"}}
+                button{class:"fts-track-menu-item",style:button,onclick:move |_|open.set(None),"Cancel"}
+                if let Some(keep)=keep{
+                    button{"data-remove-tracks":"keep",class:"fts-track-menu-item",style:button,onclick:move |_|finish(Edit::Together(keep.clone())),"Keep children"}
+                }
+                button{"data-remove-tracks":"confirm",class:"fts-track-menu-item",style:"{button}color:#ff9494;",onclick:move |_|{
+                    finish(Edit::Together(actions.clone()));
+                    run(Some(timeline::TimelineAction::SelectTracks{tracks:selected.clone(),how:timeline::Pick::Remove}.into()));
+                },if tracks>selected.len(){"Delete with children"}else{"Delete"}}
+            }
+        }
         Target::Track(id) => {
             let path = try_consume_context::<crate::PrintPath>();
             let prints = project::prints::returns(song, id);
@@ -453,6 +486,7 @@ pub fn show(
                         button {"data-track-command":command.name(),class:"fts-track-menu-item",style:button,onclick:{let mut choose=choose.clone();move |_|choose(command)},"{label}"}
                     }
                 }
+                button{"data-remove-tracks":"delete",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::RemoveTracks(id),..menu})),"Delete tracks…"}
             }
         }
         Target::Items | Target::Place(_) => rsx! {

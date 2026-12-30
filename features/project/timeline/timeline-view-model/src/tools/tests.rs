@@ -2843,3 +2843,38 @@ fn the_shared_edge_moves_both_sides_unless_alt_is_held() {
         )])
     );
 }
+
+#[test]
+fn a_control_drag_of_a_row_copies_it_at_the_drop_in_one_step() {
+    let scene = scene();
+    let held = tool::Held {
+        ctrl: true,
+        ..Default::default()
+    };
+    let geometry = panel_geometry();
+    let mut panel = Panel::new(scene.clone());
+    panel.input(&geometry, &press(Point { x: -199., y: 10. }, held));
+    panel.input(
+        &geometry,
+        &Input::Move {
+            at: Point { x: -199., y: 350. },
+            held,
+        },
+    );
+    let Out::Commit(acts) = panel.input(
+        &geometry,
+        &Input::Release {
+            at: Point { x: -199., y: 390. },
+            held,
+        },
+    ) else {
+        panic!("a copy")
+    };
+    let Act::Edit(Edit::Together(actions)) = &acts[0] else {
+        panic!("one undo")
+    };
+    let song = scene.borrow().project.apply_all(actions).unwrap();
+    assert_eq!(song.tracks.all().len(), 3);
+    assert_eq!(song.tracks.all()[2].name, "Guitar 2");
+    assert_eq!(song.items.on(song.tracks.all()[2].id).count(), 1);
+}
