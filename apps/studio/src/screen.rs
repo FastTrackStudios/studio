@@ -5625,6 +5625,7 @@ pub fn App() -> Element {
     // A window on the display's clock makes the arrangement's items apart
     // from its frames; one on its own clock (headless) in place.
     use_context_provider(|| timeline_view::builder::Apart(platform.kind == "desktop"));
+    use_context_provider(|| platform.studio.borrow().layout.clone());
     Renders::count(&screen.renders.root);
     screen.meter.borrow_mut().rendered();
 

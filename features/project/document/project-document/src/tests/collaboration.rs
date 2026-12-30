@@ -506,6 +506,15 @@ fn two_people_editing_two_cues_and_two_fixtures_both_keep_their_change() {
 
 #[test]
 fn large_step_views_reverse_only_at_their_exact_version() {
+    reversible_view(true);
+}
+
+#[test]
+fn large_step_views_reverse_in_place() {
+    reversible_view(false);
+}
+
+fn reversible_view(apart: bool) {
     use project::Project;
     use std::sync::Arc;
 
@@ -516,7 +525,9 @@ fn large_step_views_reverse_only_at_their_exact_version() {
         (1..=1000).map(|id| Item::new(ItemId(id), TrackId(1), "audio", id as f64, 1.0)),
     );
     window.execute_all(&original.building_actions()).unwrap();
-    window.read_apart(1);
+    if apart {
+        window.read_apart(1);
+    }
     let moves = || {
         (1..=1000)
             .map(|id| {

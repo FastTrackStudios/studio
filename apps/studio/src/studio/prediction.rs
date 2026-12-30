@@ -1,4 +1,4 @@
-//! The default Q after detection has one predictable request. Keep at most
+//! Default Q after detection and Apply after a plan are predictable. Keep at most
 //! one answer and still run the normal collaboration and comparison checks.
 use super::{Action, Apart, Arc, ProjectState};
 use editing::{EditGroupId, EditRequest};
@@ -37,7 +37,7 @@ impl Ready {
 
 impl Apart {
     pub(super) fn prepared(&self, song: &ProjectState, action: &Action) -> Option<studio_engine::WorkedOut> {
-        let Action::Edit(asked @ EditRequest::QuantizeEvents { .. }) = action else {
+        let Action::Edit(asked @ (EditRequest::QuantizeEvents { .. } | EditRequest::Plan { apply: true, .. })) = action else {
             return None;
         };
         let ready = self.preparation.0.lock().unwrap_or_else(PoisonError::into_inner).take()?;
@@ -46,6 +46,59 @@ impl Apart {
         }
         tracing::debug!(target:"studio::edits",phase="prepared quantise","edit");
         Some(ready.result)
+    }
+
+    /// A large plan is asked for on the worker. Before returning it, prepare
+    /// its exact Apply against this version. A plan is still useful even when
+    /// its cuts cannot be made. The next edit will report its own refusal.
+    pub(super) fn prepare_plan(&self, on: &ProjectState, action: &Action) {
+        let Action::Edit(EditRequest::Plan {
+            group,
+            place,
+            settings,
+            apply: false,
+        }) = action
+        else {
+            return;
+        };
+        let Some(kit) = on.editing.group(*group) else { return };
+        if cfg!(target_arch = "wasm32") || kit.events.len().saturating_mul(kit.tracks.len()) < 4096 {
+            return;
+        }
+        let request = EditRequest::Plan {
+            group: *group,
+            place: place.clone(),
+            settings: settings.clone(),
+            apply: true,
+        };
+        let version = self.shared.version();
+        let Ok(result) = self
+            .engine
+            .work_out(on.clone(), &Action::Edit(request.clone()), &self.stop().quietly())
+        else {
+            return;
+        };
+        if self.still_open().is_err() || version != self.shared.version() {
+            return;
+        }
+        let Some(after) = self.project.prepare_batch(result.actions.clone()) else {
+            return;
+        };
+        self.layout.prepare(on, &after);
+        self.engine.prepare_players(project::StepView {
+            before: on.clone().into(),
+            after: after.into(),
+            undone: false,
+            writing: true,
+        });
+        if self.still_open().is_ok() && self.shared.version() == version {
+            *self.preparation.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Ready {
+                request,
+                version,
+                on: on.clone(),
+                result,
+            });
+        }
     }
 
     pub(super) fn anticipate(&self, action: &Action) {

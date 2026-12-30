@@ -997,11 +997,13 @@ pub fn ArrangementView(
     // Built apart from the frames where the host draws on the display's
     // clock (`builder::Apart`): the newest build made is drawn until the one
     // asked for is (see `builder`); in place otherwise.
+    let planned = try_consume_context::<crate::builder::Planned>();
     let builder = {
         let apart = try_consume_context::<crate::builder::Apart>().is_some_and(|apart| apart.0);
         use_hook(|| {
             apart.then(|| {
                 std::rc::Rc::new(crate::builder::Builder::start(
+                    planned.clone(),
                     crate::prelude::dioxus_vdom::schedule_update_any(),
                     crate::prelude::dioxus_vdom::current_scope_id(),
                 ))
@@ -1275,6 +1277,9 @@ pub fn ArrangementView(
     }
     let spans = derived.spans.clone();
     let item_list = derived.items.clone();
+    if let Some(planned) = planned {
+        planned.drawn.store(item_list.len(), std::sync::atomic::Ordering::Relaxed);
+    }
 
     let arrange_w = (w - row_w).max(0.0);
     // Each lane's track (none for an envelope lane), top and height: what
@@ -4316,7 +4321,7 @@ pub(crate) struct DerivedFrom {
     muted_folders: Vec<track::TrackId>,
     /// The project's parts it's made from, the rest as a new project's (a
     /// solo, a fader, a send: none of them).
-    project: ProjectState,
+    pub(crate) project: ProjectState,
     /// Each track's colour (presence's items are drawn in it).
     colours: Vec<(mixer::StripId, Option<u32>)>,
     shut: Vec<track::TrackId>,

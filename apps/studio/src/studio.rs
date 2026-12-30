@@ -118,6 +118,7 @@ pub struct Apart {
     song: u64,
     open: Arc<AtomicU64>,
     preparation: prediction::Preparation,
+    pub(crate) layout: timeline_view::builder::Planned,
     /// What it's run for, when that takes long and may be stopped.
     long: Option<Arc<Long>>,
 }
@@ -361,7 +362,10 @@ impl Apart {
                     song = song.apply_all(&worked.actions)?;
                     actions.extend(worked.actions);
                 }
-                let mut worked = one(song, last)?;
+                let mut worked = one(song.clone(), last)?;
+                if before.is_empty() {
+                    self.prepare_plan(&song, last);
+                }
                 actions.append(&mut worked.actions);
                 worked.actions = actions;
                 self.still_open().map(|()| worked)
@@ -415,6 +419,7 @@ pub struct Studio {
     /// with what runs apart, which stops at another.
     song: Arc<AtomicU64>,
     preparation: prediction::Preparation,
+    pub(crate) layout: timeline_view::builder::Planned,
     /// This person's part in the session: frames, who is here, the lock,
     /// the connection.
     host: Host,
@@ -926,6 +931,7 @@ impl Studio {
             gesture: None,
             song: Arc::default(),
             preparation: Default::default(),
+            layout: Default::default(),
             workspace: starting_workspace(),
             arrangement: timeline::Arrangement::default(),
             midi_view: midi_editor::MidiView::default(),
@@ -1229,6 +1235,7 @@ impl Studio {
             song: self.song(),
             open: self.song.clone(),
             preparation: self.preparation.clone(),
+            layout: self.layout.clone(),
             long: None,
         }
     }

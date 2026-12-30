@@ -1770,3 +1770,29 @@ time. The table gives median / p95 in milliseconds from one run.
 These figures vary with host load. The Mix bank also exceeded 16.7 ms at
 p95 on phone widths in an earlier run alongside other tests. A device run
 is needed to establish sustained presentation speed.
+
+### Drum plan and playback in a desktop window
+
+Run `cargo test --release -p studio --lib twelve_mics_plan_apply_and_undo -- --ignored --nocapture`.
+The test sends a preview and an atomic apply through the window's control
+handler. Twelve generated four-minute mic files at 48 kHz have 1,919 marked
+attacks alternating between 12 and 20 ms late. The edit made 23,052 item
+actions. The offline engine plays a probe across the same attack after every
+change. The window uses the desktop arrangement worker. The visual time
+ends at the rendered component with the new item rows, before display scanout.
+The audio time includes that frame and the offline render, before hardware.
+
+On Linux on 2026-12-30 the plan returned in 316 ms. Plan plus apply took
+2.575 s through the control response. History and sync can finish after the
+change is visible and audible. Each reversal below waited for confirmation
+of the previous one. Times are in milliseconds.
+
+| Action | Arrangement | Through sound |
+|---|---:|---:|
+| Apply after planning, one run | 17.62 | 20.41 |
+| Undo, p95 of 20 | 4.92 | 8.31 |
+| Redo, p95 of 20 | 5.27 | 6.91 |
+
+The synchronous engine path alone took 1.498 s to undo and another 2 ms
+to render. The desktop path can show and play the retained step before
+the document finishes reversing it.

@@ -30,7 +30,55 @@ use mixer_view_model::Strip as Track;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Apart(pub bool);
 
+/// The last desktop layout, for a plan worked out in this window.
+/// Preparing it populates only the cache. The normal request still has to
+/// match the song, view, wave revision and look before the layout is used.
+#[derive(Clone, Default)]
+pub struct Planned {
+    template: Arc<Mutex<Option<Template>>>,
+    pub(crate) drawn: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+struct Template {
+    cache: std::sync::Weak<Mutex<Layouts>>,
+    job: Job,
+}
+
+impl Planned {
+    /// Number of item rows supplied to the most recent arrangement frame.
+    pub fn drawn(&self) -> usize {
+        self.drawn.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// On the planning worker. A closed view or an unrelated layout has
+    /// nothing to prepare. Keep other kinds of edits on the usual path.
+    pub fn prepare(&self, before: &ProjectState, after: &ProjectState) {
+        let (cache, mut job) = {
+            let template = self.template.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(template) = &*template else { return };
+            let Some(cache) = template.cache.upgrade() else { return };
+            (cache, template.job.clone())
+        };
+        if !job.project.items.shares(&before.items) || !job.takes.is_empty() {
+            return;
+        }
+        job.project.items = after.items.clone();
+        job.project.editing = after.editing.clone();
+        job.project.compings = after.compings.clone();
+        job.inputs.0.project.items = after.items.clone();
+        job.inputs.0.project.editing = after.editing.clone();
+        job.inputs.0.project.compings = after.compings.clone();
+        let built = build(&job, job.asked, &mut Default::default(), &Default::default());
+        let old = cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(job.inputs, job.look, built);
+        drop(old);
+    }
+}
+
 /// What a build is made from.
+#[derive(Clone)]
 pub(crate) struct Job {
     /// The view's existing invalidation inputs, including wave revision,
     /// zoom, row plan and the identities of the project item pages.
@@ -113,7 +161,7 @@ pub(crate) struct Builder {
 impl Builder {
     /// A builder that, once it has made a build, marks `scope` to render
     /// again with `wake` (callable from any thread).
-    pub(crate) fn start(wake: Arc<dyn Fn(ScopeId) + Send + Sync>, scope: ScopeId) -> Builder {
+    pub(crate) fn start(planned: Option<Planned>, wake: Arc<dyn Fn(ScopeId) + Send + Sync>, scope: ScopeId) -> Builder {
         let waiting: Arc<(Mutex<Pending>, std::sync::Condvar)> = Arc::default();
         let made: Arc<Mutex<Option<Built>>> = Arc::default();
         let published = Arc::default();
@@ -148,6 +196,20 @@ impl Builder {
                     drop(std::mem::take(&mut *done_with.lock().unwrap_or_else(PoisonError::into_inner)));
                     match work {
                         Work::Song(job) => {
+                            if let Some(planned) = &planned {
+                                let large = job
+                                    .project
+                                    .editing
+                                    .groups()
+                                    .iter()
+                                    .any(|g| g.tracks.len().saturating_mul(g.events.len()) >= 4096);
+                                let next = large.then(|| Template {
+                                    cache: Arc::downgrade(&layouts),
+                                    job: (*job).clone(),
+                                });
+                                let old = std::mem::replace(&mut *planned.template.lock().unwrap_or_else(PoisonError::into_inner), next);
+                                drop(old);
+                            }
                             // Do all the heavy work outside the lock. The view
                             // can take the opposite side while this runs.
                             let cached = layouts.lock().unwrap_or_else(PoisonError::into_inner).get(&job.inputs, &job.look);
