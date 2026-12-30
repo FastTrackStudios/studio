@@ -361,10 +361,13 @@ pub fn MixerPanel(
                 let mut scrolled = scrolled;
                 scrolled.set(at);
                 publish(at, view_w.get());
-                aim.set(mixer_canvas::Camera {
-                    scroll: at,
-                    ..aim.get().unwrap_or_default()
-                });
+                // Touch moves the canvas and its camera together on render.
+                if fingers.is_none() {
+                    aim.set(mixer_canvas::Camera {
+                        scroll: at,
+                        ..aim.get().unwrap_or_default()
+                    });
+                }
             }
             Ok(())
         })
@@ -955,30 +958,39 @@ pub fn MixerPanel(
                         apply(released, (on.x, on.y));
                     }
                 },
-                mixer_canvas::Canvas {
-                    strips: strips_shown.clone(),
-                    aim: aim.clone(),
-                    meters: Some(meters.clone()),
-                    hover: Some(hover.clone()),
-                    meter: meter.clone(),
-                    // Its laid-out size is the strips' height: what their
-                    // pages, their hit areas and the geometry are laid out at.
-                    onsize: {
-                        let view_w = view_w.clone();
-                        move |(width, height): (f64, f64)| {
-                            view_w.set(width);
-                            if *measured_w.peek() != width {
-                                measured_w.set(width);
-                            }
-                            if *measured_h.peek() != Some(height as f32) {
-                                measured_h.set(Some(height as f32));
-                            }
+                {
+                    let canvas = rsx! {
+                        mixer_canvas::Canvas {
+                            strips: strips_shown.clone(),
+                            aim: aim.clone(),
+                            meters: Some(meters.clone()),
+                            hover: Some(hover.clone()),
+                            meter: meter.clone(),
+                            // Its laid-out size is the strips' height: what their
+                            // pages, their hit areas and the geometry are laid out at.
+                            onsize: {
+                                let view_w = view_w.clone();
+                                move |(width, height): (f64, f64)| {
+                                    view_w.set(width);
+                                    if *measured_w.peek() != width {
+                                        measured_w.set(width);
+                                    }
+                                    if *measured_h.peek() != Some(height as f32) {
+                                        measured_h.set(Some(height as f32));
+                                    }
+                                }
+                            },
+                            style: "position:absolute; left:0; top:0; right:0; bottom:0;",
                         }
-                    },
-                    style: "position:absolute; left:0; top:0; right:0; bottom:0;",
-                }
-                if let Some(host)=fingers {
-                    {super::fingers::surface(host, hand, execute, &canvas_strips, &shown, &places, (view_w.get(), f64::from(strip_h)), master, scroll_by.clone(),native)}
+                    };
+                    match fingers {
+                        Some(host) => super::fingers::surface(
+                            host, hand, execute, &canvas_strips, &shown, &places,
+                            (view_w.get(), f64::from(strip_h)), master, scroll_by.clone(), native,
+                            canvas, scroll.get(),
+                        ),
+                        None => canvas,
+                    }
                 }
                 components::Told { words: tip }
                 // Where the strips' box is, unmoved by the scroll: what the

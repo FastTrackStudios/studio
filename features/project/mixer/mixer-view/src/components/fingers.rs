@@ -130,6 +130,8 @@ pub(super) fn surface(
     master: bool,
     scroll_by: crate::remote::Scroll,
     mut native: Signal<Option<std::rc::Rc<MountedData>>>,
+    canvas: Element,
+    camera: f64,
 ) -> Element {
     let left = if master { 0. } else { (host.bank)() };
     let width = strips.width;
@@ -169,6 +171,12 @@ pub(super) fn surface(
             onpointerup: move |e| hand.finish(host, execute, e.pointer_id(), true),
             onpointercancel: move |e| hand.finish(host, execute, e.pointer_id(), false),
             onpointerleave: move |e| if e.pointer_type() != "touch" { hand.finish(host, execute, e.pointer_id(), false) },
+            // A fling advances native layout before the next scroll event.
+            // Put the canvas at its own camera origin in that same content:
+            // the native displacement applies to pixels and targets together.
+            div { "data-bank-camera": "{camera}", style: "position:absolute; top:0; bottom:0; left:{camera}px; width:100%; pointer-events:none;",
+                {canvas}
+            }
             div { style: "display:flex; box-sizing:border-box; padding-left:{offset}px; width:{length}px; height:100%;",
                 for index in visible {
                     {
