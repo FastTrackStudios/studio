@@ -196,7 +196,7 @@ pub fn TouchSession(
             if first == Page::Takes && !*records.peek() {
                 Page::Play
             } else {
-                first
+                first.destination()
             }
         }),
         behind: use_signal(|| behind),
@@ -303,6 +303,9 @@ pub fn TouchSession(
     let kept = (frame.kept)();
     let on = frame.page();
     let transport = frame.has_transport(host);
+    // Live keeps its countdown, markers and set navigation on stage.
+    let listen = on == Page::Play && frame.mode() != Mode::Live && slots.review.is_some();
+    let content = if listen { slots.review.clone() } else { slots.of(on) };
     let at = use_memo(move || frame.at(host) as f32);
     let mut preview = frame.scrub;
     // Where the reference is heard, no fader or effect changes that.
@@ -315,7 +318,7 @@ pub fn TouchSession(
             // The line down says so itself.
             if let Some(under) = under.filter(|_| !down.cut()) { div { class: "st-under", {under} } }
             div { class: "st-page",
-                match (slots.of(on), on) {
+                match (content, on) {
                     (Some(own), _) => rsx! { {own} },
                     (None, Page::Play) => rsx! { play::PlayPage { width, wide } },
                     (None, Page::Mix) => rsx! { mix::MixPage {} },
@@ -335,7 +338,7 @@ pub fn TouchSession(
                         height: "20px",
                         compact: true,
                         expected_width: width - 16.,
-                        comments: on == Page::Review,
+                        comments: listen,
                         disabled: (host.recording)(),
                         on_seek: move |seconds| frame.seek(seconds),
                         on_preview: move |seconds| preview.set(seconds),

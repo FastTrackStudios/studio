@@ -12,3 +12,7 @@
 .mw-travels { position: absolute; left: 0; top: 0; white-space: nowrap; }
 .mw-lit { position: absolute; overflow: hidden; border-radius: 6px; }
 .mw-lit i { position: absolute; top: 0; bottom: 0; opacity: .22; background: linear-gradient(90deg, transparent, var(--mw-c) 16%, var(--mw-c) 84%, transparent); }
+
+.mw-names { position: relative; height: 26px; overflow: hidden; pointer-events: none; }
+.mw-names span { position: absolute; top: 0; text-align: center; white-space: nowrap; overflow: hidden; font-size: 11px; font-weight: 600; line-height: 22px; color: var(--t2, #bbb); border-top: 2px solid var(--mw-ink); }
+.mw-names span[aria-current=true] { color: var(--tx, white); background: color-mix(in srgb, var(--mw-ink) 24%, transparent); }

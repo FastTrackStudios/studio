@@ -27,7 +27,13 @@ pub fn ReviewHere(width: f64, me: ReadSignal<Writer>) -> Element {
         today,
         rest: None,
     });
-    rsx! { ReviewPage { width } }
+    rsx! {
+        ReviewPage {
+            width,
+            heading: rsx! { crate::play::Listening {} },
+            after: rsx! { crate::play::After {} },
+        }
+    }
 }
 
 /// The same peak store as the arrangement, updated as recordings arrive.

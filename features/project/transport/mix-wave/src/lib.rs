@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod glide;
+mod sections;
 pub mod shape;
 
 use std::fmt::Write as _;
@@ -69,6 +70,9 @@ pub fn MixWave(
     /// These seconds pressed; the song goes there where the host doesn't say.
     #[props(default)]
     on_press: Option<Callback<f64>>,
+    /// Colour and label sections, with this colour for those without one.
+    #[props(default)]
+    section_colour: Option<String>,
     /// What travels with it.
     #[props(default)]
     children: Element,
@@ -82,6 +86,8 @@ pub fn MixWave(
         View::new((song.start, song.end), at, width, scale)
     }));
     use_context_provider(|| Glides(view));
+    let labels = section_colour.is_some() && !song.read().sections.is_empty();
+    let mut section_start = use_signal(|| None::<f64>);
     let mut let_go = move |up: bool| {
         // No press began here (a mouse passing over): the host's own is its.
         if down.peek().is_none() {
@@ -90,7 +96,11 @@ pub fn MixWave(
         let (was, to) = (down.write().take(), finger.write().take());
         let Some(was) = was.filter(|_| up) else { return };
         if !was.slides() {
-            on_press.unwrap_or(on_go).call(was.on);
+            if let Some(start) = *section_start.peek() {
+                on_go.call(start);
+            } else {
+                on_press.unwrap_or(on_go).call(was.on);
+            }
         } else if let Some(to) = to {
             on_go.call(to);
         }
@@ -102,6 +112,12 @@ pub fn MixWave(
             onpointerdown: move |event: PointerEvent| {
                 if down.peek().is_none() {
                     let on = view.peek().second(event.element_coordinates().x);
+                    let in_names = labels && (height..height + 26.).contains(&event.element_coordinates().y);
+                    let start = in_names.then(|| {
+                        let song = song.peek();
+                        progress_view_model::current(&song, on).map(|n| song.sections[n].start)
+                    }).flatten();
+                    section_start.set(start);
                     down.set(Some(Finger::new(event.pointer_id(), event.client_coordinates().x, on)));
                 }
             },
@@ -117,9 +133,20 @@ pub fn MixWave(
             onpointercancel: move |_| let_go(false),
             onpointerleave: move |_| let_go(true),
             div { class: "mw-in", style: "height:{height}px",
-                Bars { project, shapes, song: (start, end), view, width, height, top, scale }
+                Bars { project, shapes, song: (start, end), view, width, height, top, scale, sections: song, fallback: section_colour.clone() }
                 {children}
                 i { class: "mw-line", style: "top:{top}px; bottom:{UNDER}px" }
+            }
+            if labels {
+                div { class: "mw-names",
+                    for span in sections::visible(&song.read(), &view.read(), section_colour.as_deref().unwrap_or_default()) {
+                        span {
+                            "data-wave-section": "{span.start}", aria_current: "{span.current}",
+                            style: "left:{span.left}px;width:{span.right-span.left}px;--mw-ink:{span.colour}",
+                            "{span.title}"
+                        }
+                    }
+                }
             }
             Times { view }
             // The finger may leave the wave and still move the song.
@@ -134,6 +161,8 @@ fn Bars(
     project: ReadSignal<ProjectState>,
     shapes: Option<Shapes>,
     song: (f64, f64),
+    sections: Memo<progress_view_model::Song>,
+    fallback: Option<String>,
     view: Memo<View>,
     width: f64,
     height: f64,
@@ -154,21 +183,38 @@ fn Bars(
     }));
     let half = (height - top - UNDER) / 2.0;
     let bars = bars(&known.read().0, &view.read(), top + half, half);
-    // The same on every wave as wide.
-    let fill = format!("mw-{width:.0}");
+    let sections = sections.read();
+    let coloured = fallback.is_some() && !sections.sections.is_empty();
+    let spans = if let Some(ink) = fallback.as_deref() {
+        sections::visible(&sections, &view.read(), ink)
+    } else {
+        vec![]
+    };
+    let fill = format!("mw-{width:.0}-{coloured}");
     rsx! {
         svg { class: "mw-bars", "data-mix-wave-known": "{known.read().1}", width: "{width}", height: "{height}", view_box: "0 0 {width} {height}",
             defs {
                 linearGradient { id: "{fill}", gradient_units: "userSpaceOnUse", x1: "0", y1: "0", x2: "{width}", y2: "0",
-                    stop { offset: "0", stop_color: "#fff", stop_opacity: "0" }
-                    stop { offset: "{glide::EDGE}", stop_color: "#fff", stop_opacity: ".92" }
-                    stop { offset: ".5", stop_color: "#fff", stop_opacity: ".92" }
-                    stop { offset: ".5", stop_color: "#fff", stop_opacity: ".29" }
-                    stop { offset: "{1.0 - glide::EDGE}", stop_color: "#fff", stop_opacity: ".29" }
-                    stop { offset: "1", stop_color: "#fff", stop_opacity: "0" }
+                    if coloured {
+                        for (offset, colour, alpha) in sections::stops(&spans, &view.read()) {
+                            stop { offset: "{offset}", stop_color: "{colour}", stop_opacity: "{alpha}" }
+                        }
+                    } else {
+                        stop { offset: "0", stop_color: "#fff", stop_opacity: "0" }
+                        stop { offset: "{glide::EDGE}", stop_color: "#fff", stop_opacity: ".92" }
+                        stop { offset: ".5", stop_color: "#fff", stop_opacity: ".92" }
+                        stop { offset: ".5", stop_color: "#fff", stop_opacity: ".29" }
+                        stop { offset: "{1.0 - glide::EDGE}", stop_color: "#fff", stop_opacity: ".29" }
+                        stop { offset: "1", stop_color: "#fff", stop_opacity: "0" }
+                    }
                 }
             }
             path { d: "{bars}", fill: "url(#{fill})" }
+            for span in spans {
+                if span.left > 0. {
+                    line { x1: "{span.left}", x2: "{span.left}", y1: "{top}", y2: "{height-UNDER}", stroke: "#fff", stroke_opacity: ".35" }
+                }
+            }
         }
     }
 }
