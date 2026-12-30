@@ -724,6 +724,7 @@ fn the_foot_goes_to_its_pages_and_the_mode_decides_which() {
     for (name, page) in [
         ("TCP", Page::Tracks),
         ("Arrange", Page::Arrange),
+        ("Inspector", Page::Inspector),
         ("Mix", Page::Mix),
         ("FX", Page::Fx),
     ] {

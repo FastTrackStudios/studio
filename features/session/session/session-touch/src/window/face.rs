@@ -500,3 +500,32 @@ fn row_faces_keep_a_single_readout_in_the_strip() {
         titles
     );
 }
+
+#[test]
+fn inspector_follows_the_selected_strip_and_pins_another() {
+    for size in [(360, 780), (390, 844), (402, 874)] {
+        let dom = VirtualDom::new_with_props(Dressed, DressedProps { size, effects: CHAIN });
+        let mut w = Headless::new(dom, size, 0.);
+        w.settle(0.);
+        w.settle(50.);
+        w.by_finger(true);
+        tap(&mut w, "[data-touch-strip=Bass] [data-touch=effects]", 100.);
+        tap(&mut w, "[data-touch-tab=Inspector]", 140.);
+        w.settle(160.);
+        assert!(w.find("[data-inspector=Bass]").is_some());
+        keep(&mut w, &format!("single-{}.png", size.0));
+        tap(&mut w, "[data-inspector-mode]", 180.);
+        w.settle(200.);
+        keep(&mut w, &format!("pair-{}.png", size.0));
+        assert_eq!(w.tree().elements.iter().filter(|e| e.attr("data-inspector").is_some()).count(), 2);
+
+        tap(&mut w, "[data-inspector-pin]", 220.);
+        tap(&mut w, "[data-touch-to=Kick]", 235.);
+        w.settle(245.);
+        keep(&mut w, &format!("pinned-{}.png", size.0));
+        measure_scroll(&mut w, size, "Inspector");
+        assert!(w.find("[data-inspector=Kick]").is_some());
+        tap(&mut w, "[data-inspector-mode]", 1600.);
+        assert!(w.find("[data-inspector=Kick]").is_none());
+    }
+}

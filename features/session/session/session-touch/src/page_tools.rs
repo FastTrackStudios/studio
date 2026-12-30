@@ -11,6 +11,9 @@ pub fn PageTools(page: crate::Page) -> Element {
         }
 
         if page == crate::Page::Mix { MixerTools {} }
+        if page == crate::Page::Inspector {
+            if let Some(id)=selected { crate::inspector::Tools {id} }
+        }
     }
 }
 

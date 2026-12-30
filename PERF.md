@@ -1749,3 +1749,24 @@ on the development workstation gave these CPU recording times in ms.
 | 200 | 0.417 | 0.507 | 0.622 | 0.763 |
 
 This excludes meter delivery, GPU rasterization and presentation.
+
+### Session touch racks (2026-12-30, Linux)
+
+`cargo test -p session-touch --lib -- inspector_follows the_foot_goes the_foot_has_only bank_shares stack_shows any_strip_is --nocapture --test-threads=1`
+
+Native headless window with the factory faces, synthetic meter readings and a
+16-insert chain. The Inspector run pins another populated strip. Mix keeps
+the main strip visible. Each sample covers wheel input, UI work, layout and
+scene construction across 60 frames, excluding GPU presentation and network
+time. The table gives median / p95 in milliseconds from one run.
+
+| Width (px) | FX | Mix effects | Inspector pair |
+| ---: | ---: | ---: | ---: |
+| 360 | 1.3 / 1.7 | 7.7 / 10.4 | 2.6 / 7.7 |
+| 390 | 1.5 / 2.8 | 8.8 / 10.4 | 2.7 / 3.4 |
+| 402 | 1.4 / 2.1 | 9.0 / 10.4 | 2.3 / 3.0 |
+| 792 | — | 13.0 / 14.6 | — |
+
+These figures vary with host load. The Mix bank also exceeded 16.7 ms at
+p95 on phone widths in an earlier run alongside other tests. A device run
+is needed to establish sustained presentation speed.

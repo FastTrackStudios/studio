@@ -23,6 +23,7 @@ pub(crate) enum Showing {
     Buses,
     /// The strips the FX page can go to.
     Strips,
+    Pin,
 }
 
 /// The one that's up.
@@ -44,6 +45,7 @@ pub(crate) fn Sheets(
         Some(Showing::Marker(id)) => rsx! { MarkerSheet { key: "{id.0}", id } },
         Some(Showing::Buses) => rsx! { BusSheet {} },
         Some(Showing::Strips) => rsx! { StripSheet {} },
+        Some(Showing::Pin) => rsx! { StripSheet { pin:true } },
     }
 }
 

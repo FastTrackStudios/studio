@@ -19,6 +19,7 @@ pub enum Page {
     /// The track panel.
     Tracks,
     Arrange,
+    Inspector,
     Mix,
     Fx,
     /// Legacy destination, now the first page.
@@ -41,6 +42,7 @@ impl Page {
             Page::Play | Page::Review => "Listen",
             Page::Tracks => "TCP",
             Page::Arrange => "Arrange",
+            Page::Inspector => "Inspector",
             Page::Mix => "Mix",
             Page::Fx => "FX",
             Page::Takes => "Takes",
@@ -55,6 +57,7 @@ impl Page {
             Page::Play => I::Play,
             Page::Tracks => I::Tracks,
             Page::Arrange => I::Arrange,
+            Page::Inspector => I::Inspector,
             Page::Mix => I::Mix,
             Page::Fx => I::Fx,
             Page::Review => I::Review,
@@ -88,7 +91,7 @@ impl Mode {
 
     fn pages(self) -> &'static [Page] {
         match self {
-            Mode::Mix => &[Page::Play, Page::Tracks, Page::Arrange, Page::Mix, Page::Fx],
+            Mode::Mix => &[Page::Play, Page::Tracks, Page::Arrange, Page::Inspector, Page::Mix, Page::Fx],
             Mode::Record => &[Page::Play, Page::Tracks, Page::Takes],
             Mode::Live => &[Page::Play, Page::Songs, Page::Chart, Page::Lyrics, Page::Mix, Page::Fx],
         }
@@ -120,7 +123,7 @@ impl Slots {
             Page::Review => self.review.clone(),
             Page::Chart => self.chart.clone(),
             Page::Lyrics => self.lyrics.clone(),
-            Page::Play | Page::Mix | Page::Takes | Page::Songs => None,
+            Page::Play | Page::Inspector | Page::Mix | Page::Takes | Page::Songs => None,
         }
     }
 

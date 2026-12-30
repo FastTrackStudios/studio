@@ -21,6 +21,7 @@ mod font;
 pub mod frame;
 mod heard;
 pub mod icon;
+mod inspector;
 pub mod live;
 mod macros;
 pub mod mix;
@@ -218,6 +219,7 @@ pub fn TouchSession(
     let master = mixer_view::use_master_switch();
     use_context_provider(|| master);
     stack::use_rack(rack_settings, on_rack_settings);
+    let mut pin = use_context::<stack::Rack>().pin;
     use_context_provider(|| Fx(frame.fx));
     let mut bus = use_signal(|| None);
     use_context_provider(|| mix::Into(bus));
@@ -266,6 +268,7 @@ pub fn TouchSession(
             of.set(now);
             let (mut fx, mut bus) = (frame.fx, bus);
             fx.set(FxPlace::default());
+            pin.set(None);
             bus.set(None);
             if folders.is_none() {
                 folded.set(mix::folders(&host.project.peek()));
@@ -310,7 +313,7 @@ pub fn TouchSession(
     let at = use_memo(move || frame.at(host) as f32);
     let mut preview = frame.scrub;
     // Where the reference is heard, no fader or effect changes that.
-    let compares = heard.filter(|_| by_reference && matches!(on, Page::Tracks | Page::Mix | Page::Fx));
+    let compares = heard.filter(|_| by_reference && matches!(on, Page::Tracks | Page::Inspector | Page::Mix | Page::Fx));
     rsx! {
         Look {}
         div { style: "--st-hue:{hue}", class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if on == Page::Songs { "listed" }, "data-session-touch": "{on:?}",
@@ -322,6 +325,7 @@ pub fn TouchSession(
                 match (content, on) {
                     (Some(own), _) => rsx! { {own} },
                     (None, Page::Play) => rsx! { play::PlayPage { width, wide } },
+                    (None, Page::Inspector) => rsx! { inspector::Inspector {width} },
                     (None, Page::Mix) => rsx! { mix::MixPage {} },
                     (None, Page::Tracks | Page::Arrange) => rsx! {},
                     (None, Page::Fx) => rsx! { strip::FxPage { width } },

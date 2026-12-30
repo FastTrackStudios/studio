@@ -49,3 +49,10 @@
 .rack-bank .rack-mark {pointer-events:none}
 .rack-lane .rack-slot::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#0009,transparent 38%,transparent 60%,#0009)}
 .rack-lane .rack-reading {z-index:2}
+.rack-inspector {position:absolute;inset:0;display:flex}
+.rack-channel {display:flex;flex:1;min-width:0;overflow:hidden;border-right:1px solid #303034}
+.rack-channel .rack-scroll {flex:1;min-height:0}
+.rack-route {display:block;text-align:left;min-height:28px;border-bottom:1px solid #252528;width:100%;padding:6px;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st .rack-tools button[data-inspector-mode] {font-size:12px;min-width:44px}
+.rack-channel .rack-title {max-width:72%;font-size:11px}
+.rack-channel .rack-reading {top:auto;bottom:2px}

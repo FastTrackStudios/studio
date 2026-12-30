@@ -20,6 +20,7 @@ pub(crate) struct Rack {
     pub shut: Signal<BTreeSet<String>>,
     pub effects: Signal<bool>,
     pub pair: Signal<bool>,
+    pub pin: Signal<Option<StripId>>,
     save: Callback<String>,
 }
 
@@ -27,9 +28,16 @@ pub(crate) fn use_rack(text: String, save: Callback<String>) {
     let mut lines = text.lines();
     let flags = lines.next().unwrap_or_default();
     let effects = use_signal(|| flags.contains("effects"));
+    let pin = use_signal(|| None);
     let pair = use_signal(|| flags.contains("pair"));
     let shut = use_signal(|| lines.map(String::from).collect());
-    use_context_provider(|| Rack { shut, effects, pair, save });
+    use_context_provider(|| Rack {
+        shut,
+        effects,
+        pair,
+        pin,
+        save,
+    });
 }
 
 impl Rack {
@@ -164,7 +172,7 @@ pub(crate) fn Stack(
     let shut = rack.shut.read();
     let folds = names(&groups);
     let macros = shut.contains("Macros");
-    let tiles = count.div_ceil(4) as f64 * 60.;
+    let tiles = count.div_ceil(macro_page::tile_columns(width)) as f64 * 60.;
     let mut y = if count == 0 {
         0.
     } else if macros {
