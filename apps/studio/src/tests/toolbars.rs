@@ -256,10 +256,14 @@ pub(super) mod drawn {
         let _ = window.pixels();
         click(&mut window, "[data-quantise-grid=8]", 200.0);
         click(&mut window, "[data-quantise-strength=75]", 300.0);
+        click(&mut window, "[data-quantise-crossfade=10]", 350.0);
+        assert!(window.find("[data-quantise-apply]").is_some());
+        picture(&mut window, "crossfade.png");
         let now = window.in_runtime(|| (*settings.peek(), picked.peek().clone()));
         let asked = Quantize {
             grid: 8,
             strength: 0.75,
+            xfade_ms: Some(10.),
             open: true,
         };
         assert_eq!(now, (asked, hits), "eighths at 75 %, the same hits selected");

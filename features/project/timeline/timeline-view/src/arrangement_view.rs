@@ -3051,6 +3051,7 @@ pub fn ArrangementView(
         *serving.borrow_mut() = Some(feed.clone());
         agent.serve(feed, arm);
     }
+    let quantize_scene = scene.clone();
     rsx! {
         div {
             style: "height:100%; width:100%; outline:none; overflow:hidden; display:flex; flex-direction:column;",
@@ -3689,7 +3690,7 @@ pub fn ArrangementView(
                     // under it, and no button here could be pressed.
                     if let Some(mut settings)=hit_quantize && settings.read().open && !selection.read().ids.is_empty() {
                         div { "data-quantise-bar": "",
-                            style:"position:absolute; z-index:5; top:32px; left:{row_w}px; display:flex; gap:6px; padding:6px; background:#191d25; color:white; cursor:default;",
+                            style:"position:absolute; z-index:5; top:32px; left:{row_w}px; display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:6px; background:#191d25; color:white; cursor:default;",
                             onmousedown:move |evt:MouseEvent| evt.stop_propagation(),
                             ondoubleclick:move |evt:MouseEvent| evt.stop_propagation(),
                             "Quantize"
@@ -3701,6 +3702,22 @@ pub fn ArrangementView(
                                 button { "data-quantise-strength":"{percent}", style: if (settings.read().strength*100.).round() as i32==percent {"background:#2563eb;color:white"} else {""},
                                     onclick:move |_| settings.write().strength=f64::from(percent)/100., "{percent}%" }
                             }
+                            "Crossfade"
+                            button { "data-quantise-crossfade":"group", title:"Use the edit group’s crossfade",
+                                style: if settings.read().xfade_ms.is_none() {"background:#2563eb;color:white"} else {""},
+                                onclick:move |_| settings.write().xfade_ms=None, "Group" }
+                            for ms in [2,5,10] {
+                                button { "data-quantise-crossfade":"{ms}",
+                                    style: if settings.read().xfade_ms==Some(f64::from(ms)) {"background:#2563eb;color:white"} else {""},
+                                    onclick:move |_| settings.write().xfade_ms=Some(f64::from(ms)),
+                                    ondoubleclick:move |_| settings.write().xfade_ms=None, "{ms} ms" }
+                            }
+                            button { "data-quantise-apply":"", title:"Quantize from the first selected hit to the last across the group",
+                                onclick:move |_| {
+                                    let mut selection = selection;
+                                    let edit = selection.write().timing(&quantize_scene.borrow().project, Some(*settings.peek()), false);
+                                    run(edit);
+                                }, "Apply" }
                             button { "data-quantise-close":"", onclick:move |_| settings.write().open=false, "×" }
                         }
                     }
