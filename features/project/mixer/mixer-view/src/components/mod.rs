@@ -1,4 +1,5 @@
 //! The mixer's panels.
+pub mod fingers;
 
 pub mod input_menu;
 pub mod loudness;

@@ -329,17 +329,19 @@ fn metered(page: &'static str, values: Values, (panel, height): (f64, f64)) -> (
 
 #[test]
 fn a_heads_meter_is_two_bars_from_its_strips_levels() {
-    let (lanes, mut painter, levels) = metered("tcp.row", Values::new(), (280.0, 70.0));
-    let commands = |painter: &mut Painter| {
-        let mut scene = anyrender::Scene::new();
-        painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
-        scene.commands.len()
-    };
-    let silent = commands(&mut painter);
-    levels.set("7", (0.5, 0.25));
-    assert_eq!(commands(&mut painter), silent + 2, "left and right, each a bar");
-    levels.set("7", (0.0, 0.0));
-    assert_eq!(commands(&mut painter), silent, "nothing at silence");
+    for (fingers, size) in [(false, (280., 70.)), (true, (402., 72.))] {
+        let (lanes, mut painter, levels) = metered("tcp.row", Values::new().flag("ui.fingers", fingers), size);
+        let commands = |painter: &mut Painter| {
+            let mut scene = anyrender::Scene::new();
+            painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
+            scene.commands.len()
+        };
+        let silent = commands(&mut painter);
+        levels.set("7", (0.5, 0.25));
+        assert_eq!(commands(&mut painter), silent + 2, "left and right, each a bar");
+        levels.set("7", (0.0, 0.0));
+        assert_eq!(commands(&mut painter), silent, "nothing at silence");
+    }
 }
 
 /// A phone's page: three named tracks, two sections over the bar numbers.
@@ -392,7 +394,7 @@ fn narrow() -> Lanes {
 }
 
 #[test]
-fn a_narrow_page_names_its_lanes_and_lights_the_section_playing() {
+fn a_narrow_page_names_its_lanes_without_repeating_the_section() {
     let lanes = narrow();
     let camera = Camera {
         scroll: 0.0,
@@ -411,7 +413,7 @@ fn a_narrow_page_names_its_lanes_and_lights_the_section_playing() {
     let (names, still) = moving(&lanes, &camera, None);
     assert_eq!(names, 3, "each track's name on its lane");
     let (lit, playing) = moving(&lanes, &camera, Some((3.0, 0.0)));
-    assert_eq!(lit, 4, "and the section the playhead is in");
+    assert_eq!(lit, 3, "the section is drawn only once");
     assert!(playing > still, "what's to come veiled, and the knob");
     assert_eq!(moving(&lanes, &camera, Some((17.0, 0.0))).0, 3, "past the last section none is lit");
     let thin = Camera { rows: 0.2, ..camera };
@@ -425,30 +427,6 @@ fn a_narrow_page_names_its_lanes_and_lights_the_section_playing() {
         0,
         "a window's lanes have the panel for that"
     );
-}
-
-/// A finger's row has its level along a line, under the fader's mark.
-#[test]
-fn a_level_along_a_line_is_one_bar_and_the_mark_it_reaches_over_it() {
-    let values = Values::new()
-        .num("track.fader", 0.5)
-        .num("track.volume", 1.0)
-        .num("track.depth", 0.0)
-        .flag("track.folder", false)
-        .flag("ui.recording", false);
-    let (lanes, mut painter, levels) = metered("tcp.finger", values, (402.0, 60.0));
-    let commands = |painter: &mut Painter| {
-        let mut scene = anyrender::Scene::new();
-        painter.paint_moving(&lanes, &camera(0.0, 100.0), None, 1.0, &mut scene);
-        scene.commands.len()
-    };
-    let silent = commands(&mut painter);
-    levels.set("7", (0.1, 0.3));
-    assert_eq!(commands(&mut painter), silent + 1, "short of the mark: the louder side, one bar");
-    levels.set("7", (0.9, 0.3));
-    assert_eq!(commands(&mut painter), silent + 2, "past it: the mark again, over the bar");
-    levels.set("7", (0.0, 0.0));
-    assert_eq!(commands(&mut painter), silent, "nothing at silence");
 }
 
 /// A cut take all selected: with the whole song in view its slices are too

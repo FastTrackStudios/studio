@@ -20,6 +20,7 @@ base64.workspace = true
 project.workspace = true
 timeline-view-model.workspace = true
 mixer-view-model.workspace = true
+mixer-view.workspace = true
 progress-view-model.workspace = true
 # The mix's wave, gliding by.
 mix-wave.workspace = true

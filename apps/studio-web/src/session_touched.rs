@@ -530,7 +530,7 @@ pub fn TouchedSession(
     let me = use_memo(move || line.and_then(|(known, _)| known.read().me.clone()).unwrap_or_else(|| guest.clone()));
     let mut pages = slots(&read, width);
     pages.review = Some(rsx! { session_touch::review::ReviewHere { width, me } });
-    pages.arrange = Some(rsx! { timeline_view::PhoneLook { SongPanel { timeline, execute, tracks: false } } });
+    pages.arrange = Some(rsx! { SongPanel { timeline, execute, tracks: false } });
     pages.tracks = Some(rsx! { SongPanel { timeline, execute, tracks: true } });
     let extra = match line {
         Some((known, on)) => rsx! { Elsewhere { known, on, always: true } },
@@ -592,9 +592,8 @@ fn SongPanel(
                 play_position: position,
                 playing: Some(touch.playing),
                 execute,
-                narrow: !tracks,
                 only_tracks: tracks,
-                rows_for: timeline_view::tcp::RowsFor::Fingers { arm: false },
+                rows_for: timeline_view::tcp::RowsFor::Fingers { arm: frame.mode() == session_touch::Mode::Record },
                 track_panel_width: (!tracks).then_some(0.0),
                 toolbar: false,
                 on_master_fx: move |()| frame.open_fx(mixer::StripId::MASTER),

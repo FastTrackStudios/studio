@@ -22,22 +22,6 @@
     <Var name="border" value="#27272a" />
     <Var name="plate" value="#0a0a0cb8" />
     <Var name="local.plate.hover" value="#26262bd0" />
-    <!-- a phone's track rows (`tcp.finger`), over the frame's own ground -->
-    <Var name="local.finger.text" value="#f5f6f8" />
-    <Var name="local.finger.muted" value="#ffffff8f" />
-    <Var name="local.finger.faint" value="#ffffff6b" />
-    <Var name="local.finger.fx" value="#ffffffc4" />
-    <Var name="local.finger.button" value="#ffffff85" />
-    <Var name="local.finger.off" value="#ffffff3d" />
-    <Var name="local.finger.line" value="#ffffff1c" />
-    <Var name="local.finger.rule" value="#ffffff14" />
-    <Var name="local.finger.selected" value="#ffffff0f" />
-    <Var name="local.finger.mark" value="#ffffff" />
-    <Var name="local.finger.record" value="#ff5f57" />
-    <Var name="local.finger.mute" value="#ff5f57" />
-    <Var name="local.finger.mute_ink" value="#ffffff" />
-    <Var name="local.finger.solo" value="#ffd23f" />
-    <Var name="local.finger.solo_ink" value="#1b1500" />
     <Var name="sheen" value="#ffffff12" />
     <Var name="pan" value="#eab308" />
     <Var name="route.out" value="$accent" />

@@ -31,7 +31,6 @@ mod slide;
 pub mod strip;
 pub mod strips;
 pub mod undo;
-pub mod upright;
 
 use dioxus::prelude::*;
 use mixer::{Levels, StripId};
@@ -208,8 +207,8 @@ pub fn TouchSession(
     use_context_provider(|| mix::Into(bus));
     let scroll = mix::use_scroll();
     use_context_provider(|| scroll);
-    let opened = mix::use_opened();
-    use_context_provider(|| opened);
+    let mut folded = use_signal(|| mix::folders(&host.project.peek()));
+    use_context_provider(|| mix::Folded(folded));
     let heard = heard::here(&use_context::<Touch>());
     let by_reference = heard.is_some_and(|heard| (heard.by_reference)());
     let mut compared = frame.compared;
@@ -251,7 +250,7 @@ pub fn TouchSession(
             let (mut fx, mut bus) = (frame.fx, bus);
             fx.set(FxPlace::default());
             bus.set(None);
-            opened.shut();
+            folded.set(mix::folders(&host.project.peek()));
             let (mut shows, mut scrub) = (frame.shows, frame.scrub);
             shows.set(None);
             scrub.set(None);
@@ -299,7 +298,7 @@ pub fn TouchSession(
                 match (slots.of(on), on) {
                     (Some(own), _) => rsx! { {own} },
                     (None, Page::Play) => rsx! { play::PlayPage { width, wide } },
-                    (None, Page::Mix) => rsx! { upright::MixPage {} },
+                    (None, Page::Mix) => rsx! { mix::MixPage {} },
                     (None, Page::Tracks | Page::Arrange) => rsx! {},
                     (None, Page::Fx) => rsx! { strip::FxPage { width } },
                     (None, Page::Takes) => rsx! { record::TakesPage {} },

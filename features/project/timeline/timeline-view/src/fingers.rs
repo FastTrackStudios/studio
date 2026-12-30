@@ -30,6 +30,7 @@ const GLIDE_MS: f64 = 220.0;
 /// What a finger does to the view: as the last render handed it.
 #[derive(Clone)]
 pub(crate) struct Does {
+    pub panel: Option<Panel>,
     pub pointing: Pointing,
     /// The gesture under way dropped, nothing changed (Escape's).
     pub drop_it: Rc<dyn Fn()>,
@@ -63,6 +64,8 @@ pub(crate) struct Hand(Rc<Kept>);
 #[derive(Default)]
 struct Kept {
     fingers: RefCell<Fingers>,
+    start: Cell<Option<Point>>,
+    dragging_panel: Cell<Option<f32>>,
     began: Cell<Option<web_time::Instant>>,
     does: RefCell<Option<Does>>,
     /// The flight or glide under way; another takes over with the next number.
@@ -157,6 +160,11 @@ impl Hand {
         // Ours: no page under it scrolls, and no mouse is made of it.
         event.prevent_default();
         let (down, caught) = (points(event), self.halts());
+        self.0.start.set(match *down {
+            [at] => Some(at),
+            _ => None,
+        });
+        self.settle_panel();
         let holds = match *down {
             [at] if self.level(at).is_some() => Holds::Along,
             [at] if self.held(at).is_some() => Holds::Still,
@@ -175,13 +183,16 @@ impl Hand {
     pub fn up(&self, event: &TouchEvent) {
         event.prevent_default();
         let said = self.0.fingers.borrow_mut().up(event.touches().len(), self.now());
-        self.act(said);
+        if !self.settle_panel() {
+            self.act(said);
+        }
         if event.touches().is_empty() && !self.0.flying.get() {
             self.settles();
         }
     }
 
     pub fn cancelled(&self) {
+        self.settle_panel();
         let said = self.0.fingers.borrow_mut().cancelled();
         self.act(said);
         self.settles();
@@ -211,6 +222,14 @@ impl Hand {
         Some((aim::level((does.geometry)()?.as_ref(), on)?, on))
     }
 
+    fn settle_panel(&self) -> bool {
+        let Some(width) = self.0.dragging_panel.take() else { return false };
+        if let Some(mut panel) = self.doing().and_then(|does| does.panel) {
+            panel.split.set(Some(panel_stop(width, panel.room)));
+        }
+        true
+    }
+
     fn act(&self, said: Said) {
         let Some(does) = self.doing() else { return };
         match said {
@@ -224,6 +243,21 @@ impl Hand {
                 });
             }
             Said::Scrolled(by) => {
+                if let Some(panel) = &does.panel {
+                    let drag = self.0.dragging_panel.get();
+                    let pull = drag.map(|_| by.x).or_else(|| panel.pull(&does, self.0.start.get()?, by));
+                    if let Some(dx) = pull {
+                        let next = (drag.unwrap_or(panel.width) + dx as f32).clamp(0., panel.room);
+                        self.0.start.set(None);
+                        self.0.dragging_panel.set(Some(next));
+                        let mut split = panel.split;
+                        split.set(Some(next));
+                        return;
+                    }
+                    if by.x <= by.y.abs() {
+                        self.0.start.set(None);
+                    }
+                }
                 self.0.left.set(self.0.left.get() || (by.x != 0.0 && does.room.has_lanes()));
                 see(&does, |seen| seen.scrolled(by, &does.room));
             }
@@ -569,4 +603,68 @@ impl PartialEq for SceneProp {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
+}
+
+#[derive(Clone)]
+pub(crate) struct Panel {
+    pub width: f32,
+    pub room: f32,
+    pub split: Signal<Option<f32>>,
+    pub pages: ::theme::pages::Pages,
+}
+
+impl Panel {
+    /// A swipe starting on a caption takes the splitter straight away.
+    /// Otherwise the song scrolls first and only the excess moves the panel.
+    fn pull(&self, does: &Does, at: Point, by: Point) -> Option<f64> {
+        let (left, top) = (does.corner)();
+        let x = at.x - left;
+        // Keep the screen edge for browser navigation.
+        if at.y < top || x + f64::from(self.width) <= 16. || by.x.abs() <= by.y.abs() {
+            return None;
+        }
+        if self.width > 0. {
+            return (x <= 30.).then_some(by.x);
+        }
+        if by.x <= 0. {
+            return None;
+        }
+        let across = seen(does).across;
+        if across <= 0. {
+            return Some(by.x);
+        }
+        if let Some(on) = (does.lanes_at)(at.x, at.y)
+            && let Some(geometry) = (does.geometry)()
+            && geometry
+                .of_kind("lane")
+                .any(|lane| arrangement_canvas::over_name(&self.pages, lane.text("name"), x, on.y - lane.rect.y))
+        {
+            return Some(by.x);
+        }
+        if by.x <= across {
+            return None;
+        }
+        see(does, |seen| seen.scrolled(by, &does.room));
+        Some(by.x - across)
+    }
+}
+
+/// Stop at the main controls, with a further pull revealing the whole panel.
+fn panel_stop(width: f32, room: f32) -> f32 {
+    let open = (room * 0.8).clamp(320., 343.).min(room);
+    if width < open * 0.5 {
+        0.
+    } else if width > (open + room) * 0.5 {
+        room
+    } else {
+        open
+    }
+}
+
+#[test]
+fn finger_panel_stops_at_the_controls_or_either_edge() {
+    assert_eq!(panel_stop(120., 402.), 0.);
+    assert_eq!(panel_stop(290., 402.), 402. * 0.8);
+    assert_eq!(panel_stop(390., 402.), 402.);
+    assert_eq!(panel_stop(280., 280.), 280.);
 }

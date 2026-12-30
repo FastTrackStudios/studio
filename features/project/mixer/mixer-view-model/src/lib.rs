@@ -607,3 +607,64 @@ impl From<TimelineAction> for Edit {
 pub mod passes;
 #[cfg(test)]
 mod tests;
+
+/// What a track's icon shows: a glyph on a tile in its colour (Logic's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IconKind {
+    Audio,
+    Instrument,
+    Folder,
+    Vocals,
+    Drums,
+    Guitar,
+}
+
+impl IconKind {
+    /// Its number in the row page (`row.icon_kind`).
+    #[must_use]
+    pub fn number(self) -> f64 {
+        match self {
+            IconKind::Audio => 0.0,
+            IconKind::Instrument => 1.0,
+            IconKind::Folder => 2.0,
+            IconKind::Vocals => 3.0,
+            IconKind::Drums => 4.0,
+            IconKind::Guitar => 5.0,
+        }
+    }
+}
+
+/// `track`'s icon, as Logic picks one: a folder's; else what its own icon
+/// or its name says (a vocal, drums, a guitar or bass, keys or a synth);
+/// else an instrument for a track recording MIDI, audio for the rest.
+#[must_use]
+pub fn icon_kind(track: &Strip) -> IconKind {
+    icon_said(
+        track.is_folder,
+        track.icon.as_deref().unwrap_or(""),
+        &track.name,
+        matches!(track.record_input, Some(mixer::Input::Midi { .. })),
+    )
+}
+
+/// [`icon_kind`] from what it reads: whether it's a folder, its own icon's
+/// name, its name, and whether it records MIDI.
+#[must_use]
+pub fn icon_said(folder: bool, icon: &str, name: &str, midi: bool) -> IconKind {
+    if folder {
+        return IconKind::Folder;
+    }
+    let said = format!("{icon} {name}").to_lowercase();
+    let says = |words: &[&str]| words.iter().any(|word| said.contains(word));
+    if says(&["vox", "vocal", "voice", "bgv", "choir", "lead vo", "sing"]) {
+        IconKind::Vocals
+    } else if says(&["drum", "kick", "snare", "tom", "hat", "cymbal", "overhead", "perc", "kit"]) {
+        IconKind::Drums
+    } else if says(&["guitar", "gtr", "bass"]) {
+        IconKind::Guitar
+    } else if says(&["key", "piano", "synth", "pad", "organ", "rhodes", "wurli", "midi", "instrument"]) || midi {
+        IconKind::Instrument
+    } else {
+        IconKind::Audio
+    }
+}

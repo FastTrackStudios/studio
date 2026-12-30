@@ -679,16 +679,19 @@ On a phone and a tablet the Session set has pages of its own, all in one frame
   the tracks, Redo, the app's other pages and Settings.
 
 A page is a slot (`session_touch::Slots`): the host gives its element, else
-today's own page stands there. **Mix** is upright strips scrolled sideways with
-the master fixed at the right. **FX** is a page with a track
+today's own page stands there. **Mix** uses the desktop's `MixerPanel` and
+`mcp.strip`. Its bank scrolls sideways with the master fixed at the right.
+Drag up or down for level or pan. Two taps reset the control. **FX** is a page with a track
 (`Frame::open_fx`): reached from a track's FX button, Back goes from the effect
 out to the page it was pressed on.
 
-**Arrange** on the phone and in the narrow browser view is the desktop's own `ArrangementView`, narrow
-(`narrow`, `apps/studio/src/touch_arrange.rs`): the same items, waveforms,
-fades, commands and undo, drawn by the look's own pages with a few lighter
-ones over them (`features/ui/themes/fts/themes/phone/arrange.frame`). Its
-fingers are the component's, in any window (`timeline_view_model::fingers`):
+**Arrange** on the phone and in a narrow browser uses the desktop's
+`ArrangementView` with the track panel closed. Each name floats over its
+lane. Swipe right from a name or past the start of the song to pull the panel
+into view. Pull further for the full panel. Swipe left on the panel to close
+it. The first 16 pixels at the screen edge stay free for browser navigation.
+
+The same component handles gestures in any window (`timeline_view_model::fingers`).
 
 | Fingers | What they do |
 |---|---|
@@ -699,15 +702,13 @@ fingers are the component's, in any window (`timeline_view_model::fingers`):
 | a long press | an item is selected and its menu opens; a section's or a marker's; on empty lanes, a marker there |
 | one on what's selected, still for a moment, then moved | the item, its edge or its fade goes along |
 
-A finger that moves at once scrolls, whatever is under it. The playhead is
-followed until a finger leaves it out of sight, and again once it's back.
+The view follows the playhead until a finger leaves it out of sight.
+Following resumes when the playhead comes back into view.
 
-**TCP** in both hosts is the same component's track panel alone
-(`only_tracks`), its rows drawn by the look's `tcp.finger`: the folder's arrow,
-the name with its level under it, FX, M and S, and record arm in Record mode.
-A finger along a name turns the track's volume, one up or down scrolls, two
-taps put the volume at 0 dB, a long press opens the track's menu, and dragged
-on from there it moves the track.
+**TCP** opens the same track panel at full width (`only_tracks`). The
+current theme draws `tcp.row` at both densities. Finger controls have
+44-pixel targets. Pinch vertically to change the row height. Record mode
+adds an arm button. Press FX to open that track's effects.
 
 The hosts are `apps/studio-web/src/session_touched.rs` on the web (up to 900 px
 wide, or 1400 where a finger points) and `apps/studio/src/touch_session.rs` in

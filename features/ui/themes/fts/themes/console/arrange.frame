@@ -13,16 +13,17 @@
       <Rectangle name="Divider" y=70 w=800 h=1 bind:y="h - 1" bind:w="w" bind:fill="$arrange.divider" />
     </Frame>
   </Page>
-  <!-- On a phone's page only, where there's no track panel: the track's
-       name on its lane, and a veil over what the playhead hasn't reached. -->
+  <!-- With the track panel closed, the name floats over the lane. -->
   <Page name="lane.name">
     <Frame name="Name" w=260 h=24 bind:w="w" bind:h="h">
-      <Text name="Shade" x=20 y=5 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000099">Track</Text>
-      <Text name="Name" x=20 y=4 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" bind:fill="track.mute ? #ffffff8f : #ffffff">Track</Text>
+      <Instance name="Tile" of="track.tile" w=24 h=24 x=4 y=4 bind:scale="0.67" />
+      <Text name="Shade 0" x=23 y=4 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
+      <Text name="Shade 1" x=25 y=4 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
+      <Text name="Shade 2" x=24 y=3 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
+      <Text name="Shade 3" x=24 y=5 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
+      <Text name="Shade 4" x=24 y=6 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
+      <Text name="Name" x=24 y=4 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" bind:fill="track.mute ? #ffffff8f : #ffffff">Track</Text>
     </Frame>
-  </Page>
-  <Page name="lane.ahead">
-    <Frame name="Ahead" w=402 h=71 bind:w="w" bind:h="h"><Rectangle name="Veil" y=1 w=402 h=67 bind:w="w" bind:h="max(h - 4, 0)" fill="#0b0c0f4d" /></Frame>
   </Page>
   <Page name="lane.take">
     <Frame name="Take" w=800 h=35 bind:w="w" bind:h="h">
@@ -295,13 +296,6 @@
       <Rectangle name="Edge" w=2 h=16 bind:w="min(2, w)" bind:h="h" bind:fill="marker.has_color ? marker.color : $accent" />
       <!-- Named across the middle. -->
       <Text name="Name" x=6 y=1 w=110 h=13 size=10 weight=600 truncate="end" bind:y="(h - 13) / 2" bind:w="max(w - 9, 0)" bind:visible="w > 24" bind:text="marker.label" bind:fill="$text.bright">Region</Text>
-    </Frame>
-  </Page>
-  <Page name="band.region.now">
-    <!-- The section playing, on a phone's page: lit over its band.region. -->
-    <Frame name="Region" w=120 h=24 bind:w="w" bind:h="h" clip=true>
-      <Text name="Name" x=2 y=2 w=110 h=18 size=14 weight=600 truncate="end" bind:x="max(20 - marker.from, 2)" bind:w="max(w - max(20 - marker.from, 2) - 4, 0)" bind:visible="w > 24" bind:text="marker.label" fill="#ffffff">Region</Text>
-      <Rectangle name="Line" x=1 y=22 w=117 h=2 radius=1 bind:w="max(w - 3, 1)" bind:y="h - 2" fill="#ffffffb0" />
     </Frame>
   </Page>
   <Page name="band.marker">

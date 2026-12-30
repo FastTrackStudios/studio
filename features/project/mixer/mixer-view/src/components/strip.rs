@@ -168,7 +168,9 @@ pub(crate) fn strip_values(look: &Look, track: &Track, (width, height): (f32, f3
         .num("mixer.h", f64::from(height))
         // The rewrite's mixer has no modes (old Studio's Mix and Record): the
         // whole strip, its input included.
+        .num("row.icon_kind", mixer_view_model::icon_kind(track).number())
         .flag("ui.mixing", false)
+        .flag("ui.fingers", false)
         .flag("ui.recording", true)
         .flag("track.mute", track.muted)
         .flag("track.solo", track.soloed)
@@ -505,6 +507,33 @@ mod tests {
 
     /// FTS's tall strip opens its channel section: every control the
     /// mixer has a hit area for is placed.
+    #[test]
+    fn finger_strips_have_room_for_each_control() {
+        let look = ::theme::Look::fts();
+        let track = Track::new(track::TrackId(1), 0, "Kick");
+        for height in [272., 420., 656.] {
+            let width = super::super::fingers::width(height);
+            let values = strip_values(&look, &track, (width, height), Levels::default(), None)
+                .flag("ui.fingers", true)
+                .flag("ui.mixing", true);
+            let places = look.pages.places(STRIP, (width.into(), height.into()), &values);
+            for name in ["solo", "mute", "fx", "pan", "fader", "name"] {
+                let r = places
+                    .target(name)
+                    .unwrap_or_else(|| panic!("missing {name}: {:?}", places.targets));
+                assert!(r.width() >= 44. && r.height() >= 44., "{name}: {r:?}");
+                if name == "fader" {
+                    assert!(r.height() >= 150.);
+                }
+                for (other, rect) in &places.targets {
+                    if name != other {
+                        assert!(r.intersect(*rect).is_zero_area(), "{name} over {other}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_tall_fts_strip_places_every_control() {
         let look = ::theme::Look::fts();

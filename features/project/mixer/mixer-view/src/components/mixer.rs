@@ -22,6 +22,7 @@ use timeline::Timeline;
 /// arrangement's timeline and the meter readings, and holds no engine.)
 #[component]
 pub fn MixerPanel(
+    #[props(default)] fingers: Option<crate::Fingers>,
     /// The project, as it is now.
     project: ProjectState,
     /// This person's presence and this window's view, when the mixer sits
@@ -70,6 +71,7 @@ pub fn MixerPanel(
     #[props(default)]
     master: bool,
 ) -> Element {
+    let hand = super::fingers::use_hand(fingers);
     let selected: Vec<track::TrackId> = timeline
         .as_ref()
         .map(|timeline| timeline.presence.tracks.clone())
@@ -78,7 +80,8 @@ pub fn MixerPanel(
     let own_faders = use_signal(|| None);
     let mut faders = try_use_context::<super::rack::FadersShown>().map_or(own_faders, |shown| shown.0);
     let sends_to = faders().filter(|to| project.tracks.get(*to).is_some());
-    let mut folders = mixer_store::use_folder_state();
+    let local = mixer_store::use_folder_state();
+    let mut folders = fingers.map_or(local, |host| host.folded);
     let mut measured_h = use_signal(|| Option::<f32>::None);
     // An edit made on the sends' faders is the sends'.
     let edited = project.clone();
@@ -206,19 +209,26 @@ pub fn MixerPanel(
             // store follows it a render later, through an effect).
             let mut live = track.clone();
             super::strip::held_drafts(&mut live, drafts);
-            let stepped = live.is_folder || depths[i] > 0;
+            let stepped = fingers.is_none() && (live.is_folder || depths[i] > 0);
             let collapsed = folded.iter().any(|folder| StripId::Track(*folder) == live.id);
             (live, stepped, collapsed)
         })
         .collect();
-    let width = super::strip::width_in(super::strip::strip_width(&look), shown.len(), measured_w());
+    let width = if fingers.is_some() {
+        super::fingers::width(strip_h)
+    } else {
+        super::strip::width_in(super::strip::strip_width(&look), shown.len(), measured_w())
+    };
     let canvas_strips = {
         let strips: Vec<mixer_canvas::Strip> = shown
             .iter()
             .enumerate()
-            .map(|(i, (track, stepped, _))| {
+            .map(|(i, (track, stepped, collapsed))| {
                 let top = if *stepped { STEP_H } else { 0.0 };
                 let values = super::strip::strip_values(&look, track, (width, (strip_h - top).max(1.0)), Levels::default(), None)
+                    .flag("ui.fingers", fingers.is_some())
+                    .flag("ui.mixing", fingers.is_some())
+                    .flag("track.collapsed", *collapsed)
                     .text("ui.pressed", super::strip::pressed(&track.guid, drafts));
                 let step = stepped.then(|| {
                     let own = track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
@@ -253,7 +263,11 @@ pub fn MixerPanel(
     // native scroll, no element moved).
     let aim = use_hook(mixer_canvas::Aim::new);
     let meters = use_hook(mixer_canvas::Meters::new);
-    let scroll = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0.0f64)));
+    let scroll = use_hook(|| {
+        std::rc::Rc::new(std::cell::Cell::new(
+            fingers.filter(|_| !master).map_or(0.0, |host| *host.bank.peek()),
+        ))
+    });
     // The same for the inserts over them, which are elements: only they are
     // drawn again as it moves.
     let mut scrolled = use_signal(|| 0.0f64);
@@ -319,9 +333,10 @@ pub fn MixerPanel(
     }
     // The page layout belongs to this rendering of the strips. Scrolls
     // keep it, but any change of fields, look or height starts afresh.
+    let places = std::rc::Rc::new(Vec::from_iter((0..canvas_strips.strips.len()).map(|_| std::cell::OnceCell::new())));
     let publish = {
+        let places = places.clone();
         let (aimed, strips, scene) = (aimed.clone(), canvas_strips.clone(), scene.clone());
-        let places = Vec::from_iter((0..strips.strips.len()).map(|_| std::cell::OnceCell::new()));
         move |at, width| {
             let next = std::sync::Arc::new(geometry(&strips, &scene.borrow().strips, &places, (at, width, f64::from(strip_h))));
             *aimed.borrow_mut() = next.clone();
@@ -755,7 +770,7 @@ pub fn MixerPanel(
             }
 
             // The tracks' inserts, over their strips.
-            super::rack::InsertRack {
+            if fingers.is_none() { super::rack::InsertRack {
                 project: project.clone(),
                 owners: shown.iter().map(|(track, ..)| owner_of(track.id)).collect::<Vec<_>>(),
                 beside,
@@ -766,7 +781,7 @@ pub fn MixerPanel(
                 aside,
                 open: inserts_open,
                 naming,
-            }
+            } }
 
             // The strips: one painted widget, and one surface over it that
             // takes every press, move and wheel.
@@ -918,6 +933,9 @@ pub fn MixerPanel(
                         }
                     },
                     style: "position:absolute; left:0; top:0; right:0; bottom:0;",
+                }
+                if let Some(host)=fingers {
+                    {super::fingers::surface(host, hand, execute, &canvas_strips, &shown, &places, (view_w.get(), f64::from(strip_h)), master, scroll_by.clone())}
                 }
                 components::Told { words: tip }
                 // Where the strips' box is, unmoved by the scroll: what the

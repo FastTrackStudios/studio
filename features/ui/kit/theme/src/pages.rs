@@ -735,6 +735,41 @@ mod tests {
     }
 
     #[test]
+    fn finger_and_mouse_views_draw_the_same_installed_pages() {
+        let files: Vec<_> = fts_theme::FILES
+            .iter()
+            .map(|&(file, source)| {
+                let changed = source
+                    .replace(r#"bind:fill="track.tint""#, r##"fill="#f012a8""##)
+                    .replace(
+                        r#"bind:fill="alpha(item.color, item.folder ? 0.17 : (item.in_lane ? 0.38 : 0.42))""#,
+                        r##"fill="#1bdacf""##,
+                    )
+                    .replace(r#"bind:fill="track.ground""#, r##"fill="#db7312""##);
+                (file, changed)
+            })
+            .collect();
+        let files: Vec<_> = files.iter().map(|(file, source)| (*file, source.as_str())).collect();
+        let look = crate::Look::from_sources(&fts_theme::MANIFEST.replace("name fts", "name custom"), &files, None, None).unwrap();
+        for (page, desktop, phone, colour) in [
+            ("tcp.row", (343., 70.), (402., 72.), "rgb(240,18,168)"),
+            ("item.audio", (180., 70.), (90., 72.), "rgb(27,218,207)"),
+            ("mcp.strip", (86., 800.), (67., 656.), "rgb(219,115,18)"),
+            ("lane.track", (1000., 70.), (402., 72.), "rect"),
+            ("ruler", (1000., 20.), (402., 20.), "rect"),
+        ] {
+            for (fingers, size) in [(false, desktop), (true, phone)] {
+                let fields = Values::new().flag("ui.fingers", fingers).flag("ui.mixing", fingers);
+                let picture = look
+                    .pages
+                    .draw(page, size, &fields, "test", Color::rgb(255, 255, 255), &mut |_, _| {})
+                    .unwrap();
+                assert!(picture.svg.contains(colour), "{page} at {size:?}: expected {colour}");
+            }
+        }
+    }
+
+    #[test]
     fn a_page_says_where_its_hit_areas_and_slots_are() {
         let pack = r##"<Document><Page name="zz.test"><Frame name="Row" w=40 h=10 bind:w="w"><Frame name="%peaks" x=2 y=2 w=6 h=6 /><Frame name="@mute" x=30 y=0 w=10 h=10 bind:x="w - 10" /></Frame></Page></Document>"##;
         let pages = Pages::compile(&[("mine.frame", pack)], None).expect("compiles");

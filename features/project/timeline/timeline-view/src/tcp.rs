@@ -1,5 +1,5 @@
 //! The track control panel: each track's row and each envelope lane's row,
-//! drawn by the look's pages (`tcp.row`, or `tcp.finger` on a phone;
+//! drawn by the look's pages (`tcp.row`;
 //! `tcp.envelope`, `tcp.empty`).
 //!
 //! The view says what a row shows (its track, how deep it is, what is
@@ -52,7 +52,7 @@ pub enum RowsFor {
     /// The desktop's rows (`tcp.row`).
     #[default]
     Mouse,
-    /// A phone's: the controls with room for a finger (`tcp.finger`).
+    /// A phone's: the controls with room for a finger (`tcp.row`).
     Fingers {
         /// Whether record arm is among them: in the recording mode.
         arm: bool,
@@ -60,15 +60,12 @@ pub enum RowsFor {
 }
 
 /// How big a finger's row writes a name, px.
-const FINGER_NAME_SIZE: f64 = 17.0;
+const FINGER_NAME_SIZE: f64 = 15.0;
 
 impl RowsFor {
     /// The page that draws a row.
     pub(crate) const fn page(self) -> &'static str {
-        match self {
-            RowsFor::Mouse => "tcp.row",
-            RowsFor::Fingers { .. } => "tcp.finger",
-        }
+        "tcp.row"
     }
 
     /// Whether a row has record arm.
@@ -95,6 +92,9 @@ impl RowsFor {
 
     /// A row's height as its page is drawn.
     pub(crate) fn height(self, look: &Look) -> f32 {
+        if let Self::Fingers { arm } = self {
+            return if arm { 88.0 } else { 72.0 };
+        }
         let page = self.page();
         let drawn = look.pages.theme_of(page).and_then(|theme| theme.authored_size(page));
         drawn.map_or(70.0, |(_, h)| h as f32)
@@ -139,66 +139,7 @@ const CONTROLS: &[&str] = &[
     "lanes",
 ];
 
-/// What a track's icon shows: a glyph on a tile in its colour (Logic's).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IconKind {
-    Audio,
-    Instrument,
-    Folder,
-    Vocals,
-    Drums,
-    Guitar,
-}
-
-impl IconKind {
-    /// Its number in the row page (`row.icon_kind`).
-    #[must_use]
-    pub fn number(self) -> f64 {
-        match self {
-            IconKind::Audio => 0.0,
-            IconKind::Instrument => 1.0,
-            IconKind::Folder => 2.0,
-            IconKind::Vocals => 3.0,
-            IconKind::Drums => 4.0,
-            IconKind::Guitar => 5.0,
-        }
-    }
-}
-
-/// `track`'s icon, as Logic picks one: a folder's; else what its own icon
-/// or its name says (a vocal, drums, a guitar or bass, keys or a synth);
-/// else an instrument for a track recording MIDI, audio for the rest.
-#[must_use]
-pub fn icon_kind(track: &Track) -> IconKind {
-    icon_said(
-        track.is_folder,
-        track.icon.as_deref().unwrap_or(""),
-        &track.name,
-        matches!(track.record_input, Some(mixer::Input::Midi { .. })),
-    )
-}
-
-/// [`icon_kind`] from what it reads: whether it's a folder, its own icon's
-/// name, its name, and whether it records MIDI.
-#[must_use]
-pub fn icon_said(folder: bool, icon: &str, name: &str, midi: bool) -> IconKind {
-    if folder {
-        return IconKind::Folder;
-    }
-    let said = format!("{icon} {name}").to_lowercase();
-    let says = |words: &[&str]| words.iter().any(|word| said.contains(word));
-    if says(&["vox", "vocal", "voice", "bgv", "choir", "lead vo", "sing"]) {
-        IconKind::Vocals
-    } else if says(&["drum", "kick", "snare", "tom", "hat", "cymbal", "overhead", "perc", "kit"]) {
-        IconKind::Drums
-    } else if says(&["guitar", "gtr", "bass"]) {
-        IconKind::Guitar
-    } else if says(&["key", "piano", "synth", "pad", "organ", "rhodes", "wurli", "midi", "instrument"]) || midi {
-        IconKind::Instrument
-    } else {
-        IconKind::Audio
-    }
-}
+pub use mixer_view_model::{IconKind, icon_kind, icon_said};
 
 /// Where a row's icon is: its place and size (px), and whether it's the
 /// big one, centred under a tall row's second line.
@@ -284,7 +225,7 @@ fn number_place(number: &str, indent: f32) -> (f32, f32) {
     (size, indent + (20.0 - 0.6 * size * number.len() as f32) / 2.0)
 }
 
-/// `track`'s fields for its row's page (`tcp.row`, `tcp.finger`): what the
+/// `track`'s fields for its row's page (`tcp.row`): what the
 /// spec lists for them.
 pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
     let own = track.color.map(painted::rgb);
@@ -343,6 +284,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .num("row.name_size", at.rows.name_size())
         .text("row.input", &input_text(track))
         .flag("row.renaming", at.renaming.is_some())
+        .flag("ui.fingers", matches!(at.rows, RowsFor::Fingers { .. }))
         .flag("ui.recording", at.rows.has_arm())
         .text(
             "track.automation",
@@ -1038,14 +980,13 @@ mod tests {
     }
 
     /// A phone's rows: every button is inside the row, over no other and as
-    /// big as a finger; the name keeps room to be read, and the level under
-    /// it is a line, not a knob.
+    /// big as a finger; the name keeps room to be read.
     #[test]
     fn a_fingers_rows_have_their_controls_inside_and_apart() {
         const FINGER: f64 = 44.0;
         let look = Look::fts();
         let height = RowsFor::Fingers { arm: false }.height(&look);
-        assert_eq!(height, 60.0);
+        assert_eq!(height, 72.0);
         let plain = Track::new(track::TrackId(1), 0, "Kick");
         let mut folder = plain.clone();
         folder.is_folder = true;
@@ -1056,11 +997,15 @@ mod tests {
             .flat_map(|(width, track, arm)| (0..=4).map(move |depth| (width, track, arm, depth)))
         {
             let said = format!("{width} px, level {depth}, record {arm}, folder {}", track.is_folder);
+            let height = RowsFor::Fingers { arm }.height(&look);
             let targets = row_targets(&look, RowsFor::Fingers { arm }, track, (width, height), depth, false, false);
             let of = |name: &str| targets.iter().find(|(each, _)| each == name).map(|(_, at)| *at);
             for (name, there) in [
                 ("folder", track.is_folder),
                 ("arm", arm),
+                ("volume", true),
+                ("pan", true),
+                ("name", true),
                 ("fx", true),
                 ("mute", true),
                 ("solo", true),
@@ -1070,10 +1015,6 @@ mod tests {
                 let small = button.is_some_and(|at| at.width() < FINGER || at.height() < FINGER);
                 assert!(!small, "@{name} {button:?} is as big as a finger, {said}");
             }
-            let (name, level) = (of("name").expect("a name"), of("volume").expect("a level"));
-            assert!(name.width() >= 48.0, "its name is read: {name:?}, {said}");
-            assert!(level.width() > level.height() * 2.0, "a line: {level:?}, {said}");
-            assert_eq!(name.x0, level.x0, "one block, {said}");
             for (n, (one, a)) in targets.iter().enumerate() {
                 assert!(
                     a.x0 >= 0.0 && a.y0 >= 0.0 && a.x1 <= f64::from(width) && a.y1 <= f64::from(height),
@@ -1086,42 +1027,53 @@ mod tests {
         }
     }
 
-    /// The level and the fader's mark over it, where the canvas paints them.
     #[test]
-    fn a_fingers_row_says_where_its_level_and_its_faders_mark_are() {
+    fn finger_and_mouse_rows_light_the_same_switches_and_fold_the_folder() {
         let look = Look::fts();
-        let rows = RowsFor::Fingers { arm: false };
-        let mut track = Track::new(track::TrackId(1), 0, "Kick");
-        let mut marks = Vec::new();
-        for gain in [0.0, 1.0] {
-            track.volume = gain;
-            let at = RowAt {
-                rows,
-                width: 402.0,
-                height: 60.0,
-                depth: 0,
-                selected: false,
-                collapsed: false,
-                renaming: None,
-                hover: None,
+        let mut track = Track::new(track::TrackId(1), 0, "Drums");
+        track.is_folder = true;
+        for rows in [RowsFor::Mouse, RowsFor::Fingers { arm: true }] {
+            let height = rows.height(&look);
+            let draw = |track: &Track, collapsed| {
+                let at = RowAt {
+                    rows,
+                    width: 402.,
+                    height,
+                    depth: 0,
+                    selected: false,
+                    collapsed,
+                    renaming: None,
+                    hover: None,
+                };
+                look.pages
+                    .draw(
+                        rows.page(),
+                        (402., height.into()),
+                        &row_values(&look, track, at),
+                        "test",
+                        Color::rgb(255, 255, 255),
+                        &mut |_, _| {},
+                    )
+                    .unwrap()
+                    .svg
             };
-            let places = look.pages.places(rows.page(), (402.0, 60.0), &row_values(&look, &track, at));
-            let of = |name: &str| places.slots.iter().find(|(each, ..)| each == name).map(|(_, at, _)| *at);
-            let (line, mark) = (of("meter").expect("a level"), of("mark").expect("a mark"));
-            assert_eq!((line.x0, line.x1, line.height()), (20.0, 266.0, 3.0));
-            assert_eq!((mark.width(), mark.height()), (3.0, 11.0));
-            assert!(mark.x0 >= line.x0 && mark.x1 <= line.x1, "{mark:?} on {line:?}");
-            marks.push(mark.x0);
+            assert_ne!(draw(&track, false), draw(&track, true));
+            track.muted = true;
+            track.soloed = true;
+            let lit = draw(&track, false);
+            assert!(lit.contains("rgb(239,68,68)") && lit.contains("rgb(234,179,8)"));
+            track.muted = false;
+            track.soloed = false;
+            track.armed = true;
+            assert!(draw(&track, false).contains("rgb(239,68,68)"));
+            track.armed = false;
         }
-        assert!(
-            marks[0] == 20.0 && marks[1] > 100.0,
-            "silence at the left, 0 dB well along: {marks:?}"
-        );
     }
 
     #[test]
-    fn the_desktops_rows_are_tcp_row_unless_told() {
+    fn the_desktops_rows_and_finger_rows_use_tcp_row() {
         let desktops = RowsFor::default();
+        assert_eq!(desktops.page(), RowsFor::Fingers { arm: false }.page());
         assert_eq!((desktops.page(), desktops.has_arm()), ("tcp.row", true));
         assert_eq!(desktops.name_room(131.0), 131.0, "its names are cut as they were");
     }
@@ -1207,11 +1159,6 @@ mod tests {
         for name in CONTROLS {
             assert!(part.targets.contains(name), "@{name} is not in the spec's tcp.row");
         }
-        // A finger's row has some of them, by the same names.
-        let part = ::theme::spec::part("tcp.finger").expect("the spec's row for fingers");
-        for name in part.targets {
-            assert!(CONTROLS.contains(name), "@{name} of tcp.finger is a control of tcp.row's");
-        }
     }
 
     /// A row's number is its strip's, whatever is folded away over it, and
@@ -1247,7 +1194,7 @@ mod tests {
     fn every_field_the_row_hands_is_one_the_spec_lists_for_it() {
         // Values panics on a field the spec lacks; the page's own list is
         // what a pack may bind.
-        let parts = ["tcp.row", "tcp.finger"].map(|page| ::theme::spec::part(page).expect("the spec's row"));
+        let parts = ["tcp.row"].map(|page| ::theme::spec::part(page).expect("the spec's row"));
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
         let values = row_values(

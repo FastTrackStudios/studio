@@ -276,7 +276,7 @@ fn Held(
                             review: (page == Page::Review).then(|| rsx! { crate::review::ReviewHere { width, me } }),
                             // Exercise the frame with a host slot that can open FX.
                             // The timeline's own rows and fingers run in view-test.
-                            tracks: Some(rsx! { crate::upright::MixPage {} }),
+                            tracks: Some(rsx! { crate::mix::MixPage {} }),
                             arrange: Some(rsx! { div { "data-test-lanes": "", style: "position:absolute; inset:0;" } }),
                             ..Default::default()
                         },
@@ -787,7 +787,7 @@ fn a_press_on_the_song_goes_to_a_section_and_a_finger_along_it_to_a_bar() {
 fn an_upright_fader_goes_with_the_finger_and_twice_pressed_to_nought() {
     let mut window = opened(Page::Mix, false);
     let project = with_effects();
-    let first = crate::mix::rows(&project, None, None).remove(0);
+    let first = mixer_view_model::strips(&project, None).remove(0);
     let track = crate::mix::track_of(first.id).expect("a track's");
     let gain = || NOW.with_borrow(|now| now.0.mixer.strip(track).gain);
     let slot = format!("[data-touch-strip={}] [data-touch-fader]", first.name);
@@ -802,7 +802,7 @@ fn an_upright_fader_goes_with_the_finger_and_twice_pressed_to_nought() {
     }
     window.up((x, y + 90.0), 20.0);
     let way = f64::from(high) - 24.0;
-    let went = mixer_view_model::fader::position(first.gain) - mixer_view_model::fader::position(gain());
+    let went = mixer_view_model::fader::position(first.volume) - mixer_view_model::fader::position(gain());
     assert!((went * way - 78.0).abs() < 3.0, "as far as the finger: {} px", went * way);
     for at in [1_000.0, 1_150.0] {
         CLOCK.set(at);
@@ -901,7 +901,7 @@ fn held_fader() -> (Headless, (f32, f32), impl Fn() -> f64) {
     let mut window = opened(Page::Mix, false);
     window.by_finger(true);
     let project = with_effects();
-    let first = crate::mix::rows(&project, None, None).remove(0);
+    let first = mixer_view_model::strips(&project, None).remove(0);
     let track = crate::mix::track_of(first.id).expect("a track's");
     let from = window
         .middle(&format!("[data-touch-strip={}] [data-touch-fader]", first.name))
@@ -1006,7 +1006,7 @@ fn a_second_finger_leaves_the_song_where_it_is() {
 fn the_strips_scroll_sideways_and_the_master_stays() {
     let mut window = opened(Page::Mix, false);
     let master = window.find("[data-touch-master]").expect("the master");
-    assert!((master.0 + master.2 + 8.0 - PHONE.0 as f32).abs() < 1.0, "at the right: {master:?}");
+    assert!((master.0 + master.2 - PHONE.0 as f32).abs() < 1.0, "at the right: {master:?}");
     // A group's tracks come out beside it.
     let columns = |window: &Headless, name: &str| window.find(&format!("[data-touch-strip={name}]")).map(|at| at.0);
     assert!(columns(&window, "Kick").is_none());

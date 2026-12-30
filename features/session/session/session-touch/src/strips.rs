@@ -2,12 +2,12 @@
 
 use dioxus::prelude::*;
 use mixer::StripId;
-use mixer_view_model::strips;
+use mixer_view_model::{Strip, strips};
 use project::ProjectState;
 
 use crate::Touch;
 use crate::frame::{Frame, USED};
-use crate::mix::{Row, buses, row_of, track_of};
+use crate::mix::{buses, colour_of, track_of};
 use crate::sheet::Sheet;
 use crate::strip::{Fx, whole};
 
@@ -25,14 +25,10 @@ pub struct To {
 /// one `shown`; the master and what others are sent to; and the tracks in
 /// their folders.
 pub fn to_go_to(project: &ProjectState, used: &[StripId], shown: Option<StripId>) -> Vec<(&'static str, Vec<To>)> {
-    let rows: Vec<Row> = strips(project, None)
-        .iter()
-        .filter(|strip| !strip.hidden_in_mixer)
-        .map(row_of)
-        .collect();
+    let rows: Vec<Strip> = strips(project, None).into_iter().filter(|strip| !strip.hidden_in_mixer).collect();
     let sent_to = buses(project);
-    let is_bus = |row: &&Row| track_of(row.id).is_some_and(|track| sent_to.iter().any(|(id, _)| *id == track));
-    let deep = |row: &Row| {
+    let is_bus = |row: &&Strip| track_of(row.id).is_some_and(|track| sent_to.iter().any(|(id, _)| *id == track));
+    let deep = |row: &Strip| {
         let mut parent = track_of(row.id).and_then(|track| project.tracks.get(track)?.parent);
         // (Folders in a ring are never let in; a song has no more than this.)
         let folders = std::iter::from_fn(|| {
@@ -42,10 +38,10 @@ pub fn to_go_to(project: &ProjectState, used: &[StripId], shown: Option<StripId>
         });
         folders.take(rows.len()).count()
     };
-    let to = |row: &Row, deep: usize| To {
+    let to = |row: &Strip, deep: usize| To {
         id: row.id,
         name: row.name.clone(),
-        colour: row.colour.clone(),
+        colour: colour_of(row.color),
         deep,
     };
     let master = whole(project, StripId::MASTER).map(|strip| To {
@@ -67,7 +63,7 @@ pub fn to_go_to(project: &ProjectState, used: &[StripId], shown: Option<StripId>
     // One that has tracks in it is their folder, too.
     let tracks = rows
         .iter()
-        .filter(|row| row.folder || !is_bus(row))
+        .filter(|row| row.is_folder || !is_bus(row))
         .map(|row| to(row, deep(row)))
         .collect();
     let all = [("Last used", last), ("Buses", buses), ("Tracks", tracks)];

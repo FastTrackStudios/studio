@@ -904,10 +904,6 @@ pub const UNSHOWN: &[(&str, &str)] = &[
         "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
     ),
     (
-        "tcp.finger",
-        "a phone's track rows: the gallery's shots are of the desktop's window; laid out and checked by timeline-view's `a_fingers_rows_have_their_controls_inside_and_apart`",
-    ),
-    (
         "item.score",
         "a MIDI item engraved once zoomed in: the gallery's arrangement shots are zoomed out; the showcase's orchestra shot shows it (#1139)",
     ),

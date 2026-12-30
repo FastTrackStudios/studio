@@ -2,7 +2,7 @@
 
 use effect_chains::{EffectsAction, Owner};
 use marker::{MarkId, MarkerAction, Region};
-use mixer::{Levels, MixerAction, StripId};
+use mixer::{MixerAction, StripId};
 use mixer_view_model::Edit;
 use parameters::{Normalized, ParameterId};
 use progress_view_model::song;
@@ -17,12 +17,11 @@ use crate::effect::{Graph, Shown};
 use crate::far::{Far, is_down};
 use crate::frame::{FxDepth, Kept, Mode, Page, Slots, beside, standing};
 use crate::live::Turned;
-use crate::mix::{Goes, buses, dragged, goes, meter, rows, set_gain};
+use crate::mix::{Goes, buses, dragged, goes};
 use crate::places::{Spot, left_at, spots};
 use crate::play::{back, bars_between, comes, forward, loop_press, minutes, now};
 use crate::record::armables;
 use crate::undo::History;
-use crate::upright::columns;
 
 const DRUMS: TrackId = TrackId(1);
 const KICK: TrackId = TrackId(2);
@@ -229,53 +228,29 @@ fn the_sections_names_are_all_whole_or_all_short() {
 }
 
 #[test]
-fn similar_strip_names_keep_their_last_words() {
-    assert_eq!(crate::upright::label("Drums", 6), "Drums");
-    assert_eq!(crate::upright::label("Voices Left", 8), "Voi…Left");
-    assert_eq!(crate::upright::label("Voices Right", 8), "Voi…ight");
-}
-
-#[test]
-fn an_open_groups_tracks_stand_beside_it() {
-    let song = a_song();
-    let names = |open: &[TrackId]| {
-        let open = open.iter().copied().collect();
-        let columns = columns(&song, &open, None).into_iter();
-        columns.map(|column| (column.row.name, column.depth)).collect::<Vec<_>>()
-    };
-    let of = |name: &str, depth| (name.to_owned(), depth);
-    assert_eq!(names(&[]), [of("Drums", 0), of("Vox", 0), of("Vox mon", 0)]);
-    assert_eq!(names(&[DRUMS])[..2], [of("Drums", 0), of("Kick", 1)]);
-}
-
-#[test]
-fn groups_first_their_tracks_behind() {
-    let project = a_song();
-    let names = |group| rows(&project, group, None).into_iter().map(|row| row.name).collect::<Vec<_>>();
-    assert_eq!(names(None), ["Drums", "Vox", "Vox mon"]);
-    assert_eq!(names(Some(DRUMS)), ["Kick"]);
-    assert!(rows(&project, None, None)[0].folder);
+fn mixer_opens_with_just_the_folders_shut() {
+    assert_eq!(crate::mix::folders(&a_song()), [DRUMS]);
 }
 
 #[test]
 fn a_monitors_mix_sets_its_sends_and_makes_one_where_theres_none() {
     let project = a_song();
     assert_eq!(buses(&project), [(MONITOR, "Vox mon".to_owned())]);
-    let into = rows(&project, None, Some(MONITOR));
-    assert_eq!(
-        into.iter().map(|row| (row.name.as_str(), row.gain)).collect::<Vec<_>>(),
-        [("Drums", 0.0), ("Vox", 1.0)],
-        "the monitor itself left out"
-    );
-    assert_eq!(
-        set_gain(&project, &into[1], Some(MONITOR), 0.5),
-        RoutingAction::SetSendLevel { id: SendId(7), gain: 0.5 }.into()
-    );
-    let Edit::Project(made) = set_gain(&project, &into[0], Some(MONITOR), 0.5) else {
-        panic!("the project's")
+    let set = |track| {
+        mixer_view_model::faders::edit(
+            &project,
+            MONITOR,
+            MixerAction::SetVolume {
+                id: StripId::Track(track),
+                gain: 0.5,
+            }
+            .into(),
+        )
     };
+    assert_eq!(set(VOX), RoutingAction::SetSendLevel { id: SendId(7), gain: 0.5 }.into());
+    let Edit::Project(made) = set(DRUMS) else { panic!("the project's") };
     let project = after(project, [made]);
-    assert_eq!(rows(&project, None, Some(MONITOR))[0].gain, 0.5);
+    assert_eq!(mixer_view_model::faders::send(&project, MONITOR, DRUMS).unwrap().gain, 0.5);
     let send = project.routing.sends().iter().find(|send| send.from == DRUMS).unwrap();
     assert_eq!(send.output, Some(false), "a monitor feed is never the track output");
     assert_eq!(project.mixer.strip(DRUMS).gain, 1.0, "its own fader left alone");
@@ -285,14 +260,6 @@ fn a_monitors_mix_sets_its_sends_and_makes_one_where_theres_none() {
 fn a_fader_goes_as_far_as_the_finger_and_stops_at_its_ends() {
     assert_eq!(dragged(0.5, 50.0, 200.0), 0.75);
     assert_eq!((dragged(0.5, 500.0, 200.0), dragged(0.5, -500.0, 200.0)), (1.0, 0.0));
-    let of = |hold| {
-        meter(&Levels {
-            hold_left: hold,
-            ..Levels::default()
-        })
-    };
-    assert_eq!((of(0.0), of(1.0)), (0.0, 1.0));
-    assert!((of(0.1) - 2.0 / 3.0).abs() < 1e-6);
 }
 
 #[test]

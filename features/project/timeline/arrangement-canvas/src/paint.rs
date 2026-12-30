@@ -1736,35 +1736,19 @@ impl Painter {
         painted.placed += 1;
     }
 
-    /// The narrow style's own over the lanes ([`Lanes::narrow`]): what's
-    /// still to come under a veil, row by row, and each track's name.
+    /// Track names stay at the left while the song scrolls under them.
     fn paint_names(
         &mut self,
         lanes: &Lanes,
         camera: &Camera,
-        play: Option<f64>,
         (plan, y0): (&crate::model::Plan<'_>, f64),
         (device, scene): (Affine, &mut anyrender::Scene),
         painted: &mut Painted,
     ) {
         let rows = plan.between(camera.top, camera.top + (camera.height - lanes.top).max(0.0));
-        let ahead = play.map(|at| camera.x_of(at).max(0.0)).filter(|x| *x < camera.width);
         for index in rows {
             let (top, height) = plan.span(index);
             let (row, y) = (&lanes.rows[index], (y0 + top).round());
-            if let Some(x) = ahead {
-                let size = (camera.width, height);
-                let veil = self.recorded(
-                    lanes,
-                    0,
-                    crate::model::AHEAD_PAGE,
-                    size,
-                    &theme::pages::Values::new(),
-                    None,
-                    painted,
-                );
-                scene.append_shared(&veil, device * Affine::translate((x, y)));
-            }
             let Some(head) = row.head.as_ref().filter(|_| height >= NAME_MIN) else {
                 continue;
             };
@@ -1775,8 +1759,7 @@ impl Painter {
         }
     }
 
-    /// The narrow style's own over the header: the section the playhead is
-    /// in, lit, and the play cursor's knob.
+    /// The play cursor's knob above the lanes.
     fn paint_now(
         &mut self,
         lanes: &Lanes,
@@ -1786,10 +1769,6 @@ impl Painter {
         painted: &mut Painted,
     ) {
         scene.push_clip_layer(peniko::Fill::NonZero, device, &Rect::new(0.0, 0.0, camera.width, lanes.top));
-        let playing = |mark: &crate::model::BandMark| mark.end.is_some_and(|end| (mark.start..end).contains(&at));
-        if let Some((n, mark)) = lanes.marks.iter().enumerate().find(|(_, mark)| playing(mark)) {
-            self.place_mark(lanes, (n, mark, crate::model::NOW_PAGE), camera, (device, &mut *scene), painted);
-        }
         let size = (KNOB_W, lanes.top);
         let knob = self.recorded(lanes, 0, crate::model::KNOB_PAGE, size, &theme::pages::Values::new(), None, painted);
         scene.append_shared(&knob, device * Affine::translate((camera.x_of(at) - KNOB_W / 2.0, 0.0)));
@@ -1953,8 +1932,7 @@ impl Painter {
             &Rect::new(0.0, lanes.top, camera.width, camera.height),
         );
         if lanes.narrow {
-            let at = play.map(|(at, _)| at);
-            self.paint_names(lanes, camera, at, (&plan, y0), (device, &mut *scene), &mut painted);
+            self.paint_names(lanes, camera, (&plan, y0), (device, &mut *scene), &mut painted);
         }
         // The pages over the lanes for the people here (their selections,
         // razor areas, cursors, gestures, pointers), by layer; a span longer
@@ -2111,6 +2089,26 @@ impl Painter {
             return;
         }
         let (x0, x1) = (camera.x_of(item.start), camera.x_of(end).max(camera.x_of(item.start) + 2.0));
+        let unlabelled;
+        let item = if lanes.narrow
+            && row_height >= NAME_MIN
+            && x0 < NAME_W
+            && x1 > 0.0
+            && let Some(head) = lanes.rows.get(item.row).and_then(|row| row.head.as_ref())
+            && let Some(name) = head.values.text_of("row.name")
+            && over_name(&lanes.pages, name, x0, item.band.map_or(0., |(top, _)| top * share))
+        {
+            unlabelled = crate::model::Shown {
+                values: item.values.clone().flag("item.labelled", false).text("item.name", ""),
+                key: !item.key,
+                look: item.look.map(|key| !key),
+                name: "".into(),
+                ..item.clone()
+            };
+            &unlabelled
+        } else {
+            item
+        };
         // Much longer than the view: recorded from a step before the view
         // to a step past it, the step moving in whole steps, so a scroll
         // records it again once a step.
@@ -2173,7 +2171,7 @@ impl Painter {
                 at,
                 inputs: inputs_of(item, (width, height), camera.zoom),
                 wave: item.wave.clone(),
-                bars: lanes.narrow,
+                bars: false,
                 rename,
                 font,
                 zoom: camera.zoom,
@@ -3017,6 +3015,17 @@ const NAME_W: f64 = 260.0;
 const NAME_H: f64 = 24.0;
 const NAME_MIN: f64 = 18.0;
 const KNOB_W: f64 = 9.0;
+
+/// The same caption bounds keep a second label out and start a panel swipe.
+/// The tile and the gap before the text occupy the first 28 pixels.
+pub fn over_name(pages: &theme::pages::Pages, name: &str, x: f64, y: f64) -> bool {
+    x < NAME_W
+        && (0.0..NAME_H).contains(&y)
+        && pages
+            .theme_of(crate::model::NAME_PAGE)
+            .is_some_and(|page| x < 28. + page.font().width_of(&Default::default(), name, 13., 0.))
+}
+
 /// The page that hatches the ruler row past the project's end, one tile
 /// [`crate::ruler::HATCH_W`] wide.
 const RULER_END_PAGE: &str = "ruler.end";
