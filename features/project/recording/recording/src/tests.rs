@@ -397,6 +397,7 @@ fn a_finished_loop_leaves_a_take_per_pass_per_track_from_one_file_each() {
     assert_eq!(
         takes[1],
         Take {
+            gaps: Default::default(),
             track: T1,
             media: "Media/track1-01.wav".into(),
             pass: 2,
@@ -436,6 +437,7 @@ fn the_round_trip_moves_every_take_earlier_in_its_file() {
 #[test]
 fn a_take_is_an_ordinary_item_of_the_kind_the_recorder_names() {
     let take = Take {
+        gaps: Default::default(),
         track: T1,
         media: "Media/Vox-01.wav".into(),
         pass: 1,
@@ -696,6 +698,7 @@ fn take_files_are_numbered_past_what_is_there() {
 
 fn take_at(position: f64, length: f64) -> Take {
     Take {
+        gaps: Default::default(),
         track: TrackId(1),
         media: "Vox.wav".into(),
         pass: 1,

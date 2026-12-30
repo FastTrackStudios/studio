@@ -265,14 +265,32 @@ pub fn recover_take(path: &Path, frames: u64, rate: u32) -> Result<(), Error> {
         .ok_or(Error::FormatError("short recording"))?;
     let size = data + (data & 1) + HEADER - 8;
     // A later, complete header can be ahead of the log. Keep those samples.
+    // A clean close can leave its log behind. Recognise only the writer's
+    // complete trailing BWF chunk, never an arbitrary half-written size.
+    let mut valid_size = |d: u64, declared: u64| {
+        let Some(base) = d.checked_add(HEADER - 8 + (d & 1)) else {
+            return false;
+        };
+        if base == declared {
+            return true;
+        }
+        if declared.checked_sub(base) != Some(610) || declared.checked_add(8) != Some(length) {
+            return false;
+        }
+        let mut chunk = [0; 8];
+        file.seek(SeekFrom::End(-610)).is_ok()
+            && file.read_exact(&mut chunk).is_ok()
+            && &chunk[..4] == b"bext"
+            && chunk[4..] == 602u32.to_le_bytes()
+    };
     let declared = if &head[..4] == b"RF64" && &head[12..16] == b"ds64" && head[76..] == [255; 4] && head[4..8] == [255; 4] {
         let d = u64::from_le_bytes(head[28..36].try_into().unwrap());
-        (d.checked_add(HEADER - 8 + (d & 1)) == Some(u64::from_le_bytes(head[20..28].try_into().unwrap()))
+        (valid_size(d, u64::from_le_bytes(head[20..28].try_into().unwrap()))
             && d / stride == u64::from_le_bytes(head[36..44].try_into().unwrap()))
         .then_some(d)
     } else if &head[..4] == b"RIFF" && &head[12..16] == b"JUNK" {
         let d = u64::from(u32::from_le_bytes(head[76..].try_into().unwrap()));
-        (d + (d & 1) + HEADER - 8 == u64::from(u32::from_le_bytes(head[4..8].try_into().unwrap()))).then_some(d)
+        valid_size(d, u64::from(u32::from_le_bytes(head[4..8].try_into().unwrap()))).then_some(d)
     } else {
         None
     };

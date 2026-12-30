@@ -102,6 +102,8 @@ pub struct Written {
     pub midi: Vec<(i64, u16, [u8; 3])>,
     /// Frames written as silence because the ring had no room.
     pub dropped: u64,
+    /// File-relative runs, append-only so a checkpoint only logs new ones.
+    pub gaps: Vec<(u64, u64)>,
     /// Why writing the files stopped, and how many frames of every one are
     /// whole on disk: the passes may go on past them (the MIDI does).
     pub failed: Option<(WriteFailed, u64)>,
@@ -268,9 +270,17 @@ impl Session {
         {
             self.fail(&path, why, shared);
         }
+        // BWF v0. The first pass anchors the continuous file. Subsequent
+        // loop positions and latency compensation belong to the take log.
+        let mut bext = [0u8; 610];
+        bext[..4].copy_from_slice(b"bext");
+        bext[4..8].copy_from_slice(&602u32.to_le_bytes());
+        let first = self.written.passes.first().map_or(0, |run| run.at.max(0) as u64);
+        bext[346..354].copy_from_slice(&first.to_le_bytes());
+        let chunks: &[u8] = if self.written.failed.is_none() { &bext } else { &[] };
         let mut closing = None;
         for track in std::mem::take(&mut self.files) {
-            if let Err(why) = track.wav.finalize() {
+            if let Err(why) = track.wav.finish_with(chunks) {
                 closing.get_or_insert((track.path, why));
             }
         }
@@ -328,6 +338,7 @@ fn drain(
                 }
                 if let Some(session) = sessions.get_mut(&epoch) {
                     if dropped {
+                        session.written.gaps.push((session.frames, u64::from(frames)));
                         session.written.dropped += u64::from(frames);
                     }
                     session.frames(at, frames, scratch, channels, shared);

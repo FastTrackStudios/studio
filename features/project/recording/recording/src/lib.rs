@@ -640,6 +640,9 @@ pub struct Finished {
 /// One take a finished recording leaves: a pass of one track's file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Take {
+    /// Runs of substitute silence as (frame within the take, frame count).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gaps: Vec<(u64, u64)>,
     pub track: TrackId,
     /// The file the track was captured to, by the media id it's opened as.
     pub media: String,
@@ -820,6 +823,7 @@ impl Finished {
                     .enumerate()
                     .filter(|(_, (pass, _))| pass.end > pass.start)
                     .map(move |(n, (pass, offset))| Take {
+                        gaps: Vec::new(),
                         track: *track,
                         media: file.clone(),
                         pass: n as u32 + 1,
