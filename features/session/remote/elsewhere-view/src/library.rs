@@ -78,6 +78,7 @@ impl Library {
                 };
                 list.rows.push(SessionCard {
                     path: format!("device:{key}:{project}"),
+                    folders: row.folders,
                     title: row.project.name,
                     artist: row.artist,
                     saved: i64::try_from(row.project.at_ms).unwrap_or_default(),

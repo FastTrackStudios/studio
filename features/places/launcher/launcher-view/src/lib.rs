@@ -75,6 +75,7 @@ pub use icons::{I, Icon};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
 pub use pages::home::AlsoOnHome;
+pub use pages::sessions::{LibraryBody, LibraryTools, PhoneHome};
 
 #[derive(Clone, Copy)]
 struct ReturnToSong(Callback<()>);
@@ -221,6 +222,7 @@ pub fn LauncherPage(
     song: Signal<Option<SongSheet>>,
     width: ReadSignal<f64>,
     page: Element,
+    #[props(default)] start: Option<Element>,
     on_does: EventHandler<Does>,
     /// The set showing is playing (the transport shows Pause).
     #[props(default)]
@@ -263,7 +265,19 @@ pub fn LauncherPage(
     without: Vec<Tab>,
 ) -> Element {
     let others = try_use_context::<OtherSessions>();
-    use_context_provider(pages::sessions::Browse::new);
+    let browse = use_context_provider(pages::sessions::Browse::new);
+    let mut library = use_hook(|| PhoneHome::new(browse));
+    let integrated = touch && at.read().app == App::Session && start.is_some();
+    let opened = at.read().set() == Some(TabSet::Session);
+    let identity = order
+        .read()
+        .as_ref()
+        .map(|order| (order.id.clone(), order.rows.first().map(|row| row.title.clone())));
+    use_effect(use_reactive!(|identity| {
+        if identity.is_some() {
+            library.visible.set(false);
+        }
+    }));
     use_context_provider(|| {
         ReturnToSong(Callback::new(move |()| {
             if let Some(other) = others {
@@ -273,7 +287,47 @@ pub fn LauncherPage(
             }
         }))
     });
-    let on_press = EventHandler::new(move |press: Press| {
+    let on_press = use_callback(move |press: Press| {
+        let press = match press {
+            Press::Place(launcher_model::navigation::Place::Sessions) if integrated && at.peek().set() == Some(TabSet::Session) => {
+                library.sets.set(false);
+                library.visible.set(true);
+                return;
+            }
+            Press::Back if integrated && at.peek().set() == Some(TabSet::Session) && !at.peek().sheet => {
+                library.visible.set(true);
+                return;
+            }
+            Press::Session(index) if integrated => {
+                let card = home.peek().sessions.get(index).cloned();
+                if let Some(card) = card {
+                    if order.peek().as_ref().is_some_and(|order| order.id == card.single_id()) {
+                        library.visible.set(false);
+                        return;
+                    }
+                    if cfg!(target_arch = "wasm32")
+                        && let Some(other) = others
+                        && other.list.peek().current.is_some()
+                    {
+                        other.leave.call(());
+                    }
+                    on_does.call(Does::Open(card.path));
+                }
+                return;
+            }
+            Press::Setlist(set) if integrated && home.peek().setlists.get(set).is_some_and(|s| s.songs > 0) => {
+                library.visible.set(false);
+                let id = home.peek().setlists[set].id.clone();
+                let here = at.peek().clone();
+                let next = here
+                    .show_place(launcher_model::navigation::Place::Setlists)
+                    .push(Opened::Setlist(id))
+                    .show_tab(Tab::Session);
+                on_does.call(Does::Go(next));
+                return;
+            }
+            other => other,
+        };
         if let Some(other) = others
             && matches!(press, Press::Back)
         {
@@ -350,6 +404,17 @@ pub fn LauncherPage(
     // Realtime too, in an app that is its view alone: its lighting page the same.
     let laid_out = matches!(here.top(), Some(Opened::Setlist(_))) || (alone && matches!(here.top(), Some(Opened::Realtime)));
     let progress_on_top = foot && !phone && laid_out && here.tab().is_some_and(Tab::is_lights);
+    if integrated && (here.top().is_none() || opened) {
+        let body = if opened { page } else { start.unwrap_or_else(VNode::empty) };
+        return rsx! {
+            style { {sheet} }
+            div { class:"ln", "data-home":"", "data-home-width":"phone", "data-home-finger":"on",
+                LibraryHost { library, body }
+                pages::set_sheets::SetSheets {today:listed.today}
+                {over}
+            }
+        };
+    }
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
             Place::Home => {
@@ -500,4 +565,10 @@ fn set_choices(listed: &Launcher, here: &Where) -> Vec<SetChoice> {
             open: open == Some(&card.id),
         })
         .collect()
+}
+
+#[component]
+fn LibraryHost(library: PhoneHome, body: Element) -> Element {
+    use_context_provider(|| library);
+    body
 }

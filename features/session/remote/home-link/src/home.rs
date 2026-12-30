@@ -215,7 +215,8 @@ impl Home {
         let may = (self.may)(who);
         match ask {
             _ if !may.edit => Answer::Refused("this computer may only listen".into()),
-            Ask::Library => Answer::Library(self.house.library()),
+            Ask::Library => Answer::Library(self.house.library().into_iter().map(Into::into).collect()),
+            Ask::Folders => Answer::Folders(self.house.library()),
             Ask::Projects => Answer::Projects(self.house.projects()),
             Ask::Open { project, copy } => match self.house.open(project, copy) {
                 Ok(open) => Answer::Opened(open),

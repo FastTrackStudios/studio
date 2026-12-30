@@ -177,11 +177,8 @@ pub fn home<S: SetlistStore + ?Sized>(
             .map_or(0, |(at, _)| at)
     };
     let song_art = |folder: &str| art_in(files, &Path::new(folder).join("Media"), None).or_else(|| art_in(files, Path::new(folder), None));
-    let sessions = if library.is_empty() {
-        sessions(files, &places.songs)
-    } else {
-        launcher_model::library_sessions(&library, &all, &root, saved, song_art)
-    };
+    let cards = launcher_model::library_sessions(&library, &all, &root, saved, song_art);
+    let sessions = with_unlisted(files, &places.songs, cards);
     let records = launcher_model::record_cards(&setlists, &all, &library, |name| art_in(files, &places.setlists, Some(name)));
     let shows = launcher_model::show_cards(&all, &setlists, |name| art_in(files, &places.setlists, Some(name)));
     Launcher {
@@ -283,13 +280,76 @@ fn revision(files: &dyn SongFiles, folder: &Path) -> Option<u64> {
 /// `.session`, or the history of one not saved yet), the latest saved
 /// first.
 pub fn sessions(files: &dyn SongFiles, songs: &Path) -> Vec<SessionCard> {
-    let found = files.entries(songs).into_iter().filter_map(|folder| {
-        let mine = [session_file(files, &folder)?, folder.join(HISTORY)];
-        let here = mine.iter().find(|file| files.exists(file))?;
-        let at = files.version(here).map_or(0, |(at, _)| at);
-        Some((folder.display().to_string(), session_title(files, &folder), at))
-    });
-    launcher_model::session_cards(found)
+    let mut cards = Vec::new();
+    scan(files, songs, &mut cards);
+    cards.sort_by_key(|card| (std::cmp::Reverse(card.saved), card.title.to_lowercase()));
+    cards
+}
+
+/// Include loose projects even when the song catalogue is populated.
+pub fn with_unlisted(files: &dyn SongFiles, songs: &Path, mut cards: Vec<SessionCard>) -> Vec<SessionCard> {
+    let listed = cards.len();
+    scan(files, songs, &mut cards);
+    for card in &mut cards[listed..] {
+        let folder = Path::new(&card.path);
+        card.art = art_in(files, &folder.join("Media"), None).or_else(|| art_in(files, folder, None));
+    }
+    let mut covered = std::collections::HashSet::new();
+    for card in &mut cards {
+        if card.art.is_none() && !card.folders.is_empty() && covered.insert(card.folders.clone()) {
+            let folder = card.folders.iter().fold(songs.to_owned(), |path, name| path.join(name));
+            card.art = art_in(files, &folder, None);
+        }
+    }
+    cards.sort_by_key(|card| (std::cmp::Reverse(card.saved), card.title.to_lowercase()));
+    cards
+}
+
+// The list offered to other devices needs no cover images.
+fn scan(files: &dyn SongFiles, songs: &Path, cards: &mut Vec<SessionCard>) {
+    let known: std::collections::HashSet<_> = cards.iter().map(|card| PathBuf::from(&card.path)).collect();
+    let mut pending = vec![songs.to_owned()];
+    while let Some(parent) = pending.pop() {
+        for folder in files.entries(&parent) {
+            if !files.is_dir(&folder) || !files.descend(&folder) || known.contains(&folder) {
+                continue;
+            }
+            let Some(name) = named(&folder) else { continue };
+            if name.starts_with('.')
+                || matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "media" | "peaks" | "renders" | "backup" | "backups" | "session backups" | "session file backups"
+                )
+            {
+                continue;
+            }
+            let Some(file) = session_file(files, &folder) else { continue };
+            let history = folder.join(HISTORY);
+            let here = if files.is_file(&file) {
+                file
+            } else if files.exists(&history) {
+                history
+            } else {
+                pending.push(folder);
+                continue;
+            };
+            cards.push(SessionCard {
+                folders: relative_folders(songs, &folder),
+                title: session_title(files, &folder),
+                path: folder.display().to_string(),
+                saved: files.version(&here).map_or(0, |(at, _)| at),
+                ..Default::default()
+            });
+        }
+    }
+}
+
+/// Only display names within the library can be shared with another device.
+pub fn relative_folders(root: &Path, folder: &Path) -> Vec<String> {
+    let Ok(relative) = folder.strip_prefix(root) else { return vec![] };
+    let mut names: Vec<_> = relative.iter().map(|part| part.to_string_lossy().into_owned()).collect();
+    names.pop();
+    names
 }
 
 /// The project a session folder's file describes, read from the file
@@ -856,6 +916,21 @@ pub fn venue_named(name: &str) -> Option<(PathBuf, Vec<u16>)> {
 #[cfg(test)]
 mod recent_tests {
     use super::*;
+
+    #[test]
+    fn nested_sessions_stop_at_the_song_and_skip_backups() {
+        let root = std::env::temp_dir().join(format!("launcher-folders-{}", std::process::id()));
+        for name in ["Record/Side/Sun", "Record/Side/Sun/Media/Copy", "Backups/Copy", "Loose"] {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("Track.session"), "").unwrap();
+        }
+        let cards = sessions(&files::Disk, &root);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(cards.len(), 2);
+        assert!(cards.iter().any(|c| c.folders == ["Record", "Side"]));
+        assert!(cards.iter().any(|c| c.folders.is_empty()));
+    }
 
     #[test]
     fn recents_outlast_an_update_of_the_app_and_a_drive_that_is_not_there() {

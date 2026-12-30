@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use drive_access::{DocPath, DriveError, OrgId, Subscription};
 use launcher_model::navigation::Opened;
-use launcher_model::{Launcher, RowKind, RunningOrder, SessionCard};
+use launcher_model::{Launcher, RowKind, RunningOrder};
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore as _};
 pub use setlist_drive::{Progress, Saved, doc_path};
@@ -196,11 +196,10 @@ pub fn home(store: &Store, today: setlist::Date) -> Launcher {
     let library = store.library();
     let setlists = launcher_model::setlist_cards(&all);
     let root = folders().songs.display().to_string();
-    let mut sessions = if library.is_empty() {
-        sessions(store)
-    } else {
-        launcher_model::library_sessions(&library, &all, &root, |_| 0, |_| None)
-    };
+    let cards = launcher_model::library_sessions(&library, &all, &root, |_| 0, |_| None);
+    let sessions = launcher_home::with_unlisted(&InMemory(store), &folders().songs, cards);
+    #[cfg(all(feature = "session-pages", target_arch = "wasm32"))]
+    let mut sessions = sessions;
     #[cfg(all(feature = "session-pages", target_arch = "wasm32"))]
     for card in &mut sessions {
         if let Some((song, revision)) = launcher_home::identity(&InMemory(store), Path::new(&card.path), |text| {
@@ -222,11 +221,6 @@ pub fn home(store: &Store, today: setlist::Date) -> Launcher {
         today: Some(today),
         ..Launcher::default()
     }
-}
-
-/// The session folders in the songs' folder.
-fn sessions(store: &Store) -> Vec<SessionCard> {
-    launcher_home::sessions(&InMemory(store), &folders().songs)
 }
 
 /// The project a session folder's file describes.

@@ -1440,3 +1440,33 @@ fn browsing_prefers_local_songs_and_compares_only_stored_ids() {
     assert_eq!(rows[1].path, "there-4");
     assert!(rows[1].copies.is_empty());
 }
+
+#[test]
+fn folders_combine_devices_one_level_at_a_time() {
+    use crate::{OnDevice, SessionCard, folders_under, parent_names, together};
+    let local = SessionCard {
+        folders: parent_names("Record/First"),
+        ..Default::default()
+    };
+    let remote = SessionCard {
+        folders: parent_names("Record/Extras/Second"),
+        device: Some(OnDevice {
+            key: "desk".into(),
+            name: "Desk".into(),
+            project: 2,
+            online: true,
+            opening: false,
+            open: false,
+        }),
+        ..Default::default()
+    };
+    let rows = together(vec![local], &[remote]);
+    let top = folders_under(rows.iter(), &[]);
+    assert_eq!(top.len(), 1);
+    assert!(top["Record"].local);
+    assert_eq!(top["Record"].count, 2);
+    let next = folders_under(rows.iter(), &["Record".into()]);
+    assert_eq!(next.len(), 1);
+    assert!(!next["Extras"].local);
+    assert_eq!(next["Extras"].count, 1);
+}

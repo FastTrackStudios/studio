@@ -18,7 +18,7 @@ pub(crate) fn groups(home: &Launcher, found: impl Fn(&SetlistCard) -> bool) -> V
         .setlists
         .iter()
         .enumerate()
-        .filter(|(_, card)| home.setlist_here(card) && found(card))
+        .filter(|(_, card)| !card.studio && home.setlist_here(card) && found(card))
         .collect();
     let day = |card: &SetlistCard| card.date.map(|date| (date.year, date.month, date.day));
     cards.sort_by(|(_, a), (_, b)| day(b).cmp(&day(a)));
@@ -39,7 +39,9 @@ pub(crate) fn groups(home: &Launcher, found: impl Fn(&SetlistCard) -> bool) -> V
 /// Every setlist.
 #[component]
 pub fn EveryView(home: Launcher, on_press: EventHandler<Press>, on_back: EventHandler<()>) -> Element {
-    let mut query = use_signal(String::new);
+    let local = use_signal(String::new);
+    let library = try_use_context::<crate::PhoneHome>();
+    let mut query = library.map_or(local, |state| state.set_query);
     let editing = use_editing();
     let asked = query.read().trim().to_lowercase();
     let groups = groups(&home, |card| {
@@ -54,10 +56,10 @@ pub fn EveryView(home: Launcher, on_press: EventHandler<Press>, on_back: EventHa
     });
     rsx! {
         Page {
-            Bar { back: on_back, title: "Every setlist".to_string() }
+            if library.is_none() { Bar { back: on_back, title: "Every setlist".to_string() } }
             div { class: "body",
                 div { class: "ln-page", "data-home-list": "every-setlist",
-                    label { class: "search lib", onclick: move |event| event.stop_propagation(),
+                    if library.is_none() {label { class: "search lib", onclick: move |event| event.stop_propagation(),
                         Icon { name: I::Search, size: 16 }
                         input {
                             r#type: "search",
@@ -67,6 +69,7 @@ pub fn EveryView(home: Launcher, on_press: EventHandler<Press>, on_back: EventHa
                             value: "{query}",
                             oninput: move |event| query.set(event.value()),
                         }
+                    }
                     }
                     if groups.is_empty() && !asked.is_empty() {
                         div { class: "s1", "Nothing called “{query}”." }

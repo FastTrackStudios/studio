@@ -307,6 +307,9 @@ pub fn TouchSession(
     let kept = (frame.kept)();
     let on = frame.page();
     let transport = frame.has_transport(host);
+    let library = try_use_context::<launcher_view::PhoneHome>();
+    let browsing = library.is_some_and(|library| (library.visible)());
+    let page_name = if browsing { "Home".to_owned() } else { format!("{on:?}") };
     // Live keeps its countdown, markers and set navigation on stage.
     let listen = on == Page::Play && frame.mode() != Mode::Live && slots.review.is_some();
     let content = if listen { slots.review.clone() } else { slots.of(on) };
@@ -316,12 +319,15 @@ pub fn TouchSession(
     let compares = heard.filter(|_| by_reference && matches!(on, Page::Tracks | Page::Inspector | Page::Mix | Page::Fx));
     rsx! {
         Look {}
-        div { style: "--st-hue:{hue}", class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if on == Page::Songs { "listed" }, "data-session-touch": "{on:?}",
+        div { style: "--st-hue:{hue}", class: "st", class: if wide { "wide" }, class: if down.cut() { "cut" }, class: if by_reference { "by-reference" }, class: if on == Page::Songs { "listed" }, "data-session-touch": "{page_name}",
             bars::Top { on_back, width, tools:slots.tools.clone() }
             far::Cut { down }
             // The line down says so itself.
             if let Some(under) = under.filter(|_| !down.cut()) { div { class: "st-under", {under} } }
-            div { class: "st-page",
+            if library.is_some() {
+                div { class:"st-page", style:if !browsing {"visibility:hidden;position:absolute;inset:0;pointer-events:none;"}, launcher_view::LibraryBody {} }
+            }
+            div { class: "st-page", style:if browsing {"visibility:hidden; position:absolute; inset:0; pointer-events:none;"},
                 match (content, on) {
                     (Some(own), _) => rsx! { {own} },
                     (None, Page::Play) => rsx! { play::PlayPage { width, wide } },
@@ -334,7 +340,8 @@ pub fn TouchSession(
                     (None, Page::Review | Page::Chart | Page::Lyrics) => rsx! {},
                 }
             }
-            if let Some(heard) = compares { div { class: "st-compare", heard::Switch { heard } } }
+            if let Some(heard) = compares.filter(|_| !browsing) { div { class: "st-compare", heard::Switch { heard } } }
+            if browsing {bars::LibrarySong {}} else {
             if kept.progress {
                 div { class: "st-progress",
                     progress_view::ProgressBar {
@@ -354,6 +361,7 @@ pub fn TouchSession(
             div { class: "st-bars", class: if transport { "beside" },
                 if transport { bars::Transport {} }
                 bars::Foot {}
+            }
             }
             Sheets { on_back, slots, options, also, on_also, extra }
         }
@@ -389,3 +397,16 @@ pub fn EffectWindow(strip: StripId, effect: effect_chains::BlockId, width: f64, 
 mod tests;
 #[cfg(test)]
 mod window;
+
+/// The same page before a song supplies a position and transport.
+#[component]
+pub fn Start() -> Element {
+    rsx! {
+        Look {}
+        div { class:"st", "data-session-touch":"Home",
+            bars::LibraryTitle { playing_song:false }
+            div {class:"st-page", launcher_view::LibraryBody {}}
+
+        }
+    }
+}

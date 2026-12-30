@@ -373,6 +373,7 @@ async fn one_who_may_only_listen_changes_nothing() {
     for ask in [
         Ask::Projects,
         Ask::Library,
+        Ask::Folders,
         Ask::Open { project: 7, copy: false },
         Ask::Peaks {
             media: MediaId("bass.wav".into()),

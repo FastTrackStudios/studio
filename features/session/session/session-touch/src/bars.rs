@@ -93,6 +93,11 @@ pub(crate) fn Top(on_back: Callback<()>, width: f64, tools: Option<Element>) -> 
     let title = use_memo(move || touch.open_song().title);
     let timeline = use_context::<Option<ReadSignal<timeline::Timeline>>>();
     let mode = frame.mode().name();
+    if let Some(library) = try_use_context::<launcher_view::PhoneHome>()
+        && (library.visible)()
+    {
+        return rsx! { LibraryTitle {playing_song:true} };
+    }
     let listed = frame.page() == Page::Songs;
     let listen = listed || frame.page() == Page::Play;
     let mut shows = frame.shows;
@@ -522,4 +527,32 @@ fn add_track(touch: Touch, timeline: ReadSignal<timeline::Timeline>) {
         timeline_view_model::gesture::add_track_under(&touch.project.peek(), &here.view.folded, &here.presence.tracks).edit
     };
     touch.run.call(edit);
+}
+
+#[component]
+pub(crate) fn LibraryTitle(playing_song: bool) -> Element {
+    rsx! {
+        div {class:"st-topbar library-top",
+            launcher_view::LibraryTools {}
+            if playing_song {div {class:"st-capsule", At {} Sign {}}}
+        }
+    }
+}
+
+#[component]
+pub(crate) fn LibrarySong() -> Element {
+    let mut library = use_context::<launcher_view::PhoneHome>();
+    let touch = use_context::<Touch>();
+    let title = touch.open_song().title;
+    let playing = (touch.playing)();
+    rsx! {
+        div {class:"library-song",
+            button { "data-library-resume":"", aria_label:"Return to {title}",onclick:move |_|library.visible.set(false),
+                span {"{title}"} Icon{name:I::Leave,size:18}
+            }
+            button { "data-library-play":"", aria_label:if playing {"Stop"} else {"Play"},onclick:move |_|play::toggle(touch),
+                if playing {span {class:"stop"}} else {Icon{name:I::Play,size:22}}
+            }
+        }
+    }
 }

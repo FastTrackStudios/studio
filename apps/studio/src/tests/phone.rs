@@ -111,6 +111,10 @@ struct Run {
 
 impl Run {
     fn open(root: &Path, folders: &library_bundle::Folders, setlist: &str) -> Run {
+        Self::sized(root, folders, setlist, SCREEN)
+    }
+
+    fn sized(root: &Path, folders: &library_bundle::Folders, setlist: &str, size: (u32, u32)) -> Run {
         record_panics();
         PANICS.lock().unwrap_or_else(PoisonError::into_inner).clear();
         let follow = root.join("home-at");
@@ -141,7 +145,7 @@ impl Run {
             .find(|path| library_bundle::session_file(path).is_some_and(|file| file.exists()))
             .expect("a song with a session");
         let options = Options {
-            size: SCREEN,
+            size,
             hz: 60.0,
             mode: Mode::Live,
             screenset: crate::launcher::LAUNCHER.to_owned(),
@@ -580,4 +584,113 @@ fn playing_the_recital_holds_its_memory() {
         eight - four,
         four - start
     );
+}
+
+#[test]
+#[ignore]
+fn home_walk() {
+    let root = tempfile::tempdir().unwrap();
+    let (folders, setlist) = library(root.path(), None);
+    for name in [
+        "Glass Coast/First Light",
+        "Glass Coast/Open Water",
+        "Glass Coast/After Rain",
+        "Glass Coast/Extras/Field Notes",
+        "North Pier/Tide",
+        "North Pier/Anchor",
+    ] {
+        let dir = folders.songs.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{}.session", dir.file_name().unwrap().to_string_lossy())), "").unwrap();
+    }
+    let takes = "Takes from a very long evening on the pier with the full live band and extra microphones";
+    for n in 1..=200 {
+        let folder = folders.songs.join(format!("North Pier/{takes}/Take {n:03}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("Take {n:03}.session")), "").unwrap();
+    }
+    let width = if std::env::var_os("STUDIO_HOME_NARROW").is_some() {
+        360
+    } else {
+        SCREEN.0
+    };
+    let mut run = Run::sized(root.path(), &folders, &setlist, (width, SCREEN.1));
+    let capture = |run: &mut Run, name: &str| {
+        run.run_for(Duration::from_millis(400));
+        run.shot(name);
+        let Some(to) = std::env::var_os("STUDIO_SHOTS").map(PathBuf::from) else {
+            return;
+        };
+        std::fs::write(to.join(format!("{name}.txt")), run.window().tree().snapshot()).unwrap();
+    };
+    run.go("place=setlists");
+    capture(&mut run, "start");
+    run.go("place=sessions");
+    capture(&mut run, "list");
+    run.tap("[data-library-folder=Glass\u{a0}Coast]");
+    capture(&mut run, "album");
+    run.tap("[data-library-find]");
+    assert!(run.has("[data-library-search]"));
+    run.tap("[data-library-back]");
+    run.tap("[data-library-back]");
+    run.tap("[data-library-place=Setlists]");
+    capture(&mut run, "sets");
+    assert!(run.has("[data-library-add]"));
+    run.tap("[data-library-find]");
+    assert!(run.has("[data-library-search]"));
+    run.tap("[data-library-back]");
+    run.tap("[data-home-setlist=Sunday\u{a0}Morning]");
+    capture(&mut run, "song");
+    run.tap("[data-touch=leave]");
+    capture(&mut run, "back");
+    run.tap("[data-library-place=Sessions]");
+    capture(&mut run, "local");
+    assert!(run.has("[data-library-play]"));
+    assert!(!run.has("[data-touch=play]"));
+    run.tap("[data-library-resume]");
+    run.harness.engine.go_elsewhere(std::sync::Arc::new(Unheard::default()));
+    capture(&mut run, "remote-song");
+    run.tap("[data-touch=leave]");
+    capture(&mut run, "remote");
+    run.harness.engine.come_home();
+    run.tap("[data-library-folder=North\u{a0}Pier]");
+    capture(&mut run, "long-name");
+    run.tap("[data-library-folder]");
+    capture(&mut run, "many");
+    assert_eq!(
+        run.window()
+            .tree()
+            .elements
+            .iter()
+            .filter(|element| element.attr("data-home-session").is_some_and(|name| name.starts_with("Take ")))
+            .count(),
+        200
+    );
+    for selector in ["[data-library-find]", "[data-library-add]", "[data-touch=position]"] {
+        let (x, _, w, _) = run.window().find(selector).unwrap();
+        assert!(x >= 0. && x + w <= width as f32, "{selector} fits");
+    }
+    let row = "[data-home-session=Take\u{a0}008]";
+    let before = run.window().middle(row).unwrap();
+    run.harness.point_at("Phone", (170., 380.)).unwrap();
+    run.harness.wheel("Phone", 5., Default::default()).unwrap();
+    run.run_for(Duration::from_millis(250));
+    let scrolled = run.window().middle(row).unwrap();
+    assert!(scrolled.1 < before.1, "the list scrolled");
+    run.tap("[data-library-resume]");
+    run.tap("[data-touch-tab=Arrange]");
+    run.tap("[data-touch=more]");
+    run.tap("[data-touch=sessions]");
+    run.run_for(Duration::from_millis(250));
+    assert_eq!(run.window().middle(row), Some(scrolled));
+    run.tap("[data-library-resume]");
+    assert!(run.has("[data-session-touch=Arrange]"));
+    run.tap("[data-touch=more]");
+    run.tap("[data-touch=sessions]");
+    run.tap("[data-library-back]");
+    run.tap("[data-library-back]");
+    run.tap("[data-home-session=Harbor\u{a0}Lights]");
+    run.until("a local session", Duration::from_secs(5), |run| run.has("[data-touch=leave]"));
+    run.tap("[data-touch=leave]");
+    assert!(run.has("[data-library-resume]"));
 }
