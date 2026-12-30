@@ -568,8 +568,37 @@ impl Theme {
                 .slot(SlotRole::Value, value.0);
             b.controls.insert(into, control);
         };
+        // Stack the two steps beside the title. On a tablet they sit side
+        // by side so that each has room for a finger.
+        let (width, height) = if on.touch { (44.0, 44.0) } else { (30.0, h / 2.0) };
+        for (ask, available, shape, i) in [
+            (Ask::EffectBefore, host::HAS_BEFORE, "M7 14 L12 9 L17 14", 0.0),
+            (Ask::EffectAfter, host::HAS_AFTER, "M7 10 L12 15 L17 10", 1.0),
+        ] {
+            let (x, y) = if on.touch {
+                (after + i * width, mid - height / 2.0)
+            } else {
+                (after, i * height)
+            };
+            let centre = (width / 2.0, height / 2.0);
+            let sign = Icon::Drawn(shape);
+            let off = b.add(here, draw::frame("End of chain", x, y, width, height));
+            icon(b, off, sign, centre, FAINT);
+            let mut dim = Control::new(ControlKind::Readout);
+            dim.show_if = Some(Condition::any_of(available, &[0.0]));
+            b.controls.insert(off, dim);
+            let button = b.add(here, draw::frame(ask.name(), x, y, width, height));
+            let over = under_the_hand(b, button, (width, height));
+            icon(b, button, sign, centre, SCALE);
+            let mut step = asking(ask).slot(SlotRole::Hovered, over.0);
+            step.show_if = Some(Condition::any_of(available, &[1.0]));
+            b.controls.insert(button, step);
+        }
+        let after = after + if on.touch { 2.0 * width } else { width } + 4.0;
         let (track_w, preset_w) = (w / 2.0 - 126.0 * k - after, 180.0 * k);
-        let track = b.add(here, draw::frame("Track", after, 0.0, track_w, h));
+        let mut label = draw::frame("Track", after, 0.0, track_w, h);
+        label.clips_content = true;
+        let track = b.add(here, label);
         let value = text(
             b,
             track,

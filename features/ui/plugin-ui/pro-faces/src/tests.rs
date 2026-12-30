@@ -408,6 +408,15 @@ fn a_look_that_hides_the_windows_bar_has_the_way_back_to_it() {
                     _ => None,
                 })
                 .collect();
+            if asks.contains(&Ask::PresetBefore) {
+                for address in ["host/effect_before", "host/effect_after"] {
+                    assert!(
+                        asks.iter().any(|ask| ask.address() == address),
+                        "{} ({place}) lacks {address}",
+                        pro.effect
+                    );
+                }
+            }
             assert!(
                 asks.is_empty() || asks.contains(&Ask::More),
                 "{} ({place}): `LOOK.rest` or `window_bar` is missing",

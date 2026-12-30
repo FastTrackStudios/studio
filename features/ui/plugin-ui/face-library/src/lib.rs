@@ -819,6 +819,8 @@ pub fn catalog(face: &Face) -> Catalog {
     for (address, name) in [
         (host::TRACK, "Track"),
         (host::PRESET, "Preset"),
+        (host::HAS_BEFORE, "Has a previous effect"),
+        (host::HAS_AFTER, "Has a next effect"),
         (host::HERE, "In a window"),
         (host::ON_B, "Setting B"),
         (host::LESS_MOTION, "Less motion"),
