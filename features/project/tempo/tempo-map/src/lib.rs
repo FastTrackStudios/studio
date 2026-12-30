@@ -213,9 +213,15 @@ impl fmt::Display for BarPosition {
     }
 }
 
+/// A point held across edits of a live map. Loaded points start with the
+/// bits of their (unique, non-negative) time. New points get a separate
+/// sequence so deleting and replacing a point cannot retarget a gesture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TempoPointId(u64);
+
 /// The song's tempo and meter, and every change of them. Read from JSON
 /// through [`TempoMap::from_points`], so it's always in order.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(from = "Description")]
 pub struct TempoMap {
     /// The tempo before the first point, in quarter notes a minute.
@@ -225,6 +231,17 @@ pub struct TempoMap {
     /// In time order, no two at the same time.
     #[serde(default)]
     points: Vec<TempoPoint>,
+    #[serde(skip)]
+    ids: Vec<TempoPointId>,
+    #[serde(skip)]
+    serial: u64,
+}
+
+// Gesture identity is local to this map, outside the song format.
+impl PartialEq for TempoMap {
+    fn eq(&self, other: &Self) -> bool {
+        self.bpm == other.bpm && self.signature == other.signature && self.points == other.points
+    }
 }
 
 /// A tempo map as JSON, before it's put in order.
@@ -256,6 +273,8 @@ impl TempoMap {
             bpm,
             signature,
             points: Vec::new(),
+            ids: Vec::new(),
+            serial: 0,
         }
     }
 
@@ -292,6 +311,8 @@ impl TempoMap {
         TempoMap {
             bpm: tidy_bpm(bpm),
             signature: if signature.is_valid() { signature } else { TimeSignature::COMMON },
+            ids: points.iter().map(|point| TempoPointId(point.at.abs().to_bits())).collect(),
+            serial: 0,
             points,
         }
     }
@@ -302,16 +323,33 @@ impl TempoMap {
     }
 
     fn index_at(&self, at: f64) -> Option<usize> {
-        self.points.iter().position(|point| (point.at - at).abs() < SAME_TIME)
+        let i = self.points.partition_point(|point| at - point.at >= SAME_TIME);
+        self.points.get(i).filter(|point| (point.at - at).abs() < SAME_TIME).map(|_| i)
     }
 
     fn point_mut(&mut self, index: u32) -> Result<&mut TempoPoint, TempoError> {
         self.points.get_mut(index as usize).ok_or(TempoError::NoSuchPoint { index })
     }
 
+    /// The handle to keep while an edit is in progress.
+    pub fn point_id(&self, index: usize) -> Option<TempoPointId> {
+        self.ids.get(index).copied()
+    }
+
+    /// Resolve the handle on release. A deleted point has no index.
+    pub fn point_index(&self, id: TempoPointId) -> Option<usize> {
+        self.ids.iter().position(|other| *other == id)
+    }
+
     fn insert(&mut self, point: TempoPoint) {
+        self.serial += 1;
+        self.insert_as(point, TempoPointId((1 << 63) | self.serial));
+    }
+
+    fn insert_as(&mut self, point: TempoPoint, id: TempoPointId) {
         let at = self.points.partition_point(|other| other.at < point.at);
         self.points.insert(at, point);
+        self.ids.insert(at, id);
     }
 
     /// The map after `action`, or why it's refused.
@@ -336,6 +374,7 @@ impl TempoMap {
             TempoAction::RemoveTempoPoint { index } => {
                 next.point_mut(*index)?;
                 next.points.remove(*index as usize);
+                next.ids.remove(*index as usize);
             }
             TempoAction::MoveTempoPoint { index, at } => {
                 let mut point = *next.point_mut(*index)?;
@@ -345,7 +384,8 @@ impl TempoMap {
                     return Err(TempoError::PointExists { at: *at });
                 }
                 next.points.remove(*index as usize);
-                next.insert(point);
+                let id = next.ids.remove(*index as usize);
+                next.insert_as(point, id);
             }
             TempoAction::SetPointTempo { index, bpm } => {
                 check_bpm(*bpm)?;
@@ -383,6 +423,15 @@ impl TempoMap {
                     }
                 }
                 next = TempoMap::from_points(*bpm, *signature, points.iter().copied());
+                next.serial = self.serial;
+                for (point, id) in next.points.iter().zip(&mut next.ids) {
+                    if let Some(i) = self.index_at(point.at) {
+                        *id = self.ids[i];
+                    } else {
+                        next.serial += 1;
+                        *id = TempoPointId((1 << 63) | next.serial);
+                    }
+                }
             }
         }
         Ok(next)

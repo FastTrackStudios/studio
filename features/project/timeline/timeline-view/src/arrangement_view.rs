@@ -532,6 +532,7 @@ pub fn ArrangementView(
     // A menu opens over the whole window: a short arrangement cut it off.
     let window_room = try_use_context::<components::WindowRoom>().map(|room| (room.0)());
     let mut curve_menu = use_signal(crate::arrangement_menu::CurveMenu::default);
+    let tempo_draft = use_signal(|| None::<(tool::Point, String)>);
     let mark_draft = use_signal(Vec::<project::ProjectAction>::new);
     let drafting = use_signal(|| None::<timeline_view_model::envelope::Draft>);
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
@@ -893,6 +894,14 @@ pub fn ArrangementView(
                 _ => None,
             })
             .collect();
+        let tempo = acts.iter().find_map(|act| match act {
+            timeline_view_model::tools::Act::TempoDraft(at, text) => Some((*at, text.clone())),
+            _ => None,
+        });
+        let mut tempo_draft = tempo_draft;
+        if *tempo_draft.peek() != tempo {
+            tempo_draft.set(tempo);
+        }
         let mut mark_draft = mark_draft;
         if *mark_draft.peek() != change {
             mark_draft.set(change)
@@ -952,7 +961,9 @@ pub fn ArrangementView(
                         finger: false,
                     }));
                 }
-                timeline_view_model::tools::Act::MarkDraft(_) | timeline_view_model::tools::Act::Draft(_) => {}
+                timeline_view_model::tools::Act::MarkDraft(_)
+                | timeline_view_model::tools::Act::TempoDraft(..)
+                | timeline_view_model::tools::Act::Draft(_) => {}
                 timeline_view_model::tools::Act::RowsTo(to) => zoom_rows.call((1.0, Some(f64::from(to)))),
                 timeline_view_model::tools::Act::Call { call, live } => calls.call((call, live)),
                 timeline_view_model::tools::Act::Open(what) => {
@@ -3718,6 +3729,9 @@ pub fn ArrangementView(
                     {name_field}
                     HitGuide { x:hit_guide, left:row_w }
                     LaneTip { tip:lane_tip, drafting }
+                    if let Some((at,text))=tempo_draft() {
+                        LaneTip {tip: Some(((at.x+f64::from(row_w)+12.).clamp(0.,f64::from((w-100.).max(0.))), (at.y+f64::from(header_tall)+14.).max(0.),text)), drafting}
+                    }
                     // Over the layers after it (the lanes' cursor covers them
                     // all), and its presses its own: they went to the hits
                     // under it, and no button here could be pressed.

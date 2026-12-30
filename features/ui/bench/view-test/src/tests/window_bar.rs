@@ -29,6 +29,9 @@ fn the_grid_menu_selects_a_frame_step() {
     let button = view.middle("data-grid", "Bar").expect("grid chip");
     view.click(button);
     view.settle();
+    assert!(view.find("data-menu-check", "Bar").is_some());
+    assert!(view.find("data-menu-check", "Smart").is_none());
+    assert!(!view.window.missing_glyphs().iter().any(|(_, c)| *c == '\u{2713}'));
     let rates = view.middle("data-menu-submenu", "Frames and samples").expect("rates");
     view.click(rates);
     view.settle();

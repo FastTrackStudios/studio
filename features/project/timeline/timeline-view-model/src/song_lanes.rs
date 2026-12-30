@@ -10,6 +10,8 @@ use time::Seconds;
 
 use crate::Edit;
 
+pub mod tempo_band;
+
 /// One mark on the tempo lane: where, the tempo and the meter from there.
 /// `index` is the point's in the map (none for the song's own start).
 #[derive(Debug, Clone, PartialEq)]
@@ -249,6 +251,7 @@ pub enum Retype {
 /// Typing in a song lane: what, and what's typed so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Retyping {
+    pub point_id: Option<tempo_map::TempoPointId>,
     pub what: Retype,
     pub typed: String,
     /// The song as it was when typing began: its tempo, meter and key (what
@@ -379,7 +382,7 @@ pub fn retype_chords_at(project: &ProjectState, at: f64) -> Retype {
 pub struct InEffect {
     pub bpm: f64,
     pub tempo_of: Option<usize>,
-    tempo_at: Option<f64>,
+    pub point_id: Option<tempo_map::TempoPointId>,
     pub signature: TimeSignature,
     pub signature_of: Option<usize>,
 }
@@ -395,13 +398,13 @@ pub fn in_effect(tempo: &TempoMap, at: f64) -> InEffect {
     let mut now = InEffect {
         bpm: tempo.bpm,
         tempo_of: None,
-        tempo_at: None,
+        point_id: None,
         signature: tempo.signature,
         signature_of: None,
     };
     let passed = tempo.points().iter().take_while(|point| point.at <= at + ON_A_POINT);
     for (index, point) in passed.enumerate() {
-        now.tempo_at = Some(point.at);
+        now.point_id = tempo.point_id(index);
         (now.bpm, now.tempo_of) = (point.bpm, Some(index));
         if let Some(signature) = point.signature {
             (now.signature, now.signature_of) = (signature, Some(index));
@@ -413,12 +416,8 @@ pub fn in_effect(tempo: &TempoMap, at: f64) -> InEffect {
 impl InEffect {
     /// A drag begun here, on the map as it is now.
     pub fn dragged(self, now: &TempoMap, bpm: f64) -> Option<Edit> {
-        let index = match self.tempo_at {
-            Some(at) => Some(
-                now.points()
-                    .iter()
-                    .position(|point| (point.at - at).abs() <= tempo_map::SAME_TIME)?,
-            ),
+        let index = match self.point_id {
+            Some(id) => Some(now.point_index(id)?),
             None => None,
         };
         Some(set_tempo(index, bpm))
@@ -463,8 +462,16 @@ pub enum Retyped {
 /// asks for (none on Escape, or on Enter with something that doesn't read).
 pub fn retype_key(retyping: &Retyping, key: &str, project: &ProjectState) -> Retyped {
     let mut next = retyping.clone();
+    if let Some(id) = next.point_id {
+        let Some(i) = project.tempo.point_index(id) else {
+            return Retyped::Done(None);
+        };
+        if let Retype::Tempo { index } | Retype::Signature { index } = &mut next.what {
+            *index = Some(i);
+        }
+    }
     match key {
-        "Enter" => Retyped::Done(match &retyping.what {
+        "Enter" => Retyped::Done(match &next.what {
             Retype::Tempo { index } => retyping
                 .typed
                 .trim()
@@ -529,6 +536,8 @@ mod tests {
         let now = map(vec![first, point]);
         assert_eq!(held.dragged(&now, 95.0), Some(set_tempo(Some(1), 95.0)));
         assert_eq!(held.dragged(&map(vec![first]), 95.0), None);
+        let moved = now.apply(&TempoAction::MoveTempoPoint { index: 1, at: 2.0 }).unwrap();
+        assert_eq!(held.dragged(&moved, 95.0), Some(set_tempo(Some(0), 95.0)));
     }
 
     #[test]
@@ -627,6 +636,7 @@ mod tests {
     fn a_meter_and_a_key_typed_and_entered() {
         let typed = |what: Retype, text: &str| {
             let mut retyping = Retyping {
+                point_id: None,
                 what,
                 typed: String::new(),
                 song: SongHead::of(&song()),
@@ -689,6 +699,7 @@ mod tests {
             }
         );
         let mut retyping = Retyping {
+            point_id: None,
             what,
             typed: String::new(),
             song: SongHead::of(&charted),

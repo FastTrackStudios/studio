@@ -440,7 +440,7 @@ pub fn Menu(
             r#"
                 .fts-menu-item {{ color: #e5e7eb; }}
                 .fts-menu-item:hover, .fts-menu-item[data-lit="true"] {{ background: #2f6fea; color: #ffffff; }}
-                .fts-menu-item:hover .fts-menu-check, .fts-menu-item[data-lit="true"] .fts-menu-check {{ color: #ffffff; }}
+                .fts-menu-item:hover .fts-menu-check svg, .fts-menu-item[data-lit="true"] .fts-menu-check svg {{ stroke: #ffffff; }}
                 .fts-menu-item[data-enabled="false"] {{ color: #5d6169; background: transparent; }}
             "#
         }
@@ -580,7 +580,20 @@ fn MenuList(
                                 event.stop_propagation();
                                 pick.call(n);
                             },
-                            span { class: "fts-menu-check", style: "flex:none; width:16px; text-align:center; font-size:11px; color:#e5e7eb;", if checked { "✓" } }
+                            span { class: "fts-menu-check", style: "flex:none; width:16px; display:flex; justify-content:center; align-items:center;",
+                                if checked {
+                                    // The kit check path, independent of the platform's font fallback.
+                                    svg {
+                                        "data-menu-check": "{label}",
+                                        "aria-hidden": "true",
+                                        width:"13", height:"13", view_box:"0 0 24 24",
+                                        style:"flex:none; width:13px; height:13px; pointer-events:none;",
+                                        fill:"none", stroke:"#e5e7eb", stroke_width:"2.6",
+                                        stroke_linecap:"round", stroke_linejoin:"round",
+                                        path { d:"M20 6 9 17l-5-5" }
+                                    }
+                                }
+                            }
                             if let Some(colour) = dot {
                                 span { style: "flex:none; width:7px; height:7px; margin-right:4px; border-radius:4px; background:{colour};" }
                             }
