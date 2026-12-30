@@ -21,7 +21,7 @@ use std::rc::Rc;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use anyrender::Scene;
+use anyrender::{PaintScene as _, Scene};
 use blitz_dom::Widget;
 use blitz_dom::node::ComputedStyles;
 use blitz_traits::events::{BlitzPointerId, BlitzWheelDelta, MouseEventButton, UiEvent};
@@ -1213,6 +1213,10 @@ pub(crate) fn Drawn(
     let layers = use_hook(|| {
         LAYERS.map(|layer| {
             let widget = Painted {
+                embedded,
+                textured: false,
+                tiny: false,
+                recorded: None,
                 fill_graph,
                 slot,
                 layer,
@@ -1292,6 +1296,11 @@ const LAYERS: [PanelLayer; 3] = [PanelLayer::Under, PanelLayer::Moving, PanelLay
 
 /// One layer of a panel on the page.
 struct Painted {
+    embedded: bool,
+    textured: bool,
+    tiny: bool,
+    // Software renderers have no texture to reuse on a page scroll.
+    recorded: Option<((u32, u32, f64), Scene)>,
     fill_graph: bool,
     slot: Option<u64>,
     layer: PanelLayer,
@@ -1348,6 +1357,13 @@ fn notches(delta: &BlitzWheelDelta, mods: Modifiers) -> f64 {
 }
 
 impl Widget for Painted {
+    fn can_create_surfaces(&mut self, ctx: &mut dyn anyrender::RenderContext) {
+        // Rasterized already keeps the texture on a GPU. A recording is
+        // needed only when scrolling replays the picture into the page.
+        self.textured = self.embedded && ctx.renderer_specific_context().is_some();
+        self.recorded = None;
+    }
+
     fn handle_event(&mut self, event: &UiEvent) {
         match event {
             UiEvent::PointerDown(e)
@@ -1410,8 +1426,14 @@ impl Widget for Painted {
     fn needs_redraw(&self) -> bool {
         let mut played = self.played.borrow_mut();
         let t = played.t();
-        if self.layer == PanelLayer::Moving && played.motion.as_ref().is_some_and(crate::motion::Motion::moving) {
-            return true;
+        if self.layer == PanelLayer::Moving {
+            let playing = played.motion.as_ref().is_some_and(crate::motion::Motion::moving);
+            if self.tiny {
+                return played.panel.cell_due(t, playing);
+            }
+            if playing {
+                return true;
+            }
         }
         played.panel.layer_needs_draw(self.layer, t)
     }
@@ -1423,6 +1445,15 @@ impl Widget for Painted {
         }
         let (w, h) = self.played.borrow().panel.size();
         let (bw, bh) = (f64::from(width) / scale.max(0.01), f64::from(height) / scale.max(0.01));
+        self.tiny = self.embedded && bw <= 120.0 && bh <= 60.0;
+        let size = (width, height, scale);
+        if self.tiny
+            && let Some((last, recording)) = &self.recorded
+            && *last == size
+            && !self.needs_redraw()
+        {
+            return recording.clone();
+        }
         let fit = (bw / w).min(bh / h).max(0.01);
         let offset = ((bw - w * fit) / 2.0, (bh - h * fit) / 2.0);
         let view = if self.fill_graph {
@@ -1448,6 +1479,17 @@ impl Widget for Painted {
         played
             .panel
             .paint_layer(self.layer, &mut AnyRender(&mut scene), Affine::scale(scale) * view, t);
+        self.recorded = None;
+        if self.tiny && !self.textured {
+            let commands = if scene.shared.is_empty() {
+                scene.commands
+            } else {
+                scene.flattened()
+            };
+            scene = Scene::new();
+            scene.append_shared(&Arc::new(commands), Affine::IDENTITY);
+            self.recorded = Some((size, scene.clone()));
+        }
         scene
     }
 }

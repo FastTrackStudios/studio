@@ -306,3 +306,15 @@ fn with_less_motion_a_modulation_moves_its_light_and_no_trail() {
     assert!(brightest(true, "tail") == 0.0);
     assert!(brightest(true, "now") > 0.5, "where the sound is stays");
 }
+
+#[test]
+fn a_small_cell_waits_one_thirtieth_for_analysis_but_not_for_an_edit() {
+    let mut window = Window::on(&small::package("cell", &small::BENCH_LOOK));
+    window.wait(100.0);
+    let panel = &mut window.panel;
+    panel.paint_layer(PanelLayer::Moving, &mut Recording::new(), Affine::IDENTITY, 100.0);
+    assert!(!panel.cell_due(125.0, true));
+    assert!(panel.cell_due(134.0, true));
+    panel.show(&Held::new());
+    assert!(panel.cell_due(101.0, false));
+}
