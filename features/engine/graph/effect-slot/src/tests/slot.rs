@@ -929,3 +929,30 @@ fn phase_fade_reverses_without_a_step_or_an_allocation() {
     assert!((peak - 2.0 / FADE as f32).abs() < 1e-6);
     assert_eq!(last, 1.0);
 }
+
+#[test]
+fn sleep_scans_match_scalar_samples_at_each_boundary() {
+    use processor::sleep::SILENCE;
+    for len in [0, 1, 15, 16, 17, 31, 32, 33, 127, 128, 129, 256] {
+        let mut samples = vec![-0.0; len];
+        assert!(crate::all_samples(&samples, |x| x == 0.0));
+        for index in 0..len {
+            for x in [
+                0.,
+                -0.,
+                f32::from_bits(1),
+                -SILENCE,
+                SILENCE,
+                SILENCE.next_up(),
+                -1.,
+                f32::INFINITY,
+                f32::NAN,
+            ] {
+                samples[index] = x;
+                assert_eq!(crate::all_samples(&samples, |sample| sample == 0.), x == 0.);
+                assert_eq!(crate::all_samples(&samples, |sample| sample.abs() <= SILENCE), x.abs() <= SILENCE);
+            }
+            samples[index] = 0.;
+        }
+    }
+}
