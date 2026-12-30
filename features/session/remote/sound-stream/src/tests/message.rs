@@ -48,6 +48,15 @@ fn every_message_comes_back_as_it_was_said() {
         },
         Listener::Asked { number: u32::MAX },
         Listener::Heard { clock: 12 },
+        Listener::Report(crate::message::Report {
+            breaks: 1,
+            late: u64::MAX,
+            repeated: 3,
+            skipped: 4,
+            held: 5,
+            buffer: 6,
+            sounding: true,
+        }),
     ] {
         let mut bytes = Vec::new();
         listener.write(&mut bytes);

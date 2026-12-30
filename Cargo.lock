@@ -23740,6 +23740,7 @@ dependencies = [
  "n0-future",
  "noq-proto",
  "sound-stream",
+ "telemetry",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

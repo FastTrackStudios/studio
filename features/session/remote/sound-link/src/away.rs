@@ -173,7 +173,7 @@ impl Mouth {
         self.say(Listener::Heard { clock }).await
     }
 
-    async fn say(&mut self, message: Listener) -> Result<(), LinkError> {
+    pub(crate) async fn say(&mut self, message: Listener) -> Result<(), LinkError> {
         self.bytes.clear();
         message.write(&mut self.bytes);
         let said = self.sending.write_all(&self.bytes).await;

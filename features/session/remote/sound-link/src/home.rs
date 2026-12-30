@@ -13,7 +13,7 @@ use iroh::{
 use n0_future::time::{self, Instant, MissedTickBehavior};
 use sound_stream::{
     Depth, Packet,
-    message::{Home as Say, Listener},
+    message::{Home as Say, Listener, Report},
 };
 use tokio::sync::watch;
 
@@ -55,6 +55,7 @@ pub struct Listening {
     pub missed: u64,
     /// Bytes of sound sent.
     pub sent: u64,
+    pub report: Option<Report>,
 }
 
 /// Packets a second: 5 ms each.
@@ -127,6 +128,7 @@ impl Home {
                 delay: None,
                 missed: 0,
                 sent: 0,
+                report: None,
             };
             listeners.insert(connection.stable_id(), new)
         });
@@ -191,7 +193,12 @@ impl Home {
                     listener.line = line(connection);
                 }
             });
-            sending.write_all(&out).await.map_err(wire::dropped)?;
+            // No progress on the reliable stream: discard its outstanding
+            // data and let the next reader start at the live edge.
+            time::timeout(Duration::from_millis(1500), sending.write_all(&out))
+                .await
+                .map_err(wire::dropped)?
+                .map_err(wire::dropped)?;
             out.clear();
         }
     }
@@ -205,22 +212,51 @@ impl Home {
         asked: tokio::sync::mpsc::Sender<u32>,
         now: &HomeClock,
     ) -> Result<(), LinkError> {
+        let mut mixing = false;
         while let Some(bytes) = receiving.next(Listener::MOST_BYTES).await? {
             let said = Listener::read(bytes)?;
+            // The player can be keeping up with an already stale stream.
+            // Compare real produced frames, never the extrapolated clock:
+            // an idle engine has no backlog. Closely deliberately runs behind.
+            if let Listener::Report(report) = said {
+                mixing = (1..u64::from(self.source.rate())).contains(&report.buffer);
+            }
+            if let Listener::Heard { clock } = said
+                && mixing
+                && now.stale(clock)
+            {
+                return Err(wire::dropped("the stream fell behind the mix"));
+            }
             match said {
                 Listener::Send { depth: wanted, .. } => depth.send_replace(wanted),
                 Listener::Asked { number } => {
                     // One who asks faster than they're answered isn't owed one.
-                    let _: Result<(), _> = asked.try_send(number);
+                    let reply = if number == super::REPORT_QUERY { super::REPORT_ACK } else { number };
+                    let _: Result<(), _> = asked.try_send(reply);
                     continue;
                 }
-                Listener::Heard { .. } => *depth.borrow(),
+                Listener::Report(_) | Listener::Heard { .. } => *depth.borrow(),
             };
             self.on_listeners(|listeners| {
                 let Some(listener) = listeners.get_mut(&connection.stable_id()) else {
                     return;
                 };
                 listener.depth = *depth.borrow();
+                if let Listener::Report(report) = said {
+                    use telemetry::metric;
+                    let last = listener.report.replace(report).unwrap_or_default();
+                    tracing::info!(
+                        { metric::REMOTE_BREAKS } = report.breaks.saturating_sub(last.breaks),
+                        { metric::REMOTE_LATE_FRAMES } = report.late.saturating_sub(last.late),
+                        { metric::REMOTE_REPEATED_FRAMES } = report.repeated.saturating_sub(last.repeated),
+                        skipped_frames = report.skipped,
+                        held_frames = report.held,
+                        buffer_frames = report.buffer,
+                        sounding = report.sounding,
+                        end = "home",
+                        "listener playout"
+                    );
+                }
                 if let Listener::Heard { clock } = said {
                     // They said so half a round trip ago.
                     let back = line(connection).map_or(Duration::ZERO, |line| line.round_trip / 2);
@@ -315,8 +351,23 @@ impl HomeClock {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((clock, rate, Instant::now()));
     }
 
+    fn stale(&self, heard: u64) -> bool {
+        let last = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        last.is_some_and(|(clock, rate, _)| clock.saturating_sub(heard) > u64::from(rate) * 3 / 2)
+    }
+
     fn get(&self) -> u64 {
         let last = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
         last.map_or(0, |(clock, rate, at)| clock + (at.elapsed().as_secs_f64() * f64::from(rate)) as u64)
     }
+}
+
+#[test]
+fn stale_sound_is_measured_only_in_frames_home_actually_made() {
+    let now = HomeClock::default();
+    assert!(!now.stale(0));
+    now.set(96_000, 48_000);
+    assert!(!now.stale(24_000));
+    assert!(now.stale(23_999));
+    assert!(!now.stale(96_000));
 }

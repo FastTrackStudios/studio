@@ -179,10 +179,10 @@ fn what_home_lost_is_counted() {
 
 #[test]
 fn mixing_jumps_ahead_once_the_line_has_been_steady() {
-    // One break of 0.3 s, a second in; 45 s in all.
+    // One break of 0.3 s, a second in; 240 s in all.
     let late = |n: u64| if n == 200 { 14_400 } else { 300 };
     let mut playout = Playout::new(RATE, Buffer::mixing(RATE, Duration::ZERO));
-    let heard = listen(&mut playout, 17_000, packet, late);
+    let heard = listen(&mut playout, 90_000, packet, late);
     let counts = playout.counts();
     assert_eq!(counts.breaks, 1);
     assert!((13_000..14_400).contains(&counts.skipped), "{counts:?}");
@@ -195,13 +195,13 @@ fn mixing_jumps_ahead_once_the_line_has_been_steady() {
 }
 
 #[test]
-fn a_line_that_breaks_again_and_again_is_jumped_on_ever_less() {
+fn a_line_that_dips_every_forty_seconds_keeps_its_reserve() {
     // 0.1 s late every 40 s, for 20 minutes.
     let late = |n: u64| if n % 8_000 == 7_999 { 4_800 } else { 300 };
     let mut playout = Playout::new(RATE, Buffer::mixing(RATE, Duration::ZERO));
     listen(&mut playout, 450_000, packet, late);
     let breaks = playout.counts().breaks;
-    assert!((2..=8).contains(&breaks), "{breaks} breaks of 30 late packets");
+    assert_eq!(breaks, 1, "{breaks} breaks of 30 late packets");
 }
 
 #[test]
@@ -232,4 +232,56 @@ fn a_long_line_is_given_more_to_start_with() {
     let least = |ms| Buffer::mixing(RATE, Duration::from_millis(ms)).least;
     assert_eq!((least(0), least(1), least(180)), (480, 492, 2_640));
     assert_eq!(least(60_000), 5_280, "never more than a tenth of a second of it");
+}
+
+#[test]
+fn mixing_over_ten_minutes_of_relay_gaps() {
+    let buffer = Buffer::mixing(RATE, Duration::from_millis(137));
+    let mut play = Playout::new(RATE, buffer);
+    let mut sent = 0;
+    let mut delays = Vec::new();
+    let mut out = [0.; PACKET * 2];
+    // The relay holds all packets during each gap, then delivers the whole burst.
+    for tick in 0..120_000 {
+        let phase = tick % 12_000;
+        if !(2000..2015).contains(&phase) && !(6000..6022).contains(&phase) && !(11970..12000).contains(&phase) {
+            while sent <= tick {
+                play.arrive(packet(sent));
+                sent += 1;
+            }
+        }
+        if let Some(clock) = play.fill(&mut out).clock {
+            delays.push(68.5 + ((tick + 1) * PACKET as u64 - clock - 1) as f64 / 48.);
+        }
+        drop(play.spent());
+    }
+    delays.sort_by(f64::total_cmp);
+    println!(
+        "counts {:?}, median {} ms, max {} ms",
+        play.counts(),
+        delays[delays.len() / 2],
+        delays.last().unwrap()
+    );
+    assert_eq!(play.counts().breaks, 1);
+    assert!(delays.last().unwrap() < &250.);
+}
+
+#[test]
+fn only_mixing_grows_and_it_stops_at_three_tenths() {
+    for buffer in [Buffer::mixing(RATE, Duration::ZERO), Buffer::listening(RATE)] {
+        let mut play = Playout::new(RATE, buffer);
+        let mut sent = 0;
+        for _ in 0..5 {
+            for _ in 0..(play.counts().buffer.div_ceil(PACKET as u64)) {
+                play.arrive(packet(sent));
+                sent += 1;
+            }
+            for _ in 0..(play.held() / PACKET + 4) {
+                play.fill(&mut [0.; PACKET * 2]);
+            }
+            drop(play.spent());
+        }
+        let expected = if buffer.catches_up { 14_400 } else { 72_000 };
+        assert_eq!(play.counts().buffer, expected);
+    }
 }

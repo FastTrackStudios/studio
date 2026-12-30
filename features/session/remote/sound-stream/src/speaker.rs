@@ -79,7 +79,7 @@ impl<const N: usize> Told<N> {
 
 struct Shared {
     moment: Told<4>,
-    counts: Told<10>,
+    counts: Told<11>,
 }
 
 /// Where the line's packets go.
@@ -208,6 +208,7 @@ impl Speaker {
             counts.skipped,
             counts.lost,
             at_homes(here),
+            counts.buffer,
         ]);
     }
 }
@@ -227,8 +228,10 @@ impl Hearing {
     /// What has gone wrong or been put right, and the frames in hand.
     #[must_use]
     pub fn counts(&self) -> (Counts, usize) {
-        let [held, played, late, breaks, trimmed, padded, repeated, skipped, lost, _] = self.0.counts.hear().unwrap_or_default();
+        let [held, played, late, breaks, trimmed, padded, repeated, skipped, lost, _, buffer] = self.0.counts.hear().unwrap_or_default();
         let counts = Counts {
+            held,
+            buffer,
             played,
             late,
             breaks,

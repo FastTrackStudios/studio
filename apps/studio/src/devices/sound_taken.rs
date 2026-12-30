@@ -59,6 +59,12 @@ impl Sound {
             .is_some_and(|taken| taken.long && (now - taken.since).as_secs().is_multiple_of(5))
     }
 
+    /// Remote playback has no local Play press to reclaim a route after
+    /// a missed end notification. Activation may still be denied during a call.
+    pub fn retry_remote(&self, now: Instant) -> bool {
+        self.taken.is_some_and(|taken| now - taken.since >= STILL_FOR)
+    }
+
     /// It was given.
     pub fn given(&mut self) {
         (self.taken, self.still) = (None, None);
@@ -100,7 +106,10 @@ impl Sound {
                 taken.plays_on = song.elsewhere && song.playing;
                 (taken.long, Card::Leave)
             }
-            (None, None) => self.moving(frames, now),
+            (None, None) => {
+                let (stop, card) = self.moving(frames, now);
+                (stop && !song.elsewhere, card)
+            }
         };
         (stop && !song.elsewhere, card)
     }
@@ -178,6 +187,25 @@ mod tests {
         assert_eq!(sound.look(None, there(false), 20, at(107)), (false, Card::Leave));
         assert_eq!(sound.look(None, there(true), 20, at(108)), (false, Card::Open));
         assert!(!sound.is_taken());
+    }
+
+    #[test]
+    fn remote_route_change_and_resume_without_a_notification() {
+        let start = Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let remote = Song { elsewhere: true, ..PLAYS };
+        let mut sound = Sound::default();
+        sound.look(Some(News::Taken), remote, 10, start);
+        assert!(!sound.retry_remote(at(1)));
+        assert!(sound.retry_remote(at(2)));
+        assert!(sound.retry_remote(at(90)));
+        sound.given();
+        assert!(!sound.retry_remote(at(91)));
+        sound.look(None, remote, 20, at(92));
+        for second in [94, 96] {
+            assert_eq!(sound.look(None, remote, 20, at(second)), (false, Card::Open));
+        }
+        assert_eq!(sound.look(None, remote, 30, at(97)), (false, Card::Leave));
     }
 
     #[test]
