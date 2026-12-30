@@ -33,6 +33,16 @@ pub(crate) fn pair(rate: u32) -> (Control, Pair) {
     )
 }
 impl Control {
+    pub(crate) fn listening(&self, rate: u32) -> Pair {
+        Pair {
+            control: self.clone(),
+            current: [0.; 4],
+            target: [0.; 4],
+            left: 0,
+            ramp: (rate as usize / 200).max(1),
+        }
+    }
+
     pub fn set(&self, m: Monitor) {
         let db = i32::from(m.level_db.clamp(-90, 0)) + if m.dim { i32::from(m.dim_db.clamp(-60, -1)) } else { 0 };
         let gain = if m.cut { 0. } else { 10f32.powf(db as f32 / 20.) };

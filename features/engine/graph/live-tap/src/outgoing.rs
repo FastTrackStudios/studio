@@ -191,6 +191,23 @@ impl OutgoingTap {
 pub struct Outgoing(Arc<Ring>);
 
 impl Outgoing {
+    /// A temporary device writing to the same listeners. The caller must
+    /// silence the original tap before using this one and stop this one
+    /// before resuming the original. Its clock starts at the last frame.
+    #[must_use]
+    pub fn replacement(&self) -> OutgoingTap {
+        OutgoingTap {
+            ring: self.0.clone(),
+            open: false,
+            last: None,
+        }
+    }
+
+    /// The first frame after what listeners have already been given.
+    pub fn end_frame(&self) -> u64 {
+        self.0.end.load(Ordering::Acquire)
+    }
+
     /// A reader from now on: the tap opens with the first and closes with
     /// the last.
     #[must_use]

@@ -4,15 +4,21 @@ use crate::{Effect, Engine, NodeId, Role, Transport as _};
 use graph_engine::{Claim, SoundClock};
 use project::Project as _;
 
+mod recovery;
+
 #[derive(Default)]
 pub(crate) struct Watch {
     since: Option<u64>,
     blocks: u64,
     incident: Option<Incident>,
+    retry_after: u64,
+    recovering: bool,
+    watching: bool,
 }
 
 struct Incident {
     line: String,
+    attempted: bool,
     claims: Vec<Claim>,
     unwoken: Vec<usize>,
     callback_since: Option<u64>,
@@ -47,6 +53,7 @@ impl Watch {
             }
             self.incident = Some(Incident {
                 line,
+                attempted: false,
                 claims,
                 unwoken: clock.unwoken(),
                 callback_since: clock.callback_since(),
@@ -305,5 +312,30 @@ mod tests {
         assert!(event.claims.is_empty());
         assert_eq!(event.line, "Sound is standing still");
         assert!(watch.observe(&clock, false, 9400, |_| None).is_none());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn sound_standstill_never_restarts_a_slow_but_advancing_graph() {
+    let (_, mut player) = graph_engine::graph_with_workers(
+        processor::Format {
+            max_frames: 128,
+            channels: 2,
+            events: 8,
+        },
+        8,
+        0,
+    );
+    let clock = player.watch_sound();
+    let mut watch = Watch::default();
+    watch.observe(&clock, true, 1, |_| None);
+    for _ in 0..500 {
+        clock.enter();
+        clock.finish();
+        let (_, last) = clock.progress();
+        watch.observe(&clock, true, last + 999, |_| None);
+        watch.observe(&clock, true, last + 999, |_| None);
+        assert!(watch.incident.is_none());
     }
 }
