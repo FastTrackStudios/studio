@@ -783,16 +783,23 @@ fn an_effects_other_setting_isnt_the_next_ones() {
 /// next window too, till it's put away.
 #[test]
 fn an_effects_window_keeps_its_own_bar_out_till_it_is_put_away() {
-    let (_room, _cody, mut window, _screen) = an_effects_window();
+    let (_room, _cody, mut window, screen) = an_effects_window();
+    let titled = |window: &mut Headless, name: &str| {
+        assert!(window.tree().elements.iter().any(|element| element.text == name), "{name}");
+        assert_eq!(window.in_runtime(|| screen.front_effect_title()).as_deref(), Some(name));
+    };
+    titled(&mut window, "EQ · Kick");
     let out = |window: &Headless| window.find("[data-effect-after]").is_some();
     windows_own_bar(&mut window, 1_200.0);
     click(&mut window, "[data-effect-after]", 1_800.0);
     settle(&mut window, 1_850.0);
     assert!(window.find("[data-effect-window=2]").is_some() && out(&window), "the next effect");
+    titled(&mut window, "Compressor · Kick");
     picture(&mut window, "an-effects-own-bar.png");
     click(&mut window, "[data-effect-before]", 2_000.0);
     settle(&mut window, 2_050.0);
     assert!(window.find("[data-effect-window=1]").is_some() && out(&window), "and back");
+    titled(&mut window, "EQ · Kick");
     click(&mut window, "[data-float-close]", 2_200.0);
     settle(&mut window, 2_250.0);
     click(&mut window, "[data-fx-slot-named=Compressor]", 2_400.0);
