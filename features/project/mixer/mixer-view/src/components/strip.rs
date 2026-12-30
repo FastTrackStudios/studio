@@ -42,7 +42,6 @@ pub(crate) const ABSENT: &[&str] = &[
     "meter.lufs_s",
     "meter.lufs_i",
     "meter.true_peak",
-    "meter.correlation",
     "meter.gr",
 ];
 
@@ -200,6 +199,7 @@ pub(crate) fn strip_values(look: &Look, track: &Track, (width, height): (f32, f3
         .num("meter.hold_left", travel(levels.hold_left))
         .num("meter.hold_right", travel(levels.hold_right))
         .num("meter.peak", travel(peak))
+        .num("meter.correlation", f64::from(levels.correlation))
         .flag("meter.clip", levels.clips > 0)
         .num("meter.rms_left", travel(levels.rms_left))
         .num("meter.rms_right", travel(levels.rms_right))
@@ -592,6 +592,27 @@ mod tests {
         assert!(readout(&track).contains("\"0.0\""), "unity reads 0.0");
         track.volume = 0.5;
         assert!(readout(&track).contains("\"-6.0\""), "half the gain reads -6.0");
+    }
+
+    #[test]
+    fn correlation_moves_across_the_strip() {
+        let look = ::theme::Look::fts();
+        let track = Track::new(track::TrackId(1), 0, "Stereo");
+        let draw = |correlation| {
+            let levels = Levels {
+                correlation,
+                peak_left: 0.6,
+                peak_right: 0.6,
+                ..Default::default()
+            };
+            let values = strip_values(&look, &track, (86., 371.), levels, None);
+            look.pages
+                .draw(STRIP, (86., 371.), &values, "k", look.chrome.text, &mut |_, _| {})
+                .unwrap()
+                .svg
+        };
+        let centre = draw(0.);
+        assert!(centre != draw(-1.) && centre != draw(1.) && draw(-1.) != draw(1.));
     }
 
     /// `track`'s strip at `height`, its `pressed` control in the hand, as

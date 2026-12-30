@@ -1625,6 +1625,7 @@ fn MeterCopy(guids: Vec<String>, meters: mixer_canvas::Meters) -> Element {
                 hold_right: super::strip::travel(levels.hold_right),
                 peak: super::strip::travel(peak),
                 clip: levels.clips > 0,
+                correlation: f64::from(levels.correlation),
             },
         );
     }
