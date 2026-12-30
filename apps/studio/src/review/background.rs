@@ -141,7 +141,7 @@ fn run(engine: Arc<Engine>, project: u64, title: String, allowed: impl Fn() -> b
     let path = home.inputs.join(format!("{}.wav", uuid::Uuid::new_v4()));
     let mut file = std::fs::File::create_new(&path)?;
     use std::io::Write as _;
-    let result = (|| -> Result<()> {
+    let result = (|| -> Result<String> {
         file.write_all(&wav)?;
         let rate = hound::WavReader::new(std::io::Cursor::new(&wav))?.spec().sample_rate;
         let seconds = duration as f64 / f64::from(rate);
@@ -155,7 +155,7 @@ fn run(engine: Arc<Engine>, project: u64, title: String, allowed: impl Fn() -> b
             .filter(|(_, t, _)| *t >= 0.)
             .collect();
         wait()?;
-        home.publish_inner(
+        home.send_mix(
             Render {
                 path: path.clone(),
                 id: id.clone(),
@@ -167,7 +167,7 @@ fn run(engine: Arc<Engine>, project: u64, title: String, allowed: impl Fn() -> b
                 sections: vec![],
                 lufs: None,
             },
-            Some(&|| {
+            || {
                 if !valid() {
                     return Err("No longer connected".into());
                 }
@@ -176,25 +176,24 @@ fn run(engine: Arc<Engine>, project: u64, title: String, allowed: impl Fn() -> b
                     progress("Waiting for recording to finish…".into());
                 }
                 Ok(ready)
-            }),
+            },
+            || {
+                wait()?;
+                progress("Creating the link…".into());
+                let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
+                Ok(Rights {
+                    songs: vec![id],
+                    both: false,
+                    comments: true,
+                    lossless: false,
+                    expires: now + 30 * 86_400_000,
+                })
+            },
         )
     })();
     drop(file);
     let _ = std::fs::remove_file(path);
-    result?;
-    wait()?;
-    progress("Creating the link…".into());
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
-    home.share(
-        Rights {
-            songs: vec![id],
-            both: false,
-            comments: true,
-            lossless: true,
-            expires: now + 30 * 86_400_000,
-        },
-        String::new(),
-    )
+    result
 }
 
 #[cfg(test)]
@@ -230,11 +229,30 @@ mod tests {
             signal.write_sample((sample * 32767.) as i16).unwrap();
         }
         signal.finalize().unwrap();
+        let cancelled = uuid::Uuid::new_v4().simple().to_string();
+        let aborted = home.send_mix(
+            Render {
+                path: path.clone(),
+                id: cancelled.clone(),
+                title: "Cancelled".into(),
+                label: "Mix".into(),
+                note: String::new(),
+                start: 0.,
+                bars: vec![],
+                sections: vec![],
+                lufs: None,
+            },
+            || Err("Disconnected".into()),
+            || panic!("Cancelled before link creation"),
+        );
+        assert!(aborted.is_err());
+        assert_eq!(home.root.join("reviews").join(cancelled).read_dir().unwrap().count(), 0);
+        eprintln!("cancelled send left no version files");
         let engine = Arc::new(
             studio_engine::start(studio_engine::Config {
                 output: studio_engine::Output::Null,
                 block_frames: 512,
-                tape_frames: 48000 * 20,
+                tape_frames: 48000 * 120,
                 ..Default::default()
             })
             .unwrap(),
@@ -266,10 +284,27 @@ mod tests {
         let from = heard.frames();
         let late = heard.late_audio();
         let number = project_id(&folder.display().to_string());
-        let link = run(engine.clone(), number, "Trial".into(), || true, |_| {}).unwrap();
+        let job = Job::start(engine.clone(), "phone".into(), number, "Trial".into(), || true);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut last = String::new();
+        let link = loop {
+            match job.report() {
+                Report::Ready(link) => break link,
+                Report::Problem(why) => panic!("{why}"),
+                Report::Working(stage) => {
+                    if last != stage {
+                        eprintln!("{stage}");
+                        last = stage;
+                    }
+                }
+            }
+            assert!(Instant::now() < deadline, "Mix did not finish during playback");
+            thread::park_timeout(Duration::from_millis(10));
+        };
         assert!(link.starts_with("http://localhost:4799/review/fixture/"));
         let to = heard.frames();
         let (channels, tape) = heard.tape().unwrap();
+        assert!(to as usize * channels <= tape.len(), "Startup exceeded the audio capture buffer");
         let gap = tape[from as usize * channels..to as usize * channels]
             .chunks_exact(channels * 512)
             .filter(|block| !block.iter().any(|x| x.abs() > 0.001))

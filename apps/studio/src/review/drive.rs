@@ -260,10 +260,19 @@ impl Home {
     }
 
     pub fn publish(&self, r: Render) -> Result<()> {
-        self.publish_inner(r, None)
+        self.publish_inner(r, None, |catalog| self.save(&catalog))
     }
 
-    pub fn publish_inner(&self, r: Render, ready: Option<&dyn Fn() -> Result<bool>>) -> Result<()> {
+    pub fn send_mix(&self, r: Render, ready: impl Fn() -> Result<bool>, rights: impl FnOnce() -> Result<Rights>) -> Result<String> {
+        self.publish_inner(r, Some(&ready), |catalog| self.share_locked(catalog, rights()?, String::new()))
+    }
+
+    fn publish_inner<T>(
+        &self,
+        r: Render,
+        ready: Option<&dyn Fn() -> Result<bool>>,
+        finish: impl FnOnce(Catalog) -> Result<T>,
+    ) -> Result<T> {
         if !r.path.is_file() || !r.path.canonicalize()?.starts_with(self.inputs.canonicalize()?) {
             return Err("Use a trial render".into());
         }
@@ -287,6 +296,9 @@ impl Home {
             }
         }
         fs::create_dir(&folder)?;
+        // A phone request has no independent publication. Keep its private
+        // outputs only after the link and catalogue are both committed.
+        let mut pending = PendingVersion(ready.is_some().then(|| folder.clone()));
         let wav = folder.join("master.wav");
         audio_only(&r.path, &wav)?;
         let (rate, length, waveform) = peaks(&wav)?;
@@ -357,7 +369,9 @@ impl Home {
         {
             self.call(Method::PUT, &format!("/{}", id(&g.id)?), Some(self.selection(&c, g)?))?;
         }
-        self.save(&c)
+        let value = finish(c)?;
+        pending.0 = None;
+        Ok(value)
     }
 
     pub fn share(&self, rights: Rights, password: String) -> Result<String> {
@@ -365,7 +379,10 @@ impl Home {
             return Err("Use at least 8 characters".into());
         }
         let _lock = self.lock()?;
-        let mut c = self.catalog()?;
+        self.share_locked(self.catalog()?, rights, password)
+    }
+
+    fn share_locked(&self, mut c: Catalog, rights: Rights, password: String) -> Result<String> {
         if c.grant.is_some() {
             return Err("End the current link first".into());
         }
@@ -390,8 +407,12 @@ impl Home {
             g.id,
             response["secret"].as_str().ok_or("Missing key")?
         );
+        let revoke = format!("/{}", g.id);
         c.grant = Some(g);
-        self.save(&c)?;
+        if let Err(error) = self.save(&c) {
+            let _ = self.call(Method::DELETE, &revoke, None);
+            return Err(error);
+        }
         Ok(link)
     }
 
@@ -485,6 +506,19 @@ impl Home {
             }
         }
         Ok((key, serde_json::from_value(data)?))
+    }
+}
+
+struct PendingVersion(Option<PathBuf>);
+
+impl Drop for PendingVersion {
+    fn drop(&mut self) {
+        if let Some(folder) = self.0.take() {
+            for file in ["master.wav", "master.mp3"] {
+                let _ = fs::remove_file(folder.join(file));
+            }
+            let _ = fs::remove_dir(folder);
+        }
     }
 }
 

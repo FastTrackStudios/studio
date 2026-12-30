@@ -34,7 +34,7 @@ const slow = "Too many tries. Wait a minute.";
 const replaced = "This mix has been replaced.";
 async function request(path, body, headers = {}) {
     const r = await fetch(base + path, {cache:"no-store", redirect:"error", referrerPolicy:"no-referrer",
-        signal:AbortSignal.timeout(!path && !revision ? 30000 : 6000), headers,
+        signal:AbortSignal.timeout(!path ? 30000 : 6000), headers,
         ...(body ? {method:"POST", headers:{"Content-Type":"application/json"},body:JSON.stringify(body)} : {})});
     if (r.status === 410) {
         const reason = await r.json().catch(()=>({}));
@@ -102,7 +102,7 @@ async function refresh(password) {
         send(data);
     } catch {
         live = false;
-        player?.audio.pause();
+        // A slow manifest does not interrupt a healthy stream. Only media errors or revocation stop it.
         send(authorized && target ? {notice:"Connection lost · Retrying"} : {status:"Connection lost · Retrying"});
     } finally {
         pending = false;
@@ -112,7 +112,7 @@ async function refresh(password) {
 function play(cmd) {
     if (!active) return;
     target = cmd;
-    if (!cmd.play || !live || !cmd.online) {
+    if (!cmd.play || !cmd.online) {
         player?.audio.pause();
         if (!cmd.online || cmd.seek || (player && player.key !== cmd.song + "/" + cmd.version)) flush();
         return;

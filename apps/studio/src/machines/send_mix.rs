@@ -2,7 +2,7 @@
 //! only by its caller, never broadcast with transport or project updates.
 use super::{Visit, machines};
 use dioxus::prelude::*;
-use home_machine::desk::{ReviewReport as Report, Say};
+use home_machine::desk::ReviewReport as Report;
 use std::{
     sync::{Arc, PoisonError},
     time::Duration,
@@ -68,12 +68,21 @@ pub(crate) fn SendMix() -> Element {
                         "No answer. Check the connection and Session version on the computer.".into(),
                     )));
                 } else {
-                    visit.journey.say(Say::Review { project, title: None });
+                    visit.journey.review(project, None);
                 }
             }
         }
     });
     let Some((visit, project)) = current() else { return rsx! {} };
+    let mut ask = move |title: Option<String>| {
+        *visit.arrives.review.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        if visit.journey.review(project, title) {
+            request.set(Some((visit.key.clone(), project)));
+            progress.set(Some(Report::Working("Asking the computer…".into())));
+        } else {
+            progress.set(Some(Report::Problem("Reconnect and try again.".into())));
+        }
+    };
     rsx! {
         button{style:"background:transparent;color:#85c8ff;border:0;min-height:44px",onclick:move |_|open.toggle(),"Send a mix"}
         if open(){
@@ -86,13 +95,12 @@ pub(crate) fn SendMix() -> Element {
                     state=>rsx!{
                         if let Some(Report::Problem(text))=state{p{role:"alert","{text}"}}
                         label{"Song title" input{style:"width:100%;height:44px;font-size:16px",maxlength:"120",value:"{title}",oninput:move|e|title.set(e.value())}}
-                        p{"The computer with the song will render it. Anyone with the link can listen in both qualities and comment for 30 days."}
-                        button{style:"background:#85c8ff;color:black;border:0;min-height:44px;padding:0 20px;border-radius:24px",disabled:title().trim().is_empty(),onclick:move |_|{
-                            *visit.arrives.review.lock().unwrap_or_else(PoisonError::into_inner)=None;
-                            if visit.journey.say(Say::Review{project,title:Some(title())}){
-                                request.set(Some((visit.key.clone(),project)));progress.set(Some(Report::Working("Asking the computer…".into())));
-                            }else{progress.set(Some(Report::Problem("Reconnect and try again.".into())))}
+                        p{"The computer with the song will render it. Anyone with the link can listen and comment for 30 days. Lossless audio stays private."}
+                        button{style:"background:#85c8ff;color:black;border:0;min-height:44px;padding:0 20px;border-radius:24px",disabled:title().trim().is_empty(),onclick:{
+                            let mut start=ask.clone();
+                            move |_|start(Some(title()))
                         },"Render and send"}
+                        button{style:"min-height:44px;margin:8px",onclick:move |_|ask(None),"Check last request"}
                     }
                 }
             }

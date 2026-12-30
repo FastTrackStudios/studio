@@ -173,6 +173,11 @@ impl Journey {
         self.desk.say(say)
     }
 
+    /// Start a review on the home computer or poll the caller's job.
+    pub fn review(&self, project: u64, title: Option<String>) -> bool {
+        self.say(Say::Review { project, title })
+    }
+
     /// Ask what `media` looks like: told to [`Arrives::shows`], roughly at
     /// first and then finely.
     pub fn look_at(&self, media: &MediaId) {

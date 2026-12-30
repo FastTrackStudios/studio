@@ -895,3 +895,31 @@ fn a_comparison_stays_in_the_loop() {
     let past = pair(5.0, Some(9.0)).expect_err("nothing plays there");
     assert!(past.contains("loop"), "{past}");
 }
+
+#[test]
+fn a_review_render_and_its_cancellation_leave_live_playback_alone() {
+    use project::Project as _;
+    use transport::{Transport as _, TransportAction};
+    let song = Song::configured(
+        "copies-review",
+        None,
+        crate::Config {
+            output: crate::Output::Null,
+            block_frames: 512,
+            ..Default::default()
+        },
+    );
+    song.track(1, "Tone", None);
+    song.audio(1, 1, 0., &vec![0.25; 96_000]);
+    let engine = song.engine();
+    let before = engine.project.state();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let (_, wav, frames) = engine.render_range_wav(render::Range::WholeSong, Arc::default(), |_| {}).unwrap();
+    assert!(frames >= 96_000 && wav.starts_with(b"RIFF"));
+    assert!(engine.transport.sent().playing);
+    assert!(engine.project.state() == before);
+    let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    assert!(engine.render_range_wav(render::Range::WholeSong, cancelled, |_| {}).is_err());
+    assert!(engine.transport.sent().playing);
+    assert!(engine.project.state() == before);
+}
