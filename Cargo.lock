@@ -24362,6 +24362,7 @@ dependencies = [
  "face",
  "face-form",
  "face-library",
+ "facet-styx",
  "factory-settings",
  "fixture",
  "fixture-test",

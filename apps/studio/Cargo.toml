@@ -282,8 +282,10 @@ fx-bay.workspace = true
 track-manager.workspace = true
 routing.workspace = true
 sampler-bank.workspace = true
+facet-styx = "5.0.0-rc.7"
 sample-stream.workspace = true
 hits-dsp.workspace = true
+edit-classes-dsp.workspace = true
 routing-matrix.workspace = true
 envelope-manager.workspace = true
 action-list.workspace = true
@@ -442,7 +444,6 @@ objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", 
 
 [dev-dependencies]
 jobs-fake.workspace = true
-edit-classes-dsp.workspace = true
 group.workspace = true
 tool-conformance.workspace = true
 tool-host.workspace = true

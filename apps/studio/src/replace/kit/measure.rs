@@ -114,7 +114,7 @@ fn fit(mic: &[f32], at: usize, sample: &[f32]) -> Option<(f64, bool, f64)> {
             best = Some((
                 (pos as f64 - at as f64 - start as f64) / 48.,
                 dot < 0.,
-                f64::from((energy / power).sqrt()).clamp(0.05, 2.),
+                f64::from((energy / power).sqrt()).clamp(0.05, routing::MAX_GAIN),
             ));
         }
     }
