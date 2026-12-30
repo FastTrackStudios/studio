@@ -6,7 +6,7 @@ use sound_layers::{Action, Instrument, Part, PartChange, PartId};
 
 use crate::{
     colour,
-    controls::{DIM, Grip, Hands, Letter, MUTED, SOLOED, Slider, TEXT, arc, dot},
+    controls::{DIM, Drag, Grip, Hands, Letter, MUTED, SOLOED, Slider, TEXT, arc, dot},
     drums::{Look, Place, WIDTH, places},
     edit::{Dial, strength},
 };
@@ -71,6 +71,7 @@ fn Drum(part: Part, place: Place, scale: f64, chosen: bool, heard: bool, struck:
         x, y, radius, hue, look, ..
     } = place;
     let size = radius * 2.0 * scale;
+    let extra = ((44. - size) / 2.).max(0.);
     let (left, top) = ((x - radius) * scale, (y - radius) * scale);
     let (id, colour) = (part.id, colour::drum(hue));
     let level = Dial::Level.parameter().normalize(part.level_db.into()).get();
@@ -101,8 +102,9 @@ fn Drum(part: Part, place: Place, scale: f64, chosen: bool, heard: bool, struck:
         div {
             "data-drum": "{part.name}", "data-chosen": "{chosen}",
             title: "Click to hear it: harder further down",
-            style: "position:absolute; left:{left}px; top:{top}px; width:{size}px; height:{size}px; border-radius:{corner}; cursor:pointer; opacity:{shade};",
-            onmousedown: move |event| press(hands, id, event.element_coordinates().y / size),
+            style: "position:absolute; left:{left-extra}px; top:{top-extra}px; width:{size+extra*2.}px; height:{size+extra*2.}px; cursor:pointer; opacity:{shade};",
+            onpointerdown: move |event: PointerEvent| press(hands, id, event.element_coordinates().y / (size+extra*2.)),
+            div { style: "position:absolute; pointer-events:none; left:{extra}px; top:{extra}px; width:{size}px; height:{size}px;",
             div { style: "pointer-events:none; position:absolute; left:4%; top:4%; width:92%; height:92%; box-sizing:border-box; border-radius:{corner}; border:1px solid #ffffff14; background:{ground}; box-shadow:{glow};" }
             svg { style: "pointer-events:none; position:absolute; left:0; top:0;", width: "{size}", height: "{size}", view_box: "0 0 100 100",
                 match look {
@@ -127,7 +129,7 @@ fn Drum(part: Part, place: Place, scale: f64, chosen: bool, heard: bool, struck:
                     circle { cx: "{dot_x:.2}", cy: "{dot_y:.2}", r: "2.4", fill: "#ffffff" }
                 }
             }
-            div { style: "pointer-events:none; position:absolute; left:0; top:{name_top}px; width:{size}px; text-align:center;",
+            div { style: "pointer-events:none; position:absolute; left:-25%; top:{name_top}px; width:150%; text-align:center;",
                 div { style: "font-size:{letters}px; line-height:{letters * 1.25}px; font-weight:{weight}; color:{TEXT}; white-space:nowrap;", "{part.name}" }
                 if let Some(velocity) = struck {
                     div { style: "font-size:{letters}px; line-height:{letters * 1.25}px; font-weight:600; color:{colour};", "{velocity}" }
@@ -135,24 +137,30 @@ fn Drum(part: Part, place: Place, scale: f64, chosen: bool, heard: bool, struck:
                     Layers { part: part.clone(), hue }
                 }
             }
+            }
         }
     }
 }
 
 /// The kit as pads, all of a size, each with its level.
 #[component]
-pub(crate) fn Pads(kit: Instrument) -> Element {
+pub(crate) fn Pads(kit: Instrument, compact: bool) -> Element {
     let hands: Hands = use_context();
     let (places, _) = places(&kit);
+    let layout = if compact {
+        "display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px;"
+    } else {
+        "display:flex; flex-wrap:wrap; gap:9px;"
+    };
     let (chosen, struck) = (*hands.part.read(), *hands.struck.read());
     rsx! {
-        div { "data-kit-pads": "", style: "display:flex; flex-wrap:wrap; align-content:flex-start; gap:9px; width:100%; padding:0 14px; box-sizing:border-box;",
+        div { "data-kit-pads": "", style: "{layout} align-content:flex-start; width:100%; padding:0 14px; box-sizing:border-box;",
             // As the kit has them, not as the stage draws them.
             for part in kit.parts.iter().cloned() {
                 if let Some(place) = places.iter().find(|place| place.part == part.id).copied() {
                     Pad {
                         key: "{part.id.0}",
-                        heard: kit.heard(&part), place,
+                        heard: kit.heard(&part), place, compact,
                         chosen: chosen == Some(part.id),
                         struck: struck.filter(|(struck, _)| *struck == part.id).map(|(_, velocity)| velocity),
                         part,
@@ -167,7 +175,7 @@ pub(crate) fn Pads(kit: Instrument) -> Element {
 const PAD: f64 = 86.0;
 
 #[component]
-fn Pad(part: Part, place: Place, chosen: bool, heard: bool, struck: Option<u8>) -> Element {
+fn Pad(compact: bool, part: Part, place: Place, chosen: bool, heard: bool, struck: Option<u8>) -> Element {
     let hands: Hands = use_context();
     let (id, colour) = (part.id, colour::drum(place.hue));
     let edge = if chosen { colour.clone() } else { format!("{colour}60") };
@@ -183,6 +191,27 @@ fn Pad(part: Part, place: Place, chosen: bool, heard: bool, struck: Option<u8>) 
     };
     let level = f64::from(part.level_db);
     let shade = if heard { 1.0 } else { 0.5 };
+    let mut drag = hands.drag;
+    let layer = crate::panel::shown_layer(&part, *hands.layer.read())
+        .and_then(|id| part.layers.iter().position(|l| l.id == id))
+        .unwrap_or(0);
+    if compact {
+        return rsx! {
+            div {
+                "data-pad": "{part.name}", "data-chosen": "{chosen}",
+                style: "display:flex; flex-direction:column; justify-content:center; align-items:center; gap:4px; touch-action:none; width:100%; height:64px; min-width:0; box-sizing:border-box; border:1.5px solid {edge}; border-radius:10px; background:{ground}; box-shadow:{glow}; cursor:pointer; opacity:{shade};",
+                "data-pointer-capture": "",
+                onpointerdown: move |event: PointerEvent| {
+                    press(hands,id,event.element_coordinates().y / 64.);
+                    let at = event.client_coordinates();
+                    drag.set(Some(Drag::Pad{ part:id,x:at.x,y:at.y,from:level,layer }));
+                },
+                ondoubleclick: move |_| hands.turn.call(Grip::Part(id).turn(0.)),
+                span { style: "pointer-events:none; font-size:11px; font-weight:600; color:{TEXT};", "{part.name}" }
+                span { style: "pointer-events:none; font-size:11px; color:{colour};", "{level:.1} dB" }
+            }
+        };
+    }
     rsx! {
         div {
             "data-pad": "{part.name}", "data-chosen": "{chosen}",

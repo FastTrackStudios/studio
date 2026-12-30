@@ -203,6 +203,9 @@ pub fn EffectBeside(opened: Opened, bench: Benched, there: Option<SongThere>, on
     let playhead = use_memo(move || f64::from(position()));
     let playing = use_memo(move || shown().playing);
     let looping = use_memo(move || shown().looping);
+    if let Some(there) = &there {
+        use_context_provider(|| there.kit.clone());
+    }
     let live = use_live(there.as_ref(), beat.into());
     let run = use_callback(move |edit: Edit| {
         // A refusal is on the page's line already.
@@ -493,6 +496,9 @@ pub fn TouchedSession(
             version: known_shapes.into(),
             media: None,
         });
+    }
+    if let Some(there) = &there {
+        use_context_provider(|| there.kit.clone());
     }
     let live = use_live(there.as_ref(), beat.into());
     use_context_provider(|| Touch {

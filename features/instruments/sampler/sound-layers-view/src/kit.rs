@@ -5,14 +5,14 @@ use std::{collections::BTreeMap, rc::Rc};
 
 use dioxus::prelude::*;
 use face::{
-    DragSurface, FaceProps,
+    PanelSession,
     hardware::{Hold, KnobSurface},
 };
 use sound_layers::{Action, Instrument, LayerChange, LayerId, PartId, Source};
 
 use crate::{
     KitHost, SIZE, colour,
-    controls::{DIM, Drag, Hands, Pill, TEXT, dialled, dragged, level_at},
+    controls::{self, DIM, Drag, Hands, Pill, TEXT, dialled, dragged, level_at},
     drums,
     edit::{self, CHOSEN},
     panel::{Panel, Tab, shown_layer},
@@ -36,10 +36,10 @@ const SCALE: [f64; 2] = [3.55, 3.0];
 const ABOVE: f64 = 14.0;
 
 #[component]
-pub(crate) fn KitFace(face: FaceProps) -> Element {
-    let session = face.session.clone();
+pub fn Kit(session: Option<PanelSession>, phone: bool) -> Element {
+    let slot = session.as_ref().map(|s| s.slot.clone()).unwrap_or_default();
     let state = session.as_ref().and_then(|session| session.state.clone());
-    let block = use_memo(use_reactive!(|face| face.session.map(|session| session.slot).unwrap_or_default()));
+    let block = use_memo(use_reactive!(|slot| slot));
     let saved = use_memo(use_reactive!(|state| edit::read(state.as_deref())));
     // The kit as a hand has it now, while it holds something.
     let mut draft = use_signal(|| None::<Instrument>);
@@ -51,6 +51,14 @@ pub(crate) fn KitFace(face: FaceProps) -> Element {
     let mut trouble = use_signal(|| None::<String>);
     let host = use_hook(try_consume_context::<KitHost>);
 
+    let mut expected = use_signal(|| state.clone());
+    use_effect(use_reactive!(|state| expected.set(state)));
+    let leaving = host.clone();
+    use_drop(move || {
+        if let Some(KitHost(host)) = leaving {
+            host.release(&block.peek());
+        }
+    });
     let keys = host.clone();
     let done = use_callback(move |()| {
         if let Some(KitHost(host)) = &keys
@@ -65,7 +73,9 @@ pub(crate) fn KitFace(face: FaceProps) -> Element {
         trouble.set(None);
         draft.set(None);
         if let Some(session) = &session {
-            session.apply.call((Vec::new(), Some(edit::write(&next))));
+            let encoded = edit::write(&next);
+            expected.set(Some(encoded.clone()));
+            session.apply.call((Vec::new(), Some(encoded)));
         }
         done.call(());
     });
@@ -76,11 +86,14 @@ pub(crate) fn KitFace(face: FaceProps) -> Element {
     let hearing = host.clone();
     let turn = use_callback(move |action: Action| {
         let Ok(next) = shown.peek().apply(&action) else { return };
+        if next == *shown.peek() {
+            return;
+        }
         if !*holding.peek() {
             keep.call(next);
-        } else if next != *shown.peek() {
+        } else {
             if let Some(KitHost(host)) = &hearing {
-                host.hear(&block.peek(), edit::write(&next));
+                host.hear(&block.peek(), edit::write(&next), &action);
             }
             draft.set(Some(next));
         }
@@ -104,7 +117,7 @@ pub(crate) fn KitFace(face: FaceProps) -> Element {
     let strike = use_callback(move |(part, velocity): (PartId, u8)| {
         let key = shown.peek().part(part).and_then(edit::key_of);
         if let (Some(KitHost(host)), Some(key)) = (&striking, key) {
-            host.strike(&block.peek(), key, velocity);
+            host.strike(&block.peek(), key, velocity, expected.peek().as_deref());
         }
     });
     let hands = use_context_provider(|| Hands {
@@ -132,7 +145,14 @@ pub(crate) fn KitFace(face: FaceProps) -> Element {
     let shelf = use_shelf(host, shown, hands, browsing, find, every, trouble);
     use_context_provider(|| shelf);
 
-    let mut pads = use_signal(|| false);
+    thread_local! { static PADS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) }; }
+    let mut pads = use_signal(|| phone && PADS.get());
+    let mut view = move |show| {
+        if phone {
+            PADS.set(show);
+        }
+        pads.set(show);
+    };
     let mut adding = use_signal(|| false);
     let tab = use_signal(|| Tab::Layers);
 
@@ -159,45 +179,142 @@ pub(crate) fn KitFace(face: FaceProps) -> Element {
         }
     }));
 
-    let moved = move |event: MouseEvent| {
+    let mut tapped = use_signal(|| None::<(Drag, web_time::Instant)>);
+    let mut moved_far = use_signal(|| false);
+    let moved = move |event: PointerEvent| {
         let Some(held) = *drag.peek() else { return };
-        let at = dragged(held, event.client_coordinates().x, event.modifiers().shift());
+        let pos = event.client_coordinates();
+        let at = || dragged(held, pos.x, event.modifiers().shift());
         let action = match held {
-            Drag::Slider { grip, .. } => grip.turn(level_at(at)),
+            Drag::Pad { part, x, y, from, layer } => {
+                let (dx, dy) = (pos.x - x, pos.y - y);
+                if dx.hypot(dy) < 6. && !*moved_far.peek() {
+                    return;
+                }
+                moved_far.set(true);
+                if dx.abs() > dy.abs() {
+                    let kit = shown.peek();
+                    if let Some(drum) = kit.part(part)
+                        && !drum.layers.is_empty()
+                    {
+                        let to = (layer as f64 + (dx / 44.).round()).clamp(0., (drum.layers.len() - 1) as f64);
+                        let mut chosen = hands.layer;
+                        chosen.set(Some(drum.layers[to as usize].id));
+                    }
+                    return;
+                }
+                controls::Grip::Part(part).turn(edit::Dial::Level.parameter().clamp(from - dy / 4.))
+            }
+            Drag::Dial { layer, dial, y, from } => {
+                if (pos.y - y).abs() < 4. && !*moved_far.peek() {
+                    return;
+                }
+                dial.turn_layer(
+                    layer,
+                    dial.parameter()
+                        .plain(parameters::Normalized::new((from + (y - pos.y) / 180.).clamp(0., 1.))),
+                )
+            }
+            Drag::Slider { grip, .. } => grip.turn(level_at(at())),
             Drag::End { layer, end, .. } => {
                 let kit = shown.peek();
                 let Some((_, now)) = kit.layer(layer) else { return };
-                let change = LayerChange::Strengths(edit::move_end(now.settings.strengths, end, 1.0 + at * 126.0));
+                let change = LayerChange::Strengths(edit::move_end(now.settings.strengths, end, 1.0 + at() * 126.0));
                 Action::SetLayer { layer, change }
             }
         };
+        moved_far.set(true);
         turn.call(action);
     };
-    let released = move |()| {
+    let mut released = move |tap: bool| {
         if struck.peek().is_some() {
             struck.set(None);
         }
-        if drag.write().take().is_some() {
+        let held = drag.write().take();
+        if let Some(control) = held {
+            let reset = match control {
+                Drag::Slider { grip, .. } => grip.turn(0.),
+                Drag::End { layer, .. } => Action::SetLayer {
+                    layer,
+                    change: LayerChange::Strengths(note_range::Span::ALL),
+                },
+                Drag::Dial { layer, dial, .. } => dial.turn_layer(layer, dial.parameter().default),
+                Drag::Pad { part, .. } => controls::Grip::Part(part).turn(0.),
+            };
+            if tap && !*moved_far.peek() {
+                let previous = tapped.write().take();
+                if previous.is_some_and(|(before, time)| time.elapsed().as_millis() < 320 && same_control(before, control)) {
+                    turn.call(reset);
+                } else {
+                    tapped.set(Some((control, web_time::Instant::now())));
+                }
+            } else {
+                tapped.set(None);
+            }
+            moved_far.set(false);
             hold.call(false);
         }
     };
-    let scale = SCALE[usize::from(open)];
-    let stage = places.1 * SCALE[0] + ABOVE;
-    let room = if open { SIZE.0 - sounds::WIDTH } else { SIZE.0 };
+    let mut size = use_signal(|| if phone { (390., 650.) } else { SIZE });
+    let small = use_memo(move || phone || size().0 < 620.);
+    use_context_provider(|| small);
+    let (width, height) = size();
+    let side = phone && width >= 640. && height < 500.;
+    let direction = if side { "row" } else { "column" };
+    let beside = open && width >= SIZE.0 && !side;
+    let room = if beside { width - sounds::WIDTH } else { width };
+    let picture = if side { room / 2. } else { room };
+    let compact = picture < 620. || phone;
+    let available = if side { height } else { height * 0.55 };
+    let above = if compact { 58.0 } else { ABOVE };
+    let scale = SCALE[usize::from(beside)]
+        .min((picture - 8.) / drums::WIDTH)
+        .min((available - above) / places.1)
+        .max(0.5);
+    let stage = if !phone && width >= SIZE.0 && height >= SIZE.1 {
+        places.1 * SCALE[0] + ABOVE
+    } else {
+        places.1 * scale + above
+    };
+    let feedback = if let Some(Drag::Pad { part, .. }) = *drag.read() {
+        kit.part(part).map(|drum| {
+            let line = if kit.parts.iter().take(5).any(|d| d.id == part) {
+                "bottom:6px"
+            } else {
+                "top:14px"
+            };
+            let sound = drum
+                .layers
+                .iter()
+                .find(|l| Some(l.id) == layer)
+                .map(|l| edit::sound_name(&l.source))
+                .unwrap_or_default();
+            (line, format!("{}  {:.1} dB  {}", drum.name, drum.level_db, sound))
+        })
+    } else {
+        None
+    };
     let unread = saved.read().clone().err();
     let empty = kit.parts.is_empty();
     let missing: Vec<&'static drums::Drum> = drums::missing(&kit).collect();
     rsx! {
-        DragSurface {
+        div {
             "data-kit": "{kit.parts.len()}",
-            style: "position:relative; width:{SIZE.0}px; min-height:{SIZE.1}px; box-sizing:border-box; overflow:hidden; border-radius:8px; background:#0a0a0a; color:{TEXT}; user-select:none;",
-            pressed: move |_| if drag.peek().is_some() { hold.call(true) },
-            moved, released,
+            style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; box-sizing:border-box; overflow:hidden; border-radius:8px; background:#0a0a0a; color:{TEXT}; user-select:none;",
+            onresize: move |event: ResizeEvent| if let Ok(rect) = event.get_content_box_size()
+                && rect.width > 0. && rect.height > 0. {
+                size.set((rect.width, rect.height));
+            },
+            onpointerup: move |e:PointerEvent| released(e.pointer_type()=="touch"),
+            onpointercancel: move |_| released(false),
+            onmouseleave: move |_| released(false),
+            onpointerdown: move |_| if drag.peek().is_some() { hold.call(true) },
+            onpointermove: moved,
             KnobSurface {
                 grab: hands.dial,
                 on_change: move |(id, value)| dialled(hands, layer, id, value),
-                style: "display:flex; flex-direction:column; width:{room}px; min-height:{SIZE.1}px;",
-                div { style: "position:relative; flex:0 0 auto; width:{room}px; min-height:{stage}px; box-sizing:border-box; padding:{ABOVE}px 0 0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:radial-gradient(ellipse at 50% 0%, #2b2b2b, #151515 55%, #0a0a0a);",
+                style: "display:flex; flex-direction:{direction}; width:{room}px; height:100%;",
+                div { style: "position:relative; flex:0 0 auto; width:{picture}px; min-height:{stage}px; box-sizing:border-box; padding:{above}px 0 0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:radial-gradient(ellipse at 50% 0%, #2b2b2b, #151515 55%, #0a0a0a);",
                     if let Some(why) = unread {
                         div { "data-kit-unread": "", style: "padding:20px; font-size:14px; color:{TEXT};", "{why}" }
                         Pill { id: "new-kit", onclick: move |()| keep.call(Instrument::default()), "Start a new kit" }
@@ -208,19 +325,19 @@ pub(crate) fn KitFace(face: FaceProps) -> Element {
                             Pill { id: "first-drum", onclick: move |()| adding.set(true), "Add a drum" }
                         }
                     } else if pads() {
-                        div { style: "height:30px;" }
-                        Pads { kit: kit.clone() }
+                        if !compact { div { style: "height:30px;" } }
+                        Pads { kit: kit.clone(), compact }
                     } else {
                         Stage { kit: kit.clone(), scale }
                     }
                     if !empty {
                         div { style: "position:absolute; left:14px; top:10px; display:flex; gap:6px;",
-                            View { id: "view-stage", title: "The kit on stage", on: !pads(), onclick: move |()| pads.set(false),
+                            View { id: "view-stage", title: "The kit on stage", on: !pads(), onclick: move |()| view(false),
                                 circle { cx: "8", cy: "4.5", r: "3.2" }
                                 circle { cx: "4", cy: "11", r: "3.2" }
                                 circle { cx: "12", cy: "11", r: "3.2" }
                             }
-                            View { id: "view-pads", title: "The kit as pads", on: pads(), onclick: move |()| pads.set(true),
+                            View { id: "view-pads", title: "The kit as pads", on: pads(), onclick: move |()| view(true),
                                 for (x, y) in [("2", "2"), ("9", "2"), ("2", "9"), ("9", "9")] {
                                     rect { key: "{x}{y}", x, y, width: "5", height: "5", rx: "1.4" }
                                 }
@@ -229,16 +346,19 @@ pub(crate) fn KitFace(face: FaceProps) -> Element {
                         }
                         if let Some(part) = part.clone().filter(|_| !open) {
                             div { style: "position:absolute; right:14px; top:10px;",
-                                Pill { id: "sounds", title: "The sounds on this computer",
+                                Pill { id: "sounds", title: "Sounds where the song plays",
                                     onclick: move |()| browsing.set(layer.map_or(Browsing::New(part.id), |layer| Browsing::For(part.id, layer))),
                                     "Sounds"
                                 }
                             }
                         }
                     }
+                    if let Some((line,text)) = feedback {
+                        div { style:"pointer-events:none; position:absolute; {line}; padding:6px 12px; border-radius:12px; font-size:13px; color:white; background:#151515;", "{text}" }
+                    }
                     if adding() {
                         div { "data-kit-adding": "",
-                            style: "position:absolute; left:14px; top:46px; right:14px; display:flex; flex-wrap:wrap; gap:6px; padding:10px; border:1px solid #ffffff1c; border-radius:12px; background:#1c1c1c; box-shadow:0 8px 24px #000000cc;",
+                            style: "position:absolute; left:14px; top:54px; right:14px; max-height:75%; overflow-y:auto; display:flex; flex-wrap:wrap; gap:6px; padding:10px; border:1px solid #ffffff1c; border-radius:12px; background:#1c1c1c; box-shadow:0 8px 24px #000000cc;",
                             for drum in missing {
                                 Pill { key: "{drum.name}", id: "new-drum", title: "Add {drum.name}",
                                     onclick: move |()| {
@@ -258,17 +378,21 @@ pub(crate) fn KitFace(face: FaceProps) -> Element {
                         div { "data-kit-trouble": "", style: "position:absolute; left:14px; bottom:8px; right:14px; font-size:12px; color:#f0b27a;", "{why}" }
                     }
                 }
-                if let (Some(part), Some(place)) = (part.clone(), place) {
+                if open && !beside {
+                    if let (Some(part), Some(place)) = (part.clone(), place) {
+                        Sounds { part, colour: colour::drum(place.hue), browsing, find, every, below: true }
+                    }
+                } else if let (Some(part), Some(place)) = (part.clone(), place) {
                     // Another drum's panel is made anew: a name being typed or a menu isn't its.
                     for id in [part.id.0] {
-                        Panel { key: "{id}", kit: kit.clone(), part: part.clone(), place, tab, browsing, wide: !open }
+                        Panel { key: "{id}", kit: kit.clone(), part: part.clone(), place, tab, browsing, width: picture }
                     }
                 } else {
                     div { style: "flex:1 0 auto; padding:18px 20px; font-size:12px; color:{DIM};", "Each drum plays from its note in the track's MIDI, and by a click." }
                 }
             }
-            if let (Some(part), Some(place), true) = (part, place, open) {
-                Sounds { part, colour: colour::drum(place.hue), browsing, find, every }
+            if let (Some(part), Some(place), true) = (part, place, beside) {
+                Sounds { part, colour: colour::drum(place.hue), browsing, find, every, below: false }
             }
         }
     }
@@ -277,6 +401,7 @@ pub(crate) fn KitFace(face: FaceProps) -> Element {
 /// A round button with a sign drawn on it, lit while its view is shown.
 #[component]
 fn View(id: &'static str, title: &'static str, on: bool, onclick: EventHandler<()>, children: Element) -> Element {
+    let hit = crate::controls::target();
     let (ground, line) = if on {
         ("linear-gradient(#454545, #2e2e2e)", "#ffffff")
     } else {
@@ -285,7 +410,7 @@ fn View(id: &'static str, title: &'static str, on: bool, onclick: EventHandler<(
     rsx! {
         button {
             "data-kit-button": id, title, "aria-pressed": if on { "true" } else { "false" },
-            style: "width:34px; height:28px; padding:0; border:none; border-radius:14px; display:flex; align-items:center; justify-content:center; background:{ground}; cursor:pointer;",
+            style: "width:34px; height:28px; {hit} padding:0; border:none; border-radius:14px; display:flex; align-items:center; justify-content:center; background:{ground}; cursor:pointer;",
             onclick: move |_| onclick.call(()),
             svg { style: "pointer-events:none;", width: "16", height: "16", view_box: "0 0 16 16", fill: "none", stroke: line, stroke_width: "1.4", {children} }
         }
@@ -316,7 +441,16 @@ fn use_shelf(
             sounds.set(Some(Rc::new(Vec::new())));
             return;
         };
-        spawn(async move { sounds.set(Some(Rc::new(host.sounds().await))) });
+        spawn(async move {
+            match host.sounds().await {
+                Ok(list) => sounds.set(Some(Rc::new(list))),
+                Err(why) => {
+                    trouble.set(Some(why));
+                    looked.set(false);
+                    browsing.set(Browsing::No);
+                }
+            }
+        });
     });
     use_effect(move || {
         if *browsing.read() != Browsing::No {
@@ -412,5 +546,15 @@ fn use_shelf(
         learn,
         choose,
         step,
+    }
+}
+
+fn same_control(a: Drag, b: Drag) -> bool {
+    match (a, b) {
+        (Drag::Slider { grip: a, .. }, Drag::Slider { grip: b, .. }) => a == b,
+        (Drag::End { layer: a, .. }, Drag::End { layer: b, .. }) => a == b,
+        (Drag::Pad { part: a, .. }, Drag::Pad { part: b, .. }) => a == b,
+        (Drag::Dial { layer: a, dial: x, .. }, Drag::Dial { layer: b, dial: y, .. }) => a == b && x == y,
+        _ => false,
     }
 }

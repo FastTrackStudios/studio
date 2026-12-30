@@ -50,6 +50,8 @@ signal.workspace = true
 parameters.workspace = true
 # The effects in their own look: a picture to play, and knobs.
 effect-face.workspace = true
+face.workspace = true
+sound-layers-view.workspace = true
 effect-panel = { workspace = true, features = ["window"] }
 
 [dev-dependencies]

@@ -485,6 +485,9 @@ impl Sitting {
             DeviceKind::Browser
         };
         let way = Rc::new(Through(Rc::clone(&at.visit), Rc::clone(&at.rate)));
+        let replies = sound_layers_view::Replies::default();
+        let send = way.clone();
+        let kit = replies.host(move |say| send.say(say));
         let song = Song::new(
             (author, self.here.name(), device),
             studio_web_assembly::copy(author.peer()),
@@ -494,6 +497,8 @@ impl Sitting {
         );
         now.song = Some(Taken {
             there: SongThere {
+                kit,
+                replies,
                 song: Rc::new(RefCell::new(song)),
                 shapes: Arc::new(Shapes::default()),
                 opened: self.opened.get(),
@@ -570,6 +575,11 @@ impl Sitting {
                         if was.is_some() {
                             self.closed(at, was);
                         }
+                    }
+                }
+                Heard::News(News::Kit { number, answer }) => {
+                    if let Some(song) = &now.song {
+                        song.there.replies.receive(number, answer);
                     }
                 }
                 Heard::News(news) => {

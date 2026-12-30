@@ -27,20 +27,30 @@ pub const MOST_TOLD: usize = 64 * 1024 * 1024;
 pub enum Say {
     /// Move the transport: numbered from 1, so the window knows which moves
     /// [`News::Transport`] has in it.
-    Move { number: u32, action: TransportAction },
+    Move {
+        number: u32,
+        action: TransportAction,
+    },
     /// Measure the master's loudness, true peak and clips afresh.
     MeasureAfresh,
     /// Save the song.
     Save,
     /// A hand on a control as it plays: heard while it moves. What becomes
     /// of it goes in the document, from the window.
-    Hand { on: Address, does: Hand },
+    Hand {
+        on: Address,
+        does: Hand,
+    },
     /// A title starts a job. Polls and replies stay on this caller's line.
     Review {
         project: u64,
         title: Option<String>,
         #[serde(default)]
         consent: Option<String>,
+    },
+    Kit {
+        number: u64,
+        request: Kit,
     },
 }
 
@@ -85,6 +95,40 @@ pub enum News {
         project: u64,
         report: ReviewReport,
     },
+    Kit {
+        number: u64,
+        answer: Result<String, String>,
+    },
+}
+
+/// Only a single control travels while a finger is down. The document
+/// carries the final edit, independently of this line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Kit {
+    Sounds,
+    Articulations(String),
+    Strike {
+        block: u64,
+        key: u8,
+        velocity: u8,
+        expected: Option<[u8; 32]>,
+    },
+    Turn {
+        block: u64,
+        action: String,
+    },
+    Release {
+        block: u64,
+    },
+}
+
+pub fn kit_version(state: &str) -> [u8; 32] {
+    *blake3::hash(state.as_bytes()).as_bytes()
+}
+
+/// One desk's previews. Dropping the line lets go of any unfinished turn.
+pub trait KitLine: Send + Sync {
+    fn ask(&self, request: Kit) -> Result<String, String>;
 }
 
 /// The link is a capability. It must never enter diagnostics.
@@ -296,6 +340,9 @@ pub fn project_id(path: &str) -> u64 {
 ///
 /// None of it is asked on a thread that mustn't wait.
 pub trait House: Send + Sync + 'static {
+    fn kits(&self) -> Option<std::sync::Arc<dyn KitLine>> {
+        None
+    }
     fn review(&self, _who: &str, _project: u64, _title: Option<String>, _consent: Option<String>) -> ReviewReport {
         ReviewReport::Problem("Open the song in Session on that computer.".into())
     }

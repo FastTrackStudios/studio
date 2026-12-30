@@ -1746,3 +1746,29 @@ fn stack_folding_is_local_and_power_is_one_gesture() {
     tap(&mut window, "[data-touch-effect=Compressor]", 500.);
     assert!(window.find("[data-touch-effect-page]").is_some());
 }
+
+#[test]
+fn the_kit_opens_inside_the_track_with_the_pages_still_in_reach() {
+    for (size, browser) in [(PHONE, false), (SMALL, true), (SIDEWAYS, false)] {
+        let mut window = drawn(HeldProps {
+            effects: &["fts:layers"],
+            browser,
+            ..held(Page::Tracks, size)
+        });
+        to_the_basss_effects(&mut window, 100.);
+        if size == SIDEWAYS {
+            window.wheel((640., 250.), 8., 200.);
+            window.settle(250.);
+        }
+        tap(&mut window, "[data-touch-effect]", 300.);
+
+        tap(&mut window, "[data-kit-button=whole-kit]", 500.);
+        tap(&mut window, "[data-pad=Kick]", 700.);
+        keep(&mut window, &format!("a63-kit-{}.png", size.0));
+        assert!(window.find("[data-kit-panel=Kick]").is_some());
+        assert_eq!(window.tree().snapshot().matches("data-touch-tab=").count(), 6);
+        assert!(window.find("[data-touch=back-out]").is_none());
+        let (x, y, w, h) = window.find("[data-pad=Kick]").unwrap();
+        assert!(w >= 44. && h >= 44. && x >= 0. && y >= 0. && y + h <= size.1 as f32);
+    }
+}

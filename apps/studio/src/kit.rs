@@ -118,25 +118,54 @@ fn apart<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, otherwise
     })
 }
 
+// The same phone can leave one computer and join another without
+// rebuilding its window. Resolve the playing machine for each request.
+fn away() -> Option<KitHost> {
+    let machines = crate::machines::machines().filter(|m| m.is_away())?;
+    Some(
+        machines
+            .kits()
+            .unwrap_or_else(|| sound_layers_view::Replies::default().host(|_| false)),
+    )
+}
+
 impl Host for Here {
-    fn sounds(&self) -> Later<Vec<Sound>> {
-        apart(studio_assembly::drums::sounds, Vec::new())
+    fn sounds(&self) -> Later<Result<Vec<Sound>, String>> {
+        if let Some(host) = away() {
+            return host.0.sounds();
+        }
+        apart(|| Ok(studio_assembly::drums::sounds()), Err("Could not list the sounds.".into()))
     }
 
     fn articulations(&self, pack: String) -> Later<Result<Vec<Articulation>, String>> {
+        if let Some(host) = away() {
+            return host.0.articulations(pack);
+        }
         let otherwise = Err("This sound couldn't be read.".to_owned());
         apart(move || studio_assembly::drums::articulations(&pack), otherwise)
     }
 
-    fn strike(&self, block: &str, key: u8, velocity: u8) {
+    fn strike(&self, block: &str, key: u8, velocity: u8, expected: Option<&str>) {
+        if let Some(host) = away() {
+            return host.0.strike(block, key, velocity, expected);
+        }
         if let Ok(block) = block.parse() {
             self.ask(Ask::Strike { block, key, velocity });
         }
     }
 
-    fn hear(&self, block: &str, state: String) {
+    fn hear(&self, block: &str, state: String, action: &sound_layers::Action) {
+        if let Some(host) = away() {
+            return host.0.hear(block, state, action);
+        }
         if let Ok(block) = block.parse() {
             self.ask(Ask::Hear { block, state });
+        }
+    }
+
+    fn release(&self, block: &str) {
+        if let Some(host) = away() {
+            host.0.release(block);
         }
     }
 
@@ -174,5 +203,92 @@ mod tests {
         ];
         let kept = newest(asked.into_iter());
         assert_eq!(kept, [hear(1, "b"), strike(36), hear(1, "c"), hear(2, "e"), strike(36), strike(38)]);
+    }
+}
+
+use home_machine::desk::{Kit, KitLine, kit_version};
+use sound_layers_view::preview;
+use std::sync::Mutex;
+
+pub(crate) fn line(engine: Arc<Engine>) -> Arc<dyn KitLine> {
+    Arc::new(Playing {
+        engine,
+        held: Mutex::default(),
+    })
+}
+
+struct Playing {
+    engine: Arc<Engine>,
+    held: Mutex<std::collections::BTreeSet<u64>>,
+}
+
+impl Playing {
+    fn current(&self, block: u64) -> Result<String, String> {
+        use project::Project as _;
+        let song = self.engine.project.state();
+        song.effects
+            .block(block)
+            .filter(|(_, _, b)| b.kind.processor().to_string() == "fts:layers")
+            .and_then(|(_, _, b)| b.state.clone())
+            .ok_or_else(|| "This kit is no longer there.".into())
+    }
+    fn release(&self, block: u64) {
+        if self.held.lock().unwrap().remove(&block)
+            && let Ok(state) = self.current(block)
+        {
+            self.engine.hear_state(block, &state);
+        }
+    }
+}
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        let held = self.held.lock().unwrap().clone();
+        for block in held {
+            self.release(block);
+        }
+    }
+}
+
+impl KitLine for Playing {
+    fn ask(&self, request: Kit) -> Result<String, String> {
+        match request {
+            Kit::Sounds => return serde_json::to_string(&studio_assembly::drums::sounds()).map_err(|why| why.to_string()),
+            Kit::Articulations(pack) => {
+                if !studio_assembly::drums::sounds().iter().any(|sound| sound.pack == pack) {
+                    return Err("This sound is no longer available.".into());
+                }
+                return serde_json::to_string(&studio_assembly::drums::articulations(&pack)?).map_err(|why| why.to_string());
+            }
+            Kit::Strike {
+                block,
+                key,
+                velocity,
+                expected,
+            } => {
+                let limit = std::time::Instant::now() + Duration::from_secs(1);
+                loop {
+                    let state = self.current(block)?;
+                    if expected.is_none_or(|version| kit_version(&state) == version) {
+                        if key <= 127 && (1..=127).contains(&velocity) {
+                            self.engine.strike(block, key, velocity);
+                        }
+                        break;
+                    }
+                    if std::time::Instant::now() >= limit {
+                        return Err("The new sound hasn't arrived.".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            Kit::Turn { block, action } => {
+                let next = preview(&self.current(block)?, &action)?;
+                if self.engine.hear_state(block, &next) {
+                    self.held.lock().unwrap().insert(block);
+                }
+            }
+            Kit::Release { block } => self.release(block),
+        }
+        Ok(String::new())
     }
 }

@@ -208,6 +208,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         let screen = screen.clone();
         move |by| screen.choose_link_mode(crate::link_mode::Choice::Reference(by))
     });
+    use_context_provider(|| crate::kit::host(&screen));
     use_context_provider(|| Touch {
         project: screen.project.into(),
         playhead: playhead.into(),

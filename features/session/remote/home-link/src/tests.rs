@@ -81,7 +81,19 @@ impl Fake {
     }
 }
 
+struct KitShelf;
+impl home_machine::desk::KitLine for KitShelf {
+    fn ask(&self, request: home_machine::desk::Kit) -> Result<String, String> {
+        assert_eq!(request, home_machine::desk::Kit::Sounds);
+        Ok("generated kit".into())
+    }
+}
+
 impl House for Fake {
+    fn kits(&self) -> Option<Arc<dyn home_machine::desk::KitLine>> {
+        Some(Arc::new(KitShelf))
+    }
+
     fn review(&self, who: &str, project: u64, _title: Option<String>, _consent: Option<String>) -> home_machine::desk::ReviewReport {
         assert_eq!(project, 7);
         home_machine::desk::ReviewReport::Ready(who.into())
@@ -580,4 +592,26 @@ async fn review_answers_only_the_requesting_peer() {
     let second = answer(&hear_b);
     assert_ne!(first, second);
     assert!(!format!("{:?}", ReviewReport::Ready(first.clone())).contains(&first));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_an_editing_phone_can_ask_home_for_kit_sounds() {
+    for edit in [true, false] {
+        let (home, _serving) = home(Fake::new(), SecretKey::generate(), Rights { edit, ..Rights::OWN }).await;
+        let (phone, hear) = desk(&home).await;
+        until(&hear, |h| (h == Heard::Up).then_some(()));
+        assert!(phone.say(Say::Kit {
+            number: 12,
+            request: home_machine::desk::Kit::Sounds
+        }));
+        let answer = until(&hear, |h| match h {
+            Heard::News(News::Kit { number: 12, answer }) => Some(answer),
+            _ => None,
+        });
+        if edit {
+            assert_eq!(answer.unwrap(), "generated kit");
+        } else {
+            assert!(answer.is_err());
+        }
+    }
 }

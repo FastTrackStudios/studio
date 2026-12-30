@@ -22,6 +22,8 @@ use crate::{
 /// What the screen asked of the app, and the song's side of it.
 #[derive(Clone, Default)]
 struct App {
+    phone: bool,
+    messages: Rc<RefCell<Vec<home_machine::desk::Kit>>>,
     start: Option<String>,
     /// The states it was given to keep, oldest first.
     kept: Rc<RefCell<Vec<String>>>,
@@ -33,8 +35,8 @@ struct App {
 }
 
 impl Host for App {
-    fn sounds(&self) -> Later<Vec<Sound>> {
-        Box::pin(async { sounds() })
+    fn sounds(&self) -> Later<Result<Vec<Sound>, String>> {
+        Box::pin(async { Ok(sounds()) })
     }
 
     fn articulations(&self, pack: String) -> Later<Result<Vec<Articulation>, String>> {
@@ -51,12 +53,12 @@ impl Host for App {
         })
     }
 
-    fn strike(&self, block: &str, key: u8, velocity: u8) {
+    fn strike(&self, block: &str, key: u8, velocity: u8, _expected: Option<&str>) {
         assert_eq!(block, "12");
         self.struck.borrow_mut().push((key, velocity));
     }
 
-    fn hear(&self, block: &str, state: String) {
+    fn hear(&self, block: &str, state: String, _action: &sound_layers::Action) {
         assert_eq!(block, "12");
         self.heard.borrow_mut().push(state);
     }
@@ -68,7 +70,44 @@ impl Host for App {
 
 fn root() -> Element {
     let app: App = use_context();
-    use_context_provider(|| KitHost(Rc::new(app.clone())));
+    use_context_provider(|| {
+        if app.phone {
+            use home_machine::desk::{Kit, News, Say, hear_said, hear_told, said, told};
+            let requests = app.messages.clone();
+            let heard = app.heard.clone();
+            let saved = app.start.clone().unwrap();
+            let replies = crate::Replies::default();
+            let receive = replies.clone();
+            replies.host(move |say| {
+                let wire = said(&say);
+                assert!(wire.len() < 1024);
+                let Say::Kit { request, number } = hear_said(&wire).unwrap() else {
+                    panic!()
+                };
+                requests.borrow_mut().push(request.clone());
+                let answer = match request {
+                    Kit::Turn { action, .. } => {
+                        heard.borrow_mut().push(crate::preview(&saved, &action).unwrap());
+                        return true;
+                    }
+                    Kit::Sounds => serde_json::to_string(&sounds()).unwrap(),
+                    Kit::Articulations(_) => "[]".into(),
+                    _ => return true,
+                };
+                let back = told(&News::Kit {
+                    number,
+                    answer: Ok(answer),
+                });
+                let News::Kit { number, answer } = hear_told(&back).unwrap() else {
+                    panic!()
+                };
+                receive.receive(number, answer);
+                true
+            })
+        } else {
+            KitHost(Rc::new(app.clone()))
+        }
+    });
     let mut state = use_signal(|| app.start.clone());
     *app.state.borrow_mut() = Some(state);
     let session = PanelSession {
@@ -80,6 +119,9 @@ fn root() -> Element {
             state.set(Some(next));
         }),
     };
+    if app.phone {
+        return rsx! { div { style:"position:absolute; inset:0;", crate::Kit{session,phone:true} } };
+    }
     let face = FaceProps {
         session: Some(session),
         parameters: Vec::new(),
@@ -93,7 +135,7 @@ fn root() -> Element {
     };
     let render = FACES.face(FormFactor::Panel).expect("a panel");
     rsx! {
-        div { style: "width:{SIZE.0}px; height:{SIZE.1}px;", {render(face)} }
+        div { style: "position:absolute; inset:0;", {render(face)} }
     }
 }
 
@@ -105,12 +147,21 @@ struct Screen {
 
 impl Screen {
     fn of(start: Option<&Instrument>) -> Screen {
+        Self::sized(start, (SIZE.0 as u32, SIZE.1 as u32))
+    }
+
+    fn sized(start: Option<&Instrument>, size: (u32, u32)) -> Screen {
+        Self::make(start, size, false)
+    }
+
+    fn make(start: Option<&Instrument>, size: (u32, u32), phone: bool) -> Screen {
         let app = App {
+            phone,
             start: start.map(edit::write),
             ..App::default()
         };
         let vdom = VirtualDom::new(root).with_root_context(app.clone());
-        let mut window = Headless::new(vdom, (SIZE.0 as u32, SIZE.1 as u32), 0.0);
+        let mut window = Headless::new(vdom, size, 0.0);
         window.settle(0.0);
         Screen { window, app, now: 0.0 }
     }
@@ -413,4 +464,131 @@ fn an_edit_from_elsewhere_is_shown() {
     let without = kit().apply(&sound_layers::Action::RemovePart { part: PartId(6) }).expect("without");
     screen.becomes(&without);
     assert!(screen.there("[data-kit-panel]"));
+}
+
+#[test]
+fn strengths_end_before_the_sounds_begin() {
+    let mut screen = Screen::of(Some(&kit()));
+    screen.click("[data-drum=Kick]");
+    screen.click("[data-kit-tab=Strength]");
+    screen.click("[data-kit-button=sounds]");
+    screen.picture("a63-strength");
+    let (x, _, width, _) = screen.window.find("[data-strengths]").unwrap();
+    let (left, _, _, _) = screen.window.find("[data-kit-sounds]").unwrap();
+    assert!(x + width <= left, "strength ends at {}, sounds start at {left}", x + width);
+}
+
+#[test]
+fn a_narrow_kit_keeps_the_drum_and_its_controls_in_reach() {
+    let mut screen = Screen::sized(Some(&kit()), (428, 600));
+    screen.click("[data-drum=Kick]");
+    screen.picture("a63-narrow");
+    for selector in [
+        "[data-kit-button=sounds]",
+        "[data-kit-tab=Strength]",
+        "[data-kit-button=remove-drum]",
+    ] {
+        let (x, _, w, _) = screen.window.find(selector).unwrap_or_else(|| panic!("missing {selector}"));
+        assert!(x >= 0. && x + w <= 428., "{selector} ends at {}", x + w);
+    }
+    screen.click("[data-kit-button=sounds]");
+    screen.picture("a63-narrow-sounds");
+    assert!(screen.there("[data-kit-sounds]"));
+    assert!(!screen.there("[data-kit-tab=Strength]"));
+}
+
+#[test]
+fn a_phone_size_offers_both_views_of_the_same_kit() {
+    let mut screen = Screen::sized(Some(&kit()), (390, 740));
+    screen.click("[data-drum=Kick]");
+    screen.picture("a63-phone-stage");
+    screen.click("[data-kit-button=view-pads]");
+    screen.app.struck.borrow_mut().clear();
+    let at = screen.at("[data-pad=Kick]");
+    screen.window.finger_down(1, at, 3000.);
+    screen.window.finger_up(1, 3050.);
+    screen.window.settle(3100.);
+    screen.picture("a63-phone-pads");
+    assert_eq!(screen.at("[data-pad=Kick]").0, screen.at("[data-pad=Splash]").0);
+    assert!(screen.there("[data-kit-panel=Kick]"));
+    assert_eq!(screen.app.struck.borrow().last().unwrap().0, 36);
+}
+
+#[test]
+fn a_phone_plays_and_changes_a_generated_kit_over_the_home_wire() {
+    use home_machine::desk::{Kit, kit_version};
+    let mut s = Screen::make(Some(&kit()), (390, 740), true);
+    let at = s.at("[data-pad=Kick]");
+    s.window.finger_down(1, at, 1000.);
+    s.window.finger_moved(1, (at.0, at.1 + 25.), 1020.);
+    s.window.finger_moved(1, (at.0, at.1 + 35.), 1040.);
+    s.window.finger_up(1, 1080.);
+    s.window.settle(1100.);
+    assert!(s.there("[data-kit-panel=Kick]"));
+    assert_eq!(s.kept(), 1);
+    assert!(s.kit().part(KICK).unwrap().level_db < 0.);
+    assert_eq!(s.app.heard.borrow().last(), s.app.kept.borrow().last());
+    assert!(matches!(s.app.messages.borrow().first(), Some(Kit::Strike { key: 36, .. })));
+    assert!(s.app.messages.borrow().iter().any(|r| matches!(r, Kit::Turn { block: 12, .. })));
+    for selector in [
+        "[data-letter=M]",
+        "[data-letter=S]",
+        "[data-layer-on]",
+        "[data-layer] [data-letter=S]",
+        "[data-slider]",
+        "[data-layer] [data-slider]",
+        "[data-kit-button=note-lower]",
+        "[data-kit-button=note-higher]",
+        "[data-kit-button=sound-before]",
+        "[data-kit-button=sound-after]",
+        "[data-kit-tab=Strength]",
+    ] {
+        let (x, _, w, h) = s.window.find(selector).unwrap_or_else(|| panic!("{selector}"));
+        assert!(w >= 44. && h >= 44. && x + w <= 390., "{selector} at {x} is {w}x{h}");
+    }
+    for time in [1300., 1450.] {
+        s.window.finger_down(1, at, time);
+        s.window.finger_up(1, time + 30.);
+        s.window.settle(time + 50.);
+    }
+    assert_eq!(s.kit().part(KICK).unwrap().level_db, 0.);
+    s.click("[data-kit-button=add-sound]");
+    s.click("[data-sound=\"Kits/Oak/Kick/Kick_22.signalpack\"]");
+    assert_eq!(s.kit().part(KICK).unwrap().layers.len(), 3);
+    let version = kit_version(s.app.kept.borrow().last().unwrap());
+    assert!(matches!(s.app.messages.borrow().last(),Some(Kit::Strike{key:36,expected:Some(v),..}) if *v==version));
+}
+
+#[test]
+fn a_phone_keeps_the_view_and_turns_a_layer_by_finger() {
+    let mut s = Screen::make(Some(&kit()), (390, 740), true);
+    s.click("[data-pad=Kick]");
+    assert_eq!(s.kept(), 0, "a single click selects");
+    let at = s.at("[data-pad=Kick]");
+    s.window.finger_down(1, at, 1500.);
+    s.window.finger_moved(1, (at.0 - 50., at.1), 1540.);
+    s.window.finger_up(1, 1580.);
+    s.window.settle(1600.);
+    assert!(s.there("[data-kit-settings=\"14\"]"));
+    assert_eq!(s.kept(), 0, "a swipe only changes selection: {:?}", s.app.messages.borrow());
+    let knob = s.at("[data-knob=tune]");
+    s.window.finger_down(1, knob, 1700.);
+    s.window.finger_moved(1, (knob.0, knob.1 - 42.), 1740.);
+    s.window.finger_up(1, 1780.);
+    s.window.settle(1800.);
+    assert_eq!(s.kept(), 1);
+    assert!(s.kit().layer(LAYERS[0]).unwrap().1.settings.tune_semitones > 0.);
+    for t in [1900., 2050.] {
+        s.window.finger_down(1, knob, t);
+        s.window.finger_up(1, t + 30.);
+        s.window.settle(t + 50.);
+    }
+    assert_eq!(s.kit().layer(LAYERS[0]).unwrap().1.settings.tune_semitones, 0.);
+    s.click("[data-kit-button=view-stage]");
+    drop(s);
+    let s = Screen::make(Some(&kit()), (360, 640), true);
+    for name in ["Cowbell", "Splash", "Kick", "Clap"] {
+        let (_, _, w, h) = s.window.find(&format!("[data-drum={name}]")).unwrap();
+        assert!(w >= 44. && h >= 44., "{name}: {w}x{h}");
+    }
 }

@@ -438,6 +438,24 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     let Some((effect, (whose, name, enabled, together))) = shown().zip(facts()) else {
         return rsx! {};
     };
+    if effect.block.kind.processor().to_string() == "fts:layers" {
+        let session = ::face::PanelSession {
+            slot: id.0.to_string(),
+            state: effect.block.state.clone(),
+            apply: EventHandler::new(move |(_, state): ::face::PanelChange| {
+                run(effect.act(ChainAction::SetBlockState {
+                    layer: effect.layer.clone(),
+                    block: effect.block.id.clone(),
+                    state,
+                }));
+            }),
+        };
+        return rsx! {
+            div { class: "st-in", "data-touch-effect-page": "{name}",
+                sound_layers_view::Kit { key: "{id.0}", session, phone: true }
+            }
+        };
+    }
     if drawn != Some(false) {
         let back = rsx! {
             button { class: "st-out", "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| fx.go(FxDepth::All), Icon { name: I::Out, size: 24 } }

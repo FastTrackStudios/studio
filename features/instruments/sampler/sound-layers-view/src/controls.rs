@@ -11,6 +11,15 @@ pub(crate) const TEXT: &str = "#e4e4e4";
 pub(crate) const DIM: &str = "#8f8f8f";
 pub(crate) const FAINT: &str = "#626262";
 
+/// Leave the artwork centred in a finger-sized target.
+pub(crate) fn target() -> &'static str {
+    if use_context::<Memo<bool>>()() {
+        "min-width:44px; min-height:44px;"
+    } else {
+        ""
+    }
+}
+
 /// What a slider moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Grip {
@@ -33,8 +42,26 @@ impl Grip {
 /// What a hand holds, from where it took hold.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Drag {
+    Pad {
+        part: PartId,
+        x: f64,
+        y: f64,
+        from: f64,
+        layer: usize,
+    },
+    Dial {
+        layer: LayerId,
+        dial: Dial,
+        y: f64,
+        from: f64,
+    },
     /// A slider `width` long that stood at `from` (0 to 1).
-    Slider { grip: Grip, x: f64, width: f64, from: f64 },
+    Slider {
+        grip: Grip,
+        x: f64,
+        width: f64,
+        from: f64,
+    },
     /// One end of the strengths a layer answers, on a scale `width` long.
     End {
         layer: LayerId,
@@ -72,6 +99,7 @@ pub(crate) fn Slider(grip: Grip, value: f64, width: f64, colour: String) -> Elem
     let parameter = Dial::Level.parameter();
     let at = parameter.normalize(value).get();
     let (filled, text) = (at * width, parameter.text(value));
+    let hit = target();
     let mut drag = hands.drag;
     let wheel = parameter.clone();
     let id = match grip {
@@ -80,10 +108,11 @@ pub(crate) fn Slider(grip: Grip, value: f64, width: f64, colour: String) -> Elem
     };
     rsx! {
         div {
+            "data-pointer-capture": "",
             "data-slider": "{id}",
             title: "{text} (double-click for 0 dB)",
-            style: "position:relative; flex:0 0 {width}px; width:{width}px; height:26px; cursor:ew-resize;",
-            onmousedown: move |event| drag.set(Some(Drag::Slider { grip, x: event.client_coordinates().x, width, from: at })),
+            style: "position:relative; flex:0 0 {width}px; width:{width}px; height:26px; {hit} touch-action:none; cursor:ew-resize;",
+            onpointerdown: move |event| drag.set(Some(Drag::Slider { grip, x: event.client_coordinates().x, width, from: at })),
             ondoubleclick: move |_| {
                 drag.set(None);
                 hands.turn.call(grip.turn(0.0));
@@ -97,16 +126,18 @@ pub(crate) fn Slider(grip: Grip, value: f64, width: f64, colour: String) -> Elem
                     hands.turn.call(grip.turn(wheel.clamp(value - step * delta.y.signum())));
                 }
             },
-            div { style: "pointer-events:none; position:absolute; left:0; top:11px; width:{width}px; height:4px; border-radius:2px; background:#ffffff24;" }
-            div { style: "pointer-events:none; position:absolute; left:0; top:11px; width:{filled}px; height:4px; border-radius:2px; background:{colour};" }
-            div { style: "pointer-events:none; position:absolute; left:{filled - 6.0}px; top:7px; width:12px; height:12px; box-sizing:border-box; border-radius:50%; background:#0a0a0a; border:2px solid #ffffff;" }
+            div { style: "pointer-events:none; position:absolute; left:0; top:calc(50% - 2px); width:{width}px; height:4px; border-radius:2px; background:#ffffff24;" }
+            div { style: "pointer-events:none; position:absolute; left:0; top:calc(50% - 2px); width:{filled}px; height:4px; border-radius:2px; background:{colour};" }
+            div { style: "pointer-events:none; position:absolute; left:{filled - 6.0}px; top:calc(50% - 6px); width:12px; height:12px; box-sizing:border-box; border-radius:50%; background:#0a0a0a; border:2px solid #ffffff;" }
         }
     }
 }
 
 /// Where a slider or an end is, moved by a hand from `x` to `now`.
 pub(crate) fn dragged(drag: Drag, now: f64, fine: bool) -> f64 {
-    let (Drag::Slider { x, width, from, .. } | Drag::End { x, width, from, .. }) = drag;
+    let (Drag::Slider { x, width, from, .. } | Drag::End { x, width, from, .. }) = drag else {
+        unreachable!("horizontal control")
+    };
     let moved = (now - x) / width * if fine { 0.1 } else { 1.0 };
     (from + moved).clamp(0.0, 1.0)
 }
@@ -152,6 +183,7 @@ pub(crate) fn dot(to: f64, radius: f64) -> (f64, f64) {
 #[component]
 pub(crate) fn Knob(layer: LayerId, dial: Dial, value: f64, colour: String, #[props(default = 58.0)] size: f64) -> Element {
     let hands: Hands = use_context();
+    let mut drag = hands.drag;
     let parameter = dial.parameter();
     let at = parameter.normalize(value).get();
     // From where nothing is changed: the middle for a tuning or a side.
@@ -163,7 +195,11 @@ pub(crate) fn Knob(layer: LayerId, dial: Dial, value: f64, colour: String, #[pro
     let text = parameter.text(value);
     let on_change = use_callback(move |(id, value): (ParameterId, f64)| dialled(hands, Some(layer), id, value));
     rsx! {
-        div { style: "display:flex; flex-direction:column; align-items:center; gap:5px; width:{size + 12.0}px;",
+        div { style: "touch-action:none; display:flex; flex-direction:column; align-items:center; gap:5px; width:{size + 12.0}px;",
+            "data-pointer-capture": "",
+            onpointerdown: move |event:PointerEvent| if event.pointer_type()=="touch" {
+                drag.set(Some(Drag::Dial{layer,dial,y:event.client_coordinates().y,from:at}));
+            },
             hardware::KnobControl {
                 parameter, plain: value, grab: hands.dial, on_change,
                 label: name.clone(), text, size,
@@ -199,6 +235,7 @@ pub(crate) fn dialled(hands: Hands, layer: Option<LayerId>, id: ParameterId, val
 /// M or S: a letter that is lit while it's on.
 #[component]
 pub(crate) fn Letter(letter: &'static str, title: &'static str, on: bool, lit: &'static str, onclick: EventHandler<()>) -> Element {
+    let hit = target();
     let colours = if on {
         format!("background:{lit}; color:#0a0a0a;")
     } else {
@@ -207,13 +244,13 @@ pub(crate) fn Letter(letter: &'static str, title: &'static str, on: bool, lit: &
     rsx! {
         button {
             "data-letter": "{letter}", "aria-pressed": if on { "true" } else { "false" }, title,
-            style: "flex:0 0 24px; width:24px; height:24px; padding:0; border:none; border-radius:12px; font-size:12px; font-weight:600; cursor:pointer; {colours}",
+            style: "{hit} flex:0 0 24px; width:24px; height:24px; padding:0; border:none; border-radius:12px; font-size:12px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; background:transparent;",
             onmousedown: move |event| event.stop_propagation(),
             onclick: move |event| {
                 event.stop_propagation();
                 onclick.call(());
             },
-            "{letter}"
+            span { style:"pointer-events:none; width:24px; height:24px; line-height:24px; text-align:center; border-radius:12px; {colours}", "{letter}" }
         }
     }
 }
@@ -230,6 +267,7 @@ pub(crate) fn Pill(
     onclick: EventHandler<()>,
     children: Element,
 ) -> Element {
+    let hit = target();
     let ground = if on {
         "background:linear-gradient(#4a4a4a, #333333); color:#ffffff;"
     } else {
@@ -238,7 +276,7 @@ pub(crate) fn Pill(
     rsx! {
         button {
             "data-kit-button": id, title,
-            style: "display:flex; align-items:center; justify-content:center; gap:6px; height:28px; padding:0 14px; box-sizing:border-box; border:1px solid #ffffff1c; border-radius:14px; font-size:12px; font-weight:500; white-space:nowrap; cursor:pointer; {ground}",
+            style: "{hit} display:flex; align-items:center; justify-content:center; gap:6px; height:28px; padding:0 14px; box-sizing:border-box; border:1px solid #ffffff1c; border-radius:14px; font-size:12px; font-weight:500; white-space:nowrap; cursor:pointer; {ground}",
             onclick: move |_| onclick.call(()),
             {children}
         }
@@ -248,10 +286,11 @@ pub(crate) fn Pill(
 /// A sign without a ground: ‹ › ×.
 #[component]
 pub(crate) fn Sign(id: &'static str, title: String, onclick: EventHandler<()>, children: Element) -> Element {
+    let hit = target();
     rsx! {
         button {
             "data-kit-button": id, title,
-            style: "flex:0 0 26px; width:26px; height:28px; padding:0; border:none; background:#00000000; color:#b5b5b5; font-size:18px; line-height:26px; cursor:pointer;",
+            style: "{hit} flex:0 0 26px; width:26px; height:28px; padding:0; border:none; background:#00000000; color:#b5b5b5; font-size:18px; line-height:26px; cursor:pointer;",
             onclick: move |event| {
                 event.stop_propagation();
                 onclick.call(());
@@ -266,16 +305,18 @@ pub(crate) fn Sign(id: &'static str, title: String, onclick: EventHandler<()>, c
 #[component]
 pub(crate) fn Strengths(layer: LayerId, span: note_range::Span, width: f64, colour: String) -> Element {
     let hands: Hands = use_context();
+    let hit = target();
     let mut drag = hands.drag;
     let place = move |strength: u8| (f64::from(strength) - 1.0) / 126.0 * width;
     let [low, high] = edit::ends(span);
     let (left, right) = (place(low), place(high));
     rsx! {
         div {
+            "data-pointer-capture": "",
             "data-strengths": "{layer.0}",
             title: "Sounds from {low} to {high} (double-click for all)",
-            style: "position:relative; flex:0 0 {width}px; width:{width}px; height:26px; cursor:ew-resize;",
-            onmousedown: move |event| {
+            style: "position:relative; flex:0 0 {width}px; width:{width}px; height:26px; {hit} touch-action:none; cursor:ew-resize;",
+            onpointerdown: move |event| {
                 let at = 1.0 + event.element_coordinates().x / width * 126.0;
                 let end = edit::nearest_end(span, at);
                 let from = (f64::from(edit::ends(span)[end]) - 1.0) / 126.0;
@@ -286,10 +327,10 @@ pub(crate) fn Strengths(layer: LayerId, span: note_range::Span, width: f64, colo
                 let change = sound_layers::LayerChange::Strengths(note_range::Span::ALL);
                 hands.edit.call(vec![Action::SetLayer { layer, change }]);
             },
-            div { style: "pointer-events:none; position:absolute; left:0; top:4px; width:{width}px; height:18px; border-radius:4px; background:#ffffff12;" }
-            div { style: "pointer-events:none; position:absolute; left:{left}px; top:4px; width:{(right - left).max(2.0)}px; height:18px; border-radius:4px; background:{colour}; opacity:0.55;" }
+            div { style: "pointer-events:none; position:absolute; left:0; top:calc(50% - 9px); width:{width}px; height:18px; border-radius:4px; background:#ffffff12;" }
+            div { style: "pointer-events:none; position:absolute; left:{left}px; top:calc(50% - 9px); width:{(right - left).max(2.0)}px; height:18px; border-radius:4px; background:{colour}; opacity:0.55;" }
             for (end, at) in [left, right].into_iter().enumerate() {
-                div { key: "{end}", style: "pointer-events:none; position:absolute; left:{at - 2.0}px; top:2px; width:4px; height:22px; border-radius:2px; background:#ffffff;" }
+                div { key: "{end}", style: "pointer-events:none; position:absolute; left:{at - 2.0}px; top:calc(50% - 11px); width:4px; height:22px; border-radius:2px; background:#ffffff;" }
             }
         }
     }

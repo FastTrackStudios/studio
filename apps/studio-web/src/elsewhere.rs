@@ -78,6 +78,8 @@ pub fn Line(line: LineTo) -> Element {
 /// The song there, for the views: the same one while `opened` is.
 #[derive(Clone)]
 pub struct SongThere {
+    pub kit: sound_layers_view::KitHost,
+    replies: sound_layers_view::Replies,
     pub song: Rc<RefCell<Song>>,
     pub shapes: Arc<Shapes>,
     opened: u32,
