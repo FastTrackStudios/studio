@@ -2132,6 +2132,7 @@ pub fn ArrangementView(
     {
         let mut held = scene.borrow_mut();
         held.project = project.clone();
+        held.hits = derived.hits.clone();
         held.timeline = timeline.clone();
         held.timeline.view = view.clone();
         // Playback can turn the page before the first pointer event.
@@ -3317,6 +3318,7 @@ pub fn ArrangementView(
                         grid: view.grid,
                         label: timeline_view_model::snapping::label(view.grid, ruler, view.zoom),
                         relative: view.snap_relative,
+                        targets: view.targets,
                         on_action: move |action: timeline::TimelineAction| run(Some(action.into())),
                     }
                     crate::zoom_sliders::LiveZoomSliders {

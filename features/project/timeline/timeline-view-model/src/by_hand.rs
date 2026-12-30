@@ -1087,6 +1087,21 @@ mod tests {
     }
 
     #[test]
+    fn grid_nudges_move_exactly_one_frame_or_sample_in_either_direction() {
+        for (grid, step) in [
+            (timeline::Grid::Frames { fps: 25 }, 0.04),
+            (timeline::Grid::Samples { hz: 48000 }, 1.0 / 48000.0),
+        ] {
+            let (mut project, mut timeline) = (song(), selecting(&[1], 2.0));
+            timeline.view.grid = grid;
+            for (by, expected) in [(1, 1.0 + step), (-1, 1.0)] {
+                press(&mut project, &mut timeline, &[], Command::NudgeItems { by, step: Step::Grid });
+                assert!((project.items.get(ItemId(1)).unwrap().position - expected).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
     fn nudges_go_by_the_step_and_trims_and_fades_to_the_cursor() {
         let (mut project, mut timeline) = (song(), selecting(&[1], 2.0));
         press(

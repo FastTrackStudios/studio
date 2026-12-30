@@ -9647,7 +9647,8 @@ fn TuningEditorPanel() -> Element {
     let playing = use_memo(move || transport.read().playing);
     // Quarter notes a line; none, by the editor's own zoom.
     let grid = use_memo(move || match timeline.read().view.grid {
-        timeline::Grid::Smart => None,
+        timeline::Grid::Smart | timeline::Grid::Frames { .. } | timeline::Grid::Samples { .. } | timeline::Grid::Swing { .. } => None,
+        timeline::Grid::Dotted { value } => Some(6.0 / f64::from(value.max(1))),
         timeline::Grid::Bar => Some(f64::INFINITY),
         timeline::Grid::Note { value, triplet } => Some(4.0 / f64::from(value.max(1)) * if triplet { 2.0 / 3.0 } else { 1.0 }),
     });

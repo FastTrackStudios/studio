@@ -491,3 +491,20 @@ fn envelope_selection_is_local_to_one_lane() {
     assert_eq!(other.presence.envelope_points.as_ref().unwrap().ids, [PointId(3)]);
     assert!(other.apply(&ClearSelection).unwrap().presence.envelope_points.is_none());
 }
+
+#[test]
+fn the_grid_refuses_zero_rates_and_unsupported_notes() {
+    for grid in [Grid::Samples { hz: 0 }, Grid::Frames { fps: 0 }] {
+        assert_eq!(apply(SetGrid { grid }), Err(TimelineError::ZeroGridRate));
+    }
+    for grid in [Grid::Dotted { value: 3 }, Grid::Swing { value: 3 }] {
+        assert_eq!(apply(SetGrid { grid }), Err(TimelineError::NoSuchNote { value: 3 }));
+    }
+    let targets = SnapTargets {
+        hits: true,
+        ..Default::default()
+    };
+    let change = SetSnapTargets { targets };
+    assert!(!change.is_presence());
+    assert_eq!(apply(change).unwrap().view.targets, targets);
+}

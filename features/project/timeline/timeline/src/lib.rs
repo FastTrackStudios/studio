@@ -218,6 +218,8 @@ pub struct View {
     /// line (absolute).
     #[serde(default)]
     pub snap_relative: bool,
+    #[serde(default)]
+    pub targets: SnapTargets,
     /// Scrolling to keep the playhead in sight.
     #[serde(default)]
     pub follow: bool,
@@ -238,6 +240,31 @@ fn yes() -> bool {
     true
 }
 
+/// Extra magnetic edges. Preserve edge and cursor snapping for older views.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SnapTargets {
+    pub edges: bool,
+    pub cursor: bool,
+    pub marks: bool,
+    pub razor: bool,
+    pub hits: bool,
+    pub stretch: bool,
+}
+
+impl Default for SnapTargets {
+    fn default() -> Self {
+        Self {
+            edges: true,
+            cursor: true,
+            marks: false,
+            razor: false,
+            hits: false,
+            stretch: false,
+        }
+    }
+}
+
 /// What the grid snaps to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "grid", rename_all = "snake_case")]
@@ -248,6 +275,18 @@ pub enum Grid {
     Smart,
     /// Whole bars.
     Bar,
+    Dotted {
+        value: u16,
+    },
+    Swing {
+        value: u16,
+    },
+    Frames {
+        fps: u16,
+    },
+    Samples {
+        hz: u32,
+    },
     /// A note value: 4 a quarter (a beat in 4/4), 8 an eighth, up to 64;
     /// `triplet` three in the time of two.
     Note {
@@ -281,6 +320,7 @@ impl Default for View {
             snap: true,
             grid: Grid::Smart,
             snap_relative: false,
+            targets: SnapTargets::default(),
             follow: false,
             concert: true,
             automation: false,
@@ -518,13 +558,17 @@ impl Timeline {
             }
             TimelineAction::SetSnap { on } => view.snap = *on,
             TimelineAction::SetGrid { grid } => {
-                if let Grid::Note { value, .. } = grid
+                if matches!(grid, Grid::Frames { fps: 0 } | Grid::Samples { hz: 0 }) {
+                    return Err(TimelineError::ZeroGridRate);
+                }
+                if let Grid::Note { value, .. } | Grid::Dotted { value } | Grid::Swing { value } = grid
                     && !NOTE_VALUES.contains(value)
                 {
                     return Err(TimelineError::NoSuchNote { value: *value });
                 }
                 view.grid = *grid;
             }
+            TimelineAction::SetSnapTargets { targets } => view.targets = *targets,
             TimelineAction::SetSnapRelative { on } => view.snap_relative = *on,
             TimelineAction::SetFollow { on } => view.follow = *on,
             TimelineAction::SetConcertPitch { on } => view.concert = *on,
@@ -666,6 +710,8 @@ pub enum TimelineAction {
     /// Items dragged snap relative to where they were (in grid steps) or
     /// absolutely (their start on a line).
     SetSnapRelative { on: bool },
+    /// Choose the extra points that attract items and edges during a drag.
+    SetSnapTargets { targets: SnapTargets },
     /// The arrangement following the playhead, or not.
     SetFollow { on: bool },
     /// Show transposing parts at concert pitch, or as their players read them.
@@ -715,6 +761,7 @@ impl TimelineAction {
             | TimelineAction::CycleRipple
             | TimelineAction::SetSnap { .. }
             | TimelineAction::SetGrid { .. }
+            | TimelineAction::SetSnapTargets { .. }
             | TimelineAction::SetSnapRelative { .. }
             | TimelineAction::SetFollow { .. }
             | TimelineAction::SetConcertPitch { .. }
@@ -732,6 +779,8 @@ impl TimelineAction {
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum TimelineError {
+    #[error("The grid rate must be positive")]
+    ZeroGridRate,
     #[error("Move a fader, send or effect control first")]
     NoTouchedControl,
     #[error("Select and copy envelope points first")]

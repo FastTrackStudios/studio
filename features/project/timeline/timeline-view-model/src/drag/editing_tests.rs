@@ -719,11 +719,17 @@ fn alt_on_an_edge_stretches_the_same_content_about_the_other() {
 
 #[test]
 fn an_edge_near_a_neighbours_or_the_edit_cursor_goes_to_it_before_the_grid() {
-    let song = song([audio(A, VOX, 2.0, 1.0), audio(B, VOX, 5.03, 1.0)]);
+    use marker::{MarkId, Marker, MarkerAction};
+    let song = song([audio(A, VOX, 2.0, 1.0), audio(B, VOX, 5.03, 1.0)])
+        .apply_all(&[MarkerAction::AddMarker {
+            marker: Marker::new(MarkId(1), 3.18, ""),
+        }
+        .into()])
+        .unwrap();
     let mut timeline = selecting(&[]);
     let grab = press(&song, &timeline, at(2.5, VOX), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
     let start = |timeline: &Timeline, seconds: f64, grid: f64| {
-        let landed = neighbours::pointer(&song, timeline, grab, (at(seconds, VOX), at(grid, VOX)), PPS, false);
+        let landed = neighbours::pointer(&song, timeline, grab, (at(seconds, VOX), at(grid, VOX)), &[3.19], PPS, false);
         ((landed.seconds - 0.5) * 1e6).round() / 1e6
     };
     assert_eq!(
@@ -735,6 +741,21 @@ fn an_edge_near_a_neighbours_or_the_edit_cursor_goes_to_it_before_the_grid() {
     assert_eq!(start(&timeline, 2.48, 2.75), 2.25, "never back to where it was itself");
     timeline.presence.edit_cursor = 3.17;
     assert_eq!(start(&timeline, 3.7, 3.75), 3.17, "the edit cursor, nearer than the grid");
+    timeline.view.targets.cursor = false;
+    timeline.view.targets.edges = false;
+    assert_eq!(start(&timeline, 3.7, 3.75), 3.25);
+    assert_eq!(start(&timeline, 4.55, 4.75), 4.25);
+    timeline.view.targets.marks = true;
+    assert_eq!(start(&timeline, 3.7, 3.75), 3.18);
+    timeline.view.targets.marks = false;
+    timeline.presence.razor.push(RazorArea {
+        track: VOX,
+        range: Range { start: 3.16, end: 3.6 },
+    });
+    timeline.view.targets.razor = true;
+    assert_eq!(start(&timeline, 3.7, 3.75), 3.16);
+    timeline.view.targets.hits = true;
+    assert_eq!(start(&timeline, 3.7, 3.75), 3.19);
 }
 
 #[test]

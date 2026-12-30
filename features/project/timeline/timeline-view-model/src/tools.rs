@@ -203,6 +203,8 @@ pub struct Scene {
     /// The visible positions, independent of values sent to the writer.
     pub knobs: Rc<RefCell<Option<HeldControls>>>,
     pub project: ProjectState,
+    /// Already mapped to project time by the arrangement's hit overlay.
+    pub hits: std::sync::Arc<Vec<crate::hits::HitMark>>,
     pub timeline: Timeline,
     pub pixels_per_second: f64,
     pub bindings: Bindings,
@@ -728,6 +730,7 @@ fn folded_grab(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Opt
 /// The lanes' drag: what [`taken`] takes hold of, previewed as it
 /// goes ([`drag::progress`], [`drag::release`]) and let go as one step.
 pub struct Drag {
+    hits: Vec<f64>,
     motion: drag::land::Motion,
     scene: SceneRef,
     grab: Option<Grab>,
@@ -746,6 +749,7 @@ impl Drag {
     #[must_use]
     pub fn new(scene: SceneRef) -> Drag {
         Drag {
+            hits: Vec::new(),
             motion: Default::default(),
             scene,
             grab: None,
@@ -783,7 +787,17 @@ impl Drag {
         let reaper = !scene.bindings.wheel.is_empty();
         let bypass = (held.ctrl && !ctrl_is_its_own && !reaper) || (held.shift && (on_items || reaper));
         let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), bypass);
-        let gridded = crate::snapping::pointer(grab, at, snapping);
+        let mut gridded = crate::snapping::pointer(grab, at, snapping);
+        if let Grab::Move {
+            item, offset, position, ..
+        } = grab
+            && let Some(clip) = scene.project.items.get(item)
+            && clip.snap_offset > 0.0
+            && snapping.step.is_some()
+        {
+            let point = clip.snap_offset;
+            gridded.seconds = (snapping.place(position + point, at.seconds - offset + point) - point).max(0.0) + offset;
+        }
         if snapping.step.is_none() {
             return gridded;
         }
@@ -794,6 +808,7 @@ impl Drag {
             self.folded.as_ref().unwrap_or(&scene.timeline),
             grab,
             (at, gridded),
+            &self.hits,
             scene.pixels_per_second,
             copy,
         )
@@ -826,6 +841,22 @@ impl Drag {
         } else {
             taken(&self.scene.borrow(), geometry, at, keys)
         };
+        self.hits.clear();
+        {
+            let scene = self.scene.borrow();
+            if scene.timeline.view.snap
+                && scene.timeline.view.targets.hits
+                && matches!(
+                    grab,
+                    Some(Grab::Move { .. } | Grab::Trim { .. } | Grab::Stretch { .. } | Grab::Roll { .. })
+                )
+            {
+                // Index once per gesture, including hits shown on multiple rows.
+                self.hits.extend(scene.hits.iter().map(|hit| hit.at));
+                self.hits.sort_unstable_by(f64::total_cmp);
+                self.hits.dedup();
+            }
+        }
         self.grab = grab;
         self.still = Some(at);
         self.last = Some((self.pointer(geometry, at), keys));

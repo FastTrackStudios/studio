@@ -1763,6 +1763,7 @@ actions! {
         SetSnap "set_snap" Changes,
         SetGrid "set_grid" Changes,
         SetSnapRelative "set_snap_relative" Changes,
+        SetSnapTargets "set_snap_targets" Changes,
         SetFollow "set_follow" Changes,
         SetConcertPitch "set_concert_pitch" Changes,
         ShowMaster "show_master" Changes,

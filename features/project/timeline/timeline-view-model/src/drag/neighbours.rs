@@ -23,20 +23,17 @@ pub fn pointer(
     timeline: &Timeline,
     grab: Grab,
     (at, gridded): (PointerAt, PointerAt),
+    hits: &[f64],
     pixels_per_second: f64,
     copy: bool,
 ) -> PointerAt {
     let Some((moving, edges)) = dragged(project, timeline, grab, at) else {
         return gridded;
     };
-    let tracks: HashSet<TrackId> = moving
-        .iter()
-        .filter_map(|id| Some(project.items.get(*id)?.track))
-        .take(1)
-        .chain(at.track)
-        .collect();
-    let left_out: HashSet<ItemId> = if copy { HashSet::new() } else { moving.into_iter().collect() };
-    let lanes = TakeLanes::of(project, timeline);
+    let targets = timeline.view.targets;
+    if !(targets.edges || targets.cursor || targets.marks || targets.razor || targets.hits || targets.stretch) {
+        return gridded;
+    }
     let within = SNAP_PX / pixels_per_second.max(f64::EPSILON);
     let mut best = within.min(if gridded.seconds == at.seconds {
         f64::INFINITY
@@ -52,24 +49,66 @@ pub fn pointer(
             }
         }
     };
-    near(timeline.presence.edit_cursor);
-    for item in project
-        .items
-        .all()
-        .iter()
-        .filter(|item| tracks.contains(&item.track) && !left_out.contains(&item.id))
-    {
-        if lanes.shown(item.track)
-            || lanes.plays(
-                item,
-                Range {
-                    start: item.position,
-                    end: item.end(),
-                },
-            )
+    if targets.cursor {
+        near(timeline.presence.edit_cursor);
+    }
+    if targets.marks {
+        for marker in project.marks.markers() {
+            near(marker.at);
+        }
+        for region in project.marks.regions() {
+            near(region.start);
+            near(region.end);
+        }
+    }
+    if targets.razor {
+        for area in &timeline.presence.razor {
+            near(area.range.start);
+            near(area.range.end);
+        }
+    }
+    if targets.hits {
+        for edge in &edges {
+            let i = hits.partition_point(|at| at < edge);
+            for hit in hits.iter().skip(i.saturating_sub(1)).take(2) {
+                near(*hit);
+            }
+        }
+    }
+    if targets.edges || targets.stretch {
+        let tracks: HashSet<TrackId> = moving
+            .iter()
+            .filter_map(|id| Some(project.items.get(*id)?.track))
+            .take(1)
+            .chain(at.track)
+            .collect();
+        let left_out: HashSet<ItemId> = if copy { HashSet::new() } else { moving.into_iter().collect() };
+        let lanes = TakeLanes::of(project, timeline);
+        for item in project
+            .items
+            .all()
+            .iter()
+            .filter(|item| tracks.contains(&item.track) && !left_out.contains(&item.id))
         {
-            near(item.position);
-            near(item.end());
+            if lanes.shown(item.track)
+                || lanes.plays(
+                    item,
+                    Range {
+                        start: item.position,
+                        end: item.end(),
+                    },
+                )
+            {
+                if targets.edges {
+                    near(item.position);
+                    near(item.end());
+                }
+                if targets.stretch {
+                    for marker in &item.stretch_markers {
+                        near(item.position + marker.position / item.rate);
+                    }
+                }
+            }
         }
     }
     by.map_or(gridded, |by| PointerAt {
@@ -85,7 +124,12 @@ fn dragged(project: &ProjectState, timeline: &Timeline, grab: Grab, at: PointerA
     match grab {
         Grab::Move { item, offset, .. } => {
             let start = at.seconds - offset;
-            Some((going(item), vec![start, start + project.items.get(item)?.length]))
+            let clip = project.items.get(item)?;
+            let mut edges = vec![start, start + clip.length];
+            if clip.snap_offset > 0.0 {
+                edges.push(start + clip.snap_offset);
+            }
+            Some((going(item), edges))
         }
         Grab::Trim { item, .. } | Grab::Stretch { item, .. } => Some((going(item), vec![at.seconds])),
         Grab::Roll { join, from } if join.touches() => {

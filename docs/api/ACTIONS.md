@@ -1,4 +1,4 @@
-# Every action, version 1.26
+# Every action, version 1.27
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -126,6 +126,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `zoom_back` | `z u` / `z r`: back and forward through the views zoomed to (40848, 40762). | changes |  | 1.0 |
 | `zoom_forward` | `z r`: forward to the view zoomed back from (40762). | changes |  | 1.0 |
 | `toggle_master_track` | Show or hide the master in the arrangement. | changes |  | 1.0 |
+| `recall_track_view` | Recall a track layout in this window. | changes | `slot` | 1.0 |
+| `toggle_mixer_master` | Pin or hide the master strip in the mixer. | changes |  | 1.0 |
+| `toggle_progress_bar` | Show or hide the window’s song progress bar. | changes |  | 1.0 |
 | `toggle_snap` | Snapping on or off (1157). | changes |  | 1.0 |
 | `recall_screenset` | The workspace's screenset in slot `slot` (40454 to 40463). | changes | `slot` | 1.0 |
 | `toggle_mixer` | The mixer shown in the window it was pressed in, or hidden: the arrangement takes its room (40078). | changes |  | 1.0 |
@@ -321,6 +324,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_shown_in_mixer` | A track shown in the mixer, or left out of it: REAPER's "show in mixer". | changes | `id`, `shown` | 1.0 |
 | `set_notes` | A track's notes, or none (empty text is none). | changes | `id`, `notes`? | 1.0 |
 | `set_master_outputs` | Where the master goes: its hardware outputs, each with its gain and mute. | changes | `outputs` | 1.0 |
+| `set_track_views` | Store the named layouts with the song. | changes | `views` | 1.0 |
 | `set_reference` | The track the mix is compared with, or (none) the song's own reference tracks. | changes | `track`? | 1.0 |
 
 ## automation
@@ -366,6 +370,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `paste_span` | Lay `points` (times from 0, in order) into an envelope at `at`; with `replace`, what was under them goes. | changes | `at`, `id`, `points`, `replace` | 1.0 |
 | `clear_envelope` | Delete every point of an envelope (the envelope stays). | destroys | `id` | 1.0 |
 | `write_authored` | Points written by `author` (a leveler, a plug-in, an agent) over the span they cover, replacing what's there; with `keep_user_edits`, the user's own points there stay and shape their stretches. | changes | `author`, `id`, `keep_user_edits`?, `points` | 1.0 |
+| `set_over` | "Only here": parameters with a value of their own over some parts of the song, and as they are everywhere else. | changes | `rides` | 1.0 |
+| `carry_over` | Values set over parts of the song (`set_over`) somewhere else in it, as when their sections are moved: every part of each ride, where it is now. | changes | `rides` | 1.0 |
 | `show_envelopes` | Show or hide every envelope `filter` takes. | changes | `filter`, `visible` | 1.0 |
 | `arm_envelopes` | Arm or disarm every envelope `filter` takes. | changes | `armed`, `filter` | 1.0 |
 | `bypass_envelopes` | Bypass or play every envelope `filter` takes. | changes | `bypassed`, `filter` | 1.0 |
@@ -697,6 +703,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scroll_to` | Put `at` seconds at the window's left edge. | changes | `at` | 1.0 |
 | `scroll_tracks` | Scroll the tracks down to `top` pixels. | changes | `top` | 1.0 |
 | `set_rows` | Draw the tracks `rows` times the look's track height. | changes | `rows` | 1.0 |
+| `apply_track_view` | Recall a layout here only. | changes | `layout`? | 1.0 |
 | `fold_track` | Shut a folder, or open it. | changes | `folded`, `track` | 1.0 |
 | `set_track_height` | Draw a track at a height of its own, or the default. | changes | `height`?, `track` | 1.0 |
 | `show_lanes` | Show a track's lanes, or only what sounds. | changes | `shown`, `track` | 1.0 |
@@ -704,6 +711,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_snap` | Snapping on or off. | changes | `on` | 1.0 |
 | `set_grid` | What snapping snaps to. | changes | `grid` | 1.0 |
 | `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |
+| `set_snap_targets` | Choose the extra points that attract items and edges during a drag. | changes | `targets` | 1.27 |
 | `set_follow` | The arrangement following the playhead, or not. | changes | `on` | 1.0 |
 | `set_concert_pitch` | Show transposing parts at concert pitch, or as their players read them. | changes | `on` | 1.0 |
 | `show_master` | Show or hide the master independently of its lanes. | changes | `on` | 1.0 |
@@ -1523,6 +1531,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `set_stop_behaviour` | Choose what Stop does with the cursor (old `SESSION_STOP_BEHAVIOUR`). | changes | `behaviour` | 1.0 |
+| `set_keep_playing` | Choose whether playback continues past the song end. | changes | `on` | 1.0 |
 
 ## room
 

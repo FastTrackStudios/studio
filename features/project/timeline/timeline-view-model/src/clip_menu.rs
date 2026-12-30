@@ -195,6 +195,67 @@ pub fn colour(items: &[ItemId], color: Option<u32>) -> Edit {
     Edit::Together(items.iter().map(|id| ItemAction::SetItemColor { id: *id, color }.into()).collect())
 }
 
+/// Move a clip between two touching cuts. Keep both outer edges fixed and
+/// refuse ambiguous cuts or trims that would need missing source material.
+#[must_use]
+pub fn slide(song: &ProjectState, id: ItemId, by: f64) -> Option<Edit> {
+    let clip = song.items.get(id)?;
+    let same_lane = song
+        .items
+        .all()
+        .iter()
+        .filter(|other| other.track == clip.track && other.lane == clip.lane && other.id != id);
+    let mut before = same_lane.clone().filter(|item| (item.end() - clip.position).abs() < 1e-9);
+    let mut after = same_lane.filter(|item| (item.position - clip.end()).abs() < 1e-9);
+    let left = before.next()?;
+    let right = after.next()?;
+    // A single cut must never take one mic out of phase with its kit.
+    if song.editing.group_of(clip.track).is_some() || [left, clip, right].iter().any(|item| item.group.is_some()) {
+        return None;
+    }
+    let start = clip.position + by;
+    let end = start + clip.length;
+    if !by.is_finite()
+        || by == 0.0
+        || before.next().is_some()
+        || after.next().is_some()
+        || left.locked
+        || clip.locked
+        || right.locked
+        || start <= left.position
+        || end >= right.end()
+    {
+        return None;
+    }
+    for (item, from, to) in [(left, left.position, start), (right, end, right.end())] {
+        let mut trimmed = item.clone();
+        trimmed.cut_to(from, to);
+        if trimmed.offset < -1e-9 || trimmed.takes.iter().any(|take| take.offset < -1e-9) {
+            return None;
+        }
+    }
+    Some(Edit::Together(vec![
+        ItemAction::TrimItem {
+            id: left.id,
+            start: left.position,
+            end: start,
+        }
+        .into(),
+        ItemAction::MoveItem {
+            id,
+            track: clip.track,
+            position: start,
+        }
+        .into(),
+        ItemAction::TrimItem {
+            id: right.id,
+            start: end,
+            end: right.end(),
+        }
+        .into(),
+    ]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,6 +282,34 @@ mod tests {
                 clip(SECOND, 8.0),
             ])
             .expect("builds")
+    }
+
+    #[test]
+    fn slide_moves_both_cuts_together_and_respects_locks_and_source_limits() {
+        let middle = ItemId(12);
+        let song = song()
+            .apply_all(&[ItemAction::AddItem {
+                item: Item::new(middle, VOCAL, "audio", 6.0, 2.0),
+            }
+            .into()])
+            .unwrap();
+        let Some(Edit::Together(actions)) = slide(&song, middle, 0.25) else {
+            panic!("slide")
+        };
+        let moved = song.apply_all(&actions).unwrap();
+        let items = &moved.items;
+        assert_eq!(items.get(FIRST).unwrap().end(), 6.25);
+        assert_eq!(items.get(middle).unwrap().position, 6.25);
+        assert_eq!(items.get(SECOND).unwrap().position, 8.25);
+        assert_eq!(items.get(SECOND).unwrap().offset, 0.25);
+        assert_eq!(items.get(SECOND).unwrap().end(), 12.0);
+        assert!(slide(&moved, middle, -0.25).is_some());
+        assert!(slide(&song, middle, -0.25).is_none());
+        assert!(slide(&song, middle, 4.0).is_none());
+        let locked = song
+            .apply_all(&[ItemAction::SetItemLock { id: FIRST, locked: true }.into()])
+            .unwrap();
+        assert!(slide(&locked, middle, 0.25).is_none());
     }
 
     fn row(menu: &ClipMenu, command: Command) -> Row {
