@@ -39,6 +39,7 @@ struct Page {
     /// The one to bring into sight.
     show: Signal<Option<CommentId>>,
     field: Signal<Option<Rc<MountedData>>>,
+    focused: Signal<bool>,
 }
 
 impl Page {
@@ -68,12 +69,13 @@ impl Page {
     }
 
     /// The field, to type in.
-    fn write(self) {
+    fn focus(mut self, active: bool) {
+        self.focused.set(active);
         let field = self.field.peek().clone();
         spawn(async move {
             if let Some(field) = field {
                 // No field to type in: it is pressed instead.
-                let _ = field.set_focus(true).await;
+                let _ = field.set_focus(active).await;
             }
         });
     }
@@ -91,13 +93,14 @@ fn use_page(review: Review, beside: bool) -> (Page, Memo<Option<CommentId>>) {
         open: use_signal(|| None),
         show: use_signal(|| None),
         field: use_signal(|| None),
+        focused: use_signal(|| false),
     };
     use_context_provider(|| page);
     let playing = use_memo(move || list::playing(&page.rows.read(), page.at(review)).map(|row| row.said.id.clone()));
     // It's kept in sight, unless somebody's words are open.
     use_effect(move || {
         let mut show = page.show;
-        if let Some(id) = playing().filter(|_| (review.playing)() && page.open.peek().is_none()) {
+        if let Some(id) = playing().filter(|_| (review.playing)() && page.open.peek().is_none() && !*page.focused.peek()) {
             show.set(Some(id));
         }
     });
@@ -109,10 +112,21 @@ fn use_page(review: Review, beside: bool) -> (Page, Memo<Option<CommentId>>) {
 #[component]
 pub fn ReviewPage(width: f64) -> Element {
     let (page, playing) = use_page(use_context::<Review>(), false);
+    let mut short = use_signal(|| false);
     rsx! {
         style { {STYLE} }
         div { class: "rv", "data-review": "",
-            Mix { width }
+            onpointerdown: move |_| {
+                if *page.focused.peek() {
+                    page.focus(false);
+                }
+            },
+            onresize: move |event| {
+                if let Ok(size) = event.get_content_box_size() {
+                    short.set(size.height < WAVE + 140.);
+                }
+            },
+            if !short() { Mix { width } }
             Comments { rows: page.rows, playing }
             Field {}
         }
@@ -136,8 +150,18 @@ pub fn ReviewPanel() -> Element {
 /// The list, in song order.
 #[component]
 fn Comments(rows: Memo<Vec<Row>>, playing: Memo<Option<CommentId>>) -> Element {
+    let page = use_context::<Page>();
+    let mut show = page.show;
     rsx! {
         div { class: "rv-list",
+            onresize: move |_| {
+                if !page.beside && *page.focused.peek() {
+                    let selected = page.open.peek().clone().or_else(|| playing.peek().clone());
+                    if selected.is_some() {
+                        show.set(selected);
+                    }
+                }
+            },
             for row in rows.read().iter().cloned() {
                 CommentRow { key: "{row.said.id}", on: playing.read().as_ref() == Some(&row.said.id), row }
             }
@@ -183,13 +207,10 @@ fn Mix(width: f64) -> Element {
     }
 }
 
-/// A comment: pressed, the song goes there; ticked, it's done.
-#[component]
-fn CommentRow(row: Row, on: bool) -> Element {
-    let review = use_context::<Review>();
-    let page = use_context::<Page>();
-    let mut here = use_signal(|| None::<Rc<MountedData>>);
-    let id = row.said.id.clone();
+/// Bring the exact reply or comment into the visible part of the list.
+fn use_scroll(page: Page, id: CommentId) -> Signal<Option<Rc<MountedData>>> {
+    let here = use_signal(|| None::<Rc<MountedData>>);
+
     // Asked for before it was drawn, it's shown as soon as it is.
     use_effect(move || {
         let mut show = page.show;
@@ -200,13 +221,26 @@ fn CommentRow(row: Row, on: bool) -> Element {
         spawn(async move {
             let nearest = ScrollToOptions {
                 vertical: ScrollLogicalPosition::Nearest,
-                behavior: ScrollBehavior::Smooth,
+                behavior: if *page.focused.peek() {
+                    ScrollBehavior::Instant
+                } else {
+                    ScrollBehavior::Smooth
+                },
                 ..ScrollToOptions::default()
             };
             // Gone already: nothing to show.
             let _ = there.scroll_to_with_options(nearest).await;
         });
     });
+    here
+}
+
+/// A comment: pressed, the song goes there; ticked, it's done.
+#[component]
+fn CommentRow(row: Row, on: bool) -> Element {
+    let review = use_context::<Review>();
+    let page = use_context::<Page>();
+    let mut here = use_scroll(page, row.said.id.clone());
     let time = row.time((page.start)());
     let ticked = CommentAction::SetCommentDone {
         id: row.said.id.clone(),
@@ -246,8 +280,9 @@ fn Reply(row: Row, said: Said) -> Element {
     let review = use_context::<Review>();
     let page = use_context::<Page>();
     let (pressed, id) = (row.clone(), said.id.clone());
+    let mut here = use_scroll(page, id.clone());
     rsx! {
-        div { class: "rv-reply", "data-review-reply": "{said.id}",
+        div { class: "rv-reply", onmounted: move |event| here.set(Some(event.data())), "data-review-reply": "{said.id}",
             onclick: move |event| {
                 event.stop_propagation();
                 page.press(review, &pressed, &id);
@@ -285,7 +320,7 @@ fn Does(row: Row, said: Said) -> Element {
             button { "data-review-does": "reply",
                 onclick: move |_| {
                     writing.write().reply(&row);
-                    page.write();
+                    page.focus(true);
                 },
                 "Reply"
             }
@@ -293,7 +328,7 @@ fn Does(row: Row, said: Said) -> Element {
                 button { "data-review-does": "edit",
                     onclick: move |_| {
                         writing.write().change(own.id.clone(), own.text.clone());
-                        page.write();
+                        page.focus(true);
                     },
                     "Edit"
                 }
@@ -348,16 +383,19 @@ fn Field() -> Element {
             open.set(None);
             show.set(Some(id));
             review.run.call(action);
+            if !page.beside {
+                page.focus(false);
+            }
             rest(review);
         }
     };
     let now = writing.read();
     rsx! {
-        div { class: "rv-write",
+        div { class: "rv-write", onpointerdown: move |event| event.stop_propagation(),
             input { "data-review-write": "", r#type: "text", value: "{now.text}", placeholder: "{asks}", aria_label: "{asks}", autocomplete: "off", enterkeyhint: "send",
                 onmounted: move |event| field.set(Some(event.data())),
-                onfocus: move |_| writing.write().begin(page.at_now(review)),
-                onblur: move |_| writing.write().rest(),
+                onfocus: move |_| { let mut focused = page.focused; focused.set(true); writing.write().begin(page.at_now(review)); },
+                onblur: move |_| { let mut focused = page.focused; focused.set(false); writing.write().rest(); },
                 oninput: move |event| writing.write().typed(event.value(), page.at_now(review)),
                 onkeydown: move |event| {
                     // A field's keys are its own, never the window's shortcuts.

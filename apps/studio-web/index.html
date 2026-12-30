@@ -6,7 +6,7 @@
     <head>
         <title>{app_title}</title>
         <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
         <meta name="theme-color" content="#0D0E10">
         <style>
             /* The window reaches under a phone's notch (viewport-fit=cover): what the notch
@@ -22,6 +22,7 @@
                takes it, and leaves it zoomed. */
             @media (pointer: coarse) { input, textarea, select { font-size: max(16px, 1em) !important; } }
             /* The keyboard up, the window is what is over it: the tabs would take a row of that. */
+            body[data-typing] { --st-bars: none; --ln-home: 0px; }
             body[data-typing] .as-tabrow { display: none !important; }
             @media print { html:not(:has(#main .fts)), html:not(:has(#main .fts)) body { position: static; overflow: visible; } }
             #arriving { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; color: #E5E7EB; font: 600 22px system-ui, sans-serif; text-align: center; }
@@ -124,6 +125,7 @@
                 };
                 for (const what of ["resize", "scroll"]) seen?.addEventListener(what, fit);
                 addEventListener("scroll", fit);
+                addEventListener("focusin", fit);
                 addEventListener("focusout", () => setTimeout(fit));
                 addEventListener("gesturestart", (event) => { if (!hub()) event.preventDefault(); }, { passive: false });
             }
