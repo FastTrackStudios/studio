@@ -148,12 +148,21 @@ pub(super) fn surface(
     mut native: Signal<Option<std::rc::Rc<MountedData>>>,
     canvas: Element,
     camera: f64,
+    compact: bool,
 ) -> Element {
     let left = if master { 0. } else { (host.bank)() };
     let width = strips.width;
     let length = strips.length();
     // The canvas and finger targets use the same cached hit areas. Leave
     // a bank on each side ready for a fast native scroll.
+    // A full-width compact bank moves in the native scroller shared with
+    // the insert columns. It must let horizontal gestures reach that parent.
+    let outside = compact && length <= viewport + 0.5;
+    let overflow = if outside {
+        "overflow:clip;"
+    } else {
+        "overflow-x:auto; overflow-y:hidden; overscroll-behavior:contain;"
+    };
     let room = viewport.max(width * 5.);
     let visible = strips.between(left - room, left + 2. * room);
     let offset = visible.start as f64 * width;
@@ -165,10 +174,10 @@ pub(super) fn surface(
     };
     rsx! {
         div {
-            style: "position:absolute; inset:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior:contain;",
+            style: "position:absolute; inset:0; {overflow} scrollbar-width:none;",
             onmousedown: move |e| e.stop_propagation(),
             ondoubleclick: move |e| e.stop_propagation(),
-            onwheel: move |e| e.stop_propagation(),
+            onwheel: move |e| if !outside { e.stop_propagation() },
             onmounted: move |evt| async move {
                 native.set(Some(evt.data()));
                 if left > 0. {

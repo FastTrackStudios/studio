@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+mod bank;
 pub mod bars;
 pub use bars::ClearSolo;
 pub mod effect;

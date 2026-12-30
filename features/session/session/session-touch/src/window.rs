@@ -140,6 +140,29 @@ fn Held(
     let me = use_signal(|| comment::Writer::person(1, "Ada"));
     let mut project = use_signal(|| {
         let mut project = with(effects);
+        if effects == face::CHAIN {
+            let tracks = project
+                .tracks
+                .all()
+                .iter()
+                .filter(|track| track.name != "Bass")
+                .take(9)
+                .map(|track| track.id)
+                .collect::<Vec<_>>();
+            for (index, track) in tracks.into_iter().enumerate() {
+                for (i, effect) in effects.iter().enumerate() {
+                    if index % 4 == i {
+                        continue;
+                    }
+                    let Some((_, mixer_view_model::Edit::Project(add))) =
+                        mixer_view_model::inserts::add(&project, effect_chains::Owner::Track(track), effect)
+                    else {
+                        panic!()
+                    };
+                    project = project.apply(&add).unwrap();
+                }
+            }
+        }
         if locked {
             let id = project.tracks.all()[0].id.into();
             project = project

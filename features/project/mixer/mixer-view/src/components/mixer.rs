@@ -1004,7 +1004,7 @@ pub fn MixerPanel(
                         Some(host) => super::fingers::surface(
                             host, hand, execute, &canvas_strips, &shown, &places,
                             (view_w.get(), f64::from(strip_h)), master, scroll_by.clone(), native,
-                            canvas, scroll.get(),
+                            canvas, scroll.get(), compact,
                         ),
                         None => canvas,
                     }
