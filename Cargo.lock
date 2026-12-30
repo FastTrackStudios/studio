@@ -20590,6 +20590,8 @@ dependencies = [
  "theme",
  "track",
  "view-fixtures",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -24397,6 +24399,7 @@ dependencies = [
  "launcher-model",
  "launcher-view",
  "libc",
+ "libloading 0.8.9",
  "library-bundle",
  "light-effect-library",
  "light-fixture",

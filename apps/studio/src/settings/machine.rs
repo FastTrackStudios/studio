@@ -291,6 +291,7 @@ pub(super) fn Computers() -> Element {
     };
     rsx! {
         if signed.is_some() { YourDevices {devices:on_account} }
+        {review_provider()}
         Group {title:others,
             if signed_in {
                 Note {"A computer paired with a code comes in by the same switch as your devices."}
@@ -381,6 +382,33 @@ fn WhenClosed(on: bool) -> Element {
             } else {
                 "Once Session is quit, nobody reaches this computer until it's opened here again."
             }
+        }
+    }
+}
+
+fn review_provider() -> Element {
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    return rsx! { ReviewProvider {} };
+    #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+    rsx! {}
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+#[component]
+fn ReviewProvider() -> Element {
+    use crate::review::agent;
+    let mut path = use_signal(|| agent::descriptor().unwrap_or_default().display().to_string());
+    let mut report = use_signal(String::new);
+    rsx! {
+        Group {title:"Mix reviews",
+            Field {label:"Drive review agent",
+                input {style:INPUT,value:"{path}",placeholder:"Full path to agent.json",oninput:move |e|path.set(e.value()),onkeydown:move |e|e.stop_propagation()}
+                Press {style:BUTTON,onclick:move |_|{
+                    report.set(if agent::choose(&path()).is_ok() {"Saved. Reopen the review panel."} else {"Choose the agent.json file from your Drive review agent."}.into());
+                },"Save"}
+            }
+            Note {"Use the settings file for the Drive agent that shares your review folder. Your other Drive folders stay as they are."}
+            if !report().is_empty() {Note {"{report}"}}
         }
     }
 }

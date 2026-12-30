@@ -414,6 +414,7 @@ audio-session.workspace = true
 mix-review.workspace = true
 blake3.workspace = true
 arboard.workspace = true
+libloading.workspace = true
 uuid.workspace = true
 reqwest = {workspace = true, features = ["blocking","json"]}
 webbrowser = "1"

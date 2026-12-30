@@ -36,7 +36,12 @@ pub enum Say {
     /// of it goes in the document, from the window.
     Hand { on: Address, does: Hand },
     /// A title starts a job. Polls and replies stay on this caller's line.
-    Review { project: u64, title: Option<String> },
+    Review {
+        project: u64,
+        title: Option<String>,
+        #[serde(default)]
+        consent: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -85,6 +90,7 @@ pub enum News {
 /// The link is a capability. It must never enter diagnostics.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub enum ReviewReport {
+    Folder(String),
     Working(String),
     Ready(String),
     Problem(String),
@@ -290,7 +296,7 @@ pub fn project_id(path: &str) -> u64 {
 ///
 /// None of it is asked on a thread that mustn't wait.
 pub trait House: Send + Sync + 'static {
-    fn review(&self, _who: &str, _project: u64, _title: Option<String>) -> ReviewReport {
+    fn review(&self, _who: &str, _project: u64, _title: Option<String>, _consent: Option<String>) -> ReviewReport {
         ReviewReport::Problem("Open the song in Session on that computer.".into())
     }
     fn projects(&self) -> Vec<Offered>;

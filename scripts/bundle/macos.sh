@@ -77,6 +77,15 @@ echo "=== $Name $VERSION (build $BUILD_NO), $PROFILE, notarize=$NOTARIZE, $dx ==
 libs="$(bash "$ROOT/scripts/desktop/macos-libs.sh" config)"
 [ "$APP" = session ] || [ "$APP" = signal ] || [ "$APP" = keyflow ] || build_visualizer_3d "$PROFILE" "$triple" --config "$libs"
 [ "$APP" != studio ] && [ "$APP" != session ] && [ "$APP" != keyflow ] || build_plugin_helpers "$PROFILE" "$triple" --config "$libs"
+if [ "$APP" = session ]; then
+    encoder=target/bundle/libmp3lame.dylib
+    install -m 755 "$SESSION_LAME_LIB/libmp3lame.dylib" "$encoder"
+    install_name_tool -id @rpath/libmp3lame.dylib "$encoder"
+    if otool -L "$encoder" | tail -n +2 | grep -q '/nix/store/'; then
+        echo "ERROR: the Session MP3 encoder depends on the build host" >&2
+        exit 1
+    fi
+fi
 # Signal draws its blocks with frame faces: generated here, bundled as resources.
 [ "$APP" != signal ] || build_signal_faces
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD_NO/" apps/$APP/bundle/Info.plist.in > target/bundle/Info.plist
@@ -106,6 +115,15 @@ for program in $programs; do
 done
 [ "$APP" != studio ] || [ -L "$app/Contents/MacOS/studio-mcp" ] || { echo "ERROR: no studio-mcp link in the app" >&2; exit 1; }
 [ "$APP" != signal ] || scripts/signal-factory-check.sh "$app/Contents/Resources/factory"
+if [ "$APP" = session ]; then
+    codesign --verify --strict "$app/Contents/Frameworks/libmp3lame.dylib"
+    if [ "$NOTARIZE" = 1 ]; then
+        team=$(codesign -dv --verbose=4 "$app" 2>&1 | sed -n "s/^TeamIdentifier=//p")
+        [ -n "$team" ] && [ "$team" != "not set" ] || exit 1
+        codesign -dv --verbose=4 "$app/Contents/Frameworks/libmp3lame.dylib" 2>&1 | grep -Fx "TeamIdentifier=$team"
+    fi
+    find "$app/Contents/Resources" -name COPYING.txt | grep -q 'LAME/COPYING.txt'
+fi
 codesign --verify --deep --strict "$app"
 if [ "$NOTARIZE" = 1 ]; then
     xcrun stapler validate "$dmg"

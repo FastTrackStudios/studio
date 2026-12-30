@@ -1,0 +1,8 @@
+Session uses the LAME MP3 encoder for listening copies.
+Copyright 1999 Mark Taylor and the LAME project contributors.
+https://lame.sourceforge.io/
+
+The separate libmp3lame library is distributed under the GNU Library
+General Public License version 2 or later. See COPYING.txt. Session loads
+it from the installation directory on Linux or Contents/Frameworks on
+macOS. The original source is available at https://sourceforge.net/projects/lame/files/lame/.

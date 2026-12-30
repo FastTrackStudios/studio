@@ -1,15 +1,14 @@
-//! Local review trial. Only metadata goes to Drive. Credentials and the
+//! Review publication. Only metadata goes to Drive. Credentials and the
 //! catalogue live outside the registered Home directory.
 use mix_review::album::drive::{Manifest, Post, Rights};
-use reqwest::{Method, blocking::Client, redirect::Policy};
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
-    process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -27,7 +26,7 @@ pub struct Home {
     pub token: PathBuf,
     pub catalog: PathBuf,
     #[serde(skip)]
-    cache: std::sync::Arc<std::sync::Mutex<Option<(String, String, Value)>>>,
+    pub(super) cache: std::sync::Arc<std::sync::Mutex<Option<(String, String, Value)>>>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -61,7 +60,7 @@ struct Grant {
     expires: u64,
 }
 
-fn id(s: &str) -> Result<&str> {
+pub(super) fn id(s: &str) -> Result<&str> {
     if !(1..=128).contains(&s.len()) || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
         return Err("Invalid ID".into());
     }
@@ -117,7 +116,7 @@ fn audio_only(input: &Path, output: &Path) -> Result<()> {
     match spec.sample_format {
         hound::SampleFormat::Float => {
             for sample in reader.samples::<f32>() {
-                writer.write_sample(sample?)?;
+                writer.write_sample(super::mp3::checked(sample?)?)?;
             }
         }
         hound::SampleFormat::Int => {
@@ -130,10 +129,6 @@ fn audio_only(input: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 impl Home {
-    pub fn trial() -> Option<Self> {
-        let file = std::env::var_os("SESSION_REVIEW_TRIAL")?;
-        serde_json::from_slice(&fs::read(file).ok()?).ok()
-    }
     pub fn known_song(&self, root: &Path) -> Result<String> {
         let key = blake3::hash(root.canonicalize()?.as_os_str().as_encoded_bytes())
             .to_hex()
@@ -156,7 +151,7 @@ impl Home {
         Ok(public)
     }
 
-    fn lock(&self) -> Result<File> {
+    pub(super) fn lock(&self) -> Result<File> {
         let lock = File::options()
             .create(true)
             .truncate(false)
@@ -182,12 +177,6 @@ impl Home {
         Ok(())
     }
     fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value> {
-        let base = format!("http://127.0.0.1:4798/studio/api/reviews/{}", id(&self.space)?);
-        let client = Client::builder()
-            .no_proxy()
-            .redirect(Policy::none())
-            .timeout(Duration::from_secs(15))
-            .build()?;
         let polling = method == Method::GET && path.starts_with('/');
         let cached = if polling {
             self.cache
@@ -198,10 +187,7 @@ impl Home {
         } else {
             None
         };
-        let mut request = client
-            .request(method, format!("{base}{path}"))
-            .header("X-Forwarded-For", "127.0.0.1")
-            .bearer_auth(fs::read_to_string(&self.token)?.trim());
+        let mut request = self.request(method, &format!("/reviews/{}{path}", id(&self.space)?))?;
         if let Some((_, tag, _)) = &cached {
             request = request.header("If-None-Match", tag);
         }
@@ -273,8 +259,8 @@ impl Home {
         ready: Option<&dyn Fn() -> Result<bool>>,
         finish: impl FnOnce(Catalog) -> Result<T>,
     ) -> Result<T> {
-        if !r.path.is_file() || !r.path.canonicalize()?.starts_with(self.inputs.canonicalize()?) {
-            return Err("Use a trial render".into());
+        if !r.path.is_file() || self.location.is_empty() || self.root.canonicalize()? != self.root {
+            return Err("Choose a rendered WAV in this song".into());
         }
         let _lock = self.lock()?;
         let mut c = self.catalog()?;
@@ -302,45 +288,7 @@ impl Home {
         let wav = folder.join("master.wav");
         audio_only(&r.path, &wav)?;
         let (rate, length, waveform) = peaks(&wav)?;
-        // Restrict the decoder to the validated local WAV. Never allow a
-        // playlist, network protocol or embedded artwork to select an input.
-        let mp3 = folder.join("master.mp3");
-        let mut encode = Command::new("ffmpeg");
-        encode
-            .args(["-nostdin", "-v", "error", "-n", "-f", "wav", "-protocol_whitelist", "file", "-i"])
-            .arg(&wav)
-            .args(["-map", "0:a:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "256k"])
-            .arg(&mp3)
-            .stderr(std::process::Stdio::null());
-        let status = if let Some(ready) = ready {
-            // Restart this private encode after recording, without suspending
-            // the live engine or leaving a subprocess behind on disconnect.
-            'encode: loop {
-                while !ready()? {
-                    std::thread::park_timeout(Duration::from_millis(200));
-                }
-                let mut child = encode.spawn()?;
-                loop {
-                    if let Some(status) = child.try_wait()? {
-                        break 'encode status;
-                    }
-                    let resume = ready();
-                    if !matches!(resume, Ok(true)) {
-                        let _ = child.kill();
-                        child.wait()?;
-                        let _ = fs::remove_file(&mp3);
-                        resume?;
-                        continue 'encode;
-                    }
-                    std::thread::park_timeout(Duration::from_millis(80));
-                }
-            }
-        } else {
-            encode.status()?
-        };
-        if !status.success() {
-            return Err("Encoding failed".into());
-        }
+        super::mp3::encode(&wav, &folder.join("master.mp3"), ready)?;
         let samples = |t: f64| (t * f64::from(rate)).round() as i64;
         let bars: Vec<_> = r
             .bars
@@ -383,6 +331,7 @@ impl Home {
     }
 
     fn share_locked(&self, mut c: Catalog, rights: Rights, password: String) -> Result<String> {
+        self.online()?;
         if c.grant.is_some() {
             return Err("End the current link first".into());
         }
@@ -402,7 +351,8 @@ impl Home {
         let response = self.call(Method::POST, "", Some(body))?;
         g.id = id(response["id"].as_str().ok_or("Missing grant")?)?.into();
         let link = format!(
-            "http://localhost:4799/review/{}/{}#{}",
+            "{}/review/{}/{}#{}",
+            super::agent::SITE,
             self.space,
             g.id,
             response["secret"].as_str().ok_or("Missing key")?
@@ -527,7 +477,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn trial_ids_are_single_path_segments() {
+    fn review_ids_are_single_path_segments() {
         assert!(id("a-Z_89").is_ok());
         for value in ["", "..", "/", "x?y", "x#y", "a%2Fb", &"x".repeat(129)] {
             assert!(id(value).is_err());
@@ -594,4 +544,34 @@ fn wave_keeps_samples_but_drops_private_chunks() {
     assert_eq!(wave.spec(), spec);
     assert_eq!(wave.samples::<i32>().collect::<std::result::Result<Vec<_>, _>>().unwrap(), expected);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn damaged_audio_is_refused_in_either_channel() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("mix.wav");
+    for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e20, -1e20] {
+        for frame in [[x, 0.], [0., x]] {
+            let mut writer = hound::WavWriter::create(
+                &wav,
+                hound::WavSpec {
+                    channels: 2,
+                    sample_rate: 48000,
+                    bits_per_sample: 32,
+                    sample_format: hound::SampleFormat::Float,
+                },
+            )
+            .unwrap();
+            for sample in frame {
+                writer.write_sample(sample).unwrap();
+            }
+            writer.finalize().unwrap();
+            assert_eq!(
+                audio_only(&wav, &dir.path().join(uuid::Uuid::new_v4().to_string()))
+                    .unwrap_err()
+                    .to_string(),
+                "Invalid audio sample"
+            );
+        }
+    }
 }

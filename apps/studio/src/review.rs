@@ -72,3 +72,8 @@ pub(crate) mod publish;
 
 #[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
 pub(crate) mod background;
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+pub(crate) mod agent;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+mod mp3;

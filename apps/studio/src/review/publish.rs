@@ -1,5 +1,4 @@
-//! The trial is opt-in, with a disposable Home and an explicit directory
-//! of synthetic renders. Never publish a saved report or a remote song.
+//! Publish a master rendered by this computer, with the owner’s permission.
 use super::{
     Screen,
     drive::{Home, Render},
@@ -29,6 +28,9 @@ fn render(screen: &Screen, report: &render::RenderReport, selected: usize) -> Op
         return None;
     }
     let file = report.files.get(selected)?;
+    if !root.join(&file.path).canonicalize().ok()?.starts_with(root.canonicalize().ok()?) {
+        return None;
+    }
     let project = screen.project.peek();
     let start = match req.range {
         render::Range::WholeSong | render::Range::ToMarker { .. } => render::song_start(&project.marks),
@@ -45,7 +47,7 @@ fn render(screen: &Screen, report: &render::RenderReport, selected: usize) -> Op
         .collect();
     Some(Render {
         path: root.join(&file.path),
-        id: Home::trial()?.song_id(&root).ok()?,
+        id: String::new(),
         title: String::new(),
         label: String::new(),
         note: String::new(),
@@ -63,20 +65,44 @@ fn render(screen: &Screen, report: &render::RenderReport, selected: usize) -> Op
 
 #[component]
 pub(crate) fn ReviewMix(report: render::RenderReport, selected: usize) -> Element {
+    if crate::launch::product() != crate::launch::Product::Session {
+        return rsx! {};
+    }
     let screen: Screen = use_context();
     let mut open = use_signal(|| false);
+
     let Some(mix) = use_hook(|| render(&screen, &report, selected)) else {
         return rsx! {};
     };
     rsx! {
         if open(){
-            div{class:"review-trial",style:"position:absolute;inset:5%;background:black;z-index:2;display:flex;flex-direction:column;color:white;",
-                style{".review-trial .album-review header{{padding-right:68px}} .review-trial .album-review{{min-height:0;flex:1}}"}
+            div{class:"review-mix",style:"position:absolute;inset:5%;background:black;z-index:2;display:flex;flex-direction:column;color:white;",
+                style{".review-mix .album-review header{{padding-right:68px}} .review-mix .album-review{{min-height:0;flex:1}}"}
                 button{aria_label:"Return to render",style:"position:absolute;right:12px;top:10px;background:none;border:none;color:white;width:44px;height:44px;z-index:1",onclick:move |_|open.set(false),svg{width:"20",height:"20",view_box:"0 0 24 24",stroke:"currentColor",stroke_width:"2",path{d:"M5 5L19 19M19 5L5 19"}}}
-                Trial{mix,root:PathBuf::from(&report.folder)}
+                OpenReview{mix,root:PathBuf::from(&report.folder)}
             }
         }else{button{style:"position:absolute;right:5%;top:5%;z-index:2",onclick:move |_|open.set(true),"Review this mix"}}
     }
+}
+
+#[component]
+fn OpenReview(mix: Render, root: PathBuf) -> Element {
+    let mut agreed = use_signal(|| false);
+    let setup = use_hook(|| {
+        let home = Home::configured().ok()?;
+        let song = home.song_id(&root).ok()?;
+        Some((home.space, home.location.is_empty(), song))
+    });
+    let Some((space, needs_permission, id)) = setup else {
+        return rsx! {p{"Check the Drive review agent in Devices & Sharing and sign in with the same account as Session."}};
+    };
+    if needs_permission && !agreed() {
+        return rsx! {
+            p{"Use the Drive review folder? Members of {space} can access these mixes, including lossless files. The folder stays on this computer."}
+            button{onclick:move |_|agreed.set(true),"Use review folder"}
+        };
+    }
+    rsx! {Publisher{mix:Render{id,..mix},root,space}}
 }
 
 struct Update {
@@ -89,14 +115,35 @@ struct Update {
     ended: bool,
 }
 
-fn worker(mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<Option<Update>>) {
-    let Some(home) = std::env::var_os("SESSION_REVIEW_TRIAL")
-        .and_then(|path| std::fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice::<Home>(&bytes).ok())
-    else {
+const UNCERTAIN: &str = "The link may still be open. Check Drive and try End link again.";
+
+type Response = (Result<Update, &'static str>, bool);
+type PendingEnds = std::collections::BTreeSet<Option<String>>;
+
+// Ending one link must never swallow another link's one-time address.
+fn report(response: super::drive::Result<Update>, pending: &mut PendingEnds) -> Response {
+    if let Ok(update) = &response {
+        pending.retain(|target| match target {
+            Some(id) => update.others.iter().any(|(key, _)| key == id),
+            None => !update.key.is_empty(),
+        });
+    }
+    (response.map_err(|e| super::agent::problem(&e.to_string())), !pending.is_empty())
+}
+
+fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<Response>) {
+    let Ok(mut home) = Home::configured() else { return };
+    if home.space != space {
         return;
-    };
+    }
+    if home.location.is_empty()
+        && let Err(e) = home.prepare(Some(&space))
+    {
+        let _ = results.send((Err(super::agent::problem(&e.to_string())), false));
+        return;
+    }
     let mut command = None;
+    let mut pending = PendingEnds::new();
     let mut link = None;
     loop {
         let response = (|| -> super::drive::Result<Update> {
@@ -105,6 +152,7 @@ fn worker(mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<O
             let mut ended = false;
             match command.take() {
                 Some(Action::Publish { label, note, title }) => {
+                    home.online()?;
                     home.publish(Render {
                         title: title.unwrap_or_default(),
                         label,
@@ -115,10 +163,14 @@ fn worker(mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<O
                 }
                 Some(Action::Share { rights, password }) => link = Some(home.share(rights, password)?),
                 Some(Action::EndOther(key)) => {
+                    pending.insert(Some(key.clone()));
                     home.end_other(&key)?;
+                    pending.remove(&Some(key));
                 }
                 Some(Action::End) => {
+                    pending.insert(None);
                     home.end()?;
+                    pending.remove(&None);
                     ended = true;
                     link = None;
                 }
@@ -141,7 +193,7 @@ fn worker(mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<O
                 ended,
             })
         })();
-        if results.send(response.ok()).is_err() {
+        if results.send(report(response, &mut pending)).is_err() {
             return;
         }
         match commands.recv_timeout(Duration::from_secs(2)) {
@@ -153,13 +205,14 @@ fn worker(mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<O
 }
 
 #[component]
-fn Trial(mix: Render, root: PathBuf) -> Element {
+fn Publisher(mix: Render, root: PathBuf, space: String) -> Element {
     let screen: Screen = use_context();
     let writer = use_writer(&screen);
     let mut album = use_signal(|| Album::member(Manifest::default(), "", false, unix_ms(), String::new(), String::new()));
     let mut link = use_signal(String::new);
     let mut clipboard = use_hook(|| CopyValue::new(None::<arboard::Clipboard>));
     let mut error = use_signal(String::new);
+    let mut uncertain = use_signal(|| false);
     let mut label = use_signal(String::new);
     let mut title = use_signal(String::new);
     let mut busy = use_signal(|| true);
@@ -168,7 +221,7 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
         let (send, receive) = mpsc::channel();
         let (updates, results) = mpsc::channel();
         let mix = mix.clone();
-        std::thread::spawn(move || worker(mix, receive, updates));
+        std::thread::spawn(move || worker(space, mix, receive, updates));
         (send, CopyValue::new(results))
     });
     let mark = use_hook(|| {
@@ -191,12 +244,19 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
                     continue;
                 }
                 busy.set(false);
-                let Ok(Some(update)) = result else {
-                    error.set("Review unavailable. Check Home and the trial render.".into());
-                    if result.is_err() {
-                        break;
+                let Ok((response, warning)) = result else {
+                    if error.peek().is_empty() {
+                        error.set("Check Drive and reopen this panel.".into());
                     }
-                    continue;
+                    break;
+                };
+                uncertain.set(warning);
+                let update = match response {
+                    Ok(update) => update,
+                    Err(message) => {
+                        error.set(if warning { String::new() } else { message.into() });
+                        continue;
+                    }
                 };
                 if folder(&screen).as_ref() != Some(&root) {
                     return;
@@ -246,7 +306,7 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
         error.set(String::new());
         if let Action::Play(mut p) = action {
             if p.playing {
-                error.set("Listen using the guest link in this trial.".into());
+                error.set("Open the review link to listen.".into());
             }
             p.playing = false;
             album.write().player = p;
@@ -282,8 +342,30 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
                 div{key:"{id}","{title}" button{disabled:busy(),onclick:move |_|send.call(Action::EndOther(id.clone())),"End link"}}
             }
         }
+        if uncertain(){p{role:"alert","{UNCERTAIN}"}}
         if !error.read().is_empty(){p{role:"alert","{error}"}}
         if busy(){p{role:"status","Working…"}}
         if !link.read().is_empty(){label{"Review link" input{readonly:true,value:"{link}"}}}
     }
+}
+
+#[test]
+fn failed_end_does_not_hide_another_link() {
+    let mut pending = PendingEnds::from([Some("previous".into())]);
+    assert!(report(Err("offline".into()), &mut pending).1);
+    let mut update = Update {
+        key: "new".into(),
+        data: Manifest::default(),
+        others: vec![("previous".into(), String::new())],
+        link: Some("one-time link".into()),
+        published: false,
+        posted: false,
+        ended: false,
+    };
+    let (result, warning) = report(Ok(update), &mut pending);
+    update = result.unwrap();
+    assert_eq!(update.link.take().as_deref(), Some("one-time link"));
+    assert!(warning);
+    update.others.clear();
+    assert!(!report(Ok(update), &mut pending).1);
 }

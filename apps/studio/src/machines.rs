@@ -1059,3 +1059,12 @@ fn back(machines: &Machines, hub: &mut Hub, places: &Rc<Places>, now_ms: f64) ->
         None => crate::launcher::new_project(hub, places, now_ms).map(drop),
     }
 }
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", test)))]
+pub(crate) fn review_identity() -> Option<String> {
+    let account = machines()?.remote.status().account?;
+    if !account.signed_in || account.lapsed {
+        return None;
+    }
+    account.address
+}

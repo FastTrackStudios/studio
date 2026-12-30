@@ -174,8 +174,8 @@ impl Journey {
     }
 
     /// Start a review on the home computer or poll the caller's job.
-    pub fn review(&self, project: u64, title: Option<String>) -> bool {
-        self.say(Say::Review { project, title })
+    pub fn review(&self, project: u64, title: Option<String>, consent: Option<String>) -> bool {
+        self.say(Say::Review { project, title, consent })
     }
 
     /// Ask what `media` looks like: told to [`Arrives::shows`], roughly at
