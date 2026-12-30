@@ -58,7 +58,7 @@ use self::{
 };
 use crate::{
     hub::{Hub, Rejoin},
-    launcher::Places,
+    launcher::{FolderLocks, Places},
     studio::Recording as _,
 };
 
@@ -719,7 +719,7 @@ impl Machines {
     }
 
     /// Go to the song `there`, on the opening's own thread.
-    fn enter(&self, visit: &Visit, which: Which) -> Result<(), String> {
+    fn enter(&self, visit: &Visit, which: Which, locks: &FolderLocks) -> Result<(), String> {
         let open = match which {
             Which::Offered(project, copy) => visit.journey.open(project, copy),
             Which::New(name, bpm) => visit.journey.new_song(name, bpm),
@@ -736,9 +736,9 @@ impl Machines {
             self.now().before = self.engine.session_folder();
             self.engine.go_elsewhere(Arc::new(Away(Arc::clone(&visit.journey))));
             self.engine.home_is_back();
-            self.connection(ConnectionAction::Disconnect)?;
+            leave_local(&self.engine, locks)?;
             self.engine.set_session_network(visit.journey.network());
-            self.connection(ConnectionAction::Connect { invite: invite_there() })?;
+            connection(&self.engine, ConnectionAction::Connect { invite: invite_there() })?;
         }
         visit.journey.hear();
         // A copy just made is among them now.
@@ -789,24 +789,15 @@ impl Machines {
         Ok(())
     }
 
-    fn connection(&self, action: ConnectionAction) -> Result<Option<serde_json::Value>, String> {
-        self.engine
-            .run(actions::Request {
-                by: Author::LOCAL,
-                action: action.into(),
-            })
-            .map_err(|why| why.to_string())
-    }
-
     /// This computer's own session again, with what's opened in it next.
     fn come_back(&self, hub: &mut Hub, places: &Places, now_ms: f64) -> Result<(), String> {
         if let Some(visit) = self.now().visit.take() {
             visit.arrives.inside.store(false, Ordering::Release);
         }
-        self.connection(ConnectionAction::Disconnect)?;
+        connection(&self.engine, ConnectionAction::Disconnect)?;
         self.engine.come_home();
         self.engine.set_session_network(Arc::clone(&self.local));
-        let shared = self.connection(ConnectionAction::Share)?;
+        let shared = connection(&self.engine, ConnectionAction::Share)?;
         let invite = shared
             .as_ref()
             .and_then(|status| status["invite"].as_str())
@@ -944,6 +935,23 @@ impl Visit {
     }
 }
 
+fn connection(engine: &Engine, action: ConnectionAction) -> Result<Option<serde_json::Value>, String> {
+    engine
+        .run(actions::Request {
+            by: Author::LOCAL,
+            action: action.into(),
+        })
+        .map_err(|why| why.to_string())
+}
+
+/// Stop advertising the old relay only once the local session has ended.
+/// The next local open takes the folder again on the new relay.
+pub(crate) fn leave_local(engine: &Engine, locks: &FolderLocks) -> Result<(), String> {
+    connection(engine, ConnectionAction::Disconnect)?;
+    locks.let_go();
+    Ok(())
+}
+
 /// A song here is wanted, whatever is in the window: back from another
 /// computer first, if that's where it was.
 pub(crate) fn back_first(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<(), String> {
@@ -991,12 +999,12 @@ pub(crate) fn step(hub: &mut Hub, places: &Rc<Places>, now_ms: f64, opened: Opti
     let asked = machines.now().asked.take().or(failed.then_some(Asked::Back));
     match asked {
         None => Ok(false),
-        Some(Asked::Go(which)) => go(machines, hub, which, now_ms).map(|()| true),
+        Some(Asked::Go(which)) => go(machines, hub, places.locks.clone(), which, now_ms).map(|()| true),
         Some(Asked::Back) => back(machines, hub, places, now_ms).map(|()| true),
     }
 }
 
-fn go(machines: &Arc<Machines>, hub: &mut Hub, which: Which, now_ms: f64) -> Result<(), String> {
+fn go(machines: &Arc<Machines>, hub: &mut Hub, locks: FolderLocks, which: Which, now_ms: f64) -> Result<(), String> {
     let visit = machines.visit().ok_or("choose a computer first")?;
     if machines.engine.recording() {
         return Err("stop recording first".into());
@@ -1026,7 +1034,7 @@ fn go(machines: &Arc<Machines>, hub: &mut Hub, which: Which, now_ms: f64) -> Res
                 stage: loading::Stage::Reading,
                 name: there.name.clone(),
             });
-            let entered = entering.enter(&there, which);
+            let entered = entering.enter(&there, which, &locks);
             entering.say(entered.clone());
             if entered.is_err() {
                 *there.coming() = None;
