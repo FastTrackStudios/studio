@@ -106,6 +106,18 @@ pub fn window_ops() -> Vec<Op> {
                 json!({"type":"object","required":["path"],"additionalProperties":false,"properties":{"path":{"type":"string"},"mapping":{"type":"object","additionalProperties":{"type":"integer"}},"archive":{"type":"array","items":{"type":"integer"}},"confirm":{"type":"string"}}}),
             ),
             Op::new(
+                "mix.kit_on_hits",
+                Effect::Changes,
+                "Preview a sampler following an edit group's drum markers. Supply an absolute .signalpreset path and one route per stereo output (1–16) to an existing track. Optional align_ms maps note numbers to measured offsets. Only name verified print tracks in mute_prints. Does not move markers or measure alignment. Repeat with confirm for one undo step.",
+                json!({"type":"object","additionalProperties":false,"required":["preset","routes"],"properties":{
+                    "group":{"type":"integer"},"preset":{"type":"string"},"confirm":{"type":"string"},
+                    "align_ms":{"type":"object","additionalProperties":{"type":"number"}},
+                    "mute_prints":{"type":"array","items":{"type":"integer"}},
+                    "routes":{"type":"array","minItems":1,"items":{"type":"object","required":["output","track"],"additionalProperties":false,
+                        "properties":{"output":{"type":"integer","minimum":1,"maximum":16},"track":{"type":"integer"},"gain":{"type":"number"},"invert":{"type":"boolean"}}}}
+                }}),
+            ),
+            Op::new(
                 "mix.replace_inserts",
                 Effect::Changes,
                 "Preview our effects in place of a song's plug-ins, their settings carried over. Alone: the inserts not running here. every: all plug-ins from other makers, running or not, bypassed ones too. Or set block and optionally matching for all with its processor ID. Restore using restore and replacement block ID. For a print use track and an absolute stereo WAV path starting at zero. Repeat with the returned confirm token to commit as one undo step. Use mix.unfreeze_track to restore a print.",
@@ -304,7 +316,16 @@ impl Surface for Windows {
                     .cloned()
                     .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Transfer failed")))
             }
-            "mix.replace_inserts" => {
+            "mix.kit_on_hits" | "mix.replace_inserts" => {
+                let args = if name == "mix.kit_on_hits" {
+                    let mut request = json!({"kit":args});
+                    if let Some(confirm) = args.get("confirm") {
+                        request["confirm"] = confirm.clone();
+                    }
+                    request
+                } else {
+                    args
+                };
                 let answer = self
                     .client
                     .ask(json!({"replace_inserts":args}))
@@ -1403,4 +1424,9 @@ fn session_text_in(folder: &std::path::Path) -> Result<(PathBuf, project::Projec
     let text = session_text::light_show::read_whole(&file).map_err(|why| why.to_string())?;
     let project = session_text::from_text(&text).map_err(|why| format!("{}: {why}", file.display()))?;
     Ok((file, project))
+}
+
+#[test]
+fn the_mixer_offers_kit_on_hits() {
+    assert!(window_ops().iter().any(|op| op.name == "mix.kit_on_hits"));
 }
