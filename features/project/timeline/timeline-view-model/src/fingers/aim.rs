@@ -90,7 +90,8 @@ fn body(geometry: &Geometry, item: &Anchor, at: Point) -> Point {
 const KNOBS: [&str; 2] = ["tcp-row@volume", "tcp-row@pan"];
 /// How many times longer than thick a volume is to be a line across its
 /// row, slid along; else it's a knob, turned up and down.
-const LINE: f64 = 2.0;
+// The narrowest phone fader beside FX is 63 × 44. A knob is square.
+const LINE: f64 = 1.4;
 
 /// The track panel's row at `at`, and which of its parts are there.
 fn on_row(geometry: &Geometry, at: Point) -> Option<(&Anchor, Vec<&Anchor>)> {
@@ -362,20 +363,30 @@ mod tests {
     }
 
     /// A phone's row: the name over its level, then mute.
-    fn phone() -> Geometry {
+    fn phone(width: f64, height: f64) -> Geometry {
         let row = |kind: &str, at: Rect| Anchor::new(format!("tcp:1@{kind}"), format!("tcp-row@{kind}"), at).inside("tcp:1");
         let anchors = vec![
             Anchor::new("tcp:1", "tcp-row", rect(-400.0, 100.0, 400.0, 60.0)),
             row("name", rect(-380.0, 100.0, 200.0, 36.0)),
-            row("volume", rect(-380.0, 136.0, 250.0, 24.0)),
+            row("volume", rect(-380.0, 136.0, width, height)),
             row("mute", rect(-88.0, 100.0, 44.0, 60.0)),
         ];
         Geometry { anchors, ..lanes() }
     }
 
     #[test]
+    fn narrow_phone_faders_slide_horizontally() {
+        for width in [63.0, 73.0, 88.0] {
+            let row = phone(width, 44.0);
+            let at = p(-350.0, 150.0);
+            assert_eq!(level(&row, at).map(|line| line.long), Some(width));
+            assert_eq!(knob(&row, at), None);
+        }
+    }
+
+    #[test]
     fn a_name_and_the_level_under_it_are_one_to_a_finger() {
-        let phone = phone();
+        let phone = phone(250.0, 24.0);
         let whole = Some(Level {
             on: p(-255.0, 148.0),
             long: 250.0,
@@ -402,7 +413,7 @@ mod tests {
             fader::fader_position,
             gesture::{Feel, drag_gain},
         };
-        let level = level(&phone(), p(-300.0, 110.0)).expect("on the name");
+        let level = level(&phone(250.0, 24.0), p(-300.0, 110.0)).expect("on the name");
         for (gain, along) in [(1.0, -50.0), (0.25, 50.0)] {
             let up = level.turned(along) as f32;
             let now = drag_gain(gain, 0.0, -up, false, Feel::DEFAULT);

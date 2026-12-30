@@ -1,6 +1,7 @@
-.st .rack-tools { display:flex; align-items:center; height:44px; min-width:0; flex:none; }
+.st .rack-tools { display:flex; align-items:center; height:44px; min-width:0; flex:0 1 auto; }
 .st .rack-tools button { min-width:40px;height:44px;display:flex;align-items:center;justify-content:center;font-size:15px }
-.st .rack-tools .rack-name { display:block; white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;min-width:0;max-width:85px }
+.st .rack-tools .rack-name { display:block; white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;min-width:40px;max-width:85px }
+@media (min-width: 390px) { .st .rack-tools .rack-name { min-width:44px } }
 .rack-scroll { background:#0a0a0c; position:relative; color:#eee; min-width:0; }
 .rack-head { position:sticky;top:0;z-index:2;display:flex;height:22px;align-items:center;background:#232327;border-left:2px solid #65656e }
 .rack-head.closed {height:40px;background:linear-gradient(#0e0e10 9px,#232327 9px 31px,#0e0e10 31px)}
@@ -53,6 +54,6 @@
 .rack-channel {display:flex;flex:1;min-width:0;overflow:hidden;border-right:1px solid #303034}
 .rack-channel .rack-scroll {flex:1;min-height:0}
 .rack-route {display:block;text-align:left;min-height:28px;border-bottom:1px solid #252528;width:100%;padding:6px;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.st .rack-tools button[data-inspector-mode] {font-size:12px;min-width:44px}
+.st .rack-tools button[data-inspector-mode] {font-size:12px;min-width:40px}
 .rack-channel .rack-title {max-width:72%;font-size:11px}
 .rack-channel .rack-reading {top:auto;bottom:2px}
