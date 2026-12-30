@@ -16,4 +16,5 @@ mixer.workspace = true
 routing.workspace = true
 track.workspace = true
 dioxus.workspace = true
+futures-timer.workspace = true
 tracing.workspace = true

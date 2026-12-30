@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bars;
+pub use bars::ClearSolo;
 pub mod effect;
 pub mod face;
 pub mod far;

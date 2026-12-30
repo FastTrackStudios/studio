@@ -204,3 +204,33 @@ mod tests {
         }
     }
 }
+
+/// One press clears even solos inside collapsed folders.
+#[component]
+pub fn ClearSolo(count: usize, title: String, fingers: bool, words: bool, clear: Callback<()>) -> Element {
+    let lit = count != 0;
+    let (bg, ink) = if lit { ("#ffd23f", "#1b1500") } else { ("#ffffff10", "#a1a1aa") };
+    let size = if fingers {
+        "height:44px; min-width:46px; margin-right:6px; border-radius:14px;"
+    } else {
+        "height:22px; border-radius:5px;"
+    };
+    let label = match (words, lit) {
+        (true, true) => format!("Solo {count} ×"),
+        (true, false) => "Clear solo".into(),
+        (false, true) => format!("S {count} ×"),
+        (false, false) => "S ×".into(),
+    };
+    rsx! {
+        button {
+            "data-clear-solo": "{count}",
+            "data-soloed": if lit { "{count}" },
+            title, aria_label: "Clear solo ({count})", disabled: !lit,
+            style: "box-sizing:border-box; flex:none; padding:0 7px; background:{bg}; color:{ink}; border:none; font-family:inherit; font-size:12px; font-weight:600; white-space:nowrap; {size}",
+            onpointerdown: move |event| event.stop_propagation(),
+            ondoubleclick: move |event| event.stop_propagation(),
+            onclick: move |_| if lit { clear.call(()) },
+            "{label}"
+        }
+    }
+}

@@ -16,6 +16,14 @@ use signal::{Block, ChainAction};
 /// What takes `action`, about to be made on `project`, back, in order;
 /// nothing for one these pages don't make.
 pub fn inverse(project: &ProjectState, action: &ProjectAction) -> Vec<ProjectAction> {
+    if matches!(action, ProjectAction::Mixer(MixerAction::ClearSolo)) {
+        return project
+            .mixer
+            .strips()
+            .filter(|(_, strip)| strip.soloed)
+            .map(|(id, _)| MixerAction::SetSolo { id, soloed: true }.into())
+            .collect();
+    }
     if let ProjectAction::Effects(EffectsAction { owner, action }) = action {
         let back = of_an_effect(project, *owner, action).unwrap_or_default();
         let whole = |action| ProjectAction::Effects(EffectsAction { owner: *owner, action });
@@ -129,6 +137,10 @@ fn of_one(project: &ProjectState, action: &ProjectAction) -> Option<ProjectActio
     };
     Some(match action {
         ProjectAction::Mixer(action) => match *action {
+            MixerAction::SetVolumeLocked { id, .. } => MixerAction::SetVolumeLocked {
+                id,
+                locked: strip(id).volume_locked,
+            },
             MixerAction::SetVolume { id, .. } => MixerAction::SetVolume { id, gain: strip(id).gain },
             MixerAction::SetMute { id, .. } => MixerAction::SetMute {
                 id,

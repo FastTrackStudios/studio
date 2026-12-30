@@ -41,6 +41,7 @@ use crate::gesture::PointerAt;
 pub enum Act {
     /// Release after any static edit has reached the engine.
     ReleaseKnob,
+    Locked(mixer::StripId),
     Menu {
         target: Target,
         at: Point,
@@ -2495,6 +2496,7 @@ impl Panel {
             }
             (Some("name"), _) if clicks >= 2 => return Out::Commit(vec![Act::Rename(track)]),
             (None, _) if clicks >= 2 => return opened_folder(&scene.project, track),
+            (Some("volume"), Some(strip)) if strip.volume_locked => return Out::Commit(vec![Act::Locked(strip.id)]),
             // A knob double-clicked: back to where it rests (unity, centre), as every value control.
             (Some(knob @ ("volume" | "pan")), Some(strip)) if clicks >= 2 => {
                 let drag = if knob == "volume" {

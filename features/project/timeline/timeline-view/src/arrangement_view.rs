@@ -877,6 +877,7 @@ pub fn ArrangementView(
             }
         }
     });
+    let notice = mixer_store::LockNotice::use_new();
     let acted = move |acts: Vec<timeline_view_model::tools::Act>| {
         show_knobs.call(());
         // An envelope lane under the hand, drawn as it goes; gone once the
@@ -912,6 +913,7 @@ pub fn ArrangementView(
                     move_view.call(action);
                 }
                 timeline_view_model::tools::Act::Edit(edit) | timeline_view_model::tools::Act::View(edit) => run(Some(edit)),
+                timeline_view_model::tools::Act::Locked(id) => notice.show(id),
                 timeline_view_model::tools::Act::ReleaseKnob => release_knob.call(()),
                 timeline_view_model::tools::Act::Rows(factor) => zoom_rows.call((f64::from(factor), None)),
                 timeline_view_model::tools::Act::NewTrack(new) => match make_track {
@@ -3365,6 +3367,7 @@ pub fn ArrangementView(
                 // The lanes painted by themselves (grid, grounds, items),
                 // under the scroll surface where the lanes show: it stays
                 // put, and paints what the surface's scroll shows.
+                mixer_store::UnlockVolume { notice }
                 PlayFeed { position: play_position, playing, play: play.clone(), jumps: play_jumps }
                 crate::fingers::Following {
                     position: play_position,

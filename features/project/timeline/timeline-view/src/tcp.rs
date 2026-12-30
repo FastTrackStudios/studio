@@ -261,6 +261,7 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         .color("track.band", own.map_or(look.tcp.rail, |_| colour))
         .flag("track.parent_send", track.parent_send)
         .flag("track.mute", track.muted)
+        .flag("track.volume_locked", track.volume_locked)
         .flag("track.solo", track.soloed)
         .flag("track.armed", track.armed)
         .num(

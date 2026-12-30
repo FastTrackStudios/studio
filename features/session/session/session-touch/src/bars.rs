@@ -113,11 +113,27 @@ pub(crate) fn Top(on_back: Callback<()>) -> Element {
                 },
                 "{title}"
             }
+            if matches!(frame.page(), Page::Mix | Page::Tracks | Page::Arrange) {
+                ClearSolo {}
+            }
             div { class: "st-capsule",
                 button { class: "for", "data-touch": "mode", aria_label: "Mode: {mode}", aria_haspopup: "menu", onclick: move |_| shows.set(Some(Showing::Menu)), "{mode}" }
                 At {}
                 Sign {}
             }
+        }
+    }
+}
+
+/// Clear all solos, including tracks outside the visible bank.
+#[component]
+pub fn ClearSolo() -> Element {
+    let touch = use_context::<Touch>();
+    let solos = use_memo(move || touch.project.read().mixer.strips().filter(|(_, strip)| strip.soloed).count());
+    rsx! {
+        mixer_view::ClearSolo {
+            count: solos(), title: "Clear solo", words: false, fingers: true,
+            clear: move |_| touch.run.call(project::ProjectAction::from(mixer::MixerAction::ClearSolo).into()),
         }
     }
 }
