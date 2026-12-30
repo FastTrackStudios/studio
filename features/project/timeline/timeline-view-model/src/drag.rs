@@ -3055,6 +3055,50 @@ mod tests {
     }
 
     #[test]
+    fn moving_an_item_four_bars_nulls_the_shifted_ridden_samples() {
+        use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+        use curve::Point;
+        let mut envelope = Envelope::new(EnvelopeId(1), Target::Volume(GUITAR));
+        envelope.points = vec![
+            Point::new(0., 1.),
+            Point::new(2., 0.9),
+            Point::new(3.25, 0.2),
+            Point::new(4., 0.8),
+            Point::new(6., 0.4),
+            Point::new(7., 1.),
+        ];
+        let song = project().apply(&AutomationAction::AddEnvelope { envelope }.into()).unwrap();
+        let moved = song
+            .apply(
+                &ItemAction::PlaceItem {
+                    id: RIFF,
+                    track: GUITAR,
+                    position: 10.,
+                    copy: None,
+                }
+                .into(),
+            )
+            .unwrap();
+        let rendered = |song: &ProjectState| {
+            let clip = song.items.get(RIFF).unwrap();
+            let gain = song.automation.get(EnvelopeId(1)).unwrap();
+            (0..192000)
+                .map(|frame| {
+                    let time = f64::from(frame) / 48000.;
+                    let sample = (time * std::f64::consts::TAU * 220.).sin();
+                    (sample * gain.value_at(clip.position + time).unwrap()) as f32
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = rendered(&song);
+        let after = rendered(&moved);
+        assert_eq!(moved.items.get(RIFF).unwrap().position, 10.);
+        assert!(before.iter().any(|v| v.abs() > 0.5));
+        let peak = before.iter().zip(after).map(|(a, b)| (a - b).abs()).fold(0_f32, f32::max);
+        assert_eq!(peak, 0.);
+    }
+
+    #[test]
     fn razor_areas_take_rides_across_gaps_and_empty_tracks_in_the_same_step() {
         use automation::{AutomationAction, Envelope, EnvelopeId, Target};
         use curve::Point;

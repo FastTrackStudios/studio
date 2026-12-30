@@ -1049,6 +1049,31 @@ mod item_curves {
     }
 
     #[test]
+    fn an_area_becomes_an_item_and_returns_to_lane_points() {
+        let song = step(
+            &made(),
+            vec![A::SetPoolPoints {
+                pool: PoolId(1),
+                points: vec![Point::new(0., 0.75), Point::new(1., 0.9), Point::new(2., 0.25)],
+            }],
+        );
+        let (_, edit) = items::choices(&song, Id(1), 2.)
+            .into_iter()
+            .find(|(name, _)| *name == "Convert to points")
+            .expect("convert the captured part back");
+        let Edit::Together(actions) = edit else { panic!("one undo") };
+        let after = song.apply_all(&actions).unwrap();
+        assert!(after.automation_items.items().is_empty());
+        let env = song.automation.get(VOLUME).unwrap();
+        for n in 0..=400 {
+            let at = f64::from(n) / 100.;
+            let before = song.automation_items.value_at(env, at).unwrap();
+            let now = after.automation.get(VOLUME).unwrap().value_at(at).unwrap();
+            assert!((before - now).abs() < 1e-8);
+        }
+    }
+
+    #[test]
     fn capture_keeps_the_source_and_gives_pool_points_local_times() {
         let song = made();
         assert_eq!(song.automation, project().automation);

@@ -509,3 +509,52 @@ fn deleting_a_folder_from_its_menu_shows_the_count_before_removing_anything() {
         assert!(song.items.on(BASS).next().is_some());
     }
 }
+
+#[test]
+fn the_edges_and_corners_shape_both_lanes() {
+    use view_test::{Modifiers, Mounted};
+    for (handle, dx, dy) in [
+        ("stretch-end", 100., 0.),
+        ("tilt-end", 0., 28.),
+        ("body", 100., 0.),
+        ("capture", 0., 0.),
+    ] {
+        let mut view = Mounted::sized(view_shell::View::Arrangement, view_fixtures::automation(), (1080, 1100));
+        let (x, y, _, h) = view.anchor("envelope:1").unwrap();
+        let (_, end, _, height) = view.anchor("envelope:2").unwrap();
+        view.hold(Modifiers::CONTROL | Modifiers::ALT)
+            .drag((x + 100., y + h * 0.7), (x + 500., end + height * 0.5));
+        view.settle();
+        if handle == "capture" {
+            let (x, y, w, h) = view.find("data-slice", "capture").unwrap();
+            view.hold(Modifiers::empty()).click((x + w / 2., y + h / 2.));
+            view.settle();
+            let song = view.project();
+            assert_eq!(song.automation_items.items().len(), 2);
+            assert_eq!(song.automation_items.pools().len(), 2);
+            continue;
+        }
+        let (x, y, w, h) = view.find("data-shape-area", handle).expect("area grip");
+        if let Some(path) = std::env::var_os("SHAPE_PICTURE") {
+            let (width, height, rgba) = view.pixels();
+            headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+        }
+        let at = (x + w / 2., y + h / 2.);
+        view.hold(Modifiers::empty()).drag(at, (at.0 + dx, at.1 + dy));
+        view.settle();
+        let song = view.project();
+        let volume = song.automation.get(EnvelopeId(1)).unwrap();
+        let pan = song.automation.get(EnvelopeId(2)).unwrap();
+        if handle == "body" {
+            assert!((volume.value_at(4.).unwrap() - 0.35).abs() < 0.001);
+            assert!((pan.value_at(5.).unwrap() - 0.8).abs() < 0.001);
+        } else if dx > 0. {
+            assert!((volume.value_at(3.5).unwrap() - 0.35).abs() < 0.001);
+            assert!((pan.value_at(4.75).unwrap() - 0.8).abs() < 0.001);
+        } else {
+            assert!(volume.value_at(3.).unwrap() < 0.35);
+            assert!(pan.value_at(4.).unwrap() < 0.8);
+        }
+        assert_eq!(pan.value_at(8.), Some(0.));
+    }
+}

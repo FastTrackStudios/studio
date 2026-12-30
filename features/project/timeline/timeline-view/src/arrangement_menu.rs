@@ -51,7 +51,7 @@ pub fn show(
     }
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..) | Target::Sends(_));
     let clips = crate::clip_menu::of(target, song, presence);
-    let height = if matches!(target, Target::Curve(..)) || menu.finger && matches!(target, Target::Track(_)) {
+    let height = if matches!(target, Target::Curve(..)) || menu.finger && matches!(target, Target::Track(_) | Target::Slice { .. }) {
         550.
     } else {
         380.
@@ -59,18 +59,30 @@ pub fn show(
     let width = match target {
         Target::Automation(_) => 410.,
         Target::Track(_) | Target::RemoveTracks(_) if !menu.finger => 220.,
-        Target::Slice { .. } => 238.,
+        Target::Slice { .. } if !menu.finger => 210.,
         _ if manager => 324.,
         _ if clips.is_some() || menu.finger => 264.,
         // Room for "Automate (track to Touch)" on one line.
         Target::Control(..) => 214.,
         _ => 184.,
     };
-    let left = (origin.0 + menu.at.x as f32).clamp(0., (size.0 - width - 10.).max(0.));
+    let last = (size.0 - width - 10.).max(0.);
+    let mut left = (origin.0 + menu.at.x as f32).clamp(0., last);
+    if let Target::Slice { range, .. } = target {
+        let after = origin.0 + (range.end * timeline.view.zoom) as f32 + 12.;
+        let before = origin.0 + (range.start * timeline.view.zoom) as f32 - width - 12.;
+        if (0. ..=last).contains(&after) {
+            left = after;
+        } else if (0. ..=last).contains(&before) {
+            left = before;
+        }
+    }
     let needs = if !offered.is_empty() {
         offered.len() as f32 * if menu.finger { 44. } else { 27. } + 22.
     } else if menu.finger || manager || matches!(target, Target::Point(..)) {
         height + 10.
+    } else if matches!(target, Target::Slice { .. }) {
+        236.
     } else if let Some(clips) = &clips {
         crate::clip_menu::height(clips)
     } else {
@@ -84,6 +96,8 @@ pub fn show(
     let button = if menu.finger { FINGER_BUTTON } else { BUTTON };
     let swatch = if menu.finger { 35 } else { 21 };
     let mut highlights = Vec::new();
+    let mut grips = Vec::new();
+    let mut shaping = None;
     let contents = match target {
         Target::Clip(..) | Target::Lane(..) => {
             let Some(clips) = clips else { return rsx! {} };
@@ -104,11 +118,29 @@ pub fn show(
             let mut ids = Vec::new();
             for (id, y, h) in rows {
                 ids.push(id);
-                highlights.push(format!("position:absolute;pointer-events:none;left:{x}px;top:{}px;width:{width}px;height:{h}px;background:rgba(70,140,255,0.17);border:1px solid #649dff;",origin.1+y));
+                for (left, edge) in [(true, x), (false, x + width)] {
+                    for (tilt, center) in [(true, origin.1 + y + 5.), (false, origin.1 + y + h * 0.55)] {
+                        let (label, cursor, color) = if tilt {
+                            ("Tilt", "ns-resize", "#ffc46d")
+                        } else {
+                            ("Stretch", "ew-resize", "#91baff")
+                        };
+                        let name = format!("{}-{}", label.to_lowercase(), if left { "start" } else { "end" });
+                        let style = format!(
+                            "position:absolute;left:{}px;top:{}px;height:14px;width:14px;padding:0;border-radius:4px;background:{color};border:2px solid #142136;cursor:{cursor};",
+                            edge - 7.,
+                            center - 7.
+                        );
+                        grips.push((name, style, label, tilt, left, h));
+                    }
+                }
+                highlights.push(format!("position:absolute;cursor:move;left:{x}px;top:{}px;width:{width}px;height:{h}px;background:rgba(70,140,255,0.17);border:1px solid #649dff;",origin.1+y));
             }
             let mut timeline = timeline.clone();
             timeline.presence.edit_cursor = cursor;
             let input = std::rc::Rc::new((song.clone(), timeline, ids));
+            shaping = Some((input.clone(), range));
+            let area = input.clone();
             rsx! {
                 div {style:"padding:6px 10px;color:#a4caff;", "{count} lanes · to {to}"}
                 if (cursor-range.start).abs()<1e-10 {
@@ -123,6 +155,24 @@ pub fn show(
                         }
                     }
                 }
+                button{class:"fts-track-menu-item",style:button,"data-slice":"capture",onclick:move |_|{
+                    if let Some(edit)=items::capture_area(&area.0,&area.2,range){finish(edit)}
+                },"Make automation items"}
+                if menu.finger{
+                    for (label,shape) in [
+                        ("Stretch ½",timeline_view_model::stretch::ShapeArea::Stretch{left:false,seconds:(range.start-range.end)/2.}),
+                        ("Stretch 2×",timeline_view_model::stretch::ShapeArea::Stretch{left:false,seconds:range.end-range.start}),
+                        ("Tilt end up",timeline_view_model::stretch::ShapeArea::Tilt{left:false,by:0.05}),
+                        ("Tilt end down",timeline_view_model::stretch::ShapeArea::Tilt{left:false,by:-0.05}),
+                    ]{
+                        {let area=input.clone();rsx!{button{class:"fts-track-menu-item",style:button,onclick:move |_|{
+                            if let Some(edit)=timeline_view_model::stretch::shape_area(&area.0,&area.2,range,shape){finish(edit)}
+                        },"{label}"}}}
+                    }
+                }
+                button{class:"fts-track-menu-item",style:button,"data-slice":"clear",onclick:move |_|{
+                    if let Some(edit)=timeline_view_model::stretch::shape_area(&input.0,&input.2,range,timeline_view_model::stretch::ShapeArea::Clear){finish(edit)}
+                },"Clear inside edges"}
             }
         }
         Target::Curve(envelope, seconds) => {
@@ -549,6 +599,7 @@ pub fn show(
             }
         }
     };
+    let mut curve = curve;
     let layer = if whole { "position:fixed" } else { "position:absolute" };
     rsx! {
         div {style:"{layer};inset:0;z-index:200;",
@@ -556,7 +607,39 @@ pub fn show(
             // A finger's tap sends no press, only the click.
             onclick:move |_|open.set(None),
             onkeydown:move |e|{if !matches!(target,Target::Curve(..)){e.stop_propagation();if e.key().to_string()=="Escape"{open.set(None)}}},
-            for highlight in highlights {div {style:highlight}}
+            onmouseup:move |event|{
+                let Some((input,range))=&shaping else{return};
+                let Some(grip)=curve.write().grip.take() else{return};
+                event.stop_propagation();
+                let at=event.client_coordinates();
+                use timeline_view_model::stretch::{ShapeArea,shape_area};
+                if let Some(copy)=grip.moving{
+                    if (at.x-grip.x).abs()<3.{return;}
+                    let mut timeline=input.1.clone();
+                    timeline.presence.edit_cursor=(range.start+(at.x-grip.x)/timeline.view.zoom).max(0.);
+                    if let Some(edit)=timeline_view_model::drag::lane_slice(&input.0,&timeline,*range,&input.2,copy,false){finish(edit)}
+                    return;
+                }
+                let shape=if grip.tilt{
+                    ShapeArea::Tilt{left:grip.left,by:(grip.y-at.y)/grip.height}
+                }else{
+                    ShapeArea::Stretch{left:grip.left,seconds:(at.x-grip.x)/input.1.view.zoom}
+                };
+                if let Some(edit)=shape_area(&input.0,&input.2,*range,shape){finish(edit)}
+            },
+            for highlight in highlights {div {style:highlight,"data-shape-area":"body",onmousedown:move |event|{
+                event.stop_propagation();
+                let at=event.client_coordinates();
+                let keys=event.modifiers();
+                curve.write().grip=Some(AreaGrip{x:at.x,y:at.y,height:1.,left:false,tilt:false,moving:Some(keys.ctrl()||keys.meta())});
+            }}}
+            for (name,style,label,tilt,left,h) in grips{
+                button{style:style,title:label,"data-shape-area":name,onmousedown:move |event|{
+                    event.stop_propagation();
+                    let at=event.client_coordinates();
+                    curve.write().grip=Some(AreaGrip{x:at.x,y:at.y,height:f64::from(h).max(1.),left,tilt,moving:None});
+                }}
+            }
             components::OnTop {on_close:move |()|open.set(None)}
             div {class:if menu.finger {"fts-menu-by-finger"},style:"position:absolute;left:{left}px;{edge}:{away}px;width:{width}px;max-height:{height}px;overflow-y:auto;display:flex;flex-direction:column;padding:5px;background:#1d1e22;color:#e5e7eb;border:1px solid #34363c;border-radius:9px;box-shadow:0 10px 28px rgba(0,0,0,0.45);font-size:13px;",
                 onmousedown:move |e|e.stop_propagation(),
@@ -644,7 +727,17 @@ enum Choice {
     Rate(u16),
 }
 
+struct AreaGrip {
+    moving: Option<bool>,
+    x: f64,
+    y: f64,
+    height: f64,
+    left: bool,
+    tilt: bool,
+}
+
 pub struct CurveMenu {
+    grip: Option<AreaGrip>,
     index: usize,
     rate: u16,
     typed: String,
@@ -654,6 +747,7 @@ impl Default for CurveMenu {
     fn default() -> Self {
         Self {
             index: 0,
+            grip: None,
             rate: 4,
             typed: String::new(),
         }

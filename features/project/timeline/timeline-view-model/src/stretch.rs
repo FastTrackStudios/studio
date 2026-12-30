@@ -178,6 +178,74 @@ fn copied(project: &ProjectState, envelope: &Envelope, range: Range, to: f64) ->
     Some(Edit::Project(stretch::lay(envelope, &points)?.into()))
 }
 
+/// One edge or upper corner of a selection shared by several lanes.
+#[derive(Clone, Copy)]
+pub enum ShapeArea {
+    Stretch { left: bool, seconds: f64 },
+    Tilt { left: bool, by: f64 },
+    Clear,
+}
+
+/// Work in seconds across lanes. Only the points a lane stores use its
+/// clock. Keep the outside value at a jump at either boundary.
+pub fn shape_area(song: &ProjectState, ids: &[EnvelopeId], range: Range, shape: ShapeArea) -> Option<Edit> {
+    let length = range.end - range.start;
+    if length <= 0. {
+        return None;
+    }
+    let mut actions = Vec::new();
+    for &id in ids {
+        let env = song.automation.get(id)?;
+        let mut points = stretch::take(env, &song.tempo, span(range));
+        if points.is_empty() {
+            continue;
+        }
+        match shape {
+            ShapeArea::Clear => {
+                if let Some(edit) = stretch::repair(env, &song.tempo, span(range), Repair::Clear) {
+                    actions.push(edit.into());
+                }
+                continue;
+            }
+            ShapeArea::Tilt { left, by } => {
+                if !stretch::is_continuous(env) || by == 0. {
+                    continue;
+                }
+                let amount = raised(env, 0.5, (0.5 + by).clamp(0., 1.))?;
+                for p in &mut points {
+                    let t = (seconds_of(song, env, p.at) - range.start) / length;
+                    let offset = amount * if left { 1. - t } else { t };
+                    if offset != 0. && !(is_gain(&env.target) && p.value == 0.) {
+                        p.value = automation::edits::from_space(&env.target, to_space(&env.target, p.value) + offset);
+                    }
+                }
+            }
+            ShapeArea::Stretch { left, seconds } => {
+                let start = if left { (range.start + seconds).max(0.) } else { range.start };
+                let end = if left { range.end } else { range.end + seconds };
+                if end <= start || seconds == 0. {
+                    return None;
+                }
+                let old_start = points[0];
+                let old_end = *points.last()?;
+                for p in &mut points {
+                    let t = (seconds_of(song, env, p.at) - range.start) / length;
+                    p.at = time_of(song, env, start + (end - start) * t);
+                }
+                // A shorter area leaves a flat tail, never stale points.
+                if start > range.start {
+                    points.insert(0, Point::new(old_start.at, old_start.value));
+                }
+                if end < range.end {
+                    points.push(Point::new(old_end.at, old_end.value));
+                }
+            }
+        }
+        actions.push(stretch::lay(env, &points)?.into());
+    }
+    (!actions.is_empty()).then_some(Edit::Together(actions))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
