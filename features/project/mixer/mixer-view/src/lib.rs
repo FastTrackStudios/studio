@@ -65,6 +65,7 @@ const FIELDS: &[&str] = &[
     "mixer.h",
     "ui.mixing",
     "ui.fingers",
+    "ui.compact",
     "row.icon_kind",
     "ui.recording",
     "track.mute",

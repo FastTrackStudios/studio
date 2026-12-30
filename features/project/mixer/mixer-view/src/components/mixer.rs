@@ -23,6 +23,9 @@ use timeline::Timeline;
 #[component]
 pub fn MixerPanel(
     #[props(default)] fingers: Option<crate::Fingers>,
+    /// Keep a short touch strip in a single column beside the inspector.
+    #[props(default)]
+    compact: bool,
     /// The project, as it is now.
     project: ProjectState,
     /// This person's presence and this window's view, when the mixer sits
@@ -201,6 +204,7 @@ pub fn MixerPanel(
     // What the control under the pointer is ([`tip`]): nothing once it's
     // pressed or the strips roll under it, until the pointer is on another.
     let mut tip = use_signal(|| None::<components::ToldWords>);
+    let compact = compact && fingers.is_some();
     let shown: Vec<(Track, bool, bool)> = track_list
         .iter()
         .enumerate()
@@ -209,12 +213,15 @@ pub fn MixerPanel(
             // store follows it a render later, through an effect).
             let mut live = track.clone();
             super::strip::held_drafts(&mut live, drafts);
-            let stepped = live.is_folder || depths[i] > 0;
+            let stepped = !compact && (live.is_folder || depths[i] > 0);
             let collapsed = folded.iter().any(|folder| StripId::Track(*folder) == live.id);
             (live, stepped, collapsed)
         })
         .collect();
-    let width = if fingers.is_some() {
+
+    let width = if compact {
+        super::fingers::compact_width(strip_h)
+    } else if fingers.is_some() {
         super::fingers::width(strip_h)
     } else {
         super::strip::width_in(super::strip::strip_width(&look), shown.len(), measured_w())
@@ -227,6 +234,7 @@ pub fn MixerPanel(
                 let top = if *stepped { STEP_H } else { 0.0 };
                 let values = super::strip::strip_values(&look, track, (width, (strip_h - top).max(1.0)), Levels::default(), None)
                     .flag("ui.fingers", fingers.is_some())
+                    .flag("ui.compact", compact)
                     .flag("ui.mixing", fingers.is_some())
                     .flag("track.collapsed", *collapsed)
                     .text("ui.pressed", super::strip::pressed(&track.guid, drafts));
@@ -374,7 +382,7 @@ pub fn MixerPanel(
     };
     let bank = try_use_context::<Signal<super::overview::Bank>>().filter(|_| !master);
     let room = measured_w();
-    let overflow = room > 0. && length > room + 0.5;
+    let overflow = !compact && room > 0. && length > room + 0.5;
     if let Some(bank) = bank {
         let mut visible = bank.peek().overflow;
         if *visible.peek() != overflow {
