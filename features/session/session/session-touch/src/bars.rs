@@ -467,7 +467,7 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
                 }
             }
             for (name, action) in commands {
-                button { key: "{name}", "data-touch-option": name, "data-touch": (name == "View").then_some("mode"), disabled: name == "Save" && action.is_none(),
+                button { key: "{name}", "data-touch-option": name, "data-touch": match name { "View" => Some("mode"), "All sessions" => Some("sessions"), _ => None }, disabled: name == "Save" && action.is_none(),
                     onclick: move |_| {
                         if let Some(action) = action {
                             shows.set(None);

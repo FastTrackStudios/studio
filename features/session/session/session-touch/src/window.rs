@@ -722,7 +722,7 @@ fn back_goes_one_level_out_and_then_leaves_the_song() {
     tap(&mut window, "[data-touch=sheet-away]", 1_400.0);
     assert_eq!(LEFT.get(), 0);
     tap(&mut window, "[data-touch=more]", 1_500.0);
-    tap(&mut window, r#"[data-touch-option="All sessions"]"#, 1_600.0);
+    tap(&mut window, "[data-touch=sessions]", 1_600.0);
     assert_eq!(LEFT.take(), 1, "out of the song");
 }
 
