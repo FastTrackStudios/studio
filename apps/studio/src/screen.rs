@@ -412,6 +412,8 @@ pub struct Screen {
     pub(crate) media_standing: Rc<RefCell<Option<crate::missing_media::Standing>>>,
     /// The song's effects that aren't running, as the engine last said.
     pub unavailable_slots: Signal<Vec<u64>>,
+    /// Every effect the engine isn't running, as it last said.
+    pub effects_off: Signal<Vec<studio_engine::EffectOff>>,
     pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
     /// How the song imported differs from its file, a line each.
     pub not_imported: Signal<std::sync::Arc<Vec<String>>>,
@@ -834,6 +836,7 @@ impl Screen {
             missing_media: Signal::new(None),
             media_standing: Rc::default(),
             unavailable_slots: Signal::new(Vec::new()),
+            effects_off: Signal::new(Vec::new()),
             effects_not_running: Signal::new(Vec::new()),
             not_imported: Signal::default(),
             unwritten: Signal::new(None),
@@ -4130,23 +4133,22 @@ impl Screen {
 
     /// Which of the song's effects the engine can't run.
     fn follow_effects(&self) {
-        let Some(slots) = self
-            .platform
-            .hub
-            .as_ref()
-            .and_then(|hub| hub.borrow().engine().pending_or_missing())
-        else {
+        let Some(off) = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().effects_off()) else {
             return;
         };
         let mut missing = self.unavailable_slots;
-        let ids: Vec<_> = slots.iter().map(|(id, _)| *id).collect();
+        let ids: Vec<_> = off.iter().filter_map(studio_engine::EffectOff::slot).collect();
         if *missing.peek() != ids {
             missing.set(ids);
         }
-        let now = crate::effects_not_running::of_the_song(&self.project.peek(), &slots);
+        let now = crate::effects_not_running::of_the_song(&self.project.peek(), &off);
         let mut shown = self.effects_not_running;
         if *shown.peek() != now {
             shown.set(now);
+        }
+        let mut shown = self.effects_off;
+        if *shown.peek() != off {
+            shown.set(off);
         }
     }
 

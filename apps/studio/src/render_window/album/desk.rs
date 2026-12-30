@@ -5,15 +5,14 @@ use super::*;
 pub(super) fn Offline(slots: Vec<(Option<u64>, String)>) -> Element {
     let mut show = use_signal(|| false);
     let mut counts = std::collections::BTreeMap::new();
-    for (slot, name) in &slots {
-        let label = slot.map_or_else(|| name.clone(), |id| format!("Master · {id} · {name}"));
-        *counts.entry(label).or_insert(0) += 1;
+    for (_, said) in &slots {
+        *counts.entry(said.clone()).or_insert(0) += 1;
     }
     rsx! {
         div{style:"position:relative",
             button{class:"amber",style:"width:100%;text-align:left",onclick:move |_|show.toggle(),"{slots.len()} offline inserts   ▾"}
             if show(){
-                div{class:"offline-detail",for (name,count) in counts{div{"{count} × {name}"}}}
+                div{class:"offline-detail",for (said,count) in counts{div{if count>1{"{count} × "} "{said}"}}}
             }
         }
     }
@@ -44,7 +43,7 @@ pub(super) fn warnings(set: &Setlist, report: &AlbumReport) -> Vec<(EntryId, Str
             }
             if !m.unavailable.is_empty() {
                 flags.push(if m.unavailable.len() == 1 {
-                    format!("Offline · {}", m.unavailable[0].1)
+                    m.unavailable[0].1.clone()
                 } else {
                     format!("{} offline inserts", m.unavailable.len())
                 });

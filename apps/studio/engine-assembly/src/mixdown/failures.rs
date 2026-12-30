@@ -3,6 +3,7 @@
 use super::*;
 use device_settings::PluginFailure;
 use std::{
+    collections::BTreeSet,
     sync::{
         Condvar,
         atomic::{AtomicU64, Ordering},
@@ -102,9 +103,91 @@ fn place(state: &ProjectState, owner: Chain) -> String {
     }
 }
 
+/// Whose effects are heard in what's rendered: the mix's, or some tracks'
+/// by themselves. What nobody hears there isn't said.
+pub(super) struct Heard {
+    tracks: BTreeSet<TrackId>,
+    master: bool,
+}
+
+impl Heard {
+    /// In the mix, as the solo buttons have it.
+    pub fn in_the_mix(state: &ProjectState) -> Heard {
+        Heard {
+            tracks: crate::quiet::tracks_heard(state, None),
+            master: true,
+        }
+    }
+
+    /// In each of `tracks` by itself.
+    pub fn alone(state: &ProjectState, tracks: &[TrackId]) -> Heard {
+        Heard {
+            tracks: crate::quiet::tracks_heard(state, Some(tracks)),
+            master: false,
+        }
+    }
+
+    fn hears(&self, state: &ProjectState, owner: Chain) -> bool {
+        match owner {
+            Chain::Track(id) => self.tracks.contains(&id),
+            Chain::Item(id) => state
+                .items
+                .get(id)
+                .is_some_and(|item| !item.muted && self.tracks.contains(&item.track)),
+            Chain::Master => self.master,
+            // What's recorded through, and what only the room hears.
+            Chain::Input(_) | Chain::Monitoring => false,
+        }
+    }
+
+    /// What of `gone` is heard in it.
+    pub fn of<'g>(&self, state: &ProjectState, gone: &'g [Gone]) -> Vec<&'g Gone> {
+        gone.iter().filter(|one| self.hears(state, one.owner)).collect()
+    }
+}
+
+/// An effect that doesn't play, or plays without a part of it.
+pub(super) struct Gone {
+    owner: Chain,
+    /// The block that doesn't run; none for a whole chain, or for one that
+    /// does.
+    slot: Option<u64>,
+    /// Where it is, what it is, why, and what's heard instead.
+    pub said: String,
+}
+
+impl Gone {
+    /// The master's block, which the album's rack shows by its number.
+    pub fn on_the_master(&self) -> Option<u64> {
+        self.slot.filter(|_| self.owner == Chain::Master)
+    }
+}
+
+/// What `state` plays without, wherever it's heard: of the effects `off`
+/// those not bypassed (as silent running), and amps without their speaker.
+pub(super) fn gone(state: &ProjectState, off: &[EffectOff]) -> Vec<Gone> {
+    let one = |off: &EffectOff| {
+        let (owner, name) = off.missed_on(state)?;
+        let (place, why) = (place(state, owner), &off.why);
+        // What plays instead, where the reason doesn't say it.
+        let instead = match why.as_str() {
+            why if why.contains("silent until") || why.contains("Using the front capsule") => "",
+            _ => ", its sound passes through",
+        };
+        Some(Gone {
+            owner,
+            slot: off.slot(),
+            said: format!("{place}: {name} isn't running ({why}){instead}"),
+        })
+    };
+    let mut gone: Vec<Gone> = off.iter().filter_map(one).collect();
+    gone.extend(without_speaker(state));
+    gone
+}
+
 /// The amps of `state` that play without their speaker: the microphone
 /// pack each names isn't on this computer.
-pub(super) fn without_speaker(state: &ProjectState) -> Vec<String> {
+fn without_speaker(state: &ProjectState) -> Vec<Gone> {
     let mut said = Vec::new();
     for owned in state.effects.chains() {
         for block in owned.chain.lanes.iter().flat_map(|lane| &lane.blocks) {
@@ -115,9 +198,11 @@ pub(super) fn without_speaker(state: &ProjectState) -> Vec<String> {
             if let Some(pack) = bass_channel_dsp::pack::missing(block.state.as_deref()) {
                 let name = block.shown_name();
                 let place = place(state, owned.owner);
-                said.push(format!(
-                    "{name} on {place} plays without its speaker: the microphone pack \"{pack}\" isn't on this computer."
-                ));
+                said.push(Gone {
+                    owner: owned.owner,
+                    slot: None,
+                    said: format!("{place}: {name} plays without its speaker (the microphone pack \"{pack}\" isn't on this computer)"),
+                });
             }
         }
     }

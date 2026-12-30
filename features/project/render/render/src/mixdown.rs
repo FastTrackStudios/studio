@@ -52,6 +52,8 @@ pub trait Mixing {
     fn losses(&self) -> &[String] {
         &[]
     }
+    /// The effects heard in this copy that didn't run, in the words of
+    /// [`warnings`](Self::warnings); the master's blocks each with its number.
     fn unavailable(&self) -> Vec<(Option<u64>, String)> {
         Vec::new()
     }
@@ -75,6 +77,13 @@ pub trait TappedMixing: Mixing {
     /// they were asked for, interleaved stereo: frame k of each is frame k
     /// of the mix.
     fn tapped(&mut self, frames: usize) -> Vec<Vec<f32>>;
+
+    /// What the point asked for as number `point` plays without
+    /// ([`Mixing::warnings`]): of what's heard in it, not of the whole mix.
+    fn tapped_warnings(&self, point: usize) -> Vec<String> {
+        let _ = point;
+        self.warnings()
+    }
 }
 
 /// What renders and listens play the song through.

@@ -20,7 +20,7 @@ pub mod setup;
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use render::{BounceReport, BounceRequest, FileReport, Phase, RenderReport, RenderRequest};
+use render::{BounceReport, BounceRequest, FileReport, LeftOut, Phase, RenderReport, RenderRequest};
 use track::TrackId;
 use window_parts::{Button, Choices, Field, Head, Item, Tick, Tone, look};
 
@@ -100,7 +100,8 @@ const WARNING: &str = look::WARN;
 /// `selected` shown). The form starts as `defaults` and stays as it's left
 /// until the window closes. `tracks` are a stem render's; `past` the renders
 /// from before the setup offers to open; `soloed` the names of what's
-/// soloed now, all a master render has; `refused` why the last press on
+/// soloed now, all a master render has; `without` the effects an export
+/// would miss as things are; `refused` why the last press on
 /// Render made nothing; `close_when_done` and `back_when_done` its two
 /// checkboxes.
 #[component]
@@ -119,6 +120,7 @@ pub fn RenderWindow(
     selected: usize,
     tracks: Vec<TrackId>,
     #[props(default)] soloed: Vec<String>,
+    #[props(default)] without: LeftOut,
     #[props(default)] refused: Option<Refused>,
     /// Whether a folder can be chosen here ([`Ask::ChooseFolder`]).
     #[props(default)]
@@ -145,7 +147,7 @@ pub fn RenderWindow(
             match (page, report) {
                 (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { masters, setup, tracks, soloed, refused, browses, in_a_set, past, on } },
+                _ => rsx! { SetupPage { masters, setup, tracks, soloed, without, refused, browses, in_a_set, past, on } },
             }
         }
     }
@@ -191,6 +193,7 @@ fn SetupPage(
     mut setup: Signal<Setup>,
     tracks: Vec<TrackId>,
     soloed: Vec<String>,
+    without: LeftOut,
     refused: Option<Refused>,
     browses: bool,
     in_a_set: bool,
@@ -214,6 +217,12 @@ fn SetupPage(
     let seconds = !bouncing && now.over == Over::Seconds;
     // A set's songs share no tracks: each its own buses.
     let heard: &[(Heard, &str)] = if now.songs == Songs::Set { &HEARD[..2] } else { &HEARD };
+    let without = match now.heard {
+        _ if bouncing => &without.whole_mix,
+        Heard::Stems => &without.stems,
+        Heard::Alone => &without.alone,
+        Heard::Master | Heard::MixAndBuses => &without.mix,
+    };
     let go = match bounce {
         Some(bounce) => Ask::Bounce(bounce),
         None => Ask::Render(request.clone()),
@@ -239,6 +248,14 @@ fn SetupPage(
                     span { style: "width:96px;" }
                     span { style: "min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 10px; border-radius:6px; background:{SOLO}; color:{PANEL}; font-weight:600;", {solo_line(&soloed)} }
                     {button("Whole mix", "clear-solo", false, move |_| on.call(Ask::ClearSolo))}
+                }
+            }
+            if !without.is_empty() {
+                div { "data-render-without": "{without.len()}", style: "display:flex; gap:8px; color:{WARNING};",
+                    span { style: "flex:none; width:96px;" }
+                    div { style: "min-width:0; max-height:76px; overflow-y:auto;",
+                        for said in without { div { "{said}" } }
+                    }
                 }
             }
             if bouncing {

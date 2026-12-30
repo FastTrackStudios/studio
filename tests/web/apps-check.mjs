@@ -102,12 +102,18 @@ const types = {
 // folder of files (assets/, stage/, engine/, signal/, _site/) is a 404; any
 // other path, `/` too, is the app's page (it routes itself).
 const filesOnly = ["/assets/", "/stage/", "/engine/", "/signal/", "/_site/"];
-function serve(root) {
+function serve(root, signedOut = false) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
     const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
-    // The made-up library has no config.json.
+    // Match the signed-out Drive response used by check.mjs. Keep this
+    // on its own origin so the fixture walks still have no config.json.
+    if (signedOut) {
+      const json = (value) => res.writeHead(200, { ...headers, "content-type": "application/json" }).end(JSON.stringify(value));
+      if (path === "/config.json") return json({ drive: "/studio/api" });
+      if (path === "/studio/api/orgs") return json({ signed_in: false, auth: { issuer: "https://auth.example", client_id: "drive" }, orgs: [], default: "" });
+    }
     if (path === "/config.json") return res.writeHead(404, headers).end();
     let file = join(root, path);
     if (!existsSync(file) || path.endsWith("/")) {
@@ -796,6 +802,14 @@ async function run() {
     for (const app of APPS.filter((app) => origins[app.name])) {
       const origin = origins[app.name];
       if (live) await deployed(app, origin);
+      else if (app.name === "session") {
+        const signedOut = await serve(join(dx, app.package, "release/web/public"), true);
+        servers.push(signedOut);
+        await page("Page.navigate", { url: `http://127.0.0.1:${signedOut.address().port}/home` });
+        const button = await until(`document.querySelector("[data-sign-in] button:not(:disabled)")?.innerText`, 60000);
+        check("session local: signed out, /home shows Sign in", button === "Sign in", button ?? "none");
+        await shot("session-signed-out");
+      }
       const sizes = [["phone", 402, 874], ["desktop", 1440, 900]];
       if (app.touch) sizes.splice(1, 0, ["tablet", 820, 1180]);
       // SIZES=phone,tablet: only those, so that each can be a run of its own.
