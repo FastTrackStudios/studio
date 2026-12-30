@@ -492,6 +492,7 @@ fn row_faces_keep_a_single_readout_in_the_strip() {
     tap(&mut w, "[data-touch-strip=Bass] [data-touch=effects]", 100.);
     w.settle(200.);
     keep(&mut w, "rows-402.png");
+    assert!(w.find("[data-decay-row]").is_some());
     let tree = w.tree();
     let titles = tree.elements.iter().filter(|e| e.attr("data-touch-effect").is_some()).count();
     assert_eq!(titles, 6);

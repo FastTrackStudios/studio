@@ -37,6 +37,7 @@ use frame::surface::runtime::{Key as FaceKey, KeyCode};
 use kurbo::Affine;
 use web_time::Instant;
 
+mod decay;
 use crate::ahead::Ahead;
 use crate::hand::{Hand, Heard, Modifier, Press};
 use crate::names::Names;
@@ -1517,8 +1518,12 @@ pub fn EffectView(
                 let playing = playing.clone();
                 move |_| on_heard(playing.unfocus())
             },
-            for key in [key.clone()] {
+            if fill_graph && effect=="reverb" && package.face.control(crate::tail::RING).is_some() {
+                decay::Decay {held,live,on_change,on_hold}
+            } else {
+                for key in [key.clone()] {
                 Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), slot:slot.clone(), fill_graph, embedded: true, live, playing: playing.clone(), on_heard }
+                }
             }
         }
     }

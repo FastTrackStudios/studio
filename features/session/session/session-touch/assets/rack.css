@@ -17,7 +17,7 @@
 .rack-slot {position:relative;overflow:hidden;border-bottom:1px solid #262629;box-sizing:border-box;touch-action:pan-y}
 .rack-slot .pf {position:absolute;inset:0}
 .rack-fallback {position:absolute;inset:0;overflow:hidden}
-.st .rack-title {position:absolute;left:0;top:0;height:40px;min-width:40px;padding:3px 6px 19px;font-weight:550;font-size:12px;text-shadow:0 1px 3px #000;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st .rack-title {position:absolute;left:0;top:0;height:40px;min-width:40px;padding:3px 6px 19px;font-weight:550;font-size:12px;text-align:left;text-shadow:0 1px 3px #000;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rack-values {height:26px;display:flex;justify-content:space-evenly;align-items:center;font-size:11px;background:#242429;overflow:hidden}
 .rack-slot.bypassed,.rack-head.bypassed {opacity:.46}
 .st .rack-strip {height:44px;width:100%;font-size:13px;color:#bbb}
@@ -38,8 +38,8 @@
 .rack-bus span,.rack-name span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rack-bank {position:absolute;inset:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 .rack-lane {position:relative;height:42px;overflow:hidden}
-.rack-lane .rack-title {font-size:10px;padding:1px 3px 25px;max-width:95%}
-.rack-lane .rack-reading {font-size:10px;top:auto;bottom:1px;right:4px}
+.rack-lane .rack-title {font-size:10px;padding:2px 0 25px 3px;max-width:50%;text-align:left}
+.rack-lane .rack-reading {font-size:10px;top:3px;bottom:auto;right:3px}
 .rack-lane .rack-values {display:none}
 .rack-bank .rack-band-head {position:sticky;top:0;z-index:3}
 .rack-bank .rack-head {position:relative}
@@ -47,7 +47,7 @@
 .rack-bank .rack-slot,.rack-bank .pf-fingers {touch-action:pan-x pan-y}
 .rack-bank .rack-scroll {overflow-x:hidden}
 .rack-bank .rack-mark {pointer-events:none}
-.rack-lane .rack-slot::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#0009,transparent 38%,transparent 60%,#0009)}
+.rack-lane .rack-slot::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#000b,transparent 46%)}
 .rack-lane .rack-reading {z-index:2}
 .rack-inspector {position:absolute;inset:0;display:flex}
 .rack-channel {display:flex;flex:1;min-width:0;overflow:hidden;border-right:1px solid #303034}
