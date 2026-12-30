@@ -935,7 +935,8 @@ async function run() {
         const signedOut = await serve(join(dx, app.package, "release/web/public"), true);
         servers.push(signedOut);
         await page("Page.navigate", { url: `http://127.0.0.1:${signedOut.address().port}/home` });
-        const button = await until(`document.querySelector("[data-sign-in] button:not(:disabled)")?.innerText`, 60000);
+        // Sessions stays mounted behind Home to retain its scroll position.
+        const button = await until(`[...document.querySelectorAll('[data-sign-in] [data-home-press="sign-in"]:not(:disabled)')].find(el => el.checkVisibility({ visibilityProperty: true }))?.innerText`, 60000);
         check("session local: signed out, /home shows Sign in", button === "Sign in", button ?? "none");
         await shot("session-signed-out");
       }
