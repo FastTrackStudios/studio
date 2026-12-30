@@ -324,12 +324,26 @@ fn Picture(row: FxRow, width: f64, mut selected: Signal<Option<BlockId>>) -> Ele
         touch.effects.parameters
     )));
     let phone = crate::face::use_has_face(shown.read().as_ref());
-    let own = try_use_context::<effect_panel::window::Faces>().is_some() && row.plugin_name.starts_with("fts:");
+    let faces = try_use_context::<effect_panel::window::Faces>();
+    let own = faces.is_some() && row.plugin_name.starts_with("fts:");
 
     let open = move |_| fx.go(FxDepth::Effect { block, from: None });
     let value = shown.read().as_ref().and_then(|effect| {
         let (keys, _) = effect.keys(None);
-        let key = keys.first()?;
+        let key = match row.plugin_name.as_str() {
+            "fts:delay" => keys.iter().find(|key| matches!(key.as_str(), "time_l" | "div_l")),
+            "fts:reverb" => keys.iter().find(|key| key.starts_with("decay")),
+            "fts:limiter" => keys.iter().find(|key| key.as_str() == "ceiling"),
+            _ => None,
+        }
+        .or_else(|| keys.first())?;
+        if key == "div_l"
+            && let Some(faces) = &faces
+            && let Ok(library) = faces.library.read()
+            && let Some(delay) = library.pro("delay")
+        {
+            return delay.face.text("delay/div_l", &effect.held());
+        }
         let parameter = effect.control(key)?;
         Some(parameter.text(effect.value(key, parameter.default)))
     });
@@ -342,7 +356,7 @@ fn Picture(row: FxRow, width: f64, mut selected: Signal<Option<BlockId>>) -> Ele
             div { class:"rack-fallback", {crate::effect::picture_of(touch,effect,block,None,width).unwrap_or_else(||rsx!{})} }
         }
         button {class:"rack-title","data-touch-effect":"{row.name}",onclick:open,"{row.name}"}
-        if let Some(value)=value {span {class:"rack-reading","{value}"}}
+        if let Some(value)=value {span {class:"rack-reading","data-rack-reading":"{value}","{value}"}}
     }
 }
 

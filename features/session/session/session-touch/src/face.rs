@@ -30,7 +30,7 @@ pub(crate) fn use_has_face(shown: Option<&Shown>) -> Option<bool> {
 
 impl Shown {
     /// Everything the block holds, as a face reads it.
-    fn held(&self) -> Held {
+    pub(crate) fn held(&self) -> Held {
         let mut held: Held = self.block.params.iter().map(|(key, value)| (key.clone(), *value)).collect();
         for parameter in &self.parameters {
             if let ParameterId::Name(name) = &parameter.id {

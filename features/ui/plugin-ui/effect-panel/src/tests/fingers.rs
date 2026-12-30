@@ -184,3 +184,25 @@ fn a_touch_taken_away_leaves_it_as_it_was() {
     assert!((comp.held["threshold"] + 20.0).abs() < 0.01, "{}", comp.held["threshold"]);
     assert_eq!(comp.holds, [true, false]);
 }
+
+#[test]
+fn row_faces_fill_the_plot_and_keep_threshold_gestures() {
+    let library = library();
+    for effect in ["eq", "gate", "delay", "comp", "reverb", "limiter"] {
+        let mut panel = PanelSurface::new(library.pro(effect).unwrap().at(Some(Place::Strip)));
+        for (w, h) in [(402., 74.), (88., 42.), (360., 74.)] {
+            panel.layout_row(w, h);
+            let scene = panel.scene(0.);
+            let plot = scene.nodes.values().find(|node| node.name == "picture").expect(effect);
+            assert_eq!((plot.size.width, plot.size.height), (w, h), "{effect}");
+            assert_eq!((plot.transform.tx, plot.transform.ty), (0., 0.));
+            assert_eq!(plot.corner_radii, Default::default());
+        }
+    }
+    let mut comp = Played::new("comp", Place::Phone, &[("threshold", -4.)]);
+    comp.panel.layout_row(402., 74.);
+    comp.down(1, (200., 42.));
+    comp.moved(1, (200., 52.));
+    comp.up(1);
+    assert!(comp.held["threshold"] < -4.);
+}

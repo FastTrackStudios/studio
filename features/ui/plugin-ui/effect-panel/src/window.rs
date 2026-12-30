@@ -1425,7 +1425,8 @@ impl Widget for Painted {
         let fit = (bw / w).min(bh / h).max(0.01);
         let offset = ((bw - w * fit) / 2.0, (bh - h * fit) / 2.0);
         let view = if self.fill_graph {
-            Affine::scale_non_uniform(bw / w, bh / h)
+            self.played.borrow_mut().panel.layout_row(bw, bh);
+            Affine::IDENTITY
         } else {
             Affine::translate(offset) * Affine::scale(fit)
         };
@@ -1474,9 +1475,11 @@ pub fn EffectView(
         .read()
         .ok()
         .and_then(|l| looks.shown(&l, &effect, face.as_deref()).cloned());
-    let Some(package) = package.map(|package| package.at(Some(Place::Strip))) else {
+    let Some(original) = package else {
         return rsx! {};
     };
+    let package = original.at(Some(Place::Strip));
+    let fill_graph = !Arc::ptr_eq(&original, &package) && (fill_graph || package.scene.nodes.values().any(|node| node.name == "picture"));
     let key = drawn_key(&package);
     let playing = use_hook(Playing::default);
     let on_heard = move |heard: Heard| {

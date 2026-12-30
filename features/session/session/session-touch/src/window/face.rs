@@ -424,6 +424,7 @@ fn stack_shows_live_effects_at_phone_widths() {
         tap(&mut w, "[data-touch-strip=Bass] [data-touch=effects]", 100.);
         w.settle(200.);
         keep(&mut w, &format!("fx-{}.png", size.0));
+        assert!(w.tree().elements.iter().any(|e| e.attr("data-rack-reading") == Some("1/8")));
         assert!(w.tree().elements.iter().any(|e| e.attr("data-rack-live") == Some("false")));
         assert!(w.find("[data-phone-picture-of]").is_some());
         let point = (size.0 as f32 * 0.75, size.1 as f32 * 0.6);
@@ -436,4 +437,25 @@ fn stack_shows_live_effects_at_phone_widths() {
         costs.sort();
         eprintln!("FX {} CPU median {:?}, p95 {:?}", size.0, costs[30], costs[56]);
     }
+}
+
+#[test]
+fn row_faces_keep_a_single_readout_in_the_strip() {
+    let size = (402, 874);
+    let effects = &["fts:gate", "fts:eq", "fts:saturation", "fts:reverb", "fts:comp", "fts:limiter"];
+    let dom = VirtualDom::new_with_props(Dressed, DressedProps { size, effects });
+    let mut w = Headless::new(dom, size, 0.);
+    w.settle(0.);
+    w.settle(50.);
+    w.by_finger(true);
+    tap(&mut w, "[data-touch-strip=Bass] [data-touch=effects]", 100.);
+    w.settle(200.);
+    keep(&mut w, "rows-402.png");
+    let tree = w.tree();
+    let titles = tree.elements.iter().filter(|e| e.attr("data-touch-effect").is_some()).count();
+    assert_eq!(titles, 6);
+    assert_eq!(
+        tree.elements.iter().filter(|e| e.attr("data-rack-reading").is_some()).count(),
+        titles
+    );
 }
