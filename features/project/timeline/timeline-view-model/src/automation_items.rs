@@ -212,6 +212,9 @@ pub fn choices(project: &ProjectState, id: Id, seconds: f64) -> Vec<(&'static st
         if i.muted { "Enable" } else { "Bypass" },
         single(A::SetAutomationItemMuted { id, muted: !i.muted }),
     ));
+    if let Some(edit) = to_points(project, i, env) {
+        rows.push(("Convert to points", edit));
+    }
     rows.push(("Delete item", single(A::RemoveAutomationItem { id })));
     rows
 }
@@ -358,4 +361,66 @@ pub fn grip(project: &ProjectState, i: &Item, seconds: f64, lane: f64, pps: f64,
     } else {
         Grip::Move
     }
+}
+
+/// Capture the selected piece of every lane with independent pools. Allocate
+/// each pair of ids against the preceding change, then commit once.
+pub fn capture_area(song: &ProjectState, ids: &[EnvelopeId], range: timeline::Range) -> Option<Edit> {
+    let mut next = song.clone();
+    let selection = Presence {
+        time_selection: Some(range),
+        ..Default::default()
+    };
+    let mut actions = Vec::new();
+    for &envelope in ids {
+        for action in plan(&next, &selection, ItemCurve::Capture { envelope, points: false })? {
+            let action = project::ProjectAction::AutomationItems(action);
+            next.apply_mut(&action).ok()?;
+            actions.push(action);
+        }
+    }
+    (!actions.is_empty()).then_some(Edit::Together(actions))
+}
+
+/// Bake only this instance. Refuse overlapping instances because removing
+/// the top one would expose a different curve in the overlap.
+fn to_points(song: &ProjectState, item: &Item, env: &Envelope) -> Option<Edit> {
+    let end = item.at + item.length;
+    if item.muted
+        || song
+            .automation_items
+            .on(env.id)
+            .any(|other| other.id != item.id && !other.muted && other.at < end && other.at + other.length > item.at)
+    {
+        return None;
+    }
+    let pool = song.automation_items.pool(item.pool)?;
+    let isolated = automation::AutomationItems::from_parts([pool.clone()], [item.clone()]);
+    let mut played = env.clone();
+    played.points = automation::flatten(env, &isolated);
+    if played.points.len() >= automation::MOST_POINTS {
+        return None;
+    }
+    let points = automation::stretch::take(
+        &played,
+        &song.tempo,
+        automation::Span {
+            from: seconds_of(song, env, item.at),
+            to: seconds_of(song, env, end),
+        },
+    );
+    let write = automation::stretch::lay(env, &points)?;
+    let mut actions = vec![
+        write.into(),
+        project::ProjectAction::AutomationItems(A::RemoveAutomationItem { id: item.id }),
+    ];
+    if !song
+        .automation_items
+        .items()
+        .iter()
+        .any(|other| other.id != item.id && other.pool == item.pool)
+    {
+        actions.push(project::ProjectAction::AutomationItems(A::RemovePool { pool: item.pool }));
+    }
+    Some(Edit::Together(actions))
 }
