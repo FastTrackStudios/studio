@@ -4,6 +4,8 @@
 //! window (painting into Blitz's scene), a plug-in's editor, a test, a
 //! screenshot.
 
+mod row;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -104,7 +106,7 @@ impl PanelSurface {
     #[must_use]
     pub fn new(package: Arc<Package>) -> PanelSurface {
         let view = DocumentView::new(Surface::from_scene(package.scene.clone()), package.catalog.clone(), EmbedHost::Mcp);
-        let mut embed = Embed::new(view, EmbedHost::Mcp);
+        let mut embed = Embed::new(row::View(view, package.face.size()), EmbedHost::Mcp);
         embed.register_curve("comp.bands", crate::bands::curves);
         for (name, curve) in crate::levels::CURVES {
             embed.register_curve(*name, *curve);
@@ -181,6 +183,10 @@ impl PanelSurface {
     #[must_use]
     pub fn package(&self) -> &Arc<Package> {
         &self.package
+    }
+
+    pub(crate) fn layout_row(&mut self, width: f64, height: f64) {
+        self.embed.set_size(width, height);
     }
 
     /// Its size as designed: a host scales it to fit its box.

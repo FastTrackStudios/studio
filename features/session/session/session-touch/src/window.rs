@@ -218,9 +218,38 @@ fn Held(
     }
     let record = use_callback(|()| {});
     let again = use_callback(|()| AGAIN.set(AGAIN.get() + 1));
-    let fed = use_callback(|_: effect_chains::BlockId| {
+    let fed = use_callback(move |id: effect_chains::BlockId| {
         ASKED.set(ASKED.get() + 1);
-        Some(playing_feeds())
+        let mut feeds = playing_feeds();
+        if let Some((_, _, block)) = project.peek().effects.block(id.0) {
+            match block.kind.processor().to_string().as_str() {
+                "fts:saturation" => {
+                    let transfer = (0..=128).map(|i| ((f64::from(i) / 64. - 1.) * 2.4).tanh()).collect();
+                    feeds.push(("transfer".into(), transfer));
+                    feeds.push(("reach".into(), vec![0.65, -0.915, 0.915]));
+                }
+                "fts:reverb" => {
+                    let tail = (0..14 * 120)
+                        .map(|i| {
+                            let x = f64::from(i % 120) / 120.;
+                            (1. - x) * (-f64::from(i / 120) / 8.).exp() * (0.65 + 0.25 * (x * 50.).cos())
+                        })
+                        .collect();
+                    feeds.push(("tail_past".into(), tail));
+                }
+                "fts:delay" => {
+                    let repeats = (0..12)
+                        .flat_map(|i| {
+                            let n = f64::from(i);
+                            [n * 250., n * 250., -5. * n, -5. * n, -7. * n, -7. * n, n, 0.]
+                        })
+                        .collect();
+                    feeds.push(("repeats".into(), repeats));
+                }
+                _ => {}
+            }
+        }
+        Some(feeds)
     });
     let mut by_reference = use_signal(|| by_reference);
     let hear = use_callback(move |by| by_reference.set(by));
