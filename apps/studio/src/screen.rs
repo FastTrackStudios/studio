@@ -6556,7 +6556,9 @@ fn SignalLivePanel() -> Element {
     // Load and Unload count up: the screen made again from the hub.
     let pressed = use_signal(|| 0_u32);
     let key = format!("{track:?}-{}", pressed());
-    rsx! { SignalLiveOn { key: "{key}", track, pressed } }
+    // A single component keeps its hooks even when its key changes. A
+    // keyed list replaces the page and its rig context together.
+    rsx! { for page in [key] { SignalLiveOn { key: "{page}", track, pressed } } }
 }
 
 /// What Signal Live shows in a window.
