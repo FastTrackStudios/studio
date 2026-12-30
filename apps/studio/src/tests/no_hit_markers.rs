@@ -337,3 +337,89 @@ routing (
     assert_eq!(studio.borrow().state().tracks.all().len(), 3);
     assert_eq!(studio.borrow().state().editing.groups()[0].events[1].at, 1.005);
 }
+
+#[test]
+fn folding_the_kit_keeps_one_marker_per_attack() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine();
+    engine.new_session(&dir.path().join("Song")).unwrap();
+    let wav = dir.path().join("close.wav");
+    kick(&wav);
+    let trigger = dir.path().join("key.wav");
+    let mut writer = hound::WavWriter::create(
+        &trigger,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    for n in 0..144_000 {
+        writer
+            .write_sample(if n >= 24_000 && n % 24_000 < 1600 { i16::MAX } else { 0 })
+            .unwrap();
+    }
+    writer.finalize().unwrap();
+    let mut room = Room::new(engine.clone(), 0);
+    let studio = room.join(1, "Editor");
+    studio.borrow_mut().set_recorder(engine.clone());
+    room.pump();
+    let folder = TrackId(1);
+    let mut kit = EditGroup::new(KIT, "Drums", edit_classes_dsp::presets::drums());
+    run(
+        &studio,
+        TrackAction::AddTrack {
+            track: Track::new(folder, "Drums"),
+        },
+    )
+    .unwrap();
+    for (n, name, file) in [(2, "Kick In", wav), (3, "Kick Trig", trigger)] {
+        let track = TrackId(n);
+        run(
+            &studio,
+            TrackAction::AddTrack {
+                track: Track {
+                    parent: Some(folder),
+                    ..Track::new(track, name)
+                },
+            },
+        )
+        .unwrap();
+        let item = audio_item::AudioItem::new(&*file.to_string_lossy()).item(ItemId(n), track, 0., 3.);
+        run(&studio, ItemAction::AddItem { item }).unwrap();
+        let mut source = GroupTrack::new(track, [ClassLabel::new("Kick")]);
+        source.key = n == 3;
+        kit.tracks.push(source);
+    }
+    kit.events = STRUCK
+        .iter()
+        .enumerate()
+        .map(|(n, at)| Event::new(EventId(format!("kick-{n}")), ClassLabel::new("Kick"), *at))
+        .collect();
+    run(&studio, EditingAction::AddEditGroup { group: kit }).unwrap();
+    room.pump();
+    let (mut window, screen) = draw_with_hub(studio.clone(), "Session", Some(room.hub.clone()));
+    for (n, folded) in [false, true].into_iter().enumerate() {
+        window.in_runtime(|| screen.run_action(timeline::TimelineAction::FoldTrack { track: folder, folded }.into()));
+        for frame in 1..=12 {
+            advance(16.7);
+            room.pump();
+            window.in_runtime(|| screen.tick());
+            window.settle((n as f64 * 12. + f64::from(frame)) * 16.7);
+        }
+        let marks = timeline_view_model::hits::hit_marks(&studio.borrow().project());
+        assert_eq!(
+            marks
+                .iter()
+                .filter(|mark| mark.track == folder)
+                .map(|mark| mark.at)
+                .collect::<Vec<_>>(),
+            STRUCK
+        );
+        let name = if folded { "folded-kit.png" } else { "kit-mics.png" };
+        std::fs::create_dir_all(crate::tests::target_tmpdir()).unwrap();
+        headless_window::write_png(&Path::new(crate::tests::target_tmpdir()).join(name), &window.pixels()).unwrap();
+    }
+}
