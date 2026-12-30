@@ -335,7 +335,7 @@ pub fn profile(bindings: &Bindings) -> Profile {
             tool: tool.clone(),
         })
     };
-    let picks = PRIORITY
+    let mut picks: Vec<_> = PRIORITY
         .iter()
         .flat_map(|place| {
             // A tool of yours on a place's keys, then the drag's.
@@ -532,6 +532,27 @@ pub fn profile(bindings: &Bindings) -> Profile {
             },
         ])
         .collect();
+    // A Shift-drag on a dot wins over the gain line and clip body.
+    // Keep razor areas, fades and shared edges ahead of both.
+    let before_clip = picks
+        .iter()
+        .position(|p| matches!(p.over.as_str(), "item@gain" | "item"))
+        .unwrap_or(picks.len());
+    picks.insert(
+        before_clip,
+        Pick {
+            over: "media-envelope@point".into(),
+            held: Some(tool::Held {
+                shift: true,
+                ..Default::default()
+            }),
+            on: tool::Trigger::Press {
+                button: tool::Button::Left,
+                clicks: None,
+            },
+            tool: ENVELOPE.to_owned(),
+        },
+    );
     Profile {
         name: "default".into(),
         picks,
@@ -1702,7 +1723,11 @@ pub fn row_says(scene: &Scene, (control, row): (&tool::Anchor, &tool::Anchor)) -
 /// The envelope lane under `at`: its id, the box it's drawn in, and where
 /// the point is on it (0 at the foot, 1 at the top, inside its 2 px pads).
 pub fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, tool::Rect, f64)> {
-    let lane = geometry.at(at).into_iter().find(|anchor| anchor.kind == "envelope-lane")?;
+    let lane = geometry.at(at).into_iter().find_map(|anchor| match anchor.kind.as_str() {
+        "envelope-lane" => Some(anchor),
+        "media-envelope@point" => geometry.get(anchor.parent.as_deref()?),
+        _ => None,
+    })?;
     let value = 1.0 - ((at.y - lane.rect.y - 2.0) / (lane.rect.h - 4.0).max(1.0)).clamp(0.0, 1.0);
     Some((automation::EnvelopeId(lane.num("envelope") as u64), lane.rect, value))
 }

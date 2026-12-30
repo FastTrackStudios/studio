@@ -376,6 +376,7 @@ pub fn show(
                         env.armed,
                         env.bypassed,
                         env.placement == automation::Placement::OverMedia,
+                        automation::edits::is_gain(&env.target).then_some(env.scaling),
                     )
                 })
                 .collect::<Vec<_>>();
@@ -426,16 +427,26 @@ pub fn show(
                 if menu.rename{
                     ParameterChoices { parameters, onpick:move |action|apply(action) }
                 }
-                for (label,id,visible,armed,bypassed,over) in rows {
+                for (label,id,visible,armed,bypassed,over,scale) in rows {
                     div {style:"display:flex;align-items:center;border-top:1px solid #2a2c31;",
                         span {style:"padding-left:8px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;",title:label.clone(),"{label}"}
+                        if let Some(scaling) = scale {
+                            button {style:format!("{button}background:transparent;padding:6px;color:#969eab;"),
+                                "data-volume-scale":"{id.0}",title:"How volume points are joined. Click to switch.",
+                                onclick:move |_|apply(A::SetEnvelopeScaling{id,scaling:match scaling {
+                                    curve::Scaling::Amplitude=>curve::Scaling::Fader,
+                                    curve::Scaling::Fader=>curve::Scaling::Amplitude,
+                                }}),
+                                if scaling == curve::Scaling::Amplitude { "Amplitude" } else { "Fader" }
+                            }
+                        }
                         for (text,on,action) in [
                             ("Over",over,A::SetEnvelopePlacement{id,placement:if over {automation::Placement::Lane}else{automation::Placement::OverMedia}}),
                             ("Show",visible,A::ShowEnvelope{id,visible:!visible}),
                             ("Arm",armed,A::SetEnvelopeArmed{id,armed:!armed}),
                             ("Bypass",bypassed,A::SetEnvelopeBypassed{id,bypassed:!bypassed}),
                             ("×",false,A::RemoveEnvelope{id})] {
-                            button {style:format!("{button}background:transparent;padding:6px;color:{}",if on {"#5b9bff"} else {"#969eab"}),title:if text=="×" {"Remove envelope"} else {text},onclick:move |_|apply(action.clone()),"{text}"}
+                            button {style:format!("{button}background:transparent;padding:6px;color:{}",if on {"#5b9bff"} else {"#969eab"}),title:if text=="×" {"Remove envelope"} else if text=="Over" {"Show over media. Shift-drag a point to edit it."} else {text},onclick:move |_|apply(action.clone()),"{text}"}
                         }
                     }
                 }
