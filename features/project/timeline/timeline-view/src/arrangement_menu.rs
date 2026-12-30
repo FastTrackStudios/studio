@@ -56,6 +56,15 @@ pub fn show(
     } else {
         380.
     };
+    let mut slides = Vec::new();
+    if let Some([id]) = clips.as_ref().map(|menu| menu.coloured.as_slice()) {
+        let step = timeline_view_model::snapping::step(timeline.view.grid, timeline_view_model::ruler(song), timeline.view.zoom);
+        for (label, by) in [("Slide left one grid step", -step), ("Slide right one grid step", step)] {
+            if let Some(edit) = timeline_view_model::clip_menu::slide(song, *id, by) {
+                slides.push((label, edit));
+            }
+        }
+    }
     let width = match target {
         Target::Automation(_) => 410.,
         Target::Track(_) | Target::RemoveTracks(_) if !menu.finger => 220.,
@@ -84,7 +93,7 @@ pub fn show(
     } else if matches!(target, Target::Slice { .. }) {
         236.
     } else if let Some(clips) = &clips {
-        crate::clip_menu::height(clips)
+        crate::clip_menu::height(clips) + 26.0 * slides.len() as f32
     } else {
         174.
     };
@@ -101,7 +110,7 @@ pub fn show(
     let contents = match target {
         Target::Clip(..) | Target::Lane(..) => {
             let Some(clips) = clips else { return rsx! {} };
-            crate::clip_menu::show(clips, open, run)
+            crate::clip_menu::show(clips, slides, open, run)
         }
         Target::Slice {
             range,

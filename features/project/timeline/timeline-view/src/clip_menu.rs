@@ -29,7 +29,12 @@ pub fn height(menu: &clip_menu::ClipMenu) -> f32 {
 }
 
 /// Its rows. A pick shuts the menu, then runs.
-pub fn show(menu: clip_menu::ClipMenu, mut open: Signal<Option<Menu>>, run: impl Fn(Option<Edit>) + Copy + 'static) -> Element {
+pub fn show(
+    menu: clip_menu::ClipMenu,
+    slides: Vec<(&'static str, Edit)>,
+    mut open: Signal<Option<Menu>>,
+    run: impl Fn(Option<Edit>) + Copy + 'static,
+) -> Element {
     let commands = try_consume_context::<crate::MenuCommands>();
     let line = "flex:none;height:1px;margin:4px 6px;background:#34363c;";
     let coloured = menu.coloured;
@@ -61,6 +66,13 @@ pub fn show(menu: clip_menu::ClipMenu, mut open: Signal<Option<Menu>>, run: impl
                         }
                     }
                 }
+            }
+        }
+        for (label,edit) in slides {
+            button {
+                class:"fts-track-menu-item", style:BUTTON,
+                onclick:move |_| { open.set(None); run(Some(edit.clone())); },
+                "{label}"
             }
         }
         if !coloured.is_empty() {

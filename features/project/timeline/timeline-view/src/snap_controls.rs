@@ -40,6 +40,7 @@ pub fn SnapControls(
     grid: Grid,
     label: String,
     relative: bool,
+    targets: timeline::SnapTargets,
     on_action: EventHandler<TimelineAction>,
 ) -> Element {
     let menu = components::use_menu_button("grid");
@@ -50,8 +51,8 @@ pub fn SnapControls(
     };
     let magnet_ink = if snap { "#ffffff" } else { DIM };
     let pick = use_callback(move |n: usize| {
-        if let Some(Some(grid)) = grids(grid).1.get(n) {
-            on_action.call(TimelineAction::SetGrid { grid: *grid });
+        if let Some(Some(action)) = choices(grid, targets).1.get(n) {
+            on_action.call(action.clone());
         }
     });
     rsx! {
@@ -80,11 +81,11 @@ pub fn SnapControls(
             // The grid: what it snaps to now; pressed, the menu.
             div {
                 "data-grid": "{label}",
-                title: "The grid snapping snaps to",
+                title: "Choose a grid and snap targets",
                 style: "{bar_button(None)} min-width:92px; font-variant-numeric:tabular-nums;",
                 onpointerdown: move |event| event.stop_propagation(),
                 onmounted: move |event| menu.mounted(&event),
-                onclick: move |_| menu.ask(grids(grid).0, 140.0, pick),
+                onclick: move |_| menu.ask(choices(grid,targets).0, 182.0, pick),
                 "{label}"
                 span { style: "color:{DIM}; font-size:9px;", "▾" }
             }
@@ -110,18 +111,69 @@ fn grids(grid: Grid) -> (Vec<components::MenuRow>, Vec<Option<Grid>>) {
     let mut rows = vec![MenuRow::item("Smart", grid == Grid::Smart), MenuRow::item("Bar", grid == Grid::Bar)];
     let mut picks = vec![Some(Grid::Smart), Some(Grid::Bar)];
     for value in NOTE_VALUES.into_iter().filter(|value| *value >= 2) {
-        let on = matches!(grid, Grid::Note { value: now, .. } if now == value);
+        let on = matches!(grid, Grid::Note { value: now, .. } | Grid::Swing {value:now} | Grid::Dotted {value:now} if now == value);
         rows.push(MenuRow::item(format!("1/{value}"), on));
-        picks.push(Some(Grid::Note { value, triplet }));
+        picks.push(Some(match grid {
+            Grid::Swing { .. } => Grid::Swing { value },
+            Grid::Dotted { .. } => Grid::Dotted { value },
+            _ => Grid::Note { value, triplet },
+        }));
     }
     rows.push(MenuRow::Separator);
     picks.push(None);
     let value = match grid {
-        Grid::Note { value, .. } => value,
-        Grid::Smart | Grid::Bar => 8,
+        Grid::Note { value, .. } | Grid::Dotted { value } | Grid::Swing { value } => value,
+        _ => 8,
     };
     rows.push(MenuRow::item("Triplets", triplet));
     picks.push(Some(Grid::Note { value, triplet: !triplet }));
+    for (name, choice) in [("Dotted", Grid::Dotted { value }), ("Swing 60%", Grid::Swing { value })] {
+        rows.push(MenuRow::item(name, grid == choice));
+        picks.push(Some(if grid == choice {
+            Grid::Note { value, triplet: false }
+        } else {
+            choice
+        }));
+    }
+    (rows, picks)
+}
+
+fn choices(grid: Grid, t: timeline::SnapTargets) -> (Vec<components::MenuRow>, Vec<Option<TimelineAction>>) {
+    use components::MenuRow;
+    use timeline::SnapTargets;
+    let (mut rows, grids) = grids(grid);
+    let mut picks: Vec<_> = grids
+        .into_iter()
+        .map(|grid| grid.map(|grid| TimelineAction::SetGrid { grid }))
+        .collect();
+    let mut rates = Vec::new();
+    picks.push(None);
+    for (name, choice) in [
+        ("1 frame · 24 fps", Grid::Frames { fps: 24 }),
+        ("1 frame · 25 fps", Grid::Frames { fps: 25 }),
+        ("1 frame · 30 fps", Grid::Frames { fps: 30 }),
+        ("1 sample · 44.1 kHz", Grid::Samples { hz: 44100 }),
+        ("1 sample · 48 kHz", Grid::Samples { hz: 48000 }),
+        ("1 sample · 96 kHz", Grid::Samples { hz: 96000 }),
+    ] {
+        rates.push(MenuRow::item(name, grid == choice));
+        picks.push(Some(TimelineAction::SetGrid { grid: choice }));
+    }
+    rows.push(MenuRow::submenu("Frames and samples", rates));
+    let mut targets = Vec::new();
+    picks.push(None);
+    for (name, checked, targets_after) in [
+        ("Item edges", t.edges, SnapTargets { edges: !t.edges, ..t }),
+        ("Edit cursor", t.cursor, SnapTargets { cursor: !t.cursor, ..t }),
+        ("Markers and regions", t.marks, SnapTargets { marks: !t.marks, ..t }),
+        ("Razor edges", t.razor, SnapTargets { razor: !t.razor, ..t }),
+        ("Transient hits", t.hits, SnapTargets { hits: !t.hits, ..t }),
+        ("Stretch markers", t.stretch, SnapTargets { stretch: !t.stretch, ..t }),
+    ] {
+        targets.push(MenuRow::item(name, checked));
+        picks.push(Some(TimelineAction::SetSnapTargets { targets: targets_after }));
+    }
+    rows.push(MenuRow::submenu("Snap to", targets));
     (rows, picks)
 }
 
@@ -139,6 +191,7 @@ mod tests {
                 grid: Grid::Smart,
                 label: "Smart".to_owned(),
                 relative,
+                targets: Default::default(),
                 on_action: |_: TimelineAction| {},
             }
         }
@@ -170,6 +223,20 @@ mod tests {
         assert_eq!(of("Smart"), (false, Some(Grid::Smart)));
         assert_eq!(of("1/8"), (true, Some(eighths)));
         assert_eq!(of("Triplets"), (false, Some(Grid::Note { value: 8, triplet: true })));
-        assert_eq!(grids(Grid::Smart).1.last(), Some(&Some(Grid::Note { value: 8, triplet: true })));
+        assert!(grids(Grid::Smart).1.contains(&Some(Grid::Note { value: 8, triplet: true })));
+    }
+}
+
+#[test]
+fn the_grid_menu_offers_exact_and_musical_steps() {
+    let (rows, picks) = choices(Grid::Smart, Default::default());
+    let rows = components::flatten(&rows);
+    assert_eq!(rows.len(), picks.len());
+    for wanted in ["Dotted", "Swing 60%", "1 frame · 25 fps", "1 sample · 48 kHz"] {
+        assert!(
+            rows.iter()
+                .any(|(row, _)| matches!(row, components::MenuRow::Item{label,..} if label == wanted)),
+            "missing {wanted}"
+        );
     }
 }

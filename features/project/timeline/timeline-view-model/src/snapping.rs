@@ -18,6 +18,7 @@ pub const SMART_PX: f64 = 14.0;
 pub struct Snapping {
     pub step: Option<f64>,
     pub relative: bool,
+    pub swing: bool,
 }
 
 impl Snapping {
@@ -25,6 +26,7 @@ impl Snapping {
     pub const FREE: Snapping = Snapping {
         step: None,
         relative: false,
+        swing: false,
     };
 
     /// How `view` snaps under `ruler` (its zoom picks Smart's step); none
@@ -34,6 +36,7 @@ impl Snapping {
         Snapping {
             step: (view.snap && !bypass).then(|| step(view.grid, ruler, view.zoom)),
             relative: view.snap_relative,
+            swing: matches!(view.grid, Grid::Swing { .. }),
         }
     }
 
@@ -41,6 +44,14 @@ impl Snapping {
     #[must_use]
     pub fn time(self, at: f64) -> f64 {
         match self.step.filter(|step| *step > 0.0) {
+            Some(step) if self.swing => {
+                let first = (at / (2.0 * step)).floor() * 2.0 * step;
+                [first, first + 1.2 * step, first + 2.0 * step]
+                    .into_iter()
+                    .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()))
+                    .unwrap_or(at)
+                    .max(0.0)
+            }
             Some(step) => ((at / step).round() * step).max(0.0),
             None => at.max(0.0),
         }
@@ -51,6 +62,10 @@ impl Snapping {
     #[must_use]
     pub fn place(self, from: f64, to: f64) -> f64 {
         match self.step.filter(|step| *step > 0.0) {
+            Some(_) if self.relative && self.swing => {
+                let offset = from - self.time(from);
+                (self.time(to - offset) + offset).max(0.0)
+            }
             Some(step) if self.relative => (from + ((to - from) / step).round() * step).max(0.0),
             Some(_) => self.time(to),
             None => to.max(0.0),
@@ -67,6 +82,10 @@ pub fn step(grid: Grid, ruler: Ruler, pixels_per_second: f64) -> f64 {
     let note = |value: u16, triplet: bool| quarter * 4.0 / f64::from(value.max(1)) * if triplet { 2.0 / 3.0 } else { 1.0 };
     match grid {
         Grid::Bar => bar,
+        Grid::Dotted { value } => note(value, false) * 1.5,
+        Grid::Swing { value } => note(value, false),
+        Grid::Samples { hz } => 1.0 / f64::from(hz.max(1)),
+        Grid::Frames { fps } => 1.0 / f64::from(fps.max(1)),
         Grid::Note { value, triplet } => note(value, triplet),
         Grid::Smart => timeline::NOTE_VALUES
             .iter()
@@ -84,6 +103,10 @@ pub fn label(grid: Grid, ruler: Ruler, pixels_per_second: f64) -> String {
     let note = |value: u16, triplet: bool| format!("1/{value}{}", if triplet { "T" } else { "" });
     match grid {
         Grid::Bar => "Bar".into(),
+        Grid::Dotted { value } => format!("1/{value}."),
+        Grid::Swing { value } => format!("1/{value} swing"),
+        Grid::Frames { fps } => format!("{fps} fps"),
+        Grid::Samples { hz } => format!("{} kHz", f64::from(hz) / 1000.0),
         Grid::Note { value, triplet } => note(value, triplet),
         Grid::Smart => {
             let now = step(grid, ruler, pixels_per_second);
@@ -140,6 +163,24 @@ mod tests {
     };
 
     #[test]
+    fn exact_and_musical_grids() {
+        assert_eq!(step(Grid::Dotted { value: 8 }, RULER, 1.0), 0.375);
+        assert_eq!(step(Grid::Frames { fps: 25 }, RULER, 1.0), 0.04);
+        assert_eq!(step(Grid::Samples { hz: 48000 }, RULER, 1.0), 1.0 / 48000.0);
+        let snap = Snapping {
+            step: Some(step(Grid::Swing { value: 8 }, RULER, 1.0)),
+            swing: true,
+            relative: false,
+        };
+        assert_eq!(snap.time(0.14), 0.0);
+        assert_eq!(snap.time(0.26), 0.3);
+        assert_eq!(snap.time(0.42), 0.5);
+        assert_eq!(snap.time(0.78), 0.8);
+        let relative = Snapping { relative: true, ..snap };
+        assert!((relative.place(0.31, 0.52) - 0.51).abs() < 1e-9);
+    }
+
+    #[test]
     fn smart_steps_coarser_as_the_view_zooms_out_up_to_a_bar() {
         // 120 bpm: a quarter 0.5 s, a bar 2 s.
         assert_eq!(step(Grid::Smart, RULER, 1000.0), 0.5 / 16.0, "zoomed right in: 1/64");
@@ -185,6 +226,7 @@ mod tests {
     fn a_razor_area_goes_by_whole_steps_wherever_its_held() {
         let snapping = Snapping {
             step: Some(2.0),
+            swing: false,
             relative: false,
         };
         let to = |seconds| {

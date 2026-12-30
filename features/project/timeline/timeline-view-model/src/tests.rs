@@ -1116,6 +1116,7 @@ mod item_curves {
         let song = made();
         let snap = crate::snapping::Snapping {
             step: Some(0.5),
+            swing: false,
             relative: false,
         };
         let drag = |grip, from, to| items::drag(&song, Id(1), grip, from, to, 0.4, snap).unwrap();

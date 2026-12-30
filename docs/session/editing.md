@@ -86,7 +86,11 @@ In the REAPER set, drag an item to move it, Ctrl-drag to copy or Alt-drag to sli
 | a crossfade | drag its middle, its edge | move it, widen it |
 | where two items touch | Ctrl drag | move the edit point |
 
-Several selected items, and whole groups, go together. Items and edges snap to the grid, their neighbours and the edit cursor; hold Ctrl or Shift for free.
+Several selected items and whole groups go together. Items and edges snap to the grid, their neighbours and the edit cursor by default. Hold Ctrl or Shift for a free drag.
+
+Open the grid menu and choose **Snap to** to turn item edges, the cursor, markers and regions, razor edges, transient hits or stretch markers on or off. Choose a note value and then **Dotted** or **Swing 60%** for an uneven rhythm. Choose **Frames and samples** and a rate to nudge a selected item one frame or sample at a time with **Shift+Left** and **Shift+Right**.
+
+To slide a single clip between two touching neighbours, right-click it and choose **Slide left one grid step** or **Slide right one grid step**. Both cuts move together. The outer edges stay fixed. Each direction appears only when the trims are possible and all three clips are unlocked and outside groups and kits.
 
 ## Hits on the waveform
 
