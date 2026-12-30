@@ -67,6 +67,55 @@ pub fn AskList(
     }
 }
 
+/// Group names stay in view as a small mixer scrolls across the parameters.
+#[component]
+pub(crate) fn GroupMatrix(project: project::ProjectState, edit: EventHandler<mixer_view_model::Edit>, close: EventHandler<()>) -> Element {
+    let rows = mixer_view_model::groups::matrix(&project);
+    let headings = rows
+        .first()
+        .map(|(_, links)| links.iter().map(|link| link.name).collect::<Vec<_>>())
+        .unwrap_or_default();
+    const NAME: &str = "position:sticky;left:0;background:#222429;text-align:left;min-width:116px;max-width:180px;overflow:hidden;text-overflow:ellipsis;padding:0 10px;";
+    rsx! {
+        div { "data-group-matrix":"",style:"position:absolute;inset:0;z-index:50;background:#111216e8;display:flex;align-items:center;justify-content:center;color:#e4e4e7;font-size:12px;",
+            onmousedown:move |e|e.stop_propagation(),
+            onclick:move |_|close.call(()),
+            div { style:"max-width:100%;max-height:100%;min-width:0;display:flex;flex-direction:column;background:#1a1b20;border:1px solid #404248;border-radius:8px;overflow:hidden;",
+                onclick:move |e|e.stop_propagation(),
+                div {style:"display:flex;align-items:center;justify-content:space-between;padding:5px 12px;",
+                    strong {"Group links"}
+                    button {autofocus:true,style:"background:transparent;border:none;color:#aad2ff;height:32px;",onclick:move |_|close.call(()),"Done"}
+                }
+                div {style:"overflow:auto;",
+                    table {style:"font:inherit;border-spacing:2px;white-space:nowrap;",
+                        thead {style:"position:sticky;top:0;z-index:1;background:#222429;",
+                            tr {th {style:NAME,"Group"} for heading in headings {th {style:"height:32px;padding:0 7px;font-weight:500;color:#bec2ca;","{heading}"}}}
+                        }
+                        tbody {
+                            for (name,links) in rows {
+                                tr {key:"{name}",th {style:NAME,title:"{name}","{name}"}
+                                    for link in links {
+                                        {let active=link.linked;let toggle=link.toggle;let bg=match (active,toggle.is_some()){(true,true)=>"#225da0",(true,false)=>"#50545c",(false,_)=>"#282a30"};
+                                        let label=format!("{name} · {}",link.name);
+                                        rsx!{td {style:"padding:0;",
+                                            button {style:"width:100%;min-width:44px;height:40px;border:0;border-radius:4px;background:{bg};color:#e4eefc;font-size:12px;",
+                                                aria_label:"{label}",aria_pressed:"{active}",disabled:toggle.is_none(),
+                                                title:if toggle.is_none(){"Edit VCA roles in the strip’s group menu"}else{label.as_str()},
+                                                onclick:move |_|if let Some(action)=&toggle{edit.call(action.clone())},
+                                                if active {"On"}else{"–"}
+                                            }
+                                        }}}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

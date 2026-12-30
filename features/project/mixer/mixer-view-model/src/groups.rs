@@ -389,3 +389,40 @@ pub fn menu(project: &ProjectState, track: TrackId, selected: &[TrackId]) -> Vec
     ]);
     rows
 }
+
+/// One parameter in the overview. VCA routing has distinct lead and
+/// follow roles, edited from the strip menu, never switched wholesale.
+pub struct Link {
+    pub name: &'static str,
+    pub linked: bool,
+    pub toggle: Option<Edit>,
+}
+
+/// The same edits as “Moves together”, across all groups at once.
+pub fn matrix(project: &ProjectState) -> Vec<(String, Vec<Link>)> {
+    project
+        .groups
+        .all()
+        .map(|(id, group)| {
+            let only_vca = group.linked.len() == 1 && group.linked.contains(&Family::Vca);
+            let links = Family::ALL
+                .into_iter()
+                .map(|family| {
+                    let toggle = if only_vca || family == Family::Vca {
+                        None
+                    } else if let Row::Pick { edit, .. } = link_row(id, group, family) {
+                        Some(edit)
+                    } else {
+                        None
+                    };
+                    Link {
+                        name: family_name(family),
+                        linked: group.linked.contains(&family),
+                        toggle,
+                    }
+                })
+                .collect();
+            (called(id, group), links)
+        })
+        .collect()
+}

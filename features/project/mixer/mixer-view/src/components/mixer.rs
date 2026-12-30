@@ -119,17 +119,7 @@ pub fn MixerPanel(
         .and_then(|h| h.scope)
         .and_then(|scope| scope())
         .filter(|(id, _)| project.tracks.get(*id).is_some());
-    let visible = || {
-        if let Some((id, vca)) = scope {
-            let ids = mixer_view_model::spill::members(&project, id, vca);
-            return strips
-                .iter()
-                .filter(|s| matches!(s.id,StripId::Track(t) if ids.contains(&t)))
-                .map(|s| (s.clone(), s.depth))
-                .unzip::<_, _, Vec<_>, Vec<_>>();
-        }
-        mixer_view_model::visible_in_mixer(&strips, &folded)
-    };
+    let visible = || mixer_view_model::spill::shown(&project, &strips, &folded, scope);
     let (track_list, depths) = if master {
         (vec![mixer_view_model::master(&project)], vec![0])
     } else if let Some(id) = only {
@@ -153,6 +143,7 @@ pub fn MixerPanel(
     // A strip's input menu, open: whose, and where in the strips' box.
     let mut choosing_input = use_signal(|| None::<(Track, f64, f64)>);
     // One of a strip's other lists, open: which, whose, and where.
+    let mut matrix = use_signal(|| false);
     let mut list_open = use_signal(|| None::<(hit::Menu, StripId, f64, f64)>);
     // The inserts with their controls shown, and a preset being named.
     let own_open = use_signal(Vec::new);
@@ -1069,12 +1060,16 @@ pub fn MixerPanel(
                                     if let Some(project::ProjectAction::Track(track::TrackAction::AddTrack{track}))=actions.first(){reveal.set(Some(track.id));}
                                     super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming);
                                 }
+                                Ask::GroupMatrix => matrix.set(true),
                                 Ask::Faders(to) => faders.set(to),
                                 ask => super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming),
                             }
                         },
                         onchosen: move |()| list_open.set(None),
                     }
+                }
+                if matrix() {
+                    super::strip_list::GroupMatrix {project:project.clone(), edit:move |edit|run(execute,"groups",edit),close:move |_|matrix.set(false)}
                 }
                 // A value typed over a control: Enter sets it (a refusal
                 // keeps the field open and says why), and so does going
@@ -1286,7 +1281,20 @@ fn rows_of(
             rows.extend(mixer_view_model::faders::menu(project, track, sends_to));
             rows
         }
-        (hit::Menu::Group, StripId::Track(track)) => edits(groups::menu(project, track, picked)),
+        (hit::Menu::Group, StripId::Track(track)) => {
+            let mut rows = edits(groups::menu(project, track, picked));
+            if project.groups.all().next().is_some() {
+                rows.insert(
+                    1,
+                    Row::Pick {
+                        label: "Group links…".into(),
+                        checked: false,
+                        edit: Ask::GroupMatrix,
+                    },
+                );
+            }
+            rows
+        }
         (hit::Menu::Output, StripId::Track(track)) => edits(output::menu(project, track, picked)),
         (hit::Menu::Routing, StripId::Track(track)) => {
             let mut rows: Vec<_> = edits(output::routing(project, track, picked));
