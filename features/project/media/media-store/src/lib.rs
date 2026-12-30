@@ -100,6 +100,7 @@ pub struct FileStore {
     ready: Arc<Mutex<HashMap<PathBuf, Arc<Window>>>>,
     /// The windows opened on each file, for as long as they're played.
     opened: Arc<Mutex<HashMap<PathBuf, Vec<std::sync::Weak<Window>>>>>,
+    resident: Option<realtime_thread::resident::Budget>,
     streaming: Option<Streaming>,
     /// Started with the first window.
     reader: Mutex<Option<stream::Reader>>,
@@ -136,6 +137,7 @@ impl FileStore {
             loads: Arc::new(loads::Loads::default()),
             ready: Arc::default(),
             opened: Arc::default(),
+            resident: None,
             streaming: None,
             reader: Mutex::new(None),
             whole: Arc::default(),
@@ -143,6 +145,12 @@ impl FileStore {
             seen: Arc::default(),
             watching: std::sync::Once::new(),
         }
+    }
+
+    /// Share the device graph's limit on unswappable memory.
+    pub fn resident(mut self, budget: realtime_thread::resident::Budget) -> Self {
+        self.resident = Some(budget);
+        self
     }
 
     /// The same store, reading files `streaming` takes while they play.
@@ -337,7 +345,20 @@ impl FileStore {
         let (file, rate) = (path.clone(), self.rate);
         let window = Window::open_way(info, source.as_mut(), from, streaming.shape, way)
             .landing_from(move || at_rate_of(open_file(&file)?, rate).ok());
-        let window = Arc::new(if streaming.waits { window.waiting(rest_a_moment) } else { window });
+        let window = Arc::new(if streaming.waits {
+            window.waiting(rest_a_moment)
+        } else if let Some(budget) = &self.resident {
+            window.with_resident_samples(|head, buffers| {
+                let mut held = budget.resident();
+                held.keep(head);
+                for samples in buffers {
+                    held.keep(samples);
+                }
+                Box::new(held)
+            })
+        } else {
+            window
+        });
         let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         if reader.is_none() {
             *reader = Some(stream::Reader::start(streaming.rest).ok()?);

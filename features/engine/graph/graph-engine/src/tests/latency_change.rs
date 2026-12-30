@@ -239,10 +239,14 @@ fn an_effect_at_rest_leaves_what_is_heard_where_it_was() {
 #[test]
 fn preparing_ports_is_repeatable_and_leaves_no_signal_or_clock() {
     let (mut graph, _player) = graph(FORMAT, 12);
+    let budget = realtime_thread::resident::Budget::new(64 << 10);
+    graph.keep_audio_resident(budget.clone());
     graph.add_outlet::<Audio>().unwrap();
     graph.add_outlet::<transport::Timeline>().unwrap();
+    let bytes = budget.bytes();
     graph.prepare_live_ports();
     graph.prepare_live_ports();
+    assert_eq!(budget.bytes(), bytes);
     let audio = graph.staged[0].inputs[0].get::<Audio>().unwrap();
     assert!(audio.channel(0).iter().all(|sample| *sample == 0.0));
     let clock = graph.staged[1].inputs[0].get::<transport::Timeline>().unwrap();

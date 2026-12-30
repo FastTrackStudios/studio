@@ -14950,6 +14950,7 @@ dependencies = [
  "media-conformance",
  "media-finding",
  "media-streaming",
+ "realtime-thread",
  "rubato",
  "symphonia",
  "tempfile",

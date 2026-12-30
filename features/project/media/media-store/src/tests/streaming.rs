@@ -64,6 +64,24 @@ fn offline_store(folder: &Path) -> FileStore {
 }
 
 #[test]
+fn resident_windows_skip_offline_and_release_their_pages_with_the_store() {
+    let folder = tempfile::tempdir().unwrap();
+    write(&folder.path().join("long.wav"), HZ, 3 * HZ, 24);
+    let budget = realtime_thread::resident::Budget::new(1 << 20);
+    let open = |store: &FileStore| store.stream(MediaId("long.wav".into()), 0, media::Way::FORWARD).unwrap();
+    let offline = offline_store(folder.path()).resident(budget.clone());
+    let _offline = open(&offline);
+    assert_eq!(budget.bytes(), 0);
+    let live = store(folder.path()).resident(budget.clone());
+    let window = open(&live);
+    assert!(budget.bytes() <= 1 << 20);
+    assert!(!window.waits());
+    drop(window);
+    drop(live);
+    assert_eq!(budget.bytes(), 0);
+}
+
+#[test]
 fn a_long_wav_at_any_rate_streams_and_anything_else_loads_whole() {
     let folder = tempfile::tempdir().unwrap();
     write(&folder.path().join("long.wav"), HZ, 3 * HZ, 24);
