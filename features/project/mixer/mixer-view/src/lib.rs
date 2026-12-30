@@ -19,6 +19,7 @@ use audio_controls::core;
 pub mod components;
 pub mod controls;
 pub mod remote;
+pub mod views;
 
 mod prelude {
     pub(crate) use dioxus::prelude::*;

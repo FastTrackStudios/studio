@@ -197,6 +197,9 @@ pub struct View {
     /// Folders shown shut.
     #[serde(default)]
     pub folded: Vec<TrackId>,
+    /// A recalled layout overrides the song's hidden flags in this window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<track::TrackView>,
     /// Tracks drawn at a height of their own, in pixels.
     #[serde(default)]
     pub heights: Vec<(TrackId, u32)>,
@@ -270,6 +273,7 @@ impl Default for View {
             top: 0.0,
             rows: 1.0,
             folded: Vec::new(),
+            visibility: None,
             heights: Vec::new(),
             lanes_shown: Vec::new(),
             ripple: Ripple::Off,
@@ -479,6 +483,11 @@ impl Timeline {
                 }
                 view.rows = *rows;
             }
+            TimelineAction::ApplyTrackView { layout } => {
+                view.visibility.clone_from(layout);
+                view.folded = layout.as_ref().map_or_else(Vec::new, |saved| saved.folded.clone());
+                view.top = 0.;
+            }
             TimelineAction::FoldTrack { track, folded } => {
                 view.folded.retain(|id| id != track);
                 if *folded {
@@ -638,6 +647,8 @@ pub enum TimelineAction {
     SetRows { rows: f64 },
     /// Shut a folder, or open it.
     FoldTrack { track: TrackId, folded: bool },
+    /// Recall a layout here only. None returns to the song's visibility.
+    ApplyTrackView { layout: Option<track::TrackView> },
     /// Draw a track at a height of its own, or the default.
     SetTrackHeight {
         track: TrackId,
@@ -697,6 +708,7 @@ impl TimelineAction {
             | TimelineAction::ScrollTo { .. }
             | TimelineAction::ScrollTracks { .. }
             | TimelineAction::SetRows { .. }
+            | TimelineAction::ApplyTrackView { .. }
             | TimelineAction::FoldTrack { .. }
             | TimelineAction::SetTrackHeight { .. }
             | TimelineAction::ShowLanes { .. }

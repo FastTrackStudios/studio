@@ -1632,6 +1632,39 @@ fn locked_drag_offers_unlock_without_moving() {
 }
 
 #[test]
+fn track_views_phone_tools_fit_and_recall_without_a_project_edit() {
+    for size in [SMALL, PHONE] {
+        let mut window = at(Page::Arrange, size);
+        assert!(window.find("[data-touch=leave]").is_none());
+        assert!(window.find("[data-touch=songs]").is_none());
+        let mut edge = 0.;
+        for target in [
+            "[data-touch=snap]",
+            "[data-touch=fit]",
+            "[data-touch=insert-track]",
+            "[data-touch=position]",
+            "[data-touch=line]",
+            "[data-track-views=open]",
+            "[data-touch=more]",
+        ] {
+            let (x, _, w, h) = window.find(target).expect(target);
+            assert!(
+                x >= edge - 0.5 && w >= 39.5 && h >= 39.5 && x + w <= size.0 as f32 + 0.5,
+                "{target} at {x} after {edge}, {w} x {h}"
+            );
+            edge = x + w;
+        }
+        NOW.with_borrow_mut(|now| now.1.clear());
+        tap(&mut window, "[data-track-views=open]", 100.);
+        tap(&mut window, "[data-track-view=Overview]", 200.);
+        assert!(NOW.with_borrow(|now| matches!(
+            now.1.as_slice(),
+            [Edit::Timeline(timeline::TimelineAction::ApplyTrackView { layout: Some(_) })]
+        )));
+    }
+}
+
+#[test]
 fn stack_folding_is_local_and_power_is_one_gesture() {
     let mut window = opened(Page::Tracks, false);
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.);

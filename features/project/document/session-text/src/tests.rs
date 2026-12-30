@@ -4493,3 +4493,20 @@ fn control_vca_round_trips_the_original_group_and_strip_fields() {
     assert_eq!(read.groups.vca(&read.mixer, member).gain, 0.5);
     assert_eq!(read.groups, project.groups);
 }
+
+#[test]
+fn track_views_survive_text_and_import_without_changing_the_mix() {
+    let before = song();
+    let view = track::TrackView {
+        name: "Rhythm".into(),
+        tracks: vec![TrackId(1), TrackId(2)],
+        arrangement: vec![TrackId(1)],
+        mixer: vec![TrackId(2)],
+        folded: vec![TrackId(1)],
+    };
+    let saved = before.apply(&MixerAction::SetTrackViews { views: vec![view] }.into()).unwrap();
+    let text = to_text(&saved);
+    assert_eq!(from_text(&text).unwrap(), saved);
+    let changes = import(&text, &before).unwrap();
+    assert_eq!(before.apply_all(&changes).unwrap(), saved);
+}

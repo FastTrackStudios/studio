@@ -108,6 +108,18 @@ For continuous playback use
 inside the command for A/B, using `"entry":null` for the reference.
 Stop with `{"command":{"op":"stop"}}`.
 
+## Track views
+
+Use `command.recall_track_view` with a numeric `slot` in the open Session
+window. Key bindings and controllers use the same action. Slots 1 through 6
+recall Overview, Drums, Bass, Guitars, Keys and Vocals respectively. A missing
+folder leaves the window alone. Saved views start at 7 in the order shown.
+
+Saving or changing the list of views edits the song. Recalling one changes
+only this window's visible tracks and folder folds. It keeps the mix, undo
+history and other windows unchanged. The original hidden flags belong to
+the mixer in the song. Choose **Show song defaults** to use those flags again.
+
 ## Comments on the mix
 
 People listen to a mix on their phone and say what they hear where they hear
