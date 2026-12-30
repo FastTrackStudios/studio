@@ -16,13 +16,17 @@
   <!-- With the track panel closed, the name floats over the lane. -->
   <Page name="lane.name">
     <Frame name="Name" w=260 h=24 bind:w="w" bind:h="h">
-      <Instance name="Tile" of="track.tile" w=24 h=24 x=4 y=4 bind:scale="0.67" />
-      <Text name="Shade 0" x=23 y=4 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
-      <Text name="Shade 1" x=25 y=4 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
-      <Text name="Shade 2" x=24 y=3 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
-      <Text name="Shade 3" x=24 y=5 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
-      <Text name="Shade 4" x=24 y=6 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
-      <Text name="Name" x=24 y=4 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" bind:fill="track.mute ? #ffffff8f : #ffffff">Track</Text>
+      <Vector name="Open" x=6 bind:x="6 + min(track.depth, 6) * 8" y=9 w=12 h=8 geometry="M1,1 L6,6 L11,1" stroke="#ffffff" stroke-weight=2 bind:visible="track.folder && !track.collapsed" />
+      <Vector name="Closed" x=6 bind:x="6 + min(track.depth, 6) * 8" y=9 w=12 h=8 geometry="M3,0 L8,4 L3,8" stroke="#ffffff" stroke-weight=2 bind:visible="track.folder && track.collapsed" />
+      <Frame name="Caption" w=260 h=24 bind:x="min(track.depth, 6) * 8 + (track.folder ? 18 : 0)" bind:w="w - min(track.depth, 6) * 8 - (track.folder ? 18 : 0)">
+        <Instance name="Tile" of="track.tile" w=24 h=24 x=4 y=4 bind:scale="0.67" />
+        <Text name="Shade 0" x=23 y=4 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
+        <Text name="Shade 1" x=25 y=4 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
+        <Text name="Shade 2" x=24 y=3 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
+        <Text name="Shade 3" x=24 y=5 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
+        <Text name="Shade 4" x=24 y=6 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" fill="#00000080">Track</Text>
+        <Text name="Name" x=24 y=4 w=232 h=17 size=13 weight=600 truncate="end" bind:w="max(w - 28, 0)" bind:text="row.name" bind:fill="track.mute ? #ffffff8f : #ffffff">Track</Text>
+      </Frame>
     </Frame>
   </Page>
   <Page name="lane.take">
