@@ -439,7 +439,7 @@ pub fn Settings(
                             Section::Recording=>rsx!{pages::Recording{p:prefs().recording,song:now().recording,audio:hardware}},
                             Section::Plugins=>rsx!{machine::Plugins{folders:prefs().plugin_folders}},
                             Section::Appearance=>rsx!{AppearancePage{view:view.clone(),display:prefs().display} looks::Looks{installed:view.looks.clone(),chosen:prefs().effect_looks}},
-                            Section::General=>rsx!{pages::Recovery{p:prefs().recovery} machine::General{home:prefs().open_home,stay:prefs().transport.stop==transport::StopBehaviour::Stay}},
+                            Section::General=>rsx!{pages::Recovery{p:prefs().recovery} machine::General{keep_playing:prefs().transport.keep_playing,home:prefs().open_home,stay:prefs().transport.stop==transport::StopBehaviour::Stay}},
                             Section::Devices=>rsx!{machine::Sharing{} machine::Computers{}},
                             Section::Keyboard=>rsx!{
                                 Group {title:"Bindings",
@@ -1327,6 +1327,7 @@ fn field_matches(label: &str, query: &str) -> bool {
         "While playing back" | "With live input" | "Wait (ms)" => "seek pre-roll",
         "Catalog" => "rescan failed blocked plug-ins clap vst3",
         "Time zooms about" => "edit cursor pointer middle of view",
+        "At the end of the song" => "transport stop keep playing",
         "When playback stops" => "transport return to start stay in place",
         "Rows zoom about" => "track under pointer middle of view center top",
         _ => "",
@@ -1356,7 +1357,7 @@ fn matches_for(query: &str) -> Vec<Section> {
             Section::Editing=>"split fade crossfade fade shape auto-crossfade snap ripple double-click an item time zooms about rows zoom about drag zooms horizontally drag zooms vertically cursor middle of view top track under pointer",
             Section::Privacy=>"telemetry usage crash reports",
             Section::Keyboard=>"key set reaper keyboard mouse shortcuts bindings action list import",
-            Section::General=>"autosave copies per song recovery backup folder undo steps startup device settings return to start stay in place open session on last song home transport when playback stops settings file import export",
+            Section::General=>"autosave copies per song recovery backup folder undo steps startup device settings return to start stay in place open session on last song home transport at the end of the song stop keep playing when playback stops settings file import export",
             Section::Devices=>"show link let other devices on this network follow connected new pass",
             Section::Export=>"aiff wav depth format sample rate channels mono stereo dither triangular loudness level render folder file name pattern plugin if a plug-in stops during an export warn me crash stop the export finish and report",
         };

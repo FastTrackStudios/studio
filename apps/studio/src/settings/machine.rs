@@ -155,6 +155,12 @@ pub(crate) fn serve(engine: &Engine, args: &Value) -> Result<Value, String> {
                 let display = serde_json::from_value(current).map_err(|e| e.to_string())?;
                 engine.change_settings(DeviceAction::Display(display)).map_err(|e| e.to_string())?;
             }
+            "keep_playing" => {
+                let on = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                engine
+                    .change_settings(DeviceAction::Transport(transport::TransportPreferenceAction::SetKeepPlaying { on }))
+                    .map_err(|e| e.to_string())?;
+            }
             "stop" => {
                 let behaviour = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
                 engine
@@ -452,7 +458,7 @@ fn YourDevices(devices: Vec<home_machine::machines::Machine>) -> Element {
 }
 
 #[component]
-pub(super) fn General(stay: bool, home: bool) -> Element {
+pub(super) fn General(keep_playing: bool, stay: bool, home: bool) -> Element {
     let apply = use_context::<Apply>().0;
     let mut path = use_signal(String::new);
     let mut result = use_signal(String::new);
@@ -488,6 +494,10 @@ pub(super) fn General(stay: bool, home: bool) -> Element {
             }
         }
         Group {title:"Transport",
+            Field {label:"At the end of the song",
+                Segments {values:vec![0,1],on:Some(u32::from(keep_playing)),mark:"keep_playing",words:|n:u32|if n==0{"Stop".to_owned()}else{"Keep playing".to_owned()},
+                    onpick:move|n|apply.call(json!({"keep_playing":n==1}))}
+            }
             Field {label:"When playback stops",
                 Segments {values:vec![0,1],on:Some(u32::from(stay)),mark:"stop",words:|n:u32|if n==0{"Return to start".to_owned()}else{"Stay in place".to_owned()},
                     onpick:move|n|apply.call(json!({"stop":if n==0{"return"}else{"stay"}}))}

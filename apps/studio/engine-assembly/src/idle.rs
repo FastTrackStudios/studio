@@ -17,6 +17,11 @@ pub(crate) struct Wake {
     changed: AtomicBool,
     pub(crate) monitoring: AtomicBool,
     pub(crate) tapped: AtomicBool,
+    /// Invalidate the playback boundary when the mix follows a document edit.
+    pub(crate) revision: std::sync::atomic::AtomicU64,
+    /// Consecutive silent output frames, including while playing. The
+    /// control thread can wait for the last echo without polling meters.
+    pub(crate) silent_frames: std::sync::atomic::AtomicU64,
     /// Blocks the mix rested through.
     #[cfg(test)]
     pub(crate) rested: std::sync::atomic::AtomicU64,
@@ -24,6 +29,7 @@ pub(crate) struct Wake {
 
 impl Wake {
     pub(crate) fn edited(&self, monitoring: bool) {
+        self.revision.fetch_add(1, Ordering::Release);
         self.monitoring.store(monitoring, Ordering::Relaxed);
         self.changed.store(true, Ordering::Release);
     }
@@ -113,6 +119,15 @@ impl Idle {
         let quiet = out
             .iter_channels()
             .all(|c| c[..block.frames as usize].iter().all(|s| s.abs() <= SILENCE));
+        let silent = if quiet {
+            self.wake
+                .silent_frames
+                .load(Ordering::Relaxed)
+                .saturating_add(u64::from(block.frames))
+        } else {
+            0
+        };
+        self.wake.silent_frames.store(silent, Ordering::Relaxed);
         if self.stopped.is_none() || !quiet || !graph.holds_everything() {
             self.draining = true;
             self.quiet = 0;

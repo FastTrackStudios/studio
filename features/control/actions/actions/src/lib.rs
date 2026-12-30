@@ -2438,6 +2438,7 @@ actions! {
     }
     TransportPreferences("transport_preferences", transport::TransportPreferenceAction, transport::TransportPreferenceAction) {
         SetStopBehaviour "set_stop_behaviour" Changes,
+        SetKeepPlaying "set_keep_playing" Changes,
     }
     Room("room", room::RoomAction, room::RoomAction) {
         CreateRoom "create_room" Changes,
