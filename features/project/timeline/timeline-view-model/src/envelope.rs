@@ -110,6 +110,13 @@ pub fn on_curve(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64,
     curve_lane(project, id, seconds).is_some_and(|curve| (curve - lane).abs() * height <= POINT_PX)
 }
 
+/// The two real points a segment joins, excluding the flat extensions.
+pub(crate) fn segment(project: &ProjectState, env: &Envelope, seconds: f64) -> Option<(automation::PointId, automation::PointId)> {
+    let time = time_of(project, env, seconds);
+    let next = env.points.partition_point(|point| point.at <= time);
+    Some((*env.point_ids.get(next.checked_sub(1)?)?, *env.point_ids.get(next)?))
+}
+
 /// The lane height envelope `id`'s curve is at.
 pub fn curve_lane(project: &ProjectState, id: EnvelopeId, seconds: f64) -> Option<f64> {
     let envelope = project.automation.get(id)?;
@@ -566,7 +573,7 @@ pub fn show_envelopes(project: &ProjectState, track: track::TrackId) -> Option<E
     (!actions.is_empty()).then_some(Edit::Together(actions))
 }
 
-/// Ctrl+drag on envelope `id`'s lane from `from` to `to` (each seconds and
+/// Ctrl+Shift+drag from empty space on envelope `id`'s lane from `from` to `to` (each seconds and
 /// lane height): a line drawn, a point where it starts and where it ends in
 /// place of what was between, one step. None for no line.
 pub fn draw_line(project: &ProjectState, id: EnvelopeId, from: (f64, f64), to: (f64, f64)) -> Option<Edit> {
@@ -745,5 +752,70 @@ mod tests {
         let after = song.apply(&added).unwrap();
         let points = &after.automation.get(EnvelopeId(7)).unwrap().points;
         assert_eq!((points[1].at, points[1].shape), (2.0, Shape::Square));
+    }
+}
+
+/// A pencil leaves one value per time. Going back over the same place
+/// replaces just that part of the stroke.
+#[derive(Default)]
+pub(crate) struct Stroke {
+    path: Vec<(f64, f64)>,
+    last: Option<(f64, f64)>,
+}
+
+impl Stroke {
+    pub(crate) fn draw(
+        &mut self,
+        project: &ProjectState,
+        id: EnvelopeId,
+        from: (f64, f64),
+        to: (f64, f64),
+        snap: crate::snapping::Snapping,
+    ) -> Option<Edit> {
+        let env = project.automation.get(id)?;
+        let now = (snap.time(to.0), to.1);
+        let last = self.last.replace(now).unwrap_or((snap.time(from.0), from.1));
+        if self.path.is_empty() {
+            self.path.push(last);
+        }
+        let (a, b) = if last.0 <= now.0 { (last, now) } else { (now, last) };
+        let start = self.path.partition_point(|p| p.0 < a.0);
+        let end = self.path.partition_point(|p| p.0 <= b.0);
+        if a.0 == b.0 {
+            self.path.splice(start..end, [now]);
+        } else {
+            let count = snap.step.map_or(1, |step| ((b.0 - a.0) / step).round().clamp(1., 65536.) as usize);
+            self.path.splice(
+                start..end,
+                (0..=count).map(|i| {
+                    if i == count {
+                        return b;
+                    }
+                    let t = i as f64 / count as f64;
+                    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+                }),
+            );
+        }
+        if self.path.len() < 2 {
+            return None;
+        }
+        let mut points: Vec<_> = self
+            .path
+            .iter()
+            .map(|&(seconds, height)| Point::new(time_of(project, env, seconds), value_at_lane(&env.target, height)))
+            .collect();
+        if let Some(last) = points.last_mut()
+            && env
+                .points
+                .iter()
+                .rev()
+                .find(|p| p.at <= last.at)
+                .is_some_and(|p| p.shape == Shape::Square)
+        {
+            last.shape = Shape::Square;
+        }
+        let tolerance = snap.step.is_none().then(|| automation::stretch::fine(env));
+        let action = automation_lane::gesture::pencil_values(env, points, tolerance)?;
+        Some(Edit::Project(action.into()))
     }
 }

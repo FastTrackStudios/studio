@@ -1680,6 +1680,7 @@ pub fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId
 enum Holding {
     /// Alt-drag a segment vertically to bend it, keeping both ends.
     Bend(automation::PointId),
+    Segment(automation::PointId, automation::PointId),
     Item(automation::AutomationItemId, crate::automation_items::Grip),
     /// A point there, by its id: another person's edit moves it in the list.
     Point(automation::PointId),
@@ -1691,7 +1692,8 @@ enum Holding {
     /// The curve inside the time selection: all of it goes up or down with
     /// the hand, or (Ctrl+Shift) its moves get bigger or smaller.
     Stretch(automation::Span),
-    /// A line (Ctrl) drawn from the press to where it's let go.
+    Pencil,
+    /// A straight line between the press and release.
     Line,
 }
 
@@ -1727,9 +1729,11 @@ pub const ENVELOPE: &str = "fts.envelope";
 /// selection a drag of the curve, or of one point among many, takes all of
 /// it there up or down ([`crate::stretch`]); Shift or a double-click off the curve adds one
 /// there. Ctrl+Alt selects all the points between two times on this lane.
-/// Ctrl draws a line from there to where it's let go
+/// Ctrl draws a stroke. Ctrl+Shift draws a straight line outside a selection
 /// ([`crate::envelope`]'s maths). Times land on the grid, as items do.
 pub struct Envelope {
+    stroke: crate::envelope::Stroke,
+    lock: Option<Along>,
     scene: SceneRef,
     holding: Option<Pressed>,
     /// The envelope whose curve the last press made a point on: the second
@@ -1741,6 +1745,8 @@ impl Envelope {
     #[must_use]
     pub fn new(scene: SceneRef) -> Envelope {
         Envelope {
+            stroke: Default::default(),
+            lock: None,
             scene,
             holding: None,
             made: None,
@@ -1748,7 +1754,24 @@ impl Envelope {
     }
 
     /// What letting go of `held` at `at` does, and the lane height there.
-    fn landing(scene: &Scene, held: &Pressed, at: Point) -> (Option<Edit>, f64) {
+    fn landing(
+        scene: &Scene,
+        held: &Pressed,
+        mut at: Point,
+        lock: &mut Option<Along>,
+        stroke: &mut crate::envelope::Stroke,
+    ) -> (Option<Edit>, f64) {
+        if matches!(held.holds, Holding::Point(_)) && held.pick == timeline::Pick::Toggle {
+            let (dx, dy) = ((at.x - held.at.x).abs(), (at.y - held.at.y).abs());
+            if lock.is_none() && dx.max(dy) >= 3. {
+                *lock = Some(if dx >= dy { Along::X } else { Along::Y });
+            }
+            match lock {
+                Some(Along::X) => at.y = held.at.y,
+                Some(Along::Y) => at.x = held.at.x,
+                None => at = held.at,
+            }
+        }
         let pps = scene.pixels_per_second.max(f64::EPSILON);
         let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), held.free);
         let speed = if held.fine() { 0.1 } else { 1.0 };
@@ -1758,6 +1781,25 @@ impl Envelope {
         let up = -(at.y - held.at.y) * speed / (held.height - 4.0).max(1.0);
         let mut lane = (held.from.1 + up).clamp(0.0, 1.0);
         let edit = match held.holds {
+            Holding::Segment(left, right) => scene.project.automation.get(held.id).and_then(|env| {
+                // Never move a different pair after a concurrent edit.
+                if env.index_of(left)? + 1 != env.index_of(right)? || up == 0. {
+                    return None;
+                }
+                let by_value = crate::stretch::raised(env, held.from.1, lane)?;
+                let set = automation::PointSet {
+                    envelope: held.id,
+                    ids: vec![left, right],
+                };
+                Some(Edit::Project(
+                    automation::AutomationAction::MovePoints {
+                        set,
+                        by_time: 0.,
+                        by_value,
+                    }
+                    .into(),
+                ))
+            }),
             Holding::Bend(point) => scene.project.automation.get(held.id).and_then(|env| {
                 let i = env.index_of(point)?;
                 let start = env.points.get(i)?;
@@ -1858,6 +1900,7 @@ impl Envelope {
                     how: held.pick,
                 }))
             }
+            Holding::Pencil => stroke.draw(&scene.project, held.id, held.from, (seconds, lane), snapping),
             Holding::Line => crate::envelope::draw_line(&scene.project, held.id, held.from, (seconds, lane)),
         };
         (edit, lane)
@@ -1915,6 +1958,8 @@ impl Tool for Envelope {
                     };
                     return commit(Some(Edit::Project(action.into())));
                 }
+                self.lock = None;
+                self.stroke = Default::default();
                 let made = self.made.take();
                 let Some((id, lane, value)) = on_lane(geometry, *at) else {
                     return Out::Nothing;
@@ -2028,7 +2073,7 @@ impl Tool for Envelope {
                         }
                         Holding::Bend(env.point_ids[next - 1])
                     }
-                    None if ctrl && !keys.shift => Holding::Line,
+                    None if ctrl && !keys.shift => Holding::Pencil,
                     None if !double
                         && (scale || !keys.shift)
                         && crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h)
@@ -2036,12 +2081,21 @@ impl Tool for Envelope {
                     {
                         Holding::Stretch(span)
                     }
+                    None if scale
+                        && crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h)
+                        && let Some(env) = scene.project.automation.get(id)
+                        && automation::stretch::is_continuous(env)
+                        && let Some((left, right)) = crate::envelope::segment(&scene.project, env, seconds) =>
+                    {
+                        Holding::Segment(left, right)
+                    }
+                    None if scale => Holding::Line,
                     None if double => return commit(crate::envelope::add_point(&scene.project, id, seconds, value)),
                     None if !keys.shift && crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => Holding::New,
                     None => Holding::Marquee,
                 };
                 // One made on the curve is made where the curve is.
-                let on_the_curve = matches!(holds, Holding::New | Holding::Stretch(_))
+                let on_the_curve = matches!(holds, Holding::New | Holding::Stretch(_) | Holding::Segment(..))
                     .then(|| crate::envelope::curve_lane(&scene.project, id, seconds))
                     .flatten();
                 self.holding = Some(Pressed {
@@ -2059,7 +2113,7 @@ impl Tool for Envelope {
             }
             Input::Move { at, .. } => {
                 let Some(held) = &self.holding else { return Out::Nothing };
-                let (edit, lane) = Envelope::landing(&scene, held, *at);
+                let (edit, lane) = Envelope::landing(&scene, held, *at, &mut self.lock, &mut self.stroke);
                 let draft = edit.and_then(|edit| {
                     if let Edit::Timeline(action) = edit {
                         let selection = scene
@@ -2111,7 +2165,7 @@ impl Tool for Envelope {
                 if matches!(held.holds, Holding::New) {
                     self.made = Some(held.id);
                 }
-                let edit = Envelope::landing(&scene, &held, *at).0;
+                let edit = Envelope::landing(&scene, &held, *at, &mut self.lock, &mut self.stroke).0;
                 if let Holding::Point(point) = held.holds
                     && edit.is_none()
                     && !held.scale

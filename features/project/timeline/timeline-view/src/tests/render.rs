@@ -342,3 +342,30 @@ fn a_horizontal_slice_selects_the_dip_without_the_media() {
         headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
     }
 }
+
+#[test]
+fn a_pencil_drawn_in_the_arrangement_keeps_the_middle_of_a_ride() {
+    use view_test::{Modifiers, Mounted};
+    let mut fixture = view_fixtures::automation();
+    fixture.timeline.view.snap = false;
+    let mut view = Mounted::sized(view_shell::View::Arrangement, fixture, (1080, 680));
+    let (x, y, _, height) = view.anchor("envelope:1").unwrap();
+    let pps = view.timeline().view.zoom as f32;
+    let at = |second: f32, level: f32| (x + second * pps, y + height * (1. - level));
+    view.hold(Modifiers::CONTROL)
+        .down(at(4.2, 0.75))
+        .move_to(at(4.7, 0.42), true)
+        .move_to(at(5.1, 0.66), true)
+        .move_to(at(5.8, 0.23), true)
+        .move_to(at(6.3, 0.36), true)
+        .up(at(6.8, 0.78));
+    view.settle();
+    let song = view.project();
+    let env = song.automation.get(EnvelopeId(1)).unwrap();
+    assert!(env.value_at(5.8).unwrap() < 0.4);
+    assert!(env.value_at(5.1).unwrap() > 0.7);
+    if let Some(path) = std::env::var_os("PENCIL_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+}

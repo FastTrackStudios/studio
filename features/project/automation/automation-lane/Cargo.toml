@@ -7,7 +7,7 @@ publish.workspace = true
 description = "The envelope lane, reusable: its geometry through the parameter's taper, what a pixel column draws, and every point gesture as an action, pure"
 
 [package.metadata.style]
-kind = "ui"
+kind = "library"
 
 [dependencies]
 automation.workspace = true
