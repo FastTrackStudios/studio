@@ -70,15 +70,7 @@ fn the_signal_screenset_shows_the_chain_editor() {
     );
 }
 
-/// Signal Live starts as a controller: showing the screenset puts no rig
-/// on the engine (docs/devices-and-modes.md, Products). Load starts the
-/// rig (a profile in a made-up Signal home, never the user's): its whole
-/// screen drawn, the rig a track of the session whose Signal fx holds the
-/// profile's patches. Unload takes the track out again.
-#[test]
-fn signal_live_is_a_controller_until_load_and_unload_takes_the_rig_off() {
-    let (room, cody) = person();
-    let home = tempfile::tempdir().expect("a made-up Signal home");
+fn test_profile(room: &Room, home: &std::path::Path) -> (std::path::PathBuf, signal_performance::Profile) {
     // The starter's scenes with its captures (files only the owner's machine
     // has) unloaded: still there, so the profile is a bass rig as saved
     // (`fill_in` knows a bass chain by them), but nothing reads their files.
@@ -97,16 +89,55 @@ fn signal_live_is_a_controller_until_load_and_unload_takes_the_rig_off() {
             block.unloaded = true;
         }
     }
-    let saved = home.path().join("profiles/Worship Bass.json");
+    let saved = home.join("profiles/Worship Bass.json");
     std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
     std::fs::write(&saved, serde_json::to_vec(&profile).unwrap()).unwrap();
     room.hub.borrow_mut().plan_signal_live(crate::signal_live::Plan {
         profile: "Worship Bass".into(),
-        home: Some(home.path().to_owned()),
+        home: Some(home.to_owned()),
         foot_controller: false,
         channel: Some(0),
         ..crate::signal_live::Plan::default()
     });
+    (saved, profile)
+}
+
+/// A click must change the rig page in place, without opening another window.
+#[cfg(feature = "window")]
+#[test]
+fn load_and_unload_refresh_the_same_rig_page() {
+    use super::toolbars::drawn::click;
+    let (room, person) = person();
+    let home = tempfile::tempdir().unwrap();
+    test_profile(&room, home.path());
+    let platform = common::platform(person, Some(room.hub.clone()), crate::studio::SIGNAL_LIVE);
+    let dom = VirtualDom::new(crate::screen::App)
+        .with_root_context(platform)
+        .with_root_context(screen::WindowSize(1500, 950));
+    let mut window = headless_window::Headless::new(dom, (1500, 950), 0.0);
+    window.settle(16.0);
+    click(&mut window, "[data-signal-load]", 100.0);
+    assert!(room.hub.borrow().signal_live_playing().is_some());
+    if let Some(path) = std::env::var_os("RIG_PICTURE") {
+        headless_window::write_png(std::path::Path::new(&path), &window.pixels()).unwrap();
+    }
+    assert!(window.find("[data-signal-unload]").is_some(), "Unload in the same window");
+    assert!(window.find("[data-signal-load]").is_none());
+    click(&mut window, "[data-signal-unload]", 300.0);
+    assert!(room.hub.borrow().signal_live_playing().is_none());
+    assert!(window.find("[data-signal-load]").is_some());
+}
+
+/// Signal Live starts as a controller: showing the screenset puts no rig
+/// on the engine (docs/devices-and-modes.md, Products). Load starts the
+/// rig (a profile in a made-up Signal home, never the user's): its whole
+/// screen drawn, the rig a track of the session whose Signal fx holds the
+/// profile's patches. Unload takes the track out again.
+#[test]
+fn signal_live_is_a_controller_until_load_and_unload_takes_the_rig_off() {
+    let (room, cody) = person();
+    let home = tempfile::tempdir().expect("a made-up Signal home");
+    let (saved, profile) = test_profile(&room, home.path());
     let rig_track = |room: &Room| {
         project::Project::state(&*room.engine.project)
             .tracks

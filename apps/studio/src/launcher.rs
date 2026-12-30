@@ -2012,7 +2012,7 @@ fn session_name(view: SessionPage) -> &'static str {
 fn HomeRig(page: RigPage) -> Element {
     // Made again after each Load or Unload: the rig as it is then.
     let pressed = use_signal(|| 0_u32);
-    rsx! { HomeRigNow { key: "{pressed}", page, pressed } }
+    rsx! { for revision in [pressed()] { HomeRigNow { key: "{revision}", page, pressed } } }
 }
 
 /// [`HomeRig`] as the rig is now: when it's playing here (Home never
