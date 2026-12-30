@@ -285,6 +285,7 @@ fn song_end_leaves_late_starts_loops_and_followers_alone() {
     }
     let engine = offline();
     short_song(&engine);
+    run(&engine, "transport.set_loop_range", json!({"start":0.0,"end":2.0})).unwrap();
     run(&engine, "transport.set_looping", json!({"on":true})).unwrap();
     run(&engine, "transport.play", json!({})).unwrap();
     pass_end(&engine);
