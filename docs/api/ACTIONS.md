@@ -1,4 +1,4 @@
-# Every action, version 1.27
+# Every action, version 1.28
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -371,7 +371,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `clear_envelope` | Delete every point of an envelope (the envelope stays). | destroys | `id` | 1.0 |
 | `write_authored` | Points written by `author` (a leveler, a plug-in, an agent) over the span they cover, replacing what's there; with `keep_user_edits`, the user's own points there stay and shape their stretches. | changes | `author`, `id`, `keep_user_edits`?, `points` | 1.0 |
 | `set_over` | "Only here": parameters with a value of their own over some parts of the song, and as they are everywhere else. | changes | `rides` | 1.0 |
-| `carry_over` | Values set over parts of the song (`set_over`) somewhere else in it, as when their sections are moved: every part of each ride, where it is now. | changes | `rides` | 1.0 |
+| `carry_automation` | Values set over parts of the song (`set_over`) somewhere else in it, as when their sections are moved: every part of each ride, where it is now. | changes | `rides` | 1.28 |
 | `show_envelopes` | Show or hide every envelope `filter` takes. | changes | `filter`, `visible` | 1.0 |
 | `arm_envelopes` | Arm or disarm every envelope `filter` takes. | changes | `armed`, `filter` | 1.0 |
 | `bypass_envelopes` | Bypass or play every envelope `filter` takes. | changes | `bypassed`, `filter` | 1.0 |
@@ -596,7 +596,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `mark_kinds` | Mark every track of the group with its kind in the kit, by the template's naming (`kit_kind_of`): one `set_track_kind` each, one undo step. | changes | `group` | 1.0 |
 | `detect` | Find every event once, as one id across the group's tracks. | changes | `all_takes`?, `classes`?, `group`, `settings`?, `span`? | 1.0 |
 | `add_snapped_event` | Place an event by hand where `at` is recorded (or, `now`, where it plays), snapped to the attack on its first source unless not. | changes | `at`, `class`, `group`, `note`?, `now`?, `snap`? | 1.0 |
-| `move_marker` | Move an event's marker and nothing of what's heard: to the attack near where it's put on its first source, unless not. | changes | `group`, `id`, `snap`?, `to` | 1.0 |
+| `move_event_marker` | Move an event's marker and nothing of what's heard: to the attack near where it's put on its first source, unless not. | changes | `group`, `id`, `snap`?, `to` | 1.28 |
 | `apply` | Write a whole edit in one step, solved at once. | changes | `decisions`?, `group`, `list`? | 1.0 |
 | `fix` | Corrections by bar and beat, as one apply. | changes | `fixes`, `group` | 1.0 |
 | `plan` | Plan where every event goes (and, `apply`, apply it). | changes | `apply`?, `group`, `settings`?, `where`? | 1.0 |

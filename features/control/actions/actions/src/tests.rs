@@ -508,3 +508,27 @@ fn volume_lock_is_a_named_mcp_action() {
     );
     assert_eq!(lock.name().to_string(), "mixer.set_volume_locked");
 }
+
+#[test]
+fn a_song_marker_and_an_event_marker_have_distinct_names() {
+    let preview =
+        action(r#"{"action":"edit_read.preview","request":{"action":"move_marker","group":1,"id":"a","to":{"by":{"ms":5}}}}"#).unwrap();
+    assert_eq!(preview.name().to_string(), "edit_read.preview");
+    let mark = action(r#"{"action":"move_marker","id":1,"at":2}"#).unwrap();
+    assert_eq!(mark.name().to_string(), "marker.move_marker");
+    let event = action(r#"{"action":"move_event_marker","group":1,"id":"a","to":{"by":{"ms":5}}}"#).unwrap();
+    assert_eq!(event.name().to_string(), "edit.move_event_marker");
+    assert_eq!(
+        action(r#"{"action":"edit.move_marker","group":1,"id":"a","to":{"by":{"ms":5}}}"#),
+        Ok(event)
+    );
+}
+
+#[test]
+fn carrying_a_chord_and_carrying_automation_have_distinct_names() {
+    let chord = action(r#"{"action":"carry_over","bar":1,"beat":3}"#).unwrap();
+    assert_eq!(chord.name().to_string(), "chart.carry_over");
+    let rides = action(r#"{"action":"carry_automation","rides":[]}"#).unwrap();
+    assert_eq!(rides.name().to_string(), "automation.carry_automation");
+    assert_eq!(action(r#"{"action":"automation.carry_over","rides":[]}"#), Ok(rides));
+}
