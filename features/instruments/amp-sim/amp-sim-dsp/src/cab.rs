@@ -155,11 +155,19 @@ impl Cabinet {
         let mut current = vec![0.; self.length];
         self.mix(mics, travel, &mut current);
         current.reverse();
+        let target = vec![0.; self.length];
+        let history = vec![0.; 2 * self.length];
         Moving {
+            _resident: realtime_thread::resident::prepared(|held| {
+                held.keep(&self.nodes);
+                held.keep(&current);
+                held.keep(&target);
+                held.keep(&history);
+            }),
             cab: self.clone(),
             current,
-            target: vec![0.; self.length],
-            history: vec![0.; 2 * self.length],
+            target,
+            history,
             write: 0,
             left: 0,
         }
@@ -168,6 +176,7 @@ impl Cabinet {
 
 /// Two filters share one input history, including on interrupted fades.
 pub struct Moving {
+    _resident: Option<realtime_thread::resident::Resident>,
     cab: Cabinet,
     current: Vec<f32>,
     target: Vec<f32>,

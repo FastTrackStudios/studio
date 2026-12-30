@@ -448,8 +448,9 @@ fn mix_tiles<const V: usize, const T: usize, const FUSE: bool>(
 }
 
 /// The layers of a plain array, fused.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct FusedLayers {
+    resident: Option<realtime_thread::resident::Resident>,
     channels: usize,
     /// Registers per frame.
     lanes: usize,
@@ -469,7 +470,44 @@ pub(crate) struct FusedLayers {
     wide: Option<wide::Path>,
 }
 
+impl Clone for FusedLayers {
+    fn clone(&self) -> Self {
+        let mut copy = Self {
+            resident: None,
+            channels: self.channels,
+            lanes: self.lanes,
+            layers: self.layers.clone(),
+            z: self.z.clone(),
+            output: self.output.clone(),
+            wants_output: self.wants_output,
+            starts: self.starts.clone(),
+            #[cfg(target_arch = "x86_64")]
+            wide: self.wide,
+        };
+        copy.keep_buffers();
+        copy
+    }
+}
+
 impl FusedLayers {
+    fn keep_buffers(&mut self) {
+        self.resident = realtime_thread::resident::prepared(|held| {
+            held.keep(&self.layers);
+            held.keep(&self.starts);
+            held.keep(&self.z);
+            held.keep(self.output.data());
+            for layer in &self.layers {
+                held.keep(&layer.conv_w);
+                held.keep(&layer.conv_b);
+                held.keep(&layer.mixin_w);
+                held.keep(&layer.l1x1_w);
+                held.keep(&layer.l1x1_b);
+                held.keep(&layer.ring);
+                held.keep(&layer.cached);
+            }
+        });
+    }
+
     /// Fuse `layers`, each `channels` wide, or `None` when the array is
     /// wider than this path takes or its padded histories would exceed what
     /// a model may keep.
@@ -494,6 +532,7 @@ impl FusedLayers {
         }
         let taps = layers.iter().map(|l| l.kernel_size).max().unwrap_or(0);
         Some(Self {
+            resident: None,
             channels,
             lanes,
             layers,
@@ -509,6 +548,7 @@ impl FusedLayers {
     /// Reserve the histories and the block buffers for blocks of up to
     /// `max_buffer` frames, cleared. Allocating.
     pub(crate) fn set_max_buffer_size(&mut self, max_buffer: usize) {
+        self.resident = None;
         let width = 4 * self.lanes;
         for l in &mut self.layers {
             l.cols = l.lookback() + max_buffer.max(ROOM);
@@ -521,6 +561,7 @@ impl FusedLayers {
         if self.wants_output {
             self.output.resize(self.channels, max_buffer + 1);
         }
+        self.keep_buffers();
     }
 
     /// Take `path` (or the four-lane path for `None`) whatever this
@@ -871,6 +912,22 @@ mod tests {
             l1x1_b: vec![0.0; 2],
             activation: Activation::ReLU,
         }
+    }
+
+    #[test]
+    fn resident_model_relocks_each_copy_and_releases_before_resizing() {
+        use realtime_thread::resident::{Budget, preparing};
+        let budget = Budget::new(1024 * 1024);
+        let mut model = FusedLayers::new(2, vec![silent(3, 512)], true).unwrap();
+        let copy = preparing(Some(budget.clone()), || {
+            model.set_max_buffer_size(128);
+            model.clone()
+        });
+        assert!(model.resident.is_some() && copy.resident.is_some());
+        model.set_max_buffer_size(256);
+        assert!(model.resident.is_none());
+        drop(copy);
+        assert_eq!(budget.bytes(), 0);
     }
 
     #[test]

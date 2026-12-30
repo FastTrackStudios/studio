@@ -630,6 +630,7 @@ dependencies = [
  "hound",
  "neural-amp-modeler",
  "plugin-instance",
+ "realtime-thread",
  "sample-stream",
  "sha2 0.10.9",
  "signal-support",
@@ -15045,6 +15046,7 @@ dependencies = [
  "dsp-core",
  "mic-modeling",
  "realfft",
+ "realtime-thread",
 ]
 
 [[package]]
@@ -28323,6 +28325,7 @@ dependencies = [
 name = "valverig-nam"
 version = "0.0.2"
 dependencies = [
+ "realtime-thread",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

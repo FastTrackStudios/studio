@@ -10,6 +10,7 @@ description = "The amp, cab and pedal models: NAM captures with loudness calibra
 kind = "library"
 
 [dependencies]
+realtime-thread.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
 facet = { version = "0.50.0-rc.7", features = ["reflect"] }
 facet-styx = "5.0.0-rc.7"

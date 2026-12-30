@@ -83,3 +83,15 @@ fn rejects_incomplete_mismatched_or_invalid_recordings() {
     data[24..28].copy_from_slice(&f32::NAN.to_le_bytes());
     assert!(Cabinet::read(&data, 48000).is_none());
 }
+
+#[test]
+fn resident_cabinets_share_the_live_budget_and_release_it() {
+    use realtime_thread::resident::{Budget, preparing};
+    let budget = Budget::new(1024 * 1024);
+    let cab = Cabinet::read(&fixture(), 48000).unwrap();
+    let (fixed, moving) = preparing(Some(budget.clone()), || (cab.snapshot(&[MIC], false), cab.moving(&[MIC], false)));
+    assert!(moving._resident.is_some());
+    drop((moving, fixed));
+    assert_eq!(budget.bytes(), 0);
+    assert!(cab.moving(&[MIC], false)._resident.is_none());
+}

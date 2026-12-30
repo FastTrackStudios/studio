@@ -27,6 +27,31 @@ pub struct Resident {
     ranges: Vec<std::ops::Range<usize>>,
 }
 
+thread_local! {
+    static PREPARING: std::cell::RefCell<Option<Budget>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run a live effect factory under the device's page budget. Offline work
+/// and unrelated threads never inherit it. Restore an outer factory even
+/// when loading a model panics.
+pub fn preparing<T>(budget: Option<Budget>, make: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Budget>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PREPARING.replace(self.0.take());
+        }
+    }
+    let _restore = Restore(PREPARING.replace(budget));
+    make()
+}
+
+/// Called during construction, after the last resize of the buffers.
+pub fn prepared(keep: impl FnOnce(&mut Resident)) -> Option<Resident> {
+    let mut guard = PREPARING.with_borrow(|budget| budget.as_ref().map(Budget::resident))?;
+    keep(&mut guard);
+    Some(guard)
+}
+
 impl Budget {
     pub fn new(bytes: usize) -> Self {
         #[cfg(unix)]
@@ -59,6 +84,12 @@ impl Budget {
     pub fn bytes(&self) -> usize {
         let pages = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         pages.users.len() * pages.size
+    }
+}
+
+impl std::fmt::Debug for Resident {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Resident").field("ranges", &self.ranges.len()).finish()
     }
 }
 
@@ -172,6 +203,17 @@ fn unlock(_address: usize, _len: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn resident_factory_scope_restores_the_device_after_a_panic() {
+        let budget = Budget::new(4096);
+        preparing(Some(budget), || {
+            assert!(std::panic::catch_unwind(|| preparing(None, || panic!("bad model"))).is_err());
+            assert!(prepared(|_| ()).is_some());
+            assert!(std::thread::spawn(|| prepared(|_| ()).is_none()).join().unwrap());
+        });
+        assert!(prepared(|_| ()).is_none());
+    }
+
     #[test]
     fn resident_budget_refuses_a_buffer_larger_than_its_limit() {
         let budget = Budget::new(0);
