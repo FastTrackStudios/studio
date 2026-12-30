@@ -1159,14 +1159,18 @@ impl agent_socket::Host for Host {
         } else {
             return Err("Window unavailable".into());
         };
-        let choice: crate::replace::Choice = serde_json::from_value(args.clone()).map_err(|e| format!("Invalid selection {e}"))?;
-        if choice.needs_missing() {
-            // Only the socket worker can wait for the current graph.
-            self.engine
-                .wait_for_plugins(std::time::Duration::from_secs(10))
-                .map_err(|e| e.to_string())?;
-        }
-        let plan = crate::replace::plan(&self.engine, &before, &choice)?;
+        let (plan, label) = if let Some(kit) = args.get("kit") {
+            (crate::replace::kit::plan(&before, kit)?, "Kit on the hits")
+        } else {
+            let choice: crate::replace::Choice = serde_json::from_value(args.clone()).map_err(|e| format!("Invalid selection {e}"))?;
+            if choice.needs_missing() {
+                // Only the socket worker can wait for the current graph.
+                self.engine
+                    .wait_for_plugins(std::time::Duration::from_secs(10))
+                    .map_err(|e| e.to_string())?;
+            }
+            (crate::replace::plan(&self.engine, &before, &choice)?, "Replace inserts")
+        };
         let mut report = plan.report();
         if let Some(confirm) = args.get("confirm") {
             if confirm.as_str() != Some(&plan.token) || plan.actions.is_empty() {
@@ -1181,7 +1185,7 @@ impl agent_socket::Host for Host {
                     .run_batch(actions::Batch {
                         by: session::Author::LOCAL,
                         actions,
-                        label: Some("Replace inserts".into()),
+                        label: Some(label.into()),
                         if_revision: None,
                     })
                     .map_err(|e| format!("{e:?}"))?;

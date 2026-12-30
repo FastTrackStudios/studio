@@ -3,6 +3,7 @@
 mod bass_enhancer;
 mod delay;
 mod gate;
+pub(crate) mod kit;
 mod room;
 mod shown;
 mod xml;
