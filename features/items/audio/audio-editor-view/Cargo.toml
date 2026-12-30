@@ -25,12 +25,15 @@ slicing-dsp.workspace = true
 # Which drum a track is, by its name and folders.
 edit-classes-dsp.workspace = true
 project.workspace = true
+automation.workspace = true
+curve.workspace = true
 track.workspace = true
 # Peaks, and samples below the finest of them.
 media.workspace = true
 theme.workspace = true
 # Bars on the strip's ruler.
 tempo-map.workspace = true
+time.workspace = true
 # The pointer's tool runs on the tool host, as the MIDI editor's.
 tool.workspace = true
 tool-host.workspace = true
@@ -45,5 +48,6 @@ peniko.workspace = true
 web-time.workspace = true
 
 [dev-dependencies]
+headless-window.workspace = true
 # The pointer's tool, held to the tool contract's promises.
 tool-conformance.workspace = true

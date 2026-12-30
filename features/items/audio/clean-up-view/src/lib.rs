@@ -330,8 +330,9 @@ fn PageSettings(page: Page, mut settings: Signal<Settings>, project: ProjectStat
             {number("Sensitivity", now.sensitivity, home.sensitivity, (0.0, 100.0), 1.0, " %", |settings, to| settings.sensitivity = to)}
         },
         Page::Level => rsx! {
-            {number("Level", now.level_db, home.level_db, (-60.0, 0.0), 0.5, " dB", |settings, to| settings.level_db = to)}
+            {number("Level", now.level_db, home.level_db, (-60.0, 0.0), 0.5, if now.by == Measure::Lufs { " LUFS" } else { " dB" }, |settings, to| settings.level_db = to)}
             Row { name: "By",
+                Press { name: "Integrated loudness", word: "LUFS", on: now.by == Measure::Lufs, onpress: move |()| settings.write().by = Measure::Lufs }
                 Press { name: "Average", word: "Average", on: now.by == Measure::Average, onpress: move |()| settings.write().by = Measure::Average }
                 Press { name: "Peak", word: "Peak", on: now.by == Measure::Peak, onpress: move |()| settings.write().by = Measure::Peak }
             }

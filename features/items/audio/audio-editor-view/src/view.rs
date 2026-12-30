@@ -1269,6 +1269,11 @@ pub fn AudioEditor(
         moves: said.report.moved as usize,
     });
     let rooted = own.clone();
+    let mut properties = use_signal(|| false);
+    let single = match selected.read().as_slice() {
+        [id] if project.read().items.get(*id).is_some_and(|item| item.kind == audio_item::KIND) => Some(*id),
+        _ => None,
+    };
     let has_selection = !selected.read().is_empty();
     rsx! {
         div {
@@ -1285,6 +1290,7 @@ pub fn AudioEditor(
                     Press { name: "Notes", word: "Notes", onpress: move |()| onnotes.call(()) }
                     Gap {}
                 }
+                Press { name: "Item properties", word: "Item", on: properties() && single.is_some(), off: single.is_none(), onpress: move |()| properties.toggle() }
                 for (tool, icon) in [
                     (EditTool::Pointer, icon::POINTER),
                     (EditTool::Slice, icon::SLICE),
@@ -1323,6 +1329,9 @@ pub fn AudioEditor(
                 Gap {}
                 Press { name: "Show the selection", icon: icon::SELECTION, off: !has_selection, onpress: move |()| press_key.call(AudioKey::FitSelection) }
                 Press { name: "Show everything", icon: icon::ALL, onpress: move |()| press_key.call(AudioKey::FitAll) }
+            }
+            if let Some(id) = single.filter(|_| properties()) {
+                crate::properties::Properties { key: "{id.0}", project, id, playhead, send }
             }
             if barred {
                 QuantiseBar {

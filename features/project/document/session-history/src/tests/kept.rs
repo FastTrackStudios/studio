@@ -933,3 +933,70 @@ fn a_window_restore_refuses_a_stale_copy_and_keeps_the_previous_step_on_disk() {
         .unwrap();
     assert_eq!(names(&again.state()), ["Bass", "Kick"]);
 }
+
+#[test]
+fn item_levels_channels_polarity_and_points_survive_undo_and_reopening() {
+    use audio_item::{AudioItemAction, ChannelMode};
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().join("Song");
+    let session = in_folder(&folder);
+    playing(&session, &["Media/Take.wav"]);
+    let id = item::ItemId(1);
+    let verify = |action: ProjectAction| {
+        let before = session.state();
+        session.execute_all(&[action]).unwrap();
+        let changed = session.state();
+        assert_ne!(before, changed);
+        session.execute_all(&[ProjectAction::History(Undo::Undo)]).unwrap();
+        assert_eq!(session.state(), before);
+        session.execute_all(&[ProjectAction::History(Undo::Redo)]).unwrap();
+        assert_eq!(session.state(), changed);
+    };
+    for action in [
+        AudioItemAction::SetItemPolarity { id, inverted: true },
+        AudioItemAction::SetChannelMode {
+            id,
+            channels: ChannelMode::Right,
+        },
+        AudioItemAction::SetItemGain { id, gain: 0.625 },
+    ] {
+        verify(action.to_item_action(&session.state().items).unwrap().into());
+    }
+    for (n, target) in [
+        Target::ItemVolume(id),
+        Target::ItemPan(id),
+        Target::ItemMute(id),
+        Target::ItemPitch(id),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = EnvelopeId(10 + n as u64);
+        let mut envelope = Envelope::new(id, target);
+        envelope.points.push(curve::Point::new(0., 0.));
+        verify(AutomationAction::AddEnvelope { envelope }.into());
+        verify(
+            AutomationAction::AddPoint {
+                id,
+                point: curve::Point::new(0.5, 1.),
+            }
+            .into(),
+        );
+        let point = session.state().automation.get(id).unwrap().identified().last().unwrap().0;
+        verify(
+            AutomationAction::MovePoint {
+                id,
+                point,
+                to: curve::Point::new(0.75, 1.),
+            }
+            .into(),
+        );
+    }
+    let expected = session.state();
+    session.save().unwrap();
+    drop(session);
+    let opened = SessionHistory::new(fresh_peer());
+    opened.open(&folder).unwrap();
+    assert_eq!(opened.state(), expected);
+}

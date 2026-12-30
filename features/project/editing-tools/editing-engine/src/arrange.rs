@@ -194,6 +194,29 @@ fn zero_crossings_pass_the_current_one_in_both_directions() {
     assert_eq!(crossing(&heard, 1.4, false), None);
 }
 
+// Measure each side independently. Summing before weighting loses out-of-phase stereo.
+fn loudness(media: &MediaStoreRef, item: &Item) -> Result<f64, ArrangeError> {
+    use audio_item::{AudioItem, ChannelMode};
+    let mut audio = AudioItem::from_data(&item.data).ok_or_else(|| nothing("no audio to measure"))?;
+    let normal = audio.channels == ChannelMode::Normal;
+    let mut side = |mode| {
+        let mut copy = item.clone();
+        audio.channels = mode;
+        copy.data = audio.write_into(&copy.data);
+        whole(media, &copy)
+    };
+    let (left, right) = if normal {
+        (side(ChannelMode::Left)?, Some(side(ChannelMode::Right)?))
+    } else {
+        (whole(media, item)?, None)
+    };
+    let mut meter = dsp_core::audio::loudness::LoudnessMeter::new();
+    meter.update(left.rate);
+    meter.process_f32(&left.samples, &right.as_ref().unwrap_or(&left).samples);
+    let db = meter.integrated();
+    Ok(if db.is_finite() && db >= -70.0 { from_db(db) } else { 0.0 })
+}
+
 fn whole(media: &MediaStoreRef, item: &Item) -> Result<Heard, ArrangeError> {
     listen(media, &[as_recorded(item)], (item.position, item.end()))
 }
@@ -366,13 +389,16 @@ impl EditingEngine {
         for set in sets {
             let mut level = 0.0_f64;
             for item in &set.heard {
-                let recorded = if let Some(data) = self.measured(item) {
-                    data.level(by)
+                let recorded = if let Some(level) = self.measured(item).and_then(|data| data.level(by)) {
+                    level
                 } else {
-                    let heard = whole(&self.media, item)?;
                     match by {
-                        Measure::Peak => heard.samples.iter().fold(0.0_f64, |peak, s| peak.max(f64::from(s.abs()))),
-                        Measure::Average => average(&heard),
+                        Measure::Peak => whole(&self.media, item)?
+                            .samples
+                            .iter()
+                            .fold(0.0_f64, |peak, s| peak.max(f64::from(s.abs()))),
+                        Measure::Average => average(&whole(&self.media, item)?),
+                        Measure::Lufs => loudness(&self.media, item)?,
                     }
                 };
                 level = level.max(recorded * gain_of(item));

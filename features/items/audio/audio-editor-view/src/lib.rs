@@ -19,6 +19,7 @@ mod heads;
 mod judge;
 pub mod model;
 mod overview;
+mod properties;
 mod recording;
 mod remote;
 mod samples;
@@ -62,6 +63,8 @@ pub enum Edit {
     View(AudioEditorAction),
     /// One undo step.
     Items(Vec<ItemAction>),
+    /// A point on the selected item, in its own time.
+    Envelope(automation::AutomationAction),
     /// What the project keeps of the hits, one undo step.
     Editing(Vec<EditingAction>),
     /// A slice slid by hand: one undo step with what

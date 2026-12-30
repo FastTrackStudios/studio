@@ -3135,6 +3135,7 @@ impl Screen {
         match edit {
             Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Envelope(action) => self.run(Edit::Together(vec![project::ProjectAction::Automation(action)])),
             Asked::Slipped(items) => {
                 let mut actions: Vec<project::ProjectAction> = items.into_iter().map(project::ProjectAction::Item).collect();
                 let project = self.project.peek().clone();

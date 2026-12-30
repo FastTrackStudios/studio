@@ -55,6 +55,7 @@ serde.workspace = true
 blake3.workspace = true
 # A comp flattened as the player plays it, for a source lane.
 audio-item.workspace = true
+dsp-core = { workspace = true, features = ["loudness"] }
 # A folder's tracks read by name into a kit.
 edit-classes-dsp.workspace = true
 

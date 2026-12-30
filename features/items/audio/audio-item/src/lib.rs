@@ -90,6 +90,20 @@ pub struct Guide {
     pub later: f64,
 }
 
+/// Polarity is independent of the nonnegative gain and channel selection.
+pub fn inverted(data: &KindData) -> bool {
+    data.get("inverted") == Some(&KindValue::Flag(true))
+}
+
+/// Leave normal polarity implicit, including when resetting an older item.
+pub fn set_inverted(data: &mut KindData, inverted: bool) {
+    if inverted {
+        data.insert("inverted".into(), KindValue::Flag(true));
+    } else {
+        data.remove("inverted");
+    }
+}
+
 /// An audio item's own fields.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioItem {
@@ -211,6 +225,8 @@ pub enum AudioItemAction {
     /// Find media again: every audio item playing `from` (missing, moved,
     /// renamed) plays `to` instead. One step.
     Relink { from: MediaId, to: MediaId },
+    /// Flip both sides without changing the gain control.
+    SetItemPolarity { id: ItemId, inverted: bool },
 }
 
 /// Why an audio item action was refused.
@@ -284,7 +300,9 @@ pub fn replaced(items: &Items, from: &MediaId, to: &MediaId) -> Vec<ItemAction> 
                     guide: None,
                     ..audio
                 };
-                Some(other.to_data())
+                let mut replacement = other.to_data();
+                set_inverted(&mut replacement, inverted(data));
+                Some(replacement)
             }
             None => {
                 let mut data = data.clone();
@@ -338,6 +356,7 @@ impl AudioItemAction {
         let id = match self {
             AudioItemAction::SetSource { id, .. }
             | AudioItemAction::SetItemGain { id, .. }
+            | AudioItemAction::SetItemPolarity { id, .. }
             | AudioItemAction::SetChannelMode { id, .. } => *id,
             AudioItemAction::Relink { .. } => return Err(AudioItemError::ManyItems),
         };
@@ -356,13 +375,22 @@ impl AudioItemAction {
                 return Err(AudioItemError::GainOutOfRange { gain: *gain });
             }
             AudioItemAction::SetItemGain { gain, .. } => audio.gain = *gain,
+            AudioItemAction::SetItemPolarity { inverted, .. } => {
+                let mut data = item.data.clone();
+                set_inverted(&mut data, *inverted);
+                return Ok(ItemAction::SetItemData { id, data });
+            }
             AudioItemAction::SetChannelMode { channels, .. } => audio.channels = *channels,
             AudioItemAction::Relink { .. } => return Err(AudioItemError::ManyItems),
         }
         // Other media is another recording: what was known of the old one
         // goes. Anything else changes its own field only.
         let data = match self {
-            AudioItemAction::SetSource { .. } => audio.to_data(),
+            AudioItemAction::SetSource { .. } => {
+                let mut data = audio.to_data();
+                set_inverted(&mut data, inverted(&item.data));
+                data
+            }
             _ => audio.write_into(&item.data),
         };
         Ok(ItemAction::SetItemData { id, data })
@@ -649,6 +677,14 @@ mod tests {
                 channels: ChannelMode::Mono
             }
         );
-        assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 4);
+        let flip: AudioItemAction = serde_json::from_str(r#"{"action":"set_item_polarity","id":1,"inverted":true}"#).unwrap();
+        assert_eq!(
+            flip,
+            SetItemPolarity {
+                id: ItemId(1),
+                inverted: true
+            }
+        );
+        assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 5);
     }
 }
