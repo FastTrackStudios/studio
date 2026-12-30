@@ -168,8 +168,19 @@ impl Tail {
     /// The decay and the pre-delay on the axis, `shown` of [`SHOWN_S`], and
     /// what else is known of the tail as a whole.
     pub fn places(&self, held: &Held, shown: f64) -> [(&'static str, f64); 4] {
-        let v = self.values(held);
+        let (ring, wait) = self.times(held);
         let most = shown_s(shown);
+        let on_the_axis = |s: f64| height(s, most).clamp(0.0, 1.0);
+        [
+            (RING, on_the_axis(ring)),
+            (WAIT, on_the_axis(wait)),
+            (OVERALL, self.overall),
+            (TOLD, f64::from(self.told)),
+        ]
+    }
+
+    fn times(&self, held: &Held) -> (f64, f64) {
+        let v = self.values(held);
         let (shortest, longest) = self.span;
         let decay = match v.get(id::DECAY_MODE).round() as i64 {
             1 => v.get(id::DECAY_TIME).clamp(shortest, longest),
@@ -186,13 +197,21 @@ impl Tail {
         } else {
             v.get(id::PREDELAY) / 1000.0
         };
-        let on_the_axis = |s: f64| height(s, most).clamp(0.0, 1.0);
-        [
-            (RING, on_the_axis(ring)),
-            (WAIT, on_the_axis(wait)),
-            (OVERALL, self.overall),
-            (TOLD, f64::from(self.told)),
-        ]
+        (ring, wait)
+    }
+
+    /// T60 and pre-delay in seconds. Before the first engine reading use
+    /// the same parameter, tempo and space range as the full editor.
+    pub(crate) fn row_times(&self, held: &Held) -> (f64, f64) {
+        let (ring, wait) = self.times(held);
+        (
+            if ring.is_finite() && self.overall > 0. {
+                self.overall
+            } else {
+                ring
+            },
+            wait,
+        )
     }
 
     /// Where each decay band stands and how long it rings there, `shown` of

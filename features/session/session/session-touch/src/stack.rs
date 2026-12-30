@@ -372,6 +372,19 @@ fn Picture(row: FxRow, width: f64, mut selected: Signal<Option<BlockId>>) -> Ele
         }
         fx.go(FxDepth::Effect { block, from: None });
     };
+    let decay = own && row.plugin_name == "fts:reverb";
+    let title = if width <= 100. {
+        match row.plugin_name.as_str() {
+            "fts:comp" => "Comp",
+            "fts:saturation" => "Sat",
+            "fts:limiter" => "Lim",
+            "fts:transient" => "Trans",
+            "fts:reverb" => "Room",
+            _ => &row.name,
+        }
+    } else {
+        &row.name
+    };
     let value = shown.read().as_ref().and_then(|effect| {
         let (keys, _) = effect.keys(None);
         let key = match row.plugin_name.as_str() {
@@ -392,15 +405,15 @@ fn Picture(row: FxRow, width: f64, mut selected: Signal<Option<BlockId>>) -> Ele
         Some(parameter.text(effect.value(key, parameter.default)))
     });
     rsx! {
-        if phone!=Some(false) && width>110. {
+        if !decay && phone!=Some(false) && width>110. {
             crate::face::BlockPicture {id:block,fill_graph:true,on_press:move |_| selected.set(Some(block)),on_take:move |_|selected.set(Some(block))}
         } else if own {
             crate::face::StripPicture {id:block,selected}
         } else if let Some(effect)=shown() {
             div { class:"rack-fallback", {crate::effect::picture_of(touch,effect,block,None,width).unwrap_or_else(||rsx!{})} }
         }
-        button {class:"rack-title","data-touch-effect":"{row.name}",onclick:open,"{row.name}"}
-        if let Some(value)=value {span {class:"rack-reading","data-rack-reading":"{value}","{value}"}}
+        button {class:"rack-title","data-touch-effect":"{row.name}",aria_label:"{row.name}",onclick:open,"{title}"}
+        if !decay { if let Some(value)=value {span {class:"rack-reading","data-rack-reading":"{value}","{value}"}} }
     }
 }
 

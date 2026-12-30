@@ -78,6 +78,26 @@ fn playing_feeds() -> crate::Feeds {
     ]
 }
 
+/// Optional real processor capture for a screenshot. Each line holds
+/// input, gain reduction and output from one point of the history in dB.
+fn dynamics_capture(effect: &str) -> Option<crate::Feeds> {
+    let folder = std::env::var_os("SESSION_TOUCH_DYNAMICS")?;
+    let name = match effect {
+        "fts:gate" => "gate.txt",
+        "fts:limiter" => "limiter.txt",
+        _ => return None,
+    };
+    let data = std::fs::read_to_string(std::path::Path::new(&folder).join(name)).expect("processor capture");
+    let mut traces = ["input_trace", "gain_reduction_trace", "output_trace"].map(|name| (name.to_string(), Vec::new()));
+    for row in data.lines() {
+        let mut values = row.split_whitespace();
+        for (_, trace) in &mut traces {
+            trace.push(values.next().expect("three readings").parse().expect("dB"));
+        }
+    }
+    Some(traces.into())
+}
+
 /// Its sections in the colours a person gives them.
 fn coloured(project: ProjectState) -> ProjectState {
     let regions = project.marks.regions().to_vec();
@@ -245,7 +265,11 @@ fn Held(
         ASKED.set(ASKED.get() + 1);
         let mut feeds = playing_feeds();
         if let Some((_, _, block)) = project.peek().effects.block(id.0) {
-            match block.kind.processor().to_string().as_str() {
+            let effect = block.kind.processor().to_string();
+            if let Some(traces) = dynamics_capture(&effect) {
+                return Some(traces);
+            }
+            match effect.as_str() {
                 "fts:saturation" => {
                     let transfer = (0..=128).map(|i| ((f64::from(i) / 64. - 1.) * 2.4).tanh()).collect();
                     feeds.push(("transfer".into(), transfer));
