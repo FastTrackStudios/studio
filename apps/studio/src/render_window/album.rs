@@ -992,13 +992,19 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
         }
     };
     let sheet = screen.render_sheet;
-    let mut seen = use_signal(|| sheet.peek().album_space);
-    let invoke = use_callback(move |()| toggle());
+    let mut seen = use_signal(|| sheet.peek().album_key.0);
+    let invoke = use_callback(move |key| match key {
+        super::AlbumKey::Play => toggle(),
+        // As its buttons: not while the album is prepared.
+        super::AlbumKey::Undo if !busy => undo(),
+        super::AlbumKey::Redo if !busy => redo(),
+        super::AlbumKey::Undo | super::AlbumKey::Redo => {}
+    });
     use_effect(move || {
-        let sequence = sheet.read().album_space;
+        let (sequence, key) = sheet.read().album_key;
         if sequence != *seen.peek() {
             seen.set(sequence);
-            invoke.call(());
+            invoke.call(key);
         }
     });
     let previous = index.checked_sub(1).map(|n| songs[n].1.id);
@@ -1033,33 +1039,56 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
     let mut ref_seek = move |x: f64, duration: f64| offset.set((x / ref_width()).clamp(0., 0.99999) * duration);
     let issues = current.map(|set| desk::warnings(set, &report)).unwrap_or_default();
     let start = screen.folder_to_start_in();
+    let dialog = if choosing.read().is_some() {
+        "choosing"
+    } else if picking() {
+        "picking"
+    } else if checking() {
+        "checking"
+    } else if opened().is_some() {
+        "opened"
+    } else if menu() {
+        "menu"
+    } else {
+        "page"
+    };
+    // After a move the arrow under the pointer may be disabled. Leave
+    // the keyboard with the page so the next undo still reaches it.
+    let mut page = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let move_song = use_callback(move |(entry, edit)| {
+        change.call((edit, 0));
+        selected.set(Some(entry));
+        if let Some(body) = page.peek().clone() {
+            spawn(async move {
+                let _ = body.set_focus(true).await;
+            });
+        }
+    });
+    let mut dismiss = move |()| match dialog {
+        "choosing" => choosing.set(None),
+        "picking" => picking.set(false),
+        "checking" => checking.set(false),
+        "opened" => opened.set(None),
+        "menu" => menu.set(false),
+        _ => on.call(Ask::Close),
+    };
     rsx! {
         style {{STYLE}}
-        if choosing.read().is_some(){
-            crate::dialogs::Escape{close:move |_|choosing.set(None)}
-        }else if picking(){
-            crate::dialogs::Escape{close:move |_|picking.set(false)}
-        }else if checking(){
-            crate::dialogs::Escape{close:move |_|checking.set(false)}
-        }else if opened().is_some(){
-            crate::dialogs::Escape{close:move |_|opened.set(None)}
-        }else if menu(){
-            crate::dialogs::Escape{close:move |_|menu.set(false)}
-        }else{
-            crate::dialogs::Escape{close:move |_|on.call(Ask::Close)}
+        // A new stack entry per layer, so releasing Escape after a list
+        // goes away cannot dismiss the page underneath.
+        for layer in [dialog] {
+            crate::dialogs::Escape{key:"{layer}",close:dismiss}
         }
         div {class:if opened().is_some(){"album editing"}else{"album"},"data-album":"",tabindex:"0",
-            onmounted:move|e|async move{let _=e.set_focus(true).await;},
+            onmounted:move|e|async move{page.set(Some(e.data()));let _=e.set_focus(true).await;},
             onmouseup:move |_|drag.set(None),
             onkeyup:move|e|e.stop_propagation(),onkeydown:move|e|{
                 e.stop_propagation();
-                if e.key().to_string()==" "||e.key().to_string()=="Space"{e.prevent_default();if !e.is_auto_repeating(){toggle();}return;}
-                match e.key(){
-                    Key::Named(NamedKey::Escape)=>if checking(){checking.set(false)}else if opened().is_some(){opened.set(None)}else if menu(){menu.set(false)}else{on.call(Ask::Close)},
-                    Key::Character(c) if (e.modifiers().ctrl()||e.modifiers().meta()) && c.eq_ignore_ascii_case("z")=>{
-                        e.prevent_default();if e.modifiers().shift(){redo()}else{undo()}
-                    }
-                    _=>{}
+                if let Some(key)=super::AlbumKey::of(&e){
+                    e.prevent_default();
+                    if key!=super::AlbumKey::Play||!e.is_auto_repeating(){invoke.call(key);}
+                }else if e.key()==Key::Named(NamedKey::Escape)&&!e.is_auto_repeating(){
+                    dismiss(())
                 }
             },
             header {
@@ -1189,8 +1218,8 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                                         }
                                     }
                                     td {
-                                        button {aria_label:"Move {title} up",disabled:busy||up.is_none(),onclick:move |_|change.call((up.clone().ok_or("First song".into()),0)),"↑"}
-                                        button {aria_label:"Move {title} down",disabled:busy||down.is_none(),onclick:move |_|change.call((down.clone().ok_or("Last song".into()),0)),"↓"}
+                                        button {aria_label:"Move {title} up","data-album-up":"{entry_id.0}",disabled:busy||up.is_none(),onclick:move |_|{move_song.call((entry_id,up.clone().ok_or("First song".into())));},"↑"}
+                                        button {aria_label:"Move {title} down","data-album-down":"{entry_id.0}",disabled:busy||down.is_none(),onclick:move |_|{move_song.call((entry_id,down.clone().ok_or("Last song".into())));},"↓"}
                                     }
                                 }
                             }
@@ -1252,9 +1281,9 @@ pub(super) fn AlbumPage(on: EventHandler<Ask>, bounce: Option<render::BounceRepo
                 if let (Some(set),Some(entry))=(current,focus) {
                     {let set=set.id.clone();rsx!{button {"data-open-mix":"",disabled:busy,onclick:move |_|open_mix.call((set.clone(),entry)),"Open mix"}}}
                 }
-                button {onclick:move |_|checking.toggle(),"Preflight · {issues.len()}"}
+                button {"data-preflight":"",onclick:move |_|checking.toggle(),"Preflight · {issues.len()}"}
                 if checking(){
-                    div{class:"checklist",
+                    div{class:"checklist","data-checklist":"",
                         if issues.is_empty(){"No warnings"}
                         for (entry,title,warnings) in issues{
                             button {onclick:move |_|{

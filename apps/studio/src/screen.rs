@@ -6089,13 +6089,17 @@ pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent) {
         }
         _ => {}
     }
-    // A rack menu can close under the pointer, leaving focus on the
-    // window. Space still belongs to the visible transport.
+    // A rack menu can close under the pointer, or a song's row move, leaving
+    // the focus on the window. Space and undo still belong to the page.
     let mut sheet = screen.render_sheet;
-    if sheet.peek().open && sheet.peek().page == render_view::Page::Album && e.code().to_string() == "Space" {
+    if sheet.peek().open
+        && sheet.peek().page == render_view::Page::Album
+        && let Some(key) = crate::render_window::AlbumKey::of(e)
+    {
         e.prevent_default();
         if !e.is_auto_repeating() {
-            sheet.write().album_space += 1;
+            let pressed = sheet.peek().album_key.0;
+            sheet.write().album_key = (pressed + 1, key);
         }
         return;
     }
