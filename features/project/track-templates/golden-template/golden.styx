@@ -88,7 +88,7 @@ groups (
                     @group{
                         name Kick
                         patterns (kick kik bd bassdrum bass_drum)
-                        color "#b91c1c"
+                        color "#ef4444"
                         icon kick
                         uses (multi_mic)
                         descriptors (
@@ -110,7 +110,7 @@ groups (
                     @group{
                         name Snare
                         patterns (snare snr sn snareloop snare_loop "snare loop")
-                        color "#ea580c"
+                        color "#ef4444"
                         icon snare
                         uses (multi_mic)
                         descriptors (
@@ -158,7 +158,7 @@ groups (
                     @group{
                         name Cymbals
                         patterns (cymbal cymbals oh ohd ohl ohr ohs ovh overhead overheads hat hh hihat hi-hat ride crash china splash bell)
-                        color "#fbbf24"
+                        color "#ef4444"
                         icon cymbal
                         uses (multi_mic)
                         descriptors (
@@ -178,7 +178,7 @@ groups (
                             @group{
                                 name OH
                                 patterns (oh ohd ohl ohr ohs ovh overhead overheads)
-                                color "#fbbf24"
+                                color "#ef4444"
                                 icon cymbal
                                 uses (multi_mic)
                                 descriptors (
@@ -218,7 +218,7 @@ groups (
                 name "Electronic Kit"
                 blocked-prefixes (D)
                 patterns (electronic e-kit ekit 808 909 707 "drum machine" machine "midi drum" "vst drum")
-                color "#dc2626"
+                color "#ef4444"
                 icon drum_machine
                 uses (variant)
                 descriptors (
@@ -239,7 +239,7 @@ groups (
                         name Kick
                         patterns (808)
                         requires-parent-match true
-                        color "#b91c1c"
+                        color "#ef4444"
                         icon kick
                         uses (multi_mic)
                         fields (
@@ -253,7 +253,7 @@ groups (
                         name Snare
                         patterns (snare snr sn)
                         requires-parent-match true
-                        color "#ea580c"
+                        color "#ef4444"
                         icon snare
                         uses (multi_mic variant)
                         descriptors (
@@ -295,7 +295,7 @@ groups (
             @group{
                 name Tambourine
                 patterns (tambourine tamb tambo)
-                color "#ea580c"
+                color "#f97316"
                 icon percussion
             }
             @group{
@@ -333,19 +333,19 @@ groups (
             @group{
                 name Conga
                 patterns (conga congas)
-                color "#c2410c"
+                color "#f97316"
                 icon percussion
             }
             @group{
                 name Bongo
                 patterns (bongo)
-                color "#ea580c"
+                color "#f97316"
                 icon percussion
             }
             @group{
                 name Cowbell
                 patterns (cowbell)
-                color "#fbbf24"
+                color "#f97316"
                 icon percussion
             }
             @group{
@@ -357,13 +357,13 @@ groups (
             @group{
                 name Clap
                 patterns (clap claps handclap handclaps)
-                color "#fb923c"
+                color "#f97316"
                 icon percussion
             }
             @group{
                 name Triangle
                 patterns (triangle)
-                color "#fde047"
+                color "#f97316"
                 icon percussion
             }
             @group{
@@ -476,7 +476,7 @@ groups (
                 name Synth
                 patterns (synth_bass synthbass "bass synth" bass_synth sub_bass "sub bass")
                 exclude (808)
-                color "#eab308"
+                color "#facc15"
                 icon synth_bass
                 uses (layers)
                 fields (
@@ -488,7 +488,7 @@ groups (
             @group{
                 name "Upright Bass"
                 patterns (upright double_bass acoustic_bass)
-                color "#b45309"
+                color "#facc15"
                 icon upright_bass
             }
         )
@@ -1102,7 +1102,7 @@ groups (
             @group{
                 name Percussion
                 patterns (timpani timps timp snare snare_drum bass_drum gran_cassa cymbals crash suspended_cymbal triangle tambourine gong tam-tam tamtam glockenspiel glock xylophone xylo marimba vibraphone vibes tubular_bells chimes crotales wood_block woodblock temple_blocks castanets ratchet slapstick whip)
-                color "#ea580c"
+                color "#f97316"
                 icon percussion
             }
         )

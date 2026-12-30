@@ -20,6 +20,10 @@ fn the_song_has_what_its_doc_says() {
     let song = song();
     let project = &song.project;
     assert_eq!(project.tracks.len(), 12);
+    for id in [song::DRUMS, song::KICK, song::SNARE, song::OVERHEADS] {
+        assert_eq!(project.mixer.look(id).color, Some(0xef4444));
+    }
+    assert_eq!(project.mixer.look(song::BASS).color, Some(0xfacc15));
     assert_eq!(
         project.tracks.get(song::KICK).and_then(|track| track.parent),
         Some(song::DRUMS),

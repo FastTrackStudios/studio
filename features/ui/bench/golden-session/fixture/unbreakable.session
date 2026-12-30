@@ -22,72 +22,72 @@ tracks (
     {id 4, name Count, parent 1}
     {id 5, name Guide, parent 1}
     {id 6, name "Click Audio", parent 1, gain -3.333405408852537dB, mute true, monitor on, input @midi{device 31}, parent-send false, color #f1f5f9}
-    {id 7, name Drums, gain -7.22dB, monitor on, input @midi{device 31}, parent-send false, color #ef4344}
-    {id 8, name Kick, parent 7, gain -3.7dB, monitor on, input @midi{device 31}, color #ed3131}
-    {id 9, name Sum, parent 8}
-    {id 10, name In, parent 9, monitor on, input @audio(0), color #ed3131}
-    {id 11, name Out, parent 9, monitor on, input @audio(8), color #ed3131}
-    {id 12, name Trig, parent 9, monitor on, input @audio(16), parent-send false, color #ed3131}
-    {id 13, name Sample, parent 9, invert true}
-    {id 14, name Sub, parent 8, gain -12dB}
-    {id 15, name Verb, parent 8}
-    {id 16, name Room, parent 15, gain -23dB}
-    {id 17, name Snare, parent 7, gain -0.75dB, monitor on, input @midi{device 31}, color #f26969}
-    {id 18, name Sum, parent 17}
-    {id 19, name Top, parent 18, monitor on, input @audio(9), color #f26969}
-    {id 20, name Bottom, parent 18, monitor on, input @audio(1), color #f26969}
-    {id 21, name Trig, parent 18, monitor on, input @audio(17), parent-send false, color #f26969}
-    {id 22, name Sample, parent 18}
-    {id 23, name Fund, parent 18, gain -2dB}
-    {id 24, name Verb, parent 17}
-    {id 25, name Plate, parent 24, gain -9dB}
-    {id 26, name Hall, parent 24, gain -11dB}
-    {id 27, name Nonlin, parent 24, gain -13dB}
-    {id 28, name Toms, parent 7, gain -4dB, monitor on, input @midi{device 31}, color #f05656}
-    {id 29, name "Tom 1", parent 28}
-    {id 30, name T1, parent 29, pan -0.8, monitor on, input @audio(11), color #f05656}
-    {id 31, name "T1 Trig", parent 29, monitor on, input @audio(18), parent-send false, color #f05656}
-    {id 32, name "T1 Sample", parent 29}
-    {id 33, name Fund, parent 29, gain -12dB}
-    {id 34, name "Tom 2", parent 28}
-    {id 35, name T2, parent 34, pan -0.2666666666666667, monitor on, input @audio(12), color #f05656}
-    {id 36, name "T2 Trig", parent 34, monitor on, input @audio(19), parent-send false, color #f05656}
-    {id 37, name "T2 Sample", parent 34}
-    {id 38, name Fund, parent 34, gain -12dB}
-    {id 39, name "Tom 3", parent 28}
-    {id 40, name T3, parent 39, pan 0.2666666666666666, monitor on, input @audio(13), color #f05656}
-    {id 41, name "T3 Trig", parent 39, monitor on, input @audio(20), parent-send false, color #f05656}
-    {id 42, name "T3 Sample", parent 39}
-    {id 43, name Fund, parent 39, gain -12dB}
-    {id 44, name "Tom 4", parent 28}
-    {id 45, name T4, parent 44, pan 0.8000000000000003, monitor on, input @audio(14), color #f05656}
-    {id 46, name "T4 Trig", parent 44, monitor on, input @audio(21), parent-send false, color #f05656}
-    {id 47, name "T4 Sample", parent 44}
-    {id 48, name Fund, parent 44}
-    {id 49, name Verb, parent 28}
-    {id 50, name Room, parent 49, gain -26dB}
-    {id 51, name Nonlin, parent 49, gain -26dB, mute true}
-    {id 52, name Cymbals, parent 7, monitor on, input @midi{device 31}, color #f48585}
-    {id 53, name OHs, parent 52, gain 8.96dB, monitor on, input @audio(2), color #f48585}
-    {id 54, name "Hi Hat", parent 52, gain 12dB, monitor on, input @audio(10), color #f48585}
-    {id 55, name Ride, parent 52, monitor on, input @audio(15), color #f48585}
-    {id 56, name Rooms, parent 7, monitor on, input @audio(6), color #f7a1a1}
-    {id 57, name Process, parent 7}
-    {id 58, name Compress, parent 57}
-    {id 59, name Dry, parent 58, mute true}
-    {id 60, name Tight, parent 58, mute true}
-    {id 61, name Punch, parent 58, gain -6dB}
-    {id 62, name Smash, parent 58, mute true}
-    {id 63, name Crunch, parent 58, mute true}
-    {id 64, name FX, parent 57}
-    {id 65, name "Room Sim", parent 64, mute true}
-    {id 66, name Verb, parent 64}
-    {id 67, name "Wood Room", parent 66, mute true}
-    {id 68, name "Music Club", parent 66, mute true}
-    {id 69, name Stadium, parent 66, mute true}
-    {id 70, name "RMX 16", parent 66, mute true}
-    {id 71, name Nonlin, parent 66, mute true}
-    {id 72, name "Brick Wall", parent 66, mute true}
+    {id 7, name Drums, gain -7.22dB, monitor on, input @midi{device 31}, parent-send false, color #ef4444}
+    {id 8, name Kick, parent 7, gain -3.7dB, monitor on, input @midi{device 31}, color #ef4444}
+    {id 9, name Sum, parent 8, color #ef4444}
+    {id 10, name In, parent 9, monitor on, input @audio(0), color #ef4444}
+    {id 11, name Out, parent 9, monitor on, input @audio(8), color #ef4444}
+    {id 12, name Trig, parent 9, monitor on, input @audio(16), parent-send false, color #ef4444}
+    {id 13, name Sample, parent 9, invert true, color #ef4444}
+    {id 14, name Sub, parent 8, gain -12dB, color #ef4444}
+    {id 15, name Verb, parent 8, color #ef4444}
+    {id 16, name Room, parent 15, gain -23dB, color #ef4444}
+    {id 17, name Snare, parent 7, gain -0.75dB, monitor on, input @midi{device 31}, color #ef4444}
+    {id 18, name Sum, parent 17, color #ef4444}
+    {id 19, name Top, parent 18, monitor on, input @audio(9), color #ef4444}
+    {id 20, name Bottom, parent 18, monitor on, input @audio(1), color #ef4444}
+    {id 21, name Trig, parent 18, monitor on, input @audio(17), parent-send false, color #ef4444}
+    {id 22, name Sample, parent 18, color #ef4444}
+    {id 23, name Fund, parent 18, gain -2dB, color #ef4444}
+    {id 24, name Verb, parent 17, color #ef4444}
+    {id 25, name Plate, parent 24, gain -9dB, color #ef4444}
+    {id 26, name Hall, parent 24, gain -11dB, color #ef4444}
+    {id 27, name Nonlin, parent 24, gain -13dB, color #ef4444}
+    {id 28, name Toms, parent 7, gain -4dB, monitor on, input @midi{device 31}, color #ef4444}
+    {id 29, name "Tom 1", parent 28, color #ef4444}
+    {id 30, name T1, parent 29, pan -0.8, monitor on, input @audio(11), color #ef4444}
+    {id 31, name "T1 Trig", parent 29, monitor on, input @audio(18), parent-send false, color #ef4444}
+    {id 32, name "T1 Sample", parent 29, color #ef4444}
+    {id 33, name Fund, parent 29, gain -12dB, color #ef4444}
+    {id 34, name "Tom 2", parent 28, color #ef4444}
+    {id 35, name T2, parent 34, pan -0.2666666666666667, monitor on, input @audio(12), color #ef4444}
+    {id 36, name "T2 Trig", parent 34, monitor on, input @audio(19), parent-send false, color #ef4444}
+    {id 37, name "T2 Sample", parent 34, color #ef4444}
+    {id 38, name Fund, parent 34, gain -12dB, color #ef4444}
+    {id 39, name "Tom 3", parent 28, color #ef4444}
+    {id 40, name T3, parent 39, pan 0.2666666666666666, monitor on, input @audio(13), color #ef4444}
+    {id 41, name "T3 Trig", parent 39, monitor on, input @audio(20), parent-send false, color #ef4444}
+    {id 42, name "T3 Sample", parent 39, color #ef4444}
+    {id 43, name Fund, parent 39, gain -12dB, color #ef4444}
+    {id 44, name "Tom 4", parent 28, color #ef4444}
+    {id 45, name T4, parent 44, pan 0.8000000000000003, monitor on, input @audio(14), color #ef4444}
+    {id 46, name "T4 Trig", parent 44, monitor on, input @audio(21), parent-send false, color #ef4444}
+    {id 47, name "T4 Sample", parent 44, color #ef4444}
+    {id 48, name Fund, parent 44, color #ef4444}
+    {id 49, name Verb, parent 28, color #ef4444}
+    {id 50, name Room, parent 49, gain -26dB, color #ef4444}
+    {id 51, name Nonlin, parent 49, gain -26dB, mute true, color #ef4444}
+    {id 52, name Cymbals, parent 7, monitor on, input @midi{device 31}, color #ef4444}
+    {id 53, name OHs, parent 52, gain 8.96dB, monitor on, input @audio(2), color #ef4444}
+    {id 54, name "Hi Hat", parent 52, gain 12dB, monitor on, input @audio(10), color #ef4444}
+    {id 55, name Ride, parent 52, monitor on, input @audio(15), color #ef4444}
+    {id 56, name Rooms, parent 7, monitor on, input @audio(6), color #ef4444}
+    {id 57, name Process, parent 7, color #ef4444}
+    {id 58, name Compress, parent 57, color #ef4444}
+    {id 59, name Dry, parent 58, mute true, color #ef4444}
+    {id 60, name Tight, parent 58, mute true, color #ef4444}
+    {id 61, name Punch, parent 58, gain -6dB, color #ef4444}
+    {id 62, name Smash, parent 58, mute true, color #ef4444}
+    {id 63, name Crunch, parent 58, mute true, color #ef4444}
+    {id 64, name FX, parent 57, color #ef4444}
+    {id 65, name "Room Sim", parent 64, mute true, color #ef4444}
+    {id 66, name Verb, parent 64, color #ef4444}
+    {id 67, name "Wood Room", parent 66, mute true, color #ef4444}
+    {id 68, name "Music Club", parent 66, mute true, color #ef4444}
+    {id 69, name Stadium, parent 66, mute true, color #ef4444}
+    {id 70, name "RMX 16", parent 66, mute true, color #ef4444}
+    {id 71, name Nonlin, parent 66, mute true, color #ef4444}
+    {id 72, name "Brick Wall", parent 66, mute true, color #ef4444}
     {id 73, name Bass, gain 3.05dB, monitor on, input @midi{device 31}, parent-send false, color #facc15}
     {id 74, name Clean, parent 73, gain 1.5dB, monitor on, input @audio(5), color #facc15}
     {id 75, name Harmonics, parent 73, monitor on, input @audio(5), color #facc15}
@@ -144,9 +144,9 @@ tracks (
     {id 154, name Trombone, parent 151, color #d97706}
     {id 155, name "Bass Trombone", parent 151, color #d97706}
     {id 156, name Tuba, parent 151, color #b45309}
-    {id 157, name Percussion, parent 145, color #ea580c}
-    {id 158, name Timpani, parent 157, color #ea580c}
-    {id 159, name "Orchestral Percussion", parent 157, color #ea580c}
+    {id 157, name Percussion, parent 145, color #f97316}
+    {id 158, name Timpani, parent 157, color #f97316}
+    {id 159, name "Orchestral Percussion", parent 157, color #f97316}
     {id 160, name Harp, parent 145, color #c084fc}
     {id 161, name Strings, parent 145, color #16a34a}
     {id 162, name "Violin 1", parent 161, color #b45309}
@@ -156,14 +156,14 @@ tracks (
     {id 166, name Contrabass, parent 161, color #451a03}
     {id 113, name REFERENCES, mute true, parent-send false, color #64748b}
     {id 114, name REHEARSAL, parent 113, mute true, color #64748b}
-    {id 115, name Drums, parent 114, color #ef4344}
-    {id 116, name "DRUM MIDI", parent 115, gain -3.23568958489866dB, mute true, monitor on, input @midi{device 31}, color #ef4344}
-    {id 117, name "Kick - Unbreakable", parent 115, monitor on, input @midi{device 31}, color #64748b}
-    {id 118, name "Snare - Unbreakable", parent 115, monitor on, input @midi{device 31}, color #64748b}
-    {id 119, name "OH L - Unbreakable", parent 115, monitor on, input @midi{device 31}, color #64748b}
-    {id 120, name "OH R - Unbreakable", parent 115, monitor on, input @midi{device 31}, color #64748b}
-    {id 121, name Bass, parent 114, color #64748b}
-    {id 122, name "Bass - Unbreakable", parent 121, gain 0.724242081900415dB, mute true, monitor on, input @midi{device 31}, color #64748b}
+    {id 115, name Drums, parent 114, color #ef4444}
+    {id 116, name "DRUM MIDI", parent 115, gain -3.23568958489866dB, mute true, monitor on, input @midi{device 31}, color #ef4444}
+    {id 117, name "Kick - Unbreakable", parent 115, monitor on, input @midi{device 31}, color #ef4444}
+    {id 118, name "Snare - Unbreakable", parent 115, monitor on, input @midi{device 31}, color #ef4444}
+    {id 119, name "OH L - Unbreakable", parent 115, monitor on, input @midi{device 31}, color #ef4444}
+    {id 120, name "OH R - Unbreakable", parent 115, monitor on, input @midi{device 31}, color #ef4444}
+    {id 121, name Bass, parent 114, color #facc15}
+    {id 122, name "Bass - Unbreakable", parent 121, gain 0.724242081900415dB, mute true, monitor on, input @midi{device 31}, color #facc15}
     {id 123, name Guitars, parent 114, color #64748b}
     {id 124, name "Lead - Unbreakable", parent 123, gain -1.41107977121688dB, mute true, monitor on, input @midi{device 31}, color #64748b}
     {id 125, name "Rhythm - Unbreakable", parent 123, monitor on, input @midi{device 31}, color #64748b}

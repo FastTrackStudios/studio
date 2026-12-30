@@ -74,6 +74,37 @@ mod tests {
     }
 
     #[test]
+    fn instrument_families_match_by_folder_and_by_name() {
+        let template = template();
+        for (folder, color, names) in [
+            (
+                "Drums",
+                0xef4444,
+                &["Kick", "Snare", "OH", "Hi Hat", "Sub Kick", "Toms", "Rooms"][..],
+            ),
+            (
+                "Bass",
+                0xfacc15,
+                &["Bass DI", "Bass Amp", "Bass Guitar", "Synth Bass", "Upright Bass"][..],
+            ),
+            ("Percussion", 0xf97316, &["Shaker", "Tambourine", "Cowbell", "Triangle"][..]),
+        ] {
+            for name in core::iter::once(&folder).chain(names) {
+                assert_eq!(colour_of(&template, name), Some(color), "{name}");
+            }
+            for track in &template.tracks {
+                let mut root = track;
+                while let Some(parent) = root.parent {
+                    root = &template.tracks[parent.0 as usize];
+                }
+                if root.name == folder {
+                    assert_eq!(track.look.color, Some(color), "{}", track.name);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_track_renamed_after_an_instrument_takes_its_colour() {
         let template = template();
         let drums = colour_of(&template, "Kick").expect("the template colours a kick");

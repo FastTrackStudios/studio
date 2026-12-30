@@ -361,6 +361,12 @@ fn drum_kit() -> Vec<(&'static str, Option<usize>, Option<f32>)> {
 fn a_kit_becomes_the_golden_kit() {
     let mut session = Session::of(&drum_kit());
     let prepared = session.prepare();
+    let drums = session.named("Drums");
+    for track in session.state.tracks.all() {
+        if track.id == drums || session.state.tracks.is_within(track.id, drums) {
+            assert_eq!(session.state.mixer.look(track.id).color, Some(0xef4444), "{}", track.name);
+        }
+    }
     std::println!("{}", prepared.notes.join("\n"));
     assert_eq!(
         session.outline(),

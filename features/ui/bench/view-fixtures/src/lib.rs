@@ -211,6 +211,17 @@ pub fn song() -> Fixture {
             .into(),
         );
     }
+    let golden = golden_template::golden();
+    for (family, ids) in [("Drums", &[DRUMS, KICK, SNARE, OVERHEADS][..]), ("Bass", &[BASS][..])] {
+        let color = golden
+            .groups
+            .iter()
+            .find(|group| group.name == family)
+            .and_then(|group| group.color);
+        for &id in ids {
+            actions.push(mixer::MixerAction::SetColor { id, color }.into());
+        }
+    }
     // An item a section on every track that plays all through, named
     // after its media.
     let playing = [KICK, SNARE, OVERHEADS, BASS, GUITAR_L, GUITAR_R, KEYS];

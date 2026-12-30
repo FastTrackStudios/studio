@@ -21,9 +21,9 @@ tracks (
     {id 10, name Trombone, parent 7, color #d97706}
     {id 11, name "Bass Trombone", parent 7, color #d97706}
     {id 12, name Tuba, parent 7, color #b45309}
-    {id 13, name Percussion, parent 1, color #ea580c, height 18}
-    {id 14, name Timpani, parent 13, color #ea580c}
-    {id 15, name "Orchestral Percussion", parent 13, color #ea580c}
+    {id 13, name Percussion, parent 1, color #f97316, height 18}
+    {id 14, name Timpani, parent 13, color #f97316}
+    {id 15, name "Orchestral Percussion", parent 13, color #f97316}
     {id 16, name Harp, parent 1, color #c084fc}
     {id 17, name Strings, parent 1, color #16a34a, height 18}
     {id 18, name "Violin 1", parent 17, color #b45309}

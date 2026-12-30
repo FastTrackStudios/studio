@@ -535,6 +535,32 @@ pub fn prepare_with(
         chains(&mut work)?;
     }
     order_top(&mut work)?;
+    // The mixer reads the strip's own colour. Include sums, samples and
+    // returns added after filing, even when their names are ambiguous.
+    for group in golden
+        .groups
+        .iter()
+        .filter(|group| matches!(group.name.as_str(), "Drums" | "Bass" | "Percussion"))
+    {
+        let Some(color) = group.color else { continue };
+        let Some(root) = work
+            .tracks()
+            .into_iter()
+            .find(|track| track.parent.is_none() && track.name == group.name)
+        else {
+            continue;
+        };
+        for track in work.tracks() {
+            if (track.id == root.id || work.state.tracks.is_within(track.id, root.id))
+                && work.state.mixer.look(track.id).color != Some(color)
+            {
+                work.run(ProjectAction::Mixer(MixerAction::SetColor {
+                    id: track.id,
+                    color: Some(color),
+                }))?;
+            }
+        }
+    }
     // The steps move tracks and move them back (filing puts them in the
     // template's order, the last step in the top level's): the moves made
     // again from where the project starts to where it ends, so a project
