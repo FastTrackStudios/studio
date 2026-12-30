@@ -411,3 +411,27 @@ fn crossing_lanes_moves_or_copies_only_the_chosen_material() {
         );
     }
 }
+
+#[test]
+fn making_marks_in_empty_bands() {
+    let mut fixture = view_fixtures::song();
+    fixture.project.marks = Default::default();
+    fixture.timeline.view.snap = false;
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1080, 640));
+    let (x, y, _, h) = view.anchor("band:regions").unwrap();
+    let at = |offset| (x + offset, y + h / 2.);
+    view.drag(at(380.), at(80.));
+    view.settle();
+    let song = view.project();
+    let region = song.marks.regions().first().expect("drawn region");
+    assert!((region.length() * view.timeline().view.zoom - 300.).abs() < 1.);
+    let (x, y, _, h) = view.anchor("band:markers").unwrap_or((x, y, 0., h));
+    let flag = (x + 466., y + h / 2.);
+    view.click(flag).click(flag);
+    view.settle();
+    assert_eq!(view.project().marks.markers().len(), 1);
+    if let Some(path) = std::env::var_os("BAND_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+}

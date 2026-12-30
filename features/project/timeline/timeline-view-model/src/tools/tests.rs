@@ -2758,3 +2758,88 @@ fn raising_a_segment_moves_both_ends_without_adding_a_point() {
     );
     assert_eq!(pan_after(&scene, &out), [(1., 0.2), (3., 0.7)]);
 }
+
+#[test]
+fn the_shared_edge_moves_both_sides_unless_alt_is_held() {
+    use marker::{MarkId, Marker, MarkerAction as M, Region};
+    let scene = scene();
+    let song = scene
+        .borrow()
+        .project
+        .apply_all(&[
+            M::AddRegion {
+                region: Region::new(MarkId(5), 1., 3., "A"),
+            }
+            .into(),
+            M::AddRegion {
+                region: Region::new(MarkId(6), 3., 6., "B"),
+            }
+            .into(),
+            M::AddMarker {
+                marker: Marker::new(MarkId(7), 1., "In"),
+            }
+            .into(),
+        ])
+        .unwrap();
+    scene.borrow_mut().project = song.clone();
+    let mut bands = Bands::new(scene);
+    let mut g = bands_geometry();
+    g.anchors.push(
+        Anchor::new(
+            "band:regions",
+            "band",
+            Rect {
+                x: 0.,
+                y: -100.,
+                w: 2000.,
+                h: 20.,
+            },
+        )
+        .with("band", Value::Text("regions".into())),
+    );
+    for alt in [false, true] {
+        let held = tool::Held {
+            alt,
+            shift: true,
+            ..Default::default()
+        };
+        bands.input(&g, &press(Point { x: 300., y: -90. }, held));
+        let Out::Commit(acts) = bands.input(
+            &g,
+            &Input::Release {
+                at: Point { x: 400., y: -90. },
+                held,
+            },
+        ) else {
+            panic!("edge edit")
+        };
+        let after = match &acts[..] {
+            [Act::Edit(Edit::Together(actions))] => song.apply_all(actions).unwrap(),
+            [Act::Edit(Edit::Project(action))] => song.apply(action).unwrap(),
+            _ => panic!("one step"),
+        };
+        assert_eq!(after.marks.region(MarkId(5)).unwrap().end, if alt { 3. } else { 4. });
+        assert_eq!(after.marks.region(MarkId(6)).unwrap().start, 4.);
+    }
+    let held = tool::Held {
+        ctrl: true,
+        shift: true,
+        ..Default::default()
+    };
+    bands.input(&g, &press(Point { x: 100., y: -70. }, held));
+    assert_eq!(
+        bands.input(
+            &g,
+            &Input::Release {
+                at: Point { x: 200., y: -70. },
+                held
+            }
+        ),
+        commit(vec![Edit::Project(
+            M::AddMarker {
+                marker: Marker::new(MarkId(8), 2., "In")
+            }
+            .into()
+        )])
+    );
+}

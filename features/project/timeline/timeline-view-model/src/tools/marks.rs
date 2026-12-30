@@ -51,6 +51,7 @@ impl Target {
 
 #[derive(Clone, Copy)]
 enum Part {
+    Draw,
     Flag(MarkId),
     Start(MarkId, f64),
     Body(MarkId, f64),
@@ -97,24 +98,96 @@ impl Drag {
         }
     }
 
-    pub fn target(self) -> Target {
-        match self.part {
-            Part::Flag(id) => Target::Marker(id),
-            Part::Start(id, _) | Part::Body(id, _) | Part::End(id, _) => Target::Region(id),
+    pub fn draw(scene: &Scene, press: Point) -> Self {
+        Self {
+            part: Part::Draw,
+            press,
+            from: (press.x / scene.pixels_per_second).max(0.),
         }
     }
 
-    pub fn moved(self, scene: &Scene, x: f64, free: bool) -> Option<MarkerAction> {
+    pub fn selection(self, scene: &Scene) -> Option<timeline::Range> {
+        let Part::Body(id, _) = self.part else { return None };
+        let region = scene.project.marks.region(id)?;
+        Some(timeline::Range {
+            start: region.start,
+            end: region.end,
+        })
+    }
+
+    /// Keep the shared edge intact in both the preview and the undo step.
+    pub fn changes(self, scene: &Scene, x: f64, held: tool::Held) -> Option<Vec<MarkerAction>> {
+        let change = self.moved(scene, x, held)?;
+        let mut changes = vec![change];
+        if !held.alt
+            && let Some(other) = self.neighbour(scene, &changes[0])
+        {
+            if let MarkerAction::SetRegionBounds { start, end, .. } = other
+                && start >= end
+            {
+                return None;
+            }
+            changes.push(other);
+        }
+        Some(changes)
+    }
+
+    fn neighbour(self, scene: &Scene, change: &MarkerAction) -> Option<MarkerAction> {
+        let MarkerAction::SetRegionBounds { id, start, end } = *change else {
+            return None;
+        };
+        let marks = &scene.project.marks;
+        let lane = marks.region(id)?.lane;
+        let mut others = marks.regions().iter().filter(|r| r.id != id && r.lane == lane);
+        match self.part {
+            Part::Start(..) => others.find(|r| r.end == self.from).map(|r| MarkerAction::SetRegionBounds {
+                id: r.id,
+                start: r.start,
+                end: start,
+            }),
+            Part::End(..) => others.find(|r| r.start == self.from).map(|r| MarkerAction::SetRegionBounds {
+                id: r.id,
+                start: end,
+                end: r.end,
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn target(self) -> Option<Target> {
+        match self.part {
+            Part::Draw => None,
+            Part::Flag(id) => Some(Target::Marker(id)),
+            Part::Start(id, _) | Part::Body(id, _) | Part::End(id, _) => Some(Target::Region(id)),
+        }
+    }
+
+    fn moved(self, scene: &Scene, x: f64, held: tool::Held) -> Option<MarkerAction> {
         let dx = x - self.press.x;
         if dx.abs() < 3.0 {
             return None;
         }
-        let snap = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), free);
+        let snap = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), held.shift);
+        if matches!(self.part, Part::Draw) {
+            let a = snap.time(self.from);
+            let b = snap.time((x / scene.pixels_per_second).max(0.));
+            return (a != b).then(|| MarkerAction::AddRegion {
+                region: marker::Region::new(next(&scene.project.marks), a.min(b), a.max(b), ""),
+            });
+        }
         let at = snap.place(self.from, self.from + dx / scene.pixels_per_second);
         if at == self.from {
             return None;
         }
         Some(match self.part {
+            Part::Flag(id) if held.ctrl || held.meta => MarkerAction::AddMarker {
+                marker: marker::Marker {
+                    id: next(&scene.project.marks),
+                    at,
+                    number: None,
+                    ..scene.project.marks.marker(id)?.clone()
+                },
+            },
             Part::Flag(id) => MarkerAction::MoveMarker { id, at },
             Part::Body(id, len) => MarkerAction::SetRegionBounds {
                 id,
@@ -126,4 +199,17 @@ impl Drag {
             _ => return None,
         })
     }
+}
+
+pub(super) fn next(marks: &marker::Marks) -> MarkId {
+    MarkId(
+        marks
+            .markers()
+            .iter()
+            .map(|m| m.id.0)
+            .chain(marks.regions().iter().map(|r| r.id.0))
+            .max()
+            .unwrap_or(0)
+            + 1,
+    )
 }
