@@ -1366,3 +1366,113 @@ fn recorded(media: &MediaId) -> Arc<MediaPeaks> {
         .collect();
     Arc::new(MediaPeaks::of(&Decoded::new(HZ, HZ, vec![heard])))
 }
+
+#[test]
+fn bank_targets_follow_the_drawn_strips() {
+    for width in [360, 390, 402] {
+        let mut w = at(Page::Mix, (width, 844));
+        tap(&mut w, "[data-touch-into]", 100.);
+        let check = |w: &Headless, t: f64| {
+            let tree = w.tree();
+            let canvas = tree
+                .elements
+                .iter()
+                .find(|e| e.attr("data-bank-camera").is_some())
+                .map_or(0., |e| e.rect.0);
+            let left = tree
+                .elements
+                .iter()
+                .find_map(|e| e.attr("data-scroll"))
+                .unwrap_or("0")
+                .parse::<f32>()
+                .unwrap()
+                - canvas;
+            let origin = tree.elements.iter().find(|e| e.attr("data-touch-strip") == Some("Drums")).unwrap();
+            assert!(
+                (origin.rect.0 + left).abs() < 1.1,
+                "{width} at {t}: targets {} camera {}",
+                origin.rect.0,
+                left
+            );
+        };
+        for n in 0..16 {
+            let t = 300. + n as f64 * 400.;
+            let (x, y, b, h) = w.find("[data-mixer-overview]").unwrap();
+            let pos = (x + b * ((n * 37 + 11) % 100) as f32 / 100., y + h / 2.);
+            w.down(pos, t);
+            w.settle(t + 2.);
+            check(&w, t);
+            w.move_to((x + b * 0.8, pos.1), true, t + 8.);
+            w.settle(t + 10.);
+            check(&w, t + 10.);
+            w.up((x + b * 0.8, pos.1), t + 12.);
+            w.settle(t + 14.);
+            w.by_finger(true);
+            w.down((160., 350.), t + 20.);
+            for i in 1..5 {
+                let at = t + 20. + i as f64 * 8.;
+                w.move_to((160. + 25. * i as f32, 350.), true, at);
+                w.settle(at);
+                check(&w, at);
+            }
+            w.up((260., 350.), t + 55.);
+            for i in 1..=1 + n % 5 {
+                let at = t + 55. + i as f64 * 16.;
+                w.settle(at);
+                check(&w, at);
+            }
+            let mut at = t + 56. + (1 + n % 5) as f64 * 16.;
+            let tree = w.tree();
+            let edge = w.find("[data-touch-master]").map_or(width as f32, |r| r.0);
+            let mut tested = 0;
+            let mut name = "";
+            let project = with_effects();
+            for e in &tree.elements {
+                if let Some(track) = e.attr("data-touch-strip") {
+                    name = track;
+                }
+                if !matches!(e.attr("data-touch"), Some("mute" | "solo")) {
+                    continue;
+                }
+                let (x, y, b, h) = e.rect;
+                let pos = (x + b / 2., y + h / 2.);
+                if !(0.0..edge).contains(&pos.0) {
+                    continue;
+                }
+                let Some(track) = project.tracks.all().iter().find(|t| t.name == name) else {
+                    continue;
+                };
+                NOW.with_borrow_mut(|now| now.1.clear());
+                w.down(pos, at);
+                w.up(pos, at + 1.);
+                w.settle(at + 2.);
+                let hit = NOW.with_borrow(|now| match now.1.last() {
+                    Some(Edit::Project(ProjectAction::Mixer(mixer::MixerAction::SetSolo { id, .. }))) => Some(("solo", *id)),
+                    Some(Edit::Project(ProjectAction::Mixer(mixer::MixerAction::SetMute {
+                        id: StripId::Track(id), ..
+                    }))) => Some(("mute", *id)),
+                    _ => None,
+                });
+                assert_eq!(
+                    hit,
+                    Some((e.attr("data-touch").unwrap(), track.id)),
+                    "{width} {n} at {pos:?} {name}"
+                );
+                tested += 1;
+                at += 3.;
+            }
+            assert!(tested > 1);
+            w.by_finger(false);
+            tap(&mut w, "[data-mixer-master]", t + 175.);
+            check(&w, t + 235.);
+            if n % 4 == 1 {
+                w.resize((844, width), t + 240.);
+                w.settle(t + 260.);
+                check(&w, t + 260.);
+                w.resize((width, 844), t + 280.);
+                w.settle(t + 310.);
+                check(&w, t + 310.);
+            }
+        }
+    }
+}
