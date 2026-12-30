@@ -55,6 +55,8 @@ pub enum Ask {
     /// What the mixer's faders are: the sends to a track, or the tracks'
     /// own levels ([`crate::faders`]).
     Faders(Option<TrackId>),
+    /// Show the parameter links of all groups.
+    GroupMatrix,
     /// A name for a preset of the block, or of the whole chain, typed.
     NamePreset(Option<BlockId>),
 }

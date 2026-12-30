@@ -29,3 +29,21 @@ pub fn members(song: &ProjectState, root: TrackId, vca: bool) -> BTreeSet<TrackI
     }
     found
 }
+
+/// Spill is a temporary view. The saved folds are applied again on exit.
+pub fn shown(
+    project: &ProjectState,
+    strips: &[crate::Strip],
+    folded: &[TrackId],
+    scope: Option<(TrackId, bool)>,
+) -> (Vec<crate::Strip>, Vec<u32>) {
+    let Some((id, vca)) = scope else {
+        return crate::visible_in_mixer(strips, folded);
+    };
+    let ids = members(project, id, vca);
+    strips
+        .iter()
+        .filter(|s| matches!(s.id,mixer::StripId::Track(t) if ids.contains(&t)))
+        .map(|s| (s.clone(), s.depth))
+        .unzip()
+}

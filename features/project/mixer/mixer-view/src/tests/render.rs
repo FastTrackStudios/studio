@@ -167,3 +167,31 @@ fn the_masters_loudness_reads_to_a_tenth_and_silence_as_a_dash() {
         ["–", "-13.9", "-14.2", "-0.4", "-4.5 dB"]
     );
 }
+
+#[test]
+fn group_links_and_spill_keep_the_previous_folds() {
+    use mixer_view_model::{groups, spill};
+    fn song() -> ProjectState {
+        let song = project();
+        let song = song.apply(&groups::new_group(&song, &[KICK, SNARE]).unwrap().into()).unwrap();
+        song.apply(&groups::new_vca(&song, BASS, &[KICK, SNARE]).unwrap().into()).unwrap()
+    }
+    fn app() -> Element {
+        rsx! {crate::components::strip_list::GroupMatrix{project:song(),edit:move |_|{},close:move |_|{}}}
+    }
+    let page = render(app);
+    assert!(page.contains("Volume") && page.contains("Pan") && page.contains("VCA"));
+    assert_eq!(page.matches("aria-pressed").count(), 20);
+    let song = song();
+    let rows = mixer_view_model::strips(&song, None);
+    let shown = |scope| {
+        spill::shown(&song, &rows, &[DRUMS], scope)
+            .0
+            .into_iter()
+            .map(|s| s.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(None), ["Drums", "Bass"]);
+    assert_eq!(shown(Some((BASS, true))), ["Kick", "Snare", "Bass"]);
+    assert_eq!(shown(None), ["Drums", "Bass"]);
+}

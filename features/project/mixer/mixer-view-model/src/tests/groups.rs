@@ -375,3 +375,17 @@ fn spill_distinguishes_vca_from_folder_and_bus_inputs() {
     assert_eq!(crate::spill::members(&song, DRUMS, true), [DRUMS, KICK, SNARE].into());
     assert_eq!(crate::spill::members(&song, DRUMS, false), [DRUMS, KICK, SNARE, BASS].into());
 }
+
+#[test]
+fn the_matrix_edits_only_the_link_pressed() {
+    let song = drums();
+    let links = groups::matrix(&song).pop().unwrap().1;
+    let pan = links.into_iter().find(|link| link.name == "Pan").unwrap();
+    let Edit::Project(change) = pan.toggle.unwrap() else { panic!() };
+    let changed = song.apply(&change).unwrap();
+    let before = song.groups.get(GroupId(1)).unwrap();
+    let mut expected = before.clone();
+    expected.linked.remove(&Family::Pan);
+    assert_eq!(changed.groups.get(GroupId(1)), Some(&expected));
+    assert!(pan.linked);
+}

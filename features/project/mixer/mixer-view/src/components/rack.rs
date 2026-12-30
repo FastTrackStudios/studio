@@ -122,7 +122,7 @@ pub(super) fn done(
             }
         }
         // The mixer's own (`super::mixer`).
-        Ask::Faders(_) => {}
+        Ask::Faders(_) | Ask::GroupMatrix => {}
         Ask::Stage(wanted) => {
             if let Some(host) = host {
                 host.stage.call(wanted);

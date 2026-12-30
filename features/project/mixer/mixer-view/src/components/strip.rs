@@ -732,6 +732,19 @@ mod tests {
         assert!(svg.contains("Verb +2</text>") && svg.contains("-6.0</text>"));
     }
 
+    #[test]
+    fn the_console_marks_returns_controls_and_the_master() {
+        let mut strip = Track::new(track::TrackId(1), 0, "Return");
+        strip.receive_count = 2;
+        assert!(drawn(&strip, "", 371.).contains(">BUS</text>"));
+        strip.vca_control = true;
+        assert!(drawn(&strip, "", 371.).contains(">VCA</text>"));
+        strip.id = mixer::StripId::MASTER;
+        strip.vca_control = false;
+        strip.receive_count = 0;
+        assert!(drawn(&strip, "", 371.).contains(">MAIN</text>"));
+    }
+
     /// A tall strip says its name once at the foot, with the output above,
     /// and offers to add missing sends and groups on hover.
     #[test]
