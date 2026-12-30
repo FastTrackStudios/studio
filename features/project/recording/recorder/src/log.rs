@@ -29,6 +29,8 @@ struct Line {
     passes: Vec<Run>,
     midi: Vec<(i64, u16, [u8; 3])>,
     dropped: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    gaps: Vec<(u64, u64)>,
     /// Frames of every file whole on disk.
     whole: u64,
 }
@@ -39,6 +41,7 @@ pub(crate) struct Log {
     to: Box<dyn Sink>,
     passes: usize,
     midi: usize,
+    gaps: usize,
 }
 
 impl Log {
@@ -60,6 +63,7 @@ impl Log {
             to,
             passes: 0,
             midi: 0,
+            gaps: 0,
         })
     }
 
@@ -72,11 +76,13 @@ impl Log {
             passes: written.passes[from..].to_vec(),
             midi: written.midi[self.midi..].to_vec(),
             dropped: written.dropped,
+            gaps: written.gaps[self.gaps..].to_vec(),
             whole,
         };
         serde_json::to_writer(&mut self.to, &line)?;
         self.to.write_all(b"\n")?;
         self.to.flush()?;
+        self.gaps = written.gaps.len();
         (self.passes, self.midi) = (written.passes.len(), written.midi.len());
         Ok(())
     }
@@ -130,6 +136,7 @@ fn read(text: &str, log: &Path) -> Option<LeftOver> {
         written.passes.extend(line.passes);
         written.midi.extend(line.midi);
         written.dropped = line.dropped;
+        written.gaps.extend(line.gaps);
         whole = line.whole;
     }
     if written.passes.iter().map(|run| run.frames).sum::<u64>() > whole {
@@ -167,4 +174,32 @@ impl LeftOver {
         let compensation = self.recorded.compensation;
         Some(place(self.written, self.recorded, StopContext { compensation, ..context }))
     }
+}
+
+#[test]
+fn checkpoints_recover_each_gap_once_even_after_a_torn_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let recorded = Recorded {
+        rate: 48000,
+        audio: vec![],
+        midi: vec![],
+        tracks: vec![],
+        compensation: Default::default(),
+        elsewhere: None,
+        folder: dir.path().into(),
+        log: None,
+    };
+    let mut log = Log::begin(&crate::writer::Disk, dir.path(), &recorded).unwrap();
+    let mut written = Written::default();
+    written.passes.push(Run { at: 0, frames: 200 });
+    log.note(&written, 200).unwrap();
+    for at in [200, 400] {
+        written.gaps.push((at, 50));
+        written.dropped += 50;
+        written.passes[0].frames += 200;
+        log.note(&written, at + 200).unwrap();
+    }
+    let mut text = std::fs::read_to_string(&log.path).unwrap();
+    text.push_str("{\"gaps\":[[600,");
+    assert_eq!(read(&text, &log.path).unwrap().written, written);
 }

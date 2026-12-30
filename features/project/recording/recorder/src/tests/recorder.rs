@@ -231,6 +231,13 @@ fn a_take_is_what_its_input_heard_from_where_recording_started_shifted_by_the_co
     };
     let done = bench.stop(compensation, LanePolicy::LowestFree).unwrap();
     assert_eq!(done.media, ["Vocal-01.wav"]);
+    let file = bench.folder.path().join("Vocal-01.wav");
+    let bytes = std::fs::read(&file).unwrap();
+    let at = bytes.windows(4).position(|v| v == b"bext").expect("broadcast time reference");
+    assert_eq!(u64::from_le_bytes(bytes[at + 346..at + 354].try_into().unwrap()), 1024);
+    // A log left behind after finalization must not trim the BWF chunk or audio.
+    audio_files::wave::recover_take(&file, 128, 48000).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
     let heard = bench.file("Vocal-01.wav");
     assert_eq!(heard.len(), 10 * BLOCK as usize);
     assert!(
@@ -997,6 +1004,9 @@ fn a_writer_running_late_loses_nothing_until_the_ring_is_full_then_counts_what_h
         done.dropped
     );
     assert_eq!(done.lost, 0);
+    let expected = serde_json::json!([[40 * u64::from(BLOCK) - done.dropped, done.dropped]]);
+    assert_eq!(serde_json::to_value(&done.takes[0]).unwrap()["gaps"], expected);
+    assert!(items(&done)[0].data.contains_key("recording_gaps"));
     assert!(done.high_water >= 9_000, "it waited nearly the whole ring: {}", done.high_water);
     assert_eq!(
         frames(done.takes[0].length),

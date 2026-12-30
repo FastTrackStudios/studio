@@ -1359,6 +1359,7 @@ fn a_recorded_take_lands_on_a_new_lane_of_its_track() {
     use comping::{Comping, LaneId};
     use lanes::{LaneAction, Owner};
     let take = recording::Take {
+        gaps: Default::default(),
         track: TrackId(1),
         media: "Vox.wav".into(),
         pass: 1,

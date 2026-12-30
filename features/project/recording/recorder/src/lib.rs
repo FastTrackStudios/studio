@@ -643,10 +643,16 @@ fn place(written: Written, recorded: Recorded, context: StopContext<'_>) -> Done
         passes: written.passes_on_disk().iter().map(pass).collect(),
     };
     let mut takes = finished.takes(|track| media.get(&track).cloned().unwrap_or_default(), &context.compensation, rate);
+    for take in &mut takes {
+        let start = (take.offset * f64::from(rate)).round() as u64;
+        let len = (take.length * f64::from(rate)).round() as u64;
+        take.gaps = take_gaps(&written.gaps, start, len);
+    }
     // A MIDI track's takes: one per pass, its notes in its item.
     for Armed { track, .. } in &midi {
         for (n, pass) in passes.iter().enumerate() {
             takes.push(Take {
+                gaps: Vec::new(),
                 track: *track,
                 media: String::new(),
                 pass: n as u32 + 1,
@@ -722,6 +728,12 @@ fn place(written: Written, recorded: Recorded, context: StopContext<'_>) -> Done
         }
         let mut placed = placement.item;
         if let ItemAction::AddItem { item } = &mut placed {
+            if !take.gaps.is_empty() {
+                item.data.insert(
+                    "recording_gaps".into(),
+                    item::KindValue::Text(serde_json::to_string(&take.gaps).expect("frame pairs")),
+                );
+            }
             if kind == midi_item::KIND {
                 // A MIDI item counts in the project's beats, as one made by hand does.
                 item.ruler = timebase::Ruler::Project;
@@ -868,3 +880,34 @@ fn place_of(channels: &mut Vec<u16>, channel: u16) -> usize {
 
 #[cfg(test)]
 mod tests;
+
+/// Intersect the file's missing runs with the compensated take. Adjacent
+/// blocks form one gap even if a checkpoint fell between them.
+fn take_gaps(gaps: &[(u64, u64)], start: u64, len: u64) -> Vec<(u64, u64)> {
+    let end = start.saturating_add(len);
+    let mut ranges: Vec<(u64, u64)> = Vec::new();
+    let first = gaps.partition_point(|&(at, n)| at.saturating_add(n) <= start);
+    for &(at, n) in &gaps[first..] {
+        if at >= end {
+            break;
+        }
+        let from = at.max(start) - start;
+        let to = at.saturating_add(n).min(end) - start;
+        if let Some((last, count)) = ranges.last_mut()
+            && *last + *count == from
+        {
+            *count = to - *last;
+        } else if to > from {
+            ranges.push((from, to - from));
+        }
+    }
+    ranges
+}
+
+#[test]
+fn a_gap_across_a_pass_boundary_is_clipped_and_rebased() {
+    let gaps = [(5, 10), (15, 10), (40, 4)];
+    assert_eq!(take_gaps(&gaps, 3, 10), [(2, 8)]);
+    assert_eq!(take_gaps(&gaps, 13, 24), [(0, 12)]);
+    assert!(take_gaps(&gaps, 25, 15).is_empty());
+}
