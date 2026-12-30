@@ -1,5 +1,4 @@
-//! A background review renders only a saved trial song in the explicitly
-//! allowed directory. No commands, edits or transport moves on the live mix.
+//! A background review renders a copy of the open song. No commands, edits or transport moves on the live mix.
 use super::drive::{Home, Render, Result};
 use home_machine::desk::{ReviewReport as Report, project_id};
 use jobs::Jobs as _;
@@ -34,16 +33,40 @@ impl Job {
     pub fn running(&self) -> bool {
         matches!(self.report(), Report::Working(_))
     }
-    pub fn start(engine: Arc<Engine>, caller: String, project: u64, title: String, allowed: impl Fn() -> bool + Send + 'static) -> Self {
+    pub fn start(
+        engine: Arc<Engine>,
+        caller: String,
+        project: u64,
+        title: String,
+        consent: Option<String>,
+        allowed: impl Fn() -> bool + Send + 'static,
+    ) -> Self {
         let status = Arc::new(Mutex::new((Report::Working("Preparing the mix…".into()), Instant::now())));
         let tell = status.clone();
         let task = thread::Builder::new().name("review".into()).spawn(move || {
             lower_priority();
             let update = |report| *tell.lock().unwrap_or_else(PoisonError::into_inner) = (report, Instant::now());
-            let outcome = run(engine, project, title, allowed, |s| update(Report::Working(s)));
+            let outcome = run(engine, project, title, consent, allowed, |s| update(Report::Working(s)));
             update(match outcome {
                 Ok(link) => Report::Ready(link),
-                Err(_) => Report::Problem("Could not send this mix. Check the song, review links and connection on the computer.".into()),
+                Err(error) => {
+                    let reason = error.to_string();
+                    let text = if [
+                        super::agent::MISSING,
+                        super::agent::SYMLINK,
+                        super::agent::SIGN_IN,
+                        super::agent::CONNECT,
+                        "End the current review link in Session on the home computer first.",
+                        "Select a saved song and enter its title.",
+                    ]
+                    .contains(&reason.as_str())
+                    {
+                        reason
+                    } else {
+                        "Check Drive and the audio encoder on the home computer, then try again.".into()
+                    };
+                    Report::Problem(text)
+                }
             });
         });
         if task.is_err() {
@@ -63,16 +86,22 @@ fn lower_priority() {
     }
 }
 
-fn run(engine: Arc<Engine>, project: u64, title: String, allowed: impl Fn() -> bool, progress: impl Fn(String)) -> Result<String> {
-    let home = Home::trial().ok_or("No review trial")?;
+fn run(
+    engine: Arc<Engine>,
+    project: u64,
+    title: String,
+    consent: Option<String>,
+    allowed: impl Fn() -> bool,
+    progress: impl Fn(String),
+) -> Result<String> {
+    let mut home = Home::configured()?;
     let folder = engine.session_folder().ok_or("No saved song")?;
     if project_id(&folder.display().to_string()) != project
-        || !folder.canonicalize()?.starts_with(home.inputs.canonicalize()?)
         || title.trim().is_empty()
         || title.chars().count() > 120
         || title.chars().any(char::is_control)
     {
-        return Err("Not a trial song".into());
+        return Err("Select a saved song and enter its title.".into());
     }
     let valid = || allowed() && !engine.is_elsewhere() && engine.session_folder().as_ref() == Some(&folder);
     let wait = || -> Result<()> {
@@ -89,8 +118,10 @@ fn run(engine: Arc<Engine>, project: u64, title: String, allowed: impl Fn() -> b
         Ok(())
     };
     wait()?;
+    progress("Connecting to Drive…".into());
+    home.prepare(consent.as_deref())?;
     if home.has_link()? {
-        return Err("End the existing link first".into());
+        return Err("End the current review link in Session on the home computer first.".into());
     }
     let id = home.song_id(&folder)?;
     let state = engine.project.state();
@@ -209,7 +240,20 @@ mod tests {
     #[test]
     #[ignore = "requires local disposable review fixture"]
     fn send_a_mix_while_the_copy_plays() {
-        let home = Home::trial().unwrap();
+        let mut home = Home::configured().unwrap();
+        if home.location.is_empty() {
+            assert!(home.prepare(Some("another")).is_err());
+            home.prepare(Some("fixture")).unwrap();
+            let registered = home.location.clone();
+            // Simulate losing the response before Session saved the ID.
+            std::fs::remove_file(home.inputs.join("location")).unwrap();
+            home.location.clear();
+            home.prepare(Some("fixture")).unwrap();
+            assert_eq!(home.location, registered);
+            eprintln!("recovered the same registration after a lost answer");
+        } else {
+            home.prepare(None).unwrap();
+        }
         assert_eq!(home.space, "fixture");
         assert!(!home.has_link().unwrap());
         let temp = tempfile::tempdir_in(&home.inputs).unwrap();
@@ -284,11 +328,12 @@ mod tests {
         let from = heard.frames();
         let late = heard.late_audio();
         let number = project_id(&folder.display().to_string());
-        let job = Job::start(engine.clone(), "phone".into(), number, "Trial".into(), || true);
+        let job = Job::start(engine.clone(), "phone".into(), number, "Trial".into(), None, || true);
         let deadline = Instant::now() + Duration::from_secs(15);
         let mut last = String::new();
         let link = loop {
             match job.report() {
+                Report::Folder(_) => panic!("already registered"),
                 Report::Ready(link) => break link,
                 Report::Problem(why) => panic!("{why}"),
                 Report::Working(stage) => {
@@ -301,7 +346,7 @@ mod tests {
             assert!(Instant::now() < deadline, "Mix did not finish during playback");
             thread::park_timeout(Duration::from_millis(10));
         };
-        assert!(link.starts_with("http://localhost:4799/review/fixture/"));
+        assert!(link.starts_with("https://localhost:4799/review/fixture/"));
         let to = heard.frames();
         let (channels, tape) = heard.tape().unwrap();
         assert!(to as usize * channels <= tape.len(), "Startup exceeded the audio capture buffer");
@@ -349,6 +394,12 @@ mod tests {
             thread::park_timeout(Duration::from_millis(25));
         }
         eprintln!("note arrived with no review window");
+        let handoff = home.inputs.join("link");
+        std::fs::write(&handoff, &link).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(90);
+        while handoff.exists() && Instant::now() < deadline {
+            thread::park_timeout(Duration::from_millis(200));
+        }
         home.end().unwrap();
     }
 }
@@ -361,7 +412,7 @@ pub(crate) struct Inbox {
 
 impl Inbox {
     pub fn start(engine: &Arc<Engine>) -> Option<Inbox> {
-        let home = Home::trial()?;
+        let mut current = None::<Home>;
         let engine = Arc::downgrade(engine);
         let (send, receive) = mpsc::sync_channel(1);
         thread::Builder::new()
@@ -371,13 +422,20 @@ impl Inbox {
                 loop {
                     thread::park_timeout(Duration::from_secs(2));
                     let Some(engine) = engine.upgrade() else { break };
+                    if current.is_none() {
+                        current = Home::configured().ok();
+                    }
+                    let Some(home) = current.as_ref() else { continue };
                     let document = engine.document();
                     if engine.is_elsewhere() || engine.recorder_state().recording() || !matches!(home.has_link(), Ok(true)) {
                         continue;
                     }
                     let Some(folder) = engine.session_folder() else { continue };
                     let Ok(song) = home.known_song(&folder) else { continue };
-                    let Ok((grant, data)) = home.read() else { continue };
+                    let Ok((grant, data)) = home.read() else {
+                        current = None;
+                        continue;
+                    };
                     if grant.is_empty() || data.threads.is_empty() || engine.document() != document {
                         continue;
                     }

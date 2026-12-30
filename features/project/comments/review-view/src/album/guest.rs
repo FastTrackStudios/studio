@@ -3,7 +3,20 @@ use super::{Action, AlbumReview, Manifest, Page, Player, Screen};
 use dioxus::prelude::*;
 use serde_json::{Value, json};
 
-fn sound(bus: document::Eval, s: &Screen, seek: bool) {
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(module = "/src/album/guest.js")]
+extern "C" {
+    fn start();
+    fn command(text: &str);
+    async fn receive() -> JsValue;
+}
+
+fn send_command(value: Value) {
+    command(&value.to_string());
+}
+
+fn sound(s: &Screen, seek: bool) {
     let p = &s.player;
     let song = &s.data.songs[p.song];
     let v = &song.versions[p.version];
@@ -17,7 +30,7 @@ fn sound(bus: document::Eval, s: &Screen, seek: bool) {
     } else {
         v.online || v.changed
     };
-    let _ = bus.send(json!({"play":p.playing, "online":online, "song":song.id,"version":v.id,
+    send_command(json!({"play":p.playing, "online":online, "song":song.id,"version":v.id,
         "lossless":p.lossless,"seconds":p.seconds,"seek":seek,"gain":gain}));
 }
 
@@ -53,7 +66,7 @@ fn refresh(s: &mut Screen, data: Manifest) {
 
 #[component]
 pub fn Guest() -> Element {
-    let mut bus = use_hook(|| document::eval(include_str!("guest.js")));
+    use_hook(start);
     let mut screen = use_signal(|| Screen {
         data: Manifest {
             artist: None,
@@ -88,10 +101,11 @@ pub fn Guest() -> Element {
     let mut status = use_signal(|| "Opening review…".to_string());
     let mut password = use_signal(String::new);
     use_drop(move || {
-        let _ = bus.send(json!({"close":true}));
+        send_command(json!({"close":true}));
     });
     use_future(move || async move {
-        while let Ok(msg) = bus.recv::<Value>().await {
+        while let Some(text) = receive().await.as_string() {
+            let Ok(msg) = serde_json::from_str::<Value>(&text) else { break };
             let mut s = screen.write();
             if let Some(text) = msg["status"].as_str() {
                 status.set(text.into());
@@ -108,7 +122,7 @@ pub fn Guest() -> Element {
                 s.sending = false;
                 s.notice = why.into();
             } else if msg["resume"] == true && !s.data.songs.is_empty() {
-                sound(bus, &s, false);
+                sound(&s, false);
             } else if let Some(text) = msg["notice"].as_str() {
                 s.notice = text.into();
                 if msg["paused"] == true {
@@ -116,7 +130,7 @@ pub fn Guest() -> Element {
                 }
             } else if msg.get("songs").is_some() {
                 let Ok(data) = serde_json::from_value::<Manifest>(msg) else {
-                    let _ = bus.send(json!({"close":true}));
+                    send_command(json!({"close":true}));
                     status.set("Review unavailable".into());
                     break;
                 };
@@ -126,13 +140,13 @@ pub fn Guest() -> Element {
                         .iter()
                         .any(|song| !(1..=2).contains(&song.versions.len()) || song.versions.iter().any(|v| v.rate == 0 || v.length == 0))
                 {
-                    let _ = bus.send(json!({"close":true}));
+                    send_command(json!({"close":true}));
                     status.set("No mixes available".into());
                     break;
                 }
                 refresh(&mut s, data);
                 status.set(String::new());
-                sound(bus, &s, false);
+                sound(&s, false);
             } else if s.player.playing {
                 if let Some(t) = msg["time"].as_f64() {
                     s.player.seconds = t;
@@ -143,7 +157,7 @@ pub fn Guest() -> Element {
                         s.player.playing = false;
                         s.player.seconds = 0.;
                     }
-                    sound(bus, &s, true);
+                    sound(&s, true);
                 } else if msg["paused"] == true {
                     s.player.playing = false;
                 }
@@ -155,15 +169,15 @@ pub fn Guest() -> Element {
         match action {
             Action::Play(next) => {
                 if next.playing {
-                    let _ = bus.send(json!({"manual":true}));
+                    send_command(json!({"manual":true}));
                 }
                 let seek = s.player.seconds != next.seconds;
                 s.player = next;
-                sound(bus, &s, seek);
+                sound(&s, seek);
             }
             Action::Post(post) => {
                 s.sending = true;
-                let _ = bus.send(json!({"post":post}));
+                send_command(json!({"post":post}));
             }
             _ => {}
         }
@@ -175,7 +189,7 @@ pub fn Guest() -> Element {
                 if let Some(d)=&screen.read().draft{textarea{readonly:true,value:"{d.body}"}}
                 if matches!(status().as_str(),"Password required"|"That is not the password."|"Too many tries. Wait a minute.") {
                     input{r#type:"password",aria_label:"Password",value:"{password}",oninput:move |e|password.set(e.value())}
-                    button{onclick:move |_|{let _=bus.send(json!({"password":password()}));password.set(String::new());},"Continue"}
+                    button{onclick:move |_|{send_command(json!({"password":password()}));password.set(String::new());},"Continue"}
                 }
             }
         }

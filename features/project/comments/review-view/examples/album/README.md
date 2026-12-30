@@ -10,13 +10,16 @@ Build with `cargo build -p review-view --example album --target wasm32-unknown-u
 4. Choose Go offline. Add a name and a range comment, reply and reconnect. Switch to Session to resolve a thread.
 5. End or expire the grant while audio is playing. The player must stop. A fresh link starts with no guest notes.
 
-The example controls simulate independent roles in a single page. They provide no access control outside the fixture. Production integration requires Drive authorization, pinned compressed and lossless renders, range reads, a revocation heartbeat, and a separate review before deployment.
+The example controls simulate independent roles on one page. They provide no access control outside the fixture.
 
-## Disposable Drive trial
+## Sending a review
 
-The separate `guest` example launches the same guest component as FastTrackStudio at `/review/{space}/{grant}`. Use only generated signals and a disposable loopback Drive node with its own Home, account and space. No production credentials or real songs.
+On the home computer, sign in to Drive and Session with the same address. Run the Drive agent connected to the hosted node in the organization that should see the renders. Session reads the agent's settings and needs ffmpeg with libmp3lame on its executable path. Keep the computer and Drive agent online for playback.
 
-* Build `cargo build -p review-view --example guest --target wasm32-unknown-unknown` and use the matching wasm-bindgen CLI as above. Serve the page at `http://localhost:4799/review/…` with absolute module paths. Forward `/studio/api` unchanged to the test node on `127.0.0.1:4798`, preserving cookies and range headers and setting `X-Forwarded-For` to `127.0.0.1`. Disable request logs and caching. Never serve the private configuration, catalogue or bearer.
-* In a separate test Session process, set `SESSION_REVIEW_TRIAL` to the absolute path of a private JSON file. Its string fields are `root` (registered empty Home directory), `location` (its Drive ID), `inputs` (the synthetic render directory), `token` (path to the private disposable bearer file), `catalog` (new writable JSON path), `space`, `album` (stable ID) and `title`. Optional fields are `artist` and `artwork` (PNG or JPEG data URL). Keep inputs and private files outside Home. Install ffmpeg with libmp3lame on the test PATH.
-* Finish a mono or stereo WAV master render of a saved test song using Whole song, a span or To marker. Choose Review this mix. Publish twice, create a link, and open it in a fresh guest context. Use the guest page for playback. The desktop trial imports public comments while its review sheet is open. The catalogue holds one active link and orders songs by first publication.
-* Check the two audio types, bar alignment, offline notes, member replies, resolution and reconnection. Publish again and check that the displaced version is inaccessible to guests while its files remain in Home. End the link during playback. The next heartbeat should clear the player.
+On a signed-in phone, join a saved song on that computer, open Listen, choose Send a mix, enter a public title and choose Render and send. The first time, check the organization before approving the Session Reviews folder. Members can access the folder's files, including the lossless render. Guest links from the phone allow listening to the compressed mix and commenting for 30 days. Copy the link from the phone.
+
+From a desktop master WAV render, choose Review this mix for version selection, password, dates, lossless access and ending links. End the current link before sending another from the phone.
+
+## Disposable HTTPS test
+
+The ignored Studio test `send_a_mix_while_the_copy_plays` uses a synthetic song, a separate Drive agent in the fixture space and a local HTTPS proxy. Set `SESSION_REVIEW_PAIR` only for that test. The fixture contains agent/config.json, token, private/ca.pem and an empty home/Renders. Use a local certificate for localhost on port 4799, forward /studio/api unchanged to the fixture's hosted node on port 4798, and serve the guest example under /review/. Keep credentials, the private catalogue and the link outside the web root. Open private/link in a fresh browser, verify playback and posting, then remove the file to let Session revoke the grant. Confirm the next heartbeat closes the page.

@@ -68,7 +68,7 @@ pub(crate) fn SendMix() -> Element {
                         "No answer. Check the connection and Session version on the computer.".into(),
                     )));
                 } else {
-                    visit.journey.review(project, None);
+                    visit.journey.review(project, None, None);
                 }
             }
         }
@@ -76,7 +76,14 @@ pub(crate) fn SendMix() -> Element {
     let Some((visit, project)) = current() else { return rsx! {} };
     let mut ask = move |title: Option<String>| {
         *visit.arrives.review.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        if visit.journey.review(project, title) {
+        if visit.journey.review(
+            project,
+            title,
+            match progress() {
+                Some(Report::Folder(space)) => Some(space),
+                _ => None,
+            },
+        ) {
             request.set(Some((visit.key.clone(), project)));
             progress.set(Some(Report::Working("Asking the computer…".into())));
         } else {
@@ -92,10 +99,14 @@ pub(crate) fn SendMix() -> Element {
                 match progress(){
                     Some(Report::Ready(url))=>rsx!{p{"Press and hold to copy your review link."} textarea{style:"width:100%;height:140px;user-select:text;font-size:16px",readonly:true,value:"{url}"}},
                     Some(Report::Working(text))=>rsx!{p{role:"status","{text}"}},
+                    Some(Report::Folder(space))=>rsx!{
+                        p{"Register a new Session Reviews folder with Drive on the home computer? Members of {space} can access its mixes, including lossless files. The folder stays on that computer."}
+                        button{style:"min-height:44px",onclick:move |_|ask(Some(title())),"Register folder and send"}
+                    },
                     state=>rsx!{
                         if let Some(Report::Problem(text))=state{p{role:"alert","{text}"}}
                         label{"Song title" input{style:"width:100%;height:44px;font-size:16px",maxlength:"120",value:"{title}",oninput:move|e|title.set(e.value())}}
-                        p{"The computer with the song will render it. Anyone with the link can listen and comment for 30 days. Lossless audio stays private."}
+                        p{"The computer with the song will render it. Anyone with the link can listen and comment for 30 days. The link excludes lossless audio."}
                         button{style:"background:#85c8ff;color:black;border:0;min-height:44px;padding:0 20px;border-radius:24px",disabled:title().trim().is_empty(),onclick:{
                             let mut start=ask.clone();
                             move |_|start(Some(title()))
@@ -109,7 +120,13 @@ pub(crate) fn SendMix() -> Element {
 }
 
 #[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
-pub(super) fn request(engine: &Arc<studio_engine::Engine>, who: &str, project: u64, title: Option<String>) -> Report {
+pub(super) fn request(
+    engine: &Arc<studio_engine::Engine>,
+    who: &str,
+    project: u64,
+    title: Option<String>,
+    consent: Option<String>,
+) -> Report {
     use crate::review::background::{Job, Slot};
     static ACTIVE: Slot = Slot::new(None);
     if !owned(who) {
@@ -127,8 +144,24 @@ pub(super) fn request(engine: &Arc<studio_engine::Engine>, who: &str, project: u
     let Some(title) = title else {
         return Report::Problem("Request the mix again.".into());
     };
+    let home = match crate::review::drive::Home::configured() {
+        Ok(h) => h,
+        Err(e) => {
+            return Report::Problem(
+                if e.to_string() == crate::review::agent::CONNECT {
+                    crate::review::agent::CONNECT
+                } else {
+                    crate::review::agent::SIGN_IN
+                }
+                .into(),
+            );
+        }
+    };
+    if home.location.is_empty() && consent.as_deref() != Some(&home.space) {
+        return Report::Folder(home.space);
+    }
     let key = who.to_owned();
-    let job = Job::start(engine.clone(), who.into(), project, title, move || owned(&key));
+    let job = Job::start(engine.clone(), who.into(), project, title, consent, move || owned(&key));
     let answer = job.report();
     *active = Some(job);
     answer

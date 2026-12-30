@@ -414,6 +414,10 @@ audio-session.workspace = true
 mix-review.workspace = true
 blake3.workspace = true
 arboard.workspace = true
+# Read the agent's local registry including its journal after a lost registration response.
+drive-files.workspace = true
+drive-native = { git = "https://github.com/FastTrackStudios/drive", rev = "6fc6b85031b23e974ed33454b92788b39c2058e3" }
+loro.workspace = true
 uuid.workspace = true
 reqwest = {workspace = true, features = ["blocking","json"]}
 webbrowser = "1"

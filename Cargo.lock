@@ -20590,6 +20590,8 @@ dependencies = [
  "theme",
  "track",
  "view-fixtures",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -24344,6 +24346,8 @@ dependencies = [
  "dock",
  "dock-model",
  "drive-access",
+ "drive-files",
+ "drive-native",
  "dsp-core",
  "ebur128",
  "edit-classes-dsp",
@@ -24407,6 +24411,7 @@ dependencies = [
  "lights",
  "loading",
  "loading-view",
+ "loro",
  "lyrics-view",
  "marker",
  "media",

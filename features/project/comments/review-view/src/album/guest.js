@@ -1,11 +1,22 @@
 // This page has no account token. Authorization for media is the scoped cookie.
-let secret = location.hash.slice(1);
-history.replaceState(null, "", location.pathname);
-const route = /^\/review\/([\w-]{1,128})\/([\w-]{1,128})\/?$/.exec(location.pathname);
-const base = route && "/studio/api/reviews/" + route[1] + "/" + route[2] + "/guest";
+let secret, base, ticks;
 let revision, failedUrl, retry, posting = false;
 let waiting = false, active = true, authorized = false, live = false, timer, player, ctx, target, pending;
-const send = msg => { if (active) dioxus.send(msg); };
+// Static module so the guest page never needs script evaluation.
+const messages = [];
+let waitingReader;
+function send(msg) {
+    if (!active) return;
+    const text = JSON.stringify(msg);
+    if (waitingReader) {
+        const resolve = waitingReader;
+        waitingReader = null;
+        resolve(text);
+    } else messages.push(text);
+}
+export function receive() {
+    return messages.length ? Promise.resolve(messages.shift()) : new Promise(resolve => {waitingReader = resolve;});
+}
 function flush() {
     if (!player) return;
     const {audio, volume} = player;
@@ -24,10 +35,6 @@ function close(status) {
     flush();
     ctx?.close();
 }
-const ticks = setInterval(() => {
-    if (player && !player.audio.paused) send({time:player.audio.currentTime});
-}, 150);
-addEventListener("pagehide", () => close("Reopen the link to listen"), {once:true});
 const reopen = "Open the link you were sent again.";
 const incomplete = "This link is not right. Check that all of it was copied.";
 const slow = "Too many tries. Wait a minute.";
@@ -161,13 +168,32 @@ function play(cmd) {
         if (player?.audio===audio && e.name==="NotAllowedError") send({paused:true});
     });
 }
-if (!base) return close(incomplete);
-refresh();
-while (active) {
-    const cmd = await dioxus.recv();
+export function start() {
+secret = location.hash.slice(1);
+history.replaceState(null, "", location.pathname);
+const route = /^\/review\/([\w-]{1,128})\/([\w-]{1,128})\/?$/.exec(location.pathname);
+base = route && "/studio/api/reviews/" + route[1] + "/" + route[2] + "/guest";
+ticks = setInterval(() => {
+    if (player && !player.audio.paused) send({time:player.audio.currentTime});
+}, 150);
+addEventListener("pagehide", () => close("Reopen the link to listen"), {once:true});
+
+    if (!base) return close(incomplete);
+    refresh();
+}
+export function command(text) {
+    if (!active) return;
+    const cmd = JSON.parse(text);
     if (cmd.close) return close("");
     if ("password" in cmd) refresh(cmd.password);
     if (cmd.manual) failedUrl = null;
-    if ("play" in cmd) play(cmd);
+    if ("play" in cmd) {
+        try { play(cmd); }
+        catch {
+            retry = false;
+            flush();
+            send({paused:true,notice:"Could not start audio. Press play to try again."});
+        }
+    }
     if (cmd.post) post(cmd.post);
 }

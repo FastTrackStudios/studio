@@ -135,9 +135,9 @@ impl Home {
             let house = Arc::clone(&self.house);
             let to_caller = refused.clone();
             let said = tokio::task::spawn_blocking(move || match say {
-                Say::Review { project, title } => {
+                Say::Review { project, title, consent } => {
                     if may {
-                        let report = house.review(&who.to_string(), project, title);
+                        let report = house.review(&who.to_string(), project, title, consent);
                         let _ = to_caller.send(News::Review { project, report });
                     }
                     None

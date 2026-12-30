@@ -1,7 +1,7 @@
-//! Local review trial. Only metadata goes to Drive. Credentials and the
+//! Review publication. Only metadata goes to Drive. Credentials and the
 //! catalogue live outside the registered Home directory.
 use mix_review::album::drive::{Manifest, Post, Rights};
-use reqwest::{Method, blocking::Client, redirect::Policy};
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -27,7 +27,7 @@ pub struct Home {
     pub token: PathBuf,
     pub catalog: PathBuf,
     #[serde(skip)]
-    cache: std::sync::Arc<std::sync::Mutex<Option<(String, String, Value)>>>,
+    pub(super) cache: std::sync::Arc<std::sync::Mutex<Option<(String, String, Value)>>>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -61,7 +61,7 @@ struct Grant {
     expires: u64,
 }
 
-fn id(s: &str) -> Result<&str> {
+pub(super) fn id(s: &str) -> Result<&str> {
     if !(1..=128).contains(&s.len()) || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
         return Err("Invalid ID".into());
     }
@@ -130,10 +130,6 @@ fn audio_only(input: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 impl Home {
-    pub fn trial() -> Option<Self> {
-        let file = std::env::var_os("SESSION_REVIEW_TRIAL")?;
-        serde_json::from_slice(&fs::read(file).ok()?).ok()
-    }
     pub fn known_song(&self, root: &Path) -> Result<String> {
         let key = blake3::hash(root.canonicalize()?.as_os_str().as_encoded_bytes())
             .to_hex()
@@ -156,7 +152,7 @@ impl Home {
         Ok(public)
     }
 
-    fn lock(&self) -> Result<File> {
+    pub(super) fn lock(&self) -> Result<File> {
         let lock = File::options()
             .create(true)
             .truncate(false)
@@ -182,12 +178,6 @@ impl Home {
         Ok(())
     }
     fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value> {
-        let base = format!("http://127.0.0.1:4798/studio/api/reviews/{}", id(&self.space)?);
-        let client = Client::builder()
-            .no_proxy()
-            .redirect(Policy::none())
-            .timeout(Duration::from_secs(15))
-            .build()?;
         let polling = method == Method::GET && path.starts_with('/');
         let cached = if polling {
             self.cache
@@ -198,10 +188,7 @@ impl Home {
         } else {
             None
         };
-        let mut request = client
-            .request(method, format!("{base}{path}"))
-            .header("X-Forwarded-For", "127.0.0.1")
-            .bearer_auth(fs::read_to_string(&self.token)?.trim());
+        let mut request = self.request(method, &format!("/reviews/{}{path}", id(&self.space)?))?;
         if let Some((_, tag, _)) = &cached {
             request = request.header("If-None-Match", tag);
         }
@@ -273,8 +260,8 @@ impl Home {
         ready: Option<&dyn Fn() -> Result<bool>>,
         finish: impl FnOnce(Catalog) -> Result<T>,
     ) -> Result<T> {
-        if !r.path.is_file() || !r.path.canonicalize()?.starts_with(self.inputs.canonicalize()?) {
-            return Err("Use a trial render".into());
+        if !r.path.is_file() || self.location.is_empty() || self.root.canonicalize()? != self.root {
+            return Err("Choose a rendered WAV in this song".into());
         }
         let _lock = self.lock()?;
         let mut c = self.catalog()?;
@@ -402,7 +389,8 @@ impl Home {
         let response = self.call(Method::POST, "", Some(body))?;
         g.id = id(response["id"].as_str().ok_or("Missing grant")?)?.into();
         let link = format!(
-            "http://localhost:4799/review/{}/{}#{}",
+            "{}/review/{}/{}#{}",
+            super::agent::SITE,
             self.space,
             g.id,
             response["secret"].as_str().ok_or("Missing key")?
@@ -527,7 +515,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn trial_ids_are_single_path_segments() {
+    fn review_ids_are_single_path_segments() {
         assert!(id("a-Z_89").is_ok());
         for value in ["", "..", "/", "x?y", "x#y", "a%2Fb", &"x".repeat(129)] {
             assert!(id(value).is_err());

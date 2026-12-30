@@ -1,5 +1,4 @@
-//! The trial is opt-in, with a disposable Home and an explicit directory
-//! of synthetic renders. Never publish a saved report or a remote song.
+//! Publish a master rendered by this computer, with the owner’s permission.
 use super::{
     Screen,
     drive::{Home, Render},
@@ -29,6 +28,9 @@ fn render(screen: &Screen, report: &render::RenderReport, selected: usize) -> Op
         return None;
     }
     let file = report.files.get(selected)?;
+    if !root.join(&file.path).canonicalize().ok()?.starts_with(root.canonicalize().ok()?) {
+        return None;
+    }
     let project = screen.project.peek();
     let start = match req.range {
         render::Range::WholeSong | render::Range::ToMarker { .. } => render::song_start(&project.marks),
@@ -45,7 +47,7 @@ fn render(screen: &Screen, report: &render::RenderReport, selected: usize) -> Op
         .collect();
     Some(Render {
         path: root.join(&file.path),
-        id: Home::trial()?.song_id(&root).ok()?,
+        id: String::new(),
         title: String::new(),
         label: String::new(),
         note: String::new(),
@@ -65,18 +67,39 @@ fn render(screen: &Screen, report: &render::RenderReport, selected: usize) -> Op
 pub(crate) fn ReviewMix(report: render::RenderReport, selected: usize) -> Element {
     let screen: Screen = use_context();
     let mut open = use_signal(|| false);
+
     let Some(mix) = use_hook(|| render(&screen, &report, selected)) else {
         return rsx! {};
     };
     rsx! {
         if open(){
-            div{class:"review-trial",style:"position:absolute;inset:5%;background:black;z-index:2;display:flex;flex-direction:column;color:white;",
-                style{".review-trial .album-review header{{padding-right:68px}} .review-trial .album-review{{min-height:0;flex:1}}"}
+            div{class:"review-mix",style:"position:absolute;inset:5%;background:black;z-index:2;display:flex;flex-direction:column;color:white;",
+                style{".review-mix .album-review header{{padding-right:68px}} .review-mix .album-review{{min-height:0;flex:1}}"}
                 button{aria_label:"Return to render",style:"position:absolute;right:12px;top:10px;background:none;border:none;color:white;width:44px;height:44px;z-index:1",onclick:move |_|open.set(false),svg{width:"20",height:"20",view_box:"0 0 24 24",stroke:"currentColor",stroke_width:"2",path{d:"M5 5L19 19M19 5L5 19"}}}
-                Trial{mix,root:PathBuf::from(&report.folder)}
+                OpenReview{mix,root:PathBuf::from(&report.folder)}
             }
         }else{button{style:"position:absolute;right:5%;top:5%;z-index:2",onclick:move |_|open.set(true),"Review this mix"}}
     }
+}
+
+#[component]
+fn OpenReview(mix: Render, root: PathBuf) -> Element {
+    let mut agreed = use_signal(|| false);
+    let setup = use_hook(|| {
+        let home = Home::configured().ok()?;
+        let song = home.song_id(&root).ok()?;
+        Some((home.space, home.location.is_empty(), song))
+    });
+    let Some((space, needs_permission, id)) = setup else {
+        return rsx! {p{"Sign in to Drive and Session with the same account and connect Drive to drive.fasttrackstudio.app. Close and reopen this panel to retry."}};
+    };
+    if needs_permission && !agreed() {
+        return rsx! {
+            p{"Register a new Session Reviews folder with Drive? Members of {space} can access these mixes, including lossless files. The folder stays on this computer."}
+            button{onclick:move |_|agreed.set(true),"Register review folder"}
+        };
+    }
+    rsx! {Publisher{mix:Render{id,..mix},root,space}}
 }
 
 struct Update {
@@ -89,13 +112,11 @@ struct Update {
     ended: bool,
 }
 
-fn worker(mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<Option<Update>>) {
-    let Some(home) = std::env::var_os("SESSION_REVIEW_TRIAL")
-        .and_then(|path| std::fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice::<Home>(&bytes).ok())
-    else {
+fn worker(space: String, mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<Option<Update>>) {
+    let Ok(mut home) = Home::configured() else { return };
+    if home.space != space || home.prepare(Some(&space)).is_err() {
         return;
-    };
+    }
     let mut command = None;
     let mut link = None;
     loop {
@@ -153,7 +174,7 @@ fn worker(mix: Render, commands: mpsc::Receiver<Action>, results: mpsc::Sender<O
 }
 
 #[component]
-fn Trial(mix: Render, root: PathBuf) -> Element {
+fn Publisher(mix: Render, root: PathBuf, space: String) -> Element {
     let screen: Screen = use_context();
     let writer = use_writer(&screen);
     let mut album = use_signal(|| Album::member(Manifest::default(), "", false, unix_ms(), String::new(), String::new()));
@@ -168,7 +189,7 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
         let (send, receive) = mpsc::channel();
         let (updates, results) = mpsc::channel();
         let mix = mix.clone();
-        std::thread::spawn(move || worker(mix, receive, updates));
+        std::thread::spawn(move || worker(space, mix, receive, updates));
         (send, CopyValue::new(results))
     });
     let mark = use_hook(|| {
@@ -192,7 +213,7 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
                 }
                 busy.set(false);
                 let Ok(Some(update)) = result else {
-                    error.set("Review unavailable. Check Home and the trial render.".into());
+                    error.set("Check that Drive is connected, then reopen this panel.".into());
                     if result.is_err() {
                         break;
                     }
@@ -246,7 +267,7 @@ fn Trial(mix: Render, root: PathBuf) -> Element {
         error.set(String::new());
         if let Action::Play(mut p) = action {
             if p.playing {
-                error.set("Listen using the guest link in this trial.".into());
+                error.set("Open the review link to listen.".into());
             }
             p.playing = false;
             album.write().player = p;

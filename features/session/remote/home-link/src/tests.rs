@@ -82,7 +82,7 @@ impl Fake {
 }
 
 impl House for Fake {
-    fn review(&self, who: &str, project: u64, _title: Option<String>) -> home_machine::desk::ReviewReport {
+    fn review(&self, who: &str, project: u64, _title: Option<String>, _consent: Option<String>) -> home_machine::desk::ReviewReport {
         assert_eq!(project, 7);
         home_machine::desk::ReviewReport::Ready(who.into())
     }
@@ -563,6 +563,7 @@ async fn review_answers_only_the_requesting_peer() {
     let ask = Say::Review {
         project: 7,
         title: Some("Signal".into()),
+        consent: None,
     };
     assert!(a.say(ask.clone()));
     let answer = |heard: &mpsc::Receiver<Heard>| {
