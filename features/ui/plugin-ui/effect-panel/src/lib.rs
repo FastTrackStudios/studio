@@ -25,6 +25,8 @@ mod hits;
 pub mod levels;
 mod microphones;
 pub mod modulation;
+#[cfg(any(feature = "window", test))]
+mod motion;
 pub mod names;
 #[cfg(feature = "window")]
 pub mod phone;

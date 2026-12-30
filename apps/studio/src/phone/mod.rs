@@ -252,11 +252,38 @@ pub fn use_window_facts() -> String {
             }
         }
     });
+    #[cfg(target_os = "ios")]
+    {
+        let height = ios_scene::use_keyboard();
+        if height > 0. {
+            return format!("bottom:{height}px; --ln-home:0px; --st-bars:none;");
+        }
+    }
     foot_vars(bottom())
+}
+
+/// Blitz draws to the physical bottom, including the home indicator.
+/// An undocked or floating keyboard reserves no strip across the window.
+#[cfg(any(test, target_os = "ios"))]
+fn covered((width, height): (f64, f64), (x, y, w, h): (f64, f64, f64, f64)) -> f64 {
+    if x > 1. || x + w < width - 1. || y + h < height - 1. {
+        return 0.;
+    }
+    (height - y).clamp(0., height)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn keyboard_only_reserves_the_docked_overlap() {
+        let phone = (402., 874.);
+        assert_eq!(super::covered(phone, (0., 540., 402., 334.)), 334.);
+        assert_eq!(super::covered(phone, (0., 874., 402., 334.)), 0.);
+        assert_eq!(super::covered(phone, (0., 300., 402., 300.)), 0.);
+        assert_eq!(super::covered(phone, (100., 540., 302., 334.)), 0.);
+        assert_eq!(super::covered((874., 402.), (0., 186., 874., 216.)), 216.);
+    }
+
     #[test]
     fn the_foot_sits_low_only_over_a_home_indicator() {
         assert_eq!(super::foot_vars(0.0), "--ln-dots-room: 12px;");

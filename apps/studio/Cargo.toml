@@ -423,10 +423,11 @@ app-shell-native = { workspace = true, optional = true, features = ["menu"] }
 # iOS: the UIScene lifecycle iOS 27 requires (`phone::ios_scene`, the
 # phone's bootstrap), and the account's sign-in sheet (`phone::ios_sign_in`).
 [target.'cfg(target_os = "ios")'.dependencies]
+tokio = { workspace = true, features = ["sync"] }
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
 objc2 = "0.6.4"
-objc2-foundation = { version = "0.3.2", features = ["NSDictionary", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3.2", features = ["NSDictionary", "NSGeometry", "NSNotification", "NSString", "NSURL"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]

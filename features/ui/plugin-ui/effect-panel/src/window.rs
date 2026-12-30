@@ -419,6 +419,7 @@ impl HostHeader {
 struct Played {
     context: Option<EnvelopeRequest>,
     panel: PanelSurface,
+    motion: Option<crate::motion::Motion>,
     hand: Hand,
     started: Instant,
     /// Where it was last pressed, in its element.
@@ -441,6 +442,7 @@ impl Played {
         Played {
             context: None,
             panel,
+            motion: None,
             hand: Hand::default(),
             started: Instant::now(),
             pressed: (0.0, 0.0),
@@ -1134,6 +1136,7 @@ pub(crate) fn Drawn(
     /// What is over it plays it.
     #[props(default)]
     by_fingers: bool,
+    #[props(default)] embedded: bool,
     on_heard: EventHandler<Heard>,
 ) -> Element {
     let menu = try_use_context::<EnvelopeHost>();
@@ -1148,6 +1151,9 @@ pub(crate) fn Drawn(
             |faces| faces.library.ahead.take(&package),
         );
         let played = Rc::new(RefCell::new(Played::new(panel, update)));
+        if by_fingers || embedded {
+            played.borrow_mut().motion = Some(Default::default());
+        }
         let last = playing.put(&played);
         if !last.is_empty() {
             spawn(async move { on_heard.call(last) });
@@ -1263,7 +1269,12 @@ fn Fed(live: Callback<(), Feeds>, playing: Playing) -> Element {
         let mut played = played.borrow_mut();
         let t = played.t();
         for (feed, values) in &feeds {
-            played.panel.feed(feed, values, t);
+            let Played { panel, motion, .. } = &mut *played;
+            if let Some(motion) = motion {
+                motion.receive(panel, feed, values, t);
+            } else {
+                panel.feed(feed, values, t);
+            }
         }
     }
     rsx! {}
@@ -1385,12 +1396,16 @@ impl Widget for Painted {
 
     // Frames go on while something moves, also those it isn't painted in.
     fn requires_redraw(&self) -> bool {
-        self.layer == PanelLayer::Moving && self.played.borrow().panel.needs_draw()
+        let played = self.played.borrow();
+        self.layer == PanelLayer::Moving && (played.panel.needs_draw() || played.motion.as_ref().is_some_and(crate::motion::Motion::moving))
     }
 
     fn needs_redraw(&self) -> bool {
         let mut played = self.played.borrow_mut();
         let t = played.t();
+        if self.layer == PanelLayer::Moving && played.motion.as_ref().is_some_and(crate::motion::Motion::moving) {
+            return true;
+        }
         played.panel.layer_needs_draw(self.layer, t)
     }
 
@@ -1408,6 +1423,10 @@ impl Widget for Painted {
         played.view = view;
         let t = played.t();
         if self.layer == PanelLayer::Moving {
+            let Played { panel, motion, .. } = &mut *played;
+            if let Some(motion) = motion {
+                motion.advance(panel, t);
+            }
             let changes = played.panel.poll(t);
             played.hear(Heard {
                 changes,
@@ -1485,7 +1504,7 @@ pub fn EffectView(
                 move |_| on_heard(playing.unfocus())
             },
             for key in [key.clone()] {
-                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), slot:slot.clone(), live, playing: playing.clone(), on_heard }
+                Drawn { key: "{key}", package: Shared(Arc::clone(&package)), held: held.clone(), slot:slot.clone(), embedded: true, live, playing: playing.clone(), on_heard }
             }
         }
     }

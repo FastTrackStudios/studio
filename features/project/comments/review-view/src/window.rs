@@ -268,3 +268,14 @@ fn a_range_is_lit_from_its_start_to_where_the_song_is() {
     assert_eq!((from, words.as_str()), (20.0, "muddy"));
     assert!((to.expect("a range") - 25.0).abs() < 0.1);
 }
+
+#[test]
+fn leaving_the_field_keeps_the_words_and_original_time() {
+    let mut window = opened(10.);
+    tap(&mut window, "[data-review-write]", 0.);
+    typed(&mut window, "keep this", 100.);
+    tap(&mut window, "[data-review-go]", 200.);
+    assert!(window.find("[data-review-send]").is_some());
+    tap(&mut window, "[data-review-send]", 300.);
+    assert_eq!(last_said(), (10., None, "keep this".to_owned(), false));
+}

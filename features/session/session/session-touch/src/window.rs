@@ -1252,6 +1252,34 @@ fn kick_macros_open_from_inside_the_drums() {
     keep(&mut window, "kick-eq-402.png");
 }
 
+fn with_keyboard((size, keyboard): ((u32, u32), u32)) -> Element {
+    rsx! {
+        div { style: "position:absolute; inset:0 0 {keyboard}px; --st-bars:none;",
+            Held { page: Page::Review, size }
+        }
+    }
+}
+
+#[test]
+fn review_writes_above_the_keyboard() {
+    for (size, keyboard) in [(PHONE, 346), (SIDEWAYS, 220)] {
+        let app = VirtualDom::new_with_props(with_keyboard, (size, keyboard));
+        let mut window = Headless::new(app, size, 0.);
+        window.settle(0.);
+        window.settle(50.);
+        tap(&mut window, "[data-review-write]", 100.);
+        window.key("a", 200.);
+        window.settle(240.);
+        for field in ["[data-review-write]", "[data-review-send]"] {
+            let (_, y) = window.middle(field).expect("ready to send");
+            assert!((y + 26. - (size.1 - keyboard) as f32).abs() < 2., "{field} at {y}");
+        }
+        if size == PHONE {
+            keep(&mut window, "review-fit.png");
+        }
+    }
+}
+
 #[test]
 fn review_shares_the_section_bar_and_transport() {
     let mut window = opened(Page::Review, false);
