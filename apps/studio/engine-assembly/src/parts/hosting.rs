@@ -24,6 +24,43 @@ const WINDOW_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 type EffectFeeds = Vec<(String, Vec<f64>)>;
 
+/// An effect the engine isn't running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EffectOff {
+    pub effect: Effect,
+    pub why: String,
+    /// The scan may still find it: silent until then.
+    pub loading: bool,
+}
+
+impl EffectOff {
+    /// Its block's number; none for a chain that runs whole.
+    #[must_use]
+    pub fn slot(&self) -> Option<u64> {
+        match self.effect {
+            Effect::Block(slot) => Some(slot),
+            Effect::Chain(_) => None,
+        }
+    }
+
+    /// Whose chain it's on and what it's called, as `project` has it. None
+    /// when it's gone from there, or bypassed: as silent running.
+    #[must_use]
+    pub fn missed_on(&self, project: &project::ProjectState) -> Option<(effect_chains::Owner, String)> {
+        let run = project_graph::effects::find(&project.effects, self.effect).filter(|run| run.on)?;
+        let name = match self.effect {
+            Effect::Block(_) => run.block.shown_name(),
+            Effect::Chain(_) => "Whole chain",
+        };
+        Some((run.owner, name.to_owned()))
+    }
+}
+
+/// The blocks among `off`, each with why.
+fn slots(off: impl IntoIterator<Item = EffectOff>) -> Vec<(u64, String)> {
+    off.into_iter().filter_map(|one| Some((one.slot()?, one.why))).collect()
+}
+
 /// What the bands of `block`, an equaliser on `owner`, are called and do;
 /// nothing for any other block. (A person's own instruments are on their
 /// screen: here a track is one of those that come with the equaliser.)
@@ -740,12 +777,41 @@ impl Engine {
         mix.hosting.as_ref()?.late_answers.as_ref().map(|count| count())
     }
 
+    /// Every effect that isn't running, its sound passing through: blocks,
+    /// and chains that run whole and couldn't be made. `None` while the
+    /// engine is making effects: a window asks again rather than wait.
+    pub fn effects_off(&self) -> Option<Vec<EffectOff>> {
+        use plugin_host::PluginError;
+        let mix = self.settled_mix().ok()?;
+        let off = mix.effects.iter().filter_map(|(effect, node)| {
+            let EffectStatus::Unavailable { why } = &node.status else {
+                return None;
+            };
+            Some(EffectOff {
+                effect: *effect,
+                loading: why.is_scanning(),
+                why: match why {
+                    pending if pending.is_scanning() => "loading · silent until ready".to_owned(),
+                    effects::Unmade::Host {
+                        error: PluginError::NoSuchPlugin { .. },
+                    } => "not on this computer".to_owned(),
+                    // Its name is beside it wherever this is said.
+                    effects::Unmade::Failed { why, .. } => why.clone(),
+                    why => why.to_string(),
+                },
+            })
+        });
+        let mut off: Vec<EffectOff> = off.collect();
+        off.sort_unstable_by_key(|one| one.effect);
+        Some(off)
+    }
+
     /// The blocks whose effect isn't running, their sound passing through,
     /// each with why: neither those waiting on the scan (it may still find
     /// them) nor whole chains. `None` while the engine is making effects: a
     /// window asks again rather than wait on them.
     pub fn not_running(&self) -> Option<Vec<(u64, String)>> {
-        self.slot_problems(false)
+        Some(slots(self.effects_off()?.into_iter().filter(|one| !one.loading)))
     }
 
     /// What each of `slots`' plug-ins shows for its parameters, in the
@@ -777,33 +843,7 @@ impl Engine {
     /// Include pending inserts for the window only. Replacement tools
     /// should never propose replacing a plug-in still on its way.
     pub fn pending_or_missing(&self) -> Option<Vec<(u64, String)>> {
-        self.slot_problems(true)
-    }
-
-    fn slot_problems(&self, include_pending: bool) -> Option<Vec<(u64, String)>> {
-        use plugin_host::PluginError;
-        let mix = self.settled_mix().ok()?;
-        let mut slots: Vec<(u64, String)> = mix
-            .effects
-            .iter()
-            .filter_map(|(id, node)| match (id, &node.status) {
-                (Effect::Block(slot), EffectStatus::Unavailable { why }) if include_pending || !why.is_scanning() => Some((
-                    *slot,
-                    match why {
-                        pending if pending.is_scanning() => "loading · silent until ready".to_owned(),
-                        effects::Unmade::Host {
-                            error: PluginError::NoSuchPlugin { .. },
-                        } => "not on this computer".to_owned(),
-                        // Its name is beside it wherever this is said.
-                        effects::Unmade::Failed { why, .. } => why.clone(),
-                        why => why.to_string(),
-                    },
-                )),
-                _ => None,
-            })
-            .collect();
-        slots.sort_unstable();
-        Some(slots)
+        self.effects_off().map(slots)
     }
 
     /// What loading `preset` comes to for `project`, answering with the
