@@ -1196,17 +1196,27 @@ fn a_strips_effects_open_as_macros_and_a_finger_turns_one() {
     assert!(knob.value.get() > knob.rest().get(), "more of it: {:?}", knob.value);
     let puts = asked_of_effects().iter().filter(|asked| asked.starts_with("PutMacro")).count();
     assert_eq!(puts, 1, "once, with the first turn");
-    assert!(window.find("[data-macro-picture=Weight]").is_some(), "and its picture is shown");
+    assert!(window.find("[data-macro=Weight]").is_some(), "and its tile remains");
     keep(&mut window, "macros-turned-402.png");
+}
+
+// A press elsewhere rules out a second tap on this tile, so the cells
+// deliver the first tap without waiting for the double-tap timer.
+fn open_tile(window: &mut Headless, name: &str, other: &str, at: f64) {
+    tap(window, &format!("[data-macro={name}]"), at);
+    let point = window.middle(&format!("[data-macro={other}]")).expect("another tile");
+    window.down(point, at + 80.);
+    window.settle(at + 90.);
+    window.up(point, at + 100.);
+    window.settle(at + 110.);
 }
 
 #[test]
 fn a_tap_on_a_macro_shows_it_close_up_and_back_goes_out_again() {
     let mut window = bass_channel();
     tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.0);
-    // (Over the picture: a press there needs no waiting for a second.)
     slide(&mut window, "[data-macro=Weight]", 40.0, 300.0);
-    tap(&mut window, "[data-macro-picture=Weight]", 500.0);
+    open_tile(&mut window, "Weight", "Growl", 500.0);
     assert!(window.find("[data-macro-close=Weight]").is_some());
     keep(&mut window, "macro-close-402.png");
     assert!(window.find("[data-macro-effect]").is_some(), "from there to the whole effect");
@@ -1245,9 +1255,9 @@ fn kick_macros_open_from_inside_the_drums() {
     keep(&mut window, "empty-kick-402.png");
     window.by_finger(true);
     slide(&mut window, "[data-macro=Mud]", -35.0, 500.0);
-    assert!(window.find("[data-macro-picture=Mud]").is_some());
+    assert!(window.find("[data-macro=Mud]").is_some());
     keep(&mut window, "kick-402.png");
-    tap(&mut window, "[data-macro-picture=Mud]", 700.0);
+    open_tile(&mut window, "Mud", "Box", 700.0);
     assert!(window.find("[data-macro-close=Mud]").is_some());
     keep(&mut window, "kick-eq-402.png");
 }
@@ -1577,4 +1587,21 @@ fn locked_drag_offers_unlock_without_moving() {
             ..
         })))
     )));
+}
+
+#[test]
+fn stack_folding_is_local_and_power_is_one_gesture() {
+    let mut window = opened(Page::Tracks, false);
+    tap(&mut window, "[data-touch-strip=Bass] [data-touch=effects]", 100.);
+    NOW.with_borrow_mut(|now| now.1.clear());
+    HELD.with_borrow_mut(Vec::clear);
+    tap(&mut window, "[data-rack-fold=Tone]", 200.);
+    assert!(window.find("[data-touch-effect=Compressor]").is_none());
+    assert!(asked_of_effects().is_empty());
+    tap(&mut window, "[data-rack-power=Tone]", 300.);
+    assert_eq!(asked_of_effects().iter().filter(|a| a.starts_with("BypassBlock")).count(), 2);
+    assert_eq!(HELD.with_borrow(Clone::clone), [true, false]);
+    tap(&mut window, "[data-rack-fold=Tone]", 400.);
+    tap(&mut window, "[data-touch-effect=Compressor]", 500.);
+    assert!(window.find("[data-touch-effect-page]").is_some());
 }

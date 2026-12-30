@@ -171,3 +171,25 @@ pub(crate) fn Rows(whose: Owner, cells: Vec<Cell>, pictured: String, size: Size,
         }
     }
 }
+
+/// Filled tiles for an enclosing rack. Its scroll owns both the tiles and effects.
+#[component]
+pub fn MacroTiles(whose: Owner, width: f64, on_macro: EventHandler<String>) -> Element {
+    let host = use_context::<Host>();
+    let page = use_page(host, whose);
+    let hand = use_hand(whose, page);
+    let mut follow = use_signal(|| None);
+    let Some(shown) = page() else { return rsx! {} };
+    rsx! {
+        Ground { set: shown.set, width, follow,
+            MacroCells {
+                class: "mp-tiles", scrolls: true,
+                on_turn: move |(id, turn): (String, macro_cells::Turn)| hand.turn(&id, turn),
+                on_tap: move |id: String| if let Some(name) = hand.name_of(&id) { on_macro.call(name) },
+                on_type: host.on_type,
+                on_follow: move |press| follow.set(Some(press)),
+                Rows { whose, cells: shown.cells, pictured: String::new(), size: Size::Small, columns: ACROSS }
+            }
+        }
+    }
+}

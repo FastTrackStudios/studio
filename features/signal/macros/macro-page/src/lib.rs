@@ -19,7 +19,7 @@ use macro_sets::{Cell, Page, Place, Sets};
 use project::{ProjectAction, ProjectState};
 use signal::Block;
 
-pub use self::all::{AllMacros, phase_name};
+pub use self::all::{AllMacros, MacroTiles, phase_name};
 use self::hand::drawn;
 pub use self::one::OneMacro;
 
