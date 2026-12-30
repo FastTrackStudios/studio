@@ -19,7 +19,7 @@ thread_local! {
 
 impl BuiltIns for Few {
     fn names(&self) -> Vec<&'static str> {
-        vec!["reverb", "eq", "comp", "delay"]
+        vec!["reverb", "eq", "comp", "delay", "sampler"]
     }
     fn parameters(&self, name: &str) -> Option<Arc<Vec<Parameter>>> {
         ASKED.set(ASKED.get() + 1);
@@ -38,7 +38,7 @@ impl BuiltIns for Few {
                     .chain(["output".into()])
                     .collect(),
             ),
-            "comp" | "delay" => named(vec!["mix".into()]),
+            "comp" | "delay" | "sampler" => named(vec!["mix".into()]),
             _ => None,
         }
     }
@@ -172,7 +172,10 @@ fn an_unknown_kind_is_refused_naming_the_nearest_there_are() {
         "a kind within the word"
     );
     // Nothing near it: every kind there is.
-    assert!(words(check(&none, add(Block::signal("1", "flanger-9000")))).ends_with("there is cab, comp, delay, eq, gain, reverb, signal"));
+    assert!(
+        words(check(&none, add(Block::signal("1", "flanger-9000"))))
+            .ends_with("there is cab, comp, delay, eq, gain, reverb, sampler, signal")
+    );
     for there in ["reverb", "cab", "signal", "gain", "guide", "hosts-own"] {
         assert_eq!(check(&none, add(Block::signal("1", there))), Ok(()), "{there}");
     }
@@ -451,4 +454,24 @@ fn what_an_effect_doesnt_read_is_worked_out_once_for_all_its_values() {
     // One an older version wrote is read; one nobody has is said.
     assert_eq!(unread.len(), 1);
     assert!(unread[0].to_string().contains("frequency"), "{}", unread[0]);
+}
+
+#[test]
+fn only_a_hit_sampler_takes_pad_timing() {
+    let mut kit = Block::signal("1", "sampler");
+    kit.key = Some("hits:1".into());
+    let chains = holding(vec![kit.clone(), Block::signal("2", "sampler"), Block::signal("3", "eq")]);
+    assert_eq!(check(&chains, set("1", "align_ms_36")), Ok(()));
+    assert_eq!(check(&EffectChains::default(), add(kit.param("align_ms_38", -0.4))), Ok(()));
+    for (id, key) in [
+        ("1", "align_ms_256"),
+        ("1", "align_ms_x"),
+        ("2", "align_ms_36"),
+        ("3", "align_ms_36"),
+    ] {
+        assert!(matches!(
+            check(&chains, set(id, key)),
+            Err(EffectsError::Signal(SignalError::UnknownParameter { .. }))
+        ));
+    }
 }
