@@ -647,6 +647,8 @@ const MCP_STRIP: &[&str] = &[
     "track.pan_right",
     "track.solo_safe",
     "track.volume_locked",
+    "track.vca_control",
+    "track.vca_muted",
     "track.automation",
     "track.output",
     // The send a strip shows: where it goes, its level, and that it is
@@ -1772,6 +1774,8 @@ pub const FIELDS: &[Field] = &[
     live("track.pan_right"),
     live("track.solo_safe"),
     live("track.volume_locked"),
+    live("track.vca_control"),
+    live("track.vca_muted"),
     live("track.automation"),
     live("meter.rms_left"),
     live("meter.rms_right"),

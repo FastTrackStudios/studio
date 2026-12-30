@@ -54,7 +54,7 @@ pub fn mix(song: &ProjectState, (from, to): (f64, f64), points: usize, peaks: im
 /// folders it's in.
 fn heard(song: &ProjectState) -> Vec<(TrackId, f64)> {
     let tracks = song.tracks.all();
-    let passes = song.mixer.passes(&song.tracks, &song.routing);
+    let passes = song.solo_mix().passes(&song.tracks, &song.routing);
     let parent = |id: TrackId| song.tracks.get(id).and_then(|track| track.parent);
     let on = |n: usize| passes.as_ref().is_none_or(|passes| passes.get(n) != Some(&Pass::Off));
     tracks

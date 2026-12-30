@@ -173,6 +173,8 @@ pub(crate) fn strip_values(look: &Look, track: &Track, (width, height): (f32, f3
         .flag("ui.fingers", false)
         .flag("ui.recording", true)
         .flag("track.mute", track.muted)
+        .flag("track.vca_control", track.vca_control)
+        .flag("track.vca_muted", track.vca_muted)
         .flag("track.solo", track.soloed)
         .flag("track.armed", track.armed)
         .num(
