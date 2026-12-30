@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 27);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 28);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,8 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("automation.carry_automation", ApiVersion::new(1, 28)),
+    ("edit.move_event_marker", ApiVersion::new(1, 28)),
     ("command.toggle_review", ApiVersion::new(1, 26)),
     ("comments.add_comment", ApiVersion::new(1, 26)),
     ("comments.edit_comment", ApiVersion::new(1, 26)),
@@ -215,6 +217,18 @@ pub struct Alias {
 
 /// The renamed actions. An old name runs the new action.
 pub const ALIASES: &[Alias] = &[
+    Alias {
+        old: "automation.carry_over",
+        new: "automation.carry_automation",
+        since: ApiVersion::new(1, 28),
+        removed_in: 2,
+    },
+    Alias {
+        old: "edit.move_marker",
+        new: "edit.move_event_marker",
+        since: ApiVersion::new(1, 28),
+        removed_in: 2,
+    },
     Alias {
         old: "audio_editor.fill_gaps",
         new: "audio_editor.fill_shown_gaps",

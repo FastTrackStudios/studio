@@ -181,6 +181,30 @@ pub enum BenchFrom {
     Targets,
 }
 
+// Preview embeds the request directly. Its schema needs both tags accepted
+// by serde, since a nested request never goes through the action catalog.
+struct PreviewRequest;
+
+impl JsonSchema for PreviewRequest {
+    fn schema_name() -> alloc::borrow::Cow<'static, str> {
+        EditRequest::schema_name()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let mut schema = EditRequest::json_schema(generator);
+        if let Some(variants) = schema.get_mut("oneOf").and_then(|v| v.as_array_mut())
+            && let Some(mut old) = variants
+                .iter()
+                .find(|v| v["properties"]["action"]["const"] == "move_event_marker")
+                .cloned()
+        {
+            old["properties"]["action"]["const"] = "move_marker".into();
+            variants.push(old);
+        }
+        schema
+    }
+}
+
 /// Every computed edit. As JSON `{"action": "quantize", "group": 1, ...}`,
 /// as every contract's action is (the dispatch reads them all by name).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -241,6 +265,7 @@ pub enum EditRequest {
     /// near where it's put on its first source, unless not. It is as loud as
     /// what is under it there, and a hand's from then on. What rides it goes
     /// with it, as far from it as it was.
+    #[serde(rename = "move_event_marker", alias = "move_marker")]
     MoveMarker {
         group: EditGroupId,
         id: EventId,
@@ -570,6 +595,7 @@ pub enum EditQuery {
     /// What a request would come to, with nothing changed: every event's
     /// move, the timing before and after, the places to listen to after.
     Preview {
+        #[schemars(with = "PreviewRequest")]
         request: Box<EditRequest>,
         /// Its item actions too.
         #[serde(default)]

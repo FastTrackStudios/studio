@@ -1418,6 +1418,7 @@ pub enum AutomationAction {
     /// Values set over parts of the song (`set_over`) somewhere else in it,
     /// as when their sections are moved: every part of each ride, where it
     /// is now. No value changes, so a locked fader's go along too.
+    #[serde(rename = "carry_automation", alias = "carry_over")]
     CarryOver { rides: Vec<Carried> },
     /// Delete the points `author` wrote (the leveler's, a plug-in's).
     ClearAuthored { id: EnvelopeId, author: Author },
