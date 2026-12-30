@@ -152,6 +152,54 @@ fn staging_preview_and_lock() {
     .unwrap();
     click(&mut window, "[data-level-lock]", at + 100.);
     assert!(strip().volume_locked && (20. * strip().gain.log10() + 3.).abs() < 0.1);
-    window.in_runtime(|| screen.run_named("history.undo"));
-    assert!(!strip().volume_locked && strip().gain == 1.);
+    // An upstream trim changes the signal even though the fader is locked.
+    window.in_runtime(|| screen.run_action(mixer::MixerAction::SetTrim { id: TrackId(1), db: 2. }.into()));
+    room.pump();
+    window.in_runtime(|| {
+        screen.stage_gains(MatchLoudness {
+            tracks: [TrackId(1)].into(),
+            span: None,
+            target: Target::default(),
+            control: Where::Fader,
+            together: false,
+            dry_run: true,
+        })
+    });
+    while window.find("[data-level-track]").is_none() {
+        assert!(start.elapsed().as_secs() < 30, "{:?}", screen.refused.peek().clone());
+        room.pump();
+        advance(80.);
+        at += 80.;
+        window.in_runtime(|| screen.tick());
+        window.settle(at);
+    }
+    super::strip_lists::settle(&mut window, at);
+    headless_window::write_png(
+        &std::path::Path::new(crate::tests::target_tmpdir()).join("a66-levels.png"),
+        &window.pixels(),
+    )
+    .unwrap();
+    assert!(window.find("[data-level-drift=yes]").is_some());
+    assert!(strip().volume_locked);
+    click(&mut window, "[data-level-close]", at + 100.);
+    for expected_lock in [true, false] {
+        window.in_runtime(|| screen.run_named("history.undo"));
+        loop {
+            room.pump();
+            advance(80.);
+            at += 80.;
+            window.in_runtime(|| screen.tick());
+            window.settle(at);
+            if strip().trim == 0. && strip().volume_locked == expected_lock {
+                break;
+            }
+            assert!(
+                start.elapsed().as_secs() < 30,
+                "expected lock {expected_lock}, got {:?}, refusal {:?}",
+                strip(),
+                screen.refused.peek().clone()
+            );
+        }
+    }
+    assert_eq!(strip().gain, 1.);
 }

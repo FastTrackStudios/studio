@@ -13,6 +13,24 @@ use crate::list::Row;
 /// The loudnesses offered, LUFS: room for a loud mix, and a hotter feed.
 const OFFERED: [f64; 2] = [-23.0, -18.0];
 
+/// A read-only post-fader report on a selection, or the master's locked faders.
+#[must_use]
+pub fn report(tracks: impl IntoIterator<Item = TrackId>, label: &str) -> Option<Row<Ask>> {
+    let tracks: std::collections::BTreeSet<_> = tracks.into_iter().collect();
+    (!tracks.is_empty()).then(|| Row::Pick {
+        label: label.into(),
+        checked: false,
+        edit: Ask::Stage(MatchLoudness {
+            tracks,
+            span: None,
+            target: Target::default(),
+            control: Where::Fader,
+            together: false,
+            dry_run: true,
+        }),
+    })
+}
+
 /// What `track`'s strip offers, with these tracks `picked`.
 #[must_use]
 pub fn menu(track: TrackId, picked: &[TrackId], locked: bool) -> Vec<Row<Ask>> {
@@ -42,6 +60,7 @@ pub fn menu(track: TrackId, picked: &[TrackId], locked: bool) -> Vec<Row<Ask>> {
     };
     let mut list = Vec::new();
     if tracks.len() > 1 {
+        list.extend(report(tracks.iter().copied(), "Analyse selected levels…"));
         list.push(Row::Heading(format!("Each of {} tracks", tracks.len())));
         list.extend(rows(false));
         list.push(Row::Heading("Together, their balance kept".into()));
@@ -145,4 +164,11 @@ mod tests {
         assert_eq!(picked(Some(TrackId(5))), (false, compare(Some(TrackId(2)))));
         assert_eq!(picked(Some(TrackId(2))), (true, compare(None)));
     }
+}
+
+#[test]
+fn the_selection_has_a_read_only_level_report() {
+    let ids = [TrackId(1), TrackId(2)];
+    let rows = menu(ids[0], &ids, false);
+    assert!(rows.iter().any(|row|matches!(row,Row::Pick{edit:Ask::Stage(wanted),..} if wanted.dry_run && wanted.control==Where::Fader && wanted.tracks.len()==2)));
 }
