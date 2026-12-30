@@ -307,7 +307,11 @@ pub fn MixerPanel(
         // The strip something is shown beside the mixer for stays in view.
         let room = (view_w.get(), f64::from(width));
         let before = laid_out.replace(room);
-        let kept = remote.as_ref().and_then(crate::MixerRemote::kept).filter(|_| before != room);
+        let kept = remote
+            .as_ref()
+            .and_then(crate::MixerRemote::kept)
+            .or_else(|| selected.first().copied())
+            .filter(|_| before != room);
         if let Some(nth) = kept.and_then(|kept| track_list.iter().position(|strip| strip.id == StripId::Track(kept))) {
             scroll.set(crate::remote::still_in_view(scroll.get(), nth, before, room));
         }
@@ -315,6 +319,7 @@ pub fn MixerPanel(
         scroll.set(at);
         aim.set(mixer_canvas::Camera {
             scroll: at,
+            width: view_w.get(),
             ..aim.get().unwrap_or_default()
         });
         if *scrolled.peek() != at {
@@ -364,6 +369,35 @@ pub fn MixerPanel(
             Ok(())
         })
     };
+    let bank = try_use_context::<Signal<super::overview::Bank>>().filter(|_| !master);
+    let room = measured_w();
+    let overflow = room > 0. && length > room + 0.5;
+    if let Some(bank) = bank {
+        let mut visible = bank.peek().overflow;
+        if *visible.peek() != overflow {
+            visible.set(overflow);
+        }
+    }
+    let native = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let move_bank = scroll_by.clone();
+    let go = use_callback(move |x: f64| {
+        let action = mixer::MixerViewAction::ScrollMixerTo { x };
+        if let Some(run) = on_scroll {
+            run.call(action);
+        } else {
+            let _ = move_bank(action);
+        }
+        if let Some(mut host) = fingers {
+            host.bank.set(x);
+            if let Some(surface) = native.peek().clone() {
+                spawn(async move {
+                    let _ = surface
+                        .scroll(dioxus::html::geometry::PixelsVector2D::new(x, 0.), ScrollBehavior::Instant)
+                        .await;
+                });
+            }
+        }
+    });
     // The wheel: the named action, run by the window when it has one.
     let wheel = {
         let scroll_by = scroll_by.clone();
@@ -737,6 +771,13 @@ pub fn MixerPanel(
     let (cut, aside) = if master { ("visible", 600.0) } else { ("hidden", 0.0) };
 
     rsx! {
+        if bank.is_some() && overflow {
+            super::overview::Overview{
+                strips:strips_shown.clone(),aim:aim.clone(),meters:meters.clone(),
+                range:super::overview::Range{length,room},scrolled,go,
+                names:shown.iter().map(|s|s.0.name.clone()).collect::<Vec<_>>(),
+            }
+        }
         div { "data-mixer": "",
             onresize: move |evt| {
                 if let Ok(size) = evt.get_content_box_size() && size.height > 0. && *dock_height.peek()!=size.height as f32 {
@@ -789,13 +830,15 @@ pub fn MixerPanel(
                 "data-pointer-capture": "strips",
                 "data-tips": "",
                 style: "position:relative; flex:1 1 0; min-height:0; overflow:{cut};",
-                onresize: move |evt| {
+                onresize: {let room=view_w.clone(); move |evt| {
                     if let Ok(size_box) = evt.get_content_box_size()
                         && size_box.height > 0.0
                     {
+                        room.set(size_box.width);
+                        if *measured_w.peek()!=size_box.width {measured_w.set(size_box.width);}
                         measured_h.set(Some(size_box.height as f32));
                     }
-                },
+                }},
                 onmounted: move |evt: MountedEvent| {
                     surface_box.set(Some(evt.data()));
                     spawn(async move {
@@ -935,7 +978,7 @@ pub fn MixerPanel(
                     style: "position:absolute; left:0; top:0; right:0; bottom:0;",
                 }
                 if let Some(host)=fingers {
-                    {super::fingers::surface(host, hand, execute, &canvas_strips, &shown, &places, (view_w.get(), f64::from(strip_h)), master, scroll_by.clone())}
+                    {super::fingers::surface(host, hand, execute, &canvas_strips, &shown, &places, (view_w.get(), f64::from(strip_h)), master, scroll_by.clone(),native)}
                 }
                 components::Told { words: tip }
                 // Where the strips' box is, unmoved by the scroll: what the
@@ -1381,7 +1424,7 @@ fn held_of(modifiers: Modifiers) -> tool::Held {
 }
 
 /// How far a wheel's line scrolls the strips, pixels.
-const WHEEL_PX: f64 = 48.0;
+pub(super) const WHEEL_PX: f64 = 48.0;
 
 fn hash_of(text: &str) -> u64 {
     use std::hash::{Hash as _, Hasher as _};

@@ -331,6 +331,8 @@ pub enum Command {
     ZoomForward,
     /// Show or hide the master in the arrangement.
     ToggleMasterTrack,
+    /// Pin or hide the master strip in the mixer.
+    ToggleMixerMaster,
     /// Snapping on or off (1157).
     ToggleSnap,
     /// The workspace's screenset in slot `slot` (40454 to 40463).
@@ -694,6 +696,7 @@ impl Command {
             Command::ZoomItems => "command.zoom_items",
             Command::ZoomBack => "command.zoom_back",
             Command::ZoomForward => "command.zoom_forward",
+            Command::ToggleMixerMaster => "command.toggle_mixer_master",
             Command::ToggleMasterTrack => "command.toggle_master_track",
             Command::ToggleSnap => "command.toggle_snap",
             Command::RecallScreenset { .. } => "command.recall_screenset",
@@ -872,6 +875,7 @@ impl Command {
             | Command::ZoomItems
             | Command::ZoomBack
             | Command::ZoomForward
+            | Command::ToggleMixerMaster
             | Command::ToggleMasterTrack
             | Command::ToggleSnap
             | Command::ToggleMixer

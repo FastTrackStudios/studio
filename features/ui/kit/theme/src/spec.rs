@@ -824,6 +824,13 @@ pub const PARTS: &[Part] = &[
         MCP_TARGETS,
         MCP_SLOTS,
     ),
+    drawn(
+        "mcp.overview",
+        "mixer navigation and master switch",
+        &["track.has_color", "track.band", "track.mute", "ui.fingers"],
+        &["master"],
+        &["wash", "level", "rail", "focus", "ground", "active"],
+    ),
     page("mcp.rackback", "behind a strip's FX rack"),
     drawn(
         "mcp.step",

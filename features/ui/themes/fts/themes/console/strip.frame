@@ -1,4 +1,15 @@
 <Document>
+  <Page name="mcp.overview">
+    <Frame name="Bank" w=100 h=36>
+      <Frame name="@master" w=68 h=36 bind:w="ui.fingers ? 67 : 68" bind:h="ui.fingers ? 44 : 36" />
+      <Rectangle name="%ground" w=1 h=1 arg:ink="#111114" />
+      <Rectangle name="%active" w=1 h=1 arg:ink="#315d77" />
+      <Rectangle name="%focus" w=1 h=1 arg:ink="#f4f5f7" />
+      <Rectangle name="%wash" w=1 h=1 arg:ink="mix(#141417, track.has_color ? track.band : #d9dce3, track.mute ? 0.10 : 0.35)" />
+      <Rectangle name="%level" w=1 h=1 arg:ink="mix(track.has_color ? track.band : #d9dce3, track.mute ? #141417 : #ffffff, track.mute ? 0.74 : 0.4)" />
+      <Rectangle name="%rail" w=1 h=1 arg:ink="alpha(track.has_color ? track.band : #d9dce3, track.mute ? 0.3 : 1)" />
+    </Frame>
+  </Page>
   <Page name="mcp.strip">
     <Frame name="Strip" w=86 h=400>
       <Rectangle name="Ground" w=86 h=400 bind:w="w" bind:h="h" fill="#09090b" />

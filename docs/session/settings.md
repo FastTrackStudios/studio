@@ -71,7 +71,7 @@ Start `session mcp --tools window` and call `studio_settings` (the served `studi
 | `{"plugin_folders":["/absolute/path"]}` | Replace additional search folders. Use an empty array to clear them. |
 | `{"effect_looks":{"eq":"someone.eq.look"}}` | Open an effect with an installed look, for every slot that has no view of its own. `null` for one effect returns it to the factory look, `{"effect_looks":null}` returns all. |
 | `{"stop":"stay"}` | Leave the cursor in place on stop. Use `return` to restore the default. |
-| `{"display":{"meter_hz":30,"pointer_line":true}}` | Change only those display fields. Zoom anchors are numbered from 0 in the order shown. |
+| `{"display":{"meter_hz":30,"pointer_line":true,"mixer_master":false}}` | Change only those display fields. `mixer_master` shows the master strip by default. `command.toggle_mixer_master` toggles it independently of the arrangement. Zoom anchors are numbered from 0 in the order shown. |
 | `{"plugin_failure":"warn"}` | Choose `warn`, `stop` or `report`. |
 | `{"cancel_warning":1}` | Cancel the print associated with pending warning 1. |
 | `{"following":false}` | Disconnect followers and close the show listener. |

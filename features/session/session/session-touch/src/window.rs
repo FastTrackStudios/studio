@@ -1003,6 +1003,49 @@ fn a_second_finger_leaves_the_song_where_it_is() {
 }
 
 #[test]
+fn a_fitting_bank_has_just_the_master_switch() {
+    let window = opened(Page::Mix, true);
+    assert!(window.find("[data-mixer-master]").is_some());
+    assert!(window.find("[data-mixer-overview]").is_none());
+    assert_eq!(
+        window.find("[data-mixer]").unwrap().1,
+        window.find("[data-mixer-master]").unwrap().1
+    );
+}
+
+#[test]
+fn master_switch_and_overview_move_only_the_bank() {
+    let mut window = opened(Page::Mix, false);
+    let master = "[data-touch-master]";
+    let switch = "[data-mixer-master]";
+    let before = window.find(master).unwrap();
+    let (_, _, w, h) = window.find(switch).unwrap();
+    assert!(w >= 44. && h >= 44.);
+    tap(&mut window, switch, 10.);
+    assert!(window.find(master).is_none());
+    tap(&mut window, switch, 200.);
+    assert_eq!(window.find(master).unwrap().0, before.0);
+    tap(&mut window, "[data-touch-into]", 400.);
+    let (x, y, w, h) = window.find("[data-mixer-overview]").unwrap();
+    assert!(h >= 44.);
+    let first = "[data-touch-strip=Drums]";
+    let left = window.find(first).unwrap().0;
+    window.down((x + 2., y + h / 2.), 600.);
+    window.move_to((x + w - 3., y + h / 2.), true, 620.);
+    window.settle(630.);
+    assert!(window.find("[data-bank-name]").is_some());
+    assert!(window.find(first).is_none_or(|r| r.0 < left));
+    window.up((x + w - 3., y + h / 2.), 650.);
+    window.settle(670.);
+    assert!(window.find("[data-bank-name]").is_none());
+    window.wheel((x + w / 2., y + h / 2.), -100., 690.);
+    window.settle(730.);
+    assert_eq!(window.find(first).unwrap().0, left, "wheel returns to the first strip");
+    assert_eq!(window.find(master).unwrap().0, before.0);
+    assert!(NOW.with_borrow(|now| now.1.is_empty()));
+}
+
+#[test]
 fn the_strips_scroll_sideways_and_the_master_stays() {
     let mut window = opened(Page::Mix, false);
     let master = window.find("[data-touch-master]").expect("the master");

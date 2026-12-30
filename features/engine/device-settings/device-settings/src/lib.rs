@@ -61,6 +61,7 @@ pub struct Display {
     pub drag_rows: bool,
     pub pointer_line: bool,
     pub meter_hz: u32,
+    pub mixer_master: bool,
 }
 
 impl Default for Display {
@@ -72,6 +73,7 @@ impl Default for Display {
             drag_rows: false,
             pointer_line: false,
             meter_hz: 60,
+            mixer_master: true,
         }
     }
 }

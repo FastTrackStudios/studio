@@ -1239,10 +1239,14 @@ fn MixerPanelHere() -> Element {
         return tracks;
     }
     let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
+    let (shown, inset, corner, switch) = mixer_view::use_bank(false);
     rsx! {
+        div {style:"position:relative;display:flex;flex:1 1 0;min-width:0;height:100%;box-sizing:border-box;padding-top:{inset}px;",
+        {switch}
         div { style: "flex:1 1 0; min-width:0; height:100%;", {tracks} }
-        div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
+        if shown { div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; box-sizing:border-box;padding-top:{corner}px; border-left:1px solid rgba(255,255,255,0.12);",
             mixer_view::MixerPanel { project, timeline: Some(timeline), execute, meter: Some(bench.mixer_meter.clone()), master: true }
+        }}
         }
     }
 }

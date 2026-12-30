@@ -365,6 +365,7 @@ pub struct Screen {
     /// How many times a second the meters are read, Hz (REAPER's meter
     /// update frequency; set in Settings).
     pub meter_hz: Rc<Cell<u32>>,
+    mixer_master: Signal<bool>,
     /// The look each effect opens with (this person's setting), and the
     /// looks there are.
     effect_looks: Signal<effect_panel::Looks>,
@@ -812,6 +813,7 @@ impl Screen {
             open_settings: Rc::default(),
             pointer_line: Rc::new(Cell::new(display.pointer_line)),
             meter_hz: Rc::new(Cell::new(mixer_view_model::meters::rate(display.meter_hz))),
+            mixer_master: Signal::new(display.mixer_master),
             effect_looks: Signal::new(effect_panel::Looks(settings.effect_looks)),
             installed_looks: Default::default(),
             settings_command: Default::default(),
@@ -3334,6 +3336,15 @@ impl Screen {
                     self.print_path.clone().set(Some(id))
                 }
             }
+            Command::ToggleMixerMaster => {
+                let shown = !*self.mixer_master.peek();
+                if let Some(hub) = &self.platform.hub
+                    && let Err(why) = crate::settings::serve(hub.borrow().engine(), &serde_json::json!({"display":{"mixer_master":shown}}))
+                {
+                    tracing::warn!(%why, "could not save mixer master visibility");
+                }
+                self.mixer_master.clone().set(shown);
+            }
             Command::MixVersions => self.run_action(
                 mixer::MixerViewAction::MixVersions {
                     operation: mixer::view::VersionOperation::Show,
@@ -4775,6 +4786,9 @@ impl Screen {
                 }
                 self.zooming.0.set(crate::settings::zoom(display));
                 self.pointer_line.set(display.pointer_line);
+                if *self.mixer_master.peek() != display.mixer_master {
+                    self.mixer_master.clone().set(display.mixer_master);
+                }
                 self.meter_hz.set(mixer_view_model::meters::rate(display.meter_hz));
             }
         }
@@ -5456,6 +5470,12 @@ pub fn App() -> Element {
     let platform: Platform = use_context();
     let screen = use_hook(|| Screen::of(&platform));
     use_context_provider(|| screen.clone());
+    let toggling = screen.clone();
+    let toggle = use_callback(move |()| toggling.run_command(key_bindings::Command::ToggleMixerMaster));
+    use_context_provider(|| mixer_view::MasterSwitch {
+        shown: screen.mixer_master,
+        toggle,
+    });
     let mut prints = screen.print_path;
     let show = use_callback(move |id| prints.set(Some(id)));
     use_context_provider(|| timeline_view::PrintPath(show));
@@ -9433,12 +9453,15 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     let length = use_memo(move || project_now.read().end());
     let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
     // "Show all" is left of the master and of its loudness.
-    let all_at = width + if folded { 24.0 } else { 142.0 };
+    let (master_visible, inset, corner, switch) = mixer_view::use_bank(false);
+    let master_top = if folded { corner } else { 0. };
+    let all_at = (if master_visible { width } else { 0. }) + if folded { 24.0 } else { 142.0 };
     let measuring = screen.long.read().iter().any(long::UnderWay::measures);
     let cancelling = screen.clone();
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
     rsx! {
-        div { style: "position:relative; display:flex; width:100%; height:100%; overflow:hidden;",
+        div { style: "position:relative; display:flex; width:100%; height:100%; overflow:hidden;box-sizing:border-box;padding-top:{inset}px;",
+        {switch}
         div { style: "flex:1 1 0; min-width:0; height:100%;", MixerPanel {
             project: project.clone(),
             timeline: Some(timeline.clone()),
@@ -9449,15 +9472,16 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
             remote: Some(screen.mixer_remote.clone()),
             on_scroll: move |action: mixer::MixerViewAction| scrolling.run_action(action.into()),
         } }
-        div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
+        if master_visible { div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; box-sizing:border-box; padding-top:{master_top}px; border-left:1px solid rgba(255,255,255,0.12);",
             MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
         }
-        crate::reference::LoudnessHere { length, folded, on_fold }
+        }
+        div {style:"height:100%;flex:none;box-sizing:border-box;padding-top:{corner}px;display:flex;",crate::reference::LoudnessHere { length, folded, on_fold }}
         if measuring {
-            button { style:"position:absolute; top:2px; right:8px; z-index:6; padding:4px 8px; border:0; background:#202024; color:#d4d4d8; font-size:12px;", title:"Stop measuring", onclick:move |_|cancelling.stop_measuring(),"Measuring gain…  Cancel" }
+            button { style:"position:absolute; top:{inset + 2.0}px; right:76px; z-index:6; padding:4px 8px; border:0; background:#202024; color:#d4d4d8; font-size:12px;", title:"Stop measuring", onclick:move |_|cancelling.stop_measuring(),"Measuring gain…  Cancel" }
         }
         if let Some((id,vca))=(screen.mixer_scope)() && let Some(track)=project_now.read().tracks.get(id){
-            button{"data-show-all":"mixer",style:"position:absolute;top:3px;right:{all_at}px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
+            button{"data-show-all":"mixer",style:"position:absolute;top:{inset + 3.0}px;right:{all_at}px;z-index:6;background:#176cbc;color:white;border-radius:4px;border:none;padding:5px 9px;",
                 onclick:move |_|all.run_action(mixer::MixerViewAction::ShowOnly{track:None,vca:false}.into()),
                 {format!("{} {}   ×   Show all",if vca{"VCA"}else{"Only"},track.name)}
             }

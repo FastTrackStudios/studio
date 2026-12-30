@@ -30,6 +30,7 @@ use theme::pages::{Pages, Values};
 use theme::spec::Moving;
 
 mod accessible;
+pub mod overview;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod readout;
 
@@ -988,6 +989,56 @@ mod tests {
         }
         times.sort_unstable();
         eprintln!("60 strips, CPU recording: median {:?}, p95 {:?}", times[200], times[379]);
+    }
+
+    /// Same twelve visible strips, same meter updates, with and without the band.
+    #[test]
+    #[ignore = "manual timing, run alone"]
+    fn overview_cost() {
+        for count in [60, 200] {
+            let bank = Rc::new(strips(count));
+            let camera = Camera {
+                scroll: 0.,
+                width: 1032.,
+                height: 600.,
+            };
+            let mut map = overview::Overview::default();
+            let meters = Meters::new();
+            let mut painters = [Painter::new(), Painter::new()];
+            let mut times = [Vec::new(), Vec::new()];
+            for frame in 0..420 {
+                for (i, strip) in bank.strips.iter().enumerate() {
+                    let peak = ((i * 13 + frame * 7) % 100) as f64 / 100.;
+                    meters.set(
+                        &strip.guid,
+                        Reading {
+                            left: peak,
+                            right: peak,
+                            peak,
+                            ..Default::default()
+                        },
+                    );
+                }
+                for enabled in [frame % 2 == 0, frame % 2 != 0] {
+                    let start = std::time::Instant::now();
+                    let mut scene = anyrender::Scene::new();
+                    let painted = painters[usize::from(enabled)].paint(Parts::Live, &bank, &camera, (Some(&meters), None), 1., &mut scene);
+                    assert_eq!(painted.live, 12);
+                    let band = enabled.then(|| map.draw(&bank, &meters, camera, (1032., 36., 1.)));
+                    std::hint::black_box((&scene, &band));
+                    if frame >= 20 {
+                        times[usize::from(enabled)].push(start.elapsed());
+                    }
+                }
+            }
+            for (enabled, sample) in times.iter_mut().enumerate() {
+                sample.sort_unstable();
+                eprintln!(
+                    "{count} tracks, overview {enabled}, median {:?}, p95 {:?}",
+                    sample[200], sample[379]
+                );
+            }
+        }
     }
 
     #[test]
