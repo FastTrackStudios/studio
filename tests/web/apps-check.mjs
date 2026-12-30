@@ -311,6 +311,24 @@ async function run() {
       const box = await until(`(() => {const r = ${band}?.getBoundingClientRect(); return r?.width && [r.x, r.y, r.width, r.height]})()`, 3000);
       check(`${tag}: the mixer overview has room for a press`, box && box[3] >= (phone ? 44 : 30));
       if (!box) return;
+      if (phone) {
+        // A compositor can move the bank before the app receives scroll.
+        // Read the exposed edge in the same task, before any event handler.
+        const covered = await js(`(() => {
+          const canvas = document.querySelector("[data-bank-camera] canvas");
+          const scroller = canvas.parentElement.parentElement;
+          const start = scroller.scrollLeft;
+          try {
+            scroller.scrollLeft += 112;
+            const view = scroller.getBoundingClientRect();
+            const paint = canvas.getBoundingClientRect();
+            return scroller.scrollLeft > start && paint.left <= view.left + 1 && paint.right >= view.right - 1;
+          } finally {
+            scroller.scrollLeft = start;
+          }
+        })()`);
+        check(`${tag}: a fling leaves the advancing bank edge painted before scroll delivery`, covered);
+      }
       const point = (type, fraction) => page("Input.dispatchMouseEvent", {
         type, x: box[0] + box[2] * fraction, y: box[1] + box[3] / 2,
         button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1,

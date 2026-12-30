@@ -76,6 +76,8 @@ pub(crate) fn Bank(
     let length = total.max(room);
 
     let master = (left + room - if master_visible { width } else { 0. }).max(0.);
+    // Keep the next effects ready beyond each edge while scroll events catch up.
+    let nearby = (left - crate::stack::MARGIN, master + crate::stack::MARGIN);
     let column_left = |idx: usize| {
         if master_visible && idx == columns - 1 {
             master
@@ -101,11 +103,11 @@ pub(crate) fn Bank(
                             if !closed {
                                 for n in 0..count {
                                     div {key:"{n}",class:"rack-lane",
-                                        for (idx,col) in cols.iter().enumerate() {
-                                            if master_visible && idx==columns-1 || ((idx+1) as f64*width>left && (idx as f64)*width<master) {
-                                                div {key:"{idx}",style:"position:absolute;left:{column_left(idx)}px;width:{width}px;background:#0a0a0c;height:42px;",
+                                        for (idx,col,x,pinned) in cols.iter().enumerate().map(|(i,c)| (i,c,column_left(i),master_visible && i==columns-1)) {
+                                            if pinned || (x+width>nearby.0 && x<nearby.1) {
+                                                div {key:"{idx}",style:"position:absolute;left:{x}px;width:{width}px;background:#0a0a0c;height:42px;",
                                                     if let Some(row)=col.get(n) {
-                                                        Visible {row:row.clone(),top:top+n as f64*42.,height:42.,width,bounds,selected}
+                                                        Visible {row:row.clone(),top:top+n as f64*42.,height:42.,width,bounds,selected,outside:!pinned && (x+width<=left || x>=master)}
                                                     }
                                                 }
                                             }

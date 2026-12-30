@@ -157,6 +157,9 @@ const HEAD: f64 = 22.;
 const CLOSED: f64 = 40.;
 const FACE: f64 = 74.;
 
+/// Ready on either side of a rack while the next scroll event is pending.
+pub(crate) const MARGIN: f64 = 120.;
+
 #[component]
 pub(crate) fn Stack(
     id: StripId,
@@ -322,16 +325,17 @@ pub(crate) fn Visible(
     bounds: Signal<(f64, f64)>,
     width: f64,
     selected: Signal<Option<BlockId>>,
+    #[props(default)] outside: bool,
 ) -> Element {
-    let visible = use_memo(use_reactive!(|(top, height)| {
+    let visible = use_memo(use_reactive!(|(top, height, outside)| {
         let (at, room) = bounds();
-        room > 0. && top + height > at && top < at + room
+        !outside && room > 0. && top + height > at && top < at + room
     }));
     use_context_provider(|| InView(visible));
     let near = use_memo(use_reactive!(|(top, height)| {
         let (at, room) = bounds();
-        let pad = if height == 42. { height * 4. } else { 0. };
-        room > 0. && top + height > at - pad && top < at + room + pad
+        // Keep the next pictures mounted during a fling. Only visible meters run.
+        room > 0. && top + height > at - MARGIN && top < at + room + MARGIN
     }));
     let block = row.slot;
     let enabled = row.enabled;

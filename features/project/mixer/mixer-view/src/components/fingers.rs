@@ -135,6 +135,17 @@ impl Hand {
     }
 }
 
+/// A scroller can present a scroll before delivering its event. Move the
+/// drawing in whole steps within the content, leaving at least 120 px
+/// ready on either side. Never extend the scroll range at the far edge.
+pub(super) fn paint_window(left: f64, room: f64, length: f64) -> (f64, f64) {
+    const STEP: f64 = 48.;
+    const PAD: f64 = 3. * STEP;
+    let width = (room + 2. * PAD).min(length);
+    let origin = (left / STEP).round() * STEP - PAD;
+    (origin.clamp(0., length - width), width)
+}
+
 pub(super) fn surface(
     mut host: Fingers,
     hand: Hand,
@@ -148,6 +159,7 @@ pub(super) fn surface(
     mut native: Signal<Option<std::rc::Rc<MountedData>>>,
     canvas: Element,
     camera: f64,
+    canvas_width: Option<f64>,
     compact: bool,
 ) -> Element {
     let left = if master { 0. } else { (host.bank)() };
@@ -157,6 +169,7 @@ pub(super) fn surface(
     // a bank on each side ready for a fast native scroll.
     // A full-width compact bank moves in the native scroller shared with
     // the insert columns. It must let horizontal gestures reach that parent.
+    let span = canvas_width.map_or_else(|| "100%".to_owned(), |width| format!("{width}px"));
     let outside = compact && length <= viewport + 0.5;
     let overflow = if outside {
         "overflow:clip;"
@@ -199,7 +212,7 @@ pub(super) fn surface(
             // A fling advances native layout before the next scroll event.
             // Put the canvas at its own camera origin in that same content:
             // the native displacement applies to pixels and targets together.
-            div { "data-bank-camera": "{camera}", style: "position:absolute; top:0; bottom:0; left:{camera}px; width:100%; pointer-events:none;",
+            div { "data-bank-camera": "{camera}", style: "position:absolute; top:0; bottom:0; left:{camera}px; width:{span}; pointer-events:none;",
                 {canvas}
             }
             div { style: "display:flex; box-sizing:border-box; padding-left:{offset}px; width:{length}px; height:100%;",
@@ -309,6 +322,24 @@ impl Controls {
                 button { style, "data-touch": "buses", aria_label: "Choose monitor mix", onclick: move |_| open.call(()) }
             },
             _ => rsx! {},
+        }
+    }
+}
+
+#[test]
+fn a_fling_can_advance_before_the_next_scroll_event() {
+    for room in [293_f64, 335., 820.] {
+        for length in [603., 4020., 13400.] {
+            let end = (length - room).max(0_f64);
+            for x in 0..=end as usize {
+                let (origin, width) = paint_window(x as f64, room, length);
+                assert!(origin >= 0. && origin + width <= length);
+                assert!(width <= room + 288.);
+                for delta in [-120., 120.] {
+                    let shown = (x as f64 + delta).clamp(0., end);
+                    assert!(origin <= shown && origin + width >= (shown + room).min(length));
+                }
+            }
         }
     }
 }
