@@ -57,6 +57,7 @@ impl Job {
                         super::agent::SIGN_IN,
                         super::agent::CONNECT,
                         super::agent::OFFLINE,
+                        super::agent::PROTECTION,
                         "End the current review link in Session on the home computer first.",
                         "Select a saved song and enter its title.",
                     ]
@@ -236,6 +237,65 @@ mod tests {
     use track::{Track, TrackAction, TrackId};
     use transport::{Transport as _, TransportAction};
 
+    fn pulse(path: &std::path::Path) {
+        let mut signal = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for i in 0..48000 * 16 {
+            let sample = (0.28 + 0.14 * (i as f32 * 0.0007).cos()) * (i as f32 * 0.036).sin();
+            signal.write_sample((sample * 32767.) as i16).unwrap();
+        }
+        signal.finalize().unwrap();
+    }
+
+    /// A synthetic, portable song for a first send, without a live account.
+    #[test]
+    #[ignore = "creates a new test song in an explicitly selected empty folder"]
+    fn prepare_review_song() {
+        let folder = std::path::PathBuf::from(std::env::var_os("SESSION_TEST_SONG").unwrap());
+        assert!(folder.is_absolute());
+        std::fs::create_dir(&folder).unwrap();
+        let engine = studio_engine::start(studio_engine::Config {
+            output: studio_engine::Output::Null,
+            ..Default::default()
+        })
+        .unwrap();
+        engine.new_session(&folder).unwrap();
+        let media = folder.join("Media");
+        std::fs::create_dir_all(&media).unwrap();
+        let path = media.join("Pulse.wav");
+        pulse(&path);
+        let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0., 16.);
+        engine
+            .project
+            .execute_all(vec![
+                TrackAction::AddTrack {
+                    track: Track::new(TrackId(1), "Pulse"),
+                }
+                .into(),
+                ItemAction::AddItem { item }.into(),
+            ])
+            .unwrap();
+        let song = engine.save().unwrap();
+        let copy = tempfile::tempdir().unwrap();
+        engine.open_as_its_own_song(&song, &copy.path().join("Playback")).unwrap();
+        engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+        engine.transport.execute(TransportAction::Play).unwrap();
+        let heard = engine.device_heard().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while heard.loudest() < 0.05 {
+            assert!(Instant::now() < deadline, "No test signal");
+            thread::park_timeout(Duration::from_millis(10));
+        }
+    }
+
     /// Explicit local integration test with a disposable Drive node. Never
     /// points at an installed Session or a user's project.
     #[test]
@@ -259,21 +319,7 @@ mod tests {
         assert!(!home.has_link().unwrap());
         let temp = tempfile::tempdir_in(&home.inputs).unwrap();
         let path = temp.path().join("pulse.wav");
-        let mut signal = hound::WavWriter::create(
-            &path,
-            hound::WavSpec {
-                channels: 1,
-                sample_rate: 48000,
-                bits_per_sample: 16,
-                sample_format: hound::SampleFormat::Int,
-            },
-        )
-        .unwrap();
-        for i in 0..48000 * 16 {
-            let sample = (0.28 + 0.14 * (i as f32 * 0.0007).cos()) * (i as f32 * 0.036).sin();
-            signal.write_sample((sample * 32767.) as i16).unwrap();
-        }
-        signal.finalize().unwrap();
+        pulse(&path);
         let cancelled = uuid::Uuid::new_v4().simple().to_string();
         let aborted = home.send_mix(
             Render {

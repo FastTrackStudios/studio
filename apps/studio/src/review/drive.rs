@@ -262,6 +262,7 @@ impl Home {
         if !r.path.is_file() || self.location.is_empty() || self.root.canonicalize()? != self.root {
             return Err("Choose a rendered WAV in this song".into());
         }
+        self.online()?;
         let _lock = self.lock()?;
         let mut c = self.catalog()?;
         if ready.is_some() && c.grant.is_some() {

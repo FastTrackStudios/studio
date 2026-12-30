@@ -7,8 +7,10 @@ use serde_json::Value;
 use std::{fs, path::PathBuf, time::Duration};
 
 pub(crate) const SIGN_IN: &str = "Sign in to Drive and Session with the same account on the home computer, then try again.";
-pub(crate) const OFFLINE: &str = "The home computer’s review folder is offline. Start its Drive review agent and try again.";
-pub(crate) const CONNECT: &str = "This computer isn’t connected to review sharing. Set up the Drive review agent in Devices & Sharing.";
+pub(crate) const OFFLINE: &str = "Start the Drive review agent on the home computer to bring its review folder online.";
+pub(crate) const PROTECTION: &str =
+    "In Drive on the home computer, turn on “Stays on this computer” for the review folder before sending a mix.";
+pub(crate) const CONNECT: &str = "To send a mix, set up the home computer’s Drive review agent in Devices & Sharing.";
 
 #[derive(Deserialize)]
 struct Agent {
@@ -66,11 +68,24 @@ pub(crate) fn choose(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn provides(status: &Value, device: &str) -> bool {
-    status["agents"].as_array().is_some_and(|a| {
-        a.iter()
-            .any(|x| x["device"] == device && x["capabilities"].as_array().is_some_and(|c| c.iter().any(|v| v == "provide")))
-    })
+fn verified(status: &Value, device: &str, location: &str) -> Result<()> {
+    let agents = status["agents"].as_array().ok_or(OFFLINE)?;
+    let agent = agents.iter().find(|a| a["device"] == device).ok_or(OFFLINE)?;
+    let has = |entry: &Value, cap: &str| {
+        entry["capabilities"]
+            .as_array()
+            .is_some_and(|caps| caps.iter().any(|value| value == cap))
+    };
+    let protected = &status["protected_location"];
+    if !has(status, "stay-home")
+        || !status["iroh_endpoint"].as_str().is_some_and(|v| !v.trim().is_empty())
+        || protected["device"] != device
+        || protected["id"] != location
+        || !["provide", "stay-home", "stay-home-only"].iter().all(|cap| has(agent, cap))
+    {
+        return Err(PROTECTION.into());
+    }
+    Ok(())
 }
 
 impl Home {
@@ -170,7 +185,10 @@ impl Home {
         if matches!(response.status().as_u16(), 401 | 403) {
             return Err(SIGN_IN.into());
         }
-        Ok(response.error_for_status().map_err(|_| OFFLINE)?.json()?)
+        if response.status() != 200 {
+            return Err(OFFLINE.into());
+        }
+        Ok(response.json()?)
     }
 
     pub(super) fn online(&self) -> Result<()> {
@@ -186,11 +204,9 @@ impl Home {
         {
             return Err(SIGN_IN.into());
         }
-        let status = self.get(&format!("/status?space={}", self.space))?;
-        if !provides(&status, &agent.device_id) {
-            return Err(OFFLINE.into());
-        }
-        Ok(())
+        let location = provider(&self.token)?.location;
+        let status = self.get(&format!("/status?space={}&location={}", id(&agent.space)?, id(&location)?))?;
+        verified(&status, &agent.device_id, &location)
     }
 
     pub fn prepare(&mut self, consent: Option<&str>) -> Result<()> {
@@ -238,15 +254,46 @@ fn scope(a: &Agent, p: &Provider) -> Result<String> {
 
 #[test]
 fn only_the_selected_provider_can_serve_the_mix() {
-    let s = serde_json::json!({"agents":[{"device":"local","capabilities":["browse"]},{"device":"other","capabilities":["provide"]}]});
-    assert!(!provides(&s, "local"));
-    assert!(!provides(&s, "missing"));
-    assert!(provides(&s, "other"));
+    use serde_json::json;
+    let ok = json!({"capabilities":["stay-home"],"iroh_endpoint":"online",
+        "protected_location":{"id":"folder","device":"home"},
+        "agents":[{"device":"home","capabilities":["provide","stay-home","stay-home-only"]}]});
+    assert!(verified(&ok, "home", "folder").is_ok());
+    assert_eq!(verified(&ok, "other", "folder").unwrap_err().to_string(), OFFLINE);
+    assert!(verified(&ok, "home", "other").is_err());
+    for key in [
+        "/capabilities",
+        "/iroh_endpoint",
+        "/protected_location",
+        "/protected_location/device",
+        "/protected_location/id",
+        "/agents/0/capabilities/0",
+        "/agents/0/capabilities/1",
+        "/agents/0/capabilities/2",
+    ] {
+        let mut status = ok.clone();
+        *status.pointer_mut(key).unwrap() = Value::Null;
+        assert_eq!(verified(&status, "home", "folder").unwrap_err().to_string(), PROTECTION, "{key}");
+    }
+    let mut status = ok;
+    status["iroh_endpoint"] = json!(" ");
+    assert!(verified(&status, "home", "folder").is_err());
 }
 
 pub(crate) fn problem(reason: &str) -> &'static str {
-    [CONNECT, SIGN_IN, MISSING, SYMLINK, OFFLINE]
+    [CONNECT, SIGN_IN, MISSING, SYMLINK, OFFLINE, PROTECTION]
         .into_iter()
         .find(|msg| *msg == reason)
         .unwrap_or("Check Drive and reopen the review panel.")
+}
+
+#[test]
+fn a_missing_provider_gives_the_phone_and_home_the_same_setup_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let Err(error) = provider(&dir.path().join("config.json")) else {
+        panic!("unexpected provider")
+    };
+    assert_eq!(problem(&error.to_string()), CONNECT);
+    assert_eq!(problem(PROTECTION), PROTECTION);
+    assert_eq!(problem(OFFLINE), OFFLINE);
 }
