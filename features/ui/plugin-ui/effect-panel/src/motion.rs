@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     #[ignore = "manual timing of the phone picture, without a compositor"]
-    fn phone_picture_cost() {
+    fn phone_picture_cost_and_allocator_calls() {
         for smooth in [false, true] {
             for raster in [false, true] {
                 let mut panel = compressor();
