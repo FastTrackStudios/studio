@@ -61,6 +61,7 @@ web-canvas = { workspace = true, optional = true }
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+architect = { workspace = true, features = ["rt"] }
 dynamics-dsp.workspace = true
 key-bindings.workspace = true
 effect-schemas.workspace = true
