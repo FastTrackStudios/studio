@@ -2239,6 +2239,20 @@ fn ruler_edits_preview_snap_and_commit_only_the_mark_on_release() {
         );
         assert_eq!(song.items, song.apply(&change.into()).unwrap().items);
     }
+    // A level of the section's own goes with it, in the same step.
+    let guitar = mixer::StripId::MASTER;
+    let level = song.set_fader_over(guitar, Some(0.5), &[automation::Span { from: 2., to: 6. }]);
+    let leveled = song.apply(&level.into()).unwrap();
+    scene.borrow_mut().project = leveled.clone();
+    bands.input(&g, &press(Point { x: 310., y: -90. }, none));
+    let at = Point { x: 407., y: -90. };
+    let change = M::SetRegionBounds { id, start: 3., end: 7. };
+    let rides = leveled.rides_carried(std::slice::from_ref(&change)).expect("its level goes too");
+    assert_eq!(
+        bands.input(&g, &Input::Release { at, held: none }),
+        commit(vec![Edit::Together(vec![change.into(), rides.into()])])
+    );
+    scene.borrow_mut().project = song.clone();
     let at = Point { x: 310., y: -90. };
     bands.input(&g, &press(at, none));
     assert_eq!(bands.input(&g, &Input::Cancel), Out::Cancel);

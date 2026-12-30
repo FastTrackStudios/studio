@@ -58,6 +58,16 @@ fn mean_bpm(from: &TempoPoint, to: &TempoPoint) -> f64 {
     second.beats_at(Seconds(1.0)).0 * 60.0
 }
 
+/// Where what was `at` by the map `was` is by `now`, on the beat it was on.
+/// Before the first beat there are none to keep.
+pub(crate) fn on_its_beat(was: &TempoMap, now: &TempoMap, at: f64) -> f64 {
+    if at <= 0.0 {
+        at
+    } else {
+        keep_if_close(at, now.seconds_at(was.beats_at(Seconds(at))).0)
+    }
+}
+
 impl ProjectState {
     /// Every comment's place in seconds and on its beat, by the tempo as it
     /// is: on its beat after an edit when the song's items stay on theirs
@@ -76,14 +86,7 @@ impl ProjectState {
             return;
         }
         let tempo = self.tempo.clone();
-        // Before the first beat there are none to keep.
-        let moved = |at: f64| {
-            if at <= 0.0 {
-                at
-            } else {
-                keep_if_close(at, tempo.seconds_at(was.beats_at(Seconds(at))).0)
-            }
-        };
+        let moved = |at: f64| on_its_beat(was, &tempo, at);
         let markers = self.marks.markers().iter().map(|marker| Marker {
             at: moved(marker.at),
             ..marker.clone()

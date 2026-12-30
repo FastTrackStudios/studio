@@ -5,7 +5,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::in_beats::{InBeats, Recounted};
-use crate::on_beats::on_their_beats;
+use crate::on_beats::{on_its_beat, on_their_beats};
 
 impl ProjectState {
     // Check the resulting curves, including bulk edits and shared pools.
@@ -16,7 +16,12 @@ impl ProjectState {
                 continue;
             }
             let old = self.automation.get(envelope.id).filter(|old| old.target == envelope.target);
-            let changed = old.is_none_or(|old| old.points != envelope.points);
+            let moved = |old: &automation::Envelope| {
+                let parts = self.parts_of(old).zip(next.parts_of(envelope));
+                parts.is_some_and(|(was, now)| now.only_moved(&was))
+            };
+            // A section's own level may go along with its section.
+            let changed = old.is_none_or(|old| old.points != envelope.points && !moved(old));
             if changed
                 || next.automation_items.on(envelope.id).any(|item| {
                     self.automation_items.item(item.id) != Some(item)
@@ -525,6 +530,9 @@ impl ProjectState {
                 if follows {
                     next.keep_on_beats(&self.tempo);
                 }
+                let now = next.tempo.clone();
+                let on_beats = follows && next.timebases.project.follows_beats();
+                next.rides_stay_on_their_sections(self, |at| if on_beats { on_its_beat(&self.tempo, &now, at) } else { at });
                 next.pin_comments(follows);
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
@@ -606,7 +614,11 @@ impl ProjectState {
                 {
                     return Err(ProjectRefusal::NoTrackForMode { track: *track }.into());
                 }
-                next.automation = self.automation.apply(action)?;
+                next.automation = match action {
+                    AutomationAction::SetOver { rides } => self.set_over(rides)?,
+                    AutomationAction::CarryOver { rides } => self.carry_over(rides)?,
+                    _ => self.automation.apply(action)?,
+                };
                 self.check_volume_writes(&next)?;
                 next.let_go();
             }

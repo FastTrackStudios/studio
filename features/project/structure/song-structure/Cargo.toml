@@ -27,5 +27,6 @@ item-editing.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+mixer.workspace = true
 track.workspace = true
 comping.workspace = true

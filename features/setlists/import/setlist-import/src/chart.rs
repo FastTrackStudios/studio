@@ -182,7 +182,7 @@ fn conformed(
         .into_iter()
         .filter_map(|action| match action {
             // The session's timeline is the truth: never replaced.
-            ProjectAction::Tempo(_) | ProjectAction::Marker(_) => None,
+            ProjectAction::Tempo(_) | ProjectAction::Marker(_) | ProjectAction::Automation(_) => None,
             ProjectAction::SongKey(SongKeyAction::SetKeyChange { change }) if change.at > 0.0 => {
                 Some(ProjectAction::SongKey(SongKeyAction::SetKeyChange {
                     change: KeyChange {
