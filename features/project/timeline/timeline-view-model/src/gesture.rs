@@ -846,6 +846,17 @@ mod ruler_loop {
     }
 
     #[test]
+    fn ruler_seek_sets_both_cursors_without_changing_the_selection_or_loop() {
+        assert_eq!(
+            seek(350., 100.),
+            vec![
+                TimelineAction::SetEditCursor { at: 3.5 }.into(),
+                TransportAction::Seek { seconds: 3.5 }.into(),
+            ]
+        );
+    }
+
+    #[test]
     fn a_ruler_drag_sets_the_loop_range_and_the_selection_loops_it_and_never_seeks() {
         let edits = loop_drag(100.0, 400.0, 100.0, None);
         let range = timeline::Range { start: 1.0, end: 4.0 };

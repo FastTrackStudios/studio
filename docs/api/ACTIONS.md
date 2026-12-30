@@ -22,6 +22,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `move_cursor_bars` | The edit cursor `by` bars on (back when below zero; 40837, 40838). | changes | `by` | 1.0 |
 | `move_cursor_beats` | The edit cursor `by` beats on: the arrangement's grid step (40646, 40647). | changes | `by` | 1.0 |
 | `step_marker` | The edit cursor to the `by`th marker after it (before it below zero; 40173, 40172). | changes | `by` | 1.0 |
+| `step_region` | The edit cursor to another region start, optionally on the sections lane only. | changes | `by`, `sections` | 1.28 |
 | `go_to_marker` | The edit cursor to marker `number` (the number on it, else the `number`th from the start; 40161 to 40170). | changes | `number` | 1.0 |
 | `insert_marker` | A marker at the edit cursor (40157). | changes |  | 1.0 |
 | `undo` | Take back your last step. | changes |  | 1.0 |
@@ -713,6 +714,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |
 | `set_snap_targets` | Choose the extra points that attract items and edges during a drag. | changes | `targets` | 1.27 |
 | `set_follow` | The arrangement following the playhead, or not. | changes | `on` | 1.0 |
+| `set_follow_mode` | Follow the playhead continuously or a page at a time. | changes | `continuous` | 1.28 |
 | `set_concert_pitch` | Show transposing parts at concert pitch, or as their players read them. | changes | `on` | 1.0 |
 | `show_master` | Show or hide the master independently of its lanes. | changes | `on` | 1.0 |
 | `show_all_automation` | Show every track's automation (its envelope lanes and its button for them), or hide it all. | changes | `on` | 1.0 |
@@ -955,6 +957,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_source` | Play other media in an audio item. | changes | `id`, `source` | 1.0 |
 | `set_item_gain` | Set an audio item's own gain: 1 unchanged, 0 silent, at most 4. | changes | `gain`, `id` | 1.0 |
 | `set_channel_mode` | Choose which channels an audio item plays: normal, mono, left or right. | changes | `channels`, `id` | 1.0 |
+| `set_item_polarity` | Flip both sides without changing the gain control. | changes | `id`, `inverted` | 1.0 |
 | `relink` | Find media again: every audio item playing `from` (missing, moved, renamed) plays `to` instead. | changes | `from`, `to` | 1.0 |
 
 ## tuning

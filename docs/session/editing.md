@@ -75,6 +75,22 @@ In the REAPER set, drag an item to move it, Ctrl-drag to copy or Alt-drag to sli
 | M, Shift+R | Add a marker or turn the time selection into a region |
 | R, Ctrl+R | Toggle repeat or record |
 
+## Playback and navigation
+
+Choose **Page follow** to turn the page when the playhead reaches 85% of the window. **Continuous follow** keeps it in the middle once there is enough music to the left. Scroll sideways to look elsewhere. Follow resumes when the playhead reaches that page, or at the next page turn if it stayed visible. To catch up immediately, select the mode again.
+
+| Gesture | Edit cursor | Playhead | Time selection and loop |
+|---|---|---|---|
+| Click the ruler to seek | Moves to the click | Seeks there | Unchanged |
+| Drag a loop in the ruler | Unchanged | Unchanged | Selects the span and loops it |
+| Space while stopped | Unchanged | Starts playback | Unchanged |
+| Stop with Return | Unchanged | Returns to the playback start or latest seek during playback | Unchanged |
+| Stop with Stay or pause with Shift+Space | Unchanged | Stays where heard | Unchanged |
+| Turn repeat on with a selection | Unchanged | Unchanged | Uses the selection as the loop |
+| Comma or period | Previous or next marker | No seek requested | Unchanged |
+| Alt+[ or Alt+] | Previous or next region start | No seek requested | Unchanged |
+| Ctrl+[ or Ctrl+] | Previous or next section start | No seek requested | Unchanged |
+
 ## Mouse
 
 | On | Do | For |

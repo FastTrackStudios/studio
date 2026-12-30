@@ -5,4 +5,8 @@ bindings (
     {keys "r", action "command.toggle_recording", desc "Toggle recording", why "First-letter mnemonic; single unmodified key because record needs to be instant when tracking."}
     {keys ",", action "command.step_marker by=-1", desc "Go to previous marker", why "Comma and period carry < and > on the keycaps — the arrows literally point at previous/next. Same convention as frame-stepping in video editors."}
     {keys ".", action "command.step_marker by=1", desc "Go to next marker"}
+    {keys "<A-[>", action "command.step_region by=-1 sections=false", desc "Go to previous region"}
+    {keys "<A-]>", action "command.step_region by=1 sections=false", desc "Go to next region"}
+    {keys "<C-[>", action "command.step_region by=-1 sections=true", desc "Go to previous section"}
+    {keys "<C-]>", action "command.step_region by=1 sections=true", desc "Go to next section"}
 )

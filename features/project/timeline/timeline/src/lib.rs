@@ -223,6 +223,9 @@ pub struct View {
     /// Scrolling to keep the playhead in sight.
     #[serde(default)]
     pub follow: bool,
+    /// When following, keep the playhead in the middle instead of turning pages.
+    #[serde(default)]
+    pub continuous: bool,
     /// Transposing parts shown at concert pitch, every staff in the
     /// song's key (on by default); off, each part as its player reads it.
     #[serde(default = "yes")]
@@ -322,6 +325,7 @@ impl Default for View {
             snap_relative: false,
             targets: SnapTargets::default(),
             follow: false,
+            continuous: false,
             concert: true,
             automation: false,
             master: None,
@@ -571,6 +575,10 @@ impl Timeline {
             TimelineAction::SetSnapTargets { targets } => view.targets = *targets,
             TimelineAction::SetSnapRelative { on } => view.snap_relative = *on,
             TimelineAction::SetFollow { on } => view.follow = *on,
+            TimelineAction::SetFollowMode { continuous } => {
+                view.follow = true;
+                view.continuous = *continuous;
+            }
             TimelineAction::SetConcertPitch { on } => view.concert = *on,
             TimelineAction::EditAutomationItem { .. } | TimelineAction::CopyEnvelopePoints | TimelineAction::PasteEnvelopePoints => {}
             TimelineAction::ShowLastTouched => view.automation = true,
@@ -714,6 +722,8 @@ pub enum TimelineAction {
     SetSnapTargets { targets: SnapTargets },
     /// The arrangement following the playhead, or not.
     SetFollow { on: bool },
+    /// Follow the playhead continuously or a page at a time.
+    SetFollowMode { continuous: bool },
     /// Show transposing parts at concert pitch, or as their players read them.
     SetConcertPitch { on: bool },
     /// Show every track's automation (its envelope lanes and its button for
@@ -764,6 +774,7 @@ impl TimelineAction {
             | TimelineAction::SetSnapTargets { .. }
             | TimelineAction::SetSnapRelative { .. }
             | TimelineAction::SetFollow { .. }
+            | TimelineAction::SetFollowMode { .. }
             | TimelineAction::SetConcertPitch { .. }
             | TimelineAction::CopyEnvelopePoints
             | TimelineAction::PasteEnvelopePoints

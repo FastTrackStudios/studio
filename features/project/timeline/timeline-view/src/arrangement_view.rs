@@ -697,7 +697,8 @@ pub fn ArrangementView(
     // A scroll or a zoom, here first: the view moved, the canvas told,
     // the pointer's mapping and the tools' scene with it; the document
     // told when nothing sent is still on its way.
-    let move_view = {
+    let hand = use_hook(crate::fingers::Hand::default);
+    let move_camera = {
         let (resting, view_moved) = (resting.clone(), view_moved.clone());
         let (moving, scene, aim, scrolled, bounds, document_view) = (
             moving.clone(),
@@ -781,6 +782,23 @@ pub fn ArrangementView(
                     }
                 });
             }
+        })
+    };
+    let mut catch = use_signal(crate::fingers::Catch::default);
+    let move_view = {
+        let scene = scene.clone();
+        let hand = hand.clone();
+        use_callback(move |action: timeline::TimelineAction| {
+            if let timeline::TimelineAction::ScrollTo { at } = action
+                && follow
+                && !hand.panning()
+            {
+                let scene = scene.borrow();
+                let x = (f64::from(*play_position.peek()) - at) * scene.timeline.view.zoom;
+                let pause = catch.peek().panned(x, scene.lanes_px);
+                catch.set(pause);
+            }
+            move_camera.call(action);
         })
     };
     // A host's driver moves the view as a scroll or a zoom does, and reads
@@ -1696,7 +1714,6 @@ pub fn ArrangementView(
     // Where the view is scrolled: the view's own state (nothing scrolls
     // natively), the last row against the bottom edge.
     let rows_total = plan.iter().map(|(_, top, height)| top + height).fold(0.0f32, f32::max);
-    let hand = use_hook(crate::fingers::Hand::default);
     let shift = hand.anchor(&view.folded).and_then(|(id, was)| {
         plan.iter().find_map(|(kind, top, _)| {
             matches!(kind, ArrangeRowKind::Track(i) if tracks[*i].id == mixer::StripId::Track(id)).then_some(f64::from(*top) - was)
@@ -3323,6 +3340,10 @@ pub fn ArrangementView(
                         }
                         "Follows clips"
                     }
+                    crate::snap_controls::FollowButton {
+                        follow, continuous:view.continuous, paused: catch()!=crate::fingers::Catch::Following,
+                        choose:move |action| {catch.set(crate::fingers::Catch::Following);run(Some(Edit::Timeline(action)));},
+                    }
                     crate::snap_controls::SnapControls {
                         ripple: view.ripple,
                         snap: view.snap,
@@ -3437,8 +3458,10 @@ pub fn ArrangementView(
                 crate::fingers::Following {
                     position: play_position,
                     follow,
+                    continuous:view.continuous,
+                    catch,
                     hand: crate::fingers::HandProp(hand.clone()),
-                    move_view,
+                    move_view:move_camera,
                     scene: crate::fingers::SceneProp(scene.clone()),
                 }
                 // An armed track's input list, under its field: the tools'

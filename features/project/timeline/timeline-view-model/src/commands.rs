@@ -132,7 +132,12 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::ToggleMetronome => edit(TransportAction::SetMetronome { on: !now.metronome }.into()),
         Command::MoveCursorBars { by } => edit(cursor_to(cursor + f64::from(by) * gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar))),
         Command::MoveCursorBeats { by } => edit(cursor_to(cursor + f64::from(by) * 60.0 / ruler.bpm.max(1.0))),
-        Command::StepMarker { by } => step_marker(now.project, cursor, by).map_or_else(Vec::new, |at| edit(cursor_to(at))),
+        Command::StepMarker { by } => step_start(now.project.marks.markers().iter().map(|m|m.at),cursor,by).map_or_else(Vec::new,|at|edit(cursor_to(at))),
+        Command::StepRegion { by,sections } => {
+            let starts=now.project.marks.regions().iter()
+                .filter(|r|!sections || r.lane==Some(chart_apply::SECTIONS_LANE)).map(|r|r.start);
+            step_start(starts,cursor,by).map_or_else(Vec::new,|at|edit(cursor_to(at)))
+        }
         Command::GoToMarker { number } => marker_numbered(now.project, number).map_or_else(Vec::new, |at| edit(cursor_to(at))),
         Command::SmartCut | Command::SmartCopy | Command::SmartDuplicate | Command::TogglePianoRoll | Command::SplitSelection | Command::NormalizePeaks | Command::NormalizeTogether | Command::CutArea => {
             Vec::new()
@@ -150,7 +155,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         }
         Command::PreviousMark | Command::NextMark => {
             let next = command == Command::NextMark;
-            let at = step_marker(now.project, cursor, if next { 1 } else { -1 })
+            let at = step_start(now.project.marks.markers().iter().map(|m|m.at),cursor,if next {1}else{-1})
                 .unwrap_or_else(|| if next { song_end(now.project) } else { 0.0 });
             edit(cursor_to(at))
         }
@@ -898,12 +903,13 @@ fn cursor_to(at: f64) -> Edit {
     TimelineAction::SetEditCursor { at: at.max(0.0) }.into()
 }
 
-/// Where the `by`th marker after `cursor` is (before it when `by` is below
+/// Where the `by`th distinct start after `cursor` is (before it when `by` is below
 /// zero); `None` when there's none that far.
-fn step_marker(project: &ProjectState, cursor: f64, by: i32) -> Option<f64> {
+fn step_start(starts: impl Iterator<Item = f64>, cursor: f64, by: i32) -> Option<f64> {
     const NEAR: f64 = 1e-6;
-    let mut at: Vec<f64> = project.marks.markers().iter().map(|marker| marker.at).collect();
+    let mut at: Vec<f64> = starts.collect();
     at.sort_by(f64::total_cmp);
+    at.dedup_by(|a, b| (*a - *b).abs() < NEAR);
     let steps = usize::try_from(by.unsigned_abs()).ok()?.checked_sub(1)?;
     if by > 0 {
         at.into_iter().filter(|at| *at > cursor + NEAR).nth(steps)
@@ -1298,6 +1304,37 @@ mod tests {
                 Asked::Edit(TransportAction::SetLooping { on: true }.into())
             ]
         );
+    }
+
+    #[test]
+    fn region_and_section_steps_visit_distinct_starts_without_touching_the_loop() {
+        let add = |n, start, lane| {
+            MarkerAction::AddRegion {
+                region: marker::Region {
+                    lane,
+                    ..marker::Region::new(MarkId(n), start, start + 1.0, "")
+                },
+            }
+            .into()
+        };
+        let project = ProjectState::default()
+            .apply_all(&[add(10, 2., Some(1)), add(11, 4., None), add(12, 6., Some(1)), add(13, 4., Some(2))])
+            .unwrap();
+        let step = |at, by, sections| {
+            asked(
+                Command::StepRegion { by, sections },
+                &project,
+                &timeline(&[TimelineAction::SetEditCursor { at }]),
+            )
+        };
+        let cursor = |at| edit(TimelineAction::SetEditCursor { at });
+        assert_eq!(step(2., 1, false), cursor(4.));
+        assert_eq!(step(6., -1, false), cursor(4.));
+        assert_eq!(step(2., 2, false), cursor(6.));
+        assert_eq!(step(2., 1, true), cursor(6.));
+        assert_eq!(step(6., -1, true), cursor(2.));
+        assert!(step(2., -1, true).is_empty());
+        assert!(step(6., 1, false).is_empty());
     }
 
     #[test]
