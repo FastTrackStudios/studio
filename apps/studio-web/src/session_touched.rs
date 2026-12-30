@@ -85,7 +85,7 @@ fn tab_of(page: Page) -> Option<Tab> {
         Page::Mix => Some(Tab::Mixer),
         Page::Arrange => Some(Tab::Editor),
         Page::Fx => Some(Tab::SessionFx),
-        Page::Tracks | Page::Review | Page::Takes | Page::Songs | Page::Chart | Page::Lyrics => None,
+        Page::Inspector | Page::Tracks | Page::Review | Page::Takes | Page::Songs | Page::Chart | Page::Lyrics => None,
     }
 }
 

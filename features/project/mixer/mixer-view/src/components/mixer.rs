@@ -22,6 +22,9 @@ use timeline::Timeline;
 /// arrangement's timeline and the meter readings, and holds no engine.)
 #[component]
 pub fn MixerPanel(
+    /// A single full-height strip beside its inserts.
+    #[props(default)]
+    only: Option<StripId>,
     #[props(default)] fingers: Option<crate::Fingers>,
     /// Keep a short touch strip in a single column beside the inspector.
     #[props(default)]
@@ -129,6 +132,10 @@ pub fn MixerPanel(
     };
     let (track_list, depths) = if master {
         (vec![mixer_view_model::master(&project)], vec![0])
+    } else if let Some(id) = only {
+        let rows: Vec<_> = strips.iter().filter(|s| s.id == id).cloned().collect();
+        let depths = vec![0; rows.len()];
+        (rows, depths)
     } else {
         visible()
     };
@@ -213,13 +220,15 @@ pub fn MixerPanel(
             // store follows it a render later, through an effect).
             let mut live = track.clone();
             super::strip::held_drafts(&mut live, drafts);
-            let stepped = !compact && (live.is_folder || depths[i] > 0);
+            let stepped = only.is_none() && !compact && (live.is_folder || depths[i] > 0);
             let collapsed = folded.iter().any(|folder| StripId::Track(*folder) == live.id);
             (live, stepped, collapsed)
         })
         .collect();
 
-    let width = if compact {
+    let width = if only.is_some() {
+        56.
+    } else if compact {
         super::fingers::compact_width(strip_h)
     } else if fingers.is_some() {
         super::fingers::width(strip_h)

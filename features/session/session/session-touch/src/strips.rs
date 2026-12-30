@@ -71,15 +71,17 @@ pub fn to_go_to(project: &ProjectState, used: &[StripId], shown: Option<StripId>
 }
 
 #[component]
-pub(crate) fn StripSheet() -> Element {
+pub(crate) fn StripSheet(#[props(default)] pin: bool) -> Element {
+    let mut rack = use_context::<crate::stack::Rack>();
     let touch = use_context::<Touch>();
     let fx = use_context::<Fx>();
     let mut shows = use_context::<Frame>().shows;
     let Fx(place) = fx;
-    let shown = place.read().strip;
+    let shown = if pin { (rack.pin)() } else { place.read().strip };
     let all = to_go_to(&touch.project.read(), &place.read().used, shown);
     rsx! {
-        Sheet { name: "Go to",
+        Sheet { name: if pin {"Pin next to the track"}else{"Go to"},
+            if pin {button {class:"st-song",onclick:move |_|{rack.pin.set(None);shows.set(None);},"Follow output"}}
             for (name, strips) in all {
                 div { key: "{name}", class: "st-to", class: if name == "Last used" { "few" }, "data-touch-to-in": "{name}",
                     span { class: "of", "{name}" }
@@ -87,7 +89,7 @@ pub(crate) fn StripSheet() -> Element {
                         button { key: "{strip.id:?}", "data-touch-to": "{strip.name}", aria_current: "{shown == Some(strip.id)}",
                             style: "padding-left: {14 + 16 * strip.deep}px;",
                             onclick: move |_| {
-                                fx.choose(strip.id);
+                                if pin {rack.pin.set(Some(strip.id))} else {fx.choose(strip.id);}
                                 shows.set(None);
                             },
                             i { style: "background: {strip.colour};" }

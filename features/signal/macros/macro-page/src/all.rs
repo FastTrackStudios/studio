@@ -172,6 +172,12 @@ pub(crate) fn Rows(whose: Owner, cells: Vec<Cell>, pictured: String, size: Size,
     }
 }
 
+/// Keep each control wide enough to turn in a two-channel inspector.
+#[must_use]
+pub fn tile_columns(width: f64) -> usize {
+    if width < 220. { 2 } else { ACROSS }
+}
+
 /// Filled tiles for an enclosing rack. Its scroll owns both the tiles and effects.
 #[component]
 pub fn MacroTiles(whose: Owner, width: f64, on_macro: EventHandler<String>) -> Element {
@@ -188,7 +194,7 @@ pub fn MacroTiles(whose: Owner, width: f64, on_macro: EventHandler<String>) -> E
                 on_tap: move |id: String| if let Some(name) = hand.name_of(&id) { on_macro.call(name) },
                 on_type: host.on_type,
                 on_follow: move |press| follow.set(Some(press)),
-                Rows { whose, cells: shown.cells, pictured: String::new(), size: Size::Small, columns: ACROSS }
+                Rows { whose, cells: shown.cells, pictured: String::new(), size: Size::Small, columns: tile_columns(width) }
             }
         }
     }
