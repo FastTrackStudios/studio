@@ -25,7 +25,14 @@ pub const PREPARE_SET: bool = !cfg!(feature = "phone");
 /// Start an engine with Studio's features registered on it
 /// (`studio_assembly::engine_parts`): every engine Studio makes.
 pub fn start_engine(config: studio_engine::Config) -> Result<studio_engine::Engine, audio_device::DeviceError> {
-    let engine = studio_engine::start_with_effects(config, studio_assembly::built_in_effects())?;
+    engine_with_effects(config, studio_assembly::built_in_effects())
+}
+
+fn engine_with_effects(
+    config: studio_engine::Config,
+    effects: effect_making::BuiltInsRef,
+) -> Result<studio_engine::Engine, audio_device::DeviceError> {
+    let engine = studio_engine::start_with_effects(config, effects)?;
     for part in studio_assembly::engine_parts() {
         engine.register(part);
     }

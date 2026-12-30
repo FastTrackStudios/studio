@@ -1,7 +1,7 @@
 //! Studio: a window with the transport, the arrangement and the mixer.
 //!
 //! ```text
-//! studio [<session folder | song.rpp>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--headless | --drive]
+//! studio [<session folder | song.rpp>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--plugins-offline] [--headless | --drive]
 //! studio <a song old Studio saved> --import-to <new session folder> [...]
 //! studio --join unix:<socket> [--people 2] [--headless | --drive]
 //! studio signal [<session folder>] [--profile <name>] [--device <name>] [--input <n>] [--block <frames>] [--null]
@@ -15,6 +15,10 @@
 //!                         5 Edit, or Collaborate (the thin track panel;
 //!                         what two or more people open on)
 //! ```
+//!
+//! With --plugins-offline the song keeps its effects and instruments,
+//! but this engine starts without their processors or a plug-in host.
+//! Restart normally to hear them again.
 //!
 //! **One session, one host.** A studio started on a session folder hosts
 //! it: its engine opens the folder and plays, and shares the session on a
@@ -169,9 +173,18 @@ struct Options {
 struct AudioRun {
     null_block: Option<u32>,
     serial: bool,
+    plugins_offline: bool,
 }
 
 impl AudioRun {
+    fn engine(self, config: Config) -> Result<Engine, audio_device::DeviceError> {
+        if self.plugins_offline {
+            crate::engine_with_effects(config, Arc::new(effect_making::NoBuiltIns))
+        } else {
+            crate::start_engine(config)
+        }
+    }
+
     fn configure(self, mut config: Config) -> Config {
         if config.output == Output::Null
             && let Some(block) = self.null_block
@@ -238,6 +251,7 @@ impl Options {
                 }
                 "--offline" => options.output = Output::Offline,
                 "--null" => options.output = Output::Null,
+                "--plugins-offline" => options.audio.plugins_offline = true,
                 "--serial-audio" => options.audio.serial = true,
                 "--null-block" => {
                     let frames = args.next().and_then(|n| n.parse::<u32>().ok()).filter(|n| (64..=8192).contains(n));
@@ -319,7 +333,7 @@ impl Options {
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--session-pass <pass>] [--own-clock] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--plugins-offline] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--session-pass <pass>] [--own-clock] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -880,6 +894,9 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     };
     if let Err(why) = studio_assembly::audio_session().activate(wanted) {
         tracing::warn!(error = %why, "the engine opens the sound card anyway");
+    }
+    if options.audio.plugins_offline {
+        eprintln!("studio: plug-ins offline for this launch. Effects pass through and instruments are silent.");
     }
     let engine = Arc::new(start(
         match (&joining, options.output) {
@@ -1880,10 +1897,10 @@ fn start(
             window_ms: saved.render_ahead.depth_ms.clamp(1, render_ahead::MOST_MS),
         });
     }
-    let started = crate::start_engine(config).or_else(|why| match saved_output(output) {
+    let started = audio.engine(config).or_else(|why| match saved_output(output) {
         // The system's default won't open; the interface chosen here may.
         Some(path) if interface.is_none() => match studio_engine::on_saved_output(config, &path) {
-            Some(config) => crate::start_engine(config),
+            Some(config) => audio.engine(config),
             None => Err(why),
         },
         _ => Err(why),
@@ -1893,7 +1910,7 @@ fn start(
             return Err(why);
         }
         eprintln!("studio: no sound card ({why}): waiting for one");
-        crate::start_engine(Config {
+        audio.engine(Config {
             waits_for_card: true,
             ..config
         })
@@ -2403,6 +2420,41 @@ mod tests {
     }
 
     #[test]
+    fn plugins_offline_leaves_the_saved_chain_ready_for_a_normal_launch() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Test.session");
+        let text = r#"version 1
+tempo {bpm 120, signature 4/4}
+tracks (
+    {id 1, name Track}
+)
+signal-chains (
+    {owner {track 1}, name "Track", lanes ({name "Main", blocks ({id "7", kind {signal "comp"}, params {"1" 0.4}})})}
+)
+"#;
+        std::fs::write(&path, text).unwrap();
+        let expected = session_text::from_text(text).unwrap().effects;
+        assert!(expected.block(7).is_some());
+        for (args, unavailable) in [(&["--plugins-offline", "--offline"][..], 1), (&["--offline"][..], 0)] {
+            let asked = parsed(args).unwrap();
+            let engine = asked
+                .audio
+                .engine(Config {
+                    output: asked.output,
+                    ..Config::default()
+                })
+                .unwrap();
+            engine.open(&path).unwrap();
+            assert_eq!(engine.effects().len(), 1);
+            assert_eq!(engine.effects_off().unwrap().len(), unavailable);
+            assert_eq!(engine.recovery_state().effects, expected);
+            let saved = engine.save().unwrap();
+            let reopened = session_text::from_text(&std::fs::read_to_string(saved).unwrap()).unwrap();
+            assert_eq!(reopened.effects, expected);
+        }
+    }
+
+    #[test]
     fn null_block_and_serial_audio_are_process_local() {
         let asked = parsed(&["--null", "--null-block", "128", "--serial-audio"]).unwrap();
         let config = asked.audio.configure(Config {
@@ -2539,3 +2591,6 @@ mod tests {
 }
 
 mod recovery;
+
+#[cfg(test)]
+mod large_session;
