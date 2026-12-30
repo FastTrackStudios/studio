@@ -6,7 +6,8 @@
 //! has to stay in front of and what Quantize puts on the grid. So the
 //! attack is found from its peak: the loudest sample just after the
 //! detection, then back along a fine envelope to where it was still
-//! under a tenth of that peak.
+//! under a tenth of that peak. A short, distinct beater click can
+//! precede the low body by a few quiet milliseconds.
 
 /// How far before the detection the attack's peak may be, seconds.
 const BEFORE: f64 = 0.006;
@@ -42,7 +43,7 @@ fn loudest(samples: &[f32], from: usize, to: usize) -> Option<(usize, f32)> {
 /// Its peak is the loudest sample from [`BEFORE`] ahead of `at` to
 /// [`AFTER`] after; the start is the latest sample before that peak
 /// where a [`FINE`]-wide envelope is under a tenth of it, at most
-/// [`RISE`] back. `at` itself when there is nothing there.
+/// [`RISE`] back. A separate beater click in that rise takes precedence. `at` itself when there is nothing there.
 #[must_use]
 pub fn attack_start(samples: &[f32], rate: f64, at: usize) -> usize {
     let from = at.saturating_sub(super::samples(BEFORE, rate));
@@ -61,11 +62,40 @@ pub fn attack_start(samples: &[f32], rate: f64, at: usize) -> usize {
         let lo = i.saturating_sub(window);
         let env = samples.get(lo..i).map_or(0.0, |w| w.iter().fold(0.0_f32, |m, s| m.max(s.abs())));
         if env < floor {
-            return i.saturating_sub(window / 2);
+            let body = i.saturating_sub(window / 2);
+            // A fast peak is already the attack. Only search before a
+            // slower rise, and never beyond the original rise window.
+            if peak_at - body >= super::samples(0.0015, rate) {
+                return beater(samples, rate, limit, body, peak).unwrap_or(body);
+            }
+            return body;
         }
         i = i.saturating_sub(1);
     }
     limit
+}
+
+/// A short, isolated precursor, well above bleed but smaller than a
+/// second full stroke. Require a quiet interval on both sides so that
+/// the end of a sustained note cannot look like a click.
+fn beater(mic: &[f32], rate: f64, limit: usize, body: usize, peak: f32) -> Option<usize> {
+    let ms = |n| super::samples(n * 0.001, rate);
+    let from = limit.max(body.saturating_sub(ms(8.)));
+    let before = mic.get(from..body)?;
+    let end = before.iter().rposition(|x| x.abs() >= START * peak)? + from + 1;
+    if body - end < ms(1.) {
+        return None;
+    }
+    let prior = limit.max(end.saturating_sub(ms(3.5)));
+    let click = mic.get(prior..end)?;
+    let start = prior + click.iter().position(|x| x.abs() >= START * peak)?;
+    if start - prior < ms(1.) || end - start < ms(0.25) || end - start > ms(2.5) {
+        return None;
+    }
+    let (_, level) = loudest(mic, start, end)?;
+    (0.3 * peak..0.8 * peak)
+        .contains(&level)
+        .then(|| start.saturating_sub(ms(0.25)).max(limit))
 }
 
 /// The attack's peak: the loudest sample in the [`MEASURE`] from `at`,
@@ -81,6 +111,28 @@ mod tests {
 
     fn f(i: usize) -> f32 {
         num_traits::ToPrimitive::to_f32(&i).unwrap()
+    }
+
+    #[test]
+    fn a_short_click_before_the_body_starts_the_hit() {
+        for rate in [44100., 48000., 96000.] {
+            let ms = |n: f64| (rate * n / 1000.0).round() as usize;
+            let detect = |level: f32, duration, gap| {
+                let mut mic = vec![0.; ms(60.)];
+                let end = ms(25. - gap);
+                for i in 0..ms(duration) {
+                    mic[end - ms(duration) + i] = if i % 2 == 0 { level } else { -level };
+                }
+                for i in 0..ms(20.) {
+                    mic[ms(25.) + i] = (f(i) * std::f32::consts::TAU * 90. / rate as f32).sin();
+                }
+                attack_start(&mic, rate, ms(26.))
+            };
+            assert!(detect(0.45, 1.5, 4.).abs_diff(ms(19.5)) < ms(0.6));
+            for start in [detect(0.15, 1.5, 4.), detect(0.45, 5., 4.), detect(0.45, 1.5, 9.)] {
+                assert!(start.abs_diff(ms(25.)) < ms(0.6), "{start}");
+            }
+        }
     }
 
     #[test]
