@@ -156,6 +156,18 @@ enum Menu {
     Add,
 }
 
+/// A title from the open document, never saved in the panel layout.
+#[derive(Clone)]
+pub struct PanelTitles(Rc<TitleOf>);
+
+type TitleOf = dyn Fn(&Panel) -> Option<String>;
+
+impl PanelTitles {
+    pub fn new(title: impl Fn(&Panel) -> Option<String> + 'static) -> Self {
+        Self(Rc::new(title))
+    }
+}
+
 /// The dock host's state, in context.
 #[derive(Clone, Copy)]
 pub struct Dock {
@@ -545,6 +557,9 @@ impl Dock {
     }
 
     fn title(&self, panel: &Panel) -> String {
+        if let Some(title) = try_consume_context::<PanelTitles>().and_then(|titles| (titles.0)(panel)) {
+            return title;
+        }
         panel.title.clone().unwrap_or_else(|| {
             self.catalog
                 .read()

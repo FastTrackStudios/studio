@@ -127,6 +127,8 @@ pub const LAUNCHER_TITLE: &str = "Launcher — Studio";
 /// screen (maximised, once: after that the person sizes it).
 #[component]
 fn WindowFit(screen: crate::screen::ScreenHandle, title: String, starts: String) -> Element {
+    let front = screen.0.clone();
+    let effect = use_memo(move || front.front_effect_title());
     // Before the dock has its screensets, the one the window starts on.
     let on_home = use_memo(move || screen.0.screenset_read().unwrap_or_else(|| starts.clone()) == crate::launcher::LAUNCHER);
     let controls: Option<app_shell::ui::WindowControls> = try_use_context();
@@ -145,7 +147,11 @@ fn WindowFit(screen: crate::screen::ScreenHandle, title: String, starts: String)
             filled.set(true);
         }
     });
-    let shown = if on_home() { LAUNCHER_TITLE.to_string() } else { title };
+    let shown = if on_home() {
+        LAUNCHER_TITLE.to_string()
+    } else {
+        effect().unwrap_or(title)
+    };
     rsx! { document::Title { "{shown}" } }
 }
 
