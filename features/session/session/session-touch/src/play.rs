@@ -351,3 +351,46 @@ pub fn Songs() -> Element {
         }
     }
 }
+
+/// The top bar already names the song. Keep its cover and the current cue
+/// together, leaving the stage's larger countdown to Live.
+#[component]
+pub(crate) fn Listening() -> Element {
+    let touch = use_context::<Touch>();
+    let song = touch.open_song();
+    let place = use_context::<Place>();
+    let now = place.now.read();
+    let Facts { key, tempo, meter } = (place.facts)();
+    rsx! {
+        style { {launcher_view::COVER_STYLE} }
+        div { class: "st-listen", "data-touch-now": "{now.name}",
+            launcher_view::Cover { title: song.title, hue: song.hue, size: 68 }
+            div { class: "st-cue",
+                b { "{now.name}" }
+                span { "data-touch-next": "", {(place.next)()} }
+                div { class: "num",
+                    if let Some(key) = key { span { "data-touch-key": "", "{key}" } }
+                    span { "data-touch-tempo": "", "{tempo}" }
+                    span { "{meter}" }
+                }
+            }
+            Flag {}
+        }
+    }
+}
+
+/// Markers and the next song follow the conversation in the same scroll.
+#[component]
+pub(crate) fn After() -> Element {
+    let touch = use_context::<Touch>();
+    let place = use_context::<Place>();
+    let project = touch.project.read();
+    rsx! {
+        for spot in spots(&place.song.read(), &project.marks) {
+            if let Spot::Mark(mark) = spot {
+                MarkRow { key: "m{mark.id.0}", mark }
+            }
+        }
+        NextSong {}
+    }
+}

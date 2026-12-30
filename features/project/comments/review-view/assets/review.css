@@ -15,7 +15,8 @@
 .rv-top { display: flex; align-items: center; height: 26px; gap: 12px; }
 .rv-who { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--c); color: var(--rv-on); font-size: 12px; line-height: 26px; font-weight: 600; text-align: center; }
 .rv-by { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; height: 26px; font-size: var(--rv-side); font-weight: 600; white-space: nowrap; }
-.rv-by b { padding: 2px 7px; border-radius: 7px; background: var(--rv-glass); font-size: var(--rv-small); line-height: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.rv-by span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rv-by b { flex: none; padding: 2px 7px; border-radius: 7px; background: var(--rv-glass); font-size: var(--rv-small); line-height: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
 /* The one that's playing. */
 .rv-comment[aria-current=true] > .rv-top b { background: var(--rv-acc); color: var(--rv-on); }
 .rv .rv-tick { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: var(--rv-t3); }
@@ -33,9 +34,9 @@
 .rv-write { flex: none; display: flex; align-items: center; margin: 6px 16px 4px; height: 44px; padding: 0 4px 0 18px; border-radius: 22px; background: var(--rv-glass); }
 .rv-write input { flex: 1 1 0; min-width: 0; height: 44px; padding: 0; border: 0; outline: 0; background: none; color: var(--rv-tx); font: inherit; font-size: var(--rv-main); }
 .rv-write input::placeholder { color: var(--rv-t2); opacity: 1; }
-.rv .rv-write button { flex: none; width: 40px; height: 44px; display: grid; place-items: center; color: var(--rv-t2); }
+.rv .rv-write button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: var(--rv-t2); }
 .rv .rv-write button[aria-pressed=true] { color: var(--rv-acc); }
-.rv .rv-write .rv-send { width: 36px; height: 36px; border-radius: 50%; background: #fff; color: #0b0c0f; }
+.rv .rv-write .rv-send { border: 4px solid transparent; border-radius: 50%; background: #fff; background-clip: padding-box; color: #0b0c0f; }
 
 /* A desktop's panel: a mouse is finer than a thumb. */
 .rv.beside { --rv-main: 13px; --rv-side: 12px; --rv-small: 11px; }
@@ -47,4 +48,4 @@
 .rv.beside .rv-write { margin: 6px 10px 10px; height: 32px; border-radius: 16px; padding-left: 12px; }
 .rv.beside .rv-write input { height: 32px; }
 .rv.beside .rv-write button { width: 28px; height: 28px; }
-.rv.beside .rv-write .rv-send { width: 26px; height: 26px; }
+.rv.beside .rv-write .rv-send { border: 0; width: 26px; height: 26px; }

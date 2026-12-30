@@ -117,8 +117,8 @@ fn the_loop_button_loops_this_section_and_stops() {
 fn the_foot_has_only_the_pages_there_are() {
     let names = |slots: &Slots, mode| slots.foot(mode, false).iter().map(|page| page.name()).collect::<Vec<_>>();
     let none = Slots::default();
-    assert_eq!(names(&none, Mode::Mix), ["Play", "TCP", "Arrange", "Mix", "FX"]);
-    assert_eq!(names(&none, Mode::Live), ["Play", "Songs", "Mix", "FX"]);
+    assert_eq!(names(&none, Mode::Mix), ["Listen", "TCP", "Arrange", "Mix", "FX"]);
+    assert_eq!(names(&none, Mode::Live), ["Listen", "Songs", "Mix", "FX"]);
     let page = || Some(dioxus::prelude::VNode::empty());
     let all = Slots {
         review: page(),
@@ -126,8 +126,8 @@ fn the_foot_has_only_the_pages_there_are() {
         lyrics: page(),
         ..none.clone()
     };
-    assert_eq!(names(&all, Mode::Mix), ["Play", "TCP", "Arrange", "Mix", "FX", "Review"]);
-    assert_eq!(names(&all, Mode::Live), ["Play", "Songs", "Chart", "Lyrics", "Mix", "FX"]);
+    assert_eq!(names(&all, Mode::Mix), ["Listen", "TCP", "Arrange", "Mix", "FX"]);
+    assert_eq!(names(&all, Mode::Live), ["Listen", "Songs", "Chart", "Lyrics", "Mix", "FX"]);
     // Recording is offered where something records.
     assert_eq!(none.modes(false), [Mode::Mix, Mode::Live]);
     assert_eq!(none.modes(true), Mode::ALL);

@@ -1,0 +1,33 @@
+.st .rack-tools { display:flex; align-items:center; height:44px; min-width:0; flex:none; }
+.st .rack-tools button { min-width:40px;height:44px;display:flex;align-items:center;justify-content:center;font-size:15px }
+.st .rack-tools .rack-name { display:block; white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;min-width:0;max-width:85px }
+.rack-scroll { background:#0a0a0c; position:relative; color:#eee; min-width:0; }
+.rack-head { position:sticky;top:0;z-index:2;display:flex;height:22px;align-items:center;background:#232327;border-left:2px solid #65656e }
+.rack-head.closed {height:40px;background:linear-gradient(#0e0e10 9px,#232327 9px 31px,#0e0e10 31px)}
+.st .rack-fold, .st .rack-power { display:flex;align-items:center;gap:6px;height:40px;font-size:12px;font-weight:600;position:relative; }
+.st .rack-fold {flex:1;min-width:0;padding-left:5px;overflow:hidden;white-space:nowrap}
+.rack-fold small {color:#aaa;font-size:10px}
+.st .rack-power {width:40px;justify-content:center}
+.rack-options { display:flex;position:absolute;inset:0 0 auto;background:#29292e;z-index:5;flex-wrap:wrap }
+.st .rack-options button {height:44px;flex:1;font-size:13px;}
+.rack-tiles,.rack-tiles .mp-tiles {display:flex;flex-direction:column}
+.rack-tiles .mp-tiles {flex:1}
+.rack-tiles .mp-rows,.rack-tiles .mp-row {gap:1px!important}
+.rack-tiles .mp-row > * {border-radius:0}
+.rack-slot {position:relative;overflow:hidden;border-bottom:1px solid #262629;box-sizing:border-box;touch-action:pan-y}
+.rack-slot .pf {position:absolute;inset:0}
+.rack-fallback {position:absolute;inset:0;overflow:hidden}
+.st .rack-title {position:absolute;left:0;top:0;height:40px;min-width:40px;padding:3px 6px 19px;font-weight:550;font-size:12px;text-shadow:0 1px 3px #000;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rack-values {height:26px;display:flex;justify-content:space-evenly;align-items:center;font-size:11px;background:#242429;overflow:hidden}
+.rack-slot.bypassed,.rack-head.bypassed {opacity:.46}
+.st .rack-strip {height:44px;width:100%;font-size:13px;color:#bbb}
+.rack-slot .pf-scene {padding-bottom:0!important;height:100%}
+.rack-slot .pf-fingers { touch-action:pan-y }
+.rack-slot .pf-fades { mask-image:none; -webkit-mask-image:none }
+.rack-slot .rack-title {z-index:3}
+.rack-tiles [data-macro] {border-radius:0!important}
+.rack-group {overflow:clip}
+.rack-mark {width:26px;height:16px;flex:none;pointer-events:none;overflow:hidden}
+.rack-reading {position:absolute;right:5px;top:3px;font-size:11px;z-index:3;pointer-events:none;text-shadow:0 1px 3px #000}
+.rack-head:has(.rack-options) { z-index:5 }
+.rack-head .rack-options {position:fixed;top:44px;height:44px}
