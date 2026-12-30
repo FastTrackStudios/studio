@@ -694,6 +694,8 @@ fn both_take_formats_reopen_on_a_comp_lane_and_export() {
         .unwrap();
         opened.open_song_file(song.path()).unwrap();
         let state = opened.project.state();
+        let take = state.items.on(TrackId(2)).next().unwrap();
+        assert_eq!(recording::PassId::of(take), Some(recording::PassId(take.id)));
         let lanes = state.compings.get(Owner::Track(TrackId(2))).unwrap();
         assert_eq!(lanes.active(), Some(comping::Choice::Lane(lanes.lanes()[0].id)));
         use comping::{Area, CompId, CompingAction};

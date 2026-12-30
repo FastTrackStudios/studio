@@ -637,6 +637,28 @@ pub struct Finished {
     pub passes: Vec<Pass>,
 }
 
+/// Song-wide identity of a recorded pass, independent of lane names and
+/// editing groups. The first item placed for the pass supplies its unique
+/// number. The other items retain it even if the first is removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PassId(pub ItemId);
+
+impl PassId {
+    /// Imported and older items need not belong to a known pass.
+    pub fn of(item: &Item) -> Option<Self> {
+        let item::KindValue::Text(value) = item.data.get("recording_pass")? else {
+            return None;
+        };
+        Some(Self(ItemId(value.parse().ok()?)))
+    }
+
+    pub fn stamp(self, item: &mut Item) {
+        // Kind numbers are floating point. Keep every bit of the id.
+        let ItemId(number) = self.0;
+        item.data.insert("recording_pass".into(), item::KindValue::Text(number.to_string()));
+    }
+}
+
 /// One take a finished recording leaves: a pass of one track's file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Take {
