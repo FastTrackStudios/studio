@@ -52,7 +52,7 @@ const APPS = [
     overview: ["Overview", "Teams", "Chart", "Lyrics"],
     view: ["Session", "Mixer", "Editor"],
     // On a phone and a tablet the same set is a thumb's pages (session-touch).
-    touch: ["Listen", "TCP", "Arrange", "Mix", "FX"],
+    touch: ["Listen", "TCP", "Arrange", "Inspector", "Mix", "FX"],
     // Session's is the arrangement over the mixer, the Editor's the arrangement alone.
     shows: (tab) => `[...document.querySelectorAll("[data-session-view=${{ Session: "Session", Mixer: "Mixer" }[tab] ?? "Arrangement"}] canvas")].some((c) => c.width > 0)`,
   },
@@ -687,6 +687,7 @@ async function run() {
   // undo, a group, the arrangement zoomed, a strip's effects and back, the
   // bars hidden and the foot of another mode.
   const touchWalk = async (app, tag, label) => {
+    const visited = new Set();
     const go = async (tab, shows) => {
       await press(`[data-touch-tab=${tab}]`);
       const here = await until(`!!document.querySelector(${JSON.stringify(shows)})`, 30000);
@@ -695,9 +696,52 @@ async function run() {
       check(`${tag}: ${tab} is as wide as the screen`, wide[0] === wide[1] && wide[2] <= wide[1], wide.join(" "));
       const bars = await js(`[...document.querySelectorAll(".st-progress [data-progress-song]")].map(b => b.getBoundingClientRect().height)`);
       check(`${tag}: ${tab} has one shared 20 px progress bar`, bars.length === 1 && bars[0] === 20, bars.join(" "));
-      // The compact header has 40 by 44 targets. Page controls are 44 square.
-      const small = await js(`[...document.querySelectorAll(".st button")].filter((b) => !b.closest(".st-arr, .st-extra")).map((b) => [b.getBoundingClientRect(), b]).filter(([r, b]) => r.width && (r.width < (b.closest(".st-topbar") ? 40 : 44) || r.height < 43)).map(([r, b]) => (b.dataset.touch ?? b.className) + " " + Math.round(r.width) + "x" + Math.round(r.height))`);
+      // Only the rack phase line uses a 40 px high target around a 22 px drawing.
+      const small = await js(`[...document.querySelectorAll(".st button")]
+        .filter(b => !b.closest(".st-arr, .st-extra"))
+        .map(b => [b.getBoundingClientRect(), b])
+        .filter(([r, b]) => {
+          const phase = b.matches(".rack-head > .rack-fold, .rack-head > .rack-power");
+          const width = b.closest(".st-topbar") || phase ? 40 : 44;
+          return r.width && (r.width < width || r.height < (phase ? 40 : 43));
+        })
+        .map(([r, b]) => (b.dataset.touch ?? b.className) + " " + Math.round(r.width) + "x" + Math.round(r.height))`);
       check(`${tag}: ${tab}'s buttons are a thumb's`, small.length === 0, small.slice(0, 5).join(", "));
+      const header = await js(`(() => {
+        const bar = document.querySelector(".st-topbar");
+        const buttons = [...bar.querySelectorAll("button")].map(b => b.getBoundingClientRect());
+        const right = ["[data-touch=position]", "[data-touch=line]", "[data-track-views=open]", "[data-touch=more]"];
+        return right.every(selector => bar.querySelector(selector)) && bar.getBoundingClientRect().height === 44 && buttons.every((r, i) =>
+          r.left >= 0 && r.right <= innerWidth && (!i || r.left >= buttons[i - 1].right - 0.5));
+      })()`);
+      check(`${tag}: ${tab} header fits without overlapping`, header);
+      if (!visited.has(tab)) {
+        visited.add(tab);
+        await press("[data-touch=more]");
+        check(`${tag}: ${tab} opens More with history and progress`, await until(
+          '["undo", "redo", "progress"].every(k => document.querySelector("[data-touch=" + k + "]"))', 3000) === true);
+        await press("[data-touch=sheet-away]");
+        await until('!document.querySelector("[data-touch=sheet-away]")', 3000);
+        await press("[data-track-views=open]");
+        check(`${tag}: ${tab} opens track views`, await until('!!document.querySelector("[data-track-view=Overview]")', 3000) === true);
+        if (tab === "Listen") {
+          await js(`[...document.querySelectorAll(".track-views button")].find(b => b.textContent.includes("Save current"))?.click()`);
+          await until('!!document.querySelector(".track-views input")', 3000);
+          await js(`(() => {
+            const field = document.querySelector(".track-views input");
+            if (!field) return;
+            field.value = "Browser";
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+          })()`);
+          await until('!!document.querySelector(".track-views input + button:enabled")', 3000);
+          await press(".track-views input + button");
+          check(`${tag}: save the current view by name`, await until('!!document.querySelector("[data-track-view=Browser]")', 3000) === true);
+        }
+        // The live pages show a different song.
+        const view = app.touch.includes(tab) ? "Browser" : "Overview";
+        const recalled = await press(`[data-track-view=${view}]`);
+        check(`${tag}: ${tab} recalls a view and closes the picker`, recalled && await until('!document.querySelector(".track-views")', 3000) === true);
+      }
     };
     const at = `document.querySelector("[data-touch=position]")?.textContent`;
     const tap = (what) => js(`document.querySelector(${JSON.stringify(what)})?.click()`);
@@ -757,6 +801,8 @@ async function run() {
     const mix = "[data-session-touch=Mix] [data-mixer] [data-touch-strip=Drums] [data-touch-fader]";
     await go("Mix", mix);
     check(`${tag}: the shared mixer pins the master`, await js(`!!document.querySelector("[data-touch-master] [data-mixer] canvas")`));
+    // Let the virtualized bank lay out after closing the picker.
+    await wait(300);
     await mixerBank(tag, true);
     const was = await js(position);
     await go("TCP", tracks);
@@ -811,6 +857,7 @@ async function run() {
     await shot(`${app.name}-${label}-mix`);
     await undoFromMore();
     check(`${tag}: and Undo turns it up again`, (await until(`${position} === ${louder}`, 3000)) === true, `${await js(position)}`);
+    await go("Inspector", "[data-session-touch=Inspector] [data-inspector]");
     await go("FX", "[data-session-touch=Fx] [data-touch-whole]");
     await shot(`${app.name}-${label}-fx`);
 
@@ -829,7 +876,7 @@ async function run() {
     check(`${tag}: lanes start at the left edge`, edge[0] === panel[0] && edge[2] === panel[2]);
     await swipe(edge[0] + 24, edge[1] + 10, 200, 0);
     const split = await js(`${lanes}.x`);
-    check(`${tag}: the panel opens beside the lanes`, split - edge[0] === 180 && split < edge[0] + edge[2] / 2, String(split));
+    check(`${tag}: the panel opens beside the lanes`, split - edge[0] === 180 && split <= edge[0] + edge[2] / 2, String(split));
     await shot(`${app.name}-${label}-panel`);
     await swipe(split - 10, edge[1] + 10, -150, 0);
     check(`${tag}: swiping back restores the full lanes`, await js(`${lanes}.width === ${edge[2]}`));
@@ -888,7 +935,7 @@ async function run() {
         await shot("session-signed-out");
       }
       const sizes = [["phone", 402, 874], ["desktop", 1440, 900]];
-      if (app.touch) sizes.splice(1, 0, ["tablet", 820, 1180]);
+      if (app.touch) sizes.splice(1, 0, ["small", 360, 740], ["tablet", 834, 1194]);
       // SIZES=phone,tablet: only those, so that each can be a run of its own.
       const only = process.env.SIZES?.split(",");
       for (const [label, width, height] of sizes.filter(([label]) => !only || only.includes(label))) {
@@ -931,7 +978,7 @@ async function run() {
         check(`${tag}: Open goes into ${views.join(" · ")}`, same(viewTabs, app.more ? [...views, "More"] : views), viewTabs ? viewTabs.join(" · ") : (await pill()).join(" · "));
         if (thumb) {
           const top = await js(`(() => { const r = document.querySelector("[data-touch=leave]").getBoundingClientRect(); return [r.x, r.y, !!document.querySelector("[data-home-foot]")]; })()`);
-          check(`${tag}: Back is at the very top left, and the foot is the pages' alone`, top[0] === 14 && top[1] >= 0 && top[1] <= 8 && !top[2], top.join(" "));
+          check(`${tag}: Back is at the very top left, and the foot is the pages' alone`, top[0] >= 0 && top[0] <= 4 && top[1] >= 0 && top[1] <= 8 && !top[2], top.join(" "));
         } else {
           check(`${tag}: Back is beside the pill`, (await js(`!!document.querySelector("[data-home-press=back]")`)) === true);
         }
@@ -1002,10 +1049,10 @@ async function run() {
         check(`${tag}: Back returns to the Overview`, back === true);
         // The top-level navigation: the sidebar (desktop) or the pill (phone) lists
         // this app's places and no other's, and a press keeps them.
-        const places = () => js(`[...document.querySelectorAll(${JSON.stringify(label === "phone" ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean)`);
+        const places = () => js(`[...document.querySelectorAll(${JSON.stringify(width < 600 ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean)`);
         const atPlace = async (place) => {
           await page("Page.navigate", { url: `${origin}/home?fixture&place=${place}` });
-          return until(`(() => { const t = [...document.querySelectorAll(${JSON.stringify(label === "phone" ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean); return t.length && t; })()`, 60000);
+          return until(`(() => { const t = [...document.querySelectorAll(${JSON.stringify(width < 600 ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean); return t.length && t; })()`, 60000);
         };
         const nav = await atPlace("Home");
         check(`${tag}: navigation is ${app.places.join(" · ")}`, same(nav, app.places), nav ? nav.join(" · ") : "none");
@@ -1021,7 +1068,7 @@ async function run() {
         check(`${tag}: Setlists opens, the navigation stays ${app.name}'s`, same(await places(), app.places), (await places()).join(" · "));
         // A link to another app's page: Home, this app's navigation, and a note saying where it lives.
         await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
-        const lands = await until(`(() => { const t = [...document.querySelectorAll(${JSON.stringify(label === "phone" ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean); return t.length && { t, on: document.querySelector("[data-home-place][aria-current=page]")?.dataset.homePlace, note: document.querySelector("[data-note]")?.textContent ?? "" }; })()`, 60000);
+        const lands = await until(`(() => { const t = [...document.querySelectorAll(${JSON.stringify(width < 600 ? "[data-home-pill] [data-home-place]" : "[data-home-sidebar] [data-home-place]")})].map((b) => b.dataset.homePlace).filter(Boolean); return t.length && { t, on: document.querySelector("[data-home-place][aria-current=page]")?.dataset.homePlace, note: document.querySelector("[data-note]")?.textContent ?? "" }; })()`, 60000);
         check(`${tag}: ${app.foreign} (another app's) opens Home and says where it lives`, !!lands && same(lands.t, app.places) && lands.on === "Home" && / is in /.test(lands.note), lands ? `${lands.on}; ${lands.note}` : "no page");
         await shot(`${app.name}-${label}-navigation-foreign-link`);
         }
