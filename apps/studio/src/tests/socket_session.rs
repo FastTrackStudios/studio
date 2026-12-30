@@ -165,3 +165,43 @@ fn a_session_over_the_socket_carrier_never_allocates_on_the_audio_thread() {
         "nothing was allocated or freed on the audio thread"
     );
 }
+
+#[test]
+fn leaving_for_another_computer_frees_the_song_and_returning_advertises_the_new_relay() {
+    use crate::launcher::FolderLocks;
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let folder = root.path().join("Song");
+    let host = super::common::engine();
+    host.new_session(&folder).unwrap();
+    let ours = FolderLocks::default();
+    let other = studio_assembly::local_network_in(root.path());
+    let theirs = FolderLocks::default();
+    let share = || {
+        host.set_session_network(studio_assembly::local_network_in(root.path()).network());
+        let reply = run(&host, 0, serde_json::json!({"action": "share"})).unwrap().unwrap();
+        let socket = std::path::PathBuf::from(reply["invite"].as_str().unwrap().strip_prefix("unix:").unwrap());
+        ours.share_on(socket.clone());
+        ours.take(&folder).unwrap();
+        socket
+    };
+    let join = |socket: &std::path::Path| {
+        let holder = studio_assembly::folder_host(&folder).expect("a live local relay");
+        assert_eq!(holder.socket, socket);
+        let invite = carrier::Invite(format!("unix:{}", holder.socket.display()));
+        other.network().connect(&invite, carrier::PeerId(42)).expect("the second app joins")
+    };
+    let first = share();
+    let guest = join(&first);
+    crate::machines::leave_local(&host, &ours).unwrap();
+    drop(guest);
+    assert_eq!(ours.held(), None, "the old local song must be free");
+    theirs.share_on(other.ready_to_share().unwrap());
+    theirs.take(&folder).expect("the other app can open the song here");
+    theirs.let_go();
+    other.not_sharing();
+    let next = share();
+    assert_ne!(first, next);
+    let _guest = join(&next);
+}

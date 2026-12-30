@@ -174,10 +174,10 @@ impl FolderLocks {
         }
     }
 
-    /// Nothing is held any more: Studio is closing.
+    /// The local relay has stopped. No folder can be claimed until the next share.
     pub(crate) fn let_go(&self) {
         let mut locks = self.locks();
-        (locks.held, locks.coming) = (None, None);
+        (locks.held, locks.coming, locks.socket) = (None, None, None);
         drop(locks);
         self.settle();
     }
