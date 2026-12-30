@@ -699,3 +699,59 @@ fn a_long_compensation_line_keeps_a_loop_wrap_at_small_device_blocks() {
     assert_eq!(song.engine().timeline_drops(), 0);
     assert_eq!(host.probes(CLOCK_DRUMS), vec![7680 - 32 - DELAY as i64 - 3000]);
 }
+
+#[test]
+fn a_touch_after_a_delayed_loop_wrap_uses_the_frame_being_heard() {
+    use automation::{AutomationAction, Mode, ModeOwner};
+    use automation_writing::WritingAction;
+    const DELAY: usize = 4097;
+    let host = InProcess::new(vec![late_by(LATE_ID, DELAY)]);
+    let song = Song::playing("touch-wrap", BLOCK, Some(&host));
+    song.track(KICK, "Ride", None);
+    song.audio(KICK, 1, 0., &vec![0.5; 24000]);
+    plug_on(&song, KICK, 10, LATE_ID);
+    song.act(ProjectAction::Automation(AutomationAction::SetTrackMode {
+        owner: ModeOwner::Track(TrackId(KICK)),
+        mode: Mode::Touch,
+    }));
+    song.transport(transport::TransportAction::SetLoopRange {
+        start: 0.,
+        end: 8192. / 48000.,
+    });
+    song.transport(transport::TransportAction::SetLooping { on: true });
+    song.play_from(0.);
+    song.render(14336);
+    let engine = song.engine();
+    assert_eq!(engine.latency().unwrap(), DELAY as u32);
+    let run = |action| {
+        engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: actions::Action::AutomationWriting(action),
+            })
+            .unwrap()
+    };
+    let address = parameters::Address::new(
+        parameters::Holder::Track(KICK),
+        parameters::ParameterId::from(parameters::strip::VOLUME),
+    );
+    let touch = serde_json::from_value(
+        run(WritingAction::BeginTouch {
+            address: address.clone(),
+            at: None,
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    run(WritingAction::TouchValue {
+        touch,
+        value: 0.25,
+        at: None,
+    });
+    song.render(512);
+    run(WritingAction::EndTouch { touch, at: None });
+    let state = engine.project.state();
+    let points = &state.automation.on(&address).unwrap().points;
+    let start = points.iter().find(|p| p.value == 0.25).unwrap();
+    assert_eq!((start.at * 48000.).round() as usize, 14336 - DELAY - 8192);
+}
