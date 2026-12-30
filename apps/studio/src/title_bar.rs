@@ -430,7 +430,7 @@ fn Position(screen: ScreenHandle) -> Element {
 /// song's own tempo. While another program's clock is followed they are the
 /// transport's, which is that program's.
 #[component]
-fn TempoAndMeter(screen: ScreenHandle) -> Element {
+pub(crate) fn TempoAndMeter(screen: ScreenHandle) -> Element {
     let screen = screen.0;
     let (project, playhead, link) = (screen.project, screen.playhead, screen.link);
     let follows = use_memo(move || crate::link_mode::follows(&link.read()));

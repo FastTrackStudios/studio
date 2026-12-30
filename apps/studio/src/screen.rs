@@ -9229,7 +9229,13 @@ pub fn ArrangementHere(
             // the toolbars are the window's (`toolbars.rs`).
             toolbar: false,
             top_bar: desk.then(|| rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Top } }),
-            corner: rsx! { if desk { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track } } },
+            corner: rsx! {
+                if desk {
+                    crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Track }
+                } else {
+                    crate::toolbars::PhoneRuler {}
+                }
+            },
             below_tracks: desk.then(|| rsx! { crate::toolbars::ToolbarHere { slot: crate::toolbars::Slot::Tcp } }),
             bands_open: (screen.ruler_open)(),
             // The loop on the ruler (its band, a drag there sets it).
