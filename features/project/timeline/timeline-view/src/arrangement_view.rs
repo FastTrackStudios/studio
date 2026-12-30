@@ -1665,8 +1665,17 @@ pub fn ArrangementView(
     // Where the view is scrolled: the view's own state (nothing scrolls
     // natively), the last row against the bottom edge.
     let rows_total = plan.iter().map(|(_, top, height)| top + height).fold(0.0f32, f32::max);
+    let hand = use_hook(crate::fingers::Hand::default);
+    let shift = hand.anchor(&view.folded).and_then(|(id, was)| {
+        plan.iter().find_map(|(kind, top, _)| {
+            matches!(kind, ArrangeRowKind::Track(i) if tracks[*i].id == mixer::StripId::Track(id)).then_some(f64::from(*top) - was)
+        })
+    });
+    let (scroll_height, down) = folder_scroll(sliding, rows_total, lanes_h, view.top, shift.unwrap_or_default());
+    if shift.is_some() && down != view.top {
+        spawn(async move { move_view.call(timeline::TimelineAction::ScrollTracks { top: down }) });
+    }
     let across = (view.scroll * view.zoom).max(0.0);
-    let down = view.top.clamp(0.0, f64::from((rows_total - lanes_h).max(0.0)));
     scrolled.set((across, down));
     aim_at((across, down));
     // The view moved by the document (a zoom button, a key): the host told,
@@ -1684,9 +1693,9 @@ pub fn ArrangementView(
     bounds.set((
         f64::from(arrange_w),
         f64::from(lanes_h + header_tall),
-        f64::from((rows_total - lanes_h).max(0.0)),
+        f64::from((scroll_height - lanes_h).max(0.0)),
     ));
-    rows_room.set((f64::from(rows_total) / view.rows.max(f64::EPSILON), f64::from(lanes_h)));
+    rows_room.set((f64::from(scroll_height) / view.rows.max(f64::EPSILON), f64::from(lanes_h)));
     // Master follows every track. Bring a newly shown lane into view,
     // without jumping there when restoring the saved viewport on open.
     let shown_master = env_lanes_snapshot
@@ -2840,7 +2849,6 @@ pub fn ArrangementView(
     };
     // The fingers' (`crate::fingers`): the view moved as the wheel moves it,
     // and what they hold given to the same functions as the mouse's.
-    let hand = use_hook(crate::fingers::Hand::default);
     let finger_places = use_callback(move |(seconds, lets_go): (f64, bool)| {
         for edit in gesture::seek(seconds, 1.0) {
             run(Some(edit));
@@ -2850,11 +2858,23 @@ pub fn ArrangementView(
         }
     });
     let finger_follows = use_callback(move |on: bool| run(Some(Edit::Timeline(timeline::TimelineAction::SetFollow { on }))));
+    let fold = use_callback(move |action| run(Some(Edit::Timeline(action))));
     hand.does(crate::fingers::Does {
         panel: sliding.then(|| crate::fingers::Panel {
             width: row_w,
             room: w,
             split: panel,
+            folded: view.folded.clone(),
+            fold,
+            folders: std::rc::Rc::new(
+                tracks
+                    .iter()
+                    .filter_map(|strip| {
+                        let mixer::StripId::Track(id) = strip.id else { return None };
+                        Some((id, (strip.depth, mixer_view_model::fold(strip, &timeline)?)))
+                    })
+                    .collect(),
+            ),
             pages: look.pages.clone(),
         }),
         pointing: pointing.clone(),
@@ -4784,4 +4804,23 @@ fn shut_stack_keeps_pass_ids_across_empty_rows_and_splits() {
     assert_eq!(rows(1., 3.), [LaneId(7), LaneId(12)]);
     assert!(rows(4., 5.).is_empty());
     assert_eq!(visible_lanes(track::TrackId(5), &stack, &clips, Some((4., 5.))).len(), 3);
+}
+
+/// Let a phone keep space below the last folder after its children go.
+fn folder_scroll(phone: bool, total: f32, height: f32, top: f64, shift: f64) -> (f32, f64) {
+    let wanted = (top + shift).max(0.);
+    let extent = if phone {
+        total.max((wanted as f32).min((total - 44.).max(0.)) + height)
+    } else {
+        total
+    };
+    (extent, wanted.min(f64::from((extent - height).max(0.))))
+}
+
+#[test]
+fn finger_folder_scroll_keeps_the_held_lane_and_the_last_folder_in_place() {
+    assert_eq!(folder_scroll(true, 800., 400., 170., -90.).1, 80.);
+    assert_eq!(folder_scroll(true, 900., 400., 80., 90.).1, 170.);
+    assert_eq!(folder_scroll(true, 300., 400., 170., 0.).1, 170.);
+    assert_eq!(folder_scroll(false, 300., 400., 170., 0.).1, 0.);
 }
