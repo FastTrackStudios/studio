@@ -223,6 +223,41 @@ fn saved_params<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTr
     })
 }
 
+// A tagged action buffers its snapshot before reading it. JSON map keys
+// then arrive as text even when their type in the project is a number.
+fn by_id<'de, D, K, V>(input: D, wrap: impl Fn(u64) -> K) -> Result<BTreeMap<K, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    K: Ord,
+    V: Deserialize<'de>,
+{
+    #[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+    #[serde(untagged)]
+    enum Key {
+        Number(u64),
+        Text(String),
+    }
+    let mut result = BTreeMap::new();
+    for (key, value) in BTreeMap::<Key, V>::deserialize(input)? {
+        let id = match key {
+            Key::Number(id) => id,
+            Key::Text(text) => text.parse().map_err(serde::de::Error::custom)?,
+        };
+        if result.insert(wrap(id), value).is_some() {
+            return Err(serde::de::Error::custom("duplicate snapshot key"));
+        }
+    }
+    Ok(result)
+}
+
+fn strips_by_track<'de, D: serde::Deserializer<'de>>(input: D) -> Result<BTreeMap<TrackId, StripMix>, D::Error> {
+    by_id(input, TrackId)
+}
+
+fn fx_by_block<'de, D: serde::Deserializer<'de>>(input: D) -> Result<BTreeMap<BlockId, FxMix>, D::Error> {
+    by_id(input, BlockId)
+}
+
 /// One snapshot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Snapshot {
@@ -240,14 +275,16 @@ pub struct Snapshot {
     /// The master's strip, when it has no scope.
     #[serde(default)]
     pub master: Option<StripMix>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "strips_by_track")]
+    #[schemars(with = "BTreeMap<TrackId, StripMix>")]
     pub strips: BTreeMap<TrackId, StripMix>,
     /// Every send from a track it covers, with `Sends`.
     #[serde(default)]
     pub sends: Vec<Send>,
     /// Every effect on a chain it covers (the tracks', their input chains',
     /// and the master's when it has no scope), with any `Fx…` category.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "fx_by_block")]
+    #[schemars(with = "BTreeMap<BlockId, FxMix>")]
     pub fx: BTreeMap<BlockId, FxMix>,
     /// The tracks it covers that play into no folder and no master, with
     /// `Sends`: one played out of an output of its own instead. None in a

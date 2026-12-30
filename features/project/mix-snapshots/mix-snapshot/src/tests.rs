@@ -906,6 +906,20 @@ fn differences_name_each_thing_that_differs() {
 }
 
 #[test]
+fn keep_snapshot_reads_track_and_master_effect_ids_in_an_action() {
+    let song = Song::new();
+    let snapshots = take(&MixSnapshots::default(), &song, 1, "Rough");
+    let action = snapshots.building_actions().remove(0);
+    let mut value = serde_json::to_value(&action).unwrap();
+    assert_eq!(value["snapshot"]["fx"]["3"]["chain"], "master");
+    assert!(value["snapshot"]["strips"]["2"].is_object());
+    assert_eq!(serde_json::from_value::<SnapshotAction>(value.clone()).unwrap(), action);
+    let fx = value["snapshot"]["fx"].as_object_mut().unwrap();
+    fx.insert("bad".into(), fx["3"].clone());
+    assert!(serde_json::from_value::<SnapshotAction>(value).is_err());
+}
+
+#[test]
 fn json_reads_as_written() {
     let action: SnapshotAction =
         serde_json::from_str(r#"{"action":"recall_snapshot","id":2,"only":["volume","fx_params"]}"#).expect("reads");
