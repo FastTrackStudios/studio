@@ -309,6 +309,32 @@ fn the_small_block_settings_each_land() {
     for gone in [None, Some(" ")] {
         assert!(g(&named.apply(&text(gone)).unwrap()).texts.is_empty(), "{gone:?}");
     }
+    let route = |id: u32, parameter: String| ChainAction::SetModulation {
+        layer: l.clone(),
+        block: b.clone(),
+        route: parameter_modulation::Route {
+            id,
+            source: parameter_modulation::Source::Wave {
+                wave: curve::Wave::Sine,
+                rate: parameter_modulation::Rate::Quarters(1.0),
+                phase: 0.0,
+            },
+            parameter,
+            depth: 0.2,
+            bipolar: true,
+            enabled: true,
+        },
+    };
+    let swung = on(route(1, s("cutoff")));
+    assert_eq!(g(&swung).modulation.len(), 1);
+    let round = swung.apply(&route(1, parameter_modulation::depth_key(1)));
+    assert!(matches!(round, Err(SignalError::Modulation { .. })), "{round:?}");
+    let still = ChainAction::RemoveModulation {
+        layer: l.clone(),
+        block: b.clone(),
+        id: 1,
+    };
+    assert!(g(&swung.apply(&still).unwrap()).modulation.is_empty());
     let nameless = ChainAction::SetBlockText {
         layer: l.clone(),
         block: b.clone(),

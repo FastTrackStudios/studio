@@ -137,6 +137,9 @@ fn settings(was: &Block, now: &Block, tracks: &[&str]) -> String {
     if was.key != now.key {
         return format!("{name} listens to something else");
     }
+    if was.modulation != now.modulation {
+        return format!("{name} modulation");
+    }
     let keys = was
         .params
         .keys()

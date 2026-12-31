@@ -8544,6 +8544,7 @@ dependencies = [
  "dsp-core",
  "libm",
  "midi",
+ "parameter-modulation",
  "processor",
  "processor-conformance",
  "rtrb 0.4.1",
@@ -18009,6 +18010,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "parameter-modulation"
+version = "26.12.3"
+dependencies = [
+ "curve",
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "parameters"
 version = "26.12.3"
 dependencies = [
@@ -19517,6 +19528,7 @@ dependencies = [
  "mixer",
  "note-map",
  "palette 26.12.3",
+ "parameter-modulation",
  "parameters",
  "patch",
  "playback",
@@ -22675,7 +22687,9 @@ name = "signal"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "curve",
  "note-range",
+ "parameter-modulation",
  "parameters",
  "plugin-host",
  "proptest",
@@ -23276,6 +23290,7 @@ version = "26.12.3"
 dependencies = [
  "effect-chains",
  "face-form",
+ "parameter-modulation",
  "parameters",
  "plugin-host",
  "signal",
@@ -25065,6 +25080,7 @@ dependencies = [
  "offline-device",
  "old-session",
  "palette 26.12.3",
+ "parameter-modulation",
  "parameters",
  "patch",
  "patch-change",
@@ -25440,6 +25456,7 @@ dependencies = [
  "mixer",
  "modulation",
  "modulation-engine",
+ "parameter-modulation",
  "parameters",
  "pitch",
  "pitch-engine",

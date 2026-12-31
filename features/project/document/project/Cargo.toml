@@ -49,6 +49,8 @@ signal.workspace = true
 automation.workspace = true
 # A placed snapshot's glides, as points.
 curve.workspace = true
+# What modulation makes of a parameter, written as points.
+parameter-modulation.workspace = true
 parameters.workspace = true
 recording.workspace = true
 group.workspace = true

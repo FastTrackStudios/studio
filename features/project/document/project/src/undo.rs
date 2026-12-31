@@ -328,6 +328,7 @@ impl ProjectAction {
                 A::RemoveEmptyEnvelopes { .. } | A::Unautomate { .. } => "Remove envelopes",
                 A::Automate { .. } => "Automate",
                 A::AutomateBySection { .. } => "Automate sections",
+                A::BakeModulation { .. } => "Modulation to automation",
                 A::SetOver { .. } => "Change a section",
                 A::CarryOver { .. } => "Move a section's settings",
                 A::ClearAuthored { .. } => "Clear written automation",

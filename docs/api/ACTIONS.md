@@ -1,4 +1,4 @@
-# Every action, version 1.41
+# Every action, version 1.42
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -184,7 +184,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `midi_apply_panel` | The MIDI editor's open panel does what it shows: its edit made, or its filter's notes selected. | changes |  | 1.34 |
 | `midi_move_cursor` | The MIDI editor's edit cursor `by` steps on (back below zero): where the next note is written, and with `extend` what it passes selected. | changes | `by`, `extend`, `to` | 1.40 |
 | `midi_insert_note` | A note at the edit cursor, a grid cell long, and the cursor after it. | changes |  | 1.40 |
-| `midi_hear_notes` | Hear the notes selected in the MIDI editor, or those under its cursor. | changes |  | 1.41 |
+| `midi_hear_notes` | Hear the notes selected in the MIDI editor, or those under its cursor. | changes |  | 1.42 |
 | `midi_lengthen_notes` | The selected notes `cells` grid cells longer (shorter below zero). | changes | `cells` | 1.40 |
 | `midi_change_velocity` | The selected notes `by` louder (softer below zero), kept inside 1 to 127. | changes | `by` | 1.40 |
 
@@ -391,6 +391,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `clear_envelope` | Delete every point of an envelope (the envelope stays). | destroys | `id` | 1.0 |
 | `write_authored` | Points written by `author` (a leveler, a plug-in, an agent) over the span they cover, replacing what's there; with `keep_user_edits`, the user's own points there stay and shape their stretches. | changes | `author`, `id`, `keep_user_edits`?, `points` | 1.0 |
 | `set_over` | "Only here": parameters with a value of their own over some parts of the song, and as they are everywhere else. | changes | `rides` | 1.0 |
+| `bake_modulation` | Write what modulation makes of an effect's parameter from `from` to `to` (seconds) into its envelope, and switch those routes off: it plays the same there, as points. | changes | `address`, `around`?, `from`, `to` | 1.41 |
 | `automate_by_section` | A parameter set section by section: up in every chorus, down where it's quiet. | changes | `by_section` | 1.34 |
 | `carry_automation` | Values set over parts of the song (`set_over`) somewhere else in it, as when their sections are moved: every part of each ride, where it is now. | changes | `rides` | 1.28 |
 | `show_envelopes` | Show or hide every envelope `filter` takes. | changes | `filter`, `visible` | 1.0 |
@@ -1165,8 +1166,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 
 | action | does | effect | takes | since |
 |---|---|---|---|---|
-| `hear_notes` | Sound these notes on the instrument of the item's track, and end the ones heard before that aren't among them. | changes | `item`, `ms`?, `notes` | 1.41 |
-| `solo_items` | Hear these items alone, as if every other that sounds were muted. | changes | `items` | 1.41 |
+| `hear_notes` | Sound these notes on the instrument of the item's track, and end the ones heard before that aren't among them. | changes | `item`, `ms`?, `notes` | 1.42 |
+| `solo_items` | Hear these items alone, as if every other that sounds were muted. | changes | `items` | 1.42 |
 
 ## plugin_host
 
@@ -1387,7 +1388,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 
 | action | does | effect | takes | since |
 |---|---|---|---|---|
-| `set_midi_chase` | Send this where playing starts in the middle, or not. | changes | `on`, `what` | 1.41 |
+| `set_midi_chase` | Send this where playing starts in the middle, or not. | changes | `on`, `what` | 1.42 |
 
 ## song_tracks
 
@@ -1499,6 +1500,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `bypass_block` | Switch a block off, or on. | changes | `block`, `bypass`, `layer`, `owner` | 1.0 |
 | `set_block_unloaded` | Unload a block, or load it again (a track effect's "offline"). | changes | `block`, `layer`, `owner`, `unloaded` | 1.0 |
 | `set_block_wet` | How much of a block is heard: 0 dry to 1 all of it. | changes | `block`, `layer`, `owner`, `wet` | 1.0 |
+| `remove_modulation` | Take a block's modulation route away, and those that moved its depth. | changes | `block`, `id`, `layer`, `owner` | 1.41 |
+| `set_modulation` | Swing one of a block's parameters while it plays, by a wave, a pattern or a follower: `route` is added, or takes the place of the one with its id. | changes | `block`, `layer`, `owner`, `route` | 1.41 |
 | `set_block_algorithm` | Run another of the block's family's algorithms (`None`: the default). | changes | `algorithm`?, `block`, `layer`, `owner` | 1.0 |
 | `set_block_face` | Show the block through another of its views: a face package's id (`fts.comp.la2a-gray`), or `None` for its Pro, the complete one. | changes | `block`, `face`?, `layer`, `owner` | 1.0 |
 | `set_block_parameter` | Set one parameter, a plain value in its own units. | changes | `block`, `layer`, `owner`, `parameter`, `value` | 1.0 |
@@ -1830,8 +1833,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `show_midi_item` | An open item drawn behind the one in front, or not; neither said: the other way. | changes | `item`, `shown`? | 1.34 |
 | `lock_midi_item` | An open item kept from being edited with the others, or by a press on its notes; neither said: the other way. | changes | `item`, `locked`? | 1.34 |
 | `set_midi_cursor` | The edit cursor put somewhere: where a key writes, and selects from; none: back at the item's start. | changes | `cursor`? | 1.40 |
-| `hear_midi_edits` | Notes heard as they're pressed, drawn, moved and stepped, or not; not said: the other way. | changes | `on`? | 1.41 |
-| `solo_midi_items` | The items open in the editor heard alone, or with the song; not said: the other way. | changes | `on`? | 1.41 |
+| `hear_midi_edits` | Notes heard as they're pressed, drawn, moved and stepped, or not; not said: the other way. | changes | `on`? | 1.42 |
+| `solo_midi_items` | The items open in the editor heard alone, or with the song; not said: the other way. | changes | `on`? | 1.42 |
 
 ## comp_analysis
 

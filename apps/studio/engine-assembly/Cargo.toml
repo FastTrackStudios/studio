@@ -180,6 +180,7 @@ click-instrument.workspace = true
 # Effects: each one in its node (bypass, wet, latency-aligned dry), the
 # chains it names, the built-in effects and instruments, and plug-in hosting.
 effect-slot.workspace = true
+parameter-modulation.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
 # A hosted plug-in that hears sound and puts out none (no licence) is said.
