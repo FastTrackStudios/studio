@@ -267,6 +267,7 @@ fn another_persons_selected_notes_are_drawn_in_the_editor() {
     assert!(cody.borrow().midi_selection().notes.is_empty(), "Cody's own selection is his");
 }
 
+#[test]
 fn a_tools_key_held_is_that_tool_until_its_let_go_and_never_the_arrangements_action() {
     use midi_editor::MidiTool;
     let mut room = room();
