@@ -305,6 +305,9 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 div { "data-home-performer": "live", style: "position:absolute; inset:0;", crate::performing::PerformerHere { width } }
             }
         }),
+        takes: Some(rsx! {
+            div { "data-home-takes": "live", style: "position:absolute; inset:0;", crate::takes::TakesHere { width } }
+        }),
         ..Slots::default()
     };
     rsx! {

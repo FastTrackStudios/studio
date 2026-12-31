@@ -1,0 +1,25 @@
+[package]
+name = "recording-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The Takes page: what's armed and how late each input is heard, how recording starts, the disk left, and every recorded pass to hear, keep or turn down"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a press does: the project's own actions.
+comping.workspace = true
+item.workspace = true
+mixer.workspace = true
+mixer-view-model.workspace = true
+project.workspace = true
+recording.workspace = true
+track.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# The page drawn and pressed with no screen.
+headless-window.workspace = true

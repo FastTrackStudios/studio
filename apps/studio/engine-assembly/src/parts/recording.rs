@@ -81,16 +81,20 @@ impl Engine {
         let action = match (action, self.recorder.state().recording()) {
             (A::ToggleRecording, false) => A::StartRecording,
             (A::ToggleRecording, true) => A::StopRecording,
+            (A::RestartRecording, _) => {
+                let from = self.restart_step(by)?;
+                return Ok(Some(from.into()));
+            }
             (action, _) => action,
         };
         let state = self.project.state();
         let json = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
-            A::StartRecording | A::ToggleRecording | A::RecordAnyway => {
+            A::StartRecording | A::ToggleRecording | A::RecordAnyway | A::RestartRecording => {
                 let mode = state.recording.mode;
                 Ok(json(serde_json::to_value(self.start_step(
                     state,
-                    mode,
+                    (mode, None),
                     by,
                     false,
                     action == A::RecordAnyway,
@@ -116,7 +120,7 @@ impl Engine {
                     let _ = self.move_transport(TransportAction::Stop);
                 }
                 self.hear_while_recording(false, &state);
-                self.count_in(None);
+                self.click_as_set();
                 self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
                 self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).take();
                 let done = stopped.map_err(recording::RecordingError::from)?;
@@ -143,6 +147,55 @@ impl Engine {
 
     fn count_in(&self, span: Option<(time::Seconds, time::Seconds)>) {
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).metronome.count_in(span);
+    }
+
+    /// The recording is over: the metronome clicks as it's set again.
+    fn click_as_set(&self) {
+        self.count_in(None);
+        self.click_only_between(None);
+    }
+
+    /// What's being recorded thrown away, and recorded again from where it
+    /// began: nothing of it goes in the song, and its files are put aside.
+    ///
+    /// # Errors
+    /// Nothing recording, or what starting again refuses.
+    pub fn restart_recording(&self, by: session::Author) -> Result<f64, recording::RecordingError> {
+        let _step = self.recording_step();
+        self.restart_step(by)
+    }
+
+    /// [`restart_recording`](Self::restart_recording), [`recording_step`](Self::recording_step) held.
+    fn restart_step(&self, by: session::Author) -> Result<f64, recording::RecordingError> {
+        let recording::Recorder::Recording { recording: false_start } = self.recorder.state() else {
+            return Err(recording::RecordingError::NotRecording);
+        };
+        if self.recorded_into_another() {
+            return Err(recording::RecordingError::NoRecorder {
+                why: "it's the song before this one that's recorded: stop it first".into(),
+            });
+        }
+        let state = self.project.state();
+        let window = self
+            .recording_by
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .is_some_and(|started| started.window);
+        // Stopped before it's armed again: what plays past where it starts
+        // is no part of the new take.
+        let _ = self.move_transport(TransportAction::Stop);
+        let folder = self.media_folder_now();
+        let stopped = self.placing(&state, (&folder, recording::Compensation::default()), |context| {
+            self.recorder.stop(context)
+        });
+        self.hear_while_recording(false, &state);
+        self.click_as_set();
+        self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let done = stopped.map_err(recording::RecordingError::from)?;
+        put_aside(&folder, &done.media);
+        done.placed();
+        self.start_step(state, (false_start.mode, Some(false_start.recorded_from())), by, window, true)
     }
 
     /// Start recording from a window with its own copy of the project, in
@@ -174,20 +227,22 @@ impl Engine {
             self.home_before_recording();
         }
         let _step = self.recording_step();
-        self.start_step(self.project.state(), mode, by, true, confirmed)
+        self.start_step(self.project.state(), (mode, None), by, true, confirmed)
     }
 
-    /// Recording started, [`recording_step`](Self::recording_step) held.
+    /// Recording started from `at` seconds (none: where the playhead is),
+    /// [`recording_step`](Self::recording_step) held.
     fn start_step(
         &self,
         mut state: ProjectState,
-        mode: recording::RecordMode,
+        (mode, at): (recording::RecordMode, Option<f64>),
         by: session::Author,
         window: bool,
         confirmed: bool,
     ) -> Result<f64, recording::RecordingError> {
         state.recording.mode = mode;
-        let at = self.playhead();
+        let here = self.playhead();
+        let at = at.unwrap_or(here);
         let ports = self.midi_ports();
         let armed: Vec<recorder::Armed> = state
             .mixer
@@ -223,10 +278,21 @@ impl Engine {
                 why: "Recording folder is unavailable".into(),
             });
         }
+        let title = song
+            .as_deref()
+            .and_then(std::path::Path::file_name)
+            .map(|name| name.to_string_lossy().into_owned());
+        let now = jiff::Zoned::now();
+        let (date, time) = (now.strftime("%Y-%m-%d").to_string(), now.strftime("%H-%M").to_string());
         let armed = armed
             .into_iter()
             .map(|mut input| {
-                input.name = prefs.pattern.replace("$track", &input.name);
+                input.name = prefs.take_name(device_settings::TakeNamed {
+                    track: &input.name,
+                    song: title.as_deref().unwrap_or("Untitled"),
+                    date: &date,
+                    time: &time,
+                });
                 input
             })
             .collect();
@@ -254,13 +320,17 @@ impl Engine {
                     named: &named,
                     compensation: self.compensation(state.recording.offset_frames),
                 },
-                prefs.pcm24,
+                depth_of(&prefs),
             )
             .map_err(recording::RecordingError::from)?;
         self.hear_while_recording(true, &state);
         // The song's own click counts it in where it has one.
         let counted = state.recording.pre_roll.count_in && start.play_from < record_from && !chart_playback::has_its_own_click(&state);
-        self.count_in(counted.then_some((time::Seconds(start.play_from), time::Seconds(record_from))));
+        let span = |(from, to)| (time::Seconds(from), time::Seconds(to));
+        let clicks = state.recording.click.between(start.play_from, record_from, measure_seconds);
+        let counted = counted && state.recording.click != recording::ClickWhen::Recording;
+        self.count_in(counted.then(|| span(clicks.unwrap_or((start.play_from, record_from)))));
+        self.click_only_between(clicks.map(span));
         *self.recording_in.lock().unwrap_or_else(PoisonError::into_inner) = Some((song, self.session.which().0));
         *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner) = Some(RecordingBy { by, window, over_at: None });
         if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {
@@ -269,7 +339,7 @@ impl Engine {
         }
         use transport::Transport as _;
         let playing = self.transport.sent().playing;
-        if !playing || start.play_from < at {
+        if !playing || start.play_from < here {
             let _ = self.move_transport(TransportAction::Seek { seconds: start.play_from });
         }
         if !playing {
@@ -311,7 +381,7 @@ impl Engine {
             let _ = self.move_transport(TransportAction::Stop);
         }
         self.hear_while_recording(false, &self.project.state());
-        self.count_in(None);
+        self.click_as_set();
         self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
         let song = self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).take();
         let done = stopped.map_err(recording::RecordingError::from)?;
@@ -435,7 +505,12 @@ impl Engine {
             return None;
         }
         let available = available_bytes(&self.take_folder())?;
-        recording::take_seconds_left(available, self.config.rate.hz(), channels, self.device_settings().recording.pcm24)
+        recording::take_seconds_left(
+            available,
+            self.config.rate.hz(),
+            channels,
+            depth_of(&self.device_settings().recording),
+        )
     }
 
     fn take_folder(&self) -> PathBuf {
@@ -562,6 +637,7 @@ impl Engine {
             };
             // The app ended between putting them in and letting the log go.
             // Or they're only in memory yet (a full disk).
+            let done = marked_recovered(done);
             if is_in(&done, &state) {
                 self.session.once_written(move || done.placed());
                 continue;
@@ -573,7 +649,10 @@ impl Engine {
                         recording.media = done.media.join(", "),
                         "a recording cut short by the app ending is back in its song"
                     );
-                    self.tell(format!("A recording cut short is back in this song: {}.", done.media.join(", ")));
+                    self.tell(format!(
+                        "A recording cut short is back in this song: {}. View > Takes keeps it or takes it away.",
+                        done.media.join(", ")
+                    ));
                 }
                 Err(why) => tracing::error!(%why, "a recording cut short by the app ending couldn't be put back in its song"),
             }
@@ -734,6 +813,42 @@ fn takes_of(done: &recorder::Done, into: &ProjectState) -> Vec<ProjectAction> {
     .collect()
 }
 
+/// How takes are kept, as this computer is set.
+fn depth_of(prefs: &device_settings::RecordingDefaults) -> recording::Depth {
+    match (prefs.pcm16, prefs.pcm24) {
+        (true, _) => recording::Depth::Pcm16,
+        (false, true) => recording::Depth::Pcm24,
+        (false, false) => recording::Depth::Float32,
+    }
+}
+
+/// `done`'s takes marked as put back by themselves: somebody keeps them, or
+/// takes them away.
+fn marked_recovered(mut done: recorder::Done) -> recorder::Done {
+    for action in &mut done.actions {
+        if let recorder::TakeAction::Item(item::ItemAction::AddItem { item }) = action {
+            item.data = recording::recovered(&item.data, true);
+        }
+    }
+    done
+}
+
+/// A thrown away recording's `files` moved into `folder`'s own place for
+/// what no song uses: never deleted.
+fn put_aside(folder: &std::path::Path, files: &[String]) {
+    for file in files {
+        let from = folder.join(file);
+        let (Some(beside), Some(name)) = (from.parent(), from.file_name()) else {
+            continue;
+        };
+        let aside = beside.join(media::ASIDE);
+        let moved = std::fs::create_dir_all(&aside).and_then(|()| std::fs::rename(&from, aside.join(name)));
+        if let Err(why) = moved {
+            tracing::warn!(%why, file, "a recording started again left its file where it was");
+        }
+    }
+}
+
 /// What a stop answers.
 fn answer_of(done: &recorder::Done) -> serde_json::Value {
     serde_json::json!({
@@ -776,10 +891,10 @@ fn is_in(done: &recorder::Done, state: &ProjectState) -> bool {
     });
     plays
         || placed.into_iter().any(|take| {
-            state
-                .items
-                .on(take.track)
-                .any(|item| (&item.kind, item.position, &item.data) == (&take.kind, take.position, &take.data))
+            state.items.on(take.track).any(|item| {
+                let data = |item: &item::Item| recording::recovered(&item.data, false);
+                (&item.kind, item.position, data(item)) == (&take.kind, take.position, data(take))
+            })
         })
 }
 

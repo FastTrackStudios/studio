@@ -83,6 +83,11 @@ impl Default for Display {
 pub struct RecordingDefaults {
     pub inputs: alloc::collections::BTreeMap<String, String>,
     pub pcm24: bool,
+    /// 16-bit, dithered, whatever `pcm24` says.
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    pub pcm16: bool,
+    /// What a take's file is called before its number: words, and
+    /// [`TAKE_TOKENS`].
     pub pattern: String,
     pub folder: String,
     pub warn_minutes: u32,
@@ -98,6 +103,7 @@ impl Default for RecordingDefaults {
         Self {
             inputs: Default::default(),
             pcm24: false,
+            pcm16: false,
             pattern: "$track".into(),
             folder: String::new(),
             warn_minutes: 1,
@@ -259,6 +265,58 @@ pub struct DeviceSettings {
     pub midi_presets: alloc::vec::Vec<midi_editor::MidiPreset>,
 }
 
+/// What a take's name may say of the take, in [`RecordingDefaults::pattern`].
+pub const TAKE_TOKENS: [&str; 4] = ["$track", "$song", "$date", "$time"];
+
+/// What the tokens stand for as a recording starts, in the order of
+/// [`TAKE_TOKENS`].
+#[derive(Debug, Clone, Copy)]
+pub struct TakeNamed<'a> {
+    pub track: &'a str,
+    pub song: &'a str,
+    /// `2026-03-14`.
+    pub date: &'a str,
+    /// `19-05`.
+    pub time: &'a str,
+}
+
+/// The tokens of `pattern`: `$` and the letters after it.
+fn tokens(pattern: &str) -> impl Iterator<Item = &str> {
+    pattern.match_indices('$').map(|(at, _)| {
+        let word = &pattern[at + 1..];
+        let end = word.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(word.len());
+        &pattern[at..at + 1 + end]
+    })
+}
+
+impl RecordingDefaults {
+    /// What a take of `named` is called, its number still to come.
+    pub fn take_name(&self, named: TakeNamed<'_>) -> String {
+        let said = [named.track, named.song, named.date, named.time];
+        let mut rest = self.pattern.as_str();
+        let mut name = String::new();
+        // Once through: a track called "$date" is called that.
+        while let Some(at) = rest.find('$') {
+            name.push_str(&rest[..at]);
+            rest = &rest[at..];
+            let token = tokens(rest).next().unwrap_or("$");
+            match TAKE_TOKENS.iter().position(|known| *known == token) {
+                Some(n) => name.push_str(said[n]),
+                None => name.push_str(token),
+            }
+            rest = &rest[token.len()..];
+        }
+        name.push_str(rest);
+        name
+    }
+
+    /// The first token of the pattern that stands for nothing: a slip, for
+    /// whoever types it to be told.
+    pub fn unknown_token(&self) -> Option<&str> {
+        tokens(&self.pattern).find(|token| !TAKE_TOKENS.contains(token))
+    }
+}
+
 impl DeviceSettings {
     pub fn validate_defaults(&self) -> Result<(), &'static str> {
         let record = &self.recording;
@@ -413,6 +471,28 @@ pub trait DeviceSettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_take_is_named_after_what_its_pattern_says() {
+        let named = |pattern: &str, track| {
+            let defaults = RecordingDefaults {
+                pattern: pattern.into(),
+                ..RecordingDefaults::default()
+            };
+            let take = TakeNamed {
+                track,
+                song: "Slow Tide",
+                date: "2026-03-14",
+                time: "19-05",
+            };
+            (defaults.take_name(take), defaults.unknown_token().map(String::from))
+        };
+        assert_eq!(named("$track", "Bass"), ("Bass".into(), None));
+        assert_eq!(named("$song - $track $date_$time", "Bass").0, "Slow Tide - Bass 2026-03-14_19-05");
+        assert_eq!(named("$track", "$date").0, "$date", "a track's name is only its name");
+        assert_eq!(named("Live $trak!", "Bass"), ("Live $trak!".into(), Some("$trak".into())));
+        assert_eq!(named("5$ $track", "Bass"), ("5$ Bass".into(), Some("$".into())));
+    }
     use render_ahead::MOST_MS;
     use transport::StopBehaviour;
 
