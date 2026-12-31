@@ -1301,6 +1301,104 @@ mod multi_tool {
     }
 }
 
+/// The song's overview over the lanes, and what's dragged in drawn where it
+/// would land.
+mod around_the_lanes {
+    use super::*;
+    use timeline_view_model::dropping::{Dropping, Held, Offered};
+    use view_shell::View;
+    use view_test::Mounted;
+
+    fn mounted(size: (u32, u32)) -> Mounted {
+        Mounted::sized(View::Arrangement, view_fixtures::song(), size)
+    }
+
+    fn picture(view: &mut Mounted, name: &str) {
+        if let Some(folder) = std::env::var_os("PHONE_PICTURES") {
+            let to = std::path::Path::new(&folder).join(format!("a69-1096-{name}.png"));
+            let (width, height, rgba) = view.pixels();
+            headless_window::write_png(&to, &headless_window::Picture { width, height, rgba }).expect("written");
+        }
+    }
+
+    #[test]
+    fn the_overview_shows_the_stretch_on_show_and_moves_it() {
+        for (name, size) in [("overview-desktop", (1280, 720)), ("overview-phone", (402, 874))] {
+            let mut view = mounted(size);
+            assert!(view.find("data-arrangement-overview", "").is_none(), "off until it's asked for");
+            view.run(TimelineAction::ShowOverview { on: true }.into()).expect("shown");
+            view.settle();
+            let (x, y, wide, tall) = view.find("data-arrangement-overview", "").expect("over the lanes");
+            let before = view.timeline().view;
+            // A click near the end looks there; the song's edit cursor and
+            // playhead stay.
+            view.click((x + wide * 0.8, y + tall / 2.0));
+            view.settle();
+            let after = view.timeline().view;
+            assert!(after.scroll > before.scroll, "{} then {}", before.scroll, after.scroll);
+            assert!((after.zoom / before.zoom - 1.0).abs() < 1e-6, "as near as it was");
+            let shown = view.find("data-overview-shown", "").expect("its stretch");
+            assert!(
+                (shown.0 + shown.2 / 2.0 - (x + wide * 0.8)).abs() < 3.0,
+                "{shown:?} about the click"
+            );
+            picture(&mut view, name);
+        }
+    }
+
+    #[test]
+    fn a_file_dragged_in_is_drawn_where_it_would_land() {
+        let mut view = mounted((1280, 720));
+        let bass = view_fixtures::song::BASS;
+        let on = view.at(4.0, bass);
+        let dragged = |name: &str, plays, at: (f32, f32)| Dropping {
+            held: Held::Files {
+                files: vec![Offered {
+                    name: name.to_owned(),
+                    seconds: Some(4.0),
+                    plays,
+                }],
+                apart: false,
+            },
+            at: (f64::from(at.0), f64::from(at.1)),
+        };
+        let mut show = |view: &mut Mounted, now: Option<Dropping>| {
+            view.with_bench(|bench| {
+                let mut dropping = bench.dropping;
+                dropping.set(now);
+            });
+        };
+        show(&mut view, Some(dragged("Loop.wav", true, on)));
+        let landing = view.find("data-drop-landing", "track").expect("on the track");
+        assert!((landing.0 - on.0).abs() < 60.0, "{landing:?} near {on:?}, on the grid");
+        picture(&mut view, "drop-track");
+        show(&mut view, Some(dragged("Notes.txt", false, on)));
+        assert!(view.find("data-drop-refused", "").is_some(), "and says why not");
+        picture(&mut view, "drop-refused");
+        // Under the last track, in a window that shows it.
+        let mut view = mounted((1280, 1600));
+        let foot = (view.at(4.0, bass).0, 1540.0);
+        show(&mut view, Some(dragged("Loop.wav", true, foot)));
+        assert!(view.find("data-drop-landing", "new").is_some(), "a track of its own");
+        picture(&mut view, "drop-new");
+        show(&mut view, None);
+        assert!(view.find("data-drop-preview", "").is_none(), "let go: gone");
+    }
+
+    #[test]
+    fn a_template_dragged_from_its_browser_is_drawn_below_the_last_track() {
+        let mut view = mounted((1280, 720));
+        let from = view.middle("data-template", "Vocals").expect("offered");
+        let to = view.at(4.0, view_fixtures::song::BASS);
+        view.down(from).move_to((from.0 + 4.0, from.1), true);
+        assert!(view.find("data-drop-preview", "").is_none(), "a press, not a drag yet");
+        view.move_to(to, true);
+        assert!(view.find("data-drop-landing", "new").is_some());
+        view.up(to);
+        assert!(view.find("data-drop-preview", "").is_none());
+    }
+}
+
 /// Keys: its part, the audio of it under it, and a cue.
 fn mixed_keys() -> view_fixtures::Fixture {
     use view_fixtures::song::KEYS;

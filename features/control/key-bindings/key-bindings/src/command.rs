@@ -49,6 +49,7 @@ pub const FX_BAY: &str = "fx bay";
 pub const TRACK_MANAGER: &str = "track manager";
 pub const MARK_MANAGER: &str = "mark manager";
 pub const TRACK_ORGANIZER: &str = "track organizer";
+pub const BIG_CLOCK: &str = "big clock";
 pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
@@ -385,6 +386,10 @@ pub enum Command {
     /// Organize Tracks: what the song's track template would change on the
     /// selected tracks, each change ticked before it's made.
     ToggleTrackOrganizer,
+    /// The big clock: where the song is, readable from across a room.
+    ToggleBigClock,
+    /// The whole song as a strip over the lanes.
+    ToggleOverview,
     /// The envelope manager: everything the song can automate, by track, send
     /// and effect (REAPER's).
     ToggleEnvelopeManager,
@@ -751,6 +756,8 @@ impl Command {
             Command::ToggleTrackManager => "command.toggle_track_manager",
             Command::ToggleMarkManager => "command.toggle_mark_manager",
             Command::ToggleTrackOrganizer => "command.toggle_track_organizer",
+            Command::ToggleBigClock => "command.toggle_big_clock",
+            Command::ToggleOverview => "command.toggle_overview",
             Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
             Command::ToggleNoHitMarkers => "command.toggle_no_hit_markers",
@@ -939,6 +946,8 @@ impl Command {
             | Command::ToggleTrackManager
             | Command::ToggleMarkManager
             | Command::ToggleTrackOrganizer
+            | Command::ToggleBigClock
+            | Command::ToggleOverview
             | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
             | Command::ToggleNoHitMarkers
@@ -1010,6 +1019,7 @@ impl Command {
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
             Command::ToggleMarkManager => Some(MARK_MANAGER),
             Command::ToggleTrackOrganizer => Some(TRACK_ORGANIZER),
+            Command::ToggleBigClock => Some(BIG_CLOCK),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
             Command::ToggleNoHitMarkers => Some(NO_HIT_MARKERS),

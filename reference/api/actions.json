@@ -1,5 +1,5 @@
 {
-"version": "1.38",
+"version": "1.39",
 "contracts": {
 "account": {
  "actions": {
@@ -607,6 +607,7 @@
   "time_selection_to_items": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_action_list": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_automation_follows_items": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.22"},
+  "toggle_big_clock": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.39"},
   "toggle_browser": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_clean_up": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_effect_chain": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -623,6 +624,7 @@
   "toggle_mixer_master": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_multi_tool": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.36"},
   "toggle_no_hit_markers": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_overview": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.39"},
   "toggle_pan_envelope": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
   "toggle_piano_roll": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "toggle_progress_bar": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -2894,6 +2896,7 @@
   "select_items": {"effect":"changes","input":{"properties":{"how":{"$ref":"#/$defs/Pick","default":"only"},"items":{"items":{"$ref":"#/$defs/ItemId"},"type":"array"}},"required":["items"],"type":"object"},"since":"1.0"},
   "select_marks": {"effect":"changes","input":{"properties":{"how":{"$ref":"#/$defs/Pick","default":"only"},"marks":{"items":{"$ref":"#/$defs/MarkId"},"type":"array"}},"required":["marks"],"type":"object"},"since":"1.0"},
   "select_tracks": {"effect":"changes","input":{"properties":{"how":{"$ref":"#/$defs/Pick","default":"only"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":["tracks"],"type":"object"},"since":"1.0"},
+  "set_clock": {"effect":"changes","input":{"properties":{"clock":{"$ref":"#/$defs/Clock"}},"required":["clock"],"type":"object"},"since":"1.39"},
   "set_concert_pitch": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
   "set_edit_cursor": {"effect":"changes","input":{"properties":{"at":{"format":"double","type":"number"}},"required":["at"],"type":"object"},"since":"1.0"},
   "set_follow": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
@@ -2915,11 +2918,13 @@
   "show_last_touched": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "show_mark_lane": {"effect":"changes","input":{"properties":{"lane":{"format":"uint32","minimum":0,"type":"integer"},"shown":{"type":"boolean"}},"required":["lane","shown"],"type":"object"},"since":"1.37"},
   "show_master": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
+  "show_overview": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.39"},
   "split_kinds": {"effect":"changes","input":{"properties":{"split":{"type":"boolean"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","split"],"type":"object"},"since":"1.0"},
   "zoom_around": {"effect":"changes","input":{"properties":{"at":{"format":"double","type":"number"},"factor":{"format":"double","type":"number"}},"required":["factor","at"],"type":"object"},"since":"1.0"}
  },
  "definitions": {
   "AutomationItemId": {"format":"uint64","minimum":0,"type":"integer"},
+  "Clock": {"properties":{"main":{"$ref":"#/$defs/RulerMode"},"second":{"$ref":"#/$defs/RulerMode"}},"required":["main","second"],"type":"object"},
   "EnvelopeId": {"format":"uint64","minimum":0,"type":"integer"},
   "FrameRate": {"enum":["Film23976","Film24","Pal25","Drop2997","Video30"],"type":"string"},
   "Grid": {"oneOf":[{"properties":{"grid":{"const":"smart","type":"string"}},"required":["grid"],"type":"object"},{"properties":{"grid":{"const":"bar","type":"string"}},"required":["grid"],"type":"object"},{"properties":{"grid":{"const":"dotted","type":"string"},"value":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"}},"required":["grid","value"],"type":"object"},{"properties":{"grid":{"const":"swing","type":"string"},"value":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"}},"required":["grid","value"],"type":"object"},{"properties":{"fps":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"},"grid":{"const":"frames","type":"string"}},"required":["grid","fps"],"type":"object"},{"properties":{"grid":{"const":"samples","type":"string"},"hz":{"format":"uint32","minimum":0,"type":"integer"}},"required":["grid","hz"],"type":"object"},{"properties":{"grid":{"const":"note","type":"string"},"triplet":{"default":false,"type":"boolean"},"value":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"}},"required":["grid","value"],"type":"object"}]},
