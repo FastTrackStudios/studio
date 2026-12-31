@@ -1140,7 +1140,7 @@ fn geometry(
         anchors.push(Anchor::new("marquee", "marquee", rect(roll_x + x0, roll_y + y0, x1 - x0, y1 - y0)).with("marquee", text("true")));
     }
     for other in others {
-        for (note, ..) in notes.iter().filter(|(id, ..)| other.notes.contains(id)) {
+        for note in notes.iter().map(|note| note.id).filter(|id| other.notes.contains(id)) {
             let Some(at) = anchors.iter().find(|anchor| anchor.id == format!("note:{}", note.0)) else {
                 continue;
             };
