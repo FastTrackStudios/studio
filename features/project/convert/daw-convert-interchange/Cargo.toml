@@ -12,10 +12,12 @@ kind = "library"
 [features]
 default = ["aaf", "dawproject"]
 aaf = ["interchange/aaf"]
-dawproject = ["interchange/dawproject"]
+dawproject = ["interchange/dawproject", "dep:dawproject-to-project", "dep:project-to-rpp"]
 
 [dependencies]
-daw-convert-rpp.workspace = true
+# A DAWproject is opened as Studio opens it, and written as it exports a song.
+dawproject-to-project = { workspace = true, optional = true }
+project-to-rpp = { workspace = true, optional = true }
 interchange = { workspace = true, default-features = false }
 rpp.workspace = true
 tracing.workspace = true

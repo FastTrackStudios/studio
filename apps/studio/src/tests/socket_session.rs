@@ -11,7 +11,10 @@
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 
@@ -22,18 +25,37 @@ use track::{Track, TrackId};
 
 // ── an allocator that keeps the first call site on the watched thread ───
 
-thread_local! {
-    static WATCHED: Cell<bool> = const { Cell::new(false) };
+/// A test's audio thread: whether it was marked, and what it did since.
+struct Watch {
+    marked: AtomicBool,
+    found: AtomicU64,
 }
 
-// layout:allow(static) what the watched thread did, read by the test
-static FOUND: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+impl Watch {
+    const fn new() -> Watch {
+        Watch {
+            marked: AtomicBool::new(false),
+            found: AtomicU64::new(0),
+        }
+    }
+}
+
+// Each test's its own: they run at once, and an engine that's gone frees
+// what it held on its audio thread.
+// layout:allow(static) what the watched threads did, read by their tests
+static SHARED: Watch = Watch::new();
+// layout:allow(static) what the watched threads did, read by their tests
+static INSERTED: Watch = Watch::new();
+
+thread_local! {
+    static WATCHED: Cell<Option<&'static Watch>> = const { Cell::new(None) };
+}
 
 struct Watching;
 
 fn called() {
-    if WATCHED.try_with(Cell::get).unwrap_or(false) {
-        FOUND.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(Some(watch)) = WATCHED.try_with(Cell::get) {
+        watch.found.fetch_add(1, Relaxed);
     }
 }
 
@@ -55,13 +77,10 @@ unsafe impl GlobalAlloc for Watching {
 #[global_allocator]
 static ALLOCATOR: Watching = Watching;
 
-// layout:allow(static) whether the audio thread was marked, read by the test
-static MARKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 /// The null device's clock thread, marked before its first block.
-fn watch_this_thread() {
-    WATCHED.with(|watched| watched.set(true));
-    MARKED.store(true, std::sync::atomic::Ordering::Relaxed);
+fn watch_this_thread(watch: &'static Watch) {
+    WATCHED.with(|watched| watched.set(Some(watch)));
+    watch.marked.store(true, Relaxed);
 }
 
 fn run(engine: &Engine, by: u64, mut body: serde_json::Value) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -101,7 +120,7 @@ fn a_session_over_the_socket_carrier_never_allocates_on_the_audio_thread() {
 
     let host = crate::start_engine(Config {
         output: Output::Null,
-        on_audio_thread: Some(watch_this_thread),
+        on_audio_thread: Some(|| watch_this_thread(&SHARED)),
         ..Config::default()
     })
     .expect("the null device opens");
@@ -158,12 +177,8 @@ fn a_session_over_the_socket_carrier_never_allocates_on_the_audio_thread() {
     let item = host.project.state().items.get(ItemId(10)).cloned().expect("the item");
     assert_eq!(item.position, 4.0, "the last move arrived");
     assert!(heard.frames() > started, "the host played all the while");
-    assert!(MARKED.load(std::sync::atomic::Ordering::Relaxed), "the audio thread was watched");
-    assert_eq!(
-        FOUND.load(std::sync::atomic::Ordering::Relaxed),
-        0,
-        "nothing was allocated or freed on the audio thread"
-    );
+    assert!(SHARED.marked.load(Relaxed), "the audio thread was watched");
+    assert_eq!(SHARED.found.load(Relaxed), 0, "nothing was allocated or freed on the audio thread");
 }
 
 #[test]
@@ -212,7 +227,7 @@ fn item_insert_starts_without_allocating_on_the_audio_thread() {
         output: Output::Null,
         tape_frames: 480000,
         block_frames: 128,
-        on_audio_thread: Some(watch_this_thread),
+        on_audio_thread: Some(|| watch_this_thread(&INSERTED)),
         ..Config::default()
     })
     .unwrap();
@@ -259,6 +274,6 @@ fn item_insert_starts_without_allocating_on_the_audio_thread() {
     engine.project.execute_all(vec![replace(chain)]).unwrap();
     wait(add + 4800);
     assert!((sample(add + 2304) - wet).abs() < 0.001, "gain restored in 48 ms");
-    assert!(MARKED.load(std::sync::atomic::Ordering::Relaxed));
-    assert_eq!(FOUND.load(std::sync::atomic::Ordering::Relaxed), 0);
+    assert!(INSERTED.marked.load(Relaxed));
+    assert_eq!(INSERTED.found.load(Relaxed), 0);
 }

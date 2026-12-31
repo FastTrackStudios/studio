@@ -75,7 +75,7 @@ use rpp::original::{Original, digest};
 use track::TrackId;
 
 /// REAPER's base64 line width in a plug-in's block.
-const LINE: usize = 128;
+pub(crate) const LINE: usize = 128;
 
 /// A JS effect's slider line and what its `@serialize` wrote, out of a
 /// slot's state (the slider line, a zero byte, the bytes: `plugin_host`'s

@@ -208,3 +208,25 @@ const _: () = assert!(std::mem::size_of::<fts_timeline_note>() == 24);
 const _: () = assert!(std::mem::size_of::<fts_timeline_ctrl>() == 16);
 const _: () = assert!(std::mem::size_of::<fts_timeline_tempo>() == 32);
 const _: () = assert!(std::mem::size_of::<fts_timeline_header>() == 48);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host and a plug-in built apart find each other by these bytes:
+    /// they are old Studio's (`clap-ext/src/sys.rs` at `6985ad98f`), and a
+    /// change of meaning is a new number, never a new spelling.
+    #[test]
+    fn the_extensions_are_called_what_they_always_were() {
+        for (id, bytes) in [
+            (FTS_EXT_HOST_ACTIONS, "com.fasttrackstudio.host-actions/1\0"),
+            (FTS_EXT_HOST_EVENTS, "com.fasttrackstudio.host-events/1\0"),
+            (FTS_EXT_SIGNAL, "com.fasttrackstudio.signal/1\0"),
+            (FTS_EXT_HOST_AUTOMATION, "com.fasttrackstudio.host-automation/1\0"),
+            (FTS_EXT_SIGNAL_REVISIONS, "com.fasttrackstudio.signal-revisions/1\0"),
+            (FTS_EXT_HOST_TIMELINE, "com.fasttrackstudio.host-timeline/1\0"),
+        ] {
+            assert_eq!(id.to_bytes_with_nul(), bytes.as_bytes());
+        }
+    }
+}

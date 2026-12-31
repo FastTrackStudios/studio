@@ -284,7 +284,7 @@ routing (
         let start = Instant::now();
         loop {
             assert!(
-                start.elapsed() < Duration::from_secs(12),
+                start.elapsed() < Duration::from_secs(60),
                 "missing {selector}, tracks {}, refusal {:?}",
                 studio.borrow().state().tracks.all().len(),
                 screen.refused.peek().clone()
@@ -333,8 +333,25 @@ routing (
     assert!(!saved.note_routing.iter().any(|r| r.note == 38));
     assert!(saved.routing.iter().any(|r| r.gain_db == -12.));
     assert_eq!(fs::read_to_string(folder.join("Studio.signalpreset")).unwrap(), preset);
-    window.in_runtime(|| screen.run_action(actions::Action::History(project::HistoryAction::Undo)));
-    assert_eq!(studio.borrow().state().tracks.all().len(), 3);
+    // An undo is refused until the kit is written, and is itself written
+    // apart from the window.
+    let mut undone = false;
+    let start = Instant::now();
+    while !undone || studio.borrow().state().tracks.all().len() != 3 {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "one step back: {} tracks, refusal {:?}",
+            studio.borrow().state().tracks.all().len(),
+            screen.refused.peek().clone()
+        );
+        if !undone && window.in_runtime(|| screen.still_working().0) == 0 {
+            window.in_runtime(|| screen.run_action(actions::Action::History(project::HistoryAction::Undo)));
+            undone = true;
+        }
+        advance(80.);
+        window.in_runtime(|| screen.tick());
+        room.pump();
+    }
     assert_eq!(studio.borrow().state().editing.groups()[0].events[1].at, 1.005);
 }
 

@@ -6,21 +6,21 @@
 
 use std::path::Path;
 
-use crate::SamplerError;
+use crate::AudioFileError;
 
 /// Write planar channels (`channels[ch][frame]`) as a 32-bit float WAV.
 ///
 /// All channels must be the same length.
-pub fn write_wav_f32(path: &Path, sample_rate: u32, channels: &[Vec<f32>]) -> Result<(), SamplerError> {
+pub fn write_wav_f32(path: &Path, sample_rate: u32, channels: &[Vec<f32>]) -> Result<(), AudioFileError> {
     let Some(first) = channels.first() else {
-        return Err(SamplerError::Io(std::io::Error::new(
+        return Err(AudioFileError::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "write_wav_f32: no channels",
         )));
     };
     let frames = first.len();
     if channels.iter().any(|c| c.len() != frames) {
-        return Err(SamplerError::Io(std::io::Error::new(
+        return Err(AudioFileError::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "write_wav_f32: channel lengths differ",
         )));
@@ -41,9 +41,9 @@ pub fn write_wav_f32(path: &Path, sample_rate: u32, channels: &[Vec<f32>]) -> Re
     writer.finalize().map_err(to_err)
 }
 
-fn to_err(e: hound::Error) -> SamplerError {
+fn to_err(e: hound::Error) -> AudioFileError {
     match e {
-        hound::Error::IoError(e) => SamplerError::Io(e),
-        other => SamplerError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, other.to_string())),
+        hound::Error::IoError(e) => AudioFileError::Io(e),
+        other => AudioFileError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, other.to_string())),
     }
 }

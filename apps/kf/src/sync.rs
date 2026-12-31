@@ -17,12 +17,12 @@ use lyric_alignment::pipeline::SectionLyrics;
 /// The middle field orders events that land on the same tick: lyrics are
 /// pushed as `0` and notes as `1`, so a lyric at a tie precedes the note
 /// it belongs to.
-pub(crate) type AbsEvent = (u64, u8, dawfile_reaper::types::item::MidiEvent);
+pub(crate) type AbsEvent = (u64, u8, rpp::types::item::MidiEvent);
 
 #[cfg(feature = "reaper")]
 /// Expand a MIDI source's delta-encoded stream to absolute ticks.
-pub(crate) fn absolute_events(src: &dawfile_reaper::types::item::MidiSource) -> Vec<AbsEvent> {
-    use dawfile_reaper::types::item::MidiSourceEvent;
+pub(crate) fn absolute_events(src: &rpp::types::item::MidiSource) -> Vec<AbsEvent> {
+    use rpp::types::item::MidiSourceEvent;
 
     let mut abs = Vec::new();
     let mut acc = 0u64;
@@ -37,16 +37,21 @@ pub(crate) fn absolute_events(src: &dawfile_reaper::types::item::MidiSource) -> 
 
 #[cfg(feature = "reaper")]
 /// A `FF 05` lyric meta-event carrying `text`.
-pub(crate) fn lyric_meta_event(text: &str) -> dawfile_reaper::types::item::MidiEvent {
+pub(crate) fn lyric_meta_event(text: &str) -> rpp::types::item::MidiEvent {
     let mut bytes = vec![0xFF, 0x05];
     bytes.extend_from_slice(text.as_bytes());
-    dawfile_reaper::types::item::MidiEvent { delta_ticks: 0, bytes }
+    rpp::types::item::MidiEvent {
+        delta_ticks: 0,
+        bytes,
+        selected: false,
+        muted: false,
+    }
 }
 
 #[cfg(feature = "reaper")]
 /// Sort absolute events, delta-encode them, and store them back on `src`.
-pub(crate) fn store_delta_encoded(src: &mut dawfile_reaper::types::item::MidiSource, mut abs: Vec<AbsEvent>) {
-    use dawfile_reaper::types::item::MidiSourceEvent;
+pub(crate) fn store_delta_encoded(src: &mut rpp::types::item::MidiSource, mut abs: Vec<AbsEvent>) {
+    use rpp::types::item::MidiSourceEvent;
 
     abs.sort_by_key(|(t, ord, _)| (*t, *ord));
     let mut prev = 0u64;
@@ -58,7 +63,7 @@ pub(crate) fn store_delta_encoded(src: &mut dawfile_reaper::types::item::MidiSou
         // blocks with a base64 `FF type text` payload; an `E ff 05 …` line
         // is silently dropped.
         if e.bytes.first() == Some(&0xFF) {
-            stream.push(MidiSourceEvent::Extended(dawfile_reaper::types::item::MidiExtendedEvent {
+            stream.push(MidiSourceEvent::Extended(rpp::types::item::MidiExtendedEvent {
                 selected: false,
                 fields: vec![e.delta_ticks.to_string(), "0".into()],
                 data_lines: vec![base64(&e.bytes)],
@@ -720,9 +725,9 @@ fn reaper_color(hex: &str) -> i32 {
 /// are placed at the voices' notated times. TIME timebase.
 #[cfg(feature = "reaper")]
 fn export_reaper_voices(voices: &[VoiceTrack], bpm: f32, time_sig: (u8, u8)) -> Result<String, String> {
-    use dawfile_reaper::RppSerialize;
-    use dawfile_reaper::builder::ReaperProjectBuilder;
-    use dawfile_reaper::types::item::{MidiEvent, MidiSourceEvent};
+    use rpp::RppSerialize;
+    use rpp::builder::ReaperProjectBuilder;
+    use rpp::types::item::{MidiEvent, MidiSourceEvent};
 
     const TPQN: u32 = 480;
     let to_ticks = |s: f32| -> u64 { (s.max(0.0) * (bpm / 60.0) * TPQN as f32).round() as u64 };
@@ -804,9 +809,9 @@ fn export_reaper(
     time_sig: (u8, u8),
     duration: f32,
 ) -> Result<String, String> {
-    use dawfile_reaper::RppSerialize;
-    use dawfile_reaper::builder::ReaperProjectBuilder;
-    use dawfile_reaper::types::item::{MidiEvent, MidiSourceEvent};
+    use rpp::RppSerialize;
+    use rpp::builder::ReaperProjectBuilder;
+    use rpp::types::item::{MidiEvent, MidiSourceEvent};
 
     const TPQN: u32 = 480;
     let to_ticks = |s: f32| -> u64 { (s.max(0.0) * (bpm / 60.0) * TPQN as f32).round() as u64 };

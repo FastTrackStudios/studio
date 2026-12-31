@@ -49,7 +49,7 @@ pub fn decode_wav_mono(path: &std::path::Path) -> Result<(Vec<f32>, f32), String
     // Quality is deliberately the lowest (linear interpolation): fidelity is
     // irrelevant for similarity features and speed matters across 10^5 files.
     let (mut mono, _) =
-        sample_stream::load_mono_f32(path, Some(ANALYSIS_SR), sample_stream::ResampleQuality::Low).map_err(|e| e.to_string())?;
+        audio_files::load_mono_f32(path, Some(ANALYSIS_SR), audio_files::ResampleQuality::Low).map_err(|e| e.to_string())?;
     let full_dur = mono.len() as f32 / ANALYSIS_SR as f32;
     // Trim leading silence (< -60 dBFS), keep 2 ms pre-roll.
     let thr = 10f32.powi(-3);

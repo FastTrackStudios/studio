@@ -1,4 +1,4 @@
-# Every action, version 1.71
+# Every action, version 1.72
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -165,6 +165,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_routing_matrix` | The routing matrix: every track against where its sound goes (REAPER's). | changes |  | 1.0 |
 | `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
+| `show_start_here` | The card a first run shows (sound, a song, old settings), again. | changes |  | 1.72 |
+| `open_example_song` | Make the example song and open it. | changes |  | 1.72 |
+| `bring_old_settings` | Old Studio's own settings (its sound card and keys) read and taken up here. | changes |  | 1.72 |
 | `open_render` | The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015). | changes |  | 1.0 |
 | `insert_media` | Insert media from the browser at the edit cursor. | changes |  | 1.0 |
 | `print_path` | Choose the live or printed path for the selected track. | changes |  | 1.0 |
@@ -2052,6 +2055,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_reference_monitor` | The reference monitor: on or off, the output pair by its first output (from 1; 3: outputs 3-4), or back on the master's own (`master`); any left out stays. | changes | `master`?, `on`?, `outputs`? | 1.0 |
 | `toggle_monitor` | Toggle one listening control on the monitor output. | changes | `control` | 1.0 |
 | `set_monitor` | Set the monitor mode and levels, leaving omitted controls unchanged. | changes | `cut`?, `dim`?, `dim_db`?, `level_db`?, `mode`?, `reference_db`? | 1.0 |
+| `play_test_sound` | Play a short tone on the left of the output, then on the right. | changes |  | 1.72 |
+| `allow_input` | Have the system ask whether this app may hear an input, where it hasn't yet, and open the input once it may. | changes |  | 1.72 |
 
 ## dmx_output
 

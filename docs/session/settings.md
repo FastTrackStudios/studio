@@ -67,6 +67,7 @@ Start `session mcp --tools window` and call `studio_settings` (the served `studi
 | `{"export_defaults":{"aiff":false,"sample":1,"rate":48000,"mono":false,"dither":true,"level":1,"folder":"Renders","pattern":"$project"}}` | Use 24-bit WAV and streaming level. Sample values 0 through 3 mean 16, 24, 32 and float. Levels 0 through 2 mean as mixed, streaming and peak. |
 | `{"recovery":{"minutes":5,"copies":10,"folder":"","undo":100}}` | Keep ten snapshots per song. Use zero minutes to turn autosave off. |
 | `{"open_home":true}` | Start at Home. |
+| `{"start_here":true}` | Show the first run's "Start here" card again at the next start. `command.show_start_here` shows it now. |
 | `{"sample_rate":44100}` | Request 44.1 kHz on the next audio start. Use 0 for the device default. |
 | `{"plugin_folders":["/absolute/path"]}` | Replace additional search folders. Use an empty array to clear them. |
 | `{"effect_looks":{"eq":"someone.eq.look"}}` | Open an effect with an installed look, for every slot that has no view of its own. `null` for one effect returns it to the factory look, `{"effect_looks":null}` returns all. |

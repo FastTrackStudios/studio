@@ -34,7 +34,7 @@
    8 audio-editor
    6 audio-editor-canvas
    5 audio-editor-view
-   8 audio-files
+  49 audio-files
   81 audio-item
    7 audio-item-document
   10 audio-item-player
@@ -93,6 +93,7 @@
    2 daw-convert-logic
    2 daw-convert-protools
    6 daw-convert-rpp
+  14 dawproject-to-project
   32 deesser
   11 deesser-dsp
   10 deesser-engine
@@ -163,6 +164,7 @@
   18 eq-view
    8 event-dsp
    8 event-report
+   9 example-song
   26 face
   29 face-form
   20 face-library
@@ -204,7 +206,7 @@
    6 ignition-link
   10 image-item
   18 input-select
-   3 interchange
+  15 interchange
    9 iroh-carrier
  198 item
    7 job-board
@@ -291,8 +293,8 @@
    8 mic-modeling-engine
   15 mic-modeling-view
   88 midi
-  63 midi-conventions
   28 midi-audition
+  63 midi-conventions
   26 midi-device
    2 midi-device-conformance
    0 midi-device-fake
@@ -340,6 +342,7 @@
    7 null-device
    7 offline-device
    9 old-session
+   9 old-settings
    1 old-signal-import
  128 palette
  328 parameters
@@ -396,6 +399,7 @@
    0 project-file-fake
   10 project-graph
    9 project-import
+  10 project-to-dawproject
    8 project-to-rpp
    8 quantize-dsp
   16 realtime-thread

@@ -8,7 +8,7 @@ pub use symphonium::ResampleQuality;
 use symphonium::SymphoniumLoader;
 use tracing::error;
 
-use crate::SamplerError;
+use crate::AudioFileError;
 
 /// Decoded planar audio: `channels[ch][frame]` `f32`, at [`sample_rate`].
 ///
@@ -39,14 +39,14 @@ fn wide_pcm<R: std::io::Read + std::io::Seek>(
     mut reader: crate::wave::Reader<R>,
     target: Option<u32>,
     quality: ResampleQuality,
-) -> Result<LoadedAudio, SamplerError> {
+) -> Result<LoadedAudio, AudioFileError> {
     use symphonium::resample::fixed_resample::{FixedResampler, LastPacketInfo};
     let spec = reader.spec();
     let count = usize::from(spec.channels);
-    let frames = usize::try_from(reader.duration()).map_err(|_| SamplerError::Decode("recording exceeds address space".into()))?;
+    let frames = usize::try_from(reader.duration()).map_err(|_| AudioFileError::Decode("recording exceeds address space".into()))?;
     let mut channels = vec![Vec::new(); count];
-    let mut put = |index: usize, sample: Result<f32, hound::Error>| -> Result<(), SamplerError> {
-        channels[index % count].push(sample.map_err(|e| SamplerError::Decode(e.to_string()))?);
+    let mut put = |index: usize, sample: Result<f32, hound::Error>| -> Result<(), AudioFileError> {
+        channels[index % count].push(sample.map_err(|e| AudioFileError::Decode(e.to_string()))?);
         Ok(())
     };
     match spec.sample_format {
@@ -65,7 +65,7 @@ fn wide_pcm<R: std::io::Read + std::io::Seek>(
     let rate = target.unwrap_or(spec.sample_rate);
     if rate != spec.sample_rate {
         if count > 32 || rate == 0 {
-            return Err(SamplerError::Decode("unsupported resampling format".into()));
+            return Err(AudioFileError::Decode("unsupported resampling format".into()));
         }
         let mut convert = FixedResampler::<f32, 32>::new(count.try_into().unwrap(), spec.sample_rate, rate, quality, false);
         let mut out = vec![Vec::new(); count];
@@ -101,12 +101,12 @@ fn wide(head: &[u8]) -> bool {
 ///
 /// `target_sr = Some(rate)` resamples to `rate` at `quality`; `None` keeps
 /// the file's native rate (`quality` is then unused).
-pub fn load_planar_f32(path: &Path, target_sr: Option<u32>, quality: ResampleQuality) -> Result<LoadedAudio, SamplerError> {
+pub fn load_planar_f32(path: &Path, target_sr: Option<u32>, quality: ResampleQuality) -> Result<LoadedAudio, AudioFileError> {
     use std::io::Read;
     let mut head = [0; 4];
     if std::fs::File::open(path)?.read_exact(&mut head).is_ok() && wide(&head) {
         return wide_pcm(
-            crate::wave::Reader::open(path).map_err(|e| SamplerError::Decode(e.to_string()))?,
+            crate::wave::Reader::open(path).map_err(|e| AudioFileError::Decode(e.to_string()))?,
             target_sr,
             quality,
         );
@@ -114,7 +114,7 @@ pub fn load_planar_f32(path: &Path, target_sr: Option<u32>, quality: ResampleQua
     let mut loader = SymphoniumLoader::new();
     let decoded = loader
         .load_f32(path, target_sr, quality, None)
-        .map_err(|e| SamplerError::Decode(format!("{}: {e}", path.display())))?;
+        .map_err(|e| AudioFileError::Decode(format!("{}: {e}", path.display())))?;
     Ok(LoadedAudio {
         channels: decoded.data,
         sample_rate: decoded.sample_rate,
@@ -129,7 +129,7 @@ pub fn load_planar_f32(path: &Path, target_sr: Option<u32>, quality: ResampleQua
 /// file named `.wav` that is really a FLAC still decodes. This is the
 /// resident path for bytes that never had a stable on-disk home (project
 /// containers, browser uploads); on-disk files use [`load_planar_f32`].
-pub fn decode_bytes(data: &[u8], ext_hint: Option<&str>) -> Result<LoadedAudio, SamplerError> {
+pub fn decode_bytes(data: &[u8], ext_hint: Option<&str>) -> Result<LoadedAudio, AudioFileError> {
     decode_bytes_at(data, ext_hint, None, ResampleQuality::default())
 }
 
@@ -141,10 +141,10 @@ pub fn decode_bytes_at(
     ext_hint: Option<&str>,
     target_sr: Option<u32>,
     quality: ResampleQuality,
-) -> Result<LoadedAudio, SamplerError> {
+) -> Result<LoadedAudio, AudioFileError> {
     if wide(data) {
         let reader = crate::wave::Reader::from_stream(std::io::Cursor::new(data), Path::new("audio"))
-            .map_err(|e| SamplerError::Decode(e.to_string()))?;
+            .map_err(|e| AudioFileError::Decode(e.to_string()))?;
         return wide_pcm(reader, target_sr, quality);
     }
     let mut hint = symphonium::symphonia::core::probe::Hint::new();
@@ -163,7 +163,7 @@ pub fn decode_bytes_at(
             // long take must decode rather than error.
             Some(usize::MAX),
         )
-        .map_err(|e| SamplerError::Decode(format!("{} bytes: {e}", data.len())))?;
+        .map_err(|e| AudioFileError::Decode(format!("{} bytes: {e}", data.len())))?;
     Ok(LoadedAudio {
         channels: decoded.data,
         sample_rate: decoded.sample_rate,
@@ -174,7 +174,7 @@ pub fn decode_bytes_at(
 /// returning the samples and the rate they are at.
 ///
 /// `target_sr` / `quality` as for [`load_planar_f32`].
-pub fn load_mono_f32(path: &Path, target_sr: Option<u32>, quality: ResampleQuality) -> Result<(Vec<f32>, u32), SamplerError> {
+pub fn load_mono_f32(path: &Path, target_sr: Option<u32>, quality: ResampleQuality) -> Result<(Vec<f32>, u32), AudioFileError> {
     let audio = load_planar_f32(path, target_sr, quality)?;
     match audio.channels.len() {
         0 => Ok((Vec::new(), audio.sample_rate)),

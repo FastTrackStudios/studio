@@ -74,7 +74,18 @@ fn a_double_click_adds_an_effect_and_its_window_opens() {
     assert!(window.find("[data-browser-item=EQ]").is_some(), "opened");
     assert_eq!(effects_on_the_kick(&mut window, &screen), 0);
     let effect = window.middle("[data-browser-item=De-esser]").expect("one of ours, on screen");
-    double_click(&mut window, effect, 700.0);
+    // Pressed again only when a slow computer's two presses were too far apart
+    // to count: `double_click` may press again after two that did.
+    for _ in 0..5 {
+        for _ in 0..2 {
+            window.down(effect, 700.0);
+            window.up(effect, 700.0);
+        }
+        settle(&mut window, 720.0);
+        if effects_on_the_kick(&mut window, &screen) > 0 {
+            break;
+        }
+    }
     assert_eq!(effects_on_the_kick(&mut window, &screen), 1);
     assert!(window.find("[data-effect-window]").is_some(), "its window with it");
 }

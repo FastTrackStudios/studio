@@ -4,8 +4,29 @@
 |---|---|---|
 | `rpp` | library | REAPER's `.rpp`, read into types and written back |
 | `rpp-to-project` | library | a `.rpp` opened as Studio's project: the actions that make it, and what isn't carried, said |
-| `daw-convert` and its crates, in [`../convert`](../convert/README.md) | library | Pro Tools, Ableton, AAF and DAWproject written out as `.rpp` |
+| `dawproject-to-project` | library | a `.dawproject` opened as Studio's project, and what isn't carried, said |
+| `daw-convert` and its crates, in [`../convert`](../convert/README.md) | library | Pro Tools, Ableton Live, Logic Pro, AAF and DAWproject written out as `.rpp` |
 | `pro-tools`, `ableton`, `logic`, `interchange` (AAF, DAWproject) | library | those formats' readers |
+
+Open (File, `project_file.open`, `studio <file>`) takes each of them by its
+ending (`project_import::ImportSource`): a `.dawproject` through
+`dawproject-to-project`, every other program's through `daw-convert` and then
+`rpp-to-project`. What isn't carried is listed as it opens. The project stays
+as it was; media kept inside a `.dawproject` is put in `<song> Media/` beside it.
+A `.logicx` is a folder and opens as one file does. A Live set (or any of
+these) that holds a whole show is made a session a song with
+`studio split-show <show> <folder>`.
+
+Plug-ins: a VST3, CLAP or VST2 keeps its state. From Pro Tools, only the
+plug-ins that write one patch in every format do
+(`daw-convert-protools/src/plugin_state.rs`). An amp modeller's state names its
+model, so a computer without the plug-in plays the model in Studio's own amp.
+
+Not carried from old Studio, by decision: running inside another DAW's process
+as its extension. Studio reads and writes the other DAW's files, and its own
+plug-ins talk to a host over the `com.fasttrackstudio.*/1` CLAP extensions,
+whose identifiers are old Studio's byte for byte
+(`features/engine/plugin-hosting/clap-extensions/src/sys.rs`).
 
 ## The corpus
 
@@ -57,14 +78,9 @@ field as a whole number; `MASTERTRACKVIEW` and others likewise), and the
 writer writes what was kept; the chunk tree (`read_rpp_chunk`,
 `stringify_rpp_node`) is the byte-faithful copy.
 
-Not yet: writing Studio's own project out as an `.rpp` (`project_export`,
-served "not served: an .RPP writer"). That's the other half of
-`rpp-to-project`: tracks with their strips, folders, sends and colours;
-items with their sources, fades, rates, takes and comp lanes; MIDI
-content as events; markers, regions and the tempo map; envelopes by
-address; each signal chain as REAPER plugins (`rpp`'s `stock_fx`
-mapping for the blocks it has, the rest noted). The writer underneath is
-done; the mapping isn't small.
+Studio's own project is written out by `project-to-rpp` and, for every
+other DAW, `project-to-dawproject` ([`../export`](../export)), each the
+other half of its reader here.
 
 ## What still isn't carried
 

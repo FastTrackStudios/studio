@@ -17,6 +17,7 @@ const MOST: Duration = Duration::from_secs(25);
 
 struct Person {
     harness: Harness,
+    _acted: crate::launch::ActedAs,
 }
 
 impl Person {
@@ -26,10 +27,7 @@ impl Person {
         let folders = library_bundle::Folders::in_root(root);
         let follow = root.join("home-at");
         std::fs::write(&follow, at).expect("the place to start");
-        // SAFETY of the call: one test in this process, set before any
-        // thread that reads it is started.
-        unsafe { std::env::set_var("STUDIO_LAUNCHER_FOLLOW", &follow) };
-        crate::launch::act_as(product);
+        let acted = crate::launch::act_as(product);
         let env = |name: &str| match name {
             studio_config::ENV_SONGS => Some(folders.songs.display().to_string()),
             studio_config::ENV_SETLISTS => Some(folders.setlists.display().to_string()),
@@ -41,7 +39,9 @@ impl Person {
             home_dir: None,
         };
         let config = studio_config::load(&env, &platform, &|_| Ok(None)).expect("the configuration");
-        let places = Rc::new(crate::launcher::Places::of(&config, Some(root), &|_| None));
+        let places = Rc::new(crate::launcher::Places::of(&config, Some(root), &|name| {
+            (name == "STUDIO_LAUNCHER_FOLLOW").then(|| follow.display().to_string())
+        }));
         // Neither song of the set: one of them open is the set's doing.
         let first = folders.songs.join("Steady Ground");
         let options = Options {
@@ -57,7 +57,7 @@ impl Person {
         let mut harness = Harness::open(&first, options).expect("the engine opens a song");
         harness.engine.open_library(&config);
         harness.join("Desk").expect("the window");
-        Person { harness }
+        Person { harness, _acted: acted }
     }
 
     fn window(&self) -> &headless_window::Headless {

@@ -34,9 +34,8 @@ mod show;
 #[path = "integration/signal_follows.rs"]
 mod signal_follows;
 
-/// The showcase tests launch Ignition in this process, each pointing
-/// `STUDIO_LAUNCHER_FOLLOW` at its own place to start: one at a time, as
-/// when each was a program of its own.
+/// The showcase tests launch Ignition in this process, each a whole show on
+/// its own clock: one at a time, as when each was a program of its own.
 #[cfg(feature = "showcase")]
 fn one_launch_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());

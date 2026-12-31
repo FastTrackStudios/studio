@@ -1,6 +1,6 @@
 //! Parse clips and their content (audio, video, MIDI notes).
 
-use super::xml_helpers::*;
+use super::{arrangement::parse_points, xml_helpers::*};
 use crate::dawproject::types::{
     AudioContent, Clip, ClipContent, ClipSlot, FileReference, Lane, LaneContent, LoopSettings, Marker, Note, Scene, SceneContent, TimeUnit,
     VideoContent, Warp, Warps,
@@ -29,7 +29,11 @@ pub fn parse_clip(node: Node<'_, '_>) -> Clip {
     let fade_out_time = attr(node, "fadeOutTime").and_then(|v| v.parse().ok());
     let fade_time_unit = attr(node, "fadeTimeUnit").map(TimeUnit::from_str);
     let loop_settings = parse_loop(node);
-    let content = parse_clip_content(node);
+    let content = parse_content(node, 0);
+    let mut points: Vec<_> = children(node, "Points").map(parse_points).collect();
+    if let Some(lanes) = child(node, "Lanes") {
+        points.extend(children(lanes, "Points").map(parse_points));
+    }
 
     Clip {
         id,
@@ -48,6 +52,7 @@ pub fn parse_clip(node: Node<'_, '_>) -> Clip {
         fade_out_time,
         fade_time_unit,
         loop_settings,
+        points,
         content,
     }
 }
@@ -63,7 +68,31 @@ fn parse_loop(node: Node<'_, '_>) -> Option<LoopSettings> {
     })
 }
 
-fn parse_clip_content(node: Node<'_, '_>) -> ClipContent {
+/// How far a clip's content is followed, through lanes and clips it refers to.
+const DEEPEST: usize = 4;
+
+fn parse_content(node: Node<'_, '_>, deep: usize) -> ClipContent {
+    if deep > DEEPEST {
+        return ClipContent::Empty;
+    }
+    // Warped audio is written inside its warps.
+    if let Some(warps) = child(node, "Warps") {
+        match parse_content(warps, deep + 1) {
+            ClipContent::Audio(audio) => {
+                return ClipContent::Audio(AudioContent {
+                    warps: parse_warps(warps),
+                    ..audio
+                });
+            }
+            ClipContent::Video(video) => {
+                return ClipContent::Video(VideoContent {
+                    warps: parse_warps(warps),
+                    ..video
+                });
+            }
+            _ => {}
+        }
+    }
     if let Some(audio_node) = child(node, "Audio") {
         return ClipContent::Audio(parse_audio(audio_node));
     }
@@ -72,6 +101,26 @@ fn parse_clip_content(node: Node<'_, '_>) -> ClipContent {
     }
     if let Some(notes_node) = child(node, "Notes") {
         return ClipContent::Notes(parse_notes(notes_node));
+    }
+    if let Some(clips) = child(node, "Clips").filter(|_| deep == 0) {
+        return ClipContent::Clips(parse_clips(clips));
+    }
+    if let Some(lanes) = child(node, "Lanes") {
+        return parse_content(lanes, deep + 1);
+    }
+    // An alias plays what another clip, or its content, does.
+    if let Some(id) = attr(node, "reference")
+        && let Some(of) = node
+            .document()
+            .descendants()
+            .find(|of| of.attribute("id") == Some(id) && *of != node)
+    {
+        return match of.tag_name().name() {
+            "Notes" => ClipContent::Notes(parse_notes(of)),
+            "Audio" => ClipContent::Audio(parse_audio(of)),
+            "Video" => ClipContent::Video(parse_video(of)),
+            _ => parse_content(of, deep + 1),
+        };
     }
     ClipContent::Empty
 }

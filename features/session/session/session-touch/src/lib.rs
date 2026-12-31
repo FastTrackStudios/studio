@@ -35,6 +35,7 @@ mod slide;
 mod stack;
 pub mod strip;
 pub mod strips;
+pub mod symbol;
 pub mod undo;
 
 use dioxus::prelude::*;

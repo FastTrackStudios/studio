@@ -23,7 +23,7 @@ mod monitor;
 mod output;
 pub use monitor::{ListenMode, Monitor, MonitorSwitch};
 
-pub use self::output::{OutputAction, OutputChoice, ReferenceMonitor, SYSTEM_DEFAULT, is_the_systems, output_action_schema};
+pub use self::output::{InputAccess, OutputAction, OutputChoice, ReferenceMonitor, SYSTEM_DEFAULT, is_the_systems, output_action_schema};
 
 use alloc::{boxed::Box, string::String, vec::Vec};
 

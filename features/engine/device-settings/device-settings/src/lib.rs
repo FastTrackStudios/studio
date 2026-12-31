@@ -258,6 +258,9 @@ pub struct DeviceSettings {
     pub midi: midi_device::MidiState,
     #[serde(default)]
     pub open_home: bool,
+    /// The card a first run shows ("Start here") was answered or put away.
+    #[serde(default)]
+    pub started: bool,
     #[serde(default)]
     pub plugin_folders: alloc::vec::Vec<String>,
     /// The look each effect opens with, by the effect's id: an installed
@@ -406,6 +409,7 @@ pub enum DeviceAction {
     Display(Display),
     Midi(midi_device::MidiState),
     OpenHome(bool),
+    Started(bool),
     PluginFolders(alloc::vec::Vec<String>),
     EffectLooks(BTreeMap<String, String>),
     /// Kept, in place of one with its name (checked by who asks: `macros::checked`).
@@ -450,6 +454,7 @@ impl DeviceSettings {
             DeviceAction::Following(value) => next.following = *value,
             DeviceAction::PluginFailure(value) => next.plugin_failure = *value,
             DeviceAction::OpenHome(on) => next.open_home = *on,
+            DeviceAction::Started(on) => next.started = *on,
             DeviceAction::PluginFolders(folders) => next.plugin_folders = folders.clone(),
             DeviceAction::EffectLooks(looks) => next.effect_looks = looks.clone(),
             DeviceAction::SaveMacro(saved) => match next.macros.iter_mut().find(|other| other.name == saved.name) {

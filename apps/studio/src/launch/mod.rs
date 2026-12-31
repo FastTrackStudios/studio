@@ -1,7 +1,7 @@
 //! Studio: a window with the transport, the arrangement and the mixer.
 //!
 //! ```text
-//! studio [<session folder | song.rpp>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--plugins-offline] [--headless | --drive]
+//! studio [<session folder | another program's project>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--plugins-offline] [--headless | --drive]
 //! studio <a song old Studio saved> --import-to <new session folder> [...]
 //! studio --join unix:<socket> [--people 2] [--headless | --drive]
 //! studio signal [<session folder>] [--profile <name>] [--device <name>] [--input <n>] [--block <frames>] [--null]
@@ -46,8 +46,10 @@
 //! `--drive` (for the gate's two-process test) runs headless and answers
 //! commands on stdin, a JSON line each, on stdout (`drive.rs`).
 //!
-//! A folder that isn't there is made a new session; a `.rpp` is imported
-//! into a new, unsaved one. A song old Studio saved opens only by
+//! A folder that isn't there is made a new session; another
+//! program's project (REAPER, Ableton Live, Pro Tools, Logic, AAF,
+//! DAWproject: `project_import::ImportSource`) is imported into a new,
+//! unsaved one. A song old Studio saved opens only by
 //! importing it, a choice: `--import-to` names the new session folder it
 //! is made into (the old song is left as it is); without it, Studio says
 //! so and opens nothing. `--people 2` opens a second window, a second
@@ -346,7 +348,7 @@ impl Options {
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--plugins-offline] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--standby-for <host>[:port]] [--session-pass <pass>] [--own-clock] [--headless | --drive]"
+                        "{flag}? studio [<session folder | another program's project>] [--import-to <folder>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--plugins-offline] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--standby-for <host>[:port]] [--session-pass <pass>] [--own-clock] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -448,11 +450,26 @@ pub fn opens_at() -> Option<String> {
     OPENS_AT.get().cloned()
 }
 
-/// This process is `product` from now on, as [`main_as`] makes it: for a
-/// test that runs an app's window in process. Set once: a later call
-/// keeps the first.
-pub fn act_as(product: Product) {
-    let _ = PRODUCT.set(product); // Once: a second asks nothing new.
+thread_local! {
+    // layout:allow(static) the app a test's window is, on the thread that runs it: other tests of the process are others
+    static ACTED: std::cell::Cell<Option<Product>> = const { std::cell::Cell::new(None) };
+}
+
+/// This thread's windows are `product`'s while what's returned is kept:
+/// for a test that runs an app's window in process, beside others that run
+/// another's.
+#[must_use = "the thread is the process's own app again once it's dropped"]
+pub fn act_as(product: Product) -> ActedAs {
+    ActedAs(ACTED.replace(Some(product)))
+}
+
+/// A thread that acts as another app ([`act_as`]), and what it was before.
+pub struct ActedAs(Option<Product>);
+
+impl Drop for ActedAs {
+    fn drop(&mut self) {
+        ACTED.set(self.0);
+    }
 }
 
 /// The process's environment variable naming which app it is: what a
@@ -462,7 +479,11 @@ const PRODUCT_VAR: &str = "FTS_STUDIO_PRODUCT";
 
 /// Which app this process is ([`main_as`]); Studio unless told.
 pub fn product() -> Product {
-    PRODUCT.get().copied().or_else(product_from_env).unwrap_or(Product::Studio)
+    ACTED
+        .get()
+        .or_else(|| PRODUCT.get().copied())
+        .or_else(product_from_env)
+        .unwrap_or(Product::Studio)
 }
 
 /// The app [`PRODUCT_VAR`] names, if it names one.
@@ -710,6 +731,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         let config = studio_config::load(env, &crate::library::platform(), &crate::library::read_file)
             .map_err(|why| format!("the configuration: {why}"))?;
         print!("{}", crate::setlist_import::run(&engine, &config, &options)?);
+        return Ok(());
+    }
+    // `studio split-show …`: a show kept as one project made a session a song.
+    if let Some(("split-show", rest)) = args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
+        print!("{}", crate::show_split::run(&crate::show_split::Options::parse(rest)?)?);
         return Ok(());
     }
     // `studio new [name]`: a new empty project in the songs' folder, opened.
@@ -1669,7 +1695,8 @@ fn hello_again(
 const FOLLOW_AGAIN: Duration = Duration::from_secs(3);
 
 /// The session folder `path` opens, if it's one: a folder (made if it
-/// isn't there), or the `.session` in one. A `.rpp` opens into no folder.
+/// isn't there), or the `.session` in one. Another program's project (a
+/// `.rpp`, a `.logicx`, which is a folder) opens into no folder.
 ///
 /// Decided from one look at the path: asked as two (is it a folder? is it
 /// there at all?), a folder another Studio made between the two answers
@@ -1677,7 +1704,7 @@ const FOLLOW_AGAIN: Duration = Duration::from_secs(3);
 /// started on one new folder at once both hosted it).
 fn session_folder(path: &Path) -> Option<PathBuf> {
     let folder = match std::fs::metadata(path) {
-        Ok(found) => found.is_dir(),
+        Ok(found) => found.is_dir() && project_import::ImportSource::at(path).is_none(),
         Err(why) => why.kind() == std::io::ErrorKind::NotFound && !is_project_file(path),
     };
     if folder {
@@ -1689,14 +1716,17 @@ fn session_folder(path: &Path) -> Option<PathBuf> {
         .flatten()
 }
 
-/// The kinds of file Studio opens or imports (a path that isn't there and
+/// The kinds of file Studio opens beside another program's
+/// ([`project_import::ImportSource`]) (a path that isn't there and
 /// isn't one of these is a session folder to make: `Song.v2` is a folder).
-const PROJECT_FILES: [&str; 8] = ["rpp", "session", "als", "json", "ptx", "logicx", "dawproject", "studio"];
+const PROJECT_FILES: [&str; 3] = ["session", "json", "studio"];
 
 /// Whether `path` names a file Studio opens or imports, by its extension.
 pub(crate) fn is_project_file(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| PROJECT_FILES.iter().any(|known| extension.eq_ignore_ascii_case(known)))
+    project_import::ImportSource::of(path).is_some()
+        || path
+            .extension()
+            .is_some_and(|extension| PROJECT_FILES.iter().any(|known| extension.eq_ignore_ascii_case(known)))
 }
 
 /// The session Session opens when it's handed none: the latest one still
@@ -2457,6 +2487,16 @@ mod tests {
         assert_eq!(session_folder(&dotted), Some(dotted.clone()), "not a kind of file Studio opens");
         assert_eq!(session_folder(&root.path().join("Live Set.als")), None, "an Ableton set is a file");
         assert_eq!(session_folder(&root.path().join("Song.RPP")), None, "whatever its case");
+        for file in ["Song.ptf", "Song.pts", "Song.aaf", "Song.logicx"] {
+            assert_eq!(
+                session_folder(&root.path().join(file)),
+                None,
+                "{file} is another program's, not a folder to make"
+            );
+        }
+        let logic = root.path().join("There.logicx");
+        std::fs::create_dir(&logic).unwrap();
+        assert_eq!(session_folder(&logic), None, "a Logic project is a folder, and no song's");
     }
 
     #[test]

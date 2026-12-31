@@ -1155,3 +1155,35 @@ fn a_warp_and_its_inverse_null_to_each_modes_floor_and_attacks_keep_their_edge()
     // An attack kept is the attack itself; the other modes move its phase.
     assert!(edges[2] < -60.0 && edges[1] > -6.0 && edges[3] > -6.0, "{edges:?}");
 }
+
+/// A drum's 100 ms tail drawn out over 400 ms: the vocoder fills it with
+/// sound of the same level, and no grain is heard over and over.
+#[test]
+fn a_tail_drawn_out_to_a_quarter_does_not_buzz() {
+    let media = noise(48_000);
+    let mut item = audio(1, 0.0, 0.43);
+    item.preserve_pitch = true;
+    // 30 ms as played, then 100 ms of the file over 400 ms.
+    item.stretch_markers = [(0.0, 0.2), (0.03, 0.23), (0.43, 0.33)]
+        .iter()
+        .map(|&(at, source)| item::StretchMarker::new(at, source))
+        .collect();
+    let mut player = Player::new();
+    player.controller.play(clips(&[item], &media));
+    let (left, _) = player.run(20_640);
+    let tail: Vec<f64> = left[4_800..19_200].iter().map(|&v| f64::from(v)).collect();
+    let energy: f64 = tail.iter().map(|v| v * v).sum();
+    let level = (energy / tail.len() as f64).sqrt();
+    // Even noise between -0.5 and 0.5.
+    let source = 0.5 / 3f64.sqrt();
+    assert!(
+        (level / source - 1.0).abs() < 0.3,
+        "the tail's level kept: {level:.3} against {source:.3}"
+    );
+    // Its likeness to itself at any lag a grain could repeat at.
+    let worst = (200..2_000)
+        .step_by(8)
+        .map(|lag| tail.iter().zip(&tail[lag..]).map(|(a, b)| a * b).sum::<f64>() / energy)
+        .fold(0.0_f64, f64::max);
+    assert!(worst < 0.25, "no grain repeated: {worst:.3}");
+}

@@ -25,7 +25,7 @@ impl Reader {
 impl<R: Read + Seek> Reader<R> {
     pub fn from_stream(mut file: R, path: &Path) -> Result<Self, Error> {
         let info = probe::inspect(&mut file, path).map_err(|e| match e {
-            crate::SamplerError::Io(e) => Error::IoError(e),
+            crate::AudioFileError::Io(e) => Error::IoError(e),
             _ => Error::FormatError("invalid WAVE header"),
         })?;
         let sample_format = match (info.format, info.bits_per_sample) {

@@ -138,10 +138,7 @@ fn open(root: &Path) -> Run {
     // Where Ignition's launch opens it (`launch::opens_at`): the set.
     let follow = root.join("home-at");
     std::fs::write(&follow, format!("setlist={}", set.0)).expect("the place to start");
-    // SAFETY of the call: the in-process launches take turns
-    // (`super::one_launch_at_a_time`), and it is set before the launch that reads it.
-    unsafe { std::env::set_var("STUDIO_LAUNCHER_FOLLOW", &follow) };
-    studio::launch::act_as(studio::launch::Product::Ignition);
+    let _ignition = studio::launch::act_as(studio::launch::Product::Ignition);
     let env = |name: &str| match name {
         studio_config::ENV_SONGS => Some(folders.songs.display().to_string()),
         studio_config::ENV_SETLISTS => Some(folders.setlists.display().to_string()),
@@ -153,7 +150,9 @@ fn open(root: &Path) -> Run {
         home_dir: None,
     };
     let config = studio_config::load(&env, &platform, &|_| Ok(None)).expect("the configuration");
-    let places = Rc::new(studio::launcher::Places::of(&config, Some(root), &|_| None));
+    let places = Rc::new(studio::launcher::Places::of(&config, Some(root), &|name| {
+        (name == "STUDIO_LAUNCHER_FOLLOW").then(|| follow.display().to_string())
+    }));
     let first = std::fs::read_dir(&folders.songs)
         .expect("the songs")
         .flatten()

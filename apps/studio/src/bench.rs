@@ -518,7 +518,7 @@ fn probe(
     use blitz_traits::events::Modifiers;
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
     let (x, y) = window.middle("[data-lanes]").ok_or("no arrangement on screen")?;
-    let mut frame = |window: &mut Headless, what: &str, notes: &mut Vec<String>| {
+    let frame = |window: &mut Headless, what: &str, notes: &mut Vec<String>| {
         let started = Instant::now();
         advance(hub, window, handles, step_ms);
         let cost = window.frame_cost(now_ms());

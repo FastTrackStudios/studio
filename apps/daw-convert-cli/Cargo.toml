@@ -19,6 +19,8 @@ path = "src/main.rs"
 
 [dependencies]
 daw-convert.workspace = true
+# A REAPER project summed up, and a list of them made one.
+rpp.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }

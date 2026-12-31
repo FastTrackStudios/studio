@@ -1,0 +1,42 @@
+[package]
+name = "project-to-dawproject"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The project written as a DAWproject file, and a list of what the format has no place for"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+project.workspace = true
+track.workspace = true
+item.workspace = true
+audio-item.workspace = true
+midi-item.workspace = true
+video-item.workspace = true
+vocal-tuning.workspace = true
+mixer.workspace = true
+routing.workspace = true
+effect-chains.workspace = true
+automation.workspace = true
+curve.workspace = true
+comping.workspace = true
+tempo-map.workspace = true
+timebase.workspace = true
+time.workspace = true
+signal.workspace = true
+# The format itself, and its zip.
+interchange = { workspace = true, default-features = false, features = ["dawproject"] }
+# What is heard of a project's lanes, comps and takes, as the REAPER export lays it out.
+project-to-rpp.workspace = true
+# A VST3's state, its component's and its controller's.
+plugin-host.workspace = true
+base64.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+dawproject-to-project.workspace = true
+rpp.workspace = true
+rpp-to-project.workspace = true

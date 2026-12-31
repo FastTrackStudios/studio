@@ -113,3 +113,19 @@ fn a_block_allocates_nothing_however_the_input_is_heard() {
         }
     }
 }
+
+/// What an input meter shows: the loudest sample either way since it was
+/// last read, whatever is monitored.
+#[test]
+fn a_meter_reads_each_channels_loudest_since_it_last_did() {
+    let (mut writer, reader) = device_input(2, FRAMES as usize);
+    let mut device = AudioBuffer::new(1, FRAMES);
+    assert_eq!(reader.take_peaks(), [0.0, 0.0]);
+    for sample in [0.25, -0.5, 0.125] {
+        device.channel_mut(0).fill(0.0);
+        device.channel_mut(0)[7] = sample;
+        architect::rt::assert_no_alloc(|| writer.write(FRAMES, &device));
+    }
+    assert_eq!(reader.take_peaks(), [0.5, 0.0], "a channel the device hasn't is silent");
+    assert_eq!(reader.take_peaks(), [0.0, 0.0], "counted afresh");
+}

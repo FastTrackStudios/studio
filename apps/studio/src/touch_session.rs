@@ -373,6 +373,7 @@ fn BrowserSheet() -> Element {
     }
     rsx! {
         div { "data-browser-sheet-away": "", style: "position:absolute; inset:0; z-index:20; background:#0009;", onclick: move |_| into.set(None) }
+        components::OnTop { on_close: move |()| into.set(None) }
         div { role: "dialog", aria_label: "Browser", "data-browser-sheet": "",
             style: "position:absolute; left:0; right:0; top:max(24px, env(safe-area-inset-top)); bottom:0; z-index:21; overflow:hidden; border-radius:18px 18px 0 0; background:#18191c; padding-bottom:var(--st-home, 0px); box-sizing:border-box;",
             crate::screen::BrowserHere { touch: true }

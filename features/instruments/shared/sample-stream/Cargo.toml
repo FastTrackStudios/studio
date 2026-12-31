@@ -4,24 +4,16 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Sample files for the sampler: probe, decode, the .signalpack format, the RAM budget, the cache and streaming"
+description = "The sampler's files: the .signalpack format, its cache, the RAM budget and streaming. Plain audio files are audio-files'"
 
 [package.metadata.style]
 kind = "library"
 
 # Moved from today's `fts-sample` (crates/studio-engine/daw/audio/sample), features as they were.
 [features]
-default = ["load", "write"]
-# Resident symphonium loads; `probe` needs no feature.
-load = ["dep:symphonium", "dep:crossbeam-channel"]
-# Extra codecs for `load`/`decode_bytes` beyond wav/pcm.
-decode-compressed = ["load", "symphonium/mp3", "symphonium/ogg", "symphonium/vorbis", "symphonium/flac", "symphonium/aac"]
-# The 32-bit-float WAV writer.
-write = ["dep:hound"]
+default = []
 # The process-wide preload RAM budget.
 budget = []
-# Memory-mapped PCM file source.
-mapped = ["dep:memmap2"]
 # The wasm-clean half of the pack engine: open a pack from bytes and decode it.
 engine-core = [
     "budget",
@@ -51,7 +43,6 @@ symphonia-bundle-flac = { version = "0.5", optional = true }
 symphonia-codec-vorbis = { version = "0.5", optional = true }
 symphonia-core = { version = "0.5", optional = true }
 symphonia-format-ogg = { version = "0.5", optional = true }
-symphonium = { version = "0.6", default-features = false, features = ["wav", "pcm", "fft-resampler"], optional = true }
 thiserror = { version = "2.0" }
 tracing = { workspace = true, features = ["std"] }
 vorbis_rs = { version = "0.5", optional = true }
