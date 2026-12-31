@@ -5,6 +5,7 @@
 //! every processor's `-view` crate.
 
 use face::Registry;
+use note_effects::NoteEffect;
 use parameters::{Parameter, ParameterId, Unit};
 use signal_view_model::{Catalog, Processor};
 
@@ -50,16 +51,18 @@ fn processors(only: Option<&str>) -> Vec<Processor> {
         // A kit is its state: it has nothing to automate.
         ("layers", Vec::new),
     ];
+    let ours = |name: &str, parameters: Vec<Parameter>| Processor {
+        id: format!("fts:{name}"),
+        name: name.into(),
+        hosted: false,
+        parameters,
+    };
+    let wanted = |name: &str| only.is_none_or(|only| only == name);
+    let known = known.iter().filter(|(name, _)| wanted(name));
+    let notes = NoteEffect::ALL.into_iter().filter(|effect| wanted(effect.name()));
     known
-        .iter()
-        .copied()
-        .filter(|(name, _)| only.is_none_or(|wanted| wanted == *name))
-        .map(|(name, describe)| Processor {
-            id: format!("fts:{name}"),
-            name: name.into(),
-            hosted: false,
-            parameters: describe(),
-        })
+        .map(|(name, describe)| ours(name, describe()))
+        .chain(notes.map(|effect| ours(effect.name(), effect.parameters())))
         .collect()
 }
 

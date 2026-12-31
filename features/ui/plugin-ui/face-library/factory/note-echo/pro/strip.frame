@@ -1,0 +1,23 @@
+<Document id="d4e77ad2-1266-5dc5-b23b-77d00cb7d4c2">
+  <Page name="Surface" id="a9359ebc-2964-5bac-8706-399900f7b30a">
+    <Frame name="Note echo in a strip" id="af49fac8-6af9-5b54-a8dc-841a4a604a30" w=94 h=96>
+      <Frame name="picture" id="d5e8505e-3696-5193-98b4-2d7e9d44b248" x=6 y=4 w=81 h=84 radius=9 clip=true fill="#111111">
+        <Frame name="picture" id="2bd247d9-fe7a-53de-883d-e7c71bc83355" w=81 h=84 clip=true>
+          <Rectangle name="beat" id="3883c1db-e508-50ab-a999-bd82eaa7a97b" x=20.25 w=1 h=84 fill="#c2c2c21a" />
+          <Rectangle name="beat" id="9f740698-9e7a-5e77-aeea-e5804e721cab" x=40.5 w=1 h=84 fill="#c2c2c21a" />
+          <Rectangle name="beat" id="12fc083f-877f-5b28-8b90-659cf105c5fa" x=60.75 w=1 h=84 fill="#c2c2c21a" />
+          <Frame name="in" id="e11c8f51-d9b1-58d2-85e9-3e24eec46c00" w=81 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/rate"}}},{"name":"p1","source":{"Param":{"addr":"notes/repeats"}}},{"name":"p2","source":{"Param":{"addr":"notes/fade"}}},{"name":"p3","source":{"Param":{"addr":"notes/pitch"}}},{"name":"effect","source":{"Const":{"value":7.0}}}],"provider":"notes.heard","series":"in","style":"Line","x":{"Linear":{"max":4.0,"min":0.0}},"y":{"curve":"Linear","max":98.0,"min":36.0}}},"slots":[{"node":"f78eb0bc-fa74-5934-a993-efdefca8ce5d","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="f78eb0bc-fa74-5934-a993-efdefca8ce5d" w=81 h=84 stroke="#c2c2c247" stroke-weight=1.5 stroke-cap="round" stroke-join="round" />
+          </Frame>
+          <Frame name="out" id="9dc53da8-1f86-5ba8-8cb5-895dde474cdd" w=81 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/rate"}}},{"name":"p1","source":{"Param":{"addr":"notes/repeats"}}},{"name":"p2","source":{"Param":{"addr":"notes/fade"}}},{"name":"p3","source":{"Param":{"addr":"notes/pitch"}}},{"name":"effect","source":{"Const":{"value":7.0}}}],"provider":"notes.heard","series":"out","style":"Line","x":{"Linear":{"max":4.0,"min":0.0}},"y":{"curve":"Linear","max":98.0,"min":36.0}}},"slots":[{"node":"6fe2de67-f047-51d6-b5d6-a114d43d5648","role":"Trace"},{"node":"ff96cf10-2a6e-5518-bc21-5f8a74be6710","role":"Trace"},{"node":"1e10fe2c-c3e2-5460-a2d1-46555cf08cfe","role":"Trace"},{"node":"96a7e9ff-3dbb-5f9f-b4be-7d378b38d413","role":"Trace"},{"node":"b2fcb5a4-faed-5a5e-b356-49a777ccc42a","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="6fe2de67-f047-51d6-b5d6-a114d43d5648" w=81 h=84 stroke="#2fdcec09" stroke-weight=9.600000000000001 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="ff96cf10-2a6e-5518-bc21-5f8a74be6710" w=81 h=84 stroke="#2fdcec23" stroke-weight=7.100000000000001 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="1e10fe2c-c3e2-5460-a2d1-46555cf08cfe" w=81 h=84 stroke="#2fdcec52" stroke-weight=4.600000000000001 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="96a7e9ff-3dbb-5f9f-b4be-7d378b38d413" w=81 h=84 stroke="#2fdcec67" stroke-weight=2.1000000000000014 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="b2fcb5a4-faed-5a5e-b356-49a777ccc42a" w=81 h=84 stroke="#aaf4fa" stroke-weight=1.5 stroke-cap="round" stroke-join="round" />
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

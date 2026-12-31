@@ -1,0 +1,19 @@
+[package]
+name = "note-effects-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the MIDI effects do to notes, a block at a time and to the frame, with nothing allocated while playing; and a chain of them run over written notes (printing)"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+note-effects.workspace = true
+note-range.workspace = true
+midi.workspace = true
+processor.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }

@@ -47,6 +47,10 @@
 //!   its sidechain. [`EffectSlotController::rings`] says where each swung
 //!   parameter is.
 //!
+//! - **A MIDI effect** (notes out, no sound either way) has nothing to mix:
+//!   bypassing is told to the effect itself, on [`BYPASS_LANE`], which ends
+//!   what it has sounding and passes notes through. It runs every block.
+//!
 //! - **Levels** ([`EffectSlotController::levels`]): the peaks into and out of
 //!   the effect, measured while a window reads them, wherever the effect
 //!   plays, with nothing added to the graph.
@@ -82,7 +86,8 @@ pub const FADE_SECONDS: f64 = 0.01;
 /// The lane that bypasses the slot itself, not one of its effect's
 /// parameters (REAPER's `<n>:bypass` envelope): 1 (at least 0.5) bypassed,
 /// 0 playing at its wet. While its envelope plays, it decides, whatever the
-/// slot's own on says; the fade is the slot's, as a bypass is.
+/// slot's own on says; the fade is the slot's, as a bypass is. A MIDI effect
+/// is told on this lane, at a block's start, that it is bypassed or on.
 pub const BYPASS_LANE: u32 = u32::MAX;
 
 /// The output an [`EffectSlot`] over a wide chain says its share on (its
@@ -108,6 +113,8 @@ pub struct EffectSlotController {
     /// Blocks its effect slept through, all told.
     slept: Arc<AtomicU64>,
     levels: Arc<Reader>,
+    /// What a MIDI effect has sounding.
+    held: Option<Arc<held_notes::Shared>>,
     /// Where its swung parameters are.
     rings: Arc<Rings>,
     /// Envelopes on their way to the slot, and those coming back.
@@ -320,6 +327,13 @@ impl EffectSlotController {
         back
     }
 
+    /// What its effect has sounding, if it's a MIDI effect: for whoever ends
+    /// that once the slot has left the graph.
+    #[must_use]
+    pub fn holds(&self) -> Option<Arc<held_notes::Shared>> {
+        self.held.clone()
+    }
+
     /// Its effect's values were set: wake it if it sleeps.
     pub fn touch(&self) {
         self.touched.fetch_add(1, Ordering::Relaxed);
@@ -424,6 +438,9 @@ pub struct EffectSlot {
     sound_out: Option<usize>,
     /// Additional stereo returns of an instrument.
     returns_out: Vec<usize>,
+    /// Whether its effect is one of notes alone, and what that was last told
+    /// of being bypassed.
+    notes: Option<Notes>,
     /// Where it says its share, over a wide chain ([`over_a_wide_chain`](Self::over_a_wide_chain)).
     share_out: Option<usize>,
     /// The dry sound, one ring per channel, as long as the most latency
@@ -462,6 +479,31 @@ pub struct EffectSlot {
     touched: Arc<AtomicU64>,
     slept: Arc<AtomicU64>,
     levels: Arc<Levels>,
+}
+
+/// Beside a MIDI effect: what it was last told of being bypassed, and what
+/// it has sounding.
+struct Notes {
+    told: Option<bool>,
+    out: usize,
+    held: held_notes::Held,
+    shared: Arc<held_notes::Shared>,
+}
+
+impl Notes {
+    /// For an effect of `ports`: MIDI out, and sound neither way.
+    fn of(ports: &[Port]) -> Option<Notes> {
+        if ports.iter().any(|port| port.kind.is::<Audio>()) {
+            return None;
+        }
+        let mut outputs = ports.iter().filter(|port| port.direction == Direction::Output);
+        Some(Notes {
+            told: None,
+            out: outputs.position(|port| port.kind.is::<Midi>())?,
+            held: held_notes::Held::default(),
+            shared: Arc::default(),
+        })
+    }
 }
 
 /// Test a vector at a time through long stretches of silence. Keep the
@@ -515,6 +557,7 @@ impl EffectSlot {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let (parts_sender, parts_arriving) = rtrb::RingBuffer::new(1);
         let levels = Arc::new(Levels::default());
+        let notes = Notes::of(effect.ports());
         let controller = EffectSlotController {
             playback: Arc::new(AtomicBool::new(false)),
             share: Arc::new(AtomicU32::new(0)),
@@ -524,6 +567,7 @@ impl EffectSlot {
             touched: Arc::new(AtomicU64::new(0)),
             slept: Arc::new(AtomicU64::new(0)),
             levels: Arc::new(Reader::new(levels.clone())),
+            held: notes.as_ref().map(|notes| notes.shared.clone()),
             rings: Arc::new(Rings::default()),
             lanes: Arc::new(Mutex::new(LanesOut {
                 sender,
@@ -569,6 +613,7 @@ impl EffectSlot {
                 .enumerate()
                 .filter_map(|(i, port)| (port.kind.is::<Audio>() && wide::main_pair(port.name).is_some()).then_some(i))
                 .collect(),
+            notes,
             share_out: None,
             now: f32::from_bits(controller.share.load(Ordering::Relaxed)),
             started: false,
@@ -812,6 +857,10 @@ impl EffectSlot {
         } else {
             share
         };
+        if self.notes.is_some() {
+            self.play_notes(share, block, inputs, outputs);
+            return;
+        }
         let idle = self.hold_detector(block, inputs);
         let skip = self.sleeps
             && share == 0.0
@@ -985,6 +1034,32 @@ impl EffectSlot {
 }
 
 impl EffectSlot {
+    /// A MIDI effect's block: told first whether it's bypassed, by its
+    /// envelope if that plays, else by its slot.
+    fn play_notes(&mut self, share: f32, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        self.automate(block, inputs);
+        let bypassed = self.bypass_lane.unwrap_or(share == 0.0);
+        if let Some(notes) = &mut self.notes
+            && notes.told.replace(bypassed) != Some(bypassed)
+        {
+            self.effect.automate(block.start, BYPASS_LANE, f64::from(u8::from(bypassed)));
+        }
+        self.process_effect(block, inputs, outputs);
+        if let Some(notes) = &mut self.notes
+            && let Some(out) = outputs.get_mut::<Midi>(notes.out)
+            && !out.is_empty()
+        {
+            // Notes only: a pedal that passed through is still its source's.
+            let ends_notes = |event: &&midi::MidiEvent| match event.bytes[0] & 0xf0 {
+                0x80 | 0x90 => true,
+                0xb0 => matches!(event.bytes[1], 120 | 123),
+                _ => false,
+            };
+            out.iter().filter(ends_notes).for_each(|event| notes.held.heard(event));
+            notes.shared.store(&notes.held);
+        }
+    }
+
     fn restart(&mut self, rolling: bool) {
         self.effect.restart_dynamics(rolling);
         self.valid = 0;
@@ -1355,6 +1430,7 @@ const INSTRUMENT: &[Port] = &[
     Port::output::<Audio>("main15"),
     Port::output::<Audio>("main16"),
 ];
+const NOTES: &[Port] = &[Port::input::<Midi>("midi"), TIMELINE, Port::output::<Midi>("midi")];
 const BOTH: &[Port] = &[
     Port::input::<Audio>("in"),
     Port::input::<Midi>("midi"),
@@ -1393,6 +1469,14 @@ impl Unavailable {
         }
     }
 
+    /// In place of a MIDI effect: its notes pass through.
+    pub const fn notes() -> Unavailable {
+        Unavailable {
+            waiting: None,
+            ports: NOTES,
+        }
+    }
+
     /// In place of an effect taking sound, MIDI, or both.
     pub const fn new(sound_in: bool, midi_in: bool) -> Unavailable {
         Unavailable {
@@ -1426,6 +1510,9 @@ impl Processor for Unavailable {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.waiting.as_ref().is_some_and(|enabled| enabled.load(Ordering::Relaxed)) {
             return;
+        }
+        if let (Some(input), Some(out)) = (inputs.get::<Midi>(0), outputs.get_mut::<Midi>(0)) {
+            <Midi as processor::Media>::merge(out, input, block.frames);
         }
         let sound_in = sound_port(self.ports, Direction::Input, "in");
         if let (Some(input), Some(out)) = (sound_in.and_then(|n| inputs.get::<Audio>(n)), outputs.get_mut::<Audio>(0)) {

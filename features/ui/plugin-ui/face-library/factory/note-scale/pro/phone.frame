@@ -1,0 +1,23 @@
+<Document id="9901c4d6-a776-5d9e-92f3-65d4a657edf7">
+  <Page name="Surface" id="63170aa5-123c-5946-96ca-9167ae05d277">
+    <Frame name="Scale on a phone" id="9fa0723b-23a2-5d04-8ee8-03945fceeb94" w=402 h=240 clip=true>
+      <Frame name="picture" id="a0c05070-a2c9-5c92-a123-d14556c285bc" w=402 h=240 clip=true>
+        <Rectangle name="key" id="dd832bc9-0ea5-5913-aef8-89184e78f79a" x=1.005 w=31.490000000000002 h=240 fill="#c2c2c226" />
+        <Rectangle name="key" id="48b1c7a3-9480-5835-bde1-47435829542c" x=34.505 w=31.490000000000002 h=240 fill="#c2c2c20d" />
+        <Rectangle name="key" id="c4c618b6-5b12-5f08-a23c-ae08e73aeea2" x=68.005 w=31.490000000000002 h=240 fill="#c2c2c226" />
+        <Rectangle name="key" id="4be499f7-1be2-5550-b75e-4809db0cf3f6" x=101.505 w=31.490000000000002 h=240 fill="#c2c2c20d" />
+        <Rectangle name="key" id="f6c9e56a-2ce7-5945-be5d-dc313f065c5f" x=135.005 w=31.490000000000002 h=240 fill="#c2c2c226" />
+        <Rectangle name="key" id="59fdecc6-e144-594b-aa78-488eebc63c2e" x=168.505 w=31.490000000000002 h=240 fill="#c2c2c226" />
+        <Rectangle name="key" id="1fdf8a1a-ec88-5b1f-a502-a00d843d3921" x=202.005 w=31.490000000000002 h=240 fill="#c2c2c20d" />
+        <Rectangle name="key" id="0b30d098-b57f-5b35-8b16-80e0c87fc7e2" x=235.505 w=31.490000000000002 h=240 fill="#c2c2c226" />
+        <Rectangle name="key" id="382f5617-5464-5343-9cab-10ee3fcc28e1" x=269.005 w=31.490000000000002 h=240 fill="#c2c2c20d" />
+        <Rectangle name="key" id="0e050102-3656-5ce8-8524-a0df61362536" x=302.505 w=31.490000000000002 h=240 fill="#c2c2c226" />
+        <Rectangle name="key" id="78e6ef31-ad11-5491-a563-237ee13d11d4" x=336.005 w=31.490000000000002 h=240 fill="#c2c2c20d" />
+        <Rectangle name="key" id="54174f91-a11e-53cb-8b0a-cae8c86fba05" x=369.505 w=31.490000000000002 h=240 fill="#c2c2c226" />
+        <Frame name="lit" id="954ecd9c-c394-5016-a0ab-44fb529e3cac" w=402 h=240 control={{"kind":{"Curve":{"inputs":[{"name":"root","source":{"Param":{"addr":"notes/root"}}},{"name":"scale","source":{"Param":{"addr":"notes/scale"}}}],"provider":"notes.scale","series":"lit","style":{"Area":{"baseline":0.0}},"x":{"Linear":{"max":12.0,"min":0.0}},"y":{"curve":"Linear","max":1.0,"min":0.0}}},"slots":[{"node":"924dd902-9e09-575c-bc19-d078f235c56a","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="area" id="924dd902-9e09-575c-bc19-d078f235c56a" w=402 h=240 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#2fdcecb3","position":0.0},{"color":"#2fdcec47","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} />
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

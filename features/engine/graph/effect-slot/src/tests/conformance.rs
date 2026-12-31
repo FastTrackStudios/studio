@@ -16,6 +16,10 @@ mod unavailable {
     processor_conformance::suite!(|| crate::Unavailable::new(false, true));
 }
 
+mod unavailable_notes {
+    processor_conformance::suite!(|| crate::Unavailable::notes());
+}
+
 mod front_capsule {
     processor_conformance::suite!(|| crate::FrontCapsule);
 }

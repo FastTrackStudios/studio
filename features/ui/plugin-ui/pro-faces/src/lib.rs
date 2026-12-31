@@ -24,6 +24,7 @@ mod eclipse_limiter;
 mod eclipse_menu;
 mod eclipse_mic;
 mod eclipse_modulation;
+mod eclipse_notes;
 mod eclipse_phone;
 mod eclipse_pitch;
 mod eclipse_reverb;
@@ -55,6 +56,7 @@ pub use self::eclipse_gate::gate;
 pub use self::eclipse_limiter::{limiter, master_limiter};
 pub use self::eclipse_mic::mic_modeling;
 pub use self::eclipse_modulation::modulation;
+pub use self::eclipse_notes::notes;
 pub use self::eclipse_pitch::pitch;
 pub use self::eclipse_reverb::reverb;
 pub use self::eclipse_saturation::saturation;
@@ -66,7 +68,7 @@ pub use self::eclipse_unison::unison;
 /// Every effect's Pro.
 #[must_use]
 pub fn all() -> Vec<Pro> {
-    vec![
+    let sounds = vec![
         comp(),
         gate(),
         deesser(),
@@ -87,7 +89,8 @@ pub fn all() -> Vec<Pro> {
         cab(),
         mic_modeling(),
         drum_trigger(),
-    ]
+    ];
+    sounds.into_iter().chain(notes()).collect()
 }
 
 /// One effect's Pro, ready to write.

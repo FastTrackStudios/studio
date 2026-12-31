@@ -33,6 +33,10 @@ pub const CURVES: &[(&str, fn(&CurveInputs) -> Vec<Series>)] = &[
     (crate::microphones::MIC_PATTERN, crate::microphones::mic_pattern),
     (crate::voices::PITCH_SHIFT, crate::voices::pitch_shift),
     (crate::voices::UNISON_VOICES, crate::voices::unison_voices),
+    (crate::notes::HEARD, crate::notes::heard),
+    (crate::notes::HARDNESS, crate::notes::hardness),
+    (crate::notes::SCALE_KEYS, crate::notes::scale_keys),
+    (crate::notes::CHORD_KEYS, crate::notes::chord_keys),
 ];
 
 /// How long a drum gate stays open before it closes, ms.

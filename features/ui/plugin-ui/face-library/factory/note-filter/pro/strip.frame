@@ -1,0 +1,24 @@
+<Document id="3a1a74ea-a387-58dd-b551-2334499e4f6b">
+  <Page name="Surface" id="3b231549-0f2e-549d-a15c-757376829a4a">
+    <Frame name="Note filter in a strip" id="6348db88-9f3c-512c-beb7-8614be125376" w=94 h=96>
+      <Frame name="picture" id="8063ebcc-61b7-5d17-a24a-b26fa07b18fd" x=6 y=4 w=81 h=84 radius=9 clip=true fill="#111111">
+        <Frame name="picture" id="b2206ca0-8698-5850-bad5-955d707fc5ce" w=81 h=84 clip=true>
+          <Rectangle name="beat" id="7fa57f58-f2ba-5ca4-9a78-ce020000aacf" x=20.25 w=1 h=84 fill="#c2c2c21a" />
+          <Rectangle name="beat" id="54eec851-4c6f-5824-a2ac-398211dc95a1" x=40.5 w=1 h=84 fill="#c2c2c21a" />
+          <Rectangle name="beat" id="282911bb-dd44-56dd-8b90-75e505abbee0" x=60.75 w=1 h=84 fill="#c2c2c21a" />
+          <Frame name="in" id="3ec76e03-640d-597b-b19b-5c481b57a10c" w=81 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/low_channel"}}},{"name":"p1","source":{"Param":{"addr":"notes/high_channel"}}},{"name":"p2","source":{"Param":{"addr":"notes/to_channel"}}},{"name":"p3","source":{"Param":{"addr":"notes/low_key"}}},{"name":"p4","source":{"Param":{"addr":"notes/high_key"}}},{"name":"p5","source":{"Param":{"addr":"notes/softest"}}},{"name":"p6","source":{"Param":{"addr":"notes/hardest"}}},{"name":"effect","source":{"Const":{"value":9.0}}}],"provider":"notes.heard","series":"in","style":"Line","x":{"Linear":{"max":4.0,"min":0.0}},"y":{"curve":"Linear","max":86.0,"min":50.0}}},"slots":[{"node":"bba7ffe1-a988-5385-b367-f65cc7c55041","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="bba7ffe1-a988-5385-b367-f65cc7c55041" w=81 h=84 stroke="#c2c2c247" stroke-weight=1.6333333333333333 stroke-cap="round" stroke-join="round" />
+          </Frame>
+          <Frame name="out" id="19929f05-1065-51bf-962c-9b9055b9d3d9" w=81 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/low_channel"}}},{"name":"p1","source":{"Param":{"addr":"notes/high_channel"}}},{"name":"p2","source":{"Param":{"addr":"notes/to_channel"}}},{"name":"p3","source":{"Param":{"addr":"notes/low_key"}}},{"name":"p4","source":{"Param":{"addr":"notes/high_key"}}},{"name":"p5","source":{"Param":{"addr":"notes/softest"}}},{"name":"p6","source":{"Param":{"addr":"notes/hardest"}}},{"name":"effect","source":{"Const":{"value":9.0}}}],"provider":"notes.heard","series":"out","style":"Line","x":{"Linear":{"max":4.0,"min":0.0}},"y":{"curve":"Linear","max":86.0,"min":50.0}}},"slots":[{"node":"a1b51b59-7438-5ca4-9acf-e2c54a86f875","role":"Trace"},{"node":"f617d839-203e-5850-a7c4-e8b8091c65d5","role":"Trace"},{"node":"70309067-355d-5295-8dcc-c43962c996ca","role":"Trace"},{"node":"c75beb01-efd9-5332-ac38-4a54e7d2d3df","role":"Trace"},{"node":"18d4aeb1-f2de-5c2e-8af9-19e6ff64258f","role":"Trace"},{"node":"8fe7e05e-8052-5772-8175-ff7408511340","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="a1b51b59-7438-5ca4-9acf-e2c54a86f875" w=81 h=84 stroke="#2fdcec09" stroke-weight=10.453333333333333 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="f617d839-203e-5850-a7c4-e8b8091c65d5" w=81 h=84 stroke="#2fdcec1d" stroke-weight=7.953333333333333 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="70309067-355d-5295-8dcc-c43962c996ca" w=81 h=84 stroke="#2fdcec45" stroke-weight=5.453333333333333 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="c75beb01-efd9-5332-ac38-4a54e7d2d3df" w=81 h=84 stroke="#2fdcec64" stroke-weight=2.953333333333333 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="18d4aeb1-f2de-5c2e-8af9-19e6ff64258f" w=81 h=84 stroke="#2fdcec21" stroke-weight=0.45333333333333314 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="8fe7e05e-8052-5772-8175-ff7408511340" w=81 h=84 stroke="#aaf4fa" stroke-weight=1.6333333333333333 stroke-cap="round" stroke-join="round" />
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

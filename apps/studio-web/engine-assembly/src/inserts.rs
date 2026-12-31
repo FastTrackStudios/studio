@@ -1,6 +1,7 @@
 //! Browser inserts share the desktop processors, dry delay and bypass fade.
 use super::MAX_FRAMES;
 use effect_slot::{EffectSlot, EffectSlotController, Lanes, Routed};
+use note_effects::NoteEffect;
 use parameters::{Holder, Normalized, Parameter, ParameterId};
 use processor::Processor;
 use project::ProjectState;
@@ -44,6 +45,9 @@ pub fn takes(block: &Block) -> Option<Takes> {
     }
     if name == "bass-enhancer" {
         return Some(Takes::AudioWithMidiTap);
+    }
+    if NoteEffect::named(name).is_some() {
+        return Some(Takes::Notes);
     }
     EFFECTS.contains(&name.as_str()).then_some(Takes::Audio)
 }
@@ -245,7 +249,10 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
             modulation::parameters(),
             collect
         ),
-        _ => unreachable!("supported insert"),
+        name => {
+            let effect = NoteEffect::named(name).expect("supported insert");
+            fixed!(note_effects_engine::NoteEffects::new(effect, rate), effect.parameters())
+        }
     };
     let (slot, processor) = EffectSlot::with_most_latency(processor, rate, 2, run.on, run.wet, max);
     let processor = if follows_its_key(&run.block) {

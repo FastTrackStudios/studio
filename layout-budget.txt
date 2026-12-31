@@ -27,7 +27,7 @@
    0 arrangement-raw
    4 arrangement-table
   10 au-host
-  96 audio
+ 111 audio
   17 audio-controls
   33 audio-device
    3 audio-device-conformance
@@ -190,7 +190,7 @@
   28 guide
    8 guide-instrument
   20 headless-window
-  17 held-notes
+  19 held-notes
   26 history
    2 history-conformance
    0 history-fake
@@ -287,7 +287,7 @@
    9 mic-modeling-dsp
    8 mic-modeling-engine
   15 mic-modeling-view
-  55 midi
+  88 midi
   63 midi-conventions
   28 midi-audition
   26 midi-device
@@ -327,16 +327,19 @@
    1 notation-conformance
    0 notation-fake
   23 notation-view
+  40 note-effects
+  31 note-effects-dsp
+  13 note-effects-engine
  122 note-map
   14 note-map-library
- 172 note-range
+ 199 note-range
    4 notes-view
    7 null-device
    7 offline-device
    9 old-session
    1 old-signal-import
  128 palette
- 236 parameters
+ 328 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
@@ -377,8 +380,8 @@
    7 preset-library
    0 pro-faces
    3 pro-tools
- 269 processor
-  47 processor-conformance
+ 328 processor
+  54 processor-conformance
   22 progress-view
   26 progress-view-model
  101 project
@@ -560,7 +563,7 @@
   21 text-files
   64 theme
   18 theme-widget
- 290 time
+ 359 time
    3 time-conformance
  199 timebase
   11 timecode
@@ -582,7 +585,7 @@
   36 transient
   15 transient-dsp
   10 transient-engine
-  92 transport
+ 109 transport
   15 transport-bar
    2 transport-conformance
   10 transport-engine
