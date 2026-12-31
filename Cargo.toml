@@ -595,6 +595,7 @@ sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-stream = { path = "features/session/remote/sound-stream" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
 spelling = { path = "features/music/key/spelling" }
+standby = { path = "features/session/transport-link/standby" }
 stage-3d = { path = "features/lighting/stage/stage-3d" }
 stage-link = { path = "features/lighting/stage/stage-link" }
 stage-picture = { path = "features/lighting/stage/stage-picture" }

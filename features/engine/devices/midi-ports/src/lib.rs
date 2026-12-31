@@ -141,6 +141,8 @@ pub struct MidiPorts {
     dropped_in: Arc<AtomicU64>,
     dropped_out: Arc<AtomicU64>,
     arrived: Arc<AtomicU64>,
+    /// What the audio thread sends, and patches, are kept in.
+    held: Arc<AtomicBool>,
     sending: Sending,
     /// Inputs listened to on the control side (a surface, a clock
     /// followed), by port: kept while it's unplugged, heard again after.
@@ -276,7 +278,8 @@ impl MidiPorts {
             },
         );
         let dropped_out = Arc::new(AtomicU64::new(0));
-        let (writer, outgoing) = queues::writer(dropped_out.clone());
+        let held = Arc::new(AtomicBool::new(false));
+        let (writer, outgoing) = queues::writer(dropped_out.clone(), held.clone());
         let outputs: Outputs = Arc::new(Mutex::new(Opened::none()));
         let sender = Sender {
             outgoing,
@@ -325,6 +328,7 @@ impl MidiPorts {
             dropped_in,
             dropped_out,
             arrived,
+            held,
             sending,
             listening: Mutex::new(BTreeMap::new()),
             listened: Arc::new(AtomicU64::new(0)),
@@ -358,6 +362,13 @@ impl MidiPorts {
         lock(&self.writer).take()
     }
 
+    /// Keep in everything the song sends (notes, clock, timecode, patches),
+    /// or let it out again: another computer sends it meanwhile. What a
+    /// person sends ([`send`](Self::send): a surface's lights) still goes.
+    pub fn hold(&self, held: bool) {
+        self.held.store(held, Ordering::Relaxed);
+    }
+
     /// The slot [`InputReader::read_block`] says an input's messages came
     /// in on, once it has been on.
     pub fn input_slot(&self, port: &PortId) -> Option<usize> {
@@ -385,6 +396,9 @@ impl MidiPorts {
     /// a song about to land: the song saying the same as it does isn't sent
     /// again.
     pub fn send_patch(&self, slot: usize, channel: u8, patch: Patch, ahead: bool) {
+        if self.held.load(Ordering::Relaxed) {
+            return;
+        }
         let mut outputs = lock(&self.outputs);
         let Some(Some(connection)) = outputs.connections.get_mut(slot) else {
             return;
@@ -804,7 +818,7 @@ mod tests {
         let (mut midi_in, mut control) = live::midi_in();
         assert!(control.give_reader(reader, clock.clone()));
         let (_, mut node, _) = control.tap(live::Route { slot: None, channel: None }, live::Heard::Always).unwrap();
-        let (mut writer, _outgoing) = queues::writer(Arc::default());
+        let (mut writer, _outgoing) = queues::writer(Arc::default(), Arc::default());
         midi_in.block(480, 48_000);
         let format = processor::Format {
             max_frames: 480,

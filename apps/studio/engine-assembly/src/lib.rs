@@ -434,6 +434,8 @@ pub struct Engine {
     media_finding: Mutex<(u64, media_finding::Finding)>,
     /// The whole show recorded, whatever song is open (`parts::show_recording`).
     show_recording: parts::show_recording::ShowRecordingHere,
+    /// Whose turn it is, standing by for another computer (`parts::standby`).
+    standby: parts::standby::StandbyHere,
     /// The show written down as it goes (`parts::show_log`).
     show_log: Mutex<parts::show_log::ShowLogging>,
     /// The cue line as last looked at (`parts::calls`).
@@ -883,6 +885,12 @@ fn start_output(
     let wake = Arc::new(idle::Wake::default());
     let mut idle = idle::Idle::new(nodes[&Role::Transport], capture, wake.clone(), meters.clone());
     let mut gaps = dropouts::Dropouts::default();
+    let keep_alive = Arc::<std::sync::atomic::AtomicU16>::default();
+    let mut tone = parts::standby::Tone {
+        output: keep_alive.clone(),
+        turn: 0.0,
+        rate: f64::from(config.rate.hz()),
+    };
     let dropouts = gaps.count.clone();
     let driver = gaps.driver.clone();
     let ahead = guard.as_ref().map(|g| g.counters.clone());
@@ -976,6 +984,7 @@ fn start_output(
         if live_output {
             listening.process(out, block.frames as usize)
         }
+        tone.block(out, block.frames as usize);
         if live_output {
             let short = ahead.as_ref().map_or(0, |c| c.underruns.load(std::sync::atomic::Ordering::Relaxed));
             let playing = guarded.as_ref().is_some_and(guard::Guarded::playing);
@@ -1488,6 +1497,7 @@ fn start_output(
         media_folder,
         media_finding: Mutex::default(),
         show_recording: parts::show_recording::ShowRecordingHere::over(show_recorder),
+        standby: parts::standby::StandbyHere::over(keep_alive),
         show_log: Mutex::default(),
         calls: Mutex::default(),
         show_mode: parts::show_mode::ShowModeHere::over(board),
@@ -1714,6 +1724,7 @@ impl Engine {
             Action::MediaFinding(_) => self.run_media_finding(&action),
             Action::ShowLog(_) | Action::Read(ReadAction::GetShowLog { .. } | ReadAction::GetShowReport) => self.run_show_log(&action),
             Action::ShowRecording(_) | Action::Read(ReadAction::GetShowRecording) => self.run_show_recording(&action, request.by),
+            Action::Standby(_) | Action::Read(ReadAction::GetStandby) => self.run_standby(&action),
             Action::Call(_) | Action::Read(ReadAction::GetCall) => self.run_call(&action, request.by),
             Action::PlayerClick(_) | Action::Read(ReadAction::GetPlayersClicks) => self.run_player_click(&action, request.by),
             Action::Package(_) | Action::Read(ReadAction::GetNeeds) => self.run_packaging(&action),

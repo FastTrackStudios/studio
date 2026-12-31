@@ -42,6 +42,7 @@ call.workspace = true
 show-log.workspace = true
 show-mode.workspace = true
 show-recording.workspace = true
+standby.workspace = true
 # Songs, setlists, performing one, and who one is.
 song.workspace = true
 setlist.workspace = true

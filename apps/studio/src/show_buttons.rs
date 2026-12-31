@@ -44,6 +44,7 @@ fn offered() -> Vec<(&'static str, Call, Guard)> {
         once("Stop the pad", "perform.stop_pad"),
         ("Record", Call::new("command.toggle_recording"), Guard::HOLD),
         once("Mark this moment", "show_recording.drop_marker"),
+        ("Take the show over", Call::new("standby.take_over"), Guard::HOLD),
     ]
 }
 
@@ -82,7 +83,7 @@ fn rows(surfaces: &Surfaces) -> Vec<Row> {
         guard: surfaces.learned(&call).next().map(|(_, mapping)| mapping.guard),
         by: learned_by(surfaces, &call),
         waiting: surfaces.learning().is_some_and(|learning| learning.target.call() == Some(&call)),
-        call,
+        call: call.clone(),
     };
     offered().into_iter().map(row).collect()
 }

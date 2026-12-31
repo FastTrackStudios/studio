@@ -3,6 +3,7 @@
 use show_log::{Cause, report::ShowReport};
 use show_mode::{Mode, ShowModeNow, check::Severity};
 use show_recording::ShowRecordingNow;
+use standby::{Files, Link, Role, Standby, StandbySettings, Why};
 
 /// What the engine said; nothing, where none is here.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -11,6 +12,9 @@ pub struct Given {
     pub set: bool,
     pub mode: ShowModeNow,
     pub recording: ShowRecordingNow,
+    pub standby: Standby,
+    /// This computer plays.
+    pub playing: bool,
     /// How the show going on, or the last there was, went.
     pub report: Option<ShowReport>,
     /// Why what was pressed last wasn't done.
@@ -40,6 +44,30 @@ pub struct Recording {
     pub last: Option<String>,
 }
 
+/// Whose turn it is, of this computer and the one it stands by for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Turn {
+    #[default]
+    Alone,
+    Theirs,
+    Ours,
+}
+
+/// The backup computer's part of the page.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Backup {
+    pub turn: Turn,
+    /// The other computer, as it was typed, and when its show is taken.
+    pub settings: StandbySettings,
+    /// How it is, in a line, and whether that's as it should be.
+    pub says: String,
+    pub well: bool,
+    /// What isn't the same on the two.
+    pub differs: Option<String>,
+    /// Why the show can't go back now.
+    pub stays: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Song {
     pub title: String,
@@ -64,6 +92,7 @@ pub struct Shown {
     pub checked: Option<String>,
     pub found: Vec<Found>,
     pub recording: Recording,
+    pub backup: Backup,
     pub last: Option<Last>,
     pub refused: Option<String>,
 }
@@ -120,6 +149,46 @@ fn recording(now: ShowRecordingNow) -> Recording {
             .trouble
             .or_else(|| lost.map(|_| "The disk is too slow for all of it: some of it is silence".to_owned())),
         last: now.last,
+    }
+}
+
+fn backup(now: Standby, playing: bool) -> Backup {
+    let main = &now.settings.main;
+    let seconds = |ms: u32| format!("{:.1} s", f64::from(ms) / 1_000.0);
+    let (turn, says) = match now.role {
+        Role::Alone => (Turn::Alone, "This computer stands by for no other".to_owned()),
+        Role::TookOver { why: Why::Asked } => (Turn::Ours, "This computer has the show: it was taken over".to_owned()),
+        Role::TookOver { why: Why::Quiet { .. } } => (Turn::Ours, format!("This computer has the show: {main} went quiet")),
+        Role::Standby => (
+            Turn::Theirs,
+            match &now.link {
+                Link::Waiting => format!("Looking for {main}"),
+                Link::Trouble { why } => format!("{main} isn't reached: {why}"),
+                Link::Quiet { ms } => format!("{main} hasn't been heard for {}", seconds(*ms)),
+                Link::Heard { behind_ms: None } => format!("Ready behind {main}"),
+                Link::Heard { behind_ms: Some(behind) } => format!("Playing along with {main}, {:.0} ms apart", behind.abs()),
+            },
+        ),
+    };
+    let heard = matches!(now.link, Link::Heard { .. });
+    let few = |songs: Vec<String>| match songs.len() {
+        0..=3 => songs.join(", "),
+        more => format!("{} and {} more", songs[..2].join(", "), more - 2),
+    };
+    Backup {
+        turn,
+        says,
+        well: turn != Turn::Theirs || heard,
+        differs: match now.files {
+            Files::Differ { songs } if turn != Turn::Alone => Some(format!("Not the same as on {main}: {}", few(songs))),
+            Files::Differ { .. } | Files::Same | Files::Unknown => None,
+        },
+        stays: match (heard, playing) {
+            (false, _) => Some(format!("{main} isn't heard")),
+            (true, true) => Some("Stop first".to_owned()),
+            (true, false) => None,
+        },
+        settings: now.settings,
     }
 }
 
@@ -190,6 +259,7 @@ pub fn shown(given: Given) -> Shown {
             })
             .collect(),
         recording: recording(given.recording),
+        backup: backup(given.standby, given.playing),
         last: given
             .report
             .as_ref()

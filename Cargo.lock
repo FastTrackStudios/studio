@@ -332,6 +332,7 @@ dependencies = [
  "song",
  "song-chart",
  "song-key",
+ "standby",
  "sync",
  "tempo-map",
  "thiserror 2.0.21",
@@ -6846,6 +6847,7 @@ dependencies = [
  "schemars",
  "serde",
  "show-recording",
+ "standby",
  "transport",
 ]
 
@@ -6883,6 +6885,7 @@ dependencies = [
  "serde",
  "session-text",
  "show-recording",
+ "standby",
  "styx-tree",
  "tempfile",
  "transport",
@@ -9644,6 +9647,7 @@ version = "26.12.3"
 dependencies = [
  "carrier",
  "carrier-fake",
+ "setlist",
  "show-follow",
  "show-link",
  "show-position",
@@ -21174,6 +21178,7 @@ dependencies = [
  "mixer",
  "note-map",
  "parameters",
+ "player-click",
  "plugin-host",
  "project",
  "reverb",
@@ -22721,6 +22726,7 @@ version = "26.12.3"
 dependencies = [
  "serde",
  "serde_json",
+ "setlist",
  "show-position",
 ]
 
@@ -22772,6 +22778,7 @@ dependencies = [
  "carrier-fake",
  "serde",
  "serde_json",
+ "setlist",
  "show-follow",
  "show-position",
 ]
@@ -22813,6 +22820,7 @@ dependencies = [
  "show-log",
  "show-mode",
  "show-recording",
+ "standby",
 ]
 
 [[package]]
@@ -24517,6 +24525,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "standby"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24962,6 +24980,7 @@ dependencies = [
  "setlist",
  "setlist-bar",
  "setlist-conformance",
+ "setlist-files",
  "setlist-import",
  "show",
  "show-follow",
@@ -24994,6 +25013,7 @@ dependencies = [
  "stage-link",
  "stage-picture",
  "stage-view",
+ "standby",
  "step-words",
  "studio-assembly",
  "studio-config",
@@ -25436,6 +25456,7 @@ dependencies = [
  "setlist-files",
  "show",
  "show-cook",
+ "show-follow",
  "show-import",
  "show-log",
  "show-log-file",
@@ -25463,6 +25484,7 @@ dependencies = [
  "sound-layers-engine",
  "sound-stream",
  "stage-picture",
+ "standby",
  "streaming-store",
  "strip-fader",
  "strip-meter",

@@ -464,6 +464,8 @@ pub const SETS: &[Set] = &[
             "read.get_show_mode",
             "show_recording",
             "read.get_show_recording",
+            "standby",
+            "read.get_standby",
             "call",
             "read.get_call",
             "player_click",

@@ -129,3 +129,26 @@ fn two_names_differing_by_case_are_refused_on_collect() {
         assert!(matches!(refused, Err(PackageError::SameName { .. })), "{refused:?}");
     }
 }
+
+/// A backup computer's copy of a song: the same wherever it's kept, and
+/// another once what's played differs; a take nobody plays makes none.
+#[test]
+fn a_song_is_the_same_on_two_computers_only_with_what_it_plays_the_same() {
+    let root = tempfile::tempdir().unwrap();
+    let copy = |computer: &str| {
+        let song = root.path().join(computer).join("One");
+        write(&song.join("One.session"), b"item source=\"Media/keys.wav\"");
+        write(&song.join("Media/keys.wav"), &[7; 300_000]);
+        song.join("One.session")
+    };
+    let (main, backup) = (copy("main"), copy("backup"));
+    let same = made_of(&main).unwrap();
+    assert_eq!(made_of(&backup).unwrap(), same);
+    write(&backup.with_file_name("Media").join("another take.wav"), b"left out");
+    write(&backup.with_file_name(".session-history").join("keys.wav"), b"its own");
+    assert_eq!(made_of(&backup).unwrap(), same);
+    write(&backup.with_file_name("Media").join("keys.wav"), &[7; 299_999]);
+    assert_ne!(made_of(&backup).unwrap(), same, "a recording cut short");
+    fs::remove_file(main.with_file_name("Media").join("keys.wav")).unwrap();
+    assert_ne!(made_of(&main).unwrap(), same, "one that's gone");
+}

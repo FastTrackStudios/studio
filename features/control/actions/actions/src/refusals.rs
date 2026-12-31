@@ -186,6 +186,7 @@ contracts! {
     ShowLog: "read.get_show_log";
     ShowMode: "read.get_show_mode";
     ShowRecording: "read.get_show_recording";
+    Standby: "read.get_standby";
     Call: "read.get_call";
     PlayerClick: "read.get_players_clicks";
     Package: "read.get_needs";
@@ -492,6 +493,10 @@ reasons! {
         Conflict: AlreadyRolling NotRolling NothingPlaying;
         Refused: NoInputs DiskTooFull NoFolder;
         Failed: File;
+    }
+    standby::StandbyError {
+        Conflict: Playing NotStandingBy NotTakenOver MainNotHeard;
+        Refused: NoMain BadQuiet BadTone;
     }
     call::CallError {
         Conflict: NothingStanding;

@@ -203,6 +203,9 @@ pub mod read {
         /// What recording the whole show takes, the one going on, and how
         /// long the disk lasts (`show_recording::ShowRecordingNow`).
         GetShowRecording,
+        /// Whether this computer stands by for another, how that one is
+        /// heard, and whether it has the same songs (`standby::Standby`).
+        GetStandby,
         /// What's called on every screen, and the bars left until it happens
         /// (`call::CallNow`).
         GetCall,
@@ -521,6 +524,7 @@ impl Action {
             | Action::ShowLog(_)
             | Action::ShowMode(_)
             | Action::ShowRecording(_)
+            | Action::Standby(_)
             | Action::Call(_)
             | Action::PlayerClick(_)
             // Songs, setlists and who one is: files and an account, not the document.
@@ -795,6 +799,8 @@ pub enum Refusal {
     #[error(transparent)]
     ShowRecording(show_recording::ShowRecordingError),
     #[error(transparent)]
+    Standby(standby::StandbyError),
+    #[error(transparent)]
     Call(call::CallError),
     #[error(transparent)]
     PlayerClick(player_click::ClickError),
@@ -1020,6 +1026,7 @@ from_errors!(
     ShowLog(show_log::ShowLogError),
     ShowMode(show_mode::ShowModeError),
     ShowRecording(show_recording::ShowRecordingError),
+    Standby(standby::StandbyError),
     PlayerClick(player_click::ClickError),
     Call(call::CallError),
     Package(package::PackageError),
@@ -1235,6 +1242,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         || is(contract, "show_log")
         || is(contract, "show_mode")
         || is(contract, "show_recording")
+        || is(contract, "standby")
         || is(contract, "call")
         || is(contract, "perform")
         || is(contract, "video_capture")
@@ -2337,6 +2345,14 @@ actions! {
         SetWithShow "set_with_show" Changes,
         DropMarker "drop_marker" Changes,
     }
+    // This computer standing by for the one a show runs on.
+    Standby("standby", standby::StandbyAction, standby::StandbyAction) {
+        StandBy "stand_by" Changes,
+        StandAlone "stand_alone" Changes,
+        TakeOver "take_over" Changes,
+        GiveBack "give_back" Changes,
+        SetPolicy "set_policy" Changes,
+    }
     // The music director's cue line, on every screen.
     Call("call", call::CallAction, call::CallAction) {
         Say "say" Changes,
@@ -3092,6 +3108,7 @@ actions! {
         GetShowReport "get_show_report" Reads,
         GetShowMode "get_show_mode" Reads,
         GetShowRecording "get_show_recording" Reads,
+        GetStandby "get_standby" Reads,
         GetCall "get_call" Reads,
         GetPlayersClicks "get_players_clicks" Reads,
         GetNeeds "get_needs" Reads,

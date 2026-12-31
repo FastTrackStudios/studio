@@ -384,6 +384,30 @@ impl<E: Engine> Performer<E> {
         self.keep(&mut inner)
     }
 
+    /// Have `queued` as the move that's coming, or none: another computer's,
+    /// which plays the same song at the same place, so both make it on the
+    /// same bar line. Nothing while this one doesn't play.
+    ///
+    /// # Errors
+    ///
+    /// The engine couldn't make it.
+    pub fn mirror(&self, queued: Option<QueuedMove>) -> Result<(), PerformError> {
+        let mut inner = self.lock();
+        let playing = self.engine.playing();
+        let Some(mut performance) = inner.stage.performance.clone().filter(|_| playing) else {
+            return Ok(());
+        };
+        self.call_off(&mut inner);
+        performance.queued = queued;
+        inner.stage.performance = Some(performance.clone());
+        if let Some(queued) = performance.queued.as_ref().filter(|queued| queued.count_in > 0) {
+            let from = self.here(&self.head()?).bars_before(queued.lands_at, queued.count_in);
+            self.count(&mut inner, from, queued.lands_at);
+        }
+        self.queue_again(&mut inner, &performance)?;
+        self.put_if_near(&mut inner, &performance)
+    }
+
     /// The frame the move queued is made on, once it's put to the engine.
     pub(crate) fn moves_on(inner: &Inner) -> Option<u64> {
         inner.moving.frame

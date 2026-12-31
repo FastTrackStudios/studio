@@ -15,6 +15,8 @@
 .sm button[disabled] { opacity: .4; cursor: default; }
 .sm button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--sm-accent); }
 .sm button.wide { width: 100%; }
+.sm .sm-typed { font: inherit; color: inherit; width: 100%; height: 48px; padding: 0 12px; border: 1px solid var(--sm-dim); border-radius: 10px; background: transparent; }
+.sm .sm-take { background: var(--sm-red); color: #fff; font-weight: 700; }
 .sm p { margin: 0; }
 .sm small { display: block; font-size: 13px; color: var(--sm-dim); }
 

@@ -165,6 +165,10 @@ struct Options {
     /// The Session app's show-link pass (`--session-pass`; else
     /// `STUDIO_SHOW_PASS`, else this machine's).
     session_pass: Option<String>,
+    /// Stand by for the show of the computer at this address
+    /// (`--standby-for <host>[:port]`), with its pass as for
+    /// `--follow-session`.
+    standby_for: Option<String>,
 }
 
 /// Process-local overrides for diagnosing a callback deadline. They do
@@ -241,6 +245,7 @@ impl Options {
             follow_ableton: None,
             follow_session: None,
             session_pass: None,
+            standby_for: None,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -303,6 +308,13 @@ impl Options {
                             .ok_or("--follow-session takes the Session app's address, and its port if not 47711")?,
                     );
                 }
+                "--standby-for" => {
+                    options.standby_for = Some(
+                        args.next()
+                            .cloned()
+                            .ok_or("--standby-for takes the address of the computer with the show, and its port if not 47711")?,
+                    );
+                }
                 "--session-pass" => {
                     options.session_pass = Some(
                         args.next()
@@ -333,7 +345,7 @@ impl Options {
                 }
                 flag if flag.starts_with("--") => {
                     return Err(format!(
-                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--plugins-offline] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--session-pass <pass>] [--own-clock] [--headless | --drive]"
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null [--null-block <frames>]] [--serial-audio] [--plugins-offline] [--dmx-to <ip>[:<port>]] [--dmx-usb <port | serial:N>] [--setlist <id>] [--reference] [--follow-ableton <host>] [--follow-session <host>[:port]] [--standby-for <host>[:port]] [--session-pass <pass>] [--own-clock] [--headless | --drive]"
                     ));
                 }
                 "" => {}
@@ -999,6 +1011,16 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         crate::show_follow::follow(engine.clone(), &address, &pass)?;
     } else if let Some(host) = options.follow_ableton.clone().filter(|_| joining.is_none()) {
         follow_ableton(engine.clone(), host);
+    }
+    // Standing by for another computer's show, whenever it's asked to.
+    if product() == Product::Session && joining.is_none() && !options.for_others {
+        let pass = options.session_pass.clone().or_else(|| env("STUDIO_SHOW_PASS"));
+        crate::standby::watch(engine.clone(), pass)?;
+        if let Some(main) = options.standby_for.clone() {
+            engine
+                .do_standby(&standby::StandbyAction::StandBy { main: Some(main) })
+                .map_err(|why| format!("standing by: {why}"))?;
+        }
     }
     // The show link: where this app's set plays, for the apps that follow
     // it (Signal, on this machine or a phone). Session hosts it; so do

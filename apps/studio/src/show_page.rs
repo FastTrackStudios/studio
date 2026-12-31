@@ -11,6 +11,7 @@ use show_mode::ShowModeNow;
 use show_mode_view::model::{Given, shown};
 use show_mode_view::{Ask, ShowPage};
 use show_recording::ShowRecordingNow;
+use standby::{Standby, StandbyAction};
 
 use crate::screen::Screen;
 
@@ -67,6 +68,14 @@ fn import(screen: &Screen, from: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The other computer's `pass` kept, if one was typed.
+fn keep_pass(pass: &str) -> Result<(), String> {
+    if pass.trim().is_empty() {
+        return Ok(());
+    }
+    crate::standby::keep_pass(pass)
+}
+
 /// `width` px wide till it's drawn; `on_back` where another page opened it.
 #[component]
 pub(crate) fn ShowHere(width: f64, on_back: Option<EventHandler<()>>) -> Element {
@@ -88,7 +97,13 @@ pub(crate) fn ShowHere(width: f64, on_back: Option<EventHandler<()>>) -> Element
         }
     });
     let watched = screen.clone();
-    let mut slow = (None::<f64>, ShowModeNow::default(), ShowRecordingNow::default(), 0);
+    let mut slow = (
+        None::<f64>,
+        ShowModeNow::default(),
+        ShowRecordingNow::default(),
+        0,
+        (Standby::default(), false),
+    );
     let page = use_memo(move || {
         // The engine is asked again as often as its levels are.
         let _ = watched.live_beat.read();
@@ -100,13 +115,21 @@ pub(crate) fn ShowHere(width: f64, on_back: Option<EventHandler<()>>) -> Element
                 let engine = hub.engine();
                 let since_1970 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
                 let since_1970 = since_1970.map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
-                slow = (Some(now), engine.show_mode(), engine.show_recording(), since_1970);
+                slow = (
+                    Some(now),
+                    engine.show_mode(),
+                    engine.show_recording(),
+                    since_1970,
+                    (engine.standby(), engine.heard_now().playing),
+                );
             }
         }
         shown(Given {
             set: watched.set.read().current.is_some(),
             mode: slow.1.clone(),
             recording: slow.2.clone(),
+            standby: slow.4.0.clone(),
+            playing: slow.4.1,
             report: report(),
             refused: refused(),
             now: slow.3,
@@ -116,6 +139,13 @@ pub(crate) fn ShowHere(width: f64, on_back: Option<EventHandler<()>>) -> Element
         let action: actions::Action = match ask {
             Ask::Mode(action) => action.into(),
             Ask::Recording(action) => action.into(),
+            Ask::Standby(action) => action.into(),
+            Ask::StandBy { main, pass } => {
+                if let Err(why) = keep_pass(&pass) {
+                    return refused.set(Some(why));
+                }
+                StandbyAction::StandBy { main: Some(main) }.into()
+            }
             Ask::Import(from) => return refused.set(import(&screen, from).err()),
             Ask::Back => return on_back.iter().for_each(|back| back.call(())),
         };
