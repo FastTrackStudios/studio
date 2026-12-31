@@ -582,6 +582,7 @@ impl Bench {
                 selection.set(next);
                 Ok(())
             }
+            midi_editor_view::Edit::Names(action) => self.run(Edit::Project(action.into())).map_err(|why| why.to_string()),
             midi_editor_view::Edit::View(action) => {
                 let next = self.midi_view.peek().apply(&action).map_err(|why| why.to_string())?;
                 let mut view = self.midi_view;
@@ -608,9 +609,13 @@ impl Bench {
             };
             let shown = self.selected_in(item.id).kept(&content);
             let view = self.midi_view.peek().clone();
+            let project = self.project.peek().clone();
+            let named = project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map);
+            let laid = midi_editor_view::model::rows::Laid::of(&view, &content, named, None);
             let ed = midi_editor_view::model::gesture::Editing {
                 item: item.id,
-                content: &content,
+                content: laid.as_ref().map_or(&content, |laid| &laid.content),
+                rows: laid.as_ref().map(|laid| laid.beside(&content)),
                 selection: &shown.notes,
                 points: &shown.points,
                 lanes: &view.shown_lanes(&midi_editor_view::model::lanes::lanes(&content)),
@@ -985,6 +990,10 @@ fn MidiEditorPanel() -> Element {
     let (keyed, keyed_item) = (bench.clone(), item.clone());
     let selection = bench.selected_in(item.id);
     let view = (bench.midi_view)();
+    let named = project
+        .note_maps
+        .resolve(item.id, item.track, None)
+        .map(|(owner, map)| (owner, map.clone()));
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             onkeydown: move |evt: KeyboardEvent| {
@@ -1002,6 +1011,7 @@ fn MidiEditorPanel() -> Element {
                 selection,
                 view,
                 execute,
+                named,
                 on_geometry: {
                     let published = bench.midi_geometry.clone();
                     move |geometry| *published.borrow_mut() = Some(geometry)
