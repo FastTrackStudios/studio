@@ -534,10 +534,10 @@ mod automation {
     /// same frames whatever the block size, in steps and frame by frame.
     #[test]
     fn where_values_are_told_does_not_depend_on_the_block_size() {
-        let ride = || {
+        fn ride() -> Lanes {
             let points = [(0.0, 0.1), (0.0123, 0.7), (0.0311, 0.7), (0.0311, 0.2), (0.0702, 0.55)];
             Lanes::new([(0, points.map(|(at, value)| Point::new(at, value)).to_vec())])
-        };
+        }
         for lanes in [ride as fn() -> Lanes, || ride().stepped(HOSTED_STEP)] {
             let whole = told_in(lanes(), 256, 0, 16);
             assert!(whole.len() > 5, "{whole:?}");
