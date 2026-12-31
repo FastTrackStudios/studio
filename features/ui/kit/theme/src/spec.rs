@@ -992,6 +992,13 @@ pub const PARTS: &[Part] = &[
         &["curve"],
     ),
     drawn(
+        "tool.multi.zone",
+        "one zone of the multi-tool, over the points selected on an envelope or the velocities of the notes selected (its label empty where it wouldn't fit)",
+        &["zone.label"],
+        &[],
+        &[],
+    ),
+    drawn(
         "envelope.point",
         "one point of an envelope, 7 square; point.authored: written by a leveler, a plug-in, an agent or a section move, not by hand",
         &["lane.tint", "point.selected", "point.authored"],
@@ -1803,6 +1810,7 @@ pub const FIELDS: &[Field] = &[
     field("mark.text"),
     field("mark.typing"),
     field("mark.faint"),
+    field("zone.label"),
     field("person.name"),
     field("person.color"),
     field("person.initials"),

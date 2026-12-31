@@ -21,6 +21,7 @@ use dioxus::prelude::*;
 use project::ProjectState;
 use timeline_view_model::gesture::TrackPress;
 use track::TrackId;
+use window_parts::{ListHead, ListRow, Parts, counted};
 
 const STYLE: &str = include_str!("track_manager.css");
 
@@ -34,31 +35,18 @@ pub fn TrackManager(project: ProjectState, selected: Vec<TrackId>, execute: Even
     let all = rows(&project, &selected);
     let shown = filtered(&all, &filter.read());
     let listed: Vec<TrackId> = shown.iter().map(|row| row.id).collect();
-    let count = if shown.len() == all.len() {
-        format!("{} tracks", all.len())
-    } else {
-        format!("{} of {} tracks", shown.len(), all.len())
-    };
+    let mut count = counted(shown.len(), all.len(), "tracks");
     let picked = all.iter().filter(|row| row.selected).count();
+    if picked > 0 {
+        count.push_str(&format!(" · {picked} selected"));
+    }
 
     rsx! {
+        Parts {}
         style { {STYLE} }
-        div { class: "fts-tm", "data-track-manager": "",
-            div { class: "fts-tm-head",
-                span { class: "fts-tm-title", "Track Manager" }
-                input {
-                    class: "fts-tm-filter",
-                    "data-track-filter": "",
-                    placeholder: "Filter by name",
-                    value: "{filter}",
-                    oninput: move |event| filter.set(event.value()),
-                }
-                span { class: "fts-tm-count", "{count}" }
-                if picked > 0 {
-                    span { class: "fts-tm-count", "· {picked} selected" }
-                }
-            }
-            div { class: "fts-tm-columns",
+        div { class: "fts-w-panel fts-tm", "data-track-manager": "",
+            ListHead { title: "Track Manager", mark: "tracks", hint: "Filter by name", words: filter(), onwords: move |words| filter.set(words), count }
+            div { class: "fts-w-columns",
                 span { class: "c-num", "#" }
                 span { class: "c-swatch" }
                 span { class: "c-name", "Name" }
@@ -72,9 +60,9 @@ pub fn TrackManager(project: ProjectState, selected: Vec<TrackId>, execute: Even
                 span { class: "c-count", "Items" }
                 span { class: "c-count", "FX" }
             }
-            div { class: "fts-tm-rows",
+            div { class: "fts-w-lines",
                 if shown.is_empty() {
-                    div { class: "fts-tm-empty", if all.is_empty() { "This session has no tracks" } else { "No track's name holds that" } }
+                    div { class: "fts-w-none", if all.is_empty() { "This session has no tracks" } else { "No track's name holds that" } }
                 }
                 for row in shown.iter().cloned() {
                     Row {
@@ -144,7 +132,6 @@ fn Row(
     let mut draft = use_signal(|| row.name.clone());
     let indent = row.depth * 14;
     let swatch = row.colour.map_or_else(|| "transparent".to_owned(), css_colour);
-    let class = if row.selected { "fts-tm-row picked" } else { "fts-tm-row" };
     let switches: Vec<(Switch, String)> = Switch::ALL
         .iter()
         .map(|which| {
@@ -155,11 +142,11 @@ fn Row(
         })
         .collect();
     rsx! {
-        div {
-            class,
+        ListRow {
+            picked: row.selected,
             "data-track-row": "{row.id.0}",
             "data-selected": "{row.selected}",
-            onclick: move |event| on_press.call(how(event.modifiers())),
+            onpress: move |keys| on_press.call(how(keys)),
             span { class: "c-num", "{row.number}" }
             span { class: "c-swatch", span { class: "swatch", style: "background:{swatch};" } }
             span {
