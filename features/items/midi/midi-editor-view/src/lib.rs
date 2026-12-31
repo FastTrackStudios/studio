@@ -30,10 +30,12 @@
 //! `timebase`, `spelling`) and the kit; never an engine or a store.
 
 pub mod model;
+mod open_items;
 pub mod remote;
 pub mod view;
 
-pub use model::pointer::{Edit, Selected, send_done};
+pub use model::beside::{Opened, in_front, key_edits, opened_all, opened_named, rgb_of};
+pub use model::pointer::{Edit, Selected, send_edits};
 pub use remote::MidiRemote;
 pub use view::{MidiEditor, Other, Pointing};
 
@@ -90,6 +92,23 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the {dial} dial", "[data-dial={dial}]"),
     ("the apply button", "[data-control=apply]"),
     ("the keep button", "[data-control=keep]"),
+    ("the note map {map}", "[data-note-map={map}]"),
+    ("the group {group}", "[data-row-group={group}]"),
+    ("the mute of {key}", "[data-key][data-key-name={key}] @ 0.75,0.5"),
+    ("the solo of {key}", "[data-key][data-key-name={key}] @ 0.91,0.5"),
+    ("the chosen row {key}", "[data-key][data-key-name={key}][data-chosen=true]"),
+    ("the colour {colour}", "[data-row-colour={colour}]"),
+    ("the chosen colour {colour}", "[data-row-colour={colour}][data-on=true]"),
+    ("the row's name being typed", "[data-control=row-typed]"),
+    // Its name: its eye and lock are to the right.
+    ("the open item {item}", "[data-open-item={item}] @ 0.2,0.5"),
+    ("the front item {item}", "[data-open-item={item}][data-on=true]"),
+    ("the eye of {item}", "[data-item-eye={item}]"),
+    ("the lock of {item}", "[data-item-lock={item}]"),
+    ("the shut lock of {item}", "[data-item-lock={item}][data-on=true]"),
+    ("the ghosts of {item}", "[data-ghost-of={item}]"),
+    ("the chord {chord} over the roll", "[data-song-chord={chord}]"),
+    ("the marker {marker} over the roll", "[data-song-marker={marker}]"),
     ("the ruler", "[data-roll-ruler]"),
     ("the lane button", "[data-control=lane]"),
     ("the marquee", "[data-marquee]"),
@@ -166,6 +185,22 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("show a scale", "Shift+S"),
     ("find notes", "Shift+F, turn, Enter"),
     ("keep a panel's settings", "Keep"),
+    ("name the rows", "Shift+N, then a set of names"),
+    ("fold a group of rows", "click its header"),
+    ("draw on a named row", "alt+drag it, or double-click"),
+    ("move a note to another row", "drag it there"),
+    ("mute a row", "its M"),
+    ("hear a row alone", "its S"),
+    ("name a row", "double-click it, type, Enter"),
+    ("colour a row", "Rows, the row, a colour"),
+    ("reorder the rows", "Rows, then drag a row"),
+    ("show only the rows with notes", "Rows, then Used"),
+    ("bring an item to the front", "click one of its notes, or its name"),
+    ("move notes to another item", "Items, Move notes to it, then its name"),
+    ("copy notes to another item", "Items, Copy notes to it, then its name"),
+    ("edit several items together", "Items, All together, then as one"),
+    ("hide an item", "its eye"),
+    ("lock an item", "its lock"),
 ];
 
 #[cfg(test)]

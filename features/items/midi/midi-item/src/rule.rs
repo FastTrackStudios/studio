@@ -1,6 +1,6 @@
 //! The MIDI editor's edits, and the rule for each.
 
-use alloc::{collections::BTreeSet, vec, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeSet, vec, vec::Vec};
 
 use item::{ItemAction, ItemId, Items};
 use schemars::JsonSchema;
@@ -13,11 +13,21 @@ use spelling::{Interval, Spelling};
 
 use super::{Body, CurveShape, Dimension, Event, EventId, Lane, MidiItem, Notation, Note, NoteId, TICKS_PER_QUARTER};
 use crate::filter::Target;
+use crate::together;
 use crate::tools::{self, Axis, BadScale, Direction, Grid, Groove, QuantizeWhat, Scale, StrumShape, Toward};
 
 /// The most points one [`MidiItemAction::RampLane`] writes: a point a tick
 /// for a hundred quarter notes and more. A longer ramp takes a bigger step.
 pub const MOST_RAMP_POINTS: i64 = 100_000;
+
+/// Where a note goes, by its id: a pitch, and a channel when that changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NotePitch {
+    pub note: NoteId,
+    pub pitch: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<u8>,
+}
 
 /// A note to add, with the id its adder chose.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -91,6 +101,27 @@ pub enum MidiItemAction {
     /// A spelt note is respelt by the interval `semitones` is read as: up
     /// four is a major third, so Db becomes F and C# becomes E#.
     TransposeNotes { id: ItemId, notes: Target, semitones: i32 },
+    /// Put notes on the rows of a layout (a map of named notes, a scale's
+    /// rows): `notes` each to a pitch of its own and `ticks` later (with
+    /// `copies`, copies of them, their ids counting up from it), `new`
+    /// ones added, and the controller events that say which row it is where
+    /// one pitch is several: `remove_events` gone, then `add_events` put
+    /// in. A note whose pitch changes loses its spelling.
+    PlaceNotes {
+        id: ItemId,
+        #[serde(default)]
+        notes: Vec<NotePitch>,
+        #[serde(default)]
+        ticks: i64,
+        #[serde(default)]
+        copies: Option<NoteId>,
+        #[serde(default)]
+        new: Vec<NewNote>,
+        #[serde(default)]
+        remove_events: Vec<EventId>,
+        #[serde(default)]
+        add_events: Vec<NewEvent>,
+    },
     /// Transpose notes by an interval named exactly (`steps` letters and
     /// `semitones`: a diminished fourth is 3 and 4), spelt notes respelt by it.
     TransposeNotesByInterval { id: ItemId, notes: Target, interval: Interval },
@@ -361,6 +392,34 @@ pub enum MidiItemAction {
         target: Target,
         steps: Vec<MidiItemAction>,
     },
+    /// One edit made over several MIDI items as if they were one, and one
+    /// undo step: `edit` sees `first`'s content and the notes sounding in
+    /// `others`, each at the tick of `first` where it plays (all of them as
+    /// many whole notes later as it takes for none to be before 0; see
+    /// [`crate::together`] for the ids the others' notes go by). A note it
+    /// draws is `first`'s; one it makes from another is that one's item's.
+    /// With `extend`, an item whose notes now end after it lasts until they
+    /// do. A join, a move to another item or another of these can't be
+    /// `edit`.
+    EditItems {
+        first: ItemId,
+        #[serde(default)]
+        others: Vec<ItemId>,
+        edit: Box<MidiItemAction>,
+        #[serde(default)]
+        extend: bool,
+    },
+    /// Notes moved to another MIDI item, playing when they did: `first` is
+    /// the id the first has there, the rest counting up from it. With
+    /// `copy`, they stay here too.
+    MoveNotesToItem {
+        id: ItemId,
+        notes: Target,
+        to: ItemId,
+        first: NoteId,
+        #[serde(default)]
+        copy: bool,
+    },
 }
 
 /// Why a MIDI edit was refused.
@@ -417,6 +476,10 @@ pub enum MidiItemError {
     OffScale { pitch: u8 },
     #[error("a transform needs at least one step")]
     EmptyTransform,
+    #[error("item {} is measured in seconds, not beats", id.0)]
+    NoBeats { id: ItemId },
+    #[error("that can't be done between these items")]
+    NotTogether,
 }
 
 type Refused = MidiItemError;
@@ -725,9 +788,9 @@ impl MidiItem {
         )
     }
 
-    /// The content after `action`, or why it's refused. A join changes
-    /// two items, so it's [`MidiItemAction::to_item_actions`]'s alone; here
-    /// it changes nothing.
+    /// The content after `action`, or why it's refused. An edit of
+    /// more than one item (a join, `EditItems`, `MoveNotesToItem`) is
+    /// [`MidiItemAction::to_item_actions`]'s alone; here it changes nothing.
     pub fn apply(&self, action: &MidiItemAction) -> Result<MidiItem, MidiItemError> {
         use MidiItemAction as A;
         // A filter whose grid or scale isn't one is refused before anything.
@@ -799,6 +862,50 @@ impl MidiItem {
                 note.pitch = shifted(note.pitch, *semitones);
                 note.spelling = respelt(note.spelling, Interval::for_semitones(*semitones));
             })?,
+            A::PlaceNotes {
+                notes,
+                ticks,
+                copies,
+                new,
+                remove_events,
+                add_events,
+                ..
+            } => {
+                for (n, to) in notes.iter().enumerate() {
+                    let mut note = *next.note_mut(to.note)?;
+                    note.start += ticks;
+                    note.channel = to.channel.unwrap_or(note.channel);
+                    if note.pitch != to.pitch {
+                        (note.pitch, note.spelling) = (to.pitch, None);
+                    }
+                    check_note(&note)?;
+                    let Some(first) = copies else {
+                        next.notes.insert(to.note, note);
+                        continue;
+                    };
+                    let id = NoteId(first.0 + n as u64);
+                    if next.notes.contains_key(&id) {
+                        return Err(Refused::NoteExists { note: id });
+                    }
+                    next.notes.insert(id, note);
+                    if let Some(list) = next.notation.get(&to.note).cloned() {
+                        next.notation.insert(id, list);
+                    }
+                }
+                for made in new {
+                    if next.notes.contains_key(&made.id) {
+                        return Err(Refused::NoteExists { note: made.id });
+                    }
+                    check_note(&made.note)?;
+                    next.notes.insert(made.id, made.note);
+                }
+                for id in remove_events {
+                    next.events.remove(id).ok_or(Refused::NoSuchEvent { event: *id })?;
+                }
+                for event in add_events {
+                    next.add_event(event.id, event.event.clone())?;
+                }
+            }
             A::TransposeNotesByInterval { notes, interval, .. } => next.each(&self.resolve(notes), |note| {
                 note.pitch = shifted(note.pitch, interval.semitones);
                 note.spelling = respelt(note.spelling, *interval);
@@ -1074,14 +1181,17 @@ impl MidiItem {
                 }
             }
             A::SetContentLength { length, .. } => next.length = *length,
-            A::JoinItems { .. } => {}
+            A::JoinItems { .. } | A::EditItems { .. } | A::MoveNotesToItem { .. } => {}
             A::Transform { target, steps, .. } => {
                 if steps.is_empty() {
                     return Err(Refused::EmptyTransform);
                 }
                 let mut ids = self.resolve(target);
                 for step in steps {
-                    if matches!(step, A::Transform { .. } | A::JoinItems { .. }) {
+                    if matches!(
+                        step,
+                        A::Transform { .. } | A::JoinItems { .. } | A::EditItems { .. } | A::MoveNotesToItem { .. }
+                    ) {
                         return Err(Refused::BadAmount);
                     }
                     ids.retain(|id| next.notes.contains_key(id));
@@ -1461,7 +1571,8 @@ impl MidiItemAction {
             | A::SplitNotesAt { notes, .. }
             | A::SplitNotesAtGrid { notes, .. }
             | A::GlueNotes { notes, .. }
-            | A::RemoveDuplicateNotes { notes, .. } => Some(notes),
+            | A::RemoveDuplicateNotes { notes, .. }
+            | A::MoveNotesToItem { notes, .. } => Some(notes),
             A::AddNotes { .. }
             | A::SetNote { .. }
             | A::ResizeNote { .. }
@@ -1473,6 +1584,7 @@ impl MidiItemAction {
             | A::SetEvent { .. }
             | A::MoveEvents { .. }
             | A::DrawExpression { .. }
+            | A::PlaceNotes { .. }
             | A::DrawLane { .. }
             | A::RampLane { .. }
             | A::ScaleLane { .. }
@@ -1482,6 +1594,7 @@ impl MidiItemAction {
             | A::AddNoteNotation { .. }
             | A::SetContentLength { .. }
             | A::JoinItems { .. }
+            | A::EditItems { .. }
             | A::Transform { .. } => None,
         }
     }
@@ -1529,7 +1642,8 @@ impl MidiItemAction {
             | A::SplitNotesAt { notes, .. }
             | A::SplitNotesAtGrid { notes, .. }
             | A::GlueNotes { notes, .. }
-            | A::RemoveDuplicateNotes { notes, .. } => Some(notes),
+            | A::RemoveDuplicateNotes { notes, .. }
+            | A::MoveNotesToItem { notes, .. } => Some(notes),
             A::AddNotes { .. }
             | A::SetNote { .. }
             | A::ResizeNote { .. }
@@ -1541,6 +1655,7 @@ impl MidiItemAction {
             | A::SetEvent { .. }
             | A::MoveEvents { .. }
             | A::DrawExpression { .. }
+            | A::PlaceNotes { .. }
             | A::DrawLane { .. }
             | A::RampLane { .. }
             | A::ScaleLane { .. }
@@ -1550,6 +1665,7 @@ impl MidiItemAction {
             | A::AddNoteNotation { .. }
             | A::SetContentLength { .. }
             | A::JoinItems { .. }
+            | A::EditItems { .. }
             | A::Transform { .. } => None,
         }
     }
@@ -1558,7 +1674,8 @@ impl MidiItemAction {
     pub fn set_item(&mut self, item: ItemId) {
         use MidiItemAction as A;
         match self {
-            A::JoinItems { first, .. } => *first = item,
+            A::JoinItems { first, .. } | A::EditItems { first, .. } => *first = item,
+            A::MoveNotesToItem { id, .. } => *id = item,
             A::AddNotes { id, .. } => *id = item,
             A::RemoveNotes { id, .. } => *id = item,
             A::SetNote { id, .. } => *id = item,
@@ -1583,7 +1700,7 @@ impl MidiItemAction {
             A::RemoveEvents { id, .. } => *id = item,
             A::SetEvent { id, .. } => *id = item,
             A::MoveEvents { id, .. } => *id = item,
-            A::DrawExpression { id, .. } => *id = item,
+            A::DrawExpression { id, .. } | A::PlaceNotes { id, .. } => *id = item,
             A::DrawLane { id, .. } => *id = item,
             A::RampLane { id, .. } => *id = item,
             A::ScaleLane { id, .. } => *id = item,
@@ -1651,6 +1768,7 @@ impl MidiItemAction {
             | A::SetEvent { id, .. }
             | A::MoveEvents { id, .. }
             | A::DrawExpression { id, .. }
+            | A::PlaceNotes { id, .. }
             | A::DrawLane { id, .. }
             | A::RampLane { id, .. }
             | A::ScaleLane { id, .. }
@@ -1685,8 +1803,9 @@ impl MidiItemAction {
             | A::SplitNotesAtGrid { id, .. }
             | A::GlueNotes { id, .. }
             | A::RemoveDuplicateNotes { id, .. }
+            | A::MoveNotesToItem { id, .. }
             | A::Transform { id, .. } => *id,
-            A::JoinItems { first, .. } => *first,
+            A::JoinItems { first, .. } | A::EditItems { first, .. } => *first,
         }
     }
 
@@ -1718,6 +1837,24 @@ impl MidiItemAction {
                     end: b.end().max(a.end()),
                 },
             ]);
+        }
+        match self {
+            MidiItemAction::EditItems {
+                first,
+                others,
+                edit,
+                extend,
+            } => return together::edit_items(items, tempo, (*first, others), edit, *extend),
+            MidiItemAction::MoveNotesToItem {
+                id,
+                notes,
+                to,
+                first,
+                copy,
+            } => {
+                return together::move_notes(items, tempo, (*id, *to), notes, *first, *copy);
+            }
+            _ => {}
         }
         let id = self.item();
         let (item, content) = midi(id)?;

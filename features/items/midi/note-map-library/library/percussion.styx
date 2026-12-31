@@ -1,0 +1,51 @@
+// The apps' own percussion layout: every part a pitch of its own.
+name "Percussion"
+rows (
+    {pitch 75, name "Small splash, right", short "MS R", group "Cymbals", colour 7A86D1, shape hit, part "splash.small.right"}
+    {pitch 73, name "Small splash, left", short "MS L", group "Cymbals", colour 7A86D1, shape hit, part "splash.small.left"}
+    {pitch 71, name "Stack", short "Stk", group "Cymbals", colour 7A86D1, shape hit, part "stack"}
+    {pitch 65, name "Splash choke", short "Spl x", group "Cymbals", colour 7A86D1, shape hit, part "splash.choke"}
+    {pitch 64, name "Splash", short "Spl", group "Cymbals", colour 7A86D1, shape hit, part "splash"}
+    {pitch 63, name "China choke", short "Chn x", group "Cymbals", colour 7A86D1, shape hit, part "china.choke"}
+    {pitch 62, name "China", short "Chn", group "Cymbals", colour 7A86D1, shape hit, part "china"}
+    {pitch 53, name "Right crash choke", short "CR x", group "Cymbals", colour 7A86D1, shape hit, part "crash.right.choke"}
+    {pitch 52, name "Right crash", short "CR", group "Cymbals", colour 7A86D1, shape hit, part "crash.right"}
+    {pitch 51, name "Centre crash choke", short "CC x", group "Cymbals", colour 7A86D1, shape hit, part "crash.centre.choke"}
+    {pitch 50, name "Centre crash", short "CC", group "Cymbals", colour 7A86D1, shape hit, part "crash.centre"}
+    {pitch 49, name "Left crash choke", short "CL x", group "Cymbals", colour 7A86D1, shape hit, part "crash.left.choke"}
+    {pitch 48, name "Left crash", short "CL", group "Cymbals", colour 7A86D1, shape hit, part "crash.left"}
+    {pitch 59, name "Ride choke", short "R x", group "Ride", colour A66FC4, shape hit, part "ride.choke"}
+    {pitch 58, name "Ride crash", short "R Cr", group "Ride", colour A66FC4, shape hit, part "ride.crash"}
+    {pitch 57, name "Ride bell", short "R Bl", group "Ride", colour A66FC4, shape hit, part "ride.bell"}
+    {pitch 109, name "Ride bow, high", short "R Hi", group "Ride", colour A66FC4, shape hit, part "ride.high"}
+    {pitch 56, name "Ride bow", short "R", group "Ride", colour A66FC4, shape hit, part "ride"}
+    {pitch 54, name "Hat bell", short "H Bl", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.bell"}
+    {pitch 45, name "Hat splash", short "H Sp", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.splash"}
+    {pitch 44, name "Hat pedal", short "H Pd", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.pedal"}
+    {pitch 43, name "Hat open 3", short "H O3", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.open.3"}
+    {pitch 42, name "Hat open 2", short "H O2", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.open.2"}
+    {pitch 41, name "Hat open 1", short "H O1", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.open.1"}
+    {pitch 40, name "Hat closed, edge", short "H CE", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.closed.edge"}
+    {pitch 39, name "Hat closed, tip", short "H CT", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.closed.tip"}
+    {pitch 38, name "Hat tight, edge", short "H TE", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.tight.edge"}
+    {pitch 37, name "Hat tight, tip", short "H TT", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.tight.tip"}
+    {pitch 77, name "Tom 1 rim", short "T1 r", group "Toms", colour 6FAF5B, shape hit, part "tom.1.rim"}
+    {pitch 29, name "Tom 1", short "T1", group "Toms", colour 6FAF5B, shape hit, part "tom.1"}
+    {pitch 30, name "Tom 1, right", short "T1 R", group "Toms", colour 6FAF5B, shape hit, part "tom.1"}
+    {pitch 79, name "Tom 2 rim", short "T2 r", group "Toms", colour 6FAF5B, shape hit, part "tom.2.rim"}
+    {pitch 31, name "Tom 2", short "T2", group "Toms", colour 6FAF5B, shape hit, part "tom.2"}
+    {pitch 32, name "Tom 2, right", short "T2 R", group "Toms", colour 6FAF5B, shape hit, part "tom.2"}
+    {pitch 81, name "Tom 3 rim", short "T3 r", group "Toms", colour 6FAF5B, shape hit, part "tom.3.rim"}
+    {pitch 33, name "Tom 3", short "T3", group "Toms", colour 6FAF5B, shape hit, part "tom.3"}
+    {pitch 34, name "Tom 3, right", short "T3 R", group "Toms", colour 6FAF5B, shape hit, part "tom.3"}
+    {pitch 83, name "Tom 4 rim", short "T4 r", group "Toms", colour 6FAF5B, shape hit, part "tom.4.rim"}
+    {pitch 35, name "Tom 4", short "T4", group "Toms", colour 6FAF5B, shape hit, part "tom.4"}
+    {pitch 36, name "Tom 4, right", short "T4 R", group "Toms", colour 6FAF5B, shape hit, part "tom.4"}
+    {pitch 28, name "Snare, right", short "SR", group "Snare", colour D9A441, shape hit, part "snare.right"}
+    {pitch 26, name "Snare", short "S", group "Snare", colour D9A441, shape hit, part "snare"}
+    {pitch 27, name "Snare buzz", short "S Bz", group "Snare", colour D9A441, shape hit, part "snare.buzz"}
+    {pitch 25, name "Cross stick", short "S X", group "Snare", colour D9A441, shape hit, part "snare.cross-stick"}
+    {pitch 21, name "Sticks", short "Stx", group "Snare", colour D9A441, shape hit, part "sticks"}
+    {pitch 24, name "Kick", short "K", group "Kick", colour C2504A, shape hit, part "kick"}
+    {pitch 23, name "Kick, left", short "KL", group "Kick", colour C2504A, shape hit, part "kick.left"}
+)

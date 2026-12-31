@@ -10,20 +10,27 @@
 //! and the arrangement's tools share theirs. Points are the editor's own
 //! pixels: (0, 0) its top left, the tool bar on top.
 
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 use item::ItemId;
-use midi_editor::{Dial, MidiEditorAction, MidiTool as Drawn, MidiView, Panel, ShownLane};
+use midi_editor::{Dial, MidiEditorAction, MidiTool as Drawn, MidiView, Panel, RowText, ShownLane};
 use midi_item::{EventId, MidiItem, MidiItemAction, NoteId};
 use midi_selection::SelectionAction;
+use note_map::{NoteMapAction, RowKey, Shape};
 use tool::{Geometry, Input, Mark, Out, Tool};
 
 use super::bar::{Button, Placed};
+use super::beside::{Beside, Ghost};
 use super::camera::Camera;
 use super::gesture::{self, At, Done, Editing, Grab, Mods, Snap};
 use super::index::NoteIndex;
-use super::layout::{KEYS_W, Layout, RULER_H, Spot, VELOCITY_H};
+use super::layout::{KEYS_W, Layout, Spot, VELOCITY_H};
 use super::mouse::{Does, MidiMap, Place};
+use super::rows::{self, Laid, Line, Names};
 use super::{lane_draw, lanes};
 
 /// The tool's id in a profile.
@@ -36,6 +43,8 @@ pub enum Edit {
     Item(MidiItemAction),
     Select(SelectionAction),
     View(MidiEditorAction),
+    /// What its rows are called.
+    Names(NoteMapAction),
 }
 
 /// What's selected: the item's notes, and its lanes' points.
@@ -43,6 +52,8 @@ pub enum Edit {
 pub struct Selected {
     pub notes: BTreeSet<NoteId>,
     pub points: BTreeSet<EventId>,
+    /// The notes selected in the other items open, by their own ids.
+    pub more: BTreeMap<ItemId, BTreeSet<NoteId>>,
 }
 
 impl Selected {
@@ -56,6 +67,7 @@ impl Selected {
         Selected {
             notes: selection.notes.clone(),
             points: selection.events.clone(),
+            more: selection.more.clone(),
         }
     }
 
@@ -66,6 +78,7 @@ impl Selected {
         Selected {
             notes: self.notes.iter().copied().filter(|id| content.notes.contains_key(id)).collect(),
             points: self.points.iter().copied().filter(|id| content.events.contains_key(id)).collect(),
+            more: self.more.clone(),
         }
     }
 }
@@ -101,26 +114,37 @@ pub fn done_edits(item: ItemId, shown: &Selected, done: Done) -> Vec<Edit> {
     action.into_iter().chain(notes).chain(points).chain(view).collect()
 }
 
-/// [`done_edits`] sent one by one through `send`, which says whether each
-/// was taken: what the window does with a key's outcome.
-pub fn send_done(item: ItemId, shown: &Selected, done: Done, send: impl FnMut(Edit) -> bool) {
-    let _taken = done_edits(item, shown, done)
-        .into_iter()
-        .map(send)
-        .take_while(|taken| *taken)
-        .count();
+/// `edits` sent one by one through `send`, which says whether each was
+/// taken: what the window does with a key's outcome.
+pub fn send_edits(edits: Vec<Edit>, send: impl FnMut(Edit) -> bool) {
+    let _taken = edits.into_iter().map(send).take_while(|taken| *taken).count();
 }
 
 /// How wide a note's start and end are taken hold of, for a note drawn
 /// `w` by `h` (the look's `editor.note` page's `@start` and `@end`).
 pub type Edges = Rc<dyn Fn(f64, f64) -> (f64, f64)>;
 
+/// Where across a named row `h` tall its mute and its solo are, from and to
+/// (the look's `editor.row.named` page's `@mute` and `@solo`).
+pub type RowParts = Rc<dyn Fn(f64) -> [(f64, f64); 2]>;
+
+/// Where across an open item's button `w` wide its eye and its lock are
+/// (the look's `editor.itemlist` page's `@eye` and `@lock`).
+pub type ItemParts = Rc<dyn Fn(f64) -> [(f64, f64); 2]>;
+
 /// What the tool reads: the item and what's selected in it, what the
 /// editor shows, the mouse map, where the parts are and where the roll looks.
 #[derive(Clone)]
 pub struct Scene {
     pub item: ItemId,
+    /// Each note on the row it's drawn on.
     pub content: Rc<MidiItem>,
+    /// The item's own notes.
+    pub real: Rc<MidiItem>,
+    /// The rows, when they aren't a key each.
+    pub laid: Option<Laid>,
+    /// What the rows are called.
+    pub names: Names,
     pub index: Option<Rc<NoteIndex>>,
     /// What's selected of what the item has.
     pub selection: Selected,
@@ -137,6 +161,11 @@ pub struct Scene {
     /// The tool bar's buttons, where each is.
     pub bar: Vec<Placed>,
     pub edges: Edges,
+    pub row_parts: RowParts,
+    pub item_parts: ItemParts,
+    /// The other items open, and which of their notes can be pressed.
+    pub beside: Beside,
+    pub ghosts: Rc<[Ghost]>,
 }
 
 impl Default for Scene {
@@ -144,6 +173,9 @@ impl Default for Scene {
         Scene {
             item: ItemId(0),
             content: Rc::new(MidiItem::new()),
+            real: Rc::new(MidiItem::new()),
+            laid: None,
+            names: Names::default(),
             index: None,
             selection: Selected::default(),
             view: MidiView::default(),
@@ -152,7 +184,9 @@ impl Default for Scene {
             body: Layout {
                 width: 0.0,
                 height: 0.0,
+                keys: KEYS_W,
                 bar: super::layout::BAR_H,
+                bands: 0.0,
                 lanes: Vec::new(),
             },
             cam: Camera::default(),
@@ -162,6 +196,10 @@ impl Default for Scene {
                 let edge = gesture::EDGE_PX.min(w / 3.0);
                 (edge, edge)
             }),
+            row_parts: Rc::new(|_| [(0.0, 0.0); 2]),
+            item_parts: Rc::new(|_| [(0.0, 0.0); 2]),
+            beside: Beside::default(),
+            ghosts: Rc::new([]),
         }
     }
 }
@@ -271,10 +309,9 @@ pub fn kept_camera(item: ItemId, cam: &Camera) -> midi_editor::Camera {
 
 /// A point in the roll as a tick and a pitch (a pitch past the keyboard is its end).
 fn roll_at(cam: &Camera, (x, y): (f64, f64)) -> At {
-    let pitch = cam.pitch_at(y).unwrap_or(if y < 0.0 { 127 } else { 0 });
     At {
         ticks: cam.ticks_at(x).round() as i64,
-        pitch,
+        pitch: cam.row_near(y),
     }
 }
 
@@ -304,6 +341,7 @@ impl Scene {
         Editing {
             item: self.item,
             content: &self.content,
+            rows: self.laid.as_ref().map(|laid| laid.beside(&self.real)),
             selection: &self.selection.notes,
             points: &self.selection.points,
             lanes: &self.lanes,
@@ -336,11 +374,13 @@ impl Scene {
         };
         let origin = (x - local.0, y - local.1);
         let hold = |grab: Option<(Grab, Snap)>| (grab.map(|(grab, snap)| Holding { grab, snap, origin }), Vec::new());
-        let done = |done: Done| (None, done_edits(self.item, &self.selection, done));
+        let done = |done: Done| (None, self.sent(done_edits(self.item, &self.selection, done)));
         let cam = self.cam;
         match spot {
             Spot::Roll { x, y } => {
-                let hit = gesture::hit_with(&self.content, &cam, x, y, &*self.edges);
+                let hit = gesture::hit_with(&self.content, &cam, (x, y), &*self.edges, &|line| {
+                    self.laid.as_ref().is_some_and(|laid| laid.lines().hits(line))
+                });
                 match self.view.tool_now() {
                     Drawn::Pointer => {}
                     // Its second press is a second note, never the pointer's double click.
@@ -363,6 +403,13 @@ impl Scene {
                             snap,
                         )));
                     }
+                }
+                // A note behind, pressed with no key held: its item in front.
+                if hit == gesture::Hit::Empty
+                    && mods == Mods::default()
+                    && let Some(ghost) = self.ghost_at(&cam, (x, y))
+                {
+                    return (None, self.beside.focus(ghost.item, &cam));
                 }
                 if clicks >= 2 {
                     return done(gesture::double_click(&ed, hit, roll_at(&cam, (x, y)), mods));
@@ -400,7 +447,39 @@ impl Scene {
                 let panel = (self.view.panel != Some(Panel::Lanes)).then_some(Panel::Lanes);
                 (None, vec![Edit::View(MidiEditorAction::SetMidiPanel { panel })])
             }
-            Spot::Keys { y } if clicks == 1 => {
+            Spot::Keys { y } if clicks >= 2 => {
+                // Its name, typed.
+                let row = cam.pitch_at(y).and_then(|line| self.key_at(line));
+                let edits = row.map(|row| {
+                    let text = Some(RowText::Name);
+                    let panel = Some(Panel::Rows);
+                    use MidiEditorAction as A;
+                    [
+                        A::SetMidiPanel { panel },
+                        A::ChooseMidiRow { row: Some(row) },
+                        A::TypeMidiRow { text },
+                    ]
+                    .map(Edit::View)
+                });
+                (None, edits.into_iter().flatten().collect())
+            }
+            Spot::Keys { y } => {
+                if let Some((line, laid)) = cam.pitch_at(y).zip(self.laid.as_ref()) {
+                    if let Some(Line::Group { name, folded }) = laid.lines().get(line) {
+                        let (group, folded) = (name.clone(), Some(!folded));
+                        return (None, vec![Edit::View(MidiEditorAction::FoldMidiRows { group, folded })]);
+                    }
+                    let [mute, solo] = (self.row_parts)(cam.row).map(|(from, to)| (from..to).contains(&x));
+                    if mute {
+                        return done(rows::mute(&ed, line));
+                    }
+                    if solo {
+                        return done(rows::solo(&ed, line));
+                    }
+                }
+                if self.view.panel == Some(Panel::Rows) {
+                    return hold(cam.pitch_at(y).map(|from| (Grab::NameRow { from }, Snap::Grid)));
+                }
                 let grab = cam.pitch_at(y).and_then(|pitch| gesture::press_key(&ed, pitch, mods));
                 hold(grab.map(|grab| (grab, Snap::Grid)))
             }
@@ -408,12 +487,35 @@ impl Scene {
                 let at = roll_at(&cam, (x, 0.0)).ticks;
                 hold(gesture::press_ruler(&ed, at, mods).map(|grab| (grab, Snap::Grid)))
             }
-            Spot::Velocity { .. }
-            | Spot::Keys { .. }
-            | Spot::Ruler { .. }
-            | Spot::LaneTop { .. }
-            | Spot::LaneName { .. }
-            | Spot::Gutter => (None, Vec::new()),
+            Spot::Velocity { .. } | Spot::Ruler { .. } | Spot::LaneTop { .. } | Spot::LaneName { .. } | Spot::Gutter => (None, Vec::new()),
+        }
+    }
+
+    /// `edits` of what's shown, as the project's.
+    fn sent(&self, edits: Vec<Edit>) -> Vec<Edit> {
+        self.beside.sent(edits, &self.view)
+    }
+
+    /// The other item's note at `(x, y)` in the roll, the last drawn; none
+    /// of an item that's locked.
+    fn ghost_at(&self, cam: &Camera, (x, y): (f64, f64)) -> Option<&Ghost> {
+        let (at, line) = (cam.ticks_at(x), cam.pitch_at(y)?);
+        let on = |ghost: &&Ghost| {
+            let note = &ghost.note;
+            note.pitch == line && (note.start as f64..note.end() as f64).contains(&at) && !self.view.items.locked.contains(&ghost.item)
+        };
+        self.ghosts.iter().rev().find(on)
+    }
+
+    /// What the row at `line` is called by, or would be.
+    fn key_at(&self, line: u8) -> Option<RowKey> {
+        match &self.laid {
+            Some(laid) => laid.lines().key(line),
+            None => {
+                let rows = self.names.map.iter().flat_map(|map| &map.rows);
+                let named = rows.map(note_map::Row::key).find(|key| key.pitch == line);
+                Some(named.unwrap_or(RowKey::of_pitch(line)))
+            }
         }
     }
 
@@ -471,7 +573,11 @@ impl Scene {
             }),
             Button::Apply => {
                 let mouse = self.mouse.0.borrow();
-                done_edits(self.item, &self.selection, gesture::apply_panel(&self.editing(&mouse.1)))
+                self.sent(done_edits(
+                    self.item,
+                    &self.selection,
+                    gesture::apply_panel(&self.editing(&mouse.1)),
+                ))
             }
             Button::Groove => shows(A::SetMidiGroove {
                 groove: self.view.groove.is_none().then(|| self.groove()),
@@ -479,8 +585,60 @@ impl Scene {
             Button::Keep => shows(A::KeepMidiPreset { panel, name: None }),
             Button::Recall(name) => shows(A::RecallMidiPreset { panel, name: name.clone() }),
             Button::Forget(name) => shows(A::ForgetMidiPreset { panel, name: name.clone() }),
+            Button::Text(text) => shows(A::TypeMidiRow {
+                text: (self.view.named.typing != Some(*text)).then_some(*text),
+            }),
+            Button::Colour(colour) => self.row_changed(|row| row.colour = *colour),
+            Button::Hit => self.row_changed(|row| {
+                row.shape = match row.shape {
+                    Shape::Bar => Shape::Hit,
+                    Shape::Hit => Shape::Bar,
+                }
+            }),
+            Button::Starts => {
+                let from = self.selection.notes.iter().find_map(|id| self.real.notes.get(id));
+                let (length, velocity) = (from.map(|note| note.length), from.map(|note| note.velocity));
+                self.row_changed(|row| (row.length, row.velocity) = (length, velocity))
+            }
+            Button::RemoveRow => {
+                let gone = self.view.named.chosen.and_then(|key| self.names.removed(key));
+                let mut edits: Vec<Edit> = gone.into_iter().map(Edit::Names).collect();
+                edits.push(Edit::View(A::ChooseMidiRow { row: None }));
+                edits
+            }
+            Button::Map(name) => {
+                let notes = self.view.dial(Dial::MapsThen) > 0.0;
+                let (rewritten, names) = self.names.taken(name, &self.real, self.ids, notes);
+                self.sent(names.map(Edit::Names).into_iter().chain(rewritten.map(Edit::Item)).collect())
+            }
+            Button::NoMap => {
+                let owner = self.names.owner;
+                owner
+                    .map(|owner| Edit::Names(NoteMapAction::ClearNoteNames { owner }))
+                    .into_iter()
+                    .collect()
+            }
+            Button::Item(item) => {
+                let item = *item;
+                let [eye, lock] = (self.item_parts)(placed.w).map(|(from, to)| (from..to).contains(&(at.0 - placed.x)));
+                if eye {
+                    return shows(A::ShowMidiItem { item, shown: None });
+                }
+                if lock {
+                    return shows(A::LockMidiItem { item, locked: None });
+                }
+                let notes: Vec<NoteId> = self.selection.notes.iter().copied().collect();
+                let first = gesture::fresh_notes(&self.real, self.ids);
+                self.beside.pressed(item, &notes, first, &self.view, &self.cam)
+            }
             Button::Dial(_) | Button::Readout => Vec::new(),
         }
+    }
+
+    /// The chosen row, changed.
+    fn row_changed(&self, change: impl FnOnce(&mut note_map::Row)) -> Vec<Edit> {
+        let action = self.view.named.chosen.and_then(|key| self.names.changed(key, change));
+        action.map(Edit::Names).into_iter().collect()
     }
 
     /// The feel of the notes selected, on the grid, a bar long.
@@ -521,13 +679,22 @@ impl Scene {
 
     /// What letting go of `drag` asks for.
     fn release(&self, drag: &Dragging) -> Vec<Edit> {
+        if let Grab::NameRow { from } = &drag.grab {
+            let Some(row) = self.key_at(*from) else { return Vec::new() };
+            if drag.at.pitch == *from {
+                let row = (self.view.named.chosen != Some(row)).then_some(row);
+                return vec![Edit::View(MidiEditorAction::ChooseMidiRow { row })];
+            }
+            let moved = self.key_at(drag.at.pitch).and_then(|other| self.names.moved(row, other));
+            return moved.map(Edit::Names).into_iter().collect();
+        }
         let mouse = self.mouse.0.borrow();
         let ed = self.editing(&mouse.1);
-        done_edits(
+        self.sent(done_edits(
             self.item,
             &self.selection,
             gesture::release(&ed, &drag.grab, drag.at, drag.value, drag.snap),
-        )
+        ))
     }
 
     /// The camera the wheel turned `lines` (down is positive) at `(x, y)`
@@ -535,7 +702,7 @@ impl Scene {
     fn wheel(&self, (x, y): (f64, f64), lines: f64, mods: Mods) -> Option<Camera> {
         let does = self.mouse.0.borrow().1.find(Place::Wheel, mods)?;
         let (_, _, roll_w, roll_h) = self.body.roll();
-        let (x, y) = (x - KEYS_W, y - self.body.bar - RULER_H);
+        let (x, y) = (x - self.body.keys, y - self.body.bar - self.body.over_roll());
         let step = if lines < 0.0 { 1.25 } else { 0.8 };
         let cam = self.cam;
         Some(match does {
@@ -645,9 +812,10 @@ impl Tool for MidiTool {
             Input::Wheel { at, lines, held, .. } => {
                 let scene = self.scene.borrow();
                 match scene.wheel((at.x, at.y), *lines, mods_of(*held)) {
-                    Some(cam) => Out::Commit(vec![Act::Edit(Edit::View(MidiEditorAction::SetMidiCamera {
-                        camera: Some(kept_camera(scene.item, &cam)),
-                    }))]),
+                    Some(cam) => {
+                        let camera = Some(kept_camera(scene.item, &cam));
+                        edits(scene.sent(vec![Edit::View(MidiEditorAction::SetMidiCamera { camera })]))
+                    }
                     None => Out::Nothing,
                 }
             }

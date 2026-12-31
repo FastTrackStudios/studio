@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 32);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 34);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,40 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("midi_editor.focus_midi_item", ApiVersion::new(1, 34)),
+    ("midi_editor.lock_midi_item", ApiVersion::new(1, 34)),
+    ("midi_editor.show_midi_item", ApiVersion::new(1, 34)),
+    ("midi_item.edit_items", ApiVersion::new(1, 34)),
+    ("midi_item.move_notes_to_item", ApiVersion::new(1, 34)),
+    ("midi_selection.select_beside", ApiVersion::new(1, 34)),
+    ("automation.automate_by_section", ApiVersion::new(1, 34)),
+    ("command.midi_apply_panel", ApiVersion::new(1, 34)),
+    ("midi_editor.choose_midi_row", ApiVersion::new(1, 34)),
+    ("midi_editor.fold_midi_rows", ApiVersion::new(1, 34)),
+    ("midi_editor.forget_midi_preset", ApiVersion::new(1, 34)),
+    ("midi_editor.hold_midi_tool", ApiVersion::new(1, 34)),
+    ("midi_editor.keep_midi_preset", ApiVersion::new(1, 34)),
+    ("midi_editor.recall_midi_preset", ApiVersion::new(1, 34)),
+    ("midi_editor.set_midi_dial", ApiVersion::new(1, 34)),
+    ("midi_editor.set_midi_groove", ApiVersion::new(1, 34)),
+    ("midi_editor.set_midi_lanes", ApiVersion::new(1, 34)),
+    ("midi_editor.set_midi_panel", ApiVersion::new(1, 34)),
+    ("midi_editor.set_midi_tool", ApiVersion::new(1, 34)),
+    ("midi_editor.type_midi_row", ApiVersion::new(1, 34)),
+    ("midi_item.draw_expression", ApiVersion::new(1, 34)),
+    ("midi_item.place_notes", ApiVersion::new(1, 34)),
+    ("mix_snapshot.move_placed_snapshot", ApiVersion::new(1, 34)),
+    ("mix_snapshot.place_snapshot", ApiVersion::new(1, 34)),
+    ("mix_snapshot.remove_placed_snapshot", ApiVersion::new(1, 34)),
+    ("note_map.add_note_name", ApiVersion::new(1, 34)),
+    ("note_map.clear_note_names", ApiVersion::new(1, 34)),
+    ("note_map.move_note_name", ApiVersion::new(1, 34)),
+    ("note_map.remove_note_name", ApiVersion::new(1, 34)),
+    ("note_map.set_note_name", ApiVersion::new(1, 34)),
+    ("note_map.set_note_names", ApiVersion::new(1, 34)),
+    ("arrange_read.item_levels", ApiVersion::new(1, 33)),
+    ("audio_editor_view.set_item_line", ApiVersion::new(1, 33)),
+    ("audio_editor_view.show_takes", ApiVersion::new(1, 33)),
     ("macros.list_macros", ApiVersion::new(1, 32)),
     ("macros.save_macro", ApiVersion::new(1, 32)),
     ("macros.delete_macro", ApiVersion::new(1, 32)),

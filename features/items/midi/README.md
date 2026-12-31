@@ -8,13 +8,14 @@ the same item.
 
 | Crate | Kind | What it is |
 |---|---|---|
-| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and its 59 edits (the editor's 36 and the 23 editing tools below), each with its refusals |
+| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and its 61 edits (the editor's 36, the 23 editing tools below, and the two over several items), each with its refusals |
 | `midi-item-document` | impl | the kind's document part: which stored items are MIDI items the engine can play |
 | `midi-conventions` | library | the note numbers, velocities, text events and data keys below, as typed values |
 | `midi-item-player` | impl | the kind's player part: a track's MIDI items as `foundation/midi` events on the exact frame |
 | `click-instrument` | impl | the click's sound for the click as MIDI, until a track can hold an instrument |
-| `midi-editor-view` | ui | the MIDI editor, made new: one item's piano roll (keys and notes named by the spelling rule, a bar and beat ruler on the item's ruler), its velocity and controller lanes; every gesture one action here, from a pure function in its `model` (bindings in its `GESTURES`, names for scripts in its `POINTING`) |
-| `midi-editor-view-model` | library | old Studio's editor's model, ported before the owner chose a new editor; nothing uses it |
+| `note-map` | contract | what notes are called: a track's or an item's named rows (name, colour, group, shape, what a drawn note starts as), notes rewritten from one map to another by what each row plays, and other editors' plain text name files |
+| `note-map-library` | library | the maps that come with the app, as data files: kits, a key switch layout, the click and the guide |
+| `midi-editor-view` | ui | the MIDI editor, made new: the piano roll of the item in front, the others selected behind it (keys and notes named by the spelling rule, a bar and beat ruler on the item's ruler), its velocity and controller lanes; every gesture one action here, from a pure function in its `model` (bindings in its `GESTURES`, names for scripts in its `POINTING`) |
 
 The player is at the end of this page.
 
@@ -116,6 +117,23 @@ that a MIDI effect can call too. Every one takes the notes it edits by id.
 - **Not actions**: unquantise is undo; compressing and expanding velocity
   is `scale_velocity` (about a pivot); random velocity is `humanize` with
   no timing; "fit to next" is `legato`.
+
+## Several items at once
+
+The editor opens every MIDI item selected. One is in front, the others are
+dim behind it in their tracks' colours; `midi_editor::ItemSet` says which is
+in front, hidden and locked, and the panel's dials whether they're edited
+together, what a press on an item's name does, and whether an item grows
+with its last note.
+
+- `midi_item::Together` is the several as one content, on the first item's
+  ticks: another item's note is at the tick that plays when it does,
+  whatever its ruler, rate or place.
+- **`edit_items`** makes any edit over several items as one action: one
+  undo step, refused whole. A note goes back to the item it came from; a
+  new one is the first item's.
+- **`move_notes_to_item`** takes notes to another item, or copies them,
+  to when they played. `NoBeats` refuses an item with no beats to be on.
 
 ## Roles
 
