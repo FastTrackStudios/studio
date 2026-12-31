@@ -31,7 +31,7 @@ pub enum Learn {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Learned {
     pub waiting: bool,
-    /// Each controller's that works it: `Knobs, cc1.21`.
+    /// Each controller's that works it: `Knobs, CC 21`.
     pub by: Vec<String>,
 }
 
@@ -46,6 +46,26 @@ pub fn rows(now: &Learned) -> Vec<Row<Learn>> {
     };
     let known = now.by.iter().map(|by| pick(by.clone(), true, Learn::Forget));
     std::iter::once(learn).chain(known).collect()
+}
+
+/// A controller's `control` as its maker's sheet says it: `cc1.21` is
+/// `CC 21`, with its channel when that isn't the first.
+#[must_use]
+pub fn control_words(control: &str) -> String {
+    let Some(at) = control.find(|c: char| c.is_ascii_digit()) else {
+        return control.into();
+    };
+    let (kind, numbers) = control.split_at(at);
+    let of_channel = |words: String, channel: &str| match channel {
+        "1" => words,
+        other => format!("{words}, channel {other}"),
+    };
+    match (kind, numbers.split_once('.')) {
+        ("cc", Some((channel, number))) => of_channel(format!("CC {number}"), channel),
+        ("note", Some((channel, number))) => of_channel(format!("Note {number}"), channel),
+        ("bend", None) => of_channel("Pitch bend".into(), numbers),
+        _ => format!("{kind} {numbers}"),
+    }
 }
 
 /// What's waited for, in words: `Kick, volume`.
@@ -81,17 +101,22 @@ mod tests {
         );
         let now = Learned {
             waiting: true,
-            by: vec!["Knobs, cc1.21".into()],
+            by: vec!["Knobs, CC 21".into()],
         };
         assert_eq!(
             labels(&now),
             [
                 ("Waiting for a knob or fader… (stop)".into(), true, Learn::Cancel),
-                ("Knobs, cc1.21".into(), true, Learn::Forget),
+                ("Knobs, CC 21".into(), true, Learn::Forget),
             ]
         );
         let song = ProjectState::from_parts([track::Track::new(track::TrackId(1), "Kick")], []);
         assert_eq!(words(&song, track::TrackId(1).into(), Control::Fader), "Kick, volume");
         assert_eq!(words(&song, StripId::MASTER, Control::Mute), "Master, mute");
+        let said = ["cc1.21", "cc3.7", "note1.60", "bend2", "fader4", "play"].map(control_words);
+        assert_eq!(
+            said,
+            ["CC 21", "CC 7, channel 3", "Note 60", "Pitch bend, channel 2", "fader 4", "play"]
+        );
     }
 }

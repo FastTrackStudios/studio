@@ -50,7 +50,7 @@ fn learned(surfaces: &Surfaces, id: StripId, control: Control) -> Learned {
     Learned {
         waiting: surfaces.learning().is_some_and(|learning| learning.target.call() == target.call()),
         by: known
-            .map(|(surface, mapping)| format!("{}, {}", surface.name, mapping.control))
+            .map(|(surface, mapping)| format!("{}, {}", surface.name, learn::control_words(&mapping.control)))
             .collect(),
     }
 }
@@ -162,7 +162,7 @@ mod tests {
             };
             surfaces = apply(&surfaces, heard);
             let now = learned(&surfaces, kick, control);
-            assert_eq!((now.waiting, now.by), (false, vec![format!("Knobs, cc1.{at}")]));
+            assert_eq!((now.waiting, now.by), (false, vec![format!("Knobs, CC {at}")]));
             assert_eq!(
                 learned(&surfaces, StripId::MASTER, control),
                 Learned::default(),

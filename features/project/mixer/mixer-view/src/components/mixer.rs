@@ -1060,7 +1060,10 @@ pub fn MixerPanel(
                 }
                 mixer_store::UnlockVolume { notice: hand.notice }
                 components::Told { words: tip }
-                super::learn::Waiting {}
+                // Said once: the master's and a pinned strip stand beside the others.
+                if !master && !pinned {
+                    super::learn::Waiting {}
+                }
                 // Where the strips' box is, unmoved by the scroll: what the
                 // published geometry is placed against.
                 div { "data-strips": "origin", "data-geometry": "mixer", style: "position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none;" }

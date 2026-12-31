@@ -1282,7 +1282,13 @@ fn a_fader_is_learned_from_its_own_list() {
     settle(&mut window, 400.0);
     picture(&mut window, "learn-waiting.png");
     let waits = |window: &mut Headless| window.find("[data-learn-waiting]").is_some();
-    assert!(waits(&mut window), "it says so");
+    let said = window
+        .tree()
+        .elements
+        .iter()
+        .filter(|e| e.attr("data-learn-waiting").is_some())
+        .count();
+    assert_eq!(said, 1, "it says so, once");
 
     let knob = |value| engine.surface_bytes("knobs", &[0xb0, 21, value]);
     assert!(knob(100).is_empty());
@@ -1300,7 +1306,7 @@ fn a_fader_is_learned_from_its_own_list() {
 
     right(&mut window, "mixer.fader[track=Kick]", 40_000.0);
     picture(&mut window, "learned.png");
-    click(&mut window, &row("Knobs, cc1.21"), 40_100.0);
+    click(&mut window, &row("Knobs, CC 21"), 40_100.0);
     assert!(knob(60).is_empty());
     assert!(
         gain(KICK) < 0.5 && engine.control_surfaces().all()[0].mappings.is_empty(),
