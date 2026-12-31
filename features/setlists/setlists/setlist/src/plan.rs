@@ -104,6 +104,10 @@ pub struct SongPlan {
     /// the song's own mix, which it never changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stems: Vec<StemMix>,
+    /// The patches hardware is put on for this date, in place of the
+    /// song's own on the same track and channel, all through the song.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patches: Vec<PatchOverride>,
     /// The pad played under its end ([`Transition::Pad`](crate::Transition::Pad)),
     /// or when it's asked for: a sound file, or a folder of them named by
     /// their keys ("C", "Eb pad", "F# minor"), the one in the key it's
@@ -145,6 +149,38 @@ impl StemMix {
     #[must_use]
     pub fn is_default(&self) -> bool {
         !self.muted && self.trim_tenths_db == 0
+    }
+}
+
+/// A synth's patch on this date: every program and bank the song sends from
+/// the tracks named `track` on `channel` is this one instead. For a track
+/// whose MIDI goes out to a port.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct PatchOverride {
+    /// By name, letter case aside: another song's track has another number.
+    pub track: String,
+    /// The channel it leaves on, 1 to 16; not given: the one the track's
+    /// MIDI output is on, or the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<u8>,
+    /// The bank, 0 to 16383: controller 0's value × 128 + controller 32's.
+    /// Not given: no bank is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bank: Option<u16>,
+    /// The program, 0 to 127, as it's sent (many synths show one more).
+    pub program: u8,
+}
+
+impl PatchOverride {
+    /// Whether it's a track named `name`'s.
+    #[must_use]
+    pub fn is(&self, name: &str) -> bool {
+        same_name(&self.track, name)
+    }
+
+    fn holds(&self) -> bool {
+        let channel = self.channel.is_none_or(|channel| (1..=16).contains(&channel));
+        !self.track.trim().is_empty() && channel && self.bank.is_none_or(|bank| bank < 16_384) && self.program < 128
     }
 }
 
@@ -284,6 +320,16 @@ impl SongPlan {
             let again = self.stems[..at].iter().any(|other| other.is(&mix.stem));
             if mix.stem.trim().is_empty() || again || !TRIM_TENTHS_DB.contains(&mix.trim_tenths_db) {
                 return Err(SetlistError::NotAStemMix { stem: mix.stem.clone() });
+            }
+        }
+        for (at, patch) in self.patches.iter().enumerate() {
+            let again = self.patches[..at]
+                .iter()
+                .any(|other| other.is(&patch.track) && other.channel == patch.channel);
+            if again || !patch.holds() {
+                return Err(SetlistError::NotAPatch {
+                    track: patch.track.clone(),
+                });
             }
         }
         for (at, SeatRig { seat, preset }) in self.rigs.iter().enumerate() {

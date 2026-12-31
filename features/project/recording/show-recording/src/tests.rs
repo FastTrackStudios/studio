@@ -23,7 +23,9 @@ fn one_is_begun_once_with_something_to_record_and_room_for_it() {
     assert_eq!(apply(start.clone(), FREE), Ok(Step::Start { folder: None }));
     assert_eq!(
         apply(start.clone(), ROLLING),
-        Err(ShowRecordingError::AlreadyRolling { folder: "/shows/one".into() })
+        Err(ShowRecordingError::AlreadyRolling {
+            folder: "/shows/one".into()
+        })
     );
     let full = Context {
         minutes_left: Some(9),
@@ -46,7 +48,10 @@ fn one_is_begun_once_with_something_to_record_and_room_for_it() {
 #[test]
 fn one_is_ended_while_it_goes_on() {
     assert_eq!(apply(ShowRecordingAction::StopShowRecording, ROLLING), Ok(Step::Stop));
-    assert_eq!(apply(ShowRecordingAction::StopShowRecording, FREE), Err(ShowRecordingError::NotRolling));
+    assert_eq!(
+        apply(ShowRecordingAction::StopShowRecording, FREE),
+        Err(ShowRecordingError::NotRolling)
+    );
 }
 
 #[test]

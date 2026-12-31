@@ -109,7 +109,10 @@ fn the_last_show_is_its_songs_and_what_went_wrong() {
     assert_eq!(last.gaps, ["1:05 in Opener: the disk was slow"]);
     assert_eq!((last.songs.len(), last.songs[0].length.as_str()), (1, "4:05"));
     let now = shown(on()).last.unwrap();
-    assert_eq!((now.title.as_str(), now.summary.as_str()), ("So far", "1:02:05 · 1 song · 1 dropout"));
+    assert_eq!(
+        (now.title.as_str(), now.summary.as_str()),
+        ("So far", "1:02:05 · 1 song · 1 dropout")
+    );
 }
 
 #[test]
@@ -122,7 +125,10 @@ fn the_recording_says_how_long_it_is_and_how_long_the_disk_lasts() {
     let mut slow = on();
     slow.recording.rolling.as_mut().unwrap().dropped = 9;
     assert!(shown(slow).recording.trouble.is_some());
-    assert_eq!(shown(rehearsing()).recording.takes, "every input, and the house · room for 10 hours");
+    assert_eq!(
+        shown(rehearsing()).recording.takes,
+        "every input, and the house · room for 10 hours"
+    );
 }
 
 #[derive(Clone, Default)]
@@ -199,7 +205,11 @@ fn every_size_starts_ends_and_records_a_show_with_a_finger() {
             }
             press(&mut window, names[1]);
             press(&mut window, "marker");
-            let mode = if state == "on" { ShowModeAction::LeaveShow } else { ShowModeAction::EnterShow };
+            let mode = if state == "on" {
+                ShowModeAction::LeaveShow
+            } else {
+                ShowModeAction::EnterShow
+            };
             let marker = ShowRecordingAction::DropMarker { name: None, color: None };
             assert_eq!(*asked.0.borrow(), [Ask::Mode(mode), Ask::Recording(marker)], "{size:?}, {state}");
         }

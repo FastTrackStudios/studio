@@ -90,6 +90,7 @@ mod seek_preroll;
 mod sends;
 mod served;
 mod session;
+mod set_patches;
 mod setlist;
 mod show_plays;
 mod signal;

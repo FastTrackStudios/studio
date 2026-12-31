@@ -554,6 +554,8 @@ pub struct Engine {
     pub(crate) entry_refused: Mutex<Option<(u64, std::time::Instant)>>,
     /// The last time the set went on by itself ([`Engine::rolled`]).
     pub(crate) rolled: Mutex<Option<Rolled>>,
+    /// Its patches still to be sent ahead of it.
+    pub(crate) patches_ahead: Mutex<Vec<parts::patches::Ahead>>,
     /// Whether that song's levels wait for it ([`Engine::roll_on`]).
     pub(crate) levels_wait: std::sync::atomic::AtomicBool,
     /// The open song's tempo, meter and click, the transport's too.
@@ -1119,6 +1121,7 @@ fn start_output(
             taps: BTreeMap::new(),
             recording: false,
             outs: BTreeMap::new(),
+            patches: Vec::new(),
             held: BTreeMap::new(),
         },
         lead: Lead::default(),
@@ -1523,6 +1526,7 @@ fn start_output(
         rolls_in_at: Default::default(),
         entry_refused: Mutex::default(),
         rolled: Mutex::default(),
+        patches_ahead: Mutex::default(),
         levels_wait: Default::default(),
         song_transport,
         absent_output: Mutex::new(None),

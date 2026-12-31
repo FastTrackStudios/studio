@@ -174,6 +174,11 @@ pub trait Engine: Send + Sync {
     fn mix_stems(&self, stems: &[setlist::StemMix]) {
         let _ = stems;
     }
+    /// Put the open song's hardware synths on these patches, in place of
+    /// the song's own on the same track and channel. Nothing by default.
+    fn play_patches(&self, patches: &[setlist::PatchOverride]) {
+        let _ = patches;
+    }
     /// The pad in `file` may be asked for soon. Nothing by default.
     fn prepare_pad(&self, file: &Path) {
         let _ = file;
@@ -426,6 +431,7 @@ impl<E: Engine> Performer<E> {
             self.engine.leave_song();
         }
         self.engine.mix_stems(plan_of(&entry).map_or(&[], |plan| &plan.stems));
+        self.engine.play_patches(plan_of(&entry).map_or(&[], |plan| &plan.patches));
         self.stands_at(inner, entry.id);
         let folder = &folder;
         let project = self.engine.project();

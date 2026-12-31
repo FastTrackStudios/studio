@@ -77,6 +77,25 @@ fn stems_muted_and_trimmed_are_heard_and_kept_with_the_entry_and_never_the_song(
         (engine.room().stems.clone(), performer.performance().unwrap().stems),
         (stems.clone(), stems)
     );
+    // So are its synths' patches, until another song is come to.
+    let patches = vec![setlist::PatchOverride {
+        track: "Keys".into(),
+        channel: None,
+        bank: Some(1),
+        program: 12,
+    }];
+    let set = SetlistAction::SetEntryPatches {
+        setlist: id(),
+        entry: EntryId(2),
+        patches: patches.clone(),
+    };
+    performer.store.execute(set).unwrap();
+    performer.take_edits().unwrap();
+    assert_eq!(engine.room().patches, patches);
+    performer.perform(PerformAction::GoToSong { entry: EntryId(1) }).unwrap();
+    assert!(engine.room().patches.is_empty());
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    assert_eq!(engine.room().patches, patches);
 }
 
 /// The playhead's speed on each frame it went by at another than one.

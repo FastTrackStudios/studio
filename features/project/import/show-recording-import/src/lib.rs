@@ -182,7 +182,11 @@ pub fn laid_out(show: &Show, lines: &[Line], folder: &Path) -> Vec<ProjectAction
 
     let mut actions = sounds(show, folder);
     let bpm = played.tempo.first().map_or(120.0, |point| point.bpm);
-    let signature = played.tempo.iter().find_map(|point| point.signature).unwrap_or(TimeSignature::COMMON);
+    let signature = played
+        .tempo
+        .iter()
+        .find_map(|point| point.signature)
+        .unwrap_or(TimeSignature::COMMON);
     let tempo = TempoMap::from_points(bpm, signature, played.tempo.iter().copied());
     actions.push(ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
         bpm,
