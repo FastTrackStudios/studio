@@ -409,7 +409,10 @@ fn the_multi_tools_zones_shape_the_velocities_and_times_selected() {
 fn off_the_multi_tool_is_not_there_and_a_stem_is_painted_as_before() {
     let mut off = MidiTool::new(three_selected(false));
     assert!(off.marks(&tool::Geometry::default()).is_empty());
-    let (at, _) = on_zone(&MidiTool::new(three_selected(true)), "warp");
+    // The zones start at the first note's stem.
+    let (middle, _) = on_zone(&MidiTool::new(three_selected(true)), "tilt-left");
+    let first = three_selected(false).borrow().cam.x_of(960.0) + three_selected(false).borrow().body.velocity().0;
+    let at = Point { x: first, ..middle };
     let pressed = off.input(&tool::Geometry::default(), &press(at, Held::NONE, 1));
     assert!(
         matches!(&pressed, Out::Preview { actions, .. } if matches!(actions.as_slice(), [Act::Drag(_)])),

@@ -1667,6 +1667,7 @@ pub const FIELDS: &[Field] = &[
     field("mark.text"),
     field("mark.typing"),
     field("mark.faint"),
+    field("zone.label"),
     field("person.name"),
     field("person.color"),
     field("person.initials"),

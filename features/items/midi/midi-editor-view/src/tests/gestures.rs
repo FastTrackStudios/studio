@@ -372,6 +372,7 @@ fn a_multi_tool_zone_scales_the_selected_notes_velocities() {
     let mut view = Mounted::multi_tool(View::MidiEditor, view_fixtures::midi::midi(), (1280, 720));
     let chosen: Vec<NoteId> = (101..=106).map(NoteId).collect();
     view.with_bench(|bench| {
+        use dioxus::prelude::WritableExt as _;
         let mut selection = bench.midi_selection;
         selection.set(midi_selection::MidiSelection {
             item: Some(ids::ITEM),

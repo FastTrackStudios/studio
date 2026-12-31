@@ -3004,7 +3004,11 @@ fn the_multi_tools_zones_shape_the_curve_in_the_time_selected() {
     let (scene, geometry, mut tool) = zoned_lane();
     // A quarter of the lane is half a pan's side.
     let (shown, done) = zone_dragged(&mut tool, &geometry, "tilt-left", (0.0, -16.0));
-    assert_eq!(pan_after(&scene, &done), [(1.0, 0.5), (3.0, 0.5)]);
+    assert_eq!(
+        pan_after(&scene, &done),
+        [(1.0, 0.0), (1.0, 0.5), (3.0, 0.5)],
+        "up to the selection the curve is as it was"
+    );
     let Out::Preview { actions, readout } = shown else {
         panic!("shown")
     };
@@ -3033,7 +3037,7 @@ fn a_zone_never_runs_over_points_outside_what_it_holds() {
     let (_, done) = zone_dragged(&mut tool, &geometry, "move", (PPS, 0.0));
     assert_eq!(done, Out::Cancel, "it would land on the point at 3.5 s");
     let (_, done) = zone_dragged(&mut tool, &geometry, "tilt-left", (0.0, -16.0));
-    assert_eq!(pan_after(&scene, &done), [(1.0, 0.5), (3.0, 0.5), (3.5, -0.5)]);
+    assert_eq!(pan_after(&scene, &done), [(1.0, 0.0), (1.0, 0.5), (3.0, 0.5), (3.5, -0.5)]);
 }
 
 #[test]
