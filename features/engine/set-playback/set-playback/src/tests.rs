@@ -1,3 +1,5 @@
+use alloc::vec::Vec;
+
 use time::SampleRate;
 
 use super::*;
