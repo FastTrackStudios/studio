@@ -9,6 +9,7 @@ use dioxus::prelude::*;
 #[cfg(not(target_arch = "wasm32"))]
 use dioxus_native_dom::CustomWidgetAttr;
 use frame::theme::runtime::AnyRender;
+use fts_audio_ui::painting::Painting;
 use kurbo::Affine;
 
 use crate::paint::{head_height, paint, paint_over};
@@ -119,12 +120,12 @@ const KEEP_MOVING: std::time::Duration = std::time::Duration::from_millis(150);
 type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
 /// A layer painted: its size, the pixels in one of its, onto this.
-type Painting = Box<dyn FnMut((f64, f64), f64, &mut anyrender::Scene)>;
+type Paint = Box<dyn FnMut((f64, f64), f64, &mut anyrender::Scene)>;
 
 /// One layer: what it's painted from, as a number, and the painting.
 struct Layer {
     stamp: Box<dyn Fn() -> u64>,
-    paint: Painting,
+    paint: Paint,
     kept: Option<(u64, (u32, u32), anyrender::Scene)>,
     size: Rc<Cell<(f64, f64)>>,
     resized: Told,
@@ -195,7 +196,7 @@ pub fn Lanes(
                     return;
                 };
                 let started = web_time::Instant::now();
-                paint(&sheet, &camera, &mut traces, size, Affine::scale(scale), &mut AnyRender(scene));
+                paint(&sheet, &camera, &mut traces, size, Affine::scale(scale), &mut Painting(AnyRender(scene)));
                 if let Some(meter) = &meter {
                     meter.0.borrow_mut().push(started.elapsed().as_secs_f64() * 1e3);
                 }
@@ -225,7 +226,7 @@ pub fn Over(live: Held<Live>, aim: Aim, classes: Held<usize>) -> Element {
                         head_height(classes.with(|n| *n)),
                         size,
                         Affine::scale(scale),
-                        &mut AnyRender(scene),
+                        &mut Painting(AnyRender(scene)),
                     )
                 });
             }),
@@ -272,7 +273,7 @@ pub fn Layered(
             Box::new(move || stamp()),
             Box::new(move |size, scale, scene| {
                 let started = web_time::Instant::now();
-                paint(size, Affine::scale(scale), &mut AnyRender(scene));
+                paint(size, Affine::scale(scale), &mut Painting(AnyRender(scene)));
                 if let Some(meter) = &meter {
                     meter.0.borrow_mut().push(started.elapsed().as_secs_f64() * 1e3);
                 }
