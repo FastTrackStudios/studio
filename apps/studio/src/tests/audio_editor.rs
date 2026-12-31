@@ -839,6 +839,33 @@ fn an_items_takes_line_and_gain_are_edited_there_each_one_step() {
     }
     assert!(window.tree().snapshot().contains("True peak -6."), "{}", window.tree().snapshot());
     shot(&mut window, "properties");
+    drop(window);
+
+    // The same editor on a phone.
+    let (mut phone, screen) = super::window_point::draw_at(person.clone(), "MIDI", Some(room.hub.clone()), None, (402, 874));
+    let mut now = 20_000.0;
+    let mut frames = |phone: &mut headless_window::Headless| {
+        for _ in 0..4 {
+            now += 16.7;
+            phone.in_runtime(|| screen.tick());
+            phone.settle(now);
+        }
+        phone.pixels()
+    };
+    phone.in_runtime(|| screen.open_editor(Opens::Item(ItemId(41))));
+    let _ = frames(&mut phone);
+    for action in [
+        AudioEditorAction::ShowTakes { on: true },
+        AudioEditorAction::SetEditTool { tool: EditTool::Level },
+    ] {
+        phone.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(action)));
+    }
+    let pixels = frames(&mut phone);
+    if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
+        headless_window::write_png(&std::path::PathBuf::from(dir).join("864-phone.png"), &pixels).expect("a picture");
+    }
+    let (x, _, w, _) = phone.find("[data-press=Item\u{a0}properties]").expect("its button");
+    assert!(x >= 0.0 && w > 0.0);
 }
 
 /// Its frequencies are drawn on a thread of their own, the pointer says
