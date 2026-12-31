@@ -68,7 +68,8 @@ fn the_next_song_starts_on_the_frame_the_first_ends_not_when_its_noticed() {
             playing: Some(Playing {
                 song: B,
                 from: 0.0,
-                since: 48_000 * 60
+                since: 48_000 * 60,
+                speed: 1.0
             }),
             queued: None
         }
