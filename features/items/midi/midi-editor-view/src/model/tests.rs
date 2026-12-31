@@ -990,6 +990,37 @@ fn a_drag_in_100k_notes_reads_what_is_near_and_what_is_held() {
     assert!(written.iter().all(|(id, spelling)| all[id] == *spelling));
 }
 
+/// The multi-tool's shape names each note it sets, so it reads those; a
+/// transform with any other step may read them all.
+#[test]
+fn a_shape_reads_what_is_near_and_what_it_sets() {
+    let c = content();
+    let later = Note {
+        start: c.notes[&n(4)].start + 240,
+        ..c.notes[&n(4)]
+    };
+    let shape = |steps| MidiItemAction::Transform {
+        id: ITEM,
+        target: [n(4)].into(),
+        steps,
+    };
+    let set = MidiItemAction::SetNote {
+        id: ITEM,
+        note: n(4),
+        value: later,
+    };
+    let drawn = gesture::shown(&c, &shape(vec![set.clone()]), &[n(1)]).expect("taken");
+    assert_eq!(drawn.notes.keys().copied().collect::<Vec<_>>(), [n(1), n(4)]);
+    assert_eq!(drawn.notes[&n(4)], later);
+    let nudge = MidiItemAction::NudgeVelocity {
+        id: ITEM,
+        notes: [n(4)].into(),
+        by: 1,
+    };
+    let both = shape(vec![set, nudge]);
+    assert_eq!(gesture::shown(&c, &both, &[n(1)]), c.apply(&both).ok(), "the whole item");
+}
+
 #[test]
 fn the_editor_opens_on_the_first_selected_midi_item() {
     let audio = Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.0);
