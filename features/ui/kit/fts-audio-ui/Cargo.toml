@@ -24,6 +24,8 @@ theme.workspace = true
 bytemuck = { workspace = true, features = ["derive"], optional = true }
 dioxus.workspace = true
 dsp-core.workspace = true
+# A window's scene as Frame's canvas (`painting`).
+frame = { workspace = true, features = ["theme", "host-scene"] }
 # What a gesture or a key on a control does: the plug-in's own keymap and
 # mouse map (its `control.*` places and actions), and the keys' type.
 plugin-input.workspace = true
