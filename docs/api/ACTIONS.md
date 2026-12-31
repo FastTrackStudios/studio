@@ -1,4 +1,4 @@
-# Every action, version 1.31
+# Every action, version 1.32
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1103,6 +1103,16 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `unbind_mouse` | A mouse binding taken away, as your change. | changes | `held`?, `place` | 1.0 |
 | `reset_mouse` | Your change to a mouse binding undone: the factory's again. | changes | `held`?, `place` | 1.0 |
 | `list_mouse` | The mouse map as it stands: every place, keys and behaviour, and the behaviours each place offers (a read, answered by the window). | reads |  | 1.0 |
+
+## macros
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_macros` | Every macro here, the shipped ones among them. | reads |  | 1.32 |
+| `save_macro` | Keep a macro on this device; one of yours with its name is replaced. | changes | `macro` | 1.32 |
+| `delete_macro` | Delete one of yours. | destroys | `name` | 1.32 |
+| `run_macro` | Run one on what's selected in the window, as one undo step. | changes | `name` | 1.32 |
+| `record_macro` | Start noting what's done in the window as steps, or stop and answer them. | changes | `on` | 1.32 |
 
 ## control_surface
 

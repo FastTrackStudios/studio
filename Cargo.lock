@@ -286,6 +286,7 @@ dependencies = [
  "light-safety",
  "lighting-item",
  "lights",
+ "macros",
  "marker",
  "media-finding",
  "media-streaming",
@@ -6775,6 +6776,7 @@ dependencies = [
  "architect",
  "audio-device",
  "key-bindings",
+ "macros",
  "midi-device",
  "midi-editor",
  "render-ahead",
@@ -14733,6 +14735,17 @@ name = "macro_rules_attribute-proc_macro"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
+
+[[package]]
+name = "macros"
+version = "26.12.3"
+dependencies = [
+ "action-call",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "malloc_size_of_derive"
@@ -24474,6 +24487,7 @@ dependencies = [
  "loading",
  "loading-view",
  "lyrics-view",
+ "macros",
  "marker",
  "media",
  "media-bay",
@@ -24893,6 +24907,7 @@ dependencies = [
  "live-tap",
  "loading",
  "mackie-control",
+ "macros",
  "marker",
  "media",
  "media-conformance",

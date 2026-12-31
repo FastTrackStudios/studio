@@ -1674,9 +1674,11 @@ impl Engine {
             Action::MediaFinding(_) => self.run_media_finding(&action),
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
             Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
-            Action::KeyBindings(_) | Action::TransportPreferences(_) | Action::RenderAhead(_) | Action::AudioOutput(_) => {
-                self.run_devices(&action, asked)
-            }
+            Action::KeyBindings(_)
+            | Action::Macros(_)
+            | Action::TransportPreferences(_)
+            | Action::RenderAhead(_)
+            | Action::AudioOutput(_) => self.run_devices(&action, asked),
             Action::Hand(_)
             | Action::EffectLibrary(_)
             | Action::DmxOutput(_)
