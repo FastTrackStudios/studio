@@ -29,7 +29,8 @@ fn shown(name: &str) -> String {
     }
 }
 
-/// What a guest does in the session: come, go and say where they are, in the
+/// What a guest does in the session: come, go, say where they are and whom
+/// they follow, in the
 /// role their link gives, as one person, named and shown as a guest.
 pub fn held(standing: Standing, from: PeerId, said: Said) -> Said {
     let role = if standing == Standing::Edits { Role::Member } else { Role::Guest };
@@ -41,7 +42,7 @@ pub fn held(standing: Standing, from: PeerId, said: Said) -> Said {
             device,
             at_ms,
         }),
-        SessionAction::Leave | SessionAction::SetPresence { .. } => Some(action),
+        SessionAction::Leave | SessionAction::SetPresence { .. } | SessionAction::Follow { .. } => Some(action),
         _ => None,
     });
     Said {
