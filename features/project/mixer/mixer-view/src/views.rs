@@ -76,6 +76,7 @@ pub fn TrackViews(
             }
         }
         if open() {
+            components::OnTop { on_close: move |()| open.set(false) }
             div { style:"position:fixed;inset:0;background:#0006;z-index:1000;", onclick:move |_| open.set(false) }
             div { role:"dialog",aria_label:"Track views",class:"track-views",
                 style:"position:fixed;top:calc(44px + env(safe-area-inset-top,0px));right:12px;width:min(360px, calc(100% - 24px));max-height:75vh;overflow:auto;z-index:1001;background:#222226;color:white;padding:14px;box-sizing:border-box;border-radius:18px;box-shadow:0 10px 32px #0009;font:15px system-ui;text-align:left;",

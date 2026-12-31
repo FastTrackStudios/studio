@@ -318,6 +318,13 @@ steps (
 /// fetched for a test).
 #[test]
 fn a_saved_theme_file_restyles_the_running_window() {
+    super::common::by_itself(
+        "showcase::a_saved_theme_file_restyles_the_running_window",
+        a_saved_theme_file_restyles,
+    );
+}
+
+fn a_saved_theme_file_restyles() {
     let themes = std::env::temp_dir().join(format!("studio-live-theme-{}", std::process::id()));
     let pack = themes.join("ableton");
     let console = pack.join("themes/console");
@@ -330,8 +337,8 @@ fn a_saved_theme_file_restyles_the_running_window() {
     for (path, text) in fts_theme::FILES {
         std::fs::write(pack.join(path), text).expect("FTS's files");
     }
-    // SAFETY: the variable is read by this process's own windows, and no
-    // other thread reads the environment while it is set.
+    // SAFETY: this process is this test's alone, and no other thread reads
+    // the environment while it is set.
     unsafe { std::env::set_var("STUDIO_THEMES", &themes) };
     let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../showcase/scripts/live-theme.styx"))
         .expect("the script");

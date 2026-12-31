@@ -151,6 +151,8 @@ pub(crate) fn Over() -> Element {
             style: "position:absolute;inset:0;z-index:119;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);",
             onmounted: move |event| async move { let _ = event.set_focus(true).await; },
             onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
+            // It stays until the song is open again: Escape shuts nothing.
+            components::OnTop { on_close: |()| () }
             div { style: "display:flex;flex-direction:column;gap:14px;width:440px;max-width:94%;padding:24px;background:#1b1c20;border:1px solid #2a2c31;color:#e8e9ec;border-radius:10px;font-size:13px;line-height:1.45;",
                 strong { style: "font-size:15px;font-weight:600;", "“{song}” was closed in the other app" }
                 div { style: "color:#b6b8bf;",

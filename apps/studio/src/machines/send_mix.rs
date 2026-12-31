@@ -94,6 +94,7 @@ pub(crate) fn SendMix() -> Element {
         button{style:"background:transparent;color:#85c8ff;border:0;min-height:44px",onclick:move |_|open.toggle(),"Send a mix"}
         if open(){
             div{style:"position:fixed;inset:0;z-index:120;background:#09090b;color:white;padding:32px 20px;white-space:normal;overflow:auto;",
+                components::OnTop{on_close:move |()|open.set(false)}
                 button{style:"float:right;min-height:44px",onclick:move |_|open.set(false),"Close"}
                 h2{"Send a mix"}
                 match progress(){

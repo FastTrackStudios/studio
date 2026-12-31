@@ -750,7 +750,8 @@ mod drawn {
     }
 
     /// The lanes' box and the mixer's (left, top, width, height) in a
-    /// `size` window on the Session.
+    /// `size` window on Edit, the screenset of the two (Session opens on the
+    /// arrangement alone).
     fn boxes(size: (u32, u32)) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
         let (_room, cody) = person();
         let platform = Platform {
@@ -760,7 +761,7 @@ mod drawn {
             now_ms,
             next_frame: never,
             screen: Rc::new(RefCell::new(None)),
-            screenset: "Session".into(),
+            screenset: "Edit".into(),
             presents: false,
             keeps_time: true,
             themes: None,
@@ -774,8 +775,21 @@ mod drawn {
         let mut window = headless_window::Headless::new(vdom, size, 0.0);
         window.settle(16.0);
         let lanes = window.find("[data-lanes]").expect("the lanes are drawn");
-        let mixer = window.find("[data-mixer]").expect("the mixer is drawn");
-        (lanes, mixer)
+        // The tracks' strips, the master's beside them and its loudness.
+        let mixers = window
+            .tree()
+            .elements
+            .iter()
+            .filter(|each| each.attr("data-mixer").is_some() || each.attr("data-loudness").is_some())
+            .map(|each| each.rect)
+            .collect::<Vec<_>>();
+        let edge = |of: &dyn Fn(&(f32, f32, f32, f32)) -> f32| mixers.iter().map(of).fold(f32::NEG_INFINITY, f32::max);
+        let (left, top) = (-edge(&|each| -each.0), -edge(&|each| -each.1));
+        assert!(!mixers.is_empty(), "the mixer is drawn");
+        (
+            lanes,
+            (left, top, edge(&|each| each.0 + each.2) - left, edge(&|each| each.1 + each.3) - top),
+        )
     }
 
     // The lanes' box is as tall as every track (it scrolls in its panel),
@@ -794,7 +808,7 @@ mod drawn {
             "the mixer about {} wide: {mw}",
             screen::MIXER_BESIDE
         );
-        assert!(mh > 1300.0, "the mixer the height under the progress bar: {mh}");
+        assert!(mh > 1300.0, "the mixer the window's height: {mh}");
     }
 
     #[test]

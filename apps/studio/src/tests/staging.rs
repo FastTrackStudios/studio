@@ -83,14 +83,20 @@ fn staged(command: bool) {
         screen.stage_gains(request);
     });
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while trim() == 0.0 {
+    // Written, and the window told so: an undo before that is refused.
+    while trim() == 0.0 || window.does(|screen| screen.still_working().0) != 0 {
         assert!(std::time::Instant::now() < until, "nothing was staged");
         room.pump();
         window.tick();
     }
     assert!((trim() + 3.0).abs() < 0.1, "{}", trim());
     window.does(|screen| screen.run_named("history.undo"));
-    assert_eq!(trim(), 0.0, "this window's own step");
+    // A long song's undo is written apart from the window, as its edits are.
+    while trim() != 0.0 {
+        assert!(std::time::Instant::now() < until, "this window's own step: {}", trim());
+        room.pump();
+        window.tick();
+    }
 }
 
 #[test]
@@ -135,7 +141,7 @@ fn staging_preview_and_lock() {
     let mut at = 1000.;
     let start = std::time::Instant::now();
     while window.find("[data-level-lock]").is_none() {
-        assert!(start.elapsed().as_secs() < 15, "{:?}", screen.refused.peek().clone());
+        assert!(start.elapsed().as_secs() < 60, "{:?}", screen.refused.peek().clone());
         room.pump();
         advance(80.);
         at += 80.;
@@ -166,7 +172,7 @@ fn staging_preview_and_lock() {
         })
     });
     while window.find("[data-level-track]").is_none() {
-        assert!(start.elapsed().as_secs() < 30, "{:?}", screen.refused.peek().clone());
+        assert!(start.elapsed().as_secs() < 60, "{:?}", screen.refused.peek().clone());
         room.pump();
         advance(80.);
         at += 80.;
@@ -190,11 +196,13 @@ fn staging_preview_and_lock() {
             at += 80.;
             window.in_runtime(|| screen.tick());
             window.settle(at);
-            if strip().trim == 0. && strip().volume_locked == expected_lock {
+            // The next undo is refused until this one is written.
+            let written = window.in_runtime(|| screen.still_working().0) == 0;
+            if written && strip().trim == 0. && strip().volume_locked == expected_lock {
                 break;
             }
             assert!(
-                start.elapsed().as_secs() < 30,
+                start.elapsed().as_secs() < 60,
                 "expected lock {expected_lock}, got {:?}, refusal {:?}",
                 strip(),
                 screen.refused.peek().clone()

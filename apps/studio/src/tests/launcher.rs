@@ -28,6 +28,7 @@ pub(super) fn places(root: &std::path::Path) -> Places {
         },
         locks: home::FolderLocks::default(),
         asks: std::cell::RefCell::default(),
+        start: crate::launcher::Start::default(),
     }
 }
 
