@@ -878,7 +878,7 @@ fn a_recording_is_drawn_as_its_frequencies_and_says_whats_under_the_pointer() {
     let mut room = two_takes(dir.path());
     let person = room.join(1, "Editor");
     room.pump();
-    let (mut window, screen) = super::window_point::draw_with_hub(person, "MIDI", Some(room.hub.clone()));
+    let (mut window, screen) = super::window_point::draw_with_hub(person.clone(), "MIDI", Some(room.hub.clone()));
     let mut now = 65.0;
     let mut frames = |window: &mut headless_window::Headless, count: u32| {
         for _ in 0..count {
@@ -900,6 +900,8 @@ fn a_recording_is_drawn_as_its_frequencies_and_says_whats_under_the_pointer() {
     };
     window.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetSpectralRange { range })));
     frames(&mut window, 2);
+    let _ = window.pixels();
+    frames(&mut window, 3);
     // The tone is at 110 Hz: a little under a quarter of the way from 40 Hz
     // to 4 kHz, in octaves.
     let up = (110.0_f64 / 40.0).ln() / (4_000.0_f64 / 40.0).ln();
@@ -947,5 +949,21 @@ fn a_recording_is_drawn_as_its_frequencies_and_says_whats_under_the_pointer() {
             }
             headless_window::write_png(&dir.join(format!("869-{drawn:?}.png")), &window.pixels()).expect("a picture");
         }
+        drop(window);
+        let (mut phone, screen) = super::window_point::draw_at(person, "MIDI", Some(room.hub.clone()), None, (402, 874));
+        phone.in_runtime(|| screen.open_editor(Opens::Item(ItemId(41))));
+        let mut now = 20_000.0;
+        for n in 0..60 {
+            if n == 5 {
+                let drawn = AudioEditorAction::SetDrawn { drawn: Drawn::Both };
+                phone.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(drawn)));
+            }
+            now += 16.7;
+            phone.in_runtime(|| screen.tick());
+            phone.settle(now);
+            let _ = phone.pixels();
+            std::thread::park_timeout(std::time::Duration::from_millis(5));
+        }
+        headless_window::write_png(&dir.join("869-phone.png"), &phone.pixels()).expect("a picture");
     }
 }
