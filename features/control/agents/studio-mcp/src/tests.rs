@@ -381,6 +381,7 @@ fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
         "mix_snapshot_take_snapshot",
         "mix_snapshot_recall_snapshot",
         "listen_measure_mix",
+        "listen_compare",
         "listen_listen",
         "listen_align_mics",
         "project_file_save_session",

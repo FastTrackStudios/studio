@@ -120,6 +120,7 @@ pub const SETS: &[Set] = &[
             "mix_snapshot.recall_snapshot",
             "mix_snapshot.compare_snapshot",
             "listen.measure_mix",
+            "listen.compare",
             "listen.listen",
             "listen.align_mics",
             "plugin_query.list_effects",
@@ -611,12 +612,7 @@ pub const PARITY: &[(&str, Parity)] = &[
     ("jobs", Parity::Carried(&["jobs.list_jobs"])),
     ("job_cancel", Parity::Carried(&["jobs.cancel_job"])),
     ("hits_mark", Parity::Carried(&["edit.mark_kinds"])),
-    (
-        "listen_ab",
-        Parity::NotCarried(
-            "comparing two renders by ear waits on #1049 (listen.compare); listen.render_mix twice and mix_read.compare_mixes cover the numbers",
-        ),
-    ),
+    ("listen_ab", Parity::Carried(&["listen.compare"])),
     (
         "balance",
         Parity::NotCarried("the automatic balance is the mixer plan's (#924); listen.measure_mix and mixer.set_volume are the steps"),
@@ -834,6 +830,7 @@ pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<A
             more,
         ));
     }
+    let surface = Arc::new(listing::Listing::new(surface));
     let server = Server::new(profile.name, env!("CARGO_PKG_VERSION"), surface)
         .with_scheme(profile.scheme)
         .with_sets(sets)
@@ -847,6 +844,7 @@ pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<A
     }
 }
 
+mod listing;
 mod session_app;
 pub use session_app::{INSTRUCTIONS as SESSION_INSTRUCTIONS, SESSION, prompts as session_prompts};
 

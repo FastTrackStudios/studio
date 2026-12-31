@@ -53,6 +53,12 @@ fn the_catalog_names_every_action_as_its_contract_reads_it() {
 }
 
 #[test]
+fn listen_compare_leaves_the_original_bare_name_with_editing() {
+    assert_eq!(crate::resolve(CATALOG, "compare").unwrap().name.contract, "edit_read");
+    assert_eq!(crate::resolve(CATALOG, "listen.compare").unwrap().name.contract, "listen");
+}
+
+#[test]
 fn every_action_has_one_name_and_every_bare_name_one_contract() {
     let mut names = BTreeSet::new();
     let mut bare = BTreeSet::new();
@@ -60,7 +66,7 @@ fn every_action_has_one_name_and_every_bare_name_one_contract() {
         assert!(names.insert(entry.name), "{} twice", entry.name);
         // The keymap's commands are named whole only (`command.play`): a bare
         // name is never theirs (`resolve`).
-        if entry.name.contract != crate::COMMANDS {
+        if !crate::qualified_only(entry.name) {
             assert!(bare.insert(entry.name.action), "{} is used by two contracts", entry.name.action);
         }
     }

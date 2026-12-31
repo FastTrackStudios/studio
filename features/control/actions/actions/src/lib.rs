@@ -272,6 +272,11 @@ impl From<CallError> for ActionError {
 /// The keymap's commands' contract: named whole only ([`resolve`]).
 const COMMANDS: &str = "command";
 
+/// The original bare compare belongs to the editing read.
+fn qualified_only(name: ActionName) -> bool {
+    name.contract == COMMANDS || (name.contract == "listen" && name.action == "compare")
+}
+
 /// The entry `name` names in `catalog`: `contract.action`, or a bare
 /// action that only one contract has. The keymap's commands answer only
 /// to their whole name (`command.play`): a bare `play` is the transport's.
@@ -282,7 +287,7 @@ pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry,
         entry.name.action == parsed.action
             && match parsed.contract {
                 Some(contract) => contract == entry.name.contract,
-                None => entry.name.contract != COMMANDS,
+                None => !qualified_only(entry.name),
             }
     });
     match (found.next(), found.next()) {
@@ -2460,6 +2465,7 @@ actions! {
         ListenHits "listen_hits" Reads,
         AlignMics "align_mics" Reads,
         MeasureMix "measure_mix" Reads,
+        Compare "compare" Reads,
         MeasureSections "measure_sections" Reads,
         RenderPoints "render_points" Reads,
         RenderMix "render_mix" Reads,

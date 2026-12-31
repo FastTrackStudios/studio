@@ -10,6 +10,8 @@ description = "The render and listening engine: renders a project offline throug
 kind = "impl"
 
 [dependencies]
+base64.workspace = true
+png.workspace = true
 audio.workspace = true
 # Nothing is made where a drive goes that isn't connected.
 connected-drives.workspace = true

@@ -38,7 +38,7 @@ claude mcp add session -- session mcp
 
 | Set | Holds | Offered at the start |
 |---|---|---|
-| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the comments on the mix (`review_*`, `review_read_*`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (41 tools, about 28,000 characters) |
+| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the comments on the mix (`review_*`, `review_read_*`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_compare`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (54 tools, about 32,000 characters) |
 | `drums` | a kit, or any parts edited together: set up, hits found, a preview, quantise, what is left to judge, settle or accept it, listen, export a copy (the `edit-drums` prompt; about 60,000 characters, where `edit` is 370,000) | no |
 | `songs` | the library, a setlist's order, keys, arrangements, tempos, notes and transitions, performing it, a song's key change | no |
 | `mix` | sends, routing, plug-ins and Signal chains on tracks (`effects_*`), presets, snapshots, variants, groups, vocal leveling | no |
@@ -77,6 +77,42 @@ the `edit_read_*` reads, the transport) needs the song *open*:
 
 Units: a volume is a gain (1 unchanged, 0.5 is -6 dB, at most 4), a trim is dB,
 a pan is -1 to 1.
+
+**Compare a proposed mix.** Call `listen_compare` (`listen.compare`) on
+the open song. Both passes render from the beginning on a frozen copy,
+with progress and cancellation through jobs. The transport, mixer, undo
+history and revision stay where they were.
+
+```json
+{
+  "span": {"from": {"bar": 17}, "to": {"bar": 25}},
+  "change": [{"action": "mixer.set_volume", "id": 2, "gain": 0.5}],
+  "source": {"hears": "point", "point": {"track": 2, "at": "post_fader"}}
+}
+```
+
+Use seconds or one-based bars at either end, or a unique named
+`{"marker":"In"}` or `{"section":"Bridge"}`. The left boundary uses a
+section's start, the right its end. Omit the source for the master or use
+`{"hears":"solo","tracks":[2,3]}` for a group through the master.
+A change can set mixer and routing controls, block parameters or bypass.
+Omit it to measure the original. Both passes are exact even with
+`exact: false`. Limit a comparison to 14,400,000 frames (five minutes
+at 48 kHz).
+
+`before`, `after` and `delta` report the original levels. DC is the mean
+on each channel. Clipped samples count both channels at or above full
+scale. Silence spans are relative to the excerpt and cover at least
+50 ms below −90 dBFS on both channels. `null_db` is the peak of the
+sample difference in dBFS. `audible` flags a peak above −90 dBFS.
+
+For auditioning, the louder pass is attenuated to match integrated LUFS
+(RMS for short excerpts). A silent pass stays silent. `match_db` gives
+both gains and `matched_null_db` gives the new difference. The inline
+`waveform_png_base64` shows matched peaks before (blue, top) and after
+(green, bottom). For up to ten seconds, `"inline":true` adds
+`wav_base64.before` and `wav_base64.after` as mono 16 kHz PCM WAV.
+The comparison writes no audio files.
 
 **Rendering.** `listen_start_render` starts a render in the background and
 `listen_read_render` reads its progress and each file's numbers (peak,

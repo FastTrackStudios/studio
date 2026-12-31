@@ -431,3 +431,13 @@ fn a_render_over_the_time_selection_renders_the_span_selected() {
         over(crate::Range::EachRegion)
     );
 }
+
+#[test]
+fn comparing_a_fader_between_musical_places_is_a_listening_read() {
+    let action: ListenAction = serde_json::from_value(serde_json::json!({
+        "action":"compare","span":{"from":{"bar":2},"to":{"marker":"End"}},
+        "change":[{"action":"mixer.set_volume","id":1,"gain":0.5}]
+    }))
+    .unwrap();
+    action.check().unwrap();
+}

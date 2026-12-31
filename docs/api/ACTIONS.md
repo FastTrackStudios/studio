@@ -1,4 +1,4 @@
-# Every action, version 1.28
+# Every action, version 1.29
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1554,6 +1554,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `listen_hits` | LISTEN_HITS. | reads |  | 1.0 |
 | `align_mics` | LISTEN_ALIGN, without `apply`. | reads |  | 1.0 |
 | `measure_mix` | MIX_MEASURE (and `balance`, by [`balance`]). | reads |  | 1.0 |
+| `compare` | Compare a proposed mix on an offline copy. | reads | `change`?, `exact`?, `inline`?, `source`?, `span` | 1.29 |
 | `measure_sections` | AUTOMATION_SECTIONS. | reads |  | 1.0 |
 | `render_points` | LISTEN_RENDER. | reads |  | 1.0 |
 | `render_mix` | Renders files and answers once they're written, which takes minutes for a long song: [`ListenAction::StartRender`] answers at once and says how far it is. | reads |  | 1.0 |

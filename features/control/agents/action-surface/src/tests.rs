@@ -447,3 +447,14 @@ fn a_discarded_group_whose_step_closed_early_goes_back_whole_or_says_it_didnt() 
     );
     assert!(!log.contains(&"history.undo".to_owned()), "{log:?}");
 }
+
+#[test]
+fn comparing_a_mix_is_qualified_and_editing_keeps_the_short_name() {
+    let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
+    assert_eq!(surface.op("compare").unwrap().name, "edit_read.compare");
+    let mix = surface.op("listen.compare").unwrap();
+    assert_eq!(mix.effect, Effect::Reads);
+    for field in ["span", "source", "change", "inline"] {
+        assert!(mix.input["properties"].get(field).is_some(), "missing {field}");
+    }
+}

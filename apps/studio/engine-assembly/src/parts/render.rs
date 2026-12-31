@@ -79,8 +79,94 @@ impl Engine {
         }
     }
 
+    /// Freeze the song and the plug-in state once for both exact passes.
+    fn compare_mix(&self, request: render::Compare) -> Result<serde_json::Value, render::ListenError> {
+        use render::{ListenError, ListenPlace};
+        let failed = |why: String| ListenError::Failed { why };
+        let frozen = self.mixdown.as_it_is();
+        let song = &frozen.state;
+        let resolve = |place: &ListenPlace, end: bool| -> Result<f64, ListenError> {
+            let unique = |name: &str, mut times: Vec<f64>| {
+                if times.len() != 1 {
+                    return Err(failed(format!(
+                        "expected one marker or section named {name:?}, found {}",
+                        times.len()
+                    )));
+                }
+                Ok(times.remove(0))
+            };
+            match place {
+                ListenPlace::Seconds(s) => Ok(*s),
+                ListenPlace::Bar { bar } if *bar >= 1 => Ok(song.tempo.seconds_at_bar(tempo_map::BarPosition::in_bar(*bar, 0, 1)).0),
+                ListenPlace::Bar { .. } => Err(failed("bars start at one".into())),
+                ListenPlace::Marker { marker } => unique(
+                    marker,
+                    song.marks.markers().iter().filter(|m| m.name == *marker).map(|m| m.at).collect(),
+                ),
+                ListenPlace::Section { section } => unique(
+                    section,
+                    song.marks
+                        .regions()
+                        .iter()
+                        .filter(|m| m.name == *section)
+                        .map(|m| if end { m.end } else { m.start })
+                        .collect(),
+                ),
+            }
+        };
+        let span = render::Span::new(resolve(&request.span.from, false)?, resolve(&request.span.to, true)?);
+        let source = request.source.unwrap_or(render::Hears::Master);
+        let check = |track| song.tracks.get(track).map(|_| ()).ok_or(ListenError::NoSuchTrack { track });
+        match &source {
+            render::Hears::Master => {}
+            render::Hears::Solo { tracks } => {
+                for track in tracks {
+                    check(*track)?;
+                }
+            }
+            render::Hears::Point { point } => check(point.track)?,
+        }
+        let after = if request.change.is_empty() {
+            song.clone()
+        } else {
+            let actions = request
+                .change
+                .into_iter()
+                .map(actions::Action::from_call)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|why| failed(why.to_string()))?;
+            // A read must never introduce files or load a new plug-in on
+            // behalf of someone who can only measure the current song.
+            for action in &actions {
+                let name = action.name();
+                if !matches!(name.contract, "mixer" | "routing")
+                    && !matches!(name.to_string().as_str(), "effects.set_block_parameter" | "effects.bypass_block")
+                {
+                    return Err(failed(format!(
+                        "cannot compare {name}: use mixer or routing edits, block parameters or bypass"
+                    )));
+                }
+            }
+            let mut complete = true;
+            let proposed = self
+                .try_each(song.clone(), None, &actions, None, |_, state| match state {
+                    Some(_) => (),
+                    None => complete = false,
+                })
+                .map_err(|why| failed(why.to_string()))?;
+            if !complete {
+                return Err(failed("a change could not be tried on the copy".into()));
+            }
+            proposed
+        };
+        render_engine::compare::compare(frozen, |copy| copy.state = after, span, source, request.inline, &self.jobs)
+    }
+
     /// A listening request answered by the render engine.
     pub(crate) fn listen(&self, action: render::ListenAction) -> Result<serde_json::Value, render::ListenError> {
+        if let render::ListenAction::Compare(request) = action {
+            return self.compare_mix(request);
+        }
         listen_with(&self.listening, action)
     }
 
@@ -396,6 +482,11 @@ pub(crate) fn listen_with(
     use render::{ListenAction as A, Listening as _};
     let value = |v: Result<serde_json::Value, serde_json::Error>| v.expect("our own values serialize");
     Ok(match action {
+        A::Compare(_) => {
+            return Err(render::ListenError::NotYet {
+                why: "comparison needs the open song".into(),
+            });
+        }
         A::Listen(request) => value(serde_json::to_value(listening.listen(request)?)),
         A::ListenHits(request) => value(serde_json::to_value(listening.listen_hits(request)?)),
         A::AlignMics(request) => value(serde_json::to_value(listening.align_mics(request)?)),
