@@ -4,6 +4,7 @@
 //! the arrangement's view model, so neither knows the other: editing the
 //! session recompiles this and the windows, not the views.
 
+use session::claims::{Claim, Strength, Target};
 use timeline::Spot;
 use timeline_view_model::people::{IDLE_AFTER, Someone, initials};
 
@@ -153,6 +154,56 @@ pub struct Other {
     pub follows_me: bool,
     /// They show an arrangement to follow.
     pub looks: bool,
+    /// What they're working on.
+    pub claim: Option<Claimed>,
+}
+
+/// Something one person is working on, for the others.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Claimed {
+    pub what: Target,
+    /// In words, after their name.
+    pub doing: &'static str,
+    /// Nobody else changes it now, and this person may end that.
+    pub may_end: bool,
+}
+
+/// What working on `what` is, after a name: `Ben is changing the tempo`.
+#[must_use]
+pub const fn doing(what: Target) -> &'static str {
+    match what {
+        Target::Item { .. } => "is working on an item",
+        Target::Effect { .. } => "has an effect open",
+        Target::Track { .. } => "is working on a track",
+        Target::Tempo => "is changing the tempo",
+        Target::Key => "is changing the key",
+        Target::Session => "is changing the whole song",
+    }
+}
+
+/// `why` with the name of who is meant, when it's for what somebody else
+/// works on.
+#[must_use]
+pub fn in_words(session: &session::Session, why: &session::SessionError) -> Option<String> {
+    let name = |person| session.person(person).map_or("Somebody else", |person| person.name.as_str());
+    match why {
+        session::SessionError::Held { by } => Some(format!("{} is holding this control.", name(*by))),
+        session::SessionError::Claimed { by, what } => Some(format!("{} {}. Try again when they're done.", name(*by), doing(*what))),
+        _ => None,
+    }
+}
+
+/// The one of `person`'s claims that keeps the others out, or else what they
+/// do now.
+fn claimed(session: &session::Session, me: session::PersonId, person: session::PersonId) -> Option<Claimed> {
+    let hard = |claim: &Claim| claim.strength == Strength::Hard;
+    let claim = session.claims_of(person).find(hard).or_else(|| session.claims_of(person).next())?;
+    let leads = session.leader().is_none_or(|leader| leader == me);
+    Some(Claimed {
+        what: claim.what,
+        doing: doing(claim.what),
+        may_end: hard(&claim) && leads && session.allows(me, session::Permission::Edit),
+    })
 }
 
 /// Who else is in `session`, for its person `me`.
@@ -170,6 +221,7 @@ pub fn here(session: &session::Session, me: session::PersonId) -> Here {
             followed: session.follows(me) == Some(person.id),
             follows_me: session.follows(person.id) == Some(me),
             looks: session.looks(person.id).is_some(),
+            claim: claimed(session, me, person.id),
         })
         .collect();
     Here {
@@ -242,6 +294,8 @@ mod tests {
                     ..session::Presence::default()
                 },
                 heard_ms: 0.0,
+                did_ms: 0.0,
+                broken: Vec::new(),
             };
             someone(&session::Session::default(), &device, false, 0.0).looking
         };

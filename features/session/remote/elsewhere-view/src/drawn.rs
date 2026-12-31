@@ -52,6 +52,11 @@ fn whoever_else_is_here_fits_a_phone_whatever_theyre_called() {
             followed,
             follows_me,
             looks: id != 3,
+            claim: (id == 2).then_some(session_people::Claimed {
+                what: session::claims::Target::Tempo,
+                doing: "is changing the tempo",
+                may_end: true,
+            }),
         };
         let others = vec![
             other(1, "Tablet", true, false),

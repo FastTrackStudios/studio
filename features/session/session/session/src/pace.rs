@@ -52,18 +52,21 @@ impl Pace {
             in_midi,
             open,
             seat,
+            claims,
         } = ours;
         let has_moved =
             (&said.pointer, &said.gesture, &said.mixer, &said.looking, &said.in_midi) != (pointer, gesture, mixer, looking, in_midi);
         let has_changed = (&said.timeline, &said.midi, &said.chart, &said.open, &said.seat) != (timeline, midi, chart, open, seat);
         let moves = has_moved && now_ms - self.moved_ms >= moves_every_ms(people);
         let stands = has_changed && now_ms - self.stood_ms >= STANDS_EVERY_MS;
-        let plays = said.playhead != *playhead;
+        // What's claimed is said at once too: the others' next edit asks.
+        let plays = (&said.playhead, &said.claims) != (playhead, claims);
         if !(moves || stands || plays) {
             return None;
         }
         let mut next = said.clone();
         next.playhead = *playhead;
+        next.claims = claims.clone();
         if moves {
             self.moved_ms = now_ms;
             next.pointer = *pointer;

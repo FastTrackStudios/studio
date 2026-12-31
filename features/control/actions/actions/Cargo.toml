@@ -29,6 +29,7 @@ routing.workspace = true
 mixer.workspace = true
 automation.workspace = true
 automation-writing.workspace = true
+parameters.workspace = true
 reference-compare.workspace = true
 gain-staging.workspace = true
 comping.workspace = true

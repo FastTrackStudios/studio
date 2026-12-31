@@ -1461,7 +1461,7 @@ impl Screen {
             Ok(_) => {}
             Err(why) => {
                 tracing::info!(refusal = %why, "refused");
-                refused.set(Some(why.to_string()));
+                refused.set(Some(self.words(&why)));
             }
         }
     }
@@ -1472,6 +1472,11 @@ impl Screen {
         self.unrefuse();
         run(self);
         self.refused.peek().clone().map_or(Ok(()), Err)
+    }
+
+    /// `why`, with the names of who is meant.
+    fn words(&self, why: &actions::Refusal) -> String {
+        self.platform.studio.borrow().in_words(why)
     }
 
     /// Nothing refused now.
@@ -2741,7 +2746,7 @@ impl Screen {
             for action in &actions {
                 if let Err(why) = studio.may(action.needs()) {
                     let mut refused = self.refused;
-                    refused.set(Some(why.to_string()));
+                    refused.set(Some(self.words(&why)));
                     return;
                 }
             }
@@ -2754,7 +2759,7 @@ impl Screen {
         let done = self.platform.studio.borrow_mut().execute_all(by, actions, now);
         if let Err(why) = done {
             let mut refused = self.refused;
-            refused.set(Some(why.to_string()));
+            refused.set(Some(self.words(&why)));
         }
         self.redraw();
     }
@@ -3503,8 +3508,8 @@ impl Screen {
         let done = match done {
             Ok(_) => Ok(()),
             Err(why) => {
-                refused.set(Some(why.to_string()));
-                Err(why.to_string())
+                refused.set(Some(self.words(&why)));
+                Err(self.words(&why))
             }
         };
         self.redraw();
@@ -3970,8 +3975,8 @@ impl Screen {
             }
             Err(why) => {
                 tracing::info!(refusal = %why, "refused");
-                refused.set(Some(why.to_string()));
-                Err(why.to_string())
+                refused.set(Some(self.words(&why)));
+                Err(self.words(&why))
             }
         };
         self.redraw();
@@ -4032,8 +4037,8 @@ impl Screen {
             }
             Err(why) => {
                 tracing::info!(refusal = %why, "refused");
-                refused.set(Some(why.to_string()));
-                Err(why.to_string())
+                refused.set(Some(self.words(&why)));
+                Err(self.words(&why))
             }
         };
         self.redraw();
@@ -4062,8 +4067,8 @@ impl Screen {
             }
             Err(why) => {
                 tracing::info!(refusal = %why, "refused");
-                refused.set(Some(why.to_string()));
-                Err(why.to_string())
+                refused.set(Some(self.words(&why)));
+                Err(self.words(&why))
             }
         };
         self.redraw();
@@ -4100,8 +4105,8 @@ impl Screen {
             }
             Err(why) => {
                 tracing::info!(refusal = %why, "refused");
-                refused.set(Some(why.to_string()));
-                Err(why.to_string())
+                refused.set(Some(self.words(&why)));
+                Err(self.words(&why))
             }
         };
         self.redraw();
@@ -4691,7 +4696,7 @@ impl Screen {
             (Err(why), _) if why.is_a_stop() => {}
             (Err(why), _) => {
                 let mut refused = self.refused;
-                refused.set(Some(why.to_string()));
+                refused.set(Some(self.words(&why)));
             }
         }
         self.redraw();

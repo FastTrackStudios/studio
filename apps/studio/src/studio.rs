@@ -16,6 +16,7 @@
 //! Every edit, from every screen, is one named action ([`actions::Request`])
 //! to [`Studio::execute`].
 
+mod claims;
 mod prediction;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -113,6 +114,8 @@ pub struct Apart {
     shared: SharedDocumentRef,
     engine: std::sync::Arc<dyn Recording + Send + Sync>,
     by: Author,
+    /// Who else is here, and what they're working on.
+    host: Host,
     /// The song this copy is of, and the one the window has open now
     /// ([`Studio::song`]).
     song: u64,
@@ -181,7 +184,7 @@ impl Apart {
                 && let Some(actions) = edits.iter().map(Action::project).collect::<Option<Vec<_>>>()
             {
                 let state = self.project.state();
-                studio_engine::allowed(&state, &actions)?;
+                claims::allowed(&self.host, self.by, &state, &actions)?;
                 let actions = studio_engine::with_following_edits(&state, actions);
                 self.still_open()?;
                 let before = self.shared.version();
@@ -288,6 +291,7 @@ impl Apart {
                 let before = if changes.is_empty() {
                     None
                 } else {
+                    claims::unclaimed(&self.host, self.by, || self.project.state(), &changes)?;
                     let before = self.shared.version();
                     self.project.execute_all(changes)?;
                     Some(before)
@@ -327,6 +331,9 @@ impl Apart {
                     // full read on the serial writer between reversals.
                     if matches!(step, ProjectAction::Item(_)) {
                         studio_engine::unless_compared(&self.project.state(), std::slice::from_ref(&step))?;
+                    }
+                    if !matches!(step, ProjectAction::History(_) | ProjectAction::Revert(_)) {
+                        claims::unclaimed(&self.host, self.by, || self.project.state(), std::slice::from_ref(&step))?;
                     }
                     let before = self.shared.version();
                     self.project.execute(step)?;
@@ -377,7 +384,7 @@ impl Apart {
         if worked.actions.is_empty() {
             return Ok((Some(worked.answer), None));
         }
-        studio_engine::allowed(&self.project.state(), &worked.actions)?;
+        claims::allowed(&self.host, self.by, &self.project.state(), &worked.actions)?;
         if self.long.as_ref().is_some_and(|long| !long.lands()) {
             return Err(refused("It was stopped"));
         }
@@ -462,6 +469,7 @@ pub struct Studio {
     /// How wide the arrangement is drawn, pixels; 0 before it is.
     drawn: f64,
     open: Vec<session::Open>,
+    claims: claims::Claims,
     private_selection: Option<timeline::Presence>,
     /// Our playhead as it was last sent: who has our song's chart open
     /// follows it, and works out where it is between sends.
@@ -1016,6 +1024,7 @@ impl Studio {
             follower: session::follow::Follower::default(),
             drawn: 0.0,
             open: Vec::new(),
+            claims: claims::Claims::default(),
             private_selection: None,
             playhead: None,
             shut_once: std::collections::HashSet::new(),
@@ -1087,6 +1096,7 @@ impl Studio {
         }
         self.mixer_hands.clear();
         self.open.clear();
+        self.claims = claims::Claims::default();
         self.timeline.presence.time_selection = None;
         self.gesture = None;
         self.shut_once.clear();
@@ -1381,6 +1391,7 @@ impl Studio {
             shared: self.shared.clone(),
             engine,
             by: self.who.author,
+            host: self.host.clone(),
             song: self.song(),
             open: self.song.clone(),
             preparation: self.preparation.clone(),
@@ -1502,6 +1513,7 @@ impl Studio {
             open: self.open.clone(),
             // Given by its own action, and kept by the session.
             seat: None,
+            claims: self.claims.said(),
         }
     }
 
@@ -1582,7 +1594,8 @@ impl Studio {
         let action = self.name_ports(action);
         if let Some(project) = action.project() {
             let state = self.project.state();
-            studio_engine::allowed(&state, std::slice::from_ref(&project))?;
+            self.may_edit(&state, std::slice::from_ref(&project))?;
+            let worked = claims::one_at_a_time(std::slice::from_ref(&project));
             let is_said = matches!(&project, ProjectAction::Comments(said) if said.is_an_agents());
             // The window owns this undo step. Give its caller the same
             // report as a standalone engine.
@@ -1599,6 +1612,7 @@ impl Studio {
                 edit.mark("document done");
             }
             self.named = self.named.joined(now);
+            self.has_worked_on(&worked, now_ms);
             if is_said {
                 self.said(before);
             } else {
@@ -1613,7 +1627,9 @@ impl Studio {
             Action::Tuning(action) => {
                 let state = self.project.state();
                 let edit = action.to_item_action(&state.items, |item| state.compings.get(project::lanes::Owner::Item(item)))?;
-                self.project.execute(project::ProjectAction::Item(edit))?;
+                let edit = project::ProjectAction::Item(edit);
+                self.may_edit(&state, std::slice::from_ref(&edit))?;
+                self.project.execute(edit)?;
                 self.named = self.named.joined(now);
                 self.stepped(before);
                 Ok(None)
@@ -1634,7 +1650,7 @@ impl Studio {
                     _ => unreachable!(),
                 };
                 let changes: Vec<_> = edits.into_iter().map(ProjectAction::from).collect();
-                studio_engine::unless_compared(&state, &changes)?;
+                self.may_edit(&state, &changes)?;
                 self.project.execute_all(studio_engine::with_following_edits(&state, changes))?;
                 self.named = self.named.joined(now);
                 self.stepped(before);
@@ -1659,6 +1675,7 @@ impl Studio {
                 let loaded = engine.work_out(self.project.state(), &action, &Stop::default())?;
                 if !loaded.actions.is_empty() {
                     let actions = mixer_view_model::loaded(&self.project.state(), loaded.actions);
+                    claims::unclaimed(&self.host, by, || self.project.state(), &actions)?;
                     self.project.execute_all(actions)?;
                     self.stepped(before);
                 }
@@ -1676,6 +1693,7 @@ impl Studio {
             // laid out by it), as the engine does it: one step.
             Action::Chart(action) => {
                 let edits = chart_editing::edit_song(&self.project.state(), &action)?;
+                claims::unclaimed(&self.host, by, || self.project.state(), &edits)?;
                 self.project.execute_all(edits)?;
                 self.stepped(before);
                 Ok(None)
@@ -1821,7 +1839,13 @@ impl Studio {
             }
             Action::Session(action) => {
                 let _ = now_ms;
-                Ok(self.does_here(by, action).map(|()| None)?)
+                match action {
+                    session::SessionAction::Claim { .. }
+                    | session::SessionAction::ReleaseClaim { .. }
+                    | session::SessionAction::BreakClaim { .. } => self.act_on_claims(action)?,
+                    action => self.does_here(by, action)?,
+                }
+                Ok(None)
             }
             Action::Sync(action) => Ok(self.host.sync(action).map(|()| None)?),
             Action::Connection(action) => {
@@ -1945,10 +1969,12 @@ impl Studio {
         }
         self.keep_apart(|| true);
         let state = self.project.state();
-        studio_engine::allowed(&state, &project)?;
+        self.may_edit(&state, &project)?;
+        let worked = claims::one_at_a_time(&project);
         let project = studio_engine::with_following_edits(&state, project);
         let before = self.shared.version();
         self.project.execute_all(project)?;
+        self.has_worked_on(&worked, now_ms);
         self.clock = (now_ms / 1_000.0) as i64;
         self.way = crate::steps::Way::New;
         self.stepped(before);
@@ -2279,6 +2305,7 @@ impl Studio {
     /// second), however often the pointer moves.
     pub fn send_presence(&mut self, now_ms: f64) {
         self.look_at_playhead(now_ms);
+        self.look_at_claims(now_ms);
         self.keep_up();
         if !self.presence_changed {
             return;
