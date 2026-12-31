@@ -324,6 +324,7 @@ jobs-conformance = { path = "features/engine/jobs/jobs-conformance" }
 jobs-fake = { path = "features/engine/jobs/jobs-fake" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
 key-profiles = { path = "features/control/key-bindings/key-profiles" }
+macros = { path = "features/control/macros/macros" }
 key-sequence = { path = "features/control/key-bindings/key-sequence" }
 keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
 keyflow-annotate = { path = "features/music/keyflow/keyflow-annotate" }
@@ -375,10 +376,12 @@ media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }
 media-store = { path = "features/project/media/media-store" }
 media-finding = { path = "features/project/media/media-finding" }
+media-link = { path = "features/session/remote/media-link" }
 media-pieces = { path = "features/project/media/media-pieces" }
 media-streaming = { path = "features/project/media/media-streaming" }
 media-streaming-conformance = { path = "features/project/media/media-streaming-conformance" }
 media-streaming-fake = { path = "features/project/media/media-streaming-fake" }
+media-transfer = { path = "features/project/media/media-transfer" }
 metronome = { path = "features/project/transport/metronome" }
 mic-modeling = { path = "features/dsp/mic-modeling/mic-modeling" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
@@ -575,7 +578,6 @@ stage-web = { path = "features/lighting/stage/stage-web" }
 step-words = { path = "features/project/history/step-words" }
 streaming-store = { path = "features/project/media/streaming-store" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
-strip-art = { path = "features/ui/kit/strip-art" }
 strip-fader = { path = "features/engine/graph/strip-fader" }
 strip-meter = { path = "features/engine/graph/strip-meter" }
 studio-assembly = { path = "apps/studio/desktop-assembly" }
@@ -614,7 +616,6 @@ timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
 timeline-editing = { path = "features/ui/kit/timeline-editing" }
 timeline-lanes = { path = "features/project/timeline/timeline-lanes" }
-timeline-state = { path = "features/project/transport/timeline-state" }
 timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 tool = { path = "features/ui/tools/tool" }

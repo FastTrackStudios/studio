@@ -23,13 +23,10 @@
 //! order is a movable list, as an effect chain's order is, so a change
 //! taken in twice would show there the same way.
 //!
-//! **Not built** (parity walk row 78): `same_lineage`, the check that two
-//! documents share a history, and refusing to keep a copy of another
-//! lineage in step (two projects written apart would merge their lists
-//! side by side). The test that is about that check is ignored; where the
-//! others asserted a seeded copy is "of the lineage", they assert what it
-//! means: the copy has every change the song has (equal versions), and an
-//! edit on either passes across.
+//! `same_lineage`, the check that two documents share a history, is now what a
+//! change begins that rests on nothing the song has (`loro_project::Begun`):
+//! whoever shares a session asks it of each copy's first change, and refuses
+//! another song (`session_link::door`).
 
 use crate::ProjectDocument;
 use mixer::MixerAction;
@@ -89,8 +86,18 @@ fn seeded() -> (ProjectDocument, ProjectDocument) {
     (song_doc, live)
 }
 
+const NOBODY: [u64; 0] = [];
+
+/// What `copy` says when its first change is looked at by whoever shares the
+/// session (`session_link::door`): who began something the song has nothing of.
+fn begins_in(song: &ProjectDocument, copy: &ProjectDocument) -> Vec<u64> {
+    let everything = |copy: &ProjectDocument| Some(copy.updates_since(Version::NOTHING).expect("a version")?.0);
+    let mut home = loro_project::LoroProject::new(90);
+    home.import_all(&Vec::from_iter(everything(song))).expect("the song's history");
+    everything(copy).map_or(Vec::new(), |change| home.begun().begins(&change).authors)
+}
+
 #[test]
-#[ignore = "not built: a check that two copies share a lineage (old `relay::same_lineage`), so a copy of another is refused rather than merged side by side"]
 fn a_seeded_doc_is_the_song_and_of_its_lineage() {
     let (song_doc, live) = seeded();
     assert_eq!(live.state(), song_doc.state());
@@ -98,8 +105,15 @@ fn a_seeded_doc_is_the_song_and_of_its_lineage() {
     let apart = ProjectDocument::new(3);
     apart.execute_all(&song().building_actions()).expect("written");
     assert_eq!(apart.state().tracks, song_doc.state().tracks, "the same song, written apart");
-    unimplemented!(
-        "same_lineage(song, live) and (live, song) hold; same_lineage(song, apart) and (song, an empty copy) don't: the same song written apart is another lineage"
+
+    set_volume(&live, 0.2);
+    assert_eq!(begins_in(&song_doc, &live), NOBODY, "a copy that went on");
+    assert_eq!(begins_in(&live, &song_doc), NOBODY);
+    assert_eq!(begins_in(&song_doc, &apart), [3], "another lineage");
+    assert_eq!(
+        begins_in(&song_doc, &ProjectDocument::new(4)),
+        NOBODY,
+        "an empty copy begins nothing"
     );
 }
 

@@ -36,6 +36,7 @@ fn at_value(project: &ProjectState, action: &ProjectAction) -> Option<ProjectAct
             M::SetVolumeLocked { id, .. } => M::SetVolumeLocked {
                 id,
                 locked: strip(id).volume_locked,
+                level: strip(id).locked_level,
             },
             M::SetPan { id, .. } => M::SetPan { id, pan: strip(id).pan },
             M::SetWidth { id, .. } => M::SetWidth {
@@ -99,6 +100,7 @@ impl Past {
         version: &VersionVector,
         grouping: bool,
         edit: (&ProjectState, &ProjectState, &[ProjectAction]),
+        titled: Option<&str>,
     ) {
         let start = version.get(&doc.peer_id()).copied().unwrap_or_default();
         let first = if grouping { *self.group.get_or_insert(start) } else { start };
@@ -109,14 +111,11 @@ impl Past {
         }
         // The first line remains the undo marker, including any JSON pair.
         // JSON escapes embedded newlines. A title can contain any punctuation.
-        let title = edit
-            .2
-            .iter()
-            .find_map(|action| match action.undo() {
-                Undo::Step(name) => Some(name),
-                _ => None,
-            })
-            .unwrap_or("Edit song");
+        let of = |action: &ProjectAction| match action.undo() {
+            Undo::Step(name) => Some(name),
+            _ => None,
+        };
+        let title = titled.or_else(|| edit.2.iter().find_map(of)).unwrap_or("Edit song");
         label.push('\n');
         if grouping {
             label.push_str(self.name.get_or_insert_with(|| title.to_owned()));
@@ -153,6 +152,35 @@ impl LoroProject {
     /// Untagged changes (including maintenance writes) have no known step.
     pub fn steps_since(&self, since: &[u8]) -> Result<Vec<DocumentStep>, NotAVersion> {
         let seen = VersionVector::decode(since).map_err(|_| NotAVersion)?;
+        Ok(self.steps_after(&seen).into_iter().map(|(_, row)| row).collect())
+    }
+
+    /// A page of everyone's steps, newest first.
+    #[must_use]
+    pub fn steps(&self, offset: usize, limit: usize) -> project::SharedSteps {
+        let all = self.steps_after(&VersionVector::default());
+        project::SharedSteps {
+            total: all.len(),
+            steps: all
+                .into_iter()
+                .rev()
+                .skip(offset)
+                .take(limit)
+                .map(|(owner, row)| project::SharedStep {
+                    step: project::StepId {
+                        author: row.author,
+                        first: row.first,
+                    },
+                    label: row.label,
+                    when: row.when,
+                    yours: owner == self.past.owner,
+                })
+                .collect(),
+        }
+    }
+
+    /// The steps begun after `seen`, oldest first, each with the window it's of.
+    fn steps_after(&self, seen: &VersionVector) -> Vec<(u64, DocumentStep)> {
         let mut rows = Vec::new();
         for (&author, &end) in self.doc.oplog_vv().iter() {
             let mut cursor = end;
@@ -168,9 +196,10 @@ impl LoroProject {
                 let (marker, title) = change.message().split_once('\n').unwrap_or((change.message(), ""));
                 let mut parts = marker.split('/');
                 let Some(kind) = parts.next() else { continue };
-                if parts.next().and_then(|s| s.parse::<u64>().ok()).is_none()
-                    || parts.next().and_then(|s| s.parse::<i32>().ok()) != Some(cursor)
-                {
+                let Some(owner) = parts.next().and_then(|s| s.parse::<u64>().ok()) else {
+                    continue;
+                };
+                if parts.next().and_then(|s| s.parse::<i32>().ok()) != Some(cursor) {
                     continue;
                 }
                 let label = match kind {
@@ -182,6 +211,7 @@ impl LoroProject {
                 };
                 rows.push((
                     change.lamport,
+                    owner,
                     DocumentStep {
                         author,
                         first: cursor,
@@ -191,8 +221,8 @@ impl LoroProject {
                 ));
             }
         }
-        rows.sort_unstable_by_key(|(clock, row)| (*clock, row.author, row.first));
-        Ok(rows.into_iter().map(|(_, row)| row).collect())
+        rows.sort_unstable_by_key(|(clock, _, row)| (*clock, row.author, row.first));
+        rows.into_iter().map(|(_, owner, row)| (owner, row)).collect()
     }
 
     /// The same local window across launches. Its sync peer stays fresh.

@@ -533,7 +533,9 @@ pub fn show(
         }
         Target::RowDetails(id) => {
             let look = song.mixer.look(id);
-            rsx! {RowDetails{id,look,done:move |edit:Option<Edit>|{open.set(None);run(edit)}}}
+            let kind = song.tracks.get(id).and_then(|track| track.kind);
+            let held = timeline_view_model::kind_lanes::kind_of(song, id);
+            rsx! {RowDetails{id,look,kind,held,done:move |edit:Option<Edit>|{open.set(None);run(edit)}}}
         }
         Target::RowChoices(id) => {
             let selected = if selection.contains(&id) { selection.clone() } else { vec![id] };
@@ -561,7 +563,7 @@ pub fn show(
                     button {"data-selection-group":"new",class:"fts-track-menu-item",style:button,onclick:move |_|finish(Edit::Project(project::ProjectAction::Group(group.clone()))),"Group selected tracks"}
                 }
                 button {"data-track-copy":"empty",class:"fts-track-menu-item",style:button,onclick:move |_|finish(Edit::Together(track_edits::without_items(&song,&selected))),"Duplicate without items"}
-                button {"data-track-details":"open",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::RowDetails(id),..menu})),"Notes, colour and icon…"}
+                button {"data-track-details":"open",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::RowDetails(id),..menu})),"Notes, colour, icon and type…"}
             }
         }
         Target::RemoveTracks(id) => {
@@ -638,6 +640,9 @@ pub fn show(
             let hits = row.finds_hits(id).then(|| ("Hits", editing_ui::hits(song, id)));
             let comp = row.can_comp(id).then(|| ("Best comp", editing_ui::best_comp(id)));
             let tools = hits.into_iter().chain(comp);
+            // Its audio, MIDI and lighting on a lane each, or on one.
+            let split = (timeline_view_model::kind_lanes::held(song, id).len() > 1)
+                .then(|| song.tracks.get(id).is_some_and(|track| timeline.view.splits_kinds(track)));
             let promote = editing_ui::can_promote(song, id, presence.time_selection);
             let song = song.clone();
             let choose = move |command| finish(Edit::Together(track_edits::plan(&song, &selected, command)));
@@ -657,6 +662,12 @@ pub fn show(
                 }
                 for (label,edit) in tools {
                     button {"data-track-tool":label,class:"fts-track-menu-item",style:button,onclick:move |_|finish(edit.clone()),"{label}"}
+                }
+                if let Some(split)=split {
+                    button {"data-track-lanes":"kinds",class:"fts-track-menu-item",style:button,
+                        onclick:move |_|finish(timeline::TimelineAction::SplitKinds{track:id,split:!split}.into()),
+                        if split { "✓ " } "Lane for each type"
+                    }
                 }
                 if promote {
                     button {"data-track-tool":"promote",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Promote(id),..menu})),"Promote to comp…"}
@@ -1273,6 +1284,19 @@ fn TapTempo(on_apply: EventHandler<f64>) -> Element {
         }
     }
 }
+/// What the menu calls a track kind.
+fn kind_said(kind: track::TrackKind) -> &'static str {
+    match kind {
+        track::TrackKind::Audio => "Audio",
+        track::TrackKind::Midi => "MIDI",
+        track::TrackKind::Lighting => "Lighting",
+        track::TrackKind::Video => "Video",
+        track::TrackKind::Folder => "Folder",
+        track::TrackKind::Bus => "Bus",
+        track::TrackKind::Mixed => "Mixed",
+    }
+}
+
 const ROW_FIELD: &str = "padding:5px 8px;box-sizing:border-box;width:100%;background:#141519;border:1px solid #44464f;border-radius:4px;color:inherit;font:inherit;";
 
 #[component]
@@ -1313,11 +1337,19 @@ fn RowSearch(names: Vec<(track::TrackId, String)>, initial: String, done: EventH
 }
 
 #[component]
-fn RowDetails(id: track::TrackId, look: mixer::Look, done: EventHandler<Option<Edit>>) -> Element {
+fn RowDetails(
+    id: track::TrackId,
+    look: mixer::Look,
+    kind: Option<track::TrackKind>,
+    held: track::TrackKind,
+    done: EventHandler<Option<Edit>>,
+) -> Element {
     use mixer::MixerAction as M;
     let mut notes = use_signal(|| look.notes.clone().unwrap_or_default());
     let mut icon = use_signal(|| look.icon.clone().unwrap_or_default());
     let mut colour = use_signal(|| look.color);
+    let mut sort = use_signal(|| kind);
+    let sorted = sort().map_or_else(|| format!("Automatic ({})", kind_said(held)), |kind| kind_said(kind).to_owned());
     let hint = if icon().is_empty() { "Automatic".to_owned() } else { icon() };
     let limit = mixer::MAX_NOTES;
     rsx! {
@@ -1340,6 +1372,13 @@ fn RowDetails(id: track::TrackId, look: mixer::Look, done: EventHandler<Option<E
                     button {"data-row-icon":label,class:"fts-track-menu-item",style:BUTTON,onclick:move |_|icon.set(if label=="Automatic"{String::new()}else{label.into()}),"{label}"}
                 }
             }
+            div {"Type · {sorted}"}
+            div {style:"display:flex;flex-wrap:wrap;",
+                button {"data-row-kind":"automatic",class:"fts-track-menu-item",style:BUTTON,onclick:move |_|sort.set(None),"Automatic"}
+                for kind in track::TrackKind::ALL{
+                    button {"data-row-kind":kind.word(),class:"fts-track-menu-item",style:BUTTON,onclick:move |_|sort.set(Some(kind)),"{kind_said(kind)}"}
+                }
+            }
             div {style:"display:flex;justify-content:flex-end;",
                 button {class:"fts-track-menu-item",style:BUTTON,onclick:move |_|done.call(None),"Cancel"}
                 button {"data-row-notes":"apply",class:"fts-track-menu-item",style:BUTTON,onclick:move |_|{
@@ -1349,6 +1388,7 @@ fn RowDetails(id: track::TrackId, look: mixer::Look, done: EventHandler<Option<E
                     if look.notes!=text{changes.push(M::SetNotes{id,notes:text}.into());}
                     if look.icon!=choice{changes.push(M::SetIcon{id,icon:choice}.into());}
                     if look.color!=colour(){changes.push(M::SetColor{id,color:colour()}.into());}
+                    if kind!=sort(){changes.push(track::TrackAction::SetTrackType{id,kind:sort()}.into());}
                     done.call((!changes.is_empty()).then_some(Edit::Together(changes)));
                 },"Apply"}
             }

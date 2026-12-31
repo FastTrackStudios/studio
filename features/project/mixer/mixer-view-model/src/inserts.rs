@@ -56,6 +56,8 @@ pub enum Ask {
     /// What the mixer's faders are: the sends to a track, or the tracks'
     /// own levels ([`crate::faders`]).
     Faders(Option<TrackId>),
+    /// A control of a strip's given to a controller's, or taken from it.
+    Learn(mixer::StripId, crate::hit::Control, crate::learn::Learn),
     /// Show the parameter links of all groups.
     GroupMatrix,
     /// A name for a preset of the block, or of the whole chain, typed.

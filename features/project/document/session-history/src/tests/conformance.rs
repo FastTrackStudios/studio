@@ -39,6 +39,10 @@ impl Project for InAFolder {
         self.session.remember_as(owner);
     }
 
+    fn steps(&self, offset: usize, limit: usize) -> project::SharedSteps {
+        self.session.steps(offset, limit)
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }

@@ -453,6 +453,9 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::RippleDelete
         | Command::ChangeItemGain { .. }
         | Command::ReverseItems
+        | Command::AddStretchMarker
+        | Command::RemoveStretchMarker
+        | Command::ClearStretchMarkers
         | Command::SplitAtAttacks
         | Command::NextAttack { .. } => Vec::new(),
         Command::SwapCompArea { back } => together(swap_comp_areas(now.project, &presence.tracks, cursor, back)),
@@ -516,6 +519,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
             | Command::ToggleProgressBar
             | Command::ToggleMixerMaster
             | Command::MixVersions
+            | Command::OpenSteps
             | Command::CompareInserts
             | Command::SpillMixer
             | Command::MasterHistory
@@ -537,7 +541,8 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::MidiMuteNotes
         | Command::MidiSpellSharps
         | Command::MidiSpellFlats
-        | Command::MidiSpellByRule => Vec::new(),
+        | Command::MidiSpellByRule
+        | Command::MidiApplyPanel => Vec::new(),
         // A kind of instrument's tracks at the selection, from the golden
         // template, as one step; its folder selected after.
         Command::CreateNewTracks { tracks } => match golden_template::golden().template() {

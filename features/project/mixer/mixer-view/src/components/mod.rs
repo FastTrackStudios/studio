@@ -2,6 +2,7 @@
 pub mod fingers;
 
 pub mod input_menu;
+pub mod learn;
 pub mod loudness;
 pub mod mixer;
 pub mod overview;

@@ -132,6 +132,7 @@ sound-link.workspace = true
 sound-stream.workspace = true
 iroh-carrier.workspace = true
 home-link.workspace = true
+media-link.workspace = true
 home-machine.workspace = true
 # And the account those machines are signed in with.
 account-devices.workspace = true

@@ -275,6 +275,12 @@ pub enum Command {
     ChangeItemGain { db: i32 },
     /// The selected items played backwards, or forwards again (41051).
     ReverseItems,
+    /// A stretch marker at the cursor in the selected items, the sound where it was.
+    AddStretchMarker,
+    /// The selected items' stretch marker nearest the cursor taken out.
+    RemoveStretchMarker,
+    /// All the selected items' stretch markers taken out.
+    ClearStretchMarkers,
     /// The selected items split before each note or word.
     SplitAtAttacks,
     /// The edit cursor to the next note, word or edge on the selected tracks (`back`: the one before; 40375, 40376).
@@ -399,6 +405,8 @@ pub enum Command {
     PrintPath,
     /// Open the mix versions for comparison or recall.
     MixVersions,
+    /// List what was done to the song and by whom, to go back or revert a step.
+    OpenSteps,
     /// Compare insert settings on the selected strip.
     CompareInserts,
     /// Focus the mixer on the selected group of tracks.
@@ -445,6 +453,9 @@ pub enum Command {
     MidiSpellFlats,
     /// The selected notes written as the key's rule writes them.
     MidiSpellByRule,
+    /// The MIDI editor's open panel does what it shows: its edit made, or
+    /// its filter's notes selected.
+    MidiApplyPanel,
 }
 
 /// How far one step of a nudge is.
@@ -689,6 +700,9 @@ impl Command {
             Command::RippleDelete => "command.ripple_delete",
             Command::ChangeItemGain { .. } => "command.change_item_gain",
             Command::ReverseItems => "command.reverse_items",
+            Command::AddStretchMarker => "command.add_stretch_marker",
+            Command::RemoveStretchMarker => "command.remove_stretch_marker",
+            Command::ClearStretchMarkers => "command.clear_stretch_markers",
             Command::SplitAtAttacks => "command.split_at_attacks",
             Command::SelectNextItem { .. } => "command.select_next_item",
             Command::NextAttack { .. } => "command.next_attack",
@@ -737,6 +751,7 @@ impl Command {
             Command::InsertMedia => "command.insert_media",
             Command::PrintPath => "command.print_path",
             Command::MixVersions => "command.mix_versions",
+            Command::OpenSteps => "command.open_steps",
             Command::CompareInserts => "command.compare_inserts",
             Command::SpillMixer => "command.spill_mixer",
             Command::MasterHistory => "command.master_history",
@@ -758,6 +773,7 @@ impl Command {
             Command::MidiSpellSharps => "command.midi_spell_sharps",
             Command::MidiSpellFlats => "command.midi_spell_flats",
             Command::MidiSpellByRule => "command.midi_spell_by_rule",
+            Command::MidiApplyPanel => "command.midi_apply_panel",
         }
     }
 
@@ -877,6 +893,9 @@ impl Command {
             | Command::CloseItemGaps
             | Command::RippleDelete
             | Command::ReverseItems
+            | Command::AddStretchMarker
+            | Command::RemoveStretchMarker
+            | Command::ClearStretchMarkers
             | Command::SplitAtAttacks
             | Command::FlattenComp
             | Command::MuteSelectedItems
@@ -918,6 +937,7 @@ impl Command {
             | Command::InsertMedia
             | Command::PrintPath
             | Command::MixVersions
+            | Command::OpenSteps
             | Command::CompareInserts
             | Command::SpillMixer
             | Command::MasterHistory
@@ -936,7 +956,8 @@ impl Command {
             | Command::MidiMuteNotes
             | Command::MidiSpellSharps
             | Command::MidiSpellFlats
-            | Command::MidiSpellByRule => call,
+            | Command::MidiSpellByRule
+            | Command::MidiApplyPanel => call,
         }
     }
 

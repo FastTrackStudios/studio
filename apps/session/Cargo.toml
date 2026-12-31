@@ -40,7 +40,8 @@ dioxus.workspace = true
 studio = { path = "../studio", default-features = false }
 
 # The browser (`dx serve --platform web`, `just web-app-session`): studio-web's
-# shell launched as Session, without Ignition's or Signal's pages. The same
+# shell launched as Session, without Ignition's pages (Signal's come with the
+# mixer, which opens a song's rig in the rig editor). The same
 # transition applies to it.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 studio-web = { path = "../studio-web", default-features = false, features = ["chart-pages", "session-pages"] }

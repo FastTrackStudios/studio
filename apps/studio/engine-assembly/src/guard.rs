@@ -227,13 +227,20 @@ struct Snapshot {
     routing: routing::Routing,
     items: item::Items,
     automation: automation::Automation,
+    /// Only what is placed in the song is heard.
+    placed: Option<mix_snapshot::MixSnapshots>,
     tempo: tempo_map::TempoMap,
+}
+
+fn placed(project: &ProjectState) -> Option<&mix_snapshot::MixSnapshots> {
+    Some(&project.snapshots).filter(|snapshots| !snapshots.placed().is_empty())
 }
 
 impl Snapshot {
     fn unchanged(&self, project: &ProjectState, tracks: &BTreeSet<TrackId>) -> bool {
         self.tracks == *tracks
             && self.automation == project.automation
+            && self.placed.as_ref() == placed(project)
             && self.tempo == project.tempo
             && tracks.iter().all(|&id| {
                 let owner = effect_chains::Owner::Track(id);
@@ -267,6 +274,7 @@ impl Editions {
                 routing: project.routing.clone(),
                 items: project.items.clone(),
                 automation: project.automation.clone(),
+                placed: placed(project).cloned(),
                 tempo: project.tempo.clone(),
             });
         }

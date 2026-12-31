@@ -20,6 +20,7 @@ mod grouped_move;
 mod harness;
 #[cfg(feature = "showcase")]
 mod ignition_alone;
+mod inspector;
 mod item_effects;
 #[cfg(feature = "window")]
 mod kept_view;
@@ -34,6 +35,7 @@ mod lights;
 #[cfg(feature = "showcase")]
 mod lights_link;
 mod long;
+mod macros;
 mod midi_editor;
 mod midi_point;
 mod missing_media;
@@ -51,6 +53,7 @@ mod progress;
 mod recording_together;
 mod render_window;
 mod rerenders;
+mod reverted_step;
 mod review;
 mod seeing;
 #[cfg(feature = "showcase")]

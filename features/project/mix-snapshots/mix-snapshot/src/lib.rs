@@ -41,7 +41,9 @@
 extern crate alloc;
 
 mod choices;
+mod placed;
 pub use choices::Choice;
+pub use placed::Control;
 
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -113,6 +115,9 @@ impl Category {
 pub struct StripMix {
     #[serde(default)]
     pub volume_locked: bool,
+    /// The level its fader was locked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked_level: Option<mixer::LockedLevel>,
     pub gain: f64,
     pub pan: f64,
     pub width: f64,
@@ -147,10 +152,19 @@ fn both_differ<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> bool {
 }
 
 impl StripMix {
+    fn fader(&self) -> mixer::Fader {
+        mixer::Fader {
+            gain: self.gain,
+            locked: self.volume_locked,
+            level: self.locked_level,
+        }
+    }
+
     fn of(strip: &mixer::Strip) -> StripMix {
         StripMix {
             gain: strip.gain,
             volume_locked: strip.volume_locked,
+            locked_level: strip.locked_level,
             pan: strip.pan,
             width: strip.width,
             muted: strip.muted,
@@ -298,6 +312,19 @@ pub struct Snapshot {
     /// The snapshot it was taken from, if any.
     #[serde(default)]
     pub parent: Option<SnapshotId>,
+    /// Where the song goes to it by itself, in time order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placed: Vec<Placed>,
+}
+
+/// A place in the song where a snapshot is gone to. Only what moves
+/// smoothly goes there (`placed::Control`): the switches stay as they are.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Placed {
+    /// Seconds.
+    pub at: f64,
+    /// How long it takes to get there from `at`, seconds.
+    pub glide: f64,
 }
 
 /// Envelopes and just the pools and placements they use.
@@ -429,6 +456,7 @@ pub fn capture(name: String, roots: Option<&BTreeSet<TrackId>>, only: Option<&BT
         scope,
         only,
         parent: None,
+        placed: Vec::new(),
     }
 }
 
@@ -954,6 +982,7 @@ impl StripMix {
     fn keep_changed(&mut self, left: &StripMix, now: &StripMix) {
         *self = StripMix {
             volume_locked: changed(self.volume_locked, &left.volume_locked, now.volume_locked),
+            locked_level: changed(self.locked_level, &left.locked_level, now.locked_level),
             gain: changed(self.gain, &left.gain, now.gain),
             pan: changed(self.pan, &left.pan, now.pan),
             width: changed(self.width, &left.width, now.width),
@@ -996,11 +1025,7 @@ fn strip_changes(id: StripId, is: &StripMix, want: &StripMix, only: &BTreeSet<Ca
     let mut out: Vec<MixerAction> = Vec::new();
     let has = |category| only.contains(&category);
     if has(Category::Volume) {
-        out.extend(mixer::restore_volume(
-            id,
-            (is.gain, is.volume_locked),
-            (want.gain, want.volume_locked),
-        ));
+        out.extend(mixer::restore_volume(id, is.fader(), want.fader()));
     }
     if let StripId::Track(track) = id
         && has(Category::Volume)
@@ -1294,7 +1319,10 @@ pub fn differences(a: &Snapshot, b: &Snapshot, only: Option<&BTreeSet<Category>>
                 note(
                     Category::Volume,
                     subject,
-                    x.volume_locked != y.volume_locked || x.gain != y.gain || both_differ(x.trim.as_ref(), y.trim.as_ref()),
+                    x.volume_locked != y.volume_locked
+                        || x.locked_level != y.locked_level
+                        || x.gain != y.gain
+                        || both_differ(x.trim.as_ref(), y.trim.as_ref()),
                 );
                 note(
                     Category::Pan,
@@ -1494,6 +1522,7 @@ impl MixSnapshots {
                 // A snapshot of that name is replaced, in its place.
                 let at = match self.named(name) {
                     Some(old) => {
+                        snapshot.placed.clone_from(&get(old)?.placed);
                         Arc::make_mut(&mut next.snapshots).remove(&old);
                         let at = next.order.iter().position(|id| *id == old).expect("ordered");
                         next.order.remove(at);
@@ -1521,6 +1550,7 @@ impl MixSnapshots {
                 let roots = old.scope.clone();
                 let mut snapshot = capture(old.name.clone(), roots.as_ref(), Some(&old.only), mix);
                 snapshot.parent = old.parent;
+                snapshot.placed.clone_from(&old.placed);
                 Arc::make_mut(&mut next.snapshots).insert(*id, Arc::new(snapshot));
                 next.head = Some(*id);
             }
@@ -1558,6 +1588,18 @@ impl MixSnapshots {
                 }
                 next.order.retain(|other| other != id);
                 next.order.insert(*to as usize, *id);
+            }
+            SnapshotAction::PlaceSnapshot { id, at, glide } => {
+                get(*id)?;
+                next.place(*id, Placed { at: *at, glide: *glide })?;
+            }
+            SnapshotAction::MovePlacedSnapshot { at, to, glide } => {
+                let (id, was) = next.lift(*at)?;
+                let glide = glide.unwrap_or(was.glide);
+                next.place(id, Placed { at: *to, glide })?;
+            }
+            SnapshotAction::RemovePlacedSnapshot { at } => {
+                next.lift(*at)?;
             }
             SnapshotAction::KeepSnapshot { id, snapshot, head } => {
                 if self.snapshots.contains_key(id) {
@@ -1645,6 +1687,26 @@ pub enum SnapshotAction {
     DeleteSnapshot { id: SnapshotId },
     /// Move a snapshot to place `to` in the list (0 is first).
     MoveSnapshot { id: SnapshotId, to: u32 },
+    /// Have the song go to a snapshot by itself at `at` seconds, over
+    /// `glide` seconds: levels, pans, widths and sends, in playback and in a
+    /// render. What has an envelope follows its envelope. One place holds
+    /// one snapshot.
+    PlaceSnapshot {
+        id: SnapshotId,
+        at: f64,
+        #[serde(default)]
+        glide: f64,
+    },
+    /// The snapshot placed at `at`, at `to` instead, over `glide` seconds
+    /// (none: as long as it took).
+    MovePlacedSnapshot {
+        at: f64,
+        to: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        glide: Option<f64>,
+    },
+    /// Take the place at `at` away; the snapshot stays.
+    RemovePlacedSnapshot { at: f64 },
     /// Hear a snapshot against the mix as it was; again, back.
     CompareSnapshot { id: SnapshotId },
     /// Keep a snapshot as it is, at the end of the list: what a project
@@ -1659,7 +1721,7 @@ pub enum SnapshotAction {
 }
 
 /// Why a snapshot action was refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum SnapshotError {
     #[error("there's no snapshot {}", id.0)]
@@ -1674,6 +1736,12 @@ pub enum SnapshotError {
     NoSuchTrack { track: TrackId },
     #[error("place {to} is past the end of {count}")]
     OutOfRange { to: u32, count: u32 },
+    #[error("a snapshot is already placed at {at} s")]
+    PlaceTaken { at: f64 },
+    #[error("no snapshot is placed at {at} s")]
+    NothingPlaced { at: f64 },
+    #[error("a snapshot can't be placed at {at} s over {glide} s")]
+    BadPlace { at: f64, glide: f64 },
 }
 
 /// The JSON Schema of [`SnapshotAction`], for the command line's and MCP's lists.

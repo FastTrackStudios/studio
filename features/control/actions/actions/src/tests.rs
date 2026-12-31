@@ -224,6 +224,9 @@ fn each_action_says_what_it_does() {
 fn each_action_says_what_permission_it_needs() {
     let needs = |json: &str| action(json).map(|action| action.needs());
     assert_eq!(needs(r#"{"action": "undo"}"#), Ok(Some(Permission::Edit)));
+    let revert = r#"{"action": "revert_step", "step": "18446744073709551615-47"}"#;
+    assert_eq!(needs(revert), Ok(Some(Permission::Edit)));
+    assert_eq!(needs(r#"{"action": "list_steps"}"#), Ok(None));
     assert_eq!(
         needs(r#"{"action": "set_mute", "id": 1, "muted": true}"#),
         Ok(Some(Permission::Edit))
@@ -509,7 +512,8 @@ fn volume_lock_is_a_named_mcp_action() {
         lock,
         Action::Mixer(MixerAction::SetVolumeLocked {
             id: TrackId(2).into(),
-            locked: true
+            locked: true,
+            level: None,
         })
     );
     assert_eq!(lock.name().to_string(), "mixer.set_volume_locked");

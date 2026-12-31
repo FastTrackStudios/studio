@@ -1088,11 +1088,37 @@ fn a_recall_bypasses_the_effects_added_since() {
 }
 
 #[test]
+fn a_locks_level_is_recalled_with_it() {
+    let mut song = Song::new();
+    let id = t(2).into();
+    let at = |target_lufs| {
+        Change::Mixer(M::SetVolumeLocked {
+            id,
+            locked: true,
+            level: Some(mixer::LockedLevel {
+                target_lufs,
+                measured_lufs: target_lufs,
+                tolerance_lu: 0.1,
+            }),
+        })
+    };
+    song.run(&[at(-23.0)]);
+    let saved = song.snapshot(None, None);
+    song.run(&[at(-18.0)]);
+    song.recall(&saved, None);
+    assert_eq!(song.mixer.strip(t(2)).locked_level.map(|level| level.target_lufs), Some(-23.0));
+}
+
+#[test]
 fn volume_lock_is_recalled_with_the_fader_and_only_with_volume() {
     let mut song = Song::new();
     let id = t(2).into();
     let saved = song.snapshot(None, None);
-    song.run(&[Change::Mixer(M::SetVolumeLocked { id, locked: true })]);
+    song.run(&[Change::Mixer(M::SetVolumeLocked {
+        id,
+        locked: true,
+        level: None,
+    })]);
     let locked = song.snapshot(None, None);
     song.recall(&saved, Some(&[Category::Pan]));
     assert!(song.mixer.strip(t(2)).volume_locked);
@@ -1100,7 +1126,11 @@ fn volume_lock_is_recalled_with_the_fader_and_only_with_volume() {
     assert!(!song.mixer.strip(t(2)).volume_locked);
     song.run(&[
         Change::Mixer(M::SetVolume { id, gain: 0.2 }),
-        Change::Mixer(M::SetVolumeLocked { id, locked: true }),
+        Change::Mixer(M::SetVolumeLocked {
+            id,
+            locked: true,
+            level: None,
+        }),
     ]);
     song.recall(&locked, Some(&[Category::Volume]));
     let track = song.mixer.strip(t(2));
@@ -1388,4 +1418,84 @@ fn a_deleted_return_whose_number_is_now_an_output_does_not_double_the_track() {
     assert!(back.missing.contains(&Missing::Send(SendId(10))));
     assert!(song.routing.parent_send(t(3)));
     assert!(song.routing.send(SendId(10)).is_none());
+}
+
+// ── snapshots placed in the song ──────────────────────────────────────
+
+fn place(id: u64, at: f64, glide: f64) -> SnapshotAction {
+    SnapshotAction::PlaceSnapshot { id: s(id), at, glide }
+}
+
+#[test]
+fn a_snapshot_is_placed_moved_and_taken_away() {
+    let song = Song::new();
+    let one = take(&take(&MixSnapshots::default(), &song, 1, "Verse"), &song, 2, "Chorus");
+    let run = |on: &MixSnapshots, action: SnapshotAction| on.apply(&action, song.mix()).map(|(next, _)| next);
+    let places = |on: &MixSnapshots| on.placed().iter().map(|(p, id)| (p.at, p.glide, id.0)).collect::<Vec<_>>();
+
+    let placed = run(&run(&one, place(2, 8.0, 0.5)).unwrap(), place(1, 4.0, 0.0)).unwrap();
+    assert_eq!(places(&placed), [(4.0, 0.0, 1), (8.0, 0.5, 2)]);
+    let again = run(&placed, place(1, 16.0, 1.0)).unwrap();
+    assert_eq!(places(&again).len(), 3, "one snapshot goes to as many places as it's asked");
+
+    assert_eq!(
+        run(&one, place(9, 1.0, 0.0)).unwrap_err(),
+        SnapshotError::NoSuchSnapshot { id: s(9) }
+    );
+    assert_eq!(run(&placed, place(1, 8.0, 0.0)).unwrap_err(), SnapshotError::PlaceTaken { at: 8.0 });
+    assert_eq!(
+        run(&placed, place(1, -1.0, 0.0)).unwrap_err(),
+        SnapshotError::BadPlace { at: -1.0, glide: 0.0 }
+    );
+    let to = |at, to, glide| SnapshotAction::MovePlacedSnapshot { at, to, glide };
+    assert_eq!(run(&placed, to(8.0, 4.0, None)).unwrap_err(), SnapshotError::PlaceTaken { at: 4.0 });
+    assert_eq!(
+        run(&placed, to(5.0, 6.0, None)).unwrap_err(),
+        SnapshotError::NothingPlaced { at: 5.0 }
+    );
+    assert_eq!(places(&run(&placed, to(8.0, 2.0, None)).unwrap()), [(2.0, 0.5, 2), (4.0, 0.0, 1)]);
+    assert_eq!(
+        places(&run(&placed, to(8.0, 8.0, Some(2.0))).unwrap()),
+        [(4.0, 0.0, 1), (8.0, 2.0, 2)]
+    );
+
+    let fewer = run(&placed, SnapshotAction::RemovePlacedSnapshot { at: 4.0 }).unwrap();
+    assert_eq!(places(&fewer), [(8.0, 0.5, 2)]);
+    // Taken again or updated it keeps its places; deleted, they go.
+    assert_eq!(places(&run(&fewer, UpdateSnapshot { id: s(2) }).unwrap()), places(&fewer));
+    assert_eq!(places(&take(&fewer, &song, 3, "Chorus")), [(8.0, 0.5, 3)]);
+    assert_eq!(places(&run(&fewer, DeleteSnapshot { id: s(2) }).unwrap()), []);
+}
+
+#[test]
+fn a_placed_snapshot_glides_from_where_the_control_is() {
+    let song = Song::new();
+    let track = StripId::Track(t(1));
+    let mut snapshots = take(&MixSnapshots::default(), &song, 1, "Quiet");
+    let mut quiet = snapshots.get(s(1)).unwrap().clone();
+    quiet.strips.get_mut(&t(1)).unwrap().gain = 0.2;
+    quiet.name = "Quieter".into();
+    let keep = |snapshot, id| KeepSnapshot {
+        id: s(id),
+        snapshot,
+        head: false,
+    };
+    snapshots = snapshots.apply(&keep(quiet.clone(), 2), song.mix()).unwrap().0;
+    (quiet.name, quiet.only) = ("Pans".into(), [Category::Pan].into());
+    snapshots = snapshots.apply(&keep(quiet, 3), song.mix()).unwrap().0;
+    assert_eq!(snapshots.placed_curve(Control::Volume(track), 1.0), None);
+
+    let placed = |action| snapshots.apply(&action, song.mix()).unwrap().0;
+    let curve = placed(place(2, 4.0, 2.0)).placed_curve(Control::Volume(track), 1.0).unwrap();
+    let at = |t| (curve::value_at(&curve, t).unwrap() * 1e9).round() / 1e9;
+    assert_eq!([at(0.0), at(4.0), at(5.0), at(6.0), at(60.0)], [1.0, 1.0, 0.6, 0.2, 0.2]);
+    // One that doesn't keep the control leaves it alone.
+    assert_eq!(placed(place(3, 4.0, 2.0)).placed_curve(Control::Volume(track), 1.0), None);
+    // Gone to while still on its way to the one before: from where it is.
+    let own = snapshots.get(s(1)).unwrap().strips[&t(1)].gain;
+    let both = placed(place(2, 4.0, 2.0)).apply(&place(1, 5.0, 1.0), song.mix()).unwrap().0;
+    let curve = both.placed_curve(Control::Volume(track), 1.0).unwrap();
+    let at = |t| (curve::value_at(&curve, t).unwrap() * 1e9).round() / 1e9;
+    assert_eq!([at(4.0), at(5.0)], [1.0, 0.6]);
+    assert!((at(6.0) - own).abs() < 1e-9);
 }

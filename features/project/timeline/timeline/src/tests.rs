@@ -390,6 +390,7 @@ fn a_presence_action_changes_only_presence_and_a_view_action_only_the_view() {
             height: Some(80),
         },
         ShowLanes { track: t(1), shown: true },
+        SplitKinds { track: t(1), split: true },
         SetSnap { on: false },
         SetFollow { on: true },
         SetConcertPitch { on: false },

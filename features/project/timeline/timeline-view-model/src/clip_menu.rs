@@ -116,6 +116,17 @@ pub fn of_clip(project: &ProjectState, presence: &Presence, id: ItemId, seconds:
         at("Split here", Command::SplitAtCursor)
     };
     let muted = picked.iter().all(|item| item.muted);
+    let mut first = vec![
+        split,
+        at("Fade in to here", Command::FadeInToCursor),
+        at("Fade out from here", Command::FadeOutFromCursor),
+        at("Stretch marker here", Command::AddStretchMarker),
+    ];
+    // Only what has one is offered its removal.
+    if !areas && picked.iter().any(|item| !item.locked && !item.stretch_markers.is_empty()) {
+        first.push(at("Remove nearest stretch marker", Command::RemoveStretchMarker));
+        first.push(row("Remove all stretch markers", Command::ClearStretchMarkers, free));
+    }
     Some(ClipMenu {
         heading: if areas {
             "Selected area".to_owned()
@@ -125,11 +136,7 @@ pub fn of_clip(project: &ProjectState, presence: &Presence, id: ItemId, seconds:
             format!("{} clips", picked.len())
         },
         groups: vec![
-            vec![
-                split,
-                at("Fade in to here", Command::FadeInToCursor),
-                at("Fade out from here", Command::FadeOutFromCursor),
-            ],
+            first,
             vec![
                 // Clips are muted whole: an area's aren't those selected.
                 row(

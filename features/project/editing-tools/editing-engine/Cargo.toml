@@ -24,6 +24,8 @@ comping.workspace = true
 item.workspace = true
 track.workspace = true
 tempo-map.workspace = true
+# The beats of a recording.
+tempo-detect.workspace = true
 time.workspace = true
 # Hearing a track: its items' media, through the engine's store.
 media.workspace = true

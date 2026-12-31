@@ -97,6 +97,16 @@ impl Config {
     }
 }
 
+/// Where a frame of the vocoder reads, along a map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Centre {
+    /// The input frame at its middle.
+    pub input: f64,
+    /// Whether it takes the input's phases as they are: the first of a
+    /// stretch played as recorded.
+    pub fresh: bool,
+}
+
 /// How far an onset must lift the spectrum (the share of the frame's
 /// energy that is new) before phases are reset to the input's.
 const ONSET: f32 = 0.35;
@@ -336,6 +346,70 @@ impl Stretcher {
                 return;
             }
         }
+    }
+
+    /// [`seek`](Stretcher::seek) along a map: output frame `out` onwards,
+    /// each frame of the vocoder centred on the input frame `at` gives for
+    /// its middle.
+    pub fn seek_along(&mut self, out: f64, transpose: f32, at: &impl Fn(f64) -> Centre, source: &mut impl Source) {
+        self.transpose = transpose;
+        for ch in &mut self.ola {
+            ch.fill(0.0);
+        }
+        self.continuing = false;
+        self.just_reset = false;
+        let earlier = (self.n >> 1).checked_div(self.hop).unwrap_or(1).saturating_sub(1);
+        let hop = count_to_f64(self.hop);
+        let mut middle = out + count_to_f64(self.n >> 1) - count_to_f64(earlier.saturating_add(1)) * hop;
+        for _ in 0..=earlier {
+            self.frame_along(middle, at, source);
+            middle += hop;
+        }
+        self.ready_at = self.hop;
+    }
+
+    /// [`render`](Stretcher::render) along the map [`seek_along`](Stretcher::seek_along)
+    /// took: output frames `out..`. However the speed changes, what's heard
+    /// is where the map puts it (a speed told at each call is only what plays
+    /// now, and every frame reads half its length ahead of that).
+    pub fn render_along(
+        &mut self,
+        (left, right): (&mut [f32], &mut [f32]),
+        out: f64,
+        transpose: f32,
+        at: &impl Fn(f64) -> Centre,
+        source: &mut impl Source,
+    ) {
+        self.transpose = transpose;
+        let mut done = 0usize;
+        while done < left.len().min(right.len()) {
+            if self.ready_at >= self.hop {
+                self.frame_along(out + count_to_f64(done) + count_to_f64(self.n >> 1), at, source);
+                self.ready_at = 0;
+            }
+            let (Some(to_left), Some(to_right)) = (left.get_mut(done..), right.get_mut(done..)) else {
+                return;
+            };
+            let [ready_l, ready_r] = &self.ready;
+            let (Some(rl), Some(rr)) = (ready_l.get(self.ready_at..), ready_r.get(self.ready_at..)) else {
+                return;
+            };
+            let count = rl.len().min(to_left.len()).min(to_right.len());
+            for ((l, r), (&a, &b)) in to_left.iter_mut().zip(to_right).zip(rl.iter().zip(rr)).take(count) {
+                *l = a;
+                *r = b;
+            }
+            done = done.saturating_add(count);
+            self.ready_at = self.ready_at.saturating_add(count);
+        }
+    }
+
+    fn frame_along(&mut self, middle: f64, at: &impl Fn(f64) -> Centre, source: &mut impl Source) {
+        let centre = at(middle);
+        self.centre = centre.input;
+        // The input's own phases, as after a seek.
+        self.continuing = self.continuing && !centre.fresh;
+        self.frame_out(source);
     }
 
     /// Analyse, re-phase and overlap-add the frame centred at
