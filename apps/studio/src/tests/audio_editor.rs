@@ -594,3 +594,54 @@ fn render_as_take_is_available_on_the_audio_selection() {
     window.settle();
     assert!(window.html().contains("Before all inserts"));
 }
+
+#[test]
+fn item_insert_badge_opens_the_clips_chain() {
+    use tool_host::host::Raw;
+    let mut room = room();
+    let owner = effect_chains::Owner::Item(ItemId(40));
+    let mut chain = effect_chains::new_chain(owner);
+    chain.lanes[0].blocks.push(signal::Block::signal("1", "eq"));
+    room.engine
+        .project
+        .execute_all(vec![project::ProjectAction::Effects(effect_chains::EffectsAction {
+            owner,
+            action: signal::ChainAction::ReplaceChain { chain },
+        })])
+        .unwrap();
+    let person = room.join(1, "Editor");
+    room.pump();
+    let (mut window, screen) = super::window_point::draw_with_hub(person, "MIDI", None);
+    window.in_runtime(|| screen.open_editor(Opens::Item(ItemId(40))));
+    window.settle(65.);
+    let _ = window.pixels();
+    window.settle(85.);
+    let geometry = window.in_runtime(|| screen.audio_remote.geometry().unwrap());
+    let clip = geometry.of_kind("audio-item").next().unwrap().rect;
+    let at = tool::Point {
+        x: clip.x.max(0.) + 20.,
+        y: clip.y + 14.,
+    };
+    let held = tool::Held::default();
+    if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
+        headless_window::write_png(&std::path::PathBuf::from(dir).join("883-clip.png"), &window.pixels()).unwrap();
+    }
+    window.in_runtime(|| {
+        for raw in [
+            Raw::Down {
+                at,
+                button: tool::Button::Left,
+                clicks: 1,
+                held,
+            },
+            Raw::Up { at, held },
+        ] {
+            screen.audio_remote.feed(&raw);
+        }
+    });
+    window.settle(110.);
+    assert_eq!(window.in_runtime(|| *screen.item_effects.peek()), Some(ItemId(40)));
+    if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
+        headless_window::write_png(&std::path::PathBuf::from(dir).join("883.png"), &window.pixels()).unwrap();
+    }
+}

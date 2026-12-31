@@ -67,6 +67,8 @@ pub enum Edit {
     Envelope(automation::AutomationAction),
     /// Choose a track processing point and print the selection to fresh take lanes.
     RenderTakes(Vec<ItemId>),
+    /// Open the selected clip’s own inserts.
+    ItemEffects(ItemId),
     /// What the project keeps of the hits, one undo step.
     Editing(Vec<EditingAction>),
     /// A slice slid by hand: one undo step with what

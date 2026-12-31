@@ -498,7 +498,20 @@ impl Hand {
     /// The left button down on the lanes or the hit rows.
     fn pressed(&mut self, at: tool::Point, held: tool::Held, clicks: u8) -> Out<Act> {
         let scene = self.scene.borrow();
-        let Some((camera, _)) = scene.camera() else { return Out::Nothing };
+        let Some((camera, extent)) = scene.camera() else {
+            return Out::Nothing;
+        };
+        if scene.tool == EditTool::Pointer
+            && at.y >= scene.head
+            && let Some(row) = camera.lane_at(at.y - scene.head)
+            && let Some(slice) = scene.slice_at(row, camera.time_at(at.x))
+            && scene.selected.contains(&slice.item)
+            && let Some((x, y, right, bottom)) = audio_editor_canvas::fx_badge(&camera, extent.width, slice.from, slice.to)
+            && (x..right).contains(&at.x)
+            && (y..bottom).contains(&(at.y - scene.head - camera.y_of(row)))
+        {
+            return Out::Commit(vec![Act::Edit(Edit::ItemEffects(slice.item))]);
+        }
         let adds = held.shift || held.ctrl || held.meta;
         let taken = || self.taken(&scene, &camera, at, held).filter(|_| clicks == 1);
         // A cutting tool has the lanes to itself: a hit is taken by its row.

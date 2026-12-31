@@ -12,6 +12,7 @@ kind = "library"
 [dependencies]
 graph.workspace = true
 project.workspace = true
+item.workspace = true
 track.workspace = true
 mixer.workspace = true
 # A project's effects: a signal chain per owner, read as nodes (src/effects.rs).
@@ -36,6 +37,5 @@ parameters.workspace = true
 curve.workspace = true
 
 [dev-dependencies]
-item.workspace = true
 # The timeline port, for checking a described graph's ports.
 transport.workspace = true

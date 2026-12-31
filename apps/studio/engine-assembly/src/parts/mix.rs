@@ -1314,10 +1314,9 @@ impl Mix {
             key_in: &key_in,
             live_in: &live_in,
         };
-        let mut next = tracing::info_span!("mix.describe").in_scope(|| match self.rendering {
-            effect_making::Rendering::Live => project_graph::playback(project, &makes),
-            _ => project_graph::describe(project, &makes),
-        });
+        let item_players = project_graph::ItemPlayers::new(project);
+        let mut next = tracing::info_span!("mix.describe")
+            .in_scope(|| item_players.describe(project, &makes, self.rendering == effect_making::Rendering::Live));
         // The open live taps, by edges off the strips' nodes.
         project_graph::place_taps(&mut next, project, &makes, self.taps.keys().copied());
         // Leading a clock is the computer's setting, not the project's.
@@ -1405,7 +1404,7 @@ impl Mix {
             self.follow_levels(project);
         }
         let by_track = document::ByTrack::new(project);
-        self.follow_values(project, &plays, made.as_ref(), &by_track);
+        self.follow_values(project, &plays, made.as_ref(), &by_track, &item_players);
         // An edit may have given a rig its first look-ahead: somebody
         // playing through it is given a way past it.
         if self.a_rig_holds_somebody_up() {
@@ -1416,7 +1415,9 @@ impl Mix {
             }
         }
         self.release_gone();
-        self.previous = (self.heard.is_none() && made.is_none()).then(|| {
+        // An item edit on a processed track can change several player schedules.
+        // The single-player shortcut is only valid on unpartitioned songs.
+        self.previous = (self.heard.is_none() && made.is_none() && item_players.is_empty()).then(|| {
             Box::new(document::Last {
                 preview: None,
                 by_track,
@@ -1456,6 +1457,7 @@ impl Mix {
         plays: &[Plays],
         made: Option<&std::collections::BTreeSet<Effect>>,
         by_track: &document::ByTrack,
+        item_players: &project_graph::ItemPlayers,
     ) {
         for (run, control) in &mut self.phases {
             if let Some((on, db, lanes)) = run.settings(project, strips::played) {
@@ -1697,6 +1699,7 @@ impl Mix {
         }
         self.read_claims(project);
         let following_span = tracing::info_span!("mix.followed").entered();
+        let mut schedules = item_players.schedules();
         let following: Vec<_> = self
             .players
             .iter()
@@ -1710,15 +1713,17 @@ impl Mix {
                     if claimed {
                         Vec::new()
                     } else {
-                        pieces(
-                            project,
-                            (*id, kind),
-                            plays,
-                            &self.kinds,
-                            &mut checked,
-                            &self.strikes,
-                            by_track.on(project, *id),
-                        )
+                        schedules.for_player(*id, kind, |track| {
+                            pieces(
+                                project,
+                                (track, kind),
+                                plays,
+                                &self.kinds,
+                                &mut checked,
+                                &self.strikes,
+                                by_track.on(project, track),
+                            )
+                        })
                     },
                 )
             })
@@ -1954,6 +1959,9 @@ impl Mix {
             }
         }
         let mut checked = std::mem::take(&mut self.checked);
+        let item_players = project_graph::ItemPlayers::new(project);
+        wanted.extend(item_players.addresses().map(|address| (address, audio_item::KIND)));
+        let mut schedules = item_players.schedules();
         let mut set = Players::new();
         for (track, kind) in wanted {
             let Some(part) = self.kinds.players().find(|part| part.kind() == kind) else {
@@ -1964,7 +1972,9 @@ impl Mix {
             // Parked from its first commit: made ready, never run until heard.
             let _ = self.graph.park(node, true);
             let mut sounding = from_folder(
-                followed(project, (track, kind), &plays, &self.kinds, &mut checked, &self.strikes),
+                schedules.for_player(track, kind, |track| {
+                    followed(project, (track, kind), &plays, &self.kinds, &mut checked, &self.strikes)
+                }),
                 folder,
             );
             // Its takes as recorded till they've been heard for it
@@ -2220,9 +2230,13 @@ impl Mix {
             envelopes: &envelopes,
         };
         let mut checked = std::mem::take(&mut self.checked);
+        let item_players = project_graph::ItemPlayers::new(project);
+        let mut schedules = item_players.schedules();
         for ((track, kind), (_, player)) in set.iter().filter(|((_, kind), _)| *kind == audio_item::KIND) {
             let sounding = from_folder(
-                followed(project, (*track, kind), &plays, &self.kinds, &mut checked, &self.strikes),
+                schedules.for_player(*track, kind, |track| {
+                    followed(project, (track, kind), &plays, &self.kinds, &mut checked, &self.strikes)
+                }),
                 folder,
             );
             player.follow(&sounding.iter().collect::<Vec<_>>(), &tune);

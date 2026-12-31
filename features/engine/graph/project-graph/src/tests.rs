@@ -1724,3 +1724,15 @@ fn monitoring_a_pre_fader_cue_leaves_the_export_graph_unchanged() {
         }
     }
 }
+
+#[test]
+fn item_inserts_leave_an_unprocessed_graph_identical() {
+    let project = project(Parts {
+        tracks: vec![track(1, None), track(2, Some(1))],
+        ..Parts::default()
+    });
+    let players = ItemPlayers::new(&project);
+    assert!(players.is_empty());
+    assert_eq!(players.describe(&project, &makes(), false), describe(&project, &makes()));
+    assert_eq!(players.describe(&project, &makes(), true), playback(&project, &makes()));
+}

@@ -19,6 +19,7 @@ mod gestures;
 mod harness;
 #[cfg(feature = "showcase")]
 mod ignition_alone;
+mod item_effects;
 #[cfg(feature = "window")]
 mod kept_view;
 mod keys;

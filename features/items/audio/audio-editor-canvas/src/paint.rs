@@ -8,7 +8,7 @@ use peniko::{Brush, Color, Fill};
 use tempo_map::{BarPosition, TempoMap};
 use time::{Beats, Seconds};
 
-use crate::sheet::{Hit, Lane, Live, Move, Piece, Sheet, Standing};
+use crate::sheet::{Hit, Inks, Lane, Live, Move, Piece, Sheet, Standing};
 use crate::trace::{Traces, level_for, step_of};
 
 /// The ruler's height: bars over seconds.
@@ -70,7 +70,7 @@ pub fn paint(sheet: &Sheet, camera: &Camera, traces: &mut Traces, size: (f64, f6
     fill(canvas, lanes_at, inks.lane, &grounds);
     grid(sheet, camera, (width, deep), lanes_at, canvas);
     for (n, lane) in &on_screen {
-        painted.pieces += pieces(lane, camera, traces, (width, camera.y_of(*n)), lanes_at, canvas);
+        painted.pieces += pieces(lane, inks, camera, traces, (width, camera.y_of(*n)), lanes_at, canvas);
     }
     painted.hits = hit_lines(sheet, camera, (width, deep), lanes_at, canvas);
     moves(sheet, camera, (width, deep), lanes_at, canvas);
@@ -176,7 +176,15 @@ pub(crate) fn fit(lane: &Lane, traces: &mut Traces) -> f64 {
 }
 
 /// A lane's pieces on screen: their grounds, waveforms, fades and edges.
-fn pieces(lane: &Lane, camera: &Camera, traces: &mut Traces, (width, y): (f64, f64), at: Affine, canvas: &mut dyn Canvas) -> usize {
+fn pieces(
+    lane: &Lane,
+    inks: &Inks,
+    camera: &Camera,
+    traces: &mut Traces,
+    (width, y): (f64, f64),
+    at: Affine,
+    canvas: &mut dyn Canvas,
+) -> usize {
     let (from, to) = camera.shown(width);
     let tall = camera.lane - 1.0;
     let first = lane.pieces.partition_point(|piece| piece.to <= from).saturating_sub(1);
@@ -229,7 +237,7 @@ fn pieces(lane: &Lane, camera: &Camera, traces: &mut Traces, (width, y): (f64, f
     fill(canvas, place, Color::BLACK.multiply_alpha(0.35), &fades);
     fill(canvas, place, lane.ink.multiply_alpha(0.55), &edges);
     for piece in &shown {
-        labels(piece, camera, width, tall, lane.ink, place, canvas);
+        labels(piece, camera, width, tall, inks, place, canvas);
     }
     shown.len()
 }
@@ -322,11 +330,31 @@ fn fade_shapes(piece: &Piece, camera: &Camera, tall: f64, into: &mut BezPath) {
 }
 
 /// How far a stretched piece is stretched, when there's room to say it.
-fn labels(piece: &Piece, camera: &Camera, width: f64, tall: f64, ink: Color, at: Affine, canvas: &mut dyn Canvas) {
+/// Local bounds of a selected clip's FX button, shared with hit testing.
+/// Keep the trim handles and the stretch label clear.
+pub fn fx_badge(camera: &Camera, width: f64, from: f64, to: f64) -> Option<(f64, f64, f64, f64)> {
+    let (left, right) = (camera.x_of(from).max(0.), camera.x_of(to).min(width));
+    (right - left >= 56. && camera.lane >= 36.).then_some((left + 10., 4., left + 44., 28.))
+}
+
+fn labels(piece: &Piece, camera: &Camera, width: f64, tall: f64, inks: &Inks, at: Affine, canvas: &mut dyn Canvas) {
+    if piece.selected
+        && let Some((x, y, right, bottom)) = fx_badge(camera, width, piece.from, piece.to)
+    {
+        rect(canvas, at, inks.accent, Rect::new(x, y, right, bottom));
+        theme::pages::text(canvas, at, (x + 8., y + 4.), 12., inks.ground, "FX");
+    }
     let Some(rate) = piece.stretched else { return };
     let (x0, x1) = (camera.x_of(piece.from).max(0.0), camera.x_of(piece.to).min(width));
     if x1 - x0 >= 44.0 && tall >= 28.0 {
-        theme::pages::text(canvas, at, (x0 + 5.0, tall - 15.0), 10.0, ink, &format!("{:.0} %", rate * 100.0));
+        theme::pages::text(
+            canvas,
+            at,
+            (x0 + 5.0, tall - 15.0),
+            10.0,
+            inks.text,
+            &format!("{:.0} %", rate * 100.0),
+        );
     }
 }
 

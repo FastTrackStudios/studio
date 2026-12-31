@@ -70,8 +70,11 @@
 //!   a sent copy up with the direct path wherever they meet. A send's
 //!   mono switch isn't played. Stereo pairs beyond the first can be
 //!   tapped pre-fader on a sampler or wide chain.
+//! - **Item inserts**: hosts that partition audio schedules with [`ItemPlayers`]
+//!   route each processed clip through its own chain before the track trim.
+//!   The graph aligns it with dry clips and lets its tail overlap later clips.
 //! - **Not yet** (each is a missing processor, not a missing rule): a
-//!   send's MIDI channel mapping, an item's own effects, a track's audio input and the monitoring
+//!   send's MIDI channel mapping, a track's audio input and the monitoring
 //!   chain (heard while recording or monitoring, never rendered), a track's
 //!   MIDI muted with its fader, an effect's MIDI into the instruments after
 //!   it on its own track.
@@ -82,6 +85,8 @@
 use audio::Audio;
 use dmx::Dmx;
 pub mod effects;
+mod item_players;
+pub use item_players::ItemPlayers;
 
 use effect_chains::Owner as Chain;
 use signal::Block;
@@ -482,6 +487,11 @@ pub fn place_taps(
         };
         let own = |from: &Role| match (place.strip, from) {
             (TapStrip::Track(track), Role::Player { track: of, .. } | Role::Click(of) | Role::Input(of)) => *of == track,
+            (TapStrip::Track(track), Role::Effect(id)) => effects::find(&project.effects, *id)
+                .is_some_and(|run| matches!(run.owner,Chain::Item(item) if project.items.get(item).is_some_and(|i|i.track==track))),
+            (TapStrip::Track(track), Role::Phase(run)) => {
+                matches!(project.effects.block(run.last),Some((Chain::Item(id),_,_)) if project.items.get(id).is_some_and(|i|i.track==track))
+            }
             _ => false,
         };
         let heard: Vec<(Role, &'static str)> = match place.at {
@@ -621,15 +631,15 @@ pub fn hears_audio_live(project: &ProjectState, track: TrackId) -> bool {
 /// Nodes are in the order they're best made (each track's fader, then its
 /// players, then its effects), connections in the order they merge.
 pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> {
-    build(project, makes, false)
+    build(project, makes, false, &ItemPlayers::default())
 }
 
 /// Playback on a device. Offline copies always take the unassigned master.
 pub fn playback(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> {
-    build(project, makes, true)
+    build(project, makes, true, &ItemPlayers::default())
 }
 
-fn build(project: &ProjectState, makes: &Makes<'_>, device: bool) -> Description<Role> {
+fn build(project: &ProjectState, makes: &Makes<'_>, device: bool, items: &ItemPlayers) -> Description<Role> {
     let direct = !device
         || project
             .mixer
@@ -738,6 +748,21 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool) -> Description
                 match Destination::of(port.kind) {
                     Some(Destination::Fader) => {
                         description.connect_ordered(player, port.name, into, "in");
+                        if plays.kind == "audio" {
+                            for &(address, id) in items.on(track.id) {
+                                let player = Role::Player {
+                                    track: address,
+                                    kind: plays.kind,
+                                };
+                                let owner = Chain::Item(id);
+                                let inserts = in_graph(project, makes, owner);
+                                description
+                                    .node_ordered(player)
+                                    .connect_ordered(Role::Transport, "timeline", player, "timeline")
+                                    .connect_ordered(player, port.name, entry(&inserts, into), "in");
+                                chain(&mut description, &inserts, into, lanes_of(project, owner), &mut dry);
+                            }
+                        }
                     }
                     Some(Destination::Midi) => route_midi(&mut description, player, port.name),
                     Some(Destination::Lighting) => {
