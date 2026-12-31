@@ -10431,6 +10431,7 @@ fn MidiEditorPanel() -> Element {
         .note_maps
         .resolve(item.id, item.track, None)
         .map(|(owner, map)| (owner, map.clone()));
+    let track = project.tracks.get(item.track).map(|track| track.name.clone()).unwrap_or_default();
     let selection = midi_editor_view::Selected::of(&selection, item.id);
     let (pointing, placed) = (screen.clone(), item.clone());
     let keyed = screen.clone();
@@ -10449,6 +10450,7 @@ fn MidiEditorPanel() -> Element {
                 incoming,
                 ids,
                 named,
+                track,
                 open,
                 bands,
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),

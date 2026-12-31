@@ -13,6 +13,7 @@ use super::grid;
 use super::lanes::offer_name;
 use super::layout::BAR_H;
 use super::rows::Names;
+use super::staff::{self, Agrees};
 
 /// What a press on the bar does.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +29,14 @@ pub enum Button {
     Rest,
     Tie,
     StepBack,
+    /// The staff over the roll, or not.
+    Staff,
+    /// The selected notes in this voice, on this staff, written this long,
+    /// marked or not.
+    Voice(u8),
+    OnStaff(Option<u8>),
+    Written(Option<i64>),
+    Mark(midi_item::Mark),
     /// Notes recorded to the grid back where they were played.
     AsPlayed,
     /// A lane shown, or put away.
@@ -109,6 +118,8 @@ pub struct Says<'a> {
     pub selected: usize,
     /// Whether any note says it was played off the grid it was recorded to.
     pub played: bool,
+    /// How the notes selected are written.
+    pub written: Option<&'a Agrees>,
     pub refused: Option<&'a str>,
     /// How many notes the filter finds.
     pub found: Option<usize>,
@@ -244,6 +255,10 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
         rows.button(Button::Tie, "Tie", false);
         rows.button(Button::StepBack, "Back", false);
     }
+    rows.button(Button::Staff, "Staff", view.staff);
+    if view.staff {
+        rows.button(Button::Open(Panel::Marks), "Marks", view.panel == Some(Panel::Marks));
+    }
     rows.button(Button::Open(Panel::Lanes), "Lanes", view.panel == Some(Panel::Lanes));
     let naming = matches!(view.panel, Some(Panel::Rows | Panel::Maps));
     rows.button(Button::Open(Panel::Rows), "Rows", naming);
@@ -340,6 +355,9 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
     if panel == Panel::Maps {
         maps(rows, says);
     }
+    if panel == Panel::Marks {
+        marks(rows, says);
+    }
     if panel == Panel::Items {
         for open in says.open {
             let width = (open.name.chars().count().min(18) as f64 * 6.2 + 14.0 + ITEM_PARTS).max(76.0);
@@ -381,7 +399,10 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
     if panel == Panel::Rows {
         named(rows, view, says);
     }
-    if !matches!(panel, Panel::Scale | Panel::Lanes | Panel::Rows | Panel::Maps | Panel::Items) {
+    if !matches!(
+        panel,
+        Panel::Scale | Panel::Lanes | Panel::Rows | Panel::Maps | Panel::Items | Panel::Marks
+    ) {
         let label = match (asks, says.found) {
             (Asks::Select(_), Some(found)) => format!("Select {found}"),
             (Asks::Edit(_), Some(found)) => format!("Apply to {found}"),
@@ -390,7 +411,7 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
         let width = width_of(&label);
         rows.put(Button::Apply, label, width, (false, *asks != Asks::Nothing));
     }
-    if matches!(panel, Panel::Rows | Panel::Maps | Panel::Items) {
+    if matches!(panel, Panel::Rows | Panel::Maps | Panel::Items | Panel::Marks) {
         return;
     }
     let set = view.set_dials(panel);
@@ -404,6 +425,38 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
     }
     if let Some(name) = same {
         rows.button(Button::Forget(name), "Forget", false);
+    }
+}
+
+/// How the selected notes are written: nothing here changes what's played.
+fn marks(rows: &mut Rows, says: &Says<'_>) {
+    let Some(now) = says.written.filter(|now| now.any) else {
+        rows.say("Select notes to mark them".to_owned());
+        return;
+    };
+    for voice in midi_item::VOICES {
+        rows.button(Button::Voice(voice), &format!("Voice {voice}"), now.voice == Some(voice));
+    }
+    if now.grand {
+        rows.gap(6.0);
+        for (name, staff) in [("Either staff", None), ("Upper", Some(1)), ("Lower", Some(2))] {
+            rows.button(Button::OnStaff(staff), name, now.staff == Some(staff));
+        }
+    }
+    rows.gap(6.0);
+    rows.button(Button::Written(None), "Length as played", now.length == Some(None));
+    for (name, ticks) in staff::LENGTHS {
+        rows.button(Button::Written(Some(ticks)), name, now.length == Some(Some(ticks)));
+    }
+    rows.gap(6.0);
+    let articulations = midi_item::Articulation::ALL.map(midi_item::Mark::Articulation);
+    for (mark, word) in articulations.into_iter().zip(midi_item::Articulation::ALL.map(midi_item::Articulation::word)) {
+        rows.button(Button::Mark(mark), word, now.marks.contains(&mark));
+    }
+    rows.gap(6.0);
+    for dynamic in midi_item::Dynamic::ALL {
+        let mark = midi_item::Mark::Dynamic(dynamic);
+        rows.button(Button::Mark(mark), dynamic.word(), now.marks.contains(&mark));
     }
 }
 

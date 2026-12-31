@@ -30,3 +30,5 @@ anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
 
+[dev-dependencies]
+item.workspace = true

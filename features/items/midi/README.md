@@ -144,6 +144,26 @@ of the item, so one undo.
   Rest, Tie (`t`) and Back are the editor's buttons; Delete with nothing
   selected is Back.
 
+## Written notes
+
+How a note is written is its notation (`midi_item::Written`), apart from
+when and how long it plays; a note with none is written as it's played.
+
+- **Voice, staff, written length, marks**: `set_notes_voice` (1 to 4),
+  `set_notes_staff` (a grand staff's upper or lower), `set_notes_written`
+  (a length and a place other than what's played) and `mark_notes` (an
+  articulation or a dynamic). None changes what's heard. They're kept as
+  `score.voice`, `score.staff`, `score.length` and `score.start` events of
+  the note's notation, so they go wherever its notation goes.
+- **The staff over the roll** (`midi_editor.set_midi_staff`, Shift+W): the
+  same notes, engraved for the instrument the track is named for. Its
+  presses are the roll's gestures, on the same notes and selection. A drag
+  up or down goes by lines and spaces, in the key written there. The Marks
+  panel writes what's selected.
+- **As a file**: `read.get_score` answers an item's MusicXML.
+- A staff is engraved on one rhythm: voices that differ are drawn as chords
+  tied together. The MusicXML has each voice on its own.
+
 ## Several items at once
 
 The editor opens every MIDI item selected. One is in front, the others are

@@ -100,6 +100,11 @@ pub mod read {
             #[serde(default)]
             every_lane: bool,
         },
+        /// A MIDI item's score as it's written, a MusicXML document any
+        /// notation program opens (`{"name": "…", "musicxml": "…"}`): its
+        /// voices, spelling, marks and written lengths, for the instrument
+        /// its track is named for.
+        GetScore { item: item::ItemId },
         /// Everyone's steps in the song's shared history, newest first
         /// (`project::SharedSteps`), at most `limit` (50 when none). `revert.revert_step`
         /// takes one back by its `step`.
@@ -2049,6 +2054,10 @@ actions! {
         RemoveDuplicateNotes "remove_duplicate_notes" Destroys,
         RestorePlayed "restore_played" Changes,
         ForgetPlayed "forget_played" Changes,
+        SetNotesVoice "set_notes_voice" Changes,
+        SetNotesStaff "set_notes_staff" Changes,
+        SetNotesWritten "set_notes_written" Changes,
+        MarkNotes "mark_notes" Changes,
         Transform "transform" Changes,
         EditItems "edit_items" Changes,
         MoveNotesToItem "move_notes_to_item" Changes,
@@ -2771,6 +2780,7 @@ actions! {
         HearMidiEdits "hear_midi_edits" Changes,
         SoloMidiItems "solo_midi_items" Changes,
         SetMidiStep "set_midi_step" Changes,
+        SetMidiStaff "set_midi_staff" Changes,
         EditMidiInline "edit_midi_inline" Changes,
         SetMidiInlineRows "set_midi_inline_rows" Changes,
     }
@@ -2935,6 +2945,7 @@ actions! {
         GetProject "get_project" Reads,
         GetTracks "get_tracks" Reads,
         GetItems "get_items" Reads,
+        GetScore "get_score" Reads,
         ListSteps "list_steps" Reads,
         GetTransport "get_transport" Reads,
         GetSession "get_session" Reads,

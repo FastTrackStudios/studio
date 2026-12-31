@@ -20,6 +20,7 @@ pub mod mouse;
 pub mod pointer;
 pub mod roll;
 pub mod rows;
+pub mod staff;
 pub mod step;
 pub mod stroke;
 

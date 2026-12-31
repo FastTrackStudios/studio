@@ -150,6 +150,9 @@ pub struct MidiView {
     /// Whether a MIDI keyboard writes at the cursor, a grid cell a step.
     #[serde(default)]
     pub step: bool,
+    /// Whether the notes are shown written too, on a staff over the roll.
+    #[serde(default)]
+    pub staff: bool,
     /// The item edited where it lies in the arrangement.
     #[serde(default)]
     pub inline: Option<Inline>,
@@ -235,6 +238,7 @@ impl Default for MidiView {
             hears: true,
             solo: false,
             step: false,
+            staff: false,
             inline: None,
         }
     }
@@ -385,6 +389,12 @@ pub enum MidiEditorAction {
     /// cursor, a grid cell long, and the cursor after it; not said: the
     /// other way.
     SetMidiStep {
+        #[serde(default)]
+        on: Option<bool>,
+    },
+    /// The notes shown written too, on a staff over the roll, and edited
+    /// there; not said: the other way.
+    SetMidiStaff {
         #[serde(default)]
         on: Option<bool>,
     },
@@ -554,6 +564,13 @@ impl MidiView {
             MidiEditorAction::HearMidiEdits { on } => next.hears = on.unwrap_or(!self.hears),
             MidiEditorAction::SoloMidiItems { on } => next.solo = on.unwrap_or(!self.solo),
             MidiEditorAction::SetMidiStep { on } => next.step = on.unwrap_or(!self.step),
+            MidiEditorAction::SetMidiStaff { on } => {
+                next.staff = on.unwrap_or(!self.staff);
+                // What it's written with goes with it.
+                if !next.staff && next.panel == Some(Panel::Marks) {
+                    next.panel = None;
+                }
+            }
             // The one it is keeps its rows. A panel's preview isn't seen there.
             MidiEditorAction::EditMidiInline { item } => {
                 if self.inlined() != *item {

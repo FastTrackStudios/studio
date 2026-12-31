@@ -57,7 +57,8 @@ lighting lens (`lighting_*`). `run` still reaches any action of the table by
 name, and `actions` searches them all.
 
 **Read a song in parts.** `read_get_tracks` is its tracks, a line each, and
-`read_get_items {tracks, from, to, limit}` a stretch of its items.
+`read_get_items {tracks, from, to, limit}` a stretch of its items;
+`read_get_score {item}` a MIDI item's score as MusicXML.
 `read_get_project` is everything at once: 15 million characters for a song whose
 18 drum mics are cut at 1,300 places. `edit_read_events` and `edit_read_judge`
 take a `limit`, and a preview tells the 40 furthest moves unless `moves` asks

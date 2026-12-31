@@ -53,6 +53,8 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the MIDI editor", "[data-midi-editor]"),
     ("the piano roll", "[data-roll]"),
     ("the keys", "[data-keys]"),
+    ("the staff", "[data-staff]"),
+    ("the staff note {n}", "[data-staff-note={n}]"),
     ("the key {key}", "[data-key][data-key-name={key}]"),
     ("the row of {key}", "[data-roll-row][data-key-name={key}]"),
     (

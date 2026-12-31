@@ -37,6 +37,7 @@ fn scene(mouse: MidiBindings) -> SceneRef {
             ruler: RULER_H,
             velocity: VELOCITY_H,
             bands: 0.0,
+            staff: 0.0,
         },
         cam: Camera {
             zoom: 80.0,

@@ -188,7 +188,7 @@ impl Engravings {
                 // A chord chart: the chart engraver's own bars.
                 Some(text) if job.form => score_items::engrave_chart_form(&text, &staff.chart, &job.geometry, Some(job.inks)),
                 Some(text) => score_items::engrave_chart(&text, &staff.chart, &job.geometry, Some(job.inks)),
-                None => score_items::engrave(&score_items::written::score(&staff), &job.geometry, Some(job.inks)),
+                None => score_items::engrave_staff(&staff, &job.geometry, Some(job.inks)),
             };
             if let Err(why) = &made {
                 tracing::error!(error = %why, "a score item didn't engrave");

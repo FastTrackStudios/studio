@@ -31,6 +31,7 @@ pub(crate) mod registered;
 pub(crate) mod render;
 pub(crate) mod review;
 pub(crate) mod rides;
+pub(crate) mod score;
 pub(crate) mod session;
 pub(crate) mod setlists;
 pub(crate) mod songs;

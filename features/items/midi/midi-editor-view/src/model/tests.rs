@@ -1118,6 +1118,7 @@ fn a_tick_plays_at_the_seconds_its_ruler_says_and_back() {
 fn a_point_is_in_the_part_it_looks_in() {
     let layout = Layout {
         bands: 0.0,
+        staff: 0.0,
         ruler: RULER_H,
         velocity: VELOCITY_H,
         keys: KEYS_W,
