@@ -6,6 +6,7 @@
 use super::common;
 
 use common::{Room, engine, run};
+use dioxus::prelude::{ReadableExt, WritableExt};
 use item::{Item, ItemAction, ItemId};
 use mixer::{MixerAction, StripId};
 use project::{HistoryAction, Project, ProjectState};
@@ -836,4 +837,75 @@ fn one_follows_anothers_view_and_everyone_is_brought_here() {
     acts(&cody, session::SessionAction::Gather);
     passes(&mut room);
     assert_eq!(looks(&carter, 500.0), looks(&cody, 1_000.0), "brought here");
+}
+
+/// Undo while a hand still holds the fader: what it has done so far goes,
+/// and what it does next is a step of its own.
+#[test]
+fn an_undo_in_the_middle_of_a_drag_takes_back_what_it_has_done_so_far() {
+    let mut room = room(0);
+    let ann = room.join(1, "Ann");
+    room.pump();
+    let gain_to = |gain: f64| {
+        let id = StripId::Track(TrackId(1));
+        run(&ann, MixerAction::SetVolume { id, gain }).expect("the fader moves");
+    };
+    let gain = || ann.borrow().state().mixer.strip(TrackId(1)).gain;
+    gain_to(0.9);
+    ann.borrow_mut().drag(true);
+    gain_to(0.7);
+    gain_to(0.6);
+    run(&ann, HistoryAction::Undo).expect("the drag so far");
+    assert_eq!(gain(), 0.9);
+    gain_to(0.5);
+    gain_to(0.4);
+    ann.borrow_mut().drag(false);
+    run(&ann, HistoryAction::Undo).expect("the drag since");
+    assert_eq!(gain(), 0.9);
+}
+
+/// Undo where another person has changed part of the step since: theirs
+/// stays, and the window says whose and what, once.
+#[test]
+fn an_undo_says_what_it_left_and_whose_it_is() {
+    let mut room = room(0);
+    let (ann, bea) = (room.join(1, "Ann"), room.join(2, "Bea"));
+    room.pump();
+    let id = StripId::Track(TrackId(1));
+    ann.borrow_mut().drag(true);
+    run(&ann, MixerAction::SetVolume { id, gain: 0.5 }).expect("Ann's fader");
+    run(&ann, MixerAction::SetPan { id, pan: -0.5 }).expect("Ann's pan");
+    ann.borrow_mut().drag(false);
+    room.pump();
+    run(&bea, MixerAction::SetVolume { id, gain: 0.8 }).expect("Bea's fader");
+    room.pump();
+
+    let mut window = common::Window::open(ann.clone(), None);
+    window.does(|screen| screen.run_action(HistoryAction::Undo.into()));
+    // Worked out on a thread of its own: drawn once it's there.
+    while window.does(|screen| screen.still_working().0) > 0 {
+        window.tick();
+        std::thread::yield_now();
+    }
+    let strip = ann.borrow().state().mixer.strip(TrackId(1));
+    assert_eq!((strip.gain, strip.pan), (0.8, 0.0));
+    let kept = |window: &mut common::Window| window.does(|screen| screen.kept.peek().clone());
+    // Frames go by, and what the window does by itself in them (the song
+    // fitted to it, a page turned): still there.
+    for _ in 0..3 {
+        window.tick();
+    }
+    window.does(|screen| screen.run_action(timeline::TimelineAction::ScrollTo { at: 1.0 }.into()));
+    assert_eq!(kept(&mut window).as_deref(), Some("Kept Bea's Drums volume"));
+    assert!(window.html().contains("Kept Bea&#39;s Drums volume") || window.html().contains("Kept Bea's Drums volume"));
+
+    // Read and gone, whatever the others do next.
+    window.does(|screen| {
+        let mut said = screen.kept;
+        said.set(None);
+    });
+    run(&bea, MixerAction::SetPan { id, pan: 0.25 }).expect("Bea's pan");
+    room.pump();
+    window.tick();
+    assert_eq!(kept(&mut window), None);
 }

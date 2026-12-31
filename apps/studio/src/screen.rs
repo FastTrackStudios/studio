@@ -421,6 +421,11 @@ pub struct Screen {
     /// When the meters are next read, and when they last were (ms).
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
+    /// What the last undo or redo left as somebody else had made it since,
+    /// or what of ours somebody else's change replaced, until the next action.
+    pub kept: Signal<Option<String>>,
+    /// The last of those said, and how many steps there were then.
+    kept_said: Rc<RefCell<Option<(usize, String)>>>,
     level_preview: Signal<Option<gain_staging::Staged>>,
     pub(crate) low_space: Signal<Option<u64>>,
     /// This window's edits of the looks and colour presets, to take back.
@@ -506,6 +511,9 @@ pub struct Screen {
     /// The held bindings whose keys are down, by key: each one's release
     /// runs as it comes up ([`key_bindings::Binding::release`]).
     held_keys: Rc<RefCell<Vec<(String, key_bindings::Binding)>>>,
+    /// The key held down that moves something a step at a time: all of it
+    /// is one undo ([`Screen::end_nudging`]).
+    nudging: Rc<RefCell<Option<Nudging>>>,
     /// The chart shown, which runs `chart_view.*` (its keys, the keymap's
     /// `chart` context).
     pub chart_keys: notation_view::WindowKeys,
@@ -868,6 +876,8 @@ impl Screen {
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
+            kept: Signal::new(None),
+            kept_said: Rc::default(),
             level_preview: Signal::new(None),
             low_space: Signal::new(None),
             look_history: Rc::default(),
@@ -913,6 +923,7 @@ impl Screen {
             key_context: Rc::new(RefCell::new(None)),
             typed_in: Rc::new(RefCell::new(key_bindings::Context::default())),
             held_keys: Rc::default(),
+            nudging: Rc::default(),
             chart_keys: notation_view::WindowKeys::default(),
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             effect_places: Rc::default(),
@@ -1271,6 +1282,22 @@ impl Screen {
             } else if changed {
                 *self.project_version.borrow_mut() = Some(version);
                 let latest = studio.latest();
+                // Said once for each undo: a later edit of somebody else's
+                // doesn't bring back what was read. The song forgets it with
+                // the next edit, the window's own upkeep too; the line stays
+                // until it's read, or something else is asked for.
+                let theirs = studio.kept_theirs().map(|theirs| (studio.steps().len(), theirs));
+                if *self.kept_said.borrow() != theirs {
+                    if let Some((_, theirs)) = &theirs {
+                        let mut kept = self.kept;
+                        kept.set(Some(theirs.clone()));
+                    }
+                    *self.kept_said.borrow_mut() = theirs;
+                }
+                if let Some(replaced) = studio.take_replaced() {
+                    let mut kept = self.kept;
+                    kept.set(Some(replaced));
+                }
                 self.project_behind.set(!latest.current);
                 // A large import may complete between receive calls. Mark the
                 // first refresh with its new version even in that case.
@@ -1379,8 +1406,11 @@ impl Screen {
         }
         // The last refusal is over; one the action says itself on the way (a
         // theme that couldn't be found, drawn as it was) stays, though it's
-        // word for word the same.
-        self.unrefuse();
+        // word for word the same. The view moved answers nothing: the window
+        // moves it by itself too (fitted to the song, a page turned).
+        if !moves_the_view(&action) {
+            self.unrefuse();
+        }
         let output = matches!(&action, Action::AudioOutput(_));
         let done = self.run_request(action);
         if output
@@ -1416,7 +1446,10 @@ impl Screen {
 
     /// Nothing refused now.
     pub(crate) fn unrefuse(&self) {
-        let mut refused = self.refused;
+        let (mut refused, mut kept) = (self.refused, self.kept);
+        if kept.peek().is_some() {
+            kept.set(None);
+        }
         if refused.peek().is_some() {
             refused.set(None);
         }
@@ -1772,6 +1805,9 @@ impl Screen {
         self.hear(|| serde_json::to_value(&action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
         if matches!(action, Action::History(project::HistoryAction::Undo)) {
             self.follow_open_song();
+            if self.undo_takes_back_a_ride() {
+                return Ok(None);
+            }
             if self.working.get() == 0 && self.undo_stops_the_last() {
                 return Ok(None);
             }
@@ -2789,6 +2825,10 @@ impl Screen {
             let description = binding.description.clone().unwrap_or_else(|| binding.run.name.clone());
             self.from(crate::studio::Source::Key, || self.run_binding(binding.run.clone(), &description));
         }
+        let pressed = chord.key.clone();
+        if !repeat {
+            self.end_nudging(true);
+        }
         // What the keys do, taken out of the keymap before a binding runs
         // (running it may change the keymap).
         let took = {
@@ -2807,6 +2847,9 @@ impl Screen {
             Took::Run(binding) => {
                 let description = binding.description.clone().unwrap_or_else(|| binding.run.name.clone());
                 line.set(Some(format!("{} → {description}", binding.keys)));
+                if crate::keys::nudges(&binding.run.name) {
+                    self.nudge_with(pressed);
+                }
                 self.from(crate::studio::Source::Key, || self.run_binding(binding.run.clone(), &description));
                 true
             }
@@ -2862,11 +2905,52 @@ impl Screen {
         *self.key_context.borrow_mut() = Some(context);
     }
 
+    /// `key` is about to nudge something: what it moves until it comes up is
+    /// one step. A finger's drag under way keeps it in its own.
+    fn nudge_with(&self, key: String) {
+        let mut nudging = self.nudging.borrow_mut();
+        if nudging.is_none() {
+            if self.platform.studio.borrow().in_hand() {
+                return;
+            }
+            self.from(crate::studio::Source::Key, || self.platform.studio.borrow_mut().drag(true));
+        }
+        *nudging = Some(Nudging {
+            key,
+            last: self.now(),
+            over: false,
+        });
+    }
+
+    /// The key that nudged came up, another went down (`now`), or it stopped
+    /// repeating (its coming up was never heard: the window lost the
+    /// keyboard while it was held). Its step ends once everything it asked
+    /// for has landed: the next key's edit waits for that, a moment at most.
+    fn end_nudging(&self, now: bool) {
+        match self.nudging.borrow_mut().as_mut() {
+            Some(nudging) => nudging.over = true,
+            None => return,
+        }
+        let began = std::time::Instant::now();
+        while now && self.working.get() > 0 && began.elapsed() < NUDGES_LAND_WITHIN {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            self.take_engine_answers();
+        }
+        if now || self.working.get() == 0 {
+            self.nudging.replace(None);
+            self.platform.studio.borrow_mut().drag(false);
+        }
+    }
+
     /// A key gone up: a held first key let go ends its sequence. `used`:
     /// a panel used the key while it was down (`z` held and dragged as the
     /// zoom tool), so it was no sequence's first key: the sequence goes.
     pub fn key_up(&self, key: &str, used: bool) {
         // A held binding's key let go: its release runs.
+        let nudged = self.nudging.borrow().as_ref().is_some_and(|nudging| nudging.key == key);
+        if nudged {
+            self.end_nudging(false);
+        }
         let released: Vec<key_bindings::Binding> = {
             let mut held = self.held_keys.borrow_mut();
             let (gone, kept) = held.drain(..).partition(|(down, _)| down == key);
@@ -4121,6 +4205,21 @@ impl Screen {
         }
     }
 
+    /// Undo in the middle of a ride takes back the ride. One let go of just
+    /// now becomes a step first, the one this undo takes back.
+    fn undo_takes_back_a_ride(&self) -> bool {
+        let Some(hub) = &self.platform.hub else { return false };
+        self.write_passes();
+        let by = self.platform.studio.borrow().who().author;
+        let taken = hub.borrow().engine().take_back_rides(by);
+        if taken {
+            self.follow_rides();
+            let mut line = self.told;
+            line.set(Some("Took back the automation being written.".into()));
+        }
+        taken
+    }
+
     /// What's being ridden, for the lanes and the faders that show it. Where
     /// the lanes are put away, only the ridden one comes out.
     fn follow_rides(&self) {
@@ -4787,6 +4886,10 @@ impl Screen {
         self.frames.set(frame);
         let now = self.now();
         self.progress(now);
+        let stopped = |nudging: &Nudging| nudging.over || now - nudging.last >= NUDGE_STOPPED_MS;
+        if self.nudging.borrow().as_ref().is_some_and(stopped) {
+            self.end_nudging(false);
+        }
         // No arrangement took the new track to name: one shown later doesn't
         // open its name, and take the keys.
         if self.new_track.peek().is_some() && now - self.new_track_at.get() >= NEW_TRACK_MS {
@@ -9305,6 +9408,22 @@ fn VideoPanelHere() -> Element {
 /// The least time between two arrangement renders for new peaks, ms.
 const PEAKS_EVERY_MS: f64 = 150.0;
 
+/// A held key that hasn't nudged for this long isn't held any more: longer
+/// than the wait before a key starts repeating.
+const NUDGE_STOPPED_MS: f64 = 1_500.0;
+
+/// The longest another key waits for the nudges before it to land.
+const NUDGES_LAND_WITHIN: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// A key held down that nudges.
+struct Nudging {
+    key: String,
+    /// When it last did, ms.
+    last: f64,
+    /// It's up again, and its last nudges are on their way.
+    over: bool,
+}
+
 /// How long a new track waits for an arrangement to scroll to it and open
 /// its name, ms.
 const NEW_TRACK_MS: f64 = 1_000.0;
@@ -10626,6 +10745,12 @@ pub(crate) fn wait_for_disk(action: &Action) -> bool {
     !matches!(action, Action::Read(_) | Action::ProjectFile(_))
 }
 
+/// Whether `action` only moves what the arrangement shows of the song.
+fn moves_the_view(action: &Action) -> bool {
+    use timeline::TimelineAction::{ScrollTo, ScrollTracks, SetRows, SetZoom};
+    matches!(action, Action::Timeline(ScrollTo { .. } | ScrollTracks { .. } | SetRows { .. } | SetZoom { .. }))
+}
+
 pub(crate) fn needs_written_song(action: &Action) -> bool {
     use render::ListenAction;
     matches!(
@@ -10671,11 +10796,13 @@ fn progress_changes_only_for_work_lasting_fifty_milliseconds() {
 pub(crate) fn RefusedLine() -> Element {
     let screen: Screen = use_context();
     let refused = (screen.refused)();
-    let (display, text) = match &refused {
-        Some(why) => ("block", why.as_str()),
-        None => ("none", ""),
+    let kept = (screen.kept)();
+    let (display, text) = match (&refused, kept) {
+        (Some(why), _) => ("block", format!("Refused: {why}")),
+        (None, Some(kept)) => ("block", kept),
+        (None, None) => ("none", String::new()),
     };
-    let mut dismissed = screen.refused;
+    let (mut dismissed, mut read) = (screen.refused, screen.kept);
     rsx! {
         if let Some(progress) = (screen.show_work)() {
             div {
@@ -10689,8 +10816,11 @@ pub(crate) fn RefusedLine() -> Element {
             title: "Click to dismiss",
             style: "display:{display}; flex:none; padding:6px 10px; \
                     color:inherit; font-size:12px; cursor:pointer;",
-            onclick: move |_| dismissed.set(None),
-            "Refused: {text}"
+            onclick: move |_| {
+                dismissed.set(None);
+                read.set(None);
+            },
+            "{text}"
         }
     }
 }

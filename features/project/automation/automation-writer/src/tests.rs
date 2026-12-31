@@ -531,3 +531,37 @@ fn a_ride_stays_on_its_control_when_the_lanes_are_numbered_again() {
         .collect();
     assert_eq!(passes, [(volume(), EnvelopeId(2))]);
 }
+
+/// Dropped in the middle: nothing is written, the control is let go of, and
+/// what the hand still does is heard but not written. Its next touch is.
+#[test]
+fn an_abandoned_pass_writes_nothing_and_the_next_one_does() {
+    for mode in [Mode::Touch, Mode::Latch, Mode::Write] {
+        let writer = writer(mode, Writing::default());
+        writer.transport(Transport::Play, 0.0);
+        let touch = ride(&writer);
+        writer.take();
+        assert!(writer.abandon(&volume()), "{mode:?}: it was being written");
+        assert!(!writer.abandon(&volume()), "{mode:?}: only once");
+        assert_eq!(engine(&writer.take()), [Effect::Release], "{mode:?}");
+        writer.value(touch, 0.3, 3.5).expect("still its touch");
+        writer.end(touch, 3.6).expect("let go of");
+        writer.transport(Transport::Stop, 4.0);
+        assert_eq!(actions(&writer), [], "{mode:?}: nothing written");
+
+        writer.transport(Transport::Play, 0.0);
+        let touch = ride(&writer);
+        writer.end(touch, 3.1).expect("let go of");
+        writer.transport(Transport::Stop, 4.0);
+        assert_eq!(actions(&writer).len(), 1, "{mode:?}: the next ride is");
+    }
+    // A latched value goes on being written with no hand on it.
+    let writer = writer(Mode::Latch, Writing::default());
+    writer.transport(Transport::Play, 0.0);
+    let touch = ride(&writer);
+    writer.end(touch, 3.1).expect("let go of");
+    assert!(writer.abandon(&volume()));
+    assert!(!writer.is_open(), "nothing goes on");
+    writer.transport(Transport::Stop, 4.0);
+    assert_eq!(actions(&writer), []);
+}
