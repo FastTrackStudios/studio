@@ -281,8 +281,10 @@ fn every_place_offers_what_the_factory_binds_there_and_every_name_reads_back() {
     }
     for place in Place::ALL {
         assert_eq!(Place::named(place.name()), Some(place));
+        // In an item what isn't bound of its own is as in the editor.
+        let plain = if place == Place::InlineNote { Place::Note } else { place };
         assert!(
-            factory.find(place, Default::default()).is_some(),
+            factory.find(plain, Default::default()).is_some(),
             "{} has a plain gesture",
             place.name()
         );

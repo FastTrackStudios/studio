@@ -3823,6 +3823,7 @@ pub fn ArrangementView(
                             live: LiveView { scrolled: scrolled.clone(), rows_laid: rows_laid.clone(), rows_moved: rows_moved.clone() },
                             scene: crate::fingers::SceneProp(scene.clone()),
                             lanes: (f64::from(row_w), f64::from(header_tall), f64::from(arrange_w), f64::from(lanes_h)),
+                            ground: look.arrange.ground.css(),
                         }
                     }
                     {name_field}

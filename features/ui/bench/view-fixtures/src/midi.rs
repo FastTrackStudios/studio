@@ -122,7 +122,7 @@ pub fn midi_inline() -> Fixture {
         .collect();
     let seen = [
         TimelineAction::SetZoom { zoom: 90.0 },
-        TimelineAction::SetTrackHeight { track: ids::TRACK, height: Some(480) },
+        TimelineAction::SetRows { rows: 4.0 },
         TimelineAction::SelectItems { items: vec![ids::ITEM], how: Pick::Only },
     ];
     let timeline = seen.iter().fold(Timeline::default(), |timeline, action| {
