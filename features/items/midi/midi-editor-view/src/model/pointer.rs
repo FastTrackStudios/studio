@@ -32,6 +32,7 @@ use super::index::NoteIndex;
 use super::layout::{KEYS_W, Layout, Spot, VELOCITY_H};
 use super::mouse::{Does, MidiMap, Place};
 use super::rows::{self, Laid, Line, Names};
+use super::staff::{Pressed, Strip};
 use super::{lane_draw, lanes};
 
 /// The tool's id in a profile.
@@ -173,6 +174,8 @@ pub struct Scene {
     pub item_parts: ItemParts,
     /// The pitches shown, when it's in an item of the arrangement.
     pub inline: Option<PitchRange>,
+    /// The staff over the roll, as it's drawn.
+    pub staff: Option<Rc<Strip>>,
     /// The other items open, and which of their notes can be pressed.
     pub beside: Beside,
     pub ghosts: Rc<[Ghost]>,
@@ -199,6 +202,7 @@ impl Default for Scene {
                 ruler: super::layout::RULER_H,
                 velocity: VELOCITY_H,
                 bands: 0.0,
+                staff: 0.0,
                 lanes: Vec::new(),
             },
             cam: Camera::default(),
@@ -212,6 +216,7 @@ impl Default for Scene {
             row_parts: Rc::new(|_| [(0.0, 0.0); 2]),
             item_parts: Rc::new(|_| [(0.0, 0.0); 2]),
             inline: None,
+            staff: None,
             beside: Beside::default(),
             ghosts: Rc::new([]),
         }
@@ -258,6 +263,10 @@ struct Holding {
     grab: Grab,
     snap: Snap,
     origin: (f64, f64),
+    /// Taken hold of on the staff: what it started at there.
+    staff: Option<Pressed>,
+    /// Where it last was there.
+    last: Option<At>,
 }
 
 /// A dial held: where across it was pressed, what it was at, and where
@@ -385,7 +394,7 @@ impl Scene {
         let mouse = self.mouse.0.borrow();
         let ed = self.editing(&mouse.1);
         let local = match spot {
-            Spot::Roll { x, y } | Spot::Velocity { x, y } | Spot::Lane { x, y, .. } => (x, y),
+            Spot::Roll { x, y } | Spot::Staff { x, y } | Spot::Velocity { x, y } | Spot::Lane { x, y, .. } => (x, y),
             Spot::Keys { y } => (0.0, y),
             Spot::Ruler { x } => (x, 0.0),
             // From where it's pressed.
@@ -393,7 +402,7 @@ impl Scene {
             Spot::LaneName { .. } | Spot::Gutter => (x, y - bar),
         };
         let origin = (x - local.0, y - local.1);
-        let hold = |grab: Option<(Grab, Snap)>| (grab.map(|(grab, snap)| Holding { grab, snap, origin }), Vec::new());
+        let hold = |grab: Option<(Grab, Snap)>| (grab.map(|(grab, snap)| Holding { grab, snap, origin, staff: None, last: None }), Vec::new());
         let done = |done: Done| (None, self.sent(done_edits(self.item, &self.selection, done)));
         let cam = self.cam;
         match spot {
@@ -441,6 +450,16 @@ impl Scene {
                     return hold(Some((Grab::Stroke { tool, path, add: false }, Snap::Free)));
                 }
                 hold(gesture::press(&ed, hit, roll_at(&cam, (x, y)), mods))
+            }
+            Spot::Staff { x, y } => {
+                let (held, act) = self.press_staff(&ed, (x, y), mods, clicks);
+                match held {
+                    Some((grab, snap, from)) => {
+                        let staff = Some(from);
+                        (Some(Holding { grab, snap, origin, staff, last: None }), Vec::new())
+                    }
+                    None => done(act),
+                }
             }
             Spot::Velocity { x, .. } if clicks == 1 && ed.does(Place::Velocity, mods) == Some(Does::PaintVelocity) => {
                 let grab = lanes::stem_at(&self.content, &cam, x, &self.selection.notes)
@@ -521,6 +540,53 @@ impl Scene {
         }
     }
 
+    /// A press on the staff at `(x, y)`: the roll's, on the note whose head
+    /// is there, or on the time and pitch written there.
+    fn press_staff(&self, ed: &Editing<'_>, at: (f64, f64), mods: Mods, clicks: u8) -> (Option<(Grab, Snap, Pressed)>, Done) {
+        let nothing = (None, Done::default());
+        let Some(strip) = &self.staff else { return nothing };
+        let head = strip.head_at(at);
+        let real = head.and_then(|id| Some((id, *self.real.notes.get(&id)?)));
+        let from = strip.pressed(at, real);
+        let Some(here) = strip.dragged(&from, at, &self.cam).and_then(|here| self.on_row(here)) else {
+            return nothing;
+        };
+        let hit = head.map_or(gesture::Hit::Empty, gesture::Hit::Body);
+        let snap = if mods.shift { Snap::Free } else { Snap::Grid };
+        let held = |grab: Grab, snap: Snap| (Some((grab, snap, from)), Done::default());
+        match (self.view.tool_now(), hit) {
+            (Drawn::Pointer, _) | (Drawn::Draw, gesture::Hit::Body(_) | gesture::Hit::Edge(..)) => {}
+            _ if clicks >= 2 => return nothing,
+            (Drawn::Draw, gesture::Hit::Empty) => {
+                let (start, pitch) = gesture::cell_at(ed, here, !mods.shift);
+                return held(Grab::Draw { start, pitch }, snap);
+            }
+            // A tool drawn over notes is on the one pressed.
+            (tool, gesture::Hit::Body(id) | gesture::Hit::Edge(id, _)) => {
+                let Some(note) = self.content.notes.get(&id) else { return nothing };
+                let middle = note.start as f64 + note.length as f64 / 2.0;
+                let path = vec![(middle, f64::from(note.pitch) + 0.5)];
+                return held(Grab::Stroke { tool, path, add: mods.shift }, snap);
+            }
+            (_, gesture::Hit::Empty) => return nothing,
+        }
+        if clicks >= 2 {
+            return (None, gesture::double_click(ed, hit, here, mods));
+        }
+        match gesture::press(ed, hit, here, mods) {
+            Some((grab, snap)) => held(grab, snap),
+            None => nothing,
+        }
+    }
+
+    /// `at`'s pitch as the row it's on; none when no row has it.
+    fn on_row(&self, at: At) -> Option<At> {
+        let Some(laid) = &self.laid else { return Some(at) };
+        let lines = laid.lines();
+        let line = (0..lines.len() as u8).find(|line| lines.pitch(*line) == Some(at.pitch))?;
+        Some(At { pitch: line, ..at })
+    }
+
     /// `edits` of what's shown, as the project's.
     fn sent(&self, edits: Vec<Edit>) -> Vec<Edit> {
         self.beside.sent(edits, &self.view)
@@ -596,6 +662,26 @@ impl Scene {
             Button::Snap => shows(A::ToggleMidiSnap),
             Button::Hear => shows(A::HearMidiEdits { on: None }),
             Button::Solo => shows(A::SoloMidiItems { on: None }),
+            Button::Step => shows(A::SetMidiStep { on: None }),
+            Button::Rest => self.keyed(gesture::Key::Rest),
+            Button::Tie => self.keyed(gesture::Key::Tie),
+            Button::StepBack => self.keyed(gesture::Key::StepBack),
+            Button::Staff => shows(A::SetMidiStaff { on: None }),
+            Button::Voice(voice) => self.written(|id, notes| MidiItemAction::SetNotesVoice { id, notes, voice: *voice }),
+            Button::OnStaff(staff) => self.written(|id, notes| MidiItemAction::SetNotesStaff { id, notes, staff: *staff }),
+            Button::Written(length) => self.written(|id, notes| MidiItemAction::SetNotesWritten {
+                id,
+                notes,
+                length: *length,
+                later: 0,
+            }),
+            Button::Mark(mark) => self.written(|id, notes| MidiItemAction::MarkNotes {
+                id,
+                notes,
+                mark: *mark,
+                on: None,
+            }),
+            Button::AsPlayed => self.keyed(gesture::Key::AsPlayed),
             Button::Lane(lane) => shows(A::SetMidiLanes {
                 lanes: Some(midi_editor::lanes::toggled(&self.lanes, *lane)),
             }),
@@ -673,6 +759,22 @@ impl Scene {
         }
     }
 
+    /// The selected notes written as `action` says.
+    fn written(&self, action: impl FnOnce(ItemId, midi_item::Target) -> MidiItemAction) -> Vec<Edit> {
+        let notes: Vec<NoteId> = self.selection.notes.iter().copied().collect();
+        if notes.is_empty() {
+            return Vec::new();
+        }
+        self.sent(vec![Edit::Item(action(self.item, notes.into()))])
+    }
+
+    /// What `key` does, for a button that is one.
+    fn keyed(&self, key: gesture::Key) -> Vec<Edit> {
+        let mouse = self.mouse.0.borrow();
+        let done = gesture::key(&self.editing(&mouse.1), key);
+        self.sent(done_edits(self.item, &self.selection, done))
+    }
+
     /// The chosen row, changed.
     fn row_changed(&self, change: impl FnOnce(&mut note_map::Row)) -> Vec<Edit> {
         let action = self.view.named.chosen.and_then(|key| self.names.changed(key, change));
@@ -694,6 +796,19 @@ impl Scene {
     /// Where a held gesture is with the pointer at `(x, y)` (the editor's pixels).
     fn dragging(&self, holding: &mut Holding, (x, y): (f64, f64)) -> Dragging {
         let local = (x - holding.origin.0, y - holding.origin.1);
+        if let Some(from) = &holding.staff {
+            let at = self.staff.as_ref().and_then(|strip| self.on_row(strip.dragged(from, local, &self.cam)?));
+            // Off the keyboard, or with the staff gone: where it was.
+            let at = at.or(holding.last).unwrap_or(At { ticks: 0, pitch: 60 });
+            holding.last = Some(at);
+            return Dragging {
+                grab: holding.grab.clone(),
+                at,
+                across: 1.0,
+                value: 0.0,
+                snap: holding.snap,
+            };
+        }
         if let Grab::Stroke { path, .. } = &mut holding.grab {
             let dot = dot_at(&self.cam, local);
             if path.last() != Some(&dot) {

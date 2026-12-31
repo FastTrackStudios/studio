@@ -34,6 +34,7 @@ use crate::model::{
     pointer::{self, Act, Dragging, Edit, Selected},
     roll,
     rows::{Laid, Line, Lines, Names},
+    staff::{self, Agrees},
 };
 
 use crate::open_items::{self, Behind};
@@ -63,6 +64,33 @@ pub struct Other {
     pub pitch: Option<u8>,
     /// The notes of this item they have selected.
     pub notes: std::collections::BTreeSet<midi_item::NoteId>,
+}
+
+/// A note being recorded, project seconds: held, it ends where playback is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Incoming {
+    pub start: f64,
+    pub end: f64,
+    pub pitch: u8,
+    pub velocity: u8,
+}
+
+impl Incoming {
+    /// Where it is on `item`: its ticks, and its row. None on a ruler with
+    /// no beats, or on rows with none for its pitch.
+    pub(crate) fn on(&self, item: &Item, tempo: &TempoMap, lines: Option<&Lines>) -> Option<(f64, f64, u8)> {
+        let placed = item.placed(timebase::Timebase::Time);
+        let tick = |seconds: f64| {
+            let beats = placed.content_beats_at(tempo, time::Seconds(seconds))?;
+            Some(beats.0 * crate::model::TPQ)
+        };
+        let row = match lines {
+            Some(lines) => (0..lines.len() as u8).find(|line| lines.pitch(*line) == Some(self.pitch))?,
+            None => self.pitch,
+        };
+        let start = tick(self.start)?;
+        Some((start, tick(self.end)?.max(start + 1.0), row))
+    }
 }
 
 /// What an item's fields were read as: its content, how each note is
@@ -194,11 +222,17 @@ pub fn MidiEditor(
     execute: Callback<Edit, Result<(), String>>,
     #[props(default)] on_pointer: Option<EventHandler<Option<Pointing>>>,
     #[props(default)] others: Vec<Other>,
+    /// Notes being recorded on the item's track, drawn as they're played.
+    #[props(default)]
+    incoming: Vec<Incoming>,
     #[props(default)] ids: u64,
     /// What its notes are called and whose map says so (none: the
     /// instrument's own).
     #[props(default)]
     named: Option<(Option<note_map::MapOwner>, note_map::NoteMap)>,
+    /// What the item's track is called: the instrument its staff is for.
+    #[props(default)]
+    track: String,
     /// Every item open here, `item` the one in front (none: `item` alone).
     #[props(default)]
     open: Vec<Opened>,
@@ -296,6 +330,7 @@ pub fn MidiEditor(
     let behind_cache = use_hook(|| Rc::new(RefCell::new(None::<Behind>)));
     let followed = use_hook(|| Rc::new(RefCell::new(None::<Followed>)));
     let library = use_hook(|| Rc::new(note_map_library::all()));
+    let engraver = use_hook(|| Rc::new(RefCell::new(staff::Engraver::default())));
 
     let Some(read) = Read::of(&item, &read_cache) else {
         // Not a MIDI item: the look's `editor.empty` page says so.
@@ -384,6 +419,11 @@ pub fn MidiEditor(
     // The notes the filter finds: the others are drawn dim.
     let found: Option<BTreeSet<NoteId>> =
         (view.panel == Some(midi_editor::Panel::Filter)).then(|| content.matching(&view.filter(&content)).into_iter().collect());
+    // The staff over the roll: which it is by the notes there are, not
+    // those a drag has moved for now.
+    let instrument = (view.staff && inline.is_none()).then(|| engraver.borrow_mut().instrument(&content, &track));
+    let written = (view.panel == Some(midi_editor::Panel::Marks))
+        .then(|| Agrees::of(&content, &chosen, instrument.is_some_and(|instrument| instrument.staves() > 1)));
     let refusal = refused().or_else(|| match &asked {
         Some(Err(why)) => Some(why.to_string()),
         _ => None,
@@ -402,6 +442,8 @@ pub fn MidiEditor(
                 key: &key_text,
                 notes: content.notes.len(),
                 selected: chosen.len(),
+                played: view.panel == Some(midi_editor::Panel::Quantize) && content.notation.keys().any(|id| content.played(*id).is_some()),
+                written: written.as_ref(),
                 refused: refusal.as_deref(),
                 found: found.as_ref().map(BTreeSet::len),
                 lanes: &shown_lanes,
@@ -413,6 +455,7 @@ pub fn MidiEditor(
             width,
         ),
     };
+    let staff_h = instrument.map_or(0.0, staff::height_of);
     let body = Layout {
         width,
         height: (height - bar.height).max(0.0),
@@ -425,8 +468,9 @@ pub fn MidiEditor(
         ruler: if inline.is_some() { 0.0 } else { RULER_H },
         velocity: if inline.is_some() { 0.0 } else { VELOCITY_H },
         bands: BAND_H * song.len() as f64,
+        staff: staff_h,
         lanes: Layout::fitted(
-            height - bar.height - BAND_H * song.len() as f64,
+            height - bar.height - BAND_H * song.len() as f64 - staff_h,
             shown_lanes.iter().map(|shown| shown.height),
         ),
     };
@@ -642,6 +686,49 @@ pub fn MidiEditor(
         }) => path.clone(),
         _ => Vec::new(),
     };
+    // The staff, with what letting go would leave.
+    let inks = score_items::Inks {
+        notes: ::theme::pages::paint_of(look.items.score_ink),
+        staff: ::theme::pages::paint_of(look.items.score_staff),
+    };
+    let paper = ::theme::pages::paint_of(look.items.score_paper);
+    let engraved = instrument.and_then(|_| {
+        let drawn = staff::Drawn {
+            content: &content,
+            preview: previewed.as_ref().map(|preview| (preview, near.as_slice())),
+            index: &read.index,
+        };
+        engraver.borrow_mut().strip(&drawn, &measure, (&cam, roll_w), inks)
+    });
+    let (strip, music) = engraved.map_or((None, Vec::new()), |(strip, music)| (Some(Rc::new(strip)), music));
+    let staff_sheet = instrument.map(|_| midi_editor_canvas::Staff {
+        height: staff_h,
+        values: ::theme::pages::Values::new()
+            .text("staff.name", if track.is_empty() { "Staff" } else { &track })
+            .flag("staff.far", strip.is_none()),
+        bars: music
+            .into_iter()
+            .map(|piece| {
+                let (paint, begin) = (piece.music.clone(), piece.music);
+                midi_editor_canvas::Bars {
+                    whole: piece.engraved,
+                    shown: piece.shown,
+                    music: Rc::new(move |canvas, (whole, shown), at| paint.paint(canvas, whole, shown, at)),
+                    start: Rc::new(move |canvas, spans, at| begin.paint_start(canvas, spans, at, paper)),
+                }
+            })
+            .collect(),
+        drawn_at: canvas_camera(&cam),
+        heads: strip
+            .iter()
+            .flat_map(|strip| &strip.heads)
+            .filter(|head| shown_selection.contains(&head.note))
+            .map(|head| {
+                let (left, top, right, bottom) = head.area;
+                (left, top, right - left, bottom - top)
+            })
+            .collect(),
+    });
     // The rows off the scale, dimmed when asked.
     let outside: [bool; 12] = (view.dial(Dial::ScaleRows) as u8 == 1)
         .then(|| view.scale(&content))
@@ -742,8 +829,28 @@ pub fn MidiEditor(
                 stem: lanes::y_of(None, f64::from(run.velocity), VELOCITY_H) / VELOCITY_H,
             })
         });
-        // The others' first, under the front one's.
-        let notes = ghosts.into_iter().chain(own_runs).chain(own_notes).collect();
+        let coming_in = incoming.iter().filter_map(|note| {
+            let (start, end, on) = note.on(&item, &tempo, lines)?;
+            Some(midi_editor_canvas::Note {
+                start: start + ahead as f64,
+                end: end + ahead as f64,
+                pitch: on,
+                kind: note_kind(lines.is_some_and(|lines| lines.hits(on))),
+                ghost: false,
+                key: hash_of(("incoming", note.pitch, note.velocity, look_id(&look))),
+                values: ::theme::pages::Values::new()
+                    .color("note.color", hues[usize::from(note.pitch % 12)])
+                    .num("note.velocity", f64::from(note.velocity) / 127.0)
+                    .flag("note.selected", false)
+                    .flag("note.muted", false)
+                    .flag("note.dimmed", false)
+                    .text("note.label", ""),
+                name: None,
+                stem: lanes::y_of(None, f64::from(note.velocity), VELOCITY_H) / VELOCITY_H,
+            })
+        });
+        // The others' first, under the front one's; what's coming in on top.
+        let notes = ghosts.into_iter().chain(own_runs).chain(own_notes).chain(coming_in).collect();
         let person = |other: &Other| {
             ::theme::pages::Values::new()
                 .text("person.name", &other.name)
@@ -799,6 +906,7 @@ pub fn MidiEditor(
                 })
                 .collect(),
             bands: open_items::painted_bands(&song, own),
+            staff: staff_sheet,
             shades: if view.dial(Dial::ScaleRows) as u8 == 2 && lines.is_none() {
                 open_items::off_chord(&bands, (&item, &tempo, ahead))
             } else {
@@ -885,6 +993,9 @@ pub fn MidiEditor(
             (&others, ahead as f64),
         );
         drawn.anchors.extend(parts);
+        if let Some(strip) = &strip {
+            drawn.anchors.extend(staff_anchors(strip, &body, &content));
+        }
         if let Some(here) = cursor_at {
             drawn.anchors.push(cursor_anchor(here, &cam, &measure, (body.keys, at.roll_y)));
         }
@@ -947,6 +1058,7 @@ pub fn MidiEditor(
             Rc::new(move |width| open_items::chip_parts(&pages, width))
         },
         inline: inline_rows,
+        staff: strip.clone(),
         beside: beside.clone(),
         ghosts: behind.ghosts.clone(),
     };
@@ -1109,6 +1221,13 @@ pub fn MidiEditor(
                     ticks: cam.ticks_at(x) - ahead as f64,
                     pitch: cam.pitch_at(y),
                 })),
+                Some(Spot::Staff { x, y }) if at.y >= body.bar => {
+                    let on = strip.as_ref().and_then(|strip| strip.at((x, y)));
+                    handler.call(on.map(|on| Pointing {
+                        ticks: (on.ticks - ahead) as f64,
+                        pitch: Some(on.pitch),
+                    }));
+                }
                 Some(Spot::Velocity { x, .. } | Spot::Lane { x, .. }) if at.y >= body.bar => handler.call(Some(Pointing {
                     ticks: cam.ticks_at(x) - ahead as f64,
                     pitch: None,
@@ -1680,6 +1799,40 @@ fn cursor_anchor(here: cursor::Here, cam: &Camera, measure: &Measure, (keys, rol
         .with("cursor_row", tool::Value::Num(f64::from(here.row)))
 }
 
+/// The staff's noteheads, each the note it is, and the bar it's written in.
+fn staff_anchors(strip: &staff::Strip, body: &Layout, content: &MidiItem) -> Vec<tool::Anchor> {
+    let (keys, top, width, _) = body.staff_area();
+    let of = |head: &staff::Head| {
+        let (left, up, right, down) = head.area;
+        let note = content.notes.get(&head.note)?;
+        let bar = strip.staff.bars.iter().rfind(|bar| bar.start <= note.start)?;
+        let rect = tool::Rect {
+            x: keys + left,
+            y: body.bar + top + up,
+            w: right - left,
+            h: down - up,
+        };
+        (right > 0.0 && left < width).then(|| {
+            tool::Anchor::new(format!("staff-note:{}", head.note.0), "staff-note", rect)
+                .with("staff_note", tool::Value::Num(head.note.0 as f64))
+                .with("staff_pitch", tool::Value::Num(f64::from(note.pitch)))
+                .with("staff_bar", tool::Value::Num(f64::from(bar.number)))
+        })
+    };
+    let mut seen = BTreeSet::new();
+    // A note tied over is one note: its first head.
+    let first = strip.heads.iter().filter(|head| seen.insert(head.note));
+    let mut anchors: Vec<tool::Anchor> = first.filter_map(of).collect();
+    let rect = tool::Rect {
+        x: keys,
+        y: body.bar + top,
+        w: width,
+        h: body.staff,
+    };
+    anchors.push(tool::Anchor::new("staff", "staff", rect).with("staff", tool::Value::Flag(true)));
+    anchors
+}
+
 /// Where a tool bar button is, under the name a script or a test finds it by.
 fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
     use tool::{Anchor, Value};
@@ -1698,6 +1851,15 @@ fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
         Button::Snap => control("control:snap".into(), "snap").with("on", Value::Flag(placed.on)),
         Button::Hear => control("control:hear".into(), "hear").with("on", Value::Flag(placed.on)),
         Button::Solo => control("control:solo".into(), "solo").with("on", Value::Flag(placed.on)),
+        Button::Step => control("control:step".into(), "step").with("on", Value::Flag(placed.on)),
+        Button::Staff => control("control:staff".into(), "staff").with("on", Value::Flag(placed.on)),
+        Button::Voice(_) | Button::OnStaff(_) | Button::Written(_) | Button::Mark(_) => {
+            control(format!("control:written:{}", placed.label), &placed.label).with("on", Value::Flag(placed.on))
+        }
+        Button::Rest => control("control:rest".into(), "rest"),
+        Button::Tie => control("control:tie".into(), "tie"),
+        Button::StepBack => control("control:step-back".into(), "step back"),
+        Button::AsPlayed => control("control:as-played".into(), "as played"),
         Button::Lane(lane) => Anchor::new(format!("lane:{}", lanes::lane_name(*lane)), "lane", place)
             .with("midi_lane", text(&lanes::lane_name(*lane)))
             .with("on", Value::Flag(placed.on)),

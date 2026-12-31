@@ -226,6 +226,7 @@ midi-editor.workspace = true
 midi-selection.workspace = true
 midi-audition.workspace = true
 midi-item.workspace = true
+note-map.workspace = true
 # The chart panel: the song's chart engraved (the chart view), its edits the
 # named `chart` actions.
 chart.workspace = true

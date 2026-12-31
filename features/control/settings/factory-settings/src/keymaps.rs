@@ -221,6 +221,7 @@ mod tests {
         );
         assert_eq!(run("<C-up>"), Some(Command::MidiChangeVelocity { by: 8 }));
         assert_eq!(run("i"), Some(Command::MidiInsertNote));
+        assert_eq!(run("t"), Some(Command::MidiTieNotes));
     }
 
     /// Another set of keys is a file like the factory's: the same commands

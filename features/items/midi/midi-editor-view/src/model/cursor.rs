@@ -48,7 +48,7 @@ pub fn here(ed: &Editing<'_>) -> Here {
 }
 
 /// The row a note of `pitch` is on, or the nearest that has notes.
-fn row_near(ed: &Editing<'_>, pitch: u8) -> u8 {
+pub(super) fn row_near(ed: &Editing<'_>, pitch: u8) -> u8 {
     let Some(rows) = ed.rows else { return pitch };
     let far = |line: &u8| {
         rows.lines
@@ -95,7 +95,7 @@ fn cells_on(at: i64, by: i32, cell: i64) -> i64 {
 }
 
 /// The cursor put at `at` on `row`, on the item's own ticks and pitches.
-fn put(ed: &Editing<'_>, at: i64, row: u8, anchor: Option<i64>) -> MidiEditorAction {
+pub(super) fn put(ed: &Editing<'_>, at: i64, row: u8, anchor: Option<i64>) -> MidiEditorAction {
     let ahead = ed.ahead();
     let own = |at: i64| (at - ahead).max(0);
     MidiEditorAction::SetMidiCursor {

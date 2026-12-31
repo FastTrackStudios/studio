@@ -36,6 +36,8 @@ pub struct Layout {
     pub velocity: f64,
     /// How tall the song's bands under the ruler are, together.
     pub bands: f64,
+    /// How tall the staff between them and the roll is; 0: not shown.
+    pub staff: f64,
     /// How tall each lane under the velocities is.
     pub lanes: Vec<f64>,
 }
@@ -53,6 +55,11 @@ pub enum Spot {
         x: f64,
     },
     Roll {
+        x: f64,
+        y: f64,
+    },
+    /// On the staff over the roll.
+    Staff {
         x: f64,
         y: f64,
     },
@@ -85,7 +92,12 @@ impl Layout {
 
     /// How tall what's between the tool bar and the roll is.
     pub fn over_roll(&self) -> f64 {
-        self.ruler + self.bands
+        self.ruler + self.bands + self.staff
+    }
+
+    /// The staff over the roll.
+    pub fn staff_area(&self) -> Area {
+        (self.keys, self.ruler + self.bands, (self.width - self.keys).max(0.0), self.staff)
     }
 
     pub fn roll(&self) -> Area {
@@ -150,6 +162,9 @@ impl Layout {
             }
         } else if inside(self.ruler()) {
             Spot::Ruler { x: within(self.ruler()).0 }
+        } else if inside(self.staff_area()) {
+            let (x, y) = within(self.staff_area());
+            Spot::Staff { x, y }
         } else if inside(self.velocity()) {
             let (x, y) = within(self.velocity());
             Spot::Velocity { x, y }

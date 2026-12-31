@@ -20,7 +20,7 @@ use dioxus::prelude::*;
 #[cfg(not(target_arch = "wasm32"))]
 use dioxus_native_dom::CustomWidgetAttr;
 use kurbo::{Affine, Rect};
-use theme::pages::{Pages, Values};
+use theme::pages::{Canvas as Ink, Pages, Values};
 
 /// Where the editor is looked at from: `zoom` pixels a quarter note, rows
 /// `row` pixels tall, `left` the tick at the roll's left edge, `top` the
@@ -183,6 +183,33 @@ pub struct Lane {
     pub pieces: Vec<(f64, Option<f64>, f64, f64)>,
 }
 
+/// Music painted over `(whole, shown)` of the page, at a place.
+pub type Music = Rc<dyn Fn(&mut dyn Ink, (Rect, Rect), Affine)>;
+
+/// Bars of the staff drawn as one: from tick to tick, those of them shown,
+/// the music itself, and its clef and key where they've scrolled away.
+#[derive(Clone)]
+pub struct Bars {
+    pub whole: (f64, f64),
+    pub shown: (f64, f64),
+    pub music: Music,
+    pub start: Music,
+}
+
+/// The staff over the roll: the `editor.staff` page with the music in its
+/// `%staff` slot, and a box over each selected note's head (tick-free:
+/// left, top, width, height in the slot as drawn at `drawn_at`).
+#[derive(Clone)]
+pub struct Staff {
+    pub height: f64,
+    /// `staff.*`, less where the slot starts.
+    pub values: Values,
+    pub bars: Vec<Bars>,
+    /// The camera the heads were placed at.
+    pub drawn_at: Camera,
+    pub heads: Vec<(f64, f64, f64, f64)>,
+}
+
 /// Everything the editor draws, in the item's units.
 #[derive(Clone)]
 pub struct Sheet {
@@ -198,6 +225,7 @@ pub struct Sheet {
     pub notes: Vec<Note>,
     pub marks: Vec<Mark>,
     pub bands: Vec<Band>,
+    pub staff: Option<Staff>,
     /// The keys' rows dimmed from tick to tick, by pitch class (a chord's
     /// other notes).
     pub shades: Vec<(f64, f64, [bool; 12])>,
@@ -247,6 +275,7 @@ impl Sheet {
             notes: Vec::new(),
             marks: Vec::new(),
             bands: Vec::new(),
+            staff: None,
             shades: Vec::new(),
             bounds: Vec::new(),
             grid: 0.0,
@@ -280,6 +309,8 @@ mod page {
     pub const DIAL: &str = "editor.dial";
     pub const SWATCH: &str = "editor.swatch";
     pub const ITEM: &str = "editor.itemlist";
+    pub const STAFF: &str = "editor.staff";
+    pub const HEAD: &str = "editor.staff.head";
     pub const CHORDS: &str = "editor.band.chords";
     pub const MARKERS: &str = "editor.band.markers";
     pub const BOUNDS: &str = "editor.item.bounds";
@@ -406,7 +437,9 @@ impl Painter {
         let point = authored(&sheet.pages, page::POINT);
         let s = sheet.sizes;
         let lanes_h = s.velocity + sheet.lanes.iter().map(|lane| lane.height).sum::<f64>();
-        let (roll_x, roll_y) = (s.keys, s.bar + s.ruler + s.band * sheet.bands.len() as f64);
+        let staff_y = s.bar + s.ruler + s.band * sheet.bands.len() as f64;
+        let staff_h = sheet.staff.as_ref().map_or(0.0, |staff| staff.height);
+        let (roll_x, roll_y) = (s.keys, staff_y + staff_h);
         let (roll_w, roll_h) = ((width - s.keys).max(0.0), (height - roll_y - lanes_h).max(0.0));
         let x_of = |ticks: f64| camera.x_of(ticks, sheet.tpq);
         let (from, to) = (camera.left, camera.left + roll_w * sheet.tpq / camera.zoom.max(f64::EPSILON));
@@ -462,6 +495,47 @@ impl Painter {
                 let left = x_of(stretch.from).max(0.0).round();
                 let w = (x_of(stretch.to).min(roll_w).round() - left).max(1.0);
                 place(self, stretch.key, role, (w, s.band), &stretch.values, (roll_x + left, y), scene);
+            }
+            scene.pop_layer();
+        }
+
+        // The staff: its page, the music in its slot; painted from the
+        // engraving, as its bars stretch with the zoom.
+        if let Some(staff) = &sheet.staff {
+            let values = staff.values.clone().num("staff.left", s.keys);
+            scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, staff_y, width, staff_y + staff_h));
+            sheet.pages.paint(
+                page::STAFF,
+                (width, staff_h),
+                &values,
+                &mut frame::theme::runtime::AnyRender(scene),
+                window * Affine::translate((0.0, staff_y)),
+                sheet.ink,
+                &mut |canvas, slot| {
+                    if slot.name != "staff" {
+                        return;
+                    }
+                    let left = slot.rect.x0;
+                    let span = |(a, b): (f64, f64)| Rect::new(left + x_of(a), slot.rect.y0, left + x_of(b), slot.rect.y1);
+                    for bars in &staff.bars {
+                        let shown = span(bars.shown).intersect(slot.rect);
+                        if shown.width() > 0.0 {
+                            (bars.music)(canvas, (span(bars.whole), shown), slot.at);
+                        }
+                    }
+                    let begun = |bars: &&Bars| x_of(bars.shown.0) < 0.0 && x_of(bars.shown.1) > 0.0;
+                    if let Some(bars) = staff.bars.iter().find(begun) {
+                        (bars.start)(canvas, (span(bars.whole), slot.rect), slot.at);
+                    }
+                },
+            );
+            scene.pop_layer();
+            scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, staff_y, width, staff_y + staff_h));
+            // Placed for the camera of the last render, moved to this one.
+            let at = |x: f64| x_of(staff.drawn_at.left + x * sheet.tpq / staff.drawn_at.zoom.max(f64::EPSILON));
+            for (x, y, w, h) in &staff.heads {
+                let middle = at(x + w / 2.0);
+                place(self, 0, page::HEAD, (*w, *h), &none, (roll_x + middle - w / 2.0, staff_y + y), scene);
             }
             scene.pop_layer();
         }
@@ -1195,6 +1269,7 @@ mod tests {
                 })
                 .collect(),
             bands: Vec::new(),
+            staff: None,
             shades: Vec::new(),
             bounds: Vec::new(),
             grid: 240.0,

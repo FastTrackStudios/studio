@@ -19,6 +19,18 @@ pub enum StaffClef {
 }
 
 impl StaffClef {
+    /// How far up its bottom line is, in letters from C of octave 0: a
+    /// treble staff's is the E of octave 4.
+    pub fn bottom_line(self) -> i32 {
+        let (octave, letter) = match self {
+            StaffClef::Treble | StaffClef::Percussion => (4, 2),
+            StaffClef::Bass => (2, 4),
+            StaffClef::Alto => (3, 3),
+            StaffClef::Tenor => (3, 1),
+        };
+        octave * 7 + letter
+    }
+
     /// The clef as the score model writes it.
     pub fn model(self) -> Clef {
         let (sign, line) = match self {

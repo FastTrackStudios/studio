@@ -17,7 +17,7 @@ use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
 };
-use recording::{RecordMode, RecordingSettings};
+use recording::{InputQuantize, RecordMode, RecordingSettings};
 use routing::{Channels, Destination, MidiRoute, Send, SendId, Tap};
 use styx_tree::{Payload, ScalarKind, Span, Value};
 use tempo_map::{TempoAction, TempoMap, TempoPoint, TempoShape, TimeSignature};
@@ -1217,6 +1217,21 @@ impl<'t> Reader<'t> {
         }
         if let Some(v) = fields.take("offset") {
             want.offset_frames = self.text(v)?.parse().map_err(|_| self.expected(v, "a whole number of frames"))?;
+        }
+        if let Some(v) = fields.take("midi") {
+            want.midi_merge = self.word(v)?;
+        }
+        if let Some(v) = fields.take("quantize") {
+            let grid = self
+                .text(v)?
+                .parse()
+                .map_err(|_| self.expected(v, "a whole number of ticks (240 a sixteenth)"))?;
+            let mut share = |name: &str, unless: f64| fields.take(name).map_or(Ok(unless), |v| self.number(v));
+            want.input_quantize = Some(InputQuantize {
+                grid,
+                swing: share("quantize-swing", 0.0)?,
+                strength: share("quantize-strength", 1.0)?,
+            });
         }
         self.finish(fields)?;
         RecordingSettings::default()

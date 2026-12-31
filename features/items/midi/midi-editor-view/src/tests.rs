@@ -12,4 +12,5 @@ mod looks;
 mod pointer;
 mod remote;
 mod rows;
+mod staff;
 mod together;

@@ -48,6 +48,8 @@ pub enum Panel {
     Maps,
     /// The items open: in front, hidden, locked, and what edits reach.
     Items,
+    /// How the selected notes are written: voice, staff, length, marks.
+    Marks,
 }
 
 impl Panel {
@@ -81,6 +83,7 @@ impl Panel {
             Panel::Rows => "Rows",
             Panel::Maps => "Names",
             Panel::Items => "Items",
+            Panel::Marks => "Marks",
         }
     }
 
@@ -685,7 +688,8 @@ impl MidiView {
             | Panel::Edits
             | Panel::Rows
             | Panel::Maps
-            | Panel::Items => {}
+            | Panel::Items
+            | Panel::Marks => {}
         }
         steps
     }

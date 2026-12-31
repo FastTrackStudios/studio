@@ -8,7 +8,7 @@ use group::{Family, Modifier, Role};
 use item::FadeShape;
 use mix_snapshot::Category;
 use mixer::{Monitoring, PanMode, Record, SoloMode};
-use recording::LanePolicy;
+use recording::{LanePolicy, MidiMerge};
 use routing::Tap;
 use tempo_map::TempoShape;
 use timebase::Timebase;
@@ -160,6 +160,24 @@ impl Word for LanePolicy {
         match self {
             LanePolicy::LowestFree => "lowest-free",
             LanePolicy::AlwaysNew => "always-new",
+        }
+    }
+}
+
+impl Word for MidiMerge {
+    const ALL: &'static [Self] = &[
+        MidiMerge::NewTake,
+        MidiMerge::Overdub,
+        MidiMerge::Replace,
+        MidiMerge::TouchReplace,
+    ];
+    const WHAT: &'static str = "where recorded MIDI goes (new-take, overdub, replace or touch-replace)";
+    fn word(self) -> &'static str {
+        match self {
+            MidiMerge::NewTake => "new-take",
+            MidiMerge::Overdub => "overdub",
+            MidiMerge::Replace => "replace",
+            MidiMerge::TouchReplace => "touch-replace",
         }
     }
 }

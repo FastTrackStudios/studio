@@ -1655,6 +1655,7 @@ impl Engine {
                 ReadAction::GetProject
                 | ReadAction::GetTracks
                 | ReadAction::GetItems { .. }
+                | ReadAction::GetScore { .. }
                 | ReadAction::ListSteps { .. }
                 | ReadAction::GetTransport
                 | ReadAction::ListActions,
