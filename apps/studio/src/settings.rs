@@ -991,6 +991,19 @@ fn Select(value: String, open: bool, mark: &'static str, ontoggle: EventHandler<
         });
     };
     let mut focused = use_signal(|| false);
+    // The list takes the keys as it opens; shut, they're its field's again,
+    // or they'd go nowhere (Escape wouldn't shut the window either).
+    let mut listed = use_hook(|| CopyValue::new(false));
+    use_effect(use_reactive!(|(open,)| {
+        if listed.replace(open) && !open {
+            spawn(async move {
+                let face = face.peek().clone();
+                if let Some(face) = face {
+                    let _ = face.set_focus(true).await;
+                }
+            });
+        }
+    }));
     let chevron = if open { "M4 10l4-4 4 4" } else { "M4 6l4 4 4-4" };
     let border = if open || focused() { ACCENT } else { RULE };
     rsx! {
