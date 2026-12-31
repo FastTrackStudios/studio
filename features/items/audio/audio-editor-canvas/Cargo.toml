@@ -14,6 +14,8 @@ kind = "ui"
 audio-editor.workspace = true
 # A fade's shape, as it plays.
 item.workspace = true
+# A recording's frequencies over time, and how they're laid out.
+spectrum-dsp.workspace = true
 # Bars and beats on the ruler.
 tempo-map.workspace = true
 time.workspace = true

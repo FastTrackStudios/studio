@@ -651,7 +651,7 @@ reasons! {
         Refused: NoBars NoTool NoBarZero NotATime EmptySpan;
     }
     audio_editor::AudioEditorError {
-        Refused: NoGrid OutOfRange;
+        Refused: NoGrid OutOfRange NoSpectrum;
         Unavailable: NotShown;
     }
     note_map::NoteMapError {

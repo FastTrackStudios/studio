@@ -1,0 +1,15 @@
+[package]
+name = "spectrum-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A recording's spectrum over time, a tile at a time: the picture a spectrogram draws, at any zoom"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# How many samples a spectrum is measured over, as the analysers do.
+dsp-core = { workspace = true, features = ["audio"] }
+realfft = "3.0"

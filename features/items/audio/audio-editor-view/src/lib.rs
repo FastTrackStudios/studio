@@ -23,6 +23,8 @@ mod properties;
 mod recording;
 mod remote;
 mod samples;
+mod shelf;
+mod spectra;
 mod strip;
 mod view;
 
