@@ -1155,3 +1155,173 @@ fn compare_mix_is_an_exact_read_with_matched_audio_and_no_history() {
     let applied = call(json!({"action":"listen.compare","span":{"from":0.,"to":2.}})).unwrap();
     assert_eq!(result["after"], applied["before"]);
 }
+
+/// A mix per language is the song with the other languages' tracks muted,
+/// by hand or through the VCA that leads them, and the song keeps its mutes.
+#[test]
+fn a_mix_per_version_mutes_the_others_in_the_render_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    let folder = dir.path().join("Song");
+    let mute = |id, muted| {
+        let id = StripId::Track(TrackId(id));
+        run(&engine, ProjectAction::Mixer(MixerAction::SetMute { id, muted }));
+    };
+    let made = |name: &str, source| {
+        let naming = render::Naming {
+            folder: "Out".into(),
+            pattern: format!("{name} $track"),
+        };
+        let request = render::RenderRequest {
+            source,
+            naming,
+            ..render::RenderRequest::default()
+        };
+        let files = render_mix(&engine, request);
+        files.iter().map(|file| samples(&folder.join(&file.path))).collect::<Vec<_>>()
+    };
+    // Track 1 is under everything; 2 is one language, 3 the other, led by a VCA.
+    let other = TrackId(3);
+    let lead = TrackId(4);
+    for (id, name) in [(other, "Other"), (lead, "Other VCA")] {
+        run(
+            &engine,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(id, name),
+            }),
+        );
+    }
+    let item = AudioItem::new(dir.path().join("One.wav").display().to_string()).item(ItemId(60), other, 0.7, 1.2);
+    run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
+    run(&engine, routing::RoutingAction::SetParentSend { track: lead, on: false }.into());
+    let vca = group::GroupId(1);
+    run(
+        &engine,
+        group::GroupAction::CreateGroup {
+            id: vca,
+            name: "VCA".into(),
+            linked: Some([group::Family::Vca].into()),
+        }
+        .into(),
+    );
+    for (track, lead) in [(lead, true), (other, false)] {
+        run(&engine, group::GroupAction::AssignVca { id: vca, track, lead }.into());
+    }
+
+    mute(3, true);
+    let one = made("one", render::Source::Master);
+    mute(3, false);
+    mute(2, true);
+    let two = made("two", render::Source::Master);
+    assert_ne!(one, two);
+    // The language not heard now is muted, and something is soloed.
+    run(
+        &engine,
+        ProjectAction::Mixer(MixerAction::SetSolo {
+            id: TrackId(1),
+            soloed: true,
+        }),
+    );
+    let before = engine.project.state();
+    let version = |name: &str, track: TrackId| render::Version {
+        name: name.into(),
+        tracks: [track].into(),
+    };
+    for theirs in [other, lead] {
+        let versions = vec![version("First", TrackId(2)), version("Second", theirs)];
+        let files = made(&format!("by {}", theirs.0), render::Source::Versions { versions });
+        assert!(files[0] == one[0], "the first language, without the other");
+        assert!(files[1] == two[0], "the second, without the first");
+    }
+    assert!(engine.project.state() == before, "the song keeps its mutes and solos");
+}
+
+/// A bus printed after its effects and its fader onto a new track: the mix
+/// is the same with the print in its place, as one set of edits.
+#[test]
+fn a_bus_printed_to_a_new_track_takes_its_place_in_the_mix() {
+    for sends_inside in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = session(dir.path());
+        let folder = dir.path().join("Song");
+        let (bus, room) = (TrackId(3), TrackId(4));
+        for (id, name) in [(bus, "Bus"), (room, "Room")] {
+            run(
+                &engine,
+                ProjectAction::Track(TrackAction::AddTrack {
+                    track: Track::new(id, name),
+                }),
+            );
+        }
+        for (to, id, parent) in [(0, 3, None), (1, 1, Some(bus)), (2, 2, Some(bus))] {
+            run(
+                &engine,
+                ProjectAction::Track(TrackAction::MoveTrack {
+                    id: TrackId(id),
+                    to,
+                    parent,
+                }),
+            );
+        }
+        run(
+            &engine,
+            add_block(effect_chains::Owner::Track(bus), effect_block(10, "fts:comp", "Compressor")),
+        );
+        run(
+            &engine,
+            ProjectAction::Mixer(MixerAction::SetVolume {
+                id: StripId::Track(bus),
+                gain: 0.7,
+            }),
+        );
+        run(
+            &engine,
+            ProjectAction::Mixer(MixerAction::SetPan {
+                id: StripId::Track(bus),
+                pan: 0.3,
+            }),
+        );
+        let send = |id, from| {
+            routing::Send::new(
+                routing::SendId(id),
+                from,
+                routing::Destination::Track {
+                    track: room,
+                    channels: routing::Channels::STEREO,
+                },
+            )
+        };
+        run(&engine, routing::RoutingAction::AddSend { send: send(1, bus) }.into());
+        if sends_inside {
+            run(&engine, routing::RoutingAction::AddSend { send: send(2, TrackId(1)) }.into());
+        }
+        let heard = |name: &str| {
+            let naming = render::Naming {
+                folder: "Out".into(),
+                pattern: name.into(),
+            };
+            let request = render::RenderRequest {
+                naming,
+                ..render::RenderRequest::default()
+            };
+            samples(&folder.join(&render_mix(&engine, request)[0].path))
+        };
+        let before = heard("before");
+        assert!(before.iter().any(|sample| sample.abs() > 0.05));
+        let edits = engine.print_track(bus, 0.5, true).expect("a print");
+        engine.project.execute_all(edits).expect("the song takes it");
+        let song = engine.project.state();
+        let order: Vec<&str> = song.tracks.all().iter().map(|track| track.name.as_str()).collect();
+        assert_eq!(order, ["Bus", "One", "Two", "Bus print", "Room"]);
+        assert_eq!(song.mixer.strip(bus).muted, !sends_inside, "what leaves from inside plays on");
+        let after = heard("after");
+        let worst = before.iter().zip(&after).map(|(a, b)| (a - b).abs()).fold(0.0_f32, f32::max);
+        eprintln!("the print against the bus: worst {worst:e}, sends inside {sends_inside}");
+        assert!(worst < 1e-6, "{worst:e}");
+        // Beside the original, it's the print that is muted.
+        let print = engine.project.state().tracks.all()[3].id;
+        let beside = engine.print_track(print, 0.0, false).expect("a print");
+        engine.project.execute_all(beside).expect("the song takes it");
+        assert!(heard("beside") == after);
+    }
+}

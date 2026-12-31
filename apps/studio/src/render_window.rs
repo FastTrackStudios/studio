@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use device_settings::{ExportDefaults, ExportPreset};
 use dioxus::prelude::*;
 use render::{BounceReport, BounceSongs, ListenAction, RenderId, RenderMix, RenderReport};
 use render_view::{Ask, Page, Refused, RenderWindow};
@@ -124,6 +125,8 @@ impl RenderSheet {
                 }
             }
             Ask::Cancel
+            | Ask::SavePreset(..)
+            | Ask::DeletePreset(_)
             | Ask::ChooseFolder { .. }
             | Ask::ClearSolo
             | Ask::Launch
@@ -337,6 +340,8 @@ pub fn RenderHere() -> Element {
     let mut report = use_signal(|| None::<RenderReport>);
     // Why the last press on Render made nothing, until the next.
     let mut refusal = use_signal(|| None::<Refused>);
+    let listing = screen.clone();
+    let mut presets = use_signal(move || presets_of(&listing));
     // While it follows a render, its report read a frame at a time; once
     // it has stopped and the file picked is read, nothing more to read.
     {
@@ -533,6 +538,22 @@ pub fn RenderHere() -> Element {
                     }));
                     return;
                 }
+                Ask::SavePreset(name, form) => {
+                    keep_presets(&screen, |presets| {
+                        let kept = kept(name, form);
+                        match presets.iter_mut().find(|preset| preset.name == *name) {
+                            Some(preset) => *preset = kept,
+                            None => presets.push(kept),
+                        }
+                    });
+                    presets.set(presets_of(&screen));
+                    return;
+                }
+                Ask::DeletePreset(name) => {
+                    keep_presets(&screen, |presets| presets.retain(|preset| preset.name != *name));
+                    presets.set(presets_of(&screen));
+                    return;
+                }
                 Ask::ClearSolo => {
                     screen.run_action(actions::Action::Mixer(mixer::MixerAction::ClearSolo));
                     return;
@@ -623,7 +644,7 @@ pub fn RenderHere() -> Element {
                     album::AlbumPage { on,bounce:bounce() }
                 } else {
                 {review}
-                RenderWindow { masters: rsx!{crate::delivery::Masters { bounce: bounce() }}, defaults: again(&screen, &now), browses: BROWSES, page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, selected: now.selected, tracks, soloed, without, refused: refusal(), close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
+                RenderWindow { masters: rsx!{crate::delivery::Masters { bounce: bounce() }}, defaults: again(&screen, &now), browses: BROWSES, page: now.page, report: shown, bounce: bounce(), in_a_set: in_a_set(&screen), past, presets: presets(), selected: now.selected, tracks, soloed, without, refused: refusal(), close_when_done: now.close_when_done, back_when_done: now.back_when_done, on }
                 }
             }
         }
@@ -659,16 +680,97 @@ pub(crate) fn again(screen: &Screen, sheet: &RenderSheet) -> render_view::setup:
         setup.dither = false;
         setup.level = render_view::setup::Level::AsItIs;
     }
+    let chosen = sheet
+        .stems
+        .clone()
+        .unwrap_or_else(|| screen.studio().borrow().timeline().presence.tracks.clone());
     render_view::setup::Setup {
+        versions: render::versions(&screen.project.read().tracks, &chosen),
         folder: sheet.folder.clone().unwrap_or(setup.folder),
         ..setup
     }
 }
 
 pub(crate) fn defaults(screen: &Screen) -> render_view::setup::Setup {
+    let Some(hub) = &screen.platform.hub else {
+        return render_view::setup::Setup::default();
+    };
+    formed(hub.borrow().engine().device_settings().export_defaults)
+}
+
+/// The presets kept on this computer, as forms.
+fn presets_of(screen: &Screen) -> Vec<(String, render_view::setup::Setup)> {
+    use render_view::setup::{HEARD, OVER, Setup};
+    let Some(hub) = &screen.platform.hub else { return Vec::new() };
+    let kept = hub.borrow().engine().device_settings().export_presets;
+    let form = |preset: ExportPreset| {
+        let setup = Setup {
+            heard: HEARD[preset.source.min(4) as usize].0,
+            over: OVER[preset.over.min(3) as usize].0,
+            start: preset.start,
+            end: preset.end,
+            tail: !preset.no_tail,
+            bounce_rate: (preset.bounce_rate > 0).then_some(preset.bounce_rate),
+            ..formed(preset.format)
+        };
+        (preset.name, setup)
+    };
+    kept.into_iter().map(form).collect()
+}
+
+/// `form` as it's kept under `name`.
+fn kept(name: &str, form: &render_view::setup::Setup) -> ExportPreset {
+    use render_view::setup::{HEARD, LEVELS, OVER, SAMPLES};
+    fn place<T: PartialEq>(list: &[(T, &str)], now: &T) -> u32 {
+        list.iter().position(|(value, _)| value == now).unwrap_or(0) as u32
+    }
+    let or = |said: &str, else_: &str| {
+        if said.trim().is_empty() {
+            else_.to_owned()
+        } else {
+            said.trim().to_owned()
+        }
+    };
+    ExportPreset {
+        name: name.to_owned(),
+        source: place(&HEARD, &form.heard),
+        over: place(&OVER, &form.over),
+        start: form.start.clone(),
+        end: form.end.clone(),
+        no_tail: !form.tail,
+        bounce_rate: form.bounce_rate.unwrap_or(0),
+        format: ExportDefaults {
+            aiff: form.aiff,
+            sample: place(&SAMPLES, &form.sample),
+            rate: form.rate,
+            mono: form.mono,
+            dither: form.dither,
+            level: place(&LEVELS, &form.level),
+            folder: or(&form.folder, "Renders"),
+            pattern: or(&form.pattern, "$project"),
+        },
+    }
+}
+
+/// The presets with `change` made, kept in this computer's settings.
+fn keep_presets(screen: &Screen, change: impl FnOnce(&mut Vec<ExportPreset>)) {
+    let Some(hub) = &screen.platform.hub else { return };
+    let engine = hub.borrow().engine().clone();
+    let mut settings = engine.device_settings();
+    change(&mut settings.export_presets);
+    let done = settings.validate_defaults().map_err(str::to_owned).and_then(|()| {
+        let action = device_settings::DeviceAction::ExportPresets(settings.export_presets);
+        engine.change_settings(action).map(|_| ()).map_err(|why| why.to_string())
+    });
+    if let Err(why) = done {
+        let mut refused = screen.refused;
+        refused.set(Some(why));
+    }
+}
+
+/// The form `prefs` make.
+fn formed(prefs: ExportDefaults) -> render_view::setup::Setup {
     use render_view::setup::{LEVELS, SAMPLES, Setup};
-    let Some(hub) = &screen.platform.hub else { return Setup::default() };
-    let prefs = hub.borrow().engine().device_settings().export_defaults;
     Setup {
         sample: SAMPLES[prefs.sample.min(3) as usize].0,
         level: LEVELS[prefs.level.min(2) as usize].0,

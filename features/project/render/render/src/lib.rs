@@ -69,6 +69,41 @@ pub enum Source {
     /// One file per track as it leaves its own fader, before its folder: the
     /// track alone, at the level its fader gives it.
     Alone { tracks: BTreeSet<TrackId> },
+    /// One file per version of the song: the whole mix with that version's
+    /// tracks heard and every other version's silent (a vocal per language,
+    /// each language a file). Nothing is soloed, and the song keeps the
+    /// mutes it has: only the copy rendered is changed.
+    Versions { versions: Vec<Version> },
+}
+
+/// One version of a song: what it's called, and the tracks only it has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Version {
+    /// Its file's `$track`.
+    pub name: String,
+    /// Tracks, folders or VCAs.
+    pub tracks: BTreeSet<TrackId>,
+}
+
+/// The versions `chosen` tracks stand for, in track order: tracks of one
+/// name (cased any way) are one version, so a lead and a choir that each
+/// have an `English` make one English mix.
+#[must_use]
+pub fn versions(tracks: &Tracks, chosen: &[TrackId]) -> Vec<Version> {
+    let mut out: Vec<Version> = Vec::new();
+    for track in tracks.all().iter().filter(|track| chosen.contains(&track.id)) {
+        let name = track.name.trim();
+        match out.iter_mut().find(|version| version.name.to_lowercase() == name.to_lowercase()) {
+            Some(version) => {
+                version.tracks.insert(track.id);
+            }
+            None => out.push(Version {
+                name: name.to_string(),
+                tracks: [track.id].into(),
+            }),
+        }
+    }
+    out
 }
 
 /// The effects an export would go without as things are, each in the words
@@ -319,6 +354,11 @@ pub enum Hears {
     Solo {
         tracks: BTreeSet<TrackId>,
     },
+    /// The master, nothing soloed, with `heard` unmuted and `silent` muted.
+    Version {
+        heard: BTreeSet<TrackId>,
+        silent: BTreeSet<TrackId>,
+    },
     /// One point of the mix, alone (a listen's; never planned).
     Point {
         point: Point,
@@ -420,7 +460,7 @@ fn fill(pattern: &str, words: &Words) -> String {
 
 /// The files `request` makes of `song`, in order: one per region for
 /// [`Range::EachRegion`], times one per track for
-/// [`Source::Stems`] and [`Source::Alone`]; each
+/// [`Source::Stems`] and [`Source::Alone`], or per version; each
 /// with its span (the tail added) and what's heard. Two that would get
 /// the same name (on a disk that has one name for `Kick` and `kick` too)
 /// get `-2`, `-3`… Refused when it can't be made.
@@ -476,6 +516,23 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
     // (what's heard, the track it's a stem of)
     let hears: Vec<(Hears, Option<TrackId>)> = match &request.source {
         Source::Master => [(Hears::Master, None)].to_vec(),
+        Source::Versions { versions } => {
+            if versions.is_empty() || versions.iter().any(|version| version.tracks.is_empty()) {
+                return Err(RenderError::NoTracks);
+            }
+            let mut every: BTreeSet<TrackId> = BTreeSet::new();
+            for track in versions.iter().flat_map(|version| &version.tracks) {
+                if song.tracks.get(*track).is_none() {
+                    return Err(RenderError::NoSuchTrack { track: *track });
+                }
+                every.insert(*track);
+            }
+            let of = |version: &Version| Hears::Version {
+                heard: version.tracks.clone(),
+                silent: every.difference(&version.tracks).copied().collect(),
+            };
+            versions.iter().map(|version| (of(version), None)).collect()
+        }
         Source::Solo { tracks } | Source::Stems { tracks } | Source::Alone { tracks } => {
             if tracks.is_empty() {
                 return Err(RenderError::NoTracks);
@@ -493,7 +550,7 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
                     point: Point::post_fader(track),
                 }),
                 Source::Stems { .. } => each(|track| Hears::Solo { tracks: [track].into() }),
-                Source::Master | Source::Solo { .. } => [(Hears::Solo { tracks: tracks.clone() }, None)].to_vec(),
+                Source::Master | Source::Versions { .. } | Source::Solo { .. } => [(Hears::Solo { tracks: tracks.clone() }, None)].to_vec(),
             }
         }
     };
@@ -507,10 +564,11 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
             .iter()
             .rfind(|marker| marker.at <= *from)
             .map_or("", |marker| marker.name.as_str());
-        for (hear, stem) in &hears {
+        for (n, (hear, stem)) in hears.iter().enumerate() {
             let asked = |track: &TrackId| match &request.source {
                 Source::Master => false,
                 Source::Solo { tracks } => tracks.contains(track),
+                Source::Versions { versions } => versions[n].tracks.contains(track),
                 Source::Stems { .. } | Source::Alone { .. } => *stem == Some(*track),
             };
             let to = if request.range == Range::WholeSong {
@@ -519,7 +577,10 @@ pub fn plan(request: &RenderRequest, song: Song) -> Result<Vec<PlannedFile>, Ren
             } else {
                 *to
             };
-            let track = stem.and_then(|id| Some((song.tracks.get(id)?.name.as_str(), song.tracks.index_of(id)?)));
+            let track = match &request.source {
+                Source::Versions { versions } => Some((versions[n].name.as_str(), n)),
+                _ => stem.and_then(|id| Some((song.tracks.get(id)?.name.as_str(), song.tracks.index_of(id)?))),
+            };
             let words = Words {
                 project: song.title,
                 track,

@@ -19,7 +19,7 @@
 
 pub(crate) mod failures;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
@@ -459,7 +459,7 @@ fn said(gone: &[&failures::Gone]) -> Vec<String> {
 fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, String> {
     let mut actions = match hears {
         Hears::Master => Vec::new(),
-        Hears::Solo { .. } | Hears::Point { .. } => nothing_soloed(state),
+        Hears::Solo { .. } | Hears::Version { .. } | Hears::Point { .. } => nothing_soloed(state),
     };
     match hears {
         Hears::Master => {}
@@ -470,6 +470,7 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
                     .map(|id| ProjectAction::Mixer(MixerAction::SetSolo { id: *id, soloed: true })),
             );
         }
+        Hears::Version { heard, silent } => version_heard(state, heard, silent, &mut actions),
         Hears::Point { point } => {
             let track = point.track;
             crate::taps::check(state, point)?;
@@ -512,6 +513,36 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
         }
     }
     Ok(actions)
+}
+
+/// One version of the song: `heard` unmuted, and `silent` muted with every
+/// track a VCA in it leads, whatever mute rides they have: another
+/// language's voice never comes through in this one's file.
+fn version_heard(state: &ProjectState, heard: &BTreeSet<TrackId>, silent: &BTreeSet<TrackId>, actions: &mut Vec<ProjectAction>) {
+    let mute = |id: TrackId, muted| {
+        ProjectAction::Mixer(MixerAction::SetMute {
+            id: StripId::Track(id),
+            muted,
+        })
+    };
+    actions.extend(heard.iter().map(|id| mute(*id, false)));
+    let led = |id: TrackId| !heard.contains(&id) && !state.groups.vca_leads(id).is_disjoint(silent);
+    let off: BTreeSet<TrackId> = state
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|id| silent.contains(id) || led(*id))
+        .collect();
+    actions.extend(off.iter().map(|id| mute(*id, true)));
+    for envelope in state.automation.envelopes() {
+        if off.iter().any(|id| envelope.target == automation::Target::Mute(*id).address()) {
+            actions.push(ProjectAction::Automation(automation::AutomationAction::SetEnvelopeBypassed {
+                id: envelope.id,
+                bypassed: true,
+            }));
+        }
+    }
 }
 
 /// What the person soloed, kept safe from solos or set about them, undone: a
