@@ -1023,7 +1023,9 @@ fn pieces<'a>(
     {
         return strikes;
     }
-    let on_track = items.filter(|item| item.kind == kind);
+    // A patch change the track names a program for is MIDI to its instrument.
+    let programs = kind == midi_item::KIND && !project.note_maps.programs(track).is_empty();
+    let on_track = items.filter(|item| item.kind == kind || (programs && item.kind == patch_change::KIND));
     let lanes = project.compings.get(Owner::Track(track));
     let takes = |item| project.compings.get(Owner::Item(item));
     let sounding: Vec<item::Item> = match kind {
@@ -1033,7 +1035,12 @@ fn pieces<'a>(
             let chase = project.midi_chase;
             on_track
                 .flat_map(|whole| {
-                    let mut whole = as_named(project, whole);
+                    let program = (whole.kind == patch_change::KIND).then(|| patch_change_local::as_program(project, whole));
+                    let mut whole = match program {
+                        Some(None) => return Vec::new(),
+                        Some(Some(program)) => std::borrow::Cow::Owned(program),
+                        None => as_named(project, whole),
+                    };
                     if chase != midi_item::Chase::default() {
                         chase.write_into(&mut whole.to_mut().data);
                     }
@@ -1075,6 +1082,7 @@ fn a_named_row_sends_the_note_it_plays_and_the_document_keeps_its_own() {
     let map = note_map::NoteMap {
         name: "Pads".into(),
         rows: vec![row],
+        ..note_map::NoteMap::default()
     };
     let project = ProjectState::from(project::Parts {
         tracks: vec![track::Track::new(TrackId(1), "Pads").into()],

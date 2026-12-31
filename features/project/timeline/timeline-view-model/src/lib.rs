@@ -381,12 +381,18 @@ pub fn item_name_in(item: &item::Item, show: &show::ShowDocument) -> String {
 
 /// Each track's loaded Signal profile (its Signal fx's state read as one):
 /// what its patch change items are named and coloured by.
-pub type Rigs = std::collections::BTreeMap<track::TrackId, signal_performance::Profile>;
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rigs {
+    profiles: std::collections::BTreeMap<track::TrackId, signal_performance::Profile>,
+    /// The programs tracks name, for what knows only their numbers.
+    programs: note_map::NoteMaps,
+}
 
-/// The Signal profiles `project`'s tracks hold, by track.
+/// The Signal profiles `project`'s tracks hold, by track, and the programs
+/// they name.
 #[must_use]
 pub fn rigs(project: &ProjectState) -> Rigs {
-    project
+    let profiles = project
         .effects
         .chains()
         .iter()
@@ -401,7 +407,11 @@ pub fn rigs(project: &ProjectState) -> Rigs {
             })?;
             Some((track, profile))
         })
-        .collect()
+        .collect();
+    Rigs {
+        profiles,
+        programs: project.note_maps.clone(),
+    }
 }
 
 /// A patch change item as drawn: the name and colour of the patch its
@@ -411,12 +421,17 @@ pub fn rigs(project: &ProjectState) -> Rigs {
 pub fn patch_look(item: &item::Item, rigs: &Rigs) -> Option<(String, Option<u32>)> {
     let change = patch_change::PatchChange::from_data(&item.data).filter(|_| item.kind == patch_change::KIND)?;
     let resolved = rigs
+        .profiles
         .get(&item.track)
         .and_then(|profile| patch_change::resolve_in_profile(profile, &change.sound));
-    Some(match resolved {
-        Some((_, name, colour)) => (name, u32::from_str_radix(colour.trim_start_matches('#'), 16).ok()),
-        None => (change.sound, None),
-    })
+    if let Some((_, name, colour)) = resolved {
+        return Some((name, u32::from_str_radix(colour.trim_start_matches('#'), 16).ok()));
+    }
+    let program = rigs.programs.programs(item.track).iter().find(|each| each.name == change.sound);
+    let colour = program
+        .and_then(|program| program.colour)
+        .map(|[red, green, blue]| u32::from_be_bytes([0, red, green, blue]));
+    Some((change.sound, colour))
 }
 
 /// Each lighting item's clips, by the item's key: what its box draws
@@ -1228,7 +1243,7 @@ impl ItemsMemo {
             }
             hasher.finish()
         };
-        if rig_states != self.rig_states {
+        if rig_states != self.rig_states || self.rigs.programs != project.note_maps {
             self.previous = None;
             self.rig_states = rig_states;
             self.rigs = rigs(project);

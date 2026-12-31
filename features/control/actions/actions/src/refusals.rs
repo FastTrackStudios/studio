@@ -712,8 +712,8 @@ reasons! {
     }
     note_map::NoteMapError {
         NotFound: NoSuchOwner NoMap NoSuchRow;
-        Conflict: DuplicateRow;
-        Refused: BadRow;
+        Conflict: DuplicateRow DuplicateProgram;
+        Refused: BadRow BadProgram;
     }
     midi_editor::MidiEditorError {
         NotFound: NoSuchPreset;

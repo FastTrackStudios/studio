@@ -1866,6 +1866,51 @@ fn a_macro_knob_can_be_automated_and_still_drives_its_targets() {
     assert!((block.params["output_gain"] + 6.0).abs() < 1e-3, "{:?}", block.params);
 }
 
+/// A patch change's named values turn the track's macro knobs of those names
+/// from its start to the next that sets them (#1145): the knob stays as set.
+#[test]
+fn a_patch_changes_values_turn_the_tracks_knobs_from_its_start() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, _) = through_an_equaliser(dir.path(), Mode::Read);
+    let target = signal::MacroTarget {
+        lane: signal::MAIN.into(),
+        block: "10".into(),
+        param: "output_gain".into(),
+        min: -12.0,
+        max: 0.0,
+        middle: Some(signal::Middle {
+            knob: parameters::Normalized::new(1.0),
+            value: 0.0,
+        }),
+        ..Default::default()
+    };
+    let knob = signal::Macro {
+        name: "Down".into(),
+        targets: vec![target],
+        value: parameters::Normalized::new(1.0),
+        ..Default::default()
+    };
+    on_track_1(&engine, signal::ChainAction::PutMacro { knob, at: None });
+    let change = |id: u64, position: f64, value: f64| {
+        let change = patch_change::PatchChange {
+            sound: "Verse".into(),
+            values: vec![("Down".into(), value)],
+        };
+        let item = change.item(item::ItemId(id), TrackId(1), position, 0.5);
+        run(&engine, item::ItemAction::AddItem { item }.into());
+    };
+    change(800, 0.5, 0.0);
+    change(801, 1.0, 0.5);
+    engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).expect("back");
+    for (db, when) in [(0.0, "before the first"), (-12.0, "from the first"), (-6.0, "from the second")] {
+        let heard = heard_after(&engine, 23_000);
+        assert!((heard - db).abs() < 0.3, "{when}: {heard} dB, not {db}");
+    }
+    let state = engine.project.state();
+    let chain = state.effects.chain(effect_chains::Owner::Track(TrackId(1))).expect("its chain");
+    assert_eq!(chain.macros[0].value.get(), 1.0, "the knob as it was set");
+}
+
 /// A knob of one of our own effects turned while the song plays, its track
 /// in touch: heard under the hand, back at its own value once let go, and
 /// played back where it was written, with the block's own value as it was.

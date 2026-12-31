@@ -7,6 +7,8 @@
 //!   track's or an item's, and every change to one. [`NoteMaps::resolve`]
 //!   says whose is shown: the item's, else its track's, else the one the
 //!   instrument offers.
+//! - [`ProgramName`]: what a track's programs are called, so a patch change
+//!   asked for by name reaches a plug-in or hardware that knows numbers.
 //! - [`convert`]: notes written for one map, rewritten for another by what
 //!   each row plays ([`Row::part`]).
 //! - [`names`]: the plain text files other editors keep note names in.
@@ -175,12 +177,58 @@ impl Row {
     }
 }
 
-/// Named rows, top to bottom.
+/// A name for a program: the sound an instrument plays after that program
+/// change.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProgramName {
+    pub name: String,
+    /// 0 to 127.
+    pub program: u8,
+    /// The bank chosen first, 0 to 16383 (controller 0 the high seven bits,
+    /// 32 the low); none: the instrument's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bank: Option<u16>,
+    /// 0 to 15; none: the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<u8>,
+    /// Red, green, blue; none: the theme's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<[u8; 3]>,
+}
+
+impl ProgramName {
+    fn checked(&self) -> Result<(), NoteMapError> {
+        let bad = |why| {
+            Err(NoteMapError::BadProgram {
+                program: self.program,
+                why,
+            })
+        };
+        if self.name.trim().is_empty() {
+            return bad(Wrong::NoName);
+        }
+        if self.program > 127 {
+            return bad(Wrong::Program);
+        }
+        if self.bank.is_some_and(|bank| bank > 0x3fff) {
+            return bad(Wrong::Bank);
+        }
+        if self.channel.is_some_and(|channel| channel > 15) {
+            return bad(Wrong::Channel);
+        }
+        Ok(())
+    }
+}
+
+/// Named rows, top to bottom, and named programs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NoteMap {
     pub name: String,
     #[serde(default)]
     pub rows: Vec<Row>,
+    /// What its programs are called, each name once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub programs: Vec<ProgramName>,
 }
 
 impl NoteMap {
@@ -225,6 +273,12 @@ impl NoteMap {
             row.checked()?;
             if self.rows[..n].iter().any(|before| before.clashes(row)) {
                 return Err(NoteMapError::DuplicateRow { row: row.key() });
+            }
+        }
+        for (n, program) in self.programs.iter().enumerate() {
+            program.checked()?;
+            if self.programs[..n].iter().any(|before| before.name == program.name) {
+                return Err(NoteMapError::DuplicateProgram { program: program.program });
             }
         }
         Ok(())
@@ -317,13 +371,20 @@ impl NoteMaps {
 
     /// The map `item` on `track` is shown with: its own, else its track's,
     /// else the one its instrument `offers`; with whose it is (none: the
-    /// instrument's).
+    /// instrument's). A map that only names programs has no rows to show.
     #[must_use]
     pub fn resolve<'a>(&'a self, item: ItemId, track: TrackId, offers: Option<&'a NoteMap>) -> Option<(Option<MapOwner>, &'a NoteMap)> {
         let own = [MapOwner::Item(item), MapOwner::Track(track)];
         own.into_iter()
-            .find_map(|owner| Some((Some(owner), self.get(owner)?)))
+            .filter_map(|owner| Some((Some(owner), self.get(owner)?)))
+            .find(|(_, map)| !map.rows.is_empty() || map.programs.is_empty())
             .or_else(|| Some((None, offers?)))
+    }
+
+    /// What `track`'s programs are called.
+    #[must_use]
+    pub fn programs(&self, track: TrackId) -> &[ProgramName] {
+        self.tracks.get(&track).map_or(&[], |map| &map.programs)
     }
 
     /// Only the maps whose owner is still there.
@@ -447,6 +508,10 @@ pub enum Wrong {
     Length,
     #[error("a controller's range is from low to high, 0 to 127")]
     Range,
+    #[error("a program is 0 to 127")]
+    Program,
+    #[error("a bank is 0 to 16383")]
+    Bank,
 }
 
 /// Why a change to the note names was refused.
@@ -463,6 +528,10 @@ pub enum NoteMapError {
     DuplicateRow { row: RowKey },
     #[error("the row at pitch {}: {why}", row.pitch)]
     BadRow { row: RowKey, why: Wrong },
+    #[error("two programs would have one name, the second program {program}")]
+    DuplicateProgram { program: u8 },
+    #[error("the name of program {program}: {why}")]
+    BadProgram { program: u8, why: Wrong },
 }
 
 /// The JSON Schema of [`NoteMapAction`].

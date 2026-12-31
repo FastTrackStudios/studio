@@ -11006,6 +11006,7 @@ fn MidiEditorPanel() -> Element {
         .resolve(item.id, item.track, None)
         .map(|(owner, map)| (owner, map.clone()));
     let track = project.tracks.get(item.track).map(|track| track.name.clone()).unwrap_or_default();
+    let programs = project.note_maps.programs(item.track).to_vec();
     let selection = midi_editor_view::Selected::of(&selection, item.id);
     let (pointing, placed) = (screen.clone(), item.clone());
     let (doing, front) = (screen.clone(), item.id);
@@ -11026,6 +11027,7 @@ fn MidiEditorPanel() -> Element {
                 ids,
                 named,
                 track,
+                programs,
                 open,
                 bands,
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
@@ -11082,6 +11084,7 @@ fn MidiInline(at: timeline_view::InItem) -> Element {
         .note_maps
         .resolve(item.id, item.track, None)
         .map(|(owner, map)| (owner, map.clone()));
+    let programs = project.note_maps.programs(item.track).to_vec();
     let (keyed, picking, id) = (screen.clone(), screen.clone(), item.id);
     let (pointing, placed) = (screen.clone(), item.clone());
     let doing = screen.clone();
@@ -11104,6 +11107,7 @@ fn MidiInline(at: timeline_view::InItem) -> Element {
                 incoming,
                 ids,
                 named,
+                programs,
                 inline: Some(inline),
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
                 on_doing: move |what| doing.midi_does(id, Some(what)),

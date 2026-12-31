@@ -254,6 +254,10 @@ pub fn MidiEditor(
     /// What the item's track is called: the instrument its staff is for.
     #[props(default)]
     track: String,
+    /// What its track's programs are called: they stay when the track takes
+    /// another map.
+    #[props(default)]
+    programs: Vec<note_map::ProgramName>,
     /// Every item open here, `item` the one in front (none: `item` alone).
     #[props(default)]
     open: Vec<Opened>,
@@ -387,6 +391,7 @@ pub fn MidiEditor(
         track: item.track,
         owner: named.as_ref().and_then(|(owner, _)| *owner),
         map: named.map(|(_, map)| Rc::new(map)),
+        programs,
         library,
     };
     // The rows, and each note on its own: what every gesture works on.

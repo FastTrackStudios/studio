@@ -21,6 +21,7 @@ fn map(name: &str, pitches: &[u8]) -> NoteMap {
             .iter()
             .map(|pitch| Row::named(*pitch, alloc::format!("note {pitch}")))
             .collect(),
+        ..NoteMap::default()
     }
 }
 
@@ -196,6 +197,7 @@ fn one_pitch_is_the_row_its_controller_says() {
     let map = NoteMap {
         name: "pedal".into(),
         rows: vec![row("open", 0, 63, false), row("shut", 64, 127, true)],
+        ..NoteMap::default()
     };
     assert_eq!(map.checked(), Ok(()));
     assert_eq!(map.row_of(18, 0, |_| Some(10)), Some(0));
@@ -219,6 +221,7 @@ fn a_row_on_the_notes_channel_goes_before_one_on_any() {
                 ..Row::named(60, "third")
             },
         ],
+        ..NoteMap::default()
     };
     assert_eq!(map.checked(), Ok(()));
     assert_eq!(map.row_of(60, 2, |_| None), Some(1));
@@ -230,6 +233,47 @@ fn a_removed_owner_takes_its_map() {
     let maps = having(&[(ITEM, map("item", &[1])), (TRACK, map("track", &[2]))]);
     let left = maps.retain(|owner| owner == TRACK);
     assert_eq!(left.all().map(|(owner, _)| owner).collect::<Vec<_>>(), [TRACK]);
+}
+
+#[test]
+fn a_track_names_its_programs_beside_its_notes() {
+    let program = |name: &str, program| ProgramName {
+        name: name.into(),
+        program,
+        ..ProgramName::default()
+    };
+    let set = |programs: Vec<ProgramName>| {
+        let map = NoteMap {
+            programs,
+            ..NoteMap::default()
+        };
+        NoteMaps::default().apply(&NoteMapAction::SetNoteNames { owner: TRACK, map }, |_| true)
+    };
+    let maps = set(vec![program("Verse", 3), program("Chorus", 3)]).expect("two names for one program");
+    let MapOwner::Track(track) = TRACK else { panic!("a track") };
+    assert_eq!(maps.programs(track).len(), 2);
+    assert!(maps.programs(TrackId(99)).is_empty());
+    let offers = map("Kit", &[36]);
+    let (whose, shown) = maps.resolve(ItemId(1), track, Some(&offers)).expect("the instrument's rows");
+    assert_eq!((whose, shown), (None, &offers), "a map of programs alone hides no rows");
+    let refused = |programs| set(programs).expect_err("refused");
+    assert_eq!(
+        refused(vec![program("Verse", 3), program("Verse", 4)]),
+        NoteMapError::DuplicateProgram { program: 4 }
+    );
+    let bad = |program: ProgramName| match refused(vec![program]) {
+        NoteMapError::BadProgram { why, .. } => why,
+        other => panic!("{other}"),
+    };
+    assert_eq!(bad(program(" ", 3)), Wrong::NoName);
+    assert_eq!(bad(program("Verse", 128)), Wrong::Program);
+    let off = |bank, channel| ProgramName {
+        bank,
+        channel,
+        ..program("Verse", 3)
+    };
+    assert_eq!(bad(off(Some(16_384), None)), Wrong::Bank);
+    assert_eq!(bad(off(None, Some(16))), Wrong::Channel);
 }
 
 #[test]

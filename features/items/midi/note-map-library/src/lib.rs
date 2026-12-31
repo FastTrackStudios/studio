@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use facet::Facet;
-use note_map::{NoteMap, NoteMapError, Row, Shape, While, convert::Parts};
+use note_map::{NoteMap, NoteMapError, ProgramName, Row, Shape, While, convert::Parts};
 
 /// The parts percussion maps are written in.
 const PARTS: &str = include_str!("../library/_parts.styx");
@@ -47,6 +47,22 @@ struct PartLine {
 struct MapFile {
     name: String,
     rows: Vec<RowLine>,
+    #[facet(default)]
+    programs: Vec<ProgramLine>,
+}
+
+/// A program's name. All its numbers are as [`ProgramName`] has them, but
+/// for the channel, counted from 1 as a row's is.
+#[derive(Facet)]
+struct ProgramLine {
+    program: u8,
+    name: String,
+    #[facet(default)]
+    bank: Option<u16>,
+    #[facet(default)]
+    channel: Option<u8>,
+    #[facet(default)]
+    colour: Option<String>,
 }
 
 #[derive(Facet)]
@@ -94,9 +110,20 @@ pub fn read(text: &str) -> Result<NoteMap, BadFile> {
     let map = NoteMap {
         name: file.name,
         rows: file.rows.into_iter().map(row).collect::<Result<_, _>>()?,
+        programs: file.programs.into_iter().map(program).collect::<Result<_, _>>()?,
     };
     map.checked()?;
     Ok(map)
+}
+
+fn program(line: ProgramLine) -> Result<ProgramName, BadFile> {
+    Ok(ProgramName {
+        name: line.name,
+        program: line.program,
+        bank: line.bank,
+        channel: line.channel.map(|channel| channel.wrapping_sub(1)),
+        colour: line.colour.map(colour).transpose()?,
+    })
 }
 
 fn row(line: RowLine) -> Result<Row, BadFile> {
@@ -165,6 +192,18 @@ pub fn write(map: &NoteMap) -> String {
                 held.controller, held.low, held.high
             )
         }));
+        out.push_str(&format!("    {{{}}}\n", fields.join(", ")));
+    }
+    out.push_str(")\n");
+    if map.programs.is_empty() {
+        return out;
+    }
+    out.push_str("programs (\n");
+    for each in &map.programs {
+        let mut fields = vec![format!("program {}", each.program), format!("name {}", quoted(&each.name))];
+        fields.extend(each.bank.map(|bank| format!("bank {bank}")));
+        fields.extend(each.channel.map(|channel| format!("channel {}", channel + 1)));
+        fields.extend(each.colour.map(|[r, g, b]| format!("colour \"{r:02X}{g:02X}{b:02X}\"")));
         out.push_str(&format!("    {{{}}}\n", fields.join(", ")));
     }
     out.push_str(")\n");
