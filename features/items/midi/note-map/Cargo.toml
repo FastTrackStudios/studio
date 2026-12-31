@@ -1,0 +1,23 @@
+[package]
+name = "note-map"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What a track's or an item's notes are called: a named row a pitch, its group, colour, shape and defaults; and one map's notes written as another's"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+# Whose map it is.
+item.workspace = true
+track.workspace = true
+# The notes a conversion rewrites.
+midi-item.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

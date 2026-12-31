@@ -33,6 +33,7 @@ impl Engine {
             Action::KeyBindings(keys) => self
                 .change_settings(device_settings::DeviceAction::KeyBindings(keys.clone()))
                 .map(|settings| answer(serde_json::to_value(settings.key_bindings))),
+            Action::Macros(asked) => self.run_macros(asked),
             Action::TransportPreferences(preference) => self
                 .change_settings(device_settings::DeviceAction::Transport(*preference))
                 .map(|settings| answer(serde_json::to_value(settings.transport))),
@@ -288,6 +289,39 @@ impl Engine {
         self.monitor_reference(settings.output.reference_monitor);
         self.change_settings(device_settings::DeviceAction::Import(Box::new(settings)))
             .map_err(|e| e.to_string())
+    }
+
+    /// Your macros, kept with this device's settings. Running and recording
+    /// one is a window's: it's what's selected there it's done to.
+    fn run_macros(&self, asked: &macros::MacroAction) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        use device_settings::DeviceAction;
+        use macros::{MacroAction, MacroError};
+        let listed = |yours: Vec<macros::Macro>| {
+            let shipped = macros::shipped();
+            Some(serde_json::json!({ "yours": yours, "shipped": shipped }))
+        };
+        let change = |action| self.change_settings(action).map(|settings| listed(settings.macros));
+        match asked {
+            MacroAction::ListMacros => Ok(listed(self.device_settings().macros)),
+            MacroAction::SaveMacro { saved } => {
+                let check = |call| actions::Action::from_call(call).map(|_| ()).map_err(|why| why.to_string());
+                change(DeviceAction::SaveMacro(macros::checked(saved, &check)?))
+            }
+            MacroAction::DeleteMacro { name } => {
+                if macros::shipped().iter().any(|one| one.name == *name) {
+                    return Err(MacroError::Shipped { name: name.clone() }.into());
+                }
+                if self.device_settings().macros.iter().all(|one| one.name != *name) {
+                    return Err(MacroError::NoSuchMacro { name: name.clone() }.into());
+                }
+                change(DeviceAction::DeleteMacro(name.clone()))
+            }
+            MacroAction::RunMacro { .. } | MacroAction::RecordMacro { .. } => {
+                Err(actions::Refusal::Action(actions::ActionError::WindowsOwn {
+                    name: actions::Action::Macros(asked.clone()).name().to_string(),
+                }))
+            }
+        }
     }
 
     /// Change one group of this device's settings and keep it. A file that

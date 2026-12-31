@@ -230,6 +230,9 @@ pub mod icon {
     pub const SLIP: &str = "M2 3v10M14 3v10M4.5 8h7M6.5 6l-2 2 2 2M9.5 6l2 2-2 2";
     pub const TRIM: &str = "M9 2.5v11M9 2.5h3.5M9 13.5h3.5M2 8h4.5M4.5 6l2 2-2 2";
     pub const FADE: &str = "M2 13C7 13 9 3 14 3M2 3c5 0 7 10 12 10";
+    pub const LEVEL: &str = "M1.5 11 5 5l4 4 5.5-6M5 3.5a1.5 1.5 0 1 0 .01 0M9 7.5a1.5 1.5 0 1 0 .01 0";
+    pub const DRAW: &str = "M3 13l.8-3L11 2.8l2.2 2.2L6 12.2zM9.5 4.3l2.2 2.2";
+    pub const PIN: &str = "M8 6.5v8M8 1.5 10.5 4 8 6.5 5.5 4zM1.5 10.5h3M3 9l-1.5 1.5L3 12M14.5 10.5h-3M13 9l1.5 1.5L13 12";
     pub const FILL: &str = "M2 4h3.5v8H2M14 4h-3.5v8H14M7 8h2";
     pub const LOOP: &str = "M11 2.5 13.5 5 11 7.5M13 5H5a2.5 2.5 0 0 0-2.5 2.5V8M5 13.5 2.5 11 5 8.5M3 11h8a2.5 2.5 0 0 0 2.5-2.5V8";
     pub const PREVIOUS: &str = "M10 3 5 8l5 5";

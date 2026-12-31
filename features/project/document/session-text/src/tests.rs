@@ -1716,6 +1716,20 @@ fn a_song_without_comments_has_no_comments_section() {
 }
 
 #[test]
+fn named_notes_are_kept_and_a_song_without_any_has_no_section_for_them() {
+    let has = |song: &ProjectState| to_text(song).lines().any(|line| line.starts_with("note-names"));
+    let song = song();
+    assert!(!has(&song), "an older Session refuses a section it doesn't know");
+    let owner = note_map::MapOwner::Track(TrackId(1));
+    let map: note_map::NoteMap = serde_json::from_str(r#"{"name": "Kit", "rows": [{"pitch": 38, "name": "Snare"}]}"#).unwrap();
+    let named = song
+        .apply(&ProjectAction::NoteMap(note_map::NoteMapAction::SetNoteNames { owner, map }))
+        .unwrap();
+    assert!(has(&named));
+    assert_eq!(from_text(&to_text(&named)).unwrap().note_maps, named.note_maps);
+}
+
+#[test]
 fn it_reads_as_a_person_would_write_it() {
     let text = to_text(&song());
     let mut lines = text.lines().filter(|line| !line.starts_with("//"));

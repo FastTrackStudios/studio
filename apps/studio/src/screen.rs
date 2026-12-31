@@ -432,6 +432,8 @@ pub struct Screen {
     /// try that failed was, and when the next may be.
     keeping: Rc<RefCell<Keeping>>,
     edit_defaults: Rc<RefCell<device_settings::EditingDefaults>>,
+    /// The MIDI panels kept on this device, as this window last had them.
+    midi_presets: Rc<RefCell<Vec<midi_editor::MidiPreset>>>,
     status_checked: Rc<Cell<f64>>,
     kept_looked: Rc<Cell<f64>>,
     /// Which look that was (the engine numbers them).
@@ -565,6 +567,8 @@ pub struct Screen {
     pub look: Signal<std::sync::Arc<theme::Look>>,
     /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
     deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
+    /// The macro being recorded, or run.
+    pub(crate) macros: crate::macros::Macros,
     /// What was copied or cut last, for the next paste, the project it was
     /// in then, and which of the songs opened here that was.
     held_items: Rc<RefCell<HeldItems>>,
@@ -857,6 +861,7 @@ impl Screen {
             told: Signal::new(None),
             keeping: Rc::default(),
             edit_defaults: Rc::new(RefCell::new(edit_defaults)),
+            midi_presets: Rc::default(),
             status_checked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
@@ -917,6 +922,7 @@ impl Screen {
             stage: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
+            macros: crate::macros::Macros::default(),
             held_items: Rc::default(),
             clean_up_said: Signal::new(clean_up_view::Said::default()),
             clean_up: clean_up_view::Kept::default(),
@@ -1296,7 +1302,7 @@ impl Screen {
         }
         let midi = {
             let studio = self.platform.studio.borrow();
-            (studio.midi_selection().clone(), *studio.midi_view())
+            (studio.midi_selection().clone(), studio.midi_view().clone())
         };
         let mut midi_signal = self.midi_shown;
         if *midi_signal.peek() != midi {
@@ -1326,6 +1332,7 @@ impl Screen {
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
+        let _noting = self.macros.note(self, || vec![action.clone()]);
         if needs_written_song(&action) && self.history_wait(wait_for_disk(&action)) != Ok(false) {
             let screen = self.clone();
             // The list or menu it was picked in may be gone by then.
@@ -1385,7 +1392,7 @@ impl Screen {
     }
 
     /// Nothing refused now.
-    fn unrefuse(&self) {
+    pub(crate) fn unrefuse(&self) {
         let mut refused = self.refused;
         if refused.peek().is_some() {
             refused.set(None);
@@ -1396,9 +1403,15 @@ impl Screen {
     /// the last thing refused: what a caller outside waits on
     /// (`crate::control`).
     pub(crate) fn still_working(&self) -> (usize, Option<String>) {
+        let macros = usize::from(self.macros.running());
+        (self.at_work() + macros, self.refused.peek().clone())
+    }
+
+    /// The edits alone, and what's left of a list run one a frame.
+    pub(crate) fn at_work(&self) -> usize {
         self.follow_open_song();
         let long = self.long.peek().iter().filter(|each| each.asked.changes_the_song()).count();
-        (self.working.get() + self.agents() + long, self.refused.peek().clone())
+        self.working.get() + self.agents() + long + self.deferred.borrow().len()
     }
 
     /// How many edits agents have worked out on this window's copy.
@@ -1821,6 +1834,9 @@ impl Screen {
                 name: action.name().to_string(),
                 why,
             }));
+        }
+        if let Action::Macros(asked) = &action {
+            return crate::macros::execute(self, asked);
         }
         // The keymap as it stands: this window's to answer.
         if let Action::KeyBindings(asked) = &action
@@ -2493,6 +2509,7 @@ impl Screen {
         if actions.len() == 1 {
             return self.run_action(actions.into_iter().next().expect("one"));
         }
+        let _noting = self.macros.note(self, || actions.clone());
         // Only project actions are one step together. Anything else runs one
         // a frame: a transport command is applied by the next audio block,
         // and the one after it is checked against what blocks have applied
@@ -2916,20 +2933,23 @@ impl Screen {
     pub fn run_named(&self, name: &str) {
         self.run_binding(action_call::Call::new(name), name);
     }
+
+    /// The kit the selected track is, or is in: its folder.
+    pub(crate) fn selected_kit(&self, project: &ProjectState) -> Option<track::TrackId> {
+        let track = self.platform.studio.borrow().timeline().presence.tracks.first().copied()?;
+        let parent = project.tracks.get(track)?.parent;
+        Some(
+            parent
+                .filter(|_| timeline_view_model::editing_ui::inside(project, track).is_empty())
+                .unwrap_or(track),
+        )
+    }
+
     pub(crate) fn run_binding(&self, run: action_call::Call, description: &str) {
         // Quantise names no group: it's the selected track's (its folder's).
         if run.name == "edit.quantize_events" && !run.args.contains_key("group") {
             let project = self.platform.studio.borrow().project();
-            let selected = self.platform.studio.borrow().timeline().presence.tracks.first().copied();
-            let folder = selected.map(|track| {
-                project
-                    .tracks
-                    .get(track)
-                    .and_then(|t| t.parent)
-                    .filter(|_| timeline_view_model::editing_ui::inside(&project, track).is_empty())
-                    .unwrap_or(track)
-            });
-            match folder {
+            match self.selected_kit(&project) {
                 Some(folder) => self.run(timeline_view_model::editing_ui::quantise(&project, folder)),
                 None => {
                     let mut refused = self.refused;
@@ -2972,6 +2992,7 @@ impl Screen {
     /// The same, from a menu opened on the lanes: `here` stands in for the
     /// edit cursor, which stays where it is, and for the playhead.
     pub fn run_command_at(&self, command: key_bindings::Command, here: Option<timeline_view_model::clip_menu::Here>) {
+        let _noting = self.macros.note(self, || vec![command.into()]);
         self.hear(|| serde_json::json!({ "contract": "command", "command": command.name() }));
         let source = self.platform.studio.borrow().source.get();
         let _span = tracing::info_span!("action.run", action = command.name(), source = source.word()).entered();
@@ -3072,37 +3093,20 @@ impl Screen {
     /// editor's grid: its action, then the selection after, as the editor
     /// sends a gesture's.
     fn run_midi_key(&self, key: midi_editor_view::model::gesture::Key) {
-        let opened = {
+        let edits = {
             let studio = self.platform.studio.borrow();
             let project = studio.project();
-            midi_editor_view::model::opened(project.items.all(), &studio.timeline().presence.items).cloned()
+            let open = midi_editor_view::opened_all(project.items.all(), &studio.timeline().presence.items);
+            let named = |item: &item::Item| project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map.clone());
+            let (selection, view) = (studio.midi_selection(), studio.midi_view());
+            midi_editor_view::key_edits(&open, &project.tempo, selection, view, named, (self.midi_ids(), key))
         };
-        let Some((item, content)) = opened.and_then(|item| midi_item::MidiItem::of(&item).map(|content| (item, content))) else {
+        let Some(edits) = edits else {
             let mut refused = self.refused;
             refused.set(Some("select a MIDI item to edit its notes".into()));
             return;
         };
-        let (selection, view) = {
-            let studio = self.platform.studio.borrow();
-            (studio.midi_selection().clone(), *studio.midi_view())
-        };
-        let picked = if selection.item == Some(item.id) {
-            midi_editor_view::model::roll::kept(&selection.notes, &content)
-        } else {
-            std::collections::BTreeSet::new()
-        };
-        let ed = midi_editor_view::model::gesture::Editing {
-            item: item.id,
-            content: &content,
-            selection: &picked,
-            grid: view.grid,
-            snap: view.snap,
-            ids: self.midi_ids(),
-            index: None,
-            mouse: &midi_editor_view::model::mouse::MidiBindings::default(),
-        };
-        let done = midi_editor_view::model::gesture::key(&ed, key);
-        midi_editor_view::send_done(item.id, &picked, done, |edit| self.run_midi_edit(edit).is_ok());
+        midi_editor_view::send_edits(edits, |edit| self.run_midi_edit(edit).is_ok());
     }
 
     /// This person's base for new note ids: each person's count up in
@@ -3119,6 +3123,7 @@ impl Screen {
             midi_editor_view::Edit::Item(action) => return self.run_midi(action),
             midi_editor_view::Edit::Select(action) => Action::MidiSelection(action),
             midi_editor_view::Edit::View(action) => Action::MidiEditor(action),
+            midi_editor_view::Edit::Names(action) => Action::NoteMap(action),
         };
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
@@ -3139,13 +3144,38 @@ impl Screen {
     pub fn run_audio_edit(&self, edit: audio_editor_view::Edit) {
         use audio_editor_view::{Ask, Edit as Asked};
         use timeline_view_model::editing_ui::EngineAsk;
-        if let Asked::Items(_) | Asked::Slipped(_) | Asked::Editing(_) | Asked::Engine(_) | Asked::Lanes(_) = &edit {
+        if let Asked::Items(_)
+        | Asked::Swipe { .. }
+        | Asked::Envelope(_)
+        | Asked::Slipped(_)
+        | Asked::Editing(_)
+        | Asked::Engine(_)
+        | Asked::Lanes(_) = &edit
+        {
             self.audio_asked.set(self.audio_asked.get() + 1);
         }
         match edit {
             Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
             Asked::Envelope(action) => self.run(Edit::Together(vec![project::ProjectAction::Automation(action)])),
+            Asked::Swipe { track, lane, from, to } => {
+                let edit = timeline_view_model::drag::swiped(&self.project.peek(), &self.timeline.peek(), track, lane, from, to);
+                match edit {
+                    Some(edit) => self.run(edit),
+                    None => {
+                        let mut refused = self.refused;
+                        refused.set(Some("That take can't be used here: something there is locked".into()));
+                    }
+                }
+            }
+            Asked::Levels(item) => {
+                let query = Action::ArrangeRead(item_editing::ArrangeQuery::ItemLevels { item });
+                self.ask_apart(vec![(query, AskedFor::Levels(item))]);
+            }
+            Asked::SetGain { item, db } => self.run_action(Action::Arrange(item_editing::ArrangeRequest::SetGain {
+                on: item_editing::On::items(vec![item]),
+                db,
+            })),
             Asked::ItemEffects(id) => {
                 let mut open = self.item_effects;
                 open.set(Some(id));
@@ -3730,6 +3760,14 @@ impl Screen {
     /// it): an answer proposing a best comp is applied here as one step.
     fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
         use timeline_view_model::editing_ui::{EngineAsk, steps};
+        let _noting = self.macros.note(self, || {
+            let edit = |ask: &EngineAsk| match ask {
+                EngineAsk::Edit(request) => Some(Action::Edit(request.clone())),
+                EngineAsk::Arrange(request) => Some(Action::Arrange(request.clone())),
+                _ => None,
+            };
+            asks.iter().filter_map(edit).collect()
+        });
         let action = |ask: EngineAsk| match ask {
             EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
             EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
@@ -4070,6 +4108,12 @@ impl Screen {
             });
             let mut reads = self.audio_reads;
             reads.write().judged = Some((number, said));
+            return;
+        }
+        if let AskedFor::Levels(item) = asked {
+            let said = ran.answer.ok().flatten().and_then(|value| serde_json::from_value(value).ok());
+            let mut reads = self.audio_reads;
+            reads.write().levels = Some((item, said));
             return;
         }
         if let AskedFor::NoHit(kit) = asked {
@@ -4817,6 +4861,7 @@ impl Screen {
                     self.edit_defaults.replace(settings.editing);
                     self.redraw();
                 }
+                self.follow_midi_presets(settings.midi_presets);
                 if *self.monitor.peek() != settings.output.monitor {
                     let mut monitor = self.monitor;
                     monitor.set(settings.output.monitor);
@@ -4847,6 +4892,8 @@ impl Screen {
         let next = self.deferred.borrow_mut().pop_front();
         if let Some(action) = next {
             let _span = tracing::info_span!("ui.deferred").entered();
+            // Part of what was noted when it was asked for.
+            let _noted = self.macros.part_of_one();
             self.run_action(action);
         }
         let receiving = (!cfg!(target_arch = "wasm32") && tracing::enabled!(target: "studio::edits", tracing::Level::DEBUG))
@@ -5112,6 +5159,25 @@ impl Screen {
             .as_ref()
             .map(|hub| hub.borrow().engine().device_settings().key_bindings)
             .unwrap_or_default()
+    }
+
+    /// The MIDI panels kept on this device in this window's editor, and one
+    /// kept (or forgotten) in this window kept on the device.
+    fn follow_midi_presets(&self, device: Vec<midi_editor::MidiPreset>) {
+        if *self.midi_presets.borrow() != device {
+            self.platform.studio.borrow_mut().take_midi_presets(device.clone());
+            self.midi_presets.replace(device);
+            self.redraw();
+            return;
+        }
+        let ours = self.platform.studio.borrow().midi_view().presets.clone();
+        if let Some(hub) = self.platform.hub.as_ref().filter(|_| ours != device) {
+            let change = device_settings::DeviceAction::MidiPresets(ours.clone());
+            match hub.borrow().engine().change_settings(change) {
+                Ok(_) => _ = self.midi_presets.replace(ours),
+                Err(why) => tracing::warn!(%why, "the MIDI panels kept couldn't be kept on this device"),
+            }
+        }
     }
 
     /// The keymap made again when what it's made from changed: your
@@ -7243,6 +7309,8 @@ enum AskedFor {
     Preview(u64),
     /// Its list of what to hear.
     Judged(u64),
+    /// How loud an item is, for its panel.
+    Levels(item::ItemId),
     /// The note editor has a take's notes, or was refused them.
     Notes,
     /// The pitch sung in this recording of the window's song, by its number,
@@ -7273,7 +7341,12 @@ impl AskedFor {
     fn is_waited_for(&self) -> bool {
         !matches!(
             self,
-            AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_) | AskedFor::NoHit(_) | AskedFor::Staging(..)
+            AskedFor::Preview(_)
+                | AskedFor::Judged(_)
+                | AskedFor::Levels(_)
+                | AskedFor::CleanUp(_)
+                | AskedFor::NoHit(_)
+                | AskedFor::Staging(..)
         )
     }
 
@@ -7293,6 +7366,7 @@ impl AskedFor {
             | AskedFor::MissingMedia
             | AskedFor::Preview(_)
             | AskedFor::Judged(_)
+            | AskedFor::Levels(_)
             | AskedFor::Notes
             | AskedFor::Sung { .. } => false,
         }
@@ -9734,7 +9808,7 @@ pub(crate) fn EditorPanel() -> Element {
         }
     });
     let nothing = use_memo(move || {
-        !audio() && midi_editor_view::model::opened(screen.project.read().items.all(), &screen.timeline.read().presence.items).is_none()
+        !audio() && midi_editor_view::opened_all(screen.project.read().items.all(), &screen.timeline.read().presence.items).is_empty()
     });
     // Not small again as the selection comes and goes: the arrangement above
     // it would jump at every click beside a clip.
@@ -10092,7 +10166,9 @@ fn MidiEditorPanel() -> Element {
     let others = use_memo(move || {
         let project = watching.project.read();
         let timeline = watching.timeline.read();
-        let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items) else {
+        let open = midi_editor_view::opened_all(project.items.all(), &timeline.presence.items);
+        let shown = watching.midi_shown.read();
+        let Some(item) = midi_editor_view::in_front(&open, &shown.1) else {
             return Vec::new();
         };
         let timebase = project.timebases.resolve(item.timebase, item.track);
@@ -10117,18 +10193,26 @@ fn MidiEditorPanel() -> Element {
     })();
     let running = screen.clone();
     let execute = use_callback(move |edit: midi_editor_view::Edit| running.run_midi_edit(edit));
+    // The song's chords and markers: the chart read once a change of the song.
+    let song = screen.project;
+    let bands = use_memo(move || timeline_view_model::song_lanes::roll_bands(&song.read()))();
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
-    let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned() else {
+    let (selection, view) = (screen.midi_shown)();
+    let open = midi_editor_view::opened_named(project.items.all(), &timeline.presence.items, |id| {
+        let colour = project.mixer.look(id).color;
+        Some((project.tracks.get(id)?.name.clone(), colour.map(midi_editor_view::rgb_of)))
+    });
+    let items: Vec<&item::Item> = open.iter().map(|open| &open.item).collect();
+    let Some(item) = midi_editor_view::in_front(&items, &view).cloned() else {
         return rsx! { NoEditor {} };
     };
     let ids = screen.midi_ids();
-    let (selection, view) = (screen.midi_shown)();
-    let selection = if selection.item == Some(item.id) {
-        selection.notes
-    } else {
-        std::collections::BTreeSet::new()
-    };
+    let named = project
+        .note_maps
+        .resolve(item.id, item.track, None)
+        .map(|(owner, map)| (owner, map.clone()));
+    let selection = midi_editor_view::Selected::of(&selection, item.id);
     let (pointing, placed) = (screen.clone(), item.clone());
     let keyed = screen.clone();
     let published = screen.midi_geometry.clone();
@@ -10144,6 +10228,9 @@ fn MidiEditorPanel() -> Element {
                 execute,
                 others,
                 ids,
+                named,
+                open,
+                bands,
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
                 on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
                 meter: Some(screen.midi.clone()),

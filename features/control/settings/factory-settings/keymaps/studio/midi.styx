@@ -23,6 +23,46 @@ bindings (
     {keys "#", action "command.midi_spell_sharps", context @Midi, desc "Write the selected notes with sharps"}
     {keys "b", action "command.midi_spell_flats", context @Midi, desc "Write the selected notes with flats"}
     {keys "n", action "command.midi_spell_by_rule", context @Midi, desc "Let the key's rule write the selected notes"}
+    // The tools: a number takes one up, a letter held is one until it's
+    // let go. The letter's plain binding keeps the arrangement's from running.
+    {keys "1", action "midi_editor.set_midi_tool tool=pointer", context @Midi, desc "Point: select, move, resize"}
+    {keys "2", action "midi_editor.set_midi_tool tool=draw", context @Midi, desc "Draw notes"}
+    {keys "3", action "midi_editor.set_midi_tool tool=paint", context @Midi, desc "Paint a note a grid cell"}
+    {keys "4", action "midi_editor.set_midi_tool tool=erase", context @Midi, desc "Erase notes"}
+    {keys "5", action "midi_editor.set_midi_tool tool=split", context @Midi, desc "Split notes"}
+    {keys "6", action "midi_editor.set_midi_tool tool=glue", context @Midi, desc "Glue notes"}
+    {keys "7", action "midi_editor.set_midi_tool tool=mute", context @Midi, desc "Mute notes"}
+    {keys "8", action "midi_editor.set_midi_tool tool=loudness", context @Midi, desc "Drag notes louder or softer"}
+    {keys "9", action "midi_editor.set_midi_tool tool=lasso", context @Midi, desc "Select with a line drawn round"}
+    {keys "d", action "midi_editor.hold_midi_tool tool=draw", release "midi_editor.hold_midi_tool", context @Midi, desc "Draw, while held"}
+    {keys "d", action "midi_editor.hold_midi_tool tool=draw", context @Midi, desc "Draw, while held"}
+    {keys "p", action "midi_editor.hold_midi_tool tool=paint", release "midi_editor.hold_midi_tool", context @Midi, desc "Paint, while held"}
+    {keys "p", action "midi_editor.hold_midi_tool tool=paint", context @Midi, desc "Paint, while held"}
+    {keys "e", action "midi_editor.hold_midi_tool tool=erase", release "midi_editor.hold_midi_tool", context @Midi, desc "Erase, while held"}
+    {keys "e", action "midi_editor.hold_midi_tool tool=erase", context @Midi, desc "Erase, while held"}
+    {keys "x", action "midi_editor.hold_midi_tool tool=split", release "midi_editor.hold_midi_tool", context @Midi, desc "Split, while held"}
+    {keys "x", action "midi_editor.hold_midi_tool tool=split", context @Midi, desc "Split, while held"}
+    {keys "g", action "midi_editor.hold_midi_tool tool=glue", release "midi_editor.hold_midi_tool", context @Midi, desc "Glue, while held"}
+    {keys "g", action "midi_editor.hold_midi_tool tool=glue", context @Midi, desc "Glue, while held"}
+    {keys "k", action "midi_editor.hold_midi_tool tool=mute", release "midi_editor.hold_midi_tool", context @Midi, desc "Mute, while held"}
+    {keys "k", action "midi_editor.hold_midi_tool tool=mute", context @Midi, desc "Mute, while held"}
+    {keys "v", action "midi_editor.hold_midi_tool tool=loudness", release "midi_editor.hold_midi_tool", context @Midi, desc "Louder or softer, while held"}
+    {keys "v", action "midi_editor.hold_midi_tool tool=loudness", context @Midi, desc "Louder or softer, while held"}
+    {keys "a", action "midi_editor.hold_midi_tool tool=lasso", release "midi_editor.hold_midi_tool", context @Midi, desc "Lasso, while held"}
+    {keys "a", action "midi_editor.hold_midi_tool tool=lasso", context @Midi, desc "Lasso, while held"}
+    // The panels: Shift and a letter opens one, Enter does what it shows,
+    // Escape puts it away.
+    {keys "<S-q>", action "midi_editor.set_midi_panel panel=quantize", context @Midi, desc "The quantize panel"}
+    {keys "<S-h>", action "midi_editor.set_midi_panel panel=humanize", context @Midi, desc "The humanize panel"}
+    {keys "<S-r>", action "midi_editor.set_midi_panel panel=strum", context @Midi, desc "The strum panel"}
+    {keys "<S-l>", action "midi_editor.set_midi_panel panel=length", context @Midi, desc "The length panel"}
+    {keys "<S-v>", action "midi_editor.set_midi_panel panel=velocity", context @Midi, desc "The velocity panel"}
+    {keys "<S-t>", action "midi_editor.set_midi_panel panel=transpose", context @Midi, desc "The transpose panel"}
+    {keys "<S-s>", action "midi_editor.set_midi_panel panel=scale", context @Midi, desc "The scale panel"}
+    {keys "<S-f>", action "midi_editor.set_midi_panel panel=filter", context @Midi, desc "The filter panel"}
+    {keys "<S-c>", action "midi_editor.set_midi_panel panel=lanes", context @Midi, desc "The lanes: controllers, bend and pressure"}
+    {keys "<S-n>", action "midi_editor.set_midi_panel panel=rows", context @Midi, desc "The rows: a key each, or names"}
+    {keys "<enter>", action "command.midi_apply_panel", context @Midi, desc "Do what the open panel shows"}
     // What the editor shows: its view state.
     {keys "s", action "midi_editor.toggle_midi_snap", context @Midi, desc "Snap notes to the grid, or not"}
     {keys "l", action "midi_editor.next_midi_lane", context @Midi, desc "Show the next controller lane"}

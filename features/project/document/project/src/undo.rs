@@ -236,6 +236,7 @@ impl ProjectAction {
             ProjectAction::AutomationItems(_) => "Automation items",
             ProjectAction::Revert(_) => "Revert step",
             ProjectAction::LiveTracks(_) => "Render live",
+            ProjectAction::NoteMap(_) => "Note names",
             ProjectAction::Show(action) => match action {
                 ShowAction::RenameShow { .. } | ShowAction::SetProfile { .. } | ShowAction::SetShowVenue { .. } => "Show",
                 ShowAction::AddList { .. } => "Add cue list",

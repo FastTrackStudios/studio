@@ -907,6 +907,22 @@ pub const UNSHOWN: &[(&str, &str)] = &[
         "another person's: the gallery's shots have one person in them, until its people shot (#1137)",
     ),
     (
+        "editor.dial",
+        "a panel's, open under the tool bar: every gallery shot has none open; drawn in the showcase's clips of the panels (#840)",
+    ),
+    ("editor.swatch", NAMED),
+    ("editor.row.named", NAMED),
+    ("editor.row.group", NAMED),
+    ("editor.note.hit", NAMED),
+    ("editor.itemlist", SEVERAL),
+    ("editor.item.bounds", SEVERAL),
+    ("editor.band.chords", SEVERAL),
+    ("editor.band.markers", SEVERAL),
+    (
+        "editor.trail",
+        "where a tool is being dragged: a gallery shot is still; drawn in the showcase's clips of the tools (#840)",
+    ),
+    (
         "editor.empty",
         "the editor with no MIDI item to edit: every gallery shot has one open; drawn and checked by midi-editor-view's `no_midi_item_is_a_page_too` (#834)",
     ),
@@ -957,6 +973,10 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("home.sheet", HOME),
     ("home.scrim", HOME),
 ];
+
+/// Why the MIDI editor's named rows aren't in a gallery shot.
+const SEVERAL: &str = "with several items open, or a song with chords and markers: the gallery's editor shots have one item and neither; drawn in the showcase's clips (#842)";
+const NAMED: &str = "a track whose notes have names: no gallery fixture has any; drawn in the showcase's clips of the rows (#843)";
 
 /// Why Home's pages aren't in this gallery.
 const HOME: &str = "Home is its own place, not a view of the golden session: `home-view`'s own tests draw every page, and the showcase's Home shots show it";
@@ -1049,15 +1069,16 @@ mod tests {
         let tokens = spec::TOKENS.iter().map(|t| t.name).filter(|n| n.starts_with("editor."));
         // Presence pages (they bind the person) are shown by the people
         // shot, not the editor's (#1137).
-        // The editor with nothing open (`editor.empty`) is no shot's: it
-        // is explained in UNSHOWN.
+        // The editor with nothing open, a panel's dials and a dragged
+        // tool's trail are no shot's: UNSHOWN says why.
         let all: Vec<&str> = spec::PARTS
             .iter()
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(all.len(), 21, "the spec's editor pages");
-        let pages: Vec<&str> = all.into_iter().filter(|name| *name != "editor.empty").collect();
+        assert_eq!(all.len(), 31, "the spec's editor pages");
+        let unshown = |name: &&str| UNSHOWN.iter().any(|(page, _)| page == name);
+        let pages: Vec<&str> = all.into_iter().filter(|name| !unshown(name)).collect();
         for name in tokens.chain(pages) {
             assert!(SHOTS.iter().any(|s| s.shows(name)), "`{name}` is in no shot");
         }

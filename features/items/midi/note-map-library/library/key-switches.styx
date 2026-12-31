@@ -1,0 +1,16 @@
+// How a sampled instrument is told how to play: an octave of keys under its range, each held or tapped. An example to rename.
+name "Key switches"
+rows (
+    {pitch 35, name "Release", group "Special", colour 4FB3BF, length 240}
+    {pitch 34, name "Con sordino", group "Long", colour 4FB3BF, length 240}
+    {pitch 33, name "Marcato", group "Short", colour 4FB3BF, length 240}
+    {pitch 32, name "Legato", group "Long", colour 4FB3BF, length 240}
+    {pitch 31, name "Harmonics", group "Special", colour 4FB3BF, length 240}
+    {pitch 30, name "Trill, whole step", group "Special", colour 4FB3BF, length 240}
+    {pitch 29, name "Trill, half step", group "Special", colour 4FB3BF, length 240}
+    {pitch 28, name "Tremolo", group "Long", colour 4FB3BF, length 240}
+    {pitch 27, name "Pizzicato", group "Short", colour 4FB3BF, length 240}
+    {pitch 26, name "Spiccato", group "Short", colour 4FB3BF, length 240}
+    {pitch 25, name "Staccato", group "Short", colour 4FB3BF, length 240}
+    {pitch 24, name "Sustain", group "Long", colour 4FB3BF, length 240}
+)
