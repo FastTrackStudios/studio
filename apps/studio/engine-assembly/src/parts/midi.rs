@@ -24,7 +24,7 @@ impl Engine {
             // ports open when they aren't yet.
             Action::MidiDevice(change) => {
                 let state = self.midi_device(change)?;
-                if !matches!(change, midi_device::MidiDeviceAction::VirtualNote { .. }) {
+                if change.played().is_none() {
                     self.change_settings(device_settings::DeviceAction::Midi(state.clone()))?;
                 }
                 Ok(answer(serde_json::to_value(state)))
@@ -176,10 +176,10 @@ impl Engine {
     /// inputs routed again), else kept for when they are.
     pub(crate) fn midi_device(&self, change: &midi_device::MidiDeviceAction) -> Result<midi_device::MidiState, actions::Refusal> {
         use midi_device::MidiDevice as _;
-        // A note into the virtual keyboard: played on the open ports, no
+        // Into the virtual keyboard: played on the open ports, no
         // setting changed and nothing routed again (a play surface sends
         // many a second).
-        if let midi_device::MidiDeviceAction::VirtualNote { .. } = change {
+        if change.played().is_some() {
             let ports = self.midi_ports().ok_or_else(|| {
                 actions::Refusal::MidiDevice(midi_device::MidiDeviceError::Driver {
                     why: "the MIDI ports aren't open".into(),

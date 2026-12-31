@@ -350,6 +350,7 @@ pub fn TouchSession(
                 }
             }
             if let Some(heard) = compares.filter(|_| !browsing) { div { class: "st-compare", heard::Switch { heard } } }
+            if let Some(keyboard) = slots.keyboard.clone().filter(|_| !browsing) { div { class: "st-keyboard", {keyboard} } }
             if browsing {bars::LibrarySong {}} else {
             if kept.progress {
                 div { class: "st-progress",

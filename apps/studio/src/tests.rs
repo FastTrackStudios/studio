@@ -26,6 +26,7 @@ mod inspector;
 mod item_effects;
 #[cfg(feature = "window")]
 mod kept_view;
+mod keyboard;
 mod keys;
 mod laptop;
 mod late_parts;

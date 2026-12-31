@@ -62,6 +62,9 @@ pub const COLLECT: &str = "collect";
 /// Who sits where and each player's click, which [`Command::TogglePlayers`]
 /// opens.
 pub const PLAYERS: &str = "players";
+/// The keyboard and pads to play from, which [`Command::ToggleKeyboard`]
+/// opens.
+pub const KEYBOARD: &str = "keyboard";
 /// The buttons a show is run from, which [`Command::ToggleShowButtons`]
 /// opens.
 pub const SHOW_BUTTONS: &str = "show buttons";
@@ -416,6 +419,9 @@ pub enum Command {
     ToggleCollect,
     /// Who sits where tonight, and how finely each player's click goes.
     TogglePlayers,
+    /// The keyboard: keys, chords or a kit's pads, played on the selected
+    /// track from the screen or the computer's own keys.
+    ToggleKeyboard,
     /// The buttons a show is run from: learned from any controller or
     /// pedal, and how each is pressed.
     ToggleShowButtons,
@@ -851,6 +857,7 @@ impl Command {
             Command::TogglePerformer => "command.toggle_performer",
             Command::ToggleCollect => "command.toggle_collect",
             Command::TogglePlayers => "command.toggle_players",
+            Command::ToggleKeyboard => "command.toggle_keyboard",
             Command::ToggleShowButtons => "command.toggle_show_buttons",
             Command::ToggleShow => "command.toggle_show",
             Command::ToggleTakesPanel => "command.toggle_takes_panel",
@@ -1063,6 +1070,7 @@ impl Command {
             | Command::TogglePerformer
             | Command::ToggleCollect
             | Command::TogglePlayers
+            | Command::ToggleKeyboard
             | Command::ToggleShowButtons
             | Command::ToggleShow
             | Command::ToggleTakesPanel
@@ -1147,6 +1155,7 @@ impl Command {
             Command::TogglePerformer => Some(PERFORMER),
             Command::ToggleCollect => Some(COLLECT),
             Command::TogglePlayers => Some(PLAYERS),
+            Command::ToggleKeyboard => Some(KEYBOARD),
             Command::ToggleShowButtons => Some(SHOW_BUTTONS),
             Command::ToggleShow => Some(SHOW),
             Command::ToggleTakesPanel => Some(TAKES),

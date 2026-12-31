@@ -412,6 +412,8 @@ pub struct Options {
     pub master: Option<Callback<()>>,
     pub settings: Option<Callback<()>>,
     pub save: Option<Callback<()>>,
+    /// Shows or puts away the keyboard to play from ([`Slots::keyboard`]).
+    pub keyboard: Option<Callback<()>>,
 }
 
 #[component]
@@ -433,6 +435,7 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
         sessions.call(());
     });
     let commands = [
+        ("Keyboard", options.keyboard),
         ("Show master", master),
         ("View", None),
         ("Settings", options.settings),
@@ -484,7 +487,7 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
                     }, "Back" }
                 }
             }
-            for (name, action) in commands {
+            for (name, action) in commands.into_iter().filter(|(name, action)| *name != "Keyboard" || action.is_some()) {
                 button { key: "{name}", "data-touch-option": name, "data-touch": match name { "View" => Some("mode"), "All sessions" => Some("sessions"), _ => None }, disabled: name == "Save" && action.is_none(),
                     onclick: move |_| {
                         if let Some(action) = action {

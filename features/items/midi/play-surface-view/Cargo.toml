@@ -1,0 +1,21 @@
+[package]
+name = "play-surface-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The keyboard to play from on screen: piano keys, chord pads or a kit's pads, with octave, velocity, sustain, modulation and bend, on a desktop and a phone"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What each press plays, and where each key is.
+play-surface.workspace = true
+# The buttons and choices of the window's other panels.
+window-parts.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# Played with no screen: fingers, keys and pictures.
+headless-window.workspace = true

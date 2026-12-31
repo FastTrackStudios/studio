@@ -87,27 +87,42 @@ impl PartialEq for Kind {
 
 /// The kinds an app offers.
 #[derive(Clone)]
-pub struct Catalog(Rc<Vec<Kind>>);
+pub struct Catalog {
+    kinds: Rc<Vec<Kind>>,
+    /// The kinds whose floating windows leave the keys to the window.
+    beside: &'static [&'static str],
+}
 
 impl PartialEq for Catalog {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Rc::ptr_eq(&self.kinds, &other.kinds)
     }
 }
 
 impl Catalog {
     #[must_use]
     pub fn new(kinds: Vec<Kind>) -> Self {
-        Self(Rc::new(kinds))
+        Self {
+            kinds: Rc::new(kinds),
+            beside: &[],
+        }
+    }
+
+    /// `kinds` float beside what's under them, not over it: with one in
+    /// front the window's keys do all they did.
+    #[must_use]
+    pub fn beside(mut self, kinds: &'static [&'static str]) -> Self {
+        self.beside = kinds;
+        self
     }
 
     #[must_use]
     pub fn get(&self, kind: &str) -> Option<&Kind> {
-        self.0.iter().find(|k| k.kind == kind)
+        self.kinds.iter().find(|k| k.kind == kind)
     }
 
     pub fn kinds(&self) -> impl Iterator<Item = &Kind> {
-        self.0.iter()
+        self.kinds.iter()
     }
 }
 
@@ -1091,8 +1106,12 @@ fn FloatView(float: dock_model::dockspace::Float) -> Element {
     });
     use_context_provider(|| Floating(close));
     // In front till something beside it is pressed: until then a key that
-    // edits isn't meant for what's under it.
-    let over = try_use_context::<keyboard_focus::Over>();
+    // edits isn't meant for what's under it. A kind that floats beside it
+    // never is.
+    let is_beside = first
+        .and_then(|panel| space.panel(panel))
+        .is_some_and(|panel| dock.catalog.read().beside.contains(&panel.kind.as_str()));
+    let over = try_use_context::<keyboard_focus::Over>().filter(|_| !is_beside);
     let front = use_hook(move || over.map(|over| std::rc::Rc::new(over.window())));
     rsx! {
         div {

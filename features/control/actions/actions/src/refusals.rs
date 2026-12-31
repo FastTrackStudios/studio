@@ -470,7 +470,7 @@ reasons! {
     midi_device::MidiDeviceError {
         NotFound: NoSuchPort;
         Conflict: Disabled;
-        Refused: WrongDirection BadChannel BadNote NotAMessage;
+        Refused: WrongDirection BadChannel BadNote BadControl BadBend NotAMessage;
         Failed: Driver;
     }
     plugin_host::PluginError {

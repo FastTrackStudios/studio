@@ -80,6 +80,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.toggle_show_buttons", "Show Buttons"),
                     action("command.toggle_overview", "Overview"),
                     action("command.toggle_mixer", "Mixer"),
+                    action("command.toggle_keyboard", "Keyboard"),
                     action("command.toggle_master_track", "Arrangement Master Track"),
                     action("command.toggle_mixer_master", "Mixer Master Strip"),
                     action("command.toggle_multi_tool", "Multi-tool"),
