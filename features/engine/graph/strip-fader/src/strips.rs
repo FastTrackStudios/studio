@@ -107,6 +107,16 @@ fn trim(project: &ProjectState, holder: Holder) -> Option<Lane> {
     lane_on(project, &parameters::Address::new(holder, parameters::strip::TRIM_VOLUME)).map(|(lane, _)| lane)
 }
 
+/// What the mix snapshots placed in the song play on the control at
+/// `address`: its value itself, in place of the strip's own.
+fn placed(project: &ProjectState, address: &parameters::Address) -> Option<Lane> {
+    let points = project.placed_ride(address)?;
+    Some(Lane {
+        points,
+        scaling: curve::Scaling::Amplitude,
+    })
+}
+
 fn lanes(
     project: &ProjectState,
     volume: Option<Target>,
@@ -117,12 +127,20 @@ fn lanes(
     width: Option<Target>,
 ) -> Lanes {
     let get = |target: Option<Target>| target.and_then(|target| lane(project, target));
-    let (volume, pan, width) = (get(volume).map(|(lane, _)| (lane, false)), get(pan), get(width));
+    let or_placed = |target: Option<Target>| {
+        let address = target?.address();
+        lane_on(project, &address).or_else(|| Some((placed(project, &address)?, true)))
+    };
+    let placed_volume = volume.as_ref().and_then(|target| placed(project, &target.address()));
+    let volume_replaces = placed_volume.is_some();
+    let volume = placed_volume.map(|lane| (lane, true)).or_else(|| get(volume));
+    let (pan, width) = (or_placed(pan), or_placed(width));
     Lanes {
         // REAPER 7 plays a track's fader times its volume envelope in every
         // mode, read included (a render of a track at 0.7 under a read-mode
         // envelope is 0.7 times it): the envelope never replaces the fader.
-        volume_replaces: false,
+        // A placed snapshot does.
+        volume_replaces,
         pan_replaces: pan.as_ref().is_some_and(|(_, replaces)| *replaces),
         width_replaces: width.as_ref().is_some_and(|(_, replaces)| *replaces),
         volume: volume.map(|(lane, _)| lane),
@@ -189,14 +207,15 @@ struct TrackRevisions {
 
 impl TrackRevisions {
     fn refresh(&mut self, lanes: &mut Lanes, project: &ProjectState, track: TrackId) -> bool {
-        let mut changed = lanes.pan_pre_fx.take().is_some() || lanes.volume_replaces;
-        lanes.volume_replaces = false;
+        let mut changed = lanes.pan_pre_fx.take().is_some();
         let mut update = |id: &mut Option<automation::EnvelopeId>, lane: &mut Option<Lane>, key: &str| {
             let address = parameters::Address::new(Holder::Track(track.0), key);
             let Some(env) = project.automation.on(&address).filter(|env| project.plays(env)) else {
                 *id = None;
-                changed |= lane.take().is_some();
-                return false;
+                let next = placed(project, &address);
+                changed |= *lane != next;
+                *lane = next;
+                return lane.is_some();
             };
             let replaces = project.mode_for(&address) != Mode::TrimRead;
             if *id == Some(env.id)
@@ -223,12 +242,15 @@ impl TrackRevisions {
             replaces
         };
         use parameters::strip;
-        update(&mut self.volume, &mut lanes.volume, strip::VOLUME);
+        // Only a placed snapshot replaces the fader: an envelope multiplies it.
+        let plays = update(&mut self.volume, &mut lanes.volume, strip::VOLUME);
+        let volume = plays && self.volume.is_none();
         update(&mut self.trim, &mut lanes.trim, strip::TRIM_VOLUME);
         update(&mut self.mute, &mut lanes.mute, strip::MUTE);
         let pan = update(&mut self.pan, &mut lanes.pan, strip::PAN);
         let width = update(&mut self.width, &mut lanes.width, strip::WIDTH);
-        changed |= lanes.pan_replaces != pan || lanes.width_replaces != width;
+        changed |= lanes.volume_replaces != volume || lanes.pan_replaces != pan || lanes.width_replaces != width;
+        lanes.volume_replaces = volume;
         lanes.pan_replaces = pan;
         lanes.width_replaces = width;
         let leads = vca(project, track, Stage::Fader);
@@ -261,8 +283,12 @@ fn vca(project: &ProjectState, track: TrackId, stage: Stage) -> Option<Vca> {
     let envelopes = |target: fn(TrackId) -> Target| -> Vec<Lane> {
         leads
             .iter()
-            .filter_map(|lead| lane(project, target(*lead)))
-            .map(|(lane, _)| lane)
+            .filter_map(|lead| {
+                let target = target(*lead);
+                lane(project, target.clone())
+                    .map(|(lane, _)| lane)
+                    .or_else(|| placed_lead(project, *lead, &target))
+            })
             .collect()
     };
     let volume_here = rule.pre_fx == (stage == Stage::PreFx);
@@ -276,6 +302,17 @@ fn vca(project: &ProjectState, track: TrackId, stage: Stage) -> Option<Vca> {
         },
     };
     (vca.gain != 1.0 || vca.lane.is_some() || vca.mute.is_some()).then_some(vca)
+}
+
+/// What a placed snapshot does to a lead's fader, over the fader's own
+/// gain: the rule multiplies that in already.
+fn placed_lead(project: &ProjectState, lead: TrackId, target: &Target) -> Option<Lane> {
+    let own = project.mixer.strip(lead).gain;
+    let mut lane = placed(project, &target.address()).filter(|_| own > 0.0)?;
+    for point in &mut lane.points {
+        point.value /= own;
+    }
+    Some(lane)
 }
 
 /// One mute lane muting wherever any of `lanes` does: one lane as it is;
@@ -498,6 +535,79 @@ pub fn direct_gains(project: &ProjectState, track: TrackId, after: bool) -> Opti
     }
     let g = super::Gains::of(settings.matrix());
     Some((trim, [g.ll, g.lr, g.rl, g.rr]))
+}
+
+#[cfg(test)]
+mod placed_snapshots {
+    use super::*;
+    use automation::{AutomationAction, Envelope, EnvelopeId};
+    use curve::Point;
+    use mix_snapshot::{SnapshotAction, SnapshotId};
+    use mixer::MixerAction;
+
+    const TRACK: TrackId = TrackId(1);
+
+    /// A track at 0.5 with a snapshot of it at 1, placed at 2 s over 1 s.
+    fn song() -> ProjectState {
+        let project = ProjectState::from_parts([track::Track::new(TRACK, "Vocal")], []);
+        let id = SnapshotId(1);
+        let take = SnapshotAction::TakeSnapshot {
+            id,
+            name: "Up".into(),
+            scope: None,
+            only: None,
+            parent: None,
+        };
+        let down = MixerAction::SetVolume {
+            id: TRACK.into(),
+            gain: 0.5,
+        };
+        let place = SnapshotAction::PlaceSnapshot { id, at: 2.0, glide: 1.0 };
+        [take.into(), down.into(), place.into()]
+            .iter()
+            .fold(project, |project, action| project.apply(action).expect("allowed"))
+    }
+
+    fn gain_at(project: &ProjectState, seconds: f64) -> f64 {
+        let left = f64::from(track_lanes(project, TRACK).gains(&track_settings(project, TRACK), seconds, 0.0).ll);
+        (left * 1e6).round() / 1e6
+    }
+
+    #[test]
+    fn a_placed_snapshot_glides_the_fader_there() {
+        let project = song();
+        let still = {
+            let mut still = project.clone();
+            still.snapshots = Default::default();
+            gain_at(&still, 0.0)
+        };
+        assert_eq!([gain_at(&project, 0.0), gain_at(&project, 2.0)], [still, still]);
+        assert!((gain_at(&project, 2.5) / still - 1.5).abs() < 1e-3);
+        assert!((gain_at(&project, 9.0) / still - 2.0).abs() < 1e-3);
+        // A fader followed track by track hears the place go, too.
+        let (controller, _processor) = crate::StripFader::new(Settings::UNITY, time::SampleRate::constant(48_000));
+        let mut fader = Fader::new(controller);
+        fader.follow_track(Settings::UNITY, &project, TRACK);
+        assert!(fader.lanes.volume_replaces);
+        let gone = project.apply(&SnapshotAction::RemovePlacedSnapshot { at: 2.0 }.into()).unwrap();
+        fader.follow_track(Settings::UNITY, &gone, TRACK);
+        assert_eq!(fader.lanes, Lanes::default());
+    }
+
+    #[test]
+    fn an_envelope_somebody_wrote_is_played_as_it_was() {
+        let ride = Envelope {
+            points: vec![Point::new(0.0, 0.25)],
+            ..Envelope::new(EnvelopeId(1), Target::Volume(TRACK))
+        };
+        let add = AutomationAction::AddEnvelope { envelope: ride };
+        let project = song().apply(&add.into()).unwrap();
+        let mut without = project.clone();
+        without.snapshots = Default::default();
+        for seconds in [0.0, 2.5, 9.0] {
+            assert_eq!(gain_at(&project, seconds), gain_at(&without, seconds));
+        }
+    }
 }
 
 #[cfg(test)]

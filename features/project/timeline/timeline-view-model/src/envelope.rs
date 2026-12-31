@@ -395,6 +395,17 @@ pub fn draft(project: &ProjectState, id: EnvelopeId, edit: &Edit, lane: f64) -> 
     })
 }
 
+/// Who wrote a point, as its lane says it; nothing for somebody's own hand.
+pub fn author_said(author: &automation::Author) -> Option<String> {
+    match author {
+        automation::Author::User => None,
+        automation::Author::Plugin(_) => Some("plug-in".to_owned()),
+        automation::Author::Leveler => Some("leveler".to_owned()),
+        automation::Author::Agent(name) => Some(name.clone()),
+        automation::Author::Sections => Some("by section".to_owned()),
+    }
+}
+
 /// `value` of the parameter at `address`, as its lane says it: a volume in
 /// dB, a pan by its side, a mute's state, anything else by its share.
 pub fn said(address: &parameters::Address, value: f64) -> String {

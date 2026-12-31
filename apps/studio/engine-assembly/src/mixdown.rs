@@ -343,7 +343,11 @@ fn plain_fader(state: &ProjectState, strip: StripId, actions: &mut Vec<ProjectAc
     use parameters::{Holder, strip as of};
     for action in [
         // A fader the person locked is theirs to move; this is a copy.
-        MixerAction::SetVolumeLocked { id: strip, locked: false },
+        MixerAction::SetVolumeLocked {
+            id: strip,
+            locked: false,
+            level: None,
+        },
         MixerAction::SetVolume { id: strip, gain: 1.0 },
         MixerAction::SetPan { id: strip, pan: 0.0 },
         MixerAction::SetPanMode {

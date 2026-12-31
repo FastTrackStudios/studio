@@ -1107,7 +1107,7 @@ impl Screen {
     /// drawn in the pack as it is now. A pack that no longer compiles
     /// leaves the last good look on screen, and the window's line says why.
     #[tracing::instrument(skip_all, name = "ui.follow_theme_files")]
-    fn follow_theme_files(&self) {
+    pub(crate) fn follow_theme_files(&self) {
         let shown = self.look.peek().clone();
         let Some((_, layers)) = &shown.source else { return };
         let key = format!("{}/{}", shown.pack, shown.name);
@@ -5022,7 +5022,7 @@ impl Screen {
 
     /// `action` run by the engine (its own span, with where it came from):
     /// what this window's copy doesn't do. Not served without an engine.
-    fn run_on_engine(&self, action: Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    pub(crate) fn run_on_engine(&self, action: Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
         let Some(hub) = &self.platform.hub else {
             return Err(actions::Refusal::Action(actions::ActionError::NotServed {
                 name: action.name().to_string(),
@@ -9597,6 +9597,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     // Every fader an envelope moves, where it is now.
     let rides = use_rides(&screen, sends_to);
     use_context_provider(|| mixer_view::RidesHost(rides.into()));
+    crate::learn::use_learning(&screen);
     let published = screen.mixer_geometry.clone();
     // The wheel over the strips: `mixer_view.scroll_mixer`, traced, run back on the panel.
     let scrolling = screen.clone();

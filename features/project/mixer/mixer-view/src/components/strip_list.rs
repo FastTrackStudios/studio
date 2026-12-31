@@ -7,7 +7,8 @@ use mixer_view_model::inserts::Ask;
 use mixer_view_model::list::{Row, edits};
 
 /// The rows as the kit's menu has them.
-fn menu_rows<E>(rows: &[Row<E>]) -> Vec<::components::MenuRow> {
+#[must_use]
+pub fn menu_rows<E>(rows: &[Row<E>]) -> Vec<::components::MenuRow> {
     use ::components::MenuRow;
     rows.iter()
         .map(|row| match row {

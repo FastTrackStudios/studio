@@ -317,6 +317,12 @@ impl Plan {
                     name: track.name.clone(),
                 });
             }
+            if self.state.tracks.get(track.id).is_some_and(|now| now.kind != track.kind) {
+                self.push(TrackAction::SetTrackType {
+                    id: track.id,
+                    kind: track.kind,
+                });
+            }
             if self.state.tracks.get(track.id).is_some_and(|now| now.height != track.height) {
                 self.push(TrackAction::SetHeight {
                     id: track.id,

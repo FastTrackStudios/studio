@@ -44,6 +44,8 @@ mixer.workspace = true
 effect-chains.workspace = true
 signal.workspace = true
 automation.workspace = true
+# A placed snapshot's glides, as points.
+curve.workspace = true
 parameters.workspace = true
 recording.workspace = true
 group.workspace = true
@@ -55,6 +57,5 @@ schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-curve.workspace = true
 serde_json.workspace = true
 architect = { workspace = true, features = ["fake"] }

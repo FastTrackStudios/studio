@@ -25,6 +25,7 @@ impl ProjectAction {
                         "Unlock track edits"
                     }
                 }
+                T::SetTrackType { .. } => "Track type",
                 T::SetHeight { .. } => "Track height",
                 T::MoveTrack { .. } => "Move track",
             },
@@ -137,6 +138,8 @@ impl ProjectAction {
                 S::RecallSnapshot { .. } => "Recall mix snapshot",
                 S::CompareSnapshot { .. } => "Compare mix snapshot",
                 S::RenameSnapshot { .. } | S::MoveSnapshot { .. } => "Mix snapshots",
+                S::PlaceSnapshot { .. } | S::MovePlacedSnapshot { .. } => "Place mix snapshot",
+                S::RemovePlacedSnapshot { .. } => "Remove mix snapshot's place",
                 S::DeleteSnapshot { .. } => "Remove mix snapshot",
             },
             ProjectAction::Fx(action) => match action {
@@ -321,6 +324,7 @@ impl ProjectAction {
                 A::ShowEnvelopes { .. } | A::ArmEnvelopes { .. } | A::BypassEnvelopes { .. } => "Automation lanes",
                 A::RemoveEmptyEnvelopes { .. } | A::Unautomate { .. } => "Remove envelopes",
                 A::Automate { .. } => "Automate",
+                A::AutomateBySection { .. } => "Automate sections",
                 A::SetOver { .. } => "Change a section",
                 A::CarryOver { .. } => "Move a section's settings",
                 A::ClearAuthored { .. } => "Clear written automation",

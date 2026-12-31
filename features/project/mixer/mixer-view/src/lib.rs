@@ -6,8 +6,9 @@
 //!
 //! This crate is the host: it hands each strip's page its fields
 //! ([`USES`]), asks the page where its hit areas are, and turns a press on
-//! one into what `mixer_view_model::hit` says it asks for. It names no
-//! colour, size or font of a strip: a theme swap changes the whole strip.
+//! one into what `mixer_view_model::hit` says it asks for; the inserts over
+//! the strips likewise (`rack.row`…, `mixer_view_model::rack`). It names no
+//! colour, size or font of either: a theme swap changes the whole strip.
 //! (Old Studio drew the strip from a pack the same way: `skin::fields`,
 //! `6985ad98f` `kit/daw-view-kit/src/skin/mod.rs`. The REAPER-shaped Rust
 //! controls once ported from `daw-ui` are gone, by #852.)
@@ -26,6 +27,7 @@ mod prelude {
 }
 
 pub use components::fingers::Fingers;
+pub use components::learn::LearnHost;
 pub use components::loudness::MasterLoudness;
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
 pub use components::overview::{ClearSolo, MasterSwitch, use_bank, use_master_switch};
@@ -38,7 +40,15 @@ pub use remote::MixerRemote;
 pub const USES: ::theme::view::Uses = ::theme::view::Uses {
     view: "mixer",
     tokens: &["mixer.strip", "tcp.selected", "rail.ground", "text"],
-    parts: &["mcp.strip", "mcp.step"],
+    parts: &[
+        "mcp.strip",
+        "mcp.step",
+        "rack.column",
+        "rack.add",
+        "rack.row",
+        "rack.originals",
+        "rack.landing",
+    ],
     fields: FIELDS,
 };
 
@@ -125,6 +135,15 @@ const FIELDS: &[&str] = &[
     "folder.level",
     "track.group",
     "track.vca",
+    "unit.name",
+    "unit.label_size",
+    "unit.bypassed",
+    "unit.unloaded",
+    "unit.missing",
+    "unit.held",
+    "unit.curve",
+    "rack.side",
+    "rack.kept",
 ];
 
 /// The compiled Tailwind chrome classes the mixer panel uses. Exported so

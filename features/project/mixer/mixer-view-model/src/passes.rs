@@ -416,6 +416,7 @@ mod tests {
         let lock = mixer::MixerAction::SetVolumeLocked {
             id: VOX.into(),
             locked: true,
+            level: None,
         };
         let locked = song.apply(&lock.into()).unwrap();
         assert!(matches!(&control_rows(&locked, VOX.into(), Control::Fader, None)[..], [Row::Dim(why)] if why.contains("Unlock")));

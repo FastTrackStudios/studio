@@ -427,6 +427,15 @@ fn request(command: Command, now: &Now<'_>) -> Option<ArrangeRequest> {
             by_db: f64::from(db),
         },
         Command::ReverseItems => R::ReverseItems { on: on() },
+        Command::AddStretchMarker => R::PinSound {
+            on: on(),
+            at: vec![cursor],
+        },
+        Command::RemoveStretchMarker => R::UnpinSound {
+            on: on(),
+            at: Some(cursor),
+        },
+        Command::ClearStretchMarkers => R::UnpinSound { on: on(), at: None },
         _ => return None,
     })
 }

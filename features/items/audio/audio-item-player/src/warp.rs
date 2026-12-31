@@ -64,6 +64,48 @@ impl Warp {
         }
     }
 
+    /// The same, with the sound around each marker played at the speed it
+    /// was recorded: `lead` item frames before it and `tail` after, what's
+    /// between two stretched that much more. Less where two are close (a
+    /// third of what is between), and not where the speed bends or it plays
+    /// backwards.
+    #[must_use]
+    pub fn holding(mut self, lead: f64, tail: f64) -> Warp {
+        if self.reversed.is_some() || self.rate <= 0.0 || self.pins.len() < 2 {
+            return self;
+        }
+        let rate = self.rate;
+        // How long can be held between two markers, item frames.
+        let room = |a: &Pin, b: &Pin| {
+            let steady = a.slope == 0.0 && (((b.content - a.content) * rate) / (b.played - a.played) - 1.0).abs() > 1e-4;
+            if steady {
+                ((b.played - a.played) / rate).min(b.content - a.content) / 3.0
+            } else {
+                0.0
+            }
+        };
+        let moved = |pin: &Pin, by: f64| Pin {
+            played: pin.played + by * rate,
+            content: pin.content + by,
+            slope: if by < 0.0 { 0.0 } else { pin.slope },
+        };
+        let mut held = Vec::with_capacity(self.pins.len() * 2);
+        for (n, pin) in self.pins.iter().enumerate() {
+            let before = n.checked_sub(1).map_or(0.0, |b| room(&self.pins[b], pin)).min(lead);
+            let after = self.pins.get(n + 1).map_or(0.0, |next| room(pin, next)).min(tail);
+            if before > 0.0 {
+                held.push(moved(pin, -before));
+            }
+            if after > 0.0 || before == 0.0 {
+                held.push(moved(pin, after));
+            } else {
+                held.push(*pin);
+            }
+        }
+        self.pins = held;
+        self
+    }
+
     /// Whether it plays its content frame for frame from its offset.
     pub fn is_straight(&self) -> bool {
         self.rate == 1.0 && self.pins.is_empty() && self.reversed.is_none()
@@ -181,6 +223,40 @@ mod tests {
         };
         let got: Vec<f64> = [0.5, 1.0, 1.5, 2.0, 3.0].iter().map(|&k| warp.forward(k)).collect();
         assert_eq!(got, [0.5, 1.0, 2.0, 3.0, 4.0]);
+    }
+
+    #[test]
+    fn a_held_marker_plays_at_speed_around_it_and_everything_else_stays_pinned() {
+        let warp = Warp {
+            offset: 0.0,
+            rate: 1.0,
+            pins: pins(&[(0.0, 0.0, 0.0), (1_000.0, 800.0, 0.0), (2_000.0, 2_000.0, 0.0)]),
+            reversed: None,
+        };
+        let held = warp.clone().holding(50.0, 100.0);
+        for k in [950.0, 1_000.0, 1_099.0] {
+            assert!((held.speed(k) - 1.0).abs() < 1e-9, "{k}: {}", held.speed(k));
+        }
+        for pin in &warp.pins {
+            assert!((held.forward(pin.played) - pin.content).abs() < 1e-9);
+        }
+        assert!(
+            held.pins
+                .windows(2)
+                .all(|p| p[0].played < p[1].played && p[0].content < p[1].content)
+        );
+        // Two markers closer than what's held share what's between them.
+        let close = Warp {
+            pins: pins(&[(0.0, 0.0, 0.0), (30.0, 60.0, 0.0), (90.0, 90.0, 0.0)]),
+            ..warp
+        };
+        let held = close.holding(50.0, 100.0);
+        assert!(
+            held.pins
+                .windows(2)
+                .all(|p| p[0].played < p[1].played && p[0].content < p[1].content),
+            "{held:?}"
+        );
     }
 
     #[test]

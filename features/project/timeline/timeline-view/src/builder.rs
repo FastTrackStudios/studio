@@ -59,7 +59,7 @@ impl Planned {
             let Some(cache) = template.cache.upgrade() else { return };
             (cache, template.job.clone())
         };
-        if !job.project.items.shares(&before.items) || !job.takes.is_empty() {
+        if !job.project.items.shares(&before.items) || !job.takes.is_empty() || !job.kinds.is_empty() {
             return;
         }
         job.project.items = after.items.clone();
@@ -92,6 +92,8 @@ pub(crate) struct Job {
     pub shut: Vec<track::TrackId>,
     pub plan: Vec<(ArrangeRowKind, f32, f32)>,
     pub takes: Vec<LaneBand>,
+    /// Each track with a lane for each kind of item, by its guid.
+    pub kinds: HashMap<String, Vec<String>>,
     pub envelopes: HashMap<String, Vec<EnvelopeLaneView>>,
     pub waves: Option<(media::PeakStoreRef, Option<media::MediaStoreRef>, u64, f64)>,
     /// Where lighting items' pictures come from (the host's maker).
@@ -303,9 +305,11 @@ fn build(job: &Job, revision: u64, items: &mut timeline_view_model::ItemsMemo, s
     let _span = tracing::info_span!("arrangement.build", items = job.project.items.all().len()).entered();
     let derived = Derived::of(&job.project, &job.timeline, &job.look, &job.tracks, &job.shut, revision, items);
     let (row_of, lane_height) = crate::canvas::row_index(&job.tracks, &job.plan, &job.envelopes, &job.takes);
+    let heights = crate::canvas::row_heights(job.tracks.len(), &job.plan);
     let below = Below {
         selected_hits: None,
         takes: &job.takes,
+        kinds: &job.kinds,
         envelopes: &job.envelopes,
         lanes: &derived.lanes,
         roles: &derived.roles,
@@ -332,6 +336,7 @@ fn build(job: &Job, revision: u64, items: &mut timeline_view_model::ItemsMemo, s
         tracks: &job.tracks,
         row_of: &row_of,
         lane_height: &lane_height,
+        heights: &heights,
         items: &derived.items,
         spans: &derived.spans,
         previews: &derived.previews,

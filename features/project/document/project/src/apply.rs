@@ -518,7 +518,9 @@ impl ProjectState {
                 // of anything on it. Keep the items shared with the view.
                 if matches!(
                     action,
-                    track::TrackAction::RenameTrack { .. } | track::TrackAction::SetTrackEditLock { .. }
+                    track::TrackAction::RenameTrack { .. }
+                        | track::TrackAction::SetTrackEditLock { .. }
+                        | track::TrackAction::SetTrackType { .. }
                 ) {
                     return Ok(next);
                 }
@@ -565,6 +567,9 @@ impl ProjectState {
                 let now = next.tempo.clone();
                 let on_beats = follows && next.timebases.project.follows_beats();
                 next.rides_stay_on_their_sections(self, |at| if on_beats { on_its_beat(&self.tempo, &now, at) } else { at });
+                if on_beats {
+                    next.snapshots.keep_placed(|at| on_its_beat(&self.tempo, &now, at));
+                }
                 next.pin_comments(follows);
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
@@ -647,6 +652,11 @@ impl ProjectState {
                     return Err(ProjectRefusal::NoTrackForMode { track: *track }.into());
                 }
                 next.automation = match action {
+                    AutomationAction::AutomateBySection { by_section } => {
+                        let (automation, items) = self.by_section(by_section)?;
+                        next.automation_items = items;
+                        automation
+                    }
                     AutomationAction::SetOver { rides } => self.set_over(rides)?,
                     AutomationAction::CarryOver { rides } => self.carry_over(rides)?,
                     _ => self.automation.apply(action)?,

@@ -10,6 +10,8 @@ description = "Editing recorded items by hand, many at once: split, trim, nudge,
 kind = "contract"
 
 [dependencies]
+# Which second of its recording an item plays where, for its stretch markers.
+audio-item.workspace = true
 automation.workspace = true
 comping.workspace = true
 editing.workspace = true
@@ -31,6 +33,5 @@ track.workspace = true
 
 [dev-dependencies]
 mixer.workspace = true
-audio-item.workspace = true
 curve.workspace = true
 serde_json.workspace = true

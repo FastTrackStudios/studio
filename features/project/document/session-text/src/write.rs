@@ -192,6 +192,7 @@ fn strip(line: &mut Line, strip: &Strip, ports: &TrackPorts) {
         monitoring,
         input,
         volume_locked,
+        locked_level: at,
         trim,
         width,
         pan_mode,
@@ -225,6 +226,9 @@ fn strip(line: &mut Line, strip: &Strip, ports: &TrackPorts) {
             None => unreachable!("only written when it isn't the default"),
         })
         .unless("volume-locked", volume_locked, false, flag)
+        .unless("locked-level", at, None, |level| {
+            level.map_or_else(String::new, |level| locked_level(&level))
+        })
         .unless("trim", trim, 0.0, number)
         .unless("width", width, 1.0, number)
         .unless("pan-mode", pan_mode, None, |mode| {
@@ -261,13 +265,15 @@ fn port(line: &mut Line, port: Option<&MidiPort>) {
 
 fn track(entry: &TrackEntry, parent_send: bool) -> String {
     let TrackEntry {
-        track: Track {
-            id,
-            name,
-            parent,
-            height,
-            edit_locked,
-        },
+        track:
+            Track {
+                id,
+                name,
+                parent,
+                height,
+                edit_locked,
+                kind,
+            },
         strip: track_strip,
         look:
             Look {
@@ -296,6 +302,9 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
             timebase.map_or_else(String::new, |timebase| timebase.word().into())
         })
         .unless("edit-lock", *edit_locked, false, flag)
+        .unless("track-kind", *kind, None, |kind| {
+            kind.map_or_else(String::new, |kind| kind.word().into())
+        })
         .unless("height", *height, None, |height| height.map_or_else(String::new, |h| h.to_string()));
     line.done()
 }
@@ -389,6 +398,15 @@ fn group(id: GroupId, group: &Group) -> String {
     line.done()
 }
 
+/// `{target -23, measured -23, tolerance 0.1}`: the level a fader is locked at.
+fn locked_level(level: &mixer::LockedLevel) -> String {
+    let mut line = Line::new();
+    line.field("target", number(level.target_lufs))
+        .field("measured", number(level.measured_lufs))
+        .unless("tolerance", level.tolerance_lu, mixer::LEVEL_TOLERANCE, number);
+    line.done()
+}
+
 fn strip_mix(mix: &StripMix) -> String {
     let StripMix {
         gain: level,
@@ -398,12 +416,16 @@ fn strip_mix(mix: &StripMix) -> String {
         soloed,
         inverted,
         volume_locked,
+        locked_level: at,
         trim,
         panning,
     } = *mix;
     let mut line = Line::new();
     line.field("gain", gain(level))
         .unless("volume-locked", volume_locked, false, flag)
+        .unless("locked-level", at, None, |level| {
+            level.map_or_else(String::new, |level| locked_level(&level))
+        })
         .field("pan", number(pan))
         .field("width", number(width))
         .field("mute", flag(muted))
@@ -440,6 +462,7 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
         parents_off,
         chains_off,
         parent,
+        placed,
     } = snapshot;
     let mut line = Line::new();
     line.field("id", id.0.to_string()).field("name", text(name));
@@ -454,6 +477,9 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
     }
     if let Some(rides) = rides {
         line.field("rides", crate::value_text(rides));
+    }
+    if !placed.is_empty() {
+        line.field("placed", crate::value_text(placed));
     }
     if *only != Category::all() {
         line.field("only", words(only.iter().copied()));

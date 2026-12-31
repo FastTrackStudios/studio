@@ -379,6 +379,9 @@ impl<'t> Reader<'t> {
         if let Some(v) = fields.take("volume-locked") {
             strip.volume_locked = self.flag(v)?;
         }
+        if let Some(v) = fields.take("locked-level") {
+            strip.locked_level = Some(self.locked_level(v)?);
+        }
         if let Some(v) = fields.take("trim") {
             strip.trim = self.number(v)?;
         }
@@ -437,6 +440,12 @@ impl<'t> Reader<'t> {
             hidden_in_mixer: fields.take("hidden-in-mixer").map(|v| self.flag(v)).transpose()?.unwrap_or(false),
         };
         let timebase = fields.take("timebase").map(|v| self.word(v)).transpose()?;
+        // A word a newer Studio wrote is left out, not refused.
+        let kind = fields
+            .take("track-kind")
+            .map(|v| self.text(v))
+            .transpose()?
+            .and_then(|word| track::TrackKind::from_word(&word));
         let edit_locked = fields.take("edit-lock").map(|v| self.flag(v)).transpose()?.unwrap_or(false);
         let height = fields
             .take("height")
@@ -450,6 +459,7 @@ impl<'t> Reader<'t> {
                 parent,
                 height,
                 edit_locked,
+                kind,
             },
             strip,
             look,
@@ -970,6 +980,7 @@ impl<'t> Reader<'t> {
         )?;
         let mix = StripMix {
             volume_locked: fields.take("volume-locked").map(|v| self.flag(v)).transpose()?.unwrap_or(false),
+            locked_level: fields.take("locked-level").map(|v| self.locked_level(v)).transpose()?,
             gain: self.gain(self.required(&mut fields, "gain")?)?,
             pan: self.number(self.required(&mut fields, "pan")?)?,
             width: self.number(self.required(&mut fields, "width")?)?,
@@ -981,6 +992,21 @@ impl<'t> Reader<'t> {
         };
         self.finish(fields)?;
         Ok(mix)
+    }
+
+    fn locked_level(&self, value: &Value) -> Result<mixer::LockedLevel> {
+        let mut fields = self.fields(value, "the level a fader is locked at ({target -23, measured -23})")?;
+        let level = mixer::LockedLevel {
+            target_lufs: self.number(self.required(&mut fields, "target")?)?,
+            measured_lufs: self.number(self.required(&mut fields, "measured")?)?,
+            tolerance_lu: fields
+                .take("tolerance")
+                .map(|v| self.number(v))
+                .transpose()?
+                .unwrap_or(mixer::LEVEL_TOLERANCE),
+        };
+        self.finish(fields)?;
+        Ok(level)
     }
 
     fn panning(&self, value: &Value) -> Result<Panning> {
@@ -1108,6 +1134,18 @@ impl<'t> Reader<'t> {
                 })
             })
             .transpose()?;
+        let placed = match fields.take("placed") {
+            None => Vec::new(),
+            Some(v) => crate::value_of(v).map_err(|why| {
+                self.error(
+                    v.span,
+                    Problem::Invalid {
+                        what: "mix snapshot's places",
+                        why,
+                    },
+                )
+            })?,
+        };
         self.finish(fields)?;
         let snapshot = Snapshot {
             rides,
@@ -1121,6 +1159,7 @@ impl<'t> Reader<'t> {
             parents_off,
             chains_off,
             parent,
+            placed,
         };
         Ok((id, snapshot, head, place))
     }
