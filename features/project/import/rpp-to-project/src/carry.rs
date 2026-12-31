@@ -12,6 +12,7 @@ use effect_chains::{BlockId, Owner as Chain};
 use group::Groups;
 use marker::{MarkId, Marker, Marks, Region};
 use mixer::{Input, Look, MasterOutput, MidiOutput, Monitoring, PanMode, Settings, Strip};
+use note_map::{NoteMap, Row};
 use project::TrackEntry;
 use routing::{Channels, Destination, MidiRoute, Send, SendId, Tap};
 use rpp::{
@@ -263,6 +264,19 @@ pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Stri
         },
         ..Strip::default()
     }
+}
+
+/// The names the track's notes have. A name for a controller, or for the
+/// empty string, names no note.
+pub(crate) fn note_names(from: &rpp::Track) -> Option<NoteMap> {
+    let rows = from.midi_note_names.iter().filter_map(|named| {
+        Some(Row {
+            channel: u8::try_from(named.channel).ok(),
+            ..Row::named(u8::try_from(named.note_number).ok()?, named.note_name.trim())
+        })
+    });
+    let map = note_map::names::listed("Note names", rows);
+    (!map.rows.is_empty()).then_some(map)
 }
 
 /// `I_MIDIHWOUT`, as `rpp` splits it: a device below 0 is none (or one
