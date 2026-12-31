@@ -9,8 +9,8 @@ use people::{Org, OrgId, PersonKey, SeatId};
 use proptest::prelude::*;
 use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Hears, Holder, ItemKind, Kind, Lineup, PatchOverride, Piece, Player, Position,
-    PresetRef, Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, StemMix, Takes, TimeOfDay, Tracks,
-    Transition, VenueId, VenueRef, Words,
+    PresetRef, Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, SongTimecode, StemMix, Takes,
+    TimeOfDay, Tracks, Transition, VenueId, VenueRef, Words,
 };
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
@@ -771,6 +771,12 @@ fn plans() -> impl Strategy<Value = SongPlan> {
                     program,
                 })
                 .collect(),
+            timecode: count_in.map(|hours| SongTimecode {
+                hours,
+                minutes: capo,
+                seconds: 59,
+                frames: 29,
+            }),
             pad,
         })
 }
@@ -995,6 +1001,7 @@ fn what_a_date_plans_for_a_song_is_written_and_read_back() {
                 trim_tenths_db: -35,
             },
         ],
+        timecode: Some("01:00:00:00".parse().expect("a timecode")),
         patches: vec![
             PatchOverride {
                 track: "Keys".into(),
@@ -1013,7 +1020,7 @@ fn what_a_date_plans_for_a_song_is_written_and_read_back() {
     };
     let text = setlist_to_text(&set);
     let heard = r#"crossfade-ms 250, fade-in-ms 20, fade-out-ms 1500, drive-tenths-db 10, other-drive 11, other-trim -28, other-ceiling -8, ceiling-tenths-db -12, trim-tenths-db -15, master-a "{\"name\":\"A\"}", master-b "{\"name\":\"B\"}", version-b true, isrc "USAAA2600001", click false, guide false, tracks ("Keys" "BGVs"), rigs ({seat guitar, library user, preset "Chains/Lead"})"#;
-    let shown = r#"show busk, words lyrics-and-titles, capo 2, count-in 1, reference "https://example.com/listen", stems ({stem "Keys", muted true} {stem "BGVs", trim-tenths-db -35}), patches ({track "Keys", channel 3, bank 130, program 12} {track "Pads", program 0}), pad "Pads/Warm""#;
+    let shown = r#"show busk, words lyrics-and-titles, capo 2, count-in 1, reference "https://example.com/listen", stems ({stem "Keys", muted true} {stem "BGVs", trim-tenths-db -35}), patches ({track "Keys", channel 3, bank 130, program 12} {track "Pads", program 0}), timecode "01:00:00:00", pad "Pads/Warm""#;
     let line = format!(r#"{{id 3, song drive-to-la, title "Drive To LA", {heard}, {shown}}}"#);
     assert!(text.contains(&line), "{text}");
     assert_eq!(setlist_from_text(&text).unwrap(), set);

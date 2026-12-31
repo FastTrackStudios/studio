@@ -650,7 +650,10 @@ impl ClockLeader {
         }
         let end = run.beats + run.beats_long();
         let tick = 1.0 / f64::from(PPQN);
-        while self.next * tick < end - 1e-9 {
+        // One nearer the next block's first frame than this one's last is
+        // the next's: a song that ends there would have it, and the song it
+        // hands over to its own.
+        while self.next * tick < end - sample / 2.0 - 1e-9 {
             let offset = run.offset_of_beats(self.next * tick);
             if std::mem::take(&mut self.waiting) {
                 out(offset, [if self.next > 0.0 { 0xfb } else { 0xfa }, 0, 0]);
@@ -666,6 +669,11 @@ impl ClockLeader {
 /// skipping its numbers as the clock does.
 pub fn timecode_at(seconds: f64, rate: FrameRate) -> Timecode {
     Timecode::from_frame_count((seconds.max(0.0) * rate.fps() + 1e-9).floor() as u64, rate)
+}
+
+/// Where hours, minutes, seconds and frames at `rate` are, in seconds.
+pub fn seconds_at([hours, minutes, seconds, frames]: [u8; 4], rate: FrameRate) -> f64 {
+    Timecode::new(hours, minutes, seconds, frames, rate).to_seconds()
 }
 
 /// Quarter frame `piece` (0 to 7) of `frame`.

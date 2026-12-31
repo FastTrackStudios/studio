@@ -419,6 +419,7 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
         reference,
         stems,
         patches,
+        timecode,
         pad,
     } = plan;
     for (key, value) in [
@@ -513,6 +514,9 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
             format!("{{track {}{channel}{bank}, program {}}}", quoted(&patch.track), patch.program)
         };
         fields.push(format!("patches {}", list(&patches.iter().map(patch).collect::<Vec<_>>())));
+    }
+    if let Some(at) = timecode {
+        fields.push(format!("timecode {}", quoted(&at.to_string())));
     }
     if let Some(pad) = pad {
         fields.push(format!("pad {}", quoted(pad.as_str())));
@@ -1281,6 +1285,10 @@ fn read_plan(reader: &Reader<'_>, fields: &mut Fields<'_>) -> Result<SongPlan> {
                 trim_tenths_db,
             });
         }
+    }
+    if let Some(v) = fields.take("timecode") {
+        let text = reader.text(v)?;
+        plan.timecode = Some(text.parse().map_err(|why: setlist::NotATimecode| reader.refused(v, why))?);
     }
     if let Some(v) = fields.take("patches") {
         for one in reader.sequence(v, "a list of patches")? {

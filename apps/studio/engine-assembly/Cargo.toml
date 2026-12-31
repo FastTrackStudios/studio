@@ -250,6 +250,8 @@ midi-conventions.workspace = true
 midi-ports.workspace = true
 midi-device.workspace = true
 surface-host.workspace = true
+# What a surface's button calls, run.
+action-call.workspace = true
 control-surface.workspace = true
 transport-link.workspace = true
 midi-sync.workspace = true
@@ -445,8 +447,6 @@ patch.workspace = true
 fixture.workspace = true
 dmx-encode.workspace = true
 dmx-out-fake.workspace = true
-# A request as a front end sends it.
-action-call.workspace = true
 comping.workspace = true
 # The EQ's parameter numbers (tests/effects.rs).
 # The dynamics' parameter numbers (tests/effects.rs).

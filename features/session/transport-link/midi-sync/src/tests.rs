@@ -738,3 +738,60 @@ fn timecode_ahead_of_the_song_s_start_is_waited_for_there() {
     // Playing already, a hair ahead of it: no stop.
     assert_eq!(follow(-0.01, ours(true, 0.0)), vec![]);
 }
+
+/// A set as the graph plays it: a song handing over to a faster one and to a
+/// slower on its last frame, a jump back and one on, each from a bar line in
+/// the middle of a block. The gear hears one even clock: each tick as long
+/// after the last as a tick of what's playing is, none twice and none late,
+/// and one word to go on at each landing.
+#[test]
+fn the_clock_stays_even_over_a_sets_landings() {
+    // Each stretch: its tempo, where it starts and ends, in beats.
+    let set = [
+        (92.0, 0.0, 16.0),
+        (171.0, 0.0, 24.0),
+        (171.0, 8.0, 32.0),
+        (171.0, 64.0, 72.0),
+        (63.5, 0.0, 8.0),
+        (120.0, 0.0, 4.0),
+    ];
+    let mut leader = ClockLeader::new();
+    let mut sent: Vec<(u64, [u8; 3])> = Vec::new();
+    let mut landings = vec![0_u64];
+    let mut now = 0_u64;
+    for (bpm, from, to) in set {
+        let lasts = ((to - from) * 60.0 / bpm * 48_000.0_f64).round() as u64;
+        let start = now;
+        while now < start + lasts {
+            // To the end of the block, or of the stretch.
+            let frames = (512 - now % 512).min(start + lasts - now);
+            let run = Run {
+                playing: true,
+                beats: from + (now - start) as f64 / 48_000.0 * bpm / 60.0,
+                seconds: 0.0,
+                bpm,
+                pace: 1.0,
+                frames: frames as u32,
+                rate: 48_000,
+            };
+            leader.block(&run, |offset, bytes| sent.push((now + u64::from(offset), bytes)));
+            now += frames;
+        }
+        landings.push(now);
+    }
+    let tick = |bpm: f64| 60.0 / bpm / 24.0 * 48_000.0;
+    let ticks: Vec<u64> = sent.iter().filter(|(_, bytes)| bytes[0] == 0xf8).map(|(at, _)| *at).collect();
+    let beats: f64 = set.iter().map(|(_, from, to)| to - from).sum();
+    assert_eq!(ticks.len() as f64, beats * 24.0, "every tick, once");
+    for pair in ticks.windows(2) {
+        let playing = landings.iter().filter(|landing| **landing <= pair[0]).count() - 1;
+        let gap = (pair[1] - pair[0]) as f64;
+        assert!((gap - tick(set[playing].0)).abs() <= 2.0, "{gap} frames at {}", pair[0]);
+    }
+    let goes: Vec<u64> = sent
+        .iter()
+        .filter(|(_, bytes)| matches!(bytes[0], 0xfa | 0xfb))
+        .map(|(at, _)| *at)
+        .collect();
+    assert_eq!(goes, landings[..set.len()], "told to go on where each lands");
+}
