@@ -22966,6 +22966,7 @@ dependencies = [
  "midi-ports",
  "modulation-engine",
  "nam-engine",
+ "note-effects",
  "note-effects-engine",
  "parameters",
  "peak-store",
