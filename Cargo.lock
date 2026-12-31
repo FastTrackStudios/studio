@@ -14266,6 +14266,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "loop-info"
+version = "26.12.3"
+dependencies = [
+ "song-key",
+ "stretch-dsp",
+]
+
+[[package]]
 name = "loopback-carrier"
 version = "26.12.3"
 dependencies = [
@@ -15341,6 +15349,14 @@ dependencies = [
  "view-fixtures",
  "view-shell",
  "view-test",
+]
+
+[[package]]
+name = "midi-file"
+version = "26.12.3"
+dependencies = [
+ "midi-item",
+ "midly",
 ]
 
 [[package]]
@@ -24684,11 +24700,11 @@ dependencies = [
  "midi-editor",
  "midi-editor-canvas",
  "midi-editor-view",
+ "midi-file",
  "midi-item",
  "midi-selection",
  "midi-sync",
  "midir",
- "midly",
  "mix-review",
  "mix-snapshot",
  "mix-variants",
@@ -25103,6 +25119,7 @@ dependencies = [
  "limiter-engine",
  "live-tap",
  "loading",
+ "loop-info",
  "mackie-control",
  "macros",
  "marker",
@@ -25118,6 +25135,7 @@ dependencies = [
  "midi-audition",
  "midi-conventions",
  "midi-device",
+ "midi-file",
  "midi-item",
  "midi-item-document",
  "midi-item-player",

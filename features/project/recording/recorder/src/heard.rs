@@ -356,13 +356,15 @@ fn bar_end(tempo: &TempoMap, seconds: f64) -> f64 {
 }
 
 /// How well notes struck at `onsets` (seconds, the first on a beat) fall on
-/// the beats, eighths and sixteenths of `bpm`: 1 is all on beats.
+/// the beats, eighths and sixteenths of `bpm`: 1 is all on beats, which
+/// eighths are little short of, or every tune would be heard at twice its
+/// tempo.
 fn fit(onsets: &[f64], bpm: f64) -> f64 {
     let on = |parts: f64| {
         let turns = onsets.iter().map(|at| (core::f64::consts::TAU * at * bpm / 60.0 * parts).cos());
         turns.sum::<f64>() / onsets.len() as f64
     };
-    0.5 * on(1.0) + 0.3 * on(2.0) + 0.2 * on(4.0)
+    0.15 * on(1.0) + 0.35 * on(2.0) + 0.5 * on(4.0)
 }
 
 /// The tempo notes struck at `onsets` (seconds from the first) were played
@@ -386,7 +388,7 @@ pub(crate) fn guess_tempo(onsets: &[f64], project: f64) -> Option<f64> {
         tempos
             .map(|bpm| {
                 let away = (bpm / project.max(1.0)).log2();
-                (bpm, fit(onsets, bpm) - 0.08 * away * away)
+                (bpm, fit(onsets, bpm) - 0.2 * away * away)
             })
             .max_by(|a, b| a.1.total_cmp(&b.1))
     };
@@ -415,8 +417,11 @@ mod tests {
     fn the_tempo_played_at_is_told_from_the_notes() {
         let tune = [0, 2, 3, 4, 6, 8, 10, 11, 12, 14, 16, 18, 19, 20, 22, 24];
         for bpm in [72.0, 96.0, 120.0, 143.0] {
-            let guessed = guess_tempo(&steps(bpm, &tune), 110.0).unwrap();
-            assert!((guessed - bpm).abs() < 1.0, "{bpm}: {guessed}");
+            // In a song set a little faster, or slower, than it's played.
+            for project in [bpm * 1.2, bpm, bpm * 0.85] {
+                let guessed = guess_tempo(&steps(bpm, &tune), project).unwrap();
+                assert!((guessed - bpm).abs() < 1.0, "{bpm} in {project}: {guessed}");
+            }
         }
         assert_eq!(guess_tempo(&steps(120.0, &[0, 2, 4]), 120.0), None, "three notes say nothing");
     }

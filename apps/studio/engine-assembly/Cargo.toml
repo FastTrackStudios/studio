@@ -66,6 +66,8 @@ audio-item.workspace = true
 vocal-tuning.workspace = true
 # MIDI edits, turned into item actions.
 midi-item.workspace = true
+midi-file.workspace = true
+loop-info.workspace = true
 midi-selection.workspace = true
 midi-audition.workspace = true
 # The media a player may produce, each with its outlet.
