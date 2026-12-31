@@ -158,3 +158,97 @@ fn what_an_effect_shows_there_is_asked_for_while_its_drawn_and_comes_with_the_so
     here.line_is_new();
     assert_eq!((shown(&mut here, 2_010.0), asked(&mut here)), (Some(-6.0), Some((4, vec![7]))));
 }
+
+/// Two of them with the vocal's track in both, the second over a line that can be cut.
+fn a_song_on_both(network: &FakeNetwork, line: &Rc<Line>, now: &mut f64) -> [Song; 2] {
+    let mut there = someone(1, network, line);
+    let track = Track::new(TrackId(1), "Vocal");
+    there
+        .execute(Edit::Project(TrackAction::AddTrack { track }.into()), *now)
+        .unwrap();
+    let mut here = someone(2, network, line);
+    time_passes(now, &mut [&mut there, &mut here]);
+    [there, here]
+}
+
+fn peer(number: u64) -> carrier::PeerId {
+    let author = Author {
+        person: PersonId(number),
+        device: DeviceId(number),
+    };
+    carrier::PeerId(author.peer())
+}
+
+fn turns(song: &mut Song, gain: f64) {
+    song.execute(Edit::Project(MixerAction::SetVolume { id: VOCAL, gain }.into()), 0.0)
+        .unwrap();
+}
+
+#[test]
+fn what_waits_for_the_line_is_counted_in_steps_until_its_there() {
+    let network = FakeNetwork::new();
+    let line = Rc::new(Line(Cell::new(true), Cell::default()));
+    let mut now = 0.0;
+    let [mut there, mut here] = a_song_on_both(&network, &line, &mut now);
+    turns(&mut here, 0.9);
+    assert_eq!(here.waiting(), 0, "the line is there");
+    time_passes(&mut now, &mut [&mut there, &mut here]);
+
+    network.cut(peer(2));
+    here.line_is_down();
+    here.hold(true);
+    for gain in [0.8, 0.7, 0.6] {
+        turns(&mut here, gain);
+    }
+    here.hold(false);
+    turns(&mut here, 0.5);
+    time_passes(&mut now, &mut [&mut there, &mut here]);
+    assert_eq!((here.waiting(), gain(&there)), (2, 0.9), "a drag is one");
+
+    network.heal(peer(2));
+    here.line_is_new();
+    assert_eq!(here.waiting(), 2, "not known to be there yet");
+    time_passes(&mut now, &mut [&mut there, &mut here]);
+    assert_eq!((here.waiting(), gain(&there), here.unsent()), (0, 0.5, None));
+    turns(&mut here, 0.4);
+    assert_eq!(here.waiting(), 0);
+}
+
+/// The page is loaded again with the line still down: what it kept is in the
+/// next copy of the song, and gets there.
+#[test]
+fn what_waits_for_the_line_outlives_the_page() {
+    let network = FakeNetwork::new();
+    let line = Rc::new(Line(Cell::new(true), Cell::default()));
+    let mut now = 0.0;
+    let [mut there, mut here] = a_song_on_both(&network, &line, &mut now);
+    network.cut(peer(2));
+    here.line_is_down();
+    turns(&mut here, 0.5);
+    let kept = here.unsent().and_then(|unsent| unsent.to_text()).expect("it's kept");
+    drop(here);
+    there
+        .execute(Edit::Project(MixerAction::SetMute { id: VOCAL, muted: true }.into()), now)
+        .unwrap();
+
+    let mut again = someone(3, &network, &line);
+    time_passes(&mut now, &mut [&mut there, &mut again]);
+    assert_eq!(gain(&again), 1.0);
+    let unsent = elsewhere_view::Unsent::from_text(&kept).expect("as it was");
+    assert!(again.take_back(unsent.clone()));
+    assert_eq!((gain(&again), again.waiting()), (0.5, 1));
+    time_passes(&mut now, &mut [&mut there, &mut again]);
+    assert_eq!((gain(&there), again.waiting(), again.unsent()), (0.5, 0, None));
+    assert!(there.project().mixer.strip(TrackId(1)).muted, "what was done there meanwhile stays");
+    // Taken back twice, it's in it once.
+    assert!(again.take_back(unsent.clone()));
+    assert_eq!(again.unsent(), None);
+
+    let another = elsewhere_view::Unsent {
+        document: Some(9),
+        ..unsent
+    };
+    let was = again.project().clone();
+    assert!(!again.take_back(another), "of the song before it was opened anew");
+    assert_eq!(*again.project(), was);
+}

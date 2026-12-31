@@ -34,6 +34,8 @@ pub struct There {
     pub rates_differ: Option<(u32, u32)>,
     /// It's converted, from its frames a second to this device's.
     pub converted: Option<(u32, u32)>,
+    /// Steps made here that wait for the line.
+    pub waiting: u32,
 }
 
 impl There {
@@ -118,6 +120,7 @@ impl There {
             breaks: 0,
             rates_differ: None,
             converted: None,
+            waiting: 0,
         }
     }
 }
@@ -140,7 +143,9 @@ pub fn line(there: &There) -> String {
         // It goes for a moment as that computer hands the song over.
         Line::Dropped => match &there.opening {
             Some(name) => format!("Opening {name}…"),
-            None => "Connection lost · Joining again…".into(),
+            None if there.waiting == 0 => "Connection lost · Joining again…".into(),
+            None if there.waiting == 1 => "Connection lost · 1 change waits · Joining again…".into(),
+            None => format!("Connection lost · {} changes wait · Joining again…", there.waiting),
         },
         Line::NotLetIn => "Not let in there".into(),
         Line::Up if there.closed.is_some() => match (&there.opening, &there.closed) {
@@ -201,6 +206,7 @@ pub(crate) mod tests {
             breaks: 0,
             rates_differ: None,
             converted: None,
+            waiting: 0,
         }
     }
 
@@ -291,6 +297,12 @@ pub(crate) mod tests {
             ..there()
         };
         assert_eq!(line(&dropped), "Connection lost · Joining again…");
+        for (waiting, says) in [
+            (1, "Connection lost · 1 change waits · Joining again…"),
+            (12, "Connection lost · 12 changes wait · Joining again…"),
+        ] {
+            assert_eq!(line(&There { waiting, ..dropped.clone() }), says);
+        }
         let rates = There {
             rates_differ: Some((48_000, 44_100)),
             ..there()

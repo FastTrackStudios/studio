@@ -19,11 +19,13 @@ pub use library::Library;
 mod shapes;
 mod song;
 mod there;
+mod unsent;
 
 pub use computers::{Account, Computers, Do, Known, Pairing, SongLine, sentence, tempo};
 pub use shapes::Shapes;
 pub use song::{Song, Way};
 pub use there::{Line, There, line};
+pub use unsent::Unsent;
 
 /// The set a song elsewhere is in on a phone's or a browser's pages: a word
 /// that says nothing about it, for an address bar has it.

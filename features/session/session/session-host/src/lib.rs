@@ -177,7 +177,12 @@ struct Inner {
     /// whether they've been gone since it was: it may never get there.
     unheard: bool,
     lost: bool,
+    /// How many steps they may lack, and when the last of those was made.
+    waits: (u32, f64),
 }
+
+/// Changes closer together than this are one drag, a single step.
+const A_DRAG_GOES_ON_MS: f64 = 300.0;
 
 impl Host {
     /// A host for `shared`, as `peer` on a carrier, alone. `me` is the
@@ -220,6 +225,7 @@ impl Host {
             sharer: None,
             is_gone: false,
             unheard: false,
+            waits: (0, 0.0),
             lost: false,
         };
         inner.join_me(now_ms);
@@ -288,6 +294,14 @@ impl Host {
     pub fn is_lost(&self) -> bool {
         let inner = self.inner();
         inner.lost || inner.unheard && inner.hold.locked
+    }
+
+    /// About how many steps made here wait for whoever shares the session to
+    /// be there again.
+    pub fn waiting(&self) -> u32 {
+        let inner = self.inner();
+        // The last may have been on its way as they went.
+        if inner.lost { inner.waits.0.max(1) } else { 0 }
     }
 
     /// Whether who shares the session we joined went to another song, and
@@ -715,6 +729,11 @@ impl Inner {
     fn made(&mut self, document: Option<u64>, update: Update) {
         self.unheard |= self.sharing.is_none();
         self.lost |= self.unheard && self.is_gone;
+        if self.lost {
+            let (steps, last_ms) = self.waits;
+            let goes_on = steps != 0 && self.now_ms - last_ms < A_DRAG_GOES_ON_MS;
+            self.waits = (steps + u32::from(!goes_on), self.now_ms);
+        }
         match self.hold.made(update) {
             Some(update) => self.send_of(document, To::Everyone, &Frame::Update(update)),
             None => self.held_of.1.push(document),
@@ -836,6 +855,9 @@ impl Inner {
     /// what's held here).
     fn receive(&mut self, now_ms: f64) -> Arrived {
         self.now_ms = now_ms;
+        if !self.lost {
+            self.waits.0 = 0;
+        }
         let mut arrived = Arrived::default();
         let Some(carrier) = self.link.as_ref().map(|link| link.carrier.clone()) else {
             return arrived;

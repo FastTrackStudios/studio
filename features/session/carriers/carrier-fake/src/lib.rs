@@ -6,7 +6,7 @@
 //! It keeps the contract's promises (`carrier-conformance`).
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
@@ -27,6 +27,8 @@ struct Net {
     random: u64,
     /// How many messages were lost.
     lost: u64,
+    /// Those whose line is cut: nothing reaches them, nor leaves them.
+    cut: BTreeSet<PeerId>,
 }
 
 impl Net {
@@ -78,6 +80,17 @@ impl FakeNetwork {
             me: peer,
             network: self.clone(),
         }
+    }
+
+    /// Cut `peer`'s line: nobody is told, and all that's sent over it is lost
+    /// until it's [healed](FakeNetwork::heal).
+    pub fn cut(&self, peer: PeerId) {
+        self.net().cut.insert(peer);
+    }
+
+    /// `peer`'s line is as it was. What was lost meanwhile stays lost.
+    pub fn heal(&self, peer: PeerId) {
+        self.net().cut.remove(&peer);
     }
 
     /// How many events wait to be received, everyone's together.
@@ -152,7 +165,7 @@ impl Carrier for FakeCarrier {
             To::Everyone => net.inboxes.keys().copied().filter(|peer| *peer != self.me).collect(),
         };
         for target in targets {
-            if net.loses() {
+            if net.cut.contains(&self.me) || net.cut.contains(&target) || net.loses() {
                 net.lost += 1;
                 continue;
             }
