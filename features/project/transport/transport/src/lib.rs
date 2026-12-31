@@ -84,7 +84,7 @@ pub const DECLICK_FRAMES: u64 = 256;
 /// `on_block`: it lands on the first frame of the first block starting at
 /// or after `at`, never inside a block, with no fade (a setlist's song
 /// coming in: the graph changes on that block too).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Locate {
     pub at: u64,
     pub to: Samples,
@@ -93,9 +93,20 @@ pub struct Locate {
     /// Playing stops there ([`TransportAction::StopAt`]).
     #[serde(default)]
     pub stops: bool,
+    /// The play rate from there on ([`TransportAction::SetPlayRateAt`]):
+    /// by itself nothing else changes, the playhead goes on from where it is.
+    #[serde(default)]
+    pub rate: Option<f64>,
 }
 
 impl Locate {
+    /// The playhead jumps, faded out and in: neither a stop, nor a new play
+    /// rate alone, nor a locate on a block.
+    #[must_use]
+    pub fn fades(self) -> bool {
+        !self.on_block && !self.stops && self.rate.is_none()
+    }
+
     /// The locate as it lands for the block from `start` to `end`: one on a
     /// block lands on this block's first frame when it's due by then, else
     /// waits for a block to start (never inside one). Any other, as it is.
@@ -257,7 +268,7 @@ impl TransportState {
     #[must_use]
     pub fn on_block(self, start: u64, end: u64) -> Self {
         match self.locating {
-            Some(locate) if locate.stops => self.landed(start).unwrap_or(self),
+            Some(locate) if !locate.on_block && !locate.fades() => self.landed(start).unwrap_or(self),
             Some(locate) if locate.on_block => {
                 let locate = locate.for_block(start, end);
                 if locate.at <= start {
@@ -266,6 +277,7 @@ impl TransportState {
                         anchor_fraction: 0.0,
                         anchor_clock: start,
                         locating: None,
+                        play_rate: locate.rate.unwrap_or(self.play_rate),
                         ..self
                     }
                 } else {
@@ -288,6 +300,7 @@ impl TransportState {
             anchor_fraction: 0.0,
             anchor_clock: locate.at,
             locating: None,
+            play_rate: locate.rate.unwrap_or(self.play_rate),
             ..*self
         })
     }
@@ -311,10 +324,11 @@ impl TransportState {
         }
     }
 
-    /// The state a stop put for a frame come by `clock` has left.
+    /// The state a stop, or a new play rate, put for a frame come by `clock`
+    /// has left.
     #[must_use]
-    pub fn stopped_by(&self, clock: u64) -> Option<Self> {
-        self.locating.filter(|locate| locate.stops)?;
+    pub fn left_by(&self, clock: u64) -> Option<Self> {
+        self.locating.filter(|locate| !locate.on_block && !locate.fades())?;
         self.landed(clock)
     }
 
@@ -391,8 +405,8 @@ impl TransportState {
     /// refused. The one rule: the engine applies an action with it, and a
     /// screen asks it whether a button is enabled.
     pub fn apply(&self, action: TransportAction, clock: u64) -> Result<Self, TransportError> {
-        if let Some(stopped) = self.stopped_by(clock) {
-            return stopped.apply(action, clock);
+        if let Some(left) = self.left_by(clock) {
+            return left.apply(action, clock);
         }
         let here = self.position_at(clock);
         // Between two samples (varispeed), the playhead carries on from
@@ -418,7 +432,7 @@ impl TransportState {
                 // A seek's target has its fade's length added; a locate on
                 // a block's hasn't.
                 anchor: pending
-                    .filter(|locate| locate.on_block || !locate.stops && locate.at <= clock + DECLICK_FRAMES)
+                    .filter(|locate| locate.on_block || locate.fades() && locate.at <= clock + DECLICK_FRAMES)
                     .map_or(here, |locate| {
                         let fade = if locate.on_block { 0 } else { self.ran(DECLICK_FRAMES) };
                         Samples((locate.to.0 - fade).max(0))
@@ -437,6 +451,7 @@ impl TransportState {
                     to: Samples(self.timeline(seconds)?.0 + self.ran(DECLICK_FRAMES)),
                     on_block: false,
                     stops: false,
+                    rate: None,
                 }),
                 ..moved
             }),
@@ -458,6 +473,7 @@ impl TransportState {
                         to: Samples(to),
                         on_block: false,
                         stops: false,
+                        rate: None,
                     }),
                     ..moved
                 })
@@ -471,6 +487,7 @@ impl TransportState {
                         to: Self { locating: None, ..moved }.position_at(at),
                         on_block: false,
                         stops: true,
+                        rate: None,
                     }),
                     ..moved
                 })
@@ -482,6 +499,7 @@ impl TransportState {
                     to: self.timeline(seconds)?,
                     on_block: true,
                     stops: false,
+                    rate: None,
                 }),
                 ..moved
             }),
@@ -522,11 +540,38 @@ impl TransportState {
                 ..moved
             }),
             // Not a number, or out of range (zero and backwards among them).
-            TransportAction::SetPlayRate { rate } if !(MIN_PLAY_RATE..=MAX_PLAY_RATE).contains(&rate) => {
+            TransportAction::SetPlayRate { rate } | TransportAction::SetPlayRateAt { rate, .. }
+                if !(MIN_PLAY_RATE..=MAX_PLAY_RATE).contains(&rate) =>
+            {
                 Err(TransportError::PlayRateOutOfRange { rate })
             }
             // From here on, at the new rate.
-            TransportAction::SetPlayRate { rate } => Ok(Self { play_rate: rate, ..moved }),
+            // Going to another place on a block: from there. Any other jump
+            // or stop on its way is made: from now.
+            TransportAction::SetPlayRateAt { rate, at } if self.playing => match pending {
+                Some(locate) if locate.on_block => Ok(Self {
+                    locating: Some(Locate {
+                        rate: Some(rate),
+                        ..locate
+                    }),
+                    ..moved
+                }),
+                Some(locate) if locate.fades() || locate.stops => Ok(Self { play_rate: rate, ..moved }),
+                Some(_) | None => {
+                    let at = at.max(clock);
+                    Ok(Self {
+                        locating: Some(Locate {
+                            at,
+                            to: Self { locating: None, ..moved }.position_at(at),
+                            on_block: false,
+                            stops: false,
+                            rate: Some(rate),
+                        }),
+                        ..moved
+                    })
+                }
+            },
+            TransportAction::SetPlayRate { rate } | TransportAction::SetPlayRateAt { rate, .. } => Ok(Self { play_rate: rate, ..moved }),
         }
     }
 
@@ -588,6 +633,10 @@ pub enum TransportAction {
     /// Play faster or slower (varispeed), 0.25 to 4 times: 1 is as
     /// recorded.
     SetPlayRate { rate: f64 },
+    /// Play at `rate` from frame `at` of the engine's clock (stopped, at
+    /// once): a tempo nudged on a bar line. While a set goes to another
+    /// song, from that song's first frame.
+    SetPlayRateAt { rate: f64, at: u64 },
 }
 
 /// Why an action was refused.
@@ -1089,6 +1138,7 @@ mod tests {
             to: Samples(0),
             on_block: false,
             stops: false,
+            rate: None,
         };
         assert_eq!(plain.for_block(512, 768), plain, "a fading locate lands where it is due");
         let stopped = START.apply(LocateOnBlock { seconds: 2.0, from: 9_000 }, 0).unwrap();
@@ -1099,5 +1149,36 @@ mod tests {
         assert_eq!((landed.locating, landed.anchor, landed.anchor_clock), (None, Samples(48_000), 768));
         assert_eq!(landed.position_at(1_000), Samples(48_232));
         assert_eq!(landed.on_block(1024, 1280), landed, "done: nothing more");
+    }
+
+    /// A new play rate on a frame: the playhead goes on from where it is,
+    /// that much faster from there, never faded; attached to a locate on a
+    /// block it comes with it; taken back, or not playing, nothing waits.
+    #[test]
+    fn a_play_rate_put_for_a_frame_changes_nothing_but_the_speed_from_there() {
+        let playing = START.apply(Play, 0).unwrap();
+        let nudged = playing.apply(SetPlayRateAt { rate: 1.5, at: 1_000 }, 100).unwrap();
+        assert!(!nudged.locating.unwrap().fades());
+        assert_eq!([999, 1_000, 1_100].map(|clock| nudged.position_at(clock).0), [999, 1_000, 1_150]);
+        assert_eq!(nudged.left_by(999), None);
+        let after = nudged.left_by(1_000).unwrap();
+        assert_eq!((after.play_rate, after.locating, after.playing), (1.5, None, true));
+        assert_eq!(nudged.on_block(1_024, 1_280), after);
+        assert_eq!(nudged.apply(CancelSeek, 200).unwrap().position_at(1_100), Samples(1_100));
+        // The set goes to its next song: from its first frame.
+        let going = playing.apply(LocateOnBlock { seconds: 1.0, from: 700 }, 500).unwrap();
+        let slower = going.apply(SetPlayRateAt { rate: 0.5, at: 0 }, 500).unwrap();
+        let landed = slower.on_block(768, 1_024);
+        assert_eq!((landed.play_rate, landed.position_at(868)), (0.5, Samples(48_050)));
+        assert_eq!(slower.play_rate, 1.0, "not before");
+        assert_eq!(
+            START.apply(SetPlayRateAt { rate: 0.5, at: 9 }, 0).unwrap().play_rate,
+            0.5,
+            "stopped: at once"
+        );
+        assert_eq!(
+            playing.apply(SetPlayRateAt { rate: 9.0, at: 9 }, 0),
+            Err(TransportError::PlayRateOutOfRange { rate: 9.0 })
+        );
     }
 }

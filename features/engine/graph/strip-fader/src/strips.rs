@@ -172,6 +172,7 @@ pub fn track_settings(project: &ProjectState, track: TrackId) -> Settings {
         law: panning.law,
         width: panning.width,
         dual: panning.dual,
+        live: 1.0,
     }
 }
 
@@ -409,6 +410,7 @@ pub fn master_settings(project: &ProjectState) -> Settings {
         law: panning.law,
         width: panning.width,
         dual: panning.dual,
+        live: 1.0,
     }
 }
 

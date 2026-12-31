@@ -5,7 +5,7 @@ use setlist::{MoveTo, PerformAction as Act, StopWhen, When};
 
 use super::*;
 
-const SECOND: u64 = RATE as u64;
+pub(super) const SECOND: u64 = RATE as u64;
 /// A bar of 4/4 at 120.
 const BAR: i64 = 2 * RATE as i64;
 const BLOCK: u64 = 480;
@@ -13,11 +13,11 @@ const BLOCK: u64 = 480;
 /// Intro 4 s, verse 8 s, chorus 8 s, outro 4 s: 24 s, 12 bars.
 const SECTIONS: [(u64, &str, u32, u32); 4] = [(1, "Intro", 0, 4), (2, "Verse", 4, 12), (3, "Chorus", 12, 20), (4, "Outro", 20, 24)];
 
-struct Band {
-    performer: Performer<FakeEngine>,
-    engine: FakeEngine,
+pub(super) struct Band {
+    pub(super) performer: Performer<FakeEngine>,
+    pub(super) engine: FakeEngine,
     /// Each frame's place in the song, while it played.
-    played: Vec<i64>,
+    pub(super) played: Vec<i64>,
 }
 
 /// The set's first song in four sections, `start` its `=START` marker.
@@ -36,11 +36,11 @@ fn sectioned(start: Option<f64>) -> ProjectState {
 }
 
 impl Band {
-    fn new() -> Band {
+    pub(super) fn new() -> Band {
         Band::starting(None)
     }
 
-    fn starting(start: Option<f64>) -> Band {
+    pub(super) fn starting(start: Option<f64>) -> Band {
         let (performer, engine) = sunday();
         {
             let mut room = engine.room();
@@ -56,7 +56,7 @@ impl Band {
     }
 
     /// Playing, `seconds` into the song.
-    fn playing_at(seconds: f64) -> Band {
+    pub(super) fn playing_at(seconds: f64) -> Band {
         let mut band = Band::new();
         band.perform(Act::PlaySetlist);
         band.engine.room().transport(TransportAction::SeekNow { seconds }).unwrap();
@@ -66,15 +66,15 @@ impl Band {
     }
 
     #[track_caller]
-    fn perform(&self, action: Act) {
+    pub(super) fn perform(&self, action: Act) {
         self.performer.perform(action).unwrap();
     }
 
-    fn refused(&self, action: Act) -> PerformError {
+    pub(super) fn refused(&self, action: Act) -> PerformError {
         self.performer.perform(action).unwrap_err()
     }
 
-    fn roll(&mut self, seconds: f64) {
+    pub(super) fn roll(&mut self, seconds: f64) {
         for _ in 0..((seconds * f64::from(RATE)) as u64).div_ceil(BLOCK) {
             let clock = {
                 let mut room = self.engine.room();

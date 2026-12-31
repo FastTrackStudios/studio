@@ -50,24 +50,31 @@ pub const LEAD: f64 = 0.5;
 pub struct SongId(pub u64);
 
 /// The song playing: from `from` seconds of its timeline, since frame
-/// `since` of the engine's clock, at normal speed.
+/// `since` of the engine's clock, `speed` seconds of it a second.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Playing {
     pub song: SongId,
     pub from: f64,
     pub since: u64,
+    /// 1 is as it was made.
+    #[serde(default = "as_made")]
+    pub speed: f64,
+}
+
+const fn as_made() -> f64 {
+    1.0
 }
 
 impl Playing {
     /// Where its playhead is at frame `now`, in seconds.
     pub fn at(&self, now: u64, rate: u32) -> f64 {
-        self.from + now.saturating_sub(self.since) as f64 / f64::from(rate)
+        self.from + now.saturating_sub(self.since) as f64 / f64::from(rate) * self.speed
     }
 
     /// The frame of the engine's clock its playhead reaches `seconds` on:
     /// the nearest, never before `since`.
     pub fn frame_of(&self, seconds: f64, rate: u32) -> u64 {
-        let frames = (seconds - self.from) * f64::from(rate);
+        let frames = (seconds - self.from) / self.speed.max(f64::EPSILON) * f64::from(rate);
         // `+ 0.5` then truncating rounds a non-negative number to the nearest.
         self.since + (frames.max(0.0) + 0.5) as u64
     }
@@ -205,6 +212,7 @@ impl SetState {
                         song,
                         from: check_time(from)?,
                         since: now,
+                        speed: 1.0,
                     }),
                     queued: None,
                 })
@@ -262,6 +270,7 @@ impl SetState {
                     song: queued.song,
                     from: 0.0,
                     since: frame,
+                    speed: 1.0,
                 }),
                 queued: None,
             },

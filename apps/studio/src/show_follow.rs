@@ -657,7 +657,8 @@ fn ask_of_transport(action: &TransportAction) -> Option<Ask> {
         | TransportAction::SetLooping { .. }
         | TransportAction::SetMetronome { .. }
         | TransportAction::SetMeter { .. }
-        | TransportAction::SetPlayRate { .. } => None,
+        | TransportAction::SetPlayRate { .. }
+        | TransportAction::SetPlayRateAt { .. } => None,
     }
 }
 
@@ -687,7 +688,15 @@ fn ask_of_perform(action: &PerformAction) -> Option<Ask> {
         | PerformAction::SkipSection
         | PerformAction::StopSetAt { .. }
         | PerformAction::CountIn { .. }
-        | PerformAction::CancelQueued => None,
+        | PerformAction::CancelQueued
+        | PerformAction::SetStemMute { .. }
+        | PerformAction::SetStemLevel { .. }
+        | PerformAction::ResetStems
+        | PerformAction::StartPad
+        | PerformAction::StopPad { .. }
+        | PerformAction::SetPadLevel { .. }
+        | PerformAction::NudgeTempo { .. }
+        | PerformAction::ResetTempo => None,
     }
 }
 

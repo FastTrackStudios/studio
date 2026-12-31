@@ -72,7 +72,7 @@ impl Engine {
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.chasing = on;
         let follows = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follows();
-        mix.keep_pitch.set(on || follows);
+        mix.keep_pitch.set(on || follows || mix.nudged);
     }
 
     /// The reference monitor as `monitor` says: heard or not, and on which

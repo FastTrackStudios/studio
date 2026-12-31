@@ -70,6 +70,9 @@ pub struct Settings {
     pub width: f64,
     /// Where each input goes: dual pan's.
     pub dual: DualPan,
+    /// A gain over all of that, whatever its envelopes say: a set's own
+    /// trim of the stem, which the song knows nothing of.
+    pub live: f64,
 }
 
 impl Default for Settings {
@@ -90,6 +93,7 @@ impl Settings {
         law: 1.0,
         width: 1.0,
         dual: DualPan { left: -1.0, right: 1.0 },
+        live: 1.0,
     };
 
     /// Silent.
@@ -121,7 +125,7 @@ impl Settings {
             dual: self.dual,
         }
         .matrix()
-        .scaled(sign * gain)
+        .scaled(sign * gain * self.live)
     }
 }
 

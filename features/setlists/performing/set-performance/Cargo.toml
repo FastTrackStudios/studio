@@ -19,6 +19,7 @@ song-base.workspace = true
 render.workspace = true
 tempo-map.workspace = true
 time.workspace = true
+tracing.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
@@ -28,3 +29,4 @@ setlist-fake.workspace = true
 set-playback-conformance.workspace = true
 song.workspace = true
 serde_json.workspace = true
+tempfile = "3.8"
