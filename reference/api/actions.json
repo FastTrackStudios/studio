@@ -1,5 +1,5 @@
 {
-"version": "1.30",
+"version": "1.31",
 "contracts": {
 "account": {
  "actions": {
@@ -543,6 +543,7 @@
   "open_project": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "open_render": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "open_settings": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "open_steps": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.31"},
   "paste_insert": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "paste_items": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "peaks_down": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
@@ -2210,6 +2211,7 @@
   "get_tracks": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "get_transport": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "list_actions": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "list_steps": {"effect":"reads","input":{"properties":{"limit":{"default":null,"format":"uint","minimum":0,"type":["integer","null"]},"offset":{"default":0,"format":"uint","minimum":0,"type":"integer"}},"required":[],"type":"object"},"since":"1.31"},
   "resolve_span": {"effect":"reads","input":{"properties":{"ask":{"$ref":"#/$defs/SpanAsk"},"tracks":{"default":[],"items":{"type":"string"},"type":"array"}},"required":["ask"],"type":"object"},"since":"1.0"}
  },
  "definitions": {
@@ -2266,6 +2268,14 @@
   "set_render_ahead": {"effect":"changes","input":{"properties":{"block_frames":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"depth_ms":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"on":{"default":null,"type":["boolean","null"]}},"required":[],"type":"object"},"since":"1.0"}
  },
  "definitions": {}
+},
+"revert": {
+ "actions": {
+  "revert_step": {"effect":"changes","input":{"properties":{"keep_later":{"default":false,"type":"boolean"},"step":{"$ref":"#/$defs/StepId"}},"required":["step"],"type":"object"},"needs":"edit","since":"1.31"}
+ },
+ "definitions": {
+  "StepId": {"type":"string"}
+ }
 },
 "review": {
  "actions": {

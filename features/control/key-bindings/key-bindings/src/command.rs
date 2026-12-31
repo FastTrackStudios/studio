@@ -398,6 +398,8 @@ pub enum Command {
     PrintPath,
     /// Open the mix versions for comparison or recall.
     MixVersions,
+    /// List what was done to the song and by whom, to go back or revert a step.
+    OpenSteps,
     /// Compare insert settings on the selected strip.
     CompareInserts,
     /// Focus the mixer on the selected group of tracks.
@@ -737,6 +739,7 @@ impl Command {
             Command::InsertMedia => "command.insert_media",
             Command::PrintPath => "command.print_path",
             Command::MixVersions => "command.mix_versions",
+            Command::OpenSteps => "command.open_steps",
             Command::CompareInserts => "command.compare_inserts",
             Command::SpillMixer => "command.spill_mixer",
             Command::MasterHistory => "command.master_history",
@@ -919,6 +922,7 @@ impl Command {
             | Command::InsertMedia
             | Command::PrintPath
             | Command::MixVersions
+            | Command::OpenSteps
             | Command::CompareInserts
             | Command::SpillMixer
             | Command::MasterHistory

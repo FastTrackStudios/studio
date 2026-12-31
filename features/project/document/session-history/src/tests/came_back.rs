@@ -749,3 +749,27 @@ fn a_second_write_during_the_read_is_not_marked_as_saved() {
     assert_eq!(gains(&window), (0.5, 1.0));
     assert_eq!(session.is_saved(), Some(false));
 }
+
+#[test]
+fn a_kill_right_after_a_revert_keeps_it_and_the_step_can_be_brought_back() {
+    use project::Project as _;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    kill_at_choice(&folder, |path| {
+        let session = saved(path);
+        session.execute_all(&[gain(1, 0.5)]).unwrap();
+        let step = session.steps(0, 1).steps[0].step;
+        session.execute_all(&[gain(2, 0.25)]).unwrap();
+        let revert = project::RevertAction::RevertStep { step, keep_later: false };
+        session.execute_all(&[revert.into()]).unwrap();
+        session.flush();
+        session
+    });
+    let again = opened(&folder);
+    assert_eq!(gains(&again), (1.0, 0.25));
+    // The revert is a step like any other, so it's reverted like any other.
+    let step = again.steps(0, 1).steps[0].step;
+    let back = project::RevertAction::RevertStep { step, keep_later: false };
+    again.execute_all(&[back.into()]).unwrap();
+    assert_eq!(gains(&again), (0.5, 0.25));
+}
