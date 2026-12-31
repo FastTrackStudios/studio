@@ -417,7 +417,7 @@ reasons! {
         Conflict: ItemTaken LaneTaken LaneLocked ClipTaken ClipsOverlap;
         Refused: NotLighting BeforeTheStart Empty FadesDontFit NotFinite SpeedOutOfRange PhaseOutOfRange IntensityOutOfRange
             NotInsideClip NotAnEffect BadParameter NoName PlaysItself TooDeep NothingToGroup PalettesOnASinglePreset BadTiming
-            BadFan;
+            BadFan NotOnThisLane BadEnvelope BadPin;
     }
     session::SessionError {
         NotFound: NotHere NoSuchPerson NotClaimed;

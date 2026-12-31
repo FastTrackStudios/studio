@@ -439,6 +439,12 @@ pub fn patch_look(item: &item::Item, rigs: &Rigs) -> Option<(String, Option<u32>
 /// show's colours).
 pub fn light_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
     let colours = lighting_item_preview::ShowColours::of(&project.show);
+    // A clip that goes with a recording is drawn where that is, as it plays.
+    let around = lighting_item::Around {
+        items: &project.items,
+        tempo: &project.tempo,
+        lists: &project.show.lists,
+    };
     project
         .items
         .all()
@@ -446,7 +452,12 @@ pub fn light_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
         .filter_map(|item| {
             Some((
                 item_guid(item.id),
-                ItemPreview::Lights(lighting_item_preview::preview(item, &project.show, &project.tempo, &colours)?),
+                ItemPreview::Lights(lighting_item_preview::preview(
+                    &lighting_item::resolved(item, around),
+                    &project.show,
+                    &project.tempo,
+                    &colours,
+                )?),
             ))
         })
         .collect()

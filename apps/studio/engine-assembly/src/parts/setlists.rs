@@ -752,12 +752,8 @@ fn lighting_timeline(project: &ProjectState, plays: &project_graph::Plays) -> Ve
         .into_iter()
         .filter(|id| !project_graph::muted_with_its_fader(project, *id, plays))
         .flat_map(|id| {
-            project
-                .items
-                .on(id)
-                .filter(|item| item.kind == lighting_item::KIND)
-                .cloned()
-                .collect::<Vec<_>>()
+            let on_track = project.items.on(id).filter(|item| item.kind == lighting_item::KIND);
+            super::mix::lit(project, id, on_track)
         })
         .collect()
 }

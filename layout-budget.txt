@@ -44,7 +44,7 @@
    7 audio-session-none
  109 automation
    2 automation-conformance
-   0 automation-lane
+  35 automation-lane
    7 automation-writer
   25 automation-writing
    1 automation-writing-conformance
@@ -248,10 +248,10 @@
   32 light-show
    0 light-show-authoring
   44 lighting-data
-  61 lighting-item
+  91 lighting-item
    7 lighting-item-document
    7 lighting-item-player
-  24 lighting-item-preview
+  33 lighting-item-preview
   15 lighting-item-view
   17 lighting-lane
    7 lighting-lens

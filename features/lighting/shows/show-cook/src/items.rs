@@ -13,7 +13,10 @@
 //! the clip's level (intensity × its fades × the item's) scales its
 //! dimmers, and its blend says how it meets what's under it (later
 //! contributions are on top: by priority, then lanes top to bottom): `Ltp`
-//! takes over what it sets, `Htp` keeps the higher of the two, `Add` adds.
+//! takes over what it sets, `Htp` keeps the higher of the two, `Add` adds,
+//! `Subtract` takes away, `Multiply` and `Mask` scale the levels under it
+//! ([`blended`]). A lane that sets one family of attributes drops the rest
+//! of what its clips set.
 //! What's set by nobody rests at its default.
 //!
 //! A `Preset` clip puts a palette entry on its target (every patched
@@ -38,7 +41,7 @@ use light_colour::Ref;
 use light_colour::color::Intent;
 use light_show::recipe::RecipeApply;
 use light_show::{Cue, CuePlayer, CueValue, Recipe, RecipeRef, Show, SpeedMasters};
-use lighting_item::{Blend, ClipContent, Contribution, LightingItem, PresetKind};
+use lighting_item::{Attributes, Blend, ClipContent, Contribution, LightingItem, PresetKind};
 use tempo_map::TempoMap;
 use time::{SampleRate, Samples, Seconds};
 
@@ -216,8 +219,7 @@ fn content(
     lists: &Lists,
     show: &Show<'_>,
     stage: &Stage,
-    elapsed: f32,
-    clock: f32,
+    (elapsed, clock, ahead): (f32, f32, f32),
     below: Option<&HashMap<(ChanId, Attribute), f32>>,
 ) -> Option<Output> {
     let beams = &stage.beams;
@@ -284,10 +286,11 @@ fn content(
             }
         }
         // A press is the desk's to play (`desk-items` resolves it).
-        ClipContent::Item { .. } | ClipContent::Press { .. } => return None,
+        // A cue list's step is a cue by now (`lighting_item::resolved`).
+        ClipContent::Item { .. } | ClipContent::Press { .. } | ClipContent::Step { .. } => return None,
     };
     let mut player = CuePlayer::new(vec![fanned(cue, contribution.fan.as_ref())]);
-    let clock = running(clock, contribution.speed);
+    let clock = running(clock, contribution.speed) + ahead;
     // Taken at the clip's start: its one-shot effects count from there.
     player.set_clock(clock - elapsed);
     player.go(show);
@@ -304,8 +307,71 @@ fn content(
             .collect();
         values.retain(|(chan, _), _| on.contains(chan));
         intents.retain(|chan, _| on.contains(chan));
+        // A mask is dark where it plays and lights nothing.
+        if contribution.blend == Blend::Mask {
+            for (chan, attr) in stage
+                .defaults
+                .keys()
+                .filter(|(chan, attr)| *attr == Attribute::Dimmer && on.contains(chan))
+            {
+                values.entry((*chan, attr.clone())).or_insert(0.0);
+            }
+        }
+    } else if contribution.blend == Blend::Mask {
+        for key in stage.defaults.keys().filter(|(_, attr)| *attr == Attribute::Dimmer) {
+            values.entry(key.clone()).or_insert(0.0);
+        }
+    }
+    values.retain(|(_, attr), _| contribution.attributes.sets(attr));
+    if !sets_colour(contribution.attributes) {
+        intents.clear();
     }
     Some((values, intents))
+}
+
+/// Whether a lane of `attributes` sets a fixture's colour (its intent).
+#[must_use]
+pub(crate) fn sets_colour(attributes: Attributes) -> bool {
+    matches!(attributes, Attributes::All | Attributes::Colour)
+}
+
+/// Whether `blend` takes from the layers below or scales them, rather than
+/// stacking on them.
+#[must_use]
+pub(crate) fn takes_away(blend: Blend) -> bool {
+    blend == Blend::Subtract || blend.scales()
+}
+
+/// `attr` under a clip that [takes away](takes_away): `under` with the
+/// clip's `value` (before its level) at `level`. `None` for what the blend
+/// leaves alone.
+#[must_use]
+pub(crate) fn blended(blend: Blend, attr: &Attribute, under: f32, value: f32, level: f32) -> Option<f32> {
+    let dimmer = *attr == Attribute::Dimmer;
+    match blend {
+        // Half a level halves what's there; the clip half faded in, half
+        // of the way there.
+        Blend::Multiply | Blend::Mask => dimmer.then(|| under * (value.clamp(0.0, 1.0) - 1.0).mul_add(level.clamp(0.0, 1.0), 1.0)),
+        Blend::Subtract if dimmer => Some((under - value.max(0.0) * level).max(0.0)),
+        Blend::Subtract if matches!(attr, Attribute::ColorAdd { .. }) => Some((under - value.max(0.0)).max(0.0)),
+        Blend::Subtract => Some(under - value),
+        Blend::Ltp | Blend::Htp | Blend::Add => None,
+    }
+}
+
+/// What an effect that [takes away](takes_away) plays over in place of the
+/// layers below: a level it dims from is full where it scales them.
+#[must_use]
+pub(crate) fn ground(blend: Blend, attr: &Attribute, rest: f32) -> f32 {
+    if blend.scales() && *attr == Attribute::Dimmer { 1.0 } else { rest }
+}
+
+/// Seconds of content `beats` of it are.
+#[must_use]
+pub(crate) fn ahead(beats: f64, seconds_per_beat: f64) -> f32 {
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    let seconds = (beats * seconds_per_beat) as f32;
+    seconds
 }
 
 /// Everything `contributions` set, stacked in order, over `defaults`.
@@ -326,19 +392,10 @@ pub fn values_of(
     for contribution in ordered {
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let elapsed = (contribution.at * seconds_per_beat) as f32;
-        if modulates(&contribution.content, show) {
-            let mut below = defaults.clone();
-            below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
-            let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, Some(&below)) else {
-                continue;
-            };
-            out.modulate(values, own, contribution, &below);
-            continue;
+        let times = (elapsed, clock, ahead(contribution.ahead, seconds_per_beat));
+        if let Some((values, own)) = out.layer(contribution, lists, show, stage, times, defaults) {
+            out.add(values, own, contribution, relative(contribution, show), defaults);
         }
-        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, None) else {
-            continue;
-        };
-        out.add(values, own, contribution, relative(contribution, show), defaults);
     }
     out.over(defaults)
 }
@@ -429,6 +486,34 @@ fn relative(contribution: &Contribution, show: &Show<'_>) -> bool {
 }
 
 impl Layers {
+    /// What `contribution` sets, to [`add`](Self::add); `None` once it's
+    /// stacked already (an effect over what the layers below show) or when
+    /// it plays nothing.
+    fn layer(
+        &mut self,
+        contribution: &Contribution,
+        lists: &Lists,
+        show: &Show<'_>,
+        stage: &Stage,
+        times: (f32, f32, f32),
+        defaults: &HashMap<(ChanId, Attribute), f32>,
+    ) -> Option<Output> {
+        if !modulates(&contribution.content, show) {
+            return content(contribution, lists, show, stage, times, None);
+        }
+        let mut below = defaults.clone();
+        if takes_away(contribution.blend) {
+            for ((_, attr), value) in &mut below {
+                *value = ground(contribution.blend, attr, *value);
+            }
+            return content(contribution, lists, show, stage, times, Some(&below));
+        }
+        below.extend(self.out.iter().map(|(k, v)| (k.clone(), *v)));
+        let (values, own) = content(contribution, lists, show, stage, times, Some(&below))?;
+        self.modulate(values, own, contribution, &below);
+        None
+    }
+
     /// What `contribution` sets (`values`, `own` intents), at its level,
     /// blended over what's there.
     /// A relative mover's pan and tilt are offsets from `defaults`, kept to
@@ -451,10 +536,19 @@ impl Layers {
         let level = contribution.level as f32;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let fade = contribution.fade as f32;
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let size = contribution.size as f32;
         for (key, value) in values {
             if relative && matches!(key.1, Attribute::Pan | Attribute::Tilt) {
                 let rest = defaults.get(&key).copied().unwrap_or(0.0);
-                *moved.entry(key).or_insert(0.0) += value - rest;
+                *moved.entry(key).or_insert(0.0) += (value - rest) * size;
+                continue;
+            }
+            if takes_away(contribution.blend) {
+                let under = out.get(&key).copied().unwrap_or_else(|| defaults.get(&key).copied().unwrap_or(0.0));
+                if let Some(value) = blended(contribution.blend, &key.1, under, value, level) {
+                    out.insert(key, value);
+                }
                 continue;
             }
             let value = if key.1 == Attribute::Dimmer { value * level } else { value };
@@ -478,6 +572,8 @@ impl Layers {
                     *slot = slot.max(value);
                 }
                 Blend::Add => *out.entry(key).or_insert(0.0) += value,
+                // Done above.
+                Blend::Subtract | Blend::Multiply | Blend::Mask => {}
             }
         }
         if contribution.blend == Blend::Ltp {
@@ -495,7 +591,7 @@ impl Layers {
         below: &HashMap<(ChanId, Attribute), f32>,
     ) {
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-        let level = contribution.level as f32;
+        let level = (contribution.level * contribution.size) as f32;
         let mut recoloured = HashSet::new();
         for (key, value) in values {
             let under = below.get(&key).copied().unwrap_or(0.0);
@@ -597,15 +693,8 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
         } else {
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let elapsed = (contribution.at * seconds_per_beat) as f32;
-            if modulates(&contribution.content, &show) {
-                let mut below = stage.defaults.clone();
-                below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
-                if let Some((values, own)) = content(contribution, lists, &show, stage, elapsed, clock, Some(&below)) {
-                    out.modulate(values, own, contribution, &below);
-                }
-                continue;
-            }
-            content(contribution, lists, &show, stage, elapsed, clock, None)
+            let times = (elapsed, clock, ahead(contribution.ahead, seconds_per_beat));
+            out.layer(contribution, lists, &show, stage, times, &stage.defaults)
         };
         if let Some((values, own)) = layer {
             let relative = !in_stack && relative(contribution, &show);
@@ -701,7 +790,7 @@ pub fn folded(items: &[(&Item, &LightingItem)], tempo: &TempoMap) -> Option<Fold
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
         let (from, to) = (tempo.beats_at(Seconds(item.position)).0, tempo.beats_at(Seconds(item.end())).0);
         for (at, lane) in read.lanes.iter().enumerate().filter(|(_, lane)| !lane.muted) {
-            for clip in read.clips_in_order(lane.id).filter(|clip| clip.stacks()) {
+            for clip in read.clips_in_order(lane.id).filter(|clip| read.stacks(clip)) {
                 let start = (origin + clip.start / item.rate).max(from);
                 let stop = (origin + clip.end() / item.rate).min(to);
                 if stop <= start {

@@ -7,7 +7,7 @@ use item::{Item, ItemId};
 use tempo_map::TempoMap;
 use time::Seconds;
 
-use crate::{Blend, Clip, ClipContent, ClipFan, ClipId, LaneId, LightingItem, MAX_NESTING, Target};
+use crate::{Attributes, Blend, Clip, ClipContent, ClipFan, ClipId, ClipParam, LaneId, LightingItem, MAX_NESTING, Target};
 
 /// One clip's part in what the stage does at a moment.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +41,14 @@ pub struct Contribution {
     pub priority: u8,
     /// The clip's fade and delay fan, if it has one.
     pub fan: Option<ClipFan>,
+    /// What it sets of the fixtures: its lanes'.
+    pub attributes: Attributes,
+    /// How far its effect swings, times what it's written as.
+    pub size: f64,
+    /// How much further its content is than at a steady speed, in beats of
+    /// content: what its envelopes have put it ahead (`at` has it in it).
+    /// What runs on the show's clock is as much further.
+    pub ahead: f64,
 }
 
 /// One take of an item's cue stack ([`LightingItem::takes`]).
@@ -98,6 +106,12 @@ pub struct ContributionRef<'a> {
     pub blend: Blend,
     pub priority: u8,
     pub fan: Option<&'a ClipFan>,
+    /// [`Contribution::attributes`].
+    pub attributes: Attributes,
+    /// [`Contribution::size`].
+    pub size: f64,
+    /// [`Contribution::ahead`].
+    pub ahead: f64,
 }
 
 impl ContributionRef<'_> {
@@ -117,6 +131,9 @@ impl ContributionRef<'_> {
             blend: self.blend,
             priority: self.priority,
             fan: self.fan.cloned(),
+            attributes: self.attributes,
+            size: self.size,
+            ahead: self.ahead,
         }
     }
 }
@@ -214,29 +231,40 @@ impl LightingItem {
         }
         for lane in self.lanes.iter().filter(|lane| !lane.muted) {
             let mut visit_clip = |clip: &Clip| {
-                let (at, level, fade) = match beat {
+                // Lanes inside lanes set what both do.
+                let Some(attributes) = outer.attributes.and(lane.attributes) else {
+                    return;
+                };
+                let (at, level, fade, size, ahead) = match beat {
                     Some(beat) => {
                         let t = beat - clip.start;
                         // A crossfade is the player's to make, from the clip
                         // before (or, in the cue stack, from what the stack
                         // showed); the level doesn't also rise from nothing.
-                        let stacked = outer.depth == 0 && clip.stacks();
+                        let stacked = outer.depth == 0 && lane.attributes == Attributes::All && clip.stacks();
                         let fade_in = if stacked || self.follows(clip).is_some() {
                             0.0
                         } else {
                             clip.fade_in
                         };
                         let fade = outer.fade * envelope(t, clip.length, fade_in, clip.fade_out);
-                        let level = outer.level * clip.intensity * envelope(t, clip.length, fade_in, clip.fade_out);
-                        let mut at = clip.offset + t * clip.speed;
+                        let level = outer.level
+                            * clip.intensity
+                            * envelope(t, clip.length, fade_in, clip.fade_out)
+                            * clip.param_at(ClipParam::Level, t);
+                        let further = clip.param_at(ClipParam::Offset, t);
+                        let ahead = clip.speed * outer.ahead + clip.rate_ahead(t) + further;
+                        let mut at = clip.content_at(t) + further;
                         if clip.looped
                             && let Some(period) = clip.loop_beats.or_else(|| self.content_length(clip, nested)).filter(|p| *p > 0.0)
                         {
                             at = wrap(at, period);
                         }
-                        (Some(at), level, fade)
+                        // Pulled back past its start, it waits there.
+                        let size = outer.size * clip.param_at(ClipParam::Size, t);
+                        (Some(at.max(0.0)), level, fade, size, ahead)
                     }
-                    None => (None, outer.level, outer.fade),
+                    None => (None, outer.level, outer.fade, 1.0, 0.0),
                 };
                 let mut path = outer.path;
                 path[outer.depth] = clip.id;
@@ -259,6 +287,9 @@ impl LightingItem {
                                 speed,
                                 target,
                                 visited,
+                                attributes,
+                                size,
+                                ahead,
                             };
                             inner.walk(at, nested, &context, f);
                         });
@@ -276,6 +307,9 @@ impl LightingItem {
                         blend: clip.blend,
                         priority: clip.priority,
                         fan: clip.fan.as_ref(),
+                        attributes,
+                        size,
+                        ahead,
                     }),
                 }
             };
@@ -350,7 +384,7 @@ impl LightingItem {
         let stacked: Vec<&Clip> = self
             .lanes
             .iter()
-            .filter(|lane| !lane.muted)
+            .filter(|lane| !lane.muted && lane.attributes == Attributes::All)
             .flat_map(|lane| self.clips_in_order(lane.id))
             .filter(|clip| clip.stacks())
             .collect();
@@ -419,6 +453,9 @@ struct Context<'t> {
     speed: f64,
     target: Option<&'t Target>,
     visited: [ItemId; MAX_PATH],
+    attributes: Attributes,
+    size: f64,
+    ahead: f64,
 }
 
 impl Context<'_> {
@@ -431,6 +468,9 @@ impl Context<'_> {
             speed: 1.0,
             target: None,
             visited: [ItemId(0); MAX_PATH],
+            attributes: Attributes::All,
+            size: 1.0,
+            ahead: 0.0,
         }
     }
 }

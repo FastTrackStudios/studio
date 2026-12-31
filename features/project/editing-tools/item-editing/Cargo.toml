@@ -18,6 +18,8 @@ editing.workspace = true
 effect-chains.workspace = true
 group.workspace = true
 item.workspace = true
+# What a lighting item's clips point at, in a copy of it.
+lighting-item.workspace = true
 marker.workspace = true
 parameters.workspace = true
 project.workspace = true
@@ -32,6 +34,7 @@ timebase.workspace = true
 track.workspace = true
 
 [dev-dependencies]
+palette.workspace = true
 mixer.workspace = true
 curve.workspace = true
 serde_json.workspace = true

@@ -1472,7 +1472,388 @@ fn the_new_edits_are_in_the_schema() {
         "set_clip_fan",
         "OnAxis",
         "Bounce",
+        "set_lane_attributes",
+        "set_clip_envelope",
+        "set_clip_pin",
+        "go_to",
     ] {
         assert!(schema.contains(name), "{name}");
     }
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+/// One clip of the "circle" effect on the movers' lane, beats 0 to 16.
+fn circling() -> LightingItem {
+    let mut item = example();
+    item.clips.clear();
+    item.apply(&AddClip {
+        clip: Clip::new(ClipId(1), MOVERS, 0.0, 16.0, effect("circle")),
+    })
+    .unwrap()
+}
+
+fn curve_of(clip: u32, param: ClipParam, points: &[(f64, f64)]) -> Edit {
+    SetClipEnvelope {
+        clip: ClipId(clip),
+        param,
+        points: points.iter().map(|(at, value)| curve::Point::new(*at, *value)).collect(),
+    }
+}
+
+#[test]
+fn a_clips_envelopes_move_its_level_size_and_place_in_its_content() {
+    let mut item = circling();
+    for edit in [
+        curve_of(1, ClipParam::Level, &[(0.0, 0.0), (4.0, 1.0)]),
+        curve_of(1, ClipParam::Size, &[(0.0, 2.0)]),
+        // From half speed to one and a half over eight beats.
+        curve_of(1, ClipParam::Rate, &[(0.0, 0.5), (8.0, 1.5)]),
+        curve_of(1, ClipParam::Offset, &[(0.0, 0.0), (16.0, 4.0)]),
+    ] {
+        item = item.apply(&edit).unwrap();
+    }
+    assert_eq!(LightingItem::from_data(&item.to_data()), Some(item.clone()), "stored and read back");
+    let at = |beat: f64| item.contributions_at(beat, &|_| None).remove(0);
+    let two = at(2.0);
+    assert!(near(two.level, 0.5) && near(two.size, 2.0) && near(two.fade, 1.0), "{two:?}");
+    // The rate's area so far, and the offset: 1 + 0.25 and 0.5.
+    assert!(near(two.at, 1.75) && near(two.ahead, -0.25), "{two:?}");
+    let eight = at(8.0);
+    assert!(near(eight.at, 10.0) && near(eight.ahead, 2.0), "{eight:?}");
+    // Past its last point it holds.
+    assert!(near(at(12.0).at, 8.0 + 6.0 + 3.0));
+    // None again: at rest, nothing ahead.
+    let plain = item.apply(&curve_of(1, ClipParam::Rate, &[])).unwrap();
+    assert!(!plain.clip(ClipId(1)).unwrap().envelopes.contains_key(&ClipParam::Rate));
+}
+
+/// Every curve's area is worked out in closed form where it has one: the
+/// same as adding it up.
+#[test]
+fn an_envelopes_rate_adds_up_to_its_area_in_every_shape() {
+    use curve::{Point, Shape};
+    for shape in [
+        Shape::Linear,
+        Shape::Square,
+        Shape::SlowStartEnd,
+        Shape::FastStart,
+        Shape::FastEnd,
+        Shape::Bezier,
+    ] {
+        let points = vec![
+            Point {
+                shape,
+                tension: 0.3,
+                ..Point::new(-1.0, 0.25)
+            },
+            Point::new(3.0, 2.0),
+        ];
+        let clip = Clip {
+            envelopes: BTreeMap::from([(ClipParam::Rate, points.clone())]),
+            ..Clip::new(ClipId(1), MOVERS, 0.0, 8.0, effect("circle"))
+        };
+        for to in [0.5, 2.0, 5.0] {
+            const STEPS: u32 = 20_000;
+            let step = to / f64::from(STEPS);
+            let summed: f64 = (0..STEPS)
+                .map(|n| curve::value_at(&points, (f64::from(n) + 0.5) * step).unwrap() * step)
+                .sum();
+            assert!(
+                (clip.content_at(to) - summed).abs() < 1e-3,
+                "{shape:?} to {to}: {} {summed}",
+                clip.content_at(to)
+            );
+        }
+    }
+}
+
+#[test]
+fn cutting_or_trimming_a_clip_with_envelopes_changes_nothing_of_what_plays() {
+    let mut item = circling();
+    for edit in [
+        curve_of(1, ClipParam::Rate, &[(0.0, 0.5), (8.0, 1.5), (16.0, 0.0)]),
+        curve_of(1, ClipParam::Level, &[(2.0, 0.2), (14.0, 1.0)]),
+    ] {
+        item = item.apply(&edit).unwrap();
+    }
+    let split = item
+        .apply(&SplitClip {
+            clip: ClipId(1),
+            at: 5.0,
+            new_id: ClipId(2),
+        })
+        .unwrap();
+    let trimmed = item
+        .apply(&ResizeClip {
+            clip: ClipId(1),
+            start: 3.0,
+            end: 12.0,
+        })
+        .unwrap();
+    for beat in [3.5, 5.0, 7.25, 11.0] {
+        let plays = |item: &LightingItem| {
+            let one = item.contributions_at(beat, &|_| None).remove(0);
+            (one.at, one.level)
+        };
+        let (at, level) = plays(&item);
+        for (what, changed) in [("split", &split), ("trimmed", &trimmed)] {
+            let now = plays(changed);
+            assert!(near(now.0, at) && near(now.1, level), "{what} at {beat}: {now:?}, was {at} {level}");
+        }
+    }
+}
+
+#[test]
+fn an_envelope_is_refused_out_of_range_out_of_order_or_for_what_a_clip_has_none_of() {
+    let item = example();
+    let bad = Err(LightingItemError::BadEnvelope { clip: ClipId(3) });
+    assert_eq!(item.apply(&curve_of(3, ClipParam::Level, &[(0.0, 1.5)])), bad);
+    assert_eq!(item.apply(&curve_of(3, ClipParam::Rate, &[(2.0, 1.0), (1.0, 1.0)])), bad);
+    assert_eq!(item.apply(&curve_of(3, ClipParam::Offset, &[(f64::NAN, 1.0)])), bad);
+    assert_eq!(
+        item.apply(&curve_of(1, ClipParam::Size, &[(0.0, 1.0)])),
+        Err(LightingItemError::NotAnEffect { clip: ClipId(1) }),
+        "a cue has no size"
+    );
+}
+
+#[test]
+fn a_lane_sets_one_family_and_refuses_presets_of_another() {
+    use fixture::Attribute;
+    let preset = |id, kind| {
+        Clip::new(
+            ClipId(id),
+            HITS,
+            30.0 + f64::from(id),
+            1.0,
+            ClipContent::Preset {
+                kind,
+                name: "One".into(),
+                palettes: Palettes::default(),
+            },
+        )
+    };
+    let colours = SetLaneAttributes {
+        lane: MOVERS,
+        attributes: Attributes::Colour,
+    };
+    let item = example().apply(&colours).unwrap();
+    let moving = item
+        .contributions_at(12.0, &|_| None)
+        .into_iter()
+        .find(|c| c.lane == MOVERS)
+        .unwrap();
+    assert_eq!(moving.attributes, Attributes::Colour);
+    assert!(!moving.attributes.sets(&Attribute::Pan) && moving.attributes.sets(&Attribute::ColorWheel { slot: 1 }));
+    assert_eq!(LightingItem::from_data(&item.to_data()), Some(item), "stored");
+    let mut empty = example();
+    empty.clips.clear();
+    let on_hits = |attributes| SetLaneAttributes { lane: HITS, attributes };
+    let positions = empty.apply(&on_hits(Attributes::Position)).unwrap();
+    let refused = |clip: u32| {
+        Err(LightingItemError::NotOnThisLane {
+            clip: ClipId(clip),
+            lane: HITS,
+        })
+    };
+    assert_eq!(
+        positions.apply(&AddClip {
+            clip: preset(7, PresetKind::Colour)
+        }),
+        refused(7)
+    );
+    let aimed = positions
+        .apply(&AddClip {
+            clip: preset(8, PresetKind::Position),
+        })
+        .unwrap();
+    assert_eq!(
+        aimed.apply(&on_hits(Attributes::Beam)),
+        refused(8),
+        "a clip there would play nothing"
+    );
+    // Inside another item, only what both lanes set.
+    assert_eq!(Attributes::Colour.and(Attributes::All), Some(Attributes::Colour));
+    assert_eq!(Attributes::Colour.and(Attributes::Position), None);
+}
+
+#[test]
+fn a_clip_on_a_lane_of_one_family_or_with_an_envelope_isnt_in_the_cue_stack() {
+    let look = Clip::new(ClipId(1), WASH, 0.0, 8.0, ClipContent::Look { look: "Verse".into() });
+    let mut item = example();
+    item.clips = BTreeMap::from([(ClipId(1), look)]);
+    assert_eq!(item.takes().len(), 2, "taken, and let go");
+    let colours = item
+        .apply(&SetLaneAttributes {
+            lane: WASH,
+            attributes: Attributes::Colour,
+        })
+        .unwrap();
+    assert!(colours.takes().is_empty());
+    let swelled = item.apply(&curve_of(1, ClipParam::Level, &[(0.0, 0.0), (8.0, 1.0)])).unwrap();
+    assert!(swelled.takes().is_empty());
+}
+
+/// A pinned clip is where its recording is: moved, stretched (its envelope
+/// too), cut, and left where it was when the recording is gone.
+#[test]
+fn a_pinned_clip_moves_stretches_and_is_cut_with_its_recording() {
+    let tempo = tempo();
+    // Beats 4 to 8: 2 s to 4 s, on a recording from 1 s to 5 s.
+    let mut lights = circling()
+        .apply(&ResizeClip {
+            clip: ClipId(1),
+            start: 0.0,
+            end: 4.0,
+        })
+        .unwrap()
+        .apply(&MoveClip {
+            clip: ClipId(1),
+            lane: MOVERS,
+            start: 4.0,
+        })
+        .unwrap()
+        .apply(&curve_of(1, ClipParam::Level, &[(0.0, 0.0), (4.0, 1.0)]))
+        .unwrap();
+    let source = Item::new(ItemId(9), TrackId(2), "audio", 1.0, 4.0);
+    let place = |lights: &LightingItem| lights.item(ItemId(1), TrackId(1), 0.0, 20.0);
+    let pin = Pin::of(lights.clip(ClipId(1)).unwrap(), &place(&lights), &source, &tempo).unwrap();
+    assert_eq!((pin.at, pin.length), (1.0, 2.0));
+    let action = |pin| LightingItemAction::EditLighting {
+        id: ItemId(1),
+        edit: SetClipPin {
+            clip: ClipId(1),
+            pin: Some(pin),
+        },
+    };
+    let items = Items::from_items([place(&lights), source.clone()]);
+    assert!(action(pin).to_item_actions(&items).is_ok());
+    let nothing = Pin { item: ItemId(77), ..pin };
+    assert_eq!(
+        action(nothing).to_item_actions(&items),
+        Err(LightingItemError::NoSuchItem { id: ItemId(77) })
+    );
+    lights = lights
+        .apply(&SetClipPin {
+            clip: ClipId(1),
+            pin: Some(pin),
+        })
+        .unwrap();
+    assert_eq!(LightingItem::from_data(&lights.to_data()), Some(lights.clone()), "stored");
+    let (item, others) = (place(&lights), [source.id, ItemId(77)]);
+    assert_eq!(others.map(|other| goes_with(&item, other)), [true, false]);
+    let with = |source: Option<Item>| {
+        let item = place(&lights);
+        let items = Items::from_items([item.clone()].into_iter().chain(source));
+        let around = Around {
+            items: &items,
+            tempo: &tempo,
+            lists: &[],
+        };
+        let now = LightingItem::from_data(&resolved(&item, around).data).unwrap();
+        now.clip(ClipId(1)).cloned()
+    };
+    let span = |clip: &Clip| (clip.start, clip.end());
+    let there = with(Some(source.clone())).unwrap();
+    assert_eq!((span(&there), there.pin), ((4.0, 8.0), None));
+    let moved = with(Some(Item {
+        position: 3.0,
+        ..source.clone()
+    }));
+    assert_eq!(span(&moved.unwrap()), (8.0, 12.0), "two seconds on");
+    let slower = with(Some(Item {
+        rate: 0.5,
+        length: 8.0,
+        ..source.clone()
+    }))
+    .unwrap();
+    assert_eq!(span(&slower), (6.0, 14.0), "twice as long, and as far in");
+    assert_eq!(slower.envelopes[&ClipParam::Level][1].at, 8.0);
+    // Its first 1.5 s and last 0.5 s cut off: from 2.5 s to 4 s... of the song.
+    let cut = with(Some(Item {
+        position: 2.5,
+        offset: 1.5,
+        length: 1.0,
+        ..source.clone()
+    }))
+    .unwrap();
+    assert_eq!(span(&cut), (5.0, 7.0));
+    assert_eq!(
+        (cut.offset, cut.param_at(ClipParam::Level, 0.0)),
+        (1.0, 0.25),
+        "what's left plays as it did"
+    );
+    let past = with(Some(Item {
+        offset: 3.5,
+        length: 0.5,
+        ..source
+    }));
+    assert_eq!(past, None, "none of its part is left");
+    assert_eq!(span(&with(None).unwrap()), (4.0, 8.0), "the recording gone");
+    let by_hand = lights
+        .apply(&MoveClip {
+            clip: ClipId(1),
+            lane: MOVERS,
+            start: 6.0,
+        })
+        .unwrap();
+    assert_eq!(by_hand.clip(ClipId(1)).unwrap().pin, None, "put somewhere by hand");
+}
+
+/// GO, go to and release on the timeline are the cues they come to, each
+/// until the list's next step.
+#[test]
+fn a_cue_lists_steps_are_the_cues_they_come_to() {
+    let cues = |n: u64| Cue::new(CueId(n), n.to_string());
+    let list = CueList {
+        cues: vec![cues(1), cues(2), cues(3)],
+        ..CueList::new(SHOW, "Song")
+    };
+    let step = |id: u32, start: f64, step| Clip::new(ClipId(id), HITS, start, 1.0, ClipContent::Step { list: SHOW, step });
+    let mut lights = example();
+    lights.clips = [
+        step(1, 0.0, ListStep::Go),
+        step(2, 4.0, ListStep::Go),
+        step(3, 8.0, ListStep::GoTo { cue: CueId(1) }),
+        step(4, 10.0, ListStep::Go),
+        step(5, 12.0, ListStep::Release),
+        step(6, 14.0, ListStep::Go),
+    ]
+    .into_iter()
+    .map(|clip| (clip.id, clip))
+    .collect();
+    assert_eq!(LightingItem::from_data(&lights.to_data()), Some(lights.clone()), "stored");
+    let item = lights.item(ItemId(1), TrackId(1), 0.0, 10.0);
+    let items = Items::from_items([item.clone()]);
+    let tempo = tempo();
+    let lists = [list];
+    let around = Around {
+        items: &items,
+        tempo: &tempo,
+        lists: &lists,
+    };
+    let now = LightingItem::from_data(&resolved(&item, around).data).unwrap();
+    let plays: Vec<(f64, f64, u64)> = now
+        .clips_in_order(HITS)
+        .map(|clip| match clip.content {
+            ClipContent::Cue { cue, .. } => (clip.start, clip.end(), cue.0),
+            _ => panic!("{clip:?}"),
+        })
+        .collect();
+    assert_eq!(
+        plays,
+        [(0.0, 4.0, 1), (4.0, 8.0, 2), (8.0, 10.0, 1), (10.0, 12.0, 2), (14.0, 20.0, 1)]
+    );
+}
+
+#[test]
+fn an_older_items_data_has_none_of_the_new_fields() {
+    let data = example().to_data();
+    let new = |key: &str| [".env.", ".pin.", ".attributes", ".step"].iter().any(|field| key.contains(field));
+    assert!(!data.keys().any(|key| new(key)), "written as it always was");
+    let json = serde_json::to_string(&example()).unwrap();
+    assert!(!json.contains("envelopes") && !json.contains("attributes") && !json.contains("pin"));
 }
