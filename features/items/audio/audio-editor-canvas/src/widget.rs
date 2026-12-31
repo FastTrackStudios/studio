@@ -120,12 +120,12 @@ const KEEP_MOVING: std::time::Duration = std::time::Duration::from_millis(150);
 type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
 /// A layer painted: its size, the pixels in one of its, onto this.
-type Paint = Box<dyn FnMut((f64, f64), f64, &mut anyrender::Scene)>;
+type Repaint = Box<dyn FnMut((f64, f64), f64, &mut anyrender::Scene)>;
 
 /// One layer: what it's painted from, as a number, and the painting.
 struct Layer {
     stamp: Box<dyn Fn() -> u64>,
-    paint: Paint,
+    paint: Repaint,
     kept: Option<(u64, (u32, u32), anyrender::Scene)>,
     size: Rc<Cell<(f64, f64)>>,
     resized: Told,
@@ -302,13 +302,13 @@ fn use_measured(onsize: Option<EventHandler<(f64, f64)>>) -> (Rc<Cell<(f64, f64)
 }
 
 type Stamp = Box<dyn Fn() -> u64>;
-type Paint = Box<dyn FnMut((f64, f64), f64, &mut anyrender::Scene)>;
+type Repaint = Box<dyn FnMut((f64, f64), f64, &mut anyrender::Scene)>;
 
 const STYLE: &str = "display:block; position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none;";
 
 /// A layer as the host takes it: `apart`, in a texture of its own.
 #[cfg(not(target_arch = "wasm32"))]
-fn made(apart: bool, size: Rc<Cell<(f64, f64)>>, resized: Told, stamp: Stamp, paint: Paint) -> CustomWidgetAttr {
+fn made(apart: bool, size: Rc<Cell<(f64, f64)>>, resized: Told, stamp: Stamp, paint: Repaint) -> CustomWidgetAttr {
     let layer = Layer {
         stamp,
         paint,
@@ -333,7 +333,7 @@ fn drawn(widget: CustomWidgetAttr) -> Element {
 
 /// In a browser, in a canvas of its own, painted on the CPU.
 #[cfg(target_arch = "wasm32")]
-fn made(_apart: bool, size: Rc<Cell<(f64, f64)>>, resized: Told, stamp: Stamp, paint: Paint) -> web_canvas::Hosted {
+fn made(_apart: bool, size: Rc<Cell<(f64, f64)>>, resized: Told, stamp: Stamp, paint: Repaint) -> web_canvas::Hosted {
     web_canvas::Hosted::new(Layer {
         stamp,
         paint,
