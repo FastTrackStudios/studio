@@ -7,6 +7,7 @@
 
 use std::time::{Duration, Instant};
 
+use dioxus::prelude::{ReadableExt as _, WritableExt as _};
 use midi_item::{MidiItemAction, NewNote, Note, NoteId};
 use view_fixtures::midi::ids;
 use view_shell::View;
@@ -52,6 +53,30 @@ fn line(name: &str, mut times: Vec<Duration>) -> String {
         at(1.0),
         times.len()
     )
+}
+
+/// The first note on screen pressed and moved over 30 frames, then Escape:
+/// each frame's time.
+fn dragged(view: &mut Mounted) -> Vec<Duration> {
+    let tree = view.tree();
+    let ids = tree
+        .lines()
+        .filter_map(|line| line.split("data-note=").nth(1)?.split_whitespace().next());
+    let on_screen = |(x, y): &(f32, f32)| (200.0..1400.0).contains(x) && (200.0..600.0).contains(y);
+    let mut middles = ids.filter_map(|id| view.middle("data-note", id));
+    let (x, y) = middles.find(on_screen).expect("a note on screen");
+    view.down((x, y));
+    let times = (1..=30)
+        .map(|k| {
+            let start = Instant::now();
+            view.move_to((x + 4.0 * k as f32, y - (k / 6) as f32 * 12.0), true);
+            view.tick(16.7);
+            start.elapsed()
+        })
+        .collect();
+    view.key("Escape");
+    view.up((x, y));
+    times
 }
 
 #[test]
@@ -108,12 +133,30 @@ fn frame_times() {
                 start.elapsed()
             })
             .collect();
+        // One note dragged, then a tenth of them all.
+        let drag_one = dragged(&mut view);
+        view.with_bench(|bench| {
+            let tenth = (0..n / 10).map(|k| NoteId(10_000 + k)).collect();
+            let select = midi_selection::SelectionAction::SelectNotes {
+                item: ids::ITEM,
+                notes: tenth,
+                how: midi_selection::Pick::Only,
+            };
+            let content = midi_item::MidiItem::of(bench.project.peek().items.get(ids::ITEM).expect("the item")).expect("MIDI");
+            let mut selection = bench.midi_selection;
+            let next = selection.peek().apply(&content, &select).expect("selected");
+            selection.set(next);
+        });
+        view.settle();
+        let drag_tenth = dragged(&mut view);
         let notes = view.tree().lines().filter(|line| line.contains("data-note=")).count();
         println!("{} notes, 1600×900 (open {:.1} ms):", n + 30, open.as_secs_f64() * 1e3);
         println!("  {}", line("scroll all", scroll_all));
         println!("  {}", line("paint all", paint_all));
         println!("  {} ({notes} notes on screen)", line("scroll near", scroll_near));
         println!("  {}", line("paint near", paint_near));
+        println!("  {}", line("drag one", drag_one));
+        println!("  {}", line("drag tenth", drag_tenth));
     }
 }
 
