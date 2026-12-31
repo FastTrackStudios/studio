@@ -847,13 +847,15 @@ plays one of two ways, chosen in the sidebar under the profile:
 chain, the switches), the factory Worship rig loaded, no sign-in. Setlists
 live on fasttrackstudio.app. `/`, `/home` and `/rig` open the rig
 (`Opening::wants_rig_first`); a set, a tab, a share link or `/demo` opens
-the Launcher as before. The factory profile and the captures it names are
-served beside the rig (`signal/factory/`, `scripts/factory-into.sh` in
-`just signal-into`, the same files the macOS app bundles); a path that
-isn't the factory's is read from Drive (`Studio/Signal/<path>`) when
-signed in. A block whose file is in neither says "File missing", with
+the Launcher as before. The factory profile is served beside the rig
+(`signal/factory/`, `scripts/factory-into.sh` in `just signal-into`). The
+captures it names come with the desktop app alone: the web bundle has none
+(`scripts/web-no-captures.sh` fails one that does), the page asks nobody for
+them, and their blocks say "Not available on the web" and pass the sound
+through. Any other path is read from Drive (`Studio/Signal/<path>`) when
+signed in; a block whose file isn't there says "File missing". Both have
 Choose file… for one of the player's own, kept in that browser and read
-before the site.
+first.
 
 | Piece | Where |
 |---|---|

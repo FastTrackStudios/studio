@@ -88,11 +88,10 @@ pub fn engine_warnings(failed: Option<&str>, missing: &[Missing], health: &Healt
     if let Some(why) = failed {
         out.push(format!("The rig didn't load: {why}"));
     }
-    out.extend(
-        missing
-            .iter()
-            .map(|each| format!("{} plays without its file: {}", each.name, each.file)),
-    );
+    out.extend(missing.iter().map(|each| match crate::rig::in_the_desktop_app(&each.path) {
+        true => format!("{} isn't available on the web: your sound passes through it", each.name),
+        false => format!("{} plays without its file: {}", each.name, each.file),
+    }));
     if struggling(health) {
         out.push(format!(
             "Audio dropped out just now ({} xruns since start)",
@@ -476,6 +475,14 @@ mod tests {
             file: "clean.nam".into(),
             path: "/c/clean.nam".into(),
         };
+        let on_the_web = Missing {
+            path: format!("{}/clean.nam", crate::rig::FACTORY_CAPTURES),
+            ..amp.clone()
+        };
+        assert_eq!(
+            engine_warnings(None, &[on_the_web], &clean()),
+            ["Deluxe (Clean) isn't available on the web: your sound passes through it"]
+        );
         let said = engine_warnings(Some("no interface"), &[amp], &rough);
         assert_eq!(said.len(), 4, "{said:?}");
         assert!(said[0].contains("no interface"));

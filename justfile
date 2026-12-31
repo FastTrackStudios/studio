@@ -647,7 +647,7 @@ bundle-web: web-signal web-engine web-stage web-faces
 web-signal: (signal-into "apps/studio-web/public/signal")
 
 # Signal's browser rig (apps/signal/web-assembly): its module and scripts, into `out`,
-# with the factory's Worship rig and the captures it names (factory/).
+# with the factory's Worship rig (factory/), without the captures it names.
 signal-into out:
     cargo build -q -p signal-web --target wasm32-unknown-unknown --release
     mkdir -p {{out}}
@@ -743,6 +743,7 @@ web-app-signal:
     just engine-into target/dx/signal/release/web/public/engine
     just landing-into signal target/dx/signal/release/web/public
     cp apps/studio-web/web/* target/dx/signal/release/web/public/
+    bash scripts/web-no-captures.sh target/dx/signal/release/web/public
 
 # Signal's desktop window under dx serve, hot-patched (docs/dev/hot-patch.md,
 # "Signal"): `just serve signal`. Its web build live: `just signal-serve`.

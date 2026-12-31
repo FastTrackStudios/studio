@@ -196,7 +196,12 @@ pub fn FxRow(
                 // the whole width.
                 div { style: "height: {FX_HEADER_H}px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; border-bottom: 1px solid {RULE}; box-sizing: border-box;",
                     span { style: "flex-shrink: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: {INK_3};", "{kind}" }
-                    span { style: "flex: 1; min-width: 0; font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
+                    div { style: "flex: 1; min-width: 0; display: flex; flex-direction: column; white-space: nowrap; overflow: hidden;",
+                        span { style: "font-size: 17px; font-weight: 750; color: {pick(marked, super::song_scope::SONG, INK)};", "{name}" }
+                        if let Some(missing) = &missing {
+                            span { "data-fx-missing": "{missing.file}", style: "font-size: 11px; line-height: 13px; font-weight: 700; color: {WARN};", "{missing.says()}" }
+                        }
+                    }
                     if let Some(missing) = missing.clone() {
                         FileMissing { missing, compact: true }
                     }
@@ -272,7 +277,7 @@ fn FileMissing(missing: rig::Missing, compact: bool) -> Element {
     rsx! {
         if !compact {
             div { "data-fx-missing": "{missing.file}", title: "{missing.file}", style: "flex-shrink: 0; display: flex; flex-direction: column; min-width: 0; font-size: 13px; line-height: 17px; color: {WARN};",
-                span { style: "font-weight: 700;", "File missing" }
+                span { style: "font-weight: 700;", "{missing.says()}" }
                 span { style: "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{missing.file}" }
             }
         }

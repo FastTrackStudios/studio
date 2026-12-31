@@ -83,6 +83,19 @@ pub(crate) fn stand_in(profile: &mut Profile, missing: &str, file: &str) {
     }
 }
 
+/// Where a page names the factory's captures: they come with the desktop
+/// app, never with the page.
+pub const FACTORY_CAPTURES: &str = "factory/captures";
+
+/// Whether `path`, as a page's profile names it, is one of the factory's
+/// captures ([`FACTORY_CAPTURES`]).
+#[must_use]
+pub fn in_the_desktop_app(path: &str) -> bool {
+    path.trim_start_matches('/')
+        .strip_prefix(FACTORY_CAPTURES)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
 /// A block of the playing patch that plays without its file: that isn't
 /// on this machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +106,18 @@ pub struct Missing {
     /// The file's own name, and where the block looks for it.
     pub file: String,
     pub path: String,
+}
+
+impl Missing {
+    /// Why the block plays without it, as the screens say it.
+    #[must_use]
+    pub fn says(&self) -> &'static str {
+        if in_the_desktop_app(&self.path) {
+            "Not available on the web"
+        } else {
+            "File missing"
+        }
+    }
 }
 
 /// The playing patch's blocks with a file that isn't here (`has` says which
@@ -146,6 +171,17 @@ mod tests {
             path: format!("/c/Deluxe + AC30/{clean}"),
         };
         assert_eq!(gone, [amp]);
+    }
+
+    #[test]
+    fn a_factory_capture_on_a_page_isnt_available_there_and_any_other_file_is_missing() {
+        let profile = signal_performance::worship_guitar(FACTORY_CAPTURES);
+        let gone = missing(&profile, |_| false);
+        assert!(!gone.is_empty());
+        assert!(gone.iter().all(|each| each.says() == "Not available on the web"), "{gone:?}");
+        let elsewhere = missing(&signal_performance::worship_guitar("/home/me/factory/captures"), |_| false);
+        assert!(elsewhere.iter().all(|each| each.says() == "File missing"), "{elsewhere:?}");
+        assert!(!in_the_desktop_app("factory/captures-of-mine/a.nam"));
     }
 
     /// Every patch that plays the amp plays the file chosen for it.

@@ -19,6 +19,7 @@ mod tablet;
 
 pub use adapter::{EditScope, Live, NewProfile, SongOverridesNow, new_profile};
 pub use keys_back::KeysBack;
+pub use rig::{FACTORY_CAPTURES, in_the_desktop_app};
 
 /// The box the FX row draws a block's face in: what the faces' gallery
 /// (`apps/signal/tests/blocks/gallery.rs`) draws each face at, so it shows

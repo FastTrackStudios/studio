@@ -4,8 +4,9 @@
 //!
 //! - **Practice**: in this page's AudioWorklet (`apps/signal/web-assembly`):
 //!   `SignalRig` from its `signal_rig.js`, the instrument from the input
-//!   and channel picked, each capture the profile names read from the site
-//!   (the factory's) or from Drive (`Studio/Signal/<path>`), and a
+//!   and channel picked, each capture the profile names read from Drive
+//!   (`Studio/Signal/<path>`; the factory's come with the desktop app alone,
+//!   and their blocks say so), and a
 //!   [`LinkedRig`] the pages play, its calls carried to the worklet's port
 //!   about 30 times a second. The sidebar shows the latency, measured with
 //!   a loopback, and says plainly when it is too late to play live.
@@ -80,11 +81,12 @@ const SIGNAL_FILES: &str = "Studio/Signal";
 
 /// The factory library beside the rig (`apps/signal/factory`, as Signal ships it).
 const FACTORY_PROFILE: &str = "factory/profiles/Worship.json";
-/// Where the factory's captures are served, under [`signal_base`]: what its `{captures}` becomes.
-const FACTORY_CAPTURES: &str = "factory/captures";
+/// What the factory's `{captures}` becomes: no address, the name by which a
+/// block's file is known to come with the desktop app alone.
+const FACTORY_CAPTURES: &str = signal_live_view::FACTORY_CAPTURES;
 
 /// The factory Worship profile (`text`, as Signal ships it), its captures
-/// named where the site serves them.
+/// named as the desktop app's own ([`FACTORY_CAPTURES`]).
 ///
 /// # Errors
 ///
@@ -96,8 +98,8 @@ pub fn factory_profile(text: &str) -> Result<Profile, String> {
 /// Where a file a block names is read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// Beside the page, under [`signal_base`] (the factory's): this path.
-    Site(String),
+    /// Nowhere the page can reach: it comes with the desktop app.
+    DesktopApp,
     /// Drive, at this path.
     Drive(String),
 }
@@ -105,8 +107,8 @@ pub enum Source {
 /// Where `path` (as a profile names it) is read from.
 pub fn source_of(path: &str) -> Source {
     let path = path.trim_start_matches('/');
-    if path.starts_with("factory/") {
-        Source::Site(path.to_owned())
+    if signal_live_view::in_the_desktop_app(path) {
+        Source::DesktopApp
     } else {
         Source::Drive(format!("{SIGNAL_FILES}/{path}"))
     }
@@ -139,7 +141,7 @@ struct Started {
     place: String,
     /// The profile it plays, when it isn't the page's (a machine's own, in live mode).
     profile: Option<Profile>,
-    /// The files its blocks name that aren't on the site or in Drive.
+    /// The files its blocks name that it couldn't have.
     missing: Vec<String>,
     /// The worklet's node, for a practice rig.
     #[cfg(target_arch = "wasm32")]
@@ -1001,16 +1003,6 @@ mod web {
         Reflect::get(&module, &"SignalRig".into()).map_err(said)
     }
 
-    /// The bytes at `url` on this site; none when it isn't there.
-    async fn site_bytes(url: &str) -> Option<JsValue> {
-        let window = web_sys::window()?;
-        let response: web_sys::Response = JsFuture::from(window.fetch_with_str(url)).await.ok()?.dyn_into().ok()?;
-        if !response.ok() {
-            return None;
-        }
-        JsFuture::from(response.array_buffer().ok()?).await.ok()
-    }
-
     /// The file of `kind` a person picks in the browser's dialog; none when
     /// it's closed without one. Asked for as they press, or it isn't shown.
     pub async fn pick(kind: &str) -> Option<Vec<u8>> {
@@ -1035,23 +1027,15 @@ mod web {
         Some(Uint8Array::new(&bytes).to_vec())
     }
 
-    /// A path as a URL's path: each segment encoded (the captures' names have spaces and `+`).
-    fn url_path(path: &str) -> String {
-        path.split('/')
-            .map(|segment| String::from(js_sys::encode_uri_component(segment)))
-            .collect::<Vec<_>>()
-            .join("/")
-    }
-
     /// What loading a profile found: the context's rate, and the files its
-    /// blocks name that aren't on the site or in Drive.
+    /// blocks name that it couldn't have.
     pub struct Made {
         pub rate: u32,
         pub missing: Vec<String>,
     }
 
     /// The worklet's rig made, the instrument in, `profile` loaded with
-    /// its files from the site or Drive.
+    /// its files, the player's own and Drive's.
     pub async fn start(profile: &Profile, library: Option<&Library>, engine: Option<&JsValue>) -> Result<(JsValue, Made), String> {
         let class = rig_class().await?;
         let options = Object::new();
@@ -1104,9 +1088,7 @@ mod web {
                 }
                 // A file that isn't there: the block passes its sound through, and says so.
                 let bytes = match source_of(&named) {
-                    Source::Site(path) => site_bytes(&format!("{}{}", signal_base(), url_path(&path)))
-                        .await
-                        .unwrap_or(JsValue::NULL),
+                    Source::DesktopApp => JsValue::NULL,
                     Source::Drive(path) => match (library, DocPath::new(&path)) {
                         (Some(library), Some(doc)) => match library.drive.read(&library.org, &doc).await {
                             Ok(bytes) => Uint8Array::from(bytes.as_slice()).buffer().into(),
@@ -1263,22 +1245,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_factory_profile_names_its_captures_where_the_site_serves_them() {
+    fn every_capture_the_factory_profile_names_is_the_desktop_apps() {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../signal/factory/profiles/Worship.json"))
             .expect("the factory profile");
         let profile = factory_profile(&text).expect("a profile");
         assert_eq!(profile.name, "Worship");
         let json = serde_json::to_string(&profile).expect("it writes");
         assert!(!json.contains("{captures}"));
-        assert!(json.contains("factory/captures/Deluxe + AC30/"));
+        let named: Vec<&str> = json.split('"').filter(|text| text.contains(".nam")).collect();
+        assert!(!named.is_empty());
+        for path in named {
+            assert_eq!(source_of(path.trim_end_matches('\\')), Source::DesktopApp, "{path}");
+        }
     }
 
     #[test]
-    fn a_factory_file_comes_from_the_site_and_any_other_from_drive() {
-        assert_eq!(
-            source_of("factory/captures/Dumble ODS/Dumble ODS HiGain.nam"),
-            Source::Site("factory/captures/Dumble ODS/Dumble ODS HiGain.nam".into())
-        );
+    fn a_factory_capture_is_asked_of_nobody_and_any_other_file_of_drive() {
+        assert_eq!(source_of("factory/captures/Dumble ODS/Dumble ODS HiGain.nam"), Source::DesktopApp);
         assert_eq!(
             source_of("/captures/Amp/x.nam"),
             Source::Drive("Studio/Signal/captures/Amp/x.nam".into())
