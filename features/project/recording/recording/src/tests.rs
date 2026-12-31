@@ -226,10 +226,11 @@ fn the_actions_to_settings_make_them() {
         },
         post_roll: PostRoll { on: true, measures: 4.0 },
         offset_frames: 32,
+        click: crate::ClickWhen::CountIn,
     };
     let from = RecordingSettings::default();
     let actions = from.actions_to(&to);
-    assert_eq!(actions.len(), 8);
+    assert_eq!(actions.len(), 9);
     let made = actions.iter().try_fold(from, |settings, action| settings.apply(action)).unwrap();
     assert_eq!(made, to);
     assert!(to.actions_to(&to).is_empty());
@@ -432,6 +433,35 @@ fn the_round_trip_moves_every_take_earlier_in_its_file() {
         0.0,
         "never before the file"
     );
+}
+
+#[test]
+fn what_a_take_lost_is_read_back_from_its_item() {
+    let take = Take {
+        gaps: Default::default(),
+        track: T1,
+        media: "Media/Vox-01.wav".into(),
+        pass: 1,
+        position: 0.0,
+        length: 2.5,
+        offset: 0.0,
+    };
+    for (written, gaps) in [
+        (None, vec![]),
+        (Some("[]"), vec![]),
+        (Some("[[96,480]]"), vec![(96, 480)]),
+        (Some("[[96, 480], [9600, 64]]"), vec![(96, 480), (9_600, 64)]),
+        (Some("nothing"), vec![]),
+    ] {
+        let mut data = item::KindData::new();
+        if let Some(written) = written {
+            data.insert("recording_gaps".into(), KindValue::Text(written.into()));
+        }
+        let ItemAction::AddItem { item } = take.add_item(ItemId(7), "audio", data) else {
+            panic!("a take is added as an item")
+        };
+        assert_eq!(gaps_of(&item), gaps, "{written:?}");
+    }
 }
 
 #[test]
@@ -891,7 +921,14 @@ fn recording_time_counts_each_armed_channel() {
         Recorder::check_space(Some(59), false),
         Err(RecordingError::LowSpace { seconds: 59 })
     );
-    assert_eq!(Recorder::check_space(Some(0), true), Ok(()));
+    assert_eq!(Recorder::check_space(Some(Recorder::LEAST_SPACE), true), Ok(()));
+    assert_eq!(
+        Recorder::check_space(Some(Recorder::LEAST_SPACE - 1), true),
+        Err(RecordingError::NoSpace {
+            seconds: Recorder::LEAST_SPACE - 1
+        }),
+        "nobody can say to record on a full drive"
+    );
     assert_eq!(Recorder::check_space(None, false), Ok(()));
     let bytes = 48000 * 4 * 3 * 60;
     assert_eq!(crate::take_seconds_left(bytes, 48000, 3, crate::Depth::Pcm24), Some(80));

@@ -238,6 +238,63 @@ fn a_note_out_leaves_when_it_is_due() {
     assert_eq!(*heard.lock().unwrap(), [vec![0x90, 64, 90]]);
 }
 
+/// The song landing on a patch sent ahead of it doesn't send it again: a
+/// synth would load it twice. Another one is sent, and so is the same to a
+/// synth plugged in since.
+#[test]
+fn a_patch_sent_ahead_is_not_sent_again_by_its_song() {
+    use crate::Patch;
+    let clock = Clock::manual(0);
+    let rig = Rig::stepped(clock.clone());
+    let heard = Heard::default();
+    let synth = rig.plug_hearing(PortInfo::output("", "Synth"), heard.clone());
+    let turn = |enabled| {
+        let port = synth.clone();
+        rig.execute(MidiDeviceAction::EnableOutput { port, enabled }).unwrap();
+    };
+    turn(true);
+    let slot = rig.ports.output_slot(&synth).expect("an open output has a slot");
+    let mut writer = rig.ports.take_writer().expect("the writer, once");
+    let mut now = 0;
+    let mut sings = |messages: &[[u8; 3]]| {
+        for bytes in messages {
+            let event = midi::MidiEvent {
+                offset: 0,
+                bytes: *bytes,
+                turn: None,
+            };
+            assert!(writer.send(slot, now, 480, 48_000, event));
+        }
+        now += 100_000;
+        clock.set(now);
+        rig.ports.send_due();
+        std::mem::take(&mut *heard.lock().unwrap())
+    };
+    let patch = Patch::new(Some(130), 12);
+    let same = [[0xb2, 0, 1], [0xb2, 32, 2], [0xc2, 12, 0], [0x92, 60, 100]];
+    let on = vec![0x92, 60, 100];
+    let all = [vec![0xb2, 0, 1], vec![0xb2, 32, 2], vec![0xc2, 12], on.clone()];
+    rig.ports.send_patch(slot, 2, patch, true);
+    assert_eq!(sings(&[]), all[..3], "it's told at once");
+    assert_eq!(sings(&same), [on.clone()]);
+    assert_eq!(sings(&same), all, "once: the next is somebody's own");
+    rig.ports.send_patch(slot, 2, patch, true);
+    assert_eq!(
+        sings(&[[0xc2, 5, 0], [0xc2, 12, 0]])[3..],
+        [vec![0xc2, 5], vec![0xc2, 12]],
+        "another"
+    );
+    rig.ports.send_patch(slot, 2, patch, false);
+    assert_eq!(sings(&same).len(), 7, "not ahead of anything");
+    // Turned off and on again, another synth may be there.
+    rig.ports.send_patch(slot, 2, patch, true);
+    let opening = rig.ports.opening(slot);
+    turn(false);
+    turn(true);
+    assert_ne!(rig.ports.opening(slot), opening);
+    assert_eq!(sings(&same)[3..], all);
+}
+
 /// Heard on the control side whatever the input's settings, sysex too,
 /// each stamped as it arrives; nothing after it stops listening.
 #[test]

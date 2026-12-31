@@ -582,6 +582,24 @@ fn a_bend_is_as_it_is_where_the_playhead_goes() {
     assert_eq!(bends(player.block_with(&[(0, at)])), [0], "taken away");
 }
 
+/// The patch a part is on is told before it plays, from wherever it does.
+#[test]
+fn the_patch_at_a_place_is_known_before_it_plays() {
+    let program = |program| Message::Program { program };
+    let bank = |controller, value| Message::Controller { controller, value };
+    let item = told(
+        0.0,
+        4.0,
+        &[(0, bank(0, 1)), (0, program(5)), (4 * Q, bank(32, 2)), (4 * Q, program(7))],
+    );
+    let schedule = schedule(&[&item], &Song::new(&constant(), &Timebases::default()), RATE);
+    let at = |frame| schedule.patches(frame).collect::<Vec<_>>();
+    assert_eq!(at(0), [(0, [Some(1), None], 5)], "with what's said on that frame");
+    assert_eq!(at(95_999), at(0));
+    assert_eq!(at(96_000), [(0, [Some(1), Some(2)], 7)]);
+    assert!(crate::Schedule::default().patches(0).next().is_none());
+}
+
 /// Played from its chorus, or sent there, a part has the patch and the levels
 /// it has by then, not those of wherever the instrument was.
 #[test]

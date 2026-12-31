@@ -183,19 +183,23 @@ impl<E: Engine> Performer<E> {
             .map_or(0.0, |performance| performance.nudge_percent);
         self.own_speed(inner, nudged);
         self.engine.mix_stems(&[]);
+        self.engine.play_patches(&[]);
         if inner.live.pad.is_some() {
             self.engine.stop_pad(0, self.long(PAD_FADE));
         }
         inner.live = Live::default();
     }
 
-    /// The stems of the song open as the setlist, edited, now has them.
+    /// The stems and patches of the song open as the setlist, edited, now has
+    /// them.
     pub(crate) fn take_stems(&self, inner: &mut Inner, resolved: &setlist::Resolved) {
         let Some(performance) = inner.stage.performance.as_mut() else {
             return;
         };
         let plan = resolved.find(performance.current).and_then(|(entry, _)| plan_of(entry));
-        if let Some(plan) = plan.filter(|plan| plan.stems != performance.stems) {
+        let Some(plan) = plan else { return };
+        self.engine.play_patches(&plan.patches);
+        if plan.stems != performance.stems {
             performance.stems.clone_from(&plan.stems);
             self.engine.mix_stems(&plan.stems);
         }

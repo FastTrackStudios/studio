@@ -428,6 +428,7 @@ impl Engine {
         self.stop_at_song_end();
         self.keep_set_moves();
         self.roll_on();
+        self.send_patches_ahead();
         self.recording_over();
         self.log_show();
         self.watch_show_recording();
@@ -747,6 +748,7 @@ impl Engine {
             self.song_transport.wait();
             self.mix.lock().unwrap_or_else(PoisonError::into_inner).levels_wait = true;
         }
+        let last = self.synths_until(end);
         let mut rolled = false;
         for _ in 0..songs.max(1) {
             *self.land_on.lock().unwrap_or_else(PoisonError::into_inner) = Some(frame);
@@ -766,6 +768,9 @@ impl Engine {
         }
         let lands = self.transport.sent().locating.filter(|locate| rolled && locate.on_block);
         self.rolls_in_at.store(lands.map_or(0, |locate| locate.at), Ordering::Release);
+        if let Some(locate) = lands.filter(|_| left > 0.0) {
+            self.patches_come(locate.at, end, state.play_rate, &last);
+        }
         self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
 

@@ -365,10 +365,11 @@ impl Engine {
         let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
         // The song open may be left for another: what its plug-ins' windows
         // did is kept first, while their instances are still its.
-        if matches!(
+        let to_a_song = matches!(
             action,
             Act::OpenSetlist { .. } | Act::NextSong | Act::PreviousSong | Act::GoToSong { .. }
-        ) {
+        );
+        if to_a_song {
             self.leave_for_set().map_err(|unkept| setlist::PerformError::Stage {
                 folder: unkept.folder,
                 why: unkept.why,
@@ -391,6 +392,8 @@ impl Engine {
             // Refused once its song was open: what plays of that isn't left
             // waiting for a landing that won't come.
             self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.release_at(0);
+        } else if to_a_song {
+            self.patches_of_a_song_come_to();
         }
         self.song_opened_if_new();
         // The song Studio shows is the one its positions are in: a click
@@ -1184,6 +1187,13 @@ impl set_performance::Engine for SetStage {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .mix_stems(stems, &self.project.state());
+    }
+
+    fn play_patches(&self, patches: &[setlist::PatchOverride]) {
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .play_patches(patches, &self.project.state());
     }
 
     fn prepare_pad(&self, file: &Path) {

@@ -2265,6 +2265,7 @@ actions! {
         SetInputSync "set_input_sync" Changes,
         EnableOutput "enable_output" Changes,
         SetOutputSync "set_output_sync" Changes,
+        SetPatchLead "set_patch_lead" Changes,
         VirtualNote "virtual_note" Changes,
     }
     // Heard while editing: live, never in the project.
@@ -2331,6 +2332,7 @@ actions! {
         SetEntryCapo "set_entry_capo" Changes,
         SetEntryCountIn "set_entry_count_in" Changes,
         SetEntryStems "set_entry_stems" Changes,
+        SetEntryPatches "set_entry_patches" Changes,
         SetEntryPad "set_entry_pad" Changes,
         SetEntryMaster "set_entry_master" Changes,
         SetEntryNotes "set_entry_notes" Changes,

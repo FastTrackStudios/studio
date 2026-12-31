@@ -8,8 +8,8 @@ use crate::text::{
 use people::{Org, OrgId, PersonKey, SeatId};
 use proptest::prelude::*;
 use setlist::{
-    Date, Details, Entry, EntryId, Event, EventId, Hearing, Hears, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, PresetRef,
-    Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, StemMix, Takes, TimeOfDay, Tracks,
+    Date, Details, Entry, EntryId, Event, EventId, Hearing, Hears, Holder, ItemKind, Kind, Lineup, PatchOverride, Piece, Player, Position,
+    PresetRef, Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, StemMix, Takes, TimeOfDay, Tracks,
     Transition, VenueId, VenueRef, Words,
 };
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
@@ -738,8 +738,14 @@ fn plans() -> impl Strategy<Value = SongPlan> {
         proptest::option::of(words()),
         proptest::option::of((words(), any::<bool>(), -600i16..=120)),
         proptest::option::of(paths()),
+        proptest::option::of((
+            words(),
+            proptest::option::of(1u8..=16),
+            proptest::option::of(0u16..16_384),
+            0u8..128,
+        )),
     )
-        .prop_map(|(hears, rigs, show, words, capo, count_in, reference, stem, pad)| SongPlan {
+        .prop_map(|(hears, rigs, show, words, capo, count_in, reference, stem, pad, patch)| SongPlan {
             album: Default::default(),
             hears,
             rigs,
@@ -754,6 +760,15 @@ fn plans() -> impl Strategy<Value = SongPlan> {
                     stem,
                     muted,
                     trim_tenths_db,
+                })
+                .collect(),
+            patches: patch
+                .into_iter()
+                .map(|(track, channel, bank, program)| PatchOverride {
+                    track,
+                    channel,
+                    bank,
+                    program,
                 })
                 .collect(),
             pad,
@@ -980,11 +995,25 @@ fn what_a_date_plans_for_a_song_is_written_and_read_back() {
                 trim_tenths_db: -35,
             },
         ],
+        patches: vec![
+            PatchOverride {
+                track: "Keys".into(),
+                channel: Some(3),
+                bank: Some(130),
+                program: 12,
+            },
+            PatchOverride {
+                track: "Pads".into(),
+                channel: None,
+                bank: None,
+                program: 0,
+            },
+        ],
         pad: Some(path("Pads/Warm")),
     };
     let text = setlist_to_text(&set);
     let heard = r#"crossfade-ms 250, fade-in-ms 20, fade-out-ms 1500, drive-tenths-db 10, other-drive 11, other-trim -28, other-ceiling -8, ceiling-tenths-db -12, trim-tenths-db -15, master-a "{\"name\":\"A\"}", master-b "{\"name\":\"B\"}", version-b true, isrc "USAAA2600001", click false, guide false, tracks ("Keys" "BGVs"), rigs ({seat guitar, library user, preset "Chains/Lead"})"#;
-    let shown = r#"show busk, words lyrics-and-titles, capo 2, count-in 1, reference "https://example.com/listen", stems ({stem "Keys", muted true} {stem "BGVs", trim-tenths-db -35}), pad "Pads/Warm""#;
+    let shown = r#"show busk, words lyrics-and-titles, capo 2, count-in 1, reference "https://example.com/listen", stems ({stem "Keys", muted true} {stem "BGVs", trim-tenths-db -35}), patches ({track "Keys", channel 3, bank 130, program 12} {track "Pads", program 0}), pad "Pads/Warm""#;
     let line = format!(r#"{{id 3, song drive-to-la, title "Drive To LA", {heard}, {shown}}}"#);
     assert!(text.contains(&line), "{text}");
     assert_eq!(setlist_from_text(&text).unwrap(), set);

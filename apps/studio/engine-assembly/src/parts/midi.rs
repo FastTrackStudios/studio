@@ -60,9 +60,11 @@ impl Engine {
         let (state, moved) = {
             let mut midi = self.midi.lock().unwrap_or_else(PoisonError::into_inner);
             let state = midi.state();
-            let moved = midi.ports.is_some() && midi.routed != state.ports;
+            let opened = midi.ports.as_ref().map_or(0, |ports| ports.openings());
+            let moved = midi.ports.is_some() && (midi.routed != state.ports || midi.opened != opened);
             if moved {
                 midi.routed.clone_from(&state.ports);
+                midi.opened = opened;
             }
             (state, moved)
         };
@@ -115,6 +117,7 @@ impl Engine {
                 let _ = ports.execute(action);
             }
             midi.routed = ports.listed().ports;
+            midi.opened = ports.openings();
             midi.ports = Some(ports.clone());
         }
         {
@@ -752,6 +755,9 @@ pub(crate) struct MidiHost {
     pub(crate) pending: midi_device::MidiState,
     /// The ports there were when the tracks were last routed.
     routed: Vec<midi_device::PortInfo>,
+    /// How many times an output had been opened then: one opened since has
+    /// a synth behind it that knows nothing.
+    opened: u32,
 }
 
 impl MidiHost {
@@ -819,6 +825,10 @@ pub(crate) fn settings_of(state: &midi_device::MidiState) -> Vec<midi_device::Mi
             port: port.clone(),
             clock: output.clock,
             transport: output.transport,
+        });
+        actions.push(A::SetPatchLead {
+            port: port.clone(),
+            ms: output.patch_lead_ms,
         });
         actions.push(A::EnableOutput {
             port: port.clone(),

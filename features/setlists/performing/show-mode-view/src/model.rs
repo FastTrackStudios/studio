@@ -127,10 +127,17 @@ fn last(report: &ShowReport, on: bool) -> Last {
     let songs = report.songs.iter().filter(|song| song.seconds >= 1.0);
     let gaps = report.gaps.iter().map(|gap| {
         let at = clock(since(report.started, gap.at));
-        let place = if gap.song.is_empty() { String::new() } else { format!(" in {}", gap.song) };
+        let place = if gap.song.is_empty() {
+            String::new()
+        } else {
+            format!(" in {}", gap.song)
+        };
         format!("{at}{place}: {}", why(gap.cause))
     });
-    let mut parts = vec![clock(report.seconds.max(0.0) as u64), counted(songs.clone().count() as u64, "song", "songs")];
+    let mut parts = vec![
+        clock(report.seconds.max(0.0) as u64),
+        counted(songs.clone().count() as u64, "song", "songs"),
+    ];
     parts.push(match report.gaps.len() {
         0 => "no dropouts".to_owned(),
         gaps => counted(gaps as u64, "dropout", "dropouts"),
