@@ -1,4 +1,4 @@
-# Every action, version 1.71
+# Every action, version 1.90
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -154,6 +154,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_performer` | The performer's page: the set's sections, what's queued, how it stops, the song after and tonight's stems. | changes |  | 1.48 |
 | `toggle_collect` | Collect: what the song needs and whether it's here, and copying the song or the set with its recordings for another computer. | changes |  | 1.59 |
 | `toggle_players` | Who sits where tonight, and how finely each player's click goes. | changes |  | 1.60 |
+| `toggle_clips` | The song's clips, a row a scene, launched on the beat: beside the arrangement. | changes |  | 1.90 |
 | `toggle_keyboard` | The keyboard: keys, chords or a kit's pads, played on the selected track from the screen or the computer's own keys. | changes |  | 1.71 |
 | `toggle_show_buttons` | The buttons a show is run from: learned from any controller or pedal, and how each is pressed. | changes |  | 1.61 |
 | `toggle_show` | The Show page: the set checked and locked for its show, the show recorded, and how the last one went. | changes |  | 1.56 |
@@ -1429,6 +1430,30 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_script_state` | Keep a value with the song, or with one of its tracks, under a section (your script's name) and a key. | changes | `key`, `section`, `track`?, `value` | 1.52 |
 | `remove_script_state` | Forget a value kept with the song or a track. | destroys | `key`, `section`, `track`? | 1.52 |
 
+## clip_grid
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `add_scene` | A new scene, above the row `at` (0 is the top); at the bottom when there's none. | changes | `at`?, `id`, `name`? | 1.90 |
+| `rename_scene` | Give a scene another name. | changes | `id`, `name` | 1.90 |
+| `move_scene` | Move a scene to the row `to`, 0 being the top. | changes | `id`, `to` | 1.90 |
+| `remove_scene` | Take a scene away, and its clips with it. | destroys | `id` | 1.90 |
+| `set_clip` | Fill a slot with one of its track's items: the whole of it, or `length` quarter notes from `start`. | changes | `follow`?, `item`, `length`?, `scene`, `start`?, `track` | 1.90 |
+| `remove_clip` | Empty a slot. | destroys | `scene`, `track` | 1.90 |
+| `set_clip_follow` | What a clip does by itself after a while; none goes round for ever. | changes | `follow`?, `scene`, `track` | 1.90 |
+| `set_quantize` | Which beat launches wait for. | changes | `quantize` | 1.90 |
+
+## clip_launch
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `launch_clip` | Play a clip round and round in place of what its track plays. | changes | `scene`, `track` | 1.90 |
+| `launch_scene` | Launch every clip of a scene together. | changes | `scene` | 1.90 |
+| `stop_track` | A track's clip stops, and the track is silent. | changes | `track` | 1.90 |
+| `stop_clips` | Every clip stops. | changes |  | 1.90 |
+| `back_to_arrangement` | A track plays its items on the timeline again; every track, when none is named. | changes | `track`? | 1.90 |
+| `record_clip` | Record on a track into an empty slot: an ordinary recording, from the playhead on, whose take fills the slot in whole bars when it's stopped. | changes | `scene`, `track` | 1.90 |
+
 ## mix_variants
 
 | action | does | effect | takes | since |
@@ -2245,6 +2270,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `get_show_recording` | What recording the whole show takes, the one going on, and how long the disk lasts (`show_recording::ShowRecordingNow`). | reads |  | 1.56 |
 | `get_standby` | Whether this computer stands by for another, how that one is heard, and whether it has the same songs (`standby::Standby`). | reads |  | 1.62 |
 | `get_call` | What's called on every screen, and the bars left until it happens (`call::CallNow`). | reads |  | 1.58 |
+| `get_clips` | What plays from the clip grid now, and what waits for its beat (`clip_grid::ClipsNow`). | reads |  | 1.90 |
 | `get_players_clicks` | The click each player hears, by the outputs only they hear, and how finely it goes (`[player_click::PlayersClick]`). | reads |  | 1.60 |
 | `get_needs` | Everything the song open names and doesn't hold, and where each is: its recordings, plug-ins, instruments and models (`Vec<package::Found>`). | reads |  | 1.59 |
 | `get_followed_song` | The song the set follows now (`Option<setlist::Followed>`). | reads |  | 1.0 |
