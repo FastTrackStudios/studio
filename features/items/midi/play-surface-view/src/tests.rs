@@ -154,6 +154,8 @@ fn a_bar_is_dragged_and_put_back_and_the_bend_springs_back() {
     room.window.up((from.0 + 200.0, from.1), room.now);
     assert_eq!(room.sent.take(), [modulation(127)]);
     room.settle();
+    // Not where the drag began: the window keeps a press there apart from it.
+    let from = room.at("[data-bar=Mod]", 0.2, 0.5);
     for _ in 0..2 {
         room.window.down(from, room.now);
         room.window.up(from, room.now);
