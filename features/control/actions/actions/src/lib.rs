@@ -1431,6 +1431,8 @@ actions! {
         SetSendChannels "set_send_channels" Changes,
         SetSendMidi "set_send_midi" Changes,
         SetParentSend "set_parent_send" Changes,
+        SetEarsOnly "set_ears_only" Changes,
+        SetOutputAudience "set_output_audience" Changes,
     }
     Mixer("mixer", mixer::MixerAction, mixer::MixerAction) {
         SetVolume "set_volume" Changes,

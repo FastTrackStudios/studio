@@ -24,6 +24,13 @@
 //! on, or a folder move ([`Routing::check`], which the project runs after
 //! every track action), that would.
 //!
+//! **The other rule:** what only the players may hear never reaches the
+//! house. A track marked so ([`Ears`]: a click, a count, a guide) has no way
+//! to the master, which is the house's mix, nor to an output that isn't
+//! said to be for the players' ears ([`Routing::reaches_house`], muted sends
+//! too). Whatever would open one is refused, a folder move as much as a
+//! send; a merged song that holds one has that track's ways out cut.
+//!
 //! **Not here:** the master's own hardware outputs (the master isn't a
 //! track yet), a parent send's channel offset (`MAINSEND`'s second field),
 //! send automation (`automation`), the phones bus.
@@ -316,6 +323,79 @@ pub struct Routing {
     /// master) only through their sends. Every other track's is on.
     #[serde(default)]
     parent_send_off: Vec<TrackId>,
+    /// What only the players may hear, and where they hear it.
+    #[serde(default, skip_serializing_if = "Ears::is_empty")]
+    ears: Ears,
+}
+
+/// Who hears an output.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Audience {
+    /// The room. Every output, unless it's said otherwise.
+    #[default]
+    House,
+    /// The players alone: in-ears, a drummer's headphones.
+    Ears,
+}
+
+/// The tracks only the players may hear, and the outputs they hear.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Ears {
+    /// By id.
+    #[serde(default)]
+    pub tracks: Vec<TrackId>,
+    /// Outputs of the sound card, by the first of them, none twice.
+    #[serde(default)]
+    pub outputs: Vec<Channels>,
+}
+
+impl Ears {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.tracks.is_empty() && self.outputs.is_empty()
+    }
+
+    /// Who hears `outputs`: the players only if all of them are theirs.
+    #[must_use]
+    pub fn audience(&self, outputs: Channels) -> Audience {
+        let theirs = |channel: u32| self.outputs.iter().any(|run| (run.start..run.start + run.count).contains(&channel));
+        if (outputs.start..outputs.start + outputs.count).all(theirs) {
+            Audience::Ears
+        } else {
+            Audience::House
+        }
+    }
+
+    /// `outputs` are `audience`'s from now on.
+    fn give(&mut self, outputs: Channels, audience: Audience) {
+        let end = |run: Channels| run.start + run.count;
+        // What's left of each run either side of `outputs`.
+        let mut runs: Vec<Channels> = Vec::new();
+        for run in &self.outputs {
+            for (from, to) in [(run.start, end(*run).min(outputs.start)), (run.start.max(end(outputs)), end(*run))] {
+                if from < to {
+                    runs.push(Channels {
+                        start: from,
+                        count: to - from,
+                    });
+                }
+            }
+        }
+        if audience == Audience::Ears {
+            runs.push(outputs);
+        }
+        runs.sort_by_key(|run| run.start);
+        self.outputs = runs;
+    }
+}
+
+/// The way what only the players may hear would come to the house.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Leak {
+    pub track: TrackId,
+    /// The outputs of the sound card, or none: the master.
+    pub outputs: Option<Channels>,
 }
 
 impl Routing {
@@ -341,6 +421,80 @@ impl Routing {
             }
         }
         routing
+    }
+
+    /// With `ears`, against `tracks`: a track that isn't there and channels
+    /// out of range are dropped, and a track of the players' with a way to
+    /// the house (a merge of two edits) has its ways out cut.
+    #[must_use]
+    pub fn with_ears(mut self, ears: Ears, tracks: &Tracks) -> Routing {
+        for outputs in ears.outputs.into_iter().filter(|outputs| outputs.is_valid()) {
+            self.ears.give(outputs, Audience::Ears);
+        }
+        self.ears.tracks = ears.tracks;
+        self.ears.tracks.retain(|track| tracks.get(*track).is_some());
+        self.ears.tracks.sort();
+        self.ears.tracks.dedup();
+        while let Some(leak) = self.reaches_house(tracks) {
+            self.sends.retain(|send| send.from != leak.track);
+            self.parent_send_off.push(leak.track);
+            self.parent_send_off.sort();
+            self.parent_send_off.dedup();
+        }
+        self
+    }
+
+    /// The tracks only the players may hear, and the outputs they hear.
+    pub fn ears(&self) -> &Ears {
+        &self.ears
+    }
+
+    /// A track only the players may hear that has a way to the house, through
+    /// folders and sends, muted ones too.
+    pub fn reaches_house(&self, tracks: &Tracks) -> Option<Leak> {
+        self.ears.tracks.iter().find_map(|track| {
+            let mut seen: Vec<TrackId> = Vec::new();
+            let mut left = alloc::vec![*track];
+            while let Some(at) = left.pop() {
+                if seen.contains(&at) {
+                    continue;
+                }
+                seen.push(at);
+                if self.parent_send(at) {
+                    match tracks.get(at).and_then(|track| track.parent) {
+                        Some(folder) => left.push(folder),
+                        None => {
+                            return Some(Leak {
+                                track: *track,
+                                outputs: None,
+                            });
+                        }
+                    }
+                }
+                for send in self.sends_from(at) {
+                    match send.to {
+                        Destination::Track { track, .. } => left.push(track),
+                        Destination::Hardware { outputs } if self.ears.audience(outputs) == Audience::House => {
+                            return Some(Leak {
+                                track: *track,
+                                outputs: Some(outputs),
+                            });
+                        }
+                        Destination::Hardware { .. } => {}
+                    }
+                }
+            }
+            None
+        })
+    }
+
+    fn check_house(&self, tracks: &Tracks) -> Result<(), RoutingError> {
+        self.reaches_house(tracks).map_or(Ok(()), |leak| {
+            Err(RoutingError::WouldReachHouse {
+                track: leak.track,
+                outputs: leak.outputs,
+            })
+        })
     }
 
     /// Every send, by id.
@@ -373,7 +527,7 @@ impl Routing {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.sends.is_empty() && self.parent_send_off.is_empty()
+        self.sends.is_empty() && self.parent_send_off.is_empty() && self.ears.is_empty()
     }
 
     /// Whether sound from `from` can reach `to` (or `from` is `to`):
@@ -397,18 +551,20 @@ impl Routing {
     }
 
     /// Whether the routing still holds with `tracks`: every send's tracks
-    /// there and no loop. The project runs it after every track action, so
+    /// there, no loop, and no way to the house for what only the players may
+    /// hear. The project runs it after every track action, so
     /// a folder move that would close a loop through a send is refused.
     pub fn check(&self, tracks: &Tracks) -> Result<(), RoutingError> {
         let mut kept = Routing {
             sends: Vec::new(),
             parent_send_off: self.parent_send_off.clone(),
+            ears: self.ears.clone(),
         };
         for send in &self.sends {
             kept.check_send(send, tracks)?;
             kept.sends.push(send.clone());
         }
-        Ok(())
+        kept.check_house(tracks)
     }
 
     /// The routing without `track`: its sends, the sends into it, its
@@ -422,6 +578,10 @@ impl Routing {
                 .cloned()
                 .collect(),
             parent_send_off: self.parent_send_off.iter().copied().filter(|off| *off != track).collect(),
+            ears: Ears {
+                tracks: self.ears.tracks.iter().copied().filter(|ears| *ears != track).collect(),
+                outputs: self.ears.outputs.clone(),
+            },
         }
     }
 
@@ -517,7 +677,24 @@ impl Routing {
                 // On again, it mustn't close a loop through a send.
                 next.check(tracks)?;
             }
+            RoutingAction::SetEarsOnly { track, on } => {
+                if tracks.get(*track).is_none() {
+                    return Err(RoutingError::NoSuchTrack { id: *track });
+                }
+                next.ears.tracks.retain(|ears| ears != track);
+                if *on {
+                    next.ears.tracks.push(*track);
+                    next.ears.tracks.sort();
+                }
+            }
+            RoutingAction::SetOutputAudience { outputs, audience } => {
+                if !outputs.is_valid() {
+                    return Err(RoutingError::BadChannels { channels: *outputs });
+                }
+                next.ears.give(*outputs, *audience);
+            }
         }
+        next.check_house(tracks)?;
         Ok(next)
     }
 }
@@ -570,6 +747,13 @@ pub enum RoutingAction {
     },
     /// Whether a track goes to its folder (or the master) as well as its sends.
     SetParentSend { track: TrackId, on: bool },
+    /// Only the players may hear this track (a click, a count, a guide), or
+    /// anyone. Refused while it has a way to the master or to an output of
+    /// the house; from then on, whatever would open one is.
+    SetEarsOnly { track: TrackId, on: bool },
+    /// Who hears these outputs of the sound card: the room (`house`, as every
+    /// output is until it's said) or the players alone (`ears`).
+    SetOutputAudience { outputs: Channels, audience: Audience },
 }
 
 /// Why a routing action was refused.
@@ -590,8 +774,27 @@ pub enum RoutingError {
     PanOutOfRange { pan: f64 },
     #[error("channels {} to {} aren't between 1 and {MAX_CHANNELS}", channels.start + 1, channels.start + channels.count)]
     BadChannels { channels: Channels },
+    #[error("track {} is for the players' ears only, and would reach {}", track.0, House(*outputs))]
+    WouldReachHouse { track: TrackId, outputs: Option<Channels> },
     #[error("a MIDI channel must be 1 to 16")]
     BadMidiChannel { midi: MidiRoute },
+}
+
+/// The house's outputs (none: the master), in words.
+struct House(Option<Channels>);
+
+impl core::fmt::Display for House {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.0 {
+            None => f.write_str("the master, which the house hears"),
+            Some(outputs) => write!(
+                f,
+                "outputs {} to {}, which the house hears",
+                outputs.start + 1,
+                outputs.start + outputs.count
+            ),
+        }
+    }
 }
 
 /// The JSON Schema of [`RoutingAction`], for the command line's and MCP's lists.

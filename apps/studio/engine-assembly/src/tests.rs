@@ -15,6 +15,7 @@ mod chart_piano;
 mod connect_ableton;
 mod device;
 mod device_hosts;
+mod ears;
 mod editing;
 mod effects;
 mod engine;

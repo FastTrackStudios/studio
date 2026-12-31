@@ -97,6 +97,8 @@ impl ProjectAction {
                 R::SetSendChannels { .. } => "Send channels",
                 R::SetSendMidi { .. } => "Send MIDI",
                 R::SetParentSend { .. } => "Parent send",
+                R::SetEarsOnly { .. } => "Ears only",
+                R::SetOutputAudience { .. } => "Who hears an output",
             },
             ProjectAction::Mixer(action) => match action {
                 X::SetVolume { .. } => "Track volume",

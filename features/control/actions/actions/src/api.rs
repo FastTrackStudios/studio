@@ -63,6 +63,8 @@ pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("setlist.set_entry_stems", ApiVersion::new(1, 35)),
     ("setlist.set_entry_pad", ApiVersion::new(1, 35)),
     ("transport.set_play_rate_at", ApiVersion::new(1, 35)),
+    ("routing.set_ears_only", ApiVersion::new(1, 34)),
+    ("routing.set_output_audience", ApiVersion::new(1, 34)),
     ("perform.vamp_section", ApiVersion::new(1, 33)),
     ("perform.release_vamp", ApiVersion::new(1, 33)),
     ("perform.jump_to_section", ApiVersion::new(1, 33)),
