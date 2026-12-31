@@ -480,6 +480,8 @@ mod automation {
     fn at_the_start(lanes: Lanes) -> (Vec<[f32; 2]>, Vec<u64>, Vec<u32>) {
         let notes = Arc::new(Mutex::new(Vec::with_capacity(8)));
         let blocks = Arc::new(Mutex::new(Vec::with_capacity(8)));
+        // On a Mac a mutex allocates the first time it's locked.
+        drop((notes.lock().unwrap(), blocks.lock().unwrap()));
         let effect = AtTheStart {
             value: 0.0,
             last: 0.0,
