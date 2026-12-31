@@ -246,7 +246,7 @@ impl Beside {
                 Edit::Item(action) => vec![Edit::Item(self.wrapped(action, extend))],
                 Edit::Select(SelectionAction::SelectNotes {
                     notes, how: Pick::Only, ..
-                }) => self.selects(notes),
+                }) if self.together.is_some() => self.selects(notes),
                 Edit::View(MidiEditorAction::SetMidiCamera { camera: Some(camera) }) => {
                     let left = camera.left - ahead;
                     vec![Edit::View(MidiEditorAction::SetMidiCamera {

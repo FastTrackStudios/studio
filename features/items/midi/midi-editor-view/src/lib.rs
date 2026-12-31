@@ -100,7 +100,8 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the colour {colour}", "[data-row-colour={colour}]"),
     ("the chosen colour {colour}", "[data-row-colour={colour}][data-on=true]"),
     ("the row's name being typed", "[data-control=row-typed]"),
-    ("the open item {item}", "[data-open-item={item}]"),
+    // Its name: its eye and lock are to the right.
+    ("the open item {item}", "[data-open-item={item}] @ 0.2,0.5"),
     ("the front item {item}", "[data-open-item={item}][data-on=true]"),
     ("the eye of {item}", "[data-item-eye={item}]"),
     ("the lock of {item}", "[data-item-lock={item}]"),
