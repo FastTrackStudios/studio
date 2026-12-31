@@ -644,7 +644,8 @@ reasons! {
         Unavailable: NotShown;
     }
     midi_editor::MidiEditorError {
-        Refused: NoGrid NoSuchCamera;
+        NotFound: NoSuchPreset;
+        Refused: NoGrid NoSuchCamera OutOfRange EmptyGroove;
     }
     comping::CompAnalysisError {
         Refused: NotATime EmptyStretch NoStretch PhraseTooShort;

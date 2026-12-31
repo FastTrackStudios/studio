@@ -58,12 +58,15 @@ pub struct Sizes {
     pub lane: f64,
 }
 
-/// A tool bar item: where it is across the bar, how wide, and its button
-/// page's fields (`button.label`, `button.on`, `button.readout`…).
+/// A tool bar item: where it is across the bar, the top of its row, how
+/// wide, and its page's fields: a button's (`button.label`, `button.on`,
+/// `button.readout`…) or a dial's (`dial.label`, `dial.value`…).
 #[derive(Clone)]
 pub struct Button {
     pub x: f64,
+    pub row: f64,
     pub width: f64,
+    pub dial: bool,
     pub values: Values,
     pub key: u64,
 }
@@ -116,6 +119,10 @@ pub struct Sheet {
     /// Where the item's content ends, ticks.
     pub end: f64,
     pub lane: Option<Lane>,
+    /// The pitch classes off the scale shown, their rows dimmed.
+    pub outside: [bool; 12],
+    /// Where a tool drawn over the roll has been: ticks, and the pitch line.
+    pub trail: Vec<(f64, f64)>,
     /// A marquee being dragged: from tick, to tick, the top pitch and the
     /// bottom one.
     pub marquee: Option<(f64, f64, u8, u8)>,
@@ -148,12 +155,19 @@ impl Sheet {
             grid: 0.0,
             end: 0.0,
             lane: None,
+            outside: [false; 12],
+            trail: Vec::new(),
             marquee: None,
             pointers: Vec::new(),
             empty: Some(says.to_owned()),
         }
     }
 }
+
+/// A row of the tool bar, pixels.
+const BAR_ROW: f64 = 28.0;
+/// How far apart a trail's dots are, pixels.
+const TRAIL_STEP: f64 = 5.0;
 
 /// The pages each part is drawn by.
 mod accessible;
@@ -162,6 +176,8 @@ pub use accessible::accessible;
 mod page {
     pub const BAR: &str = "editor.bar";
     pub const BUTTON: &str = "editor.button";
+    pub const DIAL: &str = "editor.dial";
+    pub const TRAIL: &str = "editor.trail";
     pub const RULER: &str = "editor.ruler";
     pub const TICK: &str = "editor.tick";
     pub const KEYS: &str = "editor.keys";
@@ -197,6 +213,21 @@ fn rows(camera: &Camera, height: f64) -> impl Iterator<Item = u8> {
         let y = camera.y_of(*pitch);
         y + camera.row >= 0.0 && y <= height
     })
+}
+
+/// Dots along `trail`, [`TRAIL_STEP`] apart, where `at` puts them.
+fn dots(trail: &[(f64, f64)], at: impl Fn((f64, f64)) -> (f64, f64)) -> Vec<(f64, f64)> {
+    let points: Vec<(f64, f64)> = trail.iter().map(|dot| at(*dot)).collect();
+    let mut found: Vec<(f64, f64)> = points.first().copied().into_iter().collect();
+    for line in points.windows(2) {
+        let (dx, dy) = (line[1].0 - line[0].0, line[1].1 - line[0].1);
+        let steps = (dx.hypot(dy) / TRAIL_STEP).ceil().clamp(1.0, 2048.0) as u32;
+        found.extend((1..=steps).map(|n| {
+            let along = f64::from(n) / f64::from(steps);
+            (line[0].0 + dx * along, line[0].1 + dy * along)
+        }));
+    }
+    found
 }
 
 fn key_of(parts: impl std::hash::Hash) -> u64 {
@@ -278,13 +309,14 @@ impl Painter {
         // The tool bar, and its buttons and readouts.
         place(self, 0, page::BAR, (width, s.bar), &none, (0.0, 0.0), scene);
         for button in &sheet.bar {
+            let page = if button.dial { page::DIAL } else { page::BUTTON };
             place(
                 self,
                 button.key,
-                page::BUTTON,
+                page,
                 (button.width, button_h),
                 &button.values,
-                (button.x, (s.bar - button_h) / 2.0),
+                (button.x, button.row + (BAR_ROW - button_h) / 2.0),
                 scene,
             );
         }
@@ -347,10 +379,11 @@ impl Painter {
         for pitch in rows(camera, roll_h) {
             let values = Values::new()
                 .flag("roll.black", matches!(pitch % 12, 1 | 3 | 6 | 8 | 10))
-                .flag("roll.octave", pitch % 12 == 0);
+                .flag("roll.octave", pitch % 12 == 0)
+                .flag("roll.outside", sheet.outside[usize::from(pitch % 12)]);
             place(
                 self,
-                u64::from(pitch % 12),
+                u64::from(pitch % 12) | (u64::from(sheet.outside[usize::from(pitch % 12)]) << 8),
                 page::ROW,
                 (roll_w, camera.row),
                 &values,
@@ -421,6 +454,11 @@ impl Painter {
                 (roll_x + x0.round(), roll_y + y),
                 scene,
             );
+        }
+        for (x, y) in dots(&sheet.trail, |(ticks, line)| (x_of(ticks), (camera.top - line) * camera.row)) {
+            let dot = authored(&sheet.pages, page::TRAIL);
+            let at = (roll_x + x - dot.0 / 2.0, roll_y + y - dot.1 / 2.0);
+            place(self, 0, page::TRAIL, dot, &none, at, scene);
         }
         if let Some((t0, t1, top, bottom)) = sheet.marquee {
             let (x0, x1) = (x_of(t0.min(t1)), x_of(t0.max(t1)));
@@ -872,6 +910,8 @@ mod tests {
             grid: 240.0,
             end: notes as f64 * 960.0,
             lane: None,
+            outside: [false; 12],
+            trail: Vec::new(),
             marquee: None,
             pointers: Vec::new(),
             empty: None,

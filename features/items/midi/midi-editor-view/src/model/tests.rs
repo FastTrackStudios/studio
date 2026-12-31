@@ -15,7 +15,7 @@ use track::TrackId;
 
 use super::camera::Camera;
 use super::gesture::{self, At, Done, Edge, Editing, Grab, Hit, Key, Mods, Snap, Spell};
-use super::layout::{Layout, Spot};
+use super::layout::{BAR_H, Layout, Spot};
 use super::measure::Measure;
 use super::mouse::MidiBindings;
 use super::{grid, lanes, roll};
@@ -68,13 +68,19 @@ fn factory() -> &'static MidiBindings {
     &FACTORY
 }
 
+/// What the editor shows as it opens: a sixteenth grid, snapping.
+fn shown() -> &'static midi_editor::MidiView {
+    // layout:allow(static) the view an editor opens with, made once and only read, so every test's `Editing` can borrow it
+    static SHOWN: std::sync::LazyLock<midi_editor::MidiView> = std::sync::LazyLock::new(midi_editor::MidiView::default);
+    &SHOWN
+}
+
 fn ed<'a>(content: &'a MidiItem, selection: &'a BTreeSet<NoteId>) -> Editing<'a> {
     Editing {
         item: ITEM,
         content,
         selection,
-        grid: 240,
-        snap: true,
+        view: shown(),
         ids: 0,
         index: None,
         mouse: factory(),
@@ -195,7 +201,8 @@ fn a_click_on_a_note_selects_it_only() {
         done,
         Done {
             action: None,
-            selection: Some(some(&[4]))
+            selection: Some(some(&[4])),
+            ..Done::default()
         }
     );
 }
@@ -234,7 +241,8 @@ fn a_marquee_selects_the_notes_it_touches_and_shift_adds_them() {
         done,
         Done {
             action: None,
-            selection: Some(some(&[2, 3]))
+            selection: Some(some(&[2, 3])),
+            ..Done::default()
         }
     );
     let added = gesture(&ed(&c, &some(&[4])), Hit::Empty, at(1000, 63), at(2000, 68), SHIFT);
@@ -248,16 +256,23 @@ fn a_click_on_empty_roll_selects_nothing() {
         gesture(&ed(&c, &some(&[1])), Hit::Empty, at(9000, 90), at(9000, 90), PLAIN),
         Done {
             action: None,
-            selection: Some(none())
+            selection: Some(none()),
+            ..Done::default()
         }
     );
 }
 
 #[test]
-fn a_click_on_a_key_selects_its_row() {
+fn a_click_on_a_key_selects_its_row_and_a_drag_every_row_between() {
     let c = content();
-    assert_eq!(gesture::select_row(&ed(&c, &some(&[4])), 64, PLAIN).selection, Some(some(&[2])));
-    assert_eq!(gesture::select_row(&ed(&c, &some(&[4])), 64, SHIFT).selection, Some(some(&[2, 4])));
+    let four = some(&[4]);
+    let let_go = |mods, pitch| {
+        let grab = gesture::press_key(&ed(&c, &four), 64, mods).expect("a key is a place");
+        gesture::release(&ed(&c, &four), &grab, at(0, pitch), 0, Snap::Grid).selection
+    };
+    assert_eq!(let_go(PLAIN, 64), Some(some(&[2])));
+    assert_eq!(let_go(SHIFT, 64), Some(some(&[2, 4])));
+    assert_eq!(let_go(PLAIN, 67), Some(some(&[2, 3])), "up to the row it's let go on");
 }
 
 #[test]
@@ -478,7 +493,8 @@ fn a_notes_start_dragged_moves_its_start_and_keeps_its_end() {
                 start: 4320,
                 length: 1440
             }),
-            selection: None
+            selection: None,
+            ..Done::default()
         }
     );
 }
@@ -513,7 +529,8 @@ fn delete_removes_the_selection_and_with_none_does_nothing() {
                 id: ITEM,
                 notes: vec![n(2), n(3)].into()
             }),
-            selection: Some(none())
+            selection: Some(none()),
+            ..Done::default()
         }
     );
     assert_eq!(gesture::key(&ed(&c, &none()), Key::Delete), Done::default());
@@ -992,6 +1009,7 @@ fn a_point_is_in_the_part_it_looks_in() {
         width: 800.0,
         height: 500.0,
         lane: true,
+        bar: BAR_H,
     };
     assert_eq!(layout.locate(100.0, 100.0), Some(Spot::Roll { x: 44.0, y: 76.0 }));
     assert_eq!(layout.locate(10.0, 100.0), Some(Spot::Keys { y: 76.0 }));

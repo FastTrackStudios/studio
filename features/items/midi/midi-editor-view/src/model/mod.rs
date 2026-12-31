@@ -2,6 +2,7 @@
 //! as pure functions of plain values. Everything the view does is here, so
 //! everything it does is tested here.
 
+pub mod bar;
 pub mod camera;
 pub mod gesture;
 pub mod grid;
@@ -12,6 +13,7 @@ pub mod measure;
 pub mod mouse;
 pub mod pointer;
 pub mod roll;
+pub mod stroke;
 
 use item::{Item, ItemId};
 

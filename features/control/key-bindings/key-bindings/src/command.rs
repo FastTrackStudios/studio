@@ -444,6 +444,9 @@ pub enum Command {
     MidiSpellFlats,
     /// The selected notes written as the key's rule writes them.
     MidiSpellByRule,
+    /// The MIDI editor's open panel does what it shows: its edit made, or
+    /// its filter's notes selected.
+    MidiApplyPanel,
 }
 
 /// How far one step of a nudge is.
@@ -758,6 +761,7 @@ impl Command {
             Command::MidiSpellSharps => "command.midi_spell_sharps",
             Command::MidiSpellFlats => "command.midi_spell_flats",
             Command::MidiSpellByRule => "command.midi_spell_by_rule",
+            Command::MidiApplyPanel => "command.midi_apply_panel",
         }
     }
 
@@ -937,7 +941,8 @@ impl Command {
             | Command::MidiMuteNotes
             | Command::MidiSpellSharps
             | Command::MidiSpellFlats
-            | Command::MidiSpellByRule => call,
+            | Command::MidiSpellByRule
+            | Command::MidiApplyPanel => call,
         }
     }
 

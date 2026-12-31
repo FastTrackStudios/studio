@@ -15,12 +15,16 @@
 use std::collections::BTreeSet;
 
 use item::ItemId;
+use midi_editor::{Asks, Dial, MidiEditorAction, MidiTool, MidiView};
+use midi_item::filter::{NoteFilter, Span};
+use midi_item::tools::Scale;
 use midi_item::{Body, CurveShape, Event, EventId, Lane, MidiItem, MidiItemAction, NewEvent, NewNote, Note, NoteId, TICKS_PER_QUARTER};
 use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
 
 use super::camera::Camera;
 use super::grid;
 use super::mouse::{Does, MidiBindings, Place};
+use super::stroke::{self, Dot};
 
 /// The velocity a drawn note gets.
 pub const VELOCITY: u8 = 100;
@@ -114,14 +118,14 @@ pub fn hit_with(content: &MidiItem, camera: &Camera, x: f64, y: f64, edges: &dyn
 }
 
 /// What a gesture is made against: the item, its content, the selection,
-/// the grid and whether it snaps, and where this person's new ids start.
+/// what its editor shows (the grid, whether it snaps, the tool, the panel
+/// open), and where this person's new ids start.
 #[derive(Debug, Clone, Copy)]
 pub struct Editing<'a> {
     pub item: ItemId,
     pub content: &'a MidiItem,
     pub selection: &'a BTreeSet<NoteId>,
-    pub grid: i64,
-    pub snap: bool,
+    pub view: &'a MidiView,
     /// This person's id base (a multiple of [`ID_SPAN`]; 0 alone).
     pub ids: u64,
     /// Where the notes are, when the editor keeps an index of them: a
@@ -134,13 +138,18 @@ pub struct Editing<'a> {
 
 impl Editing<'_> {
     fn snapping(&self, snap: Snap) -> bool {
-        self.snap && snap == Snap::Grid
+        self.view.snap && snap == Snap::Grid
     }
 
     /// What a gesture on `place` with `mods` does, by this person's map.
     #[must_use]
     pub fn does(&self, place: Place, mods: Mods) -> Option<Does> {
         self.mouse.find(place, mods)
+    }
+
+    /// The scale drawn notes are kept to, when they are.
+    pub(super) fn drawn_scale(&self) -> Option<Scale> {
+        (self.view.dial(Dial::ScaleLock) > 0.0).then(|| self.view.scale(self.content))
     }
 
     fn note(&self, id: NoteId) -> Option<&Note> {
@@ -176,6 +185,13 @@ pub enum Grab {
     Point { event: EventId, from: i64, at: i64, value: i32 },
     /// Empty controller lane: a point where it's let go.
     NewPoint { channel: u8, lane: Lane },
+    /// A tool drawn over the roll: everywhere it's been (`add`: what a
+    /// lasso holds joins the selection).
+    Stroke { tool: MidiTool, path: Vec<Dot>, add: bool },
+    /// The ruler: the notes starting between here and where it's let go.
+    Time { from: i64, add: bool },
+    /// The keys: every row from this one to where it's let go.
+    Rows { from: u8, add: bool },
 }
 
 /// The selection with `id` toggled in or out.
@@ -185,6 +201,15 @@ fn toggled(selection: &BTreeSet<NoteId>, id: NoteId) -> BTreeSet<NoteId> {
         next.insert(id);
     }
     next
+}
+
+/// Where a note drawn from `at` starts, and its pitch: the grid cell's
+/// start when snapping, the scale's note when drawing keeps to it.
+#[must_use]
+pub fn cell_at(ed: &Editing<'_>, at: At, on_grid: bool) -> (i64, u8) {
+    let snap = if on_grid { Snap::Grid } else { Snap::Free };
+    let start = if ed.snapping(snap) { grid::floor(at.ticks, ed.view.grid) } else { at.ticks };
+    (start.max(0), stroke::kept_to(ed.drawn_scale().as_ref(), at.pitch))
 }
 
 /// What a press on the roll at `at` over `hit` takes hold of, and how it
@@ -198,14 +223,9 @@ pub fn press(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Option<(Grab, Sn
             let snap = Snap::of(does);
             Some(match does {
                 Does::DrawNote | Does::DrawNoteNoSnap => (
-                    Grab::Draw {
-                        start: if ed.snapping(snap) {
-                            grid::floor(at.ticks, ed.grid)
-                        } else {
-                            at.ticks
-                        }
-                        .max(0),
-                        pitch: at.pitch,
+                    {
+                        let (start, pitch) = cell_at(ed, at, !does.free());
+                        Grab::Draw { start, pitch }
                     },
                     snap,
                 ),
@@ -265,27 +285,37 @@ pub fn press(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Option<(Grab, Sn
 pub struct Done {
     pub action: Option<MidiItemAction>,
     pub selection: Option<BTreeSet<NoteId>>,
+    /// What the editor shows after, if that changes.
+    pub view: Option<MidiEditorAction>,
 }
 
 impl Done {
-    fn sends(action: MidiItemAction, selection: Option<BTreeSet<NoteId>>) -> Done {
+    pub(super) fn sends(action: MidiItemAction, selection: Option<BTreeSet<NoteId>>) -> Done {
         Done {
             action: Some(action),
             selection,
+            view: None,
         }
     }
 
     fn selects(selection: BTreeSet<NoteId>) -> Done {
         Done {
-            action: None,
             selection: Some(selection),
+            ..Done::default()
+        }
+    }
+
+    fn shows(view: MidiEditorAction) -> Done {
+        Done {
+            view: Some(view),
+            ..Done::default()
         }
     }
 }
 
 /// The notes `action` selects, from what's selected now: the selection
 /// contract's own rule (`midi-selection`), as a script's would be.
-fn selecting(ed: &Editing<'_>, action: &SelectionAction) -> Done {
+pub(super) fn selecting(ed: &Editing<'_>, action: &SelectionAction) -> Done {
     let now = MidiSelection {
         item: Some(ed.item),
         notes: ed.selection.clone(),
@@ -320,6 +350,33 @@ pub fn fresh_event(content: &MidiItem, base: u64) -> EventId {
     EventId(used.map_or(base + 1, |id| id + 1))
 }
 
+/// The notes `filter` holds for selected, or added.
+fn select_where(ed: &Editing<'_>, filter: NoteFilter, add: bool) -> Done {
+    let how = if add { Pick::Add } else { Pick::Only };
+    selecting(
+        ed,
+        &SelectionAction::SelectWhere {
+            item: ed.item,
+            filter,
+            how,
+        },
+    )
+}
+
+/// The panel's edit made and the panel put away, or its notes selected.
+#[must_use]
+pub fn apply_panel(ed: &Editing<'_>) -> Done {
+    let notes: Vec<NoteId> = ed.selection.iter().copied().collect();
+    match ed.view.asks(ed.item, ed.content, &notes) {
+        Asks::Nothing => Done::default(),
+        Asks::Select(filter) => select_where(ed, filter, false),
+        Asks::Edit(action) => Done {
+            view: Some(MidiEditorAction::SetMidiPanel { panel: None }),
+            ..Done::sends(action, None)
+        },
+    }
+}
+
 /// What letting go of `grab` at `at` asks for. `y_value` is the value the
 /// pointer is at in a lane (a velocity, a controller's value), when the
 /// grab is in one; `snap` how its press said it snaps.
@@ -348,9 +405,30 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) 
             selection.extend(inside);
             Done::selects(selection)
         }
+        Grab::Stroke { tool, path, add } => stroke::release(ed, *tool, path, (*add, snapping)),
+        Grab::Time { from, add } => {
+            let ends = [*from, at.ticks].map(|ticks| grid::snap(ticks, ed.view.grid, snapping));
+            let (low, high) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
+            if low == high {
+                return Done::default();
+            }
+            let filter = NoteFilter {
+                // The line it ends on starts the next bar's notes, not these.
+                time: Some(Span { low, high: high - 1 }),
+                ..NoteFilter::default()
+            };
+            select_where(ed, filter, *add)
+        }
+        Grab::Rows { from, add } => {
+            let filter = NoteFilter {
+                pitches: Some(((*from).min(at.pitch)..=(*from).max(at.pitch)).collect()),
+                ..NoteFilter::default()
+            };
+            select_where(ed, filter, *add)
+        }
         Grab::Draw { start, pitch } => {
-            let end = grid::snap(at.ticks, ed.grid, snapping);
-            let shortest = if snapping { ed.grid } else { 1 };
+            let end = grid::snap(at.ticks, ed.view.grid, snapping);
+            let shortest = if snapping { ed.view.grid } else { 1 };
             let length = (end - start).max(shortest);
             let id = fresh_notes(ed.content, ed.ids);
             let note = Note::new(*start, length, *pitch, VELOCITY);
@@ -374,7 +452,7 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) 
             let moved: Vec<&Note> = notes.iter().filter_map(|id| ed.note(*id)).collect();
             let mut ticks = at.ticks - from.ticks;
             if snapping {
-                ticks = grid::nearest(anchor + ticks, ed.grid) - anchor;
+                ticks = grid::nearest(anchor + ticks, ed.view.grid) - anchor;
             }
             // Never before the content, never off the keyboard.
             let earliest = moved.iter().map(|note| note.start).min().unwrap_or(0);
@@ -412,14 +490,17 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) 
             }
         }
         Grab::Resize { note, edge, start, end } => {
-            let to = grid::snap(at.ticks, ed.grid, snapping);
+            let to = grid::snap(at.ticks, ed.view.grid, snapping);
             let (s, e) = match edge {
                 Edge::Start => (to.clamp(0, end - 1), *end),
                 Edge::End => (*start, to.max(start + 1)),
             };
             let selection = (!ed.selection.contains(note)).then(|| BTreeSet::from([*note]));
             if (s, e) == (*start, *end) {
-                return Done { action: None, selection };
+                return Done {
+                    selection,
+                    ..Done::default()
+                };
             }
             Done::sends(
                 MidiItemAction::ResizeNote {
@@ -464,7 +545,7 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) 
             let Body::Channel { channel, message, shape } = old.body.clone() else {
                 return Done::default();
             };
-            let moved = grid::snap(was + at.ticks - from, ed.grid, snapping).max(0);
+            let moved = grid::snap(was + at.ticks - from, ed.view.grid, snapping).max(0);
             let Some(message) = message.lane().message(y_value) else {
                 return Done::default();
             };
@@ -487,7 +568,7 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) 
             let Some(message) = lane.message(y_value) else {
                 return Done::default();
             };
-            let at = grid::snap(at.ticks, ed.grid, snapping).max(0);
+            let at = grid::snap(at.ticks, ed.view.grid, snapping).max(0);
             let event = Event {
                 at,
                 body: Body::Channel {
@@ -540,14 +621,9 @@ pub fn double_click(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Done {
             let Some(does) = ed.does(Place::EmptyDoubleClick, mods) else {
                 return Done::default();
             };
-            let start = if ed.snapping(Snap::of(does)) {
-                grid::floor(at.ticks, ed.grid)
-            } else {
-                at.ticks
-            }
-            .max(0);
+            let (start, pitch) = cell_at(ed, at, !does.free());
             let id = fresh_notes(ed.content, ed.ids);
-            let note = Note::new(start, ed.grid.max(1), at.pitch, VELOCITY);
+            let note = Note::new(start, ed.view.grid.max(1), pitch, VELOCITY);
             Done::sends(
                 MidiItemAction::AddNotes {
                     id: ed.item,
@@ -567,16 +643,24 @@ pub fn remove_point(item: ItemId, event: EventId) -> MidiItemAction {
     }
 }
 
-/// A click on a key: every note on that row selected (old Studio's
-/// "select row"), or added, as the mouse map says.
-pub fn select_row(ed: &Editing<'_>, pitch: u8, mods: Mods) -> Done {
-    let mut selection = match ed.does(Place::Keys, mods) {
-        Some(Does::AddRow) => ed.selection.clone(),
-        Some(Does::SelectRow) => BTreeSet::new(),
-        _ => return Done::default(),
-    };
-    selection.extend(ed.content.notes.iter().filter(|(_, note)| note.pitch == pitch).map(|(id, _)| *id));
-    Done::selects(selection)
+/// A press on a key: every note on that row selected (old Studio's
+/// "select row"), or added, as the mouse map says; dragged, every row it
+/// goes to.
+pub fn press_key(ed: &Editing<'_>, pitch: u8, mods: Mods) -> Option<Grab> {
+    match ed.does(Place::Keys, mods)? {
+        Does::AddRow => Some(Grab::Rows { from: pitch, add: true }),
+        Does::SelectRow => Some(Grab::Rows { from: pitch, add: false }),
+        _ => None,
+    }
+}
+
+/// A press on the ruler: the time it's dragged over, selected or added.
+pub fn press_ruler(ed: &Editing<'_>, ticks: i64, mods: Mods) -> Option<Grab> {
+    match ed.does(Place::Ruler, mods)? {
+        Does::AddTime => Some(Grab::Time { from: ticks, add: true }),
+        Does::SelectTime => Some(Grab::Time { from: ticks, add: false }),
+        _ => None,
+    }
 }
 
 /// What a key asks of the editor: the keymap's MIDI commands
@@ -605,6 +689,8 @@ pub enum Key {
     ToggleMute,
     /// The selected notes written again.
     Spell(Spell),
+    /// The panel open does what it shows.
+    ApplyPanel,
 }
 
 /// How [`Key::Spell`] writes the notes.
@@ -628,6 +714,9 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
     let selected = || -> Vec<&Note> { notes.iter().filter_map(|id| ed.note(*id)).collect() };
     match key {
         Key::SelectAll => return Done::selects(ed.content.notes.keys().copied().collect()),
+        Key::ApplyPanel => return apply_panel(ed),
+        // Escape: the panel's preview first, the selection next.
+        Key::SelectNone if ed.view.panel.is_some() => return Done::shows(MidiEditorAction::SetMidiPanel { panel: None }),
         Key::SelectNone => return Done::selects(BTreeSet::new()),
         Key::InvertSelection => return selecting(ed, &SelectionAction::InvertSelection { item }),
         _ if notes.is_empty() => return Done::default(),
@@ -650,7 +739,7 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
         },
         Key::Nudge(cells) => {
             let earliest = selected().iter().map(|note| note.start).min().unwrap_or(0);
-            let ticks = (i64::from(cells) * ed.grid).max(-earliest);
+            let ticks = (i64::from(cells) * ed.view.grid).max(-earliest);
             if ticks == 0 {
                 return Done::default();
             }
@@ -664,7 +753,7 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
         Key::Duplicate => {
             let start = selected().iter().map(|note| note.start).min().unwrap_or(0);
             let end = selected().iter().map(|note| note.end()).max().unwrap_or(0);
-            let span = grid::nearest(end - start, ed.grid).max(ed.grid);
+            let span = grid::nearest(end - start, ed.view.grid).max(ed.view.grid);
             let first = fresh_notes(ed.content, ed.ids);
             let copies = (0..notes.len() as u64).map(|n| NoteId(first.0 + n)).collect();
             return Done::sends(
@@ -681,7 +770,7 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
         Key::Quantize => MidiItemAction::Quantize {
             id: item,
             notes: notes.into(),
-            grid: ed.grid,
+            grid: ed.view.grid,
             offset: 0,
             strength: 1.0,
             ends: false,
@@ -708,7 +797,7 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
             id: item,
             notes: notes.into(),
         },
-        Key::SelectAll | Key::SelectNone | Key::InvertSelection => return Done::default(),
+        Key::SelectAll | Key::SelectNone | Key::InvertSelection | Key::ApplyPanel => return Done::default(),
     };
     Done::sends(action, None)
 }
@@ -728,6 +817,7 @@ pub fn key_of(command: key_bindings::Command) -> Option<Key> {
         C::MidiMuteNotes => Key::ToggleMute,
         C::MidiSpellSharps => Key::Spell(Spell::Sharps),
         C::MidiSpellFlats => Key::Spell(Spell::Flats),
+        C::MidiApplyPanel => Key::ApplyPanel,
         C::MidiSpellByRule => Key::Spell(Spell::ByRule),
         _ => return None,
     })

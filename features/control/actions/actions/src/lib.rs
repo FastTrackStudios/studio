@@ -1309,6 +1309,7 @@ actions! {
         MidiSpellSharps "midi_spell_sharps" Changes,
         MidiSpellFlats "midi_spell_flats" Changes,
         MidiSpellByRule "midi_spell_by_rule" Changes,
+        MidiApplyPanel "midi_apply_panel" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
@@ -2613,7 +2614,8 @@ actions! {
         SetAuditionLoop "set_audition_loop" Changes,
         SetViewFollow "set_view_follow" Changes,
     }
-    // What a window's MIDI editor shows: its grid, snap, lane and camera.
+    // What a window's MIDI editor shows: its grid, snap, tool, panel, lane
+    // and camera.
     MidiEditor("midi_editor", midi_editor::MidiEditorAction, midi_editor::MidiEditorAction) {
         SetMidiGrid "set_midi_grid" Changes,
         SetMidiSnap "set_midi_snap" Changes,
@@ -2621,6 +2623,14 @@ actions! {
         ShowMidiLane "show_midi_lane" Changes,
         NextMidiLane "next_midi_lane" Changes,
         SetMidiCamera "set_midi_camera" Changes,
+        SetMidiTool "set_midi_tool" Changes,
+        HoldMidiTool "hold_midi_tool" Changes,
+        SetMidiPanel "set_midi_panel" Changes,
+        SetMidiDial "set_midi_dial" Changes,
+        SetMidiGroove "set_midi_groove" Changes,
+        KeepMidiPreset "keep_midi_preset" Changes,
+        RecallMidiPreset "recall_midi_preset" Changes,
+        ForgetMidiPreset "forget_midi_preset" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,

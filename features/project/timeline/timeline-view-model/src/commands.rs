@@ -530,7 +530,8 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::MidiMuteNotes
         | Command::MidiSpellSharps
         | Command::MidiSpellFlats
-        | Command::MidiSpellByRule => Vec::new(),
+        | Command::MidiSpellByRule
+        | Command::MidiApplyPanel => Vec::new(),
         // A kind of instrument's tracks at the selection, from the golden
         // template, as one step; its folder selected after.
         Command::CreateNewTracks { tracks } => match golden_template::golden().template() {

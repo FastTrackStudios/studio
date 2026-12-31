@@ -211,7 +211,7 @@ fn the_midi_editors_grid_and_snap_are_the_windows_own_actions() {
         }))
     });
     assert!(key_in_midi(&mut window, "s"), "s: snap");
-    let view = *cody.borrow().midi_view();
+    let view = cody.borrow().midi_view().clone();
     assert_eq!((view.grid, view.snap), (480, false));
     window.settle();
     let drawn = window.screen.midi_geometry.borrow().clone().expect("drawn");
@@ -230,4 +230,63 @@ fn the_midi_editors_grid_and_snap_are_the_windows_own_actions() {
             .any(|anchor| has(anchor, "grid", &tool::Value::Text("1/8".into())) && has(anchor, "selected", &tool::Value::Flag(true))),
         "and the grid chosen"
     );
+}
+
+#[test]
+fn a_tools_key_held_is_that_tool_until_its_let_go_and_never_the_arrangements_action() {
+    use midi_editor::MidiTool;
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    select_the_item(&cody);
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+    let hand = || cody.borrow().midi_view().tool_now();
+    let before = cody.borrow().project().clone();
+    for (key, tool) in [
+        ("d", MidiTool::Draw),
+        ("p", MidiTool::Paint),
+        ("e", MidiTool::Erase),
+        ("x", MidiTool::Split),
+        ("g", MidiTool::Glue),
+        ("k", MidiTool::Mute),
+        ("v", MidiTool::Loudness),
+        ("a", MidiTool::Lasso),
+    ] {
+        assert!(key_in_midi(&mut window, key), "{key} is the keymap's");
+        assert_eq!(hand(), tool, "{key} down");
+        window.does(|screen| screen.key_up(key, false));
+        assert_eq!(hand(), MidiTool::Pointer, "{key} let go");
+    }
+    assert!(key_in_midi(&mut window, "2") && hand() == MidiTool::Draw, "2 takes it up for good");
+    assert_eq!(*cody.borrow().project(), before, "no item deleted, joined or split");
+}
+
+#[test]
+fn a_panel_kept_in_one_window_is_there_in_the_next() {
+    use midi_editor::{Dial, MidiEditorAction as A, Panel};
+    let mut room = room();
+    let (cody, ana) = (room.join(1, "Cody"), room.join(2, "Ana"));
+    room.pump();
+    let mut window = Window::open_on(cody.clone(), Some(room.hub.clone()), "MIDI");
+    for action in [
+        A::SetMidiDial {
+            dial: Dial::StrumSpread,
+            value: Some(120.0),
+        },
+        A::KeepMidiPreset {
+            panel: Panel::Strum,
+            name: Some("Slow".into()),
+        },
+    ] {
+        window.does(|screen| screen.run_action(actions::Action::MidiEditor(action)));
+    }
+    common::advance(2_000.0);
+    window.tick();
+    let kept = room.engine.device_settings().midi_presets;
+    assert_eq!(kept.len(), 1, "with this device's settings");
+    assert_eq!((kept[0].name.as_str(), kept[0].dials[&Dial::StrumSpread]), ("Slow", 120.0));
+    let mut next = Window::open_on(ana.clone(), Some(room.hub.clone()), "MIDI");
+    common::advance(2_000.0);
+    next.tick();
+    assert_eq!(ana.borrow().midi_view().presets, kept);
 }

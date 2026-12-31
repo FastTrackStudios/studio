@@ -432,6 +432,8 @@ pub struct Screen {
     /// try that failed was, and when the next may be.
     keeping: Rc<RefCell<Keeping>>,
     edit_defaults: Rc<RefCell<device_settings::EditingDefaults>>,
+    /// The MIDI panels kept on this device, as this window last had them.
+    midi_presets: Rc<RefCell<Vec<midi_editor::MidiPreset>>>,
     status_checked: Rc<Cell<f64>>,
     kept_looked: Rc<Cell<f64>>,
     /// Which look that was (the engine numbers them).
@@ -857,6 +859,7 @@ impl Screen {
             told: Signal::new(None),
             keeping: Rc::default(),
             edit_defaults: Rc::new(RefCell::new(edit_defaults)),
+            midi_presets: Rc::default(),
             status_checked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             kept_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             media_look: Rc::default(),
@@ -1296,7 +1299,7 @@ impl Screen {
         }
         let midi = {
             let studio = self.platform.studio.borrow();
-            (studio.midi_selection().clone(), *studio.midi_view())
+            (studio.midi_selection().clone(), studio.midi_view().clone())
         };
         let mut midi_signal = self.midi_shown;
         if *midi_signal.peek() != midi {
@@ -3084,7 +3087,7 @@ impl Screen {
         };
         let (selection, view) = {
             let studio = self.platform.studio.borrow();
-            (studio.midi_selection().clone(), *studio.midi_view())
+            (studio.midi_selection().clone(), studio.midi_view().clone())
         };
         let picked = if selection.item == Some(item.id) {
             midi_editor_view::model::roll::kept(&selection.notes, &content)
@@ -3095,8 +3098,7 @@ impl Screen {
             item: item.id,
             content: &content,
             selection: &picked,
-            grid: view.grid,
-            snap: view.snap,
+            view: &view,
             ids: self.midi_ids(),
             index: None,
             mouse: &midi_editor_view::model::mouse::MidiBindings::default(),
@@ -4813,6 +4815,7 @@ impl Screen {
                     self.edit_defaults.replace(settings.editing);
                     self.redraw();
                 }
+                self.follow_midi_presets(settings.midi_presets);
                 if *self.monitor.peek() != settings.output.monitor {
                     let mut monitor = self.monitor;
                     monitor.set(settings.output.monitor);
@@ -5108,6 +5111,25 @@ impl Screen {
             .as_ref()
             .map(|hub| hub.borrow().engine().device_settings().key_bindings)
             .unwrap_or_default()
+    }
+
+    /// The MIDI panels kept on this device in this window's editor, and one
+    /// kept (or forgotten) in this window kept on the device.
+    fn follow_midi_presets(&self, device: Vec<midi_editor::MidiPreset>) {
+        if *self.midi_presets.borrow() != device {
+            self.platform.studio.borrow_mut().take_midi_presets(device.clone());
+            self.midi_presets.replace(device);
+            self.redraw();
+            return;
+        }
+        let ours = self.platform.studio.borrow().midi_view().presets.clone();
+        if let Some(hub) = self.platform.hub.as_ref().filter(|_| ours != device) {
+            let change = device_settings::DeviceAction::MidiPresets(ours.clone());
+            match hub.borrow().engine().change_settings(change) {
+                Ok(_) => _ = self.midi_presets.replace(ours),
+                Err(why) => tracing::warn!(%why, "the MIDI panels kept couldn't be kept on this device"),
+            }
+        }
     }
 
     /// The keymap made again when what it's made from changed: your

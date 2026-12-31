@@ -9,7 +9,8 @@ pub const RULER_H: f64 = 24.0;
 pub const VELOCITY_H: f64 = 64.0;
 /// A controller lane's height, pixels.
 pub const LANE_H: f64 = 72.0;
-/// The tool bar's height, pixels.
+/// A row of the tool bar, pixels: the bar is one, and more under it while
+/// a panel is open.
 pub const BAR_H: f64 = 28.0;
 /// The size the editor lays out at until it's measured.
 pub const UNMEASURED: (f64, f64) = (1280.0, 760.0);
@@ -19,6 +20,8 @@ pub const UNMEASURED: (f64, f64) = (1280.0, 760.0);
 pub struct Layout {
     pub width: f64,
     pub height: f64,
+    /// How tall the tool bar over it is.
+    pub bar: f64,
     /// Whether a controller lane is shown.
     pub lane: bool,
 }
