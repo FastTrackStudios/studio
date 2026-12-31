@@ -232,6 +232,8 @@ pub struct Scene {
     pub rows: f32,
     /// What a zoom holds still.
     pub zooming: Zooming,
+    /// Whether the multi-tool's zones are on ([`crate::multi`]).
+    pub multi_tool: bool,
 }
 
 impl Scene {
@@ -1818,11 +1820,13 @@ pub const ENVELOPE: &str = "fts.envelope";
 /// there. Ctrl+Alt selects all the points between two times on this lane.
 /// Ctrl draws a stroke. Ctrl+Shift draws a straight line outside a selection
 /// ([`crate::envelope`]'s maths). Times land on the grid, as items do.
+/// With the multi-tool on, its zones take a press first ([`crate::multi`]).
 pub struct Envelope {
     stroke: crate::envelope::Stroke,
     lock: Option<Along>,
     scene: SceneRef,
     holding: Option<Pressed>,
+    multi: multi_tool::Gesture,
     /// The envelope whose curve the last press made a point on: the second
     /// press of a double-click there leaves it.
     made: Option<automation::EnvelopeId>,
@@ -1836,6 +1840,7 @@ impl Envelope {
             lock: None,
             scene,
             holding: None,
+            multi: multi_tool::Gesture::default(),
             made: None,
         }
     }
@@ -2001,12 +2006,44 @@ impl Tool for Envelope {
         ENVELOPE
     }
 
-    fn marks(&self, _: &Geometry) -> Vec<Mark> {
-        Vec::new()
+    fn marks(&self, geometry: &Geometry) -> Vec<Mark> {
+        crate::multi::marks(&self.scene.borrow(), geometry)
     }
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         let scene = self.scene.borrow();
+        let owner = self.multi.owner();
+        match self.multi.input(input, |id| crate::multi::selection(&scene, geometry, id)) {
+            Some(multi_tool::Step::Held) => {
+                return Out::Preview {
+                    actions: Vec::new(),
+                    readout: None,
+                };
+            }
+            Some(multi_tool::Step::Cancel) => return Out::Cancel,
+            Some(multi_tool::Step::Shape { points, readout, done, .. }) => {
+                let Some(id) = owner else { return Out::Cancel };
+                let edit = crate::multi::edit(&scene, geometry, id, &points);
+                return match edit {
+                    None if done => Out::Cancel,
+                    Some(edit) if done => Out::Commit(vec![Act::Edit(edit)]),
+                    edit => Out::Preview {
+                        actions: edit
+                            .and_then(|edit| crate::envelope::draft(&scene.project, automation::EnvelopeId(id), &edit, 0.0))
+                            .map(|draft| {
+                                Act::Draft(Box::new(crate::envelope::Draft {
+                                    readout: readout.clone(),
+                                    ..draft
+                                }))
+                            })
+                            .into_iter()
+                            .collect(),
+                        readout: Some(readout),
+                    },
+                };
+            }
+            None => {}
+        }
         let commit = |edit: Option<Edit>| match edit {
             Some(edit) => Out::Commit(vec![Act::Edit(edit)]),
             None => Out::Nothing,
@@ -3349,6 +3386,12 @@ pub fn over(scene: &Scene, geometry: &Geometry, at: Point, keys: tool::Held) -> 
             .any(|a| a.kind == "tcp-row" && !a.flag("master") && a.rect.y + a.rect.h - at.y <= 4.)
     {
         return (timeline::Tool::Pointer, Some("ns-resize"));
+    }
+    if scene.multi_tool
+        && let Some(zone) = crate::multi::marks(scene, geometry).into_iter().find(|mark| mark.rect.contains(at))
+    {
+        let across = zone.hit.is_some_and(|hit| hit.cursor == "ew-resize");
+        return (timeline::Tool::Pointer, Some(if across { "ew-resize" } else { "ns-resize" }));
     }
     taken(scene, geometry, at, held(keys)).map_or((timeline::Tool::Pointer, None), |grab| (drag::tool_of(&grab), grab.cursor()))
 }

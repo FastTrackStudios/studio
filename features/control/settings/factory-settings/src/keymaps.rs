@@ -363,4 +363,28 @@ mod tests {
             "the rest stay the factory's"
         );
     }
+
+    /// Nothing else is on the multi-tool's keys or starts with them, in
+    /// either map, and it's an ordinary binding: a map of yours can move it.
+    #[test]
+    fn the_multi_tool_has_one_key_of_its_own_in_both_maps() {
+        use key_bindings::{Context, KeyBindings, Keys, Lookup};
+        let keys = Keys::parse("<C-A-S-m>").unwrap();
+        let ours = factory().profile(NAME);
+        for profile in [ours.clone(), crate::reaper::layer(ours, &Default::default(), &Default::default())] {
+            let on_it = profile
+                .bindings
+                .iter()
+                .filter(|b| keys == b.keys || keys.starts(&b.keys) || b.keys.starts(&keys));
+            assert_eq!(on_it.count(), 1, "{}", profile.name);
+            let active = Some(profile.name.clone());
+            let map = KeyBindings::from_profiles(vec![profile], active);
+            for context in [Context::Main, Context::Midi] {
+                let Lookup::Run(row) = map.lookup(&context, &keys) else {
+                    panic!("on {context:?}")
+                };
+                assert_eq!(row.run.name, "command.toggle_multi_tool");
+            }
+        }
+    }
 }

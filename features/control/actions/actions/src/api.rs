@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 36);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 37);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,12 +52,13 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
-    ("command.midi_change_velocity", ApiVersion::new(1, 36)),
-    ("command.midi_insert_note", ApiVersion::new(1, 36)),
-    ("command.midi_lengthen_notes", ApiVersion::new(1, 36)),
-    ("command.midi_move_cursor", ApiVersion::new(1, 36)),
-    ("midi_editor.set_midi_cursor", ApiVersion::new(1, 36)),
-    ("midi_item.nudge_note_length", ApiVersion::new(1, 36)),
+    ("command.midi_change_velocity", ApiVersion::new(1, 37)),
+    ("command.midi_insert_note", ApiVersion::new(1, 37)),
+    ("command.midi_lengthen_notes", ApiVersion::new(1, 37)),
+    ("command.midi_move_cursor", ApiVersion::new(1, 37)),
+    ("midi_editor.set_midi_cursor", ApiVersion::new(1, 37)),
+    ("midi_item.nudge_note_length", ApiVersion::new(1, 37)),
+    ("command.toggle_multi_tool", ApiVersion::new(1, 36)),
     ("audio_editor_view.set_drawn", ApiVersion::new(1, 35)),
     ("audio_editor_view.set_spectral_range", ApiVersion::new(1, 35)),
     ("arrange_read.item_levels", ApiVersion::new(1, 33)),

@@ -210,6 +210,10 @@ pub fn MidiEditor(
     /// the editor is in the window ([`crate::MidiRemote`]).
     #[props(default)]
     remote: Option<crate::MidiRemote>,
+    /// The multi-tool on: its zones over the velocity lane for the notes
+    /// selected.
+    #[props(default)]
+    multi_tool: bool,
 ) -> Element {
     // What draws it: the look's pages, and the canvas they're painted on.
     let look = ::theme::current::use_look();
@@ -235,6 +239,8 @@ pub fn MidiEditor(
     let grid_ticks = view.grid;
     // The drag under way, as the tool says letting go now would be.
     let dragging: Signal<Option<Dragging>> = use_signal(|| None);
+    // The multi-tool's drag, as the edit letting go now would be.
+    let shaping: Signal<Option<midi_item::MidiItemAction>> = use_signal(|| None);
     // The pointer: the editor's tool, run by the tool host, over what it
     // reads (shared) and the geometry it aims by; and the editor's top left
     // in the window, as the last event found it (a drag goes anywhere).
@@ -470,6 +476,7 @@ pub fn MidiEditor(
     let previewed = drag_now
         .as_ref()
         .and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap))
+        .or_else(|| content.apply(shaping.read().as_ref()?).ok())
         .or_else(|| asked.and_then(Result::ok));
     let drawn: &MidiItem = previewed.as_ref().unwrap_or(&content);
     let drawn_end = if previewed.is_some() { drawn.end() } else { read.end };
@@ -813,6 +820,7 @@ pub fn MidiEditor(
         body: body.clone(),
         cam,
         lanes: shown_lanes,
+        multi_tool,
         bar: bar.buttons,
         edges: {
             let edges = edges.clone();
@@ -831,6 +839,13 @@ pub fn MidiEditor(
         },
         beside: beside.clone(),
         ghosts: behind.ghosts.clone(),
+    };
+
+    // Drawn only: the surface over them takes every press.
+    let zones = {
+        let mut zones = host.borrow().marks(&aimed.borrow());
+        zones.iter_mut().for_each(|(_, mark)| mark.hit = None);
+        zones
     };
 
     // ── what each event does ────────────────────────────────────────────
@@ -857,18 +872,19 @@ pub fn MidiEditor(
     let apply = {
         let aim = aim.clone();
         move |effects: tool_host::host::Effects<Act>| {
-            let (mut dragging, mut turning) = (dragging, turning);
+            let (mut dragging, mut turning, mut shaping) = (dragging, turning, shaping);
             let shown = match effects.preview {
                 tool_host::host::Preview::Show { actions, .. } => Some(actions),
                 tool_host::host::Preview::Clear => Some(Vec::new()),
                 tool_host::host::Preview::Keep => None,
             };
             if let Some(shown) = shown {
-                let (mut drag, mut turn) = (None, None);
+                let (mut drag, mut turn, mut shape) = (None, None, None);
                 for act in shown {
                     match act {
                         Act::Drag(next) => drag = Some(next),
                         Act::Turn(dial, value) => turn = Some((dial, value)),
+                        Act::Shape(next) => shape = Some(next),
                         Act::Edit(_) => {}
                     }
                 }
@@ -877,6 +893,9 @@ pub fn MidiEditor(
                 }
                 if *turning.peek() != turn {
                     turning.set(turn);
+                }
+                if *shaping.peek() != shape {
+                    shaping.set(shape);
                 }
             }
             for act in effects.commit {
@@ -1055,6 +1074,7 @@ pub fn MidiEditor(
                 },
                 style: "position:absolute; left:0; top:0; right:0; bottom:0;",
             }
+            tool_host::Marks { marks: zones }
             // The one surface every press, move and wheel lands on, and the
             // box the published geometry is laid out in.
             div {
@@ -1202,7 +1222,7 @@ impl Agent {
             let effects = self.host.borrow_mut().input(&self.aimed.borrow(), &raw);
             committed.extend(effects.commit.iter().filter_map(|act| match act {
                 Act::Edit(edit) => Some(edit.clone()),
-                Act::Drag(_) | Act::Turn(..) => None,
+                Act::Drag(_) | Act::Turn(..) | Act::Shape(_) => None,
             }));
             dragging = effects.holding.is_some();
             apply(effects);
