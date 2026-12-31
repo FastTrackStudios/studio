@@ -13,7 +13,7 @@
 //! | a footer button | the library's act on the place, or on the row picked |
 //! | a path bar step | back up to it |
 //! | a chip | that tag on or off |
-//! | Esc in the search | clears it |
+//! | Esc | ends what is heard; in the search, clears it too |
 
 use dioxus::prelude::*;
 
@@ -70,6 +70,11 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
             files.write().clear();
             asking.set(None);
         }
+    });
+    // Shut, it's silent.
+    use_drop({
+        let library = library.clone();
+        move || library.0.stop_audition()
     });
     let at = place();
     let asked = query();
@@ -149,10 +154,15 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
             "data-browser": "",
             tabindex: "0",
             style: "position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:{GROUND}; color:{TEXT}; font-size:12px; outline:none; min-width:0; min-height:0;",
-            onkeydown: move |event| {
-                if event.key().to_string() == "Enter" {
-                    event.prevent_default();
-                    load_picked(event.modifiers().shift());
+            onkeydown: {
+                let library = library.clone();
+                move |event| match event.key().to_string().as_str() {
+                    "Enter" => {
+                        event.prevent_default();
+                        load_picked(event.modifiers().shift());
+                    }
+                    "Escape" => library.0.stop_audition(),
+                    _ => {}
                 }
             },
             // What it follows, and whether it follows the selection.
@@ -204,6 +214,7 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                         {
                             let on = source.id == at.source;
                             let id = source.id.clone();
+                            let library = library.clone();
                             let (ground, ink) = if on { (RAISED, TEXT) } else { ("transparent", DIM) };
                             rsx! {
                                 div {
@@ -212,6 +223,7 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                                     "data-browser-source": "{source.id}",
                                     style: "height:24px; display:flex; align-items:center; gap:6px; padding:0 6px; border-radius:5px; cursor:pointer; background:{ground}; color:{ink};",
                                     onclick: move |_| {
+                                        library.0.stop_audition();
                                         place.set(Place::at(&id));
                                         query.set(Query::default());
                                         picked.set(None); files.write().clear();

@@ -1108,7 +1108,7 @@ mod tests {
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(all.len(), 33, "the spec's editor pages");
+        assert_eq!(all.len(), 35, "the spec's editor pages");
         let unshown = |name: &&str| UNSHOWN.iter().any(|(page, _)| page == name);
         let pages: Vec<&str> = all.into_iter().filter(|name| !unshown(name)).collect();
         for name in tokens.chain(pages) {

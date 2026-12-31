@@ -284,6 +284,7 @@ fn the_marks_panel_writes_what_its_notes_agree_on() {
     {
         let mut scene = scene.borrow_mut();
         scene.view = view;
+        scene.body.bar = bar.height;
         scene.bar = bar.buttons.clone();
         scene.selection.notes = [NoteId(1), NoteId(2)].into();
     }
