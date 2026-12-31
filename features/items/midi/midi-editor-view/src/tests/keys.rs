@@ -88,7 +88,7 @@ fn the_cursor_is_drawn_and_kept_in_sight() {
     editor.settle();
     editor.key("PageDown").key("PageDown");
     let (x, y, _, _) = editor.find("data-edit-cursor", "4.1").expect("bar 4");
-    let (roll_x, roll_y, roll_w, roll_h) = editor.find("data-roll", "true").expect("the roll");
+    let (roll_x, roll_y, roll_w, roll_h) = editor.find("data-roll", &ids::ITEM.0.to_string()).expect("the roll");
     assert!((roll_x..roll_x + roll_w).contains(&x), "{x} is over the roll");
     assert!((roll_y..roll_y + roll_h).contains(&y), "{y} is over the roll");
 }
