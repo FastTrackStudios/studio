@@ -226,10 +226,16 @@ fn the_actions_to_settings_make_them() {
         },
         post_roll: PostRoll { on: true, measures: 4.0 },
         offset_frames: 32,
+        midi_merge: crate::MidiMerge::Overdub,
+        input_quantize: Some(crate::InputQuantize {
+            grid: 240,
+            swing: 0.0,
+            strength: 1.0,
+        }),
     };
     let from = RecordingSettings::default();
     let actions = from.actions_to(&to);
-    assert_eq!(actions.len(), 8);
+    assert_eq!(actions.len(), 10);
     let made = actions.iter().try_fold(from, |settings, action| settings.apply(action)).unwrap();
     assert_eq!(made, to);
     assert!(to.actions_to(&to).is_empty());

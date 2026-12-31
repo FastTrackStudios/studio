@@ -558,7 +558,7 @@ fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
         .unwrap();
     let after = done.actions.iter().fold(Comping::default(), |lanes, action| match action {
         TakeAction::Lanes { action, .. } => lanes.apply(action).expect("every action is taken"),
-        TakeAction::Item(_) => lanes,
+        TakeAction::Item(_) | TakeAction::Midi(_) => lanes,
     });
     let heard: Vec<LaneId> = after.segments().iter().map(|part| part.lane).collect();
     assert_eq!(heard, [LaneId(501), LaneId(502), LaneId(501)]);
@@ -581,7 +581,7 @@ fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
 fn lanes_after(done: &Done) -> Comping {
     done.actions.iter().fold(Comping::default(), |lanes, action| match action {
         TakeAction::Lanes { action, .. } => lanes.apply(action).expect("every action is taken"),
-        TakeAction::Item(_) => lanes,
+        TakeAction::Item(_) | TakeAction::Midi(_) => lanes,
     })
 }
 

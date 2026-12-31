@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use midi_item::{Body, Event, EventId, Grid, Lane, Message, MidiItem, Note, NoteId, TICKS_PER_QUARTER, tools};
+use midi_item::{Body, Event, EventId, Lane, Message, MidiItem, Note, NoteId, TICKS_PER_QUARTER, tools, tools::Grid};
 use mixer::Input;
 use recording::{InputQuantize, Take};
 use tempo_map::TempoMap;
