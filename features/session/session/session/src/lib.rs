@@ -46,6 +46,8 @@
 extern crate alloc;
 
 pub mod chart_presence;
+pub mod follow;
+pub mod pace;
 
 use alloc::{string::String, vec::Vec};
 
@@ -272,6 +274,10 @@ pub struct Presence {
     /// in their colour on everyone else's chart, never saved.
     #[serde(default)]
     pub chart: chart_presence::ChartPresence,
+    /// The stretch of the song their arrangement shows: what whoever follows
+    /// them sees too. None from a window that shows no arrangement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looking: Option<follow::Looking>,
     /// What they have open outside the views above: drawn as their tag on
     /// its row on everyone else's screen, never saved. Old peers ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -363,6 +369,15 @@ impl Session {
             .iter()
             .find(|(follower, _)| *follower == person)
             .map(|(_, followed)| *followed)
+    }
+
+    /// Where `person` looks: on the device heard from last, of those that
+    /// show an arrangement.
+    pub fn looks(&self, person: PersonId) -> Option<follow::Looking> {
+        self.devices_of(person)
+            .filter(|device| device.presence.looking.is_some())
+            .max_by(|one, other| one.heard_ms.total_cmp(&other.heard_ms))
+            .and_then(|device| device.presence.looking)
     }
 
     /// Everyone following `person`, directly.
@@ -525,6 +540,16 @@ impl Session {
                     next.following.sort();
                 }
             }
+            SessionAction::Gather => {
+                self.check(by, Permission::Transport)?;
+                next.following.clear();
+                let others = next
+                    .people
+                    .iter()
+                    .filter(|one| one.id != by.person && one.kind == PersonKind::Human);
+                next.following.extend(others.map(|one| (one.id, by.person)));
+                next.following.sort();
+            }
             SessionAction::SetRole { person, role } => {
                 self.check(by, Permission::SetRoles)?;
                 let target = self.person(*person).ok_or(SessionError::NoSuchPerson { person: *person })?;
@@ -624,6 +649,12 @@ fn check_presence(presence: &Presence) -> Result<(), SessionError> {
             return Err(SessionError::BadRate { rate: playhead.rate });
         }
     }
+    if let Some(looking) = presence.looking.filter(|looking| !looking.is_somewhere()) {
+        return Err(SessionError::EmptyRange {
+            start: looking.from,
+            end: looking.to,
+        });
+    }
     Ok(())
 }
 
@@ -663,12 +694,28 @@ pub enum SessionAction {
         #[serde(default)]
         whom: Option<PersonId>,
     },
+    /// Bring everyone here: they all follow whoever says so, until they look
+    /// elsewhere themselves. For whoever drives the transport.
+    Gather,
     /// Give someone a role. Making someone the leader hands the lead over.
     SetRole { person: PersonId, role: Role },
     /// Change your name.
     Rename { name: String },
     /// Play one transport together, or each on your own.
     SetTogether { together: bool },
+}
+
+impl SessionAction {
+    /// This, heard at `now_ms` on this device's clock. The time it came with
+    /// is its sender's (one counts from its start, another from 1970): by it,
+    /// everyone would be long gone, or here for ever.
+    #[must_use]
+    pub fn heard_at(mut self, now_ms: f64) -> SessionAction {
+        if let SessionAction::Join { at_ms, .. } | SessionAction::SetPresence { at_ms, .. } = &mut self {
+            *at_ms = now_ms;
+        }
+        self
+    }
 }
 
 fn human() -> PersonKind {

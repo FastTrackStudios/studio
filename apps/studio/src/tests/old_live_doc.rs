@@ -485,7 +485,6 @@ fn here_and_a_roster_see_each_other() {
 /// it's "b". Here the change is her edit cursor, and what went out is
 /// what Bob sees.
 #[test]
-#[ignore = "not built: a presence throttle (a state at most every 150 ms, the last held and sent on flush); today every set_presence goes out at once"]
 fn a_state_change_inside_the_throttle_goes_out_on_flush() {
     let room = Room::new();
     let ann = room.person(1, "Ann");
@@ -496,13 +495,15 @@ fn a_state_change_inside_the_throttle_goes_out_on_flush() {
         presence.timeline.edit_cursor = at;
         presence
     };
-    ann.presence(cursor(1.0), 0.0);
-    ann.presence(cursor(2.0), 10.0);
-    room.pump_hosts(&[&ann, &bob], 10.0);
-    assert_eq!(
-        bob.sees(ann.author).map(|p| p.timeline.edit_cursor),
-        Some(1.0),
-        "the second is held"
-    );
-    unimplemented!("flush at 151 ms: Bob then sees 2.0");
+    let mut pace = session::pace::Pace::default();
+    let mut says = |at: f64, now_ms: f64| {
+        if let Some(presence) = pace.next(&cursor(at), 2, now_ms) {
+            ann.presence(presence, now_ms);
+        }
+        room.pump_hosts(&[&ann, &bob], now_ms);
+        bob.sees(ann.author).map(|p| p.timeline.edit_cursor)
+    };
+    assert_eq!(says(1.0, 0.0), Some(1.0));
+    assert_eq!(says(2.0, 10.0), Some(1.0), "the second is held");
+    assert_eq!(says(2.0, 151.0), Some(2.0), "and goes once it's its turn");
 }

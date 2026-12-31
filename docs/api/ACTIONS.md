@@ -1072,6 +1072,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `leave` | Leave from this device. | changes |  | 1.0 |
 | `set_presence` | Say what you're doing now. | changes | `at_ms`, `presence` | 1.0 |
 | `follow` | Follow someone (their view and playhead), or no one. | changes | `whom`? | 1.0 |
+| `gather` | Bring everyone here: they all follow whoever says so, until they look elsewhere themselves. | changes |  | 1.48 |
 | `set_role` | Give someone a role. | changes | `person`, `role` | 1.0 |
 | `rename` | Change your name. | changes | `name` | 1.0 |
 | `set_together` | Play one transport together, or each on your own. | changes | `together` | 1.0 |

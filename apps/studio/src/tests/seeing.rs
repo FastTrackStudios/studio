@@ -53,6 +53,7 @@ fn another_persons_selection_reaches_the_arrangement_in_their_colour() {
         },
     )
     .expect("a selection");
+    room.now_ms += 200.0;
     cody.borrow_mut().send_presence(room.now_ms);
     room.pump();
     carters.tick();
@@ -79,6 +80,7 @@ fn another_persons_pointer_has_its_time_and_track() {
             across: 0.5,
         }))
     });
+    room.now_ms += 200.0;
     cody.borrow_mut().send_presence(room.now_ms);
     room.pump();
     carters.tick();
@@ -141,6 +143,7 @@ fn another_persons_selections_and_what_theyre_in_the_middle_of_reach_the_arrange
         },
     };
     codys.does(|screen| screen.hold(timeline::Tool::Marquee, Some(marquee.clone())));
+    room.now_ms += 200.0;
     cody.borrow_mut().send_presence(room.now_ms);
     room.pump();
     carters.tick();
@@ -160,6 +163,7 @@ fn another_persons_selections_and_what_theyre_in_the_middle_of_reach_the_arrange
     assert_eq!(seen.gesture, Some(marquee), "the marquee he's drawing");
     // Let go: the marquee is gone from Carter's window.
     codys.does(|screen| screen.hold(timeline::Tool::Pointer, None));
+    room.now_ms += 200.0;
     cody.borrow_mut().send_presence(room.now_ms);
     room.pump();
     carters.tick();

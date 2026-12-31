@@ -276,6 +276,9 @@ pub fn TouchedSession(
     // The latest props, for what outlives a render (the frames, the save).
     let latest = use_hook(|| Rc::new(RefCell::new(played.clone())));
     *latest.borrow_mut() = played.clone();
+    // How wide the arrangement is, for the frames.
+    let wide = use_hook(|| Rc::new(Cell::new(0.0)));
+    wide.set(touch.width);
     // The page's own song, or the one on another computer: that one keeps itself, and its undo.
     let own = use_hook({
         let unsaved = unsaved.clone();
@@ -309,6 +312,7 @@ pub fn TouchedSession(
     let mut levels = use_signal(Vec::new);
     let mut known_shapes = use_signal(|| 0_u64);
     let mut beat = use_signal(|| 0_u64);
+    let mut people = use_signal(elsewhere_view::Here::default);
     let mut songs = use_signal(|| touch.songs.clone());
     let mut open = use_signal(|| song.song);
     if *songs.peek() != touch.songs {
@@ -330,15 +334,24 @@ pub fn TouchedSession(
     }
     use_future({
         let (source, unsaved, latest, there) = (source.clone(), unsaved.clone(), latest.clone(), there.clone());
+        let wide = wide.clone();
         move || {
             let (source, unsaved, latest, there) = (source.clone(), unsaved.clone(), latest.clone(), there.clone());
+            let wide = wide.clone();
             async move {
                 let (metered, looked) = (Cell::new(0.0), Cell::new(0.0));
                 let mut version = None;
                 loop {
                     crate::browser::next_frame().await;
                     let now = now_ms();
+                    if let Some(there) = &there {
+                        there.song.borrow_mut().is_drawn(wide.get());
+                    }
                     source.borrow_mut().tick(now);
+                    // Moved by following somebody.
+                    if timeline.peek().view != source.borrow().timeline().view {
+                        timeline.set(source.borrow().timeline().clone());
+                    }
                     let (at, on) = (source.borrow().playhead(now), source.borrow().shown());
                     if (*playhead.peek() - at).abs() > 1e-4 {
                         playhead.set(at);
@@ -370,6 +383,10 @@ pub fn TouchedSession(
                         }
                         // What an open effect shows is asked with it.
                         beat += 1;
+                        let here = there.as_ref().map(|there| there.song.borrow().here()).unwrap_or_default();
+                        if *people.peek() != here {
+                            people.set(here);
+                        }
                     }
                     let rested = unsaved.borrow().as_ref().is_some_and(|(.., at)| now - at > REST_MS);
                     if rested {
@@ -556,8 +573,24 @@ pub fn TouchedSession(
     pages.review = Some(rsx! { session_touch::review::ReviewHere { width, me } });
     pages.arrange = Some(rsx! { SongPanel { timeline, execute, tracks: false } });
     pages.tracks = Some(rsx! { SongPanel { timeline, execute, tracks: true } });
+    let on_person = use_callback({
+        let there = there.clone();
+        move |go| {
+            let Some(there) = &there else { return };
+            let mut song = there.song.borrow_mut();
+            // Refused, the list says how it is: they left, or another leads.
+            let _: Result<(), _> = match go {
+                elsewhere_view::Go::Follow(whom) => song.follow(whom),
+                elsewhere_view::Go::Gather => song.gather(),
+            };
+            people.set(song.here());
+        }
+    });
     let extra = match line {
-        Some((known, on)) => rsx! { Elsewhere { known, on, always: true } },
+        Some((known, on)) => rsx! {
+            Elsewhere { known, on, always: true }
+            div { style: "padding:0 12px 4px", elsewhere_view::People { here: people(), on: on_person } }
+        },
         None => rsx! { launcher_view::ModeSwitch { mode, on_mode } },
     };
     let under = line.map(|(known, on)| rsx! { Elsewhere { known, on, always: false } });

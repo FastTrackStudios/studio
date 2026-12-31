@@ -2414,6 +2414,7 @@ fn shared_drag(check_presence: bool) {
         window
             .in_runtime(|| crate::control::point_in(&screen, PointerInput::Move { to: to(dy), held }))
             .unwrap();
+        room.now_ms += 200.0;
         first.borrow_mut().send_presence(room.now_ms);
         room.pump();
         assert_eq!(gain(), previous);
@@ -2471,6 +2472,7 @@ fn shared_drag(check_presence: bool) {
     window
         .in_runtime(|| crate::control::point_in(&screen, PointerInput::Release { at: Some(to(40.)), held }))
         .unwrap();
+    room.now_ms += 200.0;
     first.borrow_mut().send_presence(room.now_ms);
     room.pump();
     assert!(other.borrow().others()[0].presence.mixer.is_empty());
