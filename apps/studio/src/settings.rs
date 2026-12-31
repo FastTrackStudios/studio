@@ -1436,12 +1436,14 @@ fn matches_for(query: &str) -> Vec<Section> {
     }).collect()
 }
 
-fn default_pick(mark: &str) -> u32 {
+/// What a double-click puts `mark`'s setting back to.
+pub(crate) fn default_pick(mark: &str) -> u32 {
     match mark {
         "rate" => 48000,
         "sample" | "snap" | "auto_crossfade" | "warn_minutes" => 1,
         "copies" | "crossfade_ms" => 10,
         "undo" => 100,
+        "depth" => 32,
         "pre-bars" | "post-bars" => 2,
         "meter-hz" => mixer_view_model::meters::DEFAULT_HZ,
         "guard-depth" => render_ahead::RenderAhead::default().depth_ms,
