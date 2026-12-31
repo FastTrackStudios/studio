@@ -198,3 +198,86 @@ fn a_finger_on_a_lanes_stars_opens_its_page_and_rates_there() {
     assert!(window.find("[data-lane-stars=1]").is_some());
     assert!(window.find("[data-lane-stars=2]").is_none());
 }
+
+/// The page a best comp is asked for on, alone at `size`; what it asked.
+fn best_comp_page(size: (u32, u32), asked: std::rc::Rc<std::cell::RefCell<Vec<Edit>>>) -> headless_window::Headless {
+    #[derive(Clone, Props)]
+    struct Page {
+        size: (u32, u32),
+        asked: std::rc::Rc<std::cell::RefCell<Vec<Edit>>>,
+    }
+    impl PartialEq for Page {
+        fn eq(&self, _: &Self) -> bool {
+            true
+        }
+    }
+    fn app(
+        Page {
+            size: (width, height),
+            asked,
+        }: Page,
+    ) -> Element {
+        let finger = width < 600;
+        let menu = use_signal(|| {
+            Some(crate::arrangement_menu::Menu {
+                target: timeline_view_model::tools::Target::BestComp(VOCAL, comping::Listening::default()),
+                at: ::tool::Point { x: 60., y: 120. },
+                rename: false,
+                finger,
+            })
+        });
+        let curve = use_signal(crate::arrangement_menu::CurveMenu::default);
+        let asked = use_signal(|| asked);
+        let song = use_hook(vocal);
+        let rows = if finger {
+            crate::tcp::RowsFor::Fingers { arm: false }
+        } else {
+            crate::tcp::RowsFor::Mouse
+        };
+        let (width, height) = (width as f32, height as f32);
+        rsx! {
+            div { style: "width:{width}px;height:{height}px;position:relative;background:#101114;color:#e8e9ec;font-family:Inter;",
+                {crate::arrangement_menu::show(menu, curve, rows, (&song.project, &song.timeline), |_, _| Vec::new(),
+                    ((0., 0.), (width, height), false), move |edit| asked.peek().borrow_mut().extend(edit))}
+            }
+        }
+    }
+    let mut window = headless_window::Headless::new(VirtualDom::new_with_props(app, Page { size, asked }), size, 0.);
+    window.frame_cost(0.);
+    window.settle(100.);
+    window
+}
+
+#[test]
+fn a_best_comp_is_asked_for_with_what_was_chosen_to_listen_for() {
+    use timeline_view_model::editing_ui::EngineAsk;
+    for (size, name) in [(DESK, "desktop"), (PHONE, "phone")] {
+        let asked = std::rc::Rc::default();
+        let mut window = best_comp_page(size, std::rc::Rc::clone(&asked));
+        let picks: Vec<String> = ["Timing\u{a0}Off", "Rating\u{a0}Full"]
+            .map(|pick| format!("[data-listen={pick}]"))
+            .into();
+        for pick in &picks {
+            press(&mut window, pick);
+        }
+        picture(&format!("a60-2782-listens-{name}.png"), &window.pixels());
+        press(&mut window, "[data-best-comp=make]");
+        let asked = asked.borrow();
+        let [Edit::Engine(asks)] = asked.as_slice() else {
+            panic!("{asked:?}")
+        };
+        let [EngineAsk::CompAnalysis { group, action }] = asks.as_slice() else {
+            panic!("{asks:?}")
+        };
+        let comping::CompAnalysisAction::ProposeBestComp { listen, .. } = action else {
+            panic!("{action:?}")
+        };
+        assert_eq!(*group, VOCAL);
+        let chosen = comping::Listening {
+            timing: 0.0,
+            rating: 1.0,
+            ..comping::Listening::default()
+        };
+        assert_eq!(*listen, chosen);
+    }
+}
