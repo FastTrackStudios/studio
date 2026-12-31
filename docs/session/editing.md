@@ -117,7 +117,7 @@ Choose **Page follow** to turn the page when the playhead reaches 85% of the win
 | a crossfade | drag its middle, its edge | move it, widen it |
 | where two items touch | Ctrl drag | move the edit point |
 
-Several selected items and whole groups go together. Items and edges snap to the grid, their neighbours and the edit cursor by default. Hold Ctrl or Shift for a free drag.
+Several selected items and whole groups go together. What an edit takes along with your selection (its group, a kit's other mics) is tinted and has a dashed outline; with group follow off, nothing is. Items and edges snap to the grid, their neighbours and the edit cursor by default. Hold Ctrl or Shift for a free drag.
 
 Open the grid menu and choose **Snap to** to turn item edges, the cursor, markers and regions, razor edges, transient hits or stretch markers on or off. Choose a note value and then **Dotted** or **Swing 60%** for an uneven rhythm. Choose **Frames and samples** and a rate to nudge a selected item one frame or sample at a time with **Shift+Left** and **Shift+Right**.
 
