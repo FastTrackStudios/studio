@@ -539,8 +539,9 @@ fn MacroLine(one: Macro, mine: bool, ask: EventHandler<MacroAction>) -> Element 
     rsx! {
         div { class: "fts-al-row", "data-macro": "{one.name}",
             div { class: "fts-al-name", title: "{says}", onclick: move |_| open.toggle(),
-                span { class: "fts-al-said", "{one.name}" }
-                span { class: "fts-al-program", "{says}" }
+                // Narrow, the name keeps its room and what it does is cut.
+                span { class: "fts-al-said", style: "flex:none; max-width:70%;", "{one.name}" }
+                span { class: "fts-al-program", style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{says}" }
             }
             if mine {
                 Button { bar: true, tone: Tone::Quiet, "data-macro-delete": "{one.name}", onpress: move |()| ask.call(MacroAction::DeleteMacro { name: goes.clone() }), "Delete" }
