@@ -231,6 +231,10 @@ pub struct View {
     pub grid: Grid,
     #[serde(default)]
     pub rulers: Rulers,
+    /// Ruler lanes whose markers and regions aren't shown here (by number;
+    /// a mark with no lane is on the first).
+    #[serde(default)]
+    pub mark_lanes_hidden: Vec<u32>,
     /// Items dragged move in steps of the grid, keeping their distance
     /// from it (Logic's relative snapping); off, their start lands on a
     /// line (absolute).
@@ -345,6 +349,7 @@ impl Default for View {
             snap: true,
             grid: Grid::Smart,
             rulers: Rulers::default(),
+            mark_lanes_hidden: Vec::new(),
             snap_relative: false,
             targets: SnapTargets::default(),
             follow: false,
@@ -365,6 +370,11 @@ impl View {
     /// The time drawn at `x` pixels from the left edge.
     pub fn time_at(&self, x: f64) -> f64 {
         self.scroll + x / self.zoom
+    }
+
+    /// Whether a mark on `lane` is shown.
+    pub fn shows_mark_on(&self, lane: Option<u32>) -> bool {
+        !self.mark_lanes_hidden.contains(&lane.unwrap_or(0))
     }
 
     pub fn is_folded(&self, track: TrackId) -> bool {
@@ -609,6 +619,12 @@ impl Timeline {
             }
             TimelineAction::SetSnap { on } => view.snap = *on,
             TimelineAction::SetRulers { rulers } => view.rulers = *rulers,
+            TimelineAction::ShowMarkLane { lane, shown } => {
+                view.mark_lanes_hidden.retain(|hidden| hidden != lane);
+                if !*shown {
+                    view.mark_lanes_hidden.push(*lane);
+                }
+            }
             TimelineAction::SetGrid { grid } => {
                 if matches!(grid, Grid::Frames { fps: 0 } | Grid::Samples { hz: 0 }) {
                     return Err(TimelineError::ZeroGridRate);
@@ -774,6 +790,8 @@ pub enum TimelineAction {
     SetGrid { grid: Grid },
     /// Change the primary ruler, companion rulers or timecode rate in this window.
     SetRulers { rulers: Rulers },
+    /// Show the markers and regions on a ruler lane in this window, or not.
+    ShowMarkLane { lane: u32, shown: bool },
     /// Items dragged snap relative to where they were (in grid steps) or
     /// absolutely (their start on a line).
     SetSnapRelative { on: bool },
@@ -835,6 +853,7 @@ impl TimelineAction {
             | TimelineAction::SetSnap { .. }
             | TimelineAction::SetGrid { .. }
             | TimelineAction::SetRulers { .. }
+            | TimelineAction::ShowMarkLane { .. }
             | TimelineAction::SetSnapTargets { .. }
             | TimelineAction::SetSnapRelative { .. }
             | TimelineAction::SetFollow { .. }

@@ -10023,6 +10023,7 @@ dependencies = [
  "signal",
  "timeline",
  "track",
+ "window-parts",
 ]
 
 [[package]]
@@ -14442,6 +14443,7 @@ dependencies = [
  "timebase",
  "tracing",
  "track",
+ "track-template",
  "word-merge",
 ]
 
@@ -14857,6 +14859,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mark-manager"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "dioxus",
+ "headless-window",
+ "marker",
+ "project",
+ "tempo-map",
+ "timeline",
+ "timeline-view-model",
+ "transport",
+ "window-parts",
+]
+
+[[package]]
 name = "marker"
 version = "26.12.3"
 dependencies = [
@@ -14960,6 +14978,7 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "track",
+ "window-parts",
 ]
 
 [[package]]
@@ -19473,6 +19492,7 @@ dependencies = [
  "time 26.12.3",
  "timebase",
  "track",
+ "track-template",
  "vocal-leveling",
 ]
 
@@ -22061,6 +22081,7 @@ dependencies = [
  "thiserror 2.0.21",
  "timebase",
  "track",
+ "track-template",
  "vocal-leveling",
 ]
 
@@ -24539,6 +24560,7 @@ dependencies = [
  "loading-view",
  "lyrics-view",
  "macros",
+ "mark-manager",
  "marker",
  "media",
  "media-bay",
@@ -24664,6 +24686,8 @@ dependencies = [
  "track",
  "track-colours",
  "track-manager",
+ "track-organizer",
+ "track-template",
  "transport",
  "transport-bar",
  "transport-link",
@@ -24873,6 +24897,7 @@ dependencies = [
  "changes",
  "changes-conformance",
  "chart",
+ "chart-apply",
  "chart-editing",
  "chart-part",
  "chart-playback",
@@ -27502,6 +27527,22 @@ dependencies = [
  "timeline",
  "timeline-view-model",
  "track",
+ "window-parts",
+]
+
+[[package]]
+name = "track-organizer"
+version = "26.12.3"
+dependencies = [
+ "components",
+ "dioxus",
+ "headless-window",
+ "mixer",
+ "project",
+ "timeline-view-model",
+ "track",
+ "track-colours",
+ "track-template",
 ]
 
 [[package]]

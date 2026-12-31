@@ -2,7 +2,7 @@
 //! each panel drawn from the window's project and selection, its gestures
 //! run as this window's person (`Screen::run_actions`, one step each).
 //! Opened from the View menu, or `session do command.toggle_media_bay`,
-//! `command.toggle_fx_bay`, `command.toggle_track_manager`, `command.toggle_envelope_manager`, each floating
+//! `command.toggle_fx_bay`, `command.toggle_track_manager`, `command.toggle_mark_manager`, `command.toggle_envelope_manager`, each floating
 //! over the window (their kinds' home in `screen.rs`'s catalog).
 //!
 //! What the media bay knows of the disk is looked at on a thread of its
@@ -334,6 +334,58 @@ pub(crate) fn TrackManagerHere() -> Element {
     let execute = move |actions: Vec<Action>| running.run_actions(actions);
     rsx! {
         track_manager::TrackManager { project, selected, execute }
+    }
+}
+
+/// The marks selected in this window that `project` has, for their editor.
+pub(crate) fn chosen_marks(screen: &Screen, project: &project::ProjectState) -> Vec<mark_manager::Row> {
+    mark_manager::chosen(project, &screen.timeline.read().presence.marks)
+}
+
+/// The Marker Manager, on this window's project, mark selection and lanes.
+#[component]
+pub(crate) fn MarkManagerHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let (selected, hidden) = {
+        let timeline = screen.timeline.read();
+        (timeline.presence.marks.clone(), timeline.view.mark_lanes_hidden.clone())
+    };
+    let running = screen.clone();
+    let execute = move |actions: Vec<Action>| running.run_actions(actions);
+    rsx! {
+        mark_manager::MarkManager { project, selected, hidden, execute }
+    }
+}
+
+/// Organize Tracks, on this window's project and track selection, with the
+/// track templates kept on this computer.
+#[component]
+pub(crate) fn TrackOrganizerHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let selected = screen.timeline.read().presence.tracks.clone();
+    let folder = use_hook(|| screen.platform.keymaps.as_deref().map(crate::track_templates::folder));
+    let mut own = {
+        let folder = folder.clone();
+        use_signal(move || folder.as_deref().map(crate::track_templates::read).unwrap_or_default())
+    };
+    let running = screen.clone();
+    rsx! {
+        track_organizer::TrackOrganizer {
+            project,
+            selected,
+            own: own(),
+            execute: move |actions: Vec<project::ProjectAction>| {
+                running.run_actions(actions.into_iter().filter_map(crate::studio::named).collect());
+            },
+            on_save: move |template: track_template::TrackTemplate| {
+                let folder = folder.as_deref().ok_or("There's no folder here to keep a template in.")?;
+                crate::track_templates::save(folder, &template)?;
+                own.set(crate::track_templates::read(folder));
+                Ok(())
+            },
+        }
     }
 }
 

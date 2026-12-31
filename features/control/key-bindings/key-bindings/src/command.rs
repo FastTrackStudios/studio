@@ -47,6 +47,8 @@ pub const REVIEW: &str = "review";
 pub const MEDIA_BAY: &str = "media bay";
 pub const FX_BAY: &str = "fx bay";
 pub const TRACK_MANAGER: &str = "track manager";
+pub const MARK_MANAGER: &str = "mark manager";
+pub const TRACK_ORGANIZER: &str = "track organizer";
 pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
@@ -244,6 +246,9 @@ pub enum Command {
     InsertTrack,
     /// Make a region from the time selection.
     InsertRegion,
+    /// A section of the song (a region on the sections' lane) over the time
+    /// selection.
+    InsertSection,
     /// Play the next take of the selected items.
     NextTake,
     /// Keep the playing take of the selected folder item.
@@ -374,6 +379,12 @@ pub enum Command {
     ToggleReview,
     /// The Track Manager: every track as a row of a table (REAPER's).
     ToggleTrackManager,
+    /// The Marker Manager: every marker, region and section as a row of a
+    /// table (REAPER's Region/Marker Manager).
+    ToggleMarkManager,
+    /// Organize Tracks: what the song's track template would change on the
+    /// selected tracks, each change ticked before it's made.
+    ToggleTrackOrganizer,
     /// The envelope manager: everything the song can automate, by track, send
     /// and effect (REAPER's).
     ToggleEnvelopeManager,
@@ -688,6 +699,7 @@ impl Command {
             Command::TogglePianoRoll => "command.toggle_piano_roll",
             Command::InsertTrack => "command.insert_track",
             Command::InsertRegion => "command.insert_region",
+            Command::InsertSection => "command.insert_section",
             Command::KeepFolderTake => "command.keep_folder_take",
             Command::RankFolderTake { .. } => "command.rank_folder_take",
             Command::NextTake => "command.next_take",
@@ -778,6 +790,8 @@ impl Command {
             Command::ToggleEffectChain => "command.toggle_effect_chain",
             Command::ToggleReview => "command.toggle_review",
             Command::ToggleTrackManager => "command.toggle_track_manager",
+            Command::ToggleMarkManager => "command.toggle_mark_manager",
+            Command::ToggleTrackOrganizer => "command.toggle_track_organizer",
             Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
             Command::ToggleNoHitMarkers => "command.toggle_no_hit_markers",
@@ -891,6 +905,7 @@ impl Command {
             | Command::TogglePianoRoll
             | Command::InsertTrack
             | Command::InsertRegion
+            | Command::InsertSection
             | Command::KeepFolderTake
             | Command::NextTake
             | Command::PreviousTake
@@ -972,6 +987,8 @@ impl Command {
             | Command::ToggleEffectChain
             | Command::ToggleReview
             | Command::ToggleTrackManager
+            | Command::ToggleMarkManager
+            | Command::ToggleTrackOrganizer
             | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
             | Command::ToggleNoHitMarkers
@@ -1042,6 +1059,8 @@ impl Command {
             Command::ToggleEffectChain => Some(EFFECT_CHAIN),
             Command::ToggleReview => Some(REVIEW),
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
+            Command::ToggleMarkManager => Some(MARK_MANAGER),
+            Command::ToggleTrackOrganizer => Some(TRACK_ORGANIZER),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
             Command::ToggleNoHitMarkers => Some(NO_HIT_MARKERS),

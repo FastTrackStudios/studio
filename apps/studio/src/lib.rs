@@ -167,6 +167,7 @@ mod touch_arrange;
 mod touch_session;
 #[cfg(feature = "showcase")]
 pub mod trace;
+mod track_templates;
 pub mod tune;
 pub mod unwritten;
 pub mod venue_read;
