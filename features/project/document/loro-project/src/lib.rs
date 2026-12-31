@@ -45,6 +45,7 @@
 
 mod key;
 mod past;
+pub use past::DocumentStep;
 mod rescue;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -498,6 +499,7 @@ impl LoroProject {
 
     fn observe(doc: LoroDoc, peer: u64) -> Self {
         doc.set_peer_id(peer).expect("a peer id");
+        doc.set_record_timestamp(true);
         let mut undo = UndoManager::new(&doc);
         undo.set_merge_interval(0); // one step is one undo
         undo.add_exclude_origin_prefix(UNSTEPPED);

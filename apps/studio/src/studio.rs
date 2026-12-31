@@ -1597,7 +1597,8 @@ impl Studio {
             // restores are the session's (the engine's).
             Action::ProjectHistory(begin @ history::HistoryAction::BeginHistoryStep { .. }) => {
                 self.named = self.named.apply(&begin, history::By::default(), now)?;
-                self.project.begin_group();
+                let group = self.named.open_step().expect("a step just begun");
+                self.project.begin_named_group(&group.name);
                 self.grouped.get_or_insert_with(|| (before, std::time::Instant::now()));
                 Ok(None)
             }

@@ -961,6 +961,11 @@ impl SessionHistory {
         Folder::check_drive(&history, opened).map_err(history_error(&history))
     }
 
+    /// Shared history gained since a sync version, separate from personal Undo.
+    pub fn steps_since(&self, version: &sync::Version) -> Result<Vec<loro_project::DocumentStep>, loro_project::NotAVersion> {
+        self.inner().doc.steps_since(&version.0)
+    }
+
     pub fn limit_undo(&self, steps: usize) {
         self.inner().doc.limit_undo(steps);
     }
@@ -2554,6 +2559,11 @@ impl project::Project for SessionHistory {
 
     fn latest(&self) -> project::Latest {
         project::Latest::now(self.state())
+    }
+
+    fn begin_named_group(&self, name: &str) {
+        self.inner().doc.begin_named_group(name);
+        self.hold();
     }
 
     fn begin_group(&self) {

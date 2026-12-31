@@ -436,6 +436,7 @@ fn a_named_step_undoes_as_one() {
     let session = SessionHistory::new(fresh_peer());
     add(&session, 1, "Bass");
     let before = session.state();
+    let since = sync::SharedDocument::version(&session);
     session
         .apply(
             HistoryAction::BeginHistoryStep {
@@ -459,6 +460,9 @@ fn a_named_step_undoes_as_one() {
             history::When(11),
         )
         .unwrap();
+    let rows = session.steps_since(&since).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "Agent: build");
     session.execute_all(&[ProjectAction::History(Undo::Undo)]).expect("one undo");
     assert_eq!(session.state(), before, "both tracks went with one undo");
 }

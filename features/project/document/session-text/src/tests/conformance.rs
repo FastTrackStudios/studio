@@ -73,6 +73,11 @@ impl Project for Recorder {
         project::Latest::now(self.state())
     }
 
+    fn begin_named_group(&self, name: &str) {
+        let _ = name;
+        self.begin_group();
+    }
+
     fn begin_group(&self) {
         let mut recorded = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         if recorded.group.is_none() {
