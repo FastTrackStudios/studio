@@ -106,6 +106,10 @@ pub const WINDOWS_OWN: &[&str] = &[
     "timeline.set_follow",
     "timeline.set_follow_mode",
     "timeline.set_snap_targets",
+    "timeline.set_track_filter",
+    "timeline.confirm_track_removal",
+    "timeline.set_group_follow",
+    "timeline.set_rulers",
     "timeline.set_concert_pitch",
     // The keymap's commands: what a key does in the window it's pressed in.
     "command",

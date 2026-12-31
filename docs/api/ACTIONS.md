@@ -1,4 +1,4 @@
-# Every action, version 1.30
+# Every action, version 1.31
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -154,6 +154,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `insert_media` | Insert media from the browser at the edit cursor. | changes |  | 1.0 |
 | `print_path` | Choose the live or printed path for the selected track. | changes |  | 1.0 |
 | `mix_versions` | Open the mix versions for comparison or recall. | changes |  | 1.0 |
+| `open_steps` | List what was done to the song and by whom, to go back or revert a step. | changes |  | 1.31 |
 | `compare_inserts` | Compare insert settings on the selected strip. | changes |  | 1.0 |
 | `spill_mixer` | Focus the mixer on the selected group of tracks. | changes |  | 1.0 |
 | `master_history` | Show the master loudness history. | changes |  | 1.0 |
@@ -692,6 +693,12 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `undo` | Take back your own last step, leaving everyone else's alone. | changes |  | 1.0 |
 | `redo` | Do again the last step you took back. | changes |  | 1.0 |
+
+## revert
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `revert_step` | Take back one step of the shared history (`read.list_steps`) as a new step of your own, which undo takes back. | changes | `keep_later`?, `step` | 1.31 |
 
 ## timeline
 
@@ -1968,6 +1975,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `get_project` | The whole project, as its description: every track with its strip, every item, the tempo map, marks, sends, effects and envelopes (`project::ProjectState`). | reads |  | 1.0 |
 | `get_tracks` | The song's tracks, a line each (`project::TrackLine`): id, name, folder, how many items and from where to where. | reads |  | 1.0 |
 | `get_items` | The items heard from `from` to `to` (seconds) on `tracks` (every one when none are named), the earliest first, at most `limit` (100 when none), and how many there are (`project::ItemsBetween`). | reads | `every_lane`?, `from`?, `limit`?, `to`?, `tracks`? | 1.0 |
+| `list_steps` | Everyone's steps in the song's shared history, newest first (`project::SharedSteps`), at most `limit` (50 when none). | reads | `limit`?, `offset`? | 1.31 |
 | `get_transport` | The transport: playing or not, where, the tempo, the loop, the metronome (`transport::TransportState`). | reads |  | 1.0 |
 | `get_session` | Who is here and what each is doing (`session::Session`). | reads |  | 1.0 |
 | `list_actions` | Every action there is, with its name, effect and schema. | reads |  | 1.0 |
