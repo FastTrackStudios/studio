@@ -2250,6 +2250,23 @@ impl Mix {
         self.checked = checked;
     }
 
+    /// The players of `song` (its folder as the disk names it) made ready,
+    /// or kept since it was left, let go.
+    pub(crate) fn forget_players_of(&mut self, song: &std::path::Path) {
+        let Some(set) = self.ready.remove(song) else { return };
+        let project = ProjectState::default();
+        let nothing = Song::new(&project.tempo, &project.timebases);
+        for (_, (node, player)) in set {
+            // What it held of its files goes now, itself at the commit.
+            player.follow(&[], &nothing);
+            let _ = self.graph.remove(node);
+        }
+        self.uncommitted = true;
+        if self.commit() {
+            self.uncommitted = false;
+        }
+    }
+
     /// Every song's players made ready let go (another setlist opened).
     pub(crate) fn forget_players(&mut self) {
         for (_, set) in std::mem::take(&mut self.ready) {

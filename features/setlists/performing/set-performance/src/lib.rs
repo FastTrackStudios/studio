@@ -12,6 +12,12 @@
 //! hand-over is on the sample. Next, previous and go to load the song
 //! now, and play it from its start when the set is playing.
 //!
+//! Every song of the setlist is made ready ahead while they fit a budget
+//! of memory; past it, the one the set stands on and the two after it
+//! (`set_playback::held`). The performer says where the set stands and
+//! which songs are asked for or let go by name; the engine, which knows what
+//! each takes, holds them ([`Engine::stands_at`], [`Engine::holding`]).
+//!
 //! What it needs of the engine is [`Engine`], which the assembly gives it.
 //! What it decides is the contracts': `setlist::Stage::apply`,
 //! `SetState::apply` and `tick`. What an entry's key does to its song, and
@@ -31,7 +37,7 @@ use std::{
 
 use project::{ProjectAction, ProjectState};
 use reference_playback::key_actions;
-use set_playback::{SetAction, SetError, SetPlayback, SetState, SongId as PlayingId};
+use set_playback::{Prepared, PreparedSong, SetAction, SetError, SetPlayback, SetPrepared, SetState, SongId as PlayingId};
 use setlist::{
     Availability, EntryId, Followed, Hearing, PerformAction, PerformError, Performance, Piece, Resolved, SetPerformer, SetlistStore,
     SetlistStoreRef, Stage, Transition,
@@ -77,6 +83,35 @@ pub trait Engine: Send + Sync {
     fn prepare(&self, folders: &[std::path::PathBuf]) {
         let _ = folders;
     }
+    /// The set stands on the first of `coming`, and goes on through the
+    /// others (their session folders): what a set too big for its budget is
+    /// held by. Nothing by default.
+    fn stands_at(&self, coming: &[std::path::PathBuf]) {
+        let _ = coming;
+    }
+    /// Hold the song in `folder` ready, wherever the set stands.
+    ///
+    /// # Errors
+    ///
+    /// The budget hasn't the room.
+    fn prepare_song(&self, folder: &Path) -> Result<(), NoRoom> {
+        let _ = folder;
+        Ok(())
+    }
+    /// Let go of the song in `folder`, made ready, until it's asked for or
+    /// gone to. Nothing by default.
+    fn release_song(&self, folder: &Path) {
+        let _ = folder;
+    }
+    /// The most memory the songs held may take, bytes; none is the engine's
+    /// own choice. Nothing by default.
+    fn set_memory_budget(&self, bytes: Option<u64>) {
+        let _ = bytes;
+    }
+    /// What it holds of the set, and in what budget. Nothing by default.
+    fn holding(&self) -> Holding {
+        Holding::default()
+    }
     /// Hear every song `by` from now (reference mode, or as each session
     /// says): the engine's own setting, changing no song. Songs made ready
     /// are made ready again after. Nothing by default.
@@ -87,6 +122,32 @@ pub trait Engine: Send + Sync {
     fn hearing(&self) -> Hearing {
         Hearing::Stems
     }
+}
+
+/// A song asked for that the budget hasn't the room for: what the songs
+/// held would come to, bytes, and the most they may.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoRoom {
+    pub needs: u64,
+    pub has: u64,
+}
+
+/// What the engine holds of the set ([`Engine::holding`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Holding {
+    /// The most memory the songs held may take, and what they do, bytes.
+    pub budget: u64,
+    pub used: u64,
+    pub songs: Vec<HeldSong>,
+}
+
+/// One song's session, and how ready it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldSong {
+    pub folder: std::path::PathBuf,
+    /// The memory it takes held, bytes, once worked out.
+    pub bytes: Option<u64>,
+    pub prepared: Prepared,
 }
 
 struct Inner {
@@ -249,6 +310,7 @@ impl<E: Engine> Performer<E> {
         if load || inner.stage.performance.as_ref().is_some_and(|was| was.current != entry.id) {
             self.engine.leave_song();
         }
+        self.stands_at(inner, entry.id);
         let folder = &folder;
         let project = self.engine.project();
         let is = project.key.key();
@@ -527,6 +589,9 @@ impl<E: Engine> Performer<E> {
             self.engine.prepare_more(&new);
             inner.readied.extend(new);
         }
+        let held = inner.resolved.replace(resolved.clone());
+        self.stands_at(&inner, performance.current);
+        inner.resolved = held;
         let (Some(now), was) = (named(&resolved), inner.resolved.as_ref().and_then(named)) else {
             inner.was_edited |= std::mem::take(&mut inner.edited);
             return Ok(());
@@ -595,15 +660,37 @@ impl<E: Engine> Performer<E> {
         Ok(())
     }
 
+    /// Tell the engine the set stands on `entry`.
+    fn stands_at(&self, inner: &Inner, entry: EntryId) {
+        let Some(resolved) = inner.resolved.as_ref() else { return };
+        let from = resolved.setlist.entries.iter().position(|at| at.id == entry).unwrap_or(0);
+        let coming: Vec<std::path::PathBuf> = resolved.availability.iter().skip(from).filter_map(Self::folder_of).collect();
+        self.engine.stands_at(&coming);
+    }
+
+    fn folder_of(found: &Availability) -> Option<std::path::PathBuf> {
+        match found {
+            Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
+            _ => None,
+        }
+    }
+
+    /// The session folder of `song` in the set open.
+    fn song_folder(inner: &Inner, song: PlayingId) -> Result<std::path::PathBuf, SetError> {
+        inner
+            .resolved
+            .as_ref()
+            .and_then(|resolved| resolved.find(EntryId(song.0)))
+            .and_then(|(_, found)| Self::folder_of(found))
+            .ok_or(SetError::NotHere { song })
+    }
+
     /// The session folders of the setlist open that are here, in order.
     fn folders(resolved: Option<&Resolved>) -> Vec<std::path::PathBuf> {
         resolved
             .into_iter()
             .flat_map(|resolved| &resolved.availability)
-            .filter_map(|found| match found {
-                Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
-                _ => None,
-            })
+            .filter_map(Self::folder_of)
             .collect()
     }
 
@@ -847,6 +934,24 @@ impl<E: Engine> SetPlayback for Performer<E> {
             }
             SetAction::StopSong => self.engine.stop(),
             SetAction::QueueSong { .. } | SetAction::Unqueue => {}
+            SetAction::PrepareSong { song } => {
+                let folder = Self::song_folder(&inner, song)?;
+                self.engine
+                    .prepare_song(&folder)
+                    .map_err(|NoRoom { needs, has }| SetError::OverBudget { needs, has })?;
+            }
+            SetAction::ReleaseSong { song } => {
+                let folder = Self::song_folder(&inner, song)?;
+                if self.engine.is_open(&folder) {
+                    return Err(SetError::StillSounding { song });
+                }
+                let holding = self.engine.holding();
+                if !holding.songs.iter().any(|held| held.folder == folder && held.prepared.is_held()) {
+                    return Err(SetError::NotPrepared { song });
+                }
+                self.engine.release_song(&folder);
+            }
+            SetAction::SetMemoryBudget { bytes } => self.engine.set_memory_budget(bytes),
         }
         inner.set = next;
         Ok(())
@@ -858,6 +963,24 @@ impl<E: Engine> SetPlayback for Performer<E> {
 
     fn now(&self) -> u64 {
         self.lock().now
+    }
+
+    fn prepared(&self) -> SetPrepared {
+        let Holding { budget, used, songs } = self.engine.holding();
+        let inner = self.lock();
+        let entries = inner.resolved.iter().flat_map(|resolved| resolved.setlist.entries.iter().zip(&resolved.availability));
+        let songs = entries
+            .filter_map(|(entry, found)| {
+                let folder = Self::folder_of(found)?;
+                let held = songs.iter().find(|held| held.folder == folder);
+                Some(PreparedSong {
+                    song: PlayingId(entry.id.0),
+                    bytes: held.and_then(|held| held.bytes),
+                    prepared: held.map(|held| held.prepared.clone()).unwrap_or_default(),
+                })
+            })
+            .collect();
+        SetPrepared { budget, used, songs }
     }
 }
 

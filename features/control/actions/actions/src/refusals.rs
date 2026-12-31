@@ -454,8 +454,8 @@ reasons! {
         Failed: LoadFailed Crashed;
     }
     set_playback::SetError {
-        Conflict: AlreadyPlaying NotPlaying NothingQueued PointPassed Scheduled;
-        Refused: NotATime;
+        Conflict: AlreadyPlaying NotPlaying NothingQueued PointPassed Scheduled NotPrepared StillSounding;
+        Refused: NotATime OverBudget;
         Unavailable: NotHere;
     }
     marker::TrackMarkError {

@@ -159,3 +159,70 @@ fn actions_read_as_json() {
     let action: SetAction = serde_json::from_str(r#"{"action": "queue_song", "song": 2, "at": 184.5}"#).unwrap();
     assert_eq!(action, SetAction::QueueSong { song: B, at: 184.5 });
 }
+
+// ── what's held ready ───────────────────────────────────────────────────
+
+/// Songs of these sizes, the first the one the set stands on.
+fn needs(bytes: &[u64]) -> Vec<Need> {
+    bytes
+        .iter()
+        .map(|bytes| Need {
+            bytes: Some(*bytes),
+            ..Need::default()
+        })
+        .collect()
+}
+
+#[test]
+fn a_set_that_fits_is_held_whole() {
+    assert_eq!(held::held_ready(&needs(&[10, 20, 30, 40]), 100), [true; 4]);
+}
+
+#[test]
+fn a_set_that_does_not_fit_holds_the_current_song_and_the_next_two() {
+    assert_eq!(held::held_ready(&needs(&[10, 20, 30, 41]), 100), [true, true, true, false]);
+    // One too big for what's left is passed over, not everything after it.
+    assert_eq!(held::held_ready(&needs(&[10, 200, 30, 1]), 100), [true, false, true, false]);
+    // The song that plays is held whatever it takes.
+    assert_eq!(held::held_ready(&needs(&[500, 1]), 100), [true, false]);
+}
+
+#[test]
+fn songs_behind_are_let_go_first_and_those_asked_for_come_first() {
+    let mut songs = needs(&[40, 30, 30, 40]);
+    songs[2].behind = true;
+    songs[3].behind = true;
+    assert_eq!(held::held_ready(&songs, 100), [true, true, false, false]);
+    songs[3].asked = Some(true);
+    assert_eq!(held::held_ready(&songs, 100), [true, false, false, true], "asked for: before the next in line");
+    songs[3].asked = Some(false);
+    assert_eq!(held::held_ready(&songs, 100), [true, true, true, false], "without the one let go, the rest fit");
+}
+
+#[test]
+fn a_set_is_not_held_whole_before_each_songs_need_is_known() {
+    let mut songs = needs(&[1, 1, 1, 1, 1]);
+    songs[4].bytes = None;
+    assert_eq!(held::held_ready(&songs, 100), [true, true, true, false, false]);
+    songs[1].bytes = None;
+    assert_eq!(held::held_ready(&songs, 100), [true, false, true, false, false]);
+}
+
+#[test]
+fn asking_for_a_song_past_the_budget_is_refused_with_what_it_needs() {
+    let songs = needs(&[60, 30, 41]);
+    assert_eq!(held::may_prepare(&songs, 1, 100), Ok(()));
+    assert_eq!(held::may_prepare(&songs, 2, 100), Err(SetError::OverBudget { needs: 101, has: 100 }));
+    assert_eq!(held::may_prepare(&songs, 0, 10), Ok(()), "the song it stands on is held anyway");
+}
+
+#[test]
+fn what_is_held_ready_changes_nothing_that_plays() {
+    for action in [
+        SetAction::PrepareSong { song: SongId(2) },
+        SetAction::ReleaseSong { song: SongId(2) },
+        SetAction::SetMemoryBudget { bytes: Some(1) },
+    ] {
+        assert_eq!(playing().apply(&action, 0, 48_000), Ok(playing()));
+    }
+}

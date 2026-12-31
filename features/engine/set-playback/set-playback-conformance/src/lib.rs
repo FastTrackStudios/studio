@@ -66,6 +66,19 @@ pub fn it_refuses_what_the_rule_refuses<S: SetPlayback>(new: impl Fn() -> S, run
     assert_eq!(set.state(), before);
 }
 
+/// With no set open there's no song to make ready or let go, and what's
+/// asked changes nothing that plays.
+pub fn it_holds_only_songs_of_the_set<S: SetPlayback>(new: impl Fn() -> S) {
+    let set = new();
+    assert_eq!(set.prepared().songs, []);
+    assert_eq!(set.execute(SetAction::PrepareSong { song: A }), Err(SetError::NotHere { song: A }));
+    assert_eq!(set.execute(SetAction::ReleaseSong { song: A }), Err(SetError::NotHere { song: A }));
+    set.execute(SetAction::PlaySong { song: A, from: 0.0 }).unwrap();
+    set.execute(SetAction::SetMemoryBudget { bytes: Some(1 << 30) }).unwrap();
+    assert_eq!(set.prepared().budget, 1 << 30);
+    assert_eq!(set.state().phase(), Phase::Playing);
+}
+
 /// Every promise above as a `#[test]` of its own, in a module called
 /// `conformance`.
 #[macro_export]
@@ -89,6 +102,11 @@ macro_rules! suite {
             #[test]
             fn it_refuses_what_the_rule_refuses() {
                 $crate::it_refuses_what_the_rule_refuses($new, $run);
+            }
+
+            #[test]
+            fn it_holds_only_songs_of_the_set() {
+                $crate::it_holds_only_songs_of_the_set($new);
             }
         }
     };

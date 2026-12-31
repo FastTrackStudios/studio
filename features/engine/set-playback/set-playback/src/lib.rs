@@ -17,6 +17,8 @@
 //!   frame: the next song plays from its start since exactly that frame.
 //! - [`Phase`]: those states, named. [`Queued::offset_in`]: where in a
 //!   block the hand-over falls, for the audio thread.
+//! - [`held`]: which songs of the set are held ready ahead, inside a budget
+//!   of memory, and how ready each is.
 //! - [`SetPlayback`]: the service.
 //!
 //! Old Studio: `daw/standalone/src/audio_engine/set_audio.rs`
@@ -33,6 +35,10 @@ extern crate alloc;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use time::Block;
+
+pub mod held;
+
+pub use held::{Need, Prepared, PreparedSong, SetPrepared};
 
 /// How long before the hand-over point it's scheduled, in seconds (old
 /// `live.rs`'s `LEAD`).
@@ -124,6 +130,17 @@ pub enum SetAction {
     QueueSong { song: SongId, at: f64 },
     /// Call off what's queued.
     Unqueue,
+    /// Hold `song` ready, wherever the set stands: before those only next
+    /// in line. Refused when the budget hasn't the room.
+    PrepareSong { song: SongId },
+    /// Let go of `song`, made ready: it's loaded again when it's gone to.
+    ReleaseSong { song: SongId },
+    /// The most memory the songs held ready may take, bytes; none is half
+    /// of this machine's.
+    SetMemoryBudget {
+        #[serde(default)]
+        bytes: Option<u64>,
+    },
 }
 
 /// Why a set action was refused.
@@ -146,6 +163,12 @@ pub enum SetError {
     /// it can load here (a section, a song not here, no such entry).
     #[error("song {} can't be loaded here", song.0)]
     NotHere { song: SongId },
+    #[error("that takes {} MB of memory, and the songs may take {} MB", needs.div_ceil(1 << 20), has >> 20)]
+    OverBudget { needs: u64, has: u64 },
+    #[error("song {} isn't made ready", song.0)]
+    NotPrepared { song: SongId },
+    #[error("song {} is the one open: go to another first", song.0)]
+    StillSounding { song: SongId },
 }
 
 fn check_time(seconds: f64) -> Result<f64, SetError> {
@@ -210,6 +233,8 @@ impl SetState {
                 self.unscheduled()?;
                 Ok(SetState { queued: None, ..*self })
             }
+            // What's held ready changes nothing that plays ([`held`]).
+            SetAction::PrepareSong { .. } | SetAction::ReleaseSong { .. } | SetAction::SetMemoryBudget { .. } => Ok(*self),
         }
     }
 
@@ -264,6 +289,11 @@ pub trait SetPlayback {
     /// The engine's clock, in frames.
     #[traced(skip)]
     fn now(&self) -> u64;
+
+    /// How ready each song of the set open is, and the budget they're held
+    /// in; nothing with no set open.
+    #[traced(skip)]
+    fn prepared(&self) -> SetPrepared;
 }
 
 /// The JSON Schema of [`SetAction`].
