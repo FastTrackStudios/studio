@@ -10,6 +10,7 @@ description = "Every action of every contract under one type: a stable name for 
 kind = "contract"
 
 [dependencies]
+note-map.workspace = true
 # A video capture's refusals.
 video-decoder.workspace = true
 action-call.workspace = true

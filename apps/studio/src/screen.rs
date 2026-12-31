@@ -3112,9 +3112,15 @@ impl Screen {
             (studio.midi_selection().clone(), studio.midi_view().clone())
         };
         let picked = midi_editor_view::Selected::of(&selection, item.id).kept(&content);
+        let named = {
+            let project = self.platform.studio.borrow().project();
+            project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map.clone())
+        };
+        let laid = midi_editor_view::model::rows::Laid::of(&view, &content, named.as_ref(), None);
         let ed = midi_editor_view::model::gesture::Editing {
             item: item.id,
-            content: &content,
+            content: laid.as_ref().map_or(&content, |laid| &laid.content),
+            rows: laid.as_ref().map(|laid| laid.beside(&content)),
             selection: &picked.notes,
             points: &picked.points,
             lanes: &view.shown_lanes(&midi_editor_view::model::lanes::lanes(&content)),
@@ -3141,6 +3147,7 @@ impl Screen {
             midi_editor_view::Edit::Item(action) => return self.run_midi(action),
             midi_editor_view::Edit::Select(action) => Action::MidiSelection(action),
             midi_editor_view::Edit::View(action) => Action::MidiEditor(action),
+            midi_editor_view::Edit::Names(action) => Action::NoteMap(action),
         };
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
@@ -10184,6 +10191,10 @@ fn MidiEditorPanel() -> Element {
         return rsx! { NoEditor {} };
     };
     let ids = screen.midi_ids();
+    let named = project
+        .note_maps
+        .resolve(item.id, item.track, None)
+        .map(|(owner, map)| (owner, map.clone()));
     let (selection, view) = (screen.midi_shown)();
     let selection = midi_editor_view::Selected::of(&selection, item.id);
     let (pointing, placed) = (screen.clone(), item.clone());
@@ -10201,6 +10212,7 @@ fn MidiEditorPanel() -> Element {
                 execute,
                 others,
                 ids,
+                named,
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
                 on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
                 meter: Some(screen.midi.clone()),

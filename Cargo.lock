@@ -297,6 +297,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "note-map",
  "palette 26.12.3",
  "patch",
  "performance-meter",
@@ -1421,9 +1422,9 @@ dependencies = [
  "arrangement-canvas",
  "editing",
  "golden-session",
+ "kit-lanes",
  "kurbo 0.13.1",
  "media",
- "midi-editor-view-model",
  "peniko 0.6.1",
  "project",
  "telemetry",
@@ -13273,6 +13274,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "kit-lanes"
+version = "26.12.3"
+
+[[package]]
 name = "konst"
 version = "0.2.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14439,6 +14444,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "note-map",
  "palette 26.12.3",
  "patch",
  "playback",
@@ -15228,6 +15234,7 @@ version = "26.12.3"
 dependencies = [
  "item",
  "midi-item",
+ "note-map",
  "schemars",
  "serde",
  "serde_json",
@@ -15267,6 +15274,8 @@ dependencies = [
  "midi-editor-canvas",
  "midi-item",
  "midi-selection",
+ "note-map",
+ "note-map-library",
  "project",
  "proptest",
  "showcase-kit",
@@ -15283,19 +15292,6 @@ dependencies = [
  "view-fixtures",
  "view-shell",
  "view-test",
-]
-
-[[package]]
-name = "midi-editor-view-model"
-version = "26.12.3"
-dependencies = [
- "chord-chart",
- "facet",
- "fts-theme",
- "item",
- "timeline-editing",
- "tracing",
- "track",
 ]
 
 [[package]]
@@ -16617,6 +16613,32 @@ dependencies = [
  "tool-conformance",
  "tool-host",
  "web-time",
+]
+
+[[package]]
+name = "note-map"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "midi-item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "note-map-library"
+version = "26.12.3"
+dependencies = [
+ "facet",
+ "facet-styx",
+ "item",
+ "midi-conventions",
+ "midi-item",
+ "note-map",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -19441,6 +19463,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "note-map",
  "palette 26.12.3",
  "parameters",
  "patch",
@@ -19621,6 +19644,7 @@ dependencies = [
  "item",
  "marker",
  "mixer",
+ "note-map",
  "parameters",
  "plugin-host",
  "project",
@@ -20940,6 +20964,7 @@ dependencies = [
  "midi-conventions",
  "midi-item",
  "mixer",
+ "note-map",
  "parameters",
  "plugin-host",
  "project",
@@ -22024,6 +22049,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "note-map",
  "palette 26.12.3",
  "parameters",
  "patch",
@@ -24963,6 +24989,7 @@ dependencies = [
  "modulation-engine",
  "nam",
  "nam-engine",
+ "note-map",
  "null-device",
  "offline-device",
  "old-session",
@@ -26655,13 +26682,13 @@ dependencies = [
  "input-select",
  "item",
  "key-bindings",
+ "kit-lanes",
  "kurbo 0.13.1",
  "level-scale",
  "lighting-item-preview",
  "lighting-lane",
  "marker",
  "media",
- "midi-editor-view-model",
  "midi-item",
  "mixer",
  "mixer-store",

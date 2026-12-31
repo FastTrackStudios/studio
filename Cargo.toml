@@ -393,7 +393,8 @@ midi-device-conformance = { path = "features/engine/devices/midi-device-conforma
 midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
 midi-editor-canvas = { path = "features/items/midi/midi-editor-canvas" }
 midi-editor-view = { path = "features/items/midi/midi-editor-view" }
-midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
+note-map = { path = "features/items/midi/note-map" }
+note-map-library = { path = "features/items/midi/note-map-library" }
 midi-item = { path = "features/items/midi/midi-item" }
 midi-item-document = { path = "features/items/midi/midi-item-document" }
 midi-item-player = { path = "features/items/midi/midi-item-player" }
@@ -617,6 +618,7 @@ timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
 timeline-editing = { path = "features/ui/kit/timeline-editing" }
 timeline-lanes = { path = "features/project/timeline/timeline-lanes" }
+kit-lanes = { path = "features/project/timeline/kit-lanes" }
 timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 tool = { path = "features/ui/tools/tool" }

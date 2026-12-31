@@ -23,6 +23,14 @@
       <Text name="Value" w=64 h=11 y=8 size=9 text-align="center" bind:w="w" bind:text="dial.value" bind:fill="dial.set ? $editor.text_bright : $editor.text">100%</Text>
     </Frame>
   </Page>
+  <!-- A colour a named row can take; none: the pitch's own. -->
+  <Page name="editor.swatch">
+    <Frame name="Swatch" w=20 h=20>
+      <Rectangle name="Plate" x=1 y=1 w=18 h=18 radius=3 bind:w="w - 2" bind:h="h - 2" bind:fill="swatch.none ? $editor.surface_inset : swatch.color" />
+      <Rectangle name="None" x=5 y=9.5 w=10 h=1 bind:visible="swatch.none" bind:fill="$editor.text_dim" />
+      <Rectangle name="On" x=1 y=1 w=18 h=18 radius=3 stroke-weight=2 bind:w="w - 2" bind:h="h - 2" bind:visible="swatch.on" bind:stroke="$selected" />
+    </Frame>
+  </Page>
   <!-- Where a tool drawn over the roll has been: a dot every few pixels. -->
   <Page name="editor.trail">
     <Frame name="Trail" w=3 h=3>
@@ -42,6 +50,33 @@
       <Rectangle name="Shine" x=1 w=31 h=1 bind:w="(w - 1) * 0.62 - 2" bind:y="h - 2" bind:visible="key.piano && key.black" bind:fill="$sheen" />
       <Rectangle name="Part" w=53 h=0.5 bind:w="w - 1" bind:visible="!(key.piano && key.black)" bind:fill="$editor.panel_border" />
       <Text name="Name" w=49 h=12 size=9 text-align="right" bind:w="w - 5" bind:y="h / 2 - 5.5" bind:visible="key.labelled" bind:text="key.label" bind:fill="$editor.key_label">C4</Text>
+    </Frame>
+  </Page>
+  <!-- A row with a name of its own, in the keys' place: its colour, its
+       name, and where a press mutes it or plays it alone. -->
+  <Page name="editor.row.named">
+    <Frame name="Row" w=108 h=22 clip=true>
+      <Rectangle name="Ground" w=107 h=22 bind:w="w - 1" bind:h="h" bind:fill="row.chosen ? $editor.control_active : $editor.surface_bar" />
+      <Rectangle name="Tint" w=3 h=22 bind:h="h" bind:visible="row.tinted" bind:fill="row.tint" />
+      <Rectangle name="Part" w=107 h=0.5 bind:w="w - 1" bind:fill="$editor.panel_border" />
+      <Text name="Name" x=8 w=64 h=12 size=10 bind:w="w - 42" bind:y="h / 2 - 6" bind:text="row.name" bind:fill="row.chosen ? $editor.text_bright : (row.muted || !row.sounds ? $editor.text_dim : $editor.text)">Low</Text>
+      <Rectangle name="Mute" x=75 w=13 h=13 radius=2 bind:x="w - 33" bind:y="h / 2 - 6.5" bind:visible="row.muted" bind:fill="$mute" />
+      <Text name="M" x=75 w=13 h=10 size=8 weight=700 text-align="center" bind:x="w - 33" bind:y="h / 2 - 5" bind:visible="row.sounds" bind:fill="row.muted ? $editor.gutter_bg : $editor.text_faint">M</Text>
+      <Rectangle name="Solo" x=90 w=13 h=13 radius=2 bind:x="w - 18" bind:y="h / 2 - 6.5" bind:visible="row.soloed" bind:fill="$solo" />
+      <Text name="S" x=90 w=13 h=10 size=8 weight=700 text-align="center" bind:x="w - 18" bind:y="h / 2 - 5" bind:visible="row.sounds" bind:fill="row.soloed ? $editor.gutter_bg : $editor.text_faint">S</Text>
+      <Frame name="@mute" x=73 w=17 h=22 bind:x="w - 35" bind:h="h" />
+      <Frame name="@solo" x=90 w=17 h=22 bind:x="w - 18" bind:h="h" />
+    </Frame>
+  </Page>
+  <!-- The header of a group of named rows: pressed, it folds or opens;
+       folded with notes under it, a mark says so. -->
+  <Page name="editor.row.group">
+    <Frame name="Group" w=108 h=22 clip=true>
+      <Rectangle name="Ground" w=107 h=22 bind:w="w - 1" bind:h="h" bind:fill="$editor.surface_inset" />
+      <Rectangle name="Across" x=7 w=7 h=1.5 bind:y="h / 2 - 0.75" bind:fill="$editor.text_dim" />
+      <Rectangle name="Down" x=9.75 w=1.5 h=7 bind:y="h / 2 - 3.5" bind:visible="group.folded" bind:fill="$editor.text_dim" />
+      <Text name="Name" x=19 w=70 h=12 size=9 weight=600 bind:w="w - 36" bind:y="h / 2 - 5.5" bind:text="group.label" bind:fill="$editor.text_bright">Group</Text>
+      <Rectangle name="Sounds" x=96 w=5 h=5 radius=2.5 bind:x="w - 12" bind:y="h / 2 - 2.5" bind:visible="group.folded && group.sounds" bind:fill="$editor.accent" />
     </Frame>
   </Page>
   <Page name="editor.keygroup">
@@ -151,6 +186,14 @@
            whole note: 5 px, a third of a short note. -->
       <Frame name="@start" w=5 h=12 bind:w="min(5, w / 3)" bind:h="h" />
       <Frame name="@end" x=55 w=5 h=12 bind:x="w - min(5, w / 3)" bind:w="min(5, w / 3)" bind:h="h" />
+    </Frame>
+  </Page>
+  <!-- A note on a row whose notes are marks: a diamond where it starts,
+       the brighter the louder. -->
+  <Page name="editor.note.hit">
+    <Frame name="Hit" w=20 h=20 bind:opacity="note.dimmed ? 0.18 : (note.muted ? 0.35 : 1)">
+      <Rectangle name="Body" x=4 y=4 w=12 h=12 radius=1 rotation=45 bind:x="w * 0.18" bind:y="h * 0.18" bind:w="w * 0.64" bind:h="h * 0.64" bind:fill="mix(note.color, $editor.row_a, 0.6 * (1 - note.velocity))" />
+      <Rectangle name="Selected" x=4 y=4 w=12 h=12 radius=1 rotation=45 stroke-weight=2 bind:x="w * 0.18" bind:y="h * 0.18" bind:w="w * 0.64" bind:h="h * 0.64" bind:visible="note.selected" bind:stroke="$selected" />
     </Frame>
   </Page>
   <!-- No MIDI item to edit: the whole editor says so. -->

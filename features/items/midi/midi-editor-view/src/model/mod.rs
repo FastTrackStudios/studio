@@ -14,6 +14,7 @@ pub mod measure;
 pub mod mouse;
 pub mod pointer;
 pub mod roll;
+pub mod rows;
 pub mod stroke;
 
 use item::{Item, ItemId};

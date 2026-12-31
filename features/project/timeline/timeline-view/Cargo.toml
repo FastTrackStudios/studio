@@ -39,7 +39,7 @@ timeline-view-model.workspace = true
 time.workspace = true
 value-drag.workspace = true
 # A track's drum by its name and folders (a shut folder's item draws each drum in its colour).
-midi-editor-view-model.workspace = true
+kit-lanes.workspace = true
 chart-editing.workspace = true
 mixer-view-model.workspace = true
 # The mixer's state on screen: the track store, where a row's edits go, meter levels, folds.

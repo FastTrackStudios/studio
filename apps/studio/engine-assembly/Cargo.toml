@@ -132,6 +132,7 @@ audio-item-player.workspace = true
 vocal-tuning-engine.workspace = true
 midi-item-document.workspace = true
 midi-item-player.workspace = true
+note-map.workspace = true
 held-notes.workspace = true
 lighting-item-document.workspace = true
 lighting-item-player.workspace = true
