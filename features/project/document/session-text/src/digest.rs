@@ -100,6 +100,7 @@ pub fn digest(project: &ProjectState) -> Digest {
         song_tracks,
         comments,
         script_state,
+        clip_grid,
     } = project;
     let of = |track: Option<TrackId>| track.filter(|track| tracks.get(*track).is_some()).map_or(Part::Song, Part::Track);
     let of_item = |item: ItemId| of(items.get(item).map(|item| item.track));
@@ -136,7 +137,7 @@ pub fn digest(project: &ProjectState) -> Digest {
     for kept in script_state.all() {
         parts.add(kept.track.map_or(Part::Song, |track| of(Some(track))), "script state", &kept);
     }
-    let song: [(&str, &dyn Debug); 27] = [
+    let song: [(&str, &dyn Debug); 28] = [
         ("tempo", tempo),
         ("marks", marks),
         ("routing", routing),
@@ -164,6 +165,7 @@ pub fn digest(project: &ProjectState) -> Digest {
         ("declared", declared),
         ("seeking", &(seek_preroll, midi_chase)),
         ("its own", &(song_tracks, comments)),
+        ("clip grid", clip_grid),
     ];
     for (name, value) in song {
         parts.add(Part::Song, name, &value);
