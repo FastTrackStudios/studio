@@ -538,6 +538,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
             | Command::OpenRender
         | Command::NewProject
         | Command::OpenProject
+        | Command::BringInCopy
         | Command::ToggleLightsManual
         | Command::ToggleActionList
         // The MIDI editor's: resolved against it, never the arrangement.

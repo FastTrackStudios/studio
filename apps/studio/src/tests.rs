@@ -11,6 +11,7 @@ mod claims;
 #[cfg(feature = "showcase")]
 mod closed_there;
 pub(crate) mod common;
+mod copy_merge;
 mod dock_actions;
 mod drawn_copy;
 mod drum_edit;

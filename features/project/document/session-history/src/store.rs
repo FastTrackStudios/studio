@@ -512,6 +512,17 @@ impl Store {
         })
     }
 
+    /// The update the first save is of: the document as its text first said it.
+    pub(crate) fn first_save_point(&self) -> StoreResult<Option<i64>> {
+        run(async {
+            let mut rows = self.conn()?.query("SELECT upto FROM saves ORDER BY seq LIMIT 1", ()).await?;
+            Ok(match rows.next().await? {
+                Some(row) => Some(row.get(0)?),
+                None => None,
+            })
+        })
+    }
+
     /// The hash of the first text noted: the one the history began with, for
     /// a song that was there before it.
     pub(crate) fn first_save(&self) -> StoreResult<Option<String>> {

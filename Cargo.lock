@@ -22270,6 +22270,7 @@ dependencies = [
  "project-conformance",
  "project-file",
  "project-file-conformance",
+ "serde",
  "serde_json",
  "session-text",
  "sha2 0.10.9",

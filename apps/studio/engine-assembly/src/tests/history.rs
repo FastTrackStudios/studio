@@ -89,6 +89,7 @@ fn sample(name: &str, dir: &Path) -> Option<Value> {
         "project_file.backup_session" => json!({"to": backups}),
         "project_file.prune_checkpoints" => json!({"keep": 1}),
         "project_file.check_saved_session" => json!({"path": saved}),
+        "project_file.compare_copy" | "project_file.merge_copy" => json!({"path": dir.join("Copy")}),
         "project_file.import_old_session" => json!({
             "from": dir.join("Old").join("Small Song").display().to_string(),
             "to": dir.join("Imported").display().to_string(),
@@ -123,7 +124,7 @@ fn every_history_file_and_comp_analysis_name_is_served() {
         })
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 26, "{names:?}");
+    assert_eq!(names.len(), 28, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();
@@ -133,6 +134,17 @@ fn every_history_file_and_comp_analysis_name_is_served() {
         }
         if name == "project_file.check_saved_session" {
             run(&engine, "project_file.save_session", json!({}), 5).unwrap();
+        }
+        if name.ends_with("_copy") {
+            // The song's folder copied, history and all.
+            engine.save().unwrap();
+            let copy = dir.path().join("Copy");
+            std::fs::create_dir(&copy).unwrap();
+            for file in std::fs::read_dir(dir.path().join("Song")).unwrap().map(|file| file.unwrap().path()) {
+                if file.is_file() {
+                    std::fs::copy(&file, copy.join(file.file_name().unwrap())).unwrap();
+                }
+            }
         }
         if name == "project_history.remove_history_mark" {
             run(&engine, "project_history.mark_history", json!({"name": "Here"}), 5).unwrap();

@@ -321,6 +321,15 @@ impl ProjectFile {
             | ProjectFileAction::ChooseLightShow { .. } => {
                 self.saved_song()?;
             }
+            ProjectFileAction::CompareCopy { path } | ProjectFileAction::MergeCopy { path, .. } => {
+                self.saved_song()?;
+                if path.trim().is_empty() {
+                    return Err(ProjectFileError::CopyRefused {
+                        path: path.clone(),
+                        why: "say which: its folder or its file".into(),
+                    });
+                }
+            }
             ProjectFileAction::ImportOldSession { from, to, .. } | ProjectFileAction::ImportShow { from, to } => {
                 if from.trim().is_empty() || to.trim().is_empty() {
                     return Err(ProjectFileError::ImportWhere);
@@ -620,6 +629,34 @@ impl SavedCheck {
     }
 }
 
+/// Another copy of the song set beside the one open: what bringing it in
+/// would do.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct CopyCompared {
+    /// How many steps were made in it that aren't here, and the first and
+    /// the last of them.
+    pub steps: u32,
+    pub since: Option<When>,
+    pub until: Option<When>,
+    /// What the song would have otherwise with it brought in, a line each;
+    /// none when it has all of it already.
+    pub changes: Vec<String>,
+    /// What was changed in both since: the tracks and the song's own things.
+    pub both_changed: Vec<String>,
+    /// The copy as it was looked at, for [`ProjectFileAction::MergeCopy`].
+    pub seen: String,
+}
+
+/// Another copy of the song brought in.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct CopyMerged {
+    /// The step of the song's history from before: going back to it
+    /// (`project_history.restore_history`) takes the copy out again.
+    pub before: u64,
+    /// How many sound files came along.
+    pub media: u32,
+}
+
 /// Everything anyone can ask of the song's files. As JSON an action is
 /// `{"action": "checkpoint_session", "name": "Mix A"}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -675,6 +712,20 @@ pub enum ProjectFileAction {
     /// Reopen a saved file as a second song and set it beside the one open
     /// (old `SESSION_CHECK_SAVED`). Answers a [`SavedCheck`]; changes nothing.
     CheckSavedSession { path: String },
+    /// What another copy of the song (its folder or its `.session` at
+    /// `path`), worked on apart, would change here if it were brought in.
+    /// Answers a [`CopyCompared`]; changes nothing, here or there.
+    CompareCopy { path: String },
+    /// Bring in what was done in another copy of the song (its folder or its
+    /// `.session` at `path`) since the two were one, beside what was done
+    /// here, as one step; the copy stays as it is. With `seen`
+    /// ([`CopyCompared::seen`]) only as it was when it was compared. Answers
+    /// a [`CopyMerged`].
+    MergeCopy {
+        path: String,
+        #[serde(default)]
+        seen: Option<String>,
+    },
     /// Open a song old Studio saved (`from`: its song folder, a file in it,
     /// or its Styx folder) as a new session at `to`, built from it as one
     /// step and saved there. The old song is only read and stays as it
@@ -875,6 +926,8 @@ pub enum ProjectFileError {
         "{path} is a song old Studio saved ({format}): import it into a new session folder with `import_old_session` (the old song is left as it is)"
     )]
     OldSession { path: String, format: String },
+    #[error("the copy {path:?} can't be brought in: {why}")]
+    CopyRefused { path: String, why: String },
     #[error("import from an old song or a recorded show (`from`) into a new session folder (`to`), both")]
     ImportWhere,
 }
@@ -892,6 +945,8 @@ pub enum FileDone {
     Backup(BackupReport),
     Pruned(Pruned),
     Checked(SavedCheck),
+    Compared(CopyCompared),
+    Merged(CopyMerged),
     Imported(ImportReport),
 }
 

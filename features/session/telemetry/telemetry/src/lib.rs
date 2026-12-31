@@ -100,6 +100,9 @@ pub mod metric {
     pub const SONG_PREPARES: &str = "monotonic_counter.song_prepares";
     /// How long preparing a song took, in milliseconds.
     pub const SONG_PREPARE_MS: &str = "histogram.song_prepare_ms";
+    /// Another copy of a song brought into it (`outcome`: `merged`,
+    /// `refused`).
+    pub const SONG_COPIES_MERGED: &str = "monotonic_counter.song_copies_merged";
     /// Tracks recoloured by their names (a rename, or a song built from names).
     pub const TRACKS_RECOLOURED: &str = "monotonic_counter.tracks_recoloured";
 
@@ -231,6 +234,7 @@ pub mod metric {
         LIGHT_HEADS_DARK,
         SONG_PREPARES,
         SONG_PREPARE_MS,
+        SONG_COPIES_MERGED,
         TRACKS_RECOLOURED,
         UI_FRAMES,
         UI_RECOVERY_MS,

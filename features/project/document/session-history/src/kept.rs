@@ -205,16 +205,16 @@ impl Inner {
         self.keep_last_step();
     }
 
-    /// Keep the song as it was at `before` as a step, and as it is now, with
-    /// what its file changed outside, as the next. The first one's revision.
-    pub(crate) fn keep_two_steps(&mut self, before: Vec<u8>, unsaved: bool) -> u64 {
+    /// Keep the song as it was at `before` as a step called `was`, and as it
+    /// is now, with what came in, as the next. The first one's revision.
+    pub(crate) fn keep_two_steps(&mut self, before: Vec<u8>, was: &str, came: &str) -> u64 {
         let when = history::When(now());
         let last = self.kept.history.revision();
         let at = if last.0 > 0 && self.kept.versions.get(&last.0) == Some(&before) {
             last
         } else {
             self.kept.history = self.kept.history.record(NewStep {
-                label: if unsaved { "Changes not saved" } else { "As it was here" }.into(),
+                label: was.into(),
                 when,
                 ..NewStep::default()
             });
@@ -224,7 +224,7 @@ impl Inner {
             at
         };
         self.kept.history = self.kept.history.record(NewStep {
-            label: "Its file, changed outside, came in".into(),
+            label: came.into(),
             when,
             ..NewStep::default()
         });
@@ -1280,6 +1280,12 @@ impl ProjectFiles for SessionHistory {
             ProjectFileAction::ImportOldSession { .. } | ProjectFileAction::ImportShow { .. } => {
                 return Err(ProjectFileError::NotYet {
                     why: "importing a song is the engine's: run it there".into(),
+                });
+            }
+            // In words, which are the engine's too.
+            ProjectFileAction::CompareCopy { .. } | ProjectFileAction::MergeCopy { .. } => {
+                return Err(ProjectFileError::NotYet {
+                    why: "bringing in another copy is the engine's: run it there".into(),
                 });
             }
             ProjectFileAction::ChooseLightShow { .. } => {
