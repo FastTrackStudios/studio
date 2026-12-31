@@ -1600,7 +1600,7 @@ fn put_mix_back(was: &ProjectState, now: &ProjectState, lost: &Lost, homes: &Hom
             }
             snapshots.push((SnapshotId(*new), snapshot));
         }
-        after.snapshots = MixSnapshots::from_parts(snapshots, now.snapshots.head);
+        after.snapshots = MixSnapshots::from_parts(snapshots, now.snapshots.head).with_safes(now.snapshots.safes().iter().cloned());
     }
 }
 

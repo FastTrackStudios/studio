@@ -154,6 +154,9 @@ pub fn write(project: &ProjectState) -> Written {
     let mut notes = Notes::default();
     takes_notes(project, &mut notes);
     let project = &*lanes::not_compared(project);
+    // REAPER has no snapshots placed in a song: what they do is automation.
+    let rides = project.placed_as_rides();
+    let project = rides.as_ref().unwrap_or(project);
     let kept = &*envelopes::in_seconds(project);
     let project = &*lanes::laid_out(kept);
     let mut text = format!("{WRITTEN_HERE} 0\n  SAMPLERATE 48000 0 0\n");

@@ -31,7 +31,8 @@ pub enum Control {
 
 impl Snapshot {
     /// What it keeps `control` at, if it keeps it.
-    fn keeps(&self, control: Control) -> Option<f64> {
+    #[must_use]
+    pub fn keeps(&self, control: Control) -> Option<f64> {
         let strip = |id: StripId, category: Category, read: fn(&StripMix) -> f64| {
             let strip = match id {
                 StripId::Track(track) => self.strips.get(&track),
@@ -49,6 +50,19 @@ impl Snapshot {
             Control::Width(id) => strip(id, Category::Width, |strip| strip.width),
             Control::SendVolume(id) => send(id).map(|send| send.gain),
             Control::SendPan(id) => send(id).map(|send| send.pan),
+        }
+    }
+}
+
+impl Control {
+    /// Which part of a mix it is.
+    #[must_use]
+    pub fn category(self) -> Category {
+        match self {
+            Control::Volume(_) => Category::Volume,
+            Control::Pan(_) => Category::Pan,
+            Control::Width(_) => Category::Width,
+            Control::SendVolume(_) | Control::SendPan(_) => Category::Sends,
         }
     }
 }

@@ -1,4 +1,4 @@
-# Every action, version 1.48
+# Every action, version 1.49
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -493,6 +493,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `move_placed_snapshot` | The snapshot placed at `at`, at `to` instead, over `glide` seconds (none: as long as it took). | changes | `at`, `glide`?, `to` | 1.34 |
 | `remove_placed_snapshot` | Take the place at `at` away; the snapshot stays. | destroys | `at` | 1.34 |
 | `compare_snapshot` | Hear a snapshot against the mix as it was; again, back. | changes | `id` | 1.0 |
+| `set_recall_safe` | Have no snapshot change `only` of these strips, whether it's recalled, compared or placed in the song; with none, nothing of them is safe any more. | changes | `only`, `strips` | 1.49 |
+| `write_snapshot` | Write a snapshot's values into the envelopes of the controls that follow one, from `from` to `to` seconds: levels, pans, widths and sends. | changes | `from`, `id`, `only`?, `scope`?, `to` | 1.49 |
 | `keep_snapshot` | Keep a snapshot as it is, at the end of the list: what a project is built or imported with. | changes | `head`?, `id`, `snapshot` | 1.0 |
 
 ## editing

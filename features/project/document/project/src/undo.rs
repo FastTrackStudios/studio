@@ -139,6 +139,8 @@ impl ProjectAction {
                 S::TakeSnapshot { .. } | S::UpdateSnapshot { .. } | S::KeepSnapshot { .. } => "Take mix snapshot",
                 S::RecallSnapshot { .. } => "Recall mix snapshot",
                 S::CompareSnapshot { .. } => "Compare mix snapshot",
+                S::SetRecallSafe { .. } => "Recall safe",
+                S::WriteSnapshot { .. } => "Write mix snapshot",
                 S::RenameSnapshot { .. } | S::MoveSnapshot { .. } => "Mix snapshots",
                 S::PlaceSnapshot { .. } | S::MovePlacedSnapshot { .. } => "Place mix snapshot",
                 S::RemovePlacedSnapshot { .. } => "Remove mix snapshot's place",

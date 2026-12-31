@@ -1623,6 +1623,8 @@ actions! {
         MovePlacedSnapshot "move_placed_snapshot" Changes,
         RemovePlacedSnapshot "remove_placed_snapshot" Destroys,
         CompareSnapshot "compare_snapshot" Changes,
+        SetRecallSafe "set_recall_safe" Changes,
+        WriteSnapshot "write_snapshot" Changes,
         KeepSnapshot "keep_snapshot" Changes,
     }
     Editing("editing", editing::EditingAction, editing::EditingAction) {

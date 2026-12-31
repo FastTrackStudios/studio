@@ -113,7 +113,8 @@ pub fn went_back(after: &ProjectState, recall: &SnapshotAction) -> Option<String
     } else {
         format!("Part of {name} put back")
     };
-    let left = mix_snapshot::go_back(snapshot, scope.as_ref(), only.as_ref(), after.mix());
+    let left = after.snapshots.but_safe(snapshot, after.mix());
+    let left = mix_snapshot::go_back(&left, scope.as_ref(), only.as_ref(), after.mix());
     let newer = left.newer;
     let counted = [
         (newer.tracks.len(), "newer track"),
@@ -133,6 +134,11 @@ pub fn went_back(after: &ProjectState, recall: &SnapshotAction) -> Option<String
     if !list.is_empty() {
         let as_is = if newer.len() == 1 { "left as it is" } else { "left as they are" };
         said.push_str(&format!(", {list} {as_is}"));
+    }
+    match after.heard_over(*id, scope.as_ref(), only.as_ref()).len() {
+        0 => {}
+        1 => said.push_str(", 1 control follows its automation"),
+        many => said.push_str(&format!(", {many} controls follow their automation")),
     }
     match left.missing.len() {
         0 => {}
