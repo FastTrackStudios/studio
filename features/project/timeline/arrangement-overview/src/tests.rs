@@ -48,7 +48,8 @@ fn a_double_click_on_the_strip_seeks() {
     let mut grip = Grip::default();
     grip.press(STRIP, SHOWN, (350.0, 9.0), MOUSE, 0.0);
     grip.release(STRIP, 350.0, 60.0);
-    assert_eq!(grip.press(STRIP, SHOWN, (351.0, 9.0), MOUSE, 200.0), Some(Ask::Seek(70.2)));
+    let asked = grip.press(STRIP, SHOWN, (351.0, 9.0), MOUSE, 200.0);
+    assert!(matches!(asked, Some(Ask::Seek(to)) if (to - 70.2).abs() < 1e-9), "{asked:?}");
     assert_eq!(grip.release(STRIP, 351.0, 260.0), None, "and looks nowhere else");
     let late = grip.press(STRIP, SHOWN, (351.0, 9.0), MOUSE, 2000.0);
     assert!(matches!(late, Some(Ask::Look(_))), "two clicks apart: {late:?}");

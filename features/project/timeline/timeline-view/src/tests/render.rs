@@ -1189,8 +1189,9 @@ mod around_the_lanes {
         show(&mut view, Some(dragged("Notes.txt", false, on)));
         assert!(view.find("data-drop-refused", "").is_some(), "and says why not");
         picture(&mut view, "drop-refused");
-        // Under the last track.
-        let foot = (on.0, 700.0);
+        // Under the last track, in a window that shows it.
+        let mut view = mounted((1280, 1600));
+        let foot = (view.at(4.0, bass).0, 1540.0);
         show(&mut view, Some(dragged("Loop.wav", true, foot)));
         assert!(view.find("data-drop-landing", "new").is_some(), "a track of its own");
         picture(&mut view, "drop-new");
