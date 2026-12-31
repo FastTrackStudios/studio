@@ -117,7 +117,8 @@ impl Pictures {
                     let begins = n as f64 * tile;
                     let x_of = |second: f64| camera.x_of(run.from + (second + start - run.heard_from) / run.rate);
                     let (x, end) = (x_of(begins), x_of(begins + tile));
-                    let (left, right) = (x_of(begins.max(first)), x_of((begins + tile).min(last)));
+                    // To whole pixels: two tiles sharing one would each half cover it.
+                    let (left, right) = (x_of(begins.max(first)).round(), x_of((begins + tile).min(last)).round());
                     let part = Rect::new(left.min(right), 0.0, left.max(right), tall);
                     // Backwards, its first column is the furthest right.
                     let laid = Affine::new([(end - x) / COLUMNS as f64, 0.0, 0.0, tall / ROWS as f64, x, 0.0]);

@@ -22,7 +22,7 @@ impl<S: anyrender::PaintScene> Canvas for Painting<'_, S> {
         match brush {
             peniko::Brush::Image(image) => self
                 .0
-                .0
+                 .0
                 .fill(rule, transform, anyrender::Paint::Image(image.as_ref()), brush_transform, shape),
             _ => self.0.fill(transform, rule, brush, brush_transform, shape),
         }

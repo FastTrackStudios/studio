@@ -196,7 +196,14 @@ pub fn Lanes(
                     return;
                 };
                 let started = web_time::Instant::now();
-                paint(&sheet, &camera, &mut traces, size, Affine::scale(scale), &mut Painting(AnyRender(scene)));
+                paint(
+                    &sheet,
+                    &camera,
+                    &mut traces,
+                    size,
+                    Affine::scale(scale),
+                    &mut Painting(AnyRender(scene)),
+                );
                 if let Some(meter) = &meter {
                     meter.0.borrow_mut().push(started.elapsed().as_secs_f64() * 1e3);
                 }

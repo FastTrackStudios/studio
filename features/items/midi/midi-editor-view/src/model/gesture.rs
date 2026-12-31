@@ -390,7 +390,7 @@ pub(super) fn selecting(ed: &Editing<'_>, action: &SelectionAction) -> Done {
     let now = MidiSelection {
         item: Some(ed.item),
         notes: ed.selection.clone(),
-        events: BTreeSet::new(),
+        ..MidiSelection::default()
     };
     match now.apply(ed.content, action) {
         Ok(next) => Done::selects(next.notes),
