@@ -36,7 +36,6 @@ mod lighting;
 mod lighting_busk_playback;
 mod lighting_no_allocation;
 mod live_taps;
-mod strips_there;
 mod loading;
 mod media_pin;
 mod midi;
@@ -94,6 +93,7 @@ mod signal_live;
 mod signal_view;
 mod song_analysis;
 mod streaming;
+mod strips_there;
 #[path = "../tests/lighting_support/mod.rs"]
 mod support;
 mod surface_meters;

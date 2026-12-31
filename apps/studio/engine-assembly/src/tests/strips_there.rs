@@ -145,7 +145,10 @@ impl Phone {
 
     #[track_caller]
     fn figures(&self, line: &mut dyn StripLine) -> StripFigures {
-        self.shows(line, |reading| matches!(reading.figures, Ok(Some(_)))).figures.unwrap().unwrap()
+        self.shows(line, |reading| matches!(reading.figures, Ok(Some(_))))
+            .figures
+            .unwrap()
+            .unwrap()
     }
 }
 
@@ -257,7 +260,11 @@ async fn a_phone_shows_what_the_home_engine_measures_while_its_card_is_open() {
     home.new_session(&folder.path().join("One")).unwrap();
     a_song(&home, folder.path());
     let at_home = endpoint().await;
-    let answers = Home::new(Arc::new(TheHouse(Arc::clone(&home))), Arc::new(|_| Rights::OWN), Arc::new(|_, _| {}));
+    let answers = Home::new(
+        Arc::new(TheHouse(Arc::clone(&home))),
+        Arc::new(|_| Rights::OWN),
+        Arc::new(|_, _| {}),
+    );
     let answering = tokio::spawn({
         let at_home = at_home.clone();
         async move {
@@ -299,7 +306,9 @@ async fn a_phone_shows_what_the_home_engine_measures_while_its_card_is_open() {
     let mut input = card(&a, COMPRESSED, StripTap::PreFader);
     tapped(&home, &[(COMPRESSED, Tap::PostFx), (TONE, Tap::PostFader)]);
     home.render_wav(RATE.into()).unwrap();
-    let shown = a.shows(&mut *input, |reading| matches!(reading.figures, Ok(Some(_))) && reading.reduction_db.is_some_and(|db| db > 0.5));
+    let shown = a.shows(&mut *input, |reading| {
+        matches!(reading.figures, Ok(Some(_))) && reading.reduction_db.is_some_and(|db| db > 0.5)
+    });
     assert_eq!(shown.reduction_db, home.strip_reduction(COMPRESSED));
 
     // Both at one point: the one that opened it leaves, the other goes on.

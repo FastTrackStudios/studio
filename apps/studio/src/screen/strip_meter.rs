@@ -225,7 +225,15 @@ mod tests {
         engine.render_wav(48_000).unwrap();
         let [input, pre, post] = lines.each_mut().map(|line| line.read().figures.unwrap().unwrap());
         assert_eq!(beside.read().figures, Ok(Some(input)));
-        let open = || engine.listening.read_live_taps(render::ReadTaps { point: None, seconds: None }).len();
+        let open = || {
+            engine
+                .listening
+                .read_live_taps(render::ReadTaps {
+                    point: None,
+                    seconds: None,
+                })
+                .len()
+        };
         assert_eq!(open(), 3);
         drop(lines);
         assert_eq!(open(), 0);

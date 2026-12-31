@@ -739,7 +739,10 @@ async fn a_strip_is_let_go_of_when_its_phone_vanishes() {
     plugged.store(false, Ordering::Relaxed);
     let from = Instant::now();
     while !house.strips.lock().unwrap().is_empty() {
-        assert!(from.elapsed() < Duration::from_secs(60), "home still measures for a phone that's gone");
+        assert!(
+            from.elapsed() < Duration::from_secs(60),
+            "home still measures for a phone that's gone"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     eprintln!("let go of after {:.1} s", from.elapsed().as_secs_f64());
