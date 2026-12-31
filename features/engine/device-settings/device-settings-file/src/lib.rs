@@ -124,7 +124,7 @@ fn claim(path: &Path) -> Option<fs::File> {
 /// The settings as a file holds them.
 pub fn text(settings: &DeviceSettings) -> String {
     format!(
-        "version {VERSION}\nkey_bindings {}\ntransport {}\nrender_ahead {}\noutput {}\nfollowing {}\nplugin_failure {}\ndisplay {}\nmidi {}\nopen_home {}\nplugin_folders {}\nrecovery {}\nediting {}\nexport_defaults {}\nrecording {}\neffect_looks {}\n",
+        "version {VERSION}\nkey_bindings {}\ntransport {}\nrender_ahead {}\noutput {}\nfollowing {}\nplugin_failure {}\ndisplay {}\nmidi {}\nopen_home {}\nplugin_folders {}\nrecovery {}\nediting {}\nexport_defaults {}\nrecording {}\neffect_looks {}\n{}",
         session_text::value_text(&settings.key_bindings),
         session_text::value_text(&settings.transport),
         session_text::value_text(&settings.render_ahead),
@@ -140,6 +140,8 @@ pub fn text(settings: &DeviceSettings) -> String {
         session_text::value_text(&settings.export_defaults),
         session_text::value_text(&settings.recording),
         session_text::value_text(&settings.effect_looks),
+        // Only where there are any: a build from before them reads the file whole.
+        if settings.macros.is_empty() { String::new() } else { format!("macros {}\n", session_text::value_text(&settings.macros)) },
     )
 }
 
@@ -261,6 +263,7 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
             "open_home" => group(value).map(|v| settings.open_home = v),
             "plugin_folders" => group(value).map(|v| settings.plugin_folders = v),
             "effect_looks" => group(value).map(|v| settings.effect_looks = v),
+            "macros" => group(value).map(|v| settings.macros = v),
             "midi" => group(value).map(|v| settings.midi = v),
             "recording" => group(value).map(|v| {
                 settings.recording = v;

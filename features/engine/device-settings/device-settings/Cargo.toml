@@ -19,6 +19,7 @@ serde.workspace = true
 schemars.workspace = true
 # The groups' own values and actions.
 key-bindings.workspace = true
+macros.workspace = true
 transport.workspace = true
 render-ahead.workspace = true
 audio-device.workspace = true

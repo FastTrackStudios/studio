@@ -565,6 +565,8 @@ pub struct Screen {
     pub look: Signal<std::sync::Arc<theme::Look>>,
     /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
     deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
+    /// The macro being recorded, or run.
+    pub(crate) macros: crate::macros::Macros,
     /// What was copied or cut last, for the next paste, the project it was
     /// in then, and which of the songs opened here that was.
     held_items: Rc<RefCell<HeldItems>>,
@@ -917,6 +919,7 @@ impl Screen {
             stage: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
+            macros: crate::macros::Macros::default(),
             held_items: Rc::default(),
             clean_up_said: Signal::new(clean_up_view::Said::default()),
             clean_up: clean_up_view::Kept::default(),
@@ -1326,6 +1329,7 @@ impl Screen {
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
+        let _noting = self.macros.note(self, || vec![action.clone()]);
         if needs_written_song(&action) && self.history_wait(wait_for_disk(&action)) != Ok(false) {
             let screen = self.clone();
             // The list or menu it was picked in may be gone by then.
@@ -1385,7 +1389,7 @@ impl Screen {
     }
 
     /// Nothing refused now.
-    fn unrefuse(&self) {
+    pub(crate) fn unrefuse(&self) {
         let mut refused = self.refused;
         if refused.peek().is_some() {
             refused.set(None);
@@ -1396,9 +1400,15 @@ impl Screen {
     /// the last thing refused: what a caller outside waits on
     /// (`crate::control`).
     pub(crate) fn still_working(&self) -> (usize, Option<String>) {
+        let macros = usize::from(self.macros.running());
+        (self.at_work() + macros, self.refused.peek().clone())
+    }
+
+    /// The edits alone, and what's left of a list run one a frame.
+    pub(crate) fn at_work(&self) -> usize {
         self.follow_open_song();
         let long = self.long.peek().iter().filter(|each| each.asked.changes_the_song()).count();
-        (self.working.get() + self.agents() + long, self.refused.peek().clone())
+        self.working.get() + self.agents() + long + self.deferred.borrow().len()
     }
 
     /// How many edits agents have worked out on this window's copy.
@@ -1821,6 +1831,9 @@ impl Screen {
                 name: action.name().to_string(),
                 why,
             }));
+        }
+        if let Action::Macros(asked) = &action {
+            return crate::macros::execute(self, asked);
         }
         // The keymap as it stands: this window's to answer.
         if let Action::KeyBindings(asked) = &action
@@ -2493,6 +2506,7 @@ impl Screen {
         if actions.len() == 1 {
             return self.run_action(actions.into_iter().next().expect("one"));
         }
+        let _noting = self.macros.note(self, || actions.clone());
         // Only project actions are one step together. Anything else runs one
         // a frame: a transport command is applied by the next audio block,
         // and the one after it is checked against what blocks have applied
@@ -2916,20 +2930,23 @@ impl Screen {
     pub fn run_named(&self, name: &str) {
         self.run_binding(action_call::Call::new(name), name);
     }
+
+    /// The kit the selected track is, or is in: its folder.
+    pub(crate) fn selected_kit(&self, project: &ProjectState) -> Option<track::TrackId> {
+        let track = self.platform.studio.borrow().timeline().presence.tracks.first().copied()?;
+        let parent = project.tracks.get(track)?.parent;
+        Some(
+            parent
+                .filter(|_| timeline_view_model::editing_ui::inside(project, track).is_empty())
+                .unwrap_or(track),
+        )
+    }
+
     pub(crate) fn run_binding(&self, run: action_call::Call, description: &str) {
         // Quantise names no group: it's the selected track's (its folder's).
         if run.name == "edit.quantize_events" && !run.args.contains_key("group") {
             let project = self.platform.studio.borrow().project();
-            let selected = self.platform.studio.borrow().timeline().presence.tracks.first().copied();
-            let folder = selected.map(|track| {
-                project
-                    .tracks
-                    .get(track)
-                    .and_then(|t| t.parent)
-                    .filter(|_| timeline_view_model::editing_ui::inside(&project, track).is_empty())
-                    .unwrap_or(track)
-            });
-            match folder {
+            match self.selected_kit(&project) {
                 Some(folder) => self.run(timeline_view_model::editing_ui::quantise(&project, folder)),
                 None => {
                     let mut refused = self.refused;
@@ -2972,6 +2989,7 @@ impl Screen {
     /// The same, from a menu opened on the lanes: `here` stands in for the
     /// edit cursor, which stays where it is, and for the playhead.
     pub fn run_command_at(&self, command: key_bindings::Command, here: Option<timeline_view_model::clip_menu::Here>) {
+        let _noting = self.macros.note(self, || vec![command.into()]);
         self.hear(|| serde_json::json!({ "contract": "command", "command": command.name() }));
         let source = self.platform.studio.borrow().source.get();
         let _span = tracing::info_span!("action.run", action = command.name(), source = source.word()).entered();
@@ -3726,6 +3744,14 @@ impl Screen {
     /// it): an answer proposing a best comp is applied here as one step.
     fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
         use timeline_view_model::editing_ui::{EngineAsk, steps};
+        let _noting = self.macros.note(self, || {
+            let edit = |ask: &EngineAsk| match ask {
+                EngineAsk::Edit(request) => Some(Action::Edit(request.clone())),
+                EngineAsk::Arrange(request) => Some(Action::Arrange(request.clone())),
+                _ => None,
+            };
+            asks.iter().filter_map(edit).collect()
+        });
         let action = |ask: EngineAsk| match ask {
             EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
             EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
@@ -4843,6 +4869,8 @@ impl Screen {
         let next = self.deferred.borrow_mut().pop_front();
         if let Some(action) = next {
             let _span = tracing::info_span!("ui.deferred").entered();
+            // Part of what was noted when it was asked for.
+            let _noted = self.macros.part_of_one();
             self.run_action(action);
         }
         let receiving = (!cfg!(target_arch = "wasm32") && tracing::enabled!(target: "studio::edits", tracing::Level::DEBUG))

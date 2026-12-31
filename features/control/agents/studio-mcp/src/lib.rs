@@ -498,6 +498,7 @@ pub const SETS: &[Set] = &[
         ops: &[
             "audio_output",
             "key_bindings",
+            "macros",
             "control_surface",
             "plugin_host",
             "streaming",
