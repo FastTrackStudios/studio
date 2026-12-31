@@ -1,0 +1,25 @@
+[package]
+name = "package"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song or a set collected with everything it needs: what it needs, what goes with it and what can only be named, checking one and bringing it in on another computer"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+# What a song names: its recordings, its plug-ins and the files its sounds are.
+audio-item.workspace = true
+effect-chains.workspace = true
+item.workspace = true
+project.workspace = true
+signal.workspace = true
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+plugin-host.workspace = true
+track.workspace = true

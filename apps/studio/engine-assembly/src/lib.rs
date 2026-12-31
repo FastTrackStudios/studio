@@ -347,6 +347,9 @@ pub fn action_schema() -> schemars::Schema {
 
 /// Everything the engine is made of, as the contracts' handles.
 pub struct Engine {
+    /// No edits and no background work while it's on (`parts::show_mode`).
+    /// First, so the work goes on, and ends, before what waits for it goes.
+    show_mode: parts::show_mode::ShowModeHere,
     #[cfg(target_os = "linux")]
     _code: Option<realtime_thread::resident::Code>,
     pub clock: ClockRef,
@@ -429,6 +432,14 @@ pub struct Engine {
     /// What looking for the open song's missing media came to, and how many
     /// times it has been looked for.
     media_finding: Mutex<(u64, media_finding::Finding)>,
+    /// The whole show recorded, whatever song is open (`parts::show_recording`).
+    show_recording: parts::show_recording::ShowRecordingHere,
+    /// Whose turn it is, standing by for another computer (`parts::standby`).
+    standby: parts::standby::StandbyHere,
+    /// The show written down as it goes (`parts::show_log`).
+    show_log: Mutex<parts::show_log::ShowLogging>,
+    /// The cue line as last looked at (`parts::calls`).
+    calls: Mutex<parts::calls::CallsHere>,
     /// The project file the open song was imported from, until it's saved
     /// in a folder of its own.
     imported_from: Mutex<Option<PathBuf>>,
@@ -547,6 +558,8 @@ pub struct Engine {
     pub(crate) entry_refused: Mutex<Option<(u64, std::time::Instant)>>,
     /// The last time the set went on by itself ([`Engine::rolled`]).
     pub(crate) rolled: Mutex<Option<Rolled>>,
+    /// Its patches still to be sent ahead of it.
+    pub(crate) patches_ahead: Mutex<Vec<parts::patches::Ahead>>,
     /// Whether that song's levels wait for it ([`Engine::roll_on`]).
     pub(crate) levels_wait: std::sync::atomic::AtomicBool,
     /// The open song's tempo, meter and click, the transport's too.
@@ -739,6 +752,7 @@ fn start_output(
     // device's input reaches it on its tap. What's monitored is heard
     // through each track's input node (`Role::Input`), not the capture's
     // monitor, which is given nothing to play.
+    let (show_recorder, mut show_tap) = recorder::show::show_recorder(config.rate.hz(), Arc::new(recorder::Disk));
     let (recorder, capture, mut tap, mut record_midi) = recorder::recorder(
         recorder::Setup {
             rate: config.rate.hz(),
@@ -871,6 +885,12 @@ fn start_output(
     let wake = Arc::new(idle::Wake::default());
     let mut idle = idle::Idle::new(nodes[&Role::Transport], capture, wake.clone(), meters.clone());
     let mut gaps = dropouts::Dropouts::default();
+    let keep_alive = Arc::<std::sync::atomic::AtomicU16>::default();
+    let mut tone = parts::standby::Tone {
+        output: keep_alive.clone(),
+        turn: 0.0,
+        rate: f64::from(config.rate.hz()),
+    };
     let dropouts = gaps.count.clone();
     let driver = gaps.driver.clone();
     let ahead = guard.as_ref().map(|g| g.counters.clone());
@@ -953,6 +973,7 @@ fn start_output(
                 fade -= length;
             }
             outgoing_tap.push(&sent, out, timeline.into_iter().flat_map(|events| events.iter()), player.latency());
+            show_tap.block(block.start, block.frames, input, out);
         } else {
             fade = 128;
             next = None;
@@ -963,6 +984,7 @@ fn start_output(
         if live_output {
             listening.process(out, block.frames as usize)
         }
+        tone.block(out, block.frames as usize);
         if live_output {
             let short = ahead.as_ref().map_or(0, |c| c.underruns.load(std::sync::atomic::Ordering::Relaxed));
             let playing = guarded.as_ref().is_some_and(guard::Guarded::playing);
@@ -1052,7 +1074,8 @@ fn start_output(
     let store = Arc::new(Traced(store));
     let streamed = store.clone();
     // Each file loaded is reported to the load going on, by name.
-    let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
+    let board = job_board::EngineJobs::new();
+    let jobs: jobs::JobsRef = Arc::new(Traced(board.clone()));
     let feed = load_feed::Feed::telling(jobs.clone());
     let media: MediaStoreRef = Arc::new(load_feed::Reporting {
         inner: editing_engine::with_glue_files(
@@ -1109,6 +1132,7 @@ fn start_output(
             taps: BTreeMap::new(),
             recording: false,
             outs: BTreeMap::new(),
+            patches: Vec::new(),
             held: BTreeMap::new(),
         },
         lead: Lead::default(),
@@ -1398,8 +1422,8 @@ fn start_output(
         preparation,
         Arc::downgrade(&levels),
         {
-            let (transport, recorder) = (transport.clone(), Arc::downgrade(&recorder));
-            move || transport.state().playing || recorder.upgrade().is_some_and(|r| r.state().recording())
+            let (transport, recorder, board) = (transport.clone(), Arc::downgrade(&recorder), board.clone());
+            move || board.is_paused() || transport.state().playing || recorder.upgrade().is_some_and(|r| r.state().recording())
         },
     ));
     let peaks: media::PeakStoreRef = peaks;
@@ -1472,6 +1496,11 @@ fn start_output(
         song_listening: Mutex::default(),
         media_folder,
         media_finding: Mutex::default(),
+        show_recording: parts::show_recording::ShowRecordingHere::over(show_recorder),
+        standby: parts::standby::StandbyHere::over(keep_alive),
+        show_log: Mutex::default(),
+        calls: Mutex::default(),
+        show_mode: parts::show_mode::ShowModeHere::over(board),
         imported_from: Mutex::default(),
         not_imported: Mutex::default(),
         brought: Mutex::default(),
@@ -1510,6 +1539,7 @@ fn start_output(
         rolls_in_at: Default::default(),
         entry_refused: Mutex::default(),
         rolled: Mutex::default(),
+        patches_ahead: Mutex::default(),
         levels_wait: Default::default(),
         song_transport,
         absent_output: Mutex::new(None),
@@ -1593,6 +1623,10 @@ impl Engine {
         // A document step is numbered for whoever follows the document.
         let steps = action.is_document_edit() || matches!(action, Action::History(_) | Action::Revert(_));
         let asked = Asked { by: request.by };
+        if let Some(why) = self.locked(&action) {
+            self.log_action(&action.name().to_string(), request.by, Some(&why), false);
+            return Err(why);
+        }
         // A step someone opened and left: closed before this could join it
         // (more than document actions record: an edit, an import, a take).
         history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));
@@ -1689,6 +1723,13 @@ impl Engine {
             Action::Jobs(_) | Action::Analysis(_) | Action::Listen(_) => self.run_render(&action, asked),
             Action::Streaming(_) => self.run_media(&action, asked),
             Action::MediaFinding(_) => self.run_media_finding(&action),
+            Action::ShowLog(_) | Action::Read(ReadAction::GetShowLog { .. } | ReadAction::GetShowReport) => self.run_show_log(&action),
+            Action::ShowRecording(_) | Action::Read(ReadAction::GetShowRecording) => self.run_show_recording(&action, request.by),
+            Action::Standby(_) | Action::Read(ReadAction::GetStandby) => self.run_standby(&action),
+            Action::Call(_) | Action::Read(ReadAction::GetCall) => self.run_call(&action, request.by),
+            Action::PlayerClick(_) | Action::Read(ReadAction::GetPlayersClicks) => self.run_player_click(&action, request.by),
+            Action::Package(_) | Action::Read(ReadAction::GetNeeds) => self.run_packaging(&action),
+            Action::ShowMode(_) | Action::Read(ReadAction::GetShowMode) => self.run_show_mode(&action),
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
             Action::MidiAudition(heard) => self.audition(heard).map(|()| None).map_err(actions::Refusal::MidiAudition),
             Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
@@ -1754,6 +1795,9 @@ impl Engine {
                 name: action.name().to_string(),
             })),
         };
+        if action.effect() != actions::Effect::Reads {
+            self.log_action(&action.name().to_string(), request.by, ran.as_ref().err(), steps);
+        }
         if steps && ran.is_ok() {
             self.record(request.by, vec![action.name().to_string()], None);
             self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner).project(&action);
@@ -1807,6 +1851,12 @@ impl Activity {
     fn start(board: &jobs::JobsRef, label: &str) -> Self {
         use jobs::Jobs as _;
         Self(board.clone(), board.start(label.into(), 0, false))
+    }
+
+    fn at(&self, done: usize, total: usize) {
+        use jobs::Jobs as _;
+        // One nobody lists any more has nobody to tell.
+        let _ = self.0.progress(self.1, done as u64, total as u64);
     }
 }
 impl Drop for Activity {

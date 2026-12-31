@@ -29,6 +29,7 @@
 //! song's: reference mode changes no session ([`Engine::hear`]), and is
 //! saved with the setlist (`Details::hear`).
 
+pub mod called;
 mod live;
 mod moves;
 mod within;
@@ -173,6 +174,18 @@ pub trait Engine: Send + Sync {
     /// stays as it is; any other is as the song has it. Nothing by default.
     fn mix_stems(&self, stems: &[setlist::StemMix]) {
         let _ = stems;
+    }
+    /// Timecode sent from here says `start` where the open song starts; none:
+    /// the song's own time. `comes`: from where the song coming in lands on,
+    /// what plays till then keeping its own. Nothing by default.
+    fn play_timecode(&self, start: Option<setlist::SongTimecode>, comes: bool) {
+        let _ = (start, comes);
+    }
+
+    /// Put the open song's hardware synths on these patches, in place of
+    /// the song's own on the same track and channel. Nothing by default.
+    fn play_patches(&self, patches: &[setlist::PatchOverride]) {
+        let _ = patches;
     }
     /// The pad in `file` may be asked for soon. Nothing by default.
     fn prepare_pad(&self, file: &Path) {
@@ -426,6 +439,8 @@ impl<E: Engine> Performer<E> {
             self.engine.leave_song();
         }
         self.engine.mix_stems(plan_of(&entry).map_or(&[], |plan| &plan.stems));
+        self.engine.play_patches(plan_of(&entry).map_or(&[], |plan| &plan.patches));
+        self.engine.play_timecode(plan_of(&entry).and_then(|plan| plan.timecode), true);
         self.stands_at(inner, entry.id);
         let folder = &folder;
         let project = self.engine.project();
@@ -603,6 +618,11 @@ impl<E: Engine> Performer<E> {
             return self.engine.playhead().is_none_or(|head| head.seconds <= ends).then_some(ends);
         }
         Self::rolls_on(&inner, performance, performance.current).then(|| self.span_of(&inner, performance.current).end)
+    }
+
+    /// What the setlist open is called.
+    pub fn set_name(&self) -> Option<String> {
+        self.lock().resolved.as_ref().map(|resolved| resolved.setlist.name.clone())
     }
 
     /// The folder of the song after the current one, when it's here: in the

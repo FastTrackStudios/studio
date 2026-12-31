@@ -696,6 +696,10 @@ pub struct Screen {
     pub left_at: Signal<std::collections::BTreeMap<setlist::EntryId, f64>>,
     /// The hub's setlist revision when they were last read.
     sets_seen: Rc<Cell<Option<u64>>>,
+    /// Who was given a seat, and where this window's person sits.
+    pub(crate) seats: Rc<RefCell<crate::players::Seats>>,
+    /// Joined a session on another computer, which isn't to be heard.
+    pub(crate) on_its_own: Signal<bool>,
     /// The setlist's navigator down the window's left, open.
     pub navigator: Signal<bool>,
     /// The setlist is drawn in the window's own title bar (the shell's,
@@ -1015,6 +1019,8 @@ impl Screen {
             outlines: Signal::new(std::collections::BTreeMap::new()),
             left_at: Signal::new(std::collections::BTreeMap::new()),
             sets_seen: Rc::new(Cell::new(None)),
+            seats: Rc::default(),
+            on_its_own: Signal::new(false),
             navigator: Signal::new(false),
             in_title_bar: Rc::new(Cell::new(false)),
             over: components::Over::default(),
@@ -1268,7 +1274,7 @@ impl Screen {
         if people_due {
             self.people_looked.set(Some((now, heard)));
         }
-        let (project, timeline, others, everyone, me) = {
+        let (project, timeline, others, everyone, me, session) = {
             let studio = self.platform.studio.borrow();
             let session = people_due.then(|| studio.session());
             let author = studio.who().author;
@@ -1333,8 +1339,12 @@ impl Screen {
                     .as_ref()
                     .map(|session| people::others(session, author, now, &mut self.seen.borrow_mut())),
                 session.as_ref().map(|session| people::me(session, author)),
+                session,
             )
         };
+        if let Some(session) = &session {
+            crate::players::sit(self, session);
+        }
         if let (Some(mut everyone), Some(me)) = (everyone, me) {
             // And the made-up people, as they last moved.
             if let Some(fakes) = &self.fakes {
@@ -4891,6 +4901,7 @@ impl Screen {
             }
             crate::folder_pick::For::BassPresets(chosen)
             | crate::folder_pick::For::Masters(chosen)
+            | crate::folder_pick::For::Package(chosen)
             | crate::folder_pick::For::Recovery(chosen) => chosen.call(folder.to_owned()),
             crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
             crate::folder_pick::For::NewSong { .. } => crate::launcher::press_new_in(self, folder),
@@ -5115,6 +5126,11 @@ impl Screen {
         } else if let Err(why) = opened.unwrap_or(Ok(())).and(stepped.map(drop)) {
             let mut refused = self.refused;
             refused.set(Some(why));
+        }
+        // What a surface's buttons ask of a window, run as its menus run it.
+        let asked = self.platform.hub.as_ref().map(|hub| hub.borrow().engine().asked_of_the_window());
+        for action in asked.into_iter().flatten() {
+            self.run_action(action);
         }
         // Before the answers: an edit that lands is drawn first, and what
         // the Clean Up window wants of the song after it asked then.
@@ -6286,6 +6302,8 @@ pub fn App() -> Element {
                 }
             },
             SetlistBarHere {}
+            crate::called::CallBandHere {}
+            crate::players::OnYourOwnHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}
@@ -7043,7 +7061,23 @@ fn catalog() -> Catalog {
             "SET",
             floating(120.0, 60.0, 1100.0, 720.0),
             Chrome::Bare,
-            |_| rsx! { crate::performing::PerformerHere { width: 1100.0 } },
+            |_| rsx! { crate::performing::PerformerPanel {} },
+        ),
+        kind(
+            key_bindings::command::SHOW,
+            "Show",
+            "SHOW",
+            floating(160.0, 80.0, 900.0, 680.0),
+            Chrome::Bare,
+            |_| rsx! { crate::show_page::ShowHere { width: 900.0 } },
+        ),
+        kind(
+            key_bindings::command::TAKES,
+            "Takes",
+            "TAKES",
+            floating(180.0, 100.0, 520.0, 640.0),
+            Chrome::Bare,
+            |_| rsx! { crate::takes::TakesHere { width: 520.0 } },
         ),
         kind(
             key_bindings::command::ENVELOPE_MANAGER,
@@ -7052,6 +7086,30 @@ fn catalog() -> Catalog {
             floating(200.0, 120.0, 720.0, 560.0),
             Chrome::Bare,
             |_| rsx! { crate::bays::EnvelopeManagerHere {} },
+        ),
+        kind(
+            key_bindings::command::COLLECT,
+            "Collect",
+            "PACK",
+            floating(180.0, 100.0, 620.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::packaging::PackagingHere {} } },
+        ),
+        kind(
+            key_bindings::command::PLAYERS,
+            "Players",
+            "PLAYERS",
+            floating(180.0, 100.0, 520.0, 480.0),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::players::PlayersHere {} } },
+        ),
+        kind(
+            key_bindings::command::SHOW_BUTTONS,
+            "Show Buttons",
+            "SHOW BUTTONS",
+            floating(200.0, 90.0, 620.0, 620.0),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::show_buttons::ShowButtonsHere {} } },
         ),
         kind(
             key_bindings::command::CLEAN_UP,

@@ -55,6 +55,9 @@ struct Room {
     fade: Option<u64>,
     /// The stems over the song's mix, and what was asked of the pad.
     stems: Vec<setlist::StemMix>,
+    patches: Vec<setlist::PatchOverride>,
+    /// The song's timecode, and whether it waits for the song to land.
+    timecode: Option<(setlist::SongTimecode, bool)>,
     pads: Vec<String>,
 }
 
@@ -188,6 +191,14 @@ impl Engine for FakeEngine {
 
     fn mix_stems(&self, stems: &[setlist::StemMix]) {
         self.room().stems = stems.to_vec();
+    }
+
+    fn play_timecode(&self, start: Option<setlist::SongTimecode>, comes: bool) {
+        self.room().timecode = start.map(|start| (start, comes));
+    }
+
+    fn play_patches(&self, patches: &[setlist::PatchOverride]) {
+        self.room().patches = patches.to_vec();
     }
 
     fn play_pad(&self, file: &Path, at: u64, fade: u64) -> Result<(), String> {

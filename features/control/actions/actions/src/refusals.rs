@@ -183,6 +183,13 @@ contracts! {
     MidiDevice: ;
     PluginHost: "plugin_query.list_effects";
     SetPlayback: "read.get_set_performance";
+    ShowLog: "read.get_show_log";
+    ShowMode: "read.get_show_mode";
+    ShowRecording: "read.get_show_recording";
+    Standby: "read.get_standby";
+    Call: "read.get_call";
+    PlayerClick: "read.get_players_clicks";
+    Package: "read.get_needs";
     TrackMarks: "read.get_project";
     PointsOfInterest: "read.get_project";
     Comments: "review_read.list_comments";
@@ -286,7 +293,7 @@ reasons! {
     }
     recording::RecordingError {
         Conflict: AlreadyRecording NotRecording;
-        Refused: BadRange PreRollOutOfRange PostRollOutOfRange OffsetOutOfRange LowSpace NothingArmed PunchPassed Backwards NoSuchInput
+        Refused: BadRange PreRollOutOfRange PostRollOutOfRange OffsetOutOfRange LowSpace NoSpace NothingArmed PunchPassed Backwards NoSuchInput
             QuantizeOutOfRange NothingCaptured NoMidiTrack;
         Failed: Write NoRecorder;
     }
@@ -450,7 +457,7 @@ reasons! {
     control_surface::SurfaceError {
         NotFound: NoSuchSurface NoSuchControl UnknownAction NotMapped NoSuchZone;
         Conflict: SurfaceExists ControlTaken NotLearning;
-        Refused: NoStrips ControlTwice WrongKind NothingToLearn NoAddress;
+        Refused: NoStrips ControlTwice WrongKind NothingToLearn NotAGuard NoAddress;
     }
     midi_audition::MidiAuditionError {
         NotFound: NoSuchItem;
@@ -474,6 +481,38 @@ reasons! {
         Conflict: AlreadyPlaying NotPlaying NothingQueued PointPassed Scheduled NotPrepared StillSounding;
         Refused: NotATime OverBudget;
         NotFound: NotHere;
+    }
+    show_log::ShowLogError {
+        Conflict: AlreadyLogging NotLogging;
+        Refused: NoFolder;
+        Failed: File;
+    }
+    show_mode::ShowModeError {
+        Conflict: AlreadyInShow NotInShow Checking;
+        Refused: CheckFailed;
+    }
+    show_recording::ShowRecordingError {
+        Conflict: AlreadyRolling NotRolling NothingPlaying;
+        Refused: NoInputs DiskTooFull NoFolder;
+        Failed: File;
+    }
+    standby::StandbyError {
+        Conflict: Playing NotStandingBy NotTakenOver MainNotHeard;
+        Refused: NoMain BadQuiet BadTone;
+    }
+    call::CallError {
+        Conflict: NothingStanding;
+        Refused: TextTooLong NoWords GoneBy;
+    }
+    package::PackageError {
+        Conflict: Untitled NothingHere AlreadyThere AmongTheSongs NotWhole SameName;
+        Refused: NotAPackage TooNew;
+        NotServed: NoLibrary;
+        Failed: Disk;
+    }
+    player_click::ClickError {
+        NotFound: NoClick;
+        Refused: NotAPlayers WayShared;
     }
     marker::TrackMarkError {
         NotFound: NoSuchTrackMark;
@@ -587,7 +626,7 @@ reasons! {
         NotFound: NoSuchSetlist NoSuchEntry NoSuchEntryHere NoSuchSong NoSuchEvent NoSuchSlot NoSuchMonitor NoSuchTeam
             NoSuchRevision;
         Conflict: SetlistTaken EventTaken PersonInUse NoSongOpen;
-        Refused: NotAnId NoName NotACapo NotACountIn NoTracksNamed NotAStemMix RigTwice RepeatedEntry NotASong NestedOccurrence MeetingWithoutADate RecurringOccurrence
+        Refused: NotAnId NoName NotACapo NotACountIn NoTracksNamed NotAStemMix NotAPatch RigTwice RepeatedEntry NotASong NestedOccurrence MeetingWithoutADate RecurringOccurrence
             RecurringHasNoOrder SetlistTwice PastTheEnd NotADate NotATime NotAWeekday NotAColour NoSuchRoot NotATempo NotALength
             UnnamedArrangement SeatTwice HandOverOutOfOrder NoSongsInACrew NotInLineup PlayerTwice NothingToPublish NotPublished
             InvalidMaster People;
@@ -724,6 +763,7 @@ reasons! {
         NotFound: UnknownAction;
         NotServed: NotServed NotInThisApp;
         Unavailable: WindowsOwn SongElsewhere;
+        Conflict: Locked;
         BadCall: NotAnObject NoName Ambiguous BadArguments;
     }
 }

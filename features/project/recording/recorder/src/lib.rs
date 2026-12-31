@@ -28,6 +28,8 @@
 //! is the ring's length, [`Setup::headroom`]; past that frames are written
 //! as silence and counted in [`Done::dropped`], never hidden.
 //!
+//! A whole show, whatever song is open, is [`show`]'s.
+//!
 //! A recording never stopped (a crash) leaves its files and a log of them
 //! in its folder: [`left_over`] finds it, and places its takes as the stop
 //! would have.
@@ -37,6 +39,7 @@ mod heard;
 mod log;
 mod merge;
 mod notes;
+pub mod show;
 pub mod writer;
 
 use std::{
@@ -174,6 +177,31 @@ pub struct StartContext<'a> {
     pub named: &'a [String],
     /// As known now, for a recording that never stops.
     pub compensation: Compensation,
+}
+
+/// A new file at `path` for `channels` channels at `rate`.
+pub(crate) fn new_file(
+    files: &dyn Files,
+    path: &Path,
+    channels: u16,
+    rate: u32,
+    depth: recording::Depth,
+) -> Result<audio_files::wave::Writer<Box<dyn Sink>>, RecorderError> {
+    let refused = |why: String| RecorderError::Create {
+        path: path.display().to_string(),
+        why,
+    };
+    let sink = files.create(path).map_err(|why| refused(why.to_string()))?;
+    let spec = hound::WavSpec {
+        channels,
+        sample_rate: rate,
+        bits_per_sample: depth.bits(),
+        sample_format: match depth {
+            recording::Depth::Pcm16 | recording::Depth::Pcm24 => hound::SampleFormat::Int,
+            recording::Depth::Float32 => hound::SampleFormat::Float,
+        },
+    };
+    audio_files::wave::Writer::new(sink, spec).map_err(|why| refused(why.to_string()))
 }
 
 /// The name of the file at `path`, whichever system's path it is.
@@ -401,11 +429,11 @@ impl Recorder {
     /// Start: where to play from (the pre-roll before recording), or why
     /// not (the contract's refusals; a file that can't be made).
     pub fn start(&self, context: StartContext<'_>) -> Result<recording::Start, RecorderError> {
-        self.start_take(context, false)
+        self.start_take(context, recording::Depth::Float32)
     }
 
     /// The format is fixed at the start, even if preferences change mid-take.
-    pub fn start_take(&self, context: StartContext<'_>, pcm24: bool) -> Result<recording::Start, RecorderError> {
+    pub fn start_take(&self, context: StartContext<'_>, depth: recording::Depth) -> Result<recording::Start, RecorderError> {
         let mut state = lock(&self.state);
         let contract = match &*state {
             State::Idle => recording::Recorder::Idle,
@@ -456,26 +484,7 @@ impl Recorder {
                     || self.files.exists(&context.folder.join(name))
             });
             let path = context.folder.join(&name);
-            let created = self.files.create(&path).map_err(|why| RecorderError::Create {
-                path: path.display().to_string(),
-                why: why.to_string(),
-            });
-            let wav = created.and_then(|sink| {
-                let spec = hound::WavSpec {
-                    channels: places.len() as u16,
-                    sample_rate: self.setup.rate,
-                    bits_per_sample: if pcm24 { 24 } else { 32 },
-                    sample_format: if pcm24 {
-                        hound::SampleFormat::Int
-                    } else {
-                        hound::SampleFormat::Float
-                    },
-                };
-                audio_files::wave::Writer::new(sink, spec).map_err(|why| RecorderError::Create {
-                    path: path.display().to_string(),
-                    why: why.to_string(),
-                })
-            });
+            let wav = new_file(&*self.files, &path, places.len() as u16, self.setup.rate, depth);
             let wav = match wav {
                 Ok(wav) => wav,
                 Err(why) => {

@@ -1,22 +1,7 @@
-AddMarker
-CycleInputMonitor
 CycleTimeDisplay
 GoZone { zone: "folder" }
 GoZone { zone: "fxmenu" }
 GoZone { zone: "receives" }
 GoZone { zone: "sends" }
-JogPosition { seconds_per_tick: 1.0 }
-NextMarker
-NudgePosition { seconds: -5.0 }
-NudgePosition { seconds: 5.0 }
-PrevMarker
-Record
-SaveProject
-ToggleLoop
-ToggleMetronome
 ToggleScrollLink
-TrackPanReset
 TrackRangeSelect
-TrackSelect
-TrackSelectAdditive
-TrackTogglePolarity

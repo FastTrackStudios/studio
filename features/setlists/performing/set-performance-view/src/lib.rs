@@ -1,7 +1,7 @@
 //! The page a set is run from, on a phone, a tablet and a computer: where
 //! the song is and what's queued with its bars to go, its sections to jump
 //! to, what the section does next (round and round, once more, the next one
-//! left out), how the set stops, the click, the count and the guide, the
+//! left out), what's called to the band, how the set stops, the click, the count and the guide, the
 //! song after and whether it's ready, the song's stems, the pad and the
 //! tempo tonight, and whether the computer is well.
 //!
@@ -16,6 +16,7 @@ pub mod press;
 #[cfg(test)]
 mod tests;
 
+use call::{CallAction, CallKind};
 use dioxus::prelude::*;
 use setlist::{PerformAction, StopWhen};
 
@@ -137,6 +138,7 @@ pub fn PerformerPage(shown: ReadSignal<Option<Shown>>, width: f64, now_ms: Callb
 /// What's wrong with the computer, over everything; well, one quiet line.
 #[component]
 fn Well(health: Health) -> Element {
+    let Asking { ask, .. } = use_context();
     let mut quiet = Vec::new();
     if let Some(load) = health.load {
         quiet.push(format!("Sound {load}%"));
@@ -157,6 +159,7 @@ fn Well(health: Health) -> Element {
                 b { if health.dropouts == 1 { "1 dropout" } else { "{health.dropouts} dropouts" } }
             }
             span { {quiet.join(" · ")} }
+            Press { name: "show", label: "Show: check, lock and record the set", onpress: move |_| ask.call(Ask::Show), "Show" }
         }
     }
 }
@@ -333,6 +336,11 @@ fn Tonight(page: Shown) -> Element {
     }
 }
 
+/// What the press that calls `kind` is found by: `call-last-time`.
+fn called(kind: CallKind) -> String {
+    format!("call-{}", kind.words().to_lowercase().replace(' ', "-"))
+}
+
 const STOPS: [(StopWhen, &str, &str); 4] = [
     (StopWhen::EndOfBar, "stop-bar", "This bar"),
     (StopWhen::EndOfSection, "stop-section", "This section"),
@@ -346,6 +354,7 @@ const STOPS: [(StopWhen, &str, &str); 4] = [
 fn Moves(page: Shown) -> Element {
     let asking: Asking = use_context();
     let mut stopping = use_signal(|| false);
+    let mut calling = use_signal(|| false);
     let ask = move |action: PerformAction| asking.perform(action);
     let section = press::in_a_section(&page);
     let moves = section && page.playing;
@@ -364,6 +373,27 @@ fn Moves(page: Shown) -> Element {
                         }
                     }
                 }
+            } else if calling() {
+                for four in CallKind::PRESETS.chunks(4) {
+                    div { key: "{four[0].words()}", class: "sp-keys",
+                        for kind in four.iter().copied() {
+                            Press { key: "{kind.words()}", name: called(kind), label: "Call to the band: {kind.words()}",
+                                onpress: move |_| {
+                                    calling.set(false);
+                                    asking.ask.call(press::call(kind));
+                                },
+                                {kind.words()}
+                            }
+                        }
+                    }
+                }
+                div { class: "sp-keys",
+                    Press { name: "call-spoken", label: "Speak calls to the players", on: page.spoken,
+                        onpress: { let on = !page.spoken; move |_| asking.ask.call(Ask::Call(CallAction::SetSpoken { on })) }, "Spoken" }
+                    Press { name: "call-clear", label: "Take the call off every screen", disabled: !page.called,
+                        onpress: move |_| { calling.set(false); asking.ask.call(Ask::Call(CallAction::Clear)) }, "Clear" }
+                    Press { name: "call-back", label: "Back to the moves", onpress: move |_| calling.set(false), "Back" }
+                }
             } else {
                 div { class: "sp-keys",
                     Press { name: "vamp", label: if page.vamping { "On from the vamp" } else { "This section round and round" }, on: page.vamping, disabled: !section, onpress: move |_| ask(vamp.clone()),
@@ -372,6 +402,7 @@ fn Moves(page: Shown) -> Element {
                     Press { name: "repeat", label: "This section once more", disabled: !moves, onpress: move |_| ask(PerformAction::RepeatSection), "Again" }
                     Press { name: "skip", label: "Leave out the next section", disabled: !moves, onpress: move |_| ask(PerformAction::SkipSection), "Skip next" }
                     Press { name: "cancel", label: "Call off what's queued", disabled: page.queued.is_none(), onpress: move |_| ask(PerformAction::CancelQueued), "Cancel" }
+                    Press { name: "call", label: "Call something to the band", on: page.called, onpress: move |_| calling.set(true), "Call…" }
                 }
             }
             div { class: "sp-keys",

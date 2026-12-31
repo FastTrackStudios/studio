@@ -8,6 +8,7 @@
 //! | `Session` | someone joining, their presence, leaving | the next one replaces it |
 //! | `Document` | which document the session is of, from who shares it | the next one, a heartbeat later, does the job |
 //! | `Authors` | who a copy's first steps in it are by, from a copy that isn't the sharer's | said again with every version |
+//! | `Call` | the cue line: the call standing on every screen | the next one, a heartbeat later, does the job |
 //! | `Refused` | a copy's changes aren't taken: it holds another song ([`crate::door`]) | it's led to let go of it all the same |
 //!
 //! The first byte says which; an update and a version are the document's
@@ -46,6 +47,8 @@ const REFUSED: u8 = 6;
 /// Whose first steps a copy has: 8 bytes each, little-endian. Dropped by a
 /// program from before it.
 const AUTHORS: u8 = 7;
+/// The cue line, as JSON. Dropped by a program from before it.
+const CALL: u8 = 8;
 
 /// One message between the copies of a session.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +71,8 @@ pub enum Frame {
     /// whoever sent it their first steps themselves. Others' beginnings it
     /// passes on are another song's.
     Authors(Vec<u64>),
+    /// What's called on every screen: the latest wins (`call::Calls::merged`).
+    Call(call::Calls),
 }
 
 /// Session actions, and who they're by.
@@ -85,6 +90,7 @@ impl Frame {
             Frame::Session(said) => (SESSION, serde_json::to_vec(said).expect("session actions are plain data")),
             Frame::Document(document) => (SHOWN, document.to_le_bytes().to_vec()),
             Frame::Refused(document) => (REFUSED, document.to_le_bytes().to_vec()),
+            Frame::Call(calls) => (CALL, serde_json::to_vec(calls).expect("a call is plain data")),
             Frame::Authors(authors) => (AUTHORS, authors.iter().flat_map(|author| author.to_le_bytes()).collect()),
         };
         [&[kind][..], &body].concat()
@@ -97,6 +103,7 @@ impl Frame {
             UPDATE => Some(Frame::Update(Update(body.to_vec()))),
             VERSION => Some(Frame::Version(Version(body.to_vec()))),
             SESSION => serde_json::from_slice(body).ok().map(Frame::Session),
+            CALL => serde_json::from_slice(body).ok().map(Frame::Call),
             SHOWN => body.try_into().ok().map(|document| Frame::Document(u64::from_le_bytes(document))),
             REFUSED => body.try_into().ok().map(|document| Frame::Refused(u64::from_le_bytes(document))),
             AUTHORS => {
@@ -288,6 +295,12 @@ mod tests {
             Frame::Version(Version::NOTHING),
             Frame::Document(u64::MAX - 1),
             Frame::Refused(3),
+            Frame::Call(call::Calls {
+                turn: 4,
+                at: 7,
+                standing: None,
+                spoken: true,
+            }),
             Frame::Session(Said {
                 by,
                 actions: vec![SessionAction::SetPresence {

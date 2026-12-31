@@ -52,6 +52,19 @@ pub const TRACK_ORGANIZER: &str = "track organizer";
 pub const BIG_CLOCK: &str = "big clock";
 /// The performer's page, which [`Command::TogglePerformer`] shows or hides.
 pub const PERFORMER: &str = "performer";
+/// The Show page, which [`Command::ToggleShow`] shows or hides.
+pub const SHOW: &str = "show";
+/// The takes to look through, which [`Command::ToggleTakesPanel`] shows or hides.
+pub const TAKES: &str = "takes";
+/// What the song needs and collecting it, which [`Command::ToggleCollect`]
+/// shows or hides.
+pub const COLLECT: &str = "collect";
+/// Who sits where and each player's click, which [`Command::TogglePlayers`]
+/// opens.
+pub const PLAYERS: &str = "players";
+/// The buttons a show is run from, which [`Command::ToggleShowButtons`]
+/// opens.
+pub const SHOW_BUTTONS: &str = "show buttons";
 pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
@@ -393,6 +406,19 @@ pub enum Command {
     /// The performer's page: the set's sections, what's queued, how it stops,
     /// the song after and tonight's stems.
     TogglePerformer,
+    /// Collect: what the song needs and whether it's here, and copying the
+    /// song or the set with its recordings for another computer.
+    ToggleCollect,
+    /// Who sits where tonight, and how finely each player's click goes.
+    TogglePlayers,
+    /// The buttons a show is run from: learned from any controller or
+    /// pedal, and how each is pressed.
+    ToggleShowButtons,
+    /// The Show page: the set checked and locked for its show, the show
+    /// recorded, and how the last one went.
+    ToggleShow,
+    /// The takes: each pass recorded, to hear, keep or take away.
+    ToggleTakesPanel,
     /// The whole song as a strip over the lanes.
     ToggleOverview,
     /// The envelope manager: everything the song can automate, by track, send
@@ -813,6 +839,11 @@ impl Command {
             Command::ToggleTrackOrganizer => "command.toggle_track_organizer",
             Command::ToggleBigClock => "command.toggle_big_clock",
             Command::TogglePerformer => "command.toggle_performer",
+            Command::ToggleCollect => "command.toggle_collect",
+            Command::TogglePlayers => "command.toggle_players",
+            Command::ToggleShowButtons => "command.toggle_show_buttons",
+            Command::ToggleShow => "command.toggle_show",
+            Command::ToggleTakesPanel => "command.toggle_takes_panel",
             Command::ToggleOverview => "command.toggle_overview",
             Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
@@ -1016,6 +1047,11 @@ impl Command {
             | Command::ToggleTrackOrganizer
             | Command::ToggleBigClock
             | Command::TogglePerformer
+            | Command::ToggleCollect
+            | Command::TogglePlayers
+            | Command::ToggleShowButtons
+            | Command::ToggleShow
+            | Command::ToggleTakesPanel
             | Command::ToggleOverview
             | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
@@ -1094,6 +1130,11 @@ impl Command {
             Command::ToggleTrackOrganizer => Some(TRACK_ORGANIZER),
             Command::ToggleBigClock => Some(BIG_CLOCK),
             Command::TogglePerformer => Some(PERFORMER),
+            Command::ToggleCollect => Some(COLLECT),
+            Command::TogglePlayers => Some(PLAYERS),
+            Command::ToggleShowButtons => Some(SHOW_BUTTONS),
+            Command::ToggleShow => Some(SHOW),
+            Command::ToggleTakesPanel => Some(TAKES),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
             Command::ToggleNoHitMarkers => Some(NO_HIT_MARKERS),

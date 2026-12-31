@@ -26,6 +26,9 @@ pub struct Leading {
     pub frame_rate: FrameRate,
     /// The song's time minus the outside clock's, seconds.
     pub offset: f64,
+    /// Another number for another song: `offset` is its, from where it lands
+    /// on. What plays till then keeps the one it had.
+    pub song: u32,
 }
 
 impl Leading {
@@ -35,6 +38,7 @@ impl Leading {
         mtc: None,
         frame_rate: FrameRate::Smpte30,
         offset: 0.0,
+        song: 0,
     };
 }
 
@@ -49,6 +53,10 @@ pub struct ClockOut {
     to: Producer<ToPort>,
     changes: Consumer<Leading>,
     leading: Leading,
+    /// The offset of the song before, till the one coming lands.
+    before: Option<f64>,
+    /// Where the last stretch that played ended, seconds.
+    until: Option<f64>,
     clock: ClockLeader,
     mtc: MtcLeader,
     /// A stretch's quarter frames, to leave between the clock's ticks: as
@@ -67,6 +75,8 @@ pub fn clock_out(to: Producer<ToPort>, leading: Leading) -> (ClockOut, Producer<
             to,
             changes,
             leading,
+            before: None,
+            until: None,
             clock: ClockLeader::new(),
             mtc: MtcLeader::new(),
             quarters: Vec::with_capacity(QUARTERS),
@@ -98,6 +108,9 @@ impl Processor for ClockOut {
         };
         while let Ok(leading) = self.changes.pop() {
             let was = std::mem::replace(&mut self.leading, leading);
+            if was.song != leading.song && self.until.is_some() {
+                self.before.get_or_insert(was.offset);
+            }
             if (was.clock, was.plugging) != (leading.clock, leading.plugging) {
                 // The gear left behind would wait for its next tick.
                 if let (Some(slot), true) = (was.clock, self.clock.playing()) {
@@ -127,10 +140,17 @@ impl Processor for ClockOut {
                 frames: until - from,
                 rate,
             };
+            // Another song starts elsewhere than this one had come to.
+            let near = 2.0 * run.pace / f64::from(rate);
+            if !run.playing || self.until.is_none_or(|until| (until - seconds).abs() > near) {
+                self.before = None;
+            }
+            self.until = run.playing.then(|| seconds + f64::from(run.frames) / f64::from(rate) * run.pace);
+            let offset = self.before.unwrap_or(leading.offset);
             let quarters = &mut self.quarters;
             quarters.clear();
             if leading.mtc.is_some() {
-                self.mtc.block(&run, leading.frame_rate, leading.offset, |offset, bytes| {
+                self.mtc.block(&run, leading.frame_rate, offset, |offset, bytes| {
                     if quarters.len() < QUARTERS {
                         quarters.push((offset, bytes));
                     }

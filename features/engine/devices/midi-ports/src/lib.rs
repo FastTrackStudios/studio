@@ -68,6 +68,7 @@ use midi_device::{Direction, InputSettings, MidiDevice, MidiDeviceAction, MidiDe
 
 pub use clock::Clock;
 pub use queues::{Arrivals, INPUT_SLOTS, InputReader, OUTPUT_SLOTS, OutputWriter, QUEUE_LEN, Stamped};
+pub use track_out::Patch;
 
 /// The input slot the virtual keyboard's messages come in on: the last, so
 /// the hardware's keep the slots they had.
@@ -76,8 +77,57 @@ pub const KEYBOARD_SLOT: usize = INPUT_SLOTS - 1;
 /// How long the sender thread rests between looks at its queue.
 const SENDER_REST: Duration = Duration::from_micros(500);
 
-/// The opened outputs, by slot: the sender's and the control side's.
-type Outputs = Arc<Mutex<Vec<Option<Box<dyn OpenOutput>>>>>;
+/// The opened outputs: the sender's and the control side's.
+type Outputs = Arc<Mutex<Opened>>;
+
+/// The outputs, by slot.
+struct Opened {
+    connections: Vec<Option<Box<dyn OpenOutput>>>,
+    /// How many times each has been opened.
+    openings: Vec<u32>,
+    /// The patch each channel was put on ahead of its song, and until when
+    /// (µs) that song's own is taken for the same one.
+    ahead: Vec<[Option<(Patch, u64)>; 16]>,
+}
+
+/// How long after a patch goes ahead its song may say it again unheard: a
+/// synth told twice loads it twice. Past the longest lead and what the
+/// sound card holds back.
+const AHEAD_US: u64 = 3_000_000;
+
+impl Opened {
+    fn none() -> Opened {
+        Opened {
+            connections: (0..OUTPUT_SLOTS).map(|_| None).collect(),
+            openings: vec![0; OUTPUT_SLOTS],
+            ahead: vec![[None; 16]; OUTPUT_SLOTS],
+        }
+    }
+
+    /// Whether `bytes`, due at `now_us`, only says again what went ahead.
+    fn went_ahead(&mut self, slot: usize, bytes: [u8; 3], now_us: u64) -> bool {
+        let [status, first, value] = bytes;
+        if !(0x80..0xf0).contains(&status) {
+            return false;
+        }
+        let Some(ahead) = self.ahead.get_mut(slot).map(|channels| &mut channels[usize::from(status & 0x0f)]) else {
+            return false;
+        };
+        let Some((patch, until)) = *ahead else { return false };
+        let (over, same) = match (status & 0xf0, first) {
+            _ if now_us > until => (true, false),
+            (0xb0, 0) => (patch.high != Some(value), patch.high == Some(value)),
+            (0xb0, 32) => (patch.low != Some(value), patch.low == Some(value)),
+            (0xc0, program) => (true, program == patch.program),
+            (0x90, _) => (value > 0, false),
+            _ => (false, false),
+        };
+        if over {
+            *ahead = None;
+        }
+        same
+    }
+}
 
 /// The computer's MIDI ports.
 pub struct MidiPorts {
@@ -91,6 +141,8 @@ pub struct MidiPorts {
     dropped_in: Arc<AtomicU64>,
     dropped_out: Arc<AtomicU64>,
     arrived: Arc<AtomicU64>,
+    /// What the audio thread sends, and patches, are kept in.
+    held: Arc<AtomicBool>,
     sending: Sending,
     /// Inputs listened to on the control side (a surface, a clock
     /// followed), by port: kept while it's unplugged, heard again after.
@@ -139,7 +191,10 @@ impl Sender {
             let message = *message;
             let _ = self.outgoing.pop();
             let len = stamp::message_len(message.bytes[0]);
-            if let Some(Some(connection)) = lock(&self.outputs).get_mut(usize::from(message.slot)) {
+            let (mut outputs, slot) = (lock(&self.outputs), usize::from(message.slot));
+            if !outputs.went_ahead(slot, message.bytes, now_us)
+                && let Some(Some(connection)) = outputs.connections.get_mut(slot)
+            {
                 let _ = connection.send(&message.bytes[..len]);
             }
             sent += 1;
@@ -223,8 +278,9 @@ impl MidiPorts {
             },
         );
         let dropped_out = Arc::new(AtomicU64::new(0));
-        let (writer, outgoing) = queues::writer(dropped_out.clone());
-        let outputs: Outputs = Arc::new(Mutex::new((0..OUTPUT_SLOTS).map(|_| None).collect()));
+        let held = Arc::new(AtomicBool::new(false));
+        let (writer, outgoing) = queues::writer(dropped_out.clone(), held.clone());
+        let outputs: Outputs = Arc::new(Mutex::new(Opened::none()));
         let sender = Sender {
             outgoing,
             outputs: outputs.clone(),
@@ -272,6 +328,7 @@ impl MidiPorts {
             dropped_in,
             dropped_out,
             arrived,
+            held,
             sending,
             listening: Mutex::new(BTreeMap::new()),
             listened: Arc::new(AtomicU64::new(0)),
@@ -305,6 +362,13 @@ impl MidiPorts {
         lock(&self.writer).take()
     }
 
+    /// Keep in everything the song sends (notes, clock, timecode, patches),
+    /// or let it out again: another computer sends it meanwhile. What a
+    /// person sends ([`send`](Self::send): a surface's lights) still goes.
+    pub fn hold(&self, held: bool) {
+        self.held.store(held, Ordering::Relaxed);
+    }
+
     /// The slot [`InputReader::read_block`] says an input's messages came
     /// in on, once it has been on.
     pub fn input_slot(&self, port: &PortId) -> Option<usize> {
@@ -315,6 +379,34 @@ impl MidiPorts {
     /// been on.
     pub fn output_slot(&self, port: &PortId) -> Option<usize> {
         lock(&self.inner).output_slots.get(port).copied()
+    }
+
+    /// Which opening of output `slot` this is: another once its port was
+    /// plugged in again, or turned off and on.
+    pub fn opening(&self, slot: usize) -> u32 {
+        lock(&self.outputs).openings.get(slot).copied().unwrap_or_default()
+    }
+
+    /// How many times an output has been opened, whichever.
+    pub fn openings(&self) -> u32 {
+        lock(&self.outputs).openings.iter().sum()
+    }
+
+    /// Put `channel` (0 to 15) of output `slot` on `patch` now. `ahead` of
+    /// a song about to land: the song saying the same as it does isn't sent
+    /// again.
+    pub fn send_patch(&self, slot: usize, channel: u8, patch: Patch, ahead: bool) {
+        if self.held.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut outputs = lock(&self.outputs);
+        let Some(Some(connection)) = outputs.connections.get_mut(slot) else {
+            return;
+        };
+        for bytes in patch.messages(channel & 0x0f) {
+            let _ = connection.send(&bytes[..stamp::message_len(bytes[0])]);
+        }
+        outputs.ahead[slot][usize::from(channel & 0x0f)] = ahead.then(|| (patch, self.clock.now_us() + AHEAD_US));
     }
 
     /// Hear `port` on the control side: each message (sysex too), stamped
@@ -464,7 +556,7 @@ impl MidiPorts {
                 inner.connections.remove(&slot);
             }
             if let Some(slot) = inner.output_slots.get(&id).copied() {
-                lock(&self.outputs)[slot] = None;
+                lock(&self.outputs).connections[slot] = None;
             }
         }
         for (info, _) in &listed.inputs {
@@ -545,17 +637,19 @@ impl MidiPorts {
             let mut outputs = lock(&self.outputs);
             let handle = handle_of(&inner.present.1, &info.id);
             if inner.opened_by.get(&info.id) != handle.as_ref() {
-                outputs[slot] = None;
+                outputs.connections[slot] = None;
             }
-            match (enabled, outputs[slot].is_some()) {
+            match (enabled, outputs.connections[slot].is_some()) {
                 (true, false) => match port.open(&self.client, "studio out") {
                     Ok(connection) => {
-                        outputs[slot] = Some(connection);
+                        outputs.connections[slot] = Some(connection);
+                        outputs.openings[slot] += 1;
+                        outputs.ahead[slot] = [None; 16];
                         inner.opened_by.extend(handle.map(|handle| (info.id.clone(), handle)));
                     }
                     Err(why) => problems.push(format!("{}: {why}", info.name)),
                 },
-                (false, true) => outputs[slot] = None,
+                (false, true) => outputs.connections[slot] = None,
                 _ => {}
             }
         }
@@ -625,7 +719,7 @@ impl MidiDevice for MidiPorts {
         };
         let mut outputs = lock(&self.outputs);
         let connection = slot
-            .and_then(|slot| outputs[slot].as_mut())
+            .and_then(|slot| outputs.connections[slot].as_mut())
             .ok_or_else(|| driver_error(format!("{} isn't open", port.0)))?;
         connection.send(&message)
     }
@@ -724,7 +818,7 @@ mod tests {
         let (mut midi_in, mut control) = live::midi_in();
         assert!(control.give_reader(reader, clock.clone()));
         let (_, mut node, _) = control.tap(live::Route { slot: None, channel: None }, live::Heard::Always).unwrap();
-        let (mut writer, _outgoing) = queues::writer(Arc::default());
+        let (mut writer, _outgoing) = queues::writer(Arc::default(), Arc::default());
         midi_in.block(480, 48_000);
         let format = processor::Format {
             max_frames: 480,

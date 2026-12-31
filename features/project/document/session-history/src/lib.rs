@@ -39,6 +39,7 @@ mod kept;
 mod own_file;
 mod pending;
 mod read_cache;
+pub use kept::SongCopied;
 pub use pending::Pending;
 mod recovery;
 mod returned;

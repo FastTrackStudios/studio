@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 
 use people::{Org, OrgId, PersonKey, SeatId};
 use setlist::{
-    Date, Details, Entry, EntryId, Event, EventId, Hearing, Hears, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, PresetRef,
-    Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, StemMix, Takes, TimeOfDay, Tracks,
+    Date, Details, Entry, EntryId, Event, EventId, Hearing, Hears, Holder, ItemKind, Kind, Lineup, PatchOverride, Piece, Player, Position,
+    PresetRef, Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, StemMix, Takes, TimeOfDay, Tracks,
     Transition, VenueId, VenueRef, Words,
 };
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
@@ -418,6 +418,8 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
         count_in,
         reference,
         stems,
+        patches,
+        timecode,
         pad,
     } = plan;
     for (key, value) in [
@@ -504,6 +506,17 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
             format!("{{stem {}{muted}{trim}}}", quoted(&mix.stem))
         };
         fields.push(format!("stems {}", list(&stems.iter().map(stem).collect::<Vec<_>>())));
+    }
+    if !patches.is_empty() {
+        let patch = |patch: &PatchOverride| {
+            let channel = patch.channel.map(|channel| format!(", channel {channel}")).unwrap_or_default();
+            let bank = patch.bank.map(|bank| format!(", bank {bank}")).unwrap_or_default();
+            format!("{{track {}{channel}{bank}, program {}}}", quoted(&patch.track), patch.program)
+        };
+        fields.push(format!("patches {}", list(&patches.iter().map(patch).collect::<Vec<_>>())));
+    }
+    if let Some(at) = timecode {
+        fields.push(format!("timecode {}", quoted(&at.to_string())));
     }
     if let Some(pad) = pad {
         fields.push(format!("pad {}", quoted(pad.as_str())));
@@ -1270,6 +1283,26 @@ fn read_plan(reader: &Reader<'_>, fields: &mut Fields<'_>) -> Result<SongPlan> {
                 stem,
                 muted,
                 trim_tenths_db,
+            });
+        }
+    }
+    if let Some(v) = fields.take("timecode") {
+        let text = reader.text(v)?;
+        plan.timecode = Some(text.parse().map_err(|why: setlist::NotATimecode| reader.refused(v, why))?);
+    }
+    if let Some(v) = fields.take("patches") {
+        for one in reader.sequence(v, "a list of patches")? {
+            let mut patch = reader.fields(one, "a patch ({track \"Keys\", channel 1, bank 128, program 12})")?;
+            let track = reader.text(reader.required(&mut patch, "track")?)?;
+            let channel = patch.take("channel").map(|v| reader.whole(v, "a channel, 1 to 16")).transpose()?;
+            let bank = patch.take("bank").map(|v| reader.whole(v, "a bank, 0 to 16383")).transpose()?;
+            let program = reader.whole(reader.required(&mut patch, "program")?, "a program, 0 to 127")?;
+            reader.finish(patch)?;
+            plan.patches.push(PatchOverride {
+                track,
+                channel,
+                bank,
+                program,
             });
         }
     }

@@ -311,6 +311,9 @@ impl Engine {
         let refused = |step: usize, why: Refusal| BatchError::Refused { step, why: Box::new(why) };
         for (step, action) in batch.actions.iter().enumerate() {
             let action = &self.name_ports(action.clone());
+            if let Some(why) = self.locked(action) {
+                return Err(refused(step, why));
+            }
             let engine_action = engine_action_of(action).ok_or(BatchError::NotADocumentEdit {
                 step,
                 name: action.name().to_string(),
@@ -412,6 +415,7 @@ impl Engine {
             tracing::debug!(%why, "a window's step listed before the engine has it");
         }
         let label = Some(step.label.clone());
+        self.log_action(step.action.as_deref().unwrap_or(&step.label), by, None, true);
         self.history.record(step);
         self.record_change(by, vec![changes::BY_HAND.to_owned()], label);
     }

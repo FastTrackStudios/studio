@@ -947,6 +947,8 @@ pub(crate) struct Hosted {
     /// The inputs that are no surface's, heard while a control is waited
     /// for: each one's name and what it says.
     pub(crate) ears: BTreeMap<String, (String, std::sync::mpsc::Receiver<(u64, Vec<u8>)>)>,
+    /// What their buttons asked of the window, and when.
+    pub(crate) for_window: Vec<(std::time::Instant, actions::Action)>,
     /// Where this device's surfaces are kept.
     pub(crate) file: Option<std::path::PathBuf>,
 }
@@ -960,6 +962,7 @@ impl Hosted {
             sockets: BTreeMap::new(),
             rides: BTreeMap::new(),
             ears: BTreeMap::new(),
+            for_window: Vec::new(),
             file: None,
         }
     }
