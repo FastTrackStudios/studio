@@ -181,6 +181,27 @@ impl Drop for Placement {
     }
 }
 
+/// `script` handed to KWin as `name` and run, then taken out again once a
+/// window that was still opening has had its time.
+///
+/// # Errors
+///
+/// The file couldn't be written, or KWin didn't take the script.
+pub(crate) fn run_once(name: &str, script: &str, dir: &std::path::Path) -> Result<(), String> {
+    const OPENS_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+    let file = dir.join(format!("{name}-{}.js", std::process::id()));
+    std::fs::write(&file, script).map_err(|why| format!("{}: {why}", file.display()))?;
+    // One left from the window's last time goes first.
+    let _ = scripting("unloadScript", &[name]);
+    let ran = scripting("loadScript", &[&file.to_string_lossy(), name]).and_then(|()| scripting("start", &[]));
+    if ran.is_ok() {
+        std::thread::sleep(OPENS_WITHIN);
+        let _ = scripting("unloadScript", &[name]);
+    }
+    let _ = std::fs::remove_file(&file);
+    ran
+}
+
 /// KWin's scripting `method` called with `args` over the session bus.
 fn scripting(method: &str, args: &[&str]) -> Result<(), String> {
     let output = Command::new("gdbus")

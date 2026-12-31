@@ -1446,6 +1446,7 @@ actions! {
         ToggleTrackManager "toggle_track_manager" Changes,
         ToggleMarkManager "toggle_mark_manager" Changes,
         ToggleTrackOrganizer "toggle_track_organizer" Changes,
+        TogglePerformance "toggle_performance" Changes,
         ToggleBigClock "toggle_big_clock" Changes,
         TogglePerformer "toggle_performer" Changes,
         ToggleCollect "toggle_collect" Changes,

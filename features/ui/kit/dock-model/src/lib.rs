@@ -9,6 +9,7 @@
 
 pub mod dockspace;
 pub mod intent;
+pub mod own_window;
 pub mod screenset;
 
 pub use intent::DockIntent;

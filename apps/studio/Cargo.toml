@@ -350,6 +350,7 @@ kurbo.workspace = true
 # out again (`Hub::route_stage`).
 stage-link.workspace = true
 dock-model.workspace = true
+performance-meter.workspace = true
 # How each song's window was left on this computer (`kept_view.rs`).
 song-view.workspace = true
 dioxus.workspace = true

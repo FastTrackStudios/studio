@@ -95,6 +95,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.toggle_mark_manager", "Markers"),
                     action("command.toggle_envelope_manager", "Envelope Manager"),
                     action("command.toggle_routing_matrix", "Routing Matrix"),
+                    action("command.toggle_performance", "Performance Meter"),
                     action("command.toggle_action_list", "Action List…"),
                     MenuItem::Separator,
                     action("command.zoom_in", "Zoom In"),

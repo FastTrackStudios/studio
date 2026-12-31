@@ -297,12 +297,22 @@ impl Window {
     /// The same, its host saying the window is `size` pixels (as a headless
     /// host does); none says nothing, as the plain `open_on`.
     pub fn open_sized(studio: Rc<RefCell<Studio>>, hub: Option<Rc<RefCell<Hub>>>, screenset: &str, size: Option<(u32, u32)>) -> Window {
-        let platform = platform(studio, hub, screenset);
+        Window::made(platform(studio, hub, screenset), size, |_| {})
+    }
+
+    /// A window for `platform`, its host seeing to its screen (`with`)
+    /// before its body is drawn.
+    pub fn hosted(platform: Platform, with: impl FnOnce(&Screen)) -> Window {
+        Window::made(platform, None, with)
+    }
+
+    fn made(platform: Platform, size: Option<(u32, u32)>, with: impl FnOnce(&Screen)) -> Window {
         let slot = platform.screen.clone();
-        let mut dom = VirtualDom::new(App).with_root_context(platform);
+        let mut dom = VirtualDom::new(App).with_root_context(platform.clone());
         if let Some((w, h)) = size {
             dom = dom.with_root_context(crate::screen::WindowSize(w, h));
         }
+        dom.in_scope(dioxus::prelude::ScopeId::ROOT, || with(&Screen::of(&platform)));
         dom.rebuild_in_place();
         let screen = slot.borrow().clone().expect("the window made its screen");
         let mut window = Window { dom, screen };
