@@ -58,6 +58,7 @@ pub mod mixes;
 pub mod modes;
 pub mod originals;
 pub mod output;
+pub mod placement;
 pub mod pointer;
 pub mod rack;
 pub mod rides;

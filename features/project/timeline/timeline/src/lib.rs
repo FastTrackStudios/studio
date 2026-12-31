@@ -215,6 +215,10 @@ pub struct View {
     /// Tracks drawn at a height of their own, in pixels.
     #[serde(default)]
     pub heights: Vec<(TrackId, u32)>,
+    /// Take lanes with no take of so many stars aren't shown; at 0, all are.
+    /// What plays is as it was.
+    #[serde(default, skip_serializing_if = "is_none_of_them")]
+    pub takes_from: u8,
     /// Tracks whose lanes are shown, each lane under the last; the rest
     /// show only what sounds (`TRACK_SHOW_LANES`).
     #[serde(default)]
@@ -269,6 +273,10 @@ pub struct View {
 
 fn yes() -> bool {
     true
+}
+
+fn is_none_of_them(stars: &u8) -> bool {
+    *stars == 0
 }
 
 /// Extra magnetic edges. Preserve edge and cursor snapping for older views.
@@ -344,6 +352,7 @@ impl Default for View {
             rows: 1.0,
             folded: Vec::new(),
             track_filter: String::new(),
+            takes_from: 0,
             confirm_tracks: Vec::new(),
             visibility: None,
             heights: Vec::new(),
@@ -582,6 +591,7 @@ impl Timeline {
                 view.track_filter = pattern.trim().into();
                 view.top = 0.;
             }
+            TimelineAction::ShowTakesFrom { stars } => view.takes_from = (*stars).min(5),
             TimelineAction::ConfirmTrackRemoval { tracks } => view.confirm_tracks.clone_from(tracks),
             TimelineAction::ApplyTrackView { layout } => {
                 view.visibility.clone_from(layout);
@@ -782,6 +792,9 @@ pub enum TimelineAction {
     ApplyTrackView { layout: Option<track::TrackView> },
     /// A case-insensitive name or wildcard pattern. Empty shows all visible rows.
     SetTrackFilter { pattern: String },
+    /// Show only the take lanes with a take of so many stars, 1 to 5. 0 shows
+    /// them all. What plays doesn't change.
+    ShowTakesFrom { stars: u8 },
     /// Open the track deletion preview. Empty acknowledges the request.
     ConfirmTrackRemoval { tracks: Vec<TrackId> },
     /// Draw a track at a height of its own, or the default.
@@ -861,6 +874,7 @@ impl TimelineAction {
             | TimelineAction::ScrollTracks { .. }
             | TimelineAction::SetRows { .. }
             | TimelineAction::SetTrackFilter { .. }
+            | TimelineAction::ShowTakesFrom { .. }
             | TimelineAction::ConfirmTrackRemoval { .. }
             | TimelineAction::ApplyTrackView { .. }
             | TimelineAction::FoldTrack { .. }

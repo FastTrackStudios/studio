@@ -46,7 +46,7 @@ pub mod load_feed;
 pub use guard::BufferGuard;
 mod meters;
 mod mixdown;
-pub use mixdown::left_out_of_exports;
+pub use mixdown::{audition::info_of as loop_info_of, left_out_of_exports};
 mod monitor;
 mod parts;
 mod peaks;
@@ -586,6 +586,9 @@ pub struct Engine {
     /// Every document step applied through `run` and `run_batch`, numbered,
     /// for whoever follows it (`changes`).
     changes: Mutex<changes::ChangeLog>,
+    /// The song's version at each of the last revisions, oldest first
+    /// ([`Engine::unless_changed_since`](parts::project)).
+    versions: Mutex<std::collections::VecDeque<(u64, sync::Version)>>,
     applied: tokio::sync::broadcast::Sender<changes::Applied>,
     /// Where the lighting outlet's universes are offered, and the thread
     /// that offers them.
@@ -1526,6 +1529,7 @@ fn start_output(
         surfaces_since: std::time::Instant::now(),
         link,
         changes: Mutex::new(changes::ChangeLog::default()),
+        versions: Mutex::default(),
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,
         lights,

@@ -15,6 +15,10 @@ use session::SessionHost as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
+/// How many revisions back a batch may have read the song and still be told
+/// what changed since: older, it's refused.
+const VERSIONS_KEPT: usize = 500;
+
 impl Engine {
     /// [`run`](Self::run)'s project actions (its arms, as they were).
     pub(crate) fn run_project(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -72,6 +76,10 @@ impl Engine {
             | Action::NoteMap(_)
             | Action::Revert(_)
             | Action::History(_) => {
+                // A ride going on is what was done last: it's taken back first.
+                if matches!(action, Action::History(project::HistoryAction::Undo)) && self.take_back_rides(request.by) {
+                    return Ok(None);
+                }
                 let project = action.project().expect("each of these is a project action");
                 // Through `execute`, so an item linked to another takes it along.
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
@@ -295,11 +303,6 @@ impl Engine {
         batch.check()?;
         history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));
         let now = self.changes().revision();
-        if let Some(expected) = batch.if_revision
-            && expected != now
-        {
-            return Err(BatchError::Stale { expected, now });
-        }
         let before = self.project.state();
         let mut state = before.clone();
         let mut all: Vec<ProjectAction> = Vec::new();
@@ -317,6 +320,9 @@ impl Engine {
             state = state.apply_all(&mine).map_err(|why| refused(step, why.into()))?;
             all.extend(mine);
         }
+        if let Some(expected) = batch.if_revision {
+            self.unless_changed_since(expected, now, &before, &state)?;
+        }
         let last = batch.actions.len() - 1;
         marks_kept(&before, &all).map_err(|why| refused(last, why))?;
         // Once, over the whole: a step that moves the notes themselves is one of them.
@@ -324,6 +330,47 @@ impl Engine {
         self.project.execute_all(all).map_err(|why| refused(last, why.into()))?;
         let names = batch.actions.iter().map(|action| action.name().to_string());
         Ok(self.record(batch.by, names.collect(), batch.label))
+    }
+
+    /// Whether taking the song from `before` to `after` may go ahead for who
+    /// read it at revision `expected`: not when it changes something that
+    /// was changed since. What changed elsewhere is no matter.
+    ///
+    /// # Errors
+    /// `Stale`, with what both change; and when the song can't be read as it
+    /// was then (a restart, a revision long past), with nothing named.
+    pub(super) fn unless_changed_since(
+        &self,
+        expected: u64,
+        now: u64,
+        before: &ProjectState,
+        after: &ProjectState,
+    ) -> Result<(), actions::BatchError> {
+        if expected == now {
+            return Ok(());
+        }
+        let stale = |changed| Err(actions::BatchError::Stale { expected, now, changed });
+        let then = {
+            let versions = self.versions.lock().unwrap_or_else(PoisonError::into_inner);
+            versions
+                .iter()
+                .find(|(revision, _)| *revision == expected)
+                .map(|(_, version)| version.clone())
+        };
+        let Some(then) = then.and_then(|version| self.session.state_at(&version)) else {
+            return stale(Vec::new());
+        };
+        let [then, before, after] = [&then, before, after].map(super::preview::written);
+        let theirs = super::preview::diff::touched(&then, &before);
+        let mine = super::preview::diff::touched(&before, &after);
+        let same =
+            |one: &changes::Touched, other: &changes::Touched| (&one.kind, &one.id, &one.inside) == (&other.kind, &other.id, &other.inside);
+        let both: Vec<String> = mine
+            .iter()
+            .filter(|mine| theirs.iter().any(|theirs| same(mine, theirs)))
+            .map(ToString::to_string)
+            .collect();
+        if both.is_empty() { Ok(()) } else { stale(both) }
     }
 
     pub(crate) fn changes(&self) -> std::sync::MutexGuard<'_, changes::ChangeLog> {
@@ -364,16 +411,23 @@ impl Engine {
         }
         let label = Some(step.label.clone());
         self.history.record(step);
-        self.record_change(by, Vec::new(), label);
+        self.record_change(by, vec![changes::BY_HAND.to_owned()], label);
     }
 
     /// A document step in the engine's change log only: one the history
     /// has kept itself (a restore).
     pub(crate) fn record_change(&self, by: session::Author, names: Vec<String>, label: Option<String>) -> u64 {
+        let version = sync::SharedDocument::version(&self.session);
         let mut log = self.changes();
         let revision = log.revision();
         let (next, applied) = log.record(by, names, label);
         *log = next;
+        let mut versions = self.versions.lock().unwrap_or_else(PoisonError::into_inner);
+        versions.push_back((log.revision(), version));
+        if versions.len() > VERSIONS_KEPT {
+            versions.pop_front();
+        }
+        drop(versions);
         for one in applied {
             // Nobody subscribed is not a failure.
             let _ = self.applied.send(one);

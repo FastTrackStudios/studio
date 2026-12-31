@@ -79,7 +79,7 @@ pub struct TakeRank {
     /// It's the group's main take.
     #[serde(default)]
     pub main: bool,
-    /// Its rank by hand there: 1 to 3 up, −1 down, 0 none.
+    /// Its stars there: 1 to 5, −1 down, 0 none.
     #[serde(default)]
     pub rating: i8,
 }
@@ -123,6 +123,112 @@ pub struct BestCompChoice {
     pub score: f64,
 }
 
+/// What a best comp listens for: how much each counts, from 0 (not at all).
+/// Only how they compare matters: 1 and 1 is 5 and 5. As it's not asked
+/// otherwise, timing alone.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Listening {
+    /// How much like the part a take plays, and how tight ([`TakeRank::score`]).
+    pub timing: f64,
+    /// How near its notes sit to the scale's twelve, at concert pitch.
+    pub pitch: f64,
+    /// How near it is to as loud as the takes are there.
+    pub level: f64,
+    /// Its stars.
+    pub rating: f64,
+}
+
+impl Default for Listening {
+    fn default() -> Listening {
+        Listening {
+            timing: 1.0,
+            pitch: 0.0,
+            level: 0.0,
+            rating: 0.0,
+        }
+    }
+}
+
+/// How a take does in one phrase, 0 to 1 for each thing listened for; none
+/// for what wasn't, or what it has none of there (a drum's pitch).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Marks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<f64>,
+}
+
+impl Listening {
+    fn check(&self) -> Result<(), CompAnalysisError> {
+        let weights = [self.timing, self.pitch, self.level, self.rating];
+        if weights.iter().any(|weight| !weight.is_finite() || *weight < 0.0) || weights.iter().all(|weight| *weight == 0.0) {
+            return Err(CompAnalysisError::NothingToListenFor);
+        }
+        Ok(())
+    }
+
+    /// The marks of a take as one score, 0 to 1: each as much as it counts,
+    /// what it has no mark for left out.
+    #[must_use]
+    pub fn score(&self, marks: &Marks) -> f64 {
+        let each = [
+            (self.timing, marks.timing),
+            (self.pitch, marks.pitch),
+            (self.level, marks.level),
+            (self.rating, marks.rating),
+        ];
+        let (mut sum, mut of) = (0.0, 0.0);
+        for (weight, mark) in each {
+            if let Some(mark) = mark.filter(|_| weight > 0.0) {
+                sum += weight * mark;
+                of += weight;
+            }
+        }
+        if of > 0.0 { sum / of } else { 0.0 }
+    }
+}
+
+/// Why a phrase is comped from the take it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Why {
+    /// It does best there.
+    Best,
+    /// Another does as well: the first of them, by name.
+    Tie,
+    /// No other take can be used there.
+    OnlyTake,
+    /// It's the main take, and no other is clearly better.
+    MainTake,
+}
+
+/// Why one phrase is comped from its take: the marks it was judged by, and
+/// the next best's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PhraseReason {
+    pub stretch: Stretch,
+    pub take: Take,
+    pub why: Why,
+    pub score: f64,
+    pub marks: Marks,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<NextBest>,
+}
+
+/// The best of the other takes in a phrase.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NextBest {
+    pub take: Take,
+    pub score: f64,
+    pub marks: Marks,
+}
+
 /// How many bars a phrase spans unless a request says (the old
 /// `comp_song::PHRASE_BARS`).
 pub const PHRASE_BARS: f64 = 4.0;
@@ -160,6 +266,9 @@ pub enum CompAnalysisAction {
         phrase_bars: f64,
         #[serde(default)]
         auto: bool,
+        /// What to listen for: timing alone, unless this says.
+        #[serde(default)]
+        listen: Listening,
     },
     /// The comp's seam nearest `at` trimmed: the take before ends, and the
     /// take after starts, `before_ms` ahead of the first attack there (of
@@ -197,6 +306,10 @@ pub enum CompAnalysisAnswer {
     Best {
         phrases: u32,
         choices: Vec<BestCompChoice>,
+        /// Why each phrase has the take it has, those that keep what plays
+        /// too.
+        #[serde(default)]
+        reasons: Vec<PhraseReason>,
     },
     /// A seam trimmed: where it was, where it goes, the attack it's put
     /// ahead of, and the takes either side. None found: `seam` is `None`.
@@ -248,8 +361,12 @@ impl CompAnalysisAction {
                 }
             }
             CompAnalysisAction::ProposeBestComp {
-                stretches, phrase_bars, ..
+                stretches,
+                phrase_bars,
+                listen,
+                ..
             } => {
+                listen.check()?;
                 if !phrase_bars.is_finite() || *phrase_bars < 1.0 {
                     return Err(CompAnalysisError::PhraseTooShort { bars: *phrase_bars });
                 }
@@ -277,6 +394,8 @@ pub enum CompAnalysisError {
     NoStretch,
     #[error("a phrase of {bars} bars: a bar at least")]
     PhraseTooShort { bars: f64 },
+    #[error("say how much to listen for: at least one of timing, pitch, level and rating above 0")]
+    NothingToListenFor,
 }
 
 /// The JSON Schema of [`CompAnalysisAction`].

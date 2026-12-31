@@ -12,6 +12,7 @@ use ::theme::pages::{Pages, Places, Values};
 use effect_chains::{BlockId, Owner};
 use mixer_view_model::inserts::{self, Ask};
 use mixer_view_model::list::Row;
+use mixer_view_model::placement::Place;
 use mixer_view_model::rack::{self, Column, Does, Held, Part, Rack, Shape, Spot};
 use project::ProjectState;
 use std::collections::HashMap;
@@ -64,6 +65,9 @@ pub struct InsertsHost {
     pub freeze: Callback<TrackId>,
     pub presets: ReadSignal<signal::Presets>,
     pub open: Callback<BlockId>,
+    /// The pointer let go over a place in a chain, nothing of the rack's
+    /// own held: something dragged from the browser goes there.
+    pub let_go: Option<Callback<Place>>,
     /// Tracks to bring to a loudness: measured and moved by the engine.
     pub stage: Callback<gain_staging::MatchLoudness>,
 }
@@ -407,6 +411,8 @@ pub(super) fn InsertRack(
     let drawn = use_memo(use_reactive!(|(pages, width)| Drawn::of(&pages, width)));
     let mut copy_on_press = use_signal(|| false);
     let mut held = use_signal(|| None::<Held>);
+    // A press that began here: let go here, it brings nothing in.
+    let mut from_here = use_signal(|| false);
     let mut list = use_signal(|| None::<(Listed, f64, f64)>);
     // How far down the rack is scrolled: its lists open outside what scrolls.
     let mut down = use_signal(|| 0.0f64);
@@ -545,6 +551,13 @@ pub(super) fn InsertRack(
                                 }
                                 button { "data-fx-add": "{owner:?}", title: "Add an effect", aria_label: "Add an effect", style: button("add"),
                                     onclick: move |_| list.set(Some((Listed::Add(owner), left, add_tall))),
+                                    onpointerdown: move |_| from_here.set(true),
+                                    onpointerup: move |_| {
+                                        if !from_here.replace(false)
+                                            && let Some(let_go) = host.and_then(|host| host.let_go) {
+                                            let_go.call(Place::On(owner));
+                                        }
+                                    },
                                     if mastering { "+  Add effect" }
                                 }
                                 if let Some(side) = side {
@@ -648,6 +661,7 @@ pub(super) fn InsertRack(
                         onpointerdown: move |evt: PointerEvent| {
                             if !evt.is_primary() { return; }
                             evt.stop_propagation();
+                            from_here.set(true);
                             let on = evt.element_coordinates();
                             let Some(spot) = rack_down.at(on.x, on.y) else { return };
                             pressed.set(Some(spot));
@@ -685,6 +699,7 @@ pub(super) fn InsertRack(
                         },
                         onpointerup: {
                             let mut release = release.clone();
+                            let rack_up = rack.clone();
                             move |evt: PointerEvent| {
                                 if !evt.is_primary() { return; }
                                 evt.stop_propagation();
@@ -695,13 +710,26 @@ pub(super) fn InsertRack(
                                         return;
                                     }
                                 }
+                                let ours = from_here.replace(false);
+                                if held.peek().is_none() {
+                                    if ours { return; }
+                                    let on = evt.element_coordinates();
+                                    if let Some((let_go, place)) = host.and_then(|host| host.let_go).zip(rack_up.place(on.x, on.y)) {
+                                        let_go.call(place);
+                                    }
+                                    return;
+                                }
                                 let keys = evt.modifiers();
                                 release(copy_on_press() || keys.ctrl() || keys.alt() || keys.meta(), at);
                             }
                         },
-                        onpointercancel: move |_| held.set(None),
+                        onpointercancel: move |_| {
+                            held.set(None);
+                            from_here.set(false);
+                        },
                         onpointerleave: move |evt: PointerEvent| {
                             if !evt.is_primary() { return; }
+                            from_here.set(false);
                             if held.peek().is_some() {
                                 held.set(None);
                             }
