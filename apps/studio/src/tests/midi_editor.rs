@@ -231,3 +231,32 @@ fn the_midi_editors_grid_and_snap_are_the_windows_own_actions() {
         "and the grid chosen"
     );
 }
+
+#[test]
+fn another_persons_selected_notes_are_drawn_in_the_editor() {
+    let mut room = room();
+    let (cody, ana) = (room.join(1, "Cody"), room.join(2, "Ana"));
+    room.pump();
+    select_the_item(&cody);
+    select_the_item(&ana);
+    let mut codys = Window::open_on(cody.clone(), Some(room.hub.clone()), "MIDI");
+    let mut anas = Window::open_on(ana.clone(), None, "MIDI");
+    let picks = |notes: Vec<NoteId>| {
+        midi_editor_view::Edit::Select(midi_selection::SelectionAction::SelectNotes {
+            item: item::ItemId(10),
+            notes,
+            how: midi_selection::Pick::Only,
+        })
+    };
+    let mut seen_after = |edit| {
+        anas.does(|screen| screen.run_midi_edit(edit)).expect("selected");
+        ana.borrow_mut().send_presence(room.now_ms);
+        room.pump();
+        codys.tick();
+        codys.settle();
+        codys.midi_shows("held", "person", "Ana")
+    };
+    assert!(seen_after(picks(vec![NoteId(1)])), "the C4, held by Ana");
+    assert!(!seen_after(picks(Vec::new())), "let go of");
+    assert!(cody.borrow().midi_selection().notes.is_empty(), "Cody's own selection is his");
+}

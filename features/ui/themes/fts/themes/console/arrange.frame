@@ -418,6 +418,14 @@
       <Text name="Name" x=12 y=13 w=134 h=11 size=9 bind:text="person.name + (pointer.tool != \"pointer\" ? \" · \" + pointer.tool : \"\") + (pointer.track != \"\" ? \" · \" + pointer.track : \"\")" bind:fill="ink(person.color, #000000, #ffffff)">Name</Text>
     </Frame>
   </Page>
+  <!-- Who has it open: their initials in their colour, at the end of its
+       row (an effect's in the mixer, a clip's in the cue editor). -->
+  <Page name="presence.tag">
+    <Frame name="Tag" w=20 h=12 bind:opacity="person.active ? 1 : 0.45">
+      <Rectangle name="Chip" w=20 h=12 radius=3 bind:w="w" bind:h="h" bind:fill="person.color" />
+      <Text name="Who" y=1 w=20 h=10 size=8 weight=700 text-align="center" bind:w="w" bind:y="h / 2 - 5" bind:text="person.initials" bind:fill="ink(person.color, #000000, #ffffff)">AB</Text>
+    </Frame>
+  </Page>
   <!-- Over an item someone has selected: this person's own selection the
        item's edge in the selected colour (as the item's page drew it);
        someone else's an outline in their colour and their initials in its

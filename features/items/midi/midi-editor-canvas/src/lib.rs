@@ -119,6 +119,9 @@ pub struct Sheet {
     /// A marquee being dragged: from tick, to tick, the top pitch and the
     /// bottom one.
     pub marquee: Option<(f64, f64, u8, u8)>,
+    /// The notes someone else has selected: from tick, to tick, its pitch and
+    /// its page's fields (`editor.note.other`).
+    pub held: Vec<(f64, f64, u8, Values)>,
     /// Someone else's pointer: at a tick, its page's fields.
     pub pointers: Vec<(f64, Values)>,
     /// No item to edit: the editor is the `editor.empty` page saying this,
@@ -149,6 +152,7 @@ impl Sheet {
             end: 0.0,
             lane: None,
             marquee: None,
+            held: Vec::new(),
             pointers: Vec::new(),
             empty: Some(says.to_owned()),
         }
@@ -170,6 +174,7 @@ mod page {
     pub const GRID: &str = "editor.grid";
     pub const PAST: &str = "editor.past";
     pub const NOTE: &str = "editor.note";
+    pub const NOTE_OTHER: &str = "editor.note.other";
     pub const MARQUEE: &str = "editor.marquee";
     pub const POINTER: &str = "editor.pointer";
     pub const STRIP: &str = "editor.strip";
@@ -418,6 +423,22 @@ impl Painter {
                 page::NOTE,
                 (w, (camera.row - 1.0).max(1.0)),
                 &values,
+                (roll_x + x0.round(), roll_y + y),
+                scene,
+            );
+        }
+        for (start, end, pitch, values) in &sheet.held {
+            let y = camera.y_of(*pitch);
+            if *end < from || *start > to || y + camera.row < 0.0 || y > roll_h {
+                continue;
+            }
+            let (x0, x1) = (x_of(*start), x_of(*end));
+            place(
+                self,
+                key_of(values.key()),
+                page::NOTE_OTHER,
+                ((x1 - x0).max(2.0).round(), (camera.row - 1.0).max(1.0)),
+                values,
                 (roll_x + x0.round(), roll_y + y),
                 scene,
             );
@@ -873,6 +894,7 @@ mod tests {
             end: notes as f64 * 960.0,
             lane: None,
             marquee: None,
+            held: Vec::new(),
             pointers: Vec::new(),
             empty: None,
         }

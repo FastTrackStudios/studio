@@ -260,6 +260,10 @@ fn RackFace(viewport: Memo<RackViewport>, x: f64, y: f64, slot: EmbeddedFx) -> E
     rsx! {}
 }
 
+/// The effects other people have open, and who: tagged on their rows.
+#[derive(Clone, Copy)]
+pub struct EffectsOpen(pub ReadSignal<Vec<(BlockId, theme_widget::Here)>>);
+
 /// The rack over the strips shown (`owners`, in order), scrolled with them
 /// (`scroll`), in a mixer `room` wide and tall.
 #[component]
@@ -315,6 +319,7 @@ pub(super) fn InsertRack(
     let ground = look.mixer.strip.css();
     let (ink, faint, accent) = (look.chrome.text.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
     let rule = "rgba(255,255,255,0.06)";
+    let here = try_use_context::<EffectsOpen>().map(|open| (open.0)()).unwrap_or_default();
     let missing = host.map(|h| h.unavailable.read().clone()).unwrap_or_default();
     // What the row under the pointer says ([`spot_says`]), and its box;
     // nothing once it's pressed, until the pointer has left it.
@@ -437,9 +442,11 @@ pub(super) fn InsertRack(
                                                 let path=preview.filter(|_|width>=78. && matches!(row.plugin_name.as_str(),"fts:eq"|"fts:comp"))
                                                     .and_then(|preview|project.effects.block(row.slot.0).and_then(|(_,_,b)|(preview.0)(b)));
                                                 let wide=if path.is_some(){(width-56.).clamp(20.,42.)}else{0.};
-                                                let (name, size) = row_name(&row.name, width-wide);
+                                                let tags: Vec<_> = here.iter().filter(|(block, _)| *block == row.slot).map(|(_, who)| who.clone()).collect();
+                                                let (name, size) = row_name(&row.name, width - wide - tags.len() as f64 * theme_widget::HERE_W);
                                                 rsx! {
                                                     div { style: "flex:1 1 0; min-width:0; overflow:hidden; white-space:nowrap; font-size:{size}px;", "{name}" }
+                                                    for who in tags { theme_widget::HereTag { key: "{who.name}", who } }
                                                     if let Some(path)=path {Thumbnail {path,width:wide,enabled:row.enabled}}
                                                 }
                                             }
