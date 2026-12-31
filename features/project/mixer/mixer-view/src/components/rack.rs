@@ -13,6 +13,23 @@ use mixer_view_model::rack::{self, Column, Does, Held, ROW, Rack, Spot};
 use project::ProjectState;
 use track::TrackId;
 
+/// The host supplies the response calculation used by its own effect faces.
+#[derive(Clone, Copy)]
+pub struct Preview(pub fn(&signal::Block) -> Option<String>);
+
+/// One thumbnail shared by the narrow rack and its comparison window.
+#[component]
+pub fn Thumbnail(path: String, width: f64, enabled: bool) -> Element {
+    let ink = if enabled { "#75c8fa" } else { "#787982" };
+    rsx! {svg {
+        "data-insert-curve":"",
+        width:"{width}",height:"16",view_box:"0 0 36 16",preserve_aspect_ratio:"none",
+        style:"flex:none;pointer-events:none;",
+        path{d:"M0 8 H36",stroke:"#ffffff25",stroke_width:"1"}
+        path{d:path,fill:"none",stroke:ink,stroke_width:"1.6",stroke_linejoin:"round"}
+    }}
+}
+
 /// What the inserts reach outside the mixer: the presets kept, and an
 /// insert's own window. Without it (a test, a web page) there are no presets
 /// and a press on a name does nothing.
@@ -264,6 +281,7 @@ pub(super) fn InsertRack(
     let look = ::theme::current::use_look();
     let execute = use_execute();
     let host = try_use_context::<InsertsHost>();
+    let preview = try_use_context::<Preview>();
     let mastering = try_use_context::<AlbumRack>().is_some();
     let kept = presets();
     let mut copy_on_press = use_signal(|| false);
@@ -416,8 +434,14 @@ pub(super) fn InsertRack(
                                                 }else{ div { style: "width:7px; height:7px; border-radius:50%; box-sizing:border-box; border:1px solid {lamp}; background:{fill};" }}
                                             }
                                             {
-                                                let (name, size) = row_name(&row.name, width);
-                                                rsx! { div { style: "flex:1 1 0; min-width:0; overflow:hidden; white-space:nowrap; font-size:{size}px;", "{name}" } }
+                                                let path=preview.filter(|_|width>=78. && matches!(row.plugin_name.as_str(),"fts:eq"|"fts:comp"))
+                                                    .and_then(|preview|project.effects.block(row.slot.0).and_then(|(_,_,b)|(preview.0)(b)));
+                                                let wide=if path.is_some(){(width-56.).clamp(20.,42.)}else{0.};
+                                                let (name, size) = row_name(&row.name, width-wide);
+                                                rsx! {
+                                                    div { style: "flex:1 1 0; min-width:0; overflow:hidden; white-space:nowrap; font-size:{size}px;", "{name}" }
+                                                    if let Some(path)=path {Thumbnail {path,width:wide,enabled:row.enabled}}
+                                                }
                                             }
                                             div { "data-fx-slot-list": "{row.name}", style: "flex:0 0 {MORE_W}px; text-align:center; color:{faint};", "⋮" }
                                         }

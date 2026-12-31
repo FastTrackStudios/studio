@@ -1640,6 +1640,53 @@ fn redo_after_undo_removes_the_focused_effect() {
 }
 
 #[test]
+fn rack_reorders_copies_and_restores_a_mixed_bypass() {
+    use effect_chains::Owner;
+    let (_room, studio, mut window, screen) = an_effects_window();
+    click(&mut window, "[data-float-close]", 1300.);
+    settle(&mut window, 1400.);
+    let rows = |track| mixer_view_model::fx_rows(&studio.borrow().project(), Owner::Track(track));
+    let names = |track| rows(track).into_iter().map(|r| r.name).collect::<Vec<_>>();
+    let drag = |window: &mut Headless, from, to, copy, at: f64| {
+        if copy {
+            window.hold(headless_window::Modifiers::ALT);
+        }
+        window.down(from, at);
+        window.hold(headless_window::Modifiers::empty());
+        window.move_to(to, true, at + 25.);
+        settle(window, at + 40.);
+        window.up(to, at + 100.);
+        settle(window, at + 120.);
+    };
+    let eq = window.middle("[data-fx-slot-named=EQ]").unwrap();
+    let comp = window.middle("[data-fx-slot-named=Compressor]").unwrap();
+    drag(&mut window, comp, (eq.0, eq.1 - 5.), false, 1500.);
+    assert_eq!(names(KICK), ["Compressor", "EQ"]);
+    picture(&mut window, "rack-order.png");
+    let other = window.middle("[data-fx-add=Track(TrackId(3))]").unwrap();
+    drag(&mut window, eq, (other.0, eq.1), true, 1800.);
+    assert_eq!(names(KICK), ["Compressor", "EQ"]);
+    assert_eq!(names(SNARE), ["Compressor"]);
+    picture(&mut window, "rack-copy.png");
+    let (x, y, _, h) = window.find("[data-fx-slot-named=EQ]").unwrap();
+    window.down((x + 6., y + h / 2.), 2100.);
+    window.up((x + 6., y + h / 2.), 2140.);
+    settle(&mut window, 2160.);
+    let on = || rows(KICK).into_iter().map(|r| r.enabled).collect::<Vec<_>>();
+    assert_eq!(on(), [true, false]);
+    for (at, expected, file) in [
+        (2400., [false, false], "rack-bypass.png"),
+        (2900., [true, false], "rack-restore.png"),
+    ] {
+        press(&mut window, &screen, "mixer.fx[track=Kick]", at);
+        click(&mut window, &format!("[data-menu-item={}]", value("All bypassed")), at + 160.);
+        settle(&mut window, at + 260.);
+        assert_eq!(on(), expected);
+        picture(&mut window, file);
+    }
+}
+
+#[test]
 fn strip_insert_comparison_swaps_settings_and_undoes_together() {
     use mixer::view::InsertOperation as Op;
     let (mut room, studio, old, _) = an_effects_window();
@@ -1656,6 +1703,7 @@ fn strip_insert_comparison_swaps_settings_and_undoes_together() {
         .in_runtime(|| screen.run_request(crate::insert_compare::action(owner, Op::Show)))
         .unwrap();
     settle(&mut window, 1300.);
+    assert!(window.find("[data-insert-total]").is_some());
     click(&mut window, "[data-store-inserts]", 1400.);
     window.in_runtime(|| {
         for block in ["1", "2"] {
