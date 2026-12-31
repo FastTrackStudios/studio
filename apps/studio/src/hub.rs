@@ -36,6 +36,10 @@ const HEARTBEAT_EVERY_MS: f64 = 500.0;
 /// How long until what couldn't be kept here is tried again.
 const REFUSED_AGAIN_MS: f64 = 5_000.0;
 
+/// The devices of windows opened later count on from here, past those the
+/// program started with (`launch`: one a window) and its made-up people.
+const OTHERS_FROM: u64 = 10_000;
+
 /// How long what was done in a window may take to the engine: it looks at a
 /// whole other song in well under this.
 const ON_ITS_WAY_MS: f64 = 1_500.0;
@@ -167,6 +171,8 @@ struct Following {
     /// one's leaving, arriving after, would take the new one off the
     /// engine's list of peers, and it would never be answered).
     rejoins: u64,
+    /// How many windows were opened since it started.
+    others: u64,
     /// When what the other computer refused was last tried to be kept.
     refused_ms: Option<f64>,
     /// Since when windows about to be filled again have had something the
@@ -515,6 +521,43 @@ impl Hub {
         // something is, `follow`).
         studio.borrow().set_document(self.engine.session_document().1);
         self.following.windows.push((studio, reads));
+    }
+
+    /// Another window of `like`'s person, on another device of theirs as the
+    /// session counts them: in the session, and following the engine.
+    ///
+    /// # Errors
+    /// The session can't be joined from here.
+    pub fn another_window(&mut self, like: &crate::studio::Studio, now_ms: f64) -> Result<Rc<RefCell<crate::studio::Studio>>, String> {
+        let rejoin = self.following.rejoin.as_ref().ok_or("the session isn't one a window can join")?;
+        self.following.others += 1;
+        let mut who = like.who().clone();
+        who.author.device.0 = who.author.device.0.wrapping_add(OTHERS_FROM + self.following.others);
+        let reads = self.following.windows.first().map_or(Reads::Apart, |(_, reads)| *reads);
+        let peer = who.author.peer();
+        let (carrier, invite) = rejoin(peer)?;
+        let copy = reads.empty(peer);
+        let mut studio = crate::studio::Studio::new(
+            who,
+            crate::studio::Parts {
+                project: copy.project,
+                shared: copy.shared,
+                carrier,
+                invite,
+                transport: self.engine.played(),
+            },
+            now_ms,
+        );
+        studio.signed_in.clone_from(&like.signed_in);
+        studio.set_recorder(self.engine.clone());
+        let studio = Rc::new(RefCell::new(studio));
+        self.add_window(studio.clone(), reads);
+        Ok(studio)
+    }
+
+    /// `studio`'s window is shut: it follows the engine nowhere any more.
+    pub fn remove_window(&mut self, studio: &Rc<RefCell<crate::studio::Studio>>) {
+        self.following.windows.retain(|(each, _)| !Rc::ptr_eq(each, studio));
     }
 
     /// Whether the windows have followed the engine to another session

@@ -602,6 +602,8 @@ pub struct Screen {
     /// The page under a finger is shown: its browser is a sheet of its own,
     /// never the panel behind it.
     pub(crate) touched: Rc<Cell<bool>>,
+    /// Its part in the panels that have a window of their own.
+    pub(crate) own_windows: crate::own_windows::Slot,
     /// The engine's peak store's version as last seen: what the
     /// arrangement's waveforms watch (with an engine in this process).
     pub peaks: Signal<u64>,
@@ -1003,6 +1005,7 @@ impl Screen {
             hidden: Rc::default(),
             beside: Rc::default(),
             touched: Rc::default(),
+            own_windows: Rc::default(),
             peaks: Signal::new(0),
             peak_zoom: Signal::new(0),
             peaks_told: Rc::new(Cell::new(f64::NEG_INFINITY)),
@@ -1087,6 +1090,9 @@ impl Screen {
         dock.set_router(Rc::new(move |intent| screen.dock_asks(intent)));
         let opens = workspace::ScreensetRef::parse(&self.platform.screenset);
         self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: opens }.into());
+        if let Some(alone) = crate::own_windows::alone(self) {
+            dock.edit(|space| *space = alone);
+        }
     }
 
     /// What the dock asks for: each a named action through the one
@@ -2261,6 +2267,16 @@ impl Screen {
     /// Where it's all the middle holds (the mixer in Mix), hiding it shows
     /// the arrangement, the Session screenset's, and never an empty window.
     pub fn toggle_panel(&self, kind: &str) -> Result<(), String> {
+        crate::own_windows::press(self, kind, || self.toggle_docked(kind))
+    }
+
+    /// The panels in this window as they are now.
+    pub(crate) fn dockspace(&self) -> Option<Dockspace> {
+        self.dock.get().map(|dock| dock.space())
+    }
+
+    /// [`Screen::toggle_panel`] in this window alone.
+    fn toggle_docked(&self, kind: &str) -> Result<(), String> {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
         };
@@ -3770,7 +3786,7 @@ impl Screen {
 
     /// `items`, or `folder`'s tracks, shown in the editor panel, whatever a
     /// double-click does.
-    fn open_in_editor(&self, items: Vec<item::ItemId>, folder: Option<track::TrackId>) {
+    pub(crate) fn open_in_editor(&self, items: Vec<item::ItemId>, folder: Option<track::TrackId>) {
         // An item's kind with no editor of its own here opens nothing.
         let known = items.iter().all(|item| {
             self.project
@@ -3780,6 +3796,9 @@ impl Screen {
                 .is_some_and(|item| item.kind == audio_item::KIND || item.kind == midi_item::KIND)
         });
         if !known {
+            return;
+        }
+        if crate::own_windows::edit_there(self, &items, folder) {
             return;
         }
         self.run_audio_edit(audio_editor_view::Edit::Select(items));
@@ -5328,6 +5347,7 @@ impl Screen {
         crate::kept_view::follow(self, now);
         self.follow_song_view();
         self.turn_page();
+        crate::own_windows::follow(self, now);
         let song = self.platform.studio.borrow().songs();
         let mut heard = self.tuning_heard;
         if heard.peek().song() != song {
@@ -7341,6 +7361,14 @@ fn catalog() -> Catalog {
             floating(180.0, 120.0, 960.0, 560.0),
             Chrome::Bare,
             |_| rsx! { crate::dialogs::Floats { crate::bays::RoutingMatrixHere {} } },
+        ),
+        kind(
+            key_bindings::command::PERFORMANCE,
+            "Performance Meter",
+            "PERF",
+            floating(240.0, 120.0, 320.0, 360.0),
+            Chrome::Bare,
+            |_| rsx! { crate::performance::PerformancePanel {} },
         ),
         kind(
             key_bindings::command::ACTION_LIST,

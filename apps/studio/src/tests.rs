@@ -51,6 +51,7 @@ mod old_session_sync;
 mod open_over;
 mod overlap;
 mod own_song;
+mod own_windows;
 mod passes;
 #[cfg(feature = "showcase")]
 mod phone;
