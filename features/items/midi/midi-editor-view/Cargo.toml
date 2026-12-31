@@ -33,6 +33,8 @@ timebase.workspace = true
 time.workspace = true
 # The notes engraved on the staff over the roll.
 score-items.workspace = true
+# The chart's note input, done to the item's notes.
+keyflow-lang.workspace = true
 tracing.workspace = true
 # How each note and key is written.
 spelling.workspace = true

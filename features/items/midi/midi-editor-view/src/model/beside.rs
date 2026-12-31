@@ -380,6 +380,30 @@ pub fn step_edits(
     })
 }
 
+/// What a key of the chart's note input does to the item in front
+/// ([`super::entry`]), as [`key_edits`] a key. None when it means nothing
+/// there, or no MIDI item is open.
+pub fn entry_edits(
+    open: &[&Item],
+    tempo: &TempoMap,
+    selection: &MidiSelection,
+    view: &MidiView,
+    named: impl FnOnce(&Item) -> Option<note_map::NoteMap>,
+    (ids, entry, op): (u64, &mut super::entry::Entry, keyflow_lang::edit::Op),
+) -> Option<Vec<Edit>> {
+    let mut is_ours = false;
+    let edits = edits(open, tempo, (selection, view, ids), named, |ed, beside, picked| {
+        let Some(done) = entry.enter(ed, op) else {
+            return (Vec::new(), Vec::new());
+        };
+        is_ours = true;
+        let done = done_edits(ed.item, picked, done);
+        let heard = heard::keyed(ed, beside, Key::Insert, &done);
+        (done, heard)
+    })?;
+    is_ours.then_some(edits)
+}
+
 /// What `does` makes of the editor on `open`: the edits as they're sent,
 /// and after them what's heard.
 fn edits(

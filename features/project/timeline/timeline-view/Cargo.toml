@@ -82,6 +82,8 @@ media.workspace = true
 audio-item.workspace = true
 
 [dev-dependencies]
+# A staff through a change of tempo (src/score.rs).
+tempo-map.workspace = true
 tool.workspace = true
 # A peak store the waveform tests hand the view (src/tests/waveforms.rs).
 media = { workspace = true, features = ["fake"] }

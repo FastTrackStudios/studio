@@ -51,6 +51,10 @@ pub(crate) struct Laid<'a> {
     /// What's known of an item's media: whether it's offline, and whether
     /// its waveform is drawn.
     pub media: &'a dyn Fn(&ItemRow) -> Media,
+    /// The staff an item is engraved as, when it can be.
+    pub scores: Scores<'a>,
+    /// Set when a staff on screen isn't engraved yet.
+    pub waits: &'a Waits,
     /// What the last publish made, each part kept until what it's made
     /// from changes ([`Kept`]).
     pub kept: &'a std::cell::RefCell<Kept>,
@@ -130,6 +134,13 @@ type LaidOut = (u64, Arc<Areas>);
 
 /// An item page's hit areas, and its waveform's slot.
 type Areas = (Vec<(String, kurbo::Rect)>, Option<kurbo::Rect>);
+
+/// The score items' staves ([`Laid::scores`]) by the item's guid.
+pub(crate) type Scores<'a> = &'a dyn Fn(&ItemRow) -> Option<crate::score::ScoreDetail>;
+
+/// What a publish left out, for want of an engraving: the notes of a staff
+/// on screen. Published again once it's there.
+pub(crate) type Waits = std::cell::Cell<bool>;
 
 /// A part of the geometry, kept with what it was made from.
 type Part<K> = Option<(K, Arc<Vec<Anchor>>)>;
@@ -526,6 +537,18 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             });
         }
         items_now.insert(item.id.0, (key, made));
+        if w >= TARGETS_MIN_PX
+            && let Some(score) = (laid.scores)(item)
+        {
+            let values = crate::arrangement_view::item_values(look, item, colour, offline, laid.pixels_per_second);
+            let near = (visible.x - visible.w / 2.0, visible.x + 1.5 * visible.w);
+            let on_screen = x + w > visible.x && x < visible.x + visible.w && y + h > visible.y && y < visible.y + visible.h;
+            let (staff, ready) = staff_anchors(look, &score, (&item.guid, &values), (x, y, w, h), pps, near);
+            if on_screen && !ready {
+                laid.waits.set(true);
+            }
+            anchors.extend(staff);
+        }
     }
     kept_now.items = items_now;
     kept_now.targets = targets_now;
@@ -888,6 +911,33 @@ fn takes(laid: &Laid<'_>, pps: f64, row: &dyn Fn(TrackId) -> Option<(f64, f64)>,
         }
     }
     anchors
+}
+
+/// The staff of a score item at `(x, y, w, h)`, its bars and its notes,
+/// between `near` across: `item:G/staff`, `item:G/bar:12` inside it and the
+/// notes inside those. Whether every note there is told.
+fn staff_anchors(
+    look: &Look,
+    score: &crate::score::ScoreDetail,
+    (guid, values): (&str, &::theme::pages::Values),
+    (x, y, w, h): (f64, f64, f64, f64),
+    pps: f64,
+    near: (f64, f64),
+) -> (Vec<Anchor>, bool) {
+    let places = look.pages.places("item.score", (w, h), values);
+    let Some(slot) = places.slots.iter().find(|(name, _, _)| name == "staff").map(|(_, at, _)| *at) else {
+        return (Vec::new(), true);
+    };
+    let (left, top) = (x + slot.x0, y + slot.y0);
+    let (parts, ready) = score.parts(pps, slot.height(), (near.0 - left, near.1 - left));
+    let item = format!("item:{guid}");
+    let anchors = parts.into_iter().map(|part| {
+        let at = rect(left + part.rect.x0, top + part.rect.y0, part.rect.width(), part.rect.height());
+        let inside = part.inside.map_or_else(|| item.clone(), |inside| format!("{item}/{inside}"));
+        let anchor = Anchor::new(format!("{item}/{}", part.id), format!("score-{}", part.kind), at).inside(inside);
+        part.fields.into_iter().fold(anchor, |anchor, (name, value)| anchor.with(name, Value::Num(value)))
+    });
+    (anchors.collect(), ready)
 }
 
 /// An item's anchors: it, at `(x, y, w, h)`, and its page's hit areas and

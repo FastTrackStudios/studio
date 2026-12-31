@@ -35,7 +35,7 @@ pub mod remote;
 mod sounding;
 pub mod view;
 
-pub use model::beside::{Opened, in_front, key_edits, opened_all, opened_named, rgb_of, step_edits};
+pub use model::beside::{Opened, entry_edits, in_front, key_edits, opened_all, opened_named, rgb_of, step_edits};
 pub use model::inline::Inline;
 pub use model::pointer::{Edit, Selected, send_edits};
 pub use remote::MidiRemote;
