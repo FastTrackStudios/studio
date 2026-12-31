@@ -1879,6 +1879,7 @@ dependencies = [
  "item",
  "kurbo 0.13.1",
  "peniko 0.6.1",
+ "spectrum-dsp",
  "tempo-map",
  "theme",
  "time 26.12.3",
@@ -1908,6 +1909,7 @@ dependencies = [
  "peniko 0.6.1",
  "project",
  "slicing-dsp",
+ "spectrum-dsp",
  "tempo-map",
  "theme",
  "time 26.12.3",
@@ -1918,6 +1920,7 @@ dependencies = [
  "tool-host",
  "track",
  "value-drag",
+ "vocal-tuning",
  "web-time",
 ]
 
@@ -9841,6 +9844,7 @@ dependencies = [
  "dioxus-native-dom",
  "dsp-core",
  "fontique 0.12.0",
+ "frame",
  "gloo-timers 0.3.0",
  "key-bindings",
  "kurbo 0.13.1",
@@ -23961,6 +23965,14 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 6.2.2",
+]
+
+[[package]]
+name = "spectrum-dsp"
+version = "26.12.3"
+dependencies = [
+ "dsp-core",
+ "realfft",
 ]
 
 [[package]]

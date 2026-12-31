@@ -314,6 +314,7 @@ song-view = { path = "features/ui/workspace/song-view" }
 sound-layers = { path = "features/instruments/sampler/sound-layers" }
 sound-layers-engine = { path = "features/instruments/sampler/sound-layers-engine" }
 sound-layers-view = { path = "features/instruments/sampler/sound-layers-view" }
+spectrum-dsp = { path = "features/dsp/analysis/spectrum-dsp" }
 stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }
