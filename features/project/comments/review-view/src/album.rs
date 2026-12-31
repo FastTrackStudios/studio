@@ -86,6 +86,17 @@ impl Screen {
     }
 }
 
+fn song_count(count: usize) -> String {
+    if count == 1 { "1 song".into() } else { format!("{count} songs") }
+}
+
+#[test]
+fn song_count_agrees_with_the_number_of_songs() {
+    assert_eq!(song_count(1), "1 song");
+    assert_eq!(song_count(2), "2 songs");
+    assert_eq!(song_count(0), "0 songs");
+}
+
 fn subtitle_with_artist(artist: &str, subtitle: String) -> String {
     if artist.trim().is_empty() {
         subtitle
@@ -122,7 +133,7 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
     let album = page == Page::Album;
     let title = if album { &state.data.title } else { &song.title };
     let subtitle = if album {
-        format!("{} songs", state.data.songs.len())
+        song_count(state.data.songs.len())
     } else {
         state.data.title.clone()
     };
@@ -482,7 +493,7 @@ fn Share(screen: Signal<Screen>, send: EventHandler<Action>) -> Element {
             p{"Ending this link stops playback for everyone using it."}
             button{class:"red",onclick:move |_|send.call(Action::End),"End link now"}
         }else{
-            button{class:"item spread",onclick:move |_|choosing.toggle(),b{"Songs"} span{if count==state.data.songs.len(){"All {count} songs"}else{"{count} selected"}"　›"}}
+            button{class:"item spread",onclick:move |_|choosing.toggle(),b{"Songs"} span{if count==1 && state.data.songs.len()==1{"1 song"}else if count==state.data.songs.len(){"All {count} songs"}else{"{count} selected"}"　›"}}
             if choosing(){
                 for song in &state.data.songs{
                     {
