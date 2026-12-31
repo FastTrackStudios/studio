@@ -22,11 +22,13 @@ impl Set {
             songs: root.path().join("Songs"),
             setlists: root.path().join("Setlists"),
         };
-        let engine = engine();
+        let maker = engine();
         for n in 1..=count {
-            make_song(&engine, &folders.songs, n);
+            make_song(&maker, &folders.songs, n);
         }
-        // Not the last song made: nothing of the set is open yet.
+        drop(maker);
+        // Another computer's: it has none of the recordings in memory.
+        let engine = engine();
         engine.new_session(&root.path().join("Elsewhere")).unwrap();
         engine.open_setlists(folders.clone());
         before_opening(&folders.songs);

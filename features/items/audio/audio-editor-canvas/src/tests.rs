@@ -68,6 +68,7 @@ fn sheet(trace: &Rc<Clicks>, lanes: usize, slices: usize) -> Sheet {
         trace: Some(trace.clone() as Rc<dyn Trace>),
         heard_from: n as f64 * 6.0,
         rate: 1.0,
+        spectrum: None,
         gain: 1.0,
         fade_in: Fade::linear(0.005),
         fade_out: Fade::linear(0.005),
@@ -88,6 +89,7 @@ fn sheet(trace: &Rc<Clicks>, lanes: usize, slices: usize) -> Sheet {
     };
     Sheet {
         inks: inks(),
+        spectral: Spectral::default(),
         tempo: Rc::new(TempoMap::constant(120.0, TimeSignature::COMMON)),
         grid: None,
         lanes: Rc::new(
@@ -225,4 +227,81 @@ fn a_quiet_mic_is_drawn_as_tall_as_a_loud_one() {
         "its gain is part of it"
     );
     assert!((tall(None, 1.0) - 1.0).abs() < 1e-9, "as it is until that's known");
+}
+
+/// Every tile a level: its first column loud, the rest silent.
+struct Edges {
+    asked: Cell<usize>,
+}
+
+impl Spectra for Edges {
+    fn key(&self) -> u64 {
+        3
+    }
+    fn length(&self) -> Option<(u32, f64)> {
+        Some((48_000, 12.0))
+    }
+    fn tile(&self, level: u32, n: u64) -> Option<spectrum_dsp::Tile> {
+        self.asked.set(self.asked.get() + 1);
+        let frames = 48_000 * 12;
+        let mut read = |from: u64, into: &mut [f32]| {
+            into.fill(0.0);
+            into.len().min((frames - from.min(frames)) as usize)
+        };
+        let mut source = spectrum_dsp::Source {
+            frames,
+            channels: 1,
+            read: &mut read,
+        };
+        spectrum_dsp::Analysis::new(48_000).tile(&mut source, 0..1, level, n)
+    }
+}
+
+#[test]
+fn a_spectrum_is_laid_where_its_heard_and_coloured_once() {
+    use audio_editor::Drawn;
+    use frame::render::canvas::Cmd;
+    use kurbo::Shape as _;
+    let trace = clicks(Read::Whole);
+    let edges = Rc::new(Edges { asked: Cell::new(0) });
+    let mut sheet = sheet(&trace, 1, 2);
+    sheet.spectral.drawn = Drawn::Spectrum;
+    let heard = |n: usize| Heard {
+        of: edges.clone(),
+        // The second backwards, from the recording's end.
+        runs: Rc::new([Run {
+            from: n as f64 * 6.0,
+            to: (n + 1) as f64 * 6.0,
+            heard_from: n as f64 * 12.0,
+            rate: if n == 0 { 1.0 } else { -1.0 },
+        }]),
+        looped: false,
+    };
+    for (n, piece) in Rc::get_mut(&mut sheet.lanes).unwrap()[0].pieces.iter_mut().enumerate() {
+        piece.spectrum = Some(heard(n));
+    }
+    let mut traces = Traces::new();
+    let mut drawn = || {
+        let mut canvas = Recording::default();
+        paint(&sheet, &CAMERA, &mut traces, (1_200.0, 400.0), Affine::IDENTITY, &mut canvas);
+        let images = canvas.cmds.iter().filter_map(|command| match command {
+            Cmd::Fill {
+                brush: peniko::Brush::Image(_),
+                brush_transform,
+                shape,
+                ..
+            } => Some((shape.bounding_box(), brush_transform.expect("laid"))),
+            _ => None,
+        });
+        images.collect::<Vec<_>>()
+    };
+    let first = drawn();
+    let asked = edges.asked.get();
+    let across: f64 = first.iter().map(|(part, _)| part.width()).sum();
+    assert!((across - 1_200.0).abs() < 1.0, "all twelve seconds, none twice: {across}");
+    let (forwards, backwards): (Vec<_>, Vec<_>) = first.iter().partition(|(part, _)| part.x1 <= 600.5);
+    assert!(forwards.iter().all(|(_, laid)| laid.as_coeffs()[0] > 0.0));
+    assert!(!backwards.is_empty() && backwards.iter().all(|(_, laid)| laid.as_coeffs()[0] < 0.0));
+    assert_eq!(drawn().len(), first.len());
+    assert_eq!(edges.asked.get(), asked, "the same pictures again");
 }
