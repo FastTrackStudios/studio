@@ -21,6 +21,7 @@ use track::TrackId;
 use crate::{insert_media::preview, screen::Screen};
 
 pub(crate) mod folders;
+mod recent;
 
 use folders::What;
 
@@ -63,7 +64,7 @@ pub(crate) fn focus_for(project: &project::ProjectState, place: Place) -> browse
         EFFECTS
     };
     browser::Focus {
-        place: browser::Place::at(PLUGINS).inside(group),
+        place: browser::Place::at(group),
         label: String::new(),
     }
 }
@@ -338,16 +339,21 @@ fn plugin_items(plugins: &[Plugin], presets: &[signal::BlockPreset], live: &[Str
     let is_live = |plugin: &Plugin| live.iter().any(|id| plugin.is(id));
     // It opens where it holds something, or can be given something: what's on
     // the track can be saved.
-    let item = |plugin: &Plugin| Item {
-        id: plugin.id(),
-        name: plugin.name.clone(),
-        kind: Kind::Plugin,
-        tip: plugin.tip(&plugin.name),
-        tags: Some(plugin.vendor.clone()).filter(|maker| !maker.is_empty()).into_iter().collect(),
-        opens: is_live(plugin) || saved.iter().any(|id| plugin.is(id)),
-        adds: true,
-        live: is_live(plugin),
-        ..Item::default()
+    let item = |plugin: &Plugin| {
+        let symbol = plugin.ids.first().and_then(|id| session_touch::symbol::of(id));
+        Item {
+            id: plugin.id(),
+            name: plugin.name.clone(),
+            kind: Kind::Plugin,
+            tip: plugin.tip(&plugin.name),
+            tags: Some(plugin.vendor.clone()).filter(|maker| !maker.is_empty()).into_iter().collect(),
+            opens: is_live(plugin) || saved.iter().any(|id| plugin.is(id)),
+            adds: true,
+            live: is_live(plugin),
+            colour: symbol.and_then(|symbol| symbol.colour).map(str::to_owned),
+            symbol: symbol.map(|symbol| symbol.path),
+            ..Item::default()
+        }
     };
     if let Some(of) = step.strip_prefix(VERSIONS).and_then(find) {
         return plugins
@@ -738,6 +744,9 @@ impl StudioLibrary {
                 let Some((block, plugin)) = self.block_of(item) else { return };
                 if let Some(place) = place_for(&block.kind) {
                     self.put(block, &plugin.name, place);
+                    if let (Some(file), Some(id)) = (self.recent_file(), plugin.ids.first()) {
+                        recent::used(&file, id);
+                    }
                 }
             }
             (PLUGINS | PRESETS, Kind::Preset) => {
@@ -1063,6 +1072,29 @@ impl StudioLibrary {
             ..Item::default()
         };
         project.snapshots.all().map(row).collect()
+    }
+
+    /// Where what was added last is written down: beside the folders.
+    fn recent_file(&self) -> Option<PathBuf> {
+        self.folders_file().map(|file| file.with_file_name("browser-recent"))
+    }
+
+    /// `rows` with those added last first, the last of them at the top.
+    fn recent_first(&self, mut rows: Vec<Item>) -> Vec<Item> {
+        let used = self.recent_file().map(|file| recent::kept(&file)).unwrap_or_default();
+        let plugins = self.plugins();
+        let lately = |item: &Item| {
+            let one = self.plugin_of(item)?;
+            used.iter().position(|id| {
+                let was = plugins.iter().find(|plugin| plugin.is(id));
+                was.is_some_and(|was| was.is_a_version_of(&one))
+            })
+        };
+        for row in &mut rows {
+            row.recent = lately(row).is_some();
+        }
+        rows.sort_by_cached_key(|row| lately(row).unwrap_or(usize::MAX));
+        rows
     }
 
     /// Where the folders kept in the browser are written down.
@@ -1395,7 +1427,12 @@ impl Library for StudioLibrary {
                     .track_blocks()
                     .map(|(_, blocks)| blocks.into_iter().map(|(_, _, processor)| processor).collect::<Vec<_>>())
                     .unwrap_or_default();
-                plugin_items(&self.plugins(), &self.screen.presets.peek().blocks, &live, path)
+                let rows = plugin_items(&self.plugins(), &self.screen.presets.peek().blocks, &live, path);
+                match path {
+                    // On a desktop each keeps its place.
+                    [group] if self.touch && (group == EFFECTS || group == INSTRUMENTS) => self.recent_first(rows),
+                    _ => rows,
+                }
             }
             TEMPLATES if path.is_empty() => template_items(),
             PRESETS => self.preset_items(path),
@@ -1434,6 +1471,14 @@ impl Library for StudioLibrary {
 
     fn target(&self) -> Option<String> {
         said(&self.screen.project.peek(), self.aimed()?)
+    }
+
+    /// A sheet up to add something does so at a tap. One up to change an
+    /// effect tries others first, and a song or a kept mix is no slip of a
+    /// finger's to open.
+    fn tap_loads(&self, item: &Item) -> bool {
+        let adding = self.touch && self.aimed().is_some_and(|place| !matches!(place, Place::Over(_)));
+        adding && matches!(item.kind, Kind::Plugin | Kind::Preset | Kind::Template)
     }
 
     fn leave_target(&self) {
@@ -1519,6 +1564,7 @@ impl Library for StudioLibrary {
         self.stop_audition();
         let (source, path) = whole(source, path);
         let path = path.as_slice();
+        let tries_more = matches!(source, PLUGINS | PRESETS) && matches!(self.aimed(), Some(Place::Over(_)));
         match (source, item.kind) {
             (RIG, Kind::Preset) => {
                 if let Some((_, edit)) = self.rig_edit(path, item) {
@@ -1552,6 +1598,10 @@ impl Library for StudioLibrary {
             (LIGHTING, Kind::Preset) => self.add_effect(&item.id),
             (SESSIONS, Kind::Session) => crate::launcher::press_open(&self.screen, &item.id),
             _ => tracing::info!(item = %item.name, "browser: loading this kind isn't in yet"),
+        }
+        // A sheet has done what it came up for.
+        if self.touch && !tries_more {
+            self.leave_target();
         }
     }
 
