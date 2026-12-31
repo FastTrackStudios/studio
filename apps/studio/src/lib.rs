@@ -131,8 +131,10 @@ mod monitor;
 pub mod opening;
 mod own_song;
 mod packaging;
+pub mod own_windows;
 mod page_turn;
 mod people_here;
+mod performance;
 mod performing;
 #[cfg(feature = "phone")]
 pub mod phone;

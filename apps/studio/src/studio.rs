@@ -462,6 +462,8 @@ pub struct Studio {
     workspace: workspace::Workspace,
     /// Our presence changed since it was last sent.
     presence_changed: bool,
+    /// How many times this window has changed what's selected in it.
+    picks: u64,
     mixer_hands: Vec<automation_writing::UnderWay>,
     /// What of it the others have, and when each part was last said.
     pace: session::pace::Pace,
@@ -1028,6 +1030,7 @@ impl Studio {
             midi_view: midi_editor::MidiView::default(),
             midi_selection: midi_selection::MidiSelection::default(),
             presence_changed: false,
+            picks: 0,
             mixer_hands: Vec::new(),
             pace: session::pace::Pace::default(),
             follower: session::follow::Follower::default(),
@@ -1769,7 +1772,8 @@ impl Studio {
                 Ok(None)
             }
             Action::Timeline(action) => {
-                self.timeline = self.timeline.apply(&action)?;
+                let was = std::mem::replace(&mut self.timeline, self.timeline.apply(&action)?);
+                self.picks += u64::from(was.presence != self.timeline.presence);
                 self.presence_changed = true;
                 Ok(None)
             }
@@ -1988,6 +1992,23 @@ impl Studio {
         self.way = crate::steps::Way::New;
         self.stepped(before);
         Ok(())
+    }
+
+    /// Counted up each time something was selected in this window: not when
+    /// what was selected went from the song, nor for [`Studio::take_selection`].
+    pub(crate) const fn picks(&self) -> u64 {
+        self.picks
+    }
+
+    /// `selected` in another of this person's windows, here too. False when
+    /// it was already.
+    pub(crate) fn take_selection(&mut self, selected: timeline::Presence) -> bool {
+        let is_new = self.timeline.presence != selected;
+        if is_new {
+            self.timeline.presence = selected;
+            self.presence_changed = true;
+        }
+        is_new
     }
 
     /// `made`, a new track, is to be the one selected: what is now is again

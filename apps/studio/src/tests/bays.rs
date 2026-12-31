@@ -47,6 +47,7 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
         ("command.toggle_mark_manager", "mark manager", "data-mark-manager"),
         ("command.toggle_track_organizer", "track organizer", "data-track-organizer"),
         ("command.toggle_big_clock", "big clock", "data-big-clock"),
+        ("command.toggle_performance", "performance", "data-performance"),
         ("command.toggle_performer", "performer", "data-performer"),
         ("command.toggle_show", "show", "data-show-page"),
         ("command.toggle_takes_panel", "takes", "data-takes"),

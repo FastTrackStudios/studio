@@ -70,6 +70,8 @@ pub const KEYBOARD: &str = "keyboard";
 pub const SHOW_BUTTONS: &str = "show buttons";
 pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
+/// The performance meter, which [`Command::TogglePerformance`] shows or hides.
+pub const PERFORMANCE: &str = "performance";
 
 /// The Clean Up window's panel kind, which [`Command::ToggleCleanUp`] shows or hides.
 pub const CLEAN_UP: &str = "clean up";
@@ -409,6 +411,9 @@ pub enum Command {
     /// Organize Tracks: what the song's track template would change on the
     /// selected tracks, each change ticked before it's made.
     ToggleTrackOrganizer,
+    /// The performance meter: how busy the engine is, what sound it missed,
+    /// and its heaviest tracks.
+    TogglePerformance,
     /// The big clock: where the song is, readable from across a room.
     ToggleBigClock,
     /// The performer's page: the set's sections, what's queued, how it stops,
@@ -859,6 +864,7 @@ impl Command {
             Command::ToggleTrackManager => "command.toggle_track_manager",
             Command::ToggleMarkManager => "command.toggle_mark_manager",
             Command::ToggleTrackOrganizer => "command.toggle_track_organizer",
+            Command::TogglePerformance => "command.toggle_performance",
             Command::ToggleBigClock => "command.toggle_big_clock",
             Command::TogglePerformer => "command.toggle_performer",
             Command::ToggleCollect => "command.toggle_collect",
@@ -1075,6 +1081,7 @@ impl Command {
             | Command::ToggleTrackManager
             | Command::ToggleMarkManager
             | Command::ToggleTrackOrganizer
+            | Command::TogglePerformance
             | Command::ToggleBigClock
             | Command::TogglePerformer
             | Command::ToggleCollect
@@ -1161,6 +1168,7 @@ impl Command {
             Command::ToggleEffectChain => Some(EFFECT_CHAIN),
             Command::ToggleReview => Some(REVIEW),
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
+            Command::TogglePerformance => Some(PERFORMANCE),
             Command::ToggleMarkManager => Some(MARK_MANAGER),
             Command::ToggleTrackOrganizer => Some(TRACK_ORGANIZER),
             Command::ToggleBigClock => Some(BIG_CLOCK),
