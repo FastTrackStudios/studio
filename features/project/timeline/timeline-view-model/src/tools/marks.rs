@@ -7,6 +7,10 @@ use track::TrackId;
 pub enum Target {
     Track(TrackId),
     Promote(TrackId),
+    /// What a best comp of the track is to listen for.
+    BestComp(TrackId, comping::Listening),
+    /// The stars of a take lane, and from how many a lane shows.
+    Takes(TrackId, Option<comping::LaneId>),
     RowChoices(TrackId),
     RowDetails(TrackId),
     RemoveTracks(TrackId),

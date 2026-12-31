@@ -51,10 +51,12 @@ mod levelled;
 mod meter;
 mod new_track;
 mod presence;
+mod reasons;
 mod score;
 mod slots;
 pub mod snap_controls;
 mod song_bands;
+mod stars;
 pub mod tcp;
 pub mod toolbars;
 pub mod zoom_sliders;
@@ -71,6 +73,7 @@ pub use found::Found;
 pub use inside::{InItem, Inside};
 pub use meter::{ArrangementMeter, ArrangementReport};
 pub use new_track::NewTrackBelow;
+pub use reasons::Reasons;
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
 
 /// What can be pointed at in the arrangement and its track panel, by name:

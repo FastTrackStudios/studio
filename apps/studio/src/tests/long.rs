@@ -74,6 +74,7 @@ impl Recording for Slow {
         let best = CompAnalysisAnswer::Best {
             phrases: 2,
             choices: vec![choice(0.0), choice(4.0)],
+            reasons: Vec::new(),
         };
         Ok(serde_json::to_value(best).expect("an answer serializes"))
     }
@@ -219,7 +220,7 @@ impl Song {
 
     fn best_comp(&mut self) {
         self.window
-            .does(|screen| screen.run(timeline_view_model::editing_ui::best_comp(BASS)));
+            .does(|screen| screen.run(timeline_view_model::editing_ui::best_comp(BASS, comping::Listening::default())));
         self.begun();
     }
 

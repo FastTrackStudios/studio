@@ -1859,6 +1859,7 @@ actions! {
         ScrollTracks "scroll_tracks" Changes,
         SetRows "set_rows" Changes,
         SetTrackFilter "set_track_filter" Changes,
+        ShowTakesFrom "show_takes_from" Changes,
         ConfirmTrackRemoval "confirm_track_removal" Changes,
         ApplyTrackView "apply_track_view" Changes,
         FoldTrack "fold_track" Changes,

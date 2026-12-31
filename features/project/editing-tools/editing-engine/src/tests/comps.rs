@@ -5,7 +5,10 @@
 use super::support;
 
 use crate::EditingEngine;
-use comping::{Choice, CompAnalysisAction, CompAnalysisAnswer, Comping, CompingAction, Lane, LaneId, Stretch};
+use crate::comps::CompAnalysis;
+use comping::{
+    Choice, CompAnalysisAction, CompAnalysisAnswer, Comping, CompingAction, Lane, LaneId, Listening, PhraseReason, Stretch, Why,
+};
 use editing::{Section, Song, Span};
 use item::{Item, ItemId, Items, KindData, KindValue};
 use support::{Memory, Noise, RATE, silence, strike};
@@ -119,6 +122,7 @@ fn a_mic_in_a_folder_inside_the_kits_is_comped_with_it() {
                 stretches: Vec::new(),
                 phrase_bars: 4.0,
                 auto: false,
+                listen: Default::default(),
             },
         )
         .unwrap();
@@ -138,10 +142,11 @@ fn the_proposal_picks_each_phrase_s_take_cuts_between_hits_and_flattens_to_it() 
                 stretches: Vec::new(),
                 phrase_bars: 4.0,
                 auto: false,
+                listen: Default::default(),
             },
         )
         .unwrap();
-    let CompAnalysisAnswer::Best { phrases, choices } = &proposed.answer else {
+    let CompAnalysisAnswer::Best { phrases, choices, .. } = &proposed.answer else {
         panic!("a proposal")
     };
     assert_eq!(*phrases, 2);
@@ -225,6 +230,7 @@ fn a_best_comp_says_how_far_it_is_and_stops_between_two_takes() {
             stretches: Vec::new(),
             phrase_bars: 4.0,
             auto: true,
+            listen: Default::default(),
         };
         let comped = EditingEngine::new(media.clone())
             .with_jobs(jobs.clone())
@@ -253,6 +259,7 @@ fn the_comp_s_seams_are_surveyed_where_its_takes_meet() {
                 stretches: Vec::new(),
                 phrase_bars: 4.0,
                 auto: false,
+                listen: Default::default(),
             },
         )
         .unwrap();
@@ -288,6 +295,7 @@ fn a_seam_trimmed_sits_just_ahead_of_the_first_attack_and_nothing_else_moves() {
                 stretches: Vec::new(),
                 phrase_bars: 4.0,
                 auto: false,
+                listen: Default::default(),
             },
         )
         .unwrap();
@@ -366,6 +374,7 @@ fn an_auto_best_comp_is_a_new_comp_named_auto_and_the_one_that_played_is_left() 
                     stretches: vec![Stretch { start: 0.0, end: 8.0 }],
                     phrase_bars: 4.0,
                     auto,
+                    listen: Default::default(),
                 },
             )
             .unwrap()
@@ -420,14 +429,155 @@ fn best_comp_on_one_track_without_sections_uses_its_recordings() {
                 stretches: Vec::new(),
                 phrase_bars: 4.0,
                 auto: true,
+                listen: Default::default(),
             },
         )
         .unwrap();
-    let CompAnalysisAnswer::Best { phrases, choices } = proposal.answer else {
+    let CompAnalysisAnswer::Best { phrases, choices, .. } = proposal.answer else {
         panic!()
     };
     assert_eq!(phrases, 2);
     assert_eq!(choices.iter().map(|choice| choice.take.0.as_str()).collect::<Vec<_>>(), ["2", "3"]);
+}
+
+/// `takes`, one a lane from lane 1, over 0 to 8 s of one track, take 1
+/// playing, with the stars some have.
+fn takes_of(takes: Vec<Vec<f32>>, stars: &[(u64, item::Rating)]) -> (Song, EditingEngine) {
+    let (mut song, _) = song();
+    let files = ["one.wav", "two.wav", "three.wav"];
+    song.items = Items::from_items(files.iter().zip(1..=takes.len() as u64).map(|(file, n)| {
+        let mut item = lane_item(n, n, file);
+        item.length = 8.0;
+        if let Some((_, rating)) = stars.iter().find(|(lane, _)| *lane == n) {
+            let mut take = item::Take::new(LaneId(n), 0.0, KindData::default());
+            take.rating = Some(*rating);
+            item.takes.push(take);
+        }
+        item
+    }));
+    song.sections.truncate(1);
+    (song, EditingEngine::new(Memory::with(files.into_iter().zip(takes))))
+}
+
+/// An auto best comp of them that listens for this and that.
+fn best_of((song, engine): &(Song, EditingEngine), phrase_bars: f64, listen: Listening) -> CompAnalysis {
+    let ask = CompAnalysisAction::ProposeBestComp {
+        stretches: Vec::new(),
+        phrase_bars,
+        auto: true,
+        listen,
+    };
+    engine.analyse_comps(song, None, None, &ask).unwrap()
+}
+
+fn reasons(said: &CompAnalysis) -> &[PhraseReason] {
+    let CompAnalysisAnswer::Best { reasons, .. } = &said.answer else {
+        panic!("a best comp: {:?}", said.answer)
+    };
+    reasons
+}
+
+/// Notes half a second apart, each `late` seconds behind the grid by turns,
+/// `cents` off the A below the middle C, as loud as `peak`.
+fn notes(late: f64, cents: f64, peak: f32) -> Vec<f32> {
+    let mut out = silence(8.0, 3);
+    for n in 0..15_u64 {
+        let behind = if n % 2 == 0 { late } else { 0.0 };
+        let hz = 220.0 * (cents / 1200.0).exp2();
+        strike(&mut out, 0.5 + n as f64 * 0.5 + behind, hz, peak, 0.9, 50 + n);
+    }
+    out
+}
+
+const NOTHING: Listening = Listening {
+    timing: 0.0,
+    pitch: 0.0,
+    level: 0.0,
+    rating: 0.0,
+};
+
+/// Take 1 is out of time, take 2 out of tune, take 3 far too quiet and a
+/// little out of both; only take 1 has its stars.
+#[test]
+fn what_a_best_comp_listens_for_changes_its_takes_and_the_comp_before_is_kept() {
+    let stars = [(1, item::Rating::Up(2)), (2, item::Rating::Down), (3, item::Rating::Up(5))];
+    let mut there = takes_of(vec![notes(0.03, 0.0, 0.6), notes(0.0, 40.0, 0.5), notes(0.015, 20.0, 0.03)], &stars);
+    let first = |said: &CompAnalysis| reasons(said)[0].clone();
+
+    let timing = first(&best_of(&there, 4.0, Listening::default()));
+    assert_eq!(timing.take.0, "2", "{timing:?}");
+    assert_eq!((timing.marks.pitch, timing.marks.level, timing.marks.rating), (None, None, None));
+    let pitch = first(&best_of(&there, 4.0, Listening { pitch: 1.0, ..NOTHING }));
+    assert_eq!((pitch.take.0.as_str(), pitch.why), ("1", Why::Best), "{pitch:?}");
+    assert!(pitch.marks.pitch.unwrap() > 0.9, "{pitch:?}");
+    let next = pitch.next.unwrap();
+    assert_eq!(next.take.0, "3");
+    assert!((next.marks.pitch.unwrap() - 0.6).abs() < 0.1, "20 cents of 50: {next:?}");
+    let level = first(&best_of(&there, 4.0, Listening { level: 1.0, ..NOTHING }));
+    assert_ne!(level.take.0, "3", "{level:?}");
+
+    // A comp made for its stars, and one for its timing after it.
+    let apply = |song: &mut Song, said: &CompAnalysis| {
+        let mut comping = song.lanes[&TrackId(1)].clone();
+        for (_, action) in &said.actions {
+            comping = comping.apply(action).unwrap();
+        }
+        song.lanes.insert(TrackId(1), comping.clone());
+        comping.active_comp().unwrap().clone()
+    };
+    let rating = best_of(&there, 4.0, Listening { rating: 1.0, ..NOTHING });
+    let why = first(&rating);
+    assert_eq!((why.take.0.as_str(), why.marks.rating), ("3", Some(1.0)));
+    let before = apply(&mut there.0, &rating);
+    let timing = best_of(&there, 4.0, Listening::default());
+    let after = apply(&mut there.0, &timing);
+    let lanes = |comp: &comping::Comp| comp.areas.iter().map(|area| area.lane.0).collect::<Vec<_>>();
+    assert_eq!((lanes(&before), lanes(&after)), (vec![3], vec![2]));
+    assert_eq!((before.name.as_str(), after.name.as_str()), ("Auto", "Auto 2"));
+    let comps = there.0.lanes[&TrackId(1)].comps();
+    assert!(comps.contains(&before), "the one before is as it was: {comps:?}");
+}
+
+/// One take on the grid a bar, the others late there by as much as is known.
+#[test]
+fn each_bar_goes_to_the_take_that_was_in_time_in_it() {
+    let click = |on: usize| {
+        let mut out = silence(8.0, on as u64);
+        for beat in 0..32 {
+            let late = if beat / 8 % 3 == on || beat % 2 == 0 { 0.0 } else { 0.025 };
+            strike(&mut out, 0.02 + beat as f64 * 0.25 + late, 900.0, 0.7, 0.05, 9);
+        }
+        out
+    };
+    let said = best_of(&takes_of(vec![click(0), click(1), click(2)], &[]), 1.0, Listening::default());
+    let bars: Vec<(f64, &str)> = reasons(&said).iter().map(|why| (why.stretch.start, why.take.0.as_str())).collect();
+    assert_eq!(bars, [(0.0, "1"), (2.0, "2"), (4.0, "3"), (6.0, "1")]);
+    for why in reasons(&said) {
+        assert_eq!(why.why, Why::Best, "{why:?}");
+        assert!(why.next.as_ref().unwrap().score < why.score, "{why:?}");
+    }
+}
+
+#[test]
+fn takes_that_are_the_same_tie_and_a_take_alone_is_the_only_one() {
+    let said = best_of(
+        &takes_of(vec![notes(0.0, 0.0, 0.5), notes(0.0, 0.0, 0.5)], &[]),
+        4.0,
+        Listening::default(),
+    );
+    let first = &reasons(&said)[0];
+    assert_eq!((first.why, first.take.0.as_str()), (Why::Tie, "1"));
+    let next = first.next.as_ref().unwrap();
+    assert_eq!((next.take.0.as_str(), next.score), ("2", first.score));
+
+    // The second has nothing in it.
+    let said = best_of(
+        &takes_of(vec![notes(0.0, 0.0, 0.5), vec![0.0; 8 * RATE as usize]], &[]),
+        4.0,
+        Listening::default(),
+    );
+    let first = &reasons(&said)[0];
+    assert_eq!((first.why, first.next.as_ref()), (Why::OnlyTake, None));
 }
 
 #[test]
