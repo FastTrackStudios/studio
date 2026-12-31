@@ -22,6 +22,7 @@ mod export;
 mod follow;
 mod gain_staging;
 mod graph;
+mod grouped_comp;
 mod guide;
 mod history;
 mod hosted_latency;

@@ -56,13 +56,33 @@ Click a folder item to select its recordings, including recordings in nested fol
 
 To cut the recordings together, put the cursor at the cut and press **S**. **Ctrl**-drag makes a razor area. Drag that area to move the passage, or press **Delete** to remove it. **Ctrl+Z** undoes each edit in one step. The same commands work through MCP on the current selection. For example, call `run` with `command.change_item_gain` and `{"db":1}`. A `timeline.set_razor` area on a closed folder reaches the recordings inside it. For a custom mouse profile, bind `item.click` with your chosen modifiers to `command.mute_selected_items` or `command.delete_selected_items`.
 
-Keep the folder closed and click **Lanes**. Each row combines one pass across the recorded tracks. Swipe across a take to use that passage in the comp. Empty routes and single-lane backing parts stay out of the swipe. If a recording track in the stack has no audio there on that pass, the whole comp stays unchanged.
+Keep the folder closed and click **Lanes**. Each row combines one pass across the recorded tracks. Swipe across a take to use that passage in the comp. Empty routes and single-lane backing parts stay out of the swipe. A recording track with no audio there on that pass keeps what it plays, and a line at the bottom names it.
 
 The left edge shows the take number and any rating, even halfway through a clip. Only passes with material in view take up rows. If the view scrolls during a drag, the rows stay in place until you release. The folder shares one waveform scale across the recordings so you can compare levels. This changes only the drawing.
 
 Click the comp head to select just the visible passage as a razor area. The same take can appear elsewhere in the song. Drag the passage to move it without moving those other appearances.
 
 With the folder selected, mark a time selection and press **T** or **Shift+T** to cycle takes. In the Session key set, **Ctrl+Shift+T** keeps the pass playing at the start of the selection. **Up** and **Down** rate only the playing take there, or at the cursor without a selection. Stars mark preferred takes and a cross marks a rejected take.
+
+### Takes and comps
+
+Each of these is one Undo, reaches every track in the kit's edit group (or in the closed folder), and leaves the takes themselves as they were recorded.
+
+| To | Do |
+|---|---|
+| Use a passage of a take | Click **Lanes** on the track, then drag across the take. A click takes as much of it as was recorded there |
+| Use a whole take, or the time selection of it | Track menu, **Promote to comp…**, then the take. **Missing on** names the tracks without it |
+| Swap the take at the edit cursor | **T** or **Alt+Down** for the next, **Shift+T** or **Alt+Up** for the one before |
+| Rate a take | Click a star at the right of its lane. The same star again clears it. On a phone tap the stars, then the number. With a time selection only the takes in it are rated. **Alt+1** to **Alt+5** rate the take that plays at the edit cursor on the selected tracks, **Alt+0** clears it |
+| Show only the good takes | Track menu, **Show takes by stars…**, then the least number of stars. What plays stays. **Takes from** at the bottom left brings the rest back |
+| Have the comp made | Track menu, **Best comp…**. Choose how much timing, pitch, level and rating count, then **Make best comp**. The button on the track goes by timing alone. The comp that played is left beside the new one, named Auto |
+| See why it chose a take | Click the chip at the start of a phrase. It gives the take's marks out of 100 and the next best's. A chip goes when its takes are changed or another take is swiped over it |
+| Comp one track of a kit alone | Turn off **Groups** in the bar, then swipe |
+| Make the comp plain clips | **Ctrl+Alt+F** with the track selected. They go on a lane of their own and sound the same |
+
+Tracks recorded together are matched by the pass they were recorded in, whatever their lanes are called now. Older and imported recordings are matched by the lane's name. A track that has nothing of the take keeps its own audio, and the line at the bottom says which: `Missing on Room: kept as it was`.
+
+To try it without a recording, run `cargo test -p studio-engine --lib grouped_comp`: it makes a kit of two microphones 263 samples apart, swipes a second take in, swaps it for a third, and measures the distance at both seams. `cargo test -p timeline-view-model --lib a_comp_flattened` compares a flattened comp with the comp it was made from.
 
 ### REAPER keys
 

@@ -44,6 +44,8 @@ quantize-dsp.workspace = true
 event-dsp.workspace = true
 # Comp analysis: phrases, stay-or-leave, seams cleared of hits.
 comping-dsp.workspace = true
+# How in tune a take is, for a best comp that listens for it.
+pitch-detection-dsp.workspace = true
 # Generated notes, written as a MIDI item; the written part read from one.
 midi-item.workspace = true
 # A generator's MIDI (a guide, a chart) is no one's written part.

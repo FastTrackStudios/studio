@@ -1623,27 +1623,45 @@ pub(crate) fn swipe_edit(
         heard(project, track, comp, actions)
     };
     if timeline.view.folded.contains(&track) {
-        let stack = crate::folds::stack(project, &timeline.view.folded, track);
-        let index = stack.lane_index(lane)?;
+        let source = crate::folds::stack_track(project, track);
+        project.comping(Owner::Track(source)).lane(lane)?;
+        // A click is somewhere, not nowhere wide.
+        let span = (from.min(to), from.max(to).max(from.min(to) + SEAM));
         let mut changes = Vec::new();
         for child in crate::folds::children(project, track) {
             let takes = project.comping(Owner::Track(child));
             if takes.lanes().len() < 2 {
                 continue;
             }
-            let pass = crate::folds::matching_pass(&stack, index, &takes)?;
-            let take = takes.lanes().get(pass)?;
-            if !project
-                .items
-                .on(child)
-                .any(|item| item.lane == Some(take.id) && item.position <= from.max(to) && item.end() > from.min(to))
-            {
-                return None;
-            }
-            let actions = swipe(child, swipe_comp(project, child), take.id);
-            if actions.is_empty() {
-                return None;
-            }
+            // One without it keeps what it plays (`takes::left_out` says so),
+            // as one that plays it already does.
+            let there = crate::takes::same_take(project, &timeline.view, (source, lane), child, span);
+            let there: Vec<_> = there
+                .into_iter()
+                .filter(|(start, end, lane)| {
+                    let mut on_it = project.items.on(child).filter(|item| item.lane == Some(*lane));
+                    on_it.any(|item| item.position < *end && item.end() > *start)
+                })
+                .collect();
+            let comp = swipe_comp(project, child);
+            let actions = match (stretch(from, to), &there[..]) {
+                (_, []) => continue,
+                (Some(_), [(start, end, first), rest @ ..]) if !rest.is_empty() => {
+                    let area = |start, end, lane| CompingAction::AddCompArea {
+                        comp,
+                        area: seamed(start, end, lane),
+                    };
+                    let first = area(*start, *end, *first);
+                    let mut actions = if takes.comp(comp).is_some() {
+                        vec![first]
+                    } else {
+                        first_comp(project, child, comp, first)
+                    };
+                    actions.extend(rest.iter().map(|(start, end, lane)| area(*start, *end, *lane)));
+                    heard(project, child, comp, actions)
+                }
+                (_, [(_, _, lane), ..]) => swipe(child, comp, *lane),
+            };
             changes.extend(actions.into_iter().map(|action| {
                 ProjectAction::from(LaneAction {
                     owner: Owner::Track(child),

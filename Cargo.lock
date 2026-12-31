@@ -8257,6 +8257,7 @@ dependencies = [
  "midi-conventions",
  "midi-item",
  "part-tightening-dsp",
+ "pitch-detection-dsp",
  "placement-dsp",
  "project",
  "quantize-dsp",

@@ -1,5 +1,5 @@
 extern crate std;
-use std::{vec, vec::Vec};
+use std::{format, vec, vec::Vec};
 
 use super::*;
 
@@ -138,6 +138,7 @@ fn an_analysis_is_checked_before_it_is_asked() {
             stretches: vec![],
             phrase_bars: PHRASE_BARS,
             auto: false,
+            listen: Listening::default(),
         }
     );
     assert_eq!(best.check(), Ok(()));
@@ -145,9 +146,43 @@ fn an_analysis_is_checked_before_it_is_asked() {
         stretches: vec![],
         phrase_bars: 0.5,
         auto: false,
+        listen: Listening::default(),
     };
     assert_eq!(short.check(), Err(CompAnalysisError::PhraseTooShort { bars: 0.5 }));
     assert!(serde_json::to_string(&analysis_action_schema()).unwrap().contains("survey_seams"));
+}
+
+#[test]
+fn what_a_best_comp_listens_for_is_weighed() {
+    let ask = |listen: &str| -> CompAnalysisAction {
+        serde_json::from_str(&format!(r#"{{"action": "propose_best_comp", "listen": {listen}}}"#)).unwrap()
+    };
+    // One said, the others as they are: timing counts until it's told not to.
+    assert_eq!(ask(r#"{"timing": 0, "pitch": 2}"#).check(), Ok(()));
+    let nothing = Err(CompAnalysisError::NothingToListenFor);
+    assert_eq!(ask(r#"{"timing": 0}"#).check(), nothing);
+    assert_eq!(ask(r#"{"level": -1}"#).check(), nothing);
+
+    let marks = Marks {
+        timing: Some(0.7),
+        pitch: Some(0.1),
+        level: None,
+        rating: Some(1.0),
+    };
+    let score = |timing, pitch, level, rating| {
+        Listening {
+            timing,
+            pitch,
+            level,
+            rating,
+        }
+        .score(&marks)
+    };
+    assert_eq!(Listening::default().score(&marks), 0.7, "timing alone, as it is");
+    assert_eq!(score(0.0, 1.0, 0.0, 0.0), 0.1);
+    assert!((score(1.0, 1.0, 0.0, 0.0) - 0.4).abs() < 1e-12);
+    assert!((score(3.0, 3.0, 9.0, 0.0) - 0.4).abs() < 1e-12, "no level there: the rest say");
+    assert_eq!(score(0.0, 0.0, 1.0, 0.0), 0.0);
 }
 
 #[test]

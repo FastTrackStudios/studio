@@ -263,14 +263,16 @@ pub fn quantise(project: &ProjectState, folder: TrackId) -> Edit {
 }
 
 /// The best-comp button on `folder`: the engine asked which take is best
-/// for each phrase (its answer is applied with [`apply_best_comp`]).
-pub fn best_comp(folder: TrackId) -> Edit {
+/// for each phrase, going by what `listen` says counts (its answer is applied
+/// with [`apply_best_comp`]).
+pub fn best_comp(folder: TrackId, listen: comping::Listening) -> Edit {
     Edit::Engine(vec![EngineAsk::CompAnalysis {
         group: folder,
         action: comping::CompAnalysisAction::ProposeBestComp {
             stretches: Vec::new(),
             phrase_bars: comping::PHRASE_BARS,
             auto: true,
+            listen,
         },
     }])
 }
@@ -396,12 +398,16 @@ pub fn promotions(project: &ProjectState, track: TrackId, selection: Option<time
             } else {
                 lane.name.clone()
             };
+            let on_it = project.items.on(track).filter(|item| item.lane == Some(lane.id));
+            let parts: Vec<_> = on_it.filter_map(|item| recorded(item, selection)).collect();
             let missing = group
                 .into_iter()
                 .flat_map(|g| &g.tracks)
                 .map(|m| m.track)
                 .filter(|&other| {
-                    other != track && project::lanes::matching_lane(&project.comping(Owner::Track(other)), lane.id, &lane.name).is_none()
+                    let named = project::lanes::matching_lane(&project.comping(Owner::Track(other)), lane.id, &lane.name);
+                    let has = |span: &(f64, f64)| !project.pass_on((track, lane.id), other, *span, named).is_empty();
+                    other != track && !parts.iter().any(has)
                 })
                 .filter_map(|other| project.tracks.get(other).map(|t| t.name.as_str()))
                 .collect::<Vec<_>>()
@@ -857,7 +863,7 @@ mod tests {
             matches!(quantise(&kit(), TrackId(1)), Edit::Engine(asks) if matches!(asks.last(), Some(EngineAsk::Edit(EditRequest::QuantizeEvents { .. }))))
         );
         assert!(
-            matches!(best_comp(TrackId(1)), Edit::Engine(asks) if matches!(asks.as_slice(), [EngineAsk::CompAnalysis { group: TrackId(1), .. }]))
+            matches!(best_comp(TrackId(1), comping::Listening::default()), Edit::Engine(asks) if matches!(asks.as_slice(), [EngineAsk::CompAnalysis { group: TrackId(1), .. }]))
         );
         assert_eq!(apply_best_comp(&kit(), TrackId(1), &[]), None, "no takes, nothing to comp");
     }
@@ -865,7 +871,7 @@ mod tests {
     #[test]
     fn the_best_comp_button_asks_for_an_auto_comp_and_leaves_the_comp_that_played() {
         use comping::{Lane, LaneId, Stretch, Take};
-        let Edit::Engine(asks) = best_comp(TrackId(1)) else {
+        let Edit::Engine(asks) = best_comp(TrackId(1), comping::Listening::default()) else {
             panic!("the engine's")
         };
         assert!(matches!(

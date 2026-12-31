@@ -647,7 +647,7 @@ reasons! {
         Refused: NoGrid NoSuchCamera;
     }
     comping::CompAnalysisError {
-        Refused: NotATime EmptyStretch NoStretch PhraseTooShort;
+        Refused: NotATime EmptyStretch NoStretch PhraseTooShort NothingToListenFor;
     }
     history::HistoryError {
         NotFound: NoSuchMark NoSuchStep NoSuchVersion NoSavedFile;

@@ -402,11 +402,15 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
                     }
                 }
                 Some((_, order, _)) => {
-                    let Some(n) = order.iter().position(|each| *each == lane) else {
-                        continue;
-                    };
-                    let (lane_top, each) = timeline_view_model::drag::lane_band(height, order.len(), n);
-                    (y, h) = (top + lane_top + 1.0, (each - 2.0).max(1.0));
+                    // (As it's drawn: one put away that plays, in the head.)
+                    match order.iter().position(|each| *each == lane) {
+                        Some(n) => {
+                            let (lane_top, each) = timeline_view_model::drag::lane_band(height, order.len(), n);
+                            (y, h) = (top + lane_top + 1.0, (each - 2.0).max(1.0));
+                        }
+                        None if !own.plays.contains(&lane) => continue,
+                        None => h = timeline_view_model::drag::lane_stack(height, order.len()).0 - 3.0,
+                    }
                 }
                 None if !own.plays.contains(&lane) => continue,
                 None => {}

@@ -409,6 +409,8 @@ pub struct Screen {
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
     level_preview: Signal<Option<gain_staging::Staged>>,
+    /// What the last best comp said of each phrase.
+    pub(crate) comp_report: Signal<Option<timeline_view_model::comp_reasons::CompReport>>,
     pub(crate) low_space: Signal<Option<u64>>,
     /// This window's edits of the looks and colour presets, to take back.
     pub look_history: Rc<RefCell<desk_items::look_history::LookHistory>>,
@@ -845,6 +847,7 @@ impl Screen {
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
             level_preview: Signal::new(None),
+            comp_report: Signal::new(None),
             low_space: Signal::new(None),
             look_history: Rc::default(),
             missing_media: Signal::new(None),
@@ -1539,6 +1542,7 @@ impl Screen {
         self.insert_panel.clone().set(None);
         self.print_path.clone().set(None);
         self.level_preview.clone().set(None);
+        self.comp_report.clone().set(None);
         self.versions.clone().set(false);
         self.master_history.clone().set(false);
         self.matched.clone().set(Default::default());
@@ -3056,6 +3060,14 @@ impl Screen {
                 timeline_view_model::clip_menu::leave_the_cursor(&mut asked);
             }
             let asks = crate::keys::engine_asks(&mut asked);
+            for each in &asked {
+                if let timeline_view_model::commands::Asked::Edit(edit) = each
+                    && let Some(missing) = timeline_view_model::takes::left_out(&project, timeline, edit)
+                {
+                    let mut told = self.told;
+                    told.set(Some(missing));
+                }
+            }
             (asks, crate::keys::actions(asked))
         };
         if !asks.is_empty() {
@@ -3452,6 +3464,10 @@ impl Screen {
 
     /// A panel's edit, as the named action it is.
     pub fn run(&self, edit: Edit) {
+        if let Some(missing) = timeline_view_model::takes::left_out(&self.project.peek(), &self.timeline.peek(), &edit) {
+            let mut told = self.told;
+            told.set(Some(missing));
+        }
         let action = match edit {
             Edit::Project(action) if self.rides_strip_control(&action) || self.rides_a_send(&action) => return,
             Edit::Project(action) => match named(action) {
@@ -4137,8 +4153,8 @@ impl Screen {
                 }
             }
             (Ok(Some(value)), AskedFor::BestComp(folder)) => {
-                if let Ok(comping::CompAnalysisAnswer::Best { choices, .. }) = serde_json::from_value(value) {
-                    self.apply_best_comp(long.map(|long| long.on), folder, choices);
+                if let Ok(comping::CompAnalysisAnswer::Best { choices, reasons, .. }) = serde_json::from_value(value) {
+                    self.apply_best_comp(long.map(|long| long.on), folder, choices, reasons);
                 }
             }
             (Ok(Some(value)), AskedFor::Cursor) => {
@@ -9258,6 +9274,11 @@ pub fn ArrangementHere(
     });
     let desk = !phone;
     let frame = try_use_context::<session_touch::Frame>();
+    let (report, song) = (screen.comp_report, screen.project);
+    let reasons = use_memo(move || {
+        let report = report.read();
+        report.as_ref().map(|report| (report.group, report.that_hold(&song.read())))
+    });
     rsx! {
     div {
         style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -9320,6 +9341,11 @@ pub fn ArrangementHere(
             looping: (screen.transport)().looping,
             people: Some(screen.people.into()),
             found: Some(screen.found_places.into()),
+            reasons: Some(reasons.into()),
+            on_reasons_shut: move |()| {
+                let mut report = screen.comp_report;
+                report.set(None);
+            },
             key_and_chords: key_and_chords && desk,
             me: screen.me.read().clone(),
             media: screen.media.read().clone(),
