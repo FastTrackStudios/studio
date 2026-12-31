@@ -191,6 +191,53 @@ fn a_multitrack_is_filed_routed_and_given_its_chains() {
     assert_eq!(chain.lanes[0].blocks[0].kind.processor().to_string(), "fts:eq");
 }
 
+/// Old Studio's scenes showed the drums, the bass or the voices of a
+/// prepared song by its template's folders. The window's track views find
+/// those folders too, and every folder has its icon.
+#[test]
+fn a_prepared_song_has_a_view_per_family_and_its_icons() {
+    let mut tracks = drum_kit();
+    tracks.extend([
+        ("Bass", None, Some(0.5)),
+        ("Elec Gtr 1", None, Some(0.4)),
+        ("Elec Gtr 2", None, Some(0.4)),
+        ("Piano", None, Some(0.4)),
+        ("Lead Vox", None, Some(0.4)),
+        ("BGV 1", None, Some(0.4)),
+        ("BGV 2", None, Some(0.4)),
+    ]);
+    let mut session = Session::of(&tracks);
+    session.prepare();
+    let views = mixer_view_model::views::presets(&session.state);
+    let names: Vec<&str> = views.iter().map(|view| view.name.as_str()).collect();
+    assert_eq!(names, ["Overview", "Drums", "Bass", "Guitars", "Keys", "Vocals"]);
+    let within = |folder: &str| {
+        let folder = session.named(folder);
+        let tracks = session.state.tracks.all().iter().map(|track| track.id);
+        tracks
+            .filter(|id| *id == folder || session.state.tracks.is_within(*id, folder))
+            .collect::<Vec<_>>()
+    };
+    let song = timeline::Timeline::default();
+    for (view, folder) in views.iter().zip(["", "Drums", "Bass", "Guitars", "Keys", "Vocals"]).skip(1) {
+        assert_eq!(view.arrangement, within(folder), "{}: its tracks and no others", view.name);
+        let recalled = song
+            .apply(&timeline::TimelineAction::ApplyTrackView {
+                layout: Some(view.clone()),
+            })
+            .expect("recalled");
+        let strips = mixer_view_model::strips(&session.state, Some(&recalled));
+        let shown = strips.iter().filter(|strip| !strip.hidden_in_mixer).count();
+        assert_eq!(shown, view.mixer.len(), "{} in the mixer", view.name);
+    }
+    for folder in ["Drums", "Drums/Kick", "Drums/Snare", "Bass", "Guitars", "Keys", "Vocals"] {
+        assert!(
+            session.state.mixer.look(session.named(folder)).icon.is_some(),
+            "{folder} has an icon"
+        );
+    }
+}
+
 #[test]
 fn preparing_again_changes_nothing() {
     for shape in [
