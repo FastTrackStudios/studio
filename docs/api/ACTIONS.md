@@ -716,6 +716,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_snap` | Snapping on or off. | changes | `on` | 1.0 |
 | `set_group_follow` | Keep linked edits together in this window. | changes | `on` | 1.30 |
 | `set_grid` | What snapping snaps to. | changes | `grid` | 1.0 |
+| `set_rulers` | Change the primary ruler, companion rulers or timecode rate in this window. | changes | `rulers` | 1.0 |
 | `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |
 | `set_snap_targets` | Choose the extra points that attract items and edges during a drag. | changes | `targets` | 1.27 |
 | `set_follow` | The arrangement following the playhead, or not. | changes | `on` | 1.0 |

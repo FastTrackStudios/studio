@@ -2722,6 +2722,7 @@
   "set_group_follow": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.30"},
   "set_razor": {"effect":"changes","input":{"properties":{"areas":{"items":{"$ref":"#/$defs/RazorArea"},"type":"array"},"how":{"$ref":"#/$defs/Pick","default":"only"}},"required":["areas"],"type":"object"},"since":"1.0"},
   "set_rows": {"effect":"changes","input":{"properties":{"rows":{"format":"double","type":"number"}},"required":["rows"],"type":"object"},"since":"1.0"},
+  "set_rulers": {"effect":"changes","input":{"properties":{"rulers":{"$ref":"#/$defs/Rulers"}},"required":["rulers"],"type":"object"},"since":"1.0"},
   "set_snap": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
   "set_snap_relative": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
   "set_snap_targets": {"effect":"changes","input":{"properties":{"targets":{"$ref":"#/$defs/SnapTargets"}},"required":["targets"],"type":"object"},"since":"1.27"},
@@ -2738,6 +2739,7 @@
  "definitions": {
   "AutomationItemId": {"format":"uint64","minimum":0,"type":"integer"},
   "EnvelopeId": {"format":"uint64","minimum":0,"type":"integer"},
+  "FrameRate": {"enum":["Film23976","Film24","Pal25","Drop2997","Video30"],"type":"string"},
   "Grid": {"oneOf":[{"properties":{"grid":{"const":"smart","type":"string"}},"required":["grid"],"type":"object"},{"properties":{"grid":{"const":"bar","type":"string"}},"required":["grid"],"type":"object"},{"properties":{"grid":{"const":"dotted","type":"string"},"value":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"}},"required":["grid","value"],"type":"object"},{"properties":{"grid":{"const":"swing","type":"string"},"value":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"}},"required":["grid","value"],"type":"object"},{"properties":{"fps":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"},"grid":{"const":"frames","type":"string"}},"required":["grid","fps"],"type":"object"},{"properties":{"grid":{"const":"samples","type":"string"},"hz":{"format":"uint32","minimum":0,"type":"integer"}},"required":["grid","hz"],"type":"object"},{"properties":{"grid":{"const":"note","type":"string"},"triplet":{"default":false,"type":"boolean"},"value":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"}},"required":["grid","value"],"type":"object"}]},
   "ItemCurve": {"oneOf":[{"properties":{"envelope":{"$ref":"#/$defs/EnvelopeId"},"kind":{"const":"capture","type":"string"},"points":{"type":"boolean"}},"required":["kind","envelope","points"],"type":"object"},{"properties":{"id":{"$ref":"#/$defs/AutomationItemId"},"kind":{"const":"glue","type":"string"}},"required":["kind","id"],"type":"object"},{"properties":{"end":{"format":"double","type":"number"},"id":{"$ref":"#/$defs/AutomationItemId"},"kind":{"const":"stretch","type":"string"}},"required":["kind","id","end"],"type":"object"},{"properties":{"denominator":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"},"id":{"$ref":"#/$defs/AutomationItemId"},"kind":{"const":"shape","type":"string"},"wave":{"$ref":"#/$defs/ItemWave"}},"required":["kind","id","wave","denominator"],"type":"object"}]},
   "ItemId": {"format":"uint64","minimum":0,"type":"integer"},
@@ -2748,6 +2750,8 @@
   "PointSet": {"properties":{"envelope":{"$ref":"#/$defs/EnvelopeId"},"ids":{"items":{"$ref":"#/$defs/PointId"},"type":"array"}},"required":["envelope","ids"],"type":"object"},
   "Range": {"properties":{"end":{"format":"double","type":"number"},"start":{"format":"double","type":"number"}},"required":["start","end"],"type":"object"},
   "RazorArea": {"properties":{"range":{"$ref":"#/$defs/Range"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","range"],"type":"object"},
+  "RulerMode": {"enum":["Bars","Time","Frames","Samples"],"type":"string"},
+  "Rulers": {"properties":{"extra":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"main":{"$ref":"#/$defs/RulerMode"},"rate":{"$ref":"#/$defs/FrameRate"}},"required":["main","rate","extra"],"type":"object"},
   "SnapTargets": {"properties":{"cursor":{"default":true,"type":"boolean"},"edges":{"default":true,"type":"boolean"},"hits":{"default":false,"type":"boolean"},"marks":{"default":false,"type":"boolean"},"razor":{"default":false,"type":"boolean"},"stretch":{"default":false,"type":"boolean"}},"type":"object"},
   "TrackId": {"format":"uint64","minimum":0,"type":"integer"},
   "TrackView": {"properties":{"arrangement":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"},"folded":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"},"mixer":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"},"name":{"type":"string"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":["name","tracks","arrangement","mixer","folded"],"type":"object"}
