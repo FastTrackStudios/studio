@@ -5,6 +5,7 @@
 //!
 //! - [`There`] and [`line`]: that computer and how the line is, in words.
 //! - [`Computers`]: the list of them, what each has, and pairing by a code.
+//! - [`People`]: who else is in the song, each to follow.
 //! - [`Song`]: the song as every view's [`view_shell::Source`], its playhead
 //!   and meters what is heard here, not what's playing there.
 //! - [`Shapes`]: what its recordings look like, asked for as they're drawn.
@@ -18,12 +19,15 @@ mod computers;
 mod drawn;
 mod library;
 pub use library::Library;
+mod people;
 mod shapes;
 mod song;
 mod there;
 mod unsent;
 
 pub use computers::{Account, Computers, Do, Known, Pairing, SongLine, sentence, tempo};
+pub use people::{Go, People};
+pub use session_people::Here;
 pub use shapes::Shapes;
 pub use song::{Song, Way};
 pub use there::{Line, There, line};

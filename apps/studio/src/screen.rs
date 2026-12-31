@@ -4998,7 +4998,14 @@ impl Screen {
         if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
             let _span = tracing::info_span!("ui.presence").entered();
             self.say_open();
-            self.platform.studio.borrow_mut().send_presence(now);
+            let geometry = self.geometry.borrow().clone();
+            let mut studio = self.platform.studio.borrow_mut();
+            let rows = studio.timeline().view.rows;
+            let lanes = geometry
+                .as_deref()
+                .and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, rows));
+            studio.is_drawn(lanes.map_or(0.0, |lanes| lanes.width));
+            studio.send_presence(now);
         }
         if frame.is_multiple_of(HEARTBEAT_FRAMES) {
             self.follow_song_name();

@@ -134,6 +134,7 @@ fn another_persons_pointer_over_the_item_is_drawn_in_the_editor() {
             }),
         )
     });
+    room.now_ms += 200.0;
     ana.borrow_mut().send_presence(room.now_ms);
     room.pump();
     codys.tick();

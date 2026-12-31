@@ -125,6 +125,7 @@ mod monitor;
 pub mod opening;
 mod own_song;
 mod page_turn;
+mod people_here;
 #[cfg(feature = "phone")]
 pub mod phone;
 pub mod presses;
