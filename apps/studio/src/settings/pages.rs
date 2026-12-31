@@ -136,6 +136,8 @@ pub(super) fn Recording(p: RecordingDefaults, song: recording::RecordingSettings
             Note{"$track, $song, $date and $time say the take's own. Session adds the take number."}
             Text{label:"Recording folder",group:"recording",field:"folder",value:p.folder,default:"",hint:"Song media folder"}
             Choice{label:"Warn when less than",group:"recording",field:"warn_minutes",value:p.warn_minutes,options:&[(1,"1 min"),(5,"5 min"),(10,"10 min"),(30,"30 min")]}
+            Choice{label:"Keep what you play",group:"recording",field:"keep_before",value:p.keep_before,options:&[(0,"Off"),(30,"30 s"),(60,"1 min"),(120,"2 min"),(300,"5 min")]}
+            Note{"Armed audio inputs are kept in memory with nothing recording, so \"Capture what was just played\" can make a take of it. Many inputs are kept for less."}
         }
         Group{title:"Timing · this song",
             Field{label:"Click",Segments{mark:"click-when",values:vec![0,1,2,3],on:recording::ClickWhen::ALL.iter().position(|when|*when==song.click).and_then(|n|u32::try_from(n).ok()),

@@ -629,7 +629,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `stop_recording` | Stop: each armed track's recording becomes a take. | changes |  | 1.0 |
 | `restart_recording` | Throw away what's being recorded and record again from where it began: a false start leaves nothing in the song. | destroys |  | 1.55 |
 | `toggle_recording` | Start when idle, stop when recording: the record button (old `TRANSPORT_RECORD` with `on` left out). | changes |  | 1.0 |
-| `capture_recent` | What was just played on a MIDI keyboard, though nothing recorded it, as an item: where it was played when the transport ran, else at the playhead's bar with its beats on the project's. | changes | `track`? | 1.63 |
+| `capture_recent` | What was just played, though nothing recorded it, as items: where it was played when the transport ran. | changes | `track`? | 1.63 |
 
 ## grouped
 
