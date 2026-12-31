@@ -6,11 +6,13 @@ use std::{cell::RefCell, rc::Rc};
 
 use item::ItemId;
 use key_bindings::{Modifiers, MouseBinding, UNBOUND};
-use midi_editor::MidiEditorAction;
+use midi_editor::{Asks, MidiEditorAction};
 use midi_item::{MidiItem, MidiItemAction, Note, NoteId};
 use tool::{Held, Input, Out, Point, Tool};
 
+use crate::model::bar::{self, Button, Says};
 use crate::model::camera::Camera;
+use crate::model::gesture::selection_action;
 use crate::model::layout::{BAR_H, KEYS_W, Layout, RULER_H};
 use crate::model::mouse::{Does, MidiBindings, MidiMap, Place};
 use crate::model::pointer::{Act, Edit, MidiTool, Scene, SceneRef};
@@ -27,15 +29,18 @@ fn scene(mouse: MidiBindings) -> SceneRef {
         content: Rc::new(content),
         mouse: MidiMap(Rc::new(RefCell::new((0, mouse)))),
         body: Layout {
+            keys: KEYS_W,
             width: 800.0,
             height: 600.0 - BAR_H,
-            lane: false,
+            lanes: Vec::new(),
+            bar: BAR_H,
         },
         cam: Camera {
             zoom: 80.0,
             row: 12.0,
             left: 0.0,
             top: 96.0,
+            lines: 128.0,
         },
         ..Scene::default()
     }))
@@ -48,6 +53,7 @@ fn on_c4(x: f64) -> Point {
         row: 12.0,
         left: 0.0,
         top: 96.0,
+        lines: 128.0,
     };
     Point {
         x: KEYS_W + x,
@@ -219,18 +225,22 @@ fn the_wheel_does_what_the_map_says() {
 #[test]
 fn a_tool_bar_button_is_a_view_action() {
     let scene = scene(MidiBindings::default());
-    scene.borrow_mut().bar = vec![
-        (crate::model::pointer::Button::Grid(480), (10.0, 40.0)),
-        (crate::model::pointer::Button::Snap, (50.0, 80.0)),
-    ];
-    let mut tool = MidiTool::new(scene);
+    let shown = midi_editor::MidiView::default();
+    scene.borrow_mut().bar = bar::lay(&shown, &Asks::Nothing, &Says::default(), 1280.0).buttons;
+    let middle = |button: Button| {
+        let scene = scene.borrow();
+        let placed = scene.bar.iter().find(|placed| placed.button == button).expect("on the bar");
+        placed.x + placed.w / 2.0
+    };
+    let (eighth, snap) = (middle(Button::Grid(480)), middle(Button::Snap));
+    let mut tool = MidiTool::new(scene.clone());
     let at = |x| press(Point { x, y: BAR_H / 2.0 }, Held::NONE, 1);
     assert_eq!(
-        tool.input(&tool::Geometry::default(), &at(20.0)),
+        tool.input(&tool::Geometry::default(), &at(eighth)),
         Out::Commit(vec![Act::Edit(Edit::View(MidiEditorAction::SetMidiGrid { ticks: 480 }))])
     );
     assert_eq!(
-        tool.input(&tool::Geometry::default(), &at(60.0)),
+        tool.input(&tool::Geometry::default(), &at(snap)),
         Out::Commit(vec![Act::Edit(Edit::View(MidiEditorAction::ToggleMidiSnap))])
     );
 }
@@ -274,6 +284,234 @@ fn every_place_offers_what_the_factory_binds_there_and_every_name_reads_back() {
     }
     assert_eq!(MidiBindings::places().len(), Place::ALL.len());
     assert_eq!(factory.rows().len(), factory.bindings.len());
+}
+
+/// Two notes on C4 a beat each, the second straight after the first, and
+/// one on D4 over both; `with` changes what the editor shows.
+fn drawn(with: impl FnOnce(&mut midi_editor::MidiView)) -> SceneRef {
+    let scene = scene(MidiBindings::default());
+    {
+        let mut scene = scene.borrow_mut();
+        let mut content = MidiItem::new();
+        content.notes.insert(NoteId(1), Note::new(0, 960, 60, 100));
+        content.notes.insert(NoteId(2), Note::new(960, 960, 60, 100));
+        content.notes.insert(NoteId(3), Note::new(0, 1920, 62, 100));
+        scene.content = Rc::new(content);
+        with(&mut scene.view);
+    }
+    scene
+}
+
+/// What a drag of `drawn` with `tool` in hand asks for of the item.
+fn stroked(tool: midi_editor::MidiTool, from: Point, to: Point) -> Vec<Act> {
+    let mut pointer = MidiTool::new(drawn(|view| view.tool = tool));
+    match drag(&mut pointer, from, to, Held::NONE) {
+        Out::Commit(acts) => acts,
+        Out::Nothing => Vec::new(),
+        other => panic!("let go: {other:?}"),
+    }
+}
+
+/// `at` moved `rows` up.
+fn up(at: Point, rows: f64) -> Point {
+    Point {
+        y: at.y - 12.0 * rows,
+        ..at
+    }
+}
+
+fn edit(acts: &[Act]) -> MidiItemAction {
+    match acts.first() {
+        Some(Act::Edit(Edit::Item(action))) => action.clone(),
+        other => panic!("one edit: {other:?}"),
+    }
+}
+
+#[test]
+fn a_tool_drawn_over_the_roll_is_one_edit_of_every_note_it_went_over() {
+    use midi_editor::MidiTool as T;
+    let (from, to) = (on_c4(20.0), on_c4(120.0));
+    let both: midi_item::filter::Target = vec![NoteId(1), NoteId(2)].into();
+    assert_eq!(
+        edit(&stroked(T::Erase, from, to)),
+        MidiItemAction::RemoveNotes {
+            id: ITEM,
+            notes: both.clone()
+        }
+    );
+    assert_eq!(
+        edit(&stroked(T::Mute, from, to)),
+        MidiItemAction::SetNotesMuted {
+            id: ITEM,
+            notes: both.clone(),
+            muted: true
+        }
+    );
+    assert!(matches!(edit(&stroked(T::Glue, from, to)), MidiItemAction::GlueNotes { notes, .. } if notes == both));
+    assert!(
+        matches!(edit(&stroked(T::Glue, from, from)), MidiItemAction::GlueNotes { notes, .. } if notes == both),
+        "a click joins the next on its pitch"
+    );
+    assert!(
+        stroked(T::Erase, on_c4(300.0), on_c4(400.0)).is_empty(),
+        "nothing there, nothing asked"
+    );
+}
+
+#[test]
+fn the_knife_cuts_every_row_it_goes_down_at_one_time() {
+    use midi_editor::MidiTool as T;
+    let cut = edit(&stroked(T::Split, on_c4(41.0), up(on_c4(41.0), 2.0)));
+    let MidiItemAction::SplitNotesAt { notes, at, .. } = cut else {
+        panic!("{cut:?}")
+    };
+    assert_eq!((notes, at), (vec![NoteId(1), NoteId(3)].into(), vec![480]), "on the grid");
+}
+
+#[test]
+fn paint_fills_each_cell_once_and_keeps_to_the_scale() {
+    use midi_editor::{Dial, MidiTool as T};
+    let painted = edit(&stroked(T::Paint, up(on_c4(5.0), 5.0), up(on_c4(75.0), 5.0)));
+    let MidiItemAction::AddNotes { notes, .. } = painted else {
+        panic!("{painted:?}")
+    };
+    let starts: Vec<i64> = notes.iter().map(|new| new.note.start).collect();
+    assert_eq!(starts, vec![0, 240, 480, 720], "a sixteenth a cell");
+    assert!(notes.iter().all(|new| new.note.pitch == 65));
+    let mut tool = MidiTool::new(drawn(|view| {
+        view.tool = T::Paint;
+        view.dials.insert(Dial::ScaleLock, 1.0);
+    }));
+    // C#4's row in C major: the C below it, where there's already a note.
+    let on_c_sharp = up(on_c4(200.0), 1.0);
+    let Out::Commit(acts) = drag(&mut tool, on_c_sharp, on_c_sharp, Held::NONE) else {
+        panic!("painted")
+    };
+    let MidiItemAction::AddNotes { notes, .. } = edit(&acts) else {
+        panic!("{acts:?}")
+    };
+    assert_eq!(notes[0].note.pitch, 60, "the nearest in the scale");
+}
+
+#[test]
+fn the_loudness_tool_dragged_up_is_louder_and_the_lasso_holds_what_it_goes_round() {
+    use midi_editor::MidiTool as T;
+    let louder = edit(&stroked(T::Loudness, on_c4(20.0), up(on_c4(20.0), 5.0)));
+    assert!(
+        matches!(&louder, MidiItemAction::NudgeVelocity { notes, by: 20, .. } if *notes == vec![NoteId(1)].into()),
+        "{louder:?}"
+    );
+    let mut tool = MidiTool::new(drawn(|view| view.tool = T::Lasso));
+    let geometry = tool::Geometry::default();
+    // Round the first C4, over empty roll only.
+    tool.input(&geometry, &press(up(on_c4(1.0), 1.0), Held::NONE, 1));
+    for at in [up(on_c4(76.0), 1.0), up(on_c4(76.0), -1.0), up(on_c4(1.0), -1.0)] {
+        tool.input(&geometry, &Input::Move { at, held: Held::NONE });
+    }
+    let done = tool.input(
+        &geometry,
+        &Input::Release {
+            at: up(on_c4(1.0), 1.0),
+            held: Held::NONE,
+        },
+    );
+    assert_eq!(
+        done,
+        Out::Commit(vec![Act::Edit(Edit::Select(selection_action(ITEM, &[NoteId(1)].into())))])
+    );
+}
+
+#[test]
+fn a_tool_held_is_in_hand_over_the_one_picked() {
+    use midi_editor::MidiTool as T;
+    let mut tool = MidiTool::new(drawn(|view| view.held_tool = Some(T::Erase)));
+    let Out::Commit(acts) = drag(&mut tool, on_c4(20.0), on_c4(20.0), Held::NONE) else {
+        panic!("erased")
+    };
+    assert!(matches!(edit(&acts), MidiItemAction::RemoveNotes { .. }));
+}
+
+#[test]
+fn the_ruler_dragged_selects_what_starts_there() {
+    let mut tool = MidiTool::new(drawn(|_| {}));
+    let on_ruler = |x: f64| Point {
+        x: KEYS_W + x,
+        y: BAR_H + RULER_H / 2.0,
+    };
+    let done = drag(&mut tool, on_ruler(80.0), on_ruler(160.0), Held::NONE);
+    assert_eq!(
+        done,
+        Out::Commit(vec![Act::Edit(Edit::Select(selection_action(ITEM, &[NoteId(2)].into())))])
+    );
+}
+
+#[test]
+fn a_dial_dragged_turns_and_twice_pressed_goes_back() {
+    use midi_editor::{Dial, Panel};
+    let scene = drawn(|view| view.panel = Some(Panel::Transpose));
+    let at = {
+        let mut scene = scene.borrow_mut();
+        let laid = bar::lay(&scene.view, &Asks::Nothing, &Says::default(), 800.0);
+        assert_eq!(laid.height, 2.0 * BAR_H, "the panel's row under the bar");
+        scene.body.bar = laid.height;
+        scene.bar = laid.buttons;
+        let placed = scene
+            .bar
+            .iter()
+            .find(|placed| placed.button == Button::Dial(Dial::TransposeSemitones))
+            .expect("the panel's dial");
+        Point {
+            x: placed.x + 4.0,
+            y: placed.y + 6.0,
+        }
+    };
+    let mut tool = MidiTool::new(scene);
+    let Out::Commit(acts) = drag(&mut tool, at, Point { x: at.x + 40.0, ..at }, Held::NONE) else {
+        panic!("turned")
+    };
+    assert!(
+        matches!(acts.as_slice(), [Act::Edit(Edit::View(MidiEditorAction::SetMidiDial { dial: Dial::TransposeSemitones, value: Some(by) }))] if *by > 0.0),
+        "{acts:?}"
+    );
+    assert_eq!(
+        tool.input(&tool::Geometry::default(), &press(at, Held::NONE, 2)),
+        Out::Commit(vec![Act::Edit(Edit::View(MidiEditorAction::SetMidiDial {
+            dial: Dial::TransposeSemitones,
+            value: None
+        }))])
+    );
+}
+
+#[test]
+fn the_bar_fits_a_phone_as_it_does_a_window() {
+    use midi_editor::Panel;
+    for panel in [None]
+        .into_iter()
+        .chain([Panel::Tools, Panel::Grids, Panel::Edits].into_iter().chain(Panel::EDITS).map(Some))
+    {
+        for width in [402.0, 700.0, 1280.0] {
+            let view = midi_editor::MidiView {
+                panel,
+                ..midi_editor::MidiView::default()
+            };
+            let laid = bar::lay(&view, &Asks::Nothing, &Says::default(), width);
+            for (n, one) in laid.buttons.iter().enumerate() {
+                assert!(
+                    one.x >= 0.0 && one.x + one.w <= width && one.y + BAR_H <= laid.height,
+                    "{} fits in {width}: {panel:?}",
+                    one.label
+                );
+                for other in &laid.buttons[..n] {
+                    assert!(
+                        other.y != one.y || other.x + other.w <= one.x || one.x + one.w <= other.x,
+                        "{} and {} apart",
+                        one.label,
+                        other.label
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// A note dragged, checked against the tool contract's promises.

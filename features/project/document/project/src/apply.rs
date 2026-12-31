@@ -78,6 +78,11 @@ impl ProjectState {
         let tracks = &self.tracks;
         self.comp_holds.retain(|track, _| tracks.get(*track).is_some());
         self.live_tracks = self.live_tracks.retain(|track| tracks.get(track).is_some());
+        let items = &self.items;
+        self.note_maps = self.note_maps.retain(|owner| match owner {
+            note_map::MapOwner::Track(track) => tracks.get(track).is_some(),
+            note_map::MapOwner::Item(item) => items.get(item).is_some(),
+        });
         // What was said stays; what it was about is gone.
         let gone: Vec<TrackId> = self.comments.tracks().filter(|track| tracks.get(*track).is_none()).collect();
         for track in gone {
@@ -794,9 +799,16 @@ impl ProjectState {
                 self.track_is_there(*track)?;
                 next.live_tracks = self.live_tracks.apply(action);
             }
+            ProjectAction::NoteMap(action) => {
+                next.note_maps = self.note_maps.apply(action, |owner| match owner {
+                    note_map::MapOwner::Track(track) => self.tracks.get(track).is_some(),
+                    note_map::MapOwner::Item(item) => self.items.get(item).is_some(),
+                })?;
+            }
             ProjectAction::Takes(action) => next = self.apply_takes(action)?,
             ProjectAction::Recording(action) => next.recording = self.recording.apply(action)?,
-            ProjectAction::History(_) => {}
+            // The document's own: only it has the steps.
+            ProjectAction::History(_) | ProjectAction::Revert(_) => {}
         }
         // What can change where an item is pins it again: an item edit pins
         // the items it names (above), a tempo edit every item (above); a
@@ -838,6 +850,8 @@ impl ProjectState {
             | ProjectAction::Levelers(_)
             | ProjectAction::AutomationItems(_)
             | ProjectAction::LiveTracks(_)
+            | ProjectAction::NoteMap(_)
+            | ProjectAction::Revert(_)
             | ProjectAction::History(_) => {}
         }
         // A take, lane, tempo or key change can rewrite items without an

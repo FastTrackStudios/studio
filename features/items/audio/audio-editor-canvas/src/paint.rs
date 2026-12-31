@@ -1,14 +1,14 @@
 //! The painting, as functions of what's drawn and where it's looked at
 //! from: onto any canvas of Frame's.
 
-use audio_editor::Camera;
+use audio_editor::{Camera, Drawn};
 use frame::theme::runtime::Canvas;
 use kurbo::{Affine, BezPath, Point, Rect, Shape as _, Stroke};
 use peniko::{Brush, Color, Fill};
 use tempo_map::{BarPosition, TempoMap};
 use time::{Beats, Seconds};
 
-use crate::sheet::{Hit, Inks, Lane, Live, Move, Piece, Sheet, Standing};
+use crate::sheet::{Hit, Inks, Lane, Live, Marked, Move, Piece, Sheet, Standing};
 use crate::trace::{Traces, level_for, step_of};
 
 /// The ruler's height: bars over seconds.
@@ -70,7 +70,7 @@ pub fn paint(sheet: &Sheet, camera: &Camera, traces: &mut Traces, size: (f64, f6
     fill(canvas, lanes_at, inks.lane, &grounds);
     grid(sheet, camera, (width, deep), lanes_at, canvas);
     for (n, lane) in &on_screen {
-        painted.pieces += pieces(lane, inks, camera, traces, (width, camera.y_of(*n)), lanes_at, canvas);
+        painted.pieces += pieces(lane, sheet, camera, traces, (width, camera.y_of(*n)), lanes_at, canvas);
     }
     painted.hits = hit_lines(sheet, camera, (width, deep), lanes_at, canvas);
     moves(sheet, camera, (width, deep), lanes_at, canvas);
@@ -178,7 +178,7 @@ pub(crate) fn fit(lane: &Lane, traces: &mut Traces) -> f64 {
 /// A lane's pieces on screen: their grounds, waveforms, fades and edges.
 fn pieces(
     lane: &Lane,
-    inks: &Inks,
+    sheet: &Sheet,
     camera: &Camera,
     traces: &mut Traces,
     (width, y): (f64, f64),
@@ -194,6 +194,7 @@ fn pieces(
         .filter(|piece| piece.to > from)
         .collect();
     let place = at * Affine::translate((0.0, y));
+    let (inks, drawn) = (&sheet.inks, sheet.spectral.drawn);
     let gain = camera.gain * fit(lane, traces);
     let (mut ground, mut picked, mut quiet, mut edges, mut fades) =
         (BezPath::new(), BezPath::new(), BezPath::new(), BezPath::new(), BezPath::new());
@@ -216,24 +217,37 @@ fn pieces(
             add(&mut edges, Rect::new(x0.round(), 0.0, x0.round() + 1.0, tall));
             add(&mut edges, Rect::new(x1.round() - 1.0, 0.0, x1.round(), tall));
         }
-        waveform(
-            piece,
-            camera,
-            gain,
-            traces,
-            (width, tall),
-            if piece.muted { &mut still } else { &mut wave },
-            &mut line,
-        );
+        if drawn.waveform() {
+            waveform(
+                piece,
+                camera,
+                gain,
+                traces,
+                (width, tall),
+                if piece.muted { &mut still } else { &mut wave },
+                &mut line,
+            );
+        }
         fade_shapes(piece, camera, tall, &mut fades);
     }
     fill(canvas, place, lane.ink.multiply_alpha(0.08), &ground);
     fill(canvas, place, lane.ink.multiply_alpha(0.17), &picked);
     fill(canvas, place, lane.ink.multiply_alpha(0.05), &quiet);
+    if drawn.spectrum() && tall > 2.0 {
+        for piece in &shown {
+            let strength = if piece.muted { 0.35 } else { 1.0 };
+            let ink = lane.ink.multiply_alpha(strength);
+            traces
+                .pictures
+                .draw(piece, &sheet.spectral, (ink, inks), camera, (width, tall), place, canvas);
+        }
+    }
+    // Over its frequencies, in an ink that isn't theirs.
+    let (over, thin) = if drawn == Drawn::Both { (inks.text, 0.45) } else { (lane.ink, 1.0) };
     // Under full strength: a hit's line in the same colour reads over it.
-    fill(canvas, place, lane.ink.multiply_alpha(0.62), &wave);
-    fill(canvas, place, lane.ink.multiply_alpha(0.22), &still);
-    canvas.stroke(place, &Stroke::new(1.25), &Brush::Solid(lane.ink), &line);
+    fill(canvas, place, over.multiply_alpha(0.62 * thin), &wave);
+    fill(canvas, place, over.multiply_alpha(0.22 * thin), &still);
+    canvas.stroke(place, &Stroke::new(1.25), &Brush::Solid(over), &line);
     fill(canvas, place, Color::BLACK.multiply_alpha(0.35), &fades);
     fill(canvas, place, lane.ink.multiply_alpha(0.55), &edges);
     for piece in &shown {
@@ -542,6 +556,90 @@ fn diamond((x, y): (f64, f64), by: f64) -> BezPath {
     path
 }
 
+/// How far in from a lane's edges its line stays, pixels: a point at the
+/// top is all there to take hold of.
+const INSET: f64 = 6.0;
+
+/// How far down a lane `tall` pixels high a line at `height` (0 to 1) is.
+#[must_use]
+pub fn line_y(height: f64, tall: f64) -> f64 {
+    INSET + (1.0 - height) * (tall - 2.0 * INSET).max(1.0)
+}
+
+/// The height (0 to 1) `y` pixels down a lane is at.
+#[must_use]
+pub fn line_height(y: f64, tall: f64) -> f64 {
+    (1.0 - (y - INSET) / (tall - 2.0 * INSET).max(1.0)).clamp(0.0, 1.0)
+}
+
+/// The items' lines and points, where the sound is pinned, the comp's parts
+/// of the take lanes.
+fn marked(marked: &Marked, inks: &Inks, camera: &Camera, head: f64, (width, height): (f64, f64), at: Affine, canvas: &mut dyn Canvas) {
+    let tall = camera.lane - 1.0;
+    let top = |lane: usize| head + camera.y_of(lane);
+    let shown = |lane: usize| top(lane) + tall > head && top(lane) < height;
+    let across = |from: f64, to: f64| (camera.x_of(from).clamp(0.0, width), camera.x_of(to).clamp(0.0, width));
+    let part = |(lane, from, to): (usize, f64, f64)| {
+        let (a, b) = across(from.min(to), from.max(to));
+        (b > a && shown(lane)).then(|| Rect::new(a, top(lane).max(head), b, (top(lane) + tall).min(height)))
+    };
+    for used in marked.used.iter().copied().filter_map(part) {
+        rect(canvas, at, inks.accent.multiply_alpha(0.22), used);
+        rect(canvas, at, inks.accent, Rect::new(used.x0, used.y0, used.x1, used.y0 + 2.0));
+    }
+    if let Some(swiped) = marked.swiped.and_then(part) {
+        rect(canvas, at, inks.accent.multiply_alpha(0.4), swiped);
+    }
+    let (mut pins, mut flags) = (BezPath::new(), BezPath::new());
+    for (lane, second) in marked.pins.iter().copied().filter(|(lane, _)| shown(*lane)) {
+        let x = camera.x_of(second).round();
+        if (-6.0..=width + 6.0).contains(&x) {
+            add(
+                &mut pins,
+                Rect::new(x, top(lane).max(head), x + 1.0, (top(lane) + tall).min(height)),
+            );
+            if top(lane) >= head {
+                flags.extend(diamond((x + 0.5, top(lane) + 7.0), 5.0));
+            }
+        }
+    }
+    fill(canvas, at, inks.accent.multiply_alpha(0.8), &pins);
+    fill(canvas, at, inks.accent, &flags);
+    let (from, to) = camera.shown(width);
+    for ridden in marked.lines.iter().filter(|one| shown(one.lane) && one.to > from && one.from < to) {
+        let y = |up: f64| (top(ridden.lane) + line_y(up, tall)).clamp(head, height);
+        let mut path = BezPath::new();
+        // One each side of what's shown, so the line goes off its edges.
+        let first = ridden.line.partition_point(|(second, _)| *second < from).saturating_sub(1);
+        let last = (ridden.line.partition_point(|(second, _)| *second <= to) + 1).min(ridden.line.len());
+        for (n, (second, up)) in ridden.line[first.min(last)..last].iter().enumerate() {
+            let point = Point::new(camera.x_of(*second), y(*up));
+            if n == 0 {
+                path.move_to(point);
+            } else {
+                path.line_to(point);
+            }
+        }
+        let ink = if ridden.off { inks.text_dim } else { inks.text };
+        canvas.stroke(at, &Stroke::new(3.5), &Brush::Solid(inks.ground.multiply_alpha(0.7)), &path);
+        canvas.stroke(at, &Stroke::new(1.5), &Brush::Solid(ink), &path);
+        let (mut points, mut picked) = (BezPath::new(), BezPath::new());
+        for (second, up, is) in ridden.points.iter().filter(|(second, ..)| (from..=to).contains(second)) {
+            let place = (camera.x_of(*second), y(*up));
+            (if *is { &mut picked } else { &mut points }).extend(diamond(place, if *is { 6.0 } else { 5.0 }));
+        }
+        fill(canvas, at, ink, &points);
+        fill(canvas, at, inks.accent, &picked);
+    }
+    if let Some((second, down, said)) = &marked.said {
+        let wide = said.chars().count() as f64 * 7.0 + 12.0;
+        let x = (camera.x_of(*second) + 10.0).min(width - wide).max(0.0);
+        let y = (down - 26.0).clamp(head.min(height - 20.0), height - 20.0);
+        rect(canvas, at, inks.head, Rect::new(x, y, x + wide, y + 18.0));
+        theme::pages::text(canvas, at, (x + 6.0, y + 3.0), 11.0, inks.text, said);
+    }
+}
+
 /// What moves over the lanes: the stretch auditioned, the rubber band, the
 /// line under the pointer, the playhead.
 pub fn paint_over(live: &Live, camera: &Camera, head: f64, (width, height): (f64, f64), at: Affine, canvas: &mut dyn Canvas) {
@@ -558,6 +656,7 @@ pub fn paint_over(live: &Live, camera: &Camera, head: f64, (width, height): (f64
         rect(canvas, at, inks.accent.multiply_alpha(0.16), shape);
         canvas.stroke(at, &Stroke::new(1.0), &Brush::Solid(inks.accent), &shape.to_path(0.1));
     }
+    marked(&live.marked.0, inks, camera, head, (width, height), at, canvas);
     let mut carried = BezPath::new();
     for (second, class) in &live.carried {
         let x = camera.x_of(*second);

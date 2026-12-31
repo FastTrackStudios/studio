@@ -54,6 +54,7 @@ use group::GroupId;
 use loro::event::Diff;
 use loro::{ContainerID, ContainerTrait, EventTriggerKind, ID, JsonMapOp, JsonOpContent, ValueOrContainer};
 use marker::{MarkId, OneTrack};
+use note_map::MapOwner;
 use project::lanes;
 use routing::{Destination, Send, SendId};
 
@@ -702,6 +703,44 @@ fn owner_at(map: &str, key: &str) -> Option<At> {
         },
         _ => None,
     }
+}
+
+/// The first record in `doc` that is on a track or an item that's `gone`.
+pub(super) fn owned_by(
+    doc: &LoroDoc,
+    gone_track: impl Fn(TrackId) -> bool,
+    gone_item: impl Fn(ItemId) -> bool,
+) -> Option<(&'static str, String)> {
+    for map in [
+        COMPINGS,
+        AUTOMATION_MODES,
+        COMP_HOLDS,
+        LEVELERS,
+        SIGNAL_CHAINS,
+        TRACK_REGIONS,
+        TRACK_MARKERS,
+    ] {
+        for key in doc.get_map(map).keys() {
+            let on = if is_track_marks(map) {
+                key.split_once('/').map(|(track, _)| (TRACKS, track.to_owned()))
+            } else {
+                owner_at(map, &key)
+            };
+            let is_gone = on
+                .and_then(|(owner, id)| Some((owner, id.parse::<u64>().ok()?)))
+                .is_some_and(|(owner, id)| {
+                    if owner == TRACKS {
+                        gone_track(TrackId(id))
+                    } else {
+                        gone_item(ItemId(id))
+                    }
+                });
+            if is_gone {
+                return Some((map, key.to_string()));
+            }
+        }
+    }
+    None
 }
 
 /// Every field of `from` in `to`, records in it as records.
@@ -1671,6 +1710,22 @@ fn follow_tracks(was: &ProjectState, now: &ProjectState, lost: &Lost, homes: &Ho
         live.insert(homes.track(track).0);
     }
     after.live_tracks = serde_json::from_value(serde_json::json!(live)).unwrap_or_else(|_| now.live_tracks.clone());
+
+    // Note names go where their track or item went, when nobody else has
+    // named that one's since.
+    let homed = |owner: MapOwner| match owner {
+        MapOwner::Track(track) => MapOwner::Track(homes.track(track)),
+        MapOwner::Item(item) => MapOwner::Item(homes.item(item)),
+    };
+    let ours = was
+        .note_maps
+        .all()
+        .filter(|(owner, map)| homed(*owner) != *owner && now.note_maps.get(*owner) == Some(*map));
+    let ours: Vec<(MapOwner, MapOwner)> = ours.map(|(owner, _)| (owner, homed(owner))).collect();
+    after.note_maps = note_map::NoteMaps::from_maps(now.note_maps.all().map(|(owner, map)| {
+        let home = ours.iter().find(|(from, _)| *from == owner).map_or(owner, |(_, to)| *to);
+        (home, map.clone())
+    }));
 
     // What was said about a track of ours follows it, when it's the same
     // comment still about that number.

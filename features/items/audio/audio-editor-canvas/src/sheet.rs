@@ -6,6 +6,7 @@ use item::Fade;
 use peniko::Color;
 use tempo_map::TempoMap;
 
+use crate::spectrum::{Heard, Spectral};
 use crate::trace::Trace;
 
 /// The colours that aren't a lane's or a class's own.
@@ -35,6 +36,8 @@ pub struct Piece {
     pub trace: Option<Rc<dyn Trace>>,
     pub heard_from: f64,
     pub rate: f64,
+    /// Its frequencies, drawn as the sheet says ([`Sheet::spectral`]).
+    pub spectrum: Option<Heard>,
     pub gain: f64,
     pub fade_in: Fade,
     pub fade_out: Fade,
@@ -98,6 +101,8 @@ pub struct Sheet {
     /// The grid under the lanes, quarter notes a line; none, beats alone.
     pub grid: Option<f64>,
     pub lanes: std::rc::Rc<Vec<Lane>>,
+    /// Whether waveforms are drawn, frequencies, or both.
+    pub spectral: Spectral,
     pub classes: Vec<Class>,
     /// In time order.
     pub hits: Rc<[Hit]>,
@@ -114,6 +119,45 @@ pub struct Marquee {
     pub bottom: f64,
 }
 
+/// The line over an item: its envelope, or its gain. Where it goes in
+/// seconds of the song and how far up the lane, 0 to 1.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Ridden {
+    pub lane: usize,
+    /// Where its item plays.
+    pub from: f64,
+    pub to: f64,
+    pub line: Vec<(f64, f64)>,
+    /// Its points, and whether each is picked.
+    pub points: Vec<(f64, f64, bool)>,
+    /// Kept, not played.
+    pub off: bool,
+}
+
+/// What the tool in hand works on, drawn over the lanes.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Marked {
+    pub lines: Vec<Ridden>,
+    /// Where the sound is pinned: the lane, and when.
+    pub pins: Vec<(usize, f64)>,
+    /// The parts of the take lanes the comp plays: the lane, from, to.
+    pub used: Vec<(usize, f64, f64)>,
+    /// The part being swiped into it.
+    pub swiped: Option<(usize, f64, f64)>,
+    /// What a drag comes to, in words: when, and how far down the box.
+    pub said: Option<(f64, f64, String)>,
+}
+
+/// [`Marked`], shared: the same one is no change.
+#[derive(Debug, Clone, Default)]
+pub struct Marking(pub Rc<Marked>);
+
+impl PartialEq for Marking {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// What moves over the lanes by itself.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Live {
@@ -126,5 +170,6 @@ pub struct Live {
     pub carried: Vec<(f64, usize)>,
     /// The stretch being auditioned or looped.
     pub looped: Option<(f64, f64)>,
+    pub marked: Marking,
     pub inks: Option<Inks>,
 }

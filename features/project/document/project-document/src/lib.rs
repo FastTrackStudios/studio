@@ -649,6 +649,10 @@ impl project::Project for ProjectDocument {
         self.copy().remember_as(owner);
     }
 
+    fn steps(&self, offset: usize, limit: usize) -> project::SharedSteps {
+        self.copy().steps(offset, limit)
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         // A reader or the next serial write can own the document for a
         // long time. Its lock says nothing about whether this pair is

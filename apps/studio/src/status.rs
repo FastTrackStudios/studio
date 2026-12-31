@@ -22,6 +22,8 @@ pub(crate) struct Status {
     /// Who did what to the song ([`crate::steps`]), and whether it's listed.
     pub steps: Signal<crate::steps::Shown>,
     pub steps_open: Signal<bool>,
+    /// Everyone's, beside them.
+    pub everyones: Signal<crate::steps::Everyones>,
     pub save_error: Signal<Option<String>>,
     pub came_back: crate::came_back::Shown,
     /// A song file asked about: it's in another song's folder.
@@ -159,6 +161,15 @@ impl Status {
     /// line's drawn again only when it reads otherwise.
     fn sample_steps(mut self, screen: &Screen) {
         let studio = screen.platform.studio.borrow();
+        if *self.steps_open.peek() && self.everyones.peek().looked_at {
+            let at = Some(studio.version());
+            if self.everyones.peek().at != at {
+                let steps = studio.everyones_steps();
+                let mut everyones = self.everyones.write();
+                everyones.at = at;
+                everyones.steps = steps;
+            }
+        }
         let now = studio.clock() / 10 * 10;
         let lines = studio.steps();
         let shown = self.steps.peek();
@@ -608,7 +619,8 @@ pub(crate) fn Bar() -> Element {
     // The last step has what the rest of the bar leaves; with none said, the
     // press for the list is as wide as that.
     let (steps, back) = (screen.status.steps, screen.status.came_back);
-    let stepped = use_memo(move || steps.read().last().is_some() && !back.went_back())() && !stage;
+    let others = screen.others;
+    let stepped = use_memo(move || (steps.read().last().is_some() || !others.read().is_empty()) && !back.went_back())() && !stage;
     let grows = u8::from(!stepped);
     let tone = if urgent { look.meters.warn } else { chrome.text };
     let visible = if open() && (!stage || urgent) { "flex" } else { "none" };

@@ -45,6 +45,7 @@
 
 mod key;
 mod past;
+mod revert;
 pub use past::DocumentStep;
 mod rescue;
 
@@ -62,7 +63,7 @@ use marker::{Marker, Marks, Region};
 use midi_conventions::chart;
 use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
 use mixer::{Look, MidiPort, Strip, TrackPorts};
-use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry, Undo};
+use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, RevertAction, TrackEntry, Undo};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tempo_map::TempoMap;
@@ -197,6 +198,8 @@ const DESK_CUES: &str = "desk-cues";
 const PALETTE_RECORDS: &str = "palette-records";
 const PALETTE_ORDER: &str = "palette-order";
 const LEVELERS: &str = "levelers";
+/// What notes are called, a record an owner (`track-3`, `item-7`).
+const NOTE_MAPS: &str = "note-maps";
 const POOLS: &str = "automation-pools";
 /// Each track's automation mode that isn't trim-read, by track id (`master`
 /// for the master's).
@@ -809,12 +812,20 @@ impl LoroProject {
                 if let Some(ProjectAction::History(history)) = actions.iter().find(|action| matches!(action, ProjectAction::History(_))) {
                     return Err(nothing_to(*history));
                 }
+                let reverted = match actions {
+                    [ProjectAction::Revert(RevertAction::RevertStep { step, keep_later })] => Some(self.reverted(*step, *keep_later)?),
+                    _ if actions.iter().any(|action| matches!(action, ProjectAction::Revert(_))) => {
+                        return Err(ProjectRefusal::RevertAlone.into());
+                    }
+                    _ => None,
+                };
                 // From what's shown, over what's there: a chart laid again is written with it.
                 let shown = self.state();
                 let before = self.raw();
-                let mut after = match prepared {
-                    Some(ready) if ready.version == version && ready.actions == actions => ready.after,
-                    _ => validated(&shown, &before, actions, mending)?,
+                let mut after = match (&reverted, prepared) {
+                    (Some(reverted), _) => reverted.after.clone(),
+                    (None, Some(ready)) if ready.version == version && ready.actions == actions => ready.after,
+                    (None, _) => validated(&shown, &before, actions, mending)?,
                 };
                 let passes = number_passes(&self.doc, actions, &mut after);
                 self.start_from_read();
@@ -823,6 +834,9 @@ impl LoroProject {
                     show(&shown, &after);
                 }
                 write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
+                if let Some(reverted) = &reverted {
+                    revert::same_passes(&self.doc, &reverted.passes).expect("a span in our own document");
+                }
                 for (key, pass) in passes {
                     self.doc
                         .get_map(PASSES)
@@ -841,7 +855,13 @@ impl LoroProject {
                 if !steps && !self.group_steps {
                     self.doc.set_next_commit_origin(UNSTEPPED);
                 } else {
-                    self.past.mark(&self.doc, &version, self.grouping, (&before, &after, actions));
+                    self.past.mark(
+                        &self.doc,
+                        &version,
+                        self.grouping,
+                        (&before, &after, actions),
+                        reverted.as_ref().map(|reverted| reverted.title.as_str()),
+                    );
                 }
                 self.doc.commit();
                 // What the rules made of it is what the document now reads
@@ -1929,6 +1949,11 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
                 .map(|(_, item)| item),
         ),
         live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
+        note_maps: note_map::NoteMaps::from_maps(
+            read_records::<note_map::NoteMap>(doc, NOTE_MAPS)
+                .into_iter()
+                .filter_map(|(key, map)| Some((note_map::MapOwner::keyed(&key)?, map))),
+        ),
         declared: song_value(doc, DECLARED).unwrap_or_default(),
         seek_preroll: song_value(doc, SEEK_PREROLL).unwrap_or_default(),
         comments: read_comments(doc),
@@ -2486,6 +2511,11 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     let items = |project: &ProjectState| keyed(project.automation_items.items().iter().map(|item| (item.id.0, item)));
     write_records(&doc.get_map(AUTOMATION_ITEMS), &items(before), &items(after))?;
     write_song_value(doc, LIVE_TRACKS, &before.live_tracks, &after.live_tracks)?;
+    let note_maps = |project: &ProjectState| {
+        let maps = project.note_maps.all();
+        maps.map(|(owner, map)| (owner.key(), fields_of(map))).collect::<BTreeMap<_, _>>()
+    };
+    write_records(&doc.get_map(NOTE_MAPS), &note_maps(before), &note_maps(after))?;
     write_song_value(doc, DECLARED, &before.declared, &after.declared)?;
     write_song_value(doc, "leave-points", &before.automation.leave_points, &after.automation.leave_points)?;
     write_song_value(doc, SEEK_PREROLL, &before.seek_preroll, &after.seek_preroll)

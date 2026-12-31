@@ -108,7 +108,8 @@ pub enum What {
     /// solo, phase, width…).
     MasterStrip,
     /// A track's trim or width (its strip's, not its envelopes'), its
-    /// timebase stretched at tempo changes, or its automation mode.
+    /// timebase stretched at tempo changes, its automation mode, or what a
+    /// note name has but its words (its colour, its group).
     TrackSettings,
     /// A track's fixed lanes and comps REAPER's lines can't hold
     /// ([`lanes`]).
@@ -542,6 +543,18 @@ fn write_track(
         .midi_output
         .map_or(-1, |out| i32::from(out.device) * 32 + i32::from(out.channel.unwrap_or(0)));
     let _ = writeln!(text, "    MIDIOUT {midi_output} -1");
+    let names = project.note_maps.get(note_map::MapOwner::Track(track.id));
+    if let Some(map) = names {
+        text.push_str(&note_names(map));
+        if map.rows.iter().any(|row| {
+            *row != note_map::Row {
+                channel: row.channel,
+                ..note_map::Row::named(row.pitch, row.name.clone())
+            }
+        }) {
+            notes.add(place, What::TrackSettings);
+        }
+    }
     text.push_str(&lanes::header(project, track.id));
     let parent_send = !project.routing.parent_send_off().contains(&track.id);
     let _ = writeln!(text, "    MAINSEND {} {}", u8::from(parent_send), strip.parent_offset);
@@ -578,6 +591,20 @@ fn write_track(
         write_item(item, project, rides, n, text, notes, instances);
     }
     text.push_str("  >\n");
+}
+
+/// The names a track's notes have, a line each: its channel (-1: any), the
+/// note and the name. Of rows on one note, told apart by a controller, the
+/// first is its name.
+fn note_names(map: &note_map::NoteMap) -> String {
+    let mut said = std::collections::BTreeSet::new();
+    let mut text = String::from("    <MIDINOTENAMES\n");
+    for row in map.rows.iter().filter(|row| said.insert((row.channel, row.pitch))) {
+        let channel = row.channel.map_or(-1, i32::from);
+        let _ = writeln!(text, "      {channel} {0} {1} 0 {0}", row.pitch, quoted(&row.name));
+    }
+    text.push_str("    >\n");
+    text
 }
 
 fn fade(fade: &Fade) -> String {

@@ -85,6 +85,23 @@ pub fn bytes_arrive_whole_and_once<R: Rig>(mut rig: R) {
     assert!(b.receive().is_empty(), "handed over once");
 }
 
+/// A song longer than one message goes in several at once (`session-link`'s
+/// parts): each arrives, however many of the largest that is.
+pub fn many_of_the_largest_at_once_all_arrive<R: Rig>(mut rig: R) {
+    const MESSAGES: u8 = 7;
+    let (a, b) = (rig.join(PeerId(1)), rig.join(PeerId(2)));
+    let max = a.max_message();
+    rig.settle();
+    b.receive();
+    for n in 0..MESSAGES {
+        a.send(To::Peer(PeerId(2)), vec![n; max]).expect("one more is taken");
+    }
+    rig.settle();
+    let mut got: Vec<(u8, usize)> = received(b.receive()).iter().map(|(_, bytes)| (bytes[0], bytes.len())).collect();
+    got.sort_unstable();
+    assert_eq!(got, (0..MESSAGES).map(|n| (n, max)).collect::<Vec<_>>());
+}
+
 /// Everyone hears a peer come and go, and a newcomer hears who was there.
 pub fn everyone_hears_peers_come_and_go<R: Rig>(mut rig: R) {
     let a = rig.join(PeerId(1));
@@ -153,6 +170,11 @@ macro_rules! suite {
             #[test]
             fn bytes_arrive_whole_and_once() {
                 $crate::bytes_arrive_whole_and_once(($new)());
+            }
+
+            #[test]
+            fn many_of_the_largest_at_once_all_arrive() {
+                $crate::many_of_the_largest_at_once_all_arrive(($new)());
             }
 
             #[test]

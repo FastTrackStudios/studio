@@ -645,3 +645,353 @@ fn item_insert_badge_opens_the_clips_chain() {
         headless_window::write_png(&std::path::PathBuf::from(dir).join("883.png"), &window.pixels()).unwrap();
     }
 }
+
+/// A part recorded twice, the first take playing, on disk so it's heard and
+/// drawn.
+fn two_takes(dir: &std::path::Path) -> Room {
+    use comping::{Area, CompId, CompingAction, Lane, LaneId};
+    use project::{ProjectAction, lanes};
+    let engine = engine();
+    engine.new_session(&dir.join("Takes")).expect("a song");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let track = TrackId(4);
+    let lanes = |action| {
+        ProjectAction::Lanes(lanes::LaneAction {
+            owner: lanes::Owner::Track(track),
+            action,
+        })
+    };
+    let mut actions = vec![ProjectAction::Track(track::TrackAction::AddTrack {
+        track: Track::new(track, "Bass"),
+    })];
+    for n in [1_u64, 2] {
+        let path = dir.join(format!("take-{n}.wav"));
+        let mut wav = hound::WavWriter::create(&path, spec).expect("a file");
+        for frame in 0..48_000 * 8 {
+            let at = f64::from(frame) / 48_000.0;
+            let swell = (at * n as f64 * 2.0).fract();
+            wav.write_sample(((at * 110.0 * std::f64::consts::TAU).sin() * (1.0 - swell) * 16_000.0) as i16)
+                .expect("written");
+        }
+        wav.finalize().expect("closed");
+        actions.push(lanes(CompingAction::AddLane {
+            lane: Lane::new(LaneId(n), format!("Take {n}")),
+            at: None,
+        }));
+        let mut item = AudioItem::new(&*path.to_string_lossy()).item(ItemId(40 + n), track, 0.0, 8.0);
+        item.lane = Some(LaneId(n));
+        actions.push(ProjectAction::Item(item::ItemAction::AddItem { item }));
+    }
+    actions.push(lanes(CompingAction::CreateComp {
+        id: CompId(1),
+        name: "Comp 1".into(),
+    }));
+    actions.push(lanes(CompingAction::AddCompArea {
+        comp: CompId(1),
+        area: Area::new(0.0, 8.0, LaneId(1)),
+    }));
+    engine.project.execute_all(actions).expect("two takes");
+    Room::new(engine, 0)
+}
+
+/// Its takes are lanes under it, a swipe over one plays it there, its line
+/// is shaped with the lanes' own gestures, and a gain is seen against the
+/// true peak: each one step to undo.
+#[test]
+fn an_items_takes_line_and_gain_are_edited_there_each_one_step() {
+    use audio_editor::Line;
+    use automation::Target;
+    use tool_host::host::Raw;
+    let dir = tempfile::tempdir().expect("a folder");
+    let mut room = two_takes(dir.path());
+    let person = room.join(1, "Editor");
+    person.borrow_mut().set_recorder(room.engine.clone());
+    room.pump();
+    let (mut window, screen) = super::window_point::draw_with_hub(person.clone(), "MIDI", Some(room.hub.clone()));
+    let mut now = 65.0;
+    let mut frames = |window: &mut headless_window::Headless, count: u32| {
+        for _ in 0..count {
+            now += 16.7;
+            window.in_runtime(|| screen.tick());
+            window.settle(now);
+        }
+    };
+    let shot = |window: &mut headless_window::Headless, name: &str| {
+        if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
+            headless_window::write_png(&std::path::PathBuf::from(dir).join(format!("864-{name}.png")), &window.pixels())
+                .expect("a picture");
+        }
+    };
+    let view =
+        |window: &mut headless_window::Headless, action| window.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(action)));
+    window.in_runtime(|| screen.open_editor(Opens::Item(ItemId(41))));
+    frames(&mut window, 3);
+    view(&mut window, AudioEditorAction::ShowTakes { on: true });
+    frames(&mut window, 3);
+    let _ = window.pixels();
+    frames(&mut window, 3);
+    let geometry = window.in_runtime(|| screen.audio_remote.geometry()).expect("drawn");
+    let lanes: Vec<(String, tool::Rect)> = geometry
+        .of_kind("audio-lane")
+        .map(|lane| (lane.text("name").to_owned(), lane.rect))
+        .collect();
+    let names: Vec<&str> = lanes.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["Bass", "Take 1", "Take 2"]);
+    let clip = geometry.of_kind("audio-item").next().expect("what plays").rect;
+    let at = |lane: usize, seconds: f64, down: f64| tool::Point {
+        x: clip.x + clip.w * seconds / 8.0,
+        y: lanes[lane].1.y + lanes[lane].1.h * down,
+    };
+    let drag = |window: &mut headless_window::Headless, from, to, clicks| {
+        let held = tool::Held::default();
+        let press = Raw::Down {
+            at: from,
+            held,
+            button: tool::Button::Left,
+            clicks,
+        };
+        window.in_runtime(|| {
+            for raw in [press, Raw::Move { at: to, held }] {
+                screen.audio_remote.feed(&raw);
+            }
+        });
+        to
+    };
+    let let_go = |window: &mut headless_window::Headless, at: tool::Point| {
+        let held = tool::Held::default();
+        window.in_runtime(|| screen.audio_remote.feed(&Raw::Up { at, held }));
+    };
+    let song = || person.borrow().project();
+    let undo = |window: &mut headless_window::Headless| {
+        window
+            .in_runtime(|| screen.run_request(project::HistoryAction::Undo.into()))
+            .expect("a step");
+    };
+
+    // Two seconds of the second take.
+    let before = song();
+    let last = drag(&mut window, at(2, 2.0, 0.5), at(2, 4.0, 0.5), 1);
+    frames(&mut window, 2);
+    shot(&mut window, "takes");
+    assert_eq!(song(), before, "nothing yet");
+    let_go(&mut window, last);
+    frames(&mut window, 3);
+    let used = audio_editor_view::model::shown::used(&song().compings, TrackId(4), comping::LaneId(2));
+    assert!(
+        matches!(used[..], [(from, to)] if (from - 2.0).abs() < 0.05 && (to - 4.0).abs() < 0.05),
+        "{used:?}"
+    );
+    undo(&mut window);
+    frames(&mut window, 2);
+    assert_eq!(song().compings, before.compings, "in one step");
+
+    // A point on its volume, dragged down.
+    view(&mut window, AudioEditorAction::SetEditTool { tool: EditTool::Level });
+    view(&mut window, AudioEditorAction::SetItemLine { line: Line::Pan });
+    frames(&mut window, 2);
+    let last = drag(&mut window, at(0, 3.0, 0.5), at(0, 3.0, 0.5), 2);
+    let_go(&mut window, last);
+    frames(&mut window, 2);
+    let points = || {
+        song()
+            .automation
+            .on(&Target::ItemPan(ItemId(41)).address())
+            .map(|own| own.points.clone())
+    };
+    let one = points().expect("its envelope");
+    assert!(one.len() == 1 && (one[0].at - 3.0).abs() < 0.02, "{one:?}");
+    let last = drag(&mut window, at(0, 3.0, 0.5), at(0, 5.0, 0.8), 1);
+    frames(&mut window, 2);
+    shot(&mut window, "line");
+    assert_eq!(points().as_ref(), Some(&one), "only drawn");
+    let_go(&mut window, last);
+    frames(&mut window, 2);
+    let moved = points().expect("its envelope");
+    assert!((moved[0].at - 5.0).abs() < 0.02 && moved[0].value != one[0].value, "{moved:?}");
+    undo(&mut window);
+    frames(&mut window, 2);
+    assert_eq!(points().as_ref(), Some(&one), "back in one step");
+
+    // The panel: measured by the engine.
+    common::run(
+        &person,
+        timeline::TimelineAction::SelectItems {
+            items: vec![ItemId(41)],
+            how: timeline::Pick::Only,
+        },
+    )
+    .expect("selected");
+    frames(&mut window, 2);
+    let press = window.middle("[data-press=Item\u{a0}properties]").expect("its button");
+    window.down(press, 9_000.0);
+    window.up(press, 9_001.0);
+    for _ in 0..5_000 {
+        frames(&mut window, 1);
+        if window.find("[data-item-peak]").is_some() && window.tree().snapshot().contains("True peak") {
+            break;
+        }
+        std::thread::park_timeout(std::time::Duration::from_millis(1));
+    }
+    assert!(window.tree().snapshot().contains("True peak -6."), "{}", window.tree().snapshot());
+    shot(&mut window, "properties");
+    drop(window);
+
+    // The same editor on a phone.
+    let (mut phone, screen) = super::window_point::draw_at(person.clone(), "MIDI", Some(room.hub.clone()), None, (402, 874));
+    let mut now = 20_000.0;
+    let mut frames = |phone: &mut headless_window::Headless| {
+        for _ in 0..4 {
+            now += 16.7;
+            phone.in_runtime(|| screen.tick());
+            phone.settle(now);
+        }
+        phone.pixels()
+    };
+    phone.in_runtime(|| screen.open_editor(Opens::Item(ItemId(41))));
+    let _ = frames(&mut phone);
+    for action in [
+        AudioEditorAction::ShowTakes { on: true },
+        AudioEditorAction::SetEditTool { tool: EditTool::Level },
+    ] {
+        phone.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(action)));
+    }
+    let pixels = frames(&mut phone);
+    if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
+        headless_window::write_png(&std::path::PathBuf::from(dir).join("864-phone.png"), &pixels).expect("a picture");
+    }
+    let (x, _, w, _) = phone.find("[data-press=Item\u{a0}properties]").expect("its button");
+    assert!(x >= 0.0 && w > 0.0);
+}
+
+/// Its frequencies are drawn on a thread of their own, the pointer says
+/// what's under it, and what's drawn is the window's own.
+#[test]
+fn a_recording_is_drawn_as_its_frequencies_and_says_whats_under_the_pointer() {
+    use audio_editor::{Drawn, SpectralRange};
+    use tool_host::host::Raw;
+    let dir = tempfile::tempdir().expect("a folder");
+    let mut room = two_takes(dir.path());
+    let person = room.join(1, "Editor");
+    room.pump();
+    let (mut window, screen) = super::window_point::draw_with_hub(person.clone(), "MIDI", Some(room.hub.clone()));
+    let mut now = 65.0;
+    let mut frames = |window: &mut headless_window::Headless, count: u32| {
+        for _ in 0..count {
+            now += 16.7;
+            window.in_runtime(|| screen.tick());
+            window.settle(now);
+        }
+    };
+    window.in_runtime(|| screen.open_editor(Opens::Item(ItemId(41))));
+    frames(&mut window, 3);
+    let press = window.middle("[data-press=Spectrum]").expect("its button");
+    window.down(press, 200.0);
+    window.up(press, 201.0);
+    frames(&mut window, 3);
+    assert_eq!(window.in_runtime(|| screen.audio_shown.peek().drawn), Drawn::Both);
+    let range = SpectralRange {
+        high_hz: 4_000.0,
+        ..SpectralRange::default()
+    };
+    window.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetSpectralRange { range })));
+    frames(&mut window, 2);
+    let _ = window.pixels();
+    frames(&mut window, 3);
+    // The tone is at 110 Hz: a little under a quarter of the way from 40 Hz
+    // to 4 kHz, in octaves.
+    let up = (110.0_f64 / 40.0).ln() / (4_000.0_f64 / 40.0).ln();
+    let at = {
+        let geometry = window.in_runtime(|| screen.audio_remote.geometry()).expect("drawn");
+        let lane = geometry.of_kind("audio-lane").next().expect("the bass").rect;
+        let clip = geometry.of_kind("audio-item").next().expect("what plays").rect;
+        tool::Point {
+            x: clip.x + clip.w * 2.02 / 8.0,
+            y: lane.y + (lane.h - 1.0) * (1.0 - up),
+        }
+    };
+    let held = tool::Held::default();
+    let mut said = None;
+    for n in 0..5_000 {
+        // Painted, for its tiles to be asked for.
+        let _ = window.pixels();
+        let at = tool::Point {
+            x: at.x + f64::from(n % 2) * 0.01,
+            ..at
+        };
+        window.in_runtime(|| screen.audio_remote.feed(&Raw::Move { at, held }));
+        frames(&mut window, 1);
+        let tree = window.tree();
+        said = tree
+            .elements
+            .iter()
+            .find_map(|element| element.attr("data-spectrum-under"))
+            .map(str::to_owned);
+        if said.as_ref().is_some_and(|said| said.contains("dB")) {
+            break;
+        }
+        std::thread::park_timeout(std::time::Duration::from_millis(1));
+    }
+    let said = said.expect("something's under it");
+    assert!(said.contains("110 Hz") && said.contains("A2") && said.contains("dB"), "{said}");
+    // And it's painted: the tone's line is there, and gone from a range
+    // that's all above it.
+    let mut painted = |window: &mut headless_window::Headless, low_hz: f64, until: &dyn Fn(&[u8]) -> bool| {
+        let range = SpectralRange { low_hz, ..range };
+        for edit in [
+            AudioEditorAction::SetDrawn { drawn: Drawn::Spectrum },
+            AudioEditorAction::SetSpectralRange { range },
+        ] {
+            window.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(edit)));
+        }
+        let mut seen = Vec::new();
+        for _ in 0..200 {
+            seen = window.pixels().rgba;
+            frames(window, 1);
+            if until(&seen) {
+                break;
+            }
+            std::thread::park_timeout(std::time::Duration::from_millis(1));
+        }
+        seen
+    };
+    let above = painted(&mut window, 1_000.0, &|_| false);
+    let differing = |seen: &[u8]| {
+        let pixels = |all: &[u8]| all.as_chunks::<4>().0.to_vec();
+        pixels(seen).iter().zip(pixels(&above)).filter(|(a, b)| **a != *b).count()
+    };
+    let with = painted(&mut window, range.low_hz, &|seen| differing(seen) > 2_000);
+    assert!(differing(&with) > 2_000, "{} pixels of the tone", differing(&with));
+    if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
+        let dir = std::path::PathBuf::from(dir);
+        for drawn in [Drawn::Both, Drawn::Spectrum] {
+            window.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetDrawn { drawn })));
+            for _ in 0..40 {
+                let _ = window.pixels();
+                frames(&mut window, 1);
+                std::thread::park_timeout(std::time::Duration::from_millis(5));
+            }
+            headless_window::write_png(&dir.join(format!("869-{drawn:?}.png")), &window.pixels()).expect("a picture");
+        }
+        drop(window);
+        let (mut phone, screen) = super::window_point::draw_at(person, "MIDI", Some(room.hub.clone()), None, (402, 874));
+        phone.in_runtime(|| screen.open_editor(Opens::Item(ItemId(41))));
+        let mut now = 20_000.0;
+        for n in 0..60 {
+            if n == 5 {
+                let drawn = AudioEditorAction::SetDrawn { drawn: Drawn::Both };
+                phone.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(drawn)));
+            }
+            now += 16.7;
+            phone.in_runtime(|| screen.tick());
+            phone.settle(now);
+            let _ = phone.pixels();
+            std::thread::park_timeout(std::time::Duration::from_millis(5));
+        }
+        headless_window::write_png(&dir.join("869-phone.png"), &phone.pixels()).expect("a picture");
+    }
+}

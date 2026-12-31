@@ -366,7 +366,7 @@ fn is_another_song(action: &actions::Action) -> bool {
 /// on the song on its way out, and be gone with it; another song would take
 /// the place of the one coming, the folder held being that one's.
 fn opens_first(action: &actions::Action, platform: &Platform) -> Option<Refusal> {
-    let edits = action.is_document_edit() || matches!(action, actions::Action::History(_));
+    let edits = action.is_document_edit() || matches!(action, actions::Action::History(_) | actions::Action::Revert(_));
     if edits {
         return replaces_the_song(platform);
     }
@@ -796,6 +796,7 @@ pub(crate) fn midi_action(edit: midi_editor_view::Edit) -> actions::Action {
         midi_editor_view::Edit::Item(action) => actions::Action::MidiItem(action),
         midi_editor_view::Edit::Select(action) => actions::Action::MidiSelection(action),
         midi_editor_view::Edit::View(action) => actions::Action::MidiEditor(action),
+        midi_editor_view::Edit::Names(action) => actions::Action::NoteMap(action),
     }
 }
 
@@ -1329,7 +1330,14 @@ impl agent_socket::Host for Host {
         match ran {
             // Not the window's: the engine's (renders, listens, the set).
             Err(Refusal::Action(ActionError::NotServed { .. })) if !request.action.is_document_edit() => self.engine.run(request),
-            Ok(answer) if matches!(request.action, actions::Action::AudioEditor(_)) => self.when_done(window, &request.action, answer),
+            Ok(answer)
+                if matches!(
+                    request.action,
+                    actions::Action::AudioEditor(_) | actions::Action::Macros(macros::MacroAction::RunMacro { .. })
+                ) =>
+            {
+                self.when_done(window, &request.action, answer)
+            }
             ran => ran,
         }
     }

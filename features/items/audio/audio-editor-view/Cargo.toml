@@ -26,6 +26,14 @@ slicing-dsp.workspace = true
 edit-classes-dsp.workspace = true
 project.workspace = true
 automation.workspace = true
+# The gestures every automation lane has, for an item's own line.
+automation-lane.workspace = true
+# Where the sound of an item is pinned, and what dragging it does.
+item-editing.workspace = true
+timebase.workspace = true
+# A recording's frequencies over time, and the name of the note one is.
+spectrum-dsp.workspace = true
+vocal-tuning.workspace = true
 curve.workspace = true
 track.workspace = true
 # Peaks, and samples below the finest of them.

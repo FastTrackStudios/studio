@@ -1,43 +1,48 @@
 //! The editor on screen: its bar, the mics' heads, the painted lanes and
 //! the one surface every gesture lands on.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, EditTool, Extent, Quantise, Side};
-use audio_editor_canvas::{Aim, Arrived, HIT_ROW, Held, Hit, Lane, Lanes, Live, Meter, Over, RULER, Sheet, head_height};
+use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, Drawn, EditTool, Extent, Line, Quantise, Side, SpectralRange};
+use audio_editor_canvas::{
+    Aim, Arrived, HIT_ROW, Held, Hit, Lane, Lanes, Live, Marked, Marking, Meter, Over, RULER, Sheet, Spectral, head_height,
+};
 use components::{Menu, MenuRow};
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use item::{Item, ItemId};
-use media::{MediaStoreRef, PeakStore as _, PeakStoreRef};
+use media::{MediaStoreRef, PeakStoreRef};
 use project::ProjectState;
 use project::lanes::{LaneAction, Owner};
 use tool::{Anchor, Geometry, Point, Rect, Value};
 use tool_host::host::{Effects, Host, Preview, Raw};
 
 use crate::bar::{self, Comes, QuantiseBar};
-use crate::controls::{Gap, Press, Refocus, icon};
+use crate::controls::{Gap, Number, Press, Refocus, icon};
 use crate::drawn::{self, Marks, Sounds};
-use crate::heads::{Drum, Drums, HEADS, Mic, Mics};
+use crate::heads::{Drum, Drums, HEADS, Mic, Mics, NAMES};
 use crate::judge::{JudgeLine, Judging, LINE, Listed, NARROW};
 use crate::model::asking::Asking;
 use crate::model::cuts;
 use crate::model::hits::{self, Heard, Offer, Picked};
 use crate::model::judging::{self, Back, Place};
+use crate::model::lines;
 use crate::model::overview as strip;
+use crate::model::pins;
 use crate::model::pointer::{self, Act, FINGER, Hand, LetGo, Row, Scene, SceneRef, Slice};
 use crate::model::quantise;
 use crate::model::touch::{Fingers, Touched};
 use crate::model::{
     Shown, look as looking, shown,
-    shown::{laid, recorded, turned_to},
+    shown::{laid, recorded, take as taken, takes_of, turned_to, used},
     sounding,
 };
 use crate::overview::{self, Overview};
 use crate::remote::{AudioRemote, Served};
-use crate::samples::Samples;
+use crate::spectra::{self, Under};
 use crate::{Ask, Edit, Reads};
 
 /// How long before a hit it's cut in a kit that says nothing of it, s.
@@ -58,6 +63,35 @@ impl PartialEq for Stores {
     /// One engine a window: they never change under it.
     fn eq(&self, _: &Self) -> bool {
         true
+    }
+}
+
+/// What of the spectrum drawn is at `at`, on the item there.
+fn under_at(scene: &Scene, sheet: &Held<Option<Rc<Sheet>>>, at: Point) -> Option<Under> {
+    let camera = scene.aim.with(|camera| *camera)?;
+    let (down, time) = (at.y - scene.head, camera.time_at(at.x));
+    let row = camera.lane_at(down).filter(|_| down >= 0.0)?;
+    let sheet = sheet.with(Clone::clone)?;
+    let lane = sheet.lanes.get(row)?;
+    let piece = lane.pieces.iter().find(|piece| (piece.from..piece.to).contains(&time))?;
+    let up = 1.0 - (down - camera.y_of(row)) / (camera.lane - 1.0);
+    spectra::under(piece.spectrum.as_ref()?, &sheet.spectral, &camera, time, up)
+}
+
+/// What's under the pointer on a spectrum, in the corner.
+#[component]
+fn Readout(under: ReadSignal<Option<Under>>) -> Element {
+    let look = theme::current::use_look();
+    let chrome = &look.chrome;
+    let Some(under) = under() else { return rsx! {} };
+    let said = under.said();
+    rsx! {
+        div {
+            "data-spectrum-under": "{said}",
+            style: "position:absolute; right:8px; bottom:8px; padding:2px 8px; border-radius:4px; pointer-events:none; white-space:nowrap; font-size:11px; font-variant-numeric:tabular-nums; \
+                    background:{chrome.surface.css()}; color:{chrome.text_bright.css()};",
+            "{said}"
+        }
     }
 }
 
@@ -126,7 +160,12 @@ pub fn AudioEditor(
                 shown
                     .mics
                     .iter()
-                    .map(|mic| Rc::new(laid(&heard.items, &compings, &heard.editing, mic.track, side)))
+                    .map(|mic| {
+                        Rc::new(match mic.take {
+                            Some(lane) => taken(&heard.items, mic.track, lane),
+                            None => laid(&heard.items, &compings, &heard.editing, mic.track, side),
+                        })
+                    })
                     .collect::<Vec<Rc<Vec<Item>>>>()
             })
             .unwrap_or_default()
@@ -152,23 +191,19 @@ pub fn AudioEditor(
     });
     let selection = use_memo(move || selected.read().iter().copied().collect::<BTreeSet<ItemId>>());
 
-    let sounds = use_hook(|| {
-        stores.map(|stores| Sounds {
-            samples: Some(Rc::new(RefCell::new(Samples::new(stores.media)))),
-            peaks: stores.peaks,
-        })
-    });
+    let sounds = use_hook(|| stores.map(|stores| Sounds::of(stores, true)));
     let arrived = use_hook(|| {
         let sounds = sounds.clone();
-        Arrived(Rc::new(move || {
-            sounds.as_ref().map_or(0, |sounds| {
-                sounds
-                    .peaks
-                    .version()
-                    .wrapping_add(sounds.samples.as_ref().map_or(0, |samples| samples.borrow().arrived() << 32))
-            })
-        }))
+        Arrived(Rc::new(move || sounds.as_ref().map_or(0, Sounds::arrived)))
     });
+    let spectral = use_memo(move || {
+        let view = view.read();
+        Spectral {
+            drawn: view.drawn,
+            range: view.spectral,
+        }
+    });
+    let pointed = use_signal(|| None::<Under>);
     let aim: Aim = use_hook(Held::default);
     let live: Held<Live> = use_hook(Held::default);
     let sheet: Held<Option<Rc<Sheet>>> = use_hook(Held::default);
@@ -216,6 +251,8 @@ pub fn AudioEditor(
         let there = marks.iter().map(|mark| &mark.id).filter(|id| picked.contains(*id));
         there.cloned().collect::<Picked>()
     });
+    // The points of an item's line picked, as long as it has them.
+    let points = use_signal(|| None::<automation::PointSet>);
     let mut menu = use_signal(|| None::<Opened>);
     // Itself, to give the keys back to once a menu has had them.
     let own = use_hook(|| Rc::new(RefCell::new(None::<Rc<MountedData>>)));
@@ -424,6 +461,7 @@ pub fn AudioEditor(
             &look,
             shown,
             made.read().0.clone(),
+            spectral(),
             marks_drawn,
         ))));
         let mut scene = scene.borrow_mut();
@@ -437,6 +475,15 @@ pub fn AudioEditor(
         );
         let recorded = side() == Side::Recorded && edited(&project, shown);
         scene.audio = (!recorded).then(|| (plays.clone(), project.items.clone()));
+        scene.automation.clone_from(&project.automation);
+        if *scene.tempo != project.tempo {
+            scene.tempo = Rc::new(project.tempo.clone());
+        }
+        scene.line = view.read().line;
+        scene.points = points.read().clone().filter(|set| {
+            let own = project.automation.get(set.envelope);
+            own.is_some_and(|own| set.ids.iter().any(|id| own.index_of(*id).is_some()))
+        });
         scene.recorded.clone_from(&sources.read());
         scene.struck.clone_from(&struck.read());
         scene.classes.clone_from(&classes);
@@ -451,6 +498,7 @@ pub fn AudioEditor(
                 alone: mic.alone,
                 class: mic.class.clone(),
                 kit: mic.kit,
+                take: mic.take,
                 slices: items
                     .iter()
                     .map(|item| Slice {
@@ -462,6 +510,8 @@ pub fn AudioEditor(
             })
             .collect();
         scene.selected.clone_from(&selection);
+        let marked = Marking(Rc::new(marked(&scene, &project, &plays, &[], None)));
+        live.change(|live| live.marked = marked);
         // What there is to look at, and fitted to once for these tracks.
         let (width, height) = size();
         if width > 0.0 && height > head {
@@ -601,6 +651,8 @@ pub fn AudioEditor(
         let (sheet, sounds) = (sheet.clone(), sounds.clone());
         // Whether the lanes are drawn as a drag would leave them.
         let redrawn = Cell::new(false);
+        // And what's over them.
+        let dragged = Cell::new(false);
         let lay = move |lanes: Rc<Vec<Lane>>| {
             if let Some(was) = sheet.with(Clone::clone) {
                 sheet.set(Some(Rc::new(Sheet {
@@ -611,6 +663,8 @@ pub fn AudioEditor(
         };
         Rc::new(move |effects: Effects<Act>| {
             let (mut line, mut band, mut carried, mut cut) = (None, None, Vec::new(), None);
+            // An item's line, or a take swiped, as the drag would leave it.
+            let (mut ridden, mut swiped, mut said) = (None, None, None);
             // A drag let go of leaves its picture until the project says
             // the same.
             let commits = !effects.commit.is_empty();
@@ -643,6 +697,16 @@ pub fn AudioEditor(
                         send.call(Edit::Editing(hits::removed(id, &ids)));
                     }
                 }
+                Act::Ride(action) => ridden = Some(action),
+                Act::Points(now) => {
+                    scene.borrow_mut().points.clone_from(&now);
+                    let mut points = points;
+                    if *points.peek() != now {
+                        points.set(now);
+                    }
+                }
+                Act::Swipe(row, from, to) => swiped = Some((row, from, to)),
+                Act::Said(at, down, words) => said = Some((at, down, words)),
                 Act::Menu(at) => open_menu.clone()(at, 0.0),
             };
             let keep = matches!(effects.preview, Preview::Keep);
@@ -652,8 +716,27 @@ pub fn AudioEditor(
             effects.commit.into_iter().for_each(&mut run);
             if !keep {
                 live.change(|live| (live.line, live.marquee, live.carried) = (line, band, carried));
+                // Let go of, it stays as it was drawn until the song says so.
+                let drags = ridden.is_some() || swiped.is_some() || cut.is_some() || band.is_some();
+                if drags || (dragged.take() && !commits) {
+                    dragged.set(drags);
+                    let scene = scene.borrow();
+                    let mut now = marked(
+                        &scene,
+                        &project.peek(),
+                        &plays.peek(),
+                        cut.as_deref().unwrap_or_default(),
+                        ridden.as_ref(),
+                    );
+                    (now.swiped, now.said) = (swiped, said);
+                    let now = Marking(Rc::new(now));
+                    live.change(|live| live.marked = now);
+                }
                 if let Some(actions) = cut {
-                    let tracks: Vec<_> = scene.borrow().rows.iter().map(|row| row.track).collect();
+                    // A take lane is never cut: it's under what its track plays.
+                    let rows = scene.borrow();
+                    let tracks: Vec<_> = rows.rows.iter().take_while(|row| row.take.is_none()).map(|row| row.track).collect();
+                    drop(rows);
                     let changed = cuts::previewed(&plays.peek(), &tracks, &actions);
                     lay(Rc::new(drawn::redrawn(
                         &made.peek().0,
@@ -668,9 +751,20 @@ pub fn AudioEditor(
             }
         })
     };
+    let proposes = does.clone();
     let feed: Rc<dyn Fn(&Raw)> = {
         let (host, scene, does) = (host.clone(), scene.clone(), does);
+        let sheet = sheet.clone();
         Rc::new(move |raw: &Raw| {
+            if let Raw::Move { at, .. } | Raw::Down { at, .. } = raw
+                && spectral.peek().drawn.spectrum()
+            {
+                let now = under_at(&scene.borrow(), &sheet, *at);
+                if *pointed.peek() != now {
+                    let mut pointed = pointed;
+                    pointed.set(now);
+                }
+            }
             let geometry = pointer::geometry(scene.borrow().head, *size.peek());
             let effects = host.borrow_mut().input(&geometry, raw);
             does(effects);
@@ -1212,6 +1306,7 @@ pub fn AudioEditor(
                 trigger: mic.trigger,
                 alone: mic.alone,
                 apart: shown.group.is_some() && mic.kit.is_none(),
+                take: mic.take.is_some(),
             })
             .collect();
         let group = shown.and_then(|shown| shown.group).and_then(|id| project.editing.group(id));
@@ -1227,7 +1322,7 @@ pub fn AudioEditor(
         (
             mics,
             drums,
-            shown.is_some_and(|shown| shown.folder.is_some() || shown.mics.len() > 1),
+            shown.is_some_and(|shown| shown.folder.is_some() || shown.mics.iter().filter(|mic| mic.take.is_none()).count() > 1),
         )
     };
     let following = view.read().following;
@@ -1241,6 +1336,9 @@ pub fn AudioEditor(
         EditTool::Slip => "grab",
         EditTool::Trim => "col-resize",
         EditTool::Fade => "ew-resize",
+        EditTool::Level => "default",
+        EditTool::Draw => "crosshair",
+        EditTool::Stretch => "col-resize",
     };
     let (barred, quantises, grooved) = {
         let (view, project) = (view.read(), project.read());
@@ -1255,6 +1353,9 @@ pub fn AudioEditor(
     let bars = BAR + if barred { bar::TALL } else { 0.0 };
     let under = bars + overview::TALL;
     let narrow = page() > 0.0 && page() < NARROW;
+    // On a phone names alone take less; a kit's mics have their buttons too.
+    let named = opened.read().as_ref().is_none_or(|shown| shown.group.is_none());
+    let heads = if narrow && named { NAMES } else { HEADS };
     let tall = if narrow { ((size().1 + LINE) * 0.8).max(240.0) } else { size().1 };
     let more = judged
         .read()
@@ -1275,6 +1376,25 @@ pub fn AudioEditor(
         _ => None,
     };
     let has_selection = !selected.read().is_empty();
+    // What recordings are drawn as: never nothing.
+    let draw = use_callback(move |(waveform, spectrum): (bool, bool)| {
+        let drawn = match (waveform, spectrum) {
+            (true, true) => Drawn::Both,
+            (false, true) => Drawn::Spectrum,
+            (true, false) => Drawn::Waveform,
+            // The one let go of was the only one: the other.
+            (false, false) if spectral.peek().drawn == Drawn::Waveform => Drawn::Spectrum,
+            (false, false) => Drawn::Waveform,
+        };
+        send.call(Edit::View(AudioEditorAction::SetDrawn { drawn }));
+    });
+    let range = use_callback(move |range: SpectralRange| send.call(Edit::View(AudioEditorAction::SetSpectralRange { range })));
+    let whole = SpectralRange::default();
+    // A track of its own with takes to choose between.
+    let takes = opened.read().as_ref().is_some_and(|shown| {
+        let mut own = shown.mics.iter().filter(|mic| mic.take.is_none());
+        matches!((own.next(), own.next()), (Some(mic), None) if !takes_of(&project.read(), mic.track).is_empty())
+    });
     rsx! {
         div {
             "data-audio-editor": "{name}",
@@ -1285,7 +1405,7 @@ pub fn AudioEditor(
             div {
                 style: "flex:none; height:{BAR}px; padding:0 8px; overflow-x:{along}; overflow-y:hidden; display:flex; align-items:center; gap:2px; border-bottom:1px solid {chrome.border.css()};",
                 div { "data-audio-name": "{name}", style: "flex:none; padding:0 10px 0 4px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:600; color:{chrome.text_bright.css()};", "{name}" }
-                if let Some(onnotes) = onnotes.filter(|_| opened.read().as_ref().is_some_and(|shown| shown.mics.len() == 1)) {
+                if let Some(onnotes) = onnotes.filter(|_| opened.read().as_ref().is_some_and(|shown| shown.mics.iter().filter(|mic| mic.take.is_none()).count() == 1)) {
                     Press { name: "Audio", word: "Audio", on: true, onpress: |()| {} }
                     Press { name: "Notes", word: "Notes", onpress: move |()| onnotes.call(()) }
                     Gap {}
@@ -1298,6 +1418,9 @@ pub fn AudioEditor(
                     (EditTool::Slip, icon::SLIP),
                     (EditTool::Trim, icon::TRIM),
                     (EditTool::Fade, icon::FADE),
+                    (EditTool::Level, icon::LEVEL),
+                    (EditTool::Draw, icon::DRAW),
+                    (EditTool::Stretch, icon::PIN),
                 ] {
                     Press {
                         key: "{tool.name()}",
@@ -1308,6 +1431,32 @@ pub fn AudioEditor(
                         onpress: move |()| send.call(Edit::View(AudioEditorAction::SetEditTool { tool })),
                     }
                 }
+                if held.is_on_the_line() {
+                    for line in Line::ALL {
+                        Press {
+                            key: "{line.name()}",
+                            name: "{line.name()} line",
+                            word: line.name(),
+                            on: view.read().line == line,
+                            onpress: move |()| send.call(Edit::View(AudioEditorAction::SetItemLine { line })),
+                        }
+                    }
+                    Gap {}
+                }
+                if takes {
+                    Press { name: "Take lanes", word: "Takes", on: view.read().takes, onpress: move |()| {
+                        let on = !view.peek().takes;
+                        send.call(Edit::View(AudioEditorAction::ShowTakes { on }));
+                    } }
+                }
+                Press { name: "Waveform", word: "Wave", on: spectral().drawn.waveform(), onpress: move |()| draw.call((!spectral().drawn.waveform(), spectral().drawn.spectrum())) }
+                Press { name: "Spectrum", word: "Spectrum", on: spectral().drawn.spectrum(), onpress: move |()| draw.call((spectral().drawn.waveform(), !spectral().drawn.spectrum())) }
+                if spectral().drawn.spectrum() {
+                    Number { name: "Lowest frequency", value: spectral().range.low_hz, home: whole.low_hz, range: (10.0, spectral().range.high_hz / 2.0), per_px: 2.0, step: 1.0, unit: " Hz", onset: move |low_hz| range.call(SpectralRange { low_hz, ..spectral().range }) }
+                    Number { name: "Highest frequency", value: spectral().range.high_hz, home: whole.high_hz, range: (spectral().range.low_hz * 2.0, 24_000.0), per_px: 50.0, step: 10.0, unit: " Hz", onset: move |high_hz| range.call(SpectralRange { high_hz, ..spectral().range }) }
+                    Number { name: "Quietest drawn", value: spectral().range.floor_db, home: whole.floor_db, range: (-120.0, -20.0), per_px: 0.5, step: 1.0, unit: " dB", onset: move |floor_db| range.call(SpectralRange { floor_db, ..spectral().range }) }
+                }
+                Gap {}
                 Press { name: "Fill the gaps", icon: icon::FILL, off: !cuts, onpress: move |()| press_key.call(AudioKey::FillShownGaps) }
                 Gap {}
                 Press { name: "Find hits", word: if busy && !quantising() { "Finding\u{2026}" } else { "Find hits" }, off: busy, onpress: move |()| find.call(()) }
@@ -1332,7 +1481,16 @@ pub fn AudioEditor(
                 Press { name: "Show everything", icon: icon::ALL, onpress: move |()| press_key.call(AudioKey::FitAll) }
             }
             if let Some(id) = single.filter(|_| properties()) {
-                crate::properties::Properties { key: "{id.0}", project, id, playhead, send }
+                crate::properties::Properties { key: "{id.0}", project, id, playhead, reads, send, onpropose: {
+                    let does = proposes.clone();
+                    move |actions: Vec<item::ItemAction>| does(Effects {
+                        preview: if actions.is_empty() { Preview::Clear } else { Preview::Show { actions: vec![Act::Cut(actions)], readout: None } },
+                        cursor: None,
+                        commit: Vec::new(),
+                        holding: None,
+                        armed: None,
+                    })
+                } }
             }
             if barred {
                 QuantiseBar {
@@ -1367,7 +1525,7 @@ pub fn AudioEditor(
             }
             div { style: "flex:1 1 0; min-height:0; display:flex;",
                 div { style: "position:relative; flex:1 1 0; min-width:0; align-self:stretch;",
-                    div { style: "position:absolute; left:0; top:0; bottom:0; width:{HEADS}px; overflow:hidden; border-right:1px solid {chrome.border.css()};",
+                    div { style: "position:absolute; left:0; top:0; bottom:0; width:{heads}px; overflow:hidden; border-right:1px solid {chrome.border.css()};",
                         Mics {
                             mics,
                             stand,
@@ -1377,7 +1535,7 @@ pub fn AudioEditor(
                                 let (project, opened) = (project.peek(), opened.peek());
                                 if let Some(shown) = opened.as_ref() {
                                     let class = shown.mics.iter().find(|mic| mic.track == track).and_then(|mic| mic.class.as_ref());
-                                    menu.set(Some(Opened { at: (-HEADS / 2.0, down), rows: hits::drums_of(&hits::group(&project, shown), track, class) }));
+                                    menu.set(Some(Opened { at: (-heads / 2.0, down), rows: hits::drums_of(&hits::group(&project, shown), track, class) }));
                                 }
                             },
                             onalone: move |(track, alone): (track::TrackId, bool)| send.call(Edit::View(AudioEditorAction::SetTrackAlone { track, alone })),
@@ -1404,7 +1562,7 @@ pub fn AudioEditor(
                     }
                     div {
                         "data-geometry": "audio-editor",
-                        style: "position:absolute; left:{HEADS}px; top:0; right:0; bottom:0; overflow:hidden; touch-action:none; cursor:{cursor};",
+                        style: "position:absolute; left:{heads}px; top:0; right:0; bottom:0; overflow:hidden; touch-action:none; cursor:{cursor};",
                         onmouseleave: move |_| unlined.change(|live| live.line = None),
                         "data-pointer-capture": "",
                         onmousedown: pressed,
@@ -1432,6 +1590,9 @@ pub fn AudioEditor(
                             },
                         }
                         Over { live, aim, classes: rows }
+                        if spectral().drawn.spectrum() {
+                            Readout { under: pointed }
+                        }
                     }
                 }
                 if judging_shown() && (!narrow || listing()) {
@@ -1478,10 +1639,10 @@ pub fn AudioEditor(
             if let Some(Opened { at: (x, y), rows }) = menu() {
                 Menu {
                     rows: rows.iter().map(|(word, on, _)| MenuRow::item(word.clone(), *on)).collect::<Vec<_>>(),
-                    left: HEADS + x,
+                    left: heads + x,
                     top: under + y,
                     width: 190.0,
-                    room: Some((HEADS + size().0, under + size().1)),
+                    room: Some((heads + size().0, under + size().1)),
                     on_pick: move |n: usize| {
                         if let Some((_, _, offer)) = rows.get(n) {
                             offered.call(offer.clone());
@@ -1499,7 +1660,7 @@ pub fn AudioEditor(
                     left,
                     top: bars,
                     width: 220.0,
-                    room: Some((HEADS + size().0, under + size().1)),
+                    room: Some((heads + size().0, under + size().1)),
                     on_pick: move |n: usize| {
                         if let Some(&(groove, follow_reference)) = picks.get(n) {
                             send.call(Edit::View(AudioEditorAction::SetQuantise { quantise: Quantise { groove, follow_reference, ..quantises } }));
@@ -1528,6 +1689,61 @@ fn down(at: Point) -> Raw {
 /// The first mic edited with the kit: what a key or a menu edits through.
 fn kit_row(scene: &Scene) -> usize {
     scene.rows.iter().position(|row| !row.alone).unwrap_or(0)
+}
+
+/// What the tool in hand works on, over the lanes: as the song has it, or
+/// with `cut` and `ridden` done.
+fn marked(
+    scene: &Scene,
+    project: &ProjectState,
+    plays: &[Rc<Vec<Item>>],
+    cut: &[item::ItemAction],
+    ridden: Option<&automation::AutomationAction>,
+) -> Marked {
+    let mut out = Marked::default();
+    for (n, row) in scene.rows.iter().enumerate() {
+        let parts = row.take.map(|lane| used(&project.compings, row.track, lane)).unwrap_or_default();
+        out.used.extend(parts.into_iter().map(|(from, to)| (n, from, to)));
+    }
+    let (rides, pinned) = (scene.tool.is_on_the_line(), scene.tool == EditTool::Stretch);
+    let Some((_, items)) = scene.audio.as_ref().filter(|_| rides || pinned) else {
+        return out;
+    };
+    // What each mic plays, the drag's items in place of their own.
+    let mut lanes: Vec<Cow<[Item]>> = plays
+        .iter()
+        .zip(&scene.rows)
+        .take_while(|(_, row)| row.take.is_none())
+        .map(|(items, _)| Cow::Borrowed(items.as_slice()))
+        .collect();
+    let mut now = items.clone();
+    if !cut.is_empty() && cut.iter().all(|action| now.apply_in_place(action).is_ok()) {
+        let named: BTreeSet<ItemId> = cuts::named(cut).collect();
+        for lane in lanes.iter_mut().filter(|lane| lane.iter().any(|item| named.contains(&item.id))) {
+            for item in lane.to_mut().iter_mut().filter(|item| named.contains(&item.id)) {
+                if let Some(changed) = now.get(item.id) {
+                    *item = changed.clone();
+                }
+            }
+        }
+    }
+    if pinned {
+        out.pins = lanes
+            .iter()
+            .enumerate()
+            .flat_map(|(n, items)| pins::places(items).map(move |at| (n, at)))
+            .collect();
+        return out;
+    }
+    let changed = ridden.and_then(|action| scene.automation.apply(action).ok());
+    let song = lines::Song {
+        items: &now,
+        automation: changed.as_ref().unwrap_or(&scene.automation),
+        tempo: &scene.tempo,
+    };
+    let lanes: Vec<&[Item]> = lanes.iter().map(|lane| &**lane).collect();
+    out.lines = lines::drawn(song, scene.line, &lanes, scene.points.as_ref());
+    out
 }
 
 /// Whether what's shown has an edit to tell from its recording.

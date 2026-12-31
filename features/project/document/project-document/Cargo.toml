@@ -24,6 +24,11 @@ session-chart.workspace = true
 chart.workspace = true
 song-chart.workspace = true
 sync-conformance.workspace = true
+# Copies over a network that misbehaves on purpose (tests/faults.rs).
+carrier.workspace = true
+carrier-fake.workspace = true
+session-link.workspace = true
+deterministic.workspace = true
 fixture.workspace = true
 patch.workspace = true
 show.workspace = true

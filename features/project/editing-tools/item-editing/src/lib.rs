@@ -36,6 +36,7 @@ mod edited;
 mod kits;
 mod pins;
 mod plan;
+pub mod pull;
 mod reach;
 mod rides;
 #[cfg(test)]
@@ -355,6 +356,9 @@ pub enum ArrangeQuery {
     },
     /// What an edit would do, place by place.
     PreviewEdit { request: ArrangeRequest },
+    /// How loud an item plays as recorded, its own gain and fades left out
+    /// ([`Levels`]): what a gain would come to.
+    ItemLevels { item: ItemId },
     /// The next note or word after `at` on these tracks (`back`: the one before).
     NextAttack {
         tracks: Vec<TrackId>,
@@ -403,6 +407,38 @@ pub struct Outcome {
     /// opens; what hangs on an item, on the items made of it. After `items`.
     pub carried: Vec<project::ProjectAction>,
     pub report: Report,
+}
+
+/// How loud an item is as recorded, before its own gain.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Levels {
+    /// The highest it reaches between samples too, dBTP; none, silent.
+    pub true_peak_db: Option<f64>,
+    /// Integrated loudness, LUFS; none, too short or too quiet to say.
+    pub lufs: Option<f64>,
+    /// The file it plays: its own rate in Hz, its channels, and its length
+    /// in seconds.
+    pub rate: u32,
+    pub channels: u32,
+    pub seconds: f64,
+}
+
+/// The highest a gain should take an item, dBTP: what streaming services
+/// ask of a master.
+pub const TRUE_PEAK_LIMIT: f64 = -1.0;
+
+impl Levels {
+    /// The true peak with `gain_db` on it.
+    #[must_use]
+    pub fn peak_at(&self, gain_db: f64) -> Option<f64> {
+        self.true_peak_db.map(|peak| peak + gain_db)
+    }
+
+    /// The most gain it takes before it's over [`TRUE_PEAK_LIMIT`].
+    #[must_use]
+    pub fn most_gain(&self) -> Option<f64> {
+        self.true_peak_db.map(|peak| TRUE_PEAK_LIMIT - peak)
+    }
 }
 
 /// What an edit did, or would do.

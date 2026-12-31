@@ -35,6 +35,8 @@ item.workspace = true
 comping.workspace = true
 audio-item.workspace = true
 midi-item.workspace = true
+# What a track's notes are called (`<MIDINOTENAMES`).
+note-map.workspace = true
 midi-conventions.workspace = true
 guide.workspace = true
 timebase.workspace = true
