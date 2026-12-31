@@ -84,6 +84,14 @@ impl Media for Midi {
     fn delay(line: &mut EventDelay<MidiEvent>, buffer: &mut Events<MidiEvent>, frames: u32) {
         line.apply(buffer, frames);
     }
+
+    const PARTS: bool = true;
+    fn part(into: &mut Events<MidiEvent>, from: &Events<MidiEvent>, at: u32, frames: u32) {
+        into.take_part(from, at, frames);
+    }
+    fn join(into: &mut Events<MidiEvent>, from: &Events<MidiEvent>, at: u32, _: u32) {
+        into.put_part(from, at);
+    }
 }
 
 #[cfg(test)]

@@ -107,6 +107,14 @@ impl Media for Timeline {
         buffer.remember_start();
         line.apply(buffer, frames);
     }
+
+    const PARTS: bool = true;
+    fn part(into: &mut Self::Buffer, from: &Self::Buffer, at: u32, frames: u32) {
+        into.take_part(from, at, frames);
+    }
+    fn join(into: &mut Self::Buffer, from: &Self::Buffer, at: u32, _: u32) {
+        into.put_part(from, at);
+    }
 }
 
 /// A run of frames in one block that sit on the timeline the same way.

@@ -146,6 +146,13 @@ fn listed(block: &Block, built_ins: &BuiltInsRef) -> Option<Arc<Vec<parameters::
     }
 }
 
+/// The parameters of the blocks in `block`, a whole chain run as one effect
+/// (its state), as that numbers them.
+pub fn in_chain(block: &Block, built_ins: &BuiltInsRef) -> Vec<effect_making::ChainParameter> {
+    let chain = block.state.as_deref().and_then(|text| serde_json::from_str(text).ok());
+    chain.map(|chain| built_ins.chain_listed(&chain)).unwrap_or_default()
+}
+
 /// What `block`'s effect takes in, without making it: `Takes::Audio` for
 /// one that can't be made (its node passes sound through).
 pub fn takes(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>) -> Takes {

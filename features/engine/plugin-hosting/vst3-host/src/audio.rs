@@ -581,6 +581,10 @@ impl Processor for Vst3Processor {
         self.latency
     }
 
+    fn automation(&self, _: u32) -> processor::Automation {
+        processor::Automation::Steps(processor::HOSTED_STEP)
+    }
+
     fn automate(&mut self, at: u64, index: u32, value: f64) {
         if let Some(id) = self.parameters.get(index as usize).copied() {
             self.wait(Waiting {

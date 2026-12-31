@@ -185,6 +185,10 @@ impl Processor for Watched {
         self.inner.compensate(frames);
     }
 
+    fn automation(&self, index: u32) -> processor::Automation {
+        self.inner.automation(index)
+    }
+
     fn automate(&mut self, at: u64, index: u32, value: f64) {
         self.inner.automate(at, index, value);
     }
