@@ -112,6 +112,8 @@ pub struct Slots {
     pub review: Option<Element>,
     pub chart: Option<Element>,
     pub lyrics: Option<Element>,
+    /// Over the mixer page, in its room: a card of the host's.
+    pub over_mix: Option<Element>,
 }
 
 impl Slots {

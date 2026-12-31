@@ -52,7 +52,7 @@ fn level_rows(levels: mixer::Levels) -> [(&'static str, &'static str, Option<f64
 }
 
 #[component]
-pub(super) fn StripMeter(track: TrackId, left: f64, close: EventHandler<()>) -> Element {
+pub(crate) fn StripMeter(track: TrackId, left: f64, close: EventHandler<()>) -> Element {
     let screen: Screen = use_context();
     let engine = screen.platform.hub.as_ref().map(|hub| hub.borrow().engine().clone());
     let remote = engine.as_ref().is_some_and(|engine| engine.is_elsewhere());

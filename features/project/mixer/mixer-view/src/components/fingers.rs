@@ -46,6 +46,7 @@ pub(super) struct Hand {
     pub(super) notice: mixer_store::LockNotice,
     drag: Signal<Option<Drag>>,
     tap: Signal<Option<(StripId, bool, f64)>>,
+    meter: Option<super::mixer::TrackMeter>,
 }
 
 pub(super) fn use_hand(host: Option<Fingers>) -> Hand {
@@ -55,6 +56,7 @@ pub(super) fn use_hand(host: Option<Fingers>) -> Hand {
         notice: mixer_store::LockNotice::use_new(),
         drag: use_signal(|| None),
         tap: use_signal(|| None),
+        meter: try_use_context(),
     };
     use_drop(move || {
         if let Some(host) = host
@@ -341,6 +343,15 @@ impl Controls {
             },
             "name" if master && let Some(open) = host.buses => rsx! {
                 button { style, "data-touch": "buses", aria_label: "Choose monitor mix", onclick: move |_| open.call(()) }
+            },
+            "name" if let (StripId::Track(track), Some(super::mixer::TrackMeter(mut shown))) = (id, hand.meter) => rsx! {
+                button {
+                    style, "data-touch": "meter", aria_label: "Live meter of {name}",
+                    onclick: move |e| {
+                        let other = shown.peek().is_none_or(|(on, _)| on != track);
+                        shown.set(other.then(|| (track, e.client_coordinates().x)));
+                    }
+                }
             },
             _ => rsx! {},
         }
