@@ -61,7 +61,8 @@ pub use self::address::OTHER;
 // The curve itself (a point, a segment's shape, the value at a time) is
 // its own contract, `curve`, so an item's player can apply one without
 // this one (which depends on `item`). Its saved form is as before.
-pub use self::authored::{Author, plan_authored, plan_clear_authored};
+pub use self::authored::{Author, plan_authored, plan_authored_over, plan_clear_authored};
+pub use self::by_section::BySection;
 pub use self::edits::{Convert, Pivot, PointSet, Span};
 pub use self::items::{
     ADDED_GRAIN, AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Combine, MOST_POINTS,
@@ -1092,6 +1093,8 @@ impl Automation {
                     next.put(there.with_parts(parts.carried(held)?));
                 }
             }
+            // The sections are the song's: a project answers this one.
+            AutomationAction::AutomateBySection { .. } => return Err(AutomationError::NeedsTheSong),
             AutomationAction::SetOver { rides } => {
                 for over in rides {
                     next.set_over(over)?;
@@ -1415,6 +1418,11 @@ pub enum AutomationAction {
     /// ride is made where there is none, and refused where somebody has
     /// automated the parameter by hand.
     SetOver { rides: Vec<Over> },
+    /// A parameter set section by section: up in every chorus, down where
+    /// it's quiet. Sections are picked by name, by kind or by how they
+    /// sound; asked again, it replaces what it wrote. Refused where somebody
+    /// has automated the parameter by hand.
+    AutomateBySection { by_section: BySection },
     /// Values set over parts of the song (`set_over`) somewhere else in it,
     /// as when their sections are moved: every part of each ride, where it
     /// is now. No value changes, so a locked fader's go along too.
@@ -1433,7 +1441,7 @@ pub enum AutomationAction {
 }
 
 /// Why an automation action was refused.
-#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum AutomationError {
     #[error("there's no envelope {}", id.0)]
@@ -1482,6 +1490,14 @@ pub enum AutomationError {
     CannotConvert,
     #[error("it's already automated by hand: change it in its lane, or clear the lane first")]
     RiddenByHand { id: EnvelopeId },
+    #[error("the song has no section called {section}")]
+    NoSuchSection { section: String },
+    #[error("no section is {pick}")]
+    NothingPicked { pick: String },
+    #[error("how loud and how sung the sections are isn't given, so none can be picked as {pick}: measure them first")]
+    SectionsNotMeasured { pick: String },
+    #[error("only a whole song knows its sections")]
+    NeedsTheSong,
 }
 
 /// The JSON Schema of [`AutomationAction`], for the command line's and MCP's lists.

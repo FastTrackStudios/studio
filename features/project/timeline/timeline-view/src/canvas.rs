@@ -71,7 +71,10 @@ pub(crate) fn lanes(
                     ink: ::theme::pages::paint_of(tint),
                     points: lane.envelope.curve.clone(),
                 });
-                let values = Values::new().color("lane.tint", tint).flag("point.selected", false);
+                let values = Values::new()
+                    .color("lane.tint", tint)
+                    .flag("point.selected", false)
+                    .flag("point.authored", false);
                 let key = key_of(values.key());
                 for &(at, value) in &lane.envelope.points {
                     lanes.dots.push(Dot {
@@ -1213,10 +1216,16 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         },
     );
     let row = lanes.rows.len();
-    let point = Values::new().color("lane.tint", tint).flag("point.selected", false);
-    let point_key = key_of(point.key());
-    let picked = Values::new().color("lane.tint", tint).flag("point.selected", true);
-    let picked_key = key_of(picked.key());
+    // By whether it is picked, then whether somebody's own hand wrote it.
+    let looks = [(false, false), (false, true), (true, false), (true, true)].map(|(selected, authored)| {
+        let values = Values::new()
+            .color("lane.tint", tint)
+            .flag("point.selected", selected)
+            .flag("point.authored", authored);
+        let key = key_of(values.key());
+        (values, key)
+    });
+    let (point, point_key) = (&looks[0].0, looks[0].1);
     for (index, (time, value)) in view.envelope.points.iter().enumerate() {
         if view
             .automation_items
@@ -1226,7 +1235,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
             continue;
         }
         let selected = view.selected.contains(&index);
-        let (point, point_key) = if selected { (&picked, picked_key) } else { (&point, point_key) };
+        let (point, point_key) = &looks[usize::from(selected) * 2 + usize::from(view.authored.contains(&index))];
         let down = (2.0 + (1.0 - f64::from(value.clamp(0.0, 1.0))) * (height - 4.0)) / (height + 1.0);
         lanes.dots.push(Dot {
             row,
@@ -1235,7 +1244,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
             size: if selected { (10.0, 10.0) } else { (7.0, 7.0) },
             page: "envelope.point",
             values: point.clone(),
-            key: point_key,
+            key: *point_key,
         });
     }
     for (_, at, value) in view.automation_items.iter().filter(|i| !i.muted).flat_map(|i| &i.handles) {

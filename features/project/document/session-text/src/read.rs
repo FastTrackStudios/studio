@@ -1134,6 +1134,18 @@ impl<'t> Reader<'t> {
                 })
             })
             .transpose()?;
+        let placed = match fields.take("placed") {
+            None => Vec::new(),
+            Some(v) => crate::value_of(v).map_err(|why| {
+                self.error(
+                    v.span,
+                    Problem::Invalid {
+                        what: "mix snapshot's places",
+                        why,
+                    },
+                )
+            })?,
+        };
         self.finish(fields)?;
         let snapshot = Snapshot {
             rides,
@@ -1147,6 +1159,7 @@ impl<'t> Reader<'t> {
             parents_off,
             chains_off,
             parent,
+            placed,
         };
         Ok((id, snapshot, head, place))
     }

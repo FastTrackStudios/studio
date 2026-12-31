@@ -5121,7 +5121,9 @@ dependencies = [
 name = "clap-extensions"
 version = "26.12.3"
 dependencies = [
+ "automation",
  "clap-sys",
+ "curve",
  "serde",
  "serde_json",
 ]
@@ -15467,6 +15469,7 @@ name = "mix-snapshot"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "curve",
  "effect-chains",
  "item",
  "mixer",
@@ -24242,6 +24245,7 @@ dependencies = [
  "automation",
  "curve",
  "item",
+ "mix-snapshot",
  "mixer",
  "parameters",
  "processor",

@@ -993,8 +993,8 @@ pub const PARTS: &[Part] = &[
     ),
     drawn(
         "envelope.point",
-        "one point of an envelope, 7 square",
-        &["lane.tint", "point.selected"],
+        "one point of an envelope, 7 square; point.authored: written by a leveler, a plug-in, an agent or a section move, not by hand",
+        &["lane.tint", "point.selected", "point.authored"],
         &[],
         &[],
     ),
@@ -1672,6 +1672,7 @@ pub const FIELDS: &[Field] = &[
     field("envelope.value"),
     field("envelope.readout"),
     field("point.selected"),
+    field("point.authored"),
     field("note.color"),
     field("note.velocity"),
     field("note.selected"),

@@ -377,6 +377,8 @@ fn laid_out(project: &ProjectState, layout: &Layout, added: Option<Region>) -> P
         id
     });
     actions.extend(automation(project, layout, &tempo));
+    let placed = project.placed_snapshots_at(|at| layout.start(at));
+    actions.extend(placed.into_iter().map(ProjectAction::from));
     Planned {
         actions,
         needs_a_look: items.needs_a_look,

@@ -410,6 +410,58 @@ fn a_horizontal_slice_selects_the_dip_without_the_media() {
     }
 }
 
+/// `fixture`'s arrangement as a desktop window or as a phone draws it.
+fn arrangement_picture(fixture: view_fixtures::Fixture, phone: bool) -> headless_window::Picture {
+    if !phone {
+        let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1080, 580));
+        let (width, height, rgba) = view.pixels();
+        return headless_window::Picture { width, height, rgba };
+    }
+    fn app() -> Element {
+        let play = use_signal(|| 1.5f32);
+        let fixture = use_context::<view_fixtures::Fixture>();
+        rsx! {div{style:"width:402px;height:874px;display:flex;position:relative;",
+            ArrangementView{project:fixture.project,timeline:fixture.timeline,play_position:play,execute:execute(),
+            track_panel_width:0.,toolbar:false,rows_for:crate::tcp::RowsFor::Fingers{arm:false}}
+        }}
+    }
+    let mut phone = headless_window::Headless::new(VirtualDom::new(app).with_root_context(fixture), (402, 874), 0.);
+    phone.settle(100.);
+    phone.pixels()
+}
+
+/// A leveler's points beside the song's own: hollow, and named when picked.
+#[test]
+fn a_lane_shows_which_points_somebody_else_wrote() {
+    let plain = view_fixtures::automation();
+    let mut fixture = plain.clone();
+    let lane = fixture.project.automation.get(EnvelopeId(1)).expect("volume").clone();
+    let level = automation::AutomationAction::WriteAuthored {
+        id: lane.id,
+        author: automation::Author::Leveler,
+        points: lane.points[1..lane.points.len() - 1].to_vec(),
+        keep_user_edits: false,
+    };
+    fixture.project = fixture.project.apply(&level.into()).expect("leveled");
+    let written = fixture.project.automation.get(lane.id).expect("volume");
+    let last = *written.authors.keys().next_back().expect("the leveler's");
+    let mut picked = fixture.clone();
+    picked.timeline.presence.envelope_points = Some(automation::PointSet {
+        envelope: lane.id,
+        ids: vec![last],
+    });
+    for (name, phone) in [("desktop", false), ("phone", true)] {
+        let picked = arrangement_picture(picked.clone(), phone);
+        if let Some(folder) = std::env::var_os("AUTHOR_PICTURE") {
+            let path = std::path::Path::new(&folder).join(format!("a66-1128-{name}.png"));
+            headless_window::write_png(&path, &picked).unwrap();
+        }
+        let by_hand = arrangement_picture(plain.clone(), phone);
+        let leveled = arrangement_picture(fixture.clone(), phone);
+        assert!(by_hand.rgba != leveled.rgba, "{name}: the lane says whose they are");
+    }
+}
+
 #[test]
 fn a_pencil_drawn_in_the_arrangement_keeps_the_middle_of_a_ride() {
     use view_test::{Modifiers, Mounted};

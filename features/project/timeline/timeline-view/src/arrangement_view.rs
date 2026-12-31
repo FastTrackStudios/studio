@@ -1248,9 +1248,13 @@ pub fn ArrangementView(
             .or_else(|| project.automation.get(set.envelope))
         {
             if lane.readout.is_empty()
-                && let Some(point) = set.ids.last().and_then(|id| env.index_of(*id)).and_then(|i| env.points.get(i))
+                && let Some(id) = set.ids.last()
+                && let Some(point) = env.index_of(*id).and_then(|i| env.points.get(i))
             {
                 lane.readout = timeline_view_model::envelope::said(&env.target, point.value);
+                if let Some(author) = timeline_view_model::envelope::author_said(&env.author_of(*id)) {
+                    lane.readout = format!("{} · {author}", lane.readout);
+                }
             }
             let ids: std::collections::BTreeSet<_> = set.ids.iter().collect();
             lane.selected = env
