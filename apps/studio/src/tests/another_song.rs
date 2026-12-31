@@ -1285,17 +1285,23 @@ fn what_is_done_while_the_line_is_down_gets_there() {
     let folder = root.path().join("device");
     let mut guest = Running::on(Arc::new(far.clone()), device(&folder, false), 2, connect());
     as_time_goes_by(&mut [&mut home, &mut guest]);
+    assert_eq!(guest.hub.waiting(), 0);
     far.goes();
     guest.add(3, "mine");
     as_time_goes_by(&mut [&mut home, &mut guest]);
+    assert_eq!(guest.hub.waiting(), 1);
+    guest.add(5, "mine too");
+    as_time_goes_by(&mut [&mut home, &mut guest]);
+    assert_eq!(guest.hub.waiting(), 2);
     add_by_agent(&guest, 4, "agent's");
     as_time_goes_by(&mut [&mut home, &mut guest]);
     far.comes(&door);
     as_time_goes_by(&mut [&mut home, &mut guest]);
     for mut tracks in home.tracks().into_iter().chain(guest.tracks()) {
         tracks.sort();
-        assert_eq!(tracks, ["A1", "agent's", "mine"]);
+        assert_eq!(tracks, ["A1", "agent's", "mine", "mine too"]);
     }
+    assert_eq!(guest.hub.waiting(), 0, "it's there");
     // Home goes on to another song: all of the last one is known there.
     home.engine.open(&root.path().join("B")).unwrap();
     as_time_goes_by(&mut [&mut home, &mut guest]);

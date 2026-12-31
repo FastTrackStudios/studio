@@ -688,6 +688,7 @@ impl Hub {
     /// before any window takes in what arrived. Whether they followed.
     #[tracing::instrument(skip_all, name = "hub.follow")]
     pub fn follow(&mut self, now_ms: f64) -> bool {
+        crate::machines::waits(self.waiting());
         use setlist::SetPerformer as _;
         // Not into a session the engine is still opening.
         if self.engine_is_opening() {
@@ -869,6 +870,13 @@ impl Hub {
                 false
             }
         }
+    }
+
+    /// How many steps made in the windows here wait for the computer whose
+    /// session this is.
+    pub fn waiting(&self) -> u32 {
+        let windows = self.following.windows.iter();
+        windows.filter_map(|(studio, _)| Some(studio.try_borrow().ok()?.waiting())).sum()
     }
 
     /// Whether what was done in a window and may never have got to the

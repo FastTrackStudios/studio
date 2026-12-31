@@ -34,6 +34,9 @@ pub struct Link {
     /// Whether some of what was changed here ([`Link::send_since`]) isn't
     /// known to have been heard by anyone.
     pub unheard: bool,
+    /// What the others had, as last known, while something isn't: a copy
+    /// from before the first change they may lack.
+    they_have: Version,
 }
 
 /// What one look at the carrier brought.
@@ -66,6 +69,7 @@ impl Link {
             document: None,
             foreign: 0,
             unheard: false,
+            they_have: Version::NOTHING,
         }
     }
 
@@ -92,10 +96,20 @@ impl Link {
     /// Send everyone what this copy gained since `before`: the update a
     /// step made.
     pub fn send_since(&mut self, before: Version) {
-        if let Ok(Some(update)) = self.shared.updates_since(before) {
-            self.unheard = true;
+        if let Ok(Some(update)) = self.shared.updates_since(before.clone()) {
+            if !self.unheard {
+                (self.unheard, self.they_have) = (true, before);
+            }
             self.send(To::Everyone, &Frame::Update(update));
         }
+    }
+
+    /// What was changed here and isn't known to have been heard by anyone;
+    /// it may have more in it. None when all of it was.
+    #[must_use]
+    pub fn not_heard(&self) -> Option<Update> {
+        let theirs = self.unheard.then(|| self.they_have.clone())?;
+        self.shared.updates_since(theirs).ok().flatten()
     }
 
     /// "Here is what I have", to everyone.
