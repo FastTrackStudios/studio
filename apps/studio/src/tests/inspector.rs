@@ -45,13 +45,13 @@ fn an_effect_is_put_in_a_new_group_and_the_group_named_in_its_row() {
     click(&mut window, "[data-inspector-more=EQ]", 300.0);
     settle(&mut window, 400.0);
     picture(&mut window, "menu.png");
-    click(&mut window, "[data-menu-item=New group: Tone]", 500.0);
+    click(&mut window, "[data-menu-item=New\u{a0}group:\u{a0}Tone]", 500.0);
     settle(&mut window, 600.0);
     assert_eq!(groups(), [("Tone".to_owned(), 1)]);
 
     click(&mut window, "[data-inspector-more=Compressor]", 700.0);
     settle(&mut window, 800.0);
-    click(&mut window, "[data-menu-item=New group…]", 900.0);
+    click(&mut window, "[data-menu-item=New\u{a0}group…]", 900.0);
     settle(&mut window, 1_000.0);
     assert!(window.find("[data-inspector-name]").is_some(), "its name to type");
     click(&mut window, "[data-inspector-name]", 1_100.0);
