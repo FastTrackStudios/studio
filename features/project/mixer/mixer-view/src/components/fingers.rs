@@ -41,6 +41,8 @@ struct Drag {
 
 #[derive(Clone, Copy)]
 pub(super) struct Hand {
+    peers: Option<crate::Hands>,
+    touches: Option<crate::TouchHost>,
     pub(super) notice: mixer_store::LockNotice,
     drag: Signal<Option<Drag>>,
     tap: Signal<Option<(StripId, bool, f64)>>,
@@ -48,6 +50,8 @@ pub(super) struct Hand {
 
 pub(super) fn use_hand(host: Option<Fingers>) -> Hand {
     let hand = Hand {
+        peers: try_use_context(),
+        touches: try_use_context(),
         notice: mixer_store::LockNotice::use_new(),
         drag: use_signal(|| None),
         tap: use_signal(|| None),
@@ -56,6 +60,7 @@ pub(super) fn use_hand(host: Option<Fingers>) -> Hand {
         if let Some(host) = host
             && hand.drag.peek().is_some_and(|d| d.moving)
         {
+            super::touch::touch(hand.touches, crate::Touching::LetGo);
             host.hold.call(false)
         }
     });
@@ -72,6 +77,7 @@ impl Hand {
             return;
         }
         if d.moving {
+            super::touch::touch(self.touches, crate::Touching::LetGo);
             host.hold.call(false);
             return;
         }
@@ -121,13 +127,27 @@ impl Hand {
             host.hold.call(true);
         } else {
             let delta = d.y - at.y;
+            let drag = if d.pan {
+                mixer_view_model::hit::Drag::Pan
+            } else {
+                mixer_view_model::hit::Drag::Volume
+            };
+            if self.peers.is_some_and(|p| p.busy(d.id, drag)) {
+                return;
+            }
+            let value = if d.pan {
+                (d.from + delta / 90.).clamp(-1., 1.)
+            } else {
+                fader::gain((d.from + delta / d.way).clamp(0., 1.))
+            };
+            super::touch::touch(self.touches, crate::Touching::Held(vec![(d.id, drag, value)]));
             run(
                 execute,
                 "mixer",
                 if d.pan {
-                    gesture::set_pan(d.id, (d.from + delta / 90.).clamp(-1., 1.))
+                    gesture::set_pan(d.id, value)
                 } else {
-                    gesture::set_volume(d.id, fader::gain((d.from + delta / d.way).clamp(0., 1.)))
+                    gesture::set_volume(d.id, value)
                 },
             );
         }
@@ -279,7 +299,8 @@ impl Controls {
                         aria_orientation: "vertical", aria_valuemin: if pan { "-1" } else { "0" },
                         aria_valuemax: "1", aria_valuenow: "{from}", aria_disabled: "{disabled}",
                         onpointerdown: move |e: PointerEvent| {
-                            if hand.drag.peek().is_some() { return; }
+                            let drag=if pan {mixer_view_model::hit::Drag::Pan}else{mixer_view_model::hit::Drag::Volume};
+                            if hand.drag.peek().is_some() || hand.peers.is_some_and(|p|p.busy(id,drag)) { return; }
                             let at = e.client_coordinates();
                             hand.drag.set(Some(Drag {
                                 id, pointer: e.pointer_id(), pan, from, x: at.x, y: at.y, way, moving: false, locked: disabled,

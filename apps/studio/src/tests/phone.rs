@@ -739,4 +739,23 @@ fn mixer_layout_on_phone() {
     run.until("the master", Duration::from_secs(20), |run| run.has("[data-touch-master]"));
     run.run_for(Duration::from_millis(500));
     run.shot("a73-926-phone");
+    run.harness.join_on("Desk", "Mix").expect("a second desk");
+    run.run_for(Duration::from_millis(400));
+    let peer = &run.harness.people[1].studio;
+    peer.borrow_mut().hold_mixer(vec![automation_writing::UnderWay {
+        address: parameters::Address::new(parameters::Holder::Master, parameters::strip::VOLUME),
+        held: Some(0.5),
+        pass: None,
+        values: Vec::new(),
+    }]);
+    run.until("peer hand", Duration::from_secs(8), |r| {
+        r.harness.people[0]
+            .studio
+            .borrow()
+            .others()
+            .iter()
+            .any(|d| !d.presence.mixer.is_empty())
+    });
+    run.run_for(Duration::from_millis(250));
+    run.shot("a73-930-phone");
 }

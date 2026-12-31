@@ -158,6 +158,8 @@ pub fn MixerPanel(
     let store = use_track_store();
     let drafts = store.drafts();
     let touches = try_use_context::<TouchHost>();
+    let hands = try_use_context::<crate::Hands>();
+    let peers = hands.map(|h| (h.others)()).unwrap_or_default();
     let rides = try_use_context::<super::touch::RidesHost>();
     let blocked = move || {
         if let Some(mut host) = inserts_host {
@@ -212,6 +214,11 @@ pub fn MixerPanel(
             // store follows it a render later, through an effect).
             let mut live = track.clone();
             super::strip::held_drafts(&mut live, drafts);
+            for peer in &peers {
+                if peer.ride.on.0 == live.id {
+                    peer.show(&mut live);
+                }
+            }
             let stepped = only.is_none() && !compact && (live.is_folder || depths[i] > 0);
             let collapsed = folded.iter().any(|folder| StripId::Track(*folder) == live.id);
             (live, stepped, collapsed)
@@ -247,6 +254,10 @@ pub fn MixerPanel(
                     .flag("ui.mixing", fingers.is_some() || layout.hide_channel)
                     .flag("track.collapsed", *collapsed)
                     .text("ui.pressed", super::strip::pressed(&track.guid, drafts));
+                let values = peers
+                    .iter()
+                    .filter(|p| p.ride.on.0 == track.id)
+                    .fold(values, |values, p| p.badge(values));
                 let step = stepped.then(|| {
                     let own = track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
                     let values = ::theme::pages::Values::new()
@@ -524,6 +535,9 @@ pub fn MixerPanel(
                     return (Vec::new(), Vec::new());
                 }
                 let moved = gang::held_selection(from(drag), &gripped.rides, id, drag, value, alone, &picked);
+                if hands.is_some_and(|hands| moved.iter().any(|m| hands.busy(m.id, drag))) {
+                    return (Vec::new(), Vec::new());
+                }
                 let written = touch(
                     touches,
                     Touching::Held(moved.iter().filter_map(|moved| Some((moved.id, drag, moved.told?))).collect()),

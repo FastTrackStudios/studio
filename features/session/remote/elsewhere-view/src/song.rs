@@ -250,6 +250,7 @@ impl Song {
             }),
             playhead: None,
             gesture: self.gesture.clone(),
+            mixer: Vec::new(),
             midi: Default::default(),
         }
     }

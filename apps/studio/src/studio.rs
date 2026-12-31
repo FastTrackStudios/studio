@@ -448,6 +448,7 @@ pub struct Studio {
     workspace: workspace::Workspace,
     /// Our presence changed since it was last sent.
     presence_changed: bool,
+    mixer_hands: Vec<automation_writing::UnderWay>,
     private_selection: Option<timeline::Presence>,
     /// Our playhead as it was last sent: who has our song's chart open
     /// follows it, and works out where it is between sends.
@@ -945,6 +946,7 @@ impl Studio {
             midi_view: midi_editor::MidiView::default(),
             midi_selection: midi_selection::MidiSelection::default(),
             presence_changed: false,
+            mixer_hands: Vec::new(),
             private_selection: None,
             playhead: None,
             shut_once: std::collections::HashSet::new(),
@@ -1013,6 +1015,7 @@ impl Studio {
         if self.private_selection.take().is_some() {
             self.timeline.presence = timeline::Presence::default();
         }
+        self.mixer_hands.clear();
         self.timeline.presence.time_selection = None;
         self.gesture = None;
         self.shut_once.clear();
@@ -1331,10 +1334,18 @@ impl Studio {
         self.host.sent()
     }
 
+    pub(crate) fn hold_mixer(&mut self, hands: Vec<automation_writing::UnderWay>) {
+        if self.mixer_hands != hands {
+            self.mixer_hands = hands;
+            self.presence_changed = true;
+        }
+    }
+
     /// Our presence as it is now.
     pub fn presence(&self) -> Presence {
         Presence {
             timeline: self.timeline.presence.clone(),
+            mixer: self.mixer_hands.clone(),
             pointer: self.pointer.map(|pointer| Pointer {
                 tool: self.tool,
                 ..pointer
