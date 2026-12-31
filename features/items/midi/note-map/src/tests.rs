@@ -157,3 +157,17 @@ fn an_action_is_the_json_it_says() {
     assert_eq!(serde_json::to_value(&action).expect("json"), json);
     assert_eq!(serde_json::from_value::<NoteMapAction>(json).expect("an action"), action);
 }
+
+#[test]
+fn a_row_sends_its_instrument_the_note_it_plays() {
+    use midi_item::{MidiItem, Note, NoteId};
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, 240, 36, 100));
+    content.notes.insert(NoteId(2), Note::new(240, 240, 38, 90));
+    let mut names = map("Pads", &[36, 38]);
+    assert_eq!(convert::played(&names, &content), None, "every row its own note");
+    names.rows[0].plays = Some(48);
+    let played = convert::played(&names, &content).expect("another note");
+    let sent: Vec<_> = played.notes.values().map(|note| (note.start, note.pitch, note.velocity)).collect();
+    assert_eq!(sent, [(0, 48, 100), (240, 38, 90)]);
+}

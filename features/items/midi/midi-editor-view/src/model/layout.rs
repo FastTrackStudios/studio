@@ -3,6 +3,8 @@
 
 /// The keyboard's width, pixels.
 pub const KEYS_W: f64 = 56.0;
+/// The width of rows' names in its place.
+pub const NAMES_W: f64 = 108.0;
 /// The ruler's height, pixels.
 pub const RULER_H: f64 = 24.0;
 /// The velocity lane's height, pixels.
@@ -22,6 +24,8 @@ pub const UNMEASURED: (f64, f64) = (1280.0, 760.0);
 pub struct Layout {
     pub width: f64,
     pub height: f64,
+    /// How wide the keys down the left are.
+    pub keys: f64,
     /// How tall the tool bar over it is.
     pub bar: f64,
     /// How tall each lane under the velocities is.
@@ -73,20 +77,20 @@ impl Layout {
 
     pub fn roll(&self) -> Area {
         (
-            KEYS_W,
+            self.keys,
             RULER_H,
-            (self.width - KEYS_W).max(0.0),
+            (self.width - self.keys).max(0.0),
             (self.height - RULER_H - self.lanes_h()).max(0.0),
         )
     }
 
-    pub fn keys(&self) -> Area {
+    pub fn keys_area(&self) -> Area {
         let (_, y, _, h) = self.roll();
-        (0.0, y, KEYS_W, h)
+        (0.0, y, self.keys, h)
     }
 
     pub fn ruler(&self) -> Area {
-        (KEYS_W, 0.0, (self.width - KEYS_W).max(0.0), RULER_H)
+        (self.keys, 0.0, (self.width - self.keys).max(0.0), RULER_H)
     }
 
     pub fn velocity(&self) -> Area {
@@ -127,8 +131,8 @@ impl Layout {
         Some(if inside(self.roll()) {
             let (x, y) = within(self.roll());
             Spot::Roll { x, y }
-        } else if inside(self.keys()) {
-            Spot::Keys { y: within(self.keys()).1 }
+        } else if inside(self.keys_area()) {
+            Spot::Keys { y: within(self.keys_area()).1 }
         } else if inside(self.ruler()) {
             Spot::Ruler { x: within(self.ruler()).0 }
         } else if inside(self.velocity()) {

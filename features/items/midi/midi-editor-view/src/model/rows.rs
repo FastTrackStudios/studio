@@ -16,6 +16,7 @@ use midi_editor::{MidiRows, MidiView};
 use midi_item::{MidiItem, MidiItemAction, NewNote, Note, NoteId, NotePitch};
 use note_map::convert::{Controls, SoFar, controls};
 use note_map::{MapOwner, NoteMap, NoteMapAction, NoteMaps, Row, RowKey, Shape, While};
+use spelling::{KeySignature, Spelling};
 use track::TrackId;
 
 use super::gesture::{Done, Editing, fresh_event};
@@ -237,7 +238,7 @@ impl Lines {
 
     /// Notes as drawn on the lines, put right: a hit is as wide as it's
     /// tall round where it starts, and each has its own pitch again.
-    pub fn dress(&self, shown: &mut [Shown], content: &MidiItem) {
+    pub fn dress(&self, shown: &mut [Shown], content: &MidiItem, spelt: &BTreeMap<NoteId, Spelling>) {
         let ids: Vec<NoteId> = shown.iter().map(|note| note.id).collect();
         let named = self.named(content, &ids);
         for note in shown {
@@ -247,6 +248,8 @@ impl Lines {
             }
             if let Some(own) = content.notes.get(&note.id) {
                 note.pitch = own.pitch;
+                let spelling = spelt.get(&note.id).copied().unwrap_or_else(|| KeySignature::C_MAJOR.spell(own.pitch));
+                note.name = super::roll::name(spelling, own.pitch);
             }
             if let Some((name, _)) = named.get(&note.id) {
                 note.name.clone_from(name);

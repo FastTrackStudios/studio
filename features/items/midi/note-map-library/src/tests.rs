@@ -117,6 +117,7 @@ fn gone_to(content: &MidiItem, from: &NoteMap, to: &NoteMap) -> MidiItem {
         id: midi_item_id(),
         notes: done.notes,
         ticks: 0,
+        copies: None,
         new: Vec::new(),
         remove_events: done.controls.remove,
         add_events: done.controls.add,

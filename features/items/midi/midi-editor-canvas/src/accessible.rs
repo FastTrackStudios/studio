@@ -5,7 +5,7 @@
 
 use blitz_dom::{AccessibleBounds, AccessibleChild};
 
-use crate::{Camera, Note, Sheet};
+use crate::{ButtonKind, Camera, Note, Sheet};
 
 /// The buttons and the notes `camera` shows of `sheet` in a widget of
 /// `size` CSS pixels. Each note is cut to the roll, so its middle is where
@@ -24,11 +24,12 @@ pub fn accessible(sheet: &Sheet, camera: &Camera, size: (f64, f64)) -> Vec<Acces
         bottom: (size.1 - s.velocity - sheet.lanes.iter().map(|lane| lane.height).sum::<f64>()).max(top),
     };
     let buttons = sheet.bar.iter().filter_map(|button| {
-        let name = if button.dial { "dial.label" } else { "button.label" };
+        let dial = button.kind == ButtonKind::Dial;
+        let name = if dial { "dial.label" } else { "button.label" };
         let label = button.values.text_of(name).filter(|label| !label.is_empty())?;
         Some(AccessibleChild {
             key: BUTTON | button.key >> 1,
-            role: if button.dial { "slider" } else { "button" },
+            role: if dial { "slider" } else { "button" },
             label: label.to_owned(),
             value: button.values.text_of("dial.value").map(str::to_owned),
             bounds: AccessibleBounds {
@@ -48,10 +49,12 @@ pub fn accessible(sheet: &Sheet, camera: &Camera, size: (f64, f64)) -> Vec<Acces
 fn note_child(sheet: &Sheet, note: &Note, camera: &Camera, roll: Edges) -> Option<AccessibleChild> {
     let (x0, x1) = (camera.x_of(note.start, sheet.tpq), camera.x_of(note.end, sheet.tpq));
     let y = camera.y_of(note.pitch);
+    let half = (camera.row - 1.0).max(1.0) / 2.0;
+    let (from, to) = if note.hit { (x0 - half, x0 + half) } else { (x0, x0 + (x1 - x0).max(2.0)) };
     let drawn = Edges {
-        left: roll.left + x0,
+        left: roll.left + from,
         top: roll.top + y,
-        right: roll.left + x0 + (x1 - x0).max(2.0),
+        right: roll.left + to,
         bottom: roll.top + y + (camera.row - 1.0).max(1.0),
     };
     let bounds = drawn.within(roll)?;
@@ -59,7 +62,7 @@ fn note_child(sheet: &Sheet, note: &Note, camera: &Camera, roll: Edges) -> Optio
     Some(AccessibleChild {
         key: note_key(note),
         role: "gridcell",
-        label: format!("{}, {}", pitch_name(note.pitch), place(sheet, note.start)),
+        label: format!("{}, {}", note.name.clone().unwrap_or_else(|| pitch_name(note.pitch)), place(sheet, note.start)),
         value: velocity.map(|v| format!("velocity {v}")),
         selected: Some(note.values.flag_of("note.selected")),
         name: Some(format!("note:{}@{}", note.pitch, note.start)),

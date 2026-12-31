@@ -240,6 +240,7 @@ pub enum MidiEditorAction {
     },
     /// A kept panel opened, its dials as they were kept.
     RecallMidiPreset { panel: Panel, name: String },
+    /// A kept panel's settings gone; the panel's dials stay as they are.
     ForgetMidiPreset { panel: Panel, name: String },
     /// A group of named rows put away under its header, or opened; neither
     /// said: the other way.

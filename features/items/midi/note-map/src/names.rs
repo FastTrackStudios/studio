@@ -10,18 +10,24 @@ use crate::{NoteMap, Row};
 /// shown; lines that name no note are left out.
 #[must_use]
 pub fn read(name: &str, text: &str) -> NoteMap {
-    let mut rows: Vec<Row> = Vec::new();
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('#') || line.starts_with("//") {
-            continue;
-        }
-        let Some(row) = row_of(line) else { continue };
-        // One name a note: the last said.
-        rows.retain(|had| had.key() != row.key());
-        rows.push(row);
+    let lines = text.lines().map(str::trim);
+    listed(name, lines.filter(|line| !line.starts_with('#') && !line.starts_with("//")).filter_map(row_of))
+}
+
+/// The map `name` of `rows` as another editor lists them: the highest note
+/// first, one name a note (the last said), those that can't be a row out.
+#[must_use]
+pub fn listed(name: &str, rows: impl IntoIterator<Item = Row>) -> NoteMap {
+    let mut kept: Vec<Row> = Vec::new();
+    for row in rows.into_iter().filter(|row| row.checked().is_ok()) {
+        kept.retain(|had| had.key() != row.key());
+        kept.push(row);
     }
-    rows.sort_by_key(|row| core::cmp::Reverse(row.pitch));
-    NoteMap { name: name.into(), rows }
+    kept.sort_by_key(|row| core::cmp::Reverse(row.pitch));
+    NoteMap {
+        name: name.into(),
+        rows: kept,
+    }
 }
 
 fn row_of(line: &str) -> Option<Row> {
@@ -31,14 +37,13 @@ fn row_of(line: &str) -> Option<Row> {
         .split_once(char::is_whitespace)
         .and_then(|(pitch, name)| Some((pitch.parse::<u8>().ok()?, name.trim())))
         .filter(|(pitch, _)| (1..=16).contains(&first) && *pitch < 128);
-    let row = match channel {
+    Some(match channel {
         Some((pitch, name)) => Row {
             channel: Some(first - 1),
             ..Row::named(pitch, unquoted(name))
         },
         None => Row::named(first, unquoted(rest)),
-    };
-    row.checked().ok().map(|()| row)
+    })
 }
 
 fn unquoted(name: &str) -> &str {

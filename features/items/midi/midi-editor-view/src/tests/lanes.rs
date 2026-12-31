@@ -37,7 +37,7 @@ const CAMERA: Camera = Camera {
     row: 10.0,
     left: 0.0,
     top: 0.0,
-};
+    lines: 128.0,};
 
 /// A bar-long C4, and two points of modulation: 10 at the start, 90 at the
 /// half bar.
@@ -71,6 +71,7 @@ fn asked(content: &MidiItem, dials: &[(Dial, f64)], points: &[u64], work: impl F
     work(&Editing {
         item: ITEM,
         content,
+        rows: None,
         selection: &BTreeSet::new(),
         points: &points,
         lanes: &[MODULATION],

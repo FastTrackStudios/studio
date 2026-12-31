@@ -50,6 +50,24 @@ impl RowText {
             RowText::Group => "Group",
         }
     }
+
+    /// These words of `row`.
+    #[must_use]
+    pub fn of(self, row: &note_map::Row) -> &str {
+        match self {
+            RowText::Name => &row.name,
+            RowText::Short => &row.short,
+            RowText::Group => &row.group,
+        }
+    }
+
+    pub fn set(self, row: &mut note_map::Row, words: String) {
+        match self {
+            RowText::Name => row.name = words,
+            RowText::Short => row.short = words,
+            RowText::Group => row.group = words,
+        }
+    }
 }
 
 /// The groups put away, the row whose names the panel changes, and which

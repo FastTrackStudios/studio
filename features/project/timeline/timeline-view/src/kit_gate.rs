@@ -1,7 +1,7 @@
 //! The legacy kit envelope affects only the drawn peaks. Keep the attacks
 //! of different recordings separate, even where their times overlap.
 use arrangement_canvas::Wave;
-use midi_editor_view_model::drum_families::{LaneRole, folder_role};
+use kit_lanes::{LaneRole, folder_role};
 use std::sync::Arc;
 use timeline_view_model::hits::HitMark;
 

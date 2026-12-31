@@ -690,7 +690,7 @@ impl App {
 /// `project` with an edit group over its drum tracks and hits at the beats.
 fn with_fake_hits(project: &project::ProjectState) -> project::ProjectState {
     use editing::{ClassLabel, EditGroup, EditGroupId, Event, EventId, Flag, GroupTrack, Origin, Preset};
-    use midi_editor_view_model::drum_families::{LaneRole, kit_role};
+    use kit_lanes::{LaneRole, kit_role};
     let mut project = project.clone();
     let mut group = EditGroup::new(EditGroupId(900), "Fake hits", Preset::plain());
     for track in project.tracks.all() {

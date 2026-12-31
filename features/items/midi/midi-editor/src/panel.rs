@@ -636,7 +636,7 @@ impl MidiView {
                     });
                 }
             }
-            Panel::Scale | Panel::Filter | Panel::Lanes | Panel::Tools | Panel::Grids | Panel::Edits => {}
+            Panel::Scale | Panel::Filter | Panel::Lanes | Panel::Tools | Panel::Grids | Panel::Edits | Panel::Rows | Panel::Maps => {}
         }
         steps
     }

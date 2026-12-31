@@ -2647,6 +2647,9 @@ actions! {
         KeepMidiPreset "keep_midi_preset" Changes,
         RecallMidiPreset "recall_midi_preset" Changes,
         ForgetMidiPreset "forget_midi_preset" Changes,
+        FoldMidiRows "fold_midi_rows" Changes,
+        ChooseMidiRow "choose_midi_row" Changes,
+        TypeMidiRow "type_midi_row" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,

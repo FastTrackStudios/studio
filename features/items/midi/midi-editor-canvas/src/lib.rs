@@ -57,6 +57,39 @@ pub struct Sizes {
     pub velocity: f64,
 }
 
+/// Which page a tool bar item is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonKind {
+    #[default]
+    Button,
+    Dial,
+    /// A colour to take.
+    Swatch,
+}
+
+/// Which page a row's place in the keys is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeyKind {
+    #[default]
+    Key,
+    /// A row with a name of its own.
+    Named,
+    /// A group's header.
+    Group,
+}
+
+/// A row: its place in the keys, and its ground across the roll.
+#[derive(Clone)]
+pub struct Row {
+    pub kind: KeyKind,
+    /// The key's page's fields, and their number.
+    pub key: (Values, u64),
+    /// Named however short it is (each C, a name).
+    pub always: bool,
+    /// The `editor.row` page's fields, and their number.
+    pub ground: (Values, u64),
+}
+
 /// A tool bar item: where it is across the bar, the top of its row, how
 /// wide, and its page's fields: a button's (`button.label`, `button.on`,
 /// `button.readout`…) or a dial's (`dial.label`, `dial.value`…).
@@ -65,12 +98,12 @@ pub struct Button {
     pub x: f64,
     pub row: f64,
     pub width: f64,
-    pub dial: bool,
+    pub kind: ButtonKind,
     pub values: Values,
     pub key: u64,
 }
 
-/// A note: from `start` to `end` ticks at `pitch`, its page's fields
+/// A note: from `start` to `end` ticks at `pitch` (the row it's on), its page's fields
 /// (`note.*`, the name and whether it shows decided when it's placed),
 /// where its velocity stem's head is down the velocity lane (0 to 1).
 #[derive(Clone)]
@@ -78,6 +111,10 @@ pub struct Note {
     pub start: f64,
     pub end: f64,
     pub pitch: u8,
+    /// A mark where it starts, not a bar.
+    pub hit: bool,
+    /// Its row's name; none: its pitch's.
+    pub name: Option<String>,
     pub values: Values,
     pub key: u64,
     pub stem: f64,
@@ -111,9 +148,9 @@ pub struct Sheet {
     pub tpq: f64,
     pub sizes: Sizes,
     pub bar: Vec<Button>,
-    /// Each key's page fields (`key.*`) and their number, C-1 first:
-    /// whether its name shows is decided by the row's height.
-    pub keys: Vec<(Values, u64)>,
+    /// Every row, the lowest first; whether a key's name shows is decided
+    /// by the row's height.
+    pub rows: Vec<Row>,
     pub notes: Vec<Note>,
     pub marks: Vec<Mark>,
     /// The grid's step, ticks: lines finer than a beat when far enough apart.
@@ -124,8 +161,6 @@ pub struct Sheet {
     pub lanes: Vec<Lane>,
     /// A box over a lane's points: two corners, a tick and pixels down the lanes.
     pub lane_box: Option<((f64, f64), (f64, f64))>,
-    /// The pitch classes off the scale shown, their rows dimmed.
-    pub outside: [bool; 12],
     /// Where a tool drawn over the roll has been: ticks, and the pitch line.
     pub trail: Vec<(f64, f64)>,
     /// A marquee being dragged: from tick, to tick, the top pitch and the
@@ -153,14 +188,13 @@ impl Sheet {
                 velocity: 0.0,
             },
             bar: Vec::new(),
-            keys: Vec::new(),
+            rows: Vec::new(),
             notes: Vec::new(),
             marks: Vec::new(),
             grid: 0.0,
             end: 0.0,
             lanes: Vec::new(),
             lane_box: None,
-            outside: [false; 12],
             trail: Vec::new(),
             marquee: None,
             pointers: Vec::new(),
@@ -184,6 +218,10 @@ mod page {
     pub const BAR: &str = "editor.bar";
     pub const BUTTON: &str = "editor.button";
     pub const DIAL: &str = "editor.dial";
+    pub const SWATCH: &str = "editor.swatch";
+    pub const NAMED: &str = "editor.row.named";
+    pub const GROUP: &str = "editor.row.group";
+    pub const HIT: &str = "editor.note.hit";
     pub const TRAIL: &str = "editor.trail";
     pub const RULER: &str = "editor.ruler";
     pub const TICK: &str = "editor.tick";
@@ -214,10 +252,10 @@ pub fn authored(pages: &Pages, page: &str) -> (f64, f64) {
         .unwrap_or((0.0, 0.0))
 }
 
-/// The rows the camera shows of a roll `height` tall, top to bottom.
-fn rows(camera: &Camera, height: f64) -> impl Iterator<Item = u8> {
-    (0u8..=127).rev().filter(move |pitch| {
-        let y = camera.y_of(*pitch);
+/// The rows of `all` the camera shows in a roll `height` tall, top to bottom.
+fn rows<'a>(all: &'a [Row], camera: &'a Camera, height: f64) -> impl Iterator<Item = (u8, &'a Row)> {
+    all.iter().enumerate().rev().map(|(line, row)| (line as u8, row)).filter(move |(line, _)| {
+        let y = camera.y_of(*line);
         y + camera.row >= 0.0 && y <= height
     })
 }
@@ -316,7 +354,11 @@ impl Painter {
         // The tool bar, and its buttons and readouts.
         place(self, 0, page::BAR, (width, s.bar), &none, (0.0, 0.0), scene);
         for button in &sheet.bar {
-            let page = if button.dial { page::DIAL } else { page::BUTTON };
+            let page = match button.kind {
+                ButtonKind::Button => page::BUTTON,
+                ButtonKind::Dial => page::DIAL,
+                ButtonKind::Swatch => page::SWATCH,
+            };
             place(
                 self,
                 button.key,
@@ -359,15 +401,17 @@ impl Painter {
             (0.0, roll_y),
             scene,
         );
-        for pitch in rows(camera, roll_h) {
-            let Some((values, key)) = sheet.keys.get(usize::from(pitch)) else {
-                continue;
-            };
-            let labelled = pitch % 12 == 0 || camera.row >= 14.0;
+        for (pitch, row) in rows(&sheet.rows, camera, roll_h) {
+            let (values, key) = &row.key;
+            let labelled = row.always || camera.row >= 14.0;
             place(
                 self,
                 key ^ u64::from(labelled),
-                page::KEY,
+                match row.kind {
+                    KeyKind::Key => page::KEY,
+                    KeyKind::Named => page::NAMED,
+                    KeyKind::Group => page::GROUP,
+                },
                 (s.keys, camera.row),
                 &values.clone().flag("key.labelled", labelled),
                 (0.0, roll_y + camera.y_of(pitch)),
@@ -383,17 +427,13 @@ impl Painter {
             window,
             &Rect::new(roll_x, roll_y, roll_x + roll_w, roll_y + roll_h),
         );
-        for pitch in rows(camera, roll_h) {
-            let values = Values::new()
-                .flag("roll.black", matches!(pitch % 12, 1 | 3 | 6 | 8 | 10))
-                .flag("roll.octave", pitch % 12 == 0)
-                .flag("roll.outside", sheet.outside[usize::from(pitch % 12)]);
+        for (pitch, row) in rows(&sheet.rows, camera, roll_h) {
             place(
                 self,
-                u64::from(pitch % 12) | (u64::from(sheet.outside[usize::from(pitch % 12)]) << 8),
+                row.ground.1,
                 page::ROW,
                 (roll_w, camera.row),
-                &values,
+                &row.ground.0,
                 (roll_x, roll_y + camera.y_of(pitch)),
                 scene,
             );
@@ -448,6 +488,12 @@ impl Painter {
                 continue;
             }
             let (x0, x1) = (x_of(note.start), x_of(note.end));
+            let h = (camera.row - 1.0).max(1.0);
+            if note.hit {
+                let at = (roll_x + (x0 - h / 2.0).round(), roll_y + y);
+                place(self, note.key, page::HIT, (h, h), &note.values, at, scene);
+                continue;
+            }
             let w = (x1 - x0).max(2.0).round();
             let labelled = w >= 22.0 && camera.row >= 9.0;
             let values = note.values.clone().flag("note.labelled", labelled);
@@ -456,7 +502,7 @@ impl Painter {
                 self,
                 note.key ^ u64::from(labelled),
                 page::NOTE,
-                (w, (camera.row - 1.0).max(1.0)),
+                (w, h),
                 &values,
                 (roll_x + x0.round(), roll_y + y),
                 scene,
@@ -912,22 +958,26 @@ mod tests {
                 start: n as f64 * 960.0,
                 end: n as f64 * 960.0 + 480.0,
                 pitch: 60 + (n % 12) as u8,
+                hit: false,
+                name: None,
                 key: key_of(values.key()),
                 values,
                 stem: 0.2,
             }
         };
-        let keys = (0..=127u8)
-            .map(|pitch| {
-                (
-                    Values::new()
-                        .flag("key.black", matches!(pitch % 12, 1 | 3 | 6 | 8 | 10))
-                        .flag("key.piano", true)
-                        .text("key.label", "C"),
-                    u64::from(pitch) << 1,
-                )
-            })
-            .collect();
+        let black = |pitch: u8| matches!(pitch % 12, 1 | 3 | 6 | 8 | 10);
+        let row = |pitch: u8| Row {
+            kind: KeyKind::Key,
+            key: (
+                Values::new()
+                    .flag("key.black", black(pitch))
+                    .flag("key.piano", true)
+                    .text("key.label", "C"),
+                u64::from(pitch) << 1,
+            ),
+            always: pitch.is_multiple_of(12),
+            ground: (Values::new().flag("roll.black", black(pitch)), u64::from(pitch % 12)),
+        };
         Sheet {
             pages: Pages::fts(),
             ink: peniko::Color::WHITE,
@@ -939,7 +989,7 @@ mod tests {
                 velocity: 64.0,
             },
             bar: Vec::new(),
-            keys,
+            rows: (0..=127).map(row).collect(),
             notes: (0..notes).map(note).collect(),
             marks: (0..100)
                 .map(|n| Mark {
@@ -952,7 +1002,6 @@ mod tests {
             end: notes as f64 * 960.0,
             lanes: Vec::new(),
             lane_box: None,
-            outside: [false; 12],
             trail: Vec::new(),
             marquee: None,
             pointers: Vec::new(),

@@ -29,6 +29,7 @@ fn scene(mouse: MidiBindings) -> SceneRef {
         content: Rc::new(content),
         mouse: MidiMap(Rc::new(RefCell::new((0, mouse)))),
         body: Layout {
+            keys: KEYS_W,
             width: 800.0,
             height: 600.0 - BAR_H,
             lanes: Vec::new(),
@@ -39,7 +40,7 @@ fn scene(mouse: MidiBindings) -> SceneRef {
             row: 12.0,
             left: 0.0,
             top: 96.0,
-        },
+            lines: 128.0,        },
         ..Scene::default()
     }))
 }
@@ -51,7 +52,7 @@ fn on_c4(x: f64) -> Point {
         row: 12.0,
         left: 0.0,
         top: 96.0,
-    };
+        lines: 128.0,    };
     Point {
         x: KEYS_W + x,
         y: BAR_H + RULER_H + cam.y_of(60) + 6.0,

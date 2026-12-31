@@ -201,3 +201,21 @@ pub fn converted(content: &MidiItem, notes: &BTreeSet<NoteId>, (from, to): (&Not
     }
     out
 }
+
+/// `content` as its instrument is sent it, each note at the pitch its row
+/// [plays](crate::Row::plays); none when every row plays its own.
+#[must_use]
+pub fn played(map: &NoteMap, content: &MidiItem) -> Option<MidiItem> {
+    if map.rows.iter().all(|row| row.plays.is_none()) {
+        return None;
+    }
+    let sent = SoFar::of(content);
+    let mut out = content.clone();
+    for note in out.notes.values_mut() {
+        let row = map.row_of(note.pitch, note.channel, |controller| sent.value(note.channel, controller, note.start));
+        if let Some(pitch) = row.and_then(|row| map.rows[row].plays) {
+            note.pitch = pitch;
+        }
+    }
+    Some(out)
+}
