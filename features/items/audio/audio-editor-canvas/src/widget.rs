@@ -302,7 +302,6 @@ fn use_measured(onsize: Option<EventHandler<(f64, f64)>>) -> (Rc<Cell<(f64, f64)
 }
 
 type Stamp = Box<dyn Fn() -> u64>;
-type Repaint = Box<dyn FnMut((f64, f64), f64, &mut anyrender::Scene)>;
 
 const STYLE: &str = "display:block; position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none;";
 
