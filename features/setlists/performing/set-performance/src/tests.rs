@@ -53,6 +53,9 @@ struct Room {
     /// The bars counted in, and the stop's fade.
     counted: Option<(f64, f64)>,
     fade: Option<u64>,
+    /// The stems over the song's mix, and what was asked of the pad.
+    stems: Vec<setlist::StemMix>,
+    pads: Vec<String>,
 }
 
 impl Room {
@@ -134,7 +137,7 @@ impl Engine for FakeEngine {
     fn playing(&self) -> bool {
         let room = self.room();
         room.rolling
-            .map_or(room.at.1, |(state, clock)| state.stopped_by(clock).unwrap_or(state).playing)
+            .map_or(room.at.1, |(state, clock)| state.left_by(clock).unwrap_or(state).playing)
     }
 
     fn playhead(&self) -> Option<Playhead> {
@@ -143,7 +146,11 @@ impl Engine for FakeEngine {
         Some(Playhead {
             clock,
             seconds: seconds(state.position_at(clock)),
-            rate: state.play_rate,
+            rate: state
+                .locating
+                .filter(|locate| clock >= locate.at)
+                .and_then(|locate| locate.rate)
+                .unwrap_or(state.play_rate),
             round: state
                 .loop_range
                 .filter(|_| state.looping)
@@ -177,6 +184,23 @@ impl Engine for FakeEngine {
 
     fn count(&self, span: Option<(f64, f64)>) {
         self.room().counted = span;
+    }
+
+    fn mix_stems(&self, stems: &[setlist::StemMix]) {
+        self.room().stems = stems.to_vec();
+    }
+
+    fn play_pad(&self, file: &Path, at: u64, fade: u64) -> Result<(), String> {
+        self.room().pads.push(format!("{} at {at} over {fade}", file.display()));
+        Ok(())
+    }
+
+    fn stop_pad(&self, at: u64, fade: u64) {
+        self.room().pads.push(format!("off at {at} over {fade}"));
+    }
+
+    fn set_speed(&self, rate: f64, at: u64) -> Result<(), String> {
+        self.room().transport(TransportAction::SetPlayRateAt { rate, at })
     }
 
     fn leave_song(&self) {
@@ -1023,6 +1047,7 @@ fn the_performance_is_read_while_a_change_holds_the_performer() {
     assert_ne!(current(&performer), 2);
 }
 
+mod live;
 mod setlist_conformance;
 mod within;
 

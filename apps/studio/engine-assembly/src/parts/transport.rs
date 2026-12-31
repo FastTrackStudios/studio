@@ -338,7 +338,7 @@ impl Engine {
         mix.following = following;
         // Following any clock (OSC included), the play rate is drift
         // correction: never heard as pitch.
-        mix.keep_pitch.set(link.follows() || mix.chasing);
+        mix.keep_pitch.set(link.follows() || mix.chasing || mix.nudged);
         mix.follow(&self.project.state());
         drop(mix);
         if detached {
@@ -931,7 +931,9 @@ impl Engine {
         use transport::Transport as _;
         let state = self.transport.sent();
         let now = self.transport.now();
-        match state.locating.filter(|locate| now < locate.at) {
+        // A new play rate on its way moves nothing.
+        let going = |locate: &transport::Locate| now < locate.at && (locate.on_block || locate.rate.is_none());
+        match state.locating.filter(going) {
             Some(locate) => {
                 let early = i64::try_from(locate.at - now).unwrap_or(i64::MAX);
                 state.rate.seconds(time::Samples(locate.to.0 - early)).0

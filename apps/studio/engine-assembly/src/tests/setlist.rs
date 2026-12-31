@@ -4,6 +4,7 @@
 //! engine says which song is current throughout.
 
 mod held;
+mod live;
 mod within;
 
 use super::studio_parts;

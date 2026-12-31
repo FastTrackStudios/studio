@@ -181,6 +181,11 @@ pub(crate) struct Mix {
     /// play rate is a correction, so the audio players keep pitch at it.
     /// A person's varispeed, not following, moves pitch with speed.
     pub(crate) keep_pitch: audio_item_player::KeepPitch,
+    /// A set's tempo was nudged: another speed isn't heard as pitch.
+    pub(crate) nudged: bool,
+    /// The stems a set mutes and trims, over the open song's own mix
+    /// ([`strip_fader::Settings::live`]).
+    pub(crate) stems: Vec<setlist::StemMix>,
     /// Hears takes and plays them tuned: the audio players', and the
     /// mixdown's copies'.
     pub(crate) tuner: TunerRef,
@@ -876,6 +881,26 @@ fn silent_plugin(project: &ProjectState, id: Effect, node: &EffectNode, seconds:
         plugin: node.made.kind.processor().to_string(),
         name: node.made.name.clone(),
         seconds,
+    }
+}
+
+/// `settings`, a track's, with what a set does to its stem.
+fn with_stems(
+    stems: &[setlist::StemMix],
+    project: &ProjectState,
+    track: TrackId,
+    settings: strip_fader::Settings,
+) -> strip_fader::Settings {
+    let Some(name) = project.tracks.get(track).map(|track| &track.name).filter(|_| !stems.is_empty()) else {
+        return settings;
+    };
+    match stems.iter().find(|mix| mix.is(name)) {
+        Some(mix) => strip_fader::Settings {
+            silent: settings.silent || mix.muted,
+            live: 10f64.powf(mix.trim_db() / 20.0),
+            ..settings
+        },
+        None => settings,
     }
 }
 
@@ -2287,6 +2312,17 @@ impl Mix {
         }
     }
 
+    /// The set's stems so, from now; a song rolled in has them as it lands.
+    pub(crate) fn mix_stems(&mut self, stems: &[setlist::StemMix], project: &ProjectState) {
+        if self.stems == stems {
+            return;
+        }
+        self.stems = stems.to_vec();
+        if !self.levels_wait {
+            self.follow(project);
+        }
+    }
+
     fn follow_levels(&mut self, project: &ProjectState) {
         let (loading, waiting) = self.loading_strips(project);
         self.metronome.follow(&project.tempo);
@@ -2297,7 +2333,7 @@ impl Mix {
         master.silent |= waiting || self.following || (self.hearing.is_reference() && !self.monitor.on);
         self.master.follow(master, strips::master_lanes(project));
         for (id, fader) in &mut self.faders {
-            let mut settings = strips::track_settings(project, *id);
+            let mut settings = with_stems(&self.stems, project, *id, strips::track_settings(project, *id));
             settings.silent |= loading.contains(id);
             fader.follow_track(settings, project, *id);
         }

@@ -92,7 +92,7 @@ impl Processor for TransportProcessor {
         // for a locate on a block: it cuts; nor for a stop).
         let notice = state
             .locating
-            .filter(|locate| !locate.on_block && !locate.stops)
+            .filter(|locate| locate.fades())
             .and_then(|locate| Some((locate, locate.at.checked_sub(transport::DECLICK_FRAMES)?)))
             .filter(|(_, from)| (block.start..block.end()).contains(from));
 
@@ -107,7 +107,12 @@ impl Processor for TransportProcessor {
         let song = self.song.read();
         let tempo = |at: u64| {
             let until = jump(at).unwrap_or(block.end());
-            tempo_from(song.as_ref(), &state, state.exact_at(at), until.saturating_sub(at))
+            tempo_from(
+                song.as_ref(),
+                &state.left_by(at).unwrap_or(state),
+                state.exact_at(at),
+                until.saturating_sub(at),
+            )
         };
         if let Some(timeline) = outputs.get_mut::<Timeline>(0) {
             let event = |at: u64| {
@@ -123,7 +128,7 @@ impl Processor for TransportProcessor {
                     metronome: state.metronome,
                     // Varispeed: how fast it moves, and where between two
                     // samples it is (a player that resamples reads both).
-                    rate: state.play_rate,
+                    rate: state.left_by(at).unwrap_or(state).play_rate,
                     fraction: (state.exact_at(at) - position.0 as f64).clamp(0.0, 1.0 - f64::EPSILON),
                     meter: state.meter,
                     looping: state.active_loop(),
@@ -238,7 +243,7 @@ impl transport::Transport for TransportController {
 
     fn sent(&self) -> TransportState {
         let sent = *self.expected.lock();
-        sent.stopped_by(self.now()).unwrap_or(sent)
+        sent.left_by(self.now()).unwrap_or(sent)
     }
 
     fn now(&self) -> u64 {

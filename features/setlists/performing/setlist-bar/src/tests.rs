@@ -63,6 +63,9 @@ fn performance(current: u64) -> Performance {
         playable: vec![EntryId(2), EntryId(3), EntryId(5)],
         vamping: None,
         queued: None,
+        stems: Vec::new(),
+        pad: setlist::Pad::default(),
+        nudge_percent: 0.0,
     }
 }
 

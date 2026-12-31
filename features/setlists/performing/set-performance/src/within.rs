@@ -13,7 +13,7 @@ use crate::{
 
 /// How long before it lands a move is put to the engine, seconds: time to
 /// read what's there, and to be called off till then.
-const LEAD: f64 = 0.5;
+pub(crate) const LEAD: f64 = 0.5;
 
 /// A queued move's part that isn't the performance's: the engine's.
 #[derive(Debug, Clone, Copy, Default)]
@@ -47,7 +47,7 @@ fn to_section(section: &Section) -> MoveTo {
 const NONE_THERE: PerformError = PerformError::NoSuchSection { section: None };
 
 impl<E: Engine> Performer<E> {
-    fn here(&self, head: &Playhead) -> Here {
+    pub(crate) fn here(&self, head: &Playhead) -> Here {
         let project = self.engine.project();
         let mut sections: Vec<Section> = song_base::sections(&project.marks)
             .into_iter()
@@ -75,7 +75,7 @@ impl<E: Engine> Performer<E> {
     }
 
     /// How many frames until `seconds` of the song have gone by.
-    fn frames(&self, head: &Playhead, seconds: f64) -> u64 {
+    pub(crate) fn frames(&self, head: &Playhead, seconds: f64) -> u64 {
         (seconds / head.rate.max(f64::EPSILON) * f64::from(self.engine.rate())).round() as u64
     }
 
@@ -207,7 +207,15 @@ impl<E: Engine> Performer<E> {
             | PerformAction::PreviousSong
             | PerformAction::GoToSong { .. }
             | PerformAction::SetLive { .. }
-            | PerformAction::Hear { .. } => {}
+            | PerformAction::Hear { .. }
+            | PerformAction::SetStemMute { .. }
+            | PerformAction::SetStemLevel { .. }
+            | PerformAction::ResetStems
+            | PerformAction::StartPad
+            | PerformAction::StopPad { .. }
+            | PerformAction::SetPadLevel { .. }
+            | PerformAction::NudgeTempo { .. }
+            | PerformAction::ResetTempo => {}
         }
         self.put_if_near(inner, &performance)?;
         Ok(performance)
@@ -297,6 +305,7 @@ impl<E: Engine> Performer<E> {
             inner.set.playing = Some(set_playback::Playing {
                 from: head.seconds,
                 since: inner.now,
+                speed: head.rate,
                 ..playing
             });
         }
@@ -319,7 +328,8 @@ impl<E: Engine> Performer<E> {
     fn put_if_near(&self, inner: &mut Inner, performance: &Performance) -> Result<(), PerformError> {
         let Some(queued) = &performance.queued else { return Ok(()) };
         let head = self.head()?;
-        if inner.moving.frame.is_some() || head.moving || self.ends_at(inner, performance).is_some() {
+        // A nudge on its way waits: it's asked for again after.
+        if inner.live.put.is_none() && head.moving || inner.moving.frame.is_some() || self.ends_at(inner, performance).is_some() {
             return Ok(());
         }
         let Some(left) = moves::until(head.seconds, head.round, queued.lands_at) else {
@@ -331,6 +341,9 @@ impl<E: Engine> Performer<E> {
         };
         if left / head.rate.max(f64::EPSILON) > LEAD + fade {
             return Ok(());
+        }
+        if inner.live.put.take().is_some() {
+            self.engine.call_off();
         }
         let frame = head.clock + self.frames(&head, left);
         self.put(inner, performance, &head, frame)
@@ -377,6 +390,7 @@ impl<E: Engine> Performer<E> {
     }
 
     pub(crate) fn keep(&self, inner: &mut Inner) -> Result<Kept, PerformError> {
+        self.keep_live(inner)?;
         let Some(mut performance) = inner.stage.performance.clone() else {
             return Ok(Kept::Nothing);
         };

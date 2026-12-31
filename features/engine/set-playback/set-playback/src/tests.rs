@@ -68,7 +68,8 @@ fn the_next_song_starts_on_the_frame_the_first_ends_not_when_its_noticed() {
             playing: Some(Playing {
                 song: B,
                 from: 0.0,
-                since: 48_000 * 60
+                since: 48_000 * 60,
+                speed: 1.0
             }),
             queued: None
         }
@@ -150,6 +151,7 @@ fn a_frame_is_the_nearest_never_before_the_song_began() {
         song: A,
         from: 10.0,
         since: 1_000,
+        speed: 1.0,
     };
     assert_eq!(song.frame_of(10.5, RATE), 25_000);
     assert_eq!(song.frame_of(9.0, RATE), 1_000);
@@ -238,4 +240,17 @@ fn what_is_held_ready_changes_nothing_that_plays() {
     ] {
         assert_eq!(playing().apply(&action, 0, 48_000), Ok(playing()));
     }
+}
+
+/// Played faster, its end comes sooner: on the nearest frame.
+#[test]
+fn a_song_played_at_another_speed_ends_that_much_sooner() {
+    let song = Playing {
+        song: A,
+        from: 10.0,
+        since: 1_000,
+        speed: 1.25,
+    };
+    assert_eq!(song.frame_of(20.0, RATE), 1_000 + 8 * u64::from(RATE));
+    assert_eq!(song.at(1_000 + 4 * u64::from(RATE), RATE), 15.0);
 }
