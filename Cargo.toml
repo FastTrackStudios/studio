@@ -369,6 +369,7 @@ macro-cells = { path = "features/signal/macros/macro-cells" }
 macro-modulation = { path = "features/signal/macros/macro-modulation" }
 macro-page = { path = "features/signal/macros/macro-page" }
 macro-sets = { path = "features/signal/macros/macro-sets" }
+mark-manager = { path = "features/project/markers/mark-manager" }
 marker = { path = "features/project/markers/marker" }
 media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }

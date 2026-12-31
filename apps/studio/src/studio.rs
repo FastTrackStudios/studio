@@ -181,7 +181,7 @@ impl Apart {
                 && let Some(actions) = edits.iter().map(Action::project).collect::<Option<Vec<_>>>()
             {
                 let state = self.project.state();
-                studio_engine::unless_compared(&state, &actions)?;
+                studio_engine::allowed(&state, &actions)?;
                 let actions = studio_engine::with_following_edits(&state, actions);
                 self.still_open()?;
                 let before = self.shared.version();
@@ -374,7 +374,7 @@ impl Apart {
         if worked.actions.is_empty() {
             return Ok((Some(worked.answer), None));
         }
-        studio_engine::unless_compared(&self.project.state(), &worked.actions)?;
+        studio_engine::allowed(&self.project.state(), &worked.actions)?;
         if self.long.as_ref().is_some_and(|long| !long.lands()) {
             return Err(refused("It was stopped"));
         }
@@ -1425,7 +1425,7 @@ impl Studio {
         let action = self.name_ports(action);
         if let Some(project) = action.project() {
             let state = self.project.state();
-            studio_engine::unless_compared(&state, std::slice::from_ref(&project))?;
+            studio_engine::allowed(&state, std::slice::from_ref(&project))?;
             let is_said = matches!(&project, ProjectAction::Comments(said) if said.is_an_agents());
             // The window owns this undo step. Give its caller the same
             // report as a standalone engine.
@@ -1752,7 +1752,7 @@ impl Studio {
         }
         self.keep_apart(|| true);
         let state = self.project.state();
-        studio_engine::unless_compared(&state, &project)?;
+        studio_engine::allowed(&state, &project)?;
         let project = studio_engine::with_following_edits(&state, project);
         let before = self.shared.version();
         self.project.execute_all(project)?;

@@ -6,6 +6,10 @@
 //! Under them, where the track goes: its output, and its sends with their
 //! levels.
 //!
+//! Marks or items selected are above it, each part edited where it's shown:
+//! what a mark is to the song, its name, number, place, lane and colour
+//! (`mark_manager`); an item's name, notes, colour and lock.
+//!
 //! Pressing an effect opens its window, as its row over the mixer's strip
 //! does; a plug-in's, which has presets to show, on a double click.
 //!
@@ -213,6 +217,43 @@ fn block_row(block: &signal::Block) -> Row {
     }
 }
 
+/// The marks and items selected in this window, edited.
+#[component]
+fn Selected() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let marks = crate::bays::chosen_marks(&screen, &project);
+    let items = screen.timeline.read().presence.items.clone();
+    let values = timeline_view_model::clip_menu::Properties::read(&project, &items);
+    let (running, editing) = (screen.clone(), screen.clone());
+    // Applied or cancelled, an item's page starts again from what it is.
+    let mut again = use_signal(|| 0);
+    let rule = format!("flex:none; border-bottom:1px solid {RULE};");
+    rsx! {
+        if !marks.is_empty() {
+            window_parts::Parts {}
+            style { {mark_manager::STYLE} }
+            div { style: "{rule}", "data-inspected": "marks",
+                mark_manager::MarkEditor { project, rows: marks, execute: move |actions| running.run_actions(actions) }
+            }
+        }
+        if let Some(values) = values {
+            div { style: "{rule}", "data-inspected": "items",
+                timeline_view::ItemProperties {
+                    key: "{items:?}-{again}",
+                    values,
+                    done: move |edit: Option<timeline_view_model::Edit>| {
+                        again += 1;
+                        if let Some(edit) = edit {
+                            editing.run(edit);
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
+
 /// The Inspector panel.
 #[component]
 pub fn InspectorPanel() -> Element {
@@ -241,6 +282,7 @@ pub fn InspectorPanel() -> Element {
     rsx! {
         document::Style { ".fts-inspect-row[data-pressed-for]:hover {{ background: #22242a; }}" }
         div { "data-inspector": "", style: "width:100%; height:100%; display:flex; flex-direction:column; background:{GROUND}; color:{TEXT}; font-size:12px; min-width:0; min-height:0;",
+            Selected {}
             div { style: "flex:none; height:30px; display:flex; align-items:center; gap:6px; padding:0 10px; border-bottom:1px solid {RULE};",
                 span { style: "font-weight:600;", "Track:" }
                 span { style: "flex:1 1 auto; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{name.clone().unwrap_or_else(|| \"No track selected\".to_owned())}" }

@@ -254,7 +254,7 @@ reasons! {
     }
     marker::MarkerError {
         NotFound: NoSuchMarker NoSuchRegion NoSuchLane;
-        Conflict: MarkExists;
+        Conflict: MarkExists RoleTaken SectionsOverlap;
         Refused: NotATime EmptyRegion;
     }
     routing::RoutingError {

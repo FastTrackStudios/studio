@@ -19,6 +19,7 @@
 
 mod marks;
 pub use marks::Target;
+pub(crate) use marks::next as next_mark;
 use std::cell::RefCell;
 use std::rc::Rc;
 

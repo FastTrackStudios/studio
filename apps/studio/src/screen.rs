@@ -6541,6 +6541,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::dialogs::Floats { crate::bays::TrackManagerHere {} } },
         ),
         kind(
+            key_bindings::command::MARK_MANAGER,
+            "Markers",
+            "MARKS",
+            floating(180.0, 110.0, 760.0, 520.0),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::bays::MarkManagerHere {} } },
+        ),
+        kind(
             key_bindings::command::ENVELOPE_MANAGER,
             "Envelope Manager",
             "ENVS",
