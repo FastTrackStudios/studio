@@ -3,7 +3,8 @@
 
 use alloc::vec::Vec;
 
-use automation::{Envelope, EnvelopeId, EnvelopeTime, Point};
+use automation::{Envelope, EnvelopeId, EnvelopeTime};
+use curve::Point;
 use item::{Item, ItemAction, ItemId};
 use note_map::{MapOwner, NoteMaps};
 use parameters::{Address, Holder};
