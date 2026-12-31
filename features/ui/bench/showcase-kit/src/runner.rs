@@ -39,6 +39,10 @@ pub trait Window {
     fn state(&self) -> [String; 3];
     /// What the window last refused (its refusal line), taken.
     fn take_refusal(&mut self) -> Option<String>;
+    /// This window's line to the others goes, or is there again.
+    fn line(&mut self, _up: bool) -> Result<(), String> {
+        Err("this window shares nothing".into())
+    }
     /// A chord ("ctrl+shift+z", "s") pressed in the window: to what has the
     /// focus, and on to the window's own keymap where the window has one.
     fn key(&mut self, chord: &str, now_ms: f64) {
@@ -62,6 +66,8 @@ pub enum Outcome {
     ViaAction,
     /// The UI couldn't (why), and the script's fallback action did it.
     FellBack(Failure),
+    /// The window refused it (why), as the script says it must.
+    Refused(String),
     Failed(Failure),
 }
 
@@ -69,6 +75,16 @@ impl Outcome {
     /// The UI didn't do it.
     pub fn is_gap(&self) -> bool {
         matches!(self, Outcome::FellBack(_) | Outcome::Failed(_))
+    }
+}
+
+/// `outcome` of a step the window must refuse: refused is what was wanted,
+/// and done isn't.
+fn as_wanted(step: &Planned, outcome: Outcome) -> Outcome {
+    match outcome {
+        Outcome::Failed(Failure::Refused(why)) if step.refused => Outcome::Refused(why),
+        Outcome::Done(_) if step.refused => Outcome::Failed(Failure::NoWay("it should have been refused, and wasn't".into())),
+        outcome => outcome,
     }
 }
 
@@ -93,7 +109,7 @@ fn caption_outcome(caption: &mut Caption, step: &Planned, outcome: &Outcome) {
             caption.via_count += 1;
         }
         Outcome::ViaAction => caption.via_count += 1,
-        Outcome::Done(_) => {}
+        Outcome::Done(_) | Outcome::Refused(_) => {}
     }
 }
 
@@ -328,7 +344,7 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             let (outcome, before) = begin(&mut **window, &step, out.reports.len(), seconds, now_ms, &mut active);
             // An instant gesture is judged at the end of its frame, once the
             // window has taken in what it did (the transport's state, say).
-            if matches!(outcome, Outcome::Done(_)) && !matches!(step.does, Does::Drag { .. } | Does::Wait) {
+            if matches!(outcome, Outcome::Done(_)) && !matches!(step.does, Does::Drag { .. } | Does::Wait | Does::Line { .. }) {
                 to_judge.push((out.reports.len(), step.client, before, JUDGED_AFTER_FRAMES));
                 out.reports.push(Report { step, outcome });
                 continue;
@@ -381,7 +397,7 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             });
             for (report, client, before, must_change) in ended {
                 let step = out.reports[report].step.clone();
-                let outcome = judged(&mut *windows[client], &before, must_change);
+                let outcome = as_wanted(&step, judged(&mut *windows[client], &before, must_change));
                 let outcome = fall_back(&mut *windows[client], &step, outcome, now_ms);
                 caption_outcome(&mut captions[client], &step, &outcome);
                 captions[client].held = None;
@@ -398,7 +414,7 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             to_judge.retain(|entry| entry.3 > 0);
             for (report, client, before, _) in due {
                 let step = out.reports[report].step.clone();
-                let outcome = judged(&mut *windows[client], &before, step.must_change);
+                let outcome = as_wanted(&step, judged(&mut *windows[client], &before, step.must_change));
                 let outcome = fall_back(&mut *windows[client], &step, outcome, now_ms);
                 caption_outcome(&mut captions[client], &step, &outcome);
                 out.reports[report].outcome = outcome;
@@ -663,6 +679,10 @@ fn start(
             Ok(()) => Outcome::Done(Vec::new()),
             Err(why) => Outcome::Failed(Failure::NoWay(why)),
         },
+        Does::Line { up } => match window.line(*up) {
+            Ok(()) => Outcome::Done(Vec::new()),
+            Err(why) => Outcome::Failed(Failure::NoWay(why)),
+        },
         Does::Wait => Outcome::Done(Vec::new()),
     }
 }
@@ -721,6 +741,7 @@ pub fn table(run: &Run, script: &Script) -> String {
         let outcome = match &report.outcome {
             Outcome::Done(changed) if changed.is_empty() => "done through the UI".to_owned(),
             Outcome::Done(changed) => format!("done through the UI (changed the {})", changed.join(" and the ")),
+            Outcome::Refused(why) => format!("refused, as it should be: {}", why.replace('|', "\\|")),
             Outcome::ViaAction => "**via action**".to_owned(),
             Outcome::FellBack(why) => format!("not yet through the UI ({}); **via action**", why.to_string().replace('|', "\\|")),
             Outcome::Failed(why) => format!("FAILED: {}", why.to_string().replace('|', "\\|")),
@@ -733,4 +754,25 @@ pub fn table(run: &Run, script: &Script) -> String {
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_to_be_refused_is_as_wanted_only_when_it_is() {
+        let steps = |refused: &str| {
+            let script = format!(
+                "name guest\nseconds 1\nclients ({{name Ana, theme studio, screenset Mix}})\nsteps ({{at 0.1, does click, on \"the mute button of track Bass\"{refused}}})"
+            );
+            Script::parse(&script).expect("it reads").plan().expect("it plans")
+        };
+        let refused = || Outcome::Failed(Failure::Refused("a guest".into()));
+        let (guest, member) = (&steps(", refused true")[0], &steps("")[0]);
+        assert!(matches!(as_wanted(guest, refused()), Outcome::Refused(why) if why == "a guest"));
+        assert!(matches!(as_wanted(guest, Outcome::Done(Vec::new())), Outcome::Failed(_)));
+        assert!(matches!(as_wanted(member, refused()), Outcome::Failed(Failure::Refused(_))));
+        assert!(matches!(as_wanted(member, Outcome::Done(Vec::new())), Outcome::Done(_)));
+    }
 }

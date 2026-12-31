@@ -329,7 +329,10 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 },
                 on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },
                 on_back: move |()| press.call(Press::Back),
-                extra: elsewhere().then(|| rsx! { crate::machines::Elsewhere { always: true } }),
+                extra: elsewhere().then(|| rsx! {
+                    crate::machines::Elsewhere { always: true }
+                    div { style: "padding:0 12px 4px", crate::people_here::PeopleHere {} }
+                }),
                 under: rsx! { crate::machines::Elsewhere { always: false } },
             }
         }

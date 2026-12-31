@@ -2052,7 +2052,7 @@ fn not_opened_text(path: &Path, why: &str) -> String {
 /// it's given, and refused (the import offered) when it isn't.
 fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), String> {
     if let Some(to) = import_to {
-        let report = engine.import_old_session(path, to).map_err(|why| why.to_string())?;
+        let report = engine.import_old_session(path, to, false).map_err(|why| why.to_string())?;
         eprintln!(
             "studio: imported {} ({}) into {}: {} actions; {} things it holds aren't carried yet",
             path.display(),

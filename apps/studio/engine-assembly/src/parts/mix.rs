@@ -179,7 +179,8 @@ pub(crate) struct Mix {
     pub(crate) held: super::audition::Held,
     /// On while the transport follows an outside player (any source): its
     /// play rate is a correction, so the audio players keep pitch at it.
-    /// A person's varispeed, not following, moves pitch with speed.
+    /// A person's own play rate moves pitch with speed, or stretches when
+    /// the transport preserves pitch.
     pub(crate) keep_pitch: audio_item_player::KeepPitch,
     /// A set's tempo was nudged: another speed isn't heard as pitch.
     pub(crate) nudged: bool,

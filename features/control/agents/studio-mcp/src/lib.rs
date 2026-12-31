@@ -482,6 +482,7 @@ pub const SETS: &[Set] = &[
             "project_file_read",
             "project_history",
             "project_history_read",
+            "script_state",
             "history",
             "watch",
             "preview",

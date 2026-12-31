@@ -234,6 +234,7 @@ impl ProjectAction {
                 CommentAction::SetCommentDone { done: false, .. } => "Reopen comment",
                 CommentAction::RemoveComment { .. } => "Remove comment",
             },
+            ProjectAction::ScriptState(_) => "Script state",
             ProjectAction::Palette(_) => "Palettes",
             ProjectAction::Desk(_) => "Desk",
             ProjectAction::Levelers(_) => "Vocal leveling",

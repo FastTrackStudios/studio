@@ -54,6 +54,7 @@ impl Engine {
             | Action::TrackMarks(_)
             | Action::PointsOfInterest(_)
             | Action::Comments(_)
+            | Action::ScriptState(_)
             | Action::MixVariants(_)
             | Action::CompHolds(_)
             | Action::SongKey(_)

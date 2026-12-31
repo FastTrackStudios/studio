@@ -986,6 +986,30 @@ fn volume_lock_reaches_another_person_and_undo_is_one_step() {
     assert_eq!(meet(&mut pair).mixer.strip(TrackId(1)).gain, 0.2);
 }
 
+#[test]
+fn what_scripts_keep_reaches_another_person_key_by_key_and_is_undone() {
+    let keep = |key: &str, value: &str| {
+        ProjectAction::from(script_state::ScriptStateAction::SetScriptState {
+            track: Some(TrackId(1)),
+            section: "tuner".into(),
+            key: key.into(),
+            value: value.into(),
+        })
+    };
+    let mut pair = copies::<2>(&[track(1, "Drums")]);
+    run(&mut pair[0], &[keep("low", "110")]);
+    run(&mut pair[1], &[keep("high", "880")]);
+    let state = meet(&mut pair).script_state;
+    let at = |state: &script_state::ScriptState, key: &str| state.get(Some(TrackId(1)), "tuner", key).map(str::to_owned);
+    assert_eq!(
+        (at(&state, "low").as_deref(), at(&state, "high").as_deref()),
+        (Some("110"), Some("880"))
+    );
+    run(&mut pair[0], &[ProjectAction::History(HistoryAction::Undo)]);
+    let state = meet(&mut pair).script_state;
+    assert_eq!((at(&state, "low"), at(&state, "high").as_deref()), (None, Some("880")));
+}
+
 /// What Ana (copy 0) and Ben (copy 1) say about the mix, and an agent in
 /// Ana's window.
 mod comments {

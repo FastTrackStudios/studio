@@ -1741,6 +1741,24 @@ fn named_notes_are_kept_and_a_song_without_any_has_no_section_for_them() {
 }
 
 #[test]
+fn what_scripts_keep_is_written_when_theres_some() {
+    let has = |song: &ProjectState| to_text(song).lines().any(|line| line.starts_with("script-state"));
+    let mut song = song();
+    song.script_state = Vec::new().into();
+    assert!(!has(&song), "an older Session refuses a section it doesn't know");
+    let kept = |track, value: &str| script_state::Entry {
+        track,
+        section: "my script".into(),
+        key: "last \"run\"".into(),
+        value: value.into(),
+    };
+    let first = song.tracks.all()[0].id;
+    song.script_state = vec![kept(None, "1\n2 // {3}"), kept(Some(first), "")].into();
+    assert!(has(&song));
+    assert_eq!(from_text(&to_text(&song)).unwrap().script_state, song.script_state);
+}
+
+#[test]
 fn it_reads_as_a_person_would_write_it() {
     let text = to_text(&song());
     let mut lines = text.lines().filter(|line| !line.starts_with("//"));

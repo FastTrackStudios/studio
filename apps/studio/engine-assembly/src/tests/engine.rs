@@ -469,6 +469,30 @@ fn a_play_rate_in_range_is_taken_and_one_outside_is_refused() {
     assert_eq!(engine.transport.sent().play_rate, 1.0);
 }
 
+/// Pitch preserved: the recordings' players stretch from then on, and stop
+/// when it's let go of.
+#[test]
+fn preserving_pitch_has_the_recordings_stretch() {
+    let engine = offline();
+    let stretches = || engine.mix.lock().unwrap().keep_pitch.stretches();
+    let ask = |on: bool| {
+        engine
+            .run(request(
+                serde_json::json!({"action": "transport.set_play_preserve_pitch", "on": on}),
+            ))
+            .unwrap();
+    };
+    assert!(!stretches() && !engine.transport.sent().preserve_pitch);
+    ask(true);
+    assert!(stretches() && engine.transport.sent().preserve_pitch);
+    // A leader chased and let go of leaves it as it was asked.
+    engine.chase(true);
+    engine.chase(false);
+    assert!(stretches());
+    ask(false);
+    assert!(!stretches() && !engine.transport.sent().preserve_pitch);
+}
+
 /// The owner's song (the golden session: 159 tracks, 25,491 items, 246
 /// effect slots) opened in an engine made for 512 processors: it panicked
 /// the app ("Full { capacity: 512 }"). The graph grows to fit, off the
