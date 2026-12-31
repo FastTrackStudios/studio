@@ -325,11 +325,19 @@ pub fn taken_out(mics: &Mics, items: &Items, at: f64) -> Vec<ItemAction> {
     held.iter().map(|piece| ItemAction::RemoveItem { id: piece.id }).collect()
 }
 
+/// The items `actions` draw otherwise: a gain is what an item's data says.
+pub fn named(actions: &[ItemAction]) -> impl Iterator<Item = ItemId> + '_ {
+    actions.iter().filter_map(|action| match action {
+        ItemAction::SetItemData { id, .. } => Some(*id),
+        _ => action.moves_or_reshapes(),
+    })
+}
+
 /// What plays on each mic once `actions` are done, as far as they reach:
 /// the row, the items they change, and those as they'd be.
 #[must_use]
 pub fn previewed(plays: &[Rc<Vec<Item>>], tracks: &[TrackId], actions: &[ItemAction]) -> Vec<(usize, Vec<ItemId>, Vec<Item>)> {
-    let named: BTreeSet<ItemId> = actions.iter().filter_map(ItemAction::moves_or_reshapes).collect();
+    let named: BTreeSet<ItemId> = named(actions).collect();
     let held = || plays.iter().flat_map(|items| items.iter()).filter(|item| named.contains(&item.id));
     let mut items = Items::from_items(held().cloned());
     for action in actions {

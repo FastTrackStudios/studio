@@ -3144,13 +3144,38 @@ impl Screen {
     pub fn run_audio_edit(&self, edit: audio_editor_view::Edit) {
         use audio_editor_view::{Ask, Edit as Asked};
         use timeline_view_model::editing_ui::EngineAsk;
-        if let Asked::Items(_) | Asked::Slipped(_) | Asked::Editing(_) | Asked::Engine(_) | Asked::Lanes(_) = &edit {
+        if let Asked::Items(_)
+        | Asked::Swipe { .. }
+        | Asked::Envelope(_)
+        | Asked::Slipped(_)
+        | Asked::Editing(_)
+        | Asked::Engine(_)
+        | Asked::Lanes(_) = &edit
+        {
             self.audio_asked.set(self.audio_asked.get() + 1);
         }
         match edit {
             Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
             Asked::Envelope(action) => self.run(Edit::Together(vec![project::ProjectAction::Automation(action)])),
+            Asked::Swipe { track, lane, from, to } => {
+                let edit = timeline_view_model::drag::swiped(&self.project.peek(), &self.timeline.peek(), track, lane, from, to);
+                match edit {
+                    Some(edit) => self.run(edit),
+                    None => {
+                        let mut refused = self.refused;
+                        refused.set(Some("That take can't be used here: something there is locked".into()));
+                    }
+                }
+            }
+            Asked::Levels(item) => {
+                let query = Action::ArrangeRead(item_editing::ArrangeQuery::ItemLevels { item });
+                self.ask_apart(vec![(query, AskedFor::Levels(item))]);
+            }
+            Asked::SetGain { item, db } => self.run_action(Action::Arrange(item_editing::ArrangeRequest::SetGain {
+                on: item_editing::On::items(vec![item]),
+                db,
+            })),
             Asked::ItemEffects(id) => {
                 let mut open = self.item_effects;
                 open.set(Some(id));
@@ -4083,6 +4108,12 @@ impl Screen {
             });
             let mut reads = self.audio_reads;
             reads.write().judged = Some((number, said));
+            return;
+        }
+        if let AskedFor::Levels(item) = asked {
+            let said = ran.answer.ok().flatten().and_then(|value| serde_json::from_value(value).ok());
+            let mut reads = self.audio_reads;
+            reads.write().levels = Some((item, said));
             return;
         }
         if let AskedFor::NoHit(kit) = asked {
@@ -7278,6 +7309,8 @@ enum AskedFor {
     Preview(u64),
     /// Its list of what to hear.
     Judged(u64),
+    /// How loud an item is, for its panel.
+    Levels(item::ItemId),
     /// The note editor has a take's notes, or was refused them.
     Notes,
     /// The pitch sung in this recording of the window's song, by its number,
@@ -7308,7 +7341,12 @@ impl AskedFor {
     fn is_waited_for(&self) -> bool {
         !matches!(
             self,
-            AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_) | AskedFor::NoHit(_) | AskedFor::Staging(..)
+            AskedFor::Preview(_)
+                | AskedFor::Judged(_)
+                | AskedFor::Levels(_)
+                | AskedFor::CleanUp(_)
+                | AskedFor::NoHit(_)
+                | AskedFor::Staging(..)
         )
     }
 
@@ -7328,6 +7366,7 @@ impl AskedFor {
             | AskedFor::MissingMedia
             | AskedFor::Preview(_)
             | AskedFor::Judged(_)
+            | AskedFor::Levels(_)
             | AskedFor::Notes
             | AskedFor::Sung { .. } => false,
         }

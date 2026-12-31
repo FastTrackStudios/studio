@@ -1756,6 +1756,7 @@ actions! {
     ArrangeRead("arrange_read", item_editing::ArrangeQuery, item_editing::ArrangeQuery) {
         PreviewEdit "preview_edit" Reads,
         ZeroCrossing "zero_crossing" Reads,
+        ItemLevels "item_levels" Reads,
         NextAttack "next_attack" Reads,
     }
     EditRead("edit_read", editing::EditQuery, editing::EditQuery) {
@@ -2655,6 +2656,8 @@ actions! {
     // What it shows: its tool, its folder, its quantise bar's settings.
     AudioEditorView("audio_editor_view", audio_editor::AudioEditorAction, audio_editor::AudioEditorAction) {
         SetEditTool "set_edit_tool" Changes,
+        SetItemLine "set_item_line" Changes,
+        ShowTakes "show_takes" Changes,
         OpenFolder "open_folder" Changes,
         SetTrackAlone "set_track_alone" Changes,
         SetQuantise "set_quantise" Changes,
