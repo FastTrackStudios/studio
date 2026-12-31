@@ -66,6 +66,7 @@ impl Engine {
             | Action::VocalLeveling(_)
             | Action::AutomationItems(_)
             | Action::LiveTracks(_)
+            | Action::NoteMap(_)
             | Action::Revert(_)
             | Action::History(_) => {
                 let project = action.project().expect("each of these is a project action");

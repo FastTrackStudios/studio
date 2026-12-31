@@ -2192,6 +2192,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Levelers(action) => action.into(),
         ProjectAction::AutomationItems(action) => action.into(),
         ProjectAction::LiveTracks(action) => action.into(),
+        ProjectAction::NoteMap(action) => action.into(),
         ProjectAction::Grouped { grouped } => Action::Grouped(project::Gesture::Gang { grouped }),
     })
 }
