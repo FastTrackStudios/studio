@@ -36,22 +36,26 @@ fn a_stem_trimmed_and_muted_is_heard_without_a_step_and_the_song_is_as_it_was() 
     assert_eq!(file(), on_disk, "the song's session file is byte for byte as it was");
 }
 
-/// The session files under `folder`, read.
+/// The files of the song in `folder` but its history, read.
 fn walk(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut files: Vec<_> = std::fs::read_dir(folder)
         .unwrap()
         .map(|file| file.unwrap().path())
-        .filter(|file| file.is_file())
+        .filter(|file| file.is_file() && !file.file_name().unwrap().to_string_lossy().starts_with('.'))
         .map(|file| (file.clone(), std::fs::read(file).unwrap()))
         .collect();
     files.sort();
     files
 }
 
-/// How often a second `heard` crosses nought upwards.
+/// The pitch of a tone, Hz: the middle one of the lengths of its cycles,
+/// each from where it crosses nought upwards.
 fn pitch(heard: &[f32]) -> f64 {
-    let crossed = heard.windows(2).filter(|at| at[0] <= 0.0 && at[1] > 0.0).count();
-    crossed as f64 / heard.len() as f64 * f64::from(RATE)
+    let crossed = heard.windows(2).enumerate().filter(|(_, at)| at[0] <= 0.0 && at[1] > 0.0);
+    let places: Vec<f64> = crossed.map(|(n, at)| n as f64 + f64::from(at[0] / (at[0] - at[1]))).collect();
+    let mut cycles: Vec<f64> = places.windows(2).map(|at| at[1] - at[0]).collect();
+    cycles.sort_by(f64::total_cmp);
+    f64::from(RATE) / cycles[cycles.len() / 2]
 }
 
 #[test]
@@ -106,7 +110,7 @@ fn a_nudged_tempo_moves_the_click_from_the_bar_line_on_and_keeps_the_pitch() {
     run(serde_json::json!({"action": "nudge_tempo", "percent": 10.0}));
     let nudged = hear(&engine, 3.0);
     let kept = pitch(&nudged[frame(1_500)..frame(2_500)]);
-    assert!((own - 440.0).abs() < 3.0 && (kept - 440.0).abs() < 5.0, "{own}, then {kept}");
+    assert!((own - 440.0).abs() < 1.0 && (kept - 440.0).abs() < 2.0, "{own}, then {kept}");
     assert!((at(&engine) - 4.2).abs() < 1e-3, "{}", at(&engine));
 }
 
