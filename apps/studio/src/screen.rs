@@ -349,6 +349,7 @@ pub struct Screen {
     /// What the pointer drags into the window, for the arrangement to draw
     /// where it would land.
     pub(crate) dropping: Signal<Option<timeline_view_model::dropping::Dropping>>,
+    pub(crate) held_row: crate::browse::HeldRow,
     pub insert_media: Signal<bool>,
     pub(crate) versions: Signal<bool>,
     pub(crate) matched: Signal<crate::versions::Preview>,
@@ -822,6 +823,7 @@ impl Screen {
             multi_tool: Signal::new(false),
             held_files: Default::default(),
             dropping: Signal::new(None),
+            held_row: Default::default(),
             insert_media: Signal::new(false),
             versions: Signal::new(false),
             matched: Signal::new(Default::default()),
@@ -3415,7 +3417,7 @@ impl Screen {
         }
     }
 
-    fn pick_track(&self, track: track::TrackId) {
+    pub(crate) fn pick_track(&self, track: track::TrackId) {
         self.run(Edit::Timeline(timeline::TimelineAction::SelectTracks {
             tracks: vec![track],
             how: timeline::Pick::Only,
@@ -9441,7 +9443,7 @@ pub fn ArrangementHere(
     let shown = screen.midi_shown;
     let inlined = use_memo(move || shown.read().1.inlined())().filter(|item| project.items.get(*item).is_some());
     let draw_inside = use_callback(move |at: timeline_view::InItem| rsx! { MidiInline { at } });
-    let (keyed, over) = (screen.clone(), screen.over.clone());
+    let (keyed, over, letting_go) = (screen.clone(), screen.over.clone(), screen.clone());
     let (pressed, released) = (screen.arrangement_pressed.clone(), screen.arrangement_pressed.clone());
     // The list a mixer strip's "+" opens, for a track with no effect yet.
     let adding = screen.clone();
@@ -9486,7 +9488,16 @@ pub fn ArrangementHere(
             over.press_under();
             pressed.set(Some(ArrangementPress { at: timeline_editing::input::Instant::now(), held: true }));
         },
-        onmouseup: move |_| released.set(released.get().map(|press| ArrangementPress { held: false, ..press })),
+        onmouseup: move |evt| {
+            // Pressed elsewhere and let go here: a row out of the browser.
+            if !released.get().is_some_and(|press| press.held) {
+                let at = evt.client_coordinates();
+                if let Some((at, _)) = letting_go.driver.media_at(at.x, at.y) {
+                    crate::browse::drop_held(&letting_go, at.track.map_or(mixer_view_model::placement::Place::NewTrack, mixer_view_model::placement::Place::on));
+                }
+            }
+            released.set(released.get().map(|press| ArrangementPress { held: false, ..press }));
+        },
         crate::insert_media::Picker {}
         crate::align::Window {}
         // The left rail (the track templates in Organize and Record):
@@ -9773,6 +9784,8 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         opened.stems = Some(tracks);
         sheet.set(opened);
     });
+    let dropping = screen.clone();
+    let let_go = use_callback(move |place| crate::browse::drop_held(&dropping, place));
     use_context_provider(|| mixer_view::components::rack::Preview(crate::insert_compare::curve));
     use_context_provider(|| mixer_view::InsertsHost {
         render_stems: Some(render_stems),
@@ -9793,6 +9806,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         transfer,
         presets: presets.into(),
         open,
+        let_go: Some(let_go),
         stage,
     });
     // A held fader, heard as it moves and written where its strip's mode writes.

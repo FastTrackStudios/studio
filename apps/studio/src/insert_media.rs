@@ -21,7 +21,12 @@ struct Target {
     recorded: bool,
 }
 enum Content {
-    Audio { seconds: f64, recorded: Option<f64> },
+    Audio {
+        seconds: f64,
+        recorded: Option<f64>,
+        /// What it says of its own tempo and key.
+        info: loop_info::LoopInfo,
+    },
     Midi(midi_item::MidiItem),
 }
 struct Prepared {
@@ -52,13 +57,17 @@ fn edits(project: &project::ProjectState, files: Vec<Prepared>, mut target: Targ
         let id = item::ItemId(item_id);
         let start = target.seconds;
         let mut clip = match file.content {
-            Content::Audio { seconds, recorded } => {
+            Content::Audio { seconds, recorded, info } => {
                 let start = if target.recorded {
                     recorded.ok_or("No BWF time reference")?
                 } else {
                     start
                 };
-                audio_item::AudioItem::new(&file.file).item(id, track, start, seconds)
+                let mut clip = audio_item::AudioItem::new(&file.file).item(id, track, start, seconds);
+                if !target.recorded {
+                    fitted(&mut clip, &info, project);
+                }
+                clip
             }
             Content::Midi(content) => {
                 if target.recorded {
@@ -85,6 +94,20 @@ fn edits(project: &project::ProjectState, files: Vec<Prepared>, mut target: Targ
         actions.push(item::ItemAction::AddItem { item: clip }.into());
     }
     Ok(actions)
+}
+
+/// `clip`, a loop that says its tempo or its key, at the song's own where it
+/// starts, as it's heard in the browser; its beats stay on the song's when
+/// the tempo is changed.
+fn fitted(clip: &mut item::Item, info: &loop_info::LoopInfo, project: &project::ProjectState) {
+    let at = clip.position;
+    let fit = info.fit(project.tempo.tempo_at(time::Seconds(at)), project.key.key_at(at));
+    clip.rate = fit.rate;
+    clip.length /= fit.rate;
+    clip.pitch = f64::from(fit.semitones);
+    if info.bpm.is_some() && !info.one_shot {
+        clip.timebase = Some(timebase::Timebase::Beats);
+    }
 }
 
 fn reference(file: &mut File) -> std::io::Result<Option<u64>> {
@@ -216,6 +239,8 @@ fn prepare(engine: &studio_engine::Engine, root: &Path, path: &Path) -> Result<P
         Content::Audio {
             seconds: frames.frames() as f64 / rate,
             recorded,
+            // By the name it was given: the copy's is a passing one.
+            info: studio_engine::loop_info_of(path, frames.frames() as f64 / rate),
         }
     };
     engine.check_media_folder(root)?;
@@ -361,6 +386,7 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
                 screen.held_files.borrow_mut().clear();
                 coming = None;
                 show(&coming, None, separate);
+                screen.held_row.take();
             }
             E::ModifiersChanged(mods) => separate = mods.state().shift_key(),
             E::PointerMoved { position: at, .. } if !screen.held_files.borrow().is_empty() => {
@@ -375,8 +401,16 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
                 coming = None;
                 show(&coming, None, separate);
                 release(screen.held_files.take(), *position, separate);
+                // A row let go over nothing that takes it: the lanes and the
+                // strips hear of it after this.
+                let held = screen.held_row.clone();
+                dioxus::core::spawn_forever(async move {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(50)).await;
+                    held.take();
+                });
             }
             E::Focused(false) => {
+                screen.held_row.take();
                 screen.held_files.borrow_mut().clear();
                 coming = None;
                 show(&coming, None, separate);

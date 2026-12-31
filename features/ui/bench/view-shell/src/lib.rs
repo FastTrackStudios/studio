@@ -1297,6 +1297,7 @@ fn use_inserts(bench: &Bench, open: Callback<effect_chains::BlockId>) {
         freeze,
         presets: bench.presets.into(),
         open,
+        let_go: None,
         stage,
     });
 }
