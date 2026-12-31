@@ -1101,6 +1101,7 @@ impl SongAsItWas {
     }
 }
 pub(crate) mod album;
+pub mod audition;
 
 impl Engine {
     /// Two independent copies of the same interval, with the snapshot applied
@@ -1113,7 +1114,7 @@ impl Engine {
     /// comes as often as it takes to fill one: a loudness can't be measured of
     /// less than 0.4 s.
     pub fn snapshot_pair(&self, id: mix_snapshot::SnapshotId, from: f64, until: Option<f64>) -> Result<[Vec<f32>; 2], String> {
-        let mut song = self.mixdown.as_it_is();
+        let song = self.mixdown.as_it_is();
         let current = song.song();
         let end = render::song_end(current.items_end, &current.marks)
             .min(from + 12.)
@@ -1141,13 +1142,7 @@ impl Engine {
         let saved = before
             .apply(&mix_snapshot::SnapshotAction::CompareSnapshot { id }.into())
             .map_err(|why| why.to_string())?;
-        // Live hosted state must not override a changed saved setting.
-        song.plugins.retain(|(effect, _)| match effect {
-            crate::Effect::Block(id) => song.state.effects.block(*id) == saved.effects.block(*id),
-            crate::Effect::Chain(owner) => song.state.effects.chain(*owner) == saved.effects.chain(*owner),
-        });
-        song.state = saved;
-        Ok([a, play(&song)?])
+        Ok([a, play(&song.becoming(saved))?])
     }
 }
 

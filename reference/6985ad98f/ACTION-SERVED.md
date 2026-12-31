@@ -1319,6 +1319,7 @@ The transport (not the document) is heard too: `engine.rs: it_plays_a_click_on_e
 | `listen.open_render` | reads | engine |
 | `listen.export_render_page` | reads | engine |
 | `listen.album` | reads | engine |
+| `listen.audition` | reads | engine |
 | `listen.start_bounce` | reads | engine |
 | `listen.read_bounce` | reads | engine |
 | `streaming.read_streams` | reads | engine |

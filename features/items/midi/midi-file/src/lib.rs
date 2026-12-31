@@ -1,9 +1,16 @@
 //! Standard MIDI files follow the song tempo. Keep channel and release information.
+#![forbid(unsafe_code)]
+
 use midi_item::{Body, Event, EventId, Message, MidiItem, Note, NoteId, TICKS_PER_QUARTER};
 use midly::{MidiMessage as M, TrackEventKind};
 use std::collections::{BTreeMap, VecDeque};
 
-pub(super) fn read(bytes: &[u8]) -> Result<MidiItem, String> {
+/// `bytes`, a type 0 or 1 MIDI file, as an item's content.
+///
+/// # Errors
+///
+/// Said to the person: another type, no channel events, a note with no end.
+pub fn read(bytes: &[u8]) -> Result<MidiItem, String> {
     let file = midly::Smf::parse(bytes).map_err(|why| why.to_string())?;
     let midly::Timing::Metrical(ppq) = file.header.timing else {
         return Err("SMPTE MIDI timing is unsupported".into());
@@ -71,4 +78,11 @@ pub(super) fn read(bytes: &[u8]) -> Result<MidiItem, String> {
         return Err("No MIDI channel events".into());
     }
     Ok(out)
+}
+
+/// Whether `path` is called as a MIDI file is.
+#[must_use]
+pub fn is_midi(path: &std::path::Path) -> bool {
+    let end = path.extension().unwrap_or_default().to_ascii_lowercase();
+    matches!(end.to_str(), Some("mid" | "midi"))
 }

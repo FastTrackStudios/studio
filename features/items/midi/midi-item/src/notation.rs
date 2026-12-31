@@ -196,7 +196,9 @@ impl super::MidiItem {
     pub fn mark_played(&mut self, note: super::NoteId, by: Option<(i64, i64)>) {
         let mut list = self.notation.remove(&note).unwrap_or_default();
         list.retain(|event| !event.is_played());
-        list.extend(by.filter(|by| *by != (0, 0)).map(|(start, end)| Notation::played(start, end)));
+        // By nothing too: played on the grid is still played there after
+        // a coarser one has moved it.
+        list.extend(by.map(|(start, end)| Notation::played(start, end)));
         if !list.is_empty() {
             self.notation.insert(note, list);
         }

@@ -276,6 +276,7 @@ midi-editor = { path = "features/items/midi/midi-editor" }
 note-range = { path = "features/instruments/shared/note-range" }
 notes-view = { path = "features/project/notes/notes-view" }
 mcp-client = { path = "features/control/agents/mcp-client" }
+loop-info = { path = "features/project/media/loop-info" }
 media-bay = { path = "features/project/media/media-bay" }
 old-signal-import = { path = "features/signal/performance/old-signal-import" }
 part-charts = { path = "features/setlists/sending/part-charts" }
@@ -397,6 +398,7 @@ midi-device-conformance = { path = "features/engine/devices/midi-device-conforma
 midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
 midi-editor-canvas = { path = "features/items/midi/midi-editor-canvas" }
 midi-editor-view = { path = "features/items/midi/midi-editor-view" }
+midi-file = { path = "features/items/midi/midi-file" }
 note-map = { path = "features/items/midi/note-map" }
 note-map-library = { path = "features/items/midi/note-map-library" }
 midi-item = { path = "features/items/midi/midi-item" }

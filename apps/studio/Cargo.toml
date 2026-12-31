@@ -56,7 +56,6 @@ showcase = ["dep:showcase-kit", "dep:view-fixtures", "audio-files/default", "dep
 [dependencies]
 alignment-dsp.workspace = true
 dsp-core = {workspace=true,features=["audio","loudness"]}
-midly = { version = "0.5", default-features = false, features = ["alloc"] }
 url = "2"
 notes-view.workspace = true
 # Universe 1's output from the launch's flags (`--dmx-to`, `--dmx-usb`).
@@ -227,6 +226,7 @@ midi-selection.workspace = true
 midi-audition.workspace = true
 midi-item.workspace = true
 note-map.workspace = true
+midi-file.workspace = true
 # The chart panel: the song's chart engraved (the chart view), its edits the
 # named `chart` actions.
 chart.workspace = true
