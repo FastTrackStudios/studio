@@ -16,6 +16,7 @@ impl Library for Rig {
             id: "rig".into(),
             name: "Guitar".into(),
             kind: Kind::Rig,
+            group: 0,
         }]
     }
 

@@ -348,6 +348,13 @@ pub struct Screen {
     pub(crate) browse_into: Signal<Option<mixer_view_model::placement::Place>>,
     /// How many rows the browser's pick was moved from outside it.
     pub(crate) browse_step: Signal<i32>,
+    pub(crate) browse_set: Signal<browser::Setting>,
+    /// The sounds in the folders kept in the browser, and how many times
+    /// those were changed here.
+    pub(crate) browse_sounds: Signal<crate::browse::folders::Sounds>,
+    pub(crate) browse_kept: Signal<u64>,
+    /// Where those folders are written down; none where nothing's kept.
+    pub(crate) browse_folders: Rc<RefCell<Option<std::path::PathBuf>>>,
     pub monitor_open: Signal<bool>,
     pub send_faders: Signal<Option<track::TrackId>>,
     pub monitor: Signal<audio_device::Monitor>,
@@ -782,6 +789,8 @@ fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
 
 impl Screen {
     fn new(platform: Platform) -> Screen {
+        let recent = platform.home.as_ref().and_then(|places| places.recent_file.as_ref());
+        let browse_folders = recent.map(|recent| recent.with_file_name("browser-folders"));
         let key_files = crate::keys::Files::open(platform.keymaps.as_deref());
         let settings = platform
             .hub
@@ -856,6 +865,10 @@ impl Screen {
             browse_focus: Signal::new(None),
             browse_into: Signal::new(None),
             browse_step: Signal::new(0),
+            browse_set: Signal::new(browser::Setting::default()),
+            browse_sounds: Signal::new(crate::browse::folders::Sounds::default()),
+            browse_kept: Signal::new(0),
+            browse_folders: Rc::new(RefCell::new(browse_folders)),
             monitor_open: Signal::new(false),
             send_faders: Signal::new(None),
             monitor: Signal::new(settings.output.monitor),
@@ -5023,6 +5036,7 @@ impl Screen {
                 crate::launcher::press_open(self, &folder.display().to_string());
             }
             crate::folder_pick::For::BassPresets(chosen)
+            | crate::folder_pick::For::Browser(chosen)
             | crate::folder_pick::For::Masters(chosen)
             | crate::folder_pick::For::Package(chosen)
             | crate::folder_pick::For::Recovery(chosen) => chosen.call(folder.to_owned()),
@@ -6290,6 +6304,7 @@ pub fn App() -> Element {
     });
     use_context_provider(|| browser::BrowseFocus(screen.browse_focus));
     use_context_provider(|| browser::BrowseStep(screen.browse_step));
+    use_context_provider(|| browser::BrowseSet(screen.browse_set));
     // Every strip's meter signal, for every view in the window that shows
     // meters (the track panel's, the mixer's), fed below from the engine.
     use_context_provider(mixer_store::Meters::new);
@@ -10150,30 +10165,42 @@ pub(crate) fn BrowserHere(#[props(default)] touch: bool) -> Element {
         }
     });
     use_context_provider(|| library);
-    // What it reads: the project (the rig, its patch; the track's
-    // effects), the selection and the presets.
+    // What it reads: the project (the rig, its patch; the track's effects;
+    // the mixes kept), the selection, the presets, the setlists, the folders
+    // kept in it, and where it was opened for.
     let drawn = use_hook(|| {
         Rc::new(std::cell::RefCell::new((
             0_u64,
             effect_chains::EffectChains::default(),
+            mix_snapshot::MixSnapshots::default(),
             Vec::new(),
-            Vec::new(),
-            None,
+            signal::Presets::default(),
         )))
     });
+    // Each of these moves on only when it changed.
+    let lists = (
+        *screen.browse_into.read(),
+        *screen.browse_kept.read(),
+        screen.setlists.read().clone(),
+        screen.browse_sounds.read().clone(),
+    );
+    let mut lists_drawn = use_signal(|| (0_u64, lists.clone()));
+    if lists_drawn.peek().1 != lists {
+        let next = lists_drawn.peek().0 + 1;
+        lists_drawn.set((next, lists));
+    }
     let revision = {
-        let aimed = *screen.browse_into.read();
         let (project, timeline, presets) = (screen.project.read(), screen.timeline.read(), screen.presets.read());
         let mut drawn = drawn.borrow_mut();
-        let (revision, effects, tracks, blocks, into) = &mut *drawn;
-        if *into != aimed || *effects != project.effects || *tracks != timeline.presence.tracks || *blocks != presets.blocks {
+        let (revision, effects, mixes, tracks, kept) = &mut *drawn;
+        if *effects != project.effects || *mixes != project.snapshots || *tracks != timeline.presence.tracks || *kept != *presets {
             *revision += 1;
-            *into = aimed;
             effects.clone_from(&project.effects);
+            mixes.clone_from(&project.snapshots);
             tracks.clone_from(&timeline.presence.tracks);
-            blocks.clone_from(&presets.blocks);
+            kept.clone_from(&presets);
         }
-        *revision
+        *revision + (lists_drawn.peek().0 << 32)
     };
     rsx! { browser::Browser { revision, touch, follows: !touch && screen.shown_dock().is_some_and(|dock| dock.shows("inspector"))
         }

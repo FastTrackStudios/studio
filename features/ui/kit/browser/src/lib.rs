@@ -12,8 +12,8 @@
 pub mod model;
 pub mod view;
 
-pub use model::{Act, Focus, Item, Kind, Libraries, Library, Place, Query, Source, found, tags_of};
-pub use view::{BrowseFocus, BrowseStep, Browser};
+pub use model::{Act, Focus, Item, Kind, Libraries, Library, Order, Place, Query, Source, found, tags_of};
+pub use view::{BrowseFocus, BrowseSet, BrowseStep, Browser, Setting};
 
 #[cfg(test)]
 mod tests;

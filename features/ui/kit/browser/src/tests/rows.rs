@@ -16,6 +16,7 @@ impl Library for Plugins {
             id: "plugins".into(),
             name: "Plug-ins".into(),
             kind: Kind::Plugin,
+            group: 0,
         }]
     }
 

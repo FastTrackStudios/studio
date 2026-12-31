@@ -602,7 +602,8 @@ fn chain_presets(owner: Owner, presets: &Presets) -> Vec<Row<Ask>> {
 }
 
 /// The presets' name for an owner.
-fn preset_owner(owner: Owner) -> signal::Owner {
+#[must_use]
+pub fn preset_owner(owner: Owner) -> signal::Owner {
     match owner {
         Owner::Track(track) => signal::Owner::Track(track.0),
         Owner::Input(track) => signal::Owner::Input(track.0),
