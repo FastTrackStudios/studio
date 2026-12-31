@@ -1,7 +1,7 @@
 //! Which tracks are edited together, and what each plays.
 
 use audio_editor::{AudioView, Side};
-use comping::{Choice, Comping, CompingAction};
+use comping::{Choice, Comping, CompingAction, LaneId};
 use edit_classes_dsp as classes;
 use editing::{ClassLabel, EditGroup, EditGroupId, EditLanes, Editing, Preset};
 use item::{Item, ItemId, Items};
@@ -24,6 +24,8 @@ pub struct Mic {
     pub kit: Option<EditGroupId>,
     /// Edited on its own.
     pub alone: bool,
+    /// One of the track's take lanes, not what it plays.
+    pub take: Option<LaneId>,
 }
 
 /// What the editor has open.
@@ -194,6 +196,7 @@ fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, pres
         // One in the folder that's no kit's isn't cut with the one there is.
         alone: view.alone.contains(&track) || (group.is_some() && kit.is_none()),
         kit,
+        take: None,
     }
 }
 
@@ -223,6 +226,43 @@ fn picked_beside(project: &ProjectState, selected: &[ItemId], track: TrackId) ->
         .map(|each| each.id)
         .filter(|each| picked.contains(each) && project.editing.group_of(*each).is_none())
         .collect()
+}
+
+/// The take lanes of `track` with audio on them, top to bottom, named: none
+/// where there's nothing to choose between.
+#[must_use]
+pub fn takes_of(project: &ProjectState, track: TrackId) -> Vec<(LaneId, String)> {
+    let Some(comping) = project.compings.get(Owner::Track(track)) else {
+        return Vec::new();
+    };
+    let lanes: Vec<_> = comping
+        .lanes()
+        .iter()
+        .filter(|lane| project.items.on(track).any(|item| item.lane == Some(lane.id)))
+        .map(|lane| (lane.id, lane.name.clone()))
+        .collect();
+    if lanes.len() < 2 { Vec::new() } else { lanes }
+}
+
+/// The parts of `lane` that `track` plays: from, to.
+#[must_use]
+pub fn used(compings: &Compings, track: TrackId, lane: LaneId) -> Vec<(f64, f64)> {
+    let Some(comping) = compings.get(Owner::Track(track)) else {
+        return Vec::new();
+    };
+    let own = comping.segments().into_iter().filter(|segment| segment.lane == lane);
+    own.map(|segment| (segment.start, segment.end)).collect()
+}
+
+/// What's recorded on take lane `lane` of `track`, in time order.
+#[must_use]
+pub fn take(items: &Items, track: TrackId, lane: LaneId) -> Vec<Item> {
+    let own = items
+        .on(track)
+        .filter(|item| item.kind == audio_item::KIND && item.lane == Some(lane));
+    let mut out: Vec<Item> = own.cloned().collect();
+    out.sort_by(|a, b| a.position.total_cmp(&b.position));
+    out
 }
 
 /// What `selected` opens: the selected audio item's edit group, else the
@@ -281,7 +321,7 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
     };
     // One track of its own is no drum: its name alone doesn't make it one.
     let kit = group.is_some() || folder.is_some();
-    let mics = tracks
+    let mut mics: Vec<Mic> = tracks
         .into_iter()
         .map(|track| {
             let mic = mic(project, group, view, &preset, track);
@@ -296,6 +336,20 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
             }
         })
         .collect();
+    if let [only] = mics.as_slice()
+        && view.takes
+    {
+        let takes = takes_of(project, only.track).into_iter().map(|(lane, name)| Mic {
+            name,
+            class: None,
+            trigger: false,
+            alone: true,
+            take: Some(lane),
+            ..only.clone()
+        });
+        let takes: Vec<Mic> = takes.collect();
+        mics.extend(takes);
+    }
     Some(Shown {
         name,
         group: group.map(|group| group.id),
