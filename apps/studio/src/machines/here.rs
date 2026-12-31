@@ -14,6 +14,7 @@ use std::{
 use home_machine::{
     desk::{Hand, House, Offered, Open, project_id},
     effects::{Packed, Reading},
+    strips::{StripLine, StripPoint},
 };
 use media::{MediaId, MediaPeaks};
 use mixer::Levels;
@@ -357,6 +358,10 @@ impl House for Here {
             clock: self.engine.transport.now(),
             effects: slots.iter().filter_map(shows).collect(),
         }
+    }
+
+    fn strip(&self, point: StripPoint) -> Box<dyn StripLine> {
+        self.engine.strip_line(point)
     }
 }
 

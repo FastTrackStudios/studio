@@ -3,7 +3,7 @@
 use std::{
     collections::BTreeMap,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicU32, Ordering},
     },
     time::Duration,
@@ -13,6 +13,7 @@ use home_machine::{
     desk::{Answer, Ask, House, MOST_ASKED, News, Open, Peaks, Say, hear_said, told},
     effects::MOST_LOOKED_AT,
     machines::Rights,
+    strips::{StripLine, StripPoint, StripReading},
 };
 use iroh::{
     EndpointId,
@@ -38,6 +39,8 @@ pub type Called = Arc<dyn Fn(EndpointId, &str) + Send + Sync>;
 const TELLS: Duration = Duration::from_millis(40);
 /// And how often even when nothing has changed: a clock drifts.
 const ANYWAY: Duration = Duration::from_secs(1);
+/// How often a point a desk's meter card shows is measured.
+const MEASURES: Duration = Duration::from_millis(250);
 /// Asks answered at once, for one desk.
 const AT_ONCE: usize = 4;
 /// The longest a name is, in bytes.
@@ -99,9 +102,12 @@ impl Home {
             let done = AtomicU32::new(0);
             let mut touched = false;
             let (refused, refusals) = mpsc::unbounded_channel();
+            let (watch, watched) = watch::channel(None);
+            let measured = Mutex::default();
             tokio::select! {
-                () = self.tell(sending, &done, refusals) => {}
-                () = self.hear(who, receiving, &done, &refused, &mut touched) => {}
+                () = self.tell(sending, &done, refusals, &measured) => {}
+                () = self.hear(who, receiving, &done, &refused, &watch, &mut touched) => {}
+                () = self.measure(who, watched, &measured) => {}
                 () = self.asked(who, &connection) => {}
                 () = self.named(who, &connection) => {}
             }
@@ -121,6 +127,7 @@ impl Home {
         mut receiving: RecvStream,
         done: &AtomicU32,
         refused: &mpsc::UnboundedSender<News>,
+        watch: &watch::Sender<Option<StripPoint>>,
         touched: &mut bool,
     ) {
         let kits = self.house.kits();
@@ -131,12 +138,18 @@ impl Home {
             }
             // A word from after an update there: the ones known are done.
             let Ok(say) = hear_said::<Say>(&bytes) else { continue };
+            if let Say::Strip { point } = say {
+                watch.send_replace(point);
+                continue;
+            }
             let may = (self.may)(who).edit;
             *touched |= may && matches!(say, Say::Hand { .. });
             let house = Arc::clone(&self.house);
             let to_caller = refused.clone();
             let kits = kits.clone();
             let said = tokio::task::spawn_blocking(move || match say {
+                // Taken above.
+                Say::Strip { .. } => None,
                 Say::Kit { number, request } => {
                     let answer = if !may {
                         Err("This device may only listen.".into())
@@ -190,6 +203,59 @@ impl Home {
                 }
                 Ok(None) => {}
                 Err(_) => return,
+            }
+        }
+    }
+
+    /// Measure the point the desk's meter card shows, for as long as it
+    /// does. Only the last reading waits for a slow line.
+    async fn measure(&self, who: EndpointId, mut watched: watch::Receiver<Option<StripPoint>>, measured: &Mutex<Option<News>>) {
+        let song = || self.house.open_now().as_it_is().project.map(|(project, _)| project);
+        let tell = |news| *measured.lock().unwrap_or_else(PoisonError::into_inner) = news;
+        loop {
+            let watches = *watched.borrow_and_update();
+            tell(None);
+            if let Some(point) = watches {
+                let of = song();
+                let mut line = Measuring::default();
+                loop {
+                    let may = (self.may)(who).edit;
+                    let reading = if may {
+                        let Some(reading) = line.read(&self.house, point).await else {
+                            break;
+                        };
+                        reading
+                    } else {
+                        line.lets_go().await;
+                        StripReading::refused("This device may only listen.")
+                    };
+                    // The same number is another track in another song.
+                    if song() != of {
+                        break;
+                    }
+                    tell(Some(News::Strip { point, reading }));
+                    let another = async {
+                        while watched.changed().await.is_ok() {
+                            // The desk says it again when it hears nothing.
+                            if *watched.borrow_and_update() != Some(point) {
+                                return true;
+                            }
+                        }
+                        false
+                    };
+                    match time::timeout(MEASURES, another).await {
+                        Err(_) => {}
+                        Ok(true) => break,
+                        Ok(false) => return,
+                    }
+                }
+                line.lets_go().await;
+                if *watched.borrow() != Some(point) {
+                    continue;
+                }
+            }
+            if watched.changed().await.is_err() {
+                return;
             }
         }
     }
@@ -255,7 +321,13 @@ impl Home {
     }
 
     /// How things are, as they change.
-    async fn tell(&self, mut sending: SendStream, done: &AtomicU32, mut refusals: mpsc::UnboundedReceiver<News>) {
+    async fn tell(
+        &self,
+        mut sending: SendStream,
+        done: &AtomicU32,
+        mut refusals: mpsc::UnboundedReceiver<News>,
+        measured: &Mutex<Option<News>>,
+    ) {
         let mut look = time::interval(TELLS);
         look.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut before = Before::default();
@@ -266,6 +338,7 @@ impl Home {
                 before.at = Some(Instant::now());
             }
             let mut news: Vec<News> = std::iter::from_fn(|| refusals.try_recv().ok()).collect();
+            news.extend(measured.lock().unwrap_or_else(PoisonError::into_inner).take());
             // Read before the transport is: what's told as done is in it.
             let done = done.load(Ordering::Acquire);
             let (clock, state) = self.house.transport();
@@ -284,6 +357,41 @@ impl Home {
                     return;
                 }
             }
+        }
+    }
+}
+
+/// A point being measured, let go of where that may take its time: also
+/// when the desk's line ends under it.
+#[derive(Default)]
+struct Measuring(Option<Box<dyn StripLine>>);
+
+impl Measuring {
+    /// None when measuring failed altogether.
+    async fn read(&mut self, house: &Arc<dyn House>, point: StripPoint) -> Option<StripReading> {
+        let (line, house) = (self.0.take(), Arc::clone(house));
+        let read = tokio::task::spawn_blocking(move || {
+            let mut line = line.unwrap_or_else(|| house.strip(point));
+            let reading = line.read();
+            (line, reading)
+        });
+        let (line, reading) = read.await.ok()?;
+        self.0 = Some(line);
+        Some(reading)
+    }
+
+    async fn lets_go(&mut self) {
+        if let Some(line) = self.0.take() {
+            // A panic in there is its own report.
+            _ = tokio::task::spawn_blocking(move || drop(line)).await;
+        }
+    }
+}
+
+impl Drop for Measuring {
+    fn drop(&mut self) {
+        if let Some(line) = self.0.take() {
+            tokio::task::spawn_blocking(move || drop(line));
         }
     }
 }

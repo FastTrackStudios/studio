@@ -163,3 +163,85 @@ fn a_song_on_another_computer_is_opened_heard_mixed_and_left() {
     assert!(!engine.is_elsewhere());
     there.shot("7-home-again");
 }
+
+/// Home, measuring whatever channel it's asked to: a drum bus through a
+/// compressor.
+struct Measures(std::sync::Weak<studio_engine::Engine>);
+
+impl studio_engine::Away for Measures {
+    fn say(&self, say: home_machine::desk::Say) -> bool {
+        use home_machine::{
+            desk::{News, Say},
+            strips::{StripFigures, StripReading},
+        };
+        if let Say::Strip { point: Some(point) } = say {
+            let engine = self.0.clone();
+            let figures = StripFigures {
+                integrated_lufs: -19.4,
+                true_peak_dbtp: -6.2,
+                rms_dbfs: -21.7,
+                crest_db: 15.5,
+            };
+            let reading = StripReading {
+                figures: Ok(Some(figures)),
+                reduction_db: Some(3.4),
+            };
+            // As it comes over the line: later, and on another thread.
+            std::thread::spawn(move || engine.upgrade().map(|engine| engine.home_says(News::Strip { point, reading })));
+        }
+        true
+    }
+    fn look_at(&self, _: &media::MediaId) {}
+    fn look_into(&self, _: home_machine::effects::Question) {}
+}
+
+#[test]
+#[ignore = "uses the phone window's process environment, run alone"]
+fn a_joined_phones_meter_card_shows_what_home_measures() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (folders, setlist) = library(root.path(), None);
+    let mut run = Run::open(root.path(), &folders, &setlist);
+    run.go(&format!("setlist={setlist},set=session,tab=mixer,song=0"));
+    run.until("the mixer", Duration::from_secs(20), |run| run.has("[data-touch-master]"));
+    let engine = run.harness.engine.clone();
+    engine.go_elsewhere(std::sync::Arc::new(Measures(std::sync::Arc::downgrade(&engine))));
+    run.run_for(Duration::from_millis(300));
+    let names: Vec<String> = project::Project::state(&*engine.project)
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.name.replace(' ', "\u{a0}"))
+        .collect();
+    // A folder's name folds it; held, it opens its meter.
+    let folder = format!("[data-touch-strip={}] [data-touch-into]", names[0]);
+    let at = run.window().middle(&folder).expect("a folder");
+    run.harness.point_at("Phone", at).expect("the phone's window");
+    run.harness.press("Phone").expect("pressed");
+    run.run_for(Duration::from_millis(600));
+    run.harness.release("Phone").expect("let go");
+    run.until("the folder's meter", Duration::from_secs(10), |run| run.has("[data-meter-gr]"));
+    run.tap("[data-meter-close]");
+    run.run_for(Duration::from_millis(300));
+    assert!(!run.has("[data-meter-showing]"));
+    run.tap(&folder);
+    // Another strip's opens and closes by its name.
+    let name = |name: &String| format!("[data-touch-strip={name}] [data-touch=meter]");
+    let has = |run: &Run| names.iter().map(name).find(|name| run.has(name));
+    run.until("a strip that's no folder", Duration::from_secs(5), |run| has(run).is_some());
+    let name = has(&run).expect("just seen");
+    run.tap(&name);
+    run.until("home's reading", Duration::from_secs(10), |run| run.has("[data-meter-gr]"));
+    for figure in ["-19.4", "-6.2", "-21.7", "15.5", "3.4 dB"] {
+        assert!(run.window().tree().snapshot().contains(figure), "{figure} isn't shown");
+    }
+    run.run_for(Duration::from_millis(300));
+    run.shot("a59-meter-joined-phone");
+    run.tap("[data-meter-point=input]");
+    run.until("another point's", Duration::from_secs(10), |run| {
+        run.has("[data-meter-showing=input]") && run.has("[data-meter-gr]")
+    });
+    run.tap("[data-meter-close]");
+    run.run_for(Duration::from_millis(300));
+    assert!(!run.has("[data-meter-showing]"), "put away");
+    engine.come_home();
+}

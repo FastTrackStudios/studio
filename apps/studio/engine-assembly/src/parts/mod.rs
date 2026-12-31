@@ -2,6 +2,7 @@
 //! methods, its arm of [`Engine::run`], and its own types (the crate's
 //! README says what goes where).
 
+pub(crate) mod audition;
 pub(crate) mod bounce;
 pub(crate) mod by_hand;
 pub(crate) mod chart_piano;

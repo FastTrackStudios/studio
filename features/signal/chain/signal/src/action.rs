@@ -13,6 +13,7 @@ use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use parameter_modulation::{Route, RouteError};
 use parameters::Normalized;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -77,6 +78,13 @@ pub enum ChainAction {
     SetBlockUnloaded { layer: String, block: String, unloaded: bool },
     /// How much of a block is heard: 0 dry to 1 all of it.
     SetBlockWet { layer: String, block: String, wet: f64 },
+    /// Swing one of a block's parameters while it plays, by a wave, a
+    /// pattern or a follower: `route` is added, or takes the place of the
+    /// one with its id. What the parameter is set or automated to stays,
+    /// and is what it swings around.
+    SetModulation { layer: String, block: String, route: Route },
+    /// Take a block's modulation route away, and those that moved its depth.
+    RemoveModulation { layer: String, block: String, id: u32 },
     /// Run another of the block's family's algorithms (`None`: the
     /// default). Old `SIGNAL_SET {block, algorithm}`.
     SetBlockAlgorithm {
@@ -386,6 +394,11 @@ pub enum SignalError {
         // Boxed: a refusal is passed about by value, and this is its widest.
         nearest: Box<[String]>,
         has: Box<[String]>,
+    },
+    #[error(transparent)]
+    Modulation {
+        #[from]
+        refused: RouteError,
     },
 }
 
@@ -731,6 +744,7 @@ impl Chain {
                 target.asset = None;
                 target.fallback = None;
                 target.requires = None;
+                target.modulation.clear();
                 next.drop_targets(layer, Some(block));
             }
             ChainAction::RenameBlock { layer, block, name } => next.block_mut(layer, block)?.name.clone_from(name),
@@ -739,6 +753,12 @@ impl Chain {
             ChainAction::SetBlockWet { layer, block, wet } => {
                 check_wet(*wet)?;
                 next.block_mut(layer, block)?.wet = *wet;
+            }
+            ChainAction::SetModulation { layer, block, route } => {
+                parameter_modulation::set(&mut next.block_mut(layer, block)?.modulation, route.clone())?;
+            }
+            ChainAction::RemoveModulation { layer, block, id } => {
+                parameter_modulation::remove(&mut next.block_mut(layer, block)?.modulation, *id)?;
             }
             ChainAction::SetBlockAlgorithm { layer, block, algorithm } => {
                 next.block_mut(layer, block)?.algorithm.clone_from(algorithm);

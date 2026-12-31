@@ -77,6 +77,7 @@ pub struct Reading {
     /// The project's seek pre-roll: whether a seek while playing waits for
     /// an instrument that plays its timeline ahead, and how long.
     pub seek_preroll: project::SeekPreroll,
+    pub midi_chase: midi_item::Chase,
     pub recording: recording::RecordingSettings,
 }
 
@@ -117,6 +118,7 @@ pub(crate) fn reading_for(engine: &studio_engine::Engine, others: Vec<(String, S
         midi: engine.midi_inputs(),
         others,
         seek_preroll: project.seek_preroll,
+        midi_chase: project.midi_chase,
         recording: project.recording,
     }
 }
@@ -209,6 +211,7 @@ impl AudioChange {
                     recording::RecordingAction::SetPostRoll { measures }
                 })
             }
+            AudioChange::Chase(what, on) => actions::Action::MidiChase(midi_item::ChaseAction::SetMidiChase { what, on }),
             AudioChange::SeekPrerollLength(ms) => actions::Action::SeekPreroll(project::SeekPrerollAction::SetLength { ms }),
         }
     }
@@ -285,6 +288,7 @@ pub enum AudioChange {
     SeekPrerollPlayback(bool),
     SeekPrerollLiveInput(bool),
     SeekPrerollLength(u32),
+    Chase(midi_item::Chased, bool),
     Count(bool),
     Roll(bool, bool),
     Bars(bool, u32),

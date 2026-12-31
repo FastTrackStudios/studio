@@ -54,6 +54,8 @@ pub struct Player {
     at: i64,
     playing: bool,
     block: Block,
+    /// What's heard by hand, as the engine's side keeps it.
+    asked: crate::by_hand::Asked,
 }
 
 impl Player {
@@ -67,7 +69,13 @@ impl Player {
             at: 0,
             playing: true,
             block: Block::new(0, frames, RATE),
+            asked: Default::default(),
         }
+    }
+
+    fn hear(&mut self, notes: &[[u8; 3]], frames: u64, afresh: bool) {
+        self.asked.hear(notes, frames, afresh);
+        self.controller.set_asked(self.asked);
     }
 
     pub fn follow(&self, items: &[Item], tempo: &TempoMap) {
@@ -657,4 +665,97 @@ fn a_generated_tone_starts_on_the_first_frame_at_or_after_the_beat() {
         player.follow(std::slice::from_ref(&notes), &tempo);
         assert_eq!(player.run_to(48_000)[0], (frame, on(81)));
     }
+}
+
+// ── heard by hand (#850) ────────────────────────────────────────────────
+
+/// A stopped player with nothing in its song.
+fn stopped() -> Player {
+    let mut player = Player::new(256);
+    player.playing = false;
+    player.follow(&[], &constant());
+    player
+}
+
+fn sent(player: &mut Player) -> Vec<[u8; 3]> {
+    let at = player.at;
+    player.block_with(&[(0, at)]).into_iter().map(|(_, bytes)| bytes).collect()
+}
+
+#[test]
+fn a_note_heard_by_hand_sounds_until_its_left_out_and_never_twice() {
+    let mut player = stopped();
+    player.hear(&[[60, 100, 0]], 480_000, false);
+    assert_eq!(sent(&mut player), [on(60)]);
+    // Said again: it carries on. A second one joins it.
+    player.hear(&[[60, 100, 0], [64, 100, 0]], 480_000, false);
+    assert_eq!(sent(&mut player), [on(64)]);
+    player.hear(&[[64, 100, 0]], 480_000, false);
+    assert_eq!(sent(&mut player), [off(60)]);
+    player.hear(&[], 480_000, false);
+    assert_eq!(sent(&mut player), [off(64)]);
+    assert_eq!(sent(&mut player), Vec::<[u8; 3]>::new());
+}
+
+#[test]
+fn a_note_heard_by_hand_ends_by_itself() {
+    let mut player = stopped();
+    player.hear(&[[60, 100, 0]], 1_000, true);
+    let mut all = Vec::new();
+    for _ in 0..8 {
+        all.extend(sent(&mut player));
+    }
+    assert_eq!(all, [on(60), off(60)], "after its time, whoever asked is gone");
+    // Struck again while it sounds: again from its start.
+    player.hear(&[[60, 100, 0]], 100_000, true);
+    assert_eq!(sent(&mut player), [on(60)]);
+    player.hear(&[[60, 100, 0]], 1_000, true);
+    assert_eq!(sent(&mut player), [off(60), on(60)]);
+}
+
+#[test]
+fn a_stop_and_a_seek_leave_a_note_heard_by_hand_with_its_end() {
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, 4 * Q, 60, 100));
+    let item = content.item(ItemId(1), TrackId(1), 0.0, 4.0);
+    let mut player = Player::new(256);
+    player.follow(&[item], &constant());
+    let mut all = sent(&mut player);
+    player.hear(&[[72, 100, 0]], 480_000, false);
+    all.extend(sent(&mut player));
+    player.playing = false;
+    all.extend(sent(&mut player));
+    player.at = 48_000;
+    player.playing = true;
+    all.extend(sent(&mut player));
+    player.playing = false;
+    player.hear(&[], 480_000, false);
+    for _ in 0..3 {
+        all.extend(sent(&mut player));
+    }
+    for key in [60, 72] {
+        let ons = all.iter().filter(|bytes| **bytes == on(key)).count();
+        let offs = all.iter().filter(|bytes| **bytes == off(key)).count();
+        assert_eq!((ons, ons), (ons, offs), "each {key} that starts ends: {all:?}");
+        assert!(ons > 0, "{key} sounded");
+    }
+}
+
+#[test]
+fn what_isnt_chased_isnt_sent_where_playing_starts() {
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, 4 * Q, 60, 100));
+    let mut item = content.item(ItemId(1), TrackId(1), 0.0, 4.0);
+    let mut heard = |chase: midi_item::Chase| {
+        chase.write_into(&mut item.data);
+        let mut player = Player::new(256);
+        player.follow(std::slice::from_ref(&item), &constant());
+        player.block_with(&[(0, 40_000)])
+    };
+    assert_eq!(heard(midi_item::Chase::default()), [(40_000, on(60))]);
+    let silent = midi_item::Chase {
+        notes: false,
+        ..midi_item::Chase::default()
+    };
+    assert_eq!(heard(silent), [], "a held note starts only from its own start");
 }
