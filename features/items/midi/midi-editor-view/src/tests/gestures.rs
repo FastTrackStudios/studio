@@ -378,6 +378,7 @@ fn a_multi_tool_zone_scales_the_selected_notes_velocities() {
             item: Some(ids::ITEM),
             notes: chosen.iter().copied().collect(),
             events: Default::default(),
+            more: Default::default(),
         });
     });
     view.settle();
