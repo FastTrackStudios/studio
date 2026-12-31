@@ -1203,7 +1203,7 @@ impl Studio {
     }
 
     /// Who is here and what each is doing, now.
-    /// Frames taken in and joins seen so far (more since: someone's
+    /// Frames taken in, joins seen and session actions of our own so far (more since: someone's
     /// presence may have changed).
     pub fn heard(&self) -> u64 {
         self.heard
@@ -1714,7 +1714,7 @@ impl Studio {
                         |camera| self.followed_in_midi(camera.item).is_some(),
                     )
                 {
-                    self.host.act(by, session::SessionAction::Follow { whom: None })?;
+                    self.does_here(by, session::SessionAction::Follow { whom: None })?;
                 }
                 Ok(None)
             }
@@ -1727,7 +1727,7 @@ impl Studio {
             }
             Action::Session(action) => {
                 let _ = now_ms;
-                Ok(self.host.act(by, action).map(|()| None)?)
+                Ok(self.does_here(by, action).map(|()| None)?)
             }
             Action::Sync(action) => Ok(self.host.sync(action).map(|()| None)?),
             Action::Connection(action) => {
@@ -2177,6 +2177,14 @@ impl Studio {
         }
     }
 
+    /// Our own part in the session, which the window looks at again at once,
+    /// as it does what others say.
+    fn does_here(&mut self, by: Author, action: session::SessionAction) -> Result<(), SessionError> {
+        self.host.act(by, action)?;
+        self.heard += 1;
+        Ok(())
+    }
+
     /// The view kept to whoever this person follows, until they move it.
     fn keep_up(&mut self) {
         use session::follow::Next;
@@ -2187,7 +2195,7 @@ impl Studio {
             Next::Go(actions) => actions,
             Next::LetGo(actions) => {
                 // They're here, and following nobody goes round in no circle.
-                let _: Result<(), _> = self.host.act(by, session::SessionAction::Follow { whom: None });
+                let _: Result<(), _> = self.does_here(by, session::SessionAction::Follow { whom: None });
                 actions
             }
         };
