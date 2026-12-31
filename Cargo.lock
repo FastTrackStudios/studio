@@ -15275,6 +15275,7 @@ dependencies = [
  "theme",
  "time 26.12.3",
  "timebase",
+ "timeline-view",
  "timeline-view-model",
  "tool",
  "tool-conformance",

@@ -162,7 +162,9 @@ impl WindowPointer {
             return false;
         };
         let document = document.borrow();
-        under(&document, (x, y), |name, value| name == "data-pointer-capture" && value == "lanes").is_some()
+        // The nearest: what's edited inside an item has a capture of its own.
+        under(&document, (x, y), |name, _| name == "data-pointer-capture")
+            .is_some_and(|nearest| nearest.iter().any(|(_, whose)| whose == "lanes"))
     }
 
     /// `input` went to the arrangement or the mixer: what follows is theirs.

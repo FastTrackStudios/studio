@@ -525,6 +525,9 @@ pub fn ArrangementView(
     /// is as tall as its page is drawn, whatever the rows' zoom.
     #[props(default)]
     only_tracks: bool,
+    /// What the host draws inside one of the items (`crate::inside`).
+    #[props(default)]
+    inside: Option<crate::Inside>,
 ) -> Element {
     // The tool bar's row, when the view draws one.
     let header_h = if toolbar || top_bar.is_some() { HEADER_H } else { 0.0 };
@@ -1393,6 +1396,13 @@ pub fn ArrangementView(
         width: 0.0,
         height: 0.0,
     };
+    let inside_on = inside.filter(|_| !only_tracks).and_then(|inside| {
+        let placed = presence_lanes.item(inside.item)?;
+        let (top, height) = placed.within(presence_lanes.row(placed.track)?);
+        let (top, height) = (f64::from(top), f64::from(height));
+        let (start, end) = (placed.start, placed.end);
+        Some((inside, crate::inside::OnLanes { start, end, top, height }))
+    });
     // The rows as drawn, for the line where dragged tracks would land: with
     // no lanes the canvas has nowhere to draw it, and the panel does.
     let drop_rows = only_tracks.then(|| crate::presence::Lanes {
@@ -3805,6 +3815,16 @@ pub fn ArrangementView(
                             overlay: overlay.clone(),
                         }
                     }
+                    if let Some((inside, on)) = inside_on {
+                        crate::inside::InsideItem {
+                            inside,
+                            on,
+                            moved,
+                            live: LiveView { scrolled: scrolled.clone(), rows_laid: rows_laid.clone(), rows_moved: rows_moved.clone() },
+                            scene: crate::fingers::SceneProp(scene.clone()),
+                            lanes: (f64::from(row_w), f64::from(header_tall), f64::from(arrange_w), f64::from(lanes_h)),
+                        }
+                    }
                     {name_field}
                     HitGuide { x:hit_guide, left:row_w }
                     LaneTip { tip:lane_tip, drafting }
@@ -4682,10 +4702,10 @@ struct CanvasFrom {
 /// scroll or a rows' zoom in progress moves the canvas first): read by the
 /// leaves that must move with it on the same frame.
 #[derive(Clone)]
-struct LiveView {
-    scrolled: std::rc::Rc<std::cell::Cell<(f64, f64)>>,
-    rows_laid: std::rc::Rc<std::cell::Cell<f64>>,
-    rows_moved: std::rc::Rc<std::cell::Cell<f64>>,
+pub(crate) struct LiveView {
+    pub(crate) scrolled: std::rc::Rc<std::cell::Cell<(f64, f64)>>,
+    pub(crate) rows_laid: std::rc::Rc<std::cell::Cell<f64>>,
+    pub(crate) rows_moved: std::rc::Rc<std::cell::Cell<f64>>,
 }
 
 impl PartialEq for LiveView {

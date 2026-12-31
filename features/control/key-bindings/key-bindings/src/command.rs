@@ -462,6 +462,9 @@ pub enum Command {
     MidiHearNotes,
     /// The selected notes `by` louder (softer below zero), kept inside 1 to 127.
     MidiChangeVelocity { by: i32 },
+    /// The selected MIDI item edited where it lies in the arrangement, or
+    /// no longer (REAPER's inline editor).
+    MidiEditInline,
 }
 
 /// What a step of [`Command::MidiMoveCursor`] is.
@@ -812,6 +815,7 @@ impl Command {
             Command::MidiMoveCursor { .. } => "command.midi_move_cursor",
             Command::MidiInsertNote => "command.midi_insert_note",
             Command::MidiHearNotes => "command.midi_hear_notes",
+            Command::MidiEditInline => "command.midi_edit_inline",
             Command::MidiLengthenNotes { .. } => "command.midi_lengthen_notes",
             Command::MidiChangeVelocity { .. } => "command.midi_change_velocity",
         }
@@ -1002,6 +1006,7 @@ impl Command {
             | Command::MidiSpellByRule
             | Command::MidiInsertNote
             | Command::MidiHearNotes
+            | Command::MidiEditInline
             | Command::MidiApplyPanel => call,
         }
     }

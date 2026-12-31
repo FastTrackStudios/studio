@@ -30,6 +30,10 @@ pub struct Layout {
     pub keys: f64,
     /// How tall the tool bar over it is.
     pub bar: f64,
+    /// How tall the ruler and the velocities are: neither in an item of
+    /// the arrangement.
+    pub ruler: f64,
+    pub velocity: f64,
     /// How tall the song's bands under the ruler are, together.
     pub bands: f64,
     /// How tall each lane under the velocities is.
@@ -76,12 +80,12 @@ pub enum Spot {
 
 impl Layout {
     fn lanes_h(&self) -> f64 {
-        VELOCITY_H + self.lanes.iter().sum::<f64>()
+        self.velocity + self.lanes.iter().sum::<f64>()
     }
 
     /// How tall what's between the tool bar and the roll is.
     pub fn over_roll(&self) -> f64 {
-        RULER_H + self.bands
+        self.ruler + self.bands
     }
 
     pub fn roll(&self) -> Area {
@@ -99,12 +103,12 @@ impl Layout {
     }
 
     pub fn ruler(&self) -> Area {
-        (self.keys, 0.0, (self.width - self.keys).max(0.0), RULER_H)
+        (self.keys, 0.0, (self.width - self.keys).max(0.0), self.ruler)
     }
 
     pub fn velocity(&self) -> Area {
         let (x, y, w, h) = self.roll();
-        (x, y + h, w, VELOCITY_H)
+        (x, y + h, w, self.velocity)
     }
 
     /// `lanes` as tall as there's room for under a roll, all by as much.

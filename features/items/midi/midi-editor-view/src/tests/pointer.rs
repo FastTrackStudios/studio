@@ -13,7 +13,7 @@ use tool::{Held, Input, Out, Point, Tool};
 use crate::model::bar::{self, Button, Says};
 use crate::model::camera::Camera;
 use crate::model::gesture::selection_action;
-use crate::model::layout::{BAR_H, KEYS_W, Layout, RULER_H};
+use crate::model::layout::{BAR_H, KEYS_W, Layout, RULER_H, VELOCITY_H};
 use crate::model::mouse::{Does, MidiBindings, MidiMap, Place};
 use crate::model::pointer::{Act, Edit, MidiTool, Scene, SceneRef};
 
@@ -34,6 +34,8 @@ fn scene(mouse: MidiBindings) -> SceneRef {
             height: 600.0 - BAR_H,
             lanes: Vec::new(),
             bar: BAR_H,
+            ruler: RULER_H,
+            velocity: VELOCITY_H,
             bands: 0.0,
         },
         cam: Camera {

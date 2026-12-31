@@ -20,6 +20,9 @@ use super::gesture::Mods;
 pub enum Place {
     /// A note's body, dragged.
     Note,
+    /// A note's body in an item of the arrangement, dragged; with keys not
+    /// bound here, as [`Place::Note`].
+    InlineNote,
     /// A note's body, clicked (pressed and let go where it was).
     NoteClick,
     /// A note, double-clicked.
@@ -53,6 +56,8 @@ pub enum Does {
     /// Copies of the notes moved with the pointer.
     CopyNote,
     CopyNoteNoSnap,
+    /// The note louder as it's dragged up (the selected ones, by as much).
+    Louder,
     /// That note selected alone.
     SelectNote,
     /// That note added to the selection.
@@ -105,8 +110,9 @@ pub enum Does {
 
 impl Place {
     /// Every place, in the order the Action List shows them.
-    pub const ALL: [Place; 12] = [
+    pub const ALL: [Place; 13] = [
         Place::Note,
+        Place::InlineNote,
         Place::NoteClick,
         Place::NoteDoubleClick,
         Place::NoteEdge,
@@ -125,6 +131,7 @@ impl Place {
     pub fn name(self) -> &'static str {
         match self {
             Place::Note => "midi.note",
+            Place::InlineNote => "midi.inline.note",
             Place::NoteClick => "midi.note.click",
             Place::NoteDoubleClick => "midi.note.double_click",
             Place::NoteEdge => "midi.note_edge",
@@ -151,6 +158,7 @@ impl Place {
         use Does::*;
         match self {
             Place::Note => &[MoveNote, MoveNoteNoSnap, CopyNote, CopyNoteNoSnap],
+            Place::InlineNote => &[Louder],
             Place::NoteClick => &[SelectNote, AddNote, ToggleNote],
             Place::NoteDoubleClick => &[EraseNote, SelectSimilar],
             Place::NoteEdge => &[ResizeNote, ResizeNoteNoSnap],
@@ -168,11 +176,12 @@ impl Place {
 
 impl Does {
     /// Every behaviour.
-    pub const ALL: [Does; 32] = [
+    pub const ALL: [Does; 33] = [
         Does::MoveNote,
         Does::MoveNoteNoSnap,
         Does::CopyNote,
         Does::CopyNoteNoSnap,
+        Does::Louder,
         Does::SelectNote,
         Does::AddNote,
         Does::ToggleNote,
@@ -211,6 +220,7 @@ impl Does {
             Does::MoveNoteNoSnap => "midi.move_note_no_snap",
             Does::CopyNote => "midi.copy_note",
             Does::CopyNoteNoSnap => "midi.copy_note_no_snap",
+            Does::Louder => "midi.louder",
             Does::SelectNote => "midi.select_note",
             Does::AddNote => "midi.add_note",
             Does::ToggleNote => "midi.toggle_note",
@@ -332,6 +342,7 @@ impl Default for MidiBindings {
     /// | Place | Plain | Shift | Ctrl | Alt |
     /// |---|---|---|---|---|
     /// | `midi.note` | move | move, no snap | copy | copy |
+    /// | `midi.inline.note` | (as `midi.note`) | | | louder, softer |
     /// | `midi.note.click` | select it | add it | toggle it | select it |
     /// | `midi.note.double_click` | erase | select similar | erase | erase |
     /// | `midi.note_edge` | resize | resize, no snap | resize | resize |
@@ -359,7 +370,7 @@ impl Default for MidiBindings {
             alt: true,
         };
         let every = |does: Does| [(NONE, does), (SHIFT, does), (CTRL, does), (ALT, does)];
-        let table: [(Place, &[(Mods, Does)]); 12] = [
+        let table: [(Place, &[(Mods, Does)]); 13] = [
             (
                 Place::Note,
                 &[
@@ -370,6 +381,7 @@ impl Default for MidiBindings {
                     (ctrl_shift, CopyNoteNoSnap),
                 ],
             ),
+            (Place::InlineNote, &[(ALT, Louder)]),
             (
                 Place::NoteClick,
                 &[

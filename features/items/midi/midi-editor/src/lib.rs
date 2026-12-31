@@ -147,6 +147,58 @@ pub struct MidiView {
     /// Whether the items open are heard without the rest of the song.
     #[serde(default)]
     pub solo: bool,
+    /// The item edited where it lies in the arrangement.
+    #[serde(default)]
+    pub inline: Option<Inline>,
+}
+
+/// An item edited where it lies in the arrangement, with the editor's
+/// selection, grid and tools. One at a time, as there's one selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Inline {
+    pub item: ItemId,
+    /// The pitches its height shows; none: those of its notes, and a few
+    /// more either side.
+    #[serde(default)]
+    pub rows: Option<PitchRange>,
+}
+
+/// Pitches from `low` up to `high`, both shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PitchRange {
+    pub low: u8,
+    pub high: u8,
+}
+
+impl PitchRange {
+    /// The fewest rows an item is edited on.
+    pub const LEAST: u8 = 5;
+
+    /// How many rows it is.
+    #[must_use]
+    pub fn rows(self) -> u8 {
+        self.high.saturating_sub(self.low).saturating_add(1)
+    }
+
+    /// The nearest range of as many rows with its lowest at `low`.
+    #[must_use]
+    pub fn from_low(self, low: i32) -> PitchRange {
+        let rows = self.rows().min(128);
+        let low = low.clamp(0, 128 - i32::from(rows)) as u8;
+        PitchRange { low, high: low + (rows - 1) }
+    }
+
+    /// `rows` rows round the same middle, as near as the pitches there are.
+    #[must_use]
+    pub fn resized(self, rows: i32) -> PitchRange {
+        let rows = rows.clamp(i32::from(Self::LEAST), 128);
+        let low = (i32::from(self.low) + i32::from(self.high) + 1 - rows).div_euclid(2);
+        PitchRange {
+            low: 0,
+            high: (rows - 1) as u8,
+        }
+        .from_low(low)
+    }
 }
 
 fn grid() -> i64 {
@@ -176,6 +228,7 @@ impl Default for MidiView {
             cursor: None,
             hears: true,
             solo: false,
+            inline: None,
         }
     }
 }
@@ -321,6 +374,18 @@ pub enum MidiEditorAction {
         #[serde(default)]
         on: Option<bool>,
     },
+    /// An item edited where it lies in the arrangement, in place of the one
+    /// that was; none: no item is.
+    EditMidiInline {
+        #[serde(default)]
+        item: Option<ItemId>,
+    },
+    /// The pitches the item edited in the arrangement shows; none: those of
+    /// its notes.
+    SetMidiInlineRows {
+        #[serde(default)]
+        rows: Option<PitchRange>,
+    },
 }
 
 /// Why a MIDI editor action was refused.
@@ -343,6 +408,10 @@ pub enum MidiEditorError {
     NoSuchCursor,
     #[error("choose a row before typing its name")]
     NoRowChosen,
+    #[error("no item is edited in the arrangement")]
+    NotInline,
+    #[error("an item in the arrangement shows at least {} pitches, from 0 to 127", PitchRange::LEAST)]
+    BadInlineRows,
 }
 
 /// `item` in `set`, or out of it.
@@ -470,8 +539,27 @@ impl MidiView {
             }
             MidiEditorAction::HearMidiEdits { on } => next.hears = on.unwrap_or(!self.hears),
             MidiEditorAction::SoloMidiItems { on } => next.solo = on.unwrap_or(!self.solo),
+            // The one it is keeps its rows. A panel's preview isn't seen there.
+            MidiEditorAction::EditMidiInline { item } => {
+                if self.inlined() != *item {
+                    next.inline = item.map(|item| Inline { item, rows: None });
+                    next.panel = None;
+                }
+            }
+            MidiEditorAction::SetMidiInlineRows { rows } => {
+                if rows.is_some_and(|rows| rows.high > 127 || rows.low > rows.high || rows.rows() < PitchRange::LEAST) {
+                    return Err(MidiEditorError::BadInlineRows);
+                }
+                next.inline.as_mut().ok_or(MidiEditorError::NotInline)?.rows = *rows;
+            }
         }
         Ok(next)
+    }
+
+    /// The item edited where it lies in the arrangement.
+    #[must_use]
+    pub fn inlined(&self) -> Option<ItemId> {
+        self.inline.map(|inline| inline.item)
     }
 
     /// `dial` at `value`, as it can hold it.

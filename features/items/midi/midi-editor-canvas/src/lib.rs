@@ -396,30 +396,12 @@ impl Painter {
             painted.placed += 1;
         };
 
-        // The tool bar, and its buttons and readouts.
-        place(self, 0, page::BAR, (width, s.bar), &none, (0.0, 0.0), scene);
-        for button in &sheet.bar {
-            let page = match button.kind {
-                ButtonKind::Button => page::BUTTON,
-                ButtonKind::Dial => page::DIAL,
-                ButtonKind::Swatch => page::SWATCH,
-                ButtonKind::Item => page::ITEM,
-            };
-            place(
-                self,
-                button.key,
-                page,
-                (button.width, button_h),
-                &button.values,
-                (button.x, button.row + (BAR_ROW - button_h) / 2.0),
-                scene,
-            );
-        }
-
         // The ruler: its ground, then a tick a beat (a bar's labelled).
-        place(self, 0, page::RULER, (width, s.ruler), &none, (0.0, s.bar), scene);
+        if s.ruler > 0.0 {
+            place(self, 0, page::RULER, (width, s.ruler), &none, (0.0, s.bar), scene);
+        }
         scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, s.bar, width, s.bar + s.ruler));
-        for mark in sheet.marks.iter().filter(|mark| mark.ticks >= from - sheet.tpq && mark.ticks <= to) {
+        for mark in sheet.marks.iter().filter(|mark| s.ruler > 0.0 && mark.ticks >= from - sheet.tpq && mark.ticks <= to) {
             let values = Values::new()
                 .flag("tick.bar", mark.bar)
                 .text("tick.label", &mark.label)
@@ -648,15 +630,17 @@ impl Painter {
 
         // The velocity lane: a stem a note on screen.
         let velocity_y = roll_y + roll_h;
-        place(
-            self,
-            1,
-            page::STRIP,
-            (width, s.velocity),
-            &Values::new().text("strip.label", "Velocity"),
-            (0.0, velocity_y),
-            scene,
-        );
+        if s.velocity > 0.0 {
+            place(
+                self,
+                1,
+                page::STRIP,
+                (width, s.velocity),
+                &Values::new().text("strip.label", "Velocity"),
+                (0.0, velocity_y),
+                scene,
+            );
+        }
         scene.push_clip_layer(
             peniko::Fill::NonZero,
             window,
@@ -665,7 +649,7 @@ impl Painter {
         for note in sheet
             .notes
             .iter()
-            .filter(|note| !note.ghost && note.start >= from - sheet.tpq && note.start <= to)
+            .filter(|note| s.velocity > 0.0 && !note.ghost && note.start >= from - sheet.tpq && note.start <= to)
         {
             let top = (note.stem * s.velocity).round();
             place(
@@ -762,6 +746,29 @@ impl Painter {
                 ((x1 - x0).max(1.0).round(), (y - end).abs().max(1.0).round()),
                 &none,
                 (roll_x + x0, lanes_y + y.min(end)),
+                scene,
+            );
+        }
+
+        // The tool bar, and its buttons and readouts: last, as in an item of
+        // the arrangement they have no bar and lie over the roll.
+        if s.bar > 0.0 {
+            place(self, 0, page::BAR, (width, s.bar), &none, (0.0, 0.0), scene);
+        }
+        for button in &sheet.bar {
+            let page = match button.kind {
+                ButtonKind::Button => page::BUTTON,
+                ButtonKind::Dial => page::DIAL,
+                ButtonKind::Swatch => page::SWATCH,
+                ButtonKind::Item => page::ITEM,
+            };
+            place(
+                self,
+                button.key,
+                page,
+                (button.width, button_h),
+                &button.values,
+                (button.x, button.row + (BAR_ROW - button_h) / 2.0),
                 scene,
             );
         }

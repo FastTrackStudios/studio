@@ -3131,6 +3131,10 @@ impl Screen {
                 self.audition(action);
                 return Ok(());
             }
+            midi_editor_view::Edit::Open(item) => {
+                self.open_in_editor(vec![item], None);
+                return Ok(());
+            }
         };
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
@@ -3312,6 +3316,12 @@ impl Screen {
             Opens::Folder(folder) => (Vec::new(), Some(folder)),
             Opens::Effects(track) => return self.open_effects_of(track),
         };
+        self.open_in_editor(items, folder);
+    }
+
+    /// `items`, or `folder`'s tracks, shown in the editor panel, whatever a
+    /// double-click does.
+    fn open_in_editor(&self, items: Vec<item::ItemId>, folder: Option<track::TrackId>) {
         // An item's kind with no editor of its own here opens nothing.
         let known = items.iter().all(|item| {
             self.project
@@ -9327,6 +9337,10 @@ pub fn ArrangementHere(
     let transport = screen.transport;
     let playing = use_memo(move || transport.read().playing);
     let sample_rate = use_memo(move || transport.read().rate);
+    // The MIDI item edited where it lies, while there is one.
+    let shown = screen.midi_shown;
+    let inlined = use_memo(move || shown.read().1.inlined())().filter(|item| project.items.get(*item).is_some());
+    let draw_inside = use_callback(move |at: timeline_view::InItem| rsx! { MidiInline { at } });
     let (keyed, over) = (screen.clone(), screen.over.clone());
     let (pressed, released) = (screen.arrangement_pressed.clone(), screen.arrangement_pressed.clone());
     // The list a mixer strip's "+" opens, for a track with no effect yet.
@@ -9361,7 +9375,12 @@ pub fn ArrangementHere(
     div {
         style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
         // A key on its way to the window: the arrangement's bindings first.
-        onkeydown: move |_| keyed.key_in(key_bindings::Context::Main),
+        // (An item edited in it has said the key is its own.)
+        onkeydown: move |_| {
+            if !keyed.key_claimed() {
+                keyed.key_in(key_bindings::Context::Main);
+            }
+        },
         // Pressed, it has the editing keys back from a window left open.
         onmousedown: move |_| {
             over.press_under();
@@ -9396,6 +9415,7 @@ pub fn ArrangementHere(
                 }
                 _ => opening.open_editor(what),
             },
+            inside: inlined.map(|item| timeline_view::Inside { item, draw: draw_inside }),
             on_master_fx: frame.map(|frame| EventHandler::new(move |()| frame.open_fx(mixer::StripId::MASTER))),
             add_effect: desk.then_some(add_effect),
             track_panel_width: tcp,
@@ -9761,7 +9781,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
 
 /// The editor panel's kind (its name from when it was the MIDI editor's
 /// alone: saved layouts hold it).
-const EDITOR: &str = "midi editor";
+pub(crate) const EDITOR: &str = "midi editor";
 
 /// How tall the editor is with nothing to edit, px: its one line.
 const NO_EDITOR: f32 = 44.0;
@@ -10256,6 +10276,57 @@ fn MidiEditorPanel() -> Element {
                 on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
                 meter: Some(screen.midi.clone()),
                 remote: Some(screen.midi_remote.clone()),
+            }
+        }
+    }
+}
+
+/// The MIDI item edited where it lies in the arrangement: the MIDI
+/// editor's own component, in the box the arrangement has for it.
+#[component]
+fn MidiInline(at: timeline_view::InItem) -> Element {
+    let screen: Screen = use_context();
+    let running = screen.clone();
+    let execute = use_callback(move |edit: midi_editor_view::Edit| running.run_midi_edit(edit));
+    let project = screen.project.read().clone();
+    let (selection, view) = (screen.midi_shown)();
+    let Some(item) = view.inlined().and_then(|id| project.items.get(id).cloned()) else {
+        return rsx! {};
+    };
+    let timebase = project.timebases.resolve(item.timebase, item.track);
+    let drawn = (at.from, at.seconds_per_pixel);
+    let Some(inline) = midi_editor_view::Inline::of((&item, &project.tempo, timebase), drawn, (at.width, at.height), at.strip) else {
+        return rsx! {};
+    };
+    let ids = screen.midi_ids();
+    let selection = midi_editor_view::Selected::of(&selection, item.id);
+    let named = project
+        .note_maps
+        .resolve(item.id, item.track, None)
+        .map(|(owner, map)| (owner, map.clone()));
+    let (keyed, picking, id) = (screen.clone(), screen.clone(), item.id);
+    let (pointing, placed) = (screen.clone(), item.clone());
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; display:flex;",
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Midi),
+            // Its keys are the selected item's: pressed, it's that.
+            onmousedown: move |_| {
+                picking.over.press_under();
+                if !picking.timeline.peek().presence.items.contains(&id) {
+                    picking.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items: vec![id], how: timeline::Pick::Only }));
+                }
+            },
+            midi_editor_view::MidiEditor {
+                item,
+                tempo: project.tempo.clone(),
+                selection,
+                view,
+                execute,
+                ids,
+                named,
+                inline: Some(inline),
+                on_pointer: move |at| pointing.midi_pointer(&placed, at),
+                meter: Some(screen.midi.clone()),
             }
         }
     }
