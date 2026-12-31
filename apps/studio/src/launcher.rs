@@ -35,6 +35,7 @@ pub const PROJECT: &str = "Session";
 use launcher_home::loader::{Arrived, SongLoader};
 use launcher_home::new_project_folder;
 use launcher_home::{SongRead, home, running_order, session_facts, unix_ms};
+use project_import::ImportSource;
 
 /// Where Home finds and puts things on this machine
 /// ([`launcher_home::Places`]), and the lock on the folder it opened.
@@ -558,7 +559,7 @@ pub fn keep_untitled(
     Ok(Keeping { document, folder, done })
 }
 
-/// Open a session folder or import a REAPER file, every window following.
+/// Open a session folder or import another program's project, every window following.
 /// Only session folders belong in the recent list.
 ///
 /// The one way Home opens a project: the engine opens it apart from the
@@ -572,7 +573,7 @@ pub fn keep_untitled(
 pub fn open_project(hub: &mut Hub, places: &std::rc::Rc<Places>, path: &Path, now_ms: f64) -> Result<(), String> {
     let _span = tracing::info_span!("home.open_project", folder = %path.display()).entered();
     let is_file = |ending: &str| !path.is_dir() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending));
-    let import = is_file("rpp");
+    let import = ImportSource::of(path).is_some_and(|source| source.is_folder() || !path.is_dir());
     // A text that isn't its folder's song is refused before the open one is left.
     studio_engine::refuse_in_another_songs_folder(path).map_err(|why| why.to_string())?;
     // Held and kept in the recent list by its folder, opened by the file picked.

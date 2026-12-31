@@ -119,6 +119,14 @@ pub enum What {
         held: Vec<String>,
         left: Vec<String>,
     },
+    /// An amp modeller, played as itself where it is installed: elsewhere
+    /// Studio's own amp plays its model, without the rest of its settings.
+    AmpModel {
+        slot: u64,
+        name: String,
+        model: String,
+        impulse_response: Option<String>,
+    },
     /// An enabled detector asks for an external signal on disconnected pins.
     EqKeyUnmapped { slot: u64 },
     /// A unique stereo receive supplies a previously disconnected detector.

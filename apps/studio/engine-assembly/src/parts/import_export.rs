@@ -51,7 +51,7 @@ impl Engine {
 
     /// The song's title: its session folder's name, or none yet.
     /// Write the song as `request` asks (a REAPER project, a DAWproject) beside its
-    /// session's text file, or beside the REAPER project it was opened from
+    /// session's text file, or beside the other program's project it was opened from
     /// while it has none, so its media paths still find the audio; what the
     /// file can't hold is said in the answer. Given no
     /// name, it goes over the last export while that is as we left it, and
@@ -61,9 +61,7 @@ impl Engine {
         importing: &dyn project_import::Importing,
         request: &project_export::ExportRequest,
     ) -> Result<project_export::Exported, project_export::ExportError> {
-        let imported = self
-            .imported_from()
-            .filter(|file| file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rpp")));
+        let imported = self.imported_from().filter(|file| project_import::ImportSource::of(file).is_some());
         let opened_from = self.session.text_file().or(imported);
         let name = opened_from
             .as_ref()

@@ -2,7 +2,7 @@
 
 ## Save each song
 
-1. Click **+** beside the song title, then **Open Session or REAPER project…** (Ctrl+O, ⌘O on Mac). Click the folders leading to your `.RPP`, then the file. Click the bottom bar or press **F8** to check missing media. Choose **Find** or **Choose folder…**. Press **Escape** to close the list. **Save** (Ctrl+S or ⌘S) under the song’s title in the suggested Songs folder. Keep the source audio available.
+1. Click **+** beside the song title, then **Open Session or DAW project…** (Ctrl+O, ⌘O on Mac). Click the folders leading to your `.RPP`, then the file. Click the bottom bar or press **F8** to check missing media. Choose **Find** or **Choose folder…**. Press **Escape** to close the list. **Save** (Ctrl+S or ⌘S) under the song’s title in the suggested Songs folder. Keep the source audio available.
 2. If the bar shows effects off, open it and choose **Replace with ours…**. Review **Whole song** and **Saved fields** before applying. Check the vocal balance and compression by ear. Originals stay bypassed. For sounds without equivalents, use prints from the original mix.
 3. Finish edits and mix. For album limiting, put the master fader at 0 dB and keep master effects in series. Save before switching songs. Repeat for all ten projects.
 

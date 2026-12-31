@@ -129,6 +129,20 @@ impl fmt::Display for What {
                 }
                 parts.try_for_each(|(names, what)| write!(f, "; its {}: {what}", names.join(", ")))
             }
+            What::AmpModel {
+                slot,
+                name,
+                model,
+                impulse_response,
+            } => {
+                write!(
+                    f,
+                    "slot {slot}, \"{name}\", plays where the plug-in is installed; elsewhere Studio's amp plays its model, {model}, without its tone controls"
+                )?;
+                impulse_response
+                    .iter()
+                    .try_for_each(|path| write!(f, " or its impulse response, {path}"))
+            }
             What::ProQ4 { slot, kept: None } => write!(f, "slot {slot} uses Studio EQ in place of Pro-Q 4"),
             What::ProQ4 { slot, kept: Some(reason) } => write!(f, "slot {slot} keeps Pro-Q 4 because {reason}"),
         }

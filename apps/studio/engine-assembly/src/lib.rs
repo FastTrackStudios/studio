@@ -83,7 +83,9 @@ pub use parts::playing::NotPlayed;
 pub use parts::project::{WorkedOut, allowed, edit_report, notes_gone, unless_compared, with_following_edits, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
-pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, refuse_in_another_songs_folder, song_it_is_beside, window_host};
+pub use parts::session::{
+    Me, Open, OpenError, SessionHost, SessionOpened, is_session_folder, refuse_in_another_songs_folder, song_it_is_beside, window_host,
+};
 pub use parts::setlists::{HeardNow, Readiness, RolledOn};
 pub(crate) use parts::setlists::{Rolled, Setlists};
 pub use parts::songs::FoundSong;

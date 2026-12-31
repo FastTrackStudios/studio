@@ -156,6 +156,7 @@ pub mod settings;
 mod show_buttons;
 pub mod show_follow;
 mod show_page;
+pub mod show_split;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;

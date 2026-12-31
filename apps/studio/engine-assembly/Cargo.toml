@@ -343,6 +343,7 @@ rpp-to-project.workspace = true
 project-to-rpp.workspace = true
 project-to-dawproject.workspace = true
 dawproject-to-project.workspace = true
+daw-convert.workspace = true
 interchange = { workspace = true, default-features = false, features = ["dawproject"] }
 old-session.workspace = true
 # Studio's built-in effects and CLAP hosting, registered in the tests that play them as Studio registers them.

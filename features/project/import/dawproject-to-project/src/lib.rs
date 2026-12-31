@@ -14,11 +14,13 @@
 //! Times are in quarter notes or seconds, as each timeline says; the project
 //! keeps seconds, by the file's own tempo.
 
+mod archive;
 mod clips;
 mod devices;
 
 use std::collections::BTreeMap;
 
+pub use archive::open_file;
 use automation::{Envelope, EnvelopeId, Mode, ModeOwner, OwnedMode, Target};
 use curve::{Point, Shape};
 use interchange::dawproject::{
@@ -111,6 +113,8 @@ pub enum What {
     EmptyClip,
     /// Expression inside a clip its kind has none like.
     ClipExpression { count: usize },
+    /// Media inside the file that couldn't be put beside it, and why.
+    Media { name: String, why: String },
     /// Smooth curves, drawn as an S.
     SmoothCurves { count: usize },
 }
@@ -673,6 +677,7 @@ impl std::fmt::Display for What {
             What::Lanes { count } => write!(f, "{count} lanes of no track in it"),
             What::EmptyClip => write!(f, "a clip with nothing in it"),
             What::ClipExpression { count } => write!(f, "{count} kinds of expression in it"),
+            What::Media { name, why } => write!(f, "its media {name}, which couldn't be put beside it: {why}"),
             What::SmoothCurves { count } => write!(f, "{count} smooth curves, drawn as an S"),
         }
     }

@@ -580,6 +580,9 @@ pub(crate) fn chain(
     // Plug-ins whose sidechain hears the track's channels 3 and up.
     // Each keyed block, and the channels (from 3, 1-based) its sidechain reads, when known.
     let mut keyed: Vec<(BlockId, Option<(u32, u32)>)> = Vec::new();
+    // Each amp modeller's model: what Studio's own amp plays where the
+    // plug-in isn't.
+    let mut models: Vec<(BlockId, String)> = Vec::new();
     // On a track wider than a pair, each plug-in's pins as REAPER named them.
     let mut pinned: Vec<(BlockId, signal::Pins)> = Vec::new();
     // Each block's parameter modulation, as REAPER wrote it: kept to write back.
@@ -723,6 +726,18 @@ pub(crate) fn chain(
         if routed {
             keyed.push((id, key_channels(plugin, carried)));
         }
+        if let Some(files) = amp_files(plugin) {
+            notes.add(
+                place,
+                What::AmpModel {
+                    slot: id.0,
+                    name: plugin.name.clone(),
+                    model: files.model.clone(),
+                    impulse_response: files.impulse_response,
+                },
+            );
+            models.push((id, files.model));
+        }
         if carried > 2
             && let Some(maps) = plugin.pin_maps()
         {
@@ -831,6 +846,10 @@ pub(crate) fn chain(
         if let Some((_, pins)) = pinned.iter().find(|(id, _)| block.id == id.0.to_string()) {
             block.pins = Some(pins.clone());
         }
+        if let Some((_, model)) = models.iter().find(|(id, _)| block.id == id.0.to_string()) {
+            let amp = signal::Block::signal(block.id.clone(), "nam").asset(signal::AssetRef::path(model));
+            block.fallback = Some(Box::new(amp));
+        }
         if let Some((_, lines)) = modulated.iter().find(|(id, _)| block.id == id.0.to_string()) {
             block.texts.insert(rpp::original::MODULATION.into(), lines.clone());
         }
@@ -853,6 +872,16 @@ pub(crate) fn chain(
         }
     }
     (owned, envelopes)
+}
+
+/// The model and impulse response `plugin` plays, when it's the NAM
+/// plug-in with a model in it.
+fn amp_files(plugin: &FxPlugin) -> Option<nam_plugin_chunk::NamedFiles> {
+    match plugin.saved_state()? {
+        SavedState::Vst3 { component, .. } => nam_plugin_chunk::named_files(&component),
+        SavedState::Clap(state) | SavedState::Vst2(state) => nam_plugin_chunk::named_files(&state),
+        SavedState::Js { .. } => None,
+    }
 }
 
 /// REAPER's own bypass of an FX, as its envelope names it (`951:bypass`:

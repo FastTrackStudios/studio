@@ -30,3 +30,6 @@ interchange = { workspace = true, default-features = false, features = ["dawproj
 plugin-host.workspace = true
 base64.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+tempfile = "3.8"
