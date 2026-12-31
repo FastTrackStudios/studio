@@ -129,3 +129,73 @@ fn a_complex_pro_clip_keeps_its_pitch() {
         }
     }
 }
+
+/// The set with a 7/4 stretch and a single 5/4 bar: every bar line after them
+/// is where Live has it, counted through the points the converter wrote.
+#[test]
+fn bar_numbers_hold_after_a_seven_four_stretch_and_a_five_four_bar() {
+    let sig = |numerator, denominator| ableton::TimeSignature { numerator, denominator };
+    let mut set = ableton::read_live_set(fixture()).expect("the fixture reads");
+    // 4/4 to beat 1192, seven bars of 7/4 to 1241, 4/4, a 5/4 bar at 1269.
+    set.time_signature_automation = vec![
+        (0.0, sig(4, 4)),
+        (1192.0, sig(7, 4)),
+        (1241.0, sig(4, 4)),
+        (1269.0, sig(5, 4)),
+        (1274.0, sig(4, 4)),
+    ];
+    let text = crate::set_to_rpp(&set);
+    let project = ReaperProject::from_rpp_project(&rpp::parse_rpp_file(&text).expect("it parses")).expect("it decodes");
+    let points = &project.tempo_envelope.as_ref().expect("a tempo envelope").points;
+    let map = ableton::tempo::TempoMap::of(&set);
+    // Count the bars from the written points alone.
+    let (mut lines, mut beat) = (Vec::new(), 0.0);
+    while beat < 1290.0 {
+        lines.push(beat);
+        let at = written_seconds(&project, beat);
+        assert!(
+            (at - map.seconds_at(beat)).abs() < 1e-3,
+            "beat {beat}: {at} against {}",
+            map.seconds_at(beat)
+        );
+        let (numerator, denominator) = points
+            .iter()
+            .filter(|point| point.position <= at + 1e-3)
+            .filter_map(rpp::types::TempoTimePoint::time_signature)
+            .next_back()
+            .expect("a signature from the start");
+        beat += f64::from(numerator) * 4.0 / f64::from(denominator);
+    }
+    let bar_of = |beat: f64| lines.iter().position(|line| *line == beat).map(|n| n + 1);
+    assert_eq!(bar_of(1192.0), Some(299));
+    assert_eq!(bar_of(1241.0), Some(306), "seven bars of seven");
+    assert_eq!(bar_of(1269.0), Some(313));
+    assert_eq!(bar_of(1274.0), Some(314), "one bar of five");
+    assert_eq!(bar_of(1278.0), Some(315));
+}
+
+/// A real ramp (the fixture's own is a staircase already): said, and every
+/// beat of it where Live plays it.
+#[test]
+fn a_ramp_is_named_in_the_notes_and_followed_beat_by_beat() {
+    assert_eq!(crate::ableton_notes(&fixture()).expect("the fixture reads"), [""; 0]);
+    let mut set = ableton::read_live_set(fixture()).expect("the fixture reads");
+    let point = |time, value| ableton::AutomationPoint {
+        time,
+        value,
+        curve_control_1: None,
+        curve_control_2: None,
+    };
+    set.tempo_automation = vec![point(0.0, 100.0), point(16.0, 100.0), point(24.0, 140.0)];
+    assert_eq!(
+        crate::notes(&set),
+        ["the tempo ramp from 100.00 to 140.00 bpm over beats 16.00 to 24.00 is a step a beat"]
+    );
+    let text = crate::set_to_rpp(&set);
+    let project = ReaperProject::from_rpp_project(&rpp::parse_rpp_file(&text).expect("it parses")).expect("it decodes");
+    let map = ableton::tempo::TempoMap::of(&set);
+    for beat in 0..40 {
+        let (at, live) = (written_seconds(&project, f64::from(beat)), map.seconds_at(f64::from(beat)));
+        assert!((at - live).abs() < 1e-3, "beat {beat}: {at} against {live}");
+    }
+}

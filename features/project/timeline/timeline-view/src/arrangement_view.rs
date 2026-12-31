@@ -3372,6 +3372,7 @@ pub fn ArrangementView(
                     }
                     crate::snap_controls::SnapControls {
                         ripple: view.ripple,
+                        independent: view.independent,
                         snap: view.snap,
                         grid: view.grid, rulers:view.rulers,
                         label: timeline_view_model::snapping::label(view.grid, ruler, view.zoom),
@@ -3498,7 +3499,7 @@ pub fn ArrangementView(
                 }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
-                {crate::arrangement_menu::show(menu, curve_menu, (&project, &timeline), crossed, {
+                {crate::arrangement_menu::show(menu, curve_menu, rows_for, (&project, &timeline), crossed, {
                     use timeline_view_model::tools::Target;
                     let (across, down) = scrolled.get();
                     let left = match menu().map(|menu| menu.target) {

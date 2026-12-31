@@ -121,13 +121,13 @@ pub struct Shown<'a> {
 /// tall as the bar numbers' (a band is): the condensed ruler is two small
 /// lanes alike. Where a marker or a key change falls on a section's start
 /// ([`hangs`]) the section keeps its name in the lane and the marker its
-/// flag, its name hung just under the ruler, over the tracks (`band.tag`).
+/// flag, its name beside the section when space permits (`band.tag`).
 pub const ONE_ROW: f64 = 1.0;
 
 /// Two times this close (seconds) are one place.
 const SAME: f64 = 1e-3;
 
-/// Condensed, whether any name hangs under the ruler: some marker that has
+/// Condensed, whether any name shares a section start: some marker that has
 /// one or key change of `shown` falls where a section starts ([`Meets`]).
 #[must_use]
 pub fn hangs(shown: &Shown<'_>) -> bool {
@@ -141,7 +141,7 @@ pub fn hangs(shown: &Shown<'_>) -> bool {
         .any(|at| meets.place(at))
 }
 
-/// How wide a name hung under the ruler is (`band.tag`, 9 px semibold):
+/// How wide a name beside a section is (`band.tag`, 9 px semibold):
 /// about 5.4 px a character, a capital 7, and its inset.
 #[must_use]
 pub fn tag_width(text: &str) -> f64 {
@@ -172,8 +172,8 @@ fn drawn_regions<'a>(shown: &'a Shown<'_>) -> impl Iterator<Item = &'a Region> {
         .filter(move |region| !shown.compact || !shown.regions.iter().any(|inner| holds(region, inner)))
 }
 
-/// Condensed, the sections' starts: a marker or key change on one hangs
-/// its name under the ruler, and everywhere else names sit side by side in
+/// Condensed, the sections' starts: a marker or key change on one shares
+/// the section label’s row, and everywhere else names sit side by side in
 /// the lane.
 struct Meets {
     starts: Vec<f64>,
@@ -284,7 +284,7 @@ pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band
             width: 0.0,
             page: "band.region",
             key: key_of(("region", &region.name, region.colour)),
-            values: mark_values(&region.name, region.colour),
+            values: mark_values(&region.name, region.colour).num("tag.width", tag_width(&region.name).ceil() + 4.),
             yields: false,
         });
         let tint = region.colour.map_or(accent, |c| ::theme::pages::paint_of(rgb(c)));
@@ -306,8 +306,7 @@ pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band
     for (at, names, color) in together {
         let named: Vec<&str> = names.into_iter().filter(|name| !name.trim().is_empty()).collect();
         let label = named.join(" · ");
-        // On a section's start, its flag alone, its name (if it has one)
-        // hung under the ruler.
+        // At a section start leave the flag in place and label it separately.
         let hangs = !label.is_empty() && meets.place(at);
         let values = mark_values(&label, color)
             .flag("marker.hangs", hangs)
@@ -327,7 +326,7 @@ pub fn bands(look: &Look, shown: &Shown<'_>, top: f64, height: f64) -> (Vec<Band
         drops.push((marker_band, true, at, tint.multiply_alpha(0.7)));
     }
     let mut chip = |band: usize, page: &'static str, at: f64, nudge: f64, chip: &Chip| {
-        // On a section's start, hung under the ruler as a marker's name is.
+        // At a section start use the same inline label as a marker.
         let hangs = meets.place(at);
         let values = Values::new()
             .text("mark.text", &chip.text)
@@ -577,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn a_compact_ruler_hangs_a_markers_name_under_it_only_where_it_falls_on_a_sections_start() {
+    fn a_compact_ruler_places_a_marker_beside_the_section_when_they_start_together() {
         let regions = [region("Intro", 0.0, 8.0), region("Verse", 8.0, 16.0)];
         let on_start = [Marker {
             name: "Count-in".into(),

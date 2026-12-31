@@ -1027,14 +1027,14 @@ pub const PARTS: &[Part] = &[
     ),
     drawn(
         "band.marker",
-        "a marker on its band (on a section's start in the condensed ruler, its flag alone, its name hung under the ruler by band.tag: marker.hangs)",
+        "a marker on its band (on a section's start in the condensed ruler, its flag alone, its name beside the section when space permits)",
         &["marker.label", "marker.color", "marker.has_color", "marker.hangs"],
         &[],
         &[],
     ),
     drawn(
         "band.tag",
-        "a marker's or key change's name hung just under the condensed ruler, over the tracks, where it falls on a section's start (tag.width wide)",
+        "a marker or key change label beside the section name in the condensed ruler",
         &["marker.label", "marker.color", "marker.has_color", "tag.width"],
         &[],
         &[],
@@ -1055,7 +1055,7 @@ pub const PARTS: &[Part] = &[
     ),
     drawn(
         "band.key",
-        "a key change on the key band, or in the condensed ruler's lane (faint, its name alone: mark.faint; hung under the ruler by band.tag: marker.hangs)",
+        "a key change on the key band, or in the condensed ruler's lane (faint, its name alone: mark.faint; beside the section name when marker.hangs)",
         &["mark.text", "mark.typing", "mark.faint", "marker.hangs"],
         &[],
         &[],
