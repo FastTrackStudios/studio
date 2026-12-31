@@ -1732,12 +1732,14 @@ fn named_notes_are_kept_and_a_song_without_any_has_no_section_for_them() {
     let song = song();
     assert!(!has(&song), "an older Session refuses a section it doesn't know");
     let owner = note_map::MapOwner::Track(TrackId(1));
-    let map: note_map::NoteMap = serde_json::from_str(r#"{"name": "Kit", "rows": [{"pitch": 38, "name": "Snare"}]}"#).unwrap();
+    let map: note_map::NoteMap = serde_json::from_str(r#"{"name": "Kit", "rows": [{"pitch": 38, "name": "Snare"}], "programs": [{"name": "Warm pad", "program": 4, "bank": 130, "channel": 9}, {"name": "Bell", "program": 0}]}"#).unwrap();
     let named = song
         .apply(&ProjectAction::NoteMap(note_map::NoteMapAction::SetNoteNames { owner, map }))
         .unwrap();
     assert!(has(&named));
-    assert_eq!(from_text(&to_text(&named)).unwrap().note_maps, named.note_maps);
+    let read = from_text(&to_text(&named)).unwrap().note_maps;
+    assert_eq!(read, named.note_maps);
+    assert_eq!(read.programs(TrackId(1)).len(), 2, "its programs' names too");
 }
 
 #[test]

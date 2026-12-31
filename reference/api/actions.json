@@ -1,5 +1,5 @@
 {
-"version": "1.68",
+"version": "1.69",
 "contracts": {
 "account": {
  "actions": {
@@ -2108,7 +2108,8 @@
  "definitions": {
   "ItemId": {"format":"uint64","minimum":0,"type":"integer"},
   "MapOwner": {"oneOf":[{"additionalProperties":false,"properties":{"track":{"$ref":"#/$defs/TrackId"}},"required":["track"],"type":"object"},{"additionalProperties":false,"properties":{"item":{"$ref":"#/$defs/ItemId"}},"required":["item"],"type":"object"}]},
-  "NoteMap": {"properties":{"name":{"type":"string"},"rows":{"default":[],"items":{"$ref":"#/$defs/Row"},"type":"array"}},"required":["name"],"type":"object"},
+  "NoteMap": {"properties":{"name":{"type":"string"},"programs":{"items":{"$ref":"#/$defs/ProgramName"},"type":"array"},"rows":{"default":[],"items":{"$ref":"#/$defs/Row"},"type":"array"}},"required":["name"],"type":"object"},
+  "ProgramName": {"properties":{"bank":{"format":"uint16","maximum":65535,"minimum":0,"type":["integer","null"]},"channel":{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]},"colour":{"items":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"maxItems":3,"minItems":3,"type":["array","null"]},"name":{"type":"string"},"program":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["name","program"],"type":"object"},
   "Row": {"properties":{"channel":{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]},"colour":{"items":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"maxItems":3,"minItems":3,"type":["array","null"]},"group":{"type":"string"},"length":{"format":"int64","type":["integer","null"]},"name":{"type":"string"},"part":{"type":"string"},"pitch":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"plays":{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]},"shape":{"$ref":"#/$defs/Shape"},"short":{"type":"string"},"velocity":{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]},"while":{"anyOf":[{"$ref":"#/$defs/While"},{"type":"null"}]}},"required":["pitch","name"],"type":"object"},
   "RowKey": {"properties":{"channel":{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]},"from":{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]},"pitch":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["pitch"],"type":"object"},
   "Shape": {"oneOf":[{"const":"bar","type":"string"},{"const":"hit","type":"string"}]},

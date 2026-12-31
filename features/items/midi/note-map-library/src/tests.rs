@@ -28,6 +28,28 @@ fn a_map_written_and_read_is_the_same_map() {
 }
 
 #[test]
+fn a_maps_programs_are_written_with_it() {
+    let named = |name: &str, program| ProgramName {
+        name: name.into(),
+        program,
+        ..ProgramName::default()
+    };
+    let map = NoteMap {
+        programs: vec![
+            ProgramName {
+                bank: Some(130),
+                channel: Some(15),
+                colour: Some([1, 2, 255]),
+                ..named("Warm \"pad\"", 127)
+            },
+            named("Bell", 0),
+        ],
+        ..map("Percussion")
+    };
+    assert_eq!(read(&write(&map)), Ok(map));
+}
+
+#[test]
 fn the_parts_are_forty_five_and_each_ends_somewhere() {
     let parts = parts();
     assert_eq!(parts.nearest.len(), 45);

@@ -625,7 +625,9 @@ pub fn sampler_hits(project: &ProjectState, track: TrackId) -> Option<(u64, &sig
 
 /// A player is also needed for a sampler triggered directly by edits.
 pub fn plays_kind(project: &ProjectState, track: TrackId, kind: &str) -> bool {
-    project.items.on(track).any(|item| item.kind == kind) || (kind == midi_item::KIND && sampler_hits(project, track).is_some())
+    let programs = || !project.note_maps.programs(track).is_empty() && project.items.on(track).any(|item| item.kind == patch_change::KIND);
+    project.items.on(track).any(|item| item.kind == kind)
+        || (kind == midi_item::KIND && (sampler_hits(project, track).is_some() || programs()))
 }
 
 /// Whether `track` holds the click as MIDI: a MIDI item whose role is the click.

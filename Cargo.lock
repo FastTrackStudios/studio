@@ -18398,7 +18398,11 @@ dependencies = [
 name = "patch-change-local"
 version = "26.12.3"
 dependencies = [
+ "curve",
  "effect-chains",
+ "item",
+ "midi-item",
+ "note-map",
  "parameters",
  "patch-change",
  "patch-change-conformance",
@@ -19851,6 +19855,7 @@ dependencies = [
  "midi-item",
  "mixer",
  "parameters",
+ "patch-change",
  "processor",
  "project",
  "routing",
@@ -27240,6 +27245,7 @@ dependencies = [
  "mixer",
  "mixer-view-model",
  "multi-tool",
+ "note-map",
  "parameters",
  "patch-change",
  "project",

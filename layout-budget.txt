@@ -345,7 +345,7 @@
    0 parameters-fake
    6 part-charts
  137 patch
-  29 patch-change
+  42 patch-change
    2 patch-change-conformance
    0 patch-change-fake
    7 patch-change-local
@@ -486,7 +486,7 @@
    9 signal-live-view
   23 signal-model
    2 signal-pages
-  44 signal-performance
+  56 signal-performance
    6 signal-performance-conformance
    4 signal-performance-fake
    9 signal-performance-store
