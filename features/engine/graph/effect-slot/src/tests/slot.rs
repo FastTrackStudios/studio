@@ -432,6 +432,11 @@ mod automation {
     /// `stopped` blocks stopped at 0, then `blocks` played from 0, with
     /// `lanes`: what the effect was told.
     fn told_after_stopped(lanes: Lanes, stopped: usize, blocks: usize) -> Vec<(u64, u32, f64)> {
+        told_in(lanes, FORMAT.max_frames, stopped, blocks)
+    }
+
+    /// The same in blocks of `size` frames.
+    fn told_in(lanes: Lanes, size: u32, stopped: usize, blocks: usize) -> Vec<(u64, u32, f64)> {
         let heard: Told = Arc::default();
         let (controller, mut slot) = EffectSlot::new(Box::new(Listening(heard.clone())), RATE, 2, true, 1.0);
         controller.play(lanes);
@@ -442,7 +447,7 @@ mod automation {
             .filter(|port| port.direction == processor::Direction::Input)
             .position(|port| port.name == "timeline")
             .expect("a timeline");
-        let mut block = Block::new(0, FORMAT.max_frames, RATE);
+        let mut block = Block::new(0, size, RATE);
         let mut played = 0_i64;
         for n in 0..stopped + blocks {
             let playing = n >= stopped;
@@ -523,6 +528,23 @@ mod automation {
             [(0, 1, 0.2), (480, 1, 0.9)],
             "the first value, then the jump on its frame (480)"
         );
+    }
+
+    /// The old Studio's promise: the same ride tells the same values on the
+    /// same frames whatever the block size, in steps and frame by frame.
+    #[test]
+    fn where_values_are_told_does_not_depend_on_the_block_size() {
+        let ride = || {
+            let points = [(0.0, 0.1), (0.0123, 0.7), (0.0311, 0.7), (0.0311, 0.2), (0.0702, 0.55)];
+            Lanes::new([(0, points.map(|(at, value)| Point::new(at, value)).to_vec())])
+        };
+        for lanes in [ride as fn() -> Lanes, || ride().stepped(HOSTED_STEP)] {
+            let whole = told_in(lanes(), 256, 0, 16);
+            assert!(whole.len() > 5, "{whole:?}");
+            for size in [1, 32, 64, 128] {
+                assert_eq!(told_in(lanes(), size, 0, (4_096 / size) as usize), whole, "blocks of {size}");
+            }
+        }
     }
 
     /// A point between frames is told on the first frame after it.

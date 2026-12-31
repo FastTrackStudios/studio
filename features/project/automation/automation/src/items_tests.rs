@@ -60,6 +60,29 @@ fn an_item_plays_its_pool_over_its_span_and_the_envelope_plays_elsewhere() {
     );
 }
 
+/// The old Studio's rule: where two items overlap, the one starting later
+/// plays, and the one under it comes back at its end.
+#[test]
+fn a_later_item_is_on_top() {
+    let auto = automation();
+    let flat = |id, value| Pool {
+        id: PoolId(id),
+        length: 1.0,
+        points: vec![Point::new(0.0, value)],
+    };
+    let mut items = AutomationItems::default();
+    for (pool, at, length) in [(flat(8, 0.3), 1.0, 4.0), (flat(9, 0.9), 2.0, 1.0)] {
+        let item = AutomationItem::new(AutomationItemId(pool.id.0), PAN, pool.id, at, length);
+        items = items
+            .apply(&auto, &AddPool { pool })
+            .and_then(|items| items.apply(&auto, &AddAutomationItem { item }))
+            .unwrap();
+    }
+    for (at, plays) in [(1.5, 0.3), (2.0, 0.9), (2.5, 0.9), (3.5, 0.3)] {
+        assert_eq!(pan_at(&items, at), Some(plays), "at {at}");
+    }
+}
+
 #[test]
 fn a_long_item_loops_its_curve_unless_told_not_to() {
     let auto = automation();
