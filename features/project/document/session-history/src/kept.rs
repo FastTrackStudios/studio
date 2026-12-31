@@ -1239,9 +1239,9 @@ impl ProjectFiles for SessionHistory {
             }
             // Reading old Studio's song is an importer's (`old-session`),
             // which the assembly holds and runs in this action's place.
-            ProjectFileAction::ImportOldSession { .. } => {
+            ProjectFileAction::ImportOldSession { .. } | ProjectFileAction::ImportShow { .. } => {
                 return Err(ProjectFileError::NotYet {
-                    why: "importing an old song is the engine's: run it there".into(),
+                    why: "importing a song is the engine's: run it there".into(),
                 });
             }
             ProjectFileAction::ChooseLightShow { .. } => {

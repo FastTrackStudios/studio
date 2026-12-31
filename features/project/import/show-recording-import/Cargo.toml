@@ -1,0 +1,23 @@
+[package]
+name = "show-recording-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A recorded show and its log, laid out as a song: a track a source, a region a song, the sections and the tempo as they were played"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+show-log.workspace = true
+show-recording.workspace = true
+# The contracts the song is made of.
+project.workspace = true
+track.workspace = true
+item.workspace = true
+audio-item.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+marker.workspace = true
+mixer.workspace = true

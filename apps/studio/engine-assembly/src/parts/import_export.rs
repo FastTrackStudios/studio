@@ -222,26 +222,17 @@ impl Engine {
         if same_folder(from, to) {
             keep_old_in_backups(importing.as_ref(), to)?;
         }
-        {
-            // A recording just stopping is put in its song first.
-            let _step = self.recording_step();
-            self.comes_in_place(true, false, None);
-            self.session.create(to).inspect_err(|_| self.in_place.is_not())?;
-        }
-        self.song_transport.opened();
-        self.media_in(to);
-        let copied = if copy_media {
-            copy_media_in(&song, from, to)
-        } else {
-            MediaCopied::default()
-        };
-        let mut steps = opened.actions;
-        let actions = steps.len();
-        steps.extend(crate::parts::media_finding::relinked(&song, &copied.here));
-        if !steps.is_empty() {
-            self.project.execute_all(steps)?;
-        }
-        let file = self.save()?;
+        let actions = opened.actions.len();
+        let mut copied = MediaCopied::default();
+        // Into the new song's folder, which is there once it's made.
+        let file = self.new_song_of(to, || {
+            if copy_media {
+                copied = copy_media_in(&song, from, to);
+            }
+            let mut steps = opened.actions;
+            steps.extend(crate::parts::media_finding::relinked(&song, &copied.here));
+            steps
+        })?;
         let not_carried = opened
             .not_carried
             .iter()
@@ -266,6 +257,24 @@ impl Engine {
             media_copied: copied.here.into_iter().map(|file| file.to).collect(),
             media_not_copied: copied.not_copied,
         })
+    }
+
+    /// A new song at `to` in place of the one left, made by `steps` (asked
+    /// for once its folder is there) as one and saved. Gives its file.
+    pub(crate) fn new_song_of(&self, to: &Path, steps: impl FnOnce() -> Vec<ProjectAction>) -> Result<PathBuf, OpenError> {
+        {
+            // A recording just stopping is put in its song first.
+            let _step = self.recording_step();
+            self.comes_in_place(true, false, None);
+            self.session.create(to).inspect_err(|_| self.in_place.is_not())?;
+        }
+        self.song_transport.opened();
+        self.media_in(to);
+        let steps = steps();
+        if !steps.is_empty() {
+            self.project.execute_all(steps)?;
+        }
+        self.save()
     }
 
     /// Import session text from `file`: what differs from the project now,

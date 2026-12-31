@@ -187,6 +187,12 @@ fn a_port_not_present_and_directories_with_spaces_are_kept() {
         .change(DeviceAction::PluginFolders(vec!["/Volumes/Local Effects".into()]))
         .unwrap();
     store.change(DeviceAction::OpenHome(true)).unwrap();
+    let shows = show_recording::ShowRecordingSettings {
+        with_show: true,
+        inputs: Some(vec![0, 3]),
+        prints: vec![show_recording::Print::House, show_recording::Print::Outputs { first: 2, count: 2 }],
+    };
+    store.change(DeviceAction::ShowRecording(shows)).unwrap();
     let loaded = crate::import(&text(&store.settings())).unwrap();
     assert_eq!(loaded, store.settings());
     assert!(loaded.midi.ports.is_empty());

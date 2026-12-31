@@ -814,7 +814,7 @@ fn takes_of(done: &recorder::Done, into: &ProjectState) -> Vec<ProjectAction> {
 }
 
 /// How takes are kept, as this computer is set.
-fn depth_of(prefs: &device_settings::RecordingDefaults) -> recording::Depth {
+pub(crate) fn depth_of(prefs: &device_settings::RecordingDefaults) -> recording::Depth {
     match (prefs.pcm16, prefs.pcm24) {
         (true, _) => recording::Depth::Pcm16,
         (false, true) => recording::Depth::Pcm24,
@@ -925,7 +925,7 @@ fn midi_slot(ports: Option<&midi_ports::MidiPorts>, device: u8, port: Option<&mi
 
 /// Space available to this user, including when the take directory
 /// hasn't been created yet.
-fn available_bytes(folder: &std::path::Path) -> Option<u64> {
+pub(crate) fn available_bytes(folder: &std::path::Path) -> Option<u64> {
     #[cfg(unix)]
     {
         let mut path = folder;

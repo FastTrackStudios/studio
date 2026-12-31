@@ -269,6 +269,12 @@ setlist-files.workspace = true
 reference-playback.workspace = true
 set-performance.workspace = true
 set-playback.workspace = true
+show-log.workspace = true
+show-mode.workspace = true
+show-log-file.workspace = true
+show-recording.workspace = true
+show-recording-import.workspace = true
+song-base.workspace = true
 # The session's document, handed to the other copies of it.
 sync.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`

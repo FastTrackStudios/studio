@@ -71,6 +71,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.toggle_progress_bar", "Progress Bar"),
                     action("command.toggle_big_clock", "Clock"),
                     action("command.toggle_performer", "Performer"),
+                    action("command.toggle_show", "Show"),
                     action("command.toggle_takes_panel", "Takes"),
                     action("command.toggle_overview", "Overview"),
                     action("command.toggle_mixer", "Mixer"),

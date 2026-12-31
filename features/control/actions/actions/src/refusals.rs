@@ -183,6 +183,9 @@ contracts! {
     MidiDevice: ;
     PluginHost: "plugin_query.list_effects";
     SetPlayback: "read.get_set_performance";
+    ShowLog: "read.get_show_log";
+    ShowMode: "read.get_show_mode";
+    ShowRecording: "read.get_show_recording";
     TrackMarks: "read.get_project";
     PointsOfInterest: "read.get_project";
     Comments: "review_read.list_comments";
@@ -473,6 +476,20 @@ reasons! {
         Refused: NotATime OverBudget;
         NotFound: NotHere;
     }
+    show_log::ShowLogError {
+        Conflict: AlreadyLogging NotLogging;
+        Refused: NoFolder;
+        Failed: File;
+    }
+    show_mode::ShowModeError {
+        Conflict: AlreadyInShow NotInShow Checking;
+        Refused: CheckFailed;
+    }
+    show_recording::ShowRecordingError {
+        Conflict: AlreadyRolling NotRolling NothingPlaying;
+        Refused: NoInputs DiskTooFull NoFolder;
+        Failed: File;
+    }
     marker::TrackMarkError {
         NotFound: NoSuchTrackMark;
         Conflict: TrackMarkExists;
@@ -722,6 +739,7 @@ reasons! {
         NotFound: UnknownAction;
         NotServed: NotServed NotInThisApp;
         Unavailable: WindowsOwn SongElsewhere;
+        Conflict: Locked;
         BadCall: NotAnObject NoName Ambiguous BadArguments;
     }
 }

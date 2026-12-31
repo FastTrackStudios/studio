@@ -152,6 +152,11 @@ pub fn text(settings: &DeviceSettings) -> String {
         text.push_str(&session_text::value_text(&settings.export_presets));
         text.push('\n');
     }
+    if settings.show_recording != Default::default() {
+        text.push_str("show_recording ");
+        text.push_str(&session_text::value_text(&settings.show_recording));
+        text.push('\n');
+    }
     text
 }
 
@@ -274,6 +279,7 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
             "plugin_folders" => group(value).map(|v| settings.plugin_folders = v),
             "effect_looks" => group(value).map(|v| settings.effect_looks = v),
             "macros" => group(value).map(|v| settings.macros = v),
+            "show_recording" => group(value).map(|v| settings.show_recording = v),
             "midi" => group(value).map(|v| settings.midi = v),
             "recording" => group(value).map(|v| {
                 settings.recording = v;

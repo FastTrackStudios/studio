@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 55);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 56);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,23 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("show_log.start_log", ApiVersion::new(1, 56)),
+    ("show_log.stop_log", ApiVersion::new(1, 56)),
+    ("read.get_show_log", ApiVersion::new(1, 56)),
+    ("read.get_show_report", ApiVersion::new(1, 56)),
+    ("show_mode.enter_show", ApiVersion::new(1, 56)),
+    ("show_mode.leave_show", ApiVersion::new(1, 56)),
+    ("show_mode.check_show", ApiVersion::new(1, 56)),
+    ("read.get_show_mode", ApiVersion::new(1, 56)),
+    ("show_recording.start_show_recording", ApiVersion::new(1, 56)),
+    ("show_recording.stop_show_recording", ApiVersion::new(1, 56)),
+    ("show_recording.set_inputs", ApiVersion::new(1, 56)),
+    ("show_recording.set_prints", ApiVersion::new(1, 56)),
+    ("show_recording.set_with_show", ApiVersion::new(1, 56)),
+    ("show_recording.drop_marker", ApiVersion::new(1, 56)),
+    ("read.get_show_recording", ApiVersion::new(1, 56)),
+    ("project_file.import_show", ApiVersion::new(1, 56)),
+    ("command.toggle_show", ApiVersion::new(1, 56)),
     ("command.toggle_takes_panel", ApiVersion::new(1, 55)),
     ("mixer.arm_all", ApiVersion::new(1, 55)),
     ("recorder.restart_recording", ApiVersion::new(1, 55)),

@@ -1,0 +1,19 @@
+[package]
+name = "show-recording"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Recording a whole show: every input and the house, beside the songs, in files that go on whatever song is open, and where a frame of the show is in them"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+
+[dev-dependencies]
+serde_json.workspace = true
