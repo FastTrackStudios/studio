@@ -23,10 +23,10 @@ use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
 
 use super::camera::Camera;
 use super::grid;
-use super::{lane_draw, lanes};
 use super::mouse::{Does, MidiBindings, Place};
 use super::rows::Folded;
 use super::stroke::{self, Dot};
+use super::{lane_draw, lanes};
 
 /// The velocity a drawn note gets.
 pub const VELOCITY: u8 = 100;
@@ -273,7 +273,11 @@ fn toggled(selection: &BTreeSet<NoteId>, id: NoteId) -> BTreeSet<NoteId> {
 #[must_use]
 pub fn cell_at(ed: &Editing<'_>, at: At, on_grid: bool) -> (i64, u8) {
     let snap = if on_grid { Snap::Grid } else { Snap::Free };
-    let start = if ed.snapping(snap) { grid::floor(at.ticks, ed.view.grid) } else { at.ticks };
+    let start = if ed.snapping(snap) {
+        grid::floor(at.ticks, ed.view.grid)
+    } else {
+        at.ticks
+    };
     (start.max(0), stroke::kept_to(ed.drawn_scale().as_ref(), at.pitch))
 }
 
@@ -619,7 +623,9 @@ fn let_go(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) -> Do
         Grab::NameRow { .. } => Done::default(),
         Grab::LaneSize { lane, height } => {
             let mut lanes = ed.lanes.to_vec();
-            let Some(shown) = lanes.get_mut(*lane) else { return Done::default() };
+            let Some(shown) = lanes.get_mut(*lane) else {
+                return Done::default();
+            };
             // The top pulled up is taller.
             shown.height = (height - y_value).round().clamp(LANE_HEIGHTS.0, LANE_HEIGHTS.1);
             Done::shows(MidiEditorAction::SetMidiLanes { lanes: Some(lanes) })
@@ -844,7 +850,13 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
 /// (an octave's worth with a note's bend: a semitone), or a cell along.
 fn key_on_points(ed: &Editing<'_>, key: Key) -> Done {
     let events: Vec<EventId> = ed.points.iter().copied().collect();
-    let shown = |event: &EventId| ed.lanes.iter().find(|shown| lanes::points(ed.content, shown.lane, &BTreeSet::new()).iter().any(|point| point.id == *event));
+    let shown = |event: &EventId| {
+        ed.lanes.iter().find(|shown| {
+            lanes::points(ed.content, shown.lane, &BTreeSet::new())
+                .iter()
+                .any(|point| point.id == *event)
+        })
+    };
     let Some(shown) = events.first().and_then(shown).copied() else {
         return Done::default();
     };
@@ -852,7 +864,11 @@ fn key_on_points(ed: &Editing<'_>, key: Key) -> Done {
     match key {
         Key::Transpose(steps) => {
             // One of 128, or of the 24 semitones a note's bend is drawn over.
-            let step = if high - low == 24.0 { 1.0 } else { ((high - low) / 127.0 * 100.0).round() / 100.0 };
+            let step = if high - low == 24.0 {
+                1.0
+            } else {
+                ((high - low) / 127.0 * 100.0).round() / 100.0
+            };
             lane_draw::moved(ed, shown, ed.points, 0, f64::from(steps) * step)
         }
         Key::Nudge(cells) => lane_draw::moved(ed, shown, ed.points, i64::from(cells) * ed.view.grid, 0.0),

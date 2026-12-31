@@ -990,7 +990,10 @@ fn MidiEditorPanel() -> Element {
     let (keyed, keyed_item) = (bench.clone(), item.clone());
     let selection = bench.selected_in(item.id);
     let view = (bench.midi_view)();
-    let named = project.note_maps.resolve(item.id, item.track, None).map(|(owner, map)| (owner, map.clone()));
+    let named = project
+        .note_maps
+        .resolve(item.id, item.track, None)
+        .map(|(owner, map)| (owner, map.clone()));
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             onkeydown: move |evt: KeyboardEvent| {

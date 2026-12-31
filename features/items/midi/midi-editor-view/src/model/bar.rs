@@ -353,7 +353,11 @@ fn named(rows: &mut Rows, view: &MidiView, says: &Says<'_>) {
     for text in RowText::ALL {
         let now = text.of(&row);
         let now = if now.is_empty() { "–" } else { now };
-        rows.button(Button::Text(text), &format!("{}: {now}", text.name()), view.named.typing == Some(text));
+        rows.button(
+            Button::Text(text),
+            &format!("{}: {now}", text.name()),
+            view.named.typing == Some(text),
+        );
     }
     for colour in std::iter::once(None).chain(COLOURS.into_iter().map(Some)) {
         rows.put(Button::Colour(colour), String::new(), 20.0, (row.colour == colour, true));

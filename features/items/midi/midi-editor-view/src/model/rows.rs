@@ -248,7 +248,10 @@ impl Lines {
             }
             if let Some(own) = content.notes.get(&note.id) {
                 note.pitch = own.pitch;
-                let spelling = spelt.get(&note.id).copied().unwrap_or_else(|| KeySignature::C_MAJOR.spell(own.pitch));
+                let spelling = spelt
+                    .get(&note.id)
+                    .copied()
+                    .unwrap_or_else(|| KeySignature::C_MAJOR.spell(own.pitch));
                 note.name = super::roll::name(spelling, own.pitch);
             }
             if let Some((name, _)) = named.get(&note.id) {
@@ -296,7 +299,9 @@ fn sent_for(map: &NoteMap, content: &MidiItem) -> SoFar {
 }
 
 fn row_of(map: &NoteMap, note: &Note, sent: &SoFar) -> Option<usize> {
-    map.row_of(note.pitch, note.channel, |controller| sent.value(note.channel, controller, note.start))
+    map.row_of(note.pitch, note.channel, |controller| {
+        sent.value(note.channel, controller, note.start)
+    })
 }
 
 /// An item as its rows are shown.
@@ -361,12 +366,22 @@ impl Folded<'_> {
                 done.selection = done.selection.map(|_| made);
                 action
             }
-            A::MoveNotes { id, notes, ticks, semitones } => {
+            A::MoveNotes {
+                id,
+                notes,
+                ticks,
+                semitones,
+            } => {
                 let which = ed.content.resolve(&notes);
                 match self.placed(ed, &which, (ticks, semitones), None) {
                     Some(action) => action,
                     None if ticks == 0 => return Done::default(),
-                    None => A::MoveNotes { id, notes, ticks, semitones: 0 },
+                    None => A::MoveNotes {
+                        id,
+                        notes,
+                        ticks,
+                        semitones: 0,
+                    },
                 }
             }
             A::TransposeNotes { notes, semitones, .. } => {

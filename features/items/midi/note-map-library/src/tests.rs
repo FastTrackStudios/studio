@@ -165,7 +165,10 @@ fn a_pedals_openness_survives_there_and_back() {
     assert_eq!(hats.rows.len(), 7);
     let content = played(&hats);
     let there = gone_to(&content, &own, &pedal);
-    assert_eq!(there.notes.values().map(|note| note.pitch).collect::<BTreeSet<_>>(), BTreeSet::from([18, 20]));
+    assert_eq!(
+        there.notes.values().map(|note| note.pitch).collect::<BTreeSet<_>>(),
+        BTreeSet::from([18, 20])
+    );
     assert!(!there.events.is_empty(), "the pedal is written");
     let back = gone_to(&there, &pedal, &own);
     assert_eq!(back.notes, content.notes);

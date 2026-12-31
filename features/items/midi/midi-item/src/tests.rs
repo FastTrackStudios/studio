@@ -1106,16 +1106,33 @@ fn a_notes_expression_is_drawn_over_what_was_there_and_no_other_dimension() {
             dimension,
             start: 0,
             end: 480,
-            points: points.iter().map(|(id, at, value)| crate::ExpressionPoint { id: e(*id), at: *at, value: *value }).collect(),
+            points: points
+                .iter()
+                .map(|(id, at, value)| crate::ExpressionPoint {
+                    id: e(*id),
+                    at: *at,
+                    value: *value,
+                })
+                .collect(),
         })
     };
     let pressed = draw(&content, Dimension::Pressure, &[(1, 0, 0.5)]).expect("drawn");
     let bent = draw(&pressed, Dimension::Tuning, &[(2, 0, 0.0), (3, 240, 2.0)]).expect("drawn");
     let again = draw(&bent, Dimension::Tuning, &[(4, 120, 1.0)]).expect("drawn over");
-    assert_eq!(again.events.keys().copied().collect::<Vec<_>>(), vec![e(1), e(4)], "the pressure kept");
+    assert_eq!(
+        again.events.keys().copied().collect::<Vec<_>>(),
+        vec![e(1), e(4)],
+        "the pressure kept"
+    );
     assert_eq!(draw(&content, Dimension::Tuning, &[(1, 481, 0.0)]), Err(MidiItemError::BadAmount));
-    assert_eq!(draw(&content, Dimension::Pressure, &[(1, 0, 1.5)]), Err(MidiItemError::BadExpression));
-    assert_eq!(draw(&MidiItem::new(), Dimension::Pressure, &[]), Err(MidiItemError::NoSuchNote { note: NoteId(1) }));
+    assert_eq!(
+        draw(&content, Dimension::Pressure, &[(1, 0, 1.5)]),
+        Err(MidiItemError::BadExpression)
+    );
+    assert_eq!(
+        draw(&MidiItem::new(), Dimension::Pressure, &[]),
+        Err(MidiItemError::NoSuchNote { note: NoteId(1) })
+    );
 }
 
 #[test]

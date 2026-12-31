@@ -109,7 +109,9 @@ fn line(laid: &Laid, name: &str) -> u8 {
         Some(Line::Row(_)) => lines.row(*line).is_some_and(|row| row.name == name),
         _ => false,
     };
-    (0..lines.len() as u8).find(called).unwrap_or_else(|| panic!("no line called {name}"))
+    (0..lines.len() as u8)
+        .find(called)
+        .unwrap_or_else(|| panic!("no line called {name}"))
 }
 
 /// `note` dragged by its body to the row called `to`, `ticks` later.
@@ -151,7 +153,11 @@ fn drawn(content: &MidiItem, on: &str, long: i64) -> Option<MidiItem> {
 
 fn names_on(laid: &Laid, content: &MidiItem) -> Vec<(u64, String)> {
     let ids: Vec<NoteId> = content.notes.keys().copied().collect();
-    laid.lines().named(content, &ids).into_iter().map(|(id, (name, _))| (id.0, name)).collect()
+    laid.lines()
+        .named(content, &ids)
+        .into_iter()
+        .map(|(id, (name, _))| (id.0, name))
+        .collect()
 }
 
 #[test]
@@ -168,7 +174,10 @@ fn rows_are_the_maps_in_its_order_with_its_groups_and_then_what_it_doesnt_name()
         .collect();
     assert_eq!(said, ["[Metal]", "Open", "Shut", "Splash", "[Skins]", "Low", "Sweep", "60"]);
     // The pedal isn't sent yet, so the first note is Shut's.
-    assert_eq!(names_on(&laid, &content()), [(1, "Shut".into()), (2, "Splash".into()), (3, "Low".into())]);
+    assert_eq!(
+        names_on(&laid, &content()),
+        [(1, "Shut".into()), (2, "Splash".into()), (3, "Low".into())]
+    );
 }
 
 #[test]
@@ -296,7 +305,9 @@ fn the_first_name_typed_starts_the_tracks_map_and_a_later_one_changes_its_row() 
 #[test]
 fn an_instruments_own_names_are_copied_to_the_track_when_one_is_changed() {
     let typed = names(None, Some(map())).changed(RowKey::of_pitch(49), |row| row.name = "Wash".into());
-    let Some(NoteMapAction::SetNoteNames { owner, map: kept }) = typed else { panic!("a copy: {typed:?}") };
+    let Some(NoteMapAction::SetNoteNames { owner, map: kept }) = typed else {
+        panic!("a copy: {typed:?}")
+    };
     assert_eq!((owner, kept.rows.len()), (MapOwner::Track(TrackId(3)), 5));
     assert_eq!(kept.row(RowKey::of_pitch(49)).expect("the row").name, "Wash");
 }
@@ -316,7 +327,13 @@ fn a_map_taken_with_its_notes_rewrites_them_for_it() {
         let pair = library.iter().filter(|to| to.name != from.name).find_map(|to| {
             let row = from.rows.iter().find(|row| {
                 let same = |other: &&Row| other.part == row.part;
-                !row.part.is_empty() && row.held.is_none() && to.rows.iter().find(same).is_some_and(|other| other.pitch != row.pitch && other.held.is_none())
+                !row.part.is_empty()
+                    && row.held.is_none()
+                    && to
+                        .rows
+                        .iter()
+                        .find(same)
+                        .is_some_and(|other| other.pitch != row.pitch && other.held.is_none())
             })?;
             Some((row.clone(), to.clone()))
         })?;
@@ -331,7 +348,13 @@ fn a_map_taken_with_its_notes_rewrites_them_for_it() {
     content.notes.insert(NoteId(1), note);
     let names = names(Some(MapOwner::Track(TrackId(3))), Some(from));
     let (rewritten, taken) = names.taken(&to.name, &content, 0, true);
-    assert!(matches!(taken, Some(NoteMapAction::SetNoteNames { owner: MapOwner::Item(ITEM), .. })));
+    assert!(matches!(
+        taken,
+        Some(NoteMapAction::SetNoteNames {
+            owner: MapOwner::Item(ITEM),
+            ..
+        })
+    ));
     let after = content.apply(&rewritten.expect("its notes")).expect("taken");
     let own = after.notes[&NoteId(1)];
     let now = to.row_of(own.pitch, own.channel, |_| None).expect("a row of the new map");
@@ -339,7 +362,13 @@ fn a_map_taken_with_its_notes_rewrites_them_for_it() {
     // Names only: no note is touched, and the track has it.
     let (rewritten, taken) = names.taken(&to.name, &content, 0, false);
     assert_eq!(rewritten, None);
-    assert!(matches!(taken, Some(NoteMapAction::SetNoteNames { owner: MapOwner::Track(_), .. })));
+    assert!(matches!(
+        taken,
+        Some(NoteMapAction::SetNoteNames {
+            owner: MapOwner::Track(_),
+            ..
+        })
+    ));
 }
 
 /// What a row is for is data: no word of a kit in the editor's own code.

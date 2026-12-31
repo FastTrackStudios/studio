@@ -430,7 +430,12 @@ impl Scene {
                     let text = Some(RowText::Name);
                     let panel = Some(Panel::Rows);
                     use MidiEditorAction as A;
-                    [A::SetMidiPanel { panel }, A::ChooseMidiRow { row: Some(row) }, A::TypeMidiRow { text }].map(Edit::View)
+                    [
+                        A::SetMidiPanel { panel },
+                        A::ChooseMidiRow { row: Some(row) },
+                        A::TypeMidiRow { text },
+                    ]
+                    .map(Edit::View)
                 });
                 (None, edits.into_iter().flatten().collect())
             }
@@ -458,11 +463,7 @@ impl Scene {
                 let at = roll_at(&cam, (x, 0.0)).ticks;
                 hold(gesture::press_ruler(&ed, at, mods).map(|grab| (grab, Snap::Grid)))
             }
-            Spot::Velocity { .. }
-            | Spot::Ruler { .. }
-            | Spot::LaneTop { .. }
-            | Spot::LaneName { .. }
-            | Spot::Gutter => (None, Vec::new()),
+            Spot::Velocity { .. } | Spot::Ruler { .. } | Spot::LaneTop { .. } | Spot::LaneName { .. } | Spot::Gutter => (None, Vec::new()),
         }
     }
 
@@ -538,14 +539,8 @@ impl Scene {
                 groove: self.view.groove.is_none().then(|| self.groove()),
             }),
             Button::Keep => shows(A::KeepMidiPreset { panel, name: None }),
-            Button::Recall(name) => shows(A::RecallMidiPreset {
-                panel,
-                name: name.clone(),
-            }),
-            Button::Forget(name) => shows(A::ForgetMidiPreset {
-                panel,
-                name: name.clone(),
-            }),
+            Button::Recall(name) => shows(A::RecallMidiPreset { panel, name: name.clone() }),
+            Button::Forget(name) => shows(A::ForgetMidiPreset { panel, name: name.clone() }),
             Button::Text(text) => shows(A::TypeMidiRow {
                 text: (self.view.named.typing != Some(*text)).then_some(*text),
             }),
@@ -574,7 +569,10 @@ impl Scene {
             }
             Button::NoMap => {
                 let owner = self.names.owner;
-                owner.map(|owner| Edit::Names(NoteMapAction::ClearNoteNames { owner })).into_iter().collect()
+                owner
+                    .map(|owner| Edit::Names(NoteMapAction::ClearNoteNames { owner }))
+                    .into_iter()
+                    .collect()
             }
             Button::Dial(_) | Button::Readout => Vec::new(),
         }
@@ -747,7 +745,9 @@ impl Tool for MidiTool {
                     let (dial, value) = (turning.dial, Some(turning.done()));
                     return Out::Commit(vec![Act::Edit(Edit::View(MidiEditorAction::SetMidiDial { dial, value }))]);
                 }
-                let Some(mut holding) = self.holding.take() else { return Out::Nothing };
+                let Some(mut holding) = self.holding.take() else {
+                    return Out::Nothing;
+                };
                 let scene = self.scene.borrow();
                 let done = scene.release(&scene.dragging(&mut holding, (at.x, at.y)));
                 Out::Commit(done.into_iter().map(Act::Edit).collect())

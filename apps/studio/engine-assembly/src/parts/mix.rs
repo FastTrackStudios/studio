@@ -926,7 +926,8 @@ fn pieces<'a>(
                 .flat_map(|whole| {
                     let whole = as_named(project, whole);
                     let cut = audio_item::comp::pieces_uncrossed([&*whole], lanes, takes).into_iter();
-                    cut.map(|piece| midi_item_player::piece_of(&whole, piece, &song)).collect::<Vec<_>>()
+                    cut.map(|piece| midi_item_player::piece_of(&whole, piece, &song))
+                        .collect::<Vec<_>>()
                 })
                 .collect()
         }

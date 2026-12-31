@@ -3386,6 +3386,10 @@ impl Screen {
                 }
                 .into(),
             ),
+            Command::OpenSteps => {
+                let mut steps = self.status.steps_open;
+                steps.set(true);
+            }
             Command::CompareInserts => {
                 let track = self.timeline.peek().presence.tracks.first().copied();
                 self.run_action(
@@ -10146,7 +10150,10 @@ fn MidiEditorPanel() -> Element {
         return rsx! { NoEditor {} };
     };
     let ids = screen.midi_ids();
-    let named = project.note_maps.resolve(item.id, item.track, None).map(|(owner, map)| (owner, map.clone()));
+    let named = project
+        .note_maps
+        .resolve(item.id, item.track, None)
+        .map(|(owner, map)| (owner, map.clone()));
     let (selection, view) = (screen.midi_shown)();
     let selection = midi_editor_view::Selected::of(&selection, item.id);
     let (pointing, placed) = (screen.clone(), item.clone());

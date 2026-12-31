@@ -487,7 +487,11 @@ fn a_drawn_curve_is_heard_all_the_way_along() {
     let mut player = Player::new(512);
     player.follow(&[item], &constant());
     let sent = player.run_to(48_000);
-    let mut values: Vec<u8> = sent.iter().filter(|(_, bytes)| bytes[..2] == [0xb0, 1]).map(|(_, bytes)| bytes[2]).collect();
+    let mut values: Vec<u8> = sent
+        .iter()
+        .filter(|(_, bytes)| bytes[..2] == [0xb0, 1])
+        .map(|(_, bytes)| bytes[2])
+        .collect();
     // The line rounds to 8 just before the point at its end says it.
     values.dedup();
     assert_eq!(values, (0..=8).collect::<Vec<u8>>());

@@ -60,7 +60,10 @@ pub fn press(ed: &Editing<'_>, shown: ShownLane, camera: &Camera, (x, y): (f64, 
     }
     let which = ed.view.dial(Dial::LaneDraw) as usize;
     Some(match (does, LaneDraw::ALL.get(which).copied().unwrap_or(LaneDraw::Points)) {
-        (Does::SelectController, _) => Grab::LaneBox { shown, from: (from, value) },
+        (Does::SelectController, _) => Grab::LaneBox {
+            shown,
+            from: (from, value),
+        },
         (Does::DrawController, _) => stroke(LaneDraw::Freehand),
         (_, LaneDraw::Points) => Grab::NewPoint { shown },
         (_, draw) => stroke(draw),
@@ -154,7 +157,9 @@ fn shaped(draw: LaneDraw, (first, last): (Mark, Mark), cycles: i64, cell: i64) -
     let at = |n: i64, of: i64| first.0 + span * n / of;
     let turns = |shape| {
         let halves = 2 * cycles;
-        let marks = (0..=halves).map(|n| (at(n, halves), if n % 2 == 0 { first.1 } else { last.1 })).collect();
+        let marks = (0..=halves)
+            .map(|n| (at(n, halves), if n % 2 == 0 { first.1 } else { last.1 }))
+            .collect();
         (marks, shape)
     };
     match draw {

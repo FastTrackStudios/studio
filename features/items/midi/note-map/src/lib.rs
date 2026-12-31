@@ -165,7 +165,10 @@ impl Row {
         if self.length.is_some_and(|length| length < 1) {
             return bad(Wrong::Length);
         }
-        if self.held.is_some_and(|held| held.controller > 127 || held.high > 127 || held.low > held.high) {
+        if self
+            .held
+            .is_some_and(|held| held.controller > 127 || held.high > 127 || held.low > held.high)
+        {
             return bad(Wrong::Range);
         }
         Ok(())
@@ -327,8 +330,18 @@ impl NoteMaps {
     #[must_use]
     pub fn retain(&self, there: impl Fn(MapOwner) -> bool) -> NoteMaps {
         NoteMaps {
-            tracks: self.tracks.iter().filter(|(id, _)| there(MapOwner::Track(**id))).map(|(id, map)| (*id, map.clone())).collect(),
-            items: self.items.iter().filter(|(id, _)| there(MapOwner::Item(**id))).map(|(id, map)| (*id, map.clone())).collect(),
+            tracks: self
+                .tracks
+                .iter()
+                .filter(|(id, _)| there(MapOwner::Track(**id)))
+                .map(|(id, map)| (*id, map.clone()))
+                .collect(),
+            items: self
+                .items
+                .iter()
+                .filter(|(id, _)| there(MapOwner::Item(**id)))
+                .map(|(id, map)| (*id, map.clone()))
+                .collect(),
         }
     }
 

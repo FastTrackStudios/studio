@@ -50,7 +50,11 @@ fn note_child(sheet: &Sheet, note: &Note, camera: &Camera, roll: Edges) -> Optio
     let (x0, x1) = (camera.x_of(note.start, sheet.tpq), camera.x_of(note.end, sheet.tpq));
     let y = camera.y_of(note.pitch);
     let half = (camera.row - 1.0).max(1.0) / 2.0;
-    let (from, to) = if note.hit { (x0 - half, x0 + half) } else { (x0, x0 + (x1 - x0).max(2.0)) };
+    let (from, to) = if note.hit {
+        (x0 - half, x0 + half)
+    } else {
+        (x0, x0 + (x1 - x0).max(2.0))
+    };
     let drawn = Edges {
         left: roll.left + from,
         top: roll.top + y,
@@ -62,7 +66,11 @@ fn note_child(sheet: &Sheet, note: &Note, camera: &Camera, roll: Edges) -> Optio
     Some(AccessibleChild {
         key: note_key(note),
         role: "gridcell",
-        label: format!("{}, {}", note.name.clone().unwrap_or_else(|| pitch_name(note.pitch)), place(sheet, note.start)),
+        label: format!(
+            "{}, {}",
+            note.name.clone().unwrap_or_else(|| pitch_name(note.pitch)),
+            place(sheet, note.start)
+        ),
         value: velocity.map(|v| format!("velocity {v}")),
         selected: Some(note.values.flag_of("note.selected")),
         name: Some(format!("note:{}@{}", note.pitch, note.start)),

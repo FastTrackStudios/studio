@@ -100,6 +100,15 @@ pub mod read {
             #[serde(default)]
             every_lane: bool,
         },
+        /// Everyone's steps in the song's shared history, newest first
+        /// (`project::SharedSteps`), at most `limit` (50 when none). `revert.revert_step`
+        /// takes one back by its `step`.
+        ListSteps {
+            #[serde(default)]
+            offset: usize,
+            #[serde(default)]
+            limit: Option<usize>,
+        },
         /// The transport: playing or not, where, the tempo, the loop, the
         /// metronome (`transport::TransportState`).
         GetTransport,
@@ -396,6 +405,7 @@ impl Action {
             Action::LiveTracks(action) => P::LiveTracks(action.clone()),
             Action::NoteMap(action) => P::NoteMap(action.clone()),
             Action::History(action) => P::History(*action),
+            Action::Revert(action) => P::Revert(*action),
             Action::Command(_)
             | Action::Transport(_)
             | Action::Timeline(_)
@@ -556,11 +566,11 @@ pub enum BatchError {
 
 impl Action {
     /// Whether it edits the document (and so can be one step of a batch):
-    /// a project action other than undo and redo, or an item kind's edit.
+    /// a project action other than undo, redo and a revert, or an item kind's edit.
     #[must_use]
     pub fn is_document_edit(&self) -> bool {
         match self {
-            Action::History(_) => false,
+            Action::History(_) | Action::Revert(_) => false,
             Action::AudioItem(_)
             | Action::Tuning(_)
             | Action::MidiItem(_)
@@ -1103,6 +1113,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "plugin_query",
         "project_history",
         "history",
+        "revert",
         "audio_item",
         "tuning",
         "tuner",
@@ -1294,6 +1305,7 @@ actions! {
         InsertMedia "insert_media" Changes,
         PrintPath "print_path" Changes,
         MixVersions "mix_versions" Changes,
+        OpenSteps "open_steps" Changes,
         CompareInserts "compare_inserts" Changes,
         SpillMixer "spill_mixer" Changes,
         MasterHistory "master_history" Changes,
@@ -1763,6 +1775,9 @@ actions! {
     History("history", project::HistoryAction, project::HistoryAction) {
         Undo "undo" Changes,
         Redo "redo" Changes,
+    }
+    Revert("revert", project::RevertAction, project::RevertAction) {
+        RevertStep "revert_step" Changes,
     }
     Timeline("timeline", timeline::TimelineAction, timeline::TimelineAction) {
         SetEditCursor "set_edit_cursor" Changes,
@@ -2812,6 +2827,7 @@ actions! {
         GetProject "get_project" Reads,
         GetTracks "get_tracks" Reads,
         GetItems "get_items" Reads,
+        ListSteps "list_steps" Reads,
         GetTransport "get_transport" Reads,
         GetSession "get_session" Reads,
         ListActions "list_actions" Reads,

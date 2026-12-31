@@ -7,7 +7,9 @@ use item::ItemId;
 use midi_item::{MidiItem, MidiItemAction, Note, NoteId};
 
 use crate::panel::{DIALS, MODES, THEN};
-use crate::{Asks, Camera, Dial, GRID, LaneDraw, MidiLane, ShownLane, lanes, MidiEditorAction as A, MidiEditorError, MidiTool, MidiView, Panel};
+use crate::{
+    Asks, Camera, Dial, GRID, LaneDraw, MidiEditorAction as A, MidiEditorError, MidiLane, MidiTool, MidiView, Panel, ShownLane, lanes,
+};
 
 fn camera(item: u64) -> Camera {
     Camera {
@@ -248,9 +250,16 @@ fn a_groove_takes_the_grids_place_and_an_empty_one_is_refused() {
 fn a_filter_selects_what_it_finds_or_runs_another_panel_on_it() {
     let off = (Dial::FilterPlace, 2.0);
     let view = open(Panel::Filter, &[off]);
-    let Asks::Select(filter) = view.asks(ITEM, &content(), &[]) else { panic!("selects") };
+    let Asks::Select(filter) = view.asks(ITEM, &content(), &[]) else {
+        panic!("selects")
+    };
     assert_eq!(content().matching(&filter), vec![NoteId(5)], "the one off the beat, on the grid");
-    let then = |name: &str| (Dial::FilterThen, THEN.iter().position(|then| *then == name).expect("offered") as f64);
+    let then = |name: &str| {
+        (
+            Dial::FilterThen,
+            THEN.iter().position(|then| *then == name).expect("offered") as f64,
+        )
+    };
     let softer = open(Panel::Filter, &[off, then("Velocity"), (Dial::VelocityAdd, -20.0)]);
     let done = after(&softer, &[1]);
     assert_eq!(done.notes[&NoteId(5)].velocity, 100, "the filter's note, not the selected one");
@@ -342,10 +351,7 @@ fn lanes_stack_in_order_each_once_and_no_shorter_than_its_name() {
     assert_eq!(set(vec![]).expect("none at all").shown_lanes(&has), vec![]);
     for bad in [
         vec![ShownLane::new(tuning), ShownLane::new(tuning)],
-        vec![ShownLane {
-            lane: tuning,
-            height: 4.0,
-        }],
+        vec![ShownLane { lane: tuning, height: 4.0 }],
         vec![ShownLane::new(MidiLane::Channel {
             channel: 16,
             what: Lane::PitchBend,

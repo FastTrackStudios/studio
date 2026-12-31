@@ -462,7 +462,11 @@ pub fn MidiEditor(
             value,
             ..
         }) => {
-            let top: f64 = shown_lanes.iter().take_while(|lane| lane.lane != shown.lane).map(|lane| lane.height).sum();
+            let top: f64 = shown_lanes
+                .iter()
+                .take_while(|lane| lane.lane != shown.lane)
+                .map(|lane| lane.height)
+                .sum();
             let y = |value: f64| top + lanes::y_of(Some(shown.lane), value, shown.height);
             Some(((from.0 as f64, y(from.1)), (at.ticks as f64, y(*value))))
         }
@@ -510,7 +514,10 @@ pub fn MidiEditor(
                 let name = called.map_or(name, |(name, _)| name);
                 let own = called.and_then(|(_, colour)| *colour);
                 let values = ::theme::pages::Values::new()
-                    .color("note.color", own.map_or(hues[usize::from(note.pitch % 12)], |[r, g, b]| ::theme::Color::rgb(r, g, b)))
+                    .color(
+                        "note.color",
+                        own.map_or(hues[usize::from(note.pitch % 12)], |[r, g, b]| ::theme::Color::rgb(r, g, b)),
+                    )
                     .num("note.velocity", f64::from(note.velocity) / 127.0)
                     .flag("note.selected", *selected)
                     .flag("note.muted", note.muted)
@@ -522,7 +529,16 @@ pub fn MidiEditor(
                     pitch: on,
                     hit: lines.is_some_and(|lines| lines.hits(on)),
                     name: called.map(|(name, _)| name.clone()),
-                    key: hash_of((id.0, note.pitch, note.velocity, *selected, (note.muted, dimmed), name, own, look_id(&look))),
+                    key: hash_of((
+                        id.0,
+                        note.pitch,
+                        note.velocity,
+                        *selected,
+                        (note.muted, dimmed),
+                        name,
+                        own,
+                        look_id(&look),
+                    )),
                     values,
                     stem: lanes::y_of(None, f64::from(note.velocity), VELOCITY_H) / VELOCITY_H,
                 })
@@ -636,7 +652,11 @@ pub fn MidiEditor(
         let line = lines.and_then(|lines| (0..lines.len()).find(|line| lines.key(*line as u8) == Some(key)));
         let place = match (button, line) {
             (Some(placed), _) => (placed.x, placed.y, placed.w.max(TYPED_W)),
-            (None, Some(line)) => (0.0, body.bar + RULER_H + cam.y_of(line as u8) + (cam.row - crate::model::layout::BAR_H) / 2.0, TYPED_W),
+            (None, Some(line)) => (
+                0.0,
+                body.bar + RULER_H + cam.y_of(line as u8) + (cam.row - crate::model::layout::BAR_H) / 2.0,
+                TYPED_W,
+            ),
             (None, None) => (0.0, 0.0, TYPED_W),
         };
         (key, text, place, text.of(&names.row(key)).to_owned())
@@ -1148,11 +1168,17 @@ impl RowsAre<'_> {
                     let values = ::theme::pages::Values::new()
                         .text("row.name", &name)
                         .flag("row.tinted", colour.is_some())
-                        .color("row.tint", colour.map_or(::theme::Color::rgb(0, 0, 0), |[r, g, b]| ::theme::Color::rgb(r, g, b)))
+                        .color(
+                            "row.tint",
+                            colour.map_or(::theme::Color::rgb(0, 0, 0), |[r, g, b]| ::theme::Color::rgb(r, g, b)),
+                        )
                         .flag("row.chosen", chosen)
                         .flag("row.sounds", count > 0)
                         .flag("row.muted", count > 0 && !plays)
-                        .flag("row.soloed", count > 0 && plays && !others_play(line) && on.iter().any(|(count, plays)| *count > 0 && !plays));
+                        .flag(
+                            "row.soloed",
+                            count > 0 && plays && !others_play(line) && on.iter().any(|(count, plays)| *count > 0 && !plays),
+                        );
                     (KeyKind::Named, values)
                 }
             };
@@ -1325,8 +1351,11 @@ fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
         Button::Apply => control("control:apply".into(), "apply").with("says", text(&placed.label)),
         Button::Groove => control("control:groove".into(), "groove").with("on", Value::Flag(placed.on)),
         Button::Keep => control("control:keep".into(), "keep"),
-        Button::Text(text) => control(format!("control:row-{}", text.name()), &format!("row {}", text.name().to_lowercase()))
-            .with("says", Value::Text(placed.label.clone().into())),
+        Button::Text(text) => control(
+            format!("control:row-{}", text.name()),
+            &format!("row {}", text.name().to_lowercase()),
+        )
+        .with("says", Value::Text(placed.label.clone().into())),
         Button::Colour(colour) => {
             let hex = colour.map_or_else(|| "none".to_owned(), |[r, g, b]| format!("{r:02X}{g:02X}{b:02X}"));
             Anchor::new(format!("colour:{hex}"), "colour", place)
@@ -1470,9 +1499,13 @@ fn geometry(
     anchors.push(Anchor::new("ruler", "ruler", rect(roll_x, bar.height, roll_w, RULER_H)).with("roll_ruler", text("true")));
     for mark in marks {
         let x = roll_x + cam.x_of(mark.ticks);
-        let mut anchor = Anchor::new(format!("beat:{}.{}", mark.bar, mark.beat), "beat", rect(x, bar.height, 1.0, RULER_H))
-            .inside("ruler")
-            .with("roll_beat", text(&format!("{}.{}", mark.bar, mark.beat)));
+        let mut anchor = Anchor::new(
+            format!("beat:{}.{}", mark.bar, mark.beat),
+            "beat",
+            rect(x, bar.height, 1.0, RULER_H),
+        )
+        .inside("ruler")
+        .with("roll_beat", text(&format!("{}.{}", mark.bar, mark.beat)));
         if mark.beat == 1 {
             anchor = anchor.with("roll_bar", text(&mark.bar.to_string()));
         }
@@ -1576,7 +1609,8 @@ fn geometry(
         anchors.push(
             Anchor::new(format!("control:lane:{n}"), "control", rect(0.0, lane_y, keys_w, shown.height)).with("control", text("lane")),
         );
-        anchors.push(Anchor::new(format!("lane-top:{n}"), "lane-top", rect(roll_x, lane_y - 2.0, roll_w, 4.0)).with("lane_top", text(&name)));
+        anchors
+            .push(Anchor::new(format!("lane-top:{n}"), "lane-top", rect(roll_x, lane_y - 2.0, roll_w, 4.0)).with("lane_top", text(&name)));
         for (n, point) in points.iter().enumerate() {
             let (x, y) = (
                 roll_x + cam.x_of(point.at as f64),

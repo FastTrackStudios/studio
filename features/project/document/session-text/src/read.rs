@@ -2186,7 +2186,11 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     }
     let kept = note_map::NoteMaps::from_maps(maps.clone());
     if let Some((owner, _)) = maps.iter().find(|(owner, map)| kept.get(*owner) != Some(map)) {
-        let place = out.lighting.get(&format!("note names {}", owner.key())).copied().unwrap_or_default();
+        let place = out
+            .lighting
+            .get(&format!("note names {}", owner.key()))
+            .copied()
+            .unwrap_or_default();
         return Err(reader.at(
             place,
             Problem::NotKept {

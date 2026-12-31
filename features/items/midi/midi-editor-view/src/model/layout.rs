@@ -132,15 +132,25 @@ impl Layout {
             let (x, y) = within(self.roll());
             Spot::Roll { x, y }
         } else if inside(self.keys_area()) {
-            Spot::Keys { y: within(self.keys_area()).1 }
+            Spot::Keys {
+                y: within(self.keys_area()).1,
+            }
         } else if inside(self.ruler()) {
             Spot::Ruler { x: within(self.ruler()).0 }
         } else if inside(self.velocity()) {
             let (x, y) = within(self.velocity());
             Spot::Velocity { x, y }
-        } else if let Some((lane, area)) = self.lane_areas().enumerate().find(|(_, (_, top, _, h))| (*top..top + h).contains(&y)) {
+        } else if let Some((lane, area)) = self
+            .lane_areas()
+            .enumerate()
+            .find(|(_, (_, top, _, h))| (*top..top + h).contains(&y))
+        {
             let (x, y) = within(area);
-            if x < 0.0 { Spot::LaneName { lane } } else { Spot::Lane { lane, x, y } }
+            if x < 0.0 {
+                Spot::LaneName { lane }
+            } else {
+                Spot::Lane { lane, x, y }
+            }
         } else {
             Spot::Gutter
         })

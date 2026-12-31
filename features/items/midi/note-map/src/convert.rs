@@ -59,7 +59,10 @@ pub fn controls(content: &MidiItem, wants: impl IntoIterator<Item = Want>, first
         .collect();
     for ((at, channel, controller), held) in wants {
         let lane = (channel, controller);
-        let now = last(&sent, lane, at).into_iter().chain(added.get(&lane).copied()).max_by_key(|(then, _)| *then);
+        let now = last(&sent, lane, at)
+            .into_iter()
+            .chain(added.get(&lane).copied())
+            .max_by_key(|(then, _)| *then);
         let there = now.map_or(held.unsent, |(_, value)| (held.low..=held.high).contains(&value));
         if there {
             continue;
@@ -160,7 +163,13 @@ fn last(sent: &Sent, lane: (u8, u8), at: i64) -> Option<(i64, u8)> {
 /// `notes` of `content` (none: all), written for `from`, as `to` has them.
 /// New events count up from `first`.
 #[must_use]
-pub fn converted(content: &MidiItem, notes: &BTreeSet<NoteId>, (from, to): (&NoteMap, &NoteMap), parts: &Parts, first: EventId) -> Converted {
+pub fn converted(
+    content: &MidiItem,
+    notes: &BTreeSet<NoteId>,
+    (from, to): (&NoteMap, &NoteMap),
+    parts: &Parts,
+    first: EventId,
+) -> Converted {
     let mut out = Converted::default();
     let mut wants: Vec<Want> = Vec::new();
     let sent = SoFar::of(content);
@@ -172,7 +181,9 @@ pub fn converted(content: &MidiItem, notes: &BTreeSet<NoteId>, (from, to): (&Not
     in_order.sort_by_key(|(id, note)| (note.start, note.pitch, **id));
     let whole = in_order.len() == content.notes.len();
     for (id, note) in in_order {
-        let row = from.row_of(note.pitch, note.channel, |controller| sent.value(note.channel, controller, note.start));
+        let row = from.row_of(note.pitch, note.channel, |controller| {
+            sent.value(note.channel, controller, note.start)
+        });
         let part = row.map(|row| from.rows[row].part.as_str());
         let Some(target) = part.and_then(|part| parts.row(to, part)) else {
             out.left += 1;
@@ -191,7 +202,11 @@ pub fn converted(content: &MidiItem, notes: &BTreeSet<NoteId>, (from, to): (&Not
     }
     out.controls = controls(content, wants, first);
     // A controller only the first map reads says nothing in the second.
-    let reads = |map: &NoteMap, controller: u8| map.rows.iter().any(|row| row.held.is_some_and(|held| held.controller == controller));
+    let reads = |map: &NoteMap, controller: u8| {
+        map.rows
+            .iter()
+            .any(|row| row.held.is_some_and(|held| held.controller == controller))
+    };
     if whole && out.left == 0 {
         let gone = content
             .events
@@ -212,7 +227,9 @@ pub fn played(map: &NoteMap, content: &MidiItem) -> Option<MidiItem> {
     let sent = SoFar::of(content);
     let mut out = content.clone();
     for note in out.notes.values_mut() {
-        let row = map.row_of(note.pitch, note.channel, |controller| sent.value(note.channel, controller, note.start));
+        let row = map.row_of(note.pitch, note.channel, |controller| {
+            sent.value(note.channel, controller, note.start)
+        });
         if let Some(pitch) = row.and_then(|row| map.rows[row].plays) {
             note.pitch = pitch;
         }

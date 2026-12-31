@@ -614,7 +614,10 @@ fn a_selected_stem_dragged_moves_every_selected_velocity_by_as_much() {
 fn a_stem_let_go_where_it_was_sends_nothing() {
     let c = content();
     let grab = lanes::press_stem(&c, n(4), &none()).expect("a note");
-    assert_eq!(gesture::release(&ed(&c, &none()), &grab, at(0, 0), 64.0, Snap::Grid), Done::default());
+    assert_eq!(
+        gesture::release(&ed(&c, &none()), &grab, at(0, 0), 64.0, Snap::Grid),
+        Done::default()
+    );
 }
 
 #[test]
@@ -632,7 +635,8 @@ fn a_stem_is_found_by_its_notes_start_a_selected_one_first() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0,    };
+        lines: 128.0,
+    };
     assert_eq!(
         lanes::stem_at(&c, &camera, 2.0, &some(&[3])),
         Some(n(3)),
@@ -693,12 +697,16 @@ fn a_point_dragged_moves_in_time_and_value() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0,    };
+        lines: 128.0,
+    };
     let nothing = none();
     let e = ed(&c, &nothing);
     let y = lanes::y_of(Some(MODULATION.lane), 90.0, 72.0);
     let grab = lane_draw::press(&e, MODULATION, &camera, (camera.x_of(1920.0), y), PLAIN).expect("a point");
-    let Grab::Points { events, at: 1920, value, .. } = &grab else {
+    let Grab::Points {
+        events, at: 1920, value, ..
+    } = &grab
+    else {
         panic!("the point there: {grab:?}")
     };
     assert_eq!((events, *value), (&BTreeSet::from([EventId(2)]), 90.0));
@@ -706,7 +714,13 @@ fn a_point_dragged_moves_in_time_and_value() {
     let moved = &applied(&c, &done).expect("taken").events[&EventId(2)];
     assert_eq!(moved.at, 2880, "to the grid");
     assert!(
-        matches!(&moved.body, Body::Channel { message: Message::Controller { value: 40, .. }, .. }),
+        matches!(
+            &moved.body,
+            Body::Channel {
+                message: Message::Controller { value: 40, .. },
+                ..
+            }
+        ),
         "{moved:?}"
     );
 }
@@ -719,7 +733,8 @@ fn a_press_away_from_every_point_is_a_new_one() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0,    };
+        lines: 128.0,
+    };
     assert_eq!(
         lane_draw::press(&ed(&c, &none()), MODULATION, &camera, (300.0, 5.0), PLAIN),
         Some(Grab::NewPoint { shown: MODULATION })
@@ -830,7 +845,8 @@ fn a_note_is_drawn_where_its_ticks_and_pitch_are() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0,    };
+        lines: 128.0,
+    };
     let measure = Measure::of(&midi(&c), &TempoMap::default());
     let shown = roll::shown(&c, &roll::spellings(&c), &camera, (2000.0, 400.0), &some(&[4]), |at| {
         measure.bar_at(at as f64).bar
@@ -848,7 +864,8 @@ fn a_note_off_screen_isnt_drawn() {
         row: 10.0,
         left: 9000.0,
         top: 80.0,
-        lines: 128.0,    };
+        lines: 128.0,
+    };
     assert!(roll::shown(&c, &roll::spellings(&c), &camera, (200.0, 400.0), &none(), |_| 1).is_empty());
 }
 
@@ -860,7 +877,8 @@ fn a_hit_is_a_body_an_edge_or_nothing() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0,    };
+        lines: 128.0,
+    };
     let y = camera.y_of(62) + 5.0;
     assert_eq!(gesture::hit(&c, &camera, 520.0, y), Hit::Body(n(4)));
     assert_eq!(gesture::hit(&c, &camera, 482.0, y), Hit::Edge(n(4), Edge::Start));
@@ -876,7 +894,8 @@ fn a_note_s_edges_are_as_wide_as_the_look_says() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0,    };
+        lines: 128.0,
+    };
     let y = camera.y_of(62) + 5.0;
     // A look whose start is the left 40% of a note, its end the last 10 px.
     let wide = |w: f64, _: f64| (w * 0.4, 10.0);
@@ -886,9 +905,15 @@ fn a_note_s_edges_are_as_wide_as_the_look_says() {
         "inside 40%"
     );
     assert_eq!(gesture::hit(&c, &camera, 510.0, y), Hit::Body(n(4)), "the default's 5 px");
-    assert_eq!(gesture::hit_with(&c, &camera, (570.0, y), &wide, &|_| false), Hit::Edge(n(4), Edge::End));
+    assert_eq!(
+        gesture::hit_with(&c, &camera, (570.0, y), &wide, &|_| false),
+        Hit::Edge(n(4), Edge::End)
+    );
     // A look with no edge areas: a note is all body.
-    assert_eq!(gesture::hit_with(&c, &camera, (481.0, y), &|_, _| (0.0, 0.0), &|_| false), Hit::Body(n(4)));
+    assert_eq!(
+        gesture::hit_with(&c, &camera, (481.0, y), &|_, _| (0.0, 0.0), &|_| false),
+        Hit::Body(n(4))
+    );
 }
 
 #[test]
@@ -1026,7 +1051,10 @@ fn a_point_is_in_the_part_it_looks_in() {
     assert_eq!(layout.locate(100.0, 500.0 - 72.0 + 2.0), Some(Spot::LaneTop { lane: 0 }));
     assert_eq!(layout.locate(10.0, 10.0), Some(Spot::Gutter));
     assert_eq!(layout.locate(900.0, 10.0), None);
-    let no_lane = Layout { lanes: Vec::new(), ..layout };
+    let no_lane = Layout {
+        lanes: Vec::new(),
+        ..layout
+    };
     assert_eq!(no_lane.locate(100.0, 490.0), Some(Spot::Velocity { x: 44.0, y: 54.0 }));
 }
 
@@ -1046,7 +1074,13 @@ fn the_camera_fits_the_notes_it_opens_on() {
 // ── properties ──────────────────────────────────────────────────────────
 
 fn camera() -> impl Strategy<Value = Camera> {
-    (4.0..2000.0f64, 4.0..40.0f64, 0.0..1_000_000.0f64, 0.0..128.0f64).prop_map(|(zoom, row, left, top)| Camera { zoom, row, left, top, lines: 128.0 })
+    (4.0..2000.0f64, 4.0..40.0f64, 0.0..1_000_000.0f64, 0.0..128.0f64).prop_map(|(zoom, row, left, top)| Camera {
+        zoom,
+        row,
+        left,
+        top,
+        lines: 128.0,
+    })
 }
 
 proptest! {

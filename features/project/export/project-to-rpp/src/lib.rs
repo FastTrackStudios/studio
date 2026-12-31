@@ -546,7 +546,12 @@ fn write_track(
     let names = project.note_maps.get(note_map::MapOwner::Track(track.id));
     if let Some(map) = names {
         text.push_str(&note_names(map));
-        if map.rows.iter().any(|row| *row != note_map::Row { channel: row.channel, ..note_map::Row::named(row.pitch, row.name.clone()) }) {
+        if map.rows.iter().any(|row| {
+            *row != note_map::Row {
+                channel: row.channel,
+                ..note_map::Row::named(row.pitch, row.name.clone())
+            }
+        }) {
             notes.add(place, What::TrackSettings);
         }
     }

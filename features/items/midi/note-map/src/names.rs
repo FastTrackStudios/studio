@@ -11,7 +11,12 @@ use crate::{NoteMap, Row};
 #[must_use]
 pub fn read(name: &str, text: &str) -> NoteMap {
     let lines = text.lines().map(str::trim);
-    listed(name, lines.filter(|line| !line.starts_with('#') && !line.starts_with("//")).filter_map(row_of))
+    listed(
+        name,
+        lines
+            .filter(|line| !line.starts_with('#') && !line.starts_with("//"))
+            .filter_map(row_of),
+    )
 }
 
 /// The map `name` of `rows` as another editor lists them: the highest note

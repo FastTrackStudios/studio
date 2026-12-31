@@ -1475,7 +1475,15 @@ pub const PARTS: &[Part] = &[
     drawn(
         "editor.row.named",
         "a row with a name of its own, in the keys' place: its colour, whether it's the one being named, whether it has notes, all muted, or alone in playing",
-        &["row.name", "row.tinted", "row.tint", "row.chosen", "row.sounds", "row.muted", "row.soloed"],
+        &[
+            "row.name",
+            "row.tinted",
+            "row.tint",
+            "row.chosen",
+            "row.sounds",
+            "row.muted",
+            "row.soloed",
+        ],
         &["mute", "solo"],
         &[],
     ),

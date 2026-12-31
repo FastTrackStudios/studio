@@ -17,7 +17,10 @@ fn there(owner: MapOwner) -> bool {
 fn map(name: &str, pitches: &[u8]) -> NoteMap {
     NoteMap {
         name: name.into(),
-        rows: pitches.iter().map(|pitch| Row::named(*pitch, alloc::format!("note {pitch}"))).collect(),
+        rows: pitches
+            .iter()
+            .map(|pitch| Row::named(*pitch, alloc::format!("note {pitch}")))
+            .collect(),
     }
 }
 
@@ -38,17 +41,38 @@ fn a_map_is_set_changed_a_row_at_a_time_and_cleared() {
     let maps = NoteMaps::default().apply(&set(TRACK, map("Keys", &[60, 62])), there).expect("set");
     let row = Row::named(64, "E");
     let maps = maps
-        .apply(&NoteMapAction::AddNoteName { owner: TRACK, row, at: Some(1) }, there)
+        .apply(
+            &NoteMapAction::AddNoteName {
+                owner: TRACK,
+                row,
+                at: Some(1),
+            },
+            there,
+        )
         .expect("added");
     assert_eq!(pitches(&maps, TRACK), [60, 64, 62]);
-    let moved = NoteMapAction::MoveNoteName { owner: TRACK, row: RowKey::of_pitch(62), to: 0 };
+    let moved = NoteMapAction::MoveNoteName {
+        owner: TRACK,
+        row: RowKey::of_pitch(62),
+        to: 0,
+    };
     let maps = maps.apply(&moved, there).expect("moved");
     assert_eq!(pitches(&maps, TRACK), [62, 60, 64]);
-    let value = Row { shape: Shape::Hit, ..Row::named(62, "D") };
-    let named = NoteMapAction::SetNoteName { owner: TRACK, row: RowKey::of_pitch(62), value };
+    let value = Row {
+        shape: Shape::Hit,
+        ..Row::named(62, "D")
+    };
+    let named = NoteMapAction::SetNoteName {
+        owner: TRACK,
+        row: RowKey::of_pitch(62),
+        value,
+    };
     let maps = maps.apply(&named, there).expect("renamed");
     assert_eq!(maps.get(TRACK).expect("a map").rows[0].name, "D");
-    let gone = NoteMapAction::RemoveNoteName { owner: TRACK, row: RowKey::of_pitch(60) };
+    let gone = NoteMapAction::RemoveNoteName {
+        owner: TRACK,
+        row: RowKey::of_pitch(60),
+    };
     let maps = maps.apply(&gone, there).expect("removed");
     assert_eq!(pitches(&maps, TRACK), [62, 64]);
     let maps = maps.apply(&NoteMapAction::ClearNoteNames { owner: TRACK }, there).expect("cleared");
@@ -58,7 +82,16 @@ fn a_map_is_set_changed_a_row_at_a_time_and_cleared() {
 #[test]
 fn the_first_name_given_makes_the_map() {
     let row = Row::named(36, "Low");
-    let maps = NoteMaps::default().apply(&NoteMapAction::AddNoteName { owner: ITEM, row, at: None }, there).expect("made");
+    let maps = NoteMaps::default()
+        .apply(
+            &NoteMapAction::AddNoteName {
+                owner: ITEM,
+                row,
+                at: None,
+            },
+            there,
+        )
+        .expect("made");
     assert_eq!(pitches(&maps, ITEM), [36]);
 }
 
@@ -68,23 +101,69 @@ fn each_refusal() {
     let refused = |action: NoteMapAction| maps.apply(&action, there).expect_err("refused");
     let nobody = MapOwner::Track(TrackId(99));
     assert_eq!(refused(set(nobody, map("", &[]))), NoteMapError::NoSuchOwner { owner: nobody });
-    assert_eq!(refused(NoteMapAction::ClearNoteNames { owner: ITEM }), NoteMapError::NoMap { owner: ITEM });
+    assert_eq!(
+        refused(NoteMapAction::ClearNoteNames { owner: ITEM }),
+        NoteMapError::NoMap { owner: ITEM }
+    );
     let row = RowKey::of_pitch(61);
-    assert_eq!(refused(NoteMapAction::RemoveNoteName { owner: TRACK, row }), NoteMapError::NoSuchRow { row });
-    let again = NoteMapAction::AddNoteName { owner: TRACK, row: Row::named(62, "again"), at: None };
+    assert_eq!(
+        refused(NoteMapAction::RemoveNoteName { owner: TRACK, row }),
+        NoteMapError::NoSuchRow { row }
+    );
+    let again = NoteMapAction::AddNoteName {
+        owner: TRACK,
+        row: Row::named(62, "again"),
+        at: None,
+    };
     let row = RowKey::of_pitch(62);
     assert_eq!(refused(again), NoteMapError::DuplicateRow { row });
     let bad: Vec<(Row, Wrong)> = vec![
         (Row::named(1, " "), Wrong::NoName),
         (Row::named(128, "x"), Wrong::Pitch),
-        (Row { channel: Some(16), ..Row::named(1, "x") }, Wrong::Channel),
-        (Row { velocity: Some(0), ..Row::named(1, "x") }, Wrong::Velocity),
-        (Row { length: Some(0), ..Row::named(1, "x") }, Wrong::Length),
-        (Row { held: Some(While { controller: 4, low: 9, high: 3, unsent: false }), ..Row::named(1, "x") }, Wrong::Range),
+        (
+            Row {
+                channel: Some(16),
+                ..Row::named(1, "x")
+            },
+            Wrong::Channel,
+        ),
+        (
+            Row {
+                velocity: Some(0),
+                ..Row::named(1, "x")
+            },
+            Wrong::Velocity,
+        ),
+        (
+            Row {
+                length: Some(0),
+                ..Row::named(1, "x")
+            },
+            Wrong::Length,
+        ),
+        (
+            Row {
+                held: Some(While {
+                    controller: 4,
+                    low: 9,
+                    high: 3,
+                    unsent: false,
+                }),
+                ..Row::named(1, "x")
+            },
+            Wrong::Range,
+        ),
     ];
     for (row, why) in bad {
         let key = row.key();
-        assert_eq!(refused(NoteMapAction::AddNoteName { owner: TRACK, row, at: None }), NoteMapError::BadRow { row: key, why });
+        assert_eq!(
+            refused(NoteMapAction::AddNoteName {
+                owner: TRACK,
+                row,
+                at: None
+            }),
+            NoteMapError::BadRow { row: key, why }
+        );
     }
 }
 
@@ -92,7 +171,8 @@ fn each_refusal() {
 fn resolution_prefers_the_item_then_the_track_then_the_instrument() {
     let (own, tracks, offered) = (map("item", &[1]), map("track", &[2]), map("instrument", &[3]));
     let shown = |maps: &NoteMaps, offers: Option<&NoteMap>| {
-        maps.resolve(ItemId(7), TrackId(3), offers).map(|(owner, map)| (owner, map.name.clone()))
+        maps.resolve(ItemId(7), TrackId(3), offers)
+            .map(|(owner, map)| (owner, map.name.clone()))
     };
     let both = having(&[(ITEM, own), (TRACK, tracks.clone())]);
     assert_eq!(shown(&both, Some(&offered)), Some((Some(ITEM), "item".into())));
@@ -105,7 +185,12 @@ fn resolution_prefers_the_item_then_the_track_then_the_instrument() {
 #[test]
 fn one_pitch_is_the_row_its_controller_says() {
     let row = |name: &str, low, high, unsent| Row {
-        held: Some(While { controller: 4, low, high, unsent }),
+        held: Some(While {
+            controller: 4,
+            low,
+            high,
+            unsent,
+        }),
         ..Row::named(18, name)
     };
     let map = NoteMap {
@@ -127,7 +212,13 @@ fn one_pitch_is_the_row_its_controller_says() {
 fn a_row_on_the_notes_channel_goes_before_one_on_any() {
     let map = NoteMap {
         name: "two".into(),
-        rows: vec![Row::named(60, "any"), Row { channel: Some(2), ..Row::named(60, "third") }],
+        rows: vec![
+            Row::named(60, "any"),
+            Row {
+                channel: Some(2),
+                ..Row::named(60, "third")
+            },
+        ],
     };
     assert_eq!(map.checked(), Ok(()));
     assert_eq!(map.row_of(60, 2, |_| None), Some(1));
@@ -146,13 +237,19 @@ fn a_text_file_of_names_is_read_and_written() {
     let text = "# Keys\n60 Middle C\n// a remark\n10 36 Low, on ten\n62 \"2 of them\"\n\nnot a line\n200 too high\n";
     let map = names::read("Keys", text);
     let said: Vec<(u8, Option<u8>, &str)> = map.rows.iter().map(|row| (row.pitch, row.channel, row.name.as_str())).collect();
-    assert_eq!(said, [(62, None, "2 of them"), (60, None, "Middle C"), (36, Some(9), "Low, on ten")]);
+    assert_eq!(
+        said,
+        [(62, None, "2 of them"), (60, None, "Middle C"), (36, Some(9), "Low, on ten")]
+    );
     assert_eq!(names::read("Keys", &names::write(&map)), map);
 }
 
 #[test]
 fn an_action_is_the_json_it_says() {
-    let action = NoteMapAction::RemoveNoteName { owner: TRACK, row: RowKey::of_pitch(36) };
+    let action = NoteMapAction::RemoveNoteName {
+        owner: TRACK,
+        row: RowKey::of_pitch(36),
+    };
     let json = serde_json::json!({"action": "remove_note_name", "owner": {"track": 3}, "row": {"pitch": 36}});
     assert_eq!(serde_json::to_value(&action).expect("json"), json);
     assert_eq!(serde_json::from_value::<NoteMapAction>(json).expect("an action"), action);

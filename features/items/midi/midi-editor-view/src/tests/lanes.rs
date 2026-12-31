@@ -37,7 +37,8 @@ const CAMERA: Camera = Camera {
     row: 10.0,
     left: 0.0,
     top: 0.0,
-    lines: 128.0,};
+    lines: 128.0,
+};
 
 /// A bar-long C4, and two points of modulation: 10 at the start, 90 at the
 /// half bar.
@@ -158,7 +159,10 @@ fn random_is_a_value_a_grid_cell_between_the_two_heights_and_the_same_again() {
     let values = marks(&draw(), MODULATION);
     let grid = MidiView::default().grid;
     assert_eq!(values.len() as i64, BAR / grid + 1);
-    assert!(values.iter().all(|(at, value)| at % grid == 0 && (20.0..=100.0).contains(value)), "{values:?}");
+    assert!(
+        values.iter().all(|(at, value)| at % grid == 0 && (20.0..=100.0).contains(value)),
+        "{values:?}"
+    );
     assert_eq!(marks(&draw(), MODULATION), values);
 }
 
@@ -183,7 +187,13 @@ fn a_freehand_stroke_keeps_the_points_that_shape_it() {
 
 #[test]
 fn steps_make_a_curve_a_staircase() {
-    let after = drawn(&content(), MODULATION, LaneDraw::Line, &[(Dial::LaneSteps, 3.0)], &[(0, 0.0), (BAR, 127.0)]);
+    let after = drawn(
+        &content(),
+        MODULATION,
+        LaneDraw::Line,
+        &[(Dial::LaneSteps, 3.0)],
+        &[(0, 0.0), (BAR, 127.0)],
+    );
     let values: BTreeSet<i64> = marks(&after, MODULATION).iter().map(|mark| mark.1 as i64).collect();
     assert_eq!(values.len(), 3, "three heights: {values:?}");
     assert_eq!(shape(&after), Some(CurveShape::Square));
@@ -193,7 +203,11 @@ fn steps_make_a_curve_a_staircase() {
 fn a_bend_is_drawn_on_an_item_that_has_none() {
     let after = drawn(&content(), BEND, LaneDraw::Line, &[], &[(0, 0.0), (960, 8191.0)]);
     assert_eq!(marks(&after, BEND), [(0, 0.0), (960, 8191.0)]);
-    assert_eq!(marks(&after, MODULATION), marks(&content(), MODULATION), "the other lane is as it was");
+    assert_eq!(
+        marks(&after, MODULATION),
+        marks(&content(), MODULATION),
+        "the other lane is as it was"
+    );
 }
 
 #[test]
@@ -235,7 +249,12 @@ fn a_points_drag_moves_every_point_selected_and_keeps_their_shape() {
 #[test]
 fn points_moved_past_the_top_stop_together() {
     let content = content();
-    let grab = asked_grab(&content, &[1, 2], (0.0, lanes::y_of(Some(MODULATION.lane), 10.0, MODULATION.height)), PLAIN);
+    let grab = asked_grab(
+        &content,
+        &[1, 2],
+        (0.0, lanes::y_of(Some(MODULATION.lane), 10.0, MODULATION.height)),
+        PLAIN,
+    );
     let done = asked(&content, &[], &[1, 2], |ed| {
         gesture::release(ed, &grab, At { ticks: 0, pitch: 0 }, 127.0, Snap::Grid)
     });

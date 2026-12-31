@@ -348,9 +348,9 @@ reasons! {
         => inside: Item;
     }
     project::ProjectRefusal {
-        NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane;
-        Conflict: LaneInUse TrackInUse;
-        Refused: Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo AutomationOff;
+        NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane NoSuchStep;
+        Conflict: LaneInUse TrackInUse ChangedSince Overwritten StepInUse;
+        Refused: NothingToRevert RevertAlone Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo AutomationOff;
         Failed: Unreadable;
     }
     timeline::TimelineError {

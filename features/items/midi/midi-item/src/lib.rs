@@ -598,7 +598,9 @@ impl MidiItem {
     pub fn curved(&self, step: i64) -> Vec<(i64, u8, Message)> {
         let mut lanes: Vec<((u8, Lane), Vec<(i64, Message, CurveShape)>)> = Vec::new();
         for event in self.events.values() {
-            let Body::Channel { channel, message, shape } = event.body else { continue };
+            let Body::Channel { channel, message, shape } = event.body else {
+                continue;
+            };
             let lane = (channel, message.lane());
             let point = (event.at, message, shape);
             match lanes.iter_mut().find(|(at, _)| *at == lane) {

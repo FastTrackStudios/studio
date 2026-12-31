@@ -45,6 +45,7 @@
 
 mod key;
 mod past;
+mod revert;
 pub use past::DocumentStep;
 mod rescue;
 
@@ -62,7 +63,7 @@ use marker::{Marker, Marks, Region};
 use midi_conventions::chart;
 use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
 use mixer::{Look, MidiPort, Strip, TrackPorts};
-use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry, Undo};
+use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, RevertAction, TrackEntry, Undo};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tempo_map::TempoMap;
@@ -811,12 +812,20 @@ impl LoroProject {
                 if let Some(ProjectAction::History(history)) = actions.iter().find(|action| matches!(action, ProjectAction::History(_))) {
                     return Err(nothing_to(*history));
                 }
+                let reverted = match actions {
+                    [ProjectAction::Revert(RevertAction::RevertStep { step, keep_later })] => Some(self.reverted(*step, *keep_later)?),
+                    _ if actions.iter().any(|action| matches!(action, ProjectAction::Revert(_))) => {
+                        return Err(ProjectRefusal::RevertAlone.into());
+                    }
+                    _ => None,
+                };
                 // From what's shown, over what's there: a chart laid again is written with it.
                 let shown = self.state();
                 let before = self.raw();
-                let mut after = match prepared {
-                    Some(ready) if ready.version == version && ready.actions == actions => ready.after,
-                    _ => validated(&shown, &before, actions, mending)?,
+                let mut after = match (&reverted, prepared) {
+                    (Some(reverted), _) => reverted.after.clone(),
+                    (None, Some(ready)) if ready.version == version && ready.actions == actions => ready.after,
+                    (None, _) => validated(&shown, &before, actions, mending)?,
                 };
                 let passes = number_passes(&self.doc, actions, &mut after);
                 self.start_from_read();
@@ -825,6 +834,9 @@ impl LoroProject {
                     show(&shown, &after);
                 }
                 write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
+                if let Some(reverted) = &reverted {
+                    revert::same_passes(&self.doc, &reverted.passes).expect("a span in our own document");
+                }
                 for (key, pass) in passes {
                     self.doc
                         .get_map(PASSES)
@@ -843,7 +855,13 @@ impl LoroProject {
                 if !steps && !self.group_steps {
                     self.doc.set_next_commit_origin(UNSTEPPED);
                 } else {
-                    self.past.mark(&self.doc, &version, self.grouping, (&before, &after, actions));
+                    self.past.mark(
+                        &self.doc,
+                        &version,
+                        self.grouping,
+                        (&before, &after, actions),
+                        reverted.as_ref().map(|reverted| reverted.title.as_str()),
+                    );
                 }
                 self.doc.commit();
                 // What the rules made of it is what the document now reads

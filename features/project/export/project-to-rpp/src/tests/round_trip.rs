@@ -1784,7 +1784,11 @@ fn a_tracks_note_names_are_written_and_read_back() {
     let track = first.tracks.all()[0].id;
     let names = first.note_maps.get(note_map::MapOwner::Track(track)).expect("its names");
     let said: Vec<_> = names.rows.iter().map(|row| (row.channel, row.pitch, row.name.as_str())).collect();
-    assert_eq!(said, [(Some(9), 38, "2 of them"), (None, 36, "Low one")], "a controller's name is no note's");
+    assert_eq!(
+        said,
+        [(Some(9), 38, "2 of them"), (None, 36, "Low one")],
+        "a controller's name is no note's"
+    );
     let written = write(&first);
     assert_eq!(written.not_written, []);
     assert_eq!(read(&written.text), first);

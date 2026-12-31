@@ -147,7 +147,12 @@ pub fn write(map: &NoteMap) -> String {
         fields.extend(row.channel.map(|channel| format!("channel {}", channel + 1)));
         fields.push(format!("name {}", quoted(&row.name)));
         let texts = [("short", &row.short), ("group", &row.group), ("part", &row.part)];
-        fields.extend(texts.iter().filter(|(_, text)| !text.is_empty()).map(|(name, text)| format!("{name} {}", quoted(text))));
+        fields.extend(
+            texts
+                .iter()
+                .filter(|(_, text)| !text.is_empty())
+                .map(|(name, text)| format!("{name} {}", quoted(text))),
+        );
         fields.extend(row.colour.map(|[r, g, b]| format!("colour \"{r:02X}{g:02X}{b:02X}\"")));
         fields.extend((row.shape == Shape::Hit).then(|| "shape hit".to_owned()));
         fields.extend(row.length.map(|length| format!("length {length}")));
@@ -155,7 +160,10 @@ pub fn write(map: &NoteMap) -> String {
         fields.extend(row.plays.map(|pitch| format!("plays {pitch}")));
         fields.extend(row.held.map(|held| {
             let unsent = if held.unsent { ", unsent true" } else { "" };
-            format!("while {{controller {}, low {}, high {}{unsent}}}", held.controller, held.low, held.high)
+            format!(
+                "while {{controller {}, low {}, high {}{unsent}}}",
+                held.controller, held.low, held.high
+            )
         }));
         out.push_str(&format!("    {{{}}}\n", fields.join(", ")));
     }
