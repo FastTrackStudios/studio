@@ -401,6 +401,8 @@ pub(crate) struct EffectNode {
     /// a built-in's names): what an envelope's address is resolved to its
     /// place with.
     pub(crate) ids: Vec<parameters::ParameterId>,
+    /// A whole chain's: its blocks' parameters, as it numbers them.
+    pub(crate) in_chain: Vec<effect_making::ChainParameter>,
     /// Its hosted instance, released when the slot goes.
     pub(crate) instance: Option<InstanceId>,
     /// A hosted instance's sound in and out, watched for silence put out
@@ -540,7 +542,7 @@ type Played = (Vec<(u32, Vec<curve::Point>)>, Vec<effect_slot::Routed>);
 fn envelopes_of(project: &ProjectState, id: Effect, node: &EffectNode) -> Vec<(u32, Vec<curve::Point>)> {
     match id {
         Effect::Block(block) => automate::effect_lanes(project, block, &node.ids, &node.listed),
-        Effect::Chain(_) => Vec::new(),
+        Effect::Chain(_) => automate::chain_lanes(project, &node.in_chain),
     }
 }
 
@@ -3139,6 +3141,10 @@ impl Mix {
                         let latency = processor::Processor::latency(&*made.processor);
                         // Hosted: the plug-in's own ids, as its host lists them;
                         // built in: its contract's.
+                        let in_chain = match id {
+                            Effect::Chain(_) => effects::in_chain(&block, &self.built_ins),
+                            Effect::Block(_) => Vec::new(),
+                        };
                         let listed = match (made.instance, hosting) {
                             (Some(instance), Some(hosting)) => hosting.host.parameters(instance).unwrap_or_default(),
                             _ => effects::parameters_of(&block, &self.built_ins).unwrap_or_default(),
@@ -3215,6 +3221,7 @@ impl Mix {
                                 routes: Vec::new(),
                                 listed,
                                 ids,
+                                in_chain,
                                 instance: made.instance,
                                 silence,
                                 status,
@@ -3296,6 +3303,7 @@ impl Mix {
                                 routes: Vec::new(),
                                 listed: Vec::new(),
                                 ids: Vec::new(),
+                                in_chain: Vec::new(),
                                 instance: None,
                                 silence: None,
                                 status: EffectStatus::Unavailable { why },

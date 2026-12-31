@@ -73,6 +73,23 @@ pub(crate) fn effect_lanes(
     lanes
 }
 
+/// The envelopes on the blocks of a chain that is one effect, whose
+/// parameters are `listed`: each at the number the chain has it by, as it
+/// would be its own block's ([`effect_lanes`]).
+pub(crate) fn chain_lanes(project: &ProjectState, listed: &[effect_making::ChainParameter]) -> Vec<(u32, Vec<curve::Point>)> {
+    let blocks = listed.chunk_by(|one, next| one.block == next.block);
+    let lanes = blocks.filter_map(|block| {
+        let first = block.first()?;
+        let parameters: Vec<Parameter> = block.iter().map(|one| one.parameter.clone()).collect();
+        // The block's bypass isn't the chain's.
+        let own = effect_lanes(project, first.block.parse().ok()?, &ids_of(&parameters), &parameters)
+            .into_iter()
+            .filter(|(place, _)| block.get(*place as usize).is_some_and(|one| one.parameter.automatable));
+        Some(own.map(|(place, points)| (first.number + place, points)))
+    });
+    lanes.flatten().collect()
+}
+
 /// How many straight pieces a moving part of a macro's envelope is played
 /// in on what it moves: a parameter's taper bends it.
 const PIECES: u32 = 64;

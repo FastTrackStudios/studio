@@ -59,7 +59,13 @@ pub fn names() -> impl Iterator<Item = &'static str> {
 /// `None` for a block or an algorithm this build doesn't have.
 #[must_use]
 pub fn parameter_ids(name: &str, algorithm: Option<&str>) -> Option<Vec<&'static str>> {
-    let specs: &'static [ParamSpec] = match name {
+    Some(parameter_specs(name, algorithm)?.iter().map(|spec| spec.id).collect())
+}
+
+/// Block `name`'s parameters on `algorithm`, as [`parameter_ids`] has them.
+#[must_use]
+pub fn parameter_specs(name: &str, algorithm: Option<&str>) -> Option<&'static [ParamSpec]> {
+    Some(match name {
         #[cfg(feature = "nam")]
         "nam" => nam::PARAMS,
         "cab" => cab::PARAMS,
@@ -73,8 +79,7 @@ pub fn parameter_ids(name: &str, algorithm: Option<&str>) -> Option<Vec<&'static
             let _ = algorithm;
             return None;
         }
-    };
-    Some(specs.iter().map(|spec| spec.id).collect())
+    })
 }
 
 /// Build Signal's block `name` for `spec`, compiled in.
