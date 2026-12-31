@@ -2,7 +2,7 @@
 //! picked by a press, and added to the selected track by its +, a double
 //! click or Enter, its window open.
 
-use dioxus::prelude::ReadableExt as _;
+use dioxus::prelude::{ReadableExt as _, WritableExt as _};
 use headless_window::Headless;
 use project::ProjectState;
 use track::{Track, TrackId};
@@ -294,4 +294,102 @@ fn the_browser_has_a_window_set_of_its_own() {
     let (across, _) = place(&mut window, &screen, "tcp:2@name");
     assert!(across > 0.0, "the tracks beside it");
     picture(&mut window, "browser-set.png");
+}
+
+/// Its sources, a rail of icons where it's narrow: the song's kept mixes, the
+/// setlists, and the sounds of the folders kept in it.
+#[test]
+fn a_folder_kept_in_it_gives_its_loops_and_a_mix_is_kept_and_put_back() {
+    let (_room, mut window, screen) = at_the_plugins(true);
+    let home = tempfile::tempdir().unwrap();
+    assert!(window.find("[data-browser-source=locations]").is_none(), "nowhere to keep folders");
+    *screen.browse_folders.borrow_mut() = Some(home.path().join("browser-folders"));
+    window.in_runtime(|| *screen.browse_kept.clone().write() += 1);
+    settle(&mut window, 350.0);
+    for source in [
+        "instruments",
+        "effects",
+        "presets",
+        "templates",
+        "snapshots",
+        "files",
+        "sessions",
+        "setlists",
+        "samples",
+        "midi",
+        "locations",
+    ] {
+        assert!(window.find(&format!("[data-browser-source={source}]")).is_some(), "{source}");
+    }
+    click(&mut window, "[data-browser-source=effects]", 400.0);
+    settle(&mut window, 500.0);
+    assert!(window.find("[data-browser-item=EQ]").is_some(), "straight to the effects");
+
+    picture(&mut window, "browser-sounds.png");
+    // A mix kept, changed, and put back.
+    let level = |window: &mut Headless| window.in_runtime(|| screen.project.peek().mixer.strip(KICK).gain);
+    let before = level(&mut window);
+    click(&mut window, "[data-browser-source=snapshots]", 600.0);
+    settle(&mut window, 700.0);
+    click(&mut window, "[data-browser-act=keep-mix]", 800.0);
+    settle(&mut window, 900.0);
+    click(&mut window, "[data-browser-name]", 950.0);
+    window.key("Enter", 1_000.0);
+    settle(&mut window, 1_200.0);
+    let quieter = mixer::MixerAction::SetVolume {
+        id: KICK.into(),
+        gain: 0.25,
+    };
+    window.in_runtime(|| screen.run_action(quieter.into()));
+    settle(&mut window, 1_300.0);
+    assert_ne!(level(&mut window), before);
+    let kept = window.middle("[data-browser-item=Mix\u{a0}1]").expect("the mix kept");
+    double_click(&mut window, kept, 1_500.0);
+    settle(&mut window, 1_700.0);
+    assert_eq!(level(&mut window), before, "put back");
+
+    // A folder of loops.
+    let folder = home.path().join("Sounds");
+    std::fs::create_dir_all(folder.join("Breaks")).unwrap();
+    std::fs::write(folder.join("Breaks/Break 96bpm.wav"), "").unwrap();
+    std::fs::write(folder.join("Clap.wav"), "").unwrap();
+    click(&mut window, "[data-browser-source=locations]", 1_800.0);
+    settle(&mut window, 1_900.0);
+    click(&mut window, "[data-browser-act=add-folder]", 2_000.0);
+    settle(&mut window, 2_100.0);
+    window.in_runtime(|| {
+        let mut picking = screen.picking;
+        let pick = picking.write().take().expect("a folder is asked for");
+        screen.folder_picked(&pick.what, &folder);
+    });
+    settle(&mut window, 2_300.0);
+    assert!(window.find("[data-browser-item=Sounds]").is_some(), "on the list");
+    click(&mut window, "[data-browser-source=samples]", 2_400.0);
+    // The folders are gone through on a thread.
+    for n in 0..200 {
+        settle(&mut window, 2_500.0 + 20.0 * f64::from(n));
+        if window.in_runtime(|| !screen.browse_sounds.peek().reading) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    settle(&mut window, 7_000.0);
+    click(&mut window, "[data-browser-item=Loops]", 7_100.0);
+    settle(&mut window, 7_200.0);
+    assert!(window.find("[data-browser-item=Break\u{a0}96bpm.wav]").is_some());
+    assert!(window.find("[data-browser-item=Clap.wav]").is_none(), "a one-shot isn't among them");
+
+    let sorted = |window: &Headless| window.find("[data-browser-order=Name]").is_some();
+    click(&mut window, "[data-browser-order=Library]", 7_300.0);
+    settle(&mut window, 7_400.0);
+    assert!(sorted(&window));
+    click(&mut window, "[data-browser-hears=true]", 7_500.0);
+    settle(&mut window, 7_600.0);
+    assert!(window.find("[data-browser-hears=false]").is_some(), "quiet");
+    click(&mut window, "[data-browser-filter=false]", 7_700.0);
+    settle(&mut window, 7_800.0);
+    assert!(
+        window.find("[data-browser-chip=Breaks]").is_some(),
+        "its tags, nothing searched for"
+    );
 }

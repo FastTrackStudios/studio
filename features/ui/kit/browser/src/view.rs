@@ -22,7 +22,7 @@
 
 use dioxus::prelude::*;
 
-use crate::model::{Act, Focus, Item, Kind, Libraries, Place, Query, found, stepped, tags_of};
+use crate::model::{Act, Focus, Item, Kind, Libraries, Order, Place, Query, Source, found, stepped, tags_of};
 
 /// What the selection asks the browser to show, in context: an inspector
 /// sets it as its slot or module is picked (Logic's Browser Focus).
@@ -33,6 +33,27 @@ pub struct BrowseFocus(pub Signal<Option<Focus>>);
 /// many rows in all since it was made, each step heard.
 #[derive(Clone, Copy)]
 pub struct BrowseStep(pub Signal<i32>);
+
+/// How the browser is set, in context where the app keeps it while the
+/// browser is shut.
+#[derive(Clone, Copy)]
+pub struct BrowseSet(pub Signal<Setting>);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Setting {
+    pub order: Order,
+    /// A row pressed is heard.
+    pub hears: bool,
+}
+
+impl Default for Setting {
+    fn default() -> Setting {
+        Setting {
+            order: Order::Listed,
+            hears: true,
+        }
+    }
+}
 
 /// Narrower than this its sources are a rail of icons, px.
 const NARROW: f64 = 250.0;
@@ -70,6 +91,11 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
     let mut files = use_signal(Vec::<(Vec<String>, Item)>::new);
     let mut picked = use_signal(|| None::<(Vec<String>, String)>);
     let mut across = use_signal(|| None::<f64>);
+    let own = use_signal(Setting::default);
+    let mut setting = try_use_context::<BrowseSet>().map_or(own, |kept| kept.0);
+    let Setting { order, hears } = setting();
+    // The chips asked for with nothing searched.
+    let mut filtering = use_signal(|| false);
     // An act asking for a name, and the name so far.
     let mut asking = use_signal(|| None::<(Act, String)>);
     // Linked, it goes where the selection asks.
@@ -93,13 +119,15 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
     let at = place();
     let asked = query();
     let here = library.0.items(&at.source, &at.path);
-    let rows: Vec<(Vec<String>, Item)> = if asked.is_empty() {
+    let mut rows: Vec<(Vec<String>, Item)> = if asked.is_empty() {
         here.iter().cloned().map(|item| (at.path.clone(), item)).collect()
     } else {
         found(library.0.as_ref(), &at, &asked, MOST)
     };
-    // Only while something's searched for: walking in moves nothing down.
-    let chips: Vec<String> = if asked.is_empty() {
+    order.sort(&mut rows);
+    // Only while something's searched for, or they're asked for: walking in
+    // moves nothing down.
+    let chips: Vec<String> = if asked.is_empty() && !filtering() {
         Vec::new()
     } else {
         tags_of(&rows.iter().map(|(_, item)| item.clone()).collect::<Vec<_>>())
@@ -118,6 +146,8 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
         (false, false) => (24, 24, 108),
     };
     let (act_tall, act_room) = if touch { (36, 14) } else { (20, 8) };
+    let hears_ink = if hears { TEXT } else { DIM };
+    let filter_ground = if filtering() { LIT } else { SIDE };
     let search_tall = if touch { 40 } else { 26 };
     let (source_pad, source_sits, source_room) = if rail {
         ("2px", "center", "0")
@@ -136,6 +166,9 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
     let top_ink = if at.path.is_empty() { TEXT } else { DIM };
     let depth_now = at.path.len();
     let count = rows.len();
+    // More than a list is looked through by hand: searched for.
+    let left_out = count.saturating_sub(MOST);
+    rows.truncate(MOST);
     // The row picked, if it's among these, and what can be done here.
     let picked_row = picked().and_then(|(path, id)| rows.iter().find(|(at_path, item)| *at_path == path && item.id == id).cloned());
     let picked_row_loads = picked_row.as_ref().is_some_and(|(_, item)| !item.press_opens());
@@ -162,11 +195,13 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                 return;
             };
             files.write().clear();
-            if item.kind == Kind::Audio {
+            if item.kind.media() {
                 files.write().push((path.clone(), item.clone()));
             }
             picked.set(Some((path.clone(), item.id.clone())));
-            library.0.audition(&source, path, item);
+            if hears {
+                library.0.audition(&source, path, item);
+            }
         }
     };
     let steps_asked = try_use_context::<BrowseStep>().map_or(0, |steps| (steps.0)());
@@ -314,12 +349,13 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
             }
             // The search, and its chips.
             div { style: "flex:none; padding:8px 10px 4px; display:flex; flex-direction:column; gap:6px;",
+                div { style: "display:flex; gap:6px; align-items:center;",
                 input {
                     "data-browser-search": "",
                     r#type: "text",
                     placeholder: "Search",
                     value: "{asked.text}",
-                    style: "height:{search_tall}px; padding:0 9px; border-radius:7px; border:1px solid {RULE}; background:{SIDE}; color:{TEXT}; font-size:12px;",
+                    style: "height:{search_tall}px; padding:0 9px; border-radius:7px; flex:1 1 0; min-width:0; border:1px solid {RULE}; background:{SIDE}; color:{TEXT}; font-size:12px;",
                     oninput: move |event| query.write().text = event.value(),
                     onkeydown: move |event| {
                         match event.key().to_string().as_str() {
@@ -329,6 +365,23 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                             _ => {}
                         }
                     },
+                }
+                button {
+                    "data-browser-filter": "{filtering()}",
+                    title: "Filter by tag",
+                    aria_label: "Filter by tag",
+                    aria_pressed: "{filtering()}",
+                    style: "flex:none; width:{search_tall}px; height:{search_tall}px; padding:0; display:flex; align-items:center; justify-content:center; border-radius:7px; border:1px solid {RULE}; background:{filter_ground}; color:{TEXT}; cursor:pointer;",
+                    onclick: move |_| {
+                        filtering.toggle();
+                        if !*filtering.peek() {
+                            query.write().tags.clear();
+                        }
+                    },
+                    svg { width: "13", height: "13", view_box: "0 0 16 16", style: "width:13px; height:13px;",
+                        path { d: "M2.5 4h11M4.5 8h7M6.5 12h3", fill: "none", stroke: "currentColor", stroke_width: "1.5", stroke_linecap: "round" }
+                    }
+                }
                 }
                 if !asked.tags.is_empty() || !chips.is_empty() {
                     div { style: "display:flex; flex-wrap:wrap; gap:4px;",
@@ -344,29 +397,33 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
             div { style: "flex:1 1 0; min-height:0; display:flex;",
                 // The sources.
                 div { "data-browser-sources": if rail { "rail" } else { "named" }, style: "flex:none; width:{source_wide}px; box-sizing:border-box; padding:{source_pad}; display:flex; flex-direction:column; gap:1px; border-right:1px solid {RULE}; background:{SIDE}; overflow-y:scroll;",
-                    for source in sources.clone() {
+                    for (source, divides) in divided(&sources) {
                         {
                             let on = source.id == at.source;
                             let id = source.id.clone();
                             let library = library.clone();
                             let (ground, ink) = if on { (RAISED, TEXT) } else { ("transparent", DIM) };
                             rsx! {
-                                div {
-                                    key: "{source.id}",
-                                    class: "fts-browse-source",
-                                    "data-browser-source": "{source.id}",
-                                    title: "{source.name}",
-                                    aria_label: "{source.name}",
-                                    style: "flex:none; height:{source_tall}px; display:flex; align-items:center; justify-content:{source_sits}; gap:6px; padding:{source_room}; border-radius:5px; cursor:pointer; background:{ground}; color:{ink};",
-                                    onclick: move |_| {
-                                        library.0.stop_audition();
-                                        place.set(Place::at(&id));
-                                        query.set(Query::default());
-                                        picked.set(None); files.write().clear();
-                                    },
-                                    Glyph { kind: source.kind, ink: ink.to_owned() }
-                                    if !rail {
-                                        span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{source.name}" }
+                                Fragment { key: "{source.id}",
+                                    if divides {
+                                        div { "data-browser-divider": "", style: "flex:none; height:1px; margin:3px 4px; background:{RULE};" }
+                                    }
+                                    div {
+                                        class: "fts-browse-source",
+                                        "data-browser-source": "{source.id}",
+                                        title: "{source.name}",
+                                        aria_label: "{source.name}",
+                                        style: "flex:none; height:{source_tall}px; display:flex; align-items:center; justify-content:{source_sits}; gap:6px; padding:{source_room}; border-radius:5px; cursor:pointer; background:{ground}; color:{ink};",
+                                        onclick: move |_| {
+                                            library.0.stop_audition();
+                                            place.set(Place::at(&id));
+                                            query.set(Query::default());
+                                            picked.set(None); files.write().clear();
+                                        },
+                                        Glyph { kind: source.kind, ink: ink.to_owned() }
+                                        if !rail {
+                                            span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{source.name}" }
+                                        }
                                     }
                                 }
                             }
@@ -411,11 +468,11 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                                 searching: !asked.is_empty(),
                                 adds_to: adds_to.clone(),
                                 tall,
-                                picked: if item.kind==Kind::Audio {files.read().iter().any(|(p,f)|p==&path&&f.id==item.id)} else {picked() == Some((path.clone(), item.id.clone()))},
+                                picked: if item.kind.media() {files.read().iter().any(|(p,f)|p==&path&&f.id==item.id)} else {picked() == Some((path.clone(), item.id.clone()))},
                                 ondown: {
                                     let library=library.clone();
                                     move |(path,item,extend):(Vec<String>,Item,bool)|{
-                                        if item.kind != Kind::Audio {
+                                        if !item.kind.media() {
                                             library.0.press_row(&place.peek().source, &path, &item);
                                             return;
                                         }
@@ -433,9 +490,11 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                                     let library = library.clone();
                                     move |(path, item): (Vec<String>, Item)| {
                                         let source = place.peek().source.clone();
-                                        if item.kind!=Kind::Audio{files.write().clear();}
+                                        if !item.kind.media() {files.write().clear();}
                                         picked.set(Some((path.clone(), item.id.clone())));
-                                        library.0.audition(&source, &path, &item);
+                                        if hears {
+                                            library.0.audition(&source, &path, &item);
+                                        }
                                     }
                                 },
                                 onopen: move |(path, item): (Vec<String>, Item)| {
@@ -453,6 +512,9 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                                 },
                             }
                         }
+                    }
+                    if left_out > 0 {
+                        div { "data-browser-left-out": "{left_out}", style: "flex:none; padding:5px 10px; color:{DIM}; border-top:1px solid {RULE};", "{left_out} more: search for them" }
                     }
                     // The footer: how many, and what can be done here.
                     div { "data-browser-footer": "", style: "flex:none; min-height:28px; display:flex; align-items:center; gap:6px; padding:3px 8px; border-top:1px solid {RULE}; color:{DIM}; font-size:11px;",
@@ -486,7 +548,30 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                             }
                             span { style: "flex:none;", "↩︎" }
                         } else {
-                            span { style: "flex:1 1 auto; min-width:0; white-space:nowrap;", "{count_said}" }
+                            button {
+                                "data-browser-hears": "{hears}",
+                                title: if hears { "Hear a row as it's picked: on" } else { "Hear a row as it's picked: off" },
+                                aria_label: "Hear a row as it's picked",
+                                aria_pressed: "{hears}",
+                                style: "flex:none; width:{act_tall}px; height:{act_tall}px; padding:0; display:flex; align-items:center; justify-content:center; border:0; border-radius:5px; background:transparent; color:{hears_ink}; cursor:pointer;",
+                                onclick: { let library = library.clone(); move |_| {
+                                    let on = !setting.peek().hears;
+                                    setting.write().hears = on;
+                                    if !on { library.0.stop_audition(); }
+                                } },
+                                svg { width: "14", height: "14", view_box: "0 0 16 16", style: "width:14px; height:14px;",
+                                    path { d: if hears { "M2.5 6h2.5l3-2.5v9L5 10H2.5zM10.5 6a3 3 0 0 1 0 4M12.3 4.2a5.5 5.5 0 0 1 0 7.6" } else { "M2.5 6h2.5l3-2.5v9L5 10H2.5zM11 6l3.5 4M14.5 6L11 10" }, fill: "none", stroke: "currentColor", stroke_width: "1.3", stroke_linejoin: "round", stroke_linecap: "round" }
+                                }
+                            }
+                            span { style: "flex:0 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{count_said}" }
+                            button {
+                                "data-browser-order": "{order.said()}",
+                                title: "Sorted by {order.said()}: press for {order.next().said()}",
+                                style: "flex:0 1 auto; min-width:0; height:{act_tall}px; padding:0 4px; border:0; background:transparent; color:{DIM}; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;",
+                                onclick: move |_| setting.write().order = order.next(),
+                                "by {order.said()}"
+                            }
+                            div { style: "flex:1 1 0;" }
                             if touch && picked_row_loads {
                                 button {
                                     "data-browser-use": "",
@@ -520,6 +605,16 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
             }
         }
     }
+}
+
+/// The sources, each with whether a line goes over it: the first of its group.
+fn divided(sources: &[Source]) -> Vec<(Source, bool)> {
+    let before = std::iter::once(None).chain(sources.iter().map(|source| Some(source.group)));
+    sources
+        .iter()
+        .zip(before)
+        .map(|(source, before)| (source.clone(), before.is_some_and(|before| before != source.group)))
+        .collect()
 }
 
 /// One row: its glyph (in its colour), its name, its detail; lit while
@@ -581,7 +676,7 @@ fn Row(
             style: "height:{tall}px; display:flex; align-items:center; gap:7px; padding:0 7px; border-radius:5px; cursor:default; background:{ground}; color:{text};",
             onmousedown: move |e| {
                 presses += 1;
-                if down.1.kind == Kind::Audio || down.1.kind.drags() {
+                if down.1.kind.media() || down.1.kind.drags() {
                     ondown.call((down.0.clone(), down.1.clone(), e.modifiers().ctrl() || e.modifiers().meta()));
                 }
             },
@@ -665,8 +760,12 @@ fn Glyph(kind: Kind, ink: String) -> Element {
         Kind::Plugin => "M5.5 2.5v3M10.5 2.5v3M3.5 5.5h9v2.5a4.5 4.5 0 0 1-9 0zM8 12.5v1.5",
         Kind::Preset => "M4 3h8v10l-4-3-4 3z",
         Kind::Session => "M3 2.5h7l3 3v8H3zM10 2.5v3h3",
+        Kind::Recent => "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11M8 5v3.2l2.2 1.3",
+        Kind::Instrument => "M2.5 4h11v8h-11zM5.2 4v4.5M8 4v4.5M10.8 4v4.5",
         Kind::Setlist => "M3 4h10M3 8h10M3 12h7",
         Kind::Audio => "M2.5 8h1.5l1.5-4 2 8 2-6 1.5 3 1-1h1.5",
+        Kind::Midi => "M2.5 3.5h11v9h-11zM6 3.5v5.5M10 3.5v5.5M6 9v3.5M10 9v3.5",
+        Kind::Snapshot => "M3 4h10v8.5H3zM6 4l1-1.5h2L10 4M8 6.3a2 2 0 1 0 0 4 2 2 0 0 0 0-4",
         Kind::File => "M4 2.5h5l3 3v8H4z",
         Kind::Template => "M2.5 3.5h11M5.5 7h8M5.5 10.5h8M2.5 3.5v7h3",
     };

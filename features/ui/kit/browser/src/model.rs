@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 /// What an item is: how it's drawn, and what opening or loading it means
 /// to the library that gave it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub enum Kind {
     #[default]
     Folder,
@@ -17,18 +17,32 @@ pub enum Kind {
     /// A place in a module a block goes (a drive, an amp).
     Slot,
     Block,
+    /// What notes play.
+    Instrument,
     /// A plug-in (Pro-Q 4), in whatever formats it came in.
     Plugin,
     Preset,
     Session,
+    /// Opened lately.
+    Recent,
     Setlist,
     Audio,
+    Midi,
     File,
     /// Tracks to add, set up.
     Template,
+    /// The mix as it was kept.
+    Snapshot,
 }
 
 impl Kind {
+    /// Whether it's a file for the timeline: several are picked together, and
+    /// dragged out together.
+    #[must_use]
+    pub fn media(self) -> bool {
+        matches!(self, Kind::Audio | Kind::Midi)
+    }
+
     /// Whether a row of it can be dragged out of the browser to where it
     /// goes.
     #[must_use]
@@ -43,6 +57,48 @@ pub struct Source {
     pub id: String,
     pub name: String,
     pub kind: Kind,
+    /// A line is drawn between one group of them and the next.
+    pub group: u8,
+}
+
+/// The order a place's rows are in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Order {
+    /// As the library lists them.
+    #[default]
+    Listed,
+    Name,
+    /// By what they are, then as listed.
+    Kind,
+}
+
+impl Order {
+    #[must_use]
+    pub fn said(self) -> &'static str {
+        match self {
+            Order::Listed => "Library",
+            Order::Name => "Name",
+            Order::Kind => "Kind",
+        }
+    }
+
+    #[must_use]
+    pub fn next(self) -> Order {
+        match self {
+            Order::Listed => Order::Name,
+            Order::Name => Order::Kind,
+            Order::Kind => Order::Listed,
+        }
+    }
+
+    /// `rows` in this order.
+    pub fn sort(self, rows: &mut [(Vec<String>, Item)]) {
+        match self {
+            Order::Listed => {}
+            Order::Name => rows.sort_by_cached_key(|(_, item)| item.name.to_lowercase()),
+            Order::Kind => rows.sort_by_key(|(_, item)| item.kind),
+        }
+    }
 }
 
 /// One thing in a place.
@@ -292,21 +348,29 @@ pub fn found(library: &dyn Library, place: &Place, query: &Query, most: usize) -
     let mut out = Vec::new();
     let mut open = vec![(place.path.clone(), false)];
     while let Some((path, in_a_found_plugin)) = open.pop() {
+        let mut inside = Vec::new();
         for item in library.items(&place.source, &path) {
             let hit = query.matches(&item);
             let plugin = item.kind == Kind::Plugin;
             if item.opens && path.len() < place.path.len() + SEARCH_DEPTH {
                 let mut deeper = path.clone();
                 deeper.push(item.id.clone());
-                open.push((deeper, hit && plugin));
+                inside.push((deeper, hit && plugin));
             }
-            if hit && !(plugin && in_a_found_plugin) {
+            // A plug-in is under its kind and under its maker: found once.
+            let twice = plugin
+                && out
+                    .iter()
+                    .any(|(_, had): &(Vec<String>, Item)| had.kind == item.kind && had.id == item.id);
+            if hit && !twice && !(plugin && in_a_found_plugin) {
                 out.push((path.clone(), item));
                 if out.len() >= most {
                     return out;
                 }
             }
         }
+        // The first folder's next: found in the order they're listed.
+        open.extend(inside.into_iter().rev());
     }
     out
 }
@@ -333,6 +397,27 @@ pub fn stepped(rows: &[(Vec<String>, Item)], at: Option<usize>, by: i32, sounds:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_are_by_name_or_by_kind_when_asked() {
+        let rows: Vec<_> = [
+            ("snare", Kind::Audio),
+            ("Kick", Kind::Preset),
+            ("Drums", Kind::Folder),
+            ("hat", Kind::Audio),
+        ]
+        .map(|(name, kind)| (Vec::new(), item(name, kind, &[], false)))
+        .into();
+        let named = |order: Order| {
+            let mut rows = rows.clone();
+            order.sort(&mut rows);
+            rows.into_iter().map(|(_, item)| item.name).collect::<Vec<_>>()
+        };
+        assert_eq!(named(Order::Listed), ["snare", "Kick", "Drums", "hat"]);
+        assert_eq!(named(Order::Name), ["Drums", "hat", "Kick", "snare"]);
+        assert_eq!(named(Order::Kind), ["Drums", "Kick", "snare", "hat"]);
+        assert_eq!(Order::Listed.next().next().next(), Order::Listed);
+    }
 
     #[test]
     fn a_step_stops_at_the_ends_and_passes_over_folders_for_a_sound() {
@@ -368,6 +453,7 @@ mod tests {
                 id: "rig".into(),
                 name: "Guitar".into(),
                 kind: Kind::Rig,
+                group: 0,
             }]
         }
 
