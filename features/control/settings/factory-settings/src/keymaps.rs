@@ -334,6 +334,21 @@ mod tests {
     }
 
     #[test]
+    fn a_midi_tools_letter_is_held_and_its_plain_binding_keeps_the_arrangements_off() {
+        let keys = key_bindings::KeyBindings::from_profiles(vec![factory().profile(NAME)], Some(NAME.into()));
+        for letter in ["d", "p", "e", "x", "g", "k", "v", "a"] {
+            let pressed = Keys::parse(letter).expect("a letter");
+            let held = keys.held(&Context::Midi, &pressed.0[0]).expect(letter);
+            let release = held.release.as_ref().map(key_profiles::bridge::said);
+            assert_eq!(release.as_deref(), Some("midi_editor.hold_midi_tool"), "{letter} let go");
+            let key_bindings::Lookup::Run(plain) = keys.lookup(&Context::Midi, &pressed) else {
+                panic!("{letter} runs nothing of the arrangement's");
+            };
+            assert_eq!(plain.run, held.run, "{letter}");
+        }
+    }
+
+    #[test]
     fn a_persons_own_key_wins_over_the_factorys() {
         let theirs = Definitions::of_section(r#"bindings ({keys "b", action "command.toggle_mixer", desc "Mine"})"#).expect("reads");
         let profile = factory().then(theirs).profile(NAME);

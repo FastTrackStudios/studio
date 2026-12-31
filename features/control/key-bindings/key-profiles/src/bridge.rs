@@ -77,7 +77,8 @@ pub fn call_of(action: &str) -> Call {
 
 /// A profile named `name` from these definitions and trees, in file
 /// order: a later binding of the same keys in the same context replaces
-/// the earlier (later files win). Keys that don't read are skipped.
+/// the earlier (later files win), a held one only a held one
+/// ([`Binding::replaces`]). Keys that don't read are skipped.
 #[must_use]
 pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -> Profile {
     let mut profile = Profile {
@@ -86,9 +87,7 @@ pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -
         labels: labels(trees),
     };
     let mut put = |binding: Binding| {
-        profile
-            .bindings
-            .retain(|held| !(held.keys == binding.keys && held.context == binding.context));
+        profile.bindings.retain(|earlier| !binding.replaces(earlier));
         profile.bindings.push(binding);
     };
     for def in bindings {
