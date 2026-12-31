@@ -23,6 +23,8 @@
 //! Every MIDI message is kept for a while though nothing records it
 //! ([`HEARD_FOR`]): [`Recorder::capture_recent`] puts what was just played
 //! in the song, and [`Recorder::live_notes`] is what's being played now.
+//! The armed inputs' audio is too, for as long as it's asked to be
+//! ([`Recorder::keep_before`]): [`Recorder::capture_audio`].
 //!
 //! The writer runs on a thread of its own (`writer`): how late it may run
 //! is the ring's length, [`Setup::headroom`]; past that frames are written
@@ -34,6 +36,7 @@
 //! in its folder: [`left_over`] finds it, and places its takes as the stop
 //! would have.
 
+mod before;
 mod capture;
 mod heard;
 mod log;
@@ -66,6 +69,7 @@ use tempo_map::TempoMap;
 use track::TrackId;
 
 pub use crate::{
+    before::{CaptureContext, MOST_BEFORE},
     capture::{Capture, InputTap, MAX_CHANNELS, MAX_MONITORED},
     heard::{Captured, HEARD_FOR},
     log::{LeftOver, left_over},
@@ -109,9 +113,11 @@ pub fn recorder(setup: Setup, files: Arc<dyn Files>) -> (Recorder, Capture, Inpu
     let (input_tap, tap_out) = tap(setup.inputs, setup.block_frames);
     let (midi_in, midi_out) = rtrb::RingBuffer::new(4096);
     let (heard, heard_out) = rtrb::RingBuffer::new(4096);
+    let (before, listens) = before::before(setup.rate);
     let (writer, told) = mpsc::channel();
     let capture = Capture {
         heard,
+        before: listens,
         commands: receiver,
         tap: tap_out,
         midi: midi_out,
@@ -137,6 +143,7 @@ pub fn recorder(setup: Setup, files: Arc<dyn Files>) -> (Recorder, Capture, Inpu
         state: Mutex::new(State::Idle),
         epoch: Mutex::new(0),
         heard: Mutex::new(heard::Log::new(heard_out, setup.rate)),
+        before: Mutex::new(before),
     };
     (recorder, capture, input_tap, MidiIn(midi_in))
 }
@@ -274,6 +281,18 @@ pub struct Done {
 }
 
 impl Done {
+    /// This and `other` as one step: `other` placed with this one's in.
+    #[must_use]
+    pub fn with(mut self, other: Done) -> Done {
+        self.takes.extend(other.takes);
+        self.actions.extend(other.actions);
+        self.media.extend(other.media);
+        self.tracks.extend(other.tracks);
+        (self.dropped, self.lost) = (self.dropped + other.dropped, self.lost + other.lost);
+        self.failed = self.failed.or(other.failed);
+        self
+    }
+
     /// The takes are in the song, and the song is on disk: the log kept in
     /// case they never got there goes.
     pub fn placed(&self) {
@@ -369,6 +388,7 @@ pub struct Recorder {
     epoch: Mutex<u64>,
     /// Lately played, whether recorded or not.
     heard: Mutex<heard::Log>,
+    before: Mutex<before::Before>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

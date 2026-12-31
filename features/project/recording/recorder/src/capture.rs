@@ -207,6 +207,8 @@ pub struct Capture {
     /// Every message on to the control side; one with no room is let go.
     pub(crate) heard: rtrb::Producer<Heard>,
     pub(crate) input: AudioBuffer,
+    /// What's kept of the armed inputs with nothing recording.
+    pub(crate) before: crate::before::Listens,
     pub(crate) receive: rtrb::Consumer<Rings>,
     pub(crate) rings: Option<Rings>,
     pub(crate) shared: Arc<Shared>,
@@ -354,7 +356,7 @@ impl Processor for Capture {
         let frames = (block.frames as usize).min(self.input.frames()) as u32;
         // The device pushes before Arm arrives. Decide only here, so the
         // first monitored or recorded block still gets its live input.
-        if self.plan.is_some() || self.monitors[..self.monitored].iter().any(|m| m.mode != 0) {
+        if self.before.refresh() || self.plan.is_some() || self.monitors[..self.monitored].iter().any(|m| m.mode != 0) {
             self.tap.take(frames, &mut self.input);
         } else {
             let pending = self.tap.ring.slots();
@@ -400,6 +402,13 @@ impl Processor for Capture {
                 }
             }
         }
+
+        self.before.block(
+            block.start,
+            &self.input,
+            self.runs[..count].iter().flatten(),
+            capturing.map(|plan| plan.from..plan.to),
+        );
 
         // MIDI, placed by the run its frame falls in.
         // Only what came by this block's end: later ones wait their block.
