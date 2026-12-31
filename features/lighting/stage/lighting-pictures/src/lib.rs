@@ -25,6 +25,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 
 use fixture::ChanId;
 use item::ItemId;
+use lighting_item::LaneId;
 use project::ProjectState;
 use show_cook::Stage;
 use show_cook::live_items::{ItemLights, PlayingItems};
@@ -61,7 +62,7 @@ pub struct Tile {
 /// fixtures in the order a column lists them.
 pub struct Show {
     lights: ItemLights,
-    #[expect(dead_code, reason = "the project the show plays in, kept with the lights drawn from it")]
+    /// The project the show plays in: a layer's, that layer alone.
     project: Arc<ProjectState>,
     /// The rig the show plays on: the paired venue's patch and fixture
     /// types (a paired session holds none of its own), else the session's.
@@ -344,12 +345,17 @@ pub fn stage_frame(show: &mut Show, item: &item::Item, rows: &[usize], frame: u6
     Tile { width: w, height: h, rgba }
 }
 
-/// What a tile is kept by: the show's key, the item's key, its level, its
-/// index.
+/// What a tile is kept by: the show's key (a layer's own, for a layer), the
+/// item's key, its level, its index.
 type TileKey = (u64, u64, i32, usize);
 
-/// A tile asked for: its key, and the project and item it's of.
-type Asked = (TileKey, Arc<ProjectState>, ItemId);
+/// A tile asked for: its key, and the project and item it's of, whole or
+/// one lane of it.
+type Asked = (TileKey, Arc<ProjectState>, (ItemId, Option<LaneId>));
+
+/// How many layers' evaluators a worker keeps beside the show's: one takes
+/// some 60 ms to build, and a row of layers is asked for tile by tile.
+const KEPT_LAYERS: usize = 6;
 
 /// How many shows' grids are kept: the one drawn now, and the one before
 /// it (tiles of it still asked for while an edit's are made).
@@ -364,7 +370,7 @@ struct Shared {
     made: HashMap<TileKey, (peniko::ImageData, u64)>,
     /// The newest tile made of each item's place (its id, level, index):
     /// what's drawn while an edited item's tile is made again.
-    latest: HashMap<(ItemId, i32, usize), TileKey>,
+    latest: HashMap<(ItemId, Option<LaneId>, i32, usize), TileKey>,
     /// Tiles asked for and not made yet; the newest asked is made first.
     asked: Vec<Asked>,
     waiting: HashSet<TileKey>,
@@ -465,6 +471,7 @@ impl Pictures {
             length: found.length,
             project: project.clone(),
             item,
+            lane: None,
             show_key,
             item_key,
         })
@@ -518,6 +525,7 @@ fn work(inner: &Weak<Inner>) {
     // was 85% of an evaluation).
     light_colour::color::memoize_on_this_thread();
     let mut kept: Option<Kept> = None;
+    let mut layers: Vec<KeptLayer> = Vec::new();
     loop {
         let Some(strong) = inner.upgrade() else { return };
         let job = {
@@ -536,7 +544,7 @@ fn work(inner: &Weak<Inner>) {
                     break Job::Frame(of, frame, project);
                 }
                 if let Some(job) = shared.asked.pop() {
-                    let ((show_key, item_key, level, _), _, item) = &job;
+                    let ((show_key, item_key, level, _), _, (item, _)) = &job;
                     if shared.level_now.get(&(*show_key, *item_key, *item)).is_some_and(|now| now != level) {
                         // Let go: whoever waits for every tile hears it.
                         shared.waiting.remove(&job.0);
@@ -577,8 +585,13 @@ fn work(inner: &Weak<Inner>) {
             }
             Job::Tile(job) => job,
         };
-        let (key, project, item) = job;
+        let (key, project, (item, lane)) = job;
         let (show_key, item_key, level, n) = key;
+        if let Some(lane) = lane {
+            let made = layer_tile(&mut layers, &project, (item, lane), key);
+            keep_tile(&strong, key, (item, Some(lane)), made);
+            continue;
+        }
         if kept.as_ref().is_none_or(|(k, ..)| *k != show_key) {
             kept = Some((show_key, Show::of(project.clone()), HashMap::new()));
         }
@@ -593,30 +606,100 @@ fn work(inner: &Weak<Inner>) {
                     (level, n, height_of(&rows)),
                 )
             }
-            None => Tile {
-                width: TILE as u32,
-                height: 1,
-                rgba: vec![0; TILE * 4],
-            },
+            None => clear(),
         };
-        let mut shared = strong.lock();
-        let age = shared.asks;
-        shared.made.insert(key, (made.image(), age));
-        shared.latest.insert((item, level, n), key);
-        shared.waiting.remove(&key);
-        shared.version += 1;
-        *shared.made_of.entry((show_key, item_key)).or_default() += 1;
-        if shared.made.len() > KEPT_TILES {
-            // The least recently asked for let go, a quarter at a time.
-            let mut ages: Vec<u64> = shared.made.values().map(|(_, age)| *age).collect();
-            ages.sort_unstable();
-            let cut = ages[ages.len() / 4];
-            shared.made.retain(|_, (_, age)| *age > cut);
-            let Shared { made, latest, .. } = &mut *shared;
-            latest.retain(|_, key| made.contains_key(key));
+        keep_tile(&strong, key, (item, None), made);
+    }
+}
+
+/// Tile `made` kept as `key`, and whoever waits for it told.
+fn keep_tile(inner: &Inner, key: TileKey, (item, lane): (ItemId, Option<LaneId>), made: Tile) {
+    let (show_key, item_key, level, n) = key;
+    let mut shared = inner.lock();
+    let age = shared.asks;
+    shared.made.insert(key, (made.image(), age));
+    shared.latest.insert((item, lane, level, n), key);
+    shared.waiting.remove(&key);
+    shared.version += 1;
+    *shared.made_of.entry((show_key, item_key)).or_default() += 1;
+    if shared.made.len() > KEPT_TILES {
+        // The least recently asked for let go, a quarter at a time.
+        let mut ages: Vec<u64> = shared.made.values().map(|(_, age)| *age).collect();
+        ages.sort_unstable();
+        let cut = ages[ages.len() / 4];
+        shared.made.retain(|_, (_, age)| *age > cut);
+        let Shared { made, latest, .. } = &mut *shared;
+        latest.retain(|_, key| made.contains_key(key));
+    }
+    drop(shared);
+    inner.wake.notify_all();
+}
+
+/// A layer's evaluator as a worker keeps it: its key (the layer's show key
+/// and the item's), the layer alone, the rows it lights, its columns.
+struct KeptLayer {
+    key: (u64, u64),
+    show: Show,
+    rows: Vec<usize>,
+    grid: Grid,
+}
+
+/// The tile `key` of lane `lane` of `item` played alone: no other item, and
+/// none of its other lanes.
+fn layer_tile(layers: &mut Vec<KeptLayer>, project: &Arc<ProjectState>, (item, lane): (ItemId, LaneId), key: TileKey) -> Tile {
+    let (show_key, item_key, level, n) = key;
+    let own = (show_key, item_key);
+    let at = match layers.iter().position(|layer| layer.key == own) {
+        Some(at) => at,
+        None => {
+            let Some(alone) = alone(project, item, lane) else { return clear() };
+            let show = Show::of(Arc::new(alone));
+            let rows = show.project.items.get(item).map(|item| rows(&show, item)).unwrap_or_default();
+            if layers.len() >= KEPT_LAYERS {
+                layers.remove(0);
+            }
+            layers.push(KeptLayer {
+                key: own,
+                show,
+                rows,
+                grid: Grid::default(),
+            });
+            layers.len() - 1
         }
-        drop(shared);
-        strong.wake.notify_all();
+    };
+    // The last used stays longest.
+    let layer = layers.remove(at);
+    layers.push(layer);
+    let Some(KeptLayer { show, rows, grid, .. }) = layers.last_mut() else {
+        return clear();
+    };
+    let project = show.project.clone();
+    let Some(found) = project.items.get(item) else { return clear() };
+    tile(&mut |level, g| grid.chunk(show, level, g), found, rows, (level, n, height_of(rows)))
+}
+
+/// `project` with nothing on its timeline but lane `lane` of `item`.
+fn alone(project: &ProjectState, item: ItemId, lane: LaneId) -> Option<ProjectState> {
+    let found = project.items.get(item)?;
+    let mut lights = lighting_item::LightingItem::from_data(&found.data)?;
+    lights.lanes.retain(|own| own.id == lane);
+    lights.clips.retain(|_, clip| clip.lane == lane);
+    let only = item::Item {
+        data: lights.to_data(),
+        ..found.clone()
+    };
+    Some(ProjectState {
+        items: item::Items::from_items([only]),
+        ..project.clone()
+    })
+}
+
+/// A tile with nothing on it.
+fn clear() -> Tile {
+    Tile {
+        width: TILE as u32,
+        height: 1,
+        rgba: vec![0; TILE * 4],
     }
 }
 
@@ -661,12 +744,27 @@ pub struct Picture {
     pictures: Pictures,
     project: Arc<ProjectState>,
     item: ItemId,
+    /// One lane of it alone, or the whole.
+    lane: Option<LaneId>,
     show_key: u64,
     item_key: u64,
     length: f64,
 }
 
 impl Picture {
+    /// Lane `lane` of it alone: that lane's clips on what they light, with
+    /// nothing under or over them, not even its fellow lanes.
+    #[must_use]
+    pub fn layer(&self, lane: LaneId) -> Picture {
+        // What it's drawn from: the show, and which lane.
+        let apart = (u64::from(lane.0) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        Picture {
+            lane: Some(lane),
+            show_key: self.show_key.rotate_left(11) ^ apart,
+            ..self.clone()
+        }
+    }
+
     /// What it's drawn from, as a number.
     #[must_use]
     pub fn key(&self) -> u64 {
@@ -752,10 +850,10 @@ impl Picture {
             return Some((tile.clone(), true));
         }
         if shared.waiting.insert(key) {
-            shared.asked.push((key, self.project.clone(), self.item));
+            shared.asked.push((key, self.project.clone(), (self.item, self.lane)));
             self.pictures.inner.wake.notify_all();
         }
-        let before = shared.latest.get(&(self.item, level, n)).copied()?;
+        let before = shared.latest.get(&(self.item, self.lane, level, n)).copied()?;
         shared.made.get(&before).map(|(tile, _)| (tile.clone(), false))
     }
 }

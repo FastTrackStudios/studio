@@ -362,6 +362,8 @@ pub struct Screen {
     /// The multi-tool's zones, off until asked for.
     pub multi_tool: Signal<bool>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
+    /// The lighting effect the pointer picked up in the browser, by name.
+    pub(crate) held_effect: Rc<RefCell<Option<String>>>,
     /// What the pointer drags into the window, for the arrangement to draw
     /// where it would land.
     pub(crate) dropping: Signal<Option<timeline_view_model::dropping::Dropping>>,
@@ -875,6 +877,7 @@ impl Screen {
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             multi_tool: Signal::new(false),
             held_files: Default::default(),
+            held_effect: Default::default(),
             dropping: Signal::new(None),
             held_row: Default::default(),
             insert_media: Signal::new(false),
@@ -9960,9 +9963,10 @@ pub fn ArrangementHere(
     // (their workers are threads of its own).
     use_input_sources(&screen);
     let pictures = use_hook(|| {
-        screen
-            .peak_store()
-            .map(|_| timeline_view::ItemPictures(studio_assembly::item_pictures()))
+        screen.platform.hub.as_ref().map(|hub| {
+            let engine = std::sync::Arc::downgrade(hub.borrow().engine());
+            timeline_view::ItemPictures(studio_assembly::item_pictures(move || engine.upgrade()?.session_folder()))
+        })
     });
     if let Some(pictures) = pictures {
         use_context_provider(|| pictures);

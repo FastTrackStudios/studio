@@ -93,4 +93,5 @@ recording.workspace = true
 
 [dev-dependencies]
 comment.workspace = true
+palette.workspace = true
 tool-conformance.workspace = true

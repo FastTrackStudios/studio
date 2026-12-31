@@ -393,3 +393,61 @@ fn a_folder_kept_in_it_gives_its_loops_and_a_mix_is_kept_and_put_back() {
         "its tags, nothing searched for"
     );
 }
+
+/// A lighting effect let go on a lighting item is a layer of it, in one
+/// step that one undo takes back; let go anywhere else, it's said where it
+/// goes. The browser lists the library's effects for a song with lighting.
+#[test]
+fn a_lighting_effect_dropped_on_an_item_is_a_layer_of_it() {
+    use lighting_item::{Lane, LaneId, LightingItem};
+    let lights = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Wash")],
+        clips: Default::default(),
+    };
+    let item = lights.item(item::ItemId(1), KICK, 0.0, 8.0);
+    let song = ProjectState::from_parts([Track::new(KICK, "Lights")], [item]);
+    let (_room, _cody, mut window, screen) = shown_over(song, (1920, 1080), "Edit");
+    settle(&mut window, 100.0);
+    window.in_runtime(|| screen.toggle_panel("browser").expect("a panel"));
+    settle(&mut window, 200.0);
+    click(&mut window, "[data-browser-source=lighting]", 300.0);
+    settle(&mut window, 400.0);
+    let lanes = |screen: &Screen| -> Vec<String> {
+        let project = screen.project.peek();
+        let item = project.items.get(item::ItemId(1)).expect("the item");
+        let lights = LightingItem::from_data(&item.data).expect("lighting");
+        lights.lanes.into_iter().map(|lane| lane.name).collect()
+    };
+    let at = |seconds: f64, window: &mut Headless| {
+        let geometry = screen.geometry.borrow().clone().expect("the arrangement is drawn");
+        let lane = geometry.get(&format!("lane:{}", KICK.0)).expect("its lane").rect;
+        let x = geometry.to_px(tool::Along::X, "seconds", seconds).expect("time across");
+        let (left, top, _, _) = window.find("[data-lanes=origin]").expect("the lanes");
+        (
+            f64::from(left) + x - geometry.visible.x,
+            f64::from(top) + lane.y + lane.h / 2.0 - geometry.visible.y,
+        )
+    };
+    // Pressed in the browser, it's held as an effect only: a lane it's let
+    // go on would put a held row on its track besides.
+    let library = crate::browse::StudioLibrary::new(screen.clone());
+    let row = browser::Item {
+        id: "circle".into(),
+        name: "circle".into(),
+        kind: browser::Kind::Preset,
+        ..Default::default()
+    };
+    window.in_runtime(|| browser::Library::press_row(&library, crate::browse::LIGHTING, &["move".into()], &row));
+    assert_eq!(screen.held_effect.take().as_deref(), Some("circle"));
+    assert!(screen.held_row.take().is_none());
+    let (on, off) = (at(1.0, &mut window), at(9.0, &mut window));
+    window.in_runtime(|| crate::insert_media::drop_effect(&screen, "circle", off));
+    assert_eq!(lanes(&screen), ["Wash"]);
+    assert!(screen.refused.peek().as_deref().is_some_and(|why| why.contains("lighting item")));
+    window.in_runtime(|| crate::insert_media::drop_effect(&screen, "circle", on));
+    settle(&mut window, 600.0);
+    assert_eq!(lanes(&screen), ["Wash", "circle"]);
+    window.in_runtime(|| screen.run_command(key_bindings::Command::Undo));
+    settle(&mut window, 700.0);
+    assert_eq!(lanes(&screen), ["Wash"], "one undo");
+}

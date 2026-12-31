@@ -202,6 +202,7 @@
    2 ignition-engine
   23 ignition-library
    6 ignition-link
+  10 image-item
   18 input-select
    3 interchange
    9 iroh-carrier
@@ -279,6 +280,7 @@
    4 media-bay
    3 media-conformance
   24 media-finding
+   9 media-pictures
    7 media-store
   27 media-streaming
    2 media-streaming-conformance
@@ -603,7 +605,7 @@
   56 video
   31 video-decoder
    3 video-decoder-conformance
-   3 video-decoder-fake
+   4 video-decoder-fake
   42 video-device
    0 video-device-conformance
    7 video-edit-list
