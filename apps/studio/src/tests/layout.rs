@@ -750,7 +750,8 @@ mod drawn {
     }
 
     /// The lanes' box and the mixer's (left, top, width, height) in a
-    /// `size` window on the Session.
+    /// `size` window on Edit, the screenset of the two (Session opens on the
+    /// arrangement alone).
     fn boxes(size: (u32, u32)) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
         let (_room, cody) = person();
         let platform = Platform {
@@ -760,7 +761,7 @@ mod drawn {
             now_ms,
             next_frame: never,
             screen: Rc::new(RefCell::new(None)),
-            screenset: "Session".into(),
+            screenset: "Edit".into(),
             presents: false,
             keeps_time: true,
             themes: None,
@@ -794,7 +795,7 @@ mod drawn {
             "the mixer about {} wide: {mw}",
             screen::MIXER_BESIDE
         );
-        assert!(mh > 1300.0, "the mixer the height under the progress bar: {mh}");
+        assert!(mh > 1300.0, "the mixer the window's height: {mh}");
     }
 
     #[test]

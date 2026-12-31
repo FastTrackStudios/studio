@@ -254,8 +254,8 @@ impl Run {
 /// put away and brought back.
 fn over_the_foot(run: &mut Run) {
     for (mode, pages) in [
-        ("Live", ["Songs", "Chart", "Lyrics", "Mix", "FX", "Play"]),
-        ("Mix", ["TCP", "Arrange", "Mix", "FX", "Mix", "Play"]),
+        ("Live", ["Songs", "Chart", "Lyrics", "Mix", "FX", "Listen"]),
+        ("Mix", ["TCP", "Arrange", "Mix", "FX", "Mix", "Listen"]),
     ] {
         run.tap("[data-touch=mode]");
         run.until("the modes", Duration::from_secs(5), |run| run.has("[data-touch-mode]"));
@@ -268,6 +268,7 @@ fn over_the_foot(run: &mut Run) {
             let shown = match page {
                 "TCP" => "Tracks",
                 "FX" => "Fx",
+                "Listen" => "Play",
                 page => page,
             };
             assert!(run.has(&format!("[data-session-touch={shown}]")), "{mode}: {page}");
@@ -357,10 +358,11 @@ fn another_song(run: &mut Run) {
     run.until("the song picked", Duration::from_secs(20), |run| run.song() != was);
     run.run_for(Duration::from_millis(500));
     let picked = run.song();
-    for page in ["Mix", "Play"] {
+    for page in ["Mix", "Listen"] {
         run.tap(&format!("[data-touch-tab={page}]"));
         run.run_for(Duration::from_millis(1_000));
-        assert!(run.has(&format!("[data-session-touch={page}]")), "{page}");
+        let shown = if page == "Listen" { "Play" } else { page };
+        assert!(run.has(&format!("[data-session-touch={shown}]")), "{page}");
         assert_eq!(run.song(), picked, "{page} is the picked song's");
     }
 }

@@ -177,6 +177,9 @@ pub struct Headless {
     pub pointer: Option<At>,
     /// The last press: where, and when on the runner's clock.
     pressed: Option<(At, f64)>,
+    /// When it was on the wall's clock, and how many presses in a row it
+    /// made: what Blitz counts a double click by.
+    row: Option<(std::time::Instant, u32)>,
     /// How far this press was moved off the spot asked for (see `down`).
     nudged: (f32, f32),
     /// The runner's clock when the window last settled.
@@ -197,6 +200,10 @@ pub struct Headless {
 /// How far, in pixels, Blitz lets two presses be apart and still count as
 /// one double click (`blitz-dom`'s `handle_mousedown`).
 const SAME_SPOT_PX: f32 = 2.0;
+
+/// How soon after a press the next one makes a double click of them, by the
+/// wall's clock (`blitz-dom`'s `handle_pointerdown`).
+const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
 
 impl Headless {
     /// `vdom` (its root and contexts already given) in a window `size` pixels, built once.
@@ -233,6 +240,7 @@ impl Headless {
             held: Modifiers::empty(),
             pointer: None,
             pressed: None,
+            row: None,
             nudged: (0.0, 0.0),
             now_ms,
             ran: false,
@@ -395,9 +403,36 @@ impl Headless {
             .is_some_and(|(was, when)| when != now_ms && (was.0 - at.0).abs() <= SAME_SPOT_PX && (was.1 - at.1).abs() <= SAME_SPOT_PX);
         self.nudged = if again { (SAME_SPOT_PX + 1.0, 0.0) } else { (0.0, 0.0) };
         let at = self.moved(at);
+        let same = self
+            .pressed
+            .is_some_and(|(was, _)| (was.0 - at.0).abs() <= SAME_SPOT_PX && (was.1 - at.1).abs() <= SAME_SPOT_PX);
+        let before = self.row.filter(|(when, _)| same && when.elapsed() < DOUBLE_CLICK);
+        self.row = Some((std::time::Instant::now(), before.map_or(1, |(_, presses)| presses + 1)));
         self.pressed = Some((at, now_ms));
         self.pointer = Some(at);
         self.send(UiEvent::PointerDown(self.pointer_event(at, MouseEventButtons::Primary)), now_ms);
+    }
+
+    /// A double click at `at` as a hand makes one: pressed, let go and
+    /// pressed again, the pointer a pixel on. On a computer too busy to draw
+    /// between the two within half a second Blitz counts two clicks: it's
+    /// pressed until two counted as one, and never once more.
+    ///
+    /// # Panics
+    ///
+    /// If no two presses in a row were ever that quick.
+    pub fn double_click(&mut self, (x, y): At, now_ms: f64) {
+        for press in 0..40 {
+            let on = (press % 2) as f32;
+            self.move_to((x + on, y), false, now_ms);
+            self.down((x + on, y), now_ms);
+            self.move_to((x + on, y + on), true, now_ms);
+            self.up((x + on, y + on), now_ms);
+            if self.row.is_some_and(|(_, presses)| presses == 2) {
+                return;
+            }
+        }
+        panic!("never two presses within half a second: this computer is too busy");
     }
 
     /// `at` moved as this press was.
@@ -1114,6 +1149,33 @@ mod tests {
         click(&mut screen, 1000.0);
         click(&mut screen, 1000.0);
         assert_eq!(counts(&screen).1, "1");
+    }
+
+    /// The first press on a page that takes longer to draw than a double
+    /// click may last: it's pressed again until two count as one.
+    #[test]
+    fn a_double_click_on_a_slow_page_is_one_double_click() {
+        #[allow(non_snake_case)]
+        fn Slow() -> dioxus::prelude::Element {
+            let mut clicks = use_signal(|| 0);
+            let mut doubles = use_signal(|| 0);
+            if clicks() == 1 {
+                std::thread::sleep(super::DOUBLE_CLICK + std::time::Duration::from_millis(50));
+            }
+            rsx! {
+                div {
+                    style: "width:100px; height:100px;",
+                    onclick: move |_| clicks += 1,
+                    ondoubleclick: move |_| doubles += 1,
+                    "data-clicks": "{clicks}",
+                    "data-doubles": "{doubles}",
+                }
+            }
+        }
+        let mut screen = Headless::new(VirtualDom::new(Slow), (300, 300), 0.0);
+        screen.double_click((50.0, 50.0), 100.0);
+        assert!(screen.find("[data-doubles='1']").is_some(), "one double click");
+        assert!(screen.find("[data-clicks='3']").is_some(), "the slow press, then two quick ones");
     }
 
     /// Blitz took a press that moved more than 2 px over a button's words for
