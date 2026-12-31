@@ -1,4 +1,4 @@
-# Every action, version 1.30
+# Every action, version 1.32
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -659,6 +659,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `preview_edit` | What an edit would do, place by place. | reads | `request` | 1.0 |
 | `zero_crossing` | Closest zero crossing in the direction requested, in project seconds. | reads | `at`, `back`?, `tracks` | 1.21 |
+| `item_levels` | How loud an item plays as recorded, its own gain and fades left out ([`Levels`]): what a gain would come to. | reads | `item` | 1.32 |
 | `next_attack` | The next note or word after `at` on these tracks (`back`: the one before). | reads | `at`, `back`?, `tracks` | 1.0 |
 
 ## edit_read
@@ -1711,6 +1712,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `set_edit_tool` | The tool in hand. | changes | `tool` | 1.0 |
+| `set_item_line` | Which of the items' envelopes the level and draw tools shape. | changes | `line` | 1.32 |
+| `show_takes` | A track's take lanes shown under what it plays, to swipe takes into its comp, or put away. | changes | `on` | 1.32 |
 | `open_folder` | A folder's tracks shown together; none: the selected item's. | changes | `folder`? | 1.0 |
 | `set_track_alone` | Edit a track on its own, or with its group again. | changes | `alone`, `track` | 1.0 |
 | `set_quantise` | What the quantise bar is set to; its preview follows. | changes | `quantise` | 1.0 |
