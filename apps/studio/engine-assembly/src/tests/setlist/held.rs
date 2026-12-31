@@ -35,12 +35,14 @@ impl Set {
             folders,
             _root: root,
         };
-        set.run(serde_json::json!({"action": "create_setlist", "id": "gig", "name": "Gig"})).unwrap();
+        set.run(serde_json::json!({"action": "create_setlist", "id": "gig", "name": "Gig"}))
+            .unwrap();
         for n in 1..=count {
             set.run(serde_json::json!({"action": "add_entry", "setlist": "gig", "piece": {"kind": "song", "song": format!("song-{n}")}}))
                 .unwrap();
         }
-        set.run(serde_json::json!({"action": "set_memory_budget", "bytes": budget})).unwrap();
+        set.run(serde_json::json!({"action": "set_memory_budget", "bytes": budget}))
+            .unwrap();
         set.run(serde_json::json!({"action": "open_setlist", "setlist": "gig"})).unwrap();
         set
     }
@@ -68,7 +70,12 @@ impl Set {
 
     fn state(&self, song: u64) -> Prepared {
         let prepared = self.prepared();
-        prepared.songs.into_iter().find(|at| at.song.0 == song).expect("a song of the set").prepared
+        prepared
+            .songs
+            .into_iter()
+            .find(|at| at.song.0 == song)
+            .expect("a song of the set")
+            .prepared
     }
 }
 
@@ -80,7 +87,11 @@ fn a_set_too_big_for_its_budget_hands_over_on_the_sample_and_gives_the_memory_ba
     assert_eq!(set.held(), [1, 2, 3], "the current song and the next two");
     assert_eq!(set.state(6), Prepared::OverBudget);
     let whole = || set.engine.streamed.0.held_whole();
-    assert_eq!((set.prepared().used, whole()), (3 * ONE, 3 * ONE), "what it says is what's in memory");
+    assert_eq!(
+        (set.prepared().used, whole()),
+        (3 * ONE, 3 * ONE),
+        "what it says is what's in memory"
+    );
 
     set.run(serde_json::json!({"action": "play_setlist"})).unwrap();
     let start = set.engine.device_status().frames as usize;
@@ -96,7 +107,10 @@ fn a_set_too_big_for_its_budget_hands_over_on_the_sample_and_gives_the_memory_ba
             seen.push(held);
         }
     }
-    assert_eq!(seen, [vec![1, 2, 3], vec![2, 3, 4], vec![3, 4, 5], vec![4, 5, 6], vec![5, 6], vec![6]]);
+    assert_eq!(
+        seen,
+        [vec![1, 2, 3], vec![2, 3, 4], vec![3, 4, 5], vec![4, 5, 6], vec![5, 6], vec![6]]
+    );
     for n in 1..6 {
         let at = SONG as usize * n - start;
         let (before, after) = (left(&samples, at - 1), left(&samples, at));
@@ -121,7 +135,12 @@ fn with_no_room_for_the_next_song_it_still_comes_in_on_its_frame() {
     assert_eq!(set.held(), [3]);
     for n in 1..3_u32 {
         let at = (SONG * n) as usize - start;
-        assert_eq!(left(&samples, at) / left(&samples, at - 1), level(n + 1) / level(n), "song {}", n + 1);
+        assert_eq!(
+            left(&samples, at) / left(&samples, at - 1),
+            level(n + 1) / level(n),
+            "song {}",
+            n + 1
+        );
     }
 }
 

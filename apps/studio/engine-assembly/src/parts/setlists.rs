@@ -16,8 +16,8 @@ use set_playback::SetPlayback as _;
 
 pub(crate) mod holding;
 
-pub use holding::Readiness;
 pub(crate) use holding::Holder;
+pub use holding::Readiness;
 
 impl Engine {
     /// [`run`](Self::run)'s setlists actions (its arms, as they were).

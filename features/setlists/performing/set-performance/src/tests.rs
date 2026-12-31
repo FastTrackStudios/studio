@@ -737,7 +737,11 @@ fn the_engine_is_told_where_the_set_stands_as_it_goes_on() {
     let (performer, engine) = sunday();
     open(&performer);
     let all = engine.room().coming.clone();
-    assert_eq!(all.first().map(String::as_str), Some(loaded(&engine).as_str()), "from the song open");
+    assert_eq!(
+        all.first().map(String::as_str),
+        Some(loaded(&engine).as_str()),
+        "from the song open"
+    );
     performer.perform(PerformAction::NextSong).unwrap();
     assert_eq!(engine.room().coming, all[1..], "from the next");
 }
@@ -749,7 +753,13 @@ fn a_song_is_held_and_let_go_by_name_inside_the_budget() {
     let two = PlayingId(3);
     let ready = |performer: &Performer<FakeEngine>| {
         let prepared = performer.prepared();
-        prepared.songs.iter().find(|song| song.song == two).cloned().expect("a song of the set").prepared
+        prepared
+            .songs
+            .iter()
+            .find(|song| song.song == two)
+            .cloned()
+            .expect("a song of the set")
+            .prepared
     };
     performer.execute(SetAction::SetMemoryBudget { bytes: Some(5) }).unwrap();
     assert_eq!(
@@ -757,7 +767,10 @@ fn a_song_is_held_and_let_go_by_name_inside_the_budget() {
         Err(SetError::OverBudget { needs: 10, has: 5 })
     );
     assert_eq!(ready(&performer), Prepared::Waiting);
-    assert_eq!(performer.execute(SetAction::ReleaseSong { song: two }), Err(SetError::NotPrepared { song: two }));
+    assert_eq!(
+        performer.execute(SetAction::ReleaseSong { song: two }),
+        Err(SetError::NotPrepared { song: two })
+    );
     performer.execute(SetAction::SetMemoryBudget { bytes: None }).unwrap();
     performer.execute(SetAction::PrepareSong { song: two }).unwrap();
     assert_eq!(ready(&performer), Prepared::Ready { missing: 0 });
@@ -766,7 +779,10 @@ fn a_song_is_held_and_let_go_by_name_inside_the_budget() {
 
     // The song open plays: it isn't let go.
     let one = PlayingId(current(&performer));
-    assert_eq!(performer.execute(SetAction::ReleaseSong { song: one }), Err(SetError::StillSounding { song: one }));
+    assert_eq!(
+        performer.execute(SetAction::ReleaseSong { song: one }),
+        Err(SetError::StillSounding { song: one })
+    );
     assert!(engine.room().holding.songs.is_empty());
 }
 

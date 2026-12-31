@@ -53,7 +53,10 @@ fn go_to(songs: &mut Songs, n: usize) {
 #[test]
 fn a_set_that_fits_is_made_ready_whole_and_stays() {
     let mut set = songs(5, 100);
-    assert_eq!(run(&mut set, |_| 20), (100, ["+1", "+2", "+3", "+4", "+5"].map(String::from).to_vec()));
+    assert_eq!(
+        run(&mut set, |_| 20),
+        (100, ["+1", "+2", "+3", "+4", "+5"].map(String::from).to_vec())
+    );
     go_to(&mut set, 3);
     assert_eq!(run(&mut set, |_| 20).1, [""; 0], "nothing let go, nothing made ready");
 }
@@ -74,7 +77,9 @@ fn a_set_that_does_not_fit_keeps_current_and_next_two_and_lets_go_behind_first()
 #[test]
 fn a_song_that_cannot_be_made_ready_takes_no_ones_place() {
     let mut set = songs(5, 100);
-    set.songs[1].prepared = Prepared::Failed { why: "it doesn't read".into() };
+    set.songs[1].prepared = Prepared::Failed {
+        why: "it doesn't read".into(),
+    };
     assert_eq!(run(&mut set, |_| 30).1, ["+1", "+3", "+4"]);
     assert!(set.songs[1].is_failed(), "and still says why");
 }
