@@ -24,9 +24,9 @@ fn send(id: u64, from: u64, to: u64, gain: f64) -> RoutingAction {
 
 /// The band (1), a click (2), a count (3) and a guide (4), each one level
 /// all through, and a bus for the drummer (5) and for the singer (6).
-fn song() -> Song {
+fn song(test: &str) -> Song {
     let song = Song::configured(
-        "ears",
+        &format!("ears-{test}"),
         None,
         crate::Config {
             output: crate::Output::Offline,
@@ -91,7 +91,7 @@ fn is(heard: &[f32], level: f32) -> bool {
 
 #[test]
 fn each_player_hears_their_own_click_count_and_guide_and_the_house_none() {
-    let song = song();
+    let song = song("players");
     let [house, drummer, singer] = heard(&song);
     assert!(is(&house, 0.25), "the band alone: {}", house[0]);
     assert!(is(&drummer, 0.1 + 0.2 * 0.5), "{}", drummer[0]);
@@ -100,7 +100,7 @@ fn each_player_hears_their_own_click_count_and_guide_and_the_house_none() {
 
 #[test]
 fn one_players_click_turned_off_leaves_the_others_as_they_were() {
-    let song = song();
+    let song = song("muted");
     song.act(RoutingAction::SetSendMute {
         id: SendId(12),
         muted: true,
@@ -113,7 +113,7 @@ fn one_players_click_turned_off_leaves_the_others_as_they_were() {
 
 #[test]
 fn the_metronome_is_in_the_ears_and_not_the_house() {
-    let song = song();
+    let song = song("metronome");
     song.engine()
         .transport
         .execute(transport::TransportAction::SetMetronome { on: true })
@@ -127,7 +127,7 @@ fn the_metronome_is_in_the_ears_and_not_the_house() {
 
 #[test]
 fn a_send_of_the_click_to_the_house_is_refused() {
-    let song = song();
+    let song = song("refused");
     let refused = song.engine().project.execute_all(vec![
         RoutingAction::AddSend {
             send: Send::to_track(SendId(20), TrackId(2), TrackId(1)),
