@@ -382,6 +382,7 @@ fn hand() -> (Hand, Aim) {
             alone: n == 3,
             class: [Some("Kick"), Some("Snare"), None, None][n as usize].map(ClassLabel::new),
             kit: None,
+            take: None,
             slices: slices(n * 10),
         })
         .collect();
@@ -402,6 +403,10 @@ fn hand() -> (Hand, Aim) {
         picked: Picked::new(),
         tool: EditTool::Pointer,
         audio: None,
+        automation: Default::default(),
+        tempo: Rc::default(),
+        line: Default::default(),
+        points: None,
         recorded: Vec::new(),
         struck: Vec::new(),
         lead: 0.005,
@@ -1111,4 +1116,310 @@ fn a_recording_heard_to_compare_is_not_for_editing() {
     assert!(!edited.changes_compared(&split(10)), "nothing is compared");
     // The recording chosen in the song itself is what's being edited.
     assert!(!cut(LaneId(1)).changes_compared(&split(10)));
+}
+
+// ── an item's line, its pins and its takes ──────────────────────────────
+
+/// Where a lane's line at `height` of `row` is, at `second`.
+fn on_line(row: usize, second: f64, height: f64) -> (f64, f64) {
+    (
+        second * 100.0,
+        HEAD + row as f64 * 100.0 + audio_editor_canvas::line_y(height, 99.0),
+    )
+}
+
+/// The slices of [`hand`], every one from the middle of its recording and
+/// played at double speed, with `envelope` on item 1 (5 s to 100 s).
+fn liner(tool: EditTool, line: audio_editor::Line, points: &[(f64, f64)]) -> Hand {
+    use automation::{Automation, Envelope, EnvelopeId};
+    let hand = cutter(tool);
+    {
+        let scene = hand.scene();
+        let mut scene = scene.borrow_mut();
+        let (plays, _) = scene.audio.take().expect("its audio");
+        let plays: Vec<Rc<Vec<Item>>> = plays
+            .iter()
+            .map(|items| {
+                let on = items.iter().map(|item| Item {
+                    offset: 3.0,
+                    rate: 2.0,
+                    ..audio(item.id.0, item.track.0, item.position, item.length)
+                });
+                Rc::new(on.collect())
+            })
+            .collect();
+        let items = item::Items::from_items(plays.iter().flat_map(|items| items.iter().cloned()));
+        scene.audio = Some((plays, items));
+        scene.line = line;
+        if !points.is_empty() {
+            let mut own = Envelope::new(EnvelopeId(7), super::lines::target(line, ItemId(1)));
+            own.points = points.iter().map(|&(at, value)| curve::Point::new(at, value)).collect();
+            scene.automation = Automation::from_envelopes([own]);
+        }
+    }
+    hand
+}
+
+/// The envelope of `line` on item 1 once `out` is done.
+fn after(hand: &Hand, out: Out<Act>, line: audio_editor::Line) -> automation::Envelope {
+    let Out::Commit(acts) = out else { panic!("nothing done: {out:?}") };
+    let scene = hand.scene();
+    let mut scene = scene.borrow_mut();
+    for act in acts {
+        match act {
+            Act::Edit(Edit::Envelope(action)) => scene.automation = scene.automation.apply(&action).expect("the song takes it"),
+            Act::Points(points) => scene.points = points,
+            other => panic!("not of the line: {other:?}"),
+        }
+    }
+    let (own, new) = super::lines::envelope(&scene.automation, line, ItemId(1));
+    assert!(!new, "it's in the song");
+    own
+}
+
+fn height_of(line: audio_editor::Line, value: f64) -> f64 {
+    automation_lane::Scale::of(&super::lines::target(line, ItemId(1)).address()).height(value)
+}
+
+fn close(points: &[curve::Point], want: &[(f64, f64)]) -> bool {
+    points.len() == want.len()
+        && points
+            .iter()
+            .zip(want)
+            .all(|(is, want)| (is.at - want.0).abs() < 1e-6 && (is.value - want.1).abs() < 0.01)
+}
+
+/// Item 1 starts at 5 s, 3 s into its recording, at double speed: its
+/// envelope counts from 5 s, whatever it plays.
+#[test]
+fn a_point_is_added_dragged_put_back_and_taken_away_where_its_heard() {
+    use audio_editor::Line;
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let mut hand = liner(EditTool::Level, Line::Pan, &[]);
+    let (x, y) = on_line(0, 7.0, height_of(Line::Pan, 0.5));
+    let out = hand.input(&place, &press_with(x, y, tool::Held::default(), 2));
+    let own = after(&hand, out, Line::Pan);
+    assert!(close(&own.points, &[(2.0, 0.5)]), "a double-click: {:?}", own.points);
+
+    // Dragged a second later and to the left; what's drawn is what's done.
+    let (to_x, to_y) = on_line(0, 8.0, height_of(Line::Pan, -0.5));
+    hand.input(&place, &press(x, y, Button::Left));
+    let Out::Preview { actions, .. } = hand.input(&place, &moved(to_x, to_y)) else {
+        panic!("drawn")
+    };
+    let drawn = actions
+        .iter()
+        .find_map(|act| if let Act::Ride(action) = act { Some(action.clone()) } else { None });
+    let done = hand.input(&place, &let_go(to_x, to_y));
+    assert_eq!(done, Out::Commit(vec![Act::Edit(Edit::Envelope(drawn.expect("its line")))]));
+    assert!(
+        actions
+            .iter()
+            .any(|act| matches!(act, Act::Said(_, _, words) if words == "50 % left")),
+        "{actions:?}"
+    );
+    let own = after(&hand, done, Line::Pan);
+    assert!(close(&own.points, &[(3.0, -0.5)]), "{:?}", own.points);
+
+    // Double-clicked, it's back in the middle; with Alt it goes.
+    let out = hand.input(&place, &press_with(to_x, to_y, tool::Held::default(), 2));
+    assert!(close(&after(&hand, out, Line::Pan).points, &[(3.0, 0.0)]));
+    let (x, y) = on_line(0, 8.0, height_of(Line::Pan, 0.0));
+    let alt = tool::Held {
+        alt: true,
+        ..tool::Held::default()
+    };
+    let out = hand.input(&place, &press_with(x, y, alt, 1));
+    assert!(after(&hand, out, Line::Pan).points.is_empty());
+}
+
+#[test]
+fn points_picked_with_a_band_move_as_one_and_stay_in_the_item() {
+    use audio_editor::Line;
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let mut hand = liner(EditTool::Level, Line::Pan, &[(1.0, 0.0), (2.0, 0.5), (4.0, 0.0)]);
+    let ((x, y), (to_x, to_y)) = (on_line(0, 5.5, 1.0), on_line(0, 7.5, 0.2));
+    hand.input(&place, &press(x, y, Button::Left));
+    assert!(
+        matches!(hand.input(&place, &moved(to_x, to_y)), Out::Preview { actions, .. } if actions.iter().any(|act| matches!(act, Act::Band(_)))),
+        "the band's drawn"
+    );
+    let out = hand.input(&place, &let_go(to_x, to_y));
+    after(&hand, out, Line::Pan);
+    assert_eq!(hand.scene().borrow().points.as_ref().map(|set| set.ids.len()), Some(2));
+
+    let mut drag = |by: f64| {
+        let ((x, y), (to_x, to_y)) = (
+            on_line(0, 7.0, height_of(Line::Pan, 0.5)),
+            on_line(0, 7.0 + by, height_of(Line::Pan, 0.25)),
+        );
+        hand.input(&place, &press(x, y, Button::Left));
+        hand.input(&place, &moved(to_x, to_y));
+        let out = hand.input(&place, &let_go(to_x, to_y));
+        let Out::Commit(acts) = out else { panic!("{out:?}") };
+        let [Act::Edit(Edit::Envelope(action))] = &acts[..] else {
+            panic!("one step: {acts:?}")
+        };
+        let scene = hand.scene();
+        let moved = scene.borrow().automation.apply(action).expect("it moves");
+        moved.envelopes()[0].points.clone()
+    };
+    assert!(close(&drag(0.5), &[(1.5, -0.25), (2.5, 0.25), (4.0, 0.0)]));
+    let early = drag(-3.0);
+    assert!(
+        early.iter().any(|point| point.at == 0.0) && early.iter().all(|point| point.at >= 0.0),
+        "{early:?}"
+    );
+}
+
+#[test]
+fn the_pencil_writes_the_path_drawn_from_the_items_own_start() {
+    use audio_editor::Line;
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let mut hand = liner(EditTool::Draw, Line::Pan, &[(0.5, 1.0), (2.0, 1.0), (4.5, 1.0)]);
+    let at = |second: f64| on_line(0, second, height_of(Line::Pan, (second - 7.0) / 2.0));
+    let (x, y) = at(6.0);
+    hand.input(&place, &press(x, y, Button::Left));
+    for step in 1..=20 {
+        let (x, y) = at(6.0 + f64::from(step) / 10.0);
+        hand.input(&place, &moved(x, y));
+    }
+    let (x, y) = at(8.0);
+    let out = hand.input(&place, &let_go(x, y));
+    let own = after(&hand, out, Line::Pan);
+    let value = |at: f64| own.value_at(at).expect("a line");
+    assert!(
+        (value(1.05) + 0.475).abs() < 0.1 && value(2.0).abs() < 0.1 && (value(2.95) - 0.475).abs() < 0.1,
+        "{:?}",
+        own.points
+    );
+    assert!(
+        (value(0.5) - 1.0).abs() < 1e-9 && (value(4.5) - 1.0).abs() < 1e-9,
+        "the rest is as it was"
+    );
+    assert!(own.points.len() < 12, "thinned: {}", own.points.len());
+}
+
+#[test]
+fn a_volume_with_no_points_is_the_gain_of_every_mic_edited_together() {
+    use audio_editor::Line;
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let mut hand = liner(EditTool::Level, Line::Volume, &[]);
+    let (x, y) = on_line(0, 7.0, height_of(Line::Volume, 1.0));
+    let (_, to_y) = on_line(0, 7.0, height_of(Line::Volume, 0.5));
+    hand.input(&place, &press(x, y, Button::Left));
+    assert!(matches!(hand.input(&place, &moved(x, to_y)), Out::Preview { actions, .. } if matches!(actions[0], Act::Cut(_))));
+    let done = cuts(hand.input(&place, &let_go(x, to_y)));
+    let gains: Vec<(u64, f64)> = done
+        .iter()
+        .map(|action| match action {
+            ItemAction::SetItemData { id, data } => (id.0, audio_item::AudioItem::from_data(data).expect("audio").gain),
+            other => panic!("not a gain: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        gains.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [1, 11, 21],
+        "not the one edited alone"
+    );
+    assert!(gains.iter().all(|(_, gain)| (gain - 0.5).abs() < 0.01), "{gains:?}");
+}
+
+/// The same place on the line whatever the envelope counts in.
+#[test]
+fn an_envelope_in_beats_is_drawn_and_edited_where_its_heard() {
+    use super::lines::Clock;
+    use automation::{Envelope, EnvelopeId, EnvelopeTime, Target};
+    let tempo = tempo_map::TempoMap::default();
+    let item = audio(1, 1, 5.0, 10.0);
+    let own = Envelope {
+        time: EnvelopeTime::Beats,
+        ..Envelope::new(EnvelopeId(1), Target::ItemPan(ItemId(1)))
+    };
+    let clock = Clock::of(&item, &own, &tempo);
+    assert!((clock.own(6.0) - 2.0).abs() < 1e-9, "two beats into it at 120: {}", clock.own(6.0));
+    assert!((clock.song(clock.own(7.3)) - 7.3).abs() < 1e-9);
+}
+
+#[test]
+fn the_sound_is_pinned_and_dragged_on_every_mic_and_a_pin_taken_out() {
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let mut hand = liner(EditTool::Stretch, audio_editor::Line::Volume, &[]);
+    let y = HEAD + 50.0;
+    hand.input(&place, &press(700.0, y, Button::Left));
+    let pinned = cuts(hand.input(&place, &let_go(700.0, y)));
+    let pins: Vec<(u64, f64)> = pinned
+        .iter()
+        .map(|action| match action {
+            ItemAction::AddStretchMarker { id, marker } => (id.0, marker.position),
+            other => panic!("not a pin: {other:?}"),
+        })
+        .collect();
+    // 2 s in, at double speed.
+    assert_eq!(
+        pins,
+        [(1, 4.0), (11, 4.0), (21, 4.0)],
+        "nothing moves, on every mic but the one alone"
+    );
+    {
+        let scene = hand.scene();
+        let mut scene = scene.borrow_mut();
+        let (plays, items) = scene.audio.take().expect("its audio");
+        let mut items = items;
+        items.apply_each(&pinned).expect("pinned");
+        let plays = plays
+            .iter()
+            .map(|on| Rc::new(on.iter().map(|item| items.get(item.id).expect("kept").clone()).collect()))
+            .collect();
+        scene.audio = Some((plays, items));
+    }
+    // That pin a tenth of a second later: what's drawn is what's done.
+    hand.input(&place, &press(701.0, y, Button::Left));
+    let Out::Preview { actions, .. } = hand.input(&place, &moved(711.0, y)) else {
+        panic!("drawn")
+    };
+    let done = cuts(hand.input(&place, &let_go(711.0, y)));
+    assert_eq!(actions, [Act::Cut(done.clone())]);
+    let mut items = hand.scene().borrow().audio.as_ref().expect("audio").1.clone();
+    items.apply_each(&done).expect("moved");
+    for id in [1, 11, 21] {
+        let item = items.get(ItemId(id)).expect("kept");
+        let places: Vec<f64> = super::pins::places(std::slice::from_ref(item)).collect();
+        assert!(places.iter().any(|at| (at - 7.1).abs() < 0.011), "{id}: {places:?}");
+    }
+    let alt = tool::Held {
+        alt: true,
+        ..tool::Held::default()
+    };
+    let out = cuts(hand.input(&place, &press_with(700.0, y, alt, 1)));
+    assert_eq!(out.len(), 3, "taken out of each: {out:?}");
+}
+
+#[test]
+fn a_drag_over_a_take_swipes_it_into_the_comp() {
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let mut hand = cutter(EditTool::Slice);
+    hand.scene().borrow_mut().rows[2].take = Some(LaneId(4));
+    let y = HEAD + 250.0;
+    assert_eq!(
+        hand.input(&place, &press(200.0, y, Button::Left)),
+        Out::Nothing,
+        "a take's never cut"
+    );
+    assert_eq!(
+        hand.input(&place, &moved(450.0, y)),
+        Out::Preview {
+            actions: vec![Act::Swipe(2, 2.0, 4.5)],
+            readout: None
+        }
+    );
+    assert_eq!(
+        hand.input(&place, &let_go(450.0, y)),
+        Out::Commit(vec![Act::Edit(Edit::Swipe {
+            track: TrackId(2),
+            lane: LaneId(4),
+            from: 2.0,
+            to: 4.5
+        })])
+    );
 }
