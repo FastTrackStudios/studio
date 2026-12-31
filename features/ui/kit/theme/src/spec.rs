@@ -1142,6 +1142,13 @@ pub const PARTS: &[Part] = &[
     ),
     drawn("selection.item", "over an item someone has selected", SELECTED_ITEM, &[], &[]),
     drawn(
+        "selection.along",
+        "over an item an edit of your selection takes along (its group, a kit's other mics)",
+        SELECTED_ITEM,
+        &[],
+        &[],
+    ),
+    drawn(
         "selection.track",
         "along the lane of a track someone has selected",
         SELECTED_TRACK,

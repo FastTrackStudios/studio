@@ -896,6 +896,10 @@ pub const SHOTS: &[Shot] = &[
 
 /// The spec's names no shot can show, each with the reason.
 pub const UNSHOWN: &[(&str, &str)] = &[
+    (
+        "selection.along",
+        "the items a group or a kit takes along with your selection: the golden session has no item group; Studio's own test draws it",
+    ),
     ("arrange.kick", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
     (
         "arrange.snare",

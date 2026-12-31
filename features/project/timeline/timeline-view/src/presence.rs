@@ -270,6 +270,27 @@ fn over_of(role: &'static str, (values, key): (Values, u64), place: Place, (top,
     }
 }
 
+/// The items that go along with this person's selection (its groups, the
+/// kit's other mics) and aren't selected themselves: each its own box, in
+/// the look's `selection.along`.
+fn alongside(lanes: &Lanes, me: &Someone, along: &[ItemId]) -> Vec<Shown> {
+    let values = person_values(me);
+    let person: std::sync::Arc<str> = me.name.as_str().into();
+    along
+        .iter()
+        .filter_map(|id| lanes.item(*id))
+        .filter_map(|item| {
+            let (top, height) = item.within(lanes.row(item.track)?);
+            let values = values.clone().text("item.name", &item.name).color("item.color", item.colour);
+            Some(Shown {
+                kind: "along",
+                person: person.clone(),
+                over: over("selection.along", values, item.span(), (top + 1.0, height - 3.0), 7),
+            })
+        })
+        .collect()
+}
+
 /// Everything presence draws for `someone` but their pointer.
 pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown> {
     let me = person_values(someone);
@@ -645,6 +666,7 @@ pub(crate) fn Selections(
     me: Someone,
     mine: Signal<Option<Gesture>>,
     landings: Signal<Vec<Landing>>,
+    along: Shared<Vec<ItemId>>,
     lanes: Lanes,
     overlay: arrangement_canvas::Overlay,
     selected: arrangement_canvas::Selected,
@@ -673,6 +695,7 @@ pub(crate) fn Selections(
     if kept.lanes.as_ref() != Some(&lanes) || kept.look != look_key {
         (kept.lanes, kept.look) = (Some(lanes.clone()), look_key);
         kept.people.clear();
+        kept.along = None;
     }
     let mut now: HashMap<String, (Someone, Vec<Over>)> = HashMap::new();
     let mut everyone: Vec<Over> = Vec::new();
@@ -685,6 +708,11 @@ pub(crate) fn Selections(
         now.insert(someone.key.clone(), (someone.clone(), drawn));
     }
     kept.people = now;
+    if kept.along.as_ref().is_none_or(|(was, _)| *was != along) {
+        let drawn = alongside(&lanes, &me, &along).into_iter().map(|shown| shown.over).collect();
+        kept.along = Some((along, drawn));
+    }
+    everyone.extend(kept.along.iter().flat_map(|(_, drawn)| drawn.iter().cloned()));
     if dragged {
         everyone.extend(landing(&lanes, &me, &landings.read()).into_iter().map(|shown| shown.over));
     }
@@ -701,6 +729,8 @@ struct Kept {
     picked: Vec<ItemId>,
     look: usize,
     people: HashMap<String, (Someone, Vec<Over>)>,
+    /// What went along with this person's selection, as drawn.
+    along: Option<(Shared<Vec<ItemId>>, Vec<Over>)>,
 }
 
 /// Other people's pointers, handed to the canvas as its overlay's second part.
@@ -948,6 +978,28 @@ mod tests {
         let pointing = of(&all, "pointer")[0];
         assert_eq!((pointing.over.start, pointing.over.top), (2.5, 150.0));
         assert!(all.iter().all(|shown| shown.over.layer <= pointing.over.layer));
+    }
+
+    /// What an edit takes along is outlined where it is, by a page of its
+    /// own, in the selected colour; one whose row is folded away isn't.
+    #[test]
+    fn what_goes_along_with_the_selection_is_outlined_apart_from_it() {
+        let look = Look::fts();
+        let mut lanes = lanes();
+        let me = Someone {
+            is_me: true,
+            ..Someone::default()
+        };
+        let all = alongside(&lanes, &me, &[ItemId(11), ItemId(99)]);
+        assert_eq!(all.len(), 1, "one that's gone isn't drawn");
+        assert_eq!(
+            (all[0].over.page, all[0].over.start, all[0].over.end, all[0].over.top),
+            ("selection.along", 2.0, Some(8.0), 121.0)
+        );
+        let drawn = svg(&look, &lanes, &all[0]);
+        assert!(drawn.contains("stroke"), "{drawn}");
+        lanes.rows.pop();
+        assert!(alongside(&lanes, &me, &[ItemId(11)]).is_empty());
     }
 
     #[test]

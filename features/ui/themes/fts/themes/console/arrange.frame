@@ -433,6 +433,15 @@
       </Frame>
     </Frame>
   </Page>
+  <!-- Over an item an edit of your selection takes along and that isn't
+       selected itself (its group, a kit's other mics): the selected colour,
+       fainter, dashed, its waveform tinted with it. -->
+  <Page name="selection.along">
+    <Frame name="Along" w=160 h=67 bind:w="w" bind:h="h">
+      <Rectangle name="Tint" w=160 h=67 radius=3 bind:w="w" bind:h="h" bind:fill="alpha($item.selected, 0.1)" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 stroke-dash="4 3" bind:stroke="alpha($item.selected, 0.7)" />
+    </Frame>
+  </Page>
   <Page name="selection.track">
     <Frame name="Selected" w=800 h=70 bind:w="w" bind:h="h" bind:opacity="person.active ? 1 : 0.45" bind:visible="!person.is_me">
       <Rectangle name="Bar" w=3 h=70 bind:h="h" bind:fill="person.color" />

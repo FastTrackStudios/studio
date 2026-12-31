@@ -350,6 +350,13 @@ type SongFrom = (Option<item::Item>, ProjectState);
 /// The song's tempo, key and chord marks.
 type SongMarks = (Vec<song_lanes::TempoMark>, Vec<song_lanes::KeyMark>, Vec<song_lanes::ChordMark>);
 
+/// The items an edit of the selection takes along, and what they were found
+/// from: the song, the selection, and whether groups are left alone.
+struct Along {
+    from: (ProjectState, Vec<item::ItemId>, bool),
+    found: crate::presence::Shared<Vec<item::ItemId>>,
+}
+
 /// A project handed to a view: the same as the last one handed (no new
 /// render) when [`ProjectState::same_as`] says so, which looks at no item
 /// (a whole comparison walked 25,000 of them on every render of the window).
@@ -1418,6 +1425,29 @@ pub fn ArrangementView(
         presence: timeline.presence.clone(),
         is_me: true,
         ..me.clone()
+    };
+    // What an edit of their selection takes along (its groups, the kit's
+    // other mics): looked for again only when it, or the song, changes.
+    let was_along = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<Along>)));
+    let along = {
+        let mut was = was_along.borrow_mut();
+        let from = (project.clone(), timeline.presence.items.clone(), view.independent);
+        if !was
+            .as_ref()
+            .is_some_and(|was| was.from.1 == from.1 && was.from.2 == from.2 && was.from.0.same_as(&from.0))
+        {
+            let found = if from.1.is_empty() || from.2 {
+                Vec::new()
+            } else {
+                let all = timeline_view_model::drag::along::with_groups(&project, &from.1);
+                all.into_iter().skip(from.1.len()).collect()
+            };
+            *was = Some(Along {
+                from,
+                found: crate::presence::Shared::new(found),
+            });
+        }
+        was.as_ref().map(|was| was.found.clone()).unwrap_or_default()
     };
     // What this person is in the middle of: set as the pointer moves while
     // a press holds something, read only by the selections leaf.
@@ -3793,6 +3823,7 @@ pub fn ArrangementView(
                         me: me_now.clone(),
                         mine,
                         landings,
+                        along: along.clone(),
                         lanes: crate::presence::Lanes { width: content_w, height: content_h / view.rows.max(f64::EPSILON) as f32, ..presence_lanes.clone() },
                         overlay: overlay.clone(),
                         selected: selected_items.clone(),
