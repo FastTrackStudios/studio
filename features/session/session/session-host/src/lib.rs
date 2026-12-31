@@ -433,6 +433,20 @@ impl Host {
         self.inner().receive(now_ms)
     }
 
+    /// How many are here.
+    #[must_use]
+    pub fn people(&self) -> usize {
+        self.inner().session.people().len()
+    }
+
+    /// Whether `person` follows someone, and where that one looks.
+    #[must_use]
+    pub fn followed(&self, person: session::PersonId) -> (bool, Option<session::follow::Looking>) {
+        let session = &self.inner().session;
+        let whom = session.follows(person);
+        (whom.is_some(), whom.and_then(|whom| session.looks(whom)))
+    }
+
     /// Our person's presence, now, to everyone.
     pub fn set_presence(&self, presence: Presence, now_ms: f64) {
         let mut inner = self.inner();
@@ -1055,15 +1069,9 @@ impl Inner {
     }
 }
 
-/// `said`, heard at `now_ms` on our clock. What it came with is their
-/// program's (one counts from its start, another from 1970): by it, everyone
-/// would be long gone, or here for ever.
+/// `said`, by our clock.
 fn heard_at(mut said: Said, now_ms: f64) -> Said {
-    for action in &mut said.actions {
-        if let SessionAction::Join { at_ms, .. } | SessionAction::SetPresence { at_ms, .. } = action {
-            *at_ms = now_ms;
-        }
-    }
+    said.actions = said.actions.into_iter().map(|action| action.heard_at(now_ms)).collect();
     said
 }
 

@@ -50,6 +50,10 @@
 .ew-problem { margin: 0; padding: 8px 14px; font-size: 13px; color: #ff9d8a; }
 .ew-pair .ew-problem { padding: 0; }
 .ew-line { display: flex; align-items: center; gap: 10px; min-height: 52px; color: var(--ink, #ececf0); }
+.ew-people { display: flex; flex-direction: column; align-items: stretch; color: var(--ink, #ececf0); }
+.ew-people .ew-line { min-height: 44px; }
+.ew-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.ew-do.on { background: #34343c; color: #fff; }
 .ew-choice { flex: none; display: flex; padding: 2px; border-radius: 18px; background: #1d1d22; }
 .ew-choice button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: none; color: #909099; font: 600 12.5px system-ui, sans-serif; cursor: pointer; }
 .ew-choice button.on { background: #34343c; color: #fff; }

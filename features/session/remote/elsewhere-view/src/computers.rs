@@ -99,7 +99,7 @@ impl Known {
     }
 }
 
-const STYLE: &str = include_str!("../assets/computers.css");
+pub(crate) const STYLE: &str = include_str!("../assets/computers.css");
 
 /// Them all, and the way to pair another. `apart`: on a Home Screen that
 /// keeps what the browser knows from it.
