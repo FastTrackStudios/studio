@@ -159,6 +159,7 @@ fn build(
                         M::SetVolumeLocked {
                             id: copy.into(),
                             locked: true,
+                            level: song.mixer.strip(old).locked_level,
                         }
                         .into(),
                     );
@@ -591,6 +592,7 @@ mod tests {
                 M::SetVolumeLocked {
                     id: StripId::Track(voice),
                     locked: true,
+                    level: None,
                 }
                 .into(),
                 R::SetParentSend { track: voice, on: false }.into(),

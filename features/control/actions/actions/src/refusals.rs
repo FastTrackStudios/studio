@@ -265,7 +265,7 @@ reasons! {
     mixer::MixerError {
         NotFound: NoSuchTrack;
         Refused: Locked GainOutOfRange PanOutOfRange BadInput BadMidiOutput WidthOutOfRange TrimOutOfRange PanLawOutOfRange
-            OffsetOutOfRange BadColor EmptyIcon BadOutput;
+            OffsetOutOfRange BadColor EmptyIcon BadOutput NoSuchLevel;
         Limit: NotesTooLong;
     }
     automation::AutomationError {
