@@ -136,7 +136,7 @@ fn press(window: &mut Headless, screen: &Screen, target: &str, at_ms: f64) {
 }
 
 /// Where `target` is drawn in the window.
-fn place(window: &mut Headless, screen: &Screen, target: &str) -> (f32, f32) {
+pub(super) fn place(window: &mut Headless, screen: &Screen, target: &str) -> (f32, f32) {
     let input = PointerInput::Place {
         at: Target::parse(target).expect("a target"),
     };
@@ -186,7 +186,7 @@ fn hover(window: &mut Headless, label: &str, at_ms: f64) {
     );
 }
 
-fn picture(window: &mut Headless, name: &str) {
+pub(super) fn picture(window: &mut Headless, name: &str) {
     let out = std::path::Path::new(crate::tests::target_tmpdir()).join("strip-lists");
     std::fs::create_dir_all(&out).expect("a folder for the pictures");
     headless_window::write_png(&out.join(name), &window.pixels()).expect("pictured");
