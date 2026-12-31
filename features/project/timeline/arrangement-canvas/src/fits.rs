@@ -93,6 +93,16 @@ impl Fitters {
         Fitters { queue, done, threads }
     }
 
+    /// Threads that never come back: every page asked for stays unfitted.
+    #[cfg(test)]
+    pub(crate) fn stuck() -> Fitters {
+        Fitters {
+            queue: Arc::default(),
+            done: mpsc::channel().1,
+            threads: Vec::new(),
+        }
+    }
+
     pub(crate) fn ask(&self, job: Job) {
         let (lock, wake) = &*self.queue;
         lock.lock().unwrap_or_else(PoisonError::into_inner).jobs.push_back(job);
@@ -124,7 +134,9 @@ fn work(queue: &(Mutex<Queue>, Condvar), send: &mpsc::Sender<Done>) {
                 if queue.stop {
                     return;
                 }
-                if let Some(job) = queue.jobs.pop_front() {
+                // The newest first: what's in view now, before what a flick
+                // has already gone past.
+                if let Some(job) = queue.jobs.pop_back() {
                     break job;
                 }
                 queue = wake.wait(queue).unwrap_or_else(PoisonError::into_inner);
