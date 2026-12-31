@@ -190,6 +190,22 @@ fn a_note_played_into_the_virtual_keyboard_reaches_the_audio_thread_like_a_devic
         [(KEYBOARD_SLOT, midi::MidiEvent::note_on(120, 2, 60, 90))],
         "2.5 ms into the window, on channel 3"
     );
+    clock.set(12_000);
+    rig.execute(MidiDeviceAction::VirtualControl {
+        controller: 64,
+        value: 127,
+        channel: 3,
+    })
+    .unwrap();
+    rig.execute(MidiDeviceAction::VirtualBend { value: 8191, channel: 3 }).unwrap();
+    got.clear();
+    reader.read_block(21_000, 480, 48_000, |slot, event| got.push((slot, event)));
+    let bytes: Vec<_> = got.iter().map(|(slot, event)| (*slot, event.bytes)).collect();
+    assert_eq!(
+        bytes,
+        [(KEYBOARD_SLOT, [0xb2, 64, 127]), (KEYBOARD_SLOT, [0xe2, 127, 127])],
+        "the pedal and the bend too"
+    );
     assert_eq!(
         rig.execute(MidiDeviceAction::VirtualNote {
             note: 60,
@@ -205,9 +221,9 @@ fn a_note_played_into_the_virtual_keyboard_reaches_the_audio_thread_like_a_devic
     })
     .unwrap();
     rig.execute(note(false)).unwrap();
-    assert_eq!(rig.ports.arrived(), 2, "off: the key held still comes up");
+    assert_eq!(rig.ports.arrived(), 4, "off: the key held still comes up");
     rig.execute(note(true)).unwrap();
-    assert_eq!(rig.ports.arrived(), 2, "off: nothing else let through");
+    assert_eq!(rig.ports.arrived(), 4, "off: nothing else let through");
     assert!(
         rig.state().port(&keyboard).is_some(),
         "still listed after a listing: no driver unplugs it"

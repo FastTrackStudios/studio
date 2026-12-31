@@ -230,6 +230,12 @@ midi-selection.workspace = true
 midi-audition.workspace = true
 midi-item.workspace = true
 note-map.workspace = true
+# The keyboard to play from, a kit's pads named by the maps that come with
+# the app, and the song's own chords.
+note-map-library.workspace = true
+play-surface.workspace = true
+play-surface-view.workspace = true
+chart-reader.workspace = true
 midi-file.workspace = true
 loop-info.workspace = true
 song-key.workspace = true

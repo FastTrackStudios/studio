@@ -625,6 +625,8 @@ pub struct Screen {
     searches: Rc<RefCell<Option<EngineAsks>>>,
     /// The notes a MIDI editor has sounding: never behind an edit.
     auditions: Rc<RefCell<Option<EngineAsks>>>,
+    /// The keyboard to play from, and what's held on it.
+    pub(crate) keyboard: crate::keyboard::Playing,
     long: Signal<Vec<long::UnderWay>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
@@ -992,6 +994,7 @@ impl Screen {
             measurements: Rc::default(),
             searches: Rc::default(),
             auditions: Rc::default(),
+            keyboard: crate::keyboard::Playing::new(),
             engine_asks: Rc::default(),
             saves: Rc::default(),
             saving_since: Rc::default(),
@@ -2882,6 +2885,10 @@ impl Screen {
         if escape && covers == Some(components::Covers::Menu) && self.over.close_menu() {
             return true;
         }
+        // The keyboard's keys play while it's open, before any binding.
+        if covers.is_none() && self.sequence.borrow().pending().0.is_empty() && self.play_key(&chord, repeat) {
+            return true;
+        }
         let runs =
             |binding: &key_bindings::Binding| covers.is_none_or(|covers| crate::keys::passes(covers, &binding.context, &binding.run.name));
         if covers.is_none()
@@ -3047,6 +3054,9 @@ impl Screen {
     /// a panel used the key while it was down (`z` held and dragged as the
     /// zoom tool), so it was no sequence's first key: the sequence goes.
     pub fn key_up(&self, key: &str, used: bool) {
+        if self.play_key_up(key) {
+            return;
+        }
         // A held binding's key let go: its release runs.
         let nudged = self.nudging.borrow().as_ref().is_some_and(|nudging| nudging.key == key);
         if nudged {
@@ -3267,6 +3277,9 @@ impl Screen {
         }
         if let Some(zoom) = command.zoom() {
             return self.frame(zoom);
+        }
+        if command == key_bindings::Command::ToggleKeyboard && self.keyboard.toggled_under() {
+            return;
         }
         if let Some(kind) = command.panel() {
             return self.run_action(workspace::DockAction::TogglePanelKind { kind: kind.to_owned() }.into());
@@ -3523,6 +3536,32 @@ impl Screen {
         hearing.answers();
         let source = self.platform.studio.borrow().source.get();
         hearing.ask(apart, vec![Action::MidiAudition(action)], AskedFor::Done, source);
+    }
+
+    /// Notes played on the window's keyboard, in turn, on the thread edited
+    /// notes are heard on. With no engine here the first says why not.
+    pub(crate) fn play_into_keyboard(&self, played: Vec<Action>) {
+        if played.is_empty() {
+            return;
+        }
+        let Some(apart) = self.platform.studio.borrow().apart() else {
+            if let Some(first) = played.into_iter().next() {
+                self.run_action(first);
+            }
+            return;
+        };
+        let mut held = self.auditions.borrow_mut();
+        let playing = held.get_or_insert_with(EngineAsks::start);
+        for (ran, ..) in playing.answers() {
+            if let Err(why @ actions::Refusal::MidiDevice(_)) = ran.answer {
+                let mut refused = self.refused;
+                refused.set(Some(why.to_string()));
+            }
+        }
+        let source = self.platform.studio.borrow().source.get();
+        for action in played {
+            playing.ask(apart.clone(), vec![action], AskedFor::Done, source);
+        }
     }
 
     /// What the audio editor asks for, as the actions it is.
@@ -6799,6 +6838,11 @@ pub(crate) fn key_down(screen: &Screen, e: &KeyboardEvent) {
     // asked for here as over a song.
     let at_home = screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER);
     if at_home && !screen.key_claimed() && !opens_a_song(&e.key().to_string(), held) {
+        // A phone's session is drawn in Home, its keyboard with it.
+        let chord = crate::keys::chord(&e.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta());
+        if !keyboard_focus::typing() && chord.is_some_and(|chord| screen.play_key(&chord, e.is_auto_repeating())) {
+            e.prevent_default();
+        }
         return;
     }
     // Typing, then the focused panel's tools (a key one used
@@ -6847,10 +6891,14 @@ pub(crate) fn key_up(screen: &Screen, e: &KeyboardEvent) {
     // dragged with `z`) comes with its default prevented.
     // (A panel that said the key is its own, Ignition's arrangement
     // there, takes the profile's keys all the same.)
+    let released = crate::keys::released(&e.key().to_string());
     if screen.screenset().as_deref() == Some(crate::launcher::LAUNCHER) && !screen.key_claimed() {
+        if let Some(key) = released {
+            screen.play_key_up(&key);
+        }
         return;
     }
-    if let Some(key) = crate::keys::released(&e.key().to_string()) {
+    if let Some(key) = released {
         screen.key_up(&key, !e.default_action_enabled());
     }
 }
@@ -7169,6 +7217,15 @@ fn catalog() -> Catalog {
             floating(180.0, 100.0, 520.0, 480.0),
             Chrome::Bare,
             |_| rsx! { crate::dialogs::Floats { crate::players::PlayersHere {} } },
+        ),
+        // Not a dialog's: with it in front the window's keys still play.
+        kind(
+            key_bindings::command::KEYBOARD,
+            "Keyboard",
+            "KEYS",
+            floating(180.0, 420.0, 860.0, 240.0),
+            Chrome::Bare,
+            |_| rsx! { crate::keyboard::KeyboardHere {} },
         ),
         kind(
             key_bindings::command::SHOW_BUTTONS,

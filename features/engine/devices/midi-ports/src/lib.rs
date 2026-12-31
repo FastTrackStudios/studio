@@ -696,15 +696,9 @@ impl MidiDevice for MidiPorts {
         {
             let mut inner = lock(&self.inner);
             inner.state = inner.state.apply(&action)?;
-            // A note into the virtual keyboard: played, no port to open.
-            if let MidiDeviceAction::VirtualNote {
-                note,
-                velocity,
-                channel,
-                on,
-            } = action
-            {
-                inner.keyboard.arrive(&midi_device::note_message(note, velocity, channel, on));
+            // Played into the virtual keyboard: no port to open.
+            if let Some(message) = action.played() {
+                inner.keyboard.arrive(&message);
                 return Ok(());
             }
         }

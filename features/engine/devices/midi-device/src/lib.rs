@@ -334,6 +334,21 @@ pub enum MidiDeviceAction {
         channel: u8,
         on: bool,
     },
+    /// Move a controller of the virtual keyboard's, as
+    /// [`VirtualNote`](Self::VirtualNote) plays a note of it: `controller`
+    /// and `value` 0 to 127 (64 the sustain pedal, 1 the modulation wheel).
+    VirtualControl {
+        controller: u8,
+        value: u8,
+        #[serde(default = "first_channel")]
+        channel: u8,
+    },
+    /// Bend the virtual keyboard's notes: -8192 to 8191, 0 the middle.
+    VirtualBend {
+        value: i16,
+        #[serde(default = "first_channel")]
+        channel: u8,
+    },
 }
 
 fn default_velocity() -> u8 {
@@ -351,6 +366,41 @@ pub fn note_message(note: u8, velocity: u8, channel: u8, on: bool) -> [u8; 3] {
     [status | (channel.clamp(1, 16) - 1), note & 0x7f, velocity & 0x7f]
 }
 
+impl MidiDeviceAction {
+    /// What the action plays into the virtual keyboard, as the port hears
+    /// it; none for one that changes a setting.
+    pub fn played(&self) -> Option<[u8; 3]> {
+        match *self {
+            MidiDeviceAction::VirtualNote {
+                note,
+                velocity,
+                channel,
+                on,
+            } => Some(note_message(note, velocity, channel, on)),
+            MidiDeviceAction::VirtualControl {
+                controller,
+                value,
+                channel,
+            } => Some([0xb0 | (channel.clamp(1, 16) - 1), controller & 0x7f, value & 0x7f]),
+            MidiDeviceAction::VirtualBend { value, channel } => {
+                // Fourteen bits, the middle at 8192, the low seven first.
+                let bend = (value.clamp(-8192, 8191) + 8192).to_le_bytes();
+                let bend = u16::from_le_bytes(bend);
+                let [low, _] = (bend & 0x7f).to_le_bytes();
+                let [high, _] = (bend >> 7).to_le_bytes();
+                Some([0xe0 | (channel.clamp(1, 16) - 1), low, high])
+            }
+            MidiDeviceAction::EnableInput { .. }
+            | MidiDeviceAction::SetInputChannels { .. }
+            | MidiDeviceAction::MapInputChannel { .. }
+            | MidiDeviceAction::SetInputSync { .. }
+            | MidiDeviceAction::EnableOutput { .. }
+            | MidiDeviceAction::SetOutputSync { .. }
+            | MidiDeviceAction::SetPatchLead { .. } => None,
+        }
+    }
+}
+
 /// Why a MIDI device action, or a message, was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
@@ -363,6 +413,10 @@ pub enum MidiDeviceError {
     BadChannel { channel: u8 },
     #[error("a note and a velocity are 0 to 127 (a note on's velocity 1 to 127), not {value}")]
     BadNote { value: u8 },
+    #[error("a controller and its value are 0 to 127, not {value}")]
+    BadControl { value: u8 },
+    #[error("a bend is -8192 to 8191, not {value}")]
+    BadBend { value: i16 },
     #[error("MIDI port {} is off", port.0)]
     Disabled { port: PortId },
     #[error("that isn't a MIDI message: {why}")]
@@ -477,6 +531,22 @@ impl MidiState {
                 }
                 if *velocity > 127 || (*on && *velocity == 0) {
                     return Err(MidiDeviceError::BadNote { value: *velocity });
+                }
+            }
+            MidiDeviceAction::VirtualControl {
+                controller,
+                value,
+                channel,
+            } => {
+                check_channel(*channel)?;
+                if let Some(value) = [*controller, *value].into_iter().find(|value| *value > 127) {
+                    return Err(MidiDeviceError::BadControl { value });
+                }
+            }
+            MidiDeviceAction::VirtualBend { value, channel } => {
+                check_channel(*channel)?;
+                if !(-8192..=8191).contains(value) {
+                    return Err(MidiDeviceError::BadBend { value: *value });
                 }
             }
         }

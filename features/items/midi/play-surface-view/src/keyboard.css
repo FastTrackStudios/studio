@@ -1,0 +1,51 @@
+/* The keyboard: it fills its panel, the controls in rows over what's played.
+   Colours are the window parts' (`window_parts::look`). */
+.fts-ps {
+  width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px;
+  background: #16171a; color: #e8e9ec; font-size: 12px; overflow: hidden; user-select: none;
+}
+.fts-ps-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fts-ps-step { flex: none; display: flex; align-items: center; gap: 2px; }
+.fts-ps-step > span { width: 30px; text-align: center; font-variant-numeric: tabular-nums; }
+.fts-ps-on { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.fts-ps-on > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fts-ps-on .none { color: #969eab; }
+.fts-ps-bar {
+  flex: none; position: relative; box-sizing: border-box; width: 84px; height: 22px; padding: 0 7px; border-radius: 5px;
+  border: 1px solid #2a2c31; background: #111214; display: flex; align-items: center; justify-content: space-between;
+  overflow: hidden; touch-action: none; cursor: ew-resize; font-variant-numeric: tabular-nums;
+}
+.fts-ps-bar > i { position: absolute; top: 0; bottom: 0; background: #22395f; pointer-events: none; }
+.fts-ps-bar > span { position: relative; pointer-events: none; white-space: nowrap; }
+
+.fts-ps-overview {
+  flex: none; position: relative; height: 12px; border-radius: 3px; background: #26282d; touch-action: none; cursor: pointer;
+}
+.fts-ps-overview > div { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: #969eab; pointer-events: none; }
+.fts-ps-keys { flex: 1 1 0; min-height: 0; position: relative; touch-action: none; cursor: pointer; }
+.fts-ps-keys > div {
+  position: absolute; top: 0; box-sizing: border-box; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; padding-bottom: 5px;
+  font-size: 10px; line-height: 1;
+}
+.fts-ps-keys .white { bottom: 0; border: 1px solid #111214; border-radius: 0 0 5px 5px; background: #e8e9ec; color: #55585f; }
+.fts-ps-keys .black { border: 1px solid #111214; border-top: 0; border-radius: 0 0 4px 4px; background: #1b1c20; color: #969eab; }
+.fts-ps-keys .down { background: #3b82f6; color: #ffffff; }
+.fts-ps-keys b { font-size: 11px; font-weight: 600; }
+
+.fts-ps-song { flex: none; display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+.fts-ps-song .fts-ps-pad { flex: none; min-width: 52px; height: 32px; padding: 0 8px; border-color: #3b82f6; touch-action: pan-x; }
+.fts-ps-chords { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 5px; }
+.fts-ps.narrow .fts-ps-chords { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fts-ps-pads { flex: 1 1 0; min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 5px; }
+.fts-ps-pad {
+  box-sizing: border-box; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid #2a2c31; border-radius: 6px; background: #26282d; font-size: 13px; font-weight: 500;
+  overflow: hidden; touch-action: none; cursor: pointer;
+}
+.fts-ps-pad > * { pointer-events: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fts-ps-pad.down { background: #3b82f6; border-color: #3b82f6; color: #ffffff; }
+.fts-ps-pad.drum { flex-direction: column; gap: 3px; padding: 0 4px; border-color: var(--pad); font-size: 11px; }
+.fts-ps-pad.drum.down { background: var(--pad); color: #111214; }
+.fts-ps-pad > b { flex: none; font-size: 10px; font-weight: 600; color: #969eab; }
+.fts-ps-pad.down > b { color: inherit; }
