@@ -905,3 +905,36 @@ fn recording_time_counts_each_armed_channel() {
     assert_eq!(crate::seconds_left(bytes, 48000, 0), None);
     assert_eq!(crate::seconds_left(bytes, 96000, 1), Some(90));
 }
+
+#[test]
+fn midi_goes_where_its_told_and_a_grid_is_a_tick_or_more() {
+    let swung = InputQuantize {
+        grid: 240,
+        swing: 0.3,
+        strength: 0.9,
+    };
+    let start = RecordingSettings::default();
+    assert_eq!((start.midi_merge, start.input_quantize), (MidiMerge::NewTake, None));
+    let set = [
+        RecordingAction::SetMidiMerge {
+            merge: MidiMerge::TouchReplace,
+        },
+        RecordingAction::SetInputQuantize { quantize: Some(swung) },
+    ];
+    let now = set.iter().try_fold(start, |now, action| now.apply(action)).expect("taken");
+    assert_eq!((now.midi_merge, now.input_quantize), (MidiMerge::TouchReplace, Some(swung)));
+    assert_eq!(start.actions_to(&now), set);
+    let off = RecordingAction::SetInputQuantize { quantize: None };
+    assert_eq!(now.apply(&off).expect("taken").input_quantize, None);
+    for bad in [
+        InputQuantize { grid: 0, ..swung },
+        InputQuantize { swing: 1.5, ..swung },
+        InputQuantize {
+            strength: f64::NAN,
+            ..swung
+        },
+    ] {
+        let refused = start.apply(&RecordingAction::SetInputQuantize { quantize: Some(bad) });
+        assert_eq!(refused, Err(RecordingError::QuantizeOutOfRange), "{bad:?}");
+    }
+}

@@ -65,6 +65,33 @@ pub struct Other {
     pub notes: std::collections::BTreeSet<midi_item::NoteId>,
 }
 
+/// A note being recorded, project seconds: held, it ends where playback is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Incoming {
+    pub start: f64,
+    pub end: f64,
+    pub pitch: u8,
+    pub velocity: u8,
+}
+
+impl Incoming {
+    /// Where it is on `item`: its ticks, and its row. None on a ruler with
+    /// no beats, or on rows with none for its pitch.
+    pub(crate) fn on(&self, item: &Item, tempo: &TempoMap, lines: Option<&Lines>) -> Option<(f64, f64, u8)> {
+        let placed = item.placed(timebase::Timebase::Time);
+        let tick = |seconds: f64| {
+            let beats = placed.content_beats_at(tempo, time::Seconds(seconds))?;
+            Some(beats.0 * crate::model::TPQ)
+        };
+        let row = match lines {
+            Some(lines) => (0..lines.len() as u8).find(|line| lines.pitch(*line) == Some(self.pitch))?,
+            None => self.pitch,
+        };
+        let start = tick(self.start)?;
+        Some((start, tick(self.end)?.max(start + 1.0), row))
+    }
+}
+
 /// What an item's fields were read as: its content, how each note is
 /// written, and where the notes are; made again only when the fields
 /// change (`KindData::shares`), so a frame costs what's on screen, not
@@ -194,6 +221,9 @@ pub fn MidiEditor(
     execute: Callback<Edit, Result<(), String>>,
     #[props(default)] on_pointer: Option<EventHandler<Option<Pointing>>>,
     #[props(default)] others: Vec<Other>,
+    /// Notes being recorded on the item's track, drawn as they're played.
+    #[props(default)]
+    incoming: Vec<Incoming>,
     #[props(default)] ids: u64,
     /// What its notes are called and whose map says so (none: the
     /// instrument's own).
@@ -402,6 +432,7 @@ pub fn MidiEditor(
                 key: &key_text,
                 notes: content.notes.len(),
                 selected: chosen.len(),
+                played: view.panel == Some(midi_editor::Panel::Quantize) && content.notation.keys().any(|id| content.played(*id).is_some()),
                 refused: refusal.as_deref(),
                 found: found.as_ref().map(BTreeSet::len),
                 lanes: &shown_lanes,
@@ -742,8 +773,28 @@ pub fn MidiEditor(
                 stem: lanes::y_of(None, f64::from(run.velocity), VELOCITY_H) / VELOCITY_H,
             })
         });
-        // The others' first, under the front one's.
-        let notes = ghosts.into_iter().chain(own_runs).chain(own_notes).collect();
+        let coming_in = incoming.iter().filter_map(|note| {
+            let (start, end, on) = note.on(&item, &tempo, lines)?;
+            Some(midi_editor_canvas::Note {
+                start: start + ahead as f64,
+                end: end + ahead as f64,
+                pitch: on,
+                kind: note_kind(lines.is_some_and(|lines| lines.hits(on))),
+                ghost: false,
+                key: hash_of(("incoming", note.pitch, note.velocity, look_id(&look))),
+                values: ::theme::pages::Values::new()
+                    .color("note.color", hues[usize::from(note.pitch % 12)])
+                    .num("note.velocity", f64::from(note.velocity) / 127.0)
+                    .flag("note.selected", false)
+                    .flag("note.muted", false)
+                    .flag("note.dimmed", false)
+                    .text("note.label", ""),
+                name: None,
+                stem: lanes::y_of(None, f64::from(note.velocity), VELOCITY_H) / VELOCITY_H,
+            })
+        });
+        // The others' first, under the front one's; what's coming in on top.
+        let notes = ghosts.into_iter().chain(own_runs).chain(own_notes).chain(coming_in).collect();
         let person = |other: &Other| {
             ::theme::pages::Values::new()
                 .text("person.name", &other.name)
@@ -1698,6 +1749,11 @@ fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
         Button::Snap => control("control:snap".into(), "snap").with("on", Value::Flag(placed.on)),
         Button::Hear => control("control:hear".into(), "hear").with("on", Value::Flag(placed.on)),
         Button::Solo => control("control:solo".into(), "solo").with("on", Value::Flag(placed.on)),
+        Button::Step => control("control:step".into(), "step").with("on", Value::Flag(placed.on)),
+        Button::Rest => control("control:rest".into(), "rest"),
+        Button::Tie => control("control:tie".into(), "tie"),
+        Button::StepBack => control("control:step-back".into(), "step back"),
+        Button::AsPlayed => control("control:as-played".into(), "as played"),
         Button::Lane(lane) => Anchor::new(format!("lane:{}", lanes::lane_name(*lane)), "lane", place)
             .with("midi_lane", text(&lanes::lane_name(*lane)))
             .with("on", Value::Flag(placed.on)),

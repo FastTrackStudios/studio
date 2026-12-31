@@ -26,6 +26,10 @@ bindings (
     // The edit cursor: with nothing selected the arrows are its own (above),
     // a grid cell or a row; Escape lets go of the notes.
     {keys "i", action "command.midi_insert_note", context @Midi, desc "Write a note at the cursor, and go on"}
+    // Step input: a MIDI keyboard writes at the cursor. A rest is the right
+    // arrow, the last step taken back Backspace.
+    {keys "<S-i>", action "midi_editor.set_midi_step", context @Midi, desc "Step input: write what a MIDI keyboard plays, or not"}
+    {keys "t", action "command.midi_tie_notes", context @Midi, desc "Tie: the notes just written a grid cell longer"}
     {keys "<S-left>", action "command.midi_move_cursor to=grid by=-1 extend=true", context @Midi, desc "Select from the cursor, a grid cell back"}
     {keys "<S-right>", action "command.midi_move_cursor to=grid by=1 extend=true", context @Midi, desc "Select from the cursor, a grid cell on"}
     {keys "<C-left>", action "command.midi_move_cursor to=beat by=-1 extend=false", context @Midi, desc "The cursor a beat back"}

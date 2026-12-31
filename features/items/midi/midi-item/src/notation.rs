@@ -71,7 +71,21 @@ pub struct Notation {
     pub values: Vec<String>,
 }
 
+/// The custom event of a note moved to the grid as it was recorded: how
+/// many ticks after where it's written its start and end were played.
+const PLAYED: &str = "session.played";
+
 impl Notation {
+    /// The event of a note played `start` ticks after it's written to start
+    /// and `end` after it's written to end (less than 0: before).
+    pub fn played(start: i64, end: i64) -> Notation {
+        Notation::custom(PLAYED, [start.to_string(), end.to_string()])
+    }
+
+    fn is_played(&self) -> bool {
+        self.kind == NotationKind::Custom && self.name == PLAYED
+    }
+
     pub fn new(kind: NotationKind, name: impl Into<String>) -> Notation {
         Notation {
             kind,
@@ -163,4 +177,28 @@ fn unescape(word: &str) -> Option<String> {
         }
     }
     Some(out)
+}
+
+impl super::MidiItem {
+    /// How far from where it's written a note was played: its start and its
+    /// end, in ticks, positive when played later. None unless it was moved
+    /// to the grid as it was recorded.
+    pub fn played(&self, note: super::NoteId) -> Option<(i64, i64)> {
+        let mark = self.notation.get(&note)?.iter().find(|event| event.is_played())?;
+        match &mark.values[..] {
+            [start, end] => Some((start.parse().ok()?, end.parse().ok()?)),
+            _ => None,
+        }
+    }
+
+    /// Say when `note` was played, as [`played`](Self::played) reads it;
+    /// with none, that it's where it was.
+    pub fn mark_played(&mut self, note: super::NoteId, by: Option<(i64, i64)>) {
+        let mut list = self.notation.remove(&note).unwrap_or_default();
+        list.retain(|event| !event.is_played());
+        list.extend(by.filter(|by| *by != (0, 0)).map(|(start, end)| Notation::played(start, end)));
+        if !list.is_empty() {
+            self.notation.insert(note, list);
+        }
+    }
 }

@@ -1353,6 +1353,7 @@ actions! {
         MidiApplyPanel "midi_apply_panel" Changes,
         MidiMoveCursor "midi_move_cursor" Changes,
         MidiInsertNote "midi_insert_note" Changes,
+        MidiTieNotes "midi_tie_notes" Changes,
         MidiHearNotes "midi_hear_notes" Changes,
         MidiLengthenNotes "midi_lengthen_notes" Changes,
         MidiChangeVelocity "midi_change_velocity" Changes,
@@ -1595,6 +1596,8 @@ actions! {
         SetPostRoll "set_post_roll" Changes,
         SetPostRollOn "set_post_roll_on" Changes,
         SetRecordOffset "set_record_offset" Changes,
+        SetMidiMerge "set_midi_merge" Changes,
+        SetInputQuantize "set_input_quantize" Changes,
     }
     Group("group", group::GroupAction, group::GroupAction) {
         CreateGroup "create_group" Changes,
@@ -1723,6 +1726,7 @@ actions! {
         RecordAnyway "record_anyway" Changes,
         StopRecording "stop_recording" Changes,
         ToggleRecording "toggle_recording" Changes,
+        CaptureRecent "capture_recent" Changes,
     }
     Grouped("grouped", project::Gesture, project::Gesture) {
         Gang "gang" Changes,
@@ -2043,6 +2047,8 @@ actions! {
         SplitNotesAtGrid "split_notes_at_grid" Changes,
         GlueNotes "glue_notes" Changes,
         RemoveDuplicateNotes "remove_duplicate_notes" Destroys,
+        RestorePlayed "restore_played" Changes,
+        ForgetPlayed "forget_played" Changes,
         Transform "transform" Changes,
         EditItems "edit_items" Changes,
         MoveNotesToItem "move_notes_to_item" Changes,
@@ -2764,6 +2770,7 @@ actions! {
         SetMidiCursor "set_midi_cursor" Changes,
         HearMidiEdits "hear_midi_edits" Changes,
         SoloMidiItems "solo_midi_items" Changes,
+        SetMidiStep "set_midi_step" Changes,
         EditMidiInline "edit_midi_inline" Changes,
         SetMidiInlineRows "set_midi_inline_rows" Changes,
     }

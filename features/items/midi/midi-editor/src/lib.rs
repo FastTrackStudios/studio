@@ -147,6 +147,9 @@ pub struct MidiView {
     /// Whether the items open are heard without the rest of the song.
     #[serde(default)]
     pub solo: bool,
+    /// Whether a MIDI keyboard writes at the cursor, a grid cell a step.
+    #[serde(default)]
+    pub step: bool,
     /// The item edited where it lies in the arrangement.
     #[serde(default)]
     pub inline: Option<Inline>,
@@ -231,6 +234,7 @@ impl Default for MidiView {
             cursor: None,
             hears: true,
             solo: false,
+            step: false,
             inline: None,
         }
     }
@@ -374,6 +378,13 @@ pub enum MidiEditorAction {
     /// The items open in the editor heard alone, or with the song; not
     /// said: the other way.
     SoloMidiItems {
+        #[serde(default)]
+        on: Option<bool>,
+    },
+    /// Step input: a chord played on a MIDI keyboard written at the
+    /// cursor, a grid cell long, and the cursor after it; not said: the
+    /// other way.
+    SetMidiStep {
         #[serde(default)]
         on: Option<bool>,
     },
@@ -542,6 +553,7 @@ impl MidiView {
             }
             MidiEditorAction::HearMidiEdits { on } => next.hears = on.unwrap_or(!self.hears),
             MidiEditorAction::SoloMidiItems { on } => next.solo = on.unwrap_or(!self.solo),
+            MidiEditorAction::SetMidiStep { on } => next.step = on.unwrap_or(!self.step),
             // The one it is keeps its rows. A panel's preview isn't seen there.
             MidiEditorAction::EditMidiInline { item } => {
                 if self.inlined() != *item {

@@ -105,6 +105,17 @@ pub(crate) fn tap(channels: u16, block_frames: u32) -> (InputTap, TapOut) {
     (InputTap { ring, channels }, TapOut { ring: out, channels })
 }
 
+/// A MIDI message as it came, for whoever wants what was just played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Heard {
+    /// The device clock's frame.
+    pub frame: u64,
+    pub slot: u16,
+    pub bytes: [u8; 3],
+    /// The timeline's, when it was playing.
+    pub at: Option<i64>,
+}
+
 /// What a recording captures, as the audio thread takes it: `Copy`, so a
 /// command carrying it never allocates.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -193,6 +204,8 @@ pub struct Capture {
     pub(crate) commands: CommandReceiver<Command>,
     pub(crate) tap: TapOut,
     pub(crate) midi: MidiOut,
+    /// Every message on to the control side; one with no room is let go.
+    pub(crate) heard: rtrb::Producer<Heard>,
     pub(crate) input: AudioBuffer,
     pub(crate) receive: rtrb::Consumer<Rings>,
     pub(crate) rings: Option<Rings>,
@@ -395,16 +408,18 @@ impl Processor for Capture {
                 break;
             }
             let _ = self.midi.pop();
-            let Some(plan) = capturing.filter(|plan| plan.midi && frame < until) else {
-                continue;
-            };
             let offset = frame.saturating_sub(block.start).min(u64::from(frames.saturating_sub(1))) as u32;
             let run = self.runs[..count]
                 .iter()
                 .flatten()
-                .find(|run| (run.offset..run.offset + run.frames).contains(&offset));
-            let Some(run) = run.filter(|run| run.playing) else { continue };
-            let at = run.reach(offset - run.offset);
+                .find(|run| (run.offset..run.offset + run.frames).contains(&offset))
+                .filter(|run| run.playing);
+            let at = run.map(|run| run.reach(offset - run.offset));
+            let _ = self.heard.push(Heard { frame, slot, bytes, at });
+            let Some(plan) = capturing.filter(|plan| plan.midi && frame < until) else {
+                continue;
+            };
+            let Some(at) = at else { continue };
             if (plan.from..plan.to).contains(&at)
                 && let Some(rings) = &mut self.rings
                 && rings

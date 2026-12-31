@@ -140,3 +140,115 @@ fn notes_played_on_a_port_while_recording_become_a_midi_take_on_their_stamped_fr
     // 2,680 is tick 107.2.
     assert_eq!(notes, [(60, 25, 82)], "only this port's note, on its stamped frames");
 }
+
+/// An engine whose track 1 is armed with a keyboard of its own, at 120 bpm.
+fn armed_keys(folder: &std::path::Path) -> (Engine, Computer, Clock, Source) {
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    })
+    .unwrap();
+    engine.new_session(folder).unwrap();
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    let clock = Clock::manual(0);
+    let computer = Computer::new();
+    let ports = Arc::new(computer.ports("studio merge tests", clock.clone()).unwrap());
+    let (keys, device) = keyboard(&computer, &ports, "Keys");
+    engine.open_midi(ports);
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Keys"),
+            }
+            .into(),
+            ProjectAction::Mixer(MixerAction::SetInput {
+                id: TrackId(1),
+                input: Some(Input::Midi {
+                    device: Some(device),
+                    channel: None,
+                }),
+                port: None,
+            }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(1),
+                armed: true,
+            }),
+        ])
+        .unwrap();
+    (engine, computer, clock, keys)
+}
+
+/// `pitch` struck and let go, a block apart, as the engine goes on.
+fn play(engine: &Engine, clock: &Clock, keys: &mut Source, from: u64, pitch: u8) -> u64 {
+    const BLOCK_US: u64 = 10_667;
+    let mut now = from;
+    for message in [[0x90, pitch, 100], [0x80, pitch, 0]] {
+        clock.set(now + 1_000);
+        keys.send(&message);
+        now += BLOCK_US;
+        clock.set(now);
+        block(engine);
+        now += BLOCK_US;
+        clock.set(now);
+        block(engine);
+    }
+    now
+}
+
+fn pitches(engine: &Engine) -> Vec<Vec<u8>> {
+    let state = engine.project.state();
+    let of = |item: &item::Item| MidiItem::of(item).unwrap().notes.values().map(|note| note.pitch).collect();
+    state.items.on(TrackId(1)).map(of).collect()
+}
+
+#[test]
+fn an_overdub_goes_into_the_item_there_as_one_step_and_undoes_as_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let (engine, _computer, clock, mut keys) = armed_keys(folder.path());
+    let mut there = MidiItem::new();
+    there.length = 8 * midi_item::TICKS_PER_QUARTER;
+    there.notes.insert(
+        midi_item::NoteId(1),
+        midi_item::Note::new(4 * midi_item::TICKS_PER_QUARTER, 480, 48, 100),
+    );
+    engine
+        .project
+        .execute_all(vec![
+            item::ItemAction::AddItem {
+                item: there.item(item::ItemId(1), TrackId(1), 0.0, 4.0),
+            }
+            .into(),
+            recording::RecordingAction::SetMidiMerge {
+                merge: recording::MidiMerge::Overdub,
+            }
+            .into(),
+        ])
+        .unwrap();
+    engine.run_recorder(RecorderAction::StartRecording, session::Author::LOCAL).unwrap();
+    block(&engine);
+    let now = play(&engine, &clock, &mut keys, 1_000, 60);
+    assert_eq!(engine.live_notes().iter().map(|note| note.pitch).collect::<Vec<_>>(), [60]);
+    play(&engine, &clock, &mut keys, now, 64);
+    engine.run_recorder(RecorderAction::StopRecording, session::Author::LOCAL).unwrap();
+    assert_eq!(pitches(&engine), [[48, 60, 64]]);
+    assert!(engine.live_notes().is_empty(), "the item has them now");
+    engine.project.undo().unwrap();
+    assert_eq!(pitches(&engine), [[48]], "one undo takes the recording back");
+}
+
+#[test]
+fn what_was_just_played_is_captured_with_nothing_recording() {
+    let folder = tempfile::tempdir().unwrap();
+    let (engine, _computer, clock, mut keys) = armed_keys(folder.path());
+    let capture = || engine.run_recorder(RecorderAction::CaptureRecent { track: None }, session::Author::LOCAL);
+    block(&engine);
+    assert_eq!(capture(), Err(recording::RecordingError::NothingCaptured));
+    let now = play(&engine, &clock, &mut keys, 1_000, 60);
+    play(&engine, &clock, &mut keys, now, 67);
+    capture().unwrap();
+    assert_eq!(pitches(&engine), [[60, 67]]);
+    engine.project.undo().unwrap();
+    assert!(pitches(&engine).is_empty());
+}

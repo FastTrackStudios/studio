@@ -20,6 +20,7 @@ pub mod mouse;
 pub mod pointer;
 pub mod roll;
 pub mod rows;
+pub mod step;
 pub mod stroke;
 
 /// Ticks a quarter note, as a float for drawing.

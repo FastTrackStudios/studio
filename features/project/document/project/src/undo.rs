@@ -344,6 +344,8 @@ impl ProjectAction {
                 RecordingAction::SetCountIn { .. } => "Count-in",
                 RecordingAction::SetPostRoll { .. } | RecordingAction::SetPostRollOn { .. } => "Post-roll",
                 RecordingAction::SetRecordOffset { .. } => "Record offset",
+                RecordingAction::SetMidiMerge { .. } => "MIDI recording",
+                RecordingAction::SetInputQuantize { .. } => "Input quantise",
             },
         })
     }

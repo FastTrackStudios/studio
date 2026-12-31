@@ -17,6 +17,7 @@ use crate::model::cursor::moved;
 use crate::model::gesture::{self, Done, Editing, Key};
 use crate::model::measure::Measure;
 use crate::model::mouse::MidiBindings;
+use crate::model::step;
 
 const Q: i64 = midi_item::TICKS_PER_QUARTER;
 const ITEM: ItemId = ItemId(1);
@@ -221,4 +222,63 @@ fn length_and_velocity_go_by_a_step_and_stop_where_they_must() {
     assert_eq!(lengths(&key(Key::Lengthen(-1))), 240, "a grid cell is the shortest");
     let louder = four().apply(&key(Key::Louder(50))).expect("taken");
     assert_eq!((louder.notes[&NoteId(1)].velocity, louder.notes[&NoteId(2)].velocity), (127, 100));
+}
+
+/// The four notes after `done`'s edit, by where they start and end.
+fn spans(done: &Done) -> Vec<(i64, i64, u8)> {
+    let edit = done.action.as_ref().expect("an edit");
+    let after = four().apply(edit).expect("taken");
+    after.notes.values().map(|note| (note.start, note.end(), note.pitch)).collect()
+}
+
+#[test]
+fn a_chord_played_is_written_a_grid_cell_long_and_the_cursor_goes_on() {
+    let done = asked(&at(3 * Q, 60), &[1], |ed| step::written(ed, &[(62, 90), (65, 70)]));
+    assert_eq!(gone(&done), (Some((3 * Q + 240, 62)), Some(vec![])), "and nothing is selected");
+    let written = spans(&done);
+    assert_eq!(written.len(), 6);
+    assert_eq!(written[4..], [(3 * Q, 3 * Q + 240, 62), (3 * Q, 3 * Q + 240, 65)]);
+    let rested = asked(&at(3 * Q, 60), &[], step::rested);
+    assert!(rested.action.is_none());
+    assert_eq!(gone(&rested).0, Some((3 * Q + 240, 60)));
+}
+
+#[test]
+fn a_tie_lengthens_what_ends_at_the_cursor_and_back_undoes_it() {
+    let tied = asked(&at(240, 60), &[], step::tied);
+    assert_eq!(gone(&tied).0, Some((480, 60)));
+    assert_eq!(spans(&tied)[..2], [(0, 480, 60), (0, 480, 64)]);
+    let nothing = asked(&at(Q, 60), &[], step::tied);
+    assert!(nothing.action.is_none() && nothing.view.is_none(), "nothing ends there");
+
+    let back = asked(&at(240, 60), &[], step::back);
+    assert_eq!(gone(&back).0, Some((0, 60)));
+    assert_eq!(spans(&back).len(), 2, "the chord is gone");
+    let start = asked(&at(0, 60), &[], step::back);
+    assert!(start.action.is_none() && start.view.is_none(), "never before the item");
+}
+
+#[test]
+fn delete_with_nothing_selected_takes_the_last_step_back_only_in_step_input() {
+    let on = at(240, 60)
+        .apply(&MidiEditorAction::SetMidiStep { on: Some(true) })
+        .expect("on");
+    let delete = |view: &MidiView| asked(view, &[], |ed| gesture::key(ed, Key::Delete));
+    assert_eq!(gone(&delete(&on)).0, Some((0, 60)));
+    assert_eq!(gone(&delete(&at(240, 60))).0, None);
+}
+
+#[test]
+fn a_note_coming_in_is_drawn_where_its_played() {
+    let tempo = tempo_map::TempoMap::constant(120.0, tempo_map::TimeSignature::new(4, 4));
+    let item = four().item(ITEM, track::TrackId(1), 2.0, 4.0);
+    let note = crate::Incoming {
+        start: 2.5,
+        end: 3.0,
+        pitch: 61,
+        velocity: 80,
+    };
+    let (start, end, row) = note.on(&item, &tempo, None).expect("on a beat ruler");
+    assert!((start - Q as f64).abs() < 1e-6 && (end - 2.0 * Q as f64).abs() < 1e-6, "{start} {end}");
+    assert_eq!(row, 61);
 }

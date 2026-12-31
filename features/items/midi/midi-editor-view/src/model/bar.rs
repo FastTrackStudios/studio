@@ -23,6 +23,13 @@ pub enum Button {
     Hear,
     /// The items open here heard alone, or with the song.
     Solo,
+    /// Step input, and what there's no key on a MIDI keyboard for.
+    Step,
+    Rest,
+    Tie,
+    StepBack,
+    /// Notes recorded to the grid back where they were played.
+    AsPlayed,
     /// A lane shown, or put away.
     Lane(MidiLane),
     Tool(MidiTool),
@@ -100,6 +107,8 @@ pub struct Says<'a> {
     pub key: &'a str,
     pub notes: usize,
     pub selected: usize,
+    /// Whether any note says it was played off the grid it was recorded to.
+    pub played: bool,
     pub refused: Option<&'a str>,
     /// How many notes the filter finds.
     pub found: Option<usize>,
@@ -211,7 +220,7 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
     );
     let panels = across(Panel::EDITS.into_iter().map(Panel::name).chain([HEAR, SOLO]));
     // Room for snap, the lanes, the button of what's folded and a count.
-    let left = width - 2.0 * EDGE - 320.0;
+    let left = width - 2.0 * EDGE - 370.0;
     let (wide_tools, wide_grids, wide_panels) = (tools <= left, tools + grids <= left, tools + grids + panels <= left);
     let tool = view.tool_now();
     let grid_name = grid::name(view.grid);
@@ -229,6 +238,12 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
         rows.button(Button::Open(Panel::Grids), &label, view.panel == Some(Panel::Grids));
     }
     rows.button(Button::Snap, "Snap", view.snap);
+    rows.button(Button::Step, "Step", view.step);
+    if view.step {
+        rows.button(Button::Rest, "Rest", false);
+        rows.button(Button::Tie, "Tie", false);
+        rows.button(Button::StepBack, "Back", false);
+    }
     rows.button(Button::Open(Panel::Lanes), "Lanes", view.panel == Some(Panel::Lanes));
     let naming = matches!(view.panel, Some(Panel::Rows | Panel::Maps));
     rows.button(Button::Open(Panel::Rows), "Rows", naming);
@@ -359,6 +374,9 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
         let label = if view.groove.is_some() { "Groove ×" } else { "Take groove" };
         let enabled = view.groove.is_some() || says.selected > 0;
         rows.put(Button::Groove, label.to_owned(), width_of(label), (view.groove.is_some(), enabled));
+        if says.played {
+            rows.button(Button::AsPlayed, "As played", false);
+        }
     }
     if panel == Panel::Rows {
         named(rows, view, says);

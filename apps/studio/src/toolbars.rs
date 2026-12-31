@@ -67,6 +67,9 @@ pub enum Widget {
     /// The post-roll on or off and its length in measures: a punch stops
     /// that long past its end.
     PostRoll,
+    /// How MIDI is recorded, as a menu: into a new take or what's there,
+    /// the grid it's recorded to, and capturing what was just played.
+    MidiRecording,
     /// A kind of instrument's tracks added at the selection, by its icon
     /// (`command.create_new_tracks`).
     NewTracks(NewTracks),
@@ -88,12 +91,15 @@ pub fn named(name: &str) -> Option<Toolbar> {
     let items = match name {
         // Automation shown or hidden; the arrangement's zoom at its right.
         "Arrange" => vec![Item::Widget(Widget::Automation)],
-        // Recording's: the pre-roll and the post-roll beside the automation.
+        // Recording's: the pre-roll and the post-roll beside the automation,
+        // and how MIDI is recorded.
         "Record" => vec![
             Item::Widget(Widget::Automation),
             Item::Separator,
             Item::Widget(Widget::PreRoll),
             Item::Widget(Widget::PostRoll),
+            Item::Separator,
+            Item::Widget(Widget::MidiRecording),
         ],
         "Tracks" => vec![
             Item::Widget(Widget::Mode),
@@ -517,6 +523,108 @@ fn RollSetting(roll: Roll, screen: crate::screen::ScreenHandle) -> Element {
     }
 }
 
+/// Where recorded MIDI can go, as the menu says it.
+const MERGES: [(recording::MidiMerge, &str); 4] = [
+    (recording::MidiMerge::NewTake, "New take"),
+    (recording::MidiMerge::Overdub, "Overdub"),
+    (recording::MidiMerge::Replace, "Replace"),
+    (recording::MidiMerge::TouchReplace, "Touch replace"),
+];
+
+/// The grids MIDI is recorded to that the menu offers, in ticks.
+const GRIDS: [(Option<i64>, &str); 7] = [
+    (None, "As played"),
+    (Some(960), "1/4"),
+    (Some(480), "1/8"),
+    (Some(320), "1/8 triplet"),
+    (Some(240), "1/16"),
+    (Some(160), "1/16 triplet"),
+    (Some(120), "1/32"),
+];
+
+/// The MIDI recording menu's rows, and what each sends (none: a heading).
+/// A grid keeps the swing and strength there are.
+fn midi_recording(now: &recording::RecordingSettings) -> Vec<(components::MenuRow, Option<actions::Action>)> {
+    use components::MenuRow;
+    let grid = now.input_quantize.map(|quantize| quantize.grid);
+    let merge = |(merge, label): (recording::MidiMerge, &str)| {
+        let sends = recording::RecordingAction::SetMidiMerge { merge };
+        (MenuRow::item(label, now.midi_merge == merge), Some(sends.into()))
+    };
+    let quantize = |(ticks, label): (Option<i64>, &str)| {
+        let to = |grid| recording::InputQuantize {
+            grid,
+            ..now.input_quantize.unwrap_or(recording::InputQuantize {
+                grid,
+                swing: 0.0,
+                strength: 1.0,
+            })
+        };
+        let sends = recording::RecordingAction::SetInputQuantize { quantize: ticks.map(to) };
+        (MenuRow::item(label, grid == ticks), Some(sends.into()))
+    };
+    let heading = |text: &str| (MenuRow::Heading(text.into()), None);
+    [heading("Record MIDI into")]
+        .into_iter()
+        .chain(MERGES.into_iter().map(merge))
+        .chain([heading("Quantise as it's played")])
+        .chain(GRIDS.into_iter().map(quantize))
+        .chain([
+            (MenuRow::Separator, None),
+            (
+                MenuRow::item("Capture what was just played", false),
+                Some(recording::RecorderAction::CaptureRecent { track: None }.into()),
+            ),
+        ])
+        .collect()
+}
+
+/// How MIDI is recorded, said by its button and changed in its menu: lit
+/// when it goes anywhere but a new take, or to a grid.
+#[component]
+fn MidiRecording(screen: crate::screen::ScreenHandle) -> Element {
+    let screen = screen.0;
+    let settings = screen.project.read().recording;
+    let menu = components::use_menu_button("midi-recording");
+    let into = MERGES.iter().find(|(merge, _)| *merge == settings.midi_merge).map_or("", |(_, label)| *label);
+    let plain = settings.midi_merge == recording::MidiMerge::NewTake && settings.input_quantize.is_none();
+    let grid = settings.input_quantize.map(|quantize| {
+        let named = GRIDS.iter().find(|(ticks, _)| *ticks == Some(quantize.grid));
+        named.map_or("grid", |(_, label)| *label)
+    });
+    let label = grid.map_or(into.to_owned(), |grid| format!("{into} · {grid}"));
+    let (face, ink) = if plain { (FACE, INK) } else { (LIT, "#ffffff") };
+    let pick = use_callback({
+        let screen = screen.clone();
+        move |n: usize| {
+            let now = screen.project.peek().recording;
+            if let Some((_, Some(action))) = midi_recording(&now).into_iter().nth(n) {
+                screen.run_action(action);
+            }
+        }
+    });
+    rsx! {
+        div { style: "position:relative; flex:none;",
+            div {
+                "data-midi-recording": "{label}",
+                title: "How MIDI is recorded",
+                style: "box-sizing:border-box; height:22px; display:flex; align-items:center; gap:5px; padding:0 7px; border-radius:5px; border:1px solid {RIM}; background:{face}; \
+                        cursor:pointer; font-size:12px; font-weight:500; line-height:1; color:{ink}; white-space:nowrap;",
+                onmounted: move |event| menu.mounted(&event),
+                onclick: move |_| {
+                    let rows = midi_recording(&screen.project.peek().recording).into_iter().map(|(row, _)| row).collect();
+                    menu.ask(rows, 220.0, pick);
+                },
+                "MIDI: {label}"
+                svg { width: "8", height: "8", view_box: "0 0 8 8", style: "width:8px; height:8px;",
+                    path { d: "M1.5 3l2.5 2.5L6.5 3", fill: "none", stroke: ink, stroke_width: "1.3", stroke_linecap: "round", stroke_linejoin: "round" }
+                }
+            }
+            {menu.here()}
+        }
+    }
+}
+
 /// One widget, as its toolbar draws it.
 #[component]
 fn WidgetHere(widget: Widget, screen: crate::screen::ScreenHandle) -> Element {
@@ -524,6 +632,7 @@ fn WidgetHere(widget: Widget, screen: crate::screen::ScreenHandle) -> Element {
         Widget::Mode => return rsx! { ModePicker { screen } },
         Widget::PreRoll => return rsx! { RollSetting { roll: Roll::Pre, screen } },
         Widget::PostRoll => return rsx! { RollSetting { roll: Roll::Post, screen } },
+        Widget::MidiRecording => return rsx! { MidiRecording { screen } },
         Widget::NewTracks(tracks) => return rsx! { KitButton { tracks, screen } },
         Widget::NewTrackBelow => {
             let adding = screen.0;
@@ -659,6 +768,41 @@ mod tests {
         for mode in WindowMode::ALL.into_iter().filter(|mode| *mode != WindowMode::Record) {
             assert_eq!(shown(Slot::Top, mode), Some("Arrange"), "{mode:?}");
         }
+    }
+
+    #[test]
+    fn the_midi_menu_ticks_how_it_records_and_a_grid_keeps_its_swing() {
+        use recording::{InputQuantize, MidiMerge, RecorderAction, RecordingAction, RecordingSettings};
+        let swung = InputQuantize {
+            grid: 240,
+            swing: 0.5,
+            strength: 0.8,
+        };
+        let now = RecordingSettings {
+            midi_merge: MidiMerge::Overdub,
+            input_quantize: Some(swung),
+            ..RecordingSettings::default()
+        };
+        let rows = midi_recording(&now);
+        let sent = |label: &str| {
+            let at = |row: &components::MenuRow| matches!(row, components::MenuRow::Item { label: own, .. } if own == label);
+            rows.iter().find(|(row, _)| at(row)).and_then(|(_, action)| action.clone())
+        };
+        let ticked: Vec<&str> = rows
+            .iter()
+            .filter_map(|(row, _)| match row {
+                components::MenuRow::Item { label, checked: true, .. } => Some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ticked, ["Overdub", "1/16"]);
+        let eighths = InputQuantize { grid: 480, ..swung };
+        assert_eq!(sent("1/8"), Some(RecordingAction::SetInputQuantize { quantize: Some(eighths) }.into()));
+        assert_eq!(sent("As played"), Some(RecordingAction::SetInputQuantize { quantize: None }.into()));
+        assert_eq!(
+            sent("Capture what was just played"),
+            Some(RecorderAction::CaptureRecent { track: None }.into())
+        );
     }
 
     #[test]

@@ -596,6 +596,11 @@ impl Scene {
             Button::Snap => shows(A::ToggleMidiSnap),
             Button::Hear => shows(A::HearMidiEdits { on: None }),
             Button::Solo => shows(A::SoloMidiItems { on: None }),
+            Button::Step => shows(A::SetMidiStep { on: None }),
+            Button::Rest => self.keyed(gesture::Key::Rest),
+            Button::Tie => self.keyed(gesture::Key::Tie),
+            Button::StepBack => self.keyed(gesture::Key::StepBack),
+            Button::AsPlayed => self.keyed(gesture::Key::AsPlayed),
             Button::Lane(lane) => shows(A::SetMidiLanes {
                 lanes: Some(midi_editor::lanes::toggled(&self.lanes, *lane)),
             }),
@@ -671,6 +676,13 @@ impl Scene {
             Button::Leave => shows(A::EditMidiInline { item: None }),
             Button::Dial(_) | Button::Readout => Vec::new(),
         }
+    }
+
+    /// What `key` does, for a button that is one.
+    fn keyed(&self, key: gesture::Key) -> Vec<Edit> {
+        let mouse = self.mouse.0.borrow();
+        let done = gesture::key(&self.editing(&mouse.1), key);
+        self.sent(done_edits(self.item, &self.selection, done))
     }
 
     /// The chosen row, changed.

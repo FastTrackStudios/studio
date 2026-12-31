@@ -18,7 +18,7 @@ use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
 };
-use recording::{LanePolicy, PostRoll, PreRoll, RecordMode, RecordingSettings};
+use recording::{InputQuantize, LanePolicy, MidiMerge, PostRoll, PreRoll, RecordMode, RecordingSettings};
 use routing::{Channels, Destination, MidiRoute, Send, Tap};
 use tempo_map::{TempoPoint, TempoShape, TimeSignature};
 use timebase::{BeatPlace, Ruler};
@@ -815,6 +815,8 @@ fn recording_line(settings: &RecordingSettings) -> String {
             measures: post_measures,
         },
         offset_frames,
+        midi_merge,
+        input_quantize,
     } = *settings;
     let mut line = Line::new();
     match mode {
@@ -832,7 +834,13 @@ fn recording_line(settings: &RecordingSettings) -> String {
         .unless("count-in", count_in, false, flag)
         .unless("post-roll", post_measures, 0.0, number)
         .unless("post-roll-on", post_on, post_measures > 0.0, flag)
-        .unless("offset", offset_frames, 0, |frames| frames.to_string());
+        .unless("offset", offset_frames, 0, |frames| frames.to_string())
+        .unless("midi", midi_merge, MidiMerge::NewTake, |merge| merge.word().into());
+    if let Some(InputQuantize { grid, swing, strength }) = input_quantize {
+        line.field("quantize", grid.to_string());
+        line.unless("quantize-swing", swing, 0.0, number)
+            .unless("quantize-strength", strength, 1.0, number);
+    }
     line.done()
 }
 

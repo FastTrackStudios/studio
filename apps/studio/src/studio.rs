@@ -545,6 +545,17 @@ pub trait Recording {
         by: Author,
         make: &mut dyn FnMut(Vec<ProjectAction>) -> Option<sync::Version>,
     ) -> Result<Value, recording::RecordingError>;
+    /// What was just played on a MIDI input, though nothing recorded it, as
+    /// [`finish`](Self::finish) a recording.
+    fn capture(
+        &self,
+        _project: (ProjectState, Option<u64>),
+        _track: Option<track::TrackId>,
+        _by: Author,
+        _make: &mut dyn FnMut(Vec<ProjectAction>) -> Option<sync::Version>,
+    ) -> Result<Value, recording::RecordingError> {
+        Err(recording::RecordingError::NothingCaptured)
+    }
     /// What only the engine serves (it listens to the audio: hits, comp
     /// analysis, quantising), run on its own copy; its answer, if any.
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
@@ -643,6 +654,16 @@ impl Recording for studio_engine::Engine {
         make: &mut dyn FnMut(Vec<ProjectAction>) -> Option<sync::Version>,
     ) -> Result<Value, recording::RecordingError> {
         self.finish_recording((&project, document), by, make)
+    }
+
+    fn capture(
+        &self,
+        (project, document): (ProjectState, Option<u64>),
+        track: Option<track::TrackId>,
+        by: Author,
+        make: &mut dyn FnMut(Vec<ProjectAction>) -> Option<sync::Version>,
+    ) -> Result<Value, recording::RecordingError> {
+        self.capture_recent((&project, document), track, by, make)
     }
 
     fn recording(&self) -> bool {
@@ -1718,6 +1739,9 @@ impl Studio {
             .into());
         };
         let starts = match step {
+            recording::RecorderAction::CaptureRecent { track } => {
+                return self.placed_here(|copy, make| recorder.capture(copy, track, by, make));
+            }
             recording::RecorderAction::StartRecording | recording::RecorderAction::RecordAnyway => true,
             recording::RecorderAction::StopRecording => false,
             recording::RecorderAction::ToggleRecording => !recorder.recording(),
@@ -1740,6 +1764,18 @@ impl Studio {
     /// copy: the next undo takes back the recording, not the edit before
     /// it. A copy that refuses them leaves them to the engine's.
     fn end_recording(&mut self, recorder: &(dyn Recording + Send + Sync), by: Author) -> Result<Option<Value>, Refusal> {
+        self.placed_here(|copy, make| recorder.finish(copy, by, make))
+    }
+
+    /// What `places` has recorded, made on this window's own copy as one
+    /// step of its undo.
+    fn placed_here(
+        &mut self,
+        places: impl FnOnce(
+            (ProjectState, Option<u64>),
+            &mut dyn FnMut(Vec<ProjectAction>) -> Option<sync::Version>,
+        ) -> Result<Value, recording::RecordingError>,
+    ) -> Result<Option<Value>, Refusal> {
         let copy = (self.project.state(), self.host.document());
         let before = self.shared.version();
         let make = &mut |actions| match self.project.execute_all(actions) {
@@ -1753,7 +1789,7 @@ impl Studio {
                 None
             }
         };
-        let answer = recorder.finish(copy, by, make);
+        let answer = places(copy, make);
         answer.map(Some).map_err(Refusal::Recording)
     }
 

@@ -28,6 +28,7 @@ midi-item.workspace = true
 comping.workspace = true
 # A MIDI take counts in the project's beats.
 timebase.workspace = true
+tempo-map.workspace = true
 # The queues between the control side and the audio thread.
 architect = { workspace = true, features = ["rt"] }
 rtrb.workspace = true

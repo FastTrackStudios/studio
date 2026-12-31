@@ -17,7 +17,12 @@
 //!   and returns the takes (`recording::Finished::takes`, moved earlier by
 //!   the [`recording::Compensation`]) placed on lanes by the take-lane
 //!   policy (`recording::Take::place`) as ordinary item and lane actions,
-//!   one step for the project. A MIDI-armed track's take is a MIDI item.
+//!   one step for the project. A MIDI-armed track's take is a MIDI item,
+//!   or edits of the one playing there ([`recording::MidiMerge`]).
+//!
+//! Every MIDI message is kept for a while though nothing records it
+//! ([`HEARD_FOR`]): [`Recorder::capture_recent`] puts what was just played
+//! in the song, and [`Recorder::live_notes`] is what's being played now.
 //!
 //! The writer runs on a thread of its own (`writer`): how late it may run
 //! is the ring's length, [`Setup::headroom`]; past that frames are written
@@ -28,7 +33,10 @@
 //! would have.
 
 mod capture;
+mod heard;
 mod log;
+mod merge;
+mod notes;
 pub mod writer;
 
 use std::{
@@ -45,15 +53,17 @@ use std::{
 use architect::rt::CommandSender;
 use comping::{CompId, Comping, CompingAction, LaneId};
 use item::{Item, ItemAction, ItemId, KindData};
-use midi_item::{MidiItem, Note, NoteId};
+use midi_item::{MidiItem, MidiItemAction};
 use mixer::{Input, MidiPort, Monitoring};
 use recording::{
-    Compensation, Finished, LanePolicy, Pass, RecorderAction, RecorderContext, RecorderStep, RecordingError, RecordingSettings, Take,
+    Compensation, Finished, InputQuantize, LanePolicy, MidiMerge, Pass, RecorderAction, RecorderContext, RecorderStep, RecordingError, RecordingSettings, Take,
 };
+use tempo_map::TempoMap;
 use track::TrackId;
 
 pub use crate::{
     capture::{Capture, InputTap, MAX_CHANNELS, MAX_MONITORED},
+    heard::{Captured, HEARD_FOR},
     log::{LeftOver, left_over},
     writer::{Disk, Files, Sink, WriteFailed, Written},
 };
@@ -94,8 +104,10 @@ pub fn recorder(setup: Setup, files: Arc<dyn Files>) -> (Recorder, Capture, Inpu
     let (commands, receiver) = architect::rt::commands(64);
     let (input_tap, tap_out) = tap(setup.inputs, setup.block_frames);
     let (midi_in, midi_out) = rtrb::RingBuffer::new(4096);
+    let (heard, heard_out) = rtrb::RingBuffer::new(4096);
     let (writer, told) = mpsc::channel();
     let capture = Capture {
+        heard,
         commands: receiver,
         tap: tap_out,
         midi: midi_out,
@@ -120,6 +132,7 @@ pub fn recorder(setup: Setup, files: Arc<dyn Files>) -> (Recorder, Capture, Inpu
         first: Mutex::new(Some(First { told, supply, capacity })),
         state: Mutex::new(State::Idle),
         epoch: Mutex::new(0),
+        heard: Mutex::new(heard::Log::new(heard_out, setup.rate)),
     };
     (recorder, capture, input_tap, MidiIn(midi_in))
 }
@@ -181,8 +194,11 @@ pub struct StopContext<'a> {
     pub next_item: &'a mut dyn FnMut() -> ItemId,
     pub next_lane: &'a mut dyn FnMut() -> LaneId,
     pub next_comp: &'a mut dyn FnMut() -> CompId,
-    /// The project's ticks at a time in seconds (for a MIDI take's notes).
-    pub ticks: &'a dyn Fn(f64) -> i64,
+    /// The project's: what a MIDI take's notes are counted in.
+    pub tempo: &'a TempoMap,
+    /// Where MIDI goes, and the grid it's moved to.
+    pub midi_merge: MidiMerge,
+    pub input_quantize: Option<InputQuantize>,
     /// The input slot a MIDI device (the mixer's number, and the port kept
     /// beside it) came to be open on, for one that wasn't there when the
     /// recording started ([`Armed::midi_slot`]): a track naming a device
@@ -191,7 +207,7 @@ pub struct StopContext<'a> {
 }
 
 /// One action a finished recording leaves, in order: a lane added or
-/// chosen on a track, or an item.
+/// chosen on a track, an item, or an edit of the MIDI item recorded into.
 #[derive(Debug, Clone, PartialEq)]
 #[expect(
     clippy::large_enum_variant,
@@ -200,6 +216,7 @@ pub struct StopContext<'a> {
 pub enum TakeAction {
     Lanes { track: TrackId, action: CompingAction },
     Item(ItemAction),
+    Midi(MidiItemAction),
 }
 
 /// A finished recording.
@@ -321,6 +338,8 @@ pub struct Recorder {
     writer: Sender<ToWriter>,
     state: Mutex<State>,
     epoch: Mutex<u64>,
+    /// Lately played, whether recorded or not.
+    heard: Mutex<heard::Log>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -535,6 +554,7 @@ impl Recorder {
         };
         plan.channels[..channels.len()].copy_from_slice(&channels);
         self.shared.failed.store(false, Ordering::Release);
+        lock(&self.heard).begin((plan.from, plan.to), context.settings.midi_merge);
         let _ = self.commands.send(Command::Arm(plan));
         *state = State::Recording {
             recording: start.recording.clone(),
@@ -592,6 +612,7 @@ impl Recorder {
             return Err(RecordingError::NotRecording.into());
         };
         drop(state);
+        lock(&self.heard).end();
         let _ = self.commands.send(Command::Disarm { epoch, at: None });
         // The capture takes it at its next block; a device not running
         // (an offline engine between renders) has nothing in flight.
@@ -648,25 +669,21 @@ fn place(written: Written, recorded: Recorded, context: StopContext<'_>) -> Done
         let len = (take.length * f64::from(rate)).round() as u64;
         take.gaps = take_gaps(&written.gaps, start, len);
     }
-    // A MIDI track's takes: one per pass, its notes in its item.
+    // A MIDI track's: a take a pass, or the item it was played into.
+    let mut contents: BTreeMap<(TrackId, u32), MidiItem> = BTreeMap::new();
+    let mut actions = Vec::new();
     for Armed { track, .. } in &midi {
-        for (n, pass) in passes.iter().enumerate() {
-            takes.push(Take {
-                gaps: Vec::new(),
-                track: *track,
-                media: String::new(),
-                pass: n as u32 + 1,
-                position: pass.start,
-                length: pass.end - pass.start,
-                offset: 0.0,
-            });
+        let (made, edits) = midi_passes(&written, *track, &passes, &context, rate, &midi);
+        actions.extend(edits.into_iter().map(TakeAction::Midi));
+        for (take, content) in made {
+            contents.insert((take.track, take.pass), content);
+            takes.push(take);
         }
     }
 
     // Placed in order, each seeing the lanes and items placed before it.
     let mut lanes: BTreeMap<TrackId, Comping> = BTreeMap::new();
     let mut items: BTreeMap<TrackId, Vec<Item>> = BTreeMap::new();
-    let mut actions = Vec::new();
     // Each track's passes on their lanes, and what was on it before them.
     let mut recorded: BTreeMap<TrackId, (Vec<Item>, Vec<recording::Recorded>)> = BTreeMap::new();
     let on_disk: u64 = written.passes_on_disk().iter().map(|run| run.frames).sum();
@@ -710,7 +727,10 @@ fn place(written: Written, recorded: Recorded, context: StopContext<'_>) -> Done
         };
         let (kind, data) = match media.get(&take.track) {
             Some(file) => (audio_item::KIND, audio_item::AudioItem::new(file.clone()).to_data()),
-            None => (midi_item::KIND, midi_data(&written, take, &context, rate, &midi)),
+            None => {
+                let content = contents.remove(&(take.track, take.pass)).unwrap_or_default();
+                (midi_item::KIND, content.write_into(&KindData::new()))
+            }
         };
         let (id, new_lane) = ((context.next_item)(), (context.next_lane)());
         let name = (take.pass as usize).checked_sub(1).and_then(|n| names.get(n));
@@ -797,75 +817,96 @@ fn frames(seconds: f64, rate: u32) -> i64 {
     (seconds * f64::from(rate)).round() as i64
 }
 
-/// A MIDI take's notes: each note-on in the pass, ended by its note-off
-/// (or the pass's end, or the same key struck again), from the device and on
-/// the channel (1 to 16) its track listens to, in ticks from the take's
-/// start. Played to what was heard, they are moved earlier by how late that
-/// came out, as audio is.
-fn midi_data(written: &Written, take: &Take, context: &StopContext<'_>, rate: u32, midi: &[Armed]) -> KindData {
-    let (ticks, midi_slot) = (context.ticks, context.midi_slot);
-    let listens = midi.iter().find(|armed| armed.track == take.track);
-    let (device, channel) = match listens.map(|armed| armed.input) {
-        Some(Input::Midi { device, channel }) => (device, channel),
-        _ => (None, None),
+/// What `track` played in each pass: takes of its own with their content,
+/// and edits of the items it was played into. A pass of a loop goes into the
+/// take the one before it made.
+fn midi_passes(
+    written: &Written,
+    track: TrackId,
+    passes: &[Pass],
+    context: &StopContext<'_>,
+    rate: u32,
+    midi: &[Armed],
+) -> (Vec<(Take, MidiItem)>, Vec<MidiItemAction>) {
+    let StopContext {
+        tempo,
+        midi_merge: how,
+        input_quantize: quantize,
+        ..
+    } = *context;
+    let into_items = how != MidiMerge::NewTake;
+    let (on_track, comping) = match into_items {
+        true => ((context.items)(track), (context.lanes)(track)),
+        false => Default::default(),
     };
-    // The slot the take is of: its device's as it started, or since it came.
-    let from_slot = device.and_then(|device| {
-        let armed = listens?;
-        armed.midi_slot.or_else(|| midi_slot(device, armed.port.as_ref()))
-    });
-    let wanted = |slot: u16, status: u8| {
-        (device.is_none() || from_slot == Some(slot)) && channel.is_none_or(|channel| (status & 0x0f) + 1 == channel)
-    };
-    let seconds = |frame: i64| frame as f64 / f64::from(rate.max(1));
-    let (from, to) = (take.position, take.position + take.length);
-    let origin = ticks(from);
-    // The pass's frames among all that were recorded.
-    let pass = (take.pass as usize).saturating_sub(1);
-    let before: u64 = written.passes.iter().take(pass).map(|run| run.frames).sum();
-    let lasts = written.passes.get(pass).map_or(0, |run| run.frames) as i64;
-    let late = i64::from(context.compensation.output_frames) + i64::from(context.compensation.manual_frames);
-    let into = |frame: i64| {
-        let into = frame - late - before as i64;
-        // Struck a little before the first pass began, for its first beat.
-        let into = if pass == 0 { into.max(0) } else { into };
-        (0..lasts).contains(&into).then_some(into)
-    };
-    let mut content = MidiItem::new();
-    let mut held: BTreeMap<(u8, u8), (i64, u8)> = BTreeMap::new();
-    let mut next = 0;
-    let close = |content: &mut MidiItem, (channel, pitch): (u8, u8), (start, velocity): (i64, u8), end: i64, next: &mut u64| {
-        let mut note = Note::new(start, (end - start).max(1), pitch, velocity);
-        note.channel = channel;
-        content.notes.insert(NoteId(*next), note);
-        *next += 1;
-    };
-    for (frame, slot, [status, pitch, velocity]) in written.midi.iter().copied() {
-        let Some(into) = into(frame).filter(|_| wanted(slot, status)) else {
-            continue;
+    let mut there: BTreeMap<ItemId, MidiItem> = BTreeMap::new();
+    let (mut made, mut edits): (Vec<(Take, MidiItem)>, Vec<MidiItemAction>) = Default::default();
+    for (n, pass) in passes.iter().enumerate() {
+        let take = Take {
+            gaps: Vec::new(),
+            track,
+            media: String::new(),
+            pass: n as u32 + 1,
+            position: pass.start,
+            length: pass.end - pass.start,
+            offset: 0.0,
         };
-        let tick = ticks(from + seconds(into)) - origin;
-        let key = (status & 0x0f, pitch);
-        match status & 0xf0 {
-            0x90 if velocity > 0 => {
-                if let Some(started) = held.insert(key, (tick, velocity)) {
-                    close(&mut content, key, started, tick, &mut next);
+        let played = notes::Played::of(written, &take, context, rate, midi);
+        let (from, to) = (notes::tick_at(tempo, pass.start), notes::tick_at(tempo, pass.end));
+        // Round again from the same place: a loop.
+        let again = passes.iter().filter(|other| (other.start - pass.start).abs() < 1e-6).count() > 1;
+        let ends = (to, again.then_some(from));
+
+        let target = merge::target(&on_track, &comping, pass.start).filter(|_| into_items);
+        if let Some((item, place)) = target.and_then(|item| Some((item, notes::ticks_in(item, tempo)?)))
+            && let Some(was) = MidiItem::of(item)
+        {
+            let content = there.entry(item.id).or_insert(was);
+            let new = played.content(tempo, &place, quantize, ends);
+            for edit in merge::merged(content, item.id, &new, (place(from), place(to)), how) {
+                match content.apply(&edit) {
+                    Ok(next) => *content = next,
+                    Err(why) => {
+                        tracing::error!(%why, "a pass couldn't go into its item");
+                        continue;
+                    }
                 }
+                edits.push(match edit {
+                    MidiItemAction::AddNotes { .. } => MidiItemAction::EditItems {
+                        first: item.id,
+                        others: Vec::new(),
+                        edit: Box::new(edit),
+                        extend: true,
+                    },
+                    edit => edit,
+                });
             }
-            0x80 | 0x90 => {
-                if let Some(started) = held.remove(&key) {
-                    close(&mut content, key, started, tick, &mut next);
+            continue;
+        }
+        let over = made
+            .iter_mut()
+            .find(|(take, _)| into_items && take.position <= pass.start + 1e-6 && pass.start < take.position + take.length - 1e-6);
+        let origin = notes::tick_at(tempo, over.as_ref().map_or(pass.start, |(take, _)| take.position));
+        let place = move |tick: i64| tick - origin;
+        let new = played.content(tempo, &place, quantize, ends);
+        match over {
+            Some((take, content)) => {
+                for edit in merge::merged(content, ItemId(0), &new, (place(from), place(to)), how) {
+                    if let Ok(next) = content.apply(&edit) {
+                        *content = next;
+                    }
                 }
+                take.length = take.length.max(pass.end - take.position);
+                content.length = content.length.max(place(to));
             }
-            _ => {}
+            None => {
+                let mut content = new;
+                content.length = place(to).max(0);
+                made.push((take, content));
+            }
         }
     }
-    let end = ticks(to) - origin;
-    for (key, started) in std::mem::take(&mut held) {
-        close(&mut content, key, started, end, &mut next);
-    }
-    content.length = end.max(0);
-    content.write_into(&KindData::new())
+    (made, edits)
 }
 
 /// Where `channel` is in the recording's interleaved frames: its place

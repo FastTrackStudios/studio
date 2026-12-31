@@ -357,6 +357,38 @@ pub fn key_edits(
     named: impl FnOnce(&Item) -> Option<note_map::NoteMap>,
     (ids, key): (u64, Key),
 ) -> Option<Vec<Edit>> {
+    edits(open, tempo, (selection, view, ids), named, |ed, beside, picked| {
+        let done = done_edits(ed.item, picked, gesture::key(ed, key));
+        let heard = heard::keyed(ed, beside, key, &done);
+        (done, heard)
+    })
+}
+
+/// What a chord played on a MIDI keyboard does with step input on, as
+/// [`key_edits`] a key.
+pub fn step_edits(
+    open: &[&Item],
+    tempo: &TempoMap,
+    selection: &MidiSelection,
+    view: &MidiView,
+    named: impl FnOnce(&Item) -> Option<note_map::NoteMap>,
+    (ids, chord): (u64, &[super::step::Struck]),
+) -> Option<Vec<Edit>> {
+    // It was heard as it was played.
+    edits(open, tempo, (selection, view, ids), named, |ed, _, picked| {
+        (done_edits(ed.item, picked, super::step::written(ed, chord)), Vec::new())
+    })
+}
+
+/// What `does` makes of the editor on `open`: the edits as they're sent,
+/// and after them what's heard.
+fn edits(
+    open: &[&Item],
+    tempo: &TempoMap,
+    (selection, view, ids): (&MidiSelection, &MidiView, u64),
+    named: impl FnOnce(&Item) -> Option<note_map::NoteMap>,
+    does: impl FnOnce(&Editing<'_>, &Beside, &Selected) -> (Vec<Edit>, Vec<Edit>),
+) -> Option<Vec<Edit>> {
     let item = in_front(open, view)?;
     let beside = Beside::of(open, item, view, tempo, None);
     let content = match beside.content() {
@@ -378,7 +410,6 @@ pub fn key_edits(
         mouse: &super::mouse::MidiBindings::default(),
         measure: Some(&Measure::of(item, tempo).ahead(beside.ahead())),
     };
-    let done = done_edits(item.id, &picked, gesture::key(&ed, key));
-    let heard = heard::keyed(&ed, &beside, key, &done);
+    let (done, heard) = does(&ed, &beside, &picked);
     Some(beside.sent(done, view).into_iter().chain(heard).collect())
 }
