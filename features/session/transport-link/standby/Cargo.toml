@@ -1,0 +1,18 @@
+[package]
+name = "standby"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A second computer that plays the show along with the first and takes over when it goes quiet: whose turn it is, and why"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

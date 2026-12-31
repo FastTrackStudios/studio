@@ -25,7 +25,7 @@ use carrier::PeerId;
 use session::Author;
 use setlist::{PerformAction, SetPerformer as _};
 // `::`: this module shares the contract's name.
-use ::show_follow::{Ask, Beside, Cue, Here};
+use ::show_follow::{Ask, Beside, Cue, Here, SetFiles};
 use follower::{ChaseRules, Chaser, Followed, Follower, Move, Sections, Span, SyncStatus};
 use project::Project as _;
 use show_link::ShowHost;
@@ -34,7 +34,7 @@ use studio_engine::{Engine, HeardNow, RolledOn};
 use transport::{Transport as _, TransportAction};
 
 /// How often each side looks.
-const TICK: Duration = Duration::from_millis(10);
+pub(crate) const TICK: Duration = Duration::from_millis(10);
 /// The port the show link listens on unless told (`STUDIO_SHOW_PORT`).
 pub const PORT: u16 = 47_711;
 /// A follower's own peer on the coordinator's relay: its process's, so
@@ -55,7 +55,7 @@ pub fn port(env: &dyn Fn(&str) -> Option<String>) -> u16 {
     env("STUDIO_SHOW_PORT").and_then(|port| port.parse().ok()).unwrap_or(PORT)
 }
 
-fn clock() -> f64 {
+pub(crate) fn clock() -> f64 {
     // layout:allow(static) this process's clock for the link, from its first reading
     static STARTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     STARTED.get_or_init(Instant::now).elapsed().as_secs_f64() * 1_000.0
@@ -80,6 +80,7 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
             .position(|entry| *entry == performance.current)
             .unwrap_or(0),
     });
+    let queued = performance.as_ref().and_then(|performance| performance.queued.clone());
     let entry = performance.map(|performance| performance.current.0);
     let read = || {
         let project = engine.project.state();
@@ -118,27 +119,54 @@ fn cue_of(engine: &Engine, now: f64, sections: &mut Sections) -> Cue {
         section: follower::section_at(spans, seconds).map(str::to_owned),
         looping,
         nth: follower::nth_at(spans, seconds),
+        // The next song's, while this one plays out.
+        queued: queued.filter(|_| !plays_out),
     }
 }
 
 /// The side that's followed: it says where its engine is to whoever joined
 /// its carrier, and does what they ask.
-struct Publisher {
+pub(crate) struct Publisher {
     link: ShowHost,
     sections: Sections,
+    /// What the set's songs are made of, being worked out for whoever asked.
+    files: Option<mpsc::Receiver<Option<SetFiles>>>,
 }
 
 impl Publisher {
-    fn on(carrier: carrier::CarrierRef) -> Publisher {
+    pub(crate) fn on(carrier: carrier::CarrierRef) -> Publisher {
         Publisher {
             link: ShowHost::new(carrier),
             sections: Sections::default(),
+            files: None,
+        }
+    }
+
+    /// Whoever asked what the set's songs are made of is answered, once it's
+    /// worked out on a thread of its own: it reads some of every recording.
+    pub(crate) fn answer_files(&mut self, engine: &Arc<Engine>) {
+        if let Some(files) = &self.files {
+            match files.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return,
+                Ok(Some(files)) => self.link.say_files(files),
+                // No set open: whoever asked asks again.
+                Ok(None) | Err(mpsc::TryRecvError::Disconnected) => {}
+            }
+            self.files = None;
+        }
+        if self.link.files_asked() {
+            let (engine, (say, files)) = (engine.clone(), mpsc::channel());
+            let work = move || drop(say.send(engine.set_files()));
+            match std::thread::Builder::new().name("set files".into()).spawn(work) {
+                Ok(_) => self.files = Some(files),
+                Err(why) => tracing::warn!(%why, "what the set's songs are made of isn't said"),
+            }
         }
     }
 
     /// What was asked done and where `engine` is said, at `now`. Whether
     /// anyone follows.
-    fn step(&mut self, engine: &Engine, now: f64) -> bool {
+    pub(crate) fn step(&mut self, engine: &Engine, now: f64) -> bool {
         for ask in self.link.poll(now) {
             if !engine.is_led() {
                 do_asked(engine, ask);
@@ -254,6 +282,7 @@ pub fn host(engine: Arc<Engine>, file: PathBuf, port: u16, setting: Option<Strin
                 }
                 if let Some((link, publisher)) = &mut active {
                     publisher.step(&engine, clock());
+                    publisher.answer_files(&engine);
                     state().peers = link
                         .relay
                         .peers()
@@ -295,6 +324,15 @@ pub fn host(engine: Arc<Engine>, file: PathBuf, port: u16, setting: Option<Strin
         .map_err(|why| format!("Show host: {why}"))
 }
 
+/// `address` with the show link's own port when it names none.
+pub(crate) fn with_port(address: &str) -> String {
+    if address.contains(':') {
+        address.to_owned()
+    } else {
+        format!("{address}:{PORT}")
+    }
+}
+
 /// Ignition's side: the coordinator at `address` (`host[:port]`, the
 /// port [`PORT`] unless given) dialled with `pass`, and a thread keeping
 /// the engine on its song and place for as long as the app runs.
@@ -302,38 +340,17 @@ pub fn host(engine: Arc<Engine>, file: PathBuf, port: u16, setting: Option<Strin
 /// # Errors
 /// The pass isn't one, or the address can't be dialled.
 pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), String> {
-    let address = if address.contains(':') {
-        address.to_owned()
-    } else {
-        format!("{address}:{PORT}")
-    };
+    let address = with_port(address);
     let dial = studio_assembly::dial_lights(&address, follower_peer().0, pass)
         .map_err(|why| format!("following the session at {address}: {why}"))?;
     eprintln!("ignition: following the session at {address}");
-    let (leader, asked) = SessionLeader::new();
-    engine.set_leader(Some(leader.clone()));
+    let mut following = Following::led(&engine, Follower::studio(address, dial.carrier()));
     std::thread::Builder::new()
         .name("show follow".into())
         .spawn(move || {
-            let mut link = Follower::studio(address.clone(), dial.carrier());
-            // Heard by its reference (Ignition), the reference chases the
-            // leader as an ear wants it (bent, kept from pitch); else the
-            // lights' rule (a seek past 40 ms).
-            let rules = if engine.hearing().is_reference() {
-                ChaseRules::AUDIO
-            } else {
-                ChaseRules::LIGHTS
-            };
-            engine.chase(true);
-            let mut chaser = Chaser::new(rules);
-            let mut set = SessionSet::default();
-            let mut round = None;
             let mut was = "waiting";
             let mut trouble = None;
-            let mut going = None;
             loop {
-                let now = clock();
-                link.poll(now);
                 // Why it isn't joined (the pass, the address), said once a change.
                 let now_trouble = dial.trouble();
                 if now_trouble != trouble {
@@ -342,51 +359,190 @@ pub fn follow(engine: Arc<Engine>, address: &str, pass: &str) -> Result<(), Stri
                     }
                     trouble = now_trouble;
                 }
-                let status = link.sync(now, None);
-                let followed = link.followed(now);
-                let led = match &followed {
-                    Some(followed) if !leader.by_hand() || matches!(status, SyncStatus::Up { .. }) => steering(|| {
-                        set.led(open_set(&engine).as_deref(), followed, now, |setlist, from| {
-                            open_as_led(&engine, setlist, from)
-                        })
-                    }),
-                    _ => true,
-                };
-                leader.stands(matches!(status, SyncStatus::Up { .. }) && led);
-                for ask in asked.try_iter() {
-                    let songs: Vec<u64> = engine
-                        .performer()
-                        .and_then(|performer| performer.performance())
-                        .map(|performance| performance.playable.iter().map(|entry| entry.0).collect())
-                        .unwrap_or_default();
-                    let entry = followed.as_ref().and_then(|followed| followed.entry);
-                    let ask = match ask {
-                        Ask::Seek { .. } => ask.pressed_in(meant_in(going, entry, now), &songs),
-                        _ => ask.pressed_in(entry, &songs),
-                    };
-                    if let Ask::GoToSong { entry: to, .. } = ask {
-                        going = Some(Going { from: entry, to, at: now });
-                    }
-                    if !link.ask(ask) {
-                        tracing::info!(?ask, "following the session: not joined, the press is nobody's");
-                    }
-                }
+                let status = following.step(&engine, clock());
                 if status.kind() != was {
-                    tracing::info!(?status, source = %link.source().label(), "the session link");
-                    eprintln!("ignition: the session link: {status:?} (following {})", link.source().label());
+                    let source = following.link.source().label();
+                    tracing::info!(?status, %source, "the session link");
+                    eprintln!("ignition: the session link: {status:?} (following {source})");
                     was = status.kind();
-                }
-                if let Some(followed) = followed.filter(|_| led && !leader.by_hand()) {
-                    steering(|| {
-                        steer(&engine, &mut chaser, &followed, matches!(status, SyncStatus::Up { .. }), now);
-                        go_round(&engine, &mut round, &followed);
-                    });
                 }
                 std::thread::sleep(TICK);
             }
         })
         .map(drop)
         .map_err(|why| format!("the show follower's thread: {why}"))
+}
+
+/// An engine kept on the song and place of the one followed, a step at a
+/// time.
+pub(crate) struct Following {
+    pub(crate) link: Follower,
+    leader: Arc<SessionLeader>,
+    asked: mpsc::Receiver<Ask>,
+    chaser: Chaser,
+    set: SessionSet,
+    /// The leader's loop, once refused here ([`go_round`]).
+    round: Option<Option<(f64, f64)>>,
+    going: Option<Going>,
+    /// Its moves within the song are made here too, on the same bar line,
+    /// and till when one that lands is left to itself.
+    mirrors: Option<f64>,
+}
+
+impl Following {
+    /// `engine`'s presses are asked of whoever `link` follows, from now on.
+    pub(crate) fn led(engine: &Engine, link: Follower) -> Following {
+        let (leader, asked) = SessionLeader::new();
+        engine.set_leader(Some(leader.clone()));
+        engine.chase(true);
+        // Heard by its reference (Ignition), the reference chases the
+        // leader as an ear wants it (bent, kept from pitch); else the
+        // lights' rule (a seek past 40 ms).
+        let rules = if engine.hearing().is_reference() {
+            ChaseRules::AUDIO
+        } else {
+            ChaseRules::LIGHTS
+        };
+        Following {
+            link,
+            leader,
+            asked,
+            chaser: Chaser::new(rules),
+            set: SessionSet::default(),
+            round: None,
+            going: None,
+            mirrors: None,
+        }
+    }
+
+    /// [`led`](Self::led), playing all it plays: heard, so bent into place
+    /// and never cut, its queued moves made here too.
+    pub(crate) fn in_step(engine: &Engine, link: Follower) -> Following {
+        Following {
+            chaser: Chaser::new(ChaseRules::AUDIO),
+            mirrors: Some(f64::NEG_INFINITY),
+            ..Following::led(engine, link)
+        }
+    }
+
+    /// Nobody leads `engine` any more: it plays on as it does, at the rate
+    /// the show goes, its presses its own.
+    pub(crate) fn let_go(self, engine: &Engine) -> Follower {
+        engine.set_leader(None);
+        let rate = self.link.followed(clock()).map_or(1.0, |followed| followed.rate);
+        let action = Action::Transport(TransportAction::SetPlayRate { rate });
+        if let Err(why) = engine.run(Request { by: Author::LOCAL, action }) {
+            tracing::warn!(%why, "still bent toward the show it followed");
+        }
+        engine.chase(false);
+        self.link
+    }
+
+    /// What came heard, and `engine` moved to where the leader is, at `now`.
+    /// How the link stands.
+    pub(crate) fn step(&mut self, engine: &Engine, now: f64) -> SyncStatus {
+        self.link.poll(now);
+        let status = self.link.sync(now, None);
+        let up = matches!(status, SyncStatus::Up { .. });
+        let followed = self.link.followed(now);
+        let set = &mut self.set;
+        let led = match &followed {
+            Some(followed) if !self.leader.by_hand() || up => steering(|| {
+                set.led(open_set(engine).as_deref(), followed, now, |setlist, from| {
+                    open_as_led(engine, setlist, from)
+                })
+            }),
+            _ => true,
+        };
+        self.leader.stands(up && led);
+        for ask in self.asked.try_iter() {
+            let songs: Vec<u64> = engine
+                .performer()
+                .and_then(|performer| performer.performance())
+                .map(|performance| performance.playable.iter().map(|entry| entry.0).collect())
+                .unwrap_or_default();
+            let entry = followed.as_ref().and_then(|followed| followed.entry);
+            let ask = match ask {
+                Ask::Seek { .. } => ask.pressed_in(meant_in(self.going, entry, now), &songs),
+                _ => ask.pressed_in(entry, &songs),
+            };
+            if let Ask::GoToSong { entry: to, .. } = ask {
+                self.going = Some(Going { from: entry, to, at: now });
+            }
+            if !self.link.ask(ask) {
+                tracing::info!(?ask, "following the session: not joined, the press is nobody's");
+            }
+        }
+        if let Some(followed) = followed.filter(|_| led && !self.leader.by_hand()) {
+            steering(|| {
+                if self.lands(engine, &followed, up, now) {
+                    return;
+                }
+                steer(engine, &mut self.chaser, &followed, up, now);
+                go_round(engine, &mut self.round, &followed);
+            });
+        }
+        status
+    }
+
+    /// The leader's queued move made here too, when it is to be. Whether one
+    /// lands about now: each lands by itself, and between the two they are
+    /// at different places for a moment.
+    fn lands(&mut self, engine: &Engine, followed: &Followed, up: bool, now: f64) -> bool {
+        let Some(until) = self.mirrors else { return false };
+        let here = engine.heard_now();
+        let Some(performance) = here.performance.filter(|performance| Some(performance.current.0) == followed.entry) else {
+            return false;
+        };
+        let (ours, theirs) = (performance.queued, self.link.queued());
+        let left = ours.as_ref().map(|ours| ours.lands_at - here.seconds);
+        let until = if left.is_some_and(|left| (-0.1..LANDS_WITHIN).contains(&left)) {
+            now + LANDS_WITHIN * 1_000.0
+        } else {
+            until
+        };
+        self.mirrors = Some(until);
+        let landing = now < until;
+        if !up || !here.playing || !followed.playing {
+            return landing;
+        }
+        let wanted = match (theirs, &ours) {
+            (Some(theirs), Some(ours)) if is_same_move(theirs, ours) => return landing,
+            // Landed here already, or about to: too late for another.
+            (Some(_), _) if landing => return true,
+            (Some(theirs), _) => Some(theirs.clone()),
+            // Gone from there: landed, unless that one plays on as it was.
+            (None, Some(_)) if (followed.seconds - here.seconds).abs() > ChaseRules::AUDIO.jump_after => return landing,
+            (None, Some(ours)) if ours.lands_at - here.seconds < 0.05 => return landing,
+            (None, Some(_)) => None,
+            (None, None) => return landing,
+        };
+        if wanted.is_none() {
+            self.mirrors = Some(f64::NEG_INFINITY);
+        }
+        if let Err(why) = engine.mirror_move(wanted) {
+            tracing::warn!(%why, "the show's next move isn't made here");
+        }
+        false
+    }
+}
+
+/// A queued move this near, seconds, is left to land; and for as long after.
+const LANDS_WITHIN: f64 = 0.5;
+
+/// Whether two computers have the same move coming, the numbers of one having
+/// been written down and read again.
+fn is_same_move(a: &setlist::QueuedMove, b: &setlist::QueuedMove) -> bool {
+    use setlist::MoveTo;
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    let to = match (&a.to, &b.to) {
+        (MoveTo::Section { start: a, .. }, MoveTo::Section { start: b, .. }) | (MoveTo::End { start: a }, MoveTo::End { start: b }) => {
+            near(*a, *b)
+        }
+        (MoveTo::Stop { fade_ms: a }, MoveTo::Stop { fade_ms: b }) => a == b,
+        _ => false,
+    };
+    to && near(a.lands_at, b.lands_at) && a.count_in == b.count_in
 }
 
 /// The pass a follower dials with: given (`--session-pass`,
@@ -401,6 +557,13 @@ pub fn pass(given: Option<String>, pass_file: Option<&Path>) -> Result<String, S
     }
     let file = pass_file.ok_or("no pass given (--session-pass) and no data folder to find this machine's")?;
     studio_assembly::link_pass(file).map_err(|why| format!("the show link's pass in {}: {why}", file.display()))
+}
+
+/// The pass of a computer stood by for: `given` for this run, else the one
+/// kept in `typed` once it was typed, else this machine's `own` (both on
+/// one machine).
+pub(crate) fn link_pass_of(given: Option<String>, typed: Option<PathBuf>, own: Option<PathBuf>) -> Result<String, String> {
+    pass(given, typed.filter(|file| file.exists()).or(own).as_deref())
 }
 
 /// The setlist open in `engine`, by its id.

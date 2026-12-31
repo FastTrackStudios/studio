@@ -1,7 +1,8 @@
 //! The page a show is begun and ended on, on a phone, a tablet and a
 //! computer: the set checked and locked, with everything found that would
 //! stop it or spoil it and what to do about each; the whole show recorded,
-//! and markers dropped in it; and how the last show went.
+//! and markers dropped in it; another computer stood by for, and its show
+//! taken over; and how the last show went.
 //!
 //! What it says is [`model::shown`]'s, from what the engine answers; what a
 //! press asks for is an [`Ask`]: the contracts' own actions, so a key and a
@@ -14,8 +15,9 @@ mod tests;
 use dioxus::prelude::*;
 use show_mode::{ShowModeAction, check::Severity};
 use show_recording::ShowRecordingAction;
+use standby::StandbyAction;
 
-use model::{Found, Last, Recording, Shown};
+use model::{Backup, Found, Last, Recording, Shown, Turn};
 
 /// Narrower than this it's one column, a phone's.
 const TWO: f64 = 700.0;
@@ -27,6 +29,13 @@ pub enum Ask {
     /// own thread.
     Mode(ShowModeAction),
     Recording(ShowRecordingAction),
+    Standby(StandbyAction),
+    /// Stand by for the computer at `main`; `pass`: its show link's, unless
+    /// this one knows it.
+    StandBy {
+        main: String,
+        pass: String,
+    },
     /// The show recorded in this folder made a song of.
     Import(String),
     /// Back to the page this was opened from.
@@ -87,6 +96,7 @@ pub fn ShowPage(shown: ReadSignal<Shown>, width: f64, #[props(default)] back: bo
                 }
                 div { class: "sm-column",
                     Record { recording: page.recording.clone() }
+                    BackupComputer { backup: page.backup.clone() }
                     if let Some(last) = &page.last { LastShow { last: last.clone() } }
                 }
             }
@@ -188,6 +198,99 @@ fn Record(recording: Recording) -> Element {
         }
         if let Some(folder) = recording.last.clone().filter(|_| !on) {
             Press { name: "import", class: "wide", ask: Ask::Import(folder), "Open the last one as a song" }
+        }
+    }
+}
+
+/// A show isn't taken by a hand that slipped: pressed once, it asks.
+#[component]
+fn TakeOver() -> Element {
+    let asking: EventHandler<Ask> = use_context();
+    let mut sure = use_signal(|| false);
+    rsx! {
+        button {
+            class: if sure() { "wide sm-take" } else { "wide" },
+            "data-show": "take-over",
+            onclick: move |_| {
+                if sure() {
+                    asking.call(Ask::Standby(StandbyAction::TakeOver));
+                }
+                sure.toggle();
+            },
+            if sure() { "Press again to take the show over" } else { "Take the show over" }
+        }
+    }
+}
+
+/// Another computer's show played along with, and taken over.
+#[component]
+fn BackupComputer(backup: Backup) -> Element {
+    let asking: EventHandler<Ask> = use_context();
+    let mut main = use_signal(|| None::<String>);
+    let mut pass = use_signal(String::new);
+    let typed = main().unwrap_or_else(|| backup.settings.main.clone());
+    let ready = !typed.trim().is_empty();
+    rsx! {
+        div { class: "sm-head", b { "Backup computer" } }
+        p { class: if backup.well { "sm-checked" } else { "sm-checked bad" }, "data-show-backup": "", "{backup.says}" }
+        if let Some(differs) = &backup.differs {
+            p { class: "sm-checked bad", "data-show-differs": "", "{differs}" }
+        }
+        match backup.turn {
+            Turn::Alone => rsx! {
+                input {
+                    class: "sm-typed",
+                    "data-show": "standby-main",
+                    r#type: "text",
+                    placeholder: "Its name or address",
+                    value: "{typed}",
+                    oninput: move |event| main.set(Some(event.value())),
+                }
+                input {
+                    class: "sm-typed",
+                    "data-show": "standby-pass",
+                    r#type: "password",
+                    placeholder: "Its show link's pass",
+                    value: "{pass}",
+                    oninput: move |event| pass.set(event.value()),
+                }
+                button {
+                    class: "wide",
+                    "data-show": "stand-by",
+                    disabled: !ready,
+                    onclick: move |_| if ready {
+                        asking.call(Ask::StandBy { main: typed.trim().to_owned(), pass: std::mem::take(&mut *pass.write()) });
+                    },
+                    "Stand by for it"
+                }
+            },
+            Turn::Theirs => rsx! {
+                TakeOver {}
+                Press { name: "stand-alone", class: "wide", ask: Ask::Standby(StandbyAction::StandAlone), "Stand by no more" }
+            },
+            Turn::Ours => rsx! {
+                Press {
+                    name: "give-back",
+                    class: "wide",
+                    disabled: backup.stays.is_some(),
+                    ask: Ask::Standby(StandbyAction::GiveBack),
+                    if let Some(why) = &backup.stays { "Give the show back: {why}" } else { "Give the show back" }
+                }
+                Press { name: "stand-alone", class: "wide", ask: Ask::Standby(StandbyAction::StandAlone), "Keep it for good" }
+            },
+        }
+        if backup.turn != Turn::Ours {
+            Press {
+                name: "automatic",
+                class: "wide",
+                on: backup.settings.automatic,
+                ask: Ask::Standby(StandbyAction::SetPolicy {
+                    automatic: !backup.settings.automatic,
+                    quiet_ms: backup.settings.quiet_ms,
+                    tone: backup.settings.tone,
+                }),
+                if backup.settings.automatic { "Takes over by itself once it's quiet" } else { "Takes over only when pressed" }
+            }
         }
     }
 }

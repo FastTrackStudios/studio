@@ -120,6 +120,7 @@ impl Engine {
             midi.opened = ports.openings();
             midi.ports = Some(ports.clone());
         }
+        self.hold_midi();
         {
             let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(reader) = ports.take_reader() {

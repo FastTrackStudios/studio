@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 61);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 62);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,12 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("standby.stand_by", ApiVersion::new(1, 62)),
+    ("standby.stand_alone", ApiVersion::new(1, 62)),
+    ("standby.take_over", ApiVersion::new(1, 62)),
+    ("standby.give_back", ApiVersion::new(1, 62)),
+    ("standby.set_policy", ApiVersion::new(1, 62)),
+    ("read.get_standby", ApiVersion::new(1, 62)),
     ("setlist.set_entry_timecode", ApiVersion::new(1, 61)),
     ("control_surface.set_guard", ApiVersion::new(1, 61)),
     ("command.toggle_show_buttons", ApiVersion::new(1, 61)),

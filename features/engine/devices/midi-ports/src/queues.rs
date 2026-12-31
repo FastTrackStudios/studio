@@ -5,7 +5,7 @@
 
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use midi::MidiEvent;
@@ -246,19 +246,24 @@ pub(crate) struct Outgoing {
 pub struct OutputWriter {
     queue: Producer<Outgoing>,
     dropped: Arc<AtomicU64>,
+    /// Nothing leaves while it's set ([`crate::MidiPorts::hold`]).
+    held: Arc<AtomicBool>,
 }
 
-pub(crate) fn writer(dropped: Arc<AtomicU64>) -> (OutputWriter, Consumer<Outgoing>) {
+pub(crate) fn writer(dropped: Arc<AtomicU64>, held: Arc<AtomicBool>) -> (OutputWriter, Consumer<Outgoing>) {
     let (queue, read) = RingBuffer::new(QUEUE_LEN);
-    (OutputWriter { queue, dropped }, read)
+    (OutputWriter { queue, dropped, held }, read)
 }
 
 impl OutputWriter {
     /// Send `event` (at its frame of the block that started at `block_us`)
     /// to output `slot`, to leave when the stamping rule says. Whether it
-    /// was queued: a full queue drops it, counted. Never allocates, locks
-    /// or waits.
+    /// was queued: a full queue drops it, counted, and held, none is. Never
+    /// allocates, locks or waits.
     pub fn send(&mut self, slot: usize, block_us: u64, frames: u32, rate: u32, event: MidiEvent) -> bool {
+        if self.held.load(Ordering::Relaxed) {
+            return false;
+        }
         let Ok(slot) = u16::try_from(slot) else { return false };
         let outgoing = Outgoing {
             slot,
@@ -353,7 +358,7 @@ mod tests {
     #[test]
     fn the_writer_stamps_what_leaves_and_counts_what_doesn_t_fit() {
         let dropped = Arc::new(AtomicU64::new(0));
-        let (mut writer, mut read) = writer(dropped.clone());
+        let (mut writer, mut read) = writer(dropped.clone(), Arc::default());
         assert!(writer.send(2, 50_000, 480, 48_000, MidiEvent::note_on(240, 0, 60, 100)));
         assert_eq!(
             read.pop(),

@@ -15,8 +15,11 @@ use std::sync::Mutex;
 
 use package::{BroughtIn, Checked, FORMAT, MANIFEST, Manifest, PackageError, PackedFile, SETLISTS, stays_inside};
 
+mod made_of;
 #[cfg(test)]
 mod tests;
+
+pub use made_of::made_of;
 
 const CHUNK: usize = 1 << 20;
 

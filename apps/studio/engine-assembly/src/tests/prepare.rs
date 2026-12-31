@@ -101,11 +101,11 @@ fn preparing_is_one_step_and_one_undo_takes_it_back() {
     assert_eq!(
         names(&after),
         [
-            "Guide",
-            "Click",
             "Bass",
             "Bass DI",
             "Bass Amp",
+            "Guide",
+            "Click",
             "CLICK + GUIDE BUS",
             "MIX BUS",
             "INST BUS",

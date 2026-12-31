@@ -1,6 +1,8 @@
 //! A set's hardware synths are on the right patch (#1016): a date's own in
 //! place of the song's, again after the port was away, and the next song's
-//! sent before it lands; and timecode says each song's own hour (#1024). The synth is plugged into a computer made here
+//! sent before it lands; timecode says each song's own hour (#1024); and none
+//! of it leaves a computer that stands by for another (#1050). The synth is
+//! plugged into a computer made here
 //! (`midi_ports::fake`); the songs are made up.
 
 use super::studio_parts;
@@ -8,7 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use crate::{Config, Engine, Output};
-use midi_device::{Direction, MidiDevice as _, MidiDeviceAction, PortId};
+use midi_device::{Direction, MidiDevice as _, PortId};
 use midi_item::{Body, Event, EventId, Message, MidiItem, Note, NoteId, TICKS_PER_QUARTER};
 use midi_ports::{
     Clock, MidiPorts,
@@ -217,7 +219,12 @@ fn a_dates_own_patch_replaces_the_songs_and_comes_back_with_the_port() {
     studio.turn(true);
     studio.engine.midi_state();
     let again: Vec<_> = (0..2).flat_map(|_| studio.block(&clock)).collect();
-    assert_eq!(again, chosen, "told again what it is on");
+    // What it had down when it went is let go of first.
+    assert_eq!(
+        again,
+        [vec![vec![0x82, 60, 0]], chosen.to_vec()].concat(),
+        "told again what it is on"
+    );
 }
 
 /// Played in real time on the null output: the next song's patch reaches
@@ -309,4 +316,35 @@ fn each_song_is_at_its_own_hour_of_the_shows_timecode() {
     let lands = second.iter().take_while(|hour| **hour == 1).count();
     assert!(lands < 5 && second[lands..].iter().all(|hour| *hour == 2), "{second:?}");
     assert!(second.len() > lands + 5, "{second:?}");
+}
+
+/// Two computers on one synth: the one that stands by plays the song and
+/// says nothing of it. Taking over in the middle, the synth is on the song's
+/// patch, and its clock runs, though the program was said long before.
+#[test]
+fn standing_by_nothing_is_sent_until_it_takes_over() {
+    let root = tempfile::tempdir().unwrap();
+    let clock = Clock::manual(0);
+    let studio = studio(Output::Offline, &clock, root.path());
+    let outputs = json!([{"kind": "midi_clock", "port": studio.synth}]);
+    studio.run(json!({"action": "transport_link.lead_clock", "outputs": outputs}));
+    studio.told();
+    studio.run(json!({"action": "standby.stand_by", "main": "stage-left"}));
+    let open = PerformAction::OpenSetlist {
+        setlist: show(),
+        from: None,
+    };
+    studio.engine.perform(open).unwrap();
+    studio.engine.transport.execute(TransportAction::Play).unwrap();
+    let held: Vec<_> = (0..50).flat_map(|_| studio.block(&clock)).collect();
+    assert_eq!(held, Vec::<Vec<u8>>::new());
+    assert!(studio.engine.playhead() > 0.4, "it plays all the while");
+
+    studio.run(json!({"action": "standby.take_over"}));
+    assert_eq!(studio.told(), [vec![0xc2, 5]]);
+    let after: Vec<_> = (0..50).flat_map(|_| studio.block(&clock)).collect();
+    let said = |status: u8| after.iter().filter(|bytes| bytes[0] == status).count();
+    assert!(said(0xf8) > 15, "a clock: {after:?}");
+    assert_eq!(said(0xfb) + said(0xfa), 1, "told to go on, once: {after:?}");
+    assert!(studio.engine.playhead() > 0.9, "and nothing moved");
 }

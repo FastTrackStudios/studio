@@ -278,6 +278,9 @@ show-log.workspace = true
 show-mode.workspace = true
 show-log-file.workspace = true
 show-recording.workspace = true
+# Standing by for another computer, and what the two say of their songs.
+standby.workspace = true
+show-follow.workspace = true
 show-recording-import.workspace = true
 song-base.workspace = true
 # Collecting a song or a set with what it plays (parts/packaging.rs).

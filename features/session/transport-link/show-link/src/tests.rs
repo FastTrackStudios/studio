@@ -34,6 +34,7 @@ fn cue(entry: u64, seconds: f64, playing: bool, stamp: f64) -> Cue {
         section: None,
         looping: None,
         nth: None,
+        queued: None,
     }
 }
 
@@ -290,4 +291,40 @@ fn what_was_overtaken_on_the_network_never_takes_the_song_back() {
     // Started again with nobody told: its clock is another.
     say(cue(1, 5.0, false, -60_000.0));
     assert!(link.poll(3_100.0));
+}
+
+/// A backup computer asks what the show's songs are made of, and hears of
+/// the move that's queued as soon as it is.
+#[test]
+fn the_sets_files_are_asked_and_said_and_a_queued_move_is_sent_at_once() {
+    let network = FakeNetwork::new();
+    let (mut host, mut link) = pair(&network);
+    host.poll(0.0);
+    link.poll(0.0);
+    assert!(!host.files_asked());
+    assert!(link.ask_files());
+    host.poll(10.0);
+    assert!(host.files_asked() && !host.files_asked(), "once");
+    let files = SetFiles {
+        setlist: "recital".into(),
+        songs: vec![(1, Some("a".into())), (2, None)],
+    };
+    host.say_files(files.clone());
+    host.publish(cue(2, 10.0, true, 10.0), 10.0);
+    link.poll(20.0);
+    assert_eq!((link.take_files(), link.take_files()), (Some(files), None));
+    let queued = setlist::QueuedMove {
+        to: setlist::MoveTo::Stop { fade_ms: 500 },
+        lands_at: 12.0,
+        late: false,
+        count_in: 0,
+    };
+    let next = Cue {
+        queued: Some(queued),
+        ..cue(2, 10.03, true, 40.0)
+    };
+    host.publish(next.clone(), 40.0);
+    link.poll(50.0);
+    assert_eq!(link.cue(), Some(&next), "sooner than the next heartbeat");
+    assert_eq!(link.quiet(350.0), Some(300.0));
 }

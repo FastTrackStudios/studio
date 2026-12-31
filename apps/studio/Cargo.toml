@@ -378,6 +378,7 @@ show-log.workspace = true
 show-mode.workspace = true
 show-mode-view.workspace = true
 show-recording.workspace = true
+standby.workspace = true
 set-playback.workspace = true
 # Home: New project, the recent projects, the setlists (#985).
 launcher-model.workspace = true
@@ -496,6 +497,8 @@ chart-apply.workspace = true
 setlist.workspace = true
 audio-item.workspace = true
 library-bundle.workspace = true
+# A set in folders of its own, on each of two computers (src/standby/tests.rs).
+setlist-files.workspace = true
 # The setlist every app makes and opens (src/tests/setlist_everywhere.rs).
 setlist-conformance.workspace = true
 # The R1 fixture's media, written for the two-process test (tests/two_processes.rs): hound, a dependency already.

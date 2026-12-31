@@ -481,6 +481,19 @@ presence's 6 s):
 - **Planned (a later goal, owner): full redundancy**, such as a hot standby
   for lights sending at a lower sACN priority, so a dropped Lights holder is
   covered without a gap. Not in the first steps.
+- **A backup for the computer that plays the set (built, #1050).** A second
+  Session stands by (`standby.stand_by`, the Show page's Backup computer, or
+  `--standby-for <host>`): it follows the show link to the same song and place,
+  makes the queued moves itself on the same bar, and keeps its MIDI, clock,
+  patches and DMX in. **Take over** opens them, puts the synths on the song's
+  patches and starts the clock again; nothing playing moves. Taking over once
+  Main has been quiet for a while is off until it's turned on
+  (`standby.set_policy`), by the rule above. It's given back only by hand,
+  stopped, and to a Main that's heard. Songs that aren't the same on both are
+  said, not refused. For a hardware switcher, the computer with the show can
+  send a steady tone to an output of its own (`tone`): it stops with the sound.
+  Recording, stems muted by hand and the pad aren't mirrored, and what follows
+  Main (Lights, Signal) isn't told to follow the backup.
 - A new Tracks holder starts where the show's clock says the song is, at the
   next bar **(guess)**.
 
