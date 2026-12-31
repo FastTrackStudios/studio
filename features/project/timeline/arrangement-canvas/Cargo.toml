@@ -23,6 +23,7 @@ anyrender.workspace = true
 fts-audio-ui.workspace = true
 kurbo.workspace = true
 # The play cursor's glide between the engine's reports (old Studio's `Playhead`).
+timeline.workspace = true
 timeline-editing.workspace = true
 web-time.workspace = true
 # One span for each layer painted (the guide's wide event for a frame).

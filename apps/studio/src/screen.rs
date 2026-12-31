@@ -9221,6 +9221,7 @@ pub fn ArrangementHere(
     // Whether the transport plays: the arrangement's play cursor glides only then.
     let transport = screen.transport;
     let playing = use_memo(move || transport.read().playing);
+    let sample_rate = use_memo(move || transport.read().rate);
     let (keyed, over) = (screen.clone(), screen.over.clone());
     let (pressed, released) = (screen.arrangement_pressed.clone(), screen.arrangement_pressed.clone());
     // The list a mixer strip's "+" opens, for a track with no effect yet.
@@ -9272,6 +9273,7 @@ pub fn ArrangementHere(
         div { style: "position:relative; flex:1 1 0; min-width:0; height:100%; display:flex;",
         ArrangementView {
             // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
+            sample_rate:sample_rate(),
             view_settle_ms: if only_tracks { 0 } else { 120 },
             driver: Some(screen.driver.clone()),
             pointer: Some(screen.agent_pointer.clone()),

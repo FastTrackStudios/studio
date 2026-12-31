@@ -1772,6 +1772,7 @@ actions! {
         CycleRipple "cycle_ripple" Changes,
         SetSnap "set_snap" Changes,
         SetGrid "set_grid" Changes,
+        SetRulers "set_rulers" Changes,
         SetSnapRelative "set_snap_relative" Changes,
         SetSnapTargets "set_snap_targets" Changes,
         SetFollow "set_follow" Changes,
