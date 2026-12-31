@@ -136,35 +136,6 @@ pub(crate) fn Window() -> Element {
     rsx! {if (screen.versions)(){Panel{}}}
 }
 
-/// Recall scopes expand folder roots. Omit ancestors as well as protected
-/// subtrees so a folder cannot pull a protected child back into the recall.
-fn recall_scope(
-    song: &project::ProjectState,
-    scope: Option<BTreeSet<track::TrackId>>,
-    safe: &BTreeSet<track::TrackId>,
-) -> Option<BTreeSet<track::TrackId>> {
-    if safe.is_empty() {
-        return scope;
-    }
-    let mut eligible = scope.map_or_else(
-        || song.tracks.all().iter().map(|t| t.id).collect(),
-        |roots| mix_snapshot::subtree(&song.tracks, &roots),
-    );
-    for track in mix_snapshot::subtree(&song.tracks, safe) {
-        eligible.remove(&track);
-    }
-    for id in safe {
-        let mut parent = song.tracks.get(*id).and_then(|t| t.parent);
-        while let Some(id) = parent {
-            if !eligible.remove(&id) {
-                break;
-            }
-            parent = song.tracks.get(id).and_then(|t| t.parent);
-        }
-    }
-    Some(eligible)
-}
-
 #[component]
 fn Panel() -> Element {
     use Kind::*;
@@ -175,18 +146,16 @@ fn Panel() -> Element {
     let song = screen.project.read();
     let tracks = screen.timeline.read().presence.tracks.iter().copied().collect::<BTreeSet<_>>();
     let scope = selected().then_some(tracks.clone());
-    let mut protected = use_signal(BTreeSet::<track::TrackId>::new);
-    let safe = protected();
-    let recall_tracks = recall_scope(&song, scope.clone(), &safe);
+    let safe = song.snapshots.safes().to_vec();
     let only = kinds();
     let invalid = only.is_empty() || scope.as_ref().is_some_and(BTreeSet::is_empty);
     let next = SnapshotId(song.snapshots.all().map(|(id, _)| id.0).max().unwrap_or(0) + 1);
-    let current = mix_snapshot::capture(String::new(), recall_tracks.as_ref(), Some(&only), song.mix());
+    let current = mix_snapshot::capture(String::new(), scope.as_ref(), Some(&only), song.mix());
     let versions = song
         .snapshots
         .all()
         .map(|(id, saved)| {
-            let changes = mix_snapshot::differences(saved, &current, Some(&only))
+            let changes = mix_snapshot::differences(&song.snapshots.but_safe(saved, song.mix()), &current, Some(&only))
                 .into_iter()
                 .filter_map(|diff| {
                     let mix_snapshot::Subject::Strip(strip) = diff.subject else {
@@ -206,13 +175,24 @@ fn Panel() -> Element {
             (id, saved.name.clone(), changes)
         })
         .collect::<Vec<_>>();
-    let cannot_recall = invalid || recall_tracks.as_ref().is_some_and(BTreeSet::is_empty);
-    let protect = tracks.clone();
+    // What's picked over the list, of the picked tracks and what is in them.
+    let protect = Edit::SetRecallSafe {
+        strips: mix_snapshot::subtree(&song.tracks, &tracks).into_iter().map(Into::into).collect(),
+        only: only.clone(),
+    };
+    let unprotect = Edit::SetRecallSafe {
+        strips: safe.iter().map(|safe| safe.strip).collect(),
+        only: BTreeSet::new(),
+    };
     let names = safe
         .iter()
-        .filter_map(|id| song.tracks.get(*id).map(|t| t.name.as_str()))
+        .filter_map(|safe| match safe.strip {
+            mixer::StripId::Track(track) => song.tracks.get(track).map(|t| t.name.as_str()),
+            mixer::StripId::Master(_) => Some("Master"),
+        })
         .collect::<Vec<_>>()
         .join(", ");
+    let stretch = screen.timeline.read().presence.time_selection;
     let here = use_memo({
         let project = screen.project;
         move || project.read().at_snapshot()
@@ -286,13 +266,20 @@ fn Panel() -> Element {
                 }
             }
             div { class: "fts-w-row",
-                Button { bar: true, "data-protect-selected": "yes", disabled: tracks.is_empty() && safe.is_empty(),
-                    onpress: move |()| { let empty = protected.peek().is_empty(); protected.set(if empty { protect.clone() } else { BTreeSet::new() }); },
-                    if safe.is_empty() { "Protect selected" } else { "Clear protection" }
+                Button { bar: true, "data-protect-selected": "yes", disabled: tracks.is_empty() || only.is_empty(),
+                    title: "Have no snapshot change the parts picked above, on the selected tracks",
+                    onpress: move |()| edit.call(protect.clone()),
+                    "Protect selected"
+                }
+                if !safe.is_empty() {
+                    Button { bar: true, tone: Tone::Quiet, "data-clear-protection": "yes",
+                        onpress: move |()| edit.call(unprotect.clone()),
+                        "Clear"
+                    }
                 }
                 span { class:"fts-w-row-name fts-w-note",
                     if safe.is_empty() { "Keep selected tracks unchanged on recall" }
-                    else { "Safe here · {names}, their folders and master" }
+                    else { "Safe · {names}" }
                 }
             }
             // Over the list: the panel grows upwards, and its rows stay under the hand.
@@ -320,7 +307,8 @@ fn Panel() -> Element {
                 div { class: "fts-w-list",
                     for (id, title, changes) in versions.into_iter().rev() {
                         {
-                            let recall = Edit::RecallSnapshot { id, scope: recall_tracks.clone(), only: Some(only.clone()) };
+                            let recall = Edit::RecallSnapshot { id, scope: scope.clone(), only: Some(only.clone()) };
+                            let write = stretch.map(|over| Edit::WriteSnapshot { id, from: over.start, to: over.end, scope: scope.clone(), only: Some(only.clone()) });
                             rsx! {
                                 div { key: "{id.0}", class: "fts-w-row",
                                     div { class: "fts-w-row-name", style: "display:flex; align-items:center; gap:6px; flex-wrap:wrap;",
@@ -334,14 +322,21 @@ fn Panel() -> Element {
                                             None => rsx! {},
                                         }
                                     }
-                                    Button { bar: true, "data-version-compare": "{id.0}", disabled: !safe.is_empty(),
+                                    Button { bar: true, "data-version-compare": "{id.0}",
                                         title: "Hear it against the mix as it is now, both at the same loudness",
                                         onpress: move |()| command.call((Op::Prepare, Some(id.0))),
                                         "Compare A/B"
                                     }
-                                    Button { bar: true, "data-version-recall": "{id.0}", disabled: cannot_recall,
+                                    Button { bar: true, "data-version-recall": "{id.0}", disabled: invalid,
                                         onpress: move |()| edit.call(recall.clone()),
                                         "Recall"
+                                    }
+                                    if let Some(write) = write {
+                                        Button { bar: true, "data-version-write": "{id.0}", disabled: invalid,
+                                            title: "Write it into the automation there is, over the time selection",
+                                            onpress: move |()| edit.call(write.clone()),
+                                            "Write"
+                                        }
                                     }
                                 }
                             }

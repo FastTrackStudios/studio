@@ -20,7 +20,7 @@
 .fts-w-close.bar { width: 22px; padding: 0; }
 
 .fts-w-choices {
-  box-sizing: border-box; flex: none; display: flex; flex-wrap: wrap; gap: 2px; padding: 2px;
+  box-sizing: border-box; flex: none; display: flex; flex-wrap: wrap; max-width: 100%; gap: 2px; padding: 2px;
   border-radius: 8px; border: 1px solid #2a2c31; background: #111214;
 }
 .fts-w-choice {

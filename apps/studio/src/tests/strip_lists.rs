@@ -2362,6 +2362,68 @@ fn recall_keeps_a_protected_child_and_its_automation() {
     assert_eq!(song.mixer.strip(SNARE).gain, 1.);
     assert_eq!(song.mixer.strip(KICK).gain, 0.25);
     assert_eq!(song.automation.get(lane).unwrap().points[0].value, 0.8);
+    assert!(
+        song.snapshots.is_safe(KICK.into(), mix_snapshot::Category::Volume),
+        "kept with the song"
+    );
+
+    // Written over a stretch of time: only offered with one selected.
+    assert!(window.find("[data-version-write=1]").is_none());
+    click(&mut window, "[data-clear-protection]", 500.);
+    assert_eq!(studio.borrow().project().snapshots.safes(), []);
+    window.in_runtime(|| {
+        screen.run_action(
+            timeline::TimelineAction::SetTimeSelection {
+                range: Some(timeline::Range { start: 1., end: 2. }),
+            }
+            .into(),
+        );
+    });
+    settle(&mut window, 600.);
+    click(&mut window, "[data-version-write=1]", 700.);
+    let song = studio.borrow().project();
+    let ride = song.automation.get(lane).unwrap();
+    assert_eq!([0.5, 2.5].map(|at| ride.value_at(at).unwrap()), [0.8, 0.8]);
+    assert_eq!(ride.value_at(1.5).unwrap(), 4., "heard at 1 over a fader at 0.25");
+}
+
+#[test]
+fn a_protected_strip_and_the_snapshots_fit_a_phone() {
+    let song = ProjectState::from_parts([Track::new(DRUMS, "Drums"), Track::new(VERB, "Verb")], []);
+    let (_room, studio, mut window, screen) = mixing_over(song, (402, 874));
+    window.in_runtime(|| {
+        for action in [
+            mix_snapshot::SnapshotAction::TakeSnapshot {
+                id: mix_snapshot::SnapshotId(1),
+                name: "First".into(),
+                scope: None,
+                only: None,
+                parent: None,
+            },
+            mix_snapshot::SnapshotAction::SetRecallSafe {
+                strips: [DRUMS.into()].into(),
+                only: [mix_snapshot::Category::Volume].into(),
+            },
+        ] {
+            screen.run_request(actions::Action::MixSnapshot(action)).unwrap();
+        }
+    });
+    settle(&mut window, 200.);
+    picture(&mut window, "a66-safe-strip-phone.png");
+    window.in_runtime(|| screen.run_command(key_bindings::Command::MixVersions));
+    settle(&mut window, 400.);
+    picture(&mut window, "a66-safe-phone.png");
+    for button in [
+        "[data-choice=mix-part-Automation]",
+        "[data-protect-selected]",
+        "[data-clear-protection]",
+        "[data-version-recall=1]",
+    ] {
+        let (x, _, w, _) = window.find(button).unwrap_or_else(|| panic!("{button} is there"));
+        assert!(x >= 0. && x + w <= 402., "{button} is on the screen");
+    }
+    click(&mut window, "[data-clear-protection]", 500.);
+    assert_eq!(studio.borrow().project().snapshots.safes(), []);
 }
 
 #[test]

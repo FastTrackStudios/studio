@@ -365,6 +365,8 @@ fn ControlLine(
                 span { class: "why", "fader locked" }
             } else if unwritten == Some(Unwritten::InChain) {
                 span { class: "why", title: passes::PLAYS_AS_ONE, "its chain plays as one" }
+            } else if control.over_snapshot {
+                span { class: "why", title: "Bypass it to have the placed snapshots move this", "plays over the snapshots" }
             }
             span { class: "c-points", "{points}" }
             if control.gone {

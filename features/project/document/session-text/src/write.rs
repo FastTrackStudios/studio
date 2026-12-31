@@ -1230,6 +1230,7 @@ pub fn to_text(project: &ProjectState) -> String {
         "mix-snapshots",
         snapshots.all().map(|(id, kept)| snapshot(id, kept, snapshots.head == Some(id))),
     );
+    list(&mut out, "recall-safes", snapshots.safes().iter().map(crate::value_text));
     list(&mut out, "fixture-types", fixtures.types().map(|t| mirror::json(&mirror::form(t))));
     let _ = writeln!(out, "patch {}", mirrored_without(&patch, &["fixtures", "groups", "focus_points"]));
     list(&mut out, "fixtures", patch.fixtures().map(patched));
