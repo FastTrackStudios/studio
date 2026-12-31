@@ -18,9 +18,7 @@ use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
 };
-use recording::{
-    ClickWhen, InputQuantize, LanePolicy, MidiMerge, PostRoll, PreRoll, RecordMode, RecordingSettings,
-};
+use recording::{ClickWhen, InputQuantize, LanePolicy, MidiMerge, PostRoll, PreRoll, RecordMode, RecordingSettings};
 use routing::{Channels, Destination, MidiRoute, Send, Tap};
 use tempo_map::{TempoPoint, TempoShape, TimeSignature};
 use timebase::{BeatPlace, Ruler};
