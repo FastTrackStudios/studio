@@ -20,6 +20,10 @@ pub(crate) const BUTTON: &str = "flex-shrink:0;border:0;border-radius:5px;text-a
 /// The same as a finger's target.
 const FINGER_BUTTON: &str =
     "flex-shrink:0;border:0;border-radius:8px;text-align:left;height:44px;padding:0 14px;font:inherit;font-size:16px;cursor:default;";
+/// The one chosen of a row of buttons.
+const LIT_ROW: &str = "background:#2f6fea;color:#ffffff;";
+/// How much a best comp goes by one thing.
+const LISTENS: [(&str, f64); 3] = [("Off", 0.0), ("Some", 0.5), ("Full", 1.0)];
 /// Lit under the pointer, as the kit's menu is.
 const LIT: &str = ".fts-track-menu-item { background: transparent; color: inherit; }
 .fts-track-menu-item:hover { background: #2f6fea; color: #ffffff; }
@@ -53,8 +57,11 @@ pub fn show(
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..) | Target::Sends(_));
     let clips = crate::clip_menu::of(target, song, presence);
     let height = if matches!(target, Target::Curve(..) | Target::RowChoices(_) | Target::RowDetails(_))
-        || menu.finger && matches!(target, Target::Track(_) | Target::Promote(_) | Target::Slice { .. })
-    {
+        || menu.finger
+            && matches!(
+                target,
+                Target::Track(_) | Target::Promote(_) | Target::BestComp(..) | Target::Takes(..) | Target::Slice { .. }
+            ) {
         550.
     } else {
         380.
@@ -74,7 +81,7 @@ pub fn show(
         Target::RegionContents(..) => 280f32.min((size.0 - 12.).max(0.)),
         Target::Tempo(_) => 236.,
         Target::Automation(_) => 410.,
-        Target::Track(_) | Target::Promote(_) | Target::RemoveTracks(_) if !menu.finger => 220.,
+        Target::Track(_) | Target::Promote(_) | Target::BestComp(..) | Target::Takes(..) | Target::RemoveTracks(_) if !menu.finger => 220.,
         Target::Slice { .. } if !menu.finger => 210.,
         _ if manager => 324.,
         _ if clips.is_some() || menu.finger => 264.,
@@ -628,6 +635,76 @@ pub fn show(
                 }
             }
         }
+        Target::Takes(id, lane) => {
+            let view = &timeline.view;
+            let (from, within) = (view.takes_from, presence.time_selection);
+            let rated = lane.map(|lane| (lane, timeline_view_model::takes::rating(song, view, id, lane, within)));
+            let (song, now) = (std::rc::Rc::new(song.clone()), std::rc::Rc::new(timeline.clone()));
+            rsx! {
+                if let Some((lane, rating)) = rated {
+                    div {style:"padding:4px 10px;color:#abb4c4;", if within.is_some() {"Rate this take in the selection"} else {"Rate this take"} }
+                    div {style:"display:flex;gap:2px;",
+                        for stars in 0..=5_u8 {
+                            button {"data-rate":"{stars}",class:"fts-track-menu-item",
+                                style:format!("{button}flex:1;text-align:center;padding-left:0;padding-right:0;{}",if rating==Some(item::Rating::Up(stars)) || stars==0 && rating.is_none() {LIT_ROW} else {""}),
+                                onclick:{let (song,now)=(song.clone(),now.clone());move |_|{
+                                    open.set(None);
+                                    run(timeline_view_model::takes::rate(&song,&now,id,lane,stars));
+                                }},
+                                if stars==0 {"None"} else {"{stars}"}
+                            }
+                        }
+                    }
+                } else {
+                    button { class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Track(id),..menu})),"‹ Track menu" }
+                }
+                div {style:"padding:4px 10px;color:#abb4c4;", "Show takes with stars" }
+                div {style:"display:flex;gap:2px;",
+                    for stars in 0..=5_u8 {
+                        button {"data-takes-from":"{stars}",class:"fts-track-menu-item",
+                            style:format!("{button}flex:1;text-align:center;padding-left:0;padding-right:0;{}",if from==stars {LIT_ROW} else {""}),
+                            onclick:move |_|finish(timeline::TimelineAction::ShowTakesFrom{stars}.into()),
+                            if stars==0 {"All"} else {"{stars}+"}
+                        }
+                    }
+                }
+            }
+        }
+        Target::BestComp(id, listen) => {
+            let counts = [
+                ("Timing", listen.timing),
+                ("Pitch", listen.pitch),
+                ("Level", listen.level),
+                ("Rating", listen.rating),
+            ];
+            // `listen` with `what` counting `much`.
+            let with = move |what: &str, much: f64| match what {
+                "Timing" => comping::Listening { timing: much, ..listen },
+                "Pitch" => comping::Listening { pitch: much, ..listen },
+                "Level" => comping::Listening { level: much, ..listen },
+                _ => comping::Listening { rating: much, ..listen },
+            };
+            let hears = counts.iter().any(|(_, much)| *much > 0.);
+            rsx! {
+                button { class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Track(id),..menu})),"‹ Track menu" }
+                div {style:"padding:4px 10px;color:#abb4c4;", "Best comp listens for" }
+                for (what,counts) in counts {
+                    div {style:"display:flex;align-items:center;gap:3px;padding-left:10px;",
+                        span {style:"flex:1;","{what}"}
+                        for (label,much) in LISTENS {
+                            button {"data-listen":"{what} {label}",class:"fts-track-menu-item",
+                                style:format!("{button}{}",if counts==much {LIT_ROW} else {""}),
+                                onclick:move |_|open.set(Some(Menu{target:Target::BestComp(id,with(what,much)),..menu})),"{label}"}
+                        }
+                    }
+                }
+                button {"data-best-comp":"make",disabled:!hears,class:"fts-track-menu-item",
+                    style:format!("{button}{}",if hears {""} else {"opacity:0.5;"}),
+                    onclick:move |_| if hears {finish(editing_ui::best_comp(id,listen))},
+                    if hears {"Make best comp"} else {"Choose what to listen for"}
+                }
+            }
+        }
         Target::Track(id) => {
             let path = try_consume_context::<crate::PrintPath>();
             let prints = project::prints::returns(song, id);
@@ -642,8 +719,8 @@ pub fn show(
             // On the row itself where they're mostly wanted (`tcp.frame`).
             let row = mixer_view_model::row_tools::RowTools::of(song);
             let hits = row.finds_hits(id).then(|| ("Hits", editing_ui::hits(song, id)));
-            let comp = row.can_comp(id).then(|| ("Best comp", editing_ui::best_comp(id)));
-            let tools = hits.into_iter().chain(comp);
+            let comp = row.can_comp(id);
+            let stacked = timeline_view_model::folds::stack(song, &timeline.view.folded, id).lanes().len() > 1;
             // Its audio, MIDI and lighting on a lane each, or on one.
             let split = (timeline_view_model::kind_lanes::held(song, id).len() > 1)
                 .then(|| song.tracks.get(id).is_some_and(|track| timeline.view.splits_kinds(track)));
@@ -664,8 +741,14 @@ pub fn show(
                 if let Some(path)=path && printable{
                     button{class:"fts-track-menu-item",style:button,onclick:move |_|{open.set(None);path.0.call(id)},if back{"Back to print…"}else{"Mix live from here…"}}
                 }
-                for (label,edit) in tools {
+                for (label,edit) in hits {
                     button {"data-track-tool":label,class:"fts-track-menu-item",style:button,onclick:move |_|finish(edit.clone()),"{label}"}
+                }
+                if comp {
+                    button {"data-track-tool":"Best comp",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::BestComp(id,comping::Listening::default()),..menu})),"Best comp…"}
+                }
+                if stacked {
+                    button {"data-track-tool":"takes",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Takes(id,None),..menu})),"Show takes by stars…"}
                 }
                 if let Some(split)=split {
                     button {"data-track-lanes":"kinds",class:"fts-track-menu-item",style:button,

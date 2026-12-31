@@ -564,3 +564,107 @@ fn monitor_keys_change_only_the_device() {
         assert_eq!(current(), before);
     }
 }
+
+/// `key` held: down, then `repeats` more as the keyboard sends them.
+fn hold(window: &mut Window, key: &str, repeats: usize) {
+    down(window, key, true, false, false);
+    for _ in 0..repeats {
+        window.tick();
+        let chord = crate::keys::chord(key, true, false, false, false).expect("a key");
+        assert!(window.does(|screen| screen.key(chord, true, false)));
+    }
+}
+
+/// Until every nudge asked for has landed.
+fn landed(window: &mut Window) {
+    for _ in 0..2_000 {
+        window.tick();
+        if window.does(|screen| screen.still_working().0) == 0 {
+            window.tick();
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("the nudges landed");
+}
+
+fn at(window: &Window, id: u64) -> f64 {
+    (project(window).items.get(ItemId(id)).expect("the item").position * 1_000.0).round()
+}
+
+fn listed(window: &Window) -> usize {
+    window.screen.studio().borrow().steps().len()
+}
+
+#[test]
+fn held_nudges_coalesce() {
+    let (_room, mut window) = opened();
+    let pick = TimelineAction::SelectItems {
+        items: vec![ItemId(10)],
+        how: Pick::Only,
+    };
+    window.does(|screen| screen.run_action(pick.into()));
+    let before = listed(&window);
+    hold(&mut window, "ArrowRight", 9);
+    up(&mut window, "ArrowRight");
+    landed(&mut window);
+    assert_eq!((at(&window, 10), listed(&window)), (1_010.0, before + 1), "ten nudges, one step");
+
+    // Tapped twice more: a step a tap.
+    for _ in 0..2 {
+        press(&mut window, "ArrowRight", true, false, false);
+        landed(&mut window);
+    }
+    assert_eq!((at(&window, 10), listed(&window)), (1_012.0, before + 3));
+    for (left, words) in [(1_011.0, "a tap"), (1_010.0, "the other"), (1_000.0, "all that was held")] {
+        press(&mut window, "z", true, false, false);
+        landed(&mut window);
+        assert_eq!(at(&window, 10), left, "{words}");
+    }
+    assert_eq!(refused(&mut window), None);
+}
+
+/// Another key while the nudge's is still down, and a window that lost the
+/// keyboard before it came up: each ends the step.
+#[test]
+fn a_nudge_ends_at_another_key_or_when_its_key_is_heard_no_more() {
+    let (_room, mut window) = opened();
+    let pick = TimelineAction::SelectItems {
+        items: vec![ItemId(10)],
+        how: Pick::Only,
+    };
+    window.does(|screen| screen.run_action(pick.into()));
+    hold(&mut window, "ArrowRight", 4);
+    press(&mut window, "Delete", false, false, false);
+    landed(&mut window);
+    assert!(project(&window).items.get(ItemId(10)).is_none());
+    press(&mut window, "z", true, false, false);
+    landed(&mut window);
+    assert_eq!(at(&window, 10), 1_005.0, "the delete alone");
+    press(&mut window, "z", true, false, false);
+    landed(&mut window);
+    assert_eq!(at(&window, 10), 1_000.0);
+
+    window.does(|screen| {
+        screen.run_action(
+            TimelineAction::SelectItems {
+                items: vec![ItemId(10)],
+                how: Pick::Only,
+            }
+            .into(),
+        )
+    });
+    hold(&mut window, "ArrowRight", 4);
+    for _ in 0..100 {
+        window.tick();
+    }
+    landed(&mut window);
+    let rename = TrackAction::RenameTrack {
+        id: TrackId(2),
+        name: "Bass DI".into(),
+    };
+    window.does(|screen| screen.run_action(rename.into()));
+    window.does(|screen| screen.run_action(project::HistoryAction::Undo.into()));
+    landed(&mut window);
+    assert_eq!(at(&window, 10), 1_005.0, "the rename alone");
+}

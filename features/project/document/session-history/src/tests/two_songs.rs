@@ -688,3 +688,50 @@ fn a_set_followed_there_and_back_keeps_its_songs_apart() {
     assert_eq!(read(1), ["B", "step 1", "late 1", "step 3", "late 3"]);
     assert_eq!(read(2), ["C", "step 2", "late 2", "step 5"]);
 }
+
+fn archived(folder: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for file in std::fs::read_dir(folder)
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|file| file.path().is_file())
+    {
+        std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+    }
+}
+
+/// A copy put away long ago, from before the song was changed on and its
+/// history let go of. It opens as it was. What was done in it since can't be
+/// brought over as changes: that's said, neither song is touched, and its
+/// text put in the song's folder brings it, as one step.
+#[test]
+fn a_copy_from_before_the_history_was_let_go_of_loses_and_breaks_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("B");
+    let home = song(&folder, "B1");
+    home.save().unwrap();
+    let put_away = root.path().join("archive");
+    archived(&folder, &put_away);
+    add_track(&home, 2, "since");
+    home.save().unwrap();
+    let prune = project_file::ProjectFileAction::PruneCheckpoints {
+        keep: Some(1),
+        older_than_days: None,
+        dry_run: false,
+    };
+    project_file::ProjectFiles::run(&home, prune, project_file::When(6_000)).expect("a prune");
+    let home = reopened(&home);
+    add_track(&home, 3, "after");
+    home.save().unwrap();
+
+    let old = SessionHistory::new(31);
+    old.open(&put_away).unwrap();
+    assert_eq!(names(&old), ["B1"]);
+    add_track(&old, 4, "in the old copy");
+    assert!(bring(&old, &home).is_err(), "said, not passed over");
+    assert_eq!(names(&home), ["B1", "since", "after"]);
+    let kept = names(&old);
+    let _said = bring(&home, &old);
+    assert!(kept.iter().all(|name| names(&old).contains(name)), "{:?}", names(&old));
+    assert_eq!(names(&reopened(&home)), ["B1", "since", "after"]);
+}

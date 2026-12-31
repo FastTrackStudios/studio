@@ -8,6 +8,7 @@ use effect_chains::{BlockId, Owner};
 use project::ProjectState;
 
 use crate::Edit;
+use crate::placement::Place;
 use crate::{FxRow, inserts};
 
 /// How tall an insert's own controls are, shown under its row.
@@ -211,6 +212,19 @@ impl Rack {
         let tops = self.tops(column);
         let middles = column.rows.iter().zip(&tops).map(|(row, top)| top + self.height_of(row) / 2.0);
         Some((index, middles.filter(|middle| y >= *middle).count()))
+    }
+
+    /// Where something let go at (`x`, `y`) goes in the chain there.
+    #[must_use]
+    pub fn place(&self, x: f64, y: f64) -> Option<Place> {
+        let (index, gap) = self.gap(x, y)?;
+        let column = &self.columns[index];
+        Some(
+            column
+                .rows
+                .get(gap)
+                .map_or(Place::On(column.owner), |next| Place::Before(next.slot)),
+        )
     }
 }
 

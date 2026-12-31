@@ -356,6 +356,7 @@ reasons! {
         NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane NoSuchStep;
         Conflict: LaneInUse TrackInUse ChangedSince Overwritten StepInUse;
         Refused: NothingToRevert RevertAlone Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo AutomationOff;
+        NotServed: SchemaTooNew;
         Failed: Unreadable;
     }
     timeline::TimelineError {
@@ -676,7 +677,7 @@ reasons! {
         Refused: NoGrid NoSuchCamera NoSuchCursor OutOfRange EmptyGroove BadLanes NoRowChosen NotInline BadInlineRows;
     }
     comping::CompAnalysisError {
-        Refused: NotATime EmptyStretch NoStretch PhraseTooShort;
+        Refused: NotATime EmptyStretch NoStretch PhraseTooShort NothingToListenFor;
     }
     history::HistoryError {
         NotFound: NoSuchMark NoSuchStep NoSuchVersion NoSavedFile;

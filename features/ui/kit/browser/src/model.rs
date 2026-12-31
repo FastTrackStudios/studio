@@ -24,6 +24,17 @@ pub enum Kind {
     Setlist,
     Audio,
     File,
+    /// Tracks to add, set up.
+    Template,
+}
+
+impl Kind {
+    /// Whether a row of it can be dragged out of the browser to where it
+    /// goes.
+    #[must_use]
+    pub fn drags(self) -> bool {
+        matches!(self, Kind::Plugin | Kind::Preset | Kind::Template)
+    }
 }
 
 /// A place the browser starts from: a rig, a folder of files, sessions.
@@ -209,6 +220,10 @@ pub trait Library {
     }
     /// Begin a potential drag from a file row.
     fn press_files(&self, _source: &str, _files: &[(Vec<String>, Item)]) {}
+    /// Begin a potential drag from any other row that [`Kind::drags`].
+    fn press_row(&self, _source: &str, _path: &[String], _item: &Item) {}
+    /// It was let go in the browser: it wasn't a drag.
+    fn let_go_row(&self) {}
     fn load_files(&self, source: &str, files: &[(Vec<String>, Item)], _separate: bool) {
         for (path, item) in files {
             self.load(source, path, item)

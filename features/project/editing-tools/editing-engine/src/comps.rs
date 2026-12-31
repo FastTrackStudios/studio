@@ -28,7 +28,7 @@ use std::{borrow::Cow, collections::BTreeMap};
 
 use comping::{
     AUTO_COMP, Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Edge, Hit,
-    Lane, LaneId, SeamSurvey, SeamTrim, Stretch, StretchRanking, Take, TakeRank,
+    Lane, LaneId, Listening, Marks, NextBest, PhraseReason, SeamSurvey, SeamTrim, Stretch, StretchRanking, Take, TakeRank, Why,
 };
 use editing::{EditGroup, EditOutcome, RequestError, Song, service::SOURCE};
 use hits_dsp::gate::{Gate, gate};
@@ -517,6 +517,71 @@ pub(crate) fn recorded_parts(song: &Song, track: TrackId, lane: LaneId, span: St
     parts
 }
 
+/// A take this far from as loud as the takes are is as far as it counts, dB.
+const FAR_DB: f64 = 12.0;
+
+/// The mark of a take with no stars: three stars count for it, two against.
+const UNRATED: f64 = 0.5;
+
+/// The first stars given `take` in `stretch`, on any track of the group.
+fn stars(song: &Song, members: &[Member], take: &str, stretch: Stretch) -> Option<item::Rating> {
+    members.iter().find_map(|member| {
+        let lane = *member.lanes.get(take)?;
+        let on_it = song.items.on(member.track).filter(|item| item.lane == Some(lane));
+        on_it
+            .filter(|item| item.position < stretch.end && item.end() > stretch.start)
+            .find_map(|item| item.take(lane)?.rating)
+    })
+}
+
+/// The notes in what's `heard`: how many frames each lasts, and its pitch as
+/// a MIDI number with its cents.
+fn notes_of(heard: &audio::Heard) -> Vec<(usize, f64)> {
+    let samples: Vec<f64> = heard.samples.iter().map(|sample| f64::from(*sample)).collect();
+    let config = pitch_detection_dsp::AnalyzeConfig::default();
+    let found = pitch_detection_dsp::analyze(&samples, heard.rate, config);
+    found.notes.iter().map(|note| (note.len(), note.median_midi)).collect()
+}
+
+/// How in tune `notes` are, 0 to 1: how far each is from the nearest of the
+/// twelve (half way to the next is 0), the longer the more. None without a
+/// note.
+fn in_tune(notes: &[(usize, f64)]) -> Option<f64> {
+    let (off, frames) = notes.iter().fold((0.0, 0.0), |(off, frames), (length, midi)| {
+        let length = *length as f64;
+        (off + length * (midi - midi.round()).abs(), frames + length)
+    });
+    (frames > 0.0).then(|| 1.0 - 2.0 * off / frames)
+}
+
+/// Two scores nearer than this are the same.
+const ALIKE: f64 = 1e-9;
+
+/// Why `take` was chosen for `stretch` of the takes `marked` there.
+fn reason(stretch: Stretch, take: &str, main: Option<&str>, marked: &[(TakeRank, Marks, f64)]) -> PhraseReason {
+    let (_, marks, score) = marked.iter().find(|(t, ..)| t.take.0 == take).expect("chosen from these");
+    let next = marked.iter().find(|(t, ..)| t.take.0 != take);
+    let why = match next {
+        None => Why::OnlyTake,
+        // Held to, unless it's the best anyway.
+        Some((.., best)) if main == Some(take) && best > score => Why::MainTake,
+        Some((.., best)) if (best - score).abs() < ALIKE => Why::Tie,
+        Some(_) => Why::Best,
+    };
+    PhraseReason {
+        stretch,
+        take: Take(take.to_owned()),
+        why,
+        score: *score,
+        marks: *marks,
+        next: next.map(|(t, marks, score)| NextBest {
+            take: t.take.clone(),
+            score: *score,
+            marks: *marks,
+        }),
+    }
+}
+
 impl EditingEngine {
     /// Every take's strikes over `stretch`, and whether any of its lanes
     /// holds audio there: a step of `work` for each lane heard.
@@ -641,7 +706,10 @@ impl EditingEngine {
                     current: now.as_deref() == Some(r.take.as_str()),
                     kept: kept.as_deref() == Some(r.take.as_str()),
                     main: main.as_deref() == Some(r.take.as_str()),
-                    rating: 0,
+                    rating: stars(song, members, &r.take, stretch).map_or(0, |rating| match rating {
+                        item::Rating::Up(stars) => stars.min(5) as i8,
+                        item::Rating::Down => -1,
+                    }),
                 }
             })
             .collect::<Vec<_>>();
@@ -654,6 +722,58 @@ impl EditingEngine {
             takes,
             note: String::new(),
         })
+    }
+
+    /// Each of `ranked`'s takes with its marks for what `listen` counts, and
+    /// the score they come to, best first.
+    fn marked(&self, takes: &Takes<'_>, ranked: StretchRanking, listen: &Listening) -> Result<Vec<(TakeRank, Marks, f64)>, RequestError> {
+        let stretch = ranked.stretch;
+        let hears = listen.pitch > 0.0 || listen.level > 0.0;
+        let mut heard = Vec::new();
+        for take in &ranked.takes {
+            let lanes = takes.0.get(take.take.0.as_str()).filter(|_| hears && !take.unplayable);
+            let (mut power, mut frames, mut notes) = (0.0, 0_usize, Vec::new());
+            for (_, items) in lanes.into_iter().flatten() {
+                let sound = audio::hear(&self.media, items, (stretch.start, stretch.end))?;
+                if listen.level > 0.0 {
+                    power += sound.samples.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>();
+                    frames = frames.max(sound.samples.len());
+                }
+                if listen.pitch > 0.0 {
+                    notes.extend(notes_of(&sound));
+                }
+            }
+            let level = (power > 0.0).then(|| 10.0 * (power / frames as f64).log10());
+            heard.push((level, in_tune(&notes)));
+        }
+        let mut levels: Vec<f64> = heard.iter().filter_map(|(level, _)| *level).collect();
+        levels.sort_by(f64::total_cmp);
+        let usual = levels.get(levels.len() / 2).zip(levels.get(levels.len().saturating_sub(1) / 2));
+        let usual = usual.map(|(a, b)| f64::midpoint(*a, *b));
+        let mut marked: Vec<_> = ranked
+            .takes
+            .into_iter()
+            .zip(heard)
+            .map(|(take, (level, pitch))| {
+                let marks = Marks {
+                    timing: (listen.timing > 0.0).then_some(take.score),
+                    pitch,
+                    level: level
+                        .zip(usual)
+                        .map(|(level, usual)| 1.0 - ((level - usual).abs() / FAR_DB).min(1.0)),
+                    rating: (listen.rating > 0.0).then(|| match take.rating {
+                        0 => UNRATED,
+                        down if down < 0 => 0.0,
+                        stars => f64::from(stars) / 5.0,
+                    }),
+                };
+                let score = listen.score(&marks);
+                (take, marks, score)
+            })
+            .collect();
+        // As they were ranked where they score alike.
+        marked.sort_by(|(a, _, one), (b, _, other)| a.unplayable.cmp(&b.unplayable).then(other.total_cmp(one)));
+        Ok(marked)
     }
 
     /// The song's phrases over `stretches` (none: the whole song).
@@ -810,6 +930,7 @@ impl EditingEngine {
                 stretches,
                 phrase_bars,
                 auto,
+                listen,
             } => {
                 let phrases = Self::phrases(song, &members, stretches, *phrase_bars);
                 let takes = Takes::of(song, &members);
@@ -818,6 +939,7 @@ impl EditingEngine {
                 let main = holds.and_then(|h| h.main()).map(|t| t.0.clone());
                 let mut attacks = Vec::new();
                 let mut picks = Vec::new();
+                let mut reasons = Vec::new();
                 for (start, end) in &phrases {
                     let stretch = Stretch { start: *start, end: *end };
                     let ranking = self.ranking(song, (&members, &takes), holds, stretch, &mut work)?;
@@ -825,18 +947,21 @@ impl EditingEngine {
                     if !held.iter().any(|(a, b)| a <= start && end <= b) {
                         continue;
                     }
-                    let judged: Vec<comping_dsp::Judged<'_>> = ranking
-                        .takes
+                    let current = ranking.takes.iter().find(|t| t.current).map(|t| t.take.0.clone());
+                    let mut marked = self.marked(&takes, ranking, listen)?;
+                    // A take with no strokes there says nothing of its timing;
+                    // a held note still has a pitch and a level.
+                    marked.retain(|(t, marks, _)| !t.unplayable && (!t.empty || marks.pitch.is_some() || marks.level.is_some()));
+                    let judged: Vec<comping_dsp::Judged<'_>> = marked
                         .iter()
-                        .filter(|t| !t.empty && !t.unplayable)
-                        .map(|t| comping_dsp::Judged {
+                        .map(|(t, _, score)| comping_dsp::Judged {
                             take: &t.take.0,
-                            score: t.score,
+                            score: *score,
                             similar: t.similar,
                         })
                         .collect();
-                    let current = ranking.takes.iter().find(|t| t.current).map(|t| t.take.0.clone());
                     if let Some(best) = comping_dsp::stay_or_leave(&judged, main.as_deref()) {
+                        reasons.push(reason(stretch, best.take, main.as_deref(), &marked));
                         picks.push((
                             stretch,
                             Take(best.take.to_string()),
@@ -879,6 +1004,7 @@ impl EditingEngine {
                     answer: CompAnalysisAnswer::Best {
                         phrases: phrases.len() as u32,
                         choices,
+                        reasons,
                     },
                 })
             }

@@ -134,7 +134,88 @@ pub fn matching_lane(takes: &Comping, lane: LaneId, name: &str) -> Option<LaneId
     same.or_else(named)
 }
 
+/// A stretch of a mic's own lane, for the same stretch of another's.
+type Piece = (f64, f64, LaneId);
+
 impl ProjectState {
+    /// The tracks a comping gesture on `track` is followed on
+    /// ([`comped_across_group`](Self::comped_across_group)). A dedicated kit
+    /// controls its own takes. An imported amp and DI instead share a
+    /// media-edit link and matching named take lanes.
+    #[must_use]
+    pub fn comped_with(&self, track: TrackId) -> Vec<TrackId> {
+        if let Some(group) = self.editing.group_of(track) {
+            return group.tracks.iter().map(|t| t.track).filter(|id| *id != track).collect();
+        }
+        let own = self.comping(Owner::Track(track));
+        let lanes = own.lanes();
+        self.groups
+            .followers(track, group::Family::MediaEdit)
+            .into_iter()
+            .map(|link| link.track)
+            .filter(|id| self.editing.group_of(*id).is_none())
+            .filter(|id| {
+                let other = self.comping(Owner::Track(*id));
+                !lanes.is_empty()
+                    && lanes.len() == other.lanes().len()
+                    && lanes.iter().zip(other.lanes()).all(|(a, b)| !a.name.is_empty() && a.name == b.name)
+            })
+            .collect()
+    }
+
+    /// Where `other` has what `track` recorded on `lane` from `start` to
+    /// `end`: the lanes with the same passes ([`recording::PassId`]),
+    /// whatever they're called since. One pass here can be on another lane
+    /// there than the next. Where a pass isn't known (an import, an older
+    /// recording), the lane `named` for it. A stretch that `other` recorded
+    /// nothing of is left out.
+    #[must_use]
+    pub fn pass_on(
+        &self,
+        (track, lane): (TrackId, LaneId),
+        other: TrackId,
+        (start, end): (f64, f64),
+        named: Option<LaneId>,
+    ) -> Vec<(f64, f64, LaneId)> {
+        let there = |track: TrackId, (start, end): (f64, f64)| {
+            let on_it = self.items.on(track).filter(|item| item.lane.is_some());
+            on_it.filter(move |item| item.position < end && item.end() > start)
+        };
+        let mut own: Vec<&Item> = there(track, (start, end)).filter(|item| item.lane == Some(lane)).collect();
+        own.sort_by(|a, b| a.position.total_cmp(&b.position));
+        let theirs = |span: (f64, f64), pass: Option<recording::PassId>| {
+            let same = pass.and_then(|pass| there(other, span).find(|item| recording::PassId::of(item) == Some(pass)));
+            if let Some(same) = same {
+                return same.lane;
+            }
+            let mut on_named = there(other, span).filter(|item| item.lane == named).peekable();
+            on_named.peek()?;
+            // The lane of that name was used again, for another pass.
+            let another = pass.is_some() && on_named.all(|item| recording::PassId::of(item).is_some());
+            named.filter(|_| !another)
+        };
+        if own.is_empty() {
+            return named.map(|lane| (start, end, lane)).into_iter().collect();
+        }
+        let mut pieces: Vec<Piece> = Vec::new();
+        for (n, item) in own.iter().enumerate() {
+            // Each up to the next, so what's between them is as it was here.
+            let from = if n == 0 { start } else { item.position.max(start) };
+            let to = own.get(n + 1).map_or(end, |next| next.position.min(end));
+            if to <= from {
+                continue;
+            }
+            let Some(lane) = theirs((from, to), recording::PassId::of(item)) else {
+                continue;
+            };
+            match pieces.last_mut() {
+                Some(last) if last.2 == lane && last.1 == from => last.1 = to,
+                _ => pieces.push((from, to, lane)),
+            }
+        }
+        pieces
+    }
+
     /// Where `item` is last heard, in seconds: its end on no lane or on the
     /// lane that plays; in a comp, no later than the last of it the comp
     /// takes, with half that area's fade; None for a take nothing plays.
@@ -316,25 +397,7 @@ impl ProjectState {
             project = project.apply_lanes(action)?;
             steps.push(project.comping(owner));
         }
-        // A dedicated kit controls its own takes. An imported amp and DI
-        // instead share a media-edit link and matching named take lanes.
-        let members: Vec<_> = if let Some(group) = self.editing.group_of(track) {
-            group.tracks.iter().map(|t| t.track).filter(|id| *id != track).collect()
-        } else {
-            self.groups
-                .followers(track, group::Family::MediaEdit)
-                .into_iter()
-                .map(|link| link.track)
-                .filter(|id| self.editing.group_of(*id).is_none())
-                .filter(|id| {
-                    let other = self.comping(Owner::Track(*id));
-                    let lanes = steps[0].lanes();
-                    !lanes.is_empty()
-                        && lanes.len() == other.lanes().len()
-                        && lanes.iter().zip(other.lanes()).all(|(a, b)| !a.name.is_empty() && a.name == b.name)
-                })
-                .collect()
-        };
+        let members = self.comped_with(track);
         if members.is_empty() {
             return Ok(out);
         }
@@ -353,10 +416,11 @@ impl ProjectState {
             if was.lanes().is_empty() {
                 continue;
             }
-            // Its lane of the same id and name, else its one lane of that name.
-            let lane_for = |lane: LaneId| -> Option<LaneId> {
+            // Its own of the same pass; for one not known, its lane of the
+            // same id and name, else its one lane of that name.
+            let lane_for = |lane: LaneId, span: (f64, f64)| -> Vec<Piece> {
                 let name = after.lane(lane).map(|l| l.name.as_str()).unwrap_or_default();
-                matching_lane(&was, lane, name)
+                self.pass_on((track, lane), member, span, matching_lane(&was, lane, name))
             };
             let mut now = was.clone();
             let mut follow = |now: &mut Comping, action: CompingAction| -> Result<(), ProjectError> {
@@ -390,16 +454,18 @@ impl ProjectState {
                 } else if let Some((lane, start, end)) = whole_of_what_plays(&steps[0], actions, *id) {
                     // Each its own of what it plays, then the gesture on it.
                     let mut from = actions.iter().filter_map(|action| match action {
-                        CompingAction::AddCompArea { comp, area } if comp == id => Some(area.lane),
+                        CompingAction::AddCompArea { comp, area } if comp == id => Some(area),
                         _ => None,
                     });
-                    if from.clone().next().is_some() && from.all(|lane| lane_for(lane).is_none()) {
+                    if from.clone().next().is_some() && from.all(|area| lane_for(area.lane, (area.start, area.end)).is_empty()) {
                         continue;
                     }
                     let playing = playing_in(&was, start, end);
-                    let playing = match lane_for(lane) {
-                        Some(lane) if playing.is_empty() => alloc::vec![Area::new(start, end, lane)],
-                        _ => playing,
+                    let playing = if playing.is_empty() {
+                        let own = lane_for(lane, (start, end)).into_iter();
+                        own.map(|(start, end, lane)| Area::new(start, end, lane)).collect()
+                    } else {
+                        playing
                     };
                     follow(
                         &mut now,
@@ -424,7 +490,20 @@ impl ProjectState {
                         }
                     }
                 } else {
-                    if !comp.areas.is_empty() && comp.areas.iter().all(|area| lane_for(area.lane).is_none()) {
+                    let mut lacks = 0;
+                    let mut areas = Vec::new();
+                    for area in &comp.areas {
+                        let own = in_pieces(area, &lane_for);
+                        if own.is_empty() {
+                            lacks += 1;
+                            areas.extend(playing_in(&was, area.start, area.end));
+                        } else {
+                            areas.extend(own);
+                        }
+                    }
+                    // Without the take, and playing the rest as it is.
+                    let is_as_it_was = matches!(was.active(), Some(Choice::Lane(lane)) if areas.iter().all(|area| area.lane == lane));
+                    if lacks > 0 && (lacks == comp.areas.len() || is_as_it_was) {
                         continue;
                     }
                     follow(
@@ -434,14 +513,8 @@ impl ProjectState {
                             name: comp.name.clone(),
                         },
                     )?;
-                    for area in &comp.areas {
-                        let areas = match lane_for(area.lane) {
-                            Some(lane) => alloc::vec![Area { lane, ..*area }],
-                            None => playing_in(&was, area.start, area.end),
-                        };
-                        for area in areas {
-                            follow(&mut now, CompingAction::AddCompArea { comp: theirs, area })?;
-                        }
+                    for area in areas {
+                        follow(&mut now, CompingAction::AddCompArea { comp: theirs, area })?;
                     }
                 }
                 if after.active() == Some(Choice::Comp(*id)) && (chooses || existing.is_none()) {
@@ -981,6 +1054,14 @@ fn choose(choice: Option<Choice>) -> CompingAction {
     }
 }
 
+/// `area` on the lanes another track has its passes on.
+fn in_pieces(area: &Area, lane_for: &dyn Fn(LaneId, (f64, f64)) -> Vec<Piece>) -> Vec<Area> {
+    let pieces = lane_for(area.lane, (area.start, area.end)).into_iter();
+    pieces
+        .map(|(start, end, lane)| Area { start, end, lane, ..*area }.fitted())
+        .collect()
+}
+
 /// What `action` on a comp that went from `before` to `after` comes to on
 /// `theirs`, the same comp of another track of the group: a swipe swiped
 /// over whatever they have; an area named by its place in `before` found by
@@ -993,7 +1074,7 @@ fn followed(
     before: &Comp,
     after: &Comp,
     theirs: &Comp,
-    lane_for: &dyn Fn(LaneId) -> Option<LaneId>,
+    lane_for: &dyn Fn(LaneId, (f64, f64)) -> Vec<Piece>,
 ) -> Option<Vec<CompingAction>> {
     use CompingAction as C;
     let comp = theirs.id;
@@ -1001,32 +1082,25 @@ fn followed(
     let area = |of: &Comp, index: u32| of.areas.get(index as usize).copied();
     let same_times = |area: Area| place(&|own| own.start == area.start && own.end == area.end);
     let one = |action: Option<C>| action.into_iter().collect::<Vec<C>>();
+    let swiped = |over: Area| {
+        let areas = in_pieces(&over, lane_for);
+        let each = areas.into_iter().map(|area| C::AddCompArea { comp, area });
+        Some(each.collect::<Vec<C>>()).filter(|each| !each.is_empty())
+    };
     Some(match *action {
-        C::AddCompArea { area, .. } => alloc::vec![C::AddCompArea {
-            comp,
-            area: Area {
-                lane: lane_for(area.lane)?,
-                ..area
-            }
-        }],
-        C::CompWholeLane { lane, start, end, .. } => alloc::vec![C::CompWholeLane {
-            comp,
-            lane: lane_for(lane)?,
-            start,
-            end
-        }],
+        C::AddCompArea { area, .. } => swiped(area)?,
+        C::CompWholeLane { lane, start, end, .. } => match lane_for(lane, (start, end))[..] {
+            [(from, to, lane)] if (from, to) == (start, end) => alloc::vec![C::CompWholeLane { comp, lane, start, end }],
+            _ => swiped(Area::new(start, end, lane))?,
+        },
         C::ClearComp { .. } => alloc::vec![C::ClearComp { id: comp }],
         C::SetCompAreaLane { index, .. } | C::SwapCompArea { index, .. } => match area(after, index) {
-            Some(taken) => {
-                let lane = lane_for(taken.lane)?;
-                alloc::vec![match same_times(taken) {
-                    Some(index) => C::SetCompAreaLane { comp, index, lane },
-                    None => C::AddCompArea {
-                        comp,
-                        area: Area { lane, ..taken }
-                    },
-                }]
-            }
+            Some(taken) => match (same_times(taken), &lane_for(taken.lane, (taken.start, taken.end))[..]) {
+                (Some(index), &[(start, end, lane)]) if (start, end) == (taken.start, taken.end) => {
+                    alloc::vec![C::SetCompAreaLane { comp, index, lane }]
+                }
+                _ => swiped(taken)?,
+            },
             None => Vec::new(),
         },
         C::RemoveCompArea { index, .. } => match area(before, index) {
@@ -1036,7 +1110,7 @@ fn followed(
                 None => {
                     let at = theirs.areas.iter().filter(|own| own.start < gone.start).count();
                     // Any lane does: it is only there to be taken out.
-                    let lane = lane_for(gone.lane).or_else(|| theirs.areas.first().map(|own| own.lane))?;
+                    let lane = theirs.areas.first().map(|own| own.lane)?;
                     let over = C::AddCompArea {
                         comp,
                         area: Area::new(gone.start, gone.end, lane),

@@ -9,6 +9,7 @@
 //! | press any other row, or a plug-in | picks it, and auditions it |
 //! | double press · Enter | loads the picked row where the browser points |
 //! | a row's + (a plug-in) | loads it |
+//! | a plug-in's, a preset's or a file's row dragged out | puts it where it's let go |
 //! | a row's arrow | opens it |
 //! | a footer button | the library's act on the place, or on the row picked |
 //! | a path bar step | back up to it |
@@ -154,6 +155,10 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
             "data-browser": "",
             tabindex: "0",
             style: "position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:{GROUND}; color:{TEXT}; font-size:12px; outline:none; min-width:0; min-height:0;",
+            onmouseup: {
+                let library = library.clone();
+                move |_| library.0.let_go_row()
+            },
             onkeydown: {
                 let library = library.clone();
                 move |event| match event.key().to_string().as_str() {
@@ -276,6 +281,10 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                                 ondown: {
                                     let library=library.clone();
                                     move |(path,item,extend):(Vec<String>,Item,bool)|{
+                                        if item.kind != Kind::Audio {
+                                            library.0.press_row(&place.peek().source, &path, &item);
+                                            return;
+                                        }
                                         let mut selected=files.write();
                                         if let Some(i)=selected.iter().position(|(p,f)|p==&path&&f.id==item.id){
                                             if extend{selected.remove(i);}
@@ -411,7 +420,7 @@ fn Row(
             style: "height:24px; display:flex; align-items:center; gap:7px; padding:0 7px; border-radius:5px; cursor:default; background:{ground}; color:{text};",
             onmousedown: move |e| {
                 presses += 1;
-                if down.1.kind == Kind::Audio {
+                if down.1.kind == Kind::Audio || down.1.kind.drags() {
                     ondown.call((down.0.clone(), down.1.clone(), e.modifiers().ctrl() || e.modifiers().meta()));
                 }
             },
@@ -498,6 +507,7 @@ fn Glyph(kind: Kind, ink: String) -> Element {
         Kind::Setlist => "M3 4h10M3 8h10M3 12h7",
         Kind::Audio => "M2.5 8h1.5l1.5-4 2 8 2-6 1.5 3 1-1h1.5",
         Kind::File => "M4 2.5h5l3 3v8H4z",
+        Kind::Template => "M2.5 3.5h11M5.5 7h8M5.5 10.5h8M2.5 3.5v7h3",
     };
     rsx! {
         svg { width: "13", height: "13", view_box: "0 0 16 16", style: "flex:none; width:13px; height:13px;",
