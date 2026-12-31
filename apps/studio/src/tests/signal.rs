@@ -258,6 +258,7 @@ fn fx_in_the_arrangement_opens_the_first_effect_and_the_chain_stays_near() {
     // A look with a header of its own has the window's bar under its "more";
     // the chain is on that bar.
     window.does(|screen| {
+        use dioxus::prelude::WritableExt as _;
         let mut shown = screen.effect_bars;
         shown.set(true);
     });
