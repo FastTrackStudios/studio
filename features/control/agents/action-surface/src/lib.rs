@@ -121,6 +121,9 @@ pub const WINDOWS_OWN: &[&str] = &[
     "key_bindings.for_action",
     "key_bindings.conflicts",
     "key_bindings.list_mouse",
+    // What's selected there is what a macro is done to.
+    "macros.run_macro",
+    "macros.record_macro",
 ];
 
 /// Whether `entry` is a window's own.

@@ -886,6 +886,11 @@ pub fn starting_workspace() -> workspace::Workspace {
 }
 
 impl Studio {
+    /// The MIDI editor's kept panels, as this device has them.
+    pub(crate) fn take_midi_presets(&mut self, presets: Vec<midi_editor::MidiPreset>) {
+        self.midi_view.presets = presets;
+    }
+
     pub(crate) fn edit_defaults(&mut self, prefs: &device_settings::EditingDefaults, previous: Option<&device_settings::EditingDefaults>) {
         let view = &mut self.timeline.view;
         if previous.is_none_or(|old| old.snap != prefs.snap) {
@@ -1221,6 +1226,12 @@ impl Studio {
     #[must_use]
     pub fn steps(&self) -> &[crate::steps::Line] {
         self.steps.lines()
+    }
+
+    /// The last of everyone's steps in the song's shared history.
+    #[must_use]
+    pub fn everyones_steps(&self) -> Vec<project::SharedStep> {
+        self.project.steps(0, 2 * project::STEPS_PAGE).steps
     }
 
     /// The time steps are made by, seconds.
@@ -1673,6 +1684,9 @@ impl Studio {
                 every_lane,
             }) => answer(serde_json::to_value(
                 self.project.state().items_between(&tracks, from, to, limit, every_lane),
+            )),
+            Action::Read(ReadAction::ListSteps { offset, limit }) => answer(serde_json::to_value(
+                self.project.steps(offset, limit.unwrap_or(project::STEPS_PAGE)),
             )),
             Action::Read(ReadAction::GetTransport) => answer(serde_json::to_value(self.transport.state())),
             Action::Read(ReadAction::GetSession) => answer(serde_json::to_value(self.host.session())),
@@ -2158,6 +2172,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Recording(action) => action.into(),
         ProjectAction::Timebase(action) => action.into(),
         ProjectAction::History(action) => action.into(),
+        ProjectAction::Revert(action) => action.into(),
         ProjectAction::Editing(action) => action.into(),
         ProjectAction::Fixture(action) => action.into(),
         ProjectAction::Patch(action) => action.into(),

@@ -588,7 +588,8 @@ fn events_are_added_set_moved_and_removed() {
         after(MidiItemAction::MoveEvents {
             id: ID,
             events: vec![e(1)],
-            ticks: 10
+            ticks: 10,
+            by: 0.0
         })
         .events[&e(1)]
             .at,
@@ -598,7 +599,8 @@ fn events_are_added_set_moved_and_removed() {
         refused(MidiItemAction::MoveEvents {
             id: ID,
             events: vec![e(1)],
-            ticks: -10
+            ticks: -10,
+            by: 0.0
         }),
         MidiItemError::BeforeTheContent
     );
@@ -937,8 +939,8 @@ fn actions_read_as_json_and_the_schema_lists_them() {
     );
     assert_eq!(
         serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(),
-        60,
-        "the 36 edits, the 23 tools (#835) and transform (#836)"
+        61,
+        "the 36 edits, the 23 tools (#835), transform (#836) and a note's drawn expression (#841)"
     );
 }
 
@@ -1059,4 +1061,94 @@ fn editing_a_pool_changes_only_the_shared_content() {
     assert_eq!(MidiItem::of(copy), MidiItem::of(changed.get(ID).unwrap()));
     assert!(!MidiItem::of(copy).unwrap().notes.contains_key(&n(1)));
     assert!(MidiItem::of(changed.get(ItemId(3)).unwrap()).unwrap().notes.contains_key(&n(1)));
+}
+
+#[test]
+fn a_moved_point_takes_its_value_along_and_stops_at_its_lanes_edge() {
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, 960, 60, 100));
+    content.events.insert(e(1), cc(0, 1, 100));
+    content.events.insert(
+        e(2),
+        Event {
+            at: 5,
+            body: Body::Expression {
+                note: NoteId(1),
+                dimension: Dimension::Tuning,
+                value: 1.0,
+            },
+        },
+    );
+    let by = |by, events: &[EventId]| {
+        content.apply(&MidiItemAction::MoveEvents {
+            id: ID,
+            events: events.to_vec(),
+            ticks: 10,
+            by,
+        })
+    };
+    let moved = by(2.0, &[e(1), e(2)]).expect("both hold it");
+    assert_eq!(moved.events[&e(1)], cc(10, 1, 102));
+    assert!(matches!(moved.events[&e(2)].body, Body::Expression { value, .. } if value == 3.0));
+    assert_eq!(by(28.0, &[e(1)]), Err(MidiItemError::ValueOutOfRange { value: 128 }));
+    assert_eq!(by(200.0, &[e(2)]), Err(MidiItemError::BadExpression));
+    assert_eq!(by(f64::NAN, &[e(1)]), Err(MidiItemError::BadAmount));
+}
+
+#[test]
+fn a_notes_expression_is_drawn_over_what_was_there_and_no_other_dimension() {
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, 960, 60, 100));
+    let draw = |content: &MidiItem, dimension, points: &[(u64, i64, f64)]| {
+        content.apply(&MidiItemAction::DrawExpression {
+            id: ID,
+            note: NoteId(1),
+            dimension,
+            start: 0,
+            end: 480,
+            points: points
+                .iter()
+                .map(|(id, at, value)| crate::ExpressionPoint {
+                    id: e(*id),
+                    at: *at,
+                    value: *value,
+                })
+                .collect(),
+        })
+    };
+    let pressed = draw(&content, Dimension::Pressure, &[(1, 0, 0.5)]).expect("drawn");
+    let bent = draw(&pressed, Dimension::Tuning, &[(2, 0, 0.0), (3, 240, 2.0)]).expect("drawn");
+    let again = draw(&bent, Dimension::Tuning, &[(4, 120, 1.0)]).expect("drawn over");
+    assert_eq!(
+        again.events.keys().copied().collect::<Vec<_>>(),
+        vec![e(1), e(4)],
+        "the pressure kept"
+    );
+    assert_eq!(draw(&content, Dimension::Tuning, &[(1, 481, 0.0)]), Err(MidiItemError::BadAmount));
+    assert_eq!(
+        draw(&content, Dimension::Pressure, &[(1, 0, 1.5)]),
+        Err(MidiItemError::BadExpression)
+    );
+    assert_eq!(
+        draw(&MidiItem::new(), Dimension::Pressure, &[]),
+        Err(MidiItemError::NoSuchNote { note: NoteId(1) })
+    );
+}
+
+#[test]
+fn a_curve_passes_through_every_value_between_its_events_and_a_held_one_none() {
+    let mut content = MidiItem::new();
+    let point = |at, value, shape| Event {
+        at,
+        body: Body::Channel {
+            channel: 0,
+            message: Message::Controller { controller: 1, value },
+            shape,
+        },
+    };
+    content.events.insert(e(1), point(0, 0, CurveShape::Linear));
+    content.events.insert(e(2), point(960, 4, CurveShape::Square));
+    content.events.insert(e(3), point(1920, 0, CurveShape::Square));
+    let values: Vec<i32> = content.curved(10).iter().map(|(_, _, message)| message.value()).collect();
+    assert_eq!(values, vec![1, 2, 3, 4], "once each on the way up, then held");
 }

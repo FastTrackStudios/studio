@@ -516,6 +516,8 @@ fn the_golden_sessions_click_lands_on_its_beats() {
     };
     std::fs::write(&path, serde_json::to_string(&song).unwrap()).unwrap();
     engine.open(&path).expect("the session opens");
+    // A song opened starts without the metronome: turned on, as a person does.
+    engine.transport.execute(SetMetronome { on: true }).expect("the click on");
     assert_eq!(
         engine.transport.sent().bpm,
         tempo.tempo_at(Seconds(0.0)),

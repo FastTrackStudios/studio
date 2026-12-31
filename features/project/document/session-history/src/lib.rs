@@ -2553,6 +2553,10 @@ impl project::Project for SessionHistory {
         self.inner().doc.remember_as(owner);
     }
 
+    fn steps(&self, offset: usize, limit: usize) -> project::SharedSteps {
+        self.inner().doc.steps(offset, limit)
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }

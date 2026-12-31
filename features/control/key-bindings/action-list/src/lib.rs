@@ -31,6 +31,7 @@ const MOST_ROWS: usize = 250;
 enum Tab {
     Actions,
     Mouse,
+    Macros,
 }
 
 /// The Action List over `rows` (every action, its keys) and `mouse` (the
@@ -46,6 +47,9 @@ pub fn ActionList(
     typing: bool,
     /// Escape in the search, where the list can be closed by it.
     onclose: Option<EventHandler<()>>,
+    /// The macros, on a page of their own (none: no such page).
+    #[props(default)]
+    macros: Option<Element>,
     children: Element,
 ) -> Element {
     let mut tab = use_signal(|| Tab::Actions);
@@ -65,9 +69,9 @@ pub fn ActionList(
             div { class: "fts-al-head",
                 Choices {
                     mark: "action-list-tab",
-                    names: vec!["Actions".to_owned(), "Mouse".to_owned()],
-                    lit: vec![usize::from(tab() == Tab::Mouse)],
-                    onpick: move |n| tab.set(if n == 0 { Tab::Actions } else { Tab::Mouse }),
+                    names: ["Actions", "Mouse", "Macros"].into_iter().take(if macros.is_some() { 3 } else { 2 }).map(str::to_owned).collect::<Vec<_>>(),
+                    lit: vec![tab() as usize],
+                    onpick: move |n| tab.set([Tab::Actions, Tab::Mouse, Tab::Macros][n]),
                 }
                 div { class: "fts-al-spacer" }
                 Button { bar: true, "data-action-list-reset-all": "", title: "Undo every change of yours, keys and mouse",
@@ -79,6 +83,7 @@ pub fn ActionList(
             match tab() {
                 Tab::Actions => rsx! { Actions { rows, ask, typing } },
                 Tab::Mouse => rsx! { Mouse { mouse, ask } },
+                Tab::Macros => rsx! { {macros} },
             }
         }
     }

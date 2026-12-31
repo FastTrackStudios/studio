@@ -211,6 +211,10 @@ impl Project for Song {
         self.copy().project.remember_as(owner);
     }
 
+    fn steps(&self, offset: usize, limit: usize) -> project::SharedSteps {
+        self.copy().project.steps(offset, limit)
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         // A chart with a local spelling needs the translated read.
         if self.form.is_some() {
