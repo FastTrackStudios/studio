@@ -209,6 +209,11 @@ fn play_streamed_clips(start: Option<f64>) {
 
 /// Recorded at `e084e92a9` (airlock, aarch64), before the media reading path changed.
 const PINNED: u64 = 9_680_456_686_347_638_162;
-/// Recorded after the resampler's fix (a resampled WAV was silent before it).
+/// Recorded on aarch64 after renders took the longer filter (#2776,
+/// `Quality::Best`) and its half frame of lead was gone; with the filter
+/// before (`Quality::Good`) this render is still
+/// 17_462_349_481_623_526_880, the value pinned until then. `media-store`
+/// holds every filter to a tone's own time
+/// (`every_filter_is_in_time_at_every_common_rate`).
 #[allow(dead_code, reason = "pinned for the targets the resampled test runs on")]
-const PINNED_RESAMPLED: u64 = 17_462_349_481_623_526_880;
+const PINNED_RESAMPLED: u64 = 6_381_848_305_679_834_269;

@@ -2265,13 +2265,19 @@ fn a_hand_edit_to_an_effect_file_plays_within_a_tenth_of_a_second() {
     let before = universe_one(&engine)[0];
     assert!((95..=110).contains(&before), "par 1 glows at 0.4 ({before})");
 
-    // Edited by hand, no report: rendered on (offline, so faster than
-    // played) until it shows, against the wall clock.
+    // Edited by hand, no report: rendered on until it shows, no faster than
+    // it would play (offline, a fast machine is past the item's end first).
     std::fs::write(folder.path().join("test-glow.luau"), glow("0.85")).unwrap();
     let edited = std::time::Instant::now();
+    let mut played = std::time::Duration::ZERO;
     let mut after = before;
     while edited.elapsed() < std::time::Duration::from_secs(2) && !(210..=225).contains(&after) {
+        if edited.elapsed() < played {
+            std::thread::yield_now();
+            continue;
+        }
         engine.render_into(480, &mut Vec::new()).unwrap();
+        played += std::time::Duration::from_millis(10);
         after = universe_one(&engine)[0];
     }
     let took = edited.elapsed();

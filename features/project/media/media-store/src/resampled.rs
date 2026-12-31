@@ -5,8 +5,8 @@
 use media::Frames;
 use rubato::{FftFixedInOut, Resampler};
 
-/// Requested input frames per FFT. The resampler rounds up to an exact
-/// multiple of the rate ratio. Good matches the original 1024 / 2 filter.
+/// Requested input frames per FFT, rounded up to an even multiple of the
+/// rate ratio. Good matches the original 1024 / 2 filter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Quality {
     Fast,
@@ -22,8 +22,22 @@ impl Quality {
             Self::Good => 512,
             Self::Best => 1024,
         };
+        let size = even_block(from as usize, to as usize, size);
         FftFixedInOut::new(from as usize, to as usize, size, channels).map_err(|why| why.to_string())
     }
+}
+
+/// The frames in of the first block of at least `size` that is even both in
+/// and out. rubato centres its filter on a whole frame and gives its delay in
+/// whole frames: with an odd block one of them is half a frame off, and all
+/// that's heard is half a sample early or late.
+fn even_block(from: usize, to: usize, size: usize) -> usize {
+    let (mut step, mut rest) = (from, to);
+    while rest != 0 {
+        (step, rest) = (rest, step % rest);
+    }
+    let ratio = (from / step.max(1)).max(1);
+    size.div_ceil(ratio).next_multiple_of(2) * ratio
 }
 
 /// A file's frames at another rate, read as `load` resamples them.
