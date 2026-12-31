@@ -124,6 +124,11 @@ impl Engine {
                     check(*track)?;
                 }
             }
+            render::Hears::Version { heard, silent } => {
+                for track in heard.iter().chain(silent) {
+                    check(*track)?;
+                }
+            }
             render::Hears::Point { point } => check(point.track)?,
         }
         let after = if request.change.is_empty() {

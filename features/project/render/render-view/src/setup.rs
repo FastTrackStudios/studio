@@ -2,7 +2,7 @@
 //! heard, over what, in what format, brought to what level, and named how;
 //! each choice one of a short list, and the request it makes ([`Setup::request`]).
 
-use render::{BounceRequest, BounceSongs, Channels, FileType, Format, Naming, Normalize, Range, RenderRequest, Sample, Source};
+use render::{BounceRequest, BounceSongs, Channels, FileType, Format, Naming, Normalize, Range, RenderRequest, Sample, Source, Version};
 use track::TrackId;
 
 /// What's heard.
@@ -17,6 +17,8 @@ pub enum Heard {
     Stems,
     /// A file per track, before its folder.
     Alone,
+    /// The mix once per version (a language's vocals), without the others'.
+    Versions,
 }
 
 /// Of which songs.
@@ -56,6 +58,8 @@ pub enum Level {
 pub struct Setup {
     /// Stable identities and labels from the mixer, for this song only.
     pub buses: Vec<(TrackId, String)>,
+    /// The versions the selected tracks stand for, of this song only.
+    pub versions: Vec<Version>,
     pub songs: Songs,
     pub heard: Heard,
     pub over: Over,
@@ -83,6 +87,7 @@ impl Default for Setup {
     fn default() -> Setup {
         Setup {
             buses: Vec::new(),
+            versions: Vec::new(),
             songs: Songs::This,
             heard: Heard::Master,
             over: Over::WholeSong,
@@ -104,11 +109,12 @@ impl Default for Setup {
 
 /// The choices each list offers, with what the form says for each.
 pub const SONGS: [(Songs, &str); 2] = [(Songs::This, "This song"), (Songs::Set, "Every song in the set")];
-pub const HEARD: [(Heard, &str); 4] = [
+pub const HEARD: [(Heard, &str); 5] = [
     (Heard::Master, "Master mix"),
     (Heard::MixAndBuses, "Mix and stems (each bus)"),
     (Heard::Stems, "Stems (each track)"),
     (Heard::Alone, "Tracks alone (before their folder)"),
+    (Heard::Versions, "A mix per version"),
 ];
 pub const TAIL: [(bool, &str); 2] = [(true, "Until it has rung out"), (false, "None")];
 /// What the form says in place of the bounds for a bounce ([`Setup::bounce`]).
@@ -132,6 +138,28 @@ pub const LEVELS: [(Level, &str); 3] = [
 ];
 
 impl Setup {
+    /// This form with a preset's choices: the songs, the buses and the
+    /// versions stay the open song's.
+    #[must_use]
+    pub fn with(&self, preset: &Setup) -> Setup {
+        Setup {
+            buses: self.buses.clone(),
+            versions: self.versions.clone(),
+            songs: Songs::This,
+            ..preset.clone()
+        }
+    }
+
+    /// Whether the form is complete: bounds typed in need both ends, and a
+    /// mix per version needs two to tell apart.
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        let bounce = self.bounce().is_some();
+        let bounds = self.over != Over::Seconds || self.span().is_some();
+        let versions = self.heard != Heard::Versions || self.versions.len() > 1;
+        bounce || (bounds && versions)
+    }
+
     /// The two boxes must give a complete, finite span before Render is enabled.
     pub fn span(&self) -> Option<Range> {
         let from = self.start.parse::<f64>().ok()?;
@@ -182,6 +210,9 @@ impl Setup {
             Heard::Alone => Source::Alone {
                 tracks: tracks.iter().copied().collect(),
             },
+            Heard::Versions => Source::Versions {
+                versions: self.versions.clone(),
+            },
         };
         let range = match self.over {
             Over::WholeSong => Range::WholeSong,
@@ -203,6 +234,9 @@ impl Setup {
         }
         if self.over == Over::EachRegion && !pattern.contains("$region") {
             pattern.push_str(" $region");
+        }
+        if self.heard == Heard::Versions && !pattern.contains("$track") {
+            pattern.push_str(" $track");
         }
         if matches!(self.heard, Heard::Stems | Heard::Alone) && !pattern.contains("$track") {
             pattern.push_str(" $tracknumber $track");

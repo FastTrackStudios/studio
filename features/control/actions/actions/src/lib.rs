@@ -1323,6 +1323,7 @@ actions! {
         ToggleMarkManager "toggle_mark_manager" Changes,
         ToggleTrackOrganizer "toggle_track_organizer" Changes,
         ToggleBigClock "toggle_big_clock" Changes,
+        TogglePerformer "toggle_performer" Changes,
         ToggleOverview "toggle_overview" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,

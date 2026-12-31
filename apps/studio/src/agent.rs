@@ -94,6 +94,12 @@ pub fn window_ops() -> Vec<Op> {
                 json!({"type":"object","required":["tracks"],"additionalProperties":false,"properties":{"tracks":{"type":"array","items":{"type":"integer"}},"reference":{"type":"integer"},"from":{"type":"number","minimum":0},"apply":{"type":"boolean"},"fixes":{"type":"object"},"samples":{"type":"boolean"},"item_offsets":{"type":"boolean"},"preview_anchors":{"type":"boolean"},"flip_samples":{"type":"array","items":{"type":"integer"}}}}),
             ),
             Op::new(
+                "song.tempo_from_recording",
+                Effect::Changes,
+                "Take the open song's tempo map from its own drums and bass, a point a bar, with the meters its chart says. Without bar_one: only listens, and lists where bar 1 may be with what speaks for each, then the map from the first: which checks apply to this song, what they found, and where chart and recording part. Ask the owner to confirm the place by ear, then repeat with its beat as bar_one to lay the map in one undo step. SONGSTART is put on it; the recording never moves. bpm: roughly, when half or double was heard.",
+                json!({"type":"object","additionalProperties":false,"properties":{"bar_one":{"type":"integer","minimum":0},"bpm":{"type":"number","minimum":20,"maximum":400}}}),
+            ),
+            Op::new(
                 "studio.insert_media",
                 Effect::Changes,
                 "Copy local audio or MIDI files into the open song at seconds (default zero). Omit track for a new track. Use separate for one track per file or recorded for BWF timestamps.",
@@ -130,7 +136,7 @@ pub fn window_ops() -> Vec<Op> {
                 Effect::Changes,
                 "Read machine settings and connected peer IDs. Supply one change, new_pass, or import a complete Styx string. export returns Styx without secrets. Display anchors use indices 0 to 2. effect_looks maps an effect's id to the look it opens with, null for the factory's. machines: the paired computers, and the song open on one of them. Its `do` is offer {on}, when_closed {on} (reachable while Session is closed here), quiet_here {on}, show_code, pair {code}, forget {key}, look {key}, open {project, copy}, new {name, bpm}, join, back, listen {closely} or account {ask: {sign_in: {offer, when_closed}} | sign_out | {remove: {key}}} (sign_in opens the system's browser); read again for how it went.",
                 object(
-                    json!({"recording":{"type":"object"},"editing":{"type":"object"},"recovery":{"type":"object"},"export_defaults":{"type":"object"},"open_home":{"type":"boolean"},"plugin_folders":{"type":"array","items":{"type":"string"}},"effect_looks":{"type":["object","null"]},"rescan":{"type":"boolean"},"sample_rate":{"type":"integer"},"cancel_warning":{"type":"integer"},"following":{"type":"boolean"},"machines":{"type":"object","required":["do"]},"new_pass":{"type":"boolean"},"plugin_failure":{"enum":["warn","stop","report"]},"display":{"type":"object"},"stop":{"enum":["return","stay"]},"import":{"type":"string"},"export":{"type":"boolean"}}),
+                    json!({"recording":{"type":"object"},"editing":{"type":"object"},"recovery":{"type":"object"},"export_defaults":{"type":"object"},"export_presets":{"type":"array"},"open_home":{"type":"boolean"},"plugin_folders":{"type":"array","items":{"type":"string"}},"effect_looks":{"type":["object","null"]},"rescan":{"type":"boolean"},"sample_rate":{"type":"integer"},"cancel_warning":{"type":"integer"},"following":{"type":"boolean"},"machines":{"type":"object","required":["do"]},"new_pass":{"type":"boolean"},"plugin_failure":{"enum":["warn","stop","report"]},"display":{"type":"object"},"stop":{"enum":["return","stay"]},"import":{"type":"string"},"export":{"type":"boolean"}}),
                 ),
             ),
             Op::new(
@@ -272,6 +278,16 @@ impl Surface for Windows {
                     .get("ok")
                     .cloned()
                     .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Alignment failed")))
+            }
+            "song.tempo_from_recording" => {
+                let answer = self
+                    .client
+                    .ask(json!({"recorded_tempo":args}))
+                    .map_err(|e| Fault::new(Class::Failed, e.to_string()))?;
+                answer
+                    .get("ok")
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("No tempo found")))
             }
             "studio.insert_media" => {
                 let answer = self

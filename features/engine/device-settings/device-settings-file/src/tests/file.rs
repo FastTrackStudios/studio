@@ -222,6 +222,19 @@ fn session_defaults_survive_restart_import_and_a_refused_edit() {
             ..Default::default()
         }))
         .unwrap();
+    let preset = device_settings::ExportPreset {
+        name: "Stems for \"mastering\"".into(),
+        source: 2,
+        over: 3,
+        start: "1.5".into(),
+        end: "9".into(),
+        ..Default::default()
+    };
+    assert!(
+        !text(&store.settings()).contains("export_presets"),
+        "an older version reads it whole"
+    );
+    store.change(DeviceAction::ExportPresets(vec![preset.clone()])).unwrap();
     let expected = store
         .change(DeviceAction::Export(device_settings::ExportDefaults {
             sample: 0,
@@ -234,6 +247,10 @@ fn session_defaults_survive_restart_import_and_a_refused_edit() {
     let reopened = SettingsFile::open(store.path(), |_| true);
     assert_eq!(reopened.settings(), expected);
     assert_eq!(crate::import(&text(&expected)).unwrap(), expected);
+    assert_eq!(expected.export_presets, [preset]);
+    let mut twice = expected.clone();
+    twice.export_presets.push(twice.export_presets[0].clone());
+    assert!(crate::import(&text(&twice)).is_err(), "one preset a name");
     let mut broken = expected.clone();
     broken.recovery.copies = 0;
     assert!(crate::import(&text(&broken)).is_err());

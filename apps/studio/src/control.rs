@@ -1053,6 +1053,45 @@ impl agent_socket::Host for Host {
         Ok(report)
     }
 
+    fn recorded_tempo(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
+        use project::Project;
+        let window = window.unwrap_or(0);
+        let before = if self.windows == 0 {
+            self.engine.project.state()
+        } else if let Some(Answer::InsertSong(song)) = self.ask(window, Ask::InsertSong) {
+            *song
+        } else {
+            return Err("Window unavailable".into());
+        };
+        let (answer, actions) = crate::recorded_tempo::requested(&self.engine, &before, args)?;
+        if actions.is_empty() {
+            return Ok(answer);
+        }
+        let actions: Vec<actions::Action> = actions
+            .into_iter()
+            .map(crate::studio::named)
+            .collect::<Option<_>>()
+            .ok_or("The map holds an edit with no name")?;
+        if self.windows == 0 {
+            if self.engine.project.state() != before {
+                return Err("Song changed while listening. Its tempo is as it was".into());
+            }
+            let batch = actions::Batch {
+                by: session::Author::LOCAL,
+                actions,
+                label: Some("Tempo from the recording".into()),
+                if_revision: None,
+            };
+            self.engine.run_batch(batch).map_err(|why| format!("{why:?}"))?;
+            return Ok(answer);
+        }
+        let Some(Answer::Ran(done)) = self.ask(window, Ask::Inserts(Box::new(before), actions)) else {
+            return Err("Window unavailable or song changed".into());
+        };
+        let done = done.map_err(|why| why.to_string())?;
+        Ok(beside(Some(answer), &done.unwrap_or_default()))
+    }
+
     fn insert_media(&self, window: Option<usize>, args: &Value) -> Result<Value, String> {
         use project::Project;
         let window = window.unwrap_or(0);

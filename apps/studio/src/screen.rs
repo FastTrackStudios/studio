@@ -5775,6 +5775,9 @@ pub fn App() -> Element {
     let mut prints = screen.print_path;
     let show = use_callback(move |id| prints.set(Some(id)));
     use_context_provider(|| timeline_view::PrintPath(show));
+    let mut recorded_tempo = use_signal(|| false);
+    let listen = use_callback(move |()| recorded_tempo.set(true));
+    use_context_provider(|| timeline_view::RecordedTempo(listen));
     let (runs, bound, held) = (screen.clone(), screen.clone(), screen.clone());
     let run = use_callback(move |(command, here)| runs.run_command_at(command, here));
     let keys = use_callback(move |command: key_bindings::Command| {
@@ -6095,6 +6098,7 @@ pub fn App() -> Element {
             crate::master_history::Window {}
             crate::prints::Window {}
             crate::render_takes::Window {}
+            crate::recorded_tempo::Window {open:recorded_tempo}
             ItemEffectsHere {}
             crate::insert_compare::Window {}
             crate::versions::Window {}
@@ -6798,6 +6802,14 @@ fn catalog() -> Catalog {
             floating(220.0, 120.0, 520.0, 280.0),
             Chrome::Bare,
             |_| rsx! { crate::bays::BigClockHere {} },
+        ),
+        kind(
+            key_bindings::command::PERFORMER,
+            "Performer",
+            "SET",
+            floating(120.0, 60.0, 1100.0, 720.0),
+            Chrome::Bare,
+            |_| rsx! { crate::performing::PerformerHere { width: 1100.0 } },
         ),
         kind(
             key_bindings::command::ENVELOPE_MANAGER,

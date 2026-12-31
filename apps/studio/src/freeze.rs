@@ -1,6 +1,7 @@
 //! The same one-item change in the window and over the control socket.
 use dioxus::prelude::*;
 use item::ItemAction;
+use project::ProjectAction;
 use project::{Project, ProjectState};
 use studio_engine::freeze::frozen;
 use track::TrackId;
@@ -21,6 +22,34 @@ pub(crate) fn edit(engine: &studio_engine::Engine, before: &ProjectState, track:
     Ok(action)
 }
 
+/// What the dialog asks of the engine.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Asked {
+    Freeze {
+        tail: f64,
+    },
+    Unfreeze,
+    /// Onto a new track, the original muted or the print.
+    Print {
+        tail: f64,
+        mute_original: bool,
+    },
+}
+
+fn edits(engine: &studio_engine::Engine, before: &ProjectState, track: TrackId, asked: Asked) -> Result<Vec<ProjectAction>, String> {
+    let tail = match asked {
+        Asked::Print { tail, mute_original } => {
+            if &engine.project.state() != before {
+                return Err("Wait for the engine to catch up with the open song".into());
+            }
+            return engine.print_track(track, tail, mute_original);
+        }
+        Asked::Freeze { tail } => Some(tail),
+        Asked::Unfreeze => None,
+    };
+    edit(engine, before, track, tail).map(|action| vec![action.into()])
+}
+
 #[component]
 pub(crate) fn Dialog(track: TrackId, mut open: Signal<Option<TrackId>>) -> Element {
     let screen: crate::screen::Screen = use_context();
@@ -28,25 +57,38 @@ pub(crate) fn Dialog(track: TrackId, mut open: Signal<Option<TrackId>>) -> Eleme
     let mut tail = use_signal(|| "0".to_string());
     let mut error = use_signal(String::new);
     let working = use_signal(|| false);
+    let mut new_track = use_signal(|| false);
+    let mut mute_original = use_signal(|| true);
     let song = screen.project.read();
     let name = song.tracks.get(track).map(|t| t.name.clone()).unwrap_or_default();
     let thaw = frozen(&song, track).is_some();
     drop(song);
-    let label = if thaw { "Unfreeze" } else { "Freeze" };
+    let label = match (thaw, new_track()) {
+        (true, _) => "Unfreeze",
+        (false, false) => "Freeze",
+        (false, true) => "Print",
+    };
     let go = move |_| {
         if working() {
             return;
         }
-        let seconds = if thaw {
-            None
+        let asked = if thaw {
+            Asked::Unfreeze
         } else {
             let Ok(value) = tail.peek().parse::<f64>() else {
                 error.set("Enter a tail in seconds".into());
                 return;
             };
-            Some(value)
+            if new_track() {
+                Asked::Print {
+                    tail: value,
+                    mute_original: mute_original(),
+                }
+            } else {
+                Asked::Freeze { tail: value }
+            }
         };
-        begin(&screen, track, seconds, working, error, move || open.set(None));
+        begin(&screen, track, asked, working, error, move || open.set(None));
     };
     rsx! {
         div {style:"position:fixed;inset:0;background:#0009;z-index:9999;display:flex;align-items:center;justify-content:center;color:#eee;font-size:13px;",
@@ -55,8 +97,12 @@ pub(crate) fn Dialog(track: TrackId, mut open: Signal<Option<TrackId>>) -> Eleme
             div {style:"background:#181a20;border:1px solid #414651;border-radius:10px;padding:20px;width:370px;display:flex;flex-direction:column;gap:16px;",
                 strong {style:"font-size:16px;","{label} · {name}"}
                 if !thaw {
-                    div {style:"color:#a2b3ca;","Post-FX · Pre-fader · Stereo float"}
+                    window_parts::Choices {names:vec!["On this track".to_string(),"To a new track".to_string()],lit:vec![usize::from(new_track())],mark:"freeze-to",disabled:working(),onpick:move |n:usize|new_track.set(n==1)}
+                    div {style:"color:#a2b3ca;",if new_track(){"Post-FX · Post-fader · Stereo float"}else{"Post-FX · Pre-fader · Stereo float"}}
                     label {"Tail (s)  " input {style:"width:84px;padding:6px;background:#282c34;color:#eee;",value:"{tail}",disabled:working(),oninput:move |e|tail.set(e.value())}}
+                }
+                if !thaw && new_track() {
+                    window_parts::Tick {on:mute_original(),label:"Mute the original",ontick:move |on|mute_original.set(on)}
                 }
                 if !error.read().is_empty(){span {style:"color:#ffbf88;","{error}"}}
                 div {style:"display:flex;gap:10px;justify-content:flex-end;",
@@ -71,7 +117,7 @@ pub(crate) fn Dialog(track: TrackId, mut open: Signal<Option<TrackId>>) -> Eleme
 fn begin(
     screen: &crate::screen::Screen,
     track: TrackId,
-    seconds: Option<f64>,
+    asked: Asked,
     mut working: Signal<bool>,
     mut error: Signal<String>,
     done: impl FnOnce() + 'static,
@@ -87,7 +133,7 @@ fn begin(
     let folder = engine.session_folder();
     let screen = screen.clone();
     working.set(true);
-    let work = std::thread::spawn(move || edit(&engine, &original, track, seconds));
+    let work = std::thread::spawn(move || edits(&engine, &original, track, asked));
     spawn(async move {
         while !work.is_finished() {
             futures_timer::Delay::new(std::time::Duration::from_millis(60)).await;
@@ -95,11 +141,11 @@ fn begin(
         working.set(false);
         let result = work.join().unwrap_or_else(|_| Err("Could not finish the freeze".into()));
         match result {
-            Ok(action)
+            Ok(edits)
                 if *screen.project.peek() == before
                     && screen.platform.hub.as_ref().and_then(|h| h.borrow().engine().session_folder()) == folder =>
             {
-                screen.run_action(action.into());
+                screen.run(timeline_view_model::Edit::Together(edits));
                 done();
             }
             Ok(_) => error.set("Song changed during freeze. Original kept".into()),
@@ -159,7 +205,7 @@ pub(crate) fn LoadWarning() -> Element {
         div {style:"flex:none;color:inherit;padding:6px 10px;border-radius:5px;font-size:13px;",
             "{name} · FX used {percent}% of the audio block  "
             button {style:"background:#2668d5;color:white;padding:4px 10px;",disabled:working(),onclick:move |_|{
-                if !working(){begin(&screen,track,Some(0.),working,error,move || {close();warning.set(None)});}
+                if !working(){begin(&screen,track,Asked::Freeze {tail:0.},working,error,move || {close();warning.set(None)});}
             },if working(){"Freezing…"}else{"Freeze"}}
             if !error().is_empty(){" {error}"}
             button {title:"Dismiss",disabled:working(),onclick:move |_|{close();dismissed.set(Some(track));warning.set(None);error.set(String::new());},"×"}

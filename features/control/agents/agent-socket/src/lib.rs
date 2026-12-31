@@ -149,6 +149,10 @@ pub trait Host: Send + Sync {
     fn deliver_album(&self, _args: &Value) -> Result<Value, String> {
         Err("No prepared album".into())
     }
+    /// The open song's tempo taken from its recording.
+    fn recorded_tempo(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
+        Err("This host cannot listen for a tempo".into())
+    }
     /// Copy files into the open song as one edit.
     fn insert_media(&self, _window: Option<usize>, _args: &Value) -> Result<Value, String> {
         Err("This host cannot insert media".into())
@@ -681,6 +685,16 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                     Ok(answer) => json!({"id":id,"ok":answer}),
                     Err(why) => json!({"id":id,"error":why}),
                 }
+            }
+        } else if let Some(args) = request.get("recorded_tempo") {
+            let answer = if request.get("song").is_some() {
+                Err("Open the song first".into())
+            } else {
+                host.recorded_tempo(window, args)
+            };
+            match answer {
+                Ok(answer) => json!({"id":id,"ok":answer}),
+                Err(why) => json!({"id":id,"error":why}),
             }
         } else if let Some(args) = request.get("insert_media") {
             match host.insert_media(window, args) {

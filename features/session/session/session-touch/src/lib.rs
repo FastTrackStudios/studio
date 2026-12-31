@@ -313,7 +313,14 @@ pub fn TouchSession(
     let page_name = if browsing { "Home".to_owned() } else { format!("{on:?}") };
     // Live keeps its countdown, markers and set navigation on stage.
     let listen = on == Page::Play && frame.mode() != Mode::Live && slots.review.is_some();
-    let content = if listen { slots.review.clone() } else { slots.of(on) };
+    let performs = on == Page::Play && frame.mode() == Mode::Live && slots.perform.is_some();
+    let content = if listen {
+        slots.review.clone()
+    } else if performs {
+        slots.perform.clone()
+    } else {
+        slots.of(on)
+    };
     let at = use_memo(move || frame.at(host) as f32);
     let mut preview = frame.scrub;
     // Where the reference is heard, no fader or effect changes that.

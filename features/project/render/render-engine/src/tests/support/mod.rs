@@ -60,6 +60,12 @@ impl Tones {
         let heard: Vec<&Vec<f32>> = match hears {
             Hears::Master => self.tracks.iter().map(|(_, s)| s).collect(),
             Hears::Solo { tracks } => self.tracks.iter().filter(|(t, _)| tracks.contains(&t.id)).map(|(_, s)| s).collect(),
+            Hears::Version { silent, .. } => self
+                .tracks
+                .iter()
+                .filter(|(t, _)| !silent.contains(&t.id))
+                .map(|(_, s)| s)
+                .collect(),
             Hears::Point { point } => self.tracks.iter().filter(|(t, _)| t.id == point.track).map(|(_, s)| s).collect(),
         };
         let longest = heard.iter().map(|s| s.len()).max().unwrap_or(0);

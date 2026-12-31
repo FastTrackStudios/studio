@@ -723,6 +723,33 @@ fn a_tab_pressed_while_a_song_plays_switches_without_a_panic() {
     assert_eq!(current, Some(setlist::EntryId(2)), "Two is the song now");
 }
 
+/// The performer's page over a set open: the song after is on it, and a
+/// press while nothing plays goes there.
+#[test]
+fn the_performers_page_goes_to_the_song_after() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/performer");
+    let (songs, setlists) = two_songs(&base);
+    let mut harness = crate::harness::Harness::open(&songs.join("One"), crate::harness::Options::default()).expect("the session opens");
+    harness
+        .setlist(&songs.display().to_string(), &setlists.display().to_string(), "set")
+        .expect("the setlist opens");
+    harness.join("Cody").expect("a window");
+    harness.frames(30);
+    crate::harness::script(&mut harness, r#"Cody: do {"action": "command.toggle_performer"}"#, &base).expect("shown");
+    harness.frames(30);
+    let at = {
+        let window = &harness.people[0].window;
+        assert!(window.find("[data-perform=play]").is_some(), "the set is played from it");
+        window.middle("[data-perform=next-song]").expect("the song after is on it")
+    };
+    harness.point_at("Cody", at).expect("over it");
+    harness.press("Cody").expect("pressed");
+    harness.release("Cody").expect("let go");
+    harness.settle_on_the_engines().expect("the windows follow");
+    let current = dioxus::prelude::ReadableExt::peek(&harness.people[0].screen.set).current;
+    assert_eq!(current, Some(setlist::EntryId(2)), "Two is the song now");
+}
+
 /// A setlist's song switched to from the window opens apart from its
 /// frames: the window keeps drawing while the engine opens it, the load
 /// named after the song, and the window follows once it's in.

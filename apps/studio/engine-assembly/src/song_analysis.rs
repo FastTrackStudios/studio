@@ -120,6 +120,59 @@ pub(crate) fn stems(state: &ProjectState, folder: &Path, rate: u32) -> Result<St
     })
 }
 
+/// The band's stems at `rate`, from the song's start, by the name
+/// `recording_tempo::stem_of` gives each track: the tracks of one stem
+/// added together, the muted and the click left out.
+fn band(state: &ProjectState, folder: &Path, rate: u32) -> BTreeMap<String, Vec<f32>> {
+    let store = media_store::FileStore::new(time::SampleRate::constant(48_000));
+    store.set_folder(folder.to_string_lossy().into_owned());
+    let length = (state.items_end() * f64::from(rate)).ceil() as usize + 1;
+    let tracks: Vec<(&track::Track, String)> = state
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| !state.mixer.strip(track.id).muted)
+        .filter_map(|track| Some((track, recording_tempo::stem_of(&track.name)?)))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let stems = std::sync::Mutex::new(BTreeMap::<String, Vec<f32>>::new());
+    // A few at a time: each is a whole track in memory until it's added.
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some((track, name)) = tracks.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let Some(read) = stem_of(state, track, &store, rate, length) else {
+                        continue;
+                    };
+                    let mut stems = stems.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    match stems.get_mut(name) {
+                        Some(sum) => sum.iter_mut().zip(read.samples).for_each(|(sum, sample)| *sum += sample),
+                        None => drop(stems.insert(name.clone(), read.samples)),
+                    }
+                }
+            });
+        }
+    });
+    stems.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl crate::Engine {
+    /// `song`'s tempo, listened to in its own tracks: where bar 1 may be and
+    /// the map from it. `bpm` is its tempo, roughly; without it the chart's,
+    /// or the song's.
+    ///
+    /// # Errors
+    ///
+    /// In words: no folder to read from, or no beat to hear.
+    pub fn listen_for_tempo(&self, song: &ProjectState, bpm: Option<f64>) -> Result<recording_tempo::Heard, String> {
+        let _job = crate::Activity::start(&self.jobs, "Listening for the tempo");
+        let folder = self.session_folder().ok_or("Save the song before listening to it")?;
+        let chart = song.chart.text.as_deref();
+        let bpm = bpm.or_else(|| chart.and_then(recording_tempo::written).is_none().then_some(song.tempo.bpm));
+        recording_tempo::listen(band(song, &folder, recording_tempo::RATE), chart, bpm)
+    }
+}
+
 /// `track`'s playing pieces read from their files, `length` samples at `rate`; none without audio.
 fn stem_of(state: &ProjectState, track: &track::Track, store: &media_store::FileStore, rate: u32, length: usize) -> Option<Stem> {
     let fps = f64::from(rate);

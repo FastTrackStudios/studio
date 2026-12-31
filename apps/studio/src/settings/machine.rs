@@ -131,6 +131,14 @@ pub(crate) fn serve(engine: &Engine, args: &Value) -> Result<Value, String> {
                     .change_settings(DeviceAction::Export(settings.export_defaults))
                     .map_err(|e| e.to_string())?;
             }
+            "export_presets" => {
+                let mut settings = engine.device_settings();
+                settings.export_presets = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                settings.validate_defaults().map_err(str::to_owned)?;
+                engine
+                    .change_settings(DeviceAction::ExportPresets(settings.export_presets))
+                    .map_err(|e| e.to_string())?;
+            }
             "editing" => {
                 let mut settings = engine.device_settings();
                 settings.editing = patch(&settings.editing, value)?;

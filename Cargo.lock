@@ -20327,6 +20327,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "recording-tempo"
+version = "26.12.3"
+dependencies = [
+ "chart",
+ "chart-apply",
+ "chart-editing",
+ "item",
+ "marker",
+ "midi-conventions",
+ "project",
+ "serde",
+ "song-key",
+ "tempo-detect",
+ "tempo-map",
+ "time 26.12.3",
+]
+
+[[package]]
 name = "rectangle-pack"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -22220,6 +22238,23 @@ dependencies = [
  "time 26.12.3",
  "tracing",
  "transport",
+]
+
+[[package]]
+name = "set-performance-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "headless-window",
+ "marker",
+ "mixer",
+ "project",
+ "set-playback",
+ "setlist",
+ "song-base",
+ "tempo-map",
+ "time 26.12.3",
+ "track",
 ]
 
 [[package]]
@@ -24680,6 +24715,7 @@ dependencies = [
  "project",
  "project-file",
  "recording",
+ "recording-tempo",
  "reference-compare",
  "render",
  "render-ahead",
@@ -24704,6 +24740,8 @@ dependencies = [
  "session-people",
  "session-text",
  "session-touch",
+ "set-performance-view",
+ "set-playback",
  "setlist",
  "setlist-bar",
  "setlist-conformance",
@@ -25129,6 +25167,7 @@ dependencies = [
  "realtime-thread",
  "recorder",
  "recording",
+ "recording-tempo",
  "reference-compare",
  "reference-playback",
  "render",
