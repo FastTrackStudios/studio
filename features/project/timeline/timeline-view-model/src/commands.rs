@@ -512,6 +512,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleTrackOrganizer
         | Command::ToggleBigClock
         | Command::TogglePerformer
+        | Command::ToggleTakesPanel
         | Command::ToggleEnvelopeManager
         | Command::ToggleCleanUp
         | Command::ToggleNoHitMarkers

@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
-use crate::{Event, Finished, InProgress, RecordingError, RecordingSettings, Start, Step};
+use crate::{Event, Finished, InProgress, Phase, RecordingError, RecordingSettings, Start, Step};
 
 /// Whether a recording is under way.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -48,6 +48,9 @@ pub enum RecorderStep {
 }
 
 impl Recorder {
+    /// The least room a recording starts with, seconds of every armed input.
+    pub const LEAST_SPACE: u64 = 10;
+
     /// Whether it records now.
     pub fn recording(&self) -> bool {
         matches!(self, Recorder::Recording { .. })
@@ -60,6 +63,7 @@ impl Recorder {
 
     pub fn check_space_below(seconds: Option<u64>, confirmed: bool, threshold: u64) -> Result<(), RecordingError> {
         match seconds {
+            Some(seconds) if seconds < Self::LEAST_SPACE => Err(RecordingError::NoSpace { seconds }),
             Some(seconds) if !confirmed && seconds < threshold => Err(RecordingError::LowSpace { seconds }),
             _ => Ok(()),
         }
@@ -82,11 +86,31 @@ impl Recorder {
             (RecorderAction::StartRecording, Recorder::Idle) => {
                 InProgress::start(context.settings, context.armed, context.at, context.measure_seconds).map(RecorderStep::Started)
             }
-            (RecorderAction::StopRecording, Recorder::Idle) => Err(RecordingError::NotRecording),
+            (RecorderAction::StopRecording | RecorderAction::RestartRecording, Recorder::Idle) => Err(RecordingError::NotRecording),
+            (RecorderAction::RestartRecording, Recorder::Recording { recording }) => {
+                let settings = RecordingSettings {
+                    mode: recording.mode,
+                    ..*context.settings
+                };
+                InProgress::start(&settings, context.armed, recording.recorded_from(), context.measure_seconds).map(RecorderStep::Started)
+            }
             (RecorderAction::StopRecording, Recorder::Recording { recording }) => match recording.on(Event::Stop { at: context.at })? {
                 Step::Finished(finished) => Ok(RecorderStep::Stopped(finished)),
                 Step::Running(_) => unreachable!("a stop always finishes a recording"),
             },
+        }
+    }
+}
+
+impl InProgress {
+    /// Where it started to record, project seconds.
+    pub fn recorded_from(&self) -> f64 {
+        let first = self.passes.first().map(|pass| pass.start);
+        match (self.mode.range(), self.phase) {
+            (Some((start, _)), _) => start,
+            (None, Phase::Lead { record_from, .. }) => record_from,
+            (None, Phase::Recording { since, .. }) => first.unwrap_or(since),
+            (None, Phase::PunchedOut) => first.unwrap_or(self.at),
         }
     }
 }
@@ -101,6 +125,9 @@ pub enum RecorderAction {
     RecordAnyway,
     /// Stop: each armed track's recording becomes a take.
     StopRecording,
+    /// Throw away what's being recorded and record again from where it
+    /// began: a false start leaves nothing in the song.
+    RestartRecording,
     /// Start when idle, stop when recording: the record button (old
     /// `TRANSPORT_RECORD` with `on` left out).
     ToggleRecording,
@@ -180,6 +207,46 @@ mod tests {
             Recorder::Idle.apply(&RecorderAction::StartRecording, context(&punch, vec![TrackId(1)], 3.0)),
             Err(RecordingError::PunchPassed { .. })
         ));
+    }
+
+    #[test]
+    fn a_restart_records_again_from_where_it_began() {
+        let settings = RecordingSettings {
+            pre_roll: crate::PreRoll {
+                on: true,
+                measures: 1.0,
+                count_in: true,
+            },
+            ..RecordingSettings::default()
+        };
+        let RecorderStep::Started(start) = Recorder::Idle
+            .apply(&RecorderAction::StartRecording, context(&settings, vec![TrackId(1)], 4.0))
+            .unwrap()
+        else {
+            panic!("started")
+        };
+        let Step::Running(under_way) = start.recording.on(Event::Reached { at: 9.0 }).unwrap() else {
+            panic!("it goes on")
+        };
+        let recorder = Recorder::Recording { recording: under_way };
+        let again = recorder
+            .apply(&RecorderAction::RestartRecording, context(&settings, vec![TrackId(1)], 9.0))
+            .unwrap();
+        let RecorderStep::Started(again) = again else { panic!("started") };
+        assert_eq!((again.play_from, again.recording.recorded_from()), (2.0, 4.0));
+        assert_eq!(
+            Recorder::Idle.apply(&RecorderAction::RestartRecording, context(&settings, vec![TrackId(1)], 9.0)),
+            Err(RecordingError::NotRecording)
+        );
+    }
+
+    /// Confirming goes past a warning, never past an empty drive.
+    #[test]
+    fn a_full_drive_isnt_recorded_to_even_when_confirmed() {
+        let space = |seconds, confirmed| Recorder::check_space_below(Some(seconds), confirmed, 60);
+        assert_eq!(space(9, true), Err(RecordingError::NoSpace { seconds: 9 }));
+        assert_eq!(space(10, true), Ok(()));
+        assert_eq!(space(10, false), Err(RecordingError::LowSpace { seconds: 10 }));
     }
 
     #[test]

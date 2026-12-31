@@ -18,7 +18,7 @@ use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
 };
-use recording::{LanePolicy, PostRoll, PreRoll, RecordMode, RecordingSettings};
+use recording::{ClickWhen, LanePolicy, PostRoll, PreRoll, RecordMode, RecordingSettings};
 use routing::{Channels, Destination, MidiRoute, Send, Tap};
 use tempo_map::{TempoPoint, TempoShape, TimeSignature};
 use timebase::{BeatPlace, Ruler};
@@ -815,6 +815,7 @@ fn recording_line(settings: &RecordingSettings) -> String {
             measures: post_measures,
         },
         offset_frames,
+        click,
     } = *settings;
     let mut line = Line::new();
     match mode {
@@ -832,7 +833,8 @@ fn recording_line(settings: &RecordingSettings) -> String {
         .unless("count-in", count_in, false, flag)
         .unless("post-roll", post_measures, 0.0, number)
         .unless("post-roll-on", post_on, post_measures > 0.0, flag)
-        .unless("offset", offset_frames, 0, |frames| frames.to_string());
+        .unless("offset", offset_frames, 0, |frames| frames.to_string())
+        .unless("click", click, ClickWhen::Always, |when| when.word().into());
     line.done()
 }
 

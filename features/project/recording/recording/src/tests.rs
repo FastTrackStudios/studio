@@ -894,7 +894,7 @@ fn recording_time_counts_each_armed_channel() {
     assert_eq!(Recorder::check_space(Some(0), true), Ok(()));
     assert_eq!(Recorder::check_space(None, false), Ok(()));
     let bytes = 48000 * 4 * 3 * 60;
-    assert_eq!(crate::take_seconds_left(bytes, 48000, 3, true), Some(80));
+    assert_eq!(crate::take_seconds_left(bytes, 48000, 3, crate::Depth::Pcm24), Some(80));
     assert_eq!(
         Recorder::check_space_below(Some(80), false, 300),
         Err(RecordingError::LowSpace { seconds: 80 })
@@ -904,4 +904,31 @@ fn recording_time_counts_each_armed_channel() {
     assert_eq!(crate::seconds_left(bytes - 1, 48000, 3), Some(59));
     assert_eq!(crate::seconds_left(bytes, 48000, 0), None);
     assert_eq!(crate::seconds_left(bytes, 96000, 1), Some(90));
+}
+
+/// A pre-roll of two bars from 4 s to 8 s, a bar 2 s long there.
+#[test]
+fn the_click_stops_where_its_asked_to() {
+    let between = |when: crate::ClickWhen| when.between(4.0, 8.0, 2.0);
+    assert_eq!(between(crate::ClickWhen::Always), None);
+    assert_eq!(between(crate::ClickWhen::CountIn), Some((6.0, 8.0)));
+    assert_eq!(between(crate::ClickWhen::PreRoll), Some((4.0, 8.0)));
+    let (from, to) = between(crate::ClickWhen::Recording).unwrap();
+    assert!(from == 8.0 && to > 100_000.0);
+    assert_eq!(
+        crate::ClickWhen::CountIn.between(7.0, 8.0, 2.0),
+        Some((7.0, 8.0)),
+        "no earlier than it plays"
+    );
+}
+
+#[test]
+fn when_it_clicks_is_the_songs_and_a_song_without_it_reads() {
+    let settings = RecordingSettings::default();
+    let when = crate::ClickWhen::CountIn;
+    let set = settings.apply(&RecordingAction::SetClickWhen { when }).unwrap();
+    assert_eq!(settings.actions_to(&set), [RecordingAction::SetClickWhen { when }]);
+    let old = serde_json::to_string(&settings).unwrap();
+    assert!(!old.contains("click"));
+    assert_eq!(serde_json::from_str::<RecordingSettings>(&old).unwrap(), settings);
 }

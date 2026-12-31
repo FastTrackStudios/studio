@@ -6878,6 +6878,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::performing::PerformerHere { width: 1100.0 } },
         ),
         kind(
+            key_bindings::command::TAKES,
+            "Takes",
+            "TAKES",
+            floating(180.0, 100.0, 520.0, 640.0),
+            Chrome::Bare,
+            |_| rsx! { crate::takes::TakesHere { width: 520.0 } },
+        ),
+        kind(
             key_bindings::command::ENVELOPE_MANAGER,
             "Envelope Manager",
             "ENVS",

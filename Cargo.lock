@@ -20364,6 +20364,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "recording-view"
+version = "26.12.3"
+dependencies = [
+ "comping",
+ "dioxus",
+ "headless-window",
+ "item",
+ "mixer",
+ "mixer-view-model",
+ "project",
+ "recording",
+ "track",
+]
+
+[[package]]
 name = "rectangle-pack"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24747,6 +24762,7 @@ dependencies = [
  "project-file",
  "recording",
  "recording-tempo",
+ "recording-view",
  "reference-compare",
  "render",
  "render-ahead",
@@ -25111,6 +25127,7 @@ dependencies = [
  "iroh",
  "item",
  "item-editing",
+ "jiff 0.2.46",
  "job-board",
  "jobs",
  "jsfx-host",

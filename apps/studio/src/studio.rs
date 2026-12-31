@@ -534,6 +534,11 @@ pub trait Recording {
     /// Start a recording in `mode`, whatever the project is set to: where
     /// playback goes. The window ends it with [`finish`](Self::finish).
     fn start(&self, mode: recording::RecordMode, by: Author, confirmed: bool) -> Result<f64, recording::RecordingError>;
+    /// What's being recorded thrown away and recorded again from where it
+    /// began: where playback goes.
+    fn restart(&self, _by: Author) -> Result<f64, recording::RecordingError> {
+        Err(recording::RecordingError::NotRecording)
+    }
     /// Whether a recording is under way.
     fn recording(&self) -> bool;
     /// Whether the recording `by`'s window started is over (its post-roll
@@ -635,6 +640,10 @@ impl Recording for studio_engine::Engine {
 
     fn start(&self, mode: recording::RecordMode, by: Author, confirmed: bool) -> Result<f64, recording::RecordingError> {
         self.start_recording(mode, by, confirmed)
+    }
+
+    fn restart(&self, by: Author) -> Result<f64, recording::RecordingError> {
+        self.restart_recording(by)
     }
 
     fn over(&self, by: Author) -> bool {
@@ -1778,6 +1787,10 @@ impl Studio {
             .into());
         };
         let starts = match step {
+            recording::RecorderAction::RestartRecording => {
+                let from = recorder.restart(by).map_err(Refusal::Recording)?;
+                return Ok(Some(from.into()));
+            }
             recording::RecorderAction::StartRecording | recording::RecorderAction::RecordAnyway => true,
             recording::RecorderAction::StopRecording => false,
             recording::RecorderAction::ToggleRecording => !recorder.recording(),
