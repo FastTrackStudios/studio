@@ -71,7 +71,8 @@ pub struct Settings {
     /// Where each input goes: dual pan's.
     pub dual: DualPan,
     /// A gain over all of that, whatever its envelopes say: a set's own
-    /// trim of the stem, which the song knows nothing of.
+    /// trim of the stem, which the song knows nothing of. It glides
+    /// to what it is set to while the song plays, and is no part of [`matrix`](Self::matrix).
     pub live: f64,
 }
 
@@ -125,7 +126,7 @@ impl Settings {
             dual: self.dual,
         }
         .matrix()
-        .scaled(sign * gain * self.live)
+        .scaled(sign * gain)
     }
 }
 
@@ -437,6 +438,8 @@ struct ManualMute {
     length: u32,
     next: Option<i64>,
     muted: bool,
+    /// Whether this block goes on from where the last one ended.
+    goes_on: bool,
 }
 
 impl ManualMute {
@@ -444,6 +447,7 @@ impl ManualMute {
         // A restart or seek takes the new mix on its first sample.
         let continuous = runs.first().is_some_and(|run| run.playing && self.next == Some(run.reach(0)));
         self.next = runs.last().filter(|run| run.playing).map(|run| run.reach(run.frames));
+        self.goes_on = continuous;
         if !continuous {
             self.at = if muted { self.length } else { 0 };
         }
@@ -483,6 +487,41 @@ impl ManualMute {
     }
 }
 
+/// How long a trim changed while it plays takes to get there, at most.
+const TRIM_SECONDS: f64 = 0.02;
+
+/// [`Settings::live`] as it's heard: gliding to what it's set to while the
+/// song plays on, there at once where the song starts or jumps.
+struct LiveTrim {
+    gain: f32,
+    /// The most it moves in a frame.
+    step: f32,
+}
+
+impl LiveTrim {
+    fn apply(&mut self, to: f32, glides: bool, frames: u32, outputs: &mut Outputs<'_>) {
+        if !glides {
+            self.gain = to;
+        }
+        if self.gain == 1.0 && to == 1.0 {
+            return;
+        }
+        let Some(out) = outputs.get_mut::<Audio>(0) else { return };
+        let frames = (frames as usize).min(out.frames());
+        for k in 0..frames {
+            let left = to - self.gain;
+            self.gain = if left.abs() <= self.step {
+                to
+            } else {
+                self.gain + self.step.copysign(left)
+            };
+            for channel in out.channels_mut() {
+                channel[k] *= self.gain;
+            }
+        }
+    }
+}
+
 /// A strip's fader.
 #[architect::processor(name = "track fader")]
 pub struct StripFader {
@@ -513,6 +552,7 @@ pub struct StripFader {
     /// has what's replaced been heard, and a change needs a crossfade.
     heard: bool,
     manual: ManualMute,
+    trim: LiveTrim,
     /// The block's runs of the timeline (room for [`RUNS`]).
     follow: Follow,
     runs: Vec<Run>,
@@ -603,6 +643,11 @@ impl StripFader {
                 length: ((f64::from(rate.hz()) * MUTE_RAMP_SECONDS).round() as u32).max(1),
                 next: None,
                 muted: false,
+                goes_on: false,
+            },
+            LiveTrim {
+                gain: 1.0,
+                step: (1.0 / (f64::from(rate.hz()) * TRIM_SECONDS)) as f32,
             },
             Follow::default(),
             Vec::with_capacity(RUNS),
@@ -662,6 +707,8 @@ impl Processor for StripFaderProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         self.mix(block, inputs, outputs);
         self.manual.apply(block.frames, outputs);
+        let live = self.settings.read().live as f32;
+        self.trim.apply(live, self.manual.goes_on, block.frames, outputs);
         self.declick(block, inputs, outputs);
         self.fade(block, inputs, outputs);
     }

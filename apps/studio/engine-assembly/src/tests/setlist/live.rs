@@ -92,6 +92,9 @@ fn a_nudged_tempo_moves_the_click_from_the_bar_line_on_and_keeps_the_pitch() {
         wav.write_sample(sample).unwrap();
     }
     wav.finalize().unwrap();
+    // One that hasn't the file as it was in memory.
+    drop(engine);
+    let engine = super::engine();
     engine.open_setlists(folders);
     let run = |json| by_name(&engine, json).unwrap();
     run(serde_json::json!({"action": "create_setlist", "id": "gig", "name": "Gig"}));
@@ -126,7 +129,8 @@ fn a_pad_in_the_songs_key_carries_over_into_the_next_song_and_goes() {
     // hand-over; gone half a second into the next.
     let near = |ms, level: f32| assert!((heard[frame(ms)] - level).abs() < 0.01, "{ms} ms: {}", heard[frame(ms)]);
     assert!(heard[..frame(5_990)].iter().all(|sample| *sample == 0.0));
-    near(6_500, 0.1);
+    // At an equal power: 3 dB under halfway up.
+    near(6_500, 0.2 * std::f32::consts::FRAC_1_SQRT_2);
     near(6_990, 0.2);
     near(7_000, 0.2);
     assert!(heard[frame(7_600)..].iter().all(|sample| sample.abs() < 1e-5));
