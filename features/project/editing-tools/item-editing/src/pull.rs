@@ -4,6 +4,8 @@
 //! are pinned and pulled at the same places, so they stay together. Kept as
 //! stretch markers, so it can be pulled again or put back.
 
+use alloc::vec::Vec;
+
 use audio_item::warp::Warp;
 use item::{Item, ItemAction, StretchMarker};
 
@@ -196,7 +198,7 @@ mod tests {
     }
 
     fn after(item: &Item, note: f64, to: f64) -> Item {
-        all_after(std::slice::from_ref(item), note, to).remove(0)
+        all_after(core::slice::from_ref(item), note, to).remove(0)
     }
 
     fn take(rate: f64) -> Item {
@@ -313,7 +315,7 @@ mod tests {
     fn takes_that_start_elsewhere_in_their_recordings_arent_pulled() {
         let other = item::Take::new(comping::LaneId(2), 9.0, AudioItem::new("second.wav").to_data());
         let comped = Item {
-            takes: vec![other],
+            takes: alloc::vec![other],
             ..take(1.0)
         };
         assert!(pulled(&[&comped], 12.0, 12.1).is_empty());
