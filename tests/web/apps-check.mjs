@@ -139,9 +139,6 @@ async function browser() {
     "--no-first-run", "--enable-unsafe-webgpu", "--use-angle=swiftshader",
     // WebGPU on SwiftShader's Vulkan, for Ignition's stage (docs/web.md).
     "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--enable-unsafe-swiftshader", "--hide-scrollbars",
-    // The pages paint their 2D canvases on the CPU. Kept on a GPU that is
-    // software too, the first ones hold every frame back for seconds.
-    "--disable-accelerated-2d-canvas",
     "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   ], { stdio: ["ignore", "ignore", "pipe"] });
   const url = await new Promise((ok, fail) => {
