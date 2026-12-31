@@ -13,9 +13,19 @@
 //! Focus): a blue triangle at the list's left edge beside it, the row
 //! outlined, and the browser on that module's presets or that slot's
 //! kind's presets.
+//!
+//! The dots at a row's end (and the right button on it) open what can be done
+//! with its group: made, named, put in order, switched off, taken apart
+//! ([`groups`]).
 
+pub mod groups;
+
+use std::rc::Rc;
+
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use signal_performance::layout;
+
+use groups::Of;
 
 use crate::browse::{PLUGIN, PLUGINS, RIG};
 use crate::screen::Screen;
@@ -44,6 +54,8 @@ pub struct Row {
     pub off: bool,
     /// The effect it is, whose window it opens.
     pub opens: Option<effect_chains::BlockId>,
+    /// What its menu is about, if it has one.
+    pub of: Option<Of>,
 }
 
 impl Row {
@@ -57,6 +69,7 @@ impl Row {
             group: false,
             off,
             opens: None,
+            of: None,
         }
     }
 
@@ -105,11 +118,6 @@ pub fn goes_rows(project: &project::ProjectState, track: track::TrackId) -> Vec<
 /// playing patch has in it, each focusing the browser there.
 #[must_use]
 pub fn rig_rows(profile: &signal_performance::Profile) -> Vec<Row> {
-    let laid = if profile.layout.is_empty() {
-        layout::guitar()
-    } else {
-        profile.layout.clone()
-    };
     let playing = profile
         .stacks
         .iter()
@@ -126,7 +134,8 @@ pub fn rig_rows(profile: &signal_performance::Profile) -> Vec<Row> {
         })
         .unwrap_or_default();
     let mut rows = Vec::new();
-    for module in laid {
+    for module in profile.groups() {
+        let kept_off = profile.group_is_off(&module.name);
         let place = browser::Place::at(RIG).inside(&module.name);
         rows.push(Row {
             focus: Some(browser::Focus {
@@ -134,11 +143,12 @@ pub fn rig_rows(profile: &signal_performance::Profile) -> Vec<Row> {
                 label: format!("{} · {}", profile.name, module.name),
             }),
             label: module.name.clone(),
-            detail: String::new(),
+            detail: if kept_off { "off".to_owned() } else { String::new() },
             colour: Some(module.colour.clone()),
             group: true,
-            off: false,
+            off: kept_off,
             opens: None,
+            of: Some(Of::RigGroup(module.name.clone())),
         });
         for slot in &module.slots {
             let block = playing.iter().find(|block| slot.blocks.contains(&block.id));
@@ -151,8 +161,12 @@ pub fn rig_rows(profile: &signal_performance::Profile) -> Vec<Row> {
                 detail: block.map_or_else(|| "empty".to_owned(), |block| block.name.clone()),
                 colour: Some(module.colour.clone()),
                 group: false,
-                off: block.is_none_or(|block| block.bypass),
+                off: kept_off || block.is_none_or(|block| block.bypass),
                 opens: None,
+                of: Some(Of::RigSlot(signal_performance::SlotAt {
+                    group: module.name.clone(),
+                    slot: slot.name.clone(),
+                })),
             });
         }
     }
@@ -160,30 +174,35 @@ pub fn rig_rows(profile: &signal_performance::Profile) -> Vec<Row> {
 }
 
 /// `chain`'s blocks as rows, by layer: each module a group with its blocks,
-/// then the blocks in none.
+/// in the order they're heard, then the blocks in none.
 #[must_use]
 pub fn chain_rows(chain: &signal::Chain) -> Vec<Row> {
     let mut rows = Vec::new();
     for layer in &chain.lanes {
-        for module in &layer.modules {
+        for module in groups::in_order(layer) {
             rows.push(Row {
                 off: module.bypass,
+                detail: if module.bypass { "off".to_owned() } else { String::new() },
+                of: Some(Of::Group {
+                    layer: layer.name.clone(),
+                    module: module.id.clone(),
+                }),
                 ..Row::heading(module.name.clone())
             });
-            rows.extend(
-                layer
-                    .blocks
-                    .iter()
-                    .filter(|block| block.module.as_deref() == Some(module.id.as_str()))
-                    .map(block_row),
-            );
+            rows.extend(layer.module_blocks(&module.id).map(|block| {
+                let row = block_row(layer, block);
+                Row {
+                    off: row.off || module.bypass,
+                    ..row
+                }
+            }));
         }
         let loose: Vec<&signal::Block> = layer.blocks.iter().filter(|block| block.module.is_none()).collect();
         if !loose.is_empty() {
             if !layer.modules.is_empty() {
                 rows.push(Row::heading("Ungrouped"));
             }
-            rows.extend(loose.into_iter().map(block_row));
+            rows.extend(loose.into_iter().map(|block| block_row(layer, block)));
         }
     }
     rows
@@ -191,7 +210,7 @@ pub fn chain_rows(chain: &signal::Chain) -> Vec<Row> {
 
 /// One block of a chain by its name, as its row over the mixer's strip has
 /// it: a plug-in with its format, focusing the browser on its presets.
-fn block_row(block: &signal::Block) -> Row {
+fn block_row(layer: &signal::Layer, block: &signal::Block) -> Row {
     let label = mixer_view_model::inserts::block_name(block);
     let (detail, focus) = match &block.kind {
         signal::BlockKind::Plugin(plugin) => {
@@ -209,7 +228,72 @@ fn block_row(block: &signal::Block) -> Row {
     Row {
         focus,
         opens: block.id.parse().ok().map(effect_chains::BlockId),
+        of: Some(Of::Block {
+            layer: layer.name.clone(),
+            block: block.id.clone(),
+        }),
         ..Row::member(label, detail, block.bypass)
+    }
+}
+
+/// A row's menu, open at `at` in the panel, `room` big.
+#[derive(Debug, Clone, PartialEq)]
+struct Opened {
+    of: Of,
+    at: (f64, f64),
+    room: (f64, f64),
+}
+
+/// `edits` done as one step, or why not, said where refusals are.
+fn run(screen: &Screen, edits: Result<Vec<project::ProjectAction>, String>) {
+    match edits {
+        Ok(edits) if edits.is_empty() => {}
+        Ok(edits) => screen.run_actions(edits.into_iter().filter_map(crate::studio::named).collect()),
+        Err(why) => {
+            let mut refused = screen.refused;
+            refused.set(Some(why));
+        }
+    }
+}
+
+/// A group's name being typed in its row: Enter or leaving it keeps it,
+/// Escape doesn't.
+#[component]
+fn NameField(name: String, on_name: EventHandler<Option<String>>) -> Element {
+    let mut typed = use_signal(|| name);
+    let mut told = use_signal(|| false);
+    let mut tell = move |name: Option<String>| {
+        if !told.replace(true) {
+            on_name.call(name);
+        }
+    };
+    let keys_home = try_use_context::<components::WindowKeys>();
+    use_drop(move || {
+        if let Some(home) = keys_home {
+            home.0.call(());
+        }
+    });
+    rsx! {
+        input {
+            "data-inspector-name": "",
+            value: "{typed}",
+            style: "flex:1 1 0; min-width:0; height:20px; padding:0 5px; border:1px solid {FOCUS}; border-radius:4px; background:#0f1012; color:{TEXT}; font-family:inherit; font-size:12px;",
+            onmounted: move |event| async move {
+                // A field that can't take the focus is still pressed to type in.
+                let _ = event.data().set_focus(true).await;
+            },
+            onclick: move |event| event.stop_propagation(),
+            oninput: move |event| typed.set(event.value()),
+            onblur: move |_| tell(Some(typed())),
+            onkeydown: move |event| {
+                event.stop_propagation();
+                match event.key().to_string().as_str() {
+                    "Enter" => tell(Some(typed())),
+                    "Escape" => tell(None),
+                    _ => {}
+                }
+            },
+        }
     }
 }
 
@@ -218,6 +302,9 @@ fn block_row(block: &signal::Block) -> Row {
 pub fn InspectorPanel() -> Element {
     let screen: Screen = use_context();
     let mut focus = screen.browse_focus;
+    let mut opened = use_signal(|| None::<Opened>);
+    let mut naming = use_signal(|| None::<Of>);
+    let mut panel = use_signal(|| None::<Rc<MountedData>>);
     let track = screen.timeline.read().presence.tracks.first().copied();
     let project = screen.project.read();
     let name = track.and_then(|id| project.tracks.get(id).map(|track| track.name.clone()));
@@ -231,6 +318,9 @@ pub fn InspectorPanel() -> Element {
             .unwrap_or_default(),
         (None, None) => Vec::new(),
     };
+    let menu = track
+        .zip(opened())
+        .map(|(track, open)| (groups::menu(&project, track, &open.of), open, track));
     let goes = track
         .filter(|_| name.is_some())
         .map(|id| goes_rows(&project, id))
@@ -238,9 +328,24 @@ pub fn InspectorPanel() -> Element {
     drop(project);
     let focused = focus();
     let accent = theme::current::use_look().chrome.accent.css();
+    // Where in the panel the pointer is, then the menu there.
+    let open_menu = move |of: Of, at: (f64, f64)| {
+        spawn(async move {
+            let Some(panel) = panel.peek().clone() else { return };
+            let Ok(rect) = panel.get_client_rect().await else { return };
+            opened.set(Some(Opened {
+                of,
+                at: (at.0 - rect.origin.x, at.1 - rect.origin.y),
+                room: (rect.size.width, rect.size.height),
+            }));
+        });
+    };
+    let picking = screen.clone();
     rsx! {
-        document::Style { ".fts-inspect-row[data-pressed-for]:hover {{ background: #22242a; }}" }
-        div { "data-inspector": "", style: "width:100%; height:100%; display:flex; flex-direction:column; background:{GROUND}; color:{TEXT}; font-size:12px; min-width:0; min-height:0;",
+        document::Style {
+            ".fts-inspect-row[data-pressed-for]:hover {{ background: #22242a; }} .fts-inspect-more {{ color: {FAINT}; }} .fts-inspect-more:hover {{ color: {TEXT}; background: {RULE}; }}"
+        }
+        div { "data-inspector": "", onmounted: move |event| panel.set(Some(event.data())), style: "position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:{GROUND}; color:{TEXT}; font-size:12px; min-width:0; min-height:0;",
             div { style: "flex:none; height:30px; display:flex; align-items:center; gap:6px; padding:0 10px; border-bottom:1px solid {RULE};",
                 span { style: "font-weight:600;", "Track:" }
                 span { style: "flex:1 1 auto; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{name.clone().unwrap_or_else(|| \"No track selected\".to_owned())}" }
@@ -259,7 +364,7 @@ pub fn InspectorPanel() -> Element {
                         let edge = row.colour.clone().unwrap_or_else(|| RULE.to_owned());
                         let (weight, ink, inset, size) = match (row.group, row.off) {
                             // A heading with a colour is a rig's module, pressed as one.
-                            (true, _) if row.colour.is_some() => (600, TEXT, 0, 12),
+                            (true, off) if row.colour.is_some() => (600, if off { FAINT } else { TEXT }, 0, 12),
                             (true, _) => (600, DIM, 0, 11),
                             (false, true) => (400, FAINT, 6, 12),
                             (false, false) => (400, TEXT, 6, 12),
@@ -275,6 +380,9 @@ pub fn InspectorPanel() -> Element {
                         let (press, twice) = (screen.clone(), screen.clone());
                         let outline = if on { FOCUS } else { "transparent" };
                         let (light, lit) = if row.off { (FAINT, "transparent") } else { (accent.as_str(), accent.as_str()) };
+                        let named = row.of.clone().filter(|of| naming.read().as_ref() == Some(of));
+                        let (of, right_of) = (row.of.clone(), row.of.clone());
+                        let naming_on = screen.clone();
                         let (left, above) = (inset + 6, if row.group { 6 } else { 1 });
                         rsx! {
                             div {
@@ -286,6 +394,14 @@ pub fn InspectorPanel() -> Element {
                                 title: pressed_for,
                                 style: "position:relative; min-height:24px; display:flex; align-items:center; gap:7px; padding:0 8px 0 {left}px; margin-top:{above}px; \
                                         border-radius:5px; border:1px solid {outline}; cursor:{cursor};",
+                                onmousedown: move |event| {
+                                    if event.trigger_button() == Some(MouseButton::Secondary)
+                                        && let Some(of) = right_of.clone()
+                                    {
+                                        let at = event.client_coordinates();
+                                        open_menu(of, (at.x, at.y));
+                                    }
+                                },
                                 onclick: move |_| match (pick.clone(), opens) {
                                     (Some(place), _) => focus.set(Some(place)),
                                     (None, Some(block)) => press.open_listed_effect(block),
@@ -309,13 +425,64 @@ pub fn InspectorPanel() -> Element {
                                 } else if row.colour.is_some() {
                                     div { style: "flex:none; width:3px; height:14px; border-radius:2px; background:{edge};" }
                                 }
-                                span { style: "flex:0 1 auto; min-width:0; font-weight:{weight}; font-size:{size}px; color:{ink}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{row.label}" }
-                                if !row.detail.is_empty() {
+                                if let Some(of) = named {
+                                    NameField {
+                                        name: row.label.clone(),
+                                        on_name: move |name: Option<String>| {
+                                            naming.set(None);
+                                            if let (Some(track), Some(name)) = (track, name) {
+                                                let edits = groups::named(&naming_on.project.peek(), track, &of, &name);
+                                                run(&naming_on, edits);
+                                            }
+                                        },
+                                    }
+                                } else {
+                                    span { style: "flex:0 1 auto; min-width:0; font-weight:{weight}; font-size:{size}px; color:{ink}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{row.label}" }
                                     span { style: "flex:1 1 auto; min-width:0; text-align:right; color:{DIM}; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{row.detail}" }
+                                }
+                                if let Some(of) = of {
+                                    div {
+                                        class: "fts-inspect-more",
+                                        "data-inspector-more": "{row.label}",
+                                        title: "Its group",
+                                        style: "flex:none; width:20px; height:20px; margin-right:-6px; border-radius:4px; display:flex; align-items:center; justify-content:center; cursor:pointer;",
+                                        onclick: move |event| {
+                                            event.stop_propagation();
+                                            let at = event.client_coordinates();
+                                            open_menu(of.clone(), (at.x, at.y));
+                                        },
+                                        ondoubleclick: move |event| event.stop_propagation(),
+                                        svg { width: "12", height: "12", view_box: "0 0 12 12", fill: "currentColor",
+                                            circle { cx: "2", cy: "6", r: "1.1" }
+                                            circle { cx: "6", cy: "6", r: "1.1" }
+                                            circle { cx: "10", cy: "6", r: "1.1" }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                }
+            }
+            if let Some((rows, open, track)) = menu {
+                components::Menu {
+                    key: "{open.of:?}",
+                    rows: mixer_view::components::strip_list::menu_rows(&rows),
+                    left: open.at.0,
+                    top: open.at.1,
+                    width: (open.room.0 - 12.0).clamp(150.0, 240.0),
+                    room: open.room,
+                    on_pick: move |n: usize| {
+                        let Some(Some(asked)) = mixer_view_model::list::edits(&rows).get(n).copied() else { return };
+                        let done = groups::picked(&picking.project.peek(), track, &open.of, asked.clone());
+                        let (edits, name) = match done {
+                            Ok((edits, name)) => (Ok(edits), name),
+                            Err(why) => (Err(why), None),
+                        };
+                        run(&picking, edits);
+                        naming.set(name);
+                    },
+                    on_close: move |()| opened.set(None),
                 }
             }
         }

@@ -1088,11 +1088,37 @@ fn a_recall_bypasses_the_effects_added_since() {
 }
 
 #[test]
+fn a_locks_level_is_recalled_with_it() {
+    let mut song = Song::new();
+    let id = t(2).into();
+    let at = |target_lufs| {
+        Change::Mixer(M::SetVolumeLocked {
+            id,
+            locked: true,
+            level: Some(mixer::LockedLevel {
+                target_lufs,
+                measured_lufs: target_lufs,
+                tolerance_lu: 0.1,
+            }),
+        })
+    };
+    song.run(&[at(-23.0)]);
+    let saved = song.snapshot(None, None);
+    song.run(&[at(-18.0)]);
+    song.recall(&saved, None);
+    assert_eq!(song.mixer.strip(t(2)).locked_level.map(|level| level.target_lufs), Some(-23.0));
+}
+
+#[test]
 fn volume_lock_is_recalled_with_the_fader_and_only_with_volume() {
     let mut song = Song::new();
     let id = t(2).into();
     let saved = song.snapshot(None, None);
-    song.run(&[Change::Mixer(M::SetVolumeLocked { id, locked: true })]);
+    song.run(&[Change::Mixer(M::SetVolumeLocked {
+        id,
+        locked: true,
+        level: None,
+    })]);
     let locked = song.snapshot(None, None);
     song.recall(&saved, Some(&[Category::Pan]));
     assert!(song.mixer.strip(t(2)).volume_locked);
@@ -1100,7 +1126,11 @@ fn volume_lock_is_recalled_with_the_fader_and_only_with_volume() {
     assert!(!song.mixer.strip(t(2)).volume_locked);
     song.run(&[
         Change::Mixer(M::SetVolume { id, gain: 0.2 }),
-        Change::Mixer(M::SetVolumeLocked { id, locked: true }),
+        Change::Mixer(M::SetVolumeLocked {
+            id,
+            locked: true,
+            level: None,
+        }),
     ]);
     song.recall(&locked, Some(&[Category::Volume]));
     let track = song.mixer.strip(t(2));

@@ -281,6 +281,9 @@ fn stage_the_loudest_three_seconds_and_lock_in_one_step() {
     wanted.dry_run = false;
     stage(&engine, wanted.clone()).unwrap();
     assert!(strip().volume_locked);
+    let level = strip().locked_level.expect("locked at a level");
+    assert_eq!(level.target_lufs, -23.);
+    assert!(level.holds(level.measured_lufs), "{level:?}");
     assert!((20. * strip().gain.log10() + 3.).abs() < 0.1);
     assert!(stage(&engine, wanted.clone()).is_err());
     wanted.dry_run = true;
@@ -289,5 +292,5 @@ fn stage_the_loudest_three_seconds_and_lock_in_one_step() {
         .project
         .execute(project::ProjectAction::History(project::HistoryAction::Undo))
         .unwrap();
-    assert!(!strip().volume_locked && strip().gain == 1.);
+    assert!(!strip().volume_locked && strip().gain == 1. && strip().locked_level.is_none());
 }

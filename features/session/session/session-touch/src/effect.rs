@@ -399,11 +399,21 @@ impl Graph {
     }
 }
 
+/// The host's editor of a whole rig (patches of effects, in one insert), lent
+/// as a context: there's one place a rig is edited, and it's not these pages.
+#[derive(Clone, Copy)]
+pub struct RigEditor {
+    /// Whether this insert is a rig it opens.
+    pub opens: fn(&ProjectState, BlockId) -> bool,
+    pub open: Callback<BlockId>,
+}
+
 #[component]
 pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
     let touch = use_context::<Touch>();
     let fx = use_context::<Fx>();
     let framed = try_use_context::<Frame>().is_some();
+    let editor = try_use_context::<RigEditor>();
     let shown = use_memo(use_reactive!(|id| Shown::of(&touch.project.read(), id, touch.effects.parameters)));
     let facts = use_memo(use_reactive!(|(strip, id)| {
         let strip = whole(&touch.project.read(), strip)?;
@@ -456,7 +466,8 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
             }
         };
     }
-    if drawn != Some(false) {
+    let editor = editor.filter(|editor| (editor.opens)(&touch.project.peek(), id));
+    if drawn != Some(false) && editor.is_none() {
         let back = rsx! {
             button { class: "st-out", "data-touch": "back-out", aria_label: "Back to {whose}", onclick: move |_| fx.go(FxDepth::All), Icon { name: I::Out, size: 24 } }
         };
@@ -494,7 +505,9 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
                 if !together {
                     AllEffects { of: strip, on: false }
                 }
-                if effect.parameters.is_empty() {
+                if let Some(editor) = editor {
+                    button { class: "st-more", "data-touch": "rig-editor", onclick: move |_| editor.open.call(id), "Edit the rig" }
+                } else if effect.parameters.is_empty() {
                     p { class: "st-none", "Its controls open on {away}" }
                 }
                 if curve {

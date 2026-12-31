@@ -998,7 +998,7 @@ fn a_stretched_voice_is_independent_of_callback_boundaries() {
         .map(|(at, source)| item::StretchMarker::new(at / 48_000., source / 48_000.))
         .collect();
     let play = |block: i64| {
-        let voice = Voice::new(Warp::of(&item, 48_000.), 0., false, 48_000.);
+        let voice = Voice::new(Warp::of(&item, 48_000.), 0., false, Default::default(), 48_000.);
         let mut out = Vec::new();
         for start in [0, 117] {
             let mut from = start;
@@ -1047,4 +1047,111 @@ fn an_inverted_item_nulls_against_itself() {
     player.controller.play(clips(&[audio(1, 0., 1.), opposite], &ramp(48000)));
     let (left, right) = player.run(512);
     assert!(left.iter().chain(&right).all(|s| *s == 0.));
+}
+
+/// Struck chords: each a sharp attack and a ring of its own, at `at`.
+fn strokes(at: &[f64], frames: usize) -> Arc<Decoded> {
+    let mut out = vec![0.0f32; frames];
+    for (n, start) in at.iter().enumerate() {
+        let first = (start * 48_000.0).round() as usize;
+        for (k, slot) in out[first..].iter_mut().enumerate() {
+            let t = k as f64 / 48_000.0;
+            let note = [220.0, 330.0, 277.2, 165.0][n % 4];
+            let ring: f64 = [1.0, 2.0, 3.01]
+                .iter()
+                .map(|times| (std::f64::consts::TAU * note * times * t).sin() / times)
+                .sum();
+            let click = (std::f64::consts::TAU * 3_000.0 * t).sin() * (-t / 0.002).exp();
+            *slot += (0.25 * ring * (-t / 0.35).exp() + 0.5 * click) as f32;
+        }
+    }
+    Arc::new(Decoded::new(48_000, 48_000, vec![out]))
+}
+
+/// What's left of `there` once `here` is taken from it, dB of `there`.
+fn left_over(there: &[f32], here: &[f32]) -> f64 {
+    let power = |of: &mut dyn Iterator<Item = f64>| of.map(|x| x * x).sum::<f64>();
+    let rest = power(&mut there.iter().zip(here).map(|(a, b)| f64::from(a - b)));
+    10.0 * (rest / power(&mut there.iter().map(|a| f64::from(*a)))).log10()
+}
+
+/// The same, of how loud each frequency is through time, whatever its
+/// phase: a vocoder keeps the one and not the other.
+fn left_over_spectrum(there: &[f32], here: &[f32]) -> f64 {
+    const WINDOW: usize = 1_024;
+    let magnitudes = |of: &[f32]| -> Vec<f64> {
+        of.chunks_exact(WINDOW)
+            .flat_map(|chunk| {
+                // Every other bin to 6 kHz.
+                (1..128).step_by(2).map(move |bin| {
+                    let turn = std::f64::consts::TAU * bin as f64 / WINDOW as f64;
+                    let (re, im) = chunk.iter().enumerate().fold((0.0, 0.0), |(re, im), (n, x)| {
+                        let window = 0.5 - 0.5 * (std::f64::consts::TAU * n as f64 / WINDOW as f64).cos();
+                        let (sin, cos) = (turn * n as f64).sin_cos();
+                        (re + f64::from(*x) * window * cos, im + f64::from(*x) * window * sin)
+                    });
+                    f64::hypot(re, im)
+                })
+            })
+            .collect()
+    };
+    let (there, here) = (magnitudes(there), magnitudes(here));
+    let rest: f64 = there.iter().zip(&here).map(|(a, b)| (a - b).powi(2)).sum();
+    10.0 * (rest / there.iter().map(|a| a * a).sum::<f64>()).log10()
+}
+
+#[test]
+fn a_warp_and_its_inverse_null_to_each_modes_floor_and_attacks_keep_their_edge() {
+    use audio_item::StretchMode;
+    let played = [0.1, 0.62, 1.08, 1.61];
+    let grid = [0.1, 0.6, 1.1, 1.6];
+    let frames = 96_000;
+    let media = strokes(&played, frames);
+    // Pitch kept (none: like tape), each stroke moved from one place to the other and back.
+    let moved = |media: &Arc<Decoded>, mode: Option<StretchMode>, from: &[f64], to: &[f64]| {
+        let mut item = audio(1, 0.0, frames as f64 / 48_000.0);
+        item.preserve_pitch = mode.is_some();
+        audio_item::set_stretch_mode(&mut item.data, mode.unwrap_or_default());
+        item.stretch_markers = from.iter().zip(to).map(|(from, to)| item::StretchMarker::new(*to, *from)).collect();
+        let mut player = Player::new();
+        player.controller.play(clips(&[item], media));
+        player.run(frames).0
+    };
+    let original = media.channel(0).to_vec();
+    let mut edges = Vec::new();
+    let mut failed = false;
+    // Each mode, and the most that may be left: its floor as measured, and 1 dB.
+    for (mode, floor) in [
+        (None, -48.8),
+        (Some(StretchMode::Balanced), -19.8),
+        (Some(StretchMode::Attacks), -31.6),
+        (Some(StretchMode::Sustained), -16.3),
+    ] {
+        let there = moved(&media, mode, &played, &grid);
+        let there_media = Arc::new(Decoded::new(48_000, 48_000, vec![there.clone()]));
+        let back = moved(&there_media, mode, &grid, &played);
+        let rest = left_over(&original, &back);
+        // Each attack's first 8 ms, where the marker puts it.
+        let edge = played
+            .iter()
+            .zip(grid)
+            .map(|(from, to)| {
+                let [from, to] = [*from, to].map(|at| (at * 48_000.0).round() as usize);
+                left_over(&original[from..from + 384], &there[to..to + 384])
+            })
+            .fold(f64::MIN, f64::max);
+        let rest = if mode.is_none() {
+            rest
+        } else {
+            left_over_spectrum(&original, &back)
+        };
+        eprintln!("{mode:?}: {rest:.1} dB left, attacks {edge:.1} dB");
+        failed |= rest >= floor;
+        edges.push(edge);
+        // Nothing pinned anywhere else is the item itself, to the sample.
+        assert_eq!(moved(&media, mode, &[], &[]), original);
+    }
+    assert!(!failed, "a mode leaves more than its floor");
+    // An attack kept is the attack itself; the other modes move its phase.
+    assert!(edges[2] < -60.0 && edges[1] > -6.0 && edges[3] > -6.0, "{edges:?}");
 }

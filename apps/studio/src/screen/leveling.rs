@@ -11,14 +11,15 @@ pub(super) fn Preview() -> Element {
         let target = staged.target.lufs;
         let rows=staged.moves.iter().filter_map(|m|{
             let track=project.tracks.get(m.track)?;
-            let locked=project.mixer.strip(m.track).volume_locked;
-            let drift=m.short_term_max_lufs-target;
+            let strip=project.mixer.strip(m.track);
+            let locked=strip.volume_locked;
+            let (own,drift,holds)=mixer_view_model::staging::against(&strip,target,m.short_term_max_lufs);
             let silent=m.held==Some(gain_staging::Held::Silent);
-            let warning=locked && (silent || drift.abs()>0.1);
+            let warning=locked && (silent || !holds);
             let status=match (locked,silent,warning) {
-                (true,true,_)=>"Locked · silent".into(),
-                (true,false,true)=>format!("Locked · {drift:+.1} LU"),
-                (true,false,false)=>"Locked · on target".into(),
+                (true,true,_)=>format!("Locked at {own:.1} · silent"),
+                (true,false,true)=>format!("Locked at {own:.1} · {drift:+.1} LU"),
+                (true,false,false)=>format!("Locked at {own:.1} · on target"),
                 (false,true,_)=>"Silent".into(),
                 (false,false,_)=>format!("{drift:+.1} LU"),
             };
@@ -73,13 +74,14 @@ pub(super) fn Preview() -> Element {
     let Some(track) = project.tracks.get(moved.track) else {
         return rsx! {};
     };
-    let locked = project.mixer.strip(moved.track).volume_locked;
-    let difference = moved.short_term_max_lufs - staged.target.lufs;
+    let strip = project.mixer.strip(moved.track);
+    let locked = strip.volume_locked;
+    let (target, drift, holds) = mixer_view_model::staging::against(&strip, staged.target.lufs, moved.short_term_max_lufs);
     let message = if locked {
-        if difference.abs() <= 0.1 {
-            "Locked · on target".into()
+        if holds {
+            format!("Locked at {target:.1} LUFS · on target")
         } else {
-            format!("Locked · {difference:+.1} LU from target")
+            format!("Locked at {target:.1} LUFS · {drift:+.1} LU from it")
         }
     } else if moved.held.is_some() {
         "Target exceeds peak limit or fader range".into()

@@ -186,7 +186,14 @@ fn Held(
         if locked {
             let id = project.tracks.all()[0].id.into();
             project = project
-                .apply(&mixer::MixerAction::SetVolumeLocked { id, locked: true }.into())
+                .apply(
+                    &mixer::MixerAction::SetVolumeLocked {
+                        id,
+                        locked: true,
+                        level: None,
+                    }
+                    .into(),
+                )
                 .unwrap();
         }
         if page == Page::Review {

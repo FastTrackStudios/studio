@@ -1286,15 +1286,11 @@ fn rows_of(
     use mixer_view_model::{groups, inserts, modes, output, rides, sends};
     let edits = |rows: Vec<Row>| rows.into_iter().map(|row| row.map(&Ask::Edit)).collect();
     let lock = || {
-        let locked = match strip {
-            StripId::Track(id) => project.mixer.strip(id).volume_locked,
-            StripId::Master(_) => project.mixer.master.volume_locked,
+        let of = match strip {
+            StripId::Track(id) => project.mixer.strip(id),
+            StripId::Master(_) => project.mixer.master,
         };
-        Row::Pick {
-            label: "Lock volume".into(),
-            checked: locked,
-            edit: Ask::Edit(mixer_view_model::gesture::toggle_volume_lock(strip, locked)),
-        }
+        mixer_view_model::staging::lock(strip, of.volume_locked, of.locked_level)
     };
     match (which, strip) {
         (hit::Menu::Envelope(control), _) => {
@@ -1382,7 +1378,8 @@ fn rows_of(
             };
             let staging = match strip {
                 StripId::Track(track) => {
-                    let mut rows = mixer_view_model::staging::menu(track, picked, project.mixer.strip(track).volume_locked);
+                    let of = project.mixer.strip(track);
+                    let mut rows = mixer_view_model::staging::menu(track, picked, of.volume_locked, of.locked_level);
                     if try_consume_context::<TrackMeter>().is_none() {
                         rows.retain(|row| !matches!(row, Row::Pick { edit: Ask::Meter(_), .. }));
                     }
