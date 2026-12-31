@@ -492,7 +492,9 @@ fn the_chart_s_midi_is_on_a_track_of_its_own_and_sounds_nothing() {
         .filter(|t| t.parent.is_none())
         .map(|t| t.name.as_str())
         .collect();
-    assert_eq!(&tops[..2], ["Guide", "Chart"], "first after the Guide: {tops:?}");
+    // The music first, then the Guide with the chart beside it, then the
+    // buses (`golden.styx`, `order`).
+    assert_eq!(&tops[..3], ["Bass", "Guide", "Chart"], "right after the Guide: {tops:?}");
     for id in [keyflow.id, chord.id] {
         assert!(
             state.effects.chain(effect_chains::Owner::Track(id)).is_none(),

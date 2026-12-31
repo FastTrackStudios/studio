@@ -3176,7 +3176,7 @@ impl Screen {
             let project = studio.project();
             let open = midi_editor_view::opened_all(project.items.all(), &studio.timeline().presence.items);
             let named = |item: &item::Item| project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map.clone());
-            makes(&open, project, (studio.midi_selection(), studio.midi_view()), &named)
+            makes(&open, &project, (studio.midi_selection(), studio.midi_view()), &named)
         };
         let Some(edits) = edits else {
             let mut refused = self.refused;

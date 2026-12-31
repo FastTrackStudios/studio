@@ -252,12 +252,21 @@ fn a_device_list_opens_under_its_field_as_wide_as_it_and_a_row_is_picked() {
             window.settle(now + 10.);
             assert!(window.find("[data-menu]").is_none(), "{field}: nothing on the press");
             if way == "Enter" {
-                // Let go beside it: nothing opens, and it has the keys.
-                let beside = (x + w + 60., at.1);
+                // Let go beside it, still in the window (past the window's
+                // edge a held pointer keeps what it pressed): nothing opens.
+                let beside = (x + w + 20., at.1);
+                assert!(beside.0 < 900., "{field}: in the window");
                 window.move_to(beside, true, now + 20.);
                 window.up(beside, now + 30.);
                 window.settle(now + 40.);
                 assert!(window.find("[data-menu]").is_none(), "{field}: let go beside it");
+                // Opened and shut again, the field has the keys back.
+                press(&mut window, &face, now + 50.);
+                assert!(window.find("[data-menu]").is_some(), "{field}: open");
+                now += 110.;
+                window.key("Escape", now + 10.);
+                window.settle(now + 40.);
+                assert!(window.find("[data-menu]").is_none(), "{field}: shut again");
                 window.key("Enter", now + 50.);
             } else {
                 window.up(at, now + 30.);
