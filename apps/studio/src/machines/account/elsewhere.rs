@@ -62,7 +62,9 @@ fn answer(input: impl BufRead) -> Option<String> {
     let mut line = String::new();
     let n = input.take(LIMIT).read_line(&mut line).ok()?;
     let url = line.trim_end_matches(['\r', '\n']);
-    let query = url.strip_prefix(CALLBACK)?.strip_prefix('?')?;
+    // Safari can omit the scheme when copying the address bar.
+    let address = url.strip_prefix("http://").unwrap_or(url);
+    let query = address.strip_prefix(CALLBACK.strip_prefix("http://")?)?.strip_prefix('?')?;
     if n as u64 >= LIMIT || url.contains('#') || url.chars().any(char::is_whitespace) {
         return None;
     }
@@ -76,7 +78,7 @@ fn answer(input: impl BufRead) -> Option<String> {
             _ => return None,
         }
     }
-    (code && state).then(|| url.to_owned())
+    (code && state).then(|| format!("{CALLBACK}?{query}"))
 }
 
 #[cfg(test)]
@@ -88,6 +90,21 @@ mod tests {
         assert!(run(&["--elsewhere".into(), "--help".into()]).is_ok());
         assert!(run(&["--help".into()]).is_ok());
         assert!(run(&["--elsewhere".into(), "unexpected".into()]).is_err());
+    }
+
+    #[test]
+    fn elsewhere_accepts_safaris_address_without_the_scheme() {
+        let copied = "127.0.0.1/auth/callback?code=a%2Bb&state=one";
+        assert_eq!(answer(copied.as_bytes()), Some(format!("http://{copied}")));
+        for wrong in [
+            format!("//{copied}"),
+            format!("https://{copied}"),
+            copied.replace("127.0.0.1", "127.0.0.1:8080"),
+            copied.replace("127.0.0.1", "127.0.0.1.example.org"),
+            format!("{copied}&state=two"),
+        ] {
+            assert!(answer(wrong.as_bytes()).is_none());
+        }
     }
 
     #[test]
