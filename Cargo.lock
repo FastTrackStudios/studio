@@ -22237,6 +22237,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "set-performance-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "headless-window",
+ "marker",
+ "mixer",
+ "project",
+ "set-playback",
+ "setlist",
+ "song-base",
+ "tempo-map",
+ "time 26.12.3",
+ "track",
+]
+
+[[package]]
 name = "set-playback"
 version = "26.12.3"
 dependencies = [
@@ -24718,6 +24735,8 @@ dependencies = [
  "session-people",
  "session-text",
  "session-touch",
+ "set-performance-view",
+ "set-playback",
  "setlist",
  "setlist-bar",
  "setlist-conformance",
