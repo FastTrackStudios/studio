@@ -474,6 +474,27 @@ saved with the session and every app reads them.
   `unavailable` (its library read needs the live engine); the anchored notes
   read and write either way.
 
+## Clips launched on the beat (`clip_grid.*`, `clip_launch.*`)
+
+A song has a grid of clips beside its arrangement: a row for each scene, a
+column for each track. A clip is one of that track's items, wherever it lies.
+The grid is saved with the song and every change of it is an undo step
+(`clip_grid.add_scene`, `set_clip`, `remove_clip`, `set_quantize`…). What plays
+from it is the engine's, is never saved, and isn't in a render.
+
+- `clip_grid.add_scene` with `{"id":1,"name":"Verse"}`, then
+  `clip_grid.set_clip` with `{"track":4,"scene":1,"item":12}`.
+- `clip_launch.launch_scene` with `{"scene":1}` plays the row from the next bar
+  (`clip_grid.set_quantize` sets which beat), and starts the song when it's stopped.
+- `clip_launch.stop_clips` silences what was launched;
+  `clip_launch.back_to_arrangement` with `{}`, or `{"track":4}`, plays the song's
+  own items again.
+- `read.get_clips` is what each track plays, and what comes next.
+
+`follow` in a clip (`{"after_bars":4,"to":"next"}`) is what it does by itself.
+`clip_launch.record_clip {track, scene}` records on an armed track, and the take
+fills the slot in whole bars. In the window it's **Clips** in the View menu.
+
 ## Plug-ins and Signal on tracks
 
 A track's chain is `effects_*`, owned by `{track: <id>}` (or `{input}`, `{item}`,
