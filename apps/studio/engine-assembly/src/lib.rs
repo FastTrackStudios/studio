@@ -1630,6 +1630,7 @@ impl Engine {
             | Action::VocalLeveling(_)
             | Action::AutomationItems(_)
             | Action::LiveTracks(_)
+            | Action::NoteMap(_)
             | Action::History(_)
             | Action::AudioItem(_)
             | Action::Tuning(_)

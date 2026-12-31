@@ -197,6 +197,8 @@ const DESK_CUES: &str = "desk-cues";
 const PALETTE_RECORDS: &str = "palette-records";
 const PALETTE_ORDER: &str = "palette-order";
 const LEVELERS: &str = "levelers";
+/// What notes are called, a record an owner (`track-3`, `item-7`).
+const NOTE_MAPS: &str = "note-maps";
 const POOLS: &str = "automation-pools";
 /// Each track's automation mode that isn't trim-read, by track id (`master`
 /// for the master's).
@@ -1929,6 +1931,11 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
                 .map(|(_, item)| item),
         ),
         live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
+        note_maps: note_map::NoteMaps::from_maps(
+            read_records::<note_map::NoteMap>(doc, NOTE_MAPS)
+                .into_iter()
+                .filter_map(|(key, map)| Some((note_map::MapOwner::keyed(&key)?, map))),
+        ),
         declared: song_value(doc, DECLARED).unwrap_or_default(),
         seek_preroll: song_value(doc, SEEK_PREROLL).unwrap_or_default(),
         comments: read_comments(doc),
@@ -2486,6 +2493,11 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     let items = |project: &ProjectState| keyed(project.automation_items.items().iter().map(|item| (item.id.0, item)));
     write_records(&doc.get_map(AUTOMATION_ITEMS), &items(before), &items(after))?;
     write_song_value(doc, LIVE_TRACKS, &before.live_tracks, &after.live_tracks)?;
+    let note_maps = |project: &ProjectState| {
+        let maps = project.note_maps.all();
+        maps.map(|(owner, map)| (owner.key(), fields_of(map))).collect::<BTreeMap<_, _>>()
+    };
+    write_records(&doc.get_map(NOTE_MAPS), &note_maps(before), &note_maps(after))?;
     write_song_value(doc, DECLARED, &before.declared, &after.declared)?;
     write_song_value(doc, "leave-points", &before.automation.leave_points, &after.automation.leave_points)?;
     write_song_value(doc, SEEK_PREROLL, &before.seek_preroll, &after.seek_preroll)

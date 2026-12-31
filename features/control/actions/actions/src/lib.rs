@@ -394,6 +394,7 @@ impl Action {
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
             Action::AutomationItems(action) => P::AutomationItems(action.clone()),
             Action::LiveTracks(action) => P::LiveTracks(action.clone()),
+            Action::NoteMap(action) => P::NoteMap(action.clone()),
             Action::History(action) => P::History(*action),
             Action::Command(_)
             | Action::Transport(_)
@@ -726,6 +727,8 @@ pub enum Refusal {
     #[error(transparent)]
     MixVariants(mix_variants::MixVariantError),
     #[error(transparent)]
+    NoteMap(note_map::NoteMapError),
+    #[error(transparent)]
     CompHolds(comping::CompHoldError),
     #[error(transparent)]
     SongKey(song_key::SongKeyError),
@@ -866,6 +869,7 @@ impl From<project::ProjectError> for Refusal {
             E::PointsOfInterest(why) => Refusal::PointsOfInterest(why),
             E::Comments(why) => Refusal::Comments(why),
             E::MixVariants(why) => Refusal::MixVariants(why),
+            E::NoteMap(why) => Refusal::NoteMap(why),
             E::CompHolds(why) => Refusal::CompHolds(why),
             E::SongKey(why) => Refusal::SongKey(why),
             E::SongChart(why) => Refusal::SongChart(why),
@@ -1092,6 +1096,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "vocal_leveling",
         "automation_items",
         "live_tracks",
+        "note_map",
         // A recording leaves takes in the document.
         "recorder",
         // A reload swaps what everyone hears.
@@ -1946,6 +1951,7 @@ actions! {
         SetEvent "set_event" Changes,
         MoveEvents "move_events" Changes,
         DrawExpression "draw_expression" Changes,
+        PlaceNotes "place_notes" Changes,
         DrawLane "draw_lane" Changes,
         RampLane "ramp_lane" Changes,
         ScaleLane "scale_lane" Changes,
@@ -2354,6 +2360,14 @@ actions! {
     }
     LiveTracks("live_tracks", render_ahead::LiveTrackAction, render_ahead::LiveTrackAction) {
         SetTrackRenderLive "set_track_render_live" Changes,
+    }
+    NoteMap("note_map", note_map::NoteMapAction, note_map::NoteMapAction) {
+        SetNoteNames "set_note_names" Changes,
+        ClearNoteNames "clear_note_names" Destroys,
+        AddNoteName "add_note_name" Changes,
+        SetNoteName "set_note_name" Changes,
+        MoveNoteName "move_note_name" Changes,
+        RemoveNoteName "remove_note_name" Destroys,
     }
     Effects("effects", effect_chains::EffectsAction => action, signal::ChainAction) {
         AddBlock "add_block" Changes,

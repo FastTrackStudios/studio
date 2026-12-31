@@ -393,6 +393,8 @@ midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
 midi-editor-canvas = { path = "features/items/midi/midi-editor-canvas" }
 midi-editor-view = { path = "features/items/midi/midi-editor-view" }
 midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
+note-map = { path = "features/items/midi/note-map" }
+note-map-library = { path = "features/items/midi/note-map-library" }
 midi-item = { path = "features/items/midi/midi-item" }
 midi-item-document = { path = "features/items/midi/midi-item-document" }
 midi-item-player = { path = "features/items/midi/midi-item-player" }

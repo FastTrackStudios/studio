@@ -1,6 +1,7 @@
 //! What one window's MIDI editor shows: the grid notes snap to and whether
 //! they snap, the tool in hand, the panel open and how its dials are set
-//! ([`panel`]), which lanes are under the roll ([`lanes`]), and where the
+//! ([`panel`]), which lanes are under the roll ([`lanes`]), what its rows
+//! are ([`rows`]), and where the
 //! roll looks. **View state**, a window's own: never stored in the project, never
 //! sent to anyone, never undone (as `timeline.set_zoom` is the arrangement's).
 //!
@@ -15,16 +16,19 @@ extern crate alloc;
 
 pub mod lanes;
 pub mod panel;
+pub mod rows;
 
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
 use item::ItemId;
 use midi_item::tools::Groove;
+use note_map::RowKey;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use lanes::{LANE_HEIGHT, LANE_HEIGHTS, LaneDraw, MidiLane, ShownLane};
 pub use panel::{Asks, Dial, DialSpec, MidiPreset, Panel};
+pub use rows::{MidiRows, NamedRows, RowText};
 
 /// A sixteenth at 960 ticks a quarter: the grid an editor opens with.
 pub const GRID: i64 = 240;
@@ -120,6 +124,9 @@ pub struct MidiView {
     /// The panels' settings kept by name.
     #[serde(default)]
     pub presets: Vec<MidiPreset>,
+    /// The named rows' groups folded, and the one being changed.
+    #[serde(default)]
+    pub named: NamedRows,
 }
 
 fn grid() -> i64 {
@@ -144,6 +151,7 @@ impl Default for MidiView {
             dials: BTreeMap::new(),
             groove: None,
             presets: Vec::new(),
+            named: NamedRows::default(),
         }
     }
 }
@@ -233,6 +241,23 @@ pub enum MidiEditorAction {
     /// A kept panel opened, its dials as they were kept.
     RecallMidiPreset { panel: Panel, name: String },
     ForgetMidiPreset { panel: Panel, name: String },
+    /// A group of named rows put away under its header, or opened; neither
+    /// said: the other way.
+    FoldMidiRows {
+        group: String,
+        #[serde(default)]
+        folded: Option<bool>,
+    },
+    /// The row the panel's names are for; none: no row.
+    ChooseMidiRow {
+        #[serde(default)]
+        row: Option<RowKey>,
+    },
+    /// Which of the chosen row's names is being typed; none: done.
+    TypeMidiRow {
+        #[serde(default)]
+        text: Option<RowText>,
+    },
 }
 
 /// Why a MIDI editor action was refused.
@@ -251,6 +276,8 @@ pub enum MidiEditorError {
     BadLanes,
     #[error("nothing is kept under the name {name}")]
     NoSuchPreset { name: String },
+    #[error("choose a row before typing its name")]
+    NoRowChosen,
 }
 
 impl MidiView {
@@ -335,6 +362,23 @@ impl MidiView {
                 }
                 next.forget(*panel, name);
             }
+            MidiEditorAction::FoldMidiRows { group, folded } => {
+                let folds = folded.unwrap_or_else(|| !self.named.folded.contains(group));
+                if folds {
+                    next.named.folded.insert(group.clone());
+                } else {
+                    next.named.folded.remove(group);
+                }
+            }
+            MidiEditorAction::ChooseMidiRow { row } => {
+                (next.named.chosen, next.named.typing) = (*row, None);
+            }
+            MidiEditorAction::TypeMidiRow { text } => {
+                if text.is_some() && self.named.chosen.is_none() {
+                    return Err(MidiEditorError::NoRowChosen);
+                }
+                next.named.typing = *text;
+            }
         }
         Ok(next)
     }
@@ -343,6 +387,10 @@ impl MidiView {
     pub fn turn(&mut self, dial: Dial, value: f64) {
         let spec = dial.spec();
         let value = spec.held(value);
+        // Other rows are looked at from elsewhere.
+        if dial == Dial::RowsShown && value != self.dial(dial) {
+            self.camera = None;
+        }
         if value == spec.start {
             self.dials.remove(&dial);
         } else {
@@ -367,6 +415,12 @@ impl MidiView {
                 .into_iter()
                 .collect(),
         }
+    }
+
+    /// What the roll's rows are.
+    #[must_use]
+    pub fn rows(&self) -> MidiRows {
+        MidiRows::ALL[(self.dial(Dial::RowsShown) as usize).min(MidiRows::ALL.len() - 1)]
     }
 
     /// The tool a press takes up now.

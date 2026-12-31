@@ -296,6 +296,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "note-map",
  "palette 26.12.3",
  "patch",
  "performance-meter",
@@ -14409,6 +14410,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "note-map",
  "palette 26.12.3",
  "patch",
  "playback",
@@ -16576,6 +16578,32 @@ dependencies = [
  "tool-conformance",
  "tool-host",
  "web-time",
+]
+
+[[package]]
+name = "note-map"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "midi-item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "note-map-library"
+version = "26.12.3"
+dependencies = [
+ "facet",
+ "facet-styx",
+ "item",
+ "midi-conventions",
+ "midi-item",
+ "note-map",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -19400,6 +19428,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "note-map",
  "palette 26.12.3",
  "parameters",
  "patch",
@@ -21979,6 +22008,7 @@ dependencies = [
  "mix-snapshot",
  "mix-variants",
  "mixer",
+ "note-map",
  "palette 26.12.3",
  "parameters",
  "patch",

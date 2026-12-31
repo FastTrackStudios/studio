@@ -388,7 +388,7 @@ pub const SETS: &[Set] = &[
     Set {
         name: "midi",
         about: "MIDI items and their notes",
-        ops: &["midi_item", "midi_selection", "midi_device"],
+        ops: &["midi_item", "midi_selection", "midi_device", "note_map"],
     },
     Set {
         name: "comp",

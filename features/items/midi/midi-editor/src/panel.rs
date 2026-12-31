@@ -42,6 +42,10 @@ pub enum Panel {
     Filter,
     /// The lanes to show, and what a drag over one draws.
     Lanes,
+    /// What the roll's rows are, and the chosen one's names.
+    Rows,
+    /// The note maps there are, and what taking one does.
+    Maps,
 }
 
 impl Panel {
@@ -72,6 +76,8 @@ impl Panel {
             Panel::Scale => "Scale",
             Panel::Filter => "Filter",
             Panel::Lanes => "Lanes",
+            Panel::Rows => "Rows",
+            Panel::Maps => "Names",
         }
     }
 
@@ -158,6 +164,11 @@ pub enum Dial {
     LaneSteps,
     /// The controller the panel offers beside the usual ones.
     LaneController,
+    /// What the rows are ([`crate::MidiRows::ALL`]).
+    RowsShown,
+    /// What a note map taken does: 0 names the rows, 1 rewrites the notes
+    /// for it too.
+    MapsThen,
 }
 
 /// A dial's panel, name, range, step, where it starts, and its words when
@@ -237,7 +248,7 @@ pub const THEN: &[&str] = &[
 ];
 
 /// Every dial of every panel.
-pub const DIALS: [DialSpec; 40] = {
+pub const DIALS: [DialSpec; 42] = {
     use Dial as D;
     use Panel as P;
     const PERCENT: (f64, f64) = (0.0, 100.0);
@@ -284,6 +295,8 @@ pub const DIALS: [DialSpec; 40] = {
         choice(D::LaneCurve, P::Lanes, "Between", crate::lanes::CURVES, 0.0),
         number(D::LaneSteps, P::Lanes, "Steps", (0.0, 32.0), 0.0, ""),
         number(D::LaneController, P::Lanes, "Controller", PITCH, 74.0, ""),
+        choice(D::RowsShown, P::Rows, "Rows", crate::rows::ROWS, 0.0),
+        choice(D::MapsThen, P::Maps, "Taken", &["Names only", "Notes too"], 0.0),
     ]
 };
 
