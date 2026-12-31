@@ -166,14 +166,14 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
     if wide_tools {
         choices(&mut rows, view, Panel::Tools);
     } else {
-        let label = format!("{} ▾", tool.name());
+        let label = format!("{}…", tool.name());
         rows.button(Button::Open(Panel::Tools), &label, view.panel == Some(Panel::Tools));
     }
     rows.gap(6.0);
     if wide_grids {
         choices(&mut rows, view, Panel::Grids);
     } else {
-        let label = format!("{grid_name} ▾");
+        let label = format!("{grid_name}…");
         rows.button(Button::Open(Panel::Grids), &label, view.panel == Some(Panel::Grids));
     }
     rows.button(Button::Snap, "Snap", view.snap);
@@ -185,7 +185,7 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
         let open = view
             .panel
             .is_some_and(|panel| panel == Panel::Edits || Panel::EDITS.contains(&panel));
-        rows.button(Button::Open(Panel::Edits), "Edit ▾", open);
+        rows.button(Button::Open(Panel::Edits), "Edit…", open);
     }
     rows.gap(6.0);
     if let Some(why) = says.refused {

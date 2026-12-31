@@ -2,17 +2,28 @@
                 object [data-editor-canvas=] @0,0 1280x779
                 div [data-geometry=midi-editor] @0,0 1280x779
                   anchor [data-anchor=midi-editor data-anchor-id=midi-editor] @0,0 1280x779
-                  anchor [data-anchor=grid data-anchor-id=grid:3840 data-grid=1/1 data-selected=false] @8,4 33x20
-                  anchor [data-anchor=grid data-anchor-id=grid:1920 data-grid=1/2 data-selected=false] @45,4 33x20
-                  anchor [data-anchor=grid data-anchor-id=grid:960 data-grid=1/4 data-selected=false] @81,4 33x20
-                  anchor [data-anchor=grid data-anchor-id=grid:480 data-grid=1/8 data-selected=false] @118,4 33x20
-                  anchor [data-anchor=grid data-anchor-id=grid:240 data-grid=1/16 data-selected=true] @154,4 39x20
-                  anchor [data-anchor=grid data-anchor-id=grid:120 data-grid=1/32 data-selected=false] @197,4 39x20
-                  anchor [data-anchor=grid data-anchor-id=grid:320 data-grid=1/8T data-selected=false] @240,4 39x20
-                  anchor [data-anchor=grid data-anchor-id=grid:160 data-grid=1/16T data-selected=false] @283,4 45x20
-                  anchor [data-anchor=control data-anchor-id=control:snap data-control=snap data-on=true] @338,4 39x20
-                  anchor [data-anchor=readout data-anchor-id=readout:9 data-says=Key: Eb] @391,4 57x20
-                  anchor [data-anchor=readout data-anchor-id=readout:10 data-says=26 notes, 0 selected] @458,4 138x20
+                  anchor [data-anchor=tool data-anchor-id=tool:Point data-midi-tool=Point data-on=true data-enabled=true] @8,4 45x20
+                  anchor [data-anchor=tool data-anchor-id=tool:Draw data-midi-tool=Draw data-on=false data-enabled=true] @57,4 39x20
+                  anchor [data-anchor=tool data-anchor-id=tool:Paint data-midi-tool=Paint data-on=false data-enabled=true] @100,4 45x20
+                  anchor [data-anchor=tool data-anchor-id=tool:Erase data-midi-tool=Erase data-on=false data-enabled=true] @149,4 45x20
+                  anchor [data-anchor=tool data-anchor-id=tool:Split data-midi-tool=Split data-on=false data-enabled=true] @198,4 45x20
+                  anchor [data-anchor=tool data-anchor-id=tool:Glue data-midi-tool=Glue data-on=false data-enabled=true] @247,4 39x20
+                  anchor [data-anchor=tool data-anchor-id=tool:Mute data-midi-tool=Mute data-on=false data-enabled=true] @290,4 39x20
+                  anchor [data-anchor=tool data-anchor-id=tool:Louder data-midi-tool=Louder data-on=false data-enabled=true] @332,4 51x20
+                  anchor [data-anchor=tool data-anchor-id=tool:Lasso data-midi-tool=Lasso data-on=false data-enabled=true] @388,4 45x20
+                  anchor [data-anchor=grid data-anchor-id=grid:3840 data-grid=1/1 data-selected=false data-enabled=true] @443,4 33x20
+                  anchor [data-anchor=grid data-anchor-id=grid:1920 data-grid=1/2 data-selected=false data-enabled=true] @479,4 33x20
+                  anchor [data-anchor=grid data-anchor-id=grid:960 data-grid=1/4 data-selected=false data-enabled=true] @516,4 33x20
+                  anchor [data-anchor=grid data-anchor-id=grid:480 data-grid=1/8 data-selected=false data-enabled=true] @552,4 33x20
+                  anchor [data-anchor=grid data-anchor-id=grid:240 data-grid=1/16 data-selected=true data-enabled=true] @589,4 39x20
+                  anchor [data-anchor=grid data-anchor-id=grid:120 data-grid=1/32 data-selected=false data-enabled=true] @632,4 39x20
+                  anchor [data-anchor=grid data-anchor-id=grid:320 data-grid=1/8T data-selected=false data-enabled=true] @675,4 39x20
+                  anchor [data-anchor=grid data-anchor-id=grid:160 data-grid=1/16T data-selected=false data-enabled=true] @717,4 45x20
+                  anchor [data-anchor=control data-anchor-id=control:snap data-control=snap data-on=true data-enabled=true] @766,4 39x20
+                  anchor [data-anchor=panel data-anchor-id=panel:Lanes:18 data-midi-panel=Lanes data-on=false data-enabled=true] @809,4 45x20
+                  anchor [data-anchor=panel data-anchor-id=panel:Edit:19 data-midi-panel=Edit data-on=false data-enabled=true] @864,4 51x20
+                  anchor [data-anchor=readout data-anchor-id=readout:20 data-says=26 notes, 0 selected data-enabled=true] @925,4 138x20
+                  anchor [data-anchor=readout data-anchor-id=readout:21 data-says=Key: Eb data-enabled=true] @1067,4 57x20
                   anchor [data-anchor=ruler data-anchor-id=ruler data-roll-ruler=true] @56,28 1224x24
                     anchor [data-anchor=beat data-anchor-id=beat:1.1 data-roll-beat=1.1 data-roll-bar=1] @56,28 1x24
                     anchor [data-anchor=beat data-anchor-id=beat:1.2 data-roll-beat=1.2] @128,28 1x24
@@ -241,10 +252,11 @@
                   anchor [data-anchor=note data-anchor-id=note:114 data-note=114 data-note-name=Bb5 data-pitch=82 data-note-bar=4 data-selected=false data-velocity=90 data-spelt=false] @919,136 144x11
                     anchor [data-anchor=note@start data-anchor-id=note:114@start data-area=start] @919,136 5x11
                     anchor [data-anchor=note@end data-anchor-id=note:114@end data-area=end] @1058,136 5x11
-                  anchor [data-anchor=cc-lane data-anchor-id=cc data-cc-lane=CC 1] @56,707 1224x72
-                    anchor [data-anchor=point data-anchor-id=point:10 data-point=10 data-point-index=1 data-value=20] @53,765 7x7
-                    anchor [data-anchor=point data-anchor-id=point:11 data-point=11 data-point-index=2 data-value=60] @341,742 7x7
-                    anchor [data-anchor=point data-anchor-id=point:12 data-point=12 data-point-index=3 data-value=100] @628,719 7x7
-                    anchor [data-anchor=point data-anchor-id=point:13 data-point=13 data-point-index=4 data-value=70] @916,736 7x7
-                  anchor [data-anchor=control data-anchor-id=control:lane data-control=lane] @0,707 56x72
+                  anchor [data-anchor=cc-lane data-anchor-id=cc:0 data-cc-lane=CC 1] @56,707 1224x72
+                    anchor [data-anchor=point data-anchor-id=point:10 data-point=10 data-point-index=1 data-value=20 data-point-selected=false] @53,765 7x7
+                    anchor [data-anchor=point data-anchor-id=point:11 data-point=11 data-point-index=2 data-value=60 data-point-selected=false] @341,742 7x7
+                    anchor [data-anchor=point data-anchor-id=point:12 data-point=12 data-point-index=3 data-value=100 data-point-selected=false] @628,719 7x7
+                    anchor [data-anchor=point data-anchor-id=point:13 data-point=13 data-point-index=4 data-value=70 data-point-selected=false] @916,736 7x7
+                  anchor [data-anchor=control data-anchor-id=control:lane:0 data-control=lane] @0,707 56x72
+                  anchor [data-anchor=lane-top data-anchor-id=lane-top:0 data-lane-top=CC 1] @56,705 1224x4
           div [] @0,779 1280x21 "midi editor · measuring…"
