@@ -126,7 +126,8 @@ fn recording_settings_draw_the_current_depth_and_change_the_songs_timing() {
     let mut window = headless_window::Headless::new(vdom, (900, 1300), 0.);
     window.settle(16.);
     let _ = window.pixels();
-    assert!(window.find("[data-settings-pick=pcm24-0][data-settings-on=true]").is_some());
+    assert!(window.find("[data-settings-pick=depth-32][data-settings-on=true]").is_some());
+    assert_eq!(crate::settings::default_pick("depth"), 32);
     assert!(window.find("[data-settings-pick=monitor_ms-10][data-settings-on=true]").is_some());
     headless_window::write_png(
         &std::path::Path::new(crate::tests::target_tmpdir()).join("a66-budget.png"),
