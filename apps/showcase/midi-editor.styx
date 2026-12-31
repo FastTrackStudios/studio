@@ -431,11 +431,11 @@ interactions (
         {at 1.8, does key, key "h", says "H: heard as one"}
     )}
     {name "hear the open items alone", binding "Solo", fixture midi-items, seconds 2.5, expect ("the solo button"), steps (
-        {at 0.3, does click, on "the Items panel", says "the items open"}
+        {at 0.3, does click, on "the Edit panel", says "the edits"}
         {at 1.2, does click, on "the solo button", says "Solo: the rest of the song is silent"}
     )}
     {name "edit in silence", binding "Hear", seconds 2.5, expect ("the hear button"), steps (
-        {at 0.3, does click, on "the Items panel", says "the items panel"}
+        {at 0.3, does click, on "the Edit panel", says "the edits"}
         {at 1.2, does click, on "the hear button", says "Hear off: nothing sounds while editing"}
     )}
 )
