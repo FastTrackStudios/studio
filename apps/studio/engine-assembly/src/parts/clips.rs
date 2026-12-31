@@ -31,13 +31,7 @@ impl Engine {
     pub(crate) fn run_clips(&self, action: &actions::Action, by: session::Author) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, read::ReadAction};
         match action {
-            Action::ClipLaunch(action) => {
-                if matches!(action, ClipLaunchAction::RecordClip { .. }) {
-                    // Its take is an edit of the song.
-                    self.session_host.session().check(by, session::Permission::Edit)?;
-                }
-                self.launch_clips(action, by)?;
-            }
+            Action::ClipLaunch(action) => self.launch_clips(action, by)?,
             Action::Read(ReadAction::GetClips) => {}
             _ => unreachable!("routed here by `run`"),
         }

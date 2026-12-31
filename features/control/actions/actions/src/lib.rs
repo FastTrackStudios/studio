@@ -419,7 +419,11 @@ impl Action {
     /// the document, the transport for what everyone hears, nothing for
     /// what's one's own (presence, one's view, this device's settings).
     pub fn needs(&self) -> Option<Permission> {
-        self.entry().needs
+        match self {
+            // Its take is an edit of the song; launching is only heard.
+            Action::ClipLaunch(clip_grid::ClipLaunchAction::RecordClip { .. }) => Some(Permission::Edit),
+            _ => self.entry().needs,
+        }
     }
 
     /// The project action this is, for the document; `None` for every
