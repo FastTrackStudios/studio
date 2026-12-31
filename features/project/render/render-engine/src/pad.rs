@@ -225,7 +225,7 @@ mod tests {
     fn heard(deck: &mut Deck, clock: &mut u64, blocks: usize) -> Vec<f32> {
         let mut all = Vec::new();
         for _ in 0..blocks {
-            let mut out = audio::AudioBuffer::new(2, BLOCK);
+            let mut out = audio::AudioBuffer::new(2, BLOCK as u32);
             architect::rt::assert_no_alloc(|| deck.process(&mut out, *clock, BLOCK));
             assert_eq!(out.channel(0), out.channel(1));
             all.extend_from_slice(out.channel(0));

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use setlist::{Availability, EntryId, PerformAction, PerformError, Performance, StemMix, Transition};
+use setlist::{Availability, EntryId, PerformAction, PerformError, Performance, SetlistStore as _, StemMix, Transition};
 use song_key::Key;
 
 use crate::{

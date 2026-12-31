@@ -1096,7 +1096,12 @@ impl set_performance::Engine for SetStage {
         Some(set_performance::Playhead {
             clock,
             seconds: state.rate.seconds(state.position_at(clock)).0,
-            rate: state.play_rate,
+            // One put for a frame come by already holds from it.
+            rate: state
+                .locating
+                .filter(|locate| clock >= locate.at)
+                .and_then(|locate| locate.rate)
+                .unwrap_or(state.play_rate),
             round: super::health::looping_of(&state),
             moving: state.locating.is_some_and(|locate| clock < locate.at),
             // Its fade, and the blocks that may start as it's being told.
@@ -1140,7 +1145,7 @@ impl set_performance::Engine for SetStage {
         if fade > 0 {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             // What the master mixes on a frame was played its latency before.
-            mix.master.fade_out(Some(strip_fader::FadeOut {
+            mix.master.controller.fade_out(Some(strip_fader::FadeOut {
                 at: at + u64::from(mix.graph.latency()),
                 // At most half a minute (`setlist::MOST_FADE_MS`).
                 frames: u32::try_from(fade).unwrap_or(u32::MAX),
@@ -1153,7 +1158,12 @@ impl set_performance::Engine for SetStage {
     fn call_off(&self) {
         // Nothing on its way is called off already.
         let _ = self.transport.execute(TransportAction::CancelSeek);
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).master.fade_out(None);
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .master
+            .controller
+            .fade_out(None);
     }
 
     fn mix_stems(&self, stems: &[setlist::StemMix]) {

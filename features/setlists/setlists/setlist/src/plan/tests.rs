@@ -169,6 +169,8 @@ fn each_choice_changes_its_own_part_of_one_songs_plan() {
         capo: 2,
         count_in: Some(1),
         reference: String::new(),
+        stems: Vec::new(),
+        pad: None,
     };
     assert_eq!(plan(&state, 2), expected);
     assert_eq!(plan(&state, 2).rig(&SeatId::new("guitar")), Some(&lead()));

@@ -146,7 +146,11 @@ impl Engine for FakeEngine {
         Some(Playhead {
             clock,
             seconds: seconds(state.position_at(clock)),
-            rate: state.play_rate,
+            rate: state
+                .locating
+                .filter(|locate| clock >= locate.at)
+                .and_then(|locate| locate.rate)
+                .unwrap_or(state.play_rate),
             round: state
                 .loop_range
                 .filter(|_| state.looping)

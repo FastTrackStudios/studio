@@ -6,7 +6,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use media::MediaStoreRef;
+use media::{MediaStore as _, MediaStoreRef};
 use render_engine::pad::{Frames, Pad, round_of};
 
 /// The longest pad kept, seconds: longer, its beginning.

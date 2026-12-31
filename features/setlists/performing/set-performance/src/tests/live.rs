@@ -188,6 +188,12 @@ fn a_pad_rises_under_the_last_bar_and_falls_on_the_next_songs_first() {
     band.perform(Act::PlaySetlist);
     band.perform(Act::SetLive { on: true });
     band.engine.room().transport(TransportAction::SeekNow { seconds: 20.0 }).unwrap();
+    {
+        // As an engine that goes by the transport has it.
+        let mut inner = band.performer.lock();
+        let performance = inner.stage.performance.clone().unwrap();
+        band.performer.queue_again(&mut inner, &performance).unwrap();
+    }
     band.roll(1.0);
     let head = band.engine.playhead().unwrap();
     let rises = head.clock + ((22.0 - head.seconds) * SECOND as f64).round() as u64;
