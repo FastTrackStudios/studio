@@ -745,6 +745,9 @@ fn status_keeps_notices_reachable_and_opens_once_for_a_write_fault() {
         fault.set(Some("Drive gone".into()));
     });
     settle_layout(&mut window, 600.);
+    assert!(!opened(&mut window), "said in the bar alone");
+    window.key("F8", 640.);
+    settle_layout(&mut window, 660.);
     assert!(opened(&mut window));
     window.key("Escape", 700.);
     settle_layout(&mut window, 740.);

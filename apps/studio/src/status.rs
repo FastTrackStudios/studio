@@ -6,6 +6,8 @@ use jobs::{Job, Jobs as _};
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Status {
+    /// The list over the bar, by a press alone: however bad the news, it
+    /// would lie over what somebody is about to press.
     pub open: Signal<bool>,
     /// Where across the window it was last asked for, px: it opens over there.
     at: Signal<f64>,
@@ -333,7 +335,7 @@ struct Notices {
     other: Vec<String>,
 }
 
-/// What can't wait, in a word or two: it opens the list, on a phone too.
+/// What can't wait, in a word or two: in amber, on a phone too.
 pub(crate) fn urgent_message(message: &str) -> Option<&'static str> {
     if message.starts_with("Recording stopped") {
         Some("Recording stopped")
@@ -416,7 +418,7 @@ fn notices(screen: &Screen) -> Notices {
         } else if cfg!(feature = "phone") && why != "Locked" {
             // A phone has no other place that says so: a press that did nothing.
             list.save_refused = true;
-            list.urgent.push("Not done".into());
+            list.urgent.insert(0, why.into());
         } else {
             // The answer to the last press, before what was so already.
             list.other.insert(0, why.into());
@@ -425,7 +427,7 @@ fn notices(screen: &Screen) -> Notices {
     if let Some(kept) = screen.kept.read().as_ref() {
         if cfg!(feature = "phone") {
             list.save_refused = true;
-            list.urgent.push("Partly undone".into());
+            list.urgent.insert(0, kept.clone());
         } else {
             list.other.insert(0, kept.clone());
         }
@@ -622,16 +624,6 @@ pub(crate) fn Bar() -> Element {
                 Some(crate::studio::STAGE | crate::studio::MUSIC_STAND | crate::studio::SIGNAL_LIVE)
             )
     })();
-    let mut previous = use_signal(Vec::<String>::new);
-    use_effect(move || {
-        let urgent = &list.read().urgent;
-        if urgent.iter().any(|s| !previous.peek().contains(s)) && !*open.peek() {
-            open.set(true);
-        }
-        if *previous.peek() != *urgent {
-            previous.set(urgent.clone());
-        }
-    });
     let list = list();
     let urgent = !list.urgent.is_empty();
     let labels = list.urgent.iter().chain(list.other.iter().filter(|_| !stage)).collect::<Vec<_>>();

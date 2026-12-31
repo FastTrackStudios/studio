@@ -6,7 +6,7 @@
 use crate::*;
 
 use recorder::show::{ShowRecorder, ShowStart, read_show};
-use show_recording::{Context, FOLDER, LEAST_MINUTES, ShowRecordingAction, ShowRecordingError, ShowRecordingNow, Step};
+use show_recording::{Context, LEAST_MINUTES, ShowRecordingAction, ShowRecordingError, ShowRecordingNow, Step};
 use std::time::{Duration, Instant};
 
 /// How often the disk is asked how much is left while a show is recorded.
