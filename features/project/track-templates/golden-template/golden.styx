@@ -1257,7 +1257,8 @@ mix {
         /// What isn't mixed: anything under these. The chart's folder
         /// (Chart; Keyflow, as old Studio named it) wasn't in old Studio's
         /// list, which gave it a bus chain (bypassed); it holds no sound to mix.
-        referenced (references guide "mix bus" chart keyflow)
+        /// Nor does the Utility folder (the lighting, the patch changes).
+        referenced (references guide "mix bus" chart keyflow utility)
     }
 
     /// The colour of a drum part: Drums' red, lighter or darker by the part
@@ -1478,7 +1479,7 @@ mix {
     order {
         first ()
         instruments (Drums Process Percussion Bass Guitars Keys Synths Strings Orchestra Horns Harmonica Vocals Choir SFX)
-        last (Guide Chart Keyflow REFERENCES "UTILITY BUS" "CLICK + GUIDE BUS" "MIX BUS" UNSORTED)
+        last (Guide Chart Keyflow Utility REFERENCES "UTILITY BUS" "CLICK + GUIDE BUS" "MIX BUS" UNSORTED)
         /// Folders the arrangement shows shut when a project opens, at any
         /// depth: the utility and reference tracks and the bus tree, out of
         /// the way; each drum's mics and the drums' processing; the bass;

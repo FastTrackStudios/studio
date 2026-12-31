@@ -28,6 +28,10 @@ use crate::{TextError, read, to_text};
 
 /// The folder in a song's folder that holds its light shows.
 pub const FOLDER: &str = "Ignition";
+/// The track folder for what carries information rather than sound (#668,
+/// `golden_template::prepare::utility`): the show's tracks in it are the
+/// show's though the folder and what else is in it are the song's.
+pub const UTILITY: &str = "Utility";
 /// A light show file's extension.
 pub const EXTENSION: &str = "ignition";
 /// The song text's line naming the show it plays.
@@ -186,8 +190,23 @@ pub fn split(project: &ProjectState) -> (ProjectState, ProjectState) {
     song.show = show::ShowDocument::default();
     song.safety = light_safety::SafetyRules::default();
     song.declared = show::Declarations::default();
+    // The song's Utility folder, when the show's tracks are in it: the bare
+    // folder, so they keep their place. Joined, the song's own is the one.
+    let around = parts
+        .tracks
+        .iter()
+        .filter(|entry| is_utility(&entry.track) && !lit.contains(&entry.track.id))
+        .filter(|entry| {
+            parts
+                .tracks
+                .iter()
+                .any(|inside| inside.track.parent == Some(entry.track.id) && lit.contains(&inside.track.id))
+        })
+        .map(|entry| track::Track::new(entry.track.id, entry.track.name.clone()).into());
     let show = Parts {
-        tracks: parts.tracks.iter().filter(|entry| lit.contains(&entry.track.id)).cloned().collect(),
+        tracks: around
+            .chain(parts.tracks.iter().filter(|entry| lit.contains(&entry.track.id)).cloned())
+            .collect(),
         items: parts.items.iter().filter(|item| lit.contains(&item.track)).cloned().collect(),
         parent_send_off: parts.parent_send_off.iter().filter(|track| lit.contains(track)).copied().collect(),
         effects: parts.effects.iter().filter(|chain| owned(chain)).cloned().collect(),
@@ -216,9 +235,19 @@ pub fn join(song: &str, show: &str) -> Result<String, TextError> {
     let lit = read::read(show, &empty)?.parts;
     let tracks: BTreeSet<TrackId> = parts.tracks.iter().map(|entry| entry.track.id).collect();
     let items: BTreeSet<item::ItemId> = parts.items.iter().map(|item| item.id).collect();
-    parts
-        .tracks
-        .extend(lit.tracks.into_iter().filter(|entry| !tracks.contains(&entry.track.id)));
+    // The show's tracks after the song's, or at the end of the song's folder
+    // they're in (its Utility folder).
+    for entry in lit.tracks.into_iter().filter(|entry| !tracks.contains(&entry.track.id)) {
+        let mut inside: BTreeSet<TrackId> = entry.track.parent.into_iter().collect();
+        let mut at = None;
+        for (n, before) in parts.tracks.iter().enumerate() {
+            if inside.contains(&before.track.id) || before.track.parent.is_some_and(|parent| inside.contains(&parent)) {
+                inside.insert(before.track.id);
+                at = Some(n + 1);
+            }
+        }
+        parts.tracks.insert(at.unwrap_or(parts.tracks.len()), entry);
+    }
     parts.items.extend(lit.items.into_iter().filter(|item| !items.contains(&item.id)));
     parts
         .parent_send_off
@@ -237,10 +266,16 @@ pub fn join(song: &str, show: &str) -> Result<String, TextError> {
     Ok(to_text(&ProjectState::from(parts)))
 }
 
+/// Whether `track` is the Utility folder ([`UTILITY`]).
+fn is_utility(track: &track::Track) -> bool {
+    track.parent.is_none() && track.name.trim().eq_ignore_ascii_case(UTILITY)
+}
+
 /// The tracks a show file takes: each holds lighting items and nothing
 /// else, or is inside a track folder named `Ignition` (the show's own
 /// folder: its lighting and what triggers it, a drum hit's MIDI), or is
-/// a folder of only such tracks; its parent (if any) is one too; and
+/// a folder of only such tracks; its parent (if any) is one too, or the
+/// Utility folder; and
 /// nothing else in the song (a send, an effect, an envelope, a lane, a
 /// group, an edit group, another track inside it) hangs on it. A track
 /// something else needs stays in the song's text.
@@ -326,12 +361,18 @@ fn show_tracks(parts: &Parts) -> BTreeSet<TrackId> {
         }
         lit.extend(folders);
     }
-    // A parent not taken keeps its children; a child not taken keeps its parent.
+    let utility: BTreeSet<TrackId> = parts
+        .tracks
+        .iter()
+        .filter(|entry| is_utility(&entry.track))
+        .map(|entry| entry.track.id)
+        .collect();
+    // A parent not taken keeps its children (the Utility folder doesn't); a child not taken keeps its parent.
     loop {
         let mut keep: Vec<TrackId> = lit
             .iter()
             .copied()
-            .filter(|id| parent_of(*id).is_some_and(|parent| !lit.contains(&parent)))
+            .filter(|id| parent_of(*id).is_some_and(|parent| !lit.contains(&parent) && !utility.contains(&parent)))
             .collect();
         keep.extend(
             parts
