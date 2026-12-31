@@ -1631,6 +1631,7 @@ impl Engine {
             | Action::VocalLeveling(_)
             | Action::AutomationItems(_)
             | Action::LiveTracks(_)
+            | Action::NoteMap(_)
             | Action::History(_)
             | Action::Revert(_)
             | Action::AudioItem(_)

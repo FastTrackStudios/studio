@@ -92,6 +92,7 @@ use marker::{PointOfInterestAction, PointOfInterestError, PointsOfInterest, Trac
 use mix_snapshot::{Change, Mix, MixSnapshots, SnapshotAction, SnapshotError};
 use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
 use mixer::{Look, Mixer, MixerAction, MixerError, Strip, StripId, TrackPorts};
+use note_map::{NoteMapAction, NoteMapError, NoteMaps};
 use palette::{PaletteAction, PaletteError};
 use patch::{Patch, PatchAction, PatchError};
 use playback::{DeskAction, PlaybackError};
@@ -163,6 +164,8 @@ pub struct ProjectState {
     pub automation_items: AutomationItems,
     /// Tracks rendered live rather than ahead.
     pub live_tracks: LiveTracks,
+    /// What a track's or an item's notes are called.
+    pub note_maps: NoteMaps,
     /// Findings of the lighting check declared meant (a dark count-in),
     /// kept with the show (#1149).
     pub declared: Declarations,
@@ -241,6 +244,7 @@ impl ProjectState {
             levelers,
             automation_items,
             live_tracks,
+            note_maps,
             safety,
             declared,
             seek_preroll,
@@ -273,6 +277,7 @@ impl ProjectState {
             && *levelers == other.levelers
             && *automation_items == other.automation_items
             && *live_tracks == other.live_tracks
+            && *note_maps == other.note_maps
             && *safety == other.safety
             && *declared == other.declared
             && *seek_preroll == other.seek_preroll
@@ -616,6 +621,8 @@ pub enum ProjectAction {
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
+    /// What notes are called (`note_map.*`).
+    NoteMap(NoteMapAction),
     /// The lighting check's declared findings (`lighting_declared.*`).
     Declared(DeclaredAction),
     /// The seek pre-roll (`seek_preroll.*`).
@@ -705,6 +712,7 @@ from_actions!(
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
+    NoteMap(NoteMapAction),
     Declared(DeclaredAction),
     SeekPreroll(crate::SeekPrerollAction),
     SongTracks(SongTracksAction),
@@ -829,6 +837,8 @@ pub enum ProjectError {
     Levelers(#[from] LevelerError),
     #[error(transparent)]
     AutomationItems(#[from] AutomationItemError),
+    #[error(transparent)]
+    NoteMap(#[from] NoteMapError),
     #[error(transparent)]
     Project(#[from] ProjectRefusal),
 }

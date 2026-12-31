@@ -498,6 +498,19 @@ fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState
         let _ = track;
         return Err(refuse("live tracks".into(), "live track", "a track it names isn't there"));
     }
+    let owner_gone = |owner: note_map::MapOwner| match owner {
+        note_map::MapOwner::Track(track) => track_gone(track),
+        note_map::MapOwner::Item(item) => item_gone(item),
+    };
+    for (owner, map) in parts.note_maps.all().filter(|(owner, _)| !owner_gone(*owner)) {
+        if project.note_maps.get(owner) != Some(map) {
+            return Err(refuse(
+                format!("note names {}", owner.key()),
+                "note names",
+                "the track or item they're of isn't there",
+            ));
+        }
+    }
     if parts
         .safety
         .actions()
