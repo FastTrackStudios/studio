@@ -16,6 +16,8 @@ sync.workspace = true
 carrier.workspace = true
 timeline.workspace = true
 automation-writing.workspace = true
+# Which control a hand is on.
+parameters.workspace = true
 # A person's selection in the MIDI editor, part of their presence.
 midi-selection.workspace = true
 # Which lighting item a person has a clip picked in.

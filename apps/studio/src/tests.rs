@@ -7,6 +7,7 @@ mod bays;
 mod browsing;
 mod came_back;
 mod chart_keys;
+mod claims;
 #[cfg(feature = "showcase")]
 mod closed_there;
 pub(crate) mod common;

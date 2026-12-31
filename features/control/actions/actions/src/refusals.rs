@@ -420,8 +420,9 @@ reasons! {
             BadFan;
     }
     session::SessionError {
-        NotFound: NotHere NoSuchPerson;
-        Conflict: AlreadyHere LeaderAlreadyHere;
+        NotFound: NotHere NoSuchPerson NotClaimed;
+        Conflict: AlreadyHere LeaderAlreadyHere Claimed Held;
+        Limit: TooManyClaims;
         Refused: FollowingThemselves FollowLoop NoName NotATime EmptyRange BadRate;
         NotAllowed: RoleDiffers NotAllowed;
     }

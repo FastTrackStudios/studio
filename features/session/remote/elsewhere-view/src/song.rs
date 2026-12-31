@@ -285,6 +285,11 @@ impl Song {
     }
 
     fn edit(&mut self, mut actions: Vec<ProjectAction>) -> Result<(), Refusal> {
+        if let Err(why) = actions::claims::check(&self.session, self.author, &self.state, &actions) {
+            return Err(Refusal::Said(
+                session_people::in_words(&self.session, &why).unwrap_or_else(|| why.to_string()),
+            ));
+        }
         let before = self.link.shared.version();
         match actions.len() {
             1 => self.project.execute(actions.remove(0))?,
@@ -332,6 +337,7 @@ impl Song {
             in_midi: None,
             open: Vec::new(),
             seat: None,
+            claims: Vec::new(),
         }
     }
 
@@ -409,6 +415,15 @@ impl Song {
     /// Somebody else leads.
     pub fn gather(&mut self) -> Result<(), SessionError> {
         self.say(SessionAction::Gather)
+    }
+
+    /// End what `person` holds, so that others change it again.
+    ///
+    /// # Errors
+    ///
+    /// Somebody else leads, or they've let go of it.
+    pub fn end_claim(&mut self, person: PersonId, what: session::claims::Target) -> Result<(), SessionError> {
+        self.say(SessionAction::BreakClaim { person, what })
     }
 
     /// Who else is in it.

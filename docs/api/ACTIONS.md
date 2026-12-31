@@ -1,4 +1,4 @@
-# Every action, version 1.65
+# Every action, version 1.66
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1095,6 +1095,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `join` | Arrive on a device, with a name and a role (the role the carrier's door admitted them as: the room's pass for a member, the guests' pass for a guest). | changes | `at_ms`, `device`, `kind`?, `name`, `role` | 1.0 |
 | `leave` | Leave from this device. | changes |  | 1.0 |
 | `set_presence` | Say what you're doing now. | changes | `at_ms`, `presence` | 1.0 |
+| `claim` | Say that something is yours for now. | changes | `at_ms`, `strength`, `what` | 1.66 |
+| `release_claim` | Say that something is no longer yours. | changes | `what` | 1.66 |
+| `break_claim` | End what someone else holds: the leader does (any member, without one), and a person their own agent's. | changes | `person`, `what` | 1.66 |
 | `follow` | Follow someone (their view and playhead), or no one. | changes | `whom`? | 1.0 |
 | `gather` | Bring everyone here: they all follow whoever says so, until they look elsewhere themselves. | changes |  | 1.53 |
 | `set_role` | Give someone a role. | changes | `person`, `role` | 1.0 |

@@ -303,6 +303,7 @@ dependencies = [
  "note-map",
  "package",
  "palette 26.12.3",
+ "parameters",
  "patch",
  "performance-meter",
  "playback",
@@ -8613,6 +8614,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 name = "elsewhere-view"
 version = "26.12.3"
 dependencies = [
+ "actions",
  "base64 0.22.1",
  "carrier",
  "comment",
@@ -22179,6 +22181,7 @@ dependencies = [
  "carrier",
  "item",
  "midi-selection",
+ "parameters",
  "schemars",
  "serde",
  "serde_json",

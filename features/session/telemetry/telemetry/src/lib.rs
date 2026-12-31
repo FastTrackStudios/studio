@@ -103,6 +103,14 @@ pub mod metric {
     /// Tracks recoloured by their names (a rename, or a song built from names).
     pub const TRACKS_RECOLOURED: &str = "monotonic_counter.tracks_recoloured";
 
+    // ── who works on what (`session::claims`) ──
+    /// Claims taken (`strength`: `soft`, `hard`).
+    pub const SESSION_CLAIMS: &str = "monotonic_counter.session_claims";
+    /// Edits refused for somebody else's claim or their hand on the control.
+    pub const SESSION_CLAIMS_REFUSED: &str = "monotonic_counter.session_claims_refused";
+    /// Claims ended by somebody other than their holder.
+    pub const SESSION_CLAIMS_BROKEN: &str = "monotonic_counter.session_claims_broken";
+
     // ── a screen: one event a second from each window (the guide's
     // `observability/screens.md`), histograms because several windows
     // report, split by `platform`, never by person ──
@@ -198,6 +206,9 @@ pub mod metric {
     pub const ALL: &[&str] = &[
         ENGINE_STARTS,
         ENGINE_START_MS,
+        SESSION_CLAIMS,
+        SESSION_CLAIMS_REFUSED,
+        SESSION_CLAIMS_BROKEN,
         PROCESSOR_BLOCKS,
         PROCESSOR_BLOCKS_OVER_BUDGET,
         PROCESSOR_LOAD_PERCENT,

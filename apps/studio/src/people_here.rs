@@ -41,6 +41,7 @@ pub(crate) fn PeopleHere() -> Element {
         let action = match go {
             Go::Follow(whom) => SessionAction::Follow { whom },
             Go::Gather => SessionAction::Gather,
+            Go::End(person, what) => SessionAction::BreakClaim { person, what },
         };
         screen.run_action(action.into());
         here.set(look());

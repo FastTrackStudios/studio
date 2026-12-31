@@ -8,6 +8,8 @@
 //! - [`SessionAction`]: everything anyone can do to the session, and
 //!   [`Session::apply`]: what each does and when it's refused, given who
 //!   asks.
+//! - [`claims`]: who is working on what, so that two people don't change one
+//!   thing that only one can.
 //! - [`SessionHost`]: the service a device offers its session through: who
 //!   is here, this device's sync lock (`sync`'s `Hold`) and its connection
 //!   (`carrier`'s `Connection`), each by its own actions and rules.
@@ -46,6 +48,7 @@
 extern crate alloc;
 
 pub mod chart_presence;
+pub mod claims;
 pub mod follow;
 pub mod in_midi;
 pub mod pace;
@@ -292,6 +295,9 @@ pub struct Presence {
     /// Old peers ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat: Option<Seat>,
+    /// What they said is theirs for now ([`claims`]). Old peers ignore it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<claims::Claim>,
 }
 
 /// A seat someone was given: what its screen and its parts are.
@@ -321,6 +327,14 @@ pub struct Device {
     pub presence: Presence,
     /// When it was last heard from, in the session's clock (ms).
     pub heard_ms: f64,
+    /// When its person last did something, by the same clock: being heard
+    /// from, or a playhead moving on, isn't doing anything.
+    #[serde(default)]
+    pub did_ms: f64,
+    /// What somebody else ended of what it claims: it counts no more until
+    /// this device stops saying it and says it again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken: Vec<claims::Target>,
 }
 
 /// Who is here and what each is doing.
@@ -530,6 +544,8 @@ impl Session {
                     kind: *device,
                     presence: Presence::default(),
                     heard_ms: *at_ms,
+                    did_ms: *at_ms,
+                    broken: Vec::new(),
                 });
                 next.devices.sort_by_key(|device| device.author);
             }
@@ -548,9 +564,20 @@ impl Session {
                     .iter_mut()
                     .find(|device| device.author == by)
                     .ok_or(SessionError::NotHere { author: by })?;
-                device.presence = presence.clone();
-                device.heard_ms = *at_ms;
+                device.hears(presence, *at_ms);
             }
+            SessionAction::Claim { what, strength, at_ms } => {
+                next.claim(
+                    by,
+                    claims::Claim {
+                        what: *what,
+                        strength: *strength,
+                        since_ms: *at_ms,
+                    },
+                )?;
+            }
+            SessionAction::ReleaseClaim { what } => next.release(by, *what)?,
+            SessionAction::BreakClaim { person, what } => next.break_claim(by, *person, *what)?,
             SessionAction::Follow { whom } => {
                 self.check_here(by)?;
                 next.following.retain(|(follower, _)| *follower != by.person);
@@ -711,7 +738,7 @@ fn check_presence(presence: &Presence) -> Result<(), SessionError> {
             end: looks.to,
         });
     }
-    Ok(())
+    claims::check(&presence.claims)
 }
 
 /// Everything anyone can do to the session, as the author it comes from.
@@ -745,6 +772,18 @@ pub enum SessionAction {
     Leave,
     /// Say what you're doing now. Also how a device says it's still here.
     SetPresence { presence: Presence, at_ms: f64 },
+    /// Say that something is yours for now. Soft, the others see it. Hard,
+    /// they can't change it until you release it, leave or go quiet.
+    Claim {
+        what: claims::Target,
+        strength: claims::Strength,
+        at_ms: f64,
+    },
+    /// Say that something is no longer yours.
+    ReleaseClaim { what: claims::Target },
+    /// End what someone else holds: the leader does (any member, without
+    /// one), and a person their own agent's.
+    BreakClaim { person: PersonId, what: claims::Target },
     /// Follow someone (their view and playhead), or no one.
     Follow {
         #[serde(default)]
@@ -773,6 +812,8 @@ impl SessionAction {
     /// This, heard at `now_ms` on this device's clock. The time it came with
     /// is its sender's (one counts from its start, another from 1970): by it,
     /// everyone would be long gone, or here for ever.
+    /// A claim's is left alone: every copy settles two taken at once by it, so
+    /// it has to be the same number everywhere.
     #[must_use]
     pub fn heard_at(mut self, now_ms: f64) -> SessionAction {
         if let SessionAction::Join { at_ms, .. } | SessionAction::SetPresence { at_ms, .. } = &mut self {
@@ -814,6 +855,14 @@ pub enum SessionError {
     EmptyRange { start: f64, end: f64 },
     #[error("a playhead can't move at a rate of {rate}")]
     BadRate { rate: f64 },
+    #[error("person {} is working on that. Wait until they're done, or end their claim", by.0)]
+    Claimed { by: PersonId, what: claims::Target },
+    #[error("person {} is holding this control", by.0)]
+    Held { by: PersonId },
+    #[error("one device claims at most {} things at once", claims::MOST_CLAIMS)]
+    TooManyClaims,
+    #[error("person {} doesn't claim that", person.0)]
+    NotClaimed { person: PersonId, what: claims::Target },
 }
 
 /// What a device does for its session: the session's actions by whoever
