@@ -107,7 +107,17 @@ pub(crate) fn marks(file: &ReaperProject) -> Marks {
             ..Region::new(id(), from.position, from.end_position.unwrap_or(from.position), from.name.clone())
         })
         .collect();
-    Marks::from_parts(markers, regions, [])
+    let mut lanes = Vec::new();
+    for lane in &file.ruler_lanes {
+        let Ok(index) = usize::try_from(lane.index) else { continue };
+        if index <= marker::MAX_LANES {
+            if lanes.len() <= index {
+                lanes.resize(index + 1, String::new());
+            }
+            lanes[index].clone_from(&lane.name);
+        }
+    }
+    Marks::from_parts(markers, regions, lanes)
 }
 
 /// The master's strip: `MASTER_VOLUME`'s volume and pan, and

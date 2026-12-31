@@ -785,3 +785,33 @@ fn a_point_over_media_or_in_its_own_lane_uses_the_chosen_volume_scale() {
         assert_eq!(midpoint(&view) == initial, expected == curve::Scaling::Amplitude);
     }
 }
+
+#[test]
+fn selecting_marks_on_the_bands_keeps_the_seek() {
+    use view_test::{Modifiers, Mounted};
+    let mut view = Mounted::sized(view_shell::View::Arrangement, view_fixtures::song(), (1080, 680));
+    let (x, y, _, h) = view.anchor("band:regions").unwrap();
+    let first = view.project().marks.regions()[0].id;
+    let at = (x + 125., y + h / 2.);
+    view.click(at);
+    view.settle();
+    assert_eq!(view.timeline().presence.marks, [first]);
+    assert!((view.timeline().presence.edit_cursor - 125. / view.timeline().view.zoom).abs() < 0.02);
+    view.hold(Modifiers::SHIFT).click((x + 150., at.1));
+    view.settle();
+    assert!(view.timeline().presence.marks.is_empty());
+    view.finger_down(1, at)
+        .wait(timeline_view_model::fingers::REST_MS + 60)
+        .finger_up(1);
+    view.settle();
+    let (x, y, w, h) = view.find("data-mark-kind", "Sections").expect("choose a section");
+    if let Some(path) = std::env::var_os("MARK_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+    view.click((x + w / 2., y + h / 2.));
+    view.settle();
+    let song = view.project();
+    let lane = song.marks.region(first).unwrap().lane.unwrap();
+    assert_eq!(song.marks.lanes()[lane as usize], "Sections");
+}

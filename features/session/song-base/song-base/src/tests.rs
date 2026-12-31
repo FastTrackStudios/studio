@@ -88,3 +88,17 @@ fn the_fake_answers_the_base_its_given() {
     assert_eq!(fake.base().sections.len(), 3);
     assert_eq!(fake.calls(), [SongBasesCall::Base]);
 }
+
+#[test]
+fn a_named_sections_lane_precedes_a_busier_lane() {
+    let marks = Marks::from_parts(
+        [],
+        [
+            region(1, 0., 4., "Verse", Some(1)),
+            region(2, 0., 1., "First note", Some(2)),
+            region(3, 2., 3., "Second note", Some(2)),
+        ],
+        ["Song".into(), "SECTIONS".into(), "Notes".into()],
+    );
+    assert_eq!(names(&marks), ["Verse"]);
+}

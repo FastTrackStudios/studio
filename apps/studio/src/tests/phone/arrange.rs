@@ -213,6 +213,7 @@ fn the_sliding_panel_edits_the_songs_tempo() {
     let mut run = Run::open(root.path(), &folders, &setlist);
     run.go(&format!("setlist={setlist},set=session,tab=editor,song=0"));
     run.until("the arrangement", Duration::from_secs(20), |run| drawn_across(run) > 401.);
+    run.shot("phone-arrange");
     run.harness.swipe("Phone", (24., 320.), (270., 0.), 12).expect("open the panel");
     run.until("the track panel", Duration::from_secs(5), |run| {
         (221.0..223.0).contains(&drawn_across(run))

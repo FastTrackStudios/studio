@@ -134,6 +134,39 @@ impl Drag {
             }
             changes.push(other);
         }
+        // Check the final bounds of both sides, never the transient overlap
+        // while the first half of a shared edge moves.
+        let marks = &scene.project.marks;
+        if let MarkerAction::SetRegionBounds { id, .. } = changes[0]
+            && let Some(lane @ (chart_apply::SECTIONS_LANE | chart_apply::SONG_LANE)) = marks.region(id)?.lane
+            && marks
+                .lanes()
+                .get(lane as usize)
+                .is_some_and(|name| name.eq_ignore_ascii_case(chart_apply::LANE_NAMES[lane as usize]))
+        {
+            let bounds = |r: &marker::Region| {
+                changes
+                    .iter()
+                    .find_map(|change| match change {
+                        MarkerAction::SetRegionBounds { id, start, end } if *id == r.id => Some((*start, *end)),
+                        _ => None,
+                    })
+                    .unwrap_or((r.start, r.end))
+            };
+            let song = marks.regions().iter().find(|r| r.lane == Some(chart_apply::SONG_LANE)).map(bounds);
+            let mut parts: Vec<_> = marks
+                .regions()
+                .iter()
+                .filter(|r| r.lane == Some(chart_apply::SECTIONS_LANE))
+                .map(bounds)
+                .collect();
+            parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            if parts.windows(2).any(|pair| pair[0].1 > pair[1].0)
+                || song.is_some_and(|(a, b)| parts.iter().any(|&(start, end)| start < a || end > b))
+            {
+                return None;
+            }
+        }
         Some(changes)
     }
 
