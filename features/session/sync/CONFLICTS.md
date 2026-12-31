@@ -50,7 +50,15 @@ worked without a connection.
 | two knobs of one effect | later stands, for the effect's state |
 | different points of an envelope | both kept |
 | one point of an envelope | later stands, its time and its value each |
+| put different tracks in a group, or take them out | both kept |
 | two comments, or two answers | both kept |
+
+## The tempo map
+
+| Two people … | Result |
+|---|---|
+| add, move or change different tempo changes | both kept |
+| one tempo change | later stands |
 
 ## Notes, takes and the chart
 
@@ -60,14 +68,12 @@ worked without a connection.
 | one note | later stands |
 | rate, tune and mark one take | both kept |
 | rename a lane, swipe a comp | both kept |
+| comp different stretches of one track | both kept, the first swipe on a track too |
+| swipe over each other | later stands where they overlap, the rest of each stays |
+| add, rename or move different take lanes | both kept |
+| move or add different stretch markers of one item | both kept |
 | different chords, or different things of one chord | both kept |
 | type in the chart's text | both kept, letter by letter |
-
-## Still one value
-
-Two people changing different parts of these at once keep one person's, whole
-(#1107): the tempo map, an item's stretch markers, a group's members, a
-track's comp areas.
 
 ## Not the song
 
@@ -83,6 +89,10 @@ the window says what and whose: see
 ## How it's kept true
 
 - Fields and records merge by themselves (`loro-project/src/lib.rs`).
+- Lanes, comps, stretch markers, group members and the tempo map are kept
+  part by part: `loro-project/src/parts.rs`. An edit of more than a dozen
+  parts at once (markers quantised, a map imported) is one whole value: later
+  stands.
 - Two things made at once under one number: `loro-project/src/rescue.rs`.
 - Deletes that give way, and bulk edits kept whole:
   `loro-project/src/together.rs`. The copy of whoever's work it is writes it,

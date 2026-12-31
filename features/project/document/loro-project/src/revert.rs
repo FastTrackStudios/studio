@@ -131,7 +131,7 @@ pub(super) fn words_of(doc: &LoroDoc, now: &ProjectState, id: &ContainerID, key:
         _ => None,
     });
     let number = || record.as_deref()?.parse::<u64>().ok();
-    let field = match key {
+    let field = match key.split('/').next().unwrap_or(key) {
         "gain" => "volume".to_owned(),
         "position" => "place".to_owned(),
         other => other.replace(['_', '-'], " "),
@@ -245,6 +245,7 @@ impl LoroProject {
             })
             .collect();
 
+        let grounds = self.grounds_of(&fork, changes);
         // The records put back since are other ones: there's nothing for Loro.
         if !remade.is_all {
             drop(
@@ -263,7 +264,14 @@ impl LoroProject {
                 None => {}
             }
         }
+        // What a step's parts were laid on stays under the parts of others.
+        for (map, key, value) in grounds {
+            if !map.is_deleted() && map.get(&key).is_none() && parts::is_laid_on(&map, &key) {
+                map.insert(&key, value).map_err(cannot)?;
+            }
+        }
         let mut changed_since = None;
+        let mut whole_since = None;
         let mut what = BTreeSet::new();
         let shown = self.state();
         for (map, key, was, by) in kept {
@@ -297,6 +305,10 @@ impl LoroProject {
                     rescue::copy_record(&record, &back);
                 }
             }
+            if parts::is_whole_of_parts(&map, &key) {
+                whole_since = Some(by);
+                continue;
+            }
             changed_since = Some(by);
             what.extend(words_of(&fork, &shown, &map.id(), &key));
         }
@@ -325,7 +337,7 @@ impl LoroProject {
         after.comments = before.comments.clone();
         project::prints::mark_changes(&before, &mut after)?;
         if after == before {
-            return Err(match changed_since {
+            return Err(match changed_since.or(whole_since) {
                 Some(by) => ProjectRefusal::Overwritten { by },
                 None => ProjectRefusal::NothingToRevert,
             }
@@ -445,6 +457,28 @@ impl LoroProject {
                         .get(key)
                         .is_some_and(|record| together::is_kept(&self.doc, &record))
             })
+    }
+
+    /// What `changes` laid parts on, as `fork` has it.
+    fn grounds_of(&self, fork: &LoroDoc, changes: &[ChangeMeta]) -> Vec<(LoroMap, String, LoroValue)> {
+        let written = changes
+            .iter()
+            .flat_map(|change| self.doc.get_changed_containers_in(change.id, change.len));
+        let records: HashSet<ContainerID> = written.filter(|id| matches!(id, ContainerID::Normal { .. })).collect();
+        let mut grounds = Vec::new();
+        for map in records
+            .into_iter()
+            .filter_map(|id| fork.try_get_map(id))
+            .filter(|map| !map.is_deleted())
+        {
+            let keys: Vec<String> = map.keys().map(|key| key.to_string()).filter(|key| parts::is_ground(key)).collect();
+            for key in keys {
+                if let Some(ValueOrContainer::Value(value)) = map.get(&key) {
+                    grounds.push((map.clone(), key, value));
+                }
+            }
+        }
+        grounds
     }
 
     /// The changes in `span`, oldest first.

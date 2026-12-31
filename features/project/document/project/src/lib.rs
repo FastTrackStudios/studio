@@ -893,6 +893,8 @@ pub enum ProjectRefusal {
     RevertAlone,
     #[error("the project file couldn't be read: {why}")]
     Unreadable { why: String },
+    #[error("a newer version of the app has changed how this song is kept (format {needs}). Update to change it. It plays as it is")]
+    SchemaTooNew { needs: i64 },
 }
 
 /// The project, as everything outside the document sees it: the engine's

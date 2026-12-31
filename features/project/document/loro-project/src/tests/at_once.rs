@@ -2,9 +2,15 @@
 //! `features/session/sync/CONFLICTS.md`. Each runs with either of the two
 //! first to hear of the other, and with either of them winning a tie.
 
-use item::{ItemAction, ItemId};
+use comping::{Area, CompId, CompingAction, Lane, LaneId};
+use group::{GroupAction, GroupId, Role};
+use item::{ItemAction, ItemId, StretchMarker};
 use mixer::{MixerAction, StripId};
-use project::{HistoryAction, ProjectAction, ProjectError, ProjectRefusal, ProjectState, Replaced};
+use project::{
+    HistoryAction, ProjectAction, ProjectError, ProjectRefusal, ProjectState, Replaced,
+    lanes::{LaneAction, Owner},
+};
+use tempo_map::{TempoAction, TempoPoint};
 use track::{TrackAction, TrackId};
 
 use super::two_people::{copies, item, meet, run, track};
@@ -240,4 +246,232 @@ fn settling_is_done_once() {
     people[0].receive(&[gone.clone(), gone]).unwrap();
     assert_eq!(people[0].version(), after);
     assert_eq!(meet(&mut people).tracks.all().len(), 3);
+}
+
+// ── parts of one value ─────────────────────────────────────────────────
+
+fn on_kick(action: CompingAction) -> ProjectAction {
+    let owner = Owner::Track(TrackId(1));
+    LaneAction { owner, action }.into()
+}
+
+fn swipe(start: f64, end: f64, lane: u64) -> ProjectAction {
+    on_kick(CompingAction::AddCompArea {
+        comp: CompId(1),
+        area: Area {
+            fade_in: 0.01,
+            fade_out: 0.01,
+            ..Area::new(start, end, LaneId(lane))
+        },
+    })
+}
+
+/// The song with four lanes on the kick.
+fn with_lanes() -> Vec<ProjectAction> {
+    let lane = |id: u64| {
+        let lane = Lane::new(LaneId(id), id.to_string());
+        on_kick(CompingAction::AddLane { lane, at: None })
+    };
+    song().into_iter().chain((1..=4).map(lane)).collect()
+}
+
+/// A comp of the first lane, 16 s, begun.
+fn a_comp() -> [ProjectAction; 2] {
+    [
+        on_kick(CompingAction::CreateComp {
+            id: CompId(1),
+            name: "Comp".into(),
+        }),
+        on_kick(CompingAction::CompWholeLane {
+            comp: CompId(1),
+            lane: LaneId(1),
+            start: 0.0,
+            end: 16.0,
+        }),
+    ]
+}
+
+/// `(start, end, lane)` of what the kick is comped from.
+fn comped(state: &ProjectState) -> Vec<(f64, f64, u64)> {
+    let kick = state.comping(Owner::Track(TrackId(1)));
+    let areas = kick.comp(CompId(1)).map(|comp| comp.areas.clone()).unwrap_or_default();
+    areas.iter().map(|area| (area.start, area.end, area.lane.0)).collect()
+}
+
+fn nothing_said(people: &mut [LoroProject; 2]) {
+    for one in people {
+        assert_eq!(one.take_replaced(), Vec::<Replaced>::new(), "both kept: nothing to say");
+    }
+}
+
+#[test]
+fn two_people_comp_different_regions_and_each_undoes_their_own() {
+    let begun: Vec<ProjectAction> = with_lanes().into_iter().chain(a_comp()).collect();
+    let both = [(0.0, 2.0, 1), (2.0, 4.0, 2), (4.0, 8.0, 1), (8.0, 9.0, 3), (9.0, 16.0, 1)];
+    both_ways(&begun, |people, one, other| {
+        run(&mut people[one], &[swipe(2.0, 4.0, 2)]);
+        run(&mut people[other], &[swipe(8.0, 9.0, 3)]);
+        assert_eq!(comped(&meet(people)), both);
+        nothing_said(people);
+        let state = meet(people);
+        let kick = state.comping(Owner::Track(TrackId(1)));
+        assert!(
+            kick.comps()[0].areas[1..4].iter().all(|area| area.fade_in == 0.01),
+            "the seams cross as they did"
+        );
+        run(&mut people[one], &[ProjectAction::History(HistoryAction::Undo)]);
+        assert_eq!(comped(&meet(people)), [(0.0, 8.0, 1), (8.0, 9.0, 3), (9.0, 16.0, 1)]);
+        assert_eq!(people[one].skipped(), None);
+        run(&mut people[one], &[ProjectAction::History(HistoryAction::Redo)]);
+        assert_eq!(comped(&meet(people)), both);
+    });
+}
+
+/// The first swipe on a track makes its comp: two people's at once are one
+/// comp with both swipes.
+#[test]
+fn two_first_swipes_at_once_are_both_there() {
+    both_ways(&with_lanes(), |people, one, other| {
+        let first = |swiped: ProjectAction| a_comp().into_iter().chain([swiped]).collect::<Vec<_>>();
+        run(&mut people[one], &first(swipe(2.0, 4.0, 2)));
+        run(&mut people[other], &first(swipe(8.0, 9.0, 3)));
+        assert_eq!(comped(&meet(people)).iter().map(|area| area.2).collect::<Vec<_>>(), [1, 2, 1, 3, 1]);
+    });
+}
+
+#[test]
+fn swipes_over_each_other_leave_one_of_them_there_and_nothing_mixed() {
+    let begun: Vec<ProjectAction> = with_lanes().into_iter().chain(a_comp()).collect();
+    both_ways(&begun, |people, one, other| {
+        run(&mut people[one], &[swipe(2.0, 6.0, 2)]);
+        run(&mut people[other], &[swipe(4.0, 8.0, 3)]);
+        let at = comped(&meet(people));
+        let over = [(0.0, 2.0, 1), (2.0, 6.0, 2), (6.0, 8.0, 3), (8.0, 16.0, 1)];
+        let under = [(0.0, 2.0, 1), (2.0, 4.0, 2), (4.0, 8.0, 3), (8.0, 16.0, 1)];
+        assert!(at == over || at == under, "{at:?}");
+    });
+}
+
+#[test]
+fn a_lane_added_and_another_renamed_are_both_there() {
+    both_ways(&with_lanes(), |people, one, other| {
+        let lane = Lane::new(LaneId(9), "New");
+        run(&mut people[one], &[on_kick(CompingAction::AddLane { lane, at: Some(1) })]);
+        let name = "Keeper".into();
+        run(&mut people[other], &[on_kick(CompingAction::RenameLane { id: LaneId(3), name })]);
+        let state = meet(people);
+        let kick = state.comping(Owner::Track(TrackId(1)));
+        let names: Vec<&str> = kick.lanes().iter().map(|lane| lane.name.as_str()).collect();
+        assert_eq!(names, ["1", "New", "2", "Keeper", "4"]);
+        nothing_said(people);
+    });
+}
+
+#[test]
+fn a_tempo_added_and_another_changed_are_both_there() {
+    let song: Vec<ProjectAction> = song()
+        .into_iter()
+        .chain([8.0, 16.0].map(|at| {
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(at, 100.0),
+            }
+            .into()
+        }))
+        .collect();
+    both_ways(&song, |people, one, other| {
+        run(&mut people[one], &[TempoAction::SetPointTempo { index: 1, bpm: 90.0 }.into()]);
+        let point = TempoPoint::new(4.0, 140.0);
+        run(
+            &mut people[other],
+            &[
+                TempoAction::AddTempoPoint { point }.into(),
+                TempoAction::SetSongTempo { bpm: 80.0 }.into(),
+            ],
+        );
+        let state = meet(people);
+        let points: Vec<(f64, f64)> = state.tempo.points().iter().map(|point| (point.at, point.bpm)).collect();
+        assert_eq!((state.tempo.bpm, points), (80.0, vec![(4.0, 140.0), (8.0, 100.0), (16.0, 90.0)]));
+        nothing_said(people);
+    });
+}
+
+#[test]
+fn stretch_markers_added_and_moved_at_once_are_all_there() {
+    let marker = |position: f64, source: f64| StretchMarker::new(position, source);
+    let id = ItemId(10);
+    let song: Vec<ProjectAction> = song()
+        .into_iter()
+        .chain([0.1, 0.2].map(|at| {
+            ItemAction::AddStretchMarker {
+                id,
+                marker: marker(at, at),
+            }
+            .into()
+        }))
+        .collect();
+    both_ways(&song, |people, one, other| {
+        let moved = marker(0.25, 0.2);
+        run(
+            &mut people[one],
+            &[ItemAction::SetStretchMarker {
+                id,
+                index: 1,
+                marker: moved,
+            }
+            .into()],
+        );
+        run(
+            &mut people[other],
+            &[ItemAction::AddStretchMarker {
+                id,
+                marker: marker(0.05, 0.05),
+            }
+            .into()],
+        );
+        let state = meet(people);
+        assert_eq!(
+            state.items.get(id).unwrap().stretch_markers,
+            [marker(0.05, 0.05), marker(0.1, 0.1), moved]
+        );
+        nothing_said(people);
+    });
+}
+
+#[test]
+fn a_track_put_in_a_group_and_one_taken_out_at_once_both_hold() {
+    let id = GroupId(1);
+    let add = |track: u64| {
+        let track = TrackId(track);
+        ProjectAction::from(GroupAction::AddMember {
+            id,
+            track,
+            role: Role::Both,
+        })
+    };
+    let group = GroupAction::CreateGroup {
+        id,
+        name: "Kit".into(),
+        linked: None,
+    };
+    let song: Vec<ProjectAction> = song().into_iter().chain([group.into(), add(1), add(2)]).collect();
+    both_ways(&song, |people, one, other| {
+        run(&mut people[one], &[add(3)]);
+        run(&mut people[other], &[GroupAction::RemoveMember { id, track: TrackId(1) }.into()]);
+        let state = meet(people);
+        let members: Vec<u64> = state.groups.get(id).unwrap().members.keys().map(|track| track.0).collect();
+        assert_eq!(members, [2, 3]);
+        nothing_said(people);
+    });
+}
+
+/// A window opened on what these wrote, before any of them had parts.
+#[test]
+fn a_song_kept_by_parts_opens_the_same_after_every_edit() {
+    let begun: Vec<ProjectAction> = with_lanes().into_iter().chain(a_comp()).collect();
+    let mut people = copies::<2>(&begun);
+    for n in 0..30_u32 {
+        let at = f64::from(n % 15);
+        run(&mut people[(n % 2) as usize], &[swipe(at, at + 0.5, u64::from(n % 4) + 1)]);
+        meet(&mut people);
+    }
 }

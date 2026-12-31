@@ -16,12 +16,11 @@
 //! effect order are movable lists, so two people reordering at once never
 //! duplicate one. A track's look is fields of the track too, and its MIDI
 //! ports are inside the input and output they're beside; groups and
-//! mix snapshots are maps by id (a group's members, and a snapshot's
-//! contents, one value each: two people editing one group's members at
-//! once keep the later edit whole), the snapshots' order a movable list;
+//! mix snapshots are maps by id (a snapshot's contents one value), the
+//! snapshots' order a movable list;
 //! the mixer's settings, the grouping switch and the snapshot head are
-//! values of the song. The tempo map is one value, as the old session document
-//! kept it. An envelope's points are records of their own
+//! values of the song. The tempo map, a track's lanes and comps, an item's stretch
+//! markers and a group's members are kept part by part ([`parts`]). An envelope's points are records of their own
 //! (`envelope-points`, by `<envelope>/<point>`), one field per fact, so two
 //! people on one envelope merge point by point (automation 14): concurrent
 //! adds both stay, a delete beats a concurrent move, and two moves of one
@@ -44,11 +43,14 @@
 //! a fresh number when it takes the other's change in (`rescue`).
 
 mod key;
+mod parts;
 mod past;
 mod revert;
 pub use past::DocumentStep;
 mod remade;
 mod rescue;
+mod schema;
+pub use schema::{Newer, SCHEMA};
 mod together;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -797,6 +799,9 @@ impl LoroProject {
         prepared: Option<PreparedBatch>,
         show: impl FnOnce(&ProjectState, &ProjectState),
     ) -> Result<Vec<u8>, ProjectError> {
+        if let Some(newer) = self.newer() {
+            return Err(ProjectRefusal::SchemaTooNew { needs: newer.needs }.into());
+        }
         let version = self.doc.oplog_vv();
         match actions {
             [ProjectAction::History(history)] => {
@@ -844,6 +849,7 @@ impl LoroProject {
                     show(&shown, &after);
                 }
                 write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
+                schema::stamp(&self.doc).expect("a number in our own document");
                 if let Some(reverted) = &reverted {
                     revert::same_passes(&self.doc, &reverted.passes).expect("a span in our own document");
                 }
@@ -1086,7 +1092,8 @@ impl LoroProject {
                 refused = Some(RefusedChange { index });
             }
         }
-        if let Some(before) = before {
+        // One this build can't edit is left to the others.
+        if let Some(before) = before.filter(|_| self.newer().is_none()) {
             let taken_in = self.doc.oplog_vv();
             self.settle_together(&before);
             self.put_back_lost(&before);
@@ -1425,7 +1432,8 @@ fn from_loro(value: &LoroValue) -> serde_json::Value {
 
 /// A record read back, or `None` when a merge left it unreadable.
 fn read_record<T: DeserializeOwned>(value: &LoroValue) -> Option<T> {
-    serde_json::from_value(from_loro(value)).ok()
+    let value = parts::whole(value).map_or_else(|| from_loro(value), |whole| from_loro(&whole));
+    serde_json::from_value(value).ok()
 }
 
 /// Every record in the map `name`, by key.
@@ -1444,7 +1452,11 @@ fn read_records<T: DeserializeOwned>(doc: &LoroDoc, name: &str) -> Vec<(String, 
 fn write_fields(record: &LoroMap, before: Option<&Fields>, after: &Fields) -> LoroResult<()> {
     for (name, value) in after {
         if before.is_none_or(|before| before.get(name) != Some(value)) {
-            record.insert(name, value.clone())?;
+            if before.is_some() && parts::is_by_parts(name) && record.get(name).is_some() {
+                parts::write(record, name, value)?;
+            } else {
+                record.insert(name, value.clone())?;
+            }
         }
     }
     for name in before
@@ -1853,9 +1865,8 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         })
         .collect();
     let song = doc.get_map(SONG);
-    let tempo = song
-        .get(TEMPO)
-        .and_then(|value| read_record::<TempoMap>(&value.into_value().ok()?))
+    let tempo = parts::read(&song, TEMPO)
+        .and_then(|value| read_record::<TempoMap>(&value))
         .unwrap_or_default();
     let recording = song
         .get(RECORDING)
@@ -3197,7 +3208,9 @@ fn item_header(key: &str, fields: &loro::LoroMapValue) -> Option<Item> {
         reversed: flag(fields, "reversed"),
         pitch: number(fields, "pitch").unwrap_or(0.0),
         preserve_pitch: !matches!(fields.get("preserve_pitch"), Some(LoroValue::Bool(false))),
-        stretch_markers: field(fields, "stretch_markers").unwrap_or_default(),
+        stretch_markers: parts::value_in(fields, "stretch_markers")
+            .and_then(|markers| read_record(&markers))
+            .unwrap_or_default(),
         color: number(fields, "color").map(|color| color as u32),
         name: text(fields, "name").unwrap_or_default(),
         notes: text(fields, "notes").unwrap_or_default(),
@@ -3539,7 +3552,11 @@ fn write_record(
     for (n, (name, value)) in after.into_iter().enumerate() {
         let required = matches!(name, "track" | "kind" | "position" | "length");
         if (before.is_none() && required) || previous[n].1 != value {
-            record.insert(name, value)?;
+            if before.is_some() && parts::is_by_parts(name) && record.get(name).is_some() {
+                parts::write(&record, name, &value)?;
+            } else {
+                record.insert(name, value)?;
+            }
         }
     }
     Ok(record)
@@ -3576,7 +3593,12 @@ fn write_changed(doc: &LoroDoc, before: &ProjectState, after: &ProjectState, cha
 
     let song = doc.get_map(SONG);
     if before.tempo != after.tempo || song.get(TEMPO).is_none() && after.tempo != TempoMap::default() {
-        song.insert(TEMPO, to_loro(&serde_json::to_value(&after.tempo).expect("a tempo map serializes")))?;
+        let tempo = to_loro(&serde_json::to_value(&after.tempo).expect("a tempo map serializes"));
+        if song.get(TEMPO).is_some() {
+            parts::write(&song, TEMPO, &tempo)?;
+        } else {
+            song.insert(TEMPO, tempo)?;
+        }
     }
     if before.recording != after.recording {
         song.insert(

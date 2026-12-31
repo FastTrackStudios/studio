@@ -350,6 +350,7 @@ reasons! {
         NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane NoSuchStep;
         Conflict: LaneInUse TrackInUse ChangedSince Overwritten StepInUse;
         Refused: NothingToRevert RevertAlone Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo AutomationOff;
+        NotServed: SchemaTooNew;
         Failed: Unreadable;
     }
     timeline::TimelineError {

@@ -186,8 +186,11 @@ impl LoroProject {
         let mut overlaps: BTreeMap<(Step, Step), (usize, Vec<Lost>)> = BTreeMap::new();
         for (field, their) in &theirs {
             let Some(our) = ours.get(field) else { continue };
-            // Both made it the same: nobody's was replaced.
-            if our.value == their.value {
+            let of = |writes: &'_ HashMap<Field, Write>, key: &str| {
+                writes.get(&(field.0.clone(), key.to_owned())).and_then(|write| write.value.clone())
+            };
+            // Both wrote the whole that's kept beside the parts, or the same.
+            if our.value == their.value || parts::is_said_by_parts(&field.1, |key| of(&ours, key), |key| of(&theirs, key)) {
                 continue;
             }
             if seen.had(&self.doc, their.id, our.id) != Some(false) {
