@@ -922,6 +922,10 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("editor.row.named", NAMED),
     ("editor.row.group", NAMED),
     ("editor.note.hit", NAMED),
+    ("editor.itemlist", SEVERAL),
+    ("editor.item.bounds", SEVERAL),
+    ("editor.band.chords", SEVERAL),
+    ("editor.band.markers", SEVERAL),
     (
         "editor.trail",
         "where a tool is being dragged: a gallery shot is still; drawn in the showcase's clips of the tools (#840)",
@@ -979,6 +983,7 @@ pub const UNSHOWN: &[(&str, &str)] = &[
 ];
 
 /// Why the MIDI editor's named rows aren't in a gallery shot.
+const SEVERAL: &str = "with several items open, or a song with chords and markers: the gallery's editor shots have one item and neither; drawn in the showcase's clips (#842)";
 const NAMED: &str = "a track whose notes have names: no gallery fixture has any; drawn in the showcase's clips of the rows (#843)";
 
 /// Why Home's pages aren't in this gallery.
@@ -1079,7 +1084,7 @@ mod tests {
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(all.len(), 27, "the spec's editor pages");
+        assert_eq!(all.len(), 31, "the spec's editor pages");
         let unshown = |name: &&str| UNSHOWN.iter().any(|(page, _)| page == name);
         let pages: Vec<&str> = all.into_iter().filter(|name| !unshown(name)).collect();
         for name in tokens.chain(pages) {

@@ -7,6 +7,8 @@ pub const KEYS_W: f64 = 56.0;
 pub const NAMES_W: f64 = 108.0;
 /// The ruler's height, pixels.
 pub const RULER_H: f64 = 24.0;
+/// How tall a band of the song's chords or markers is, pixels.
+pub const BAND_H: f64 = 16.0;
 /// The velocity lane's height, pixels.
 pub const VELOCITY_H: f64 = 64.0;
 /// How much of the roll the lanes leave, pixels.
@@ -28,6 +30,8 @@ pub struct Layout {
     pub keys: f64,
     /// How tall the tool bar over it is.
     pub bar: f64,
+    /// How tall the song's bands under the ruler are, together.
+    pub bands: f64,
     /// How tall each lane under the velocities is.
     pub lanes: Vec<f64>,
 }
@@ -66,7 +70,7 @@ pub enum Spot {
     LaneName {
         lane: usize,
     },
-    /// The corners left of the ruler and the velocities.
+    /// The corners left of the ruler and the velocities, and the bands.
     Gutter,
 }
 
@@ -75,12 +79,17 @@ impl Layout {
         VELOCITY_H + self.lanes.iter().sum::<f64>()
     }
 
+    /// How tall what's between the tool bar and the roll is.
+    pub fn over_roll(&self) -> f64 {
+        RULER_H + self.bands
+    }
+
     pub fn roll(&self) -> Area {
         (
             self.keys,
-            RULER_H,
+            self.over_roll(),
             (self.width - self.keys).max(0.0),
-            (self.height - RULER_H - self.lanes_h()).max(0.0),
+            (self.height - self.over_roll() - self.lanes_h()).max(0.0),
         )
     }
 

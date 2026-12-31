@@ -14,11 +14,16 @@
 
 extern crate alloc;
 
+pub mod items;
 pub mod lanes;
 pub mod panel;
 pub mod rows;
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    string::String,
+    vec::Vec,
+};
 
 use item::ItemId;
 use midi_item::tools::Groove;
@@ -26,6 +31,7 @@ use note_map::RowKey;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use items::{BandMark, Bands, ItemPress, ItemSet};
 pub use lanes::{LANE_HEIGHT, LANE_HEIGHTS, LaneDraw, MidiLane, ShownLane};
 pub use panel::{Asks, Dial, DialSpec, MidiPreset, Panel};
 pub use rows::{MidiRows, NamedRows, RowText};
@@ -127,6 +133,9 @@ pub struct MidiView {
     /// The named rows' groups folded, and the one being changed.
     #[serde(default)]
     pub named: NamedRows,
+    /// Which of the items open is in front, and those hidden and locked.
+    #[serde(default)]
+    pub items: ItemSet,
 }
 
 fn grid() -> i64 {
@@ -152,6 +161,7 @@ impl Default for MidiView {
             groove: None,
             presets: Vec::new(),
             named: NamedRows::default(),
+            items: ItemSet::default(),
         }
     }
 }
@@ -164,7 +174,8 @@ pub struct Camera {
     pub zoom: f64,
     /// Pixels a key's row is tall.
     pub row: f64,
-    /// The content tick at the roll's left edge.
+    /// The content tick at the roll's left edge: before 0 only where
+    /// another open item plays earlier.
     pub left: f64,
     /// The pitch line at the roll's top edge: 128 puts 127's row first.
     pub top: f64,
@@ -174,7 +185,7 @@ impl Camera {
     /// Why this camera can't be looked through, if it can't.
     fn fault(&self) -> Option<MidiEditorError> {
         let finite = [self.zoom, self.row, self.left, self.top].iter().all(|n| n.is_finite());
-        if !finite || self.zoom <= 0.0 || self.row <= 0.0 || self.left < 0.0 {
+        if !finite || self.zoom <= 0.0 || self.row <= 0.0 {
             return Some(MidiEditorError::NoSuchCamera);
         }
         None
@@ -259,6 +270,25 @@ pub enum MidiEditorAction {
         #[serde(default)]
         text: Option<RowText>,
     },
+    /// The open item in front, the one edited; none: the first open.
+    FocusMidiItem {
+        #[serde(default)]
+        item: Option<ItemId>,
+    },
+    /// An open item drawn behind the one in front, or not; neither said:
+    /// the other way.
+    ShowMidiItem {
+        item: ItemId,
+        #[serde(default)]
+        shown: Option<bool>,
+    },
+    /// An open item kept from being edited with the others, or by a press
+    /// on its notes; neither said: the other way.
+    LockMidiItem {
+        item: ItemId,
+        #[serde(default)]
+        locked: Option<bool>,
+    },
 }
 
 /// Why a MIDI editor action was refused.
@@ -267,7 +297,7 @@ pub enum MidiEditorAction {
 pub enum MidiEditorError {
     #[error("a grid must be at least a tick")]
     NoGrid,
-    #[error("a camera needs a finite zoom and row above 0, and a left edge at 0 or after")]
+    #[error("a camera needs a finite zoom and row above 0, and a finite left edge")]
     NoSuchCamera,
     #[error("{dial:?} goes from {low} to {high}")]
     OutOfRange { dial: Dial, low: i32, high: i32 },
@@ -279,6 +309,15 @@ pub enum MidiEditorError {
     NoSuchPreset { name: String },
     #[error("choose a row before typing its name")]
     NoRowChosen,
+}
+
+/// `item` in `set`, or out of it.
+fn put(set: &mut BTreeSet<ItemId>, item: ItemId, there: bool) {
+    if there {
+        set.insert(item);
+    } else {
+        set.remove(&item);
+    }
 }
 
 impl MidiView {
@@ -379,6 +418,15 @@ impl MidiView {
                     return Err(MidiEditorError::NoRowChosen);
                 }
                 next.named.typing = *text;
+            }
+            MidiEditorAction::FocusMidiItem { item } => next.items.focus = *item,
+            MidiEditorAction::ShowMidiItem { item, shown } => {
+                let hides = !shown.unwrap_or_else(|| self.items.hidden.contains(item));
+                put(&mut next.items.hidden, *item, hides);
+            }
+            MidiEditorAction::LockMidiItem { item, locked } => {
+                let locks = locked.unwrap_or_else(|| !self.items.locked.contains(item));
+                put(&mut next.items.locked, *item, locks);
             }
         }
         Ok(next)

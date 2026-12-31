@@ -54,6 +54,8 @@ pub struct Sizes {
     pub keys: f64,
     pub bar: f64,
     pub ruler: f64,
+    /// Each band's under the ruler.
+    pub band: f64,
     pub velocity: f64,
 }
 
@@ -65,6 +67,8 @@ pub enum ButtonKind {
     Dial,
     /// A colour to take.
     Swatch,
+    /// An item open in the editor.
+    Item,
 }
 
 /// Which page a row's place in the keys is.
@@ -113,6 +117,8 @@ pub struct Note {
     pub pitch: u8,
     /// A mark where it starts, not a bar.
     pub hit: bool,
+    /// Another item's, behind this one's: no stem.
+    pub ghost: bool,
     /// Its row's name; none: its pitch's.
     pub name: Option<String>,
     pub values: Values,
@@ -137,6 +143,23 @@ pub struct Mark {
     pub ticks: f64,
     pub bar: bool,
     pub label: String,
+}
+
+/// A stretch of a band: a chord, a marker or a region.
+#[derive(Clone)]
+pub struct Stretch {
+    pub from: f64,
+    pub to: f64,
+    /// `band.*`, and their number.
+    pub values: Values,
+    pub key: u64,
+}
+
+/// What of the song is over the roll, a row each.
+#[derive(Clone)]
+pub enum Band {
+    Chords(Vec<Stretch>),
+    Markers(Vec<Stretch>),
 }
 
 /// A lane shown: its name, how tall it is, its points (at a tick, where
@@ -164,6 +187,12 @@ pub struct Sheet {
     pub rows: Vec<Row>,
     pub notes: Vec<Note>,
     pub marks: Vec<Mark>,
+    pub bands: Vec<Band>,
+    /// The keys' rows dimmed from tick to tick, by pitch class (a chord's
+    /// other notes).
+    pub shades: Vec<(f64, f64, [bool; 12])>,
+    /// Where each item shown starts and ends, ticks, and its page's fields.
+    pub bounds: Vec<(f64, f64, Values)>,
     /// The grid's step, ticks: lines finer than a beat when far enough apart.
     pub grid: f64,
     /// Where the item's content ends, ticks.
@@ -198,12 +227,16 @@ impl Sheet {
                 keys: 0.0,
                 bar: 0.0,
                 ruler: 0.0,
+                band: 0.0,
                 velocity: 0.0,
             },
             bar: Vec::new(),
             rows: Vec::new(),
             notes: Vec::new(),
             marks: Vec::new(),
+            bands: Vec::new(),
+            shades: Vec::new(),
+            bounds: Vec::new(),
             grid: 0.0,
             end: 0.0,
             lanes: Vec::new(),
@@ -233,6 +266,10 @@ mod page {
     pub const BUTTON: &str = "editor.button";
     pub const DIAL: &str = "editor.dial";
     pub const SWATCH: &str = "editor.swatch";
+    pub const ITEM: &str = "editor.itemlist";
+    pub const CHORDS: &str = "editor.band.chords";
+    pub const MARKERS: &str = "editor.band.markers";
+    pub const BOUNDS: &str = "editor.item.bounds";
     pub const NAMED: &str = "editor.row.named";
     pub const GROUP: &str = "editor.row.group";
     pub const HIT: &str = "editor.note.hit";
@@ -354,7 +391,7 @@ impl Painter {
         let point = authored(&sheet.pages, page::POINT);
         let s = sheet.sizes;
         let lanes_h = s.velocity + sheet.lanes.iter().map(|lane| lane.height).sum::<f64>();
-        let (roll_x, roll_y) = (s.keys, s.bar + s.ruler);
+        let (roll_x, roll_y) = (s.keys, s.bar + s.ruler + s.band * sheet.bands.len() as f64);
         let (roll_w, roll_h) = ((width - s.keys).max(0.0), (height - roll_y - lanes_h).max(0.0));
         let x_of = |ticks: f64| camera.x_of(ticks, sheet.tpq);
         let (from, to) = (camera.left, camera.left + roll_w * sheet.tpq / camera.zoom.max(f64::EPSILON));
@@ -377,6 +414,7 @@ impl Painter {
                 ButtonKind::Button => page::BUTTON,
                 ButtonKind::Dial => page::DIAL,
                 ButtonKind::Swatch => page::SWATCH,
+                ButtonKind::Item => page::ITEM,
             };
             place(
                 self,
@@ -391,7 +429,7 @@ impl Painter {
 
         // The ruler: its ground, then a tick a beat (a bar's labelled).
         place(self, 0, page::RULER, (width, s.ruler), &none, (0.0, s.bar), scene);
-        scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, s.bar, width, roll_y));
+        scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, s.bar, width, s.bar + s.ruler));
         for mark in sheet.marks.iter().filter(|mark| mark.ticks >= from - sheet.tpq && mark.ticks <= to) {
             let values = Values::new()
                 .flag("tick.bar", mark.bar)
@@ -408,6 +446,24 @@ impl Painter {
             );
         }
         scene.pop_layer();
+
+        // The song over the roll, a band each: a stretch drawn at its place,
+        // one begun off screen with its name still in sight.
+        for (n, band) in sheet.bands.iter().enumerate() {
+            let y = s.bar + s.ruler + s.band * n as f64;
+            place(self, 0, page::RULER, (width, s.band), &none, (0.0, y), scene);
+            scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, y, width, y + s.band));
+            let (role, stretches) = match band {
+                Band::Chords(stretches) => (page::CHORDS, stretches),
+                Band::Markers(stretches) => (page::MARKERS, stretches),
+            };
+            for stretch in stretches.iter().filter(|stretch| stretch.to > from && stretch.from < to) {
+                let left = x_of(stretch.from).max(0.0).round();
+                let w = (x_of(stretch.to).min(roll_w).round() - left).max(1.0);
+                place(self, stretch.key, role, (w, s.band), &stretch.values, (roll_x + left, y), scene);
+            }
+            scene.pop_layer();
+        }
 
         // The keys: their bed, then a key a row, named when there's room.
         scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(0.0, roll_y, roll_x, roll_y + roll_h));
@@ -457,6 +513,22 @@ impl Painter {
                 scene,
             );
         }
+        for (start, end, off) in sheet.shades.iter().filter(|(start, end, _)| *end > from && *start < to) {
+            let left = x_of(*start).max(0.0).round();
+            let w = (x_of(*end).min(roll_w).round() - left).max(1.0);
+            let dims = |pitch: u8, row: &Row| row.kind == KeyKind::Key && off[usize::from(pitch % 12)];
+            for (pitch, row) in rows(&sheet.rows, camera, roll_h).filter(|(pitch, row)| dims(*pitch, row)) {
+                place(
+                    self,
+                    key_of((row.ground.1, "dimmed")),
+                    page::ROW,
+                    (w, camera.row),
+                    &row.ground.0.clone().flag("roll.outside", true),
+                    (roll_x + left, roll_y + camera.y_of(pitch)),
+                    scene,
+                );
+            }
+        }
         let grid_px = camera.zoom * sheet.grid / sheet.tpq;
         if grid_px >= 8.0 && sheet.grid > 0.0 {
             let mut at = (from / sheet.grid).floor() * sheet.grid;
@@ -498,6 +570,19 @@ impl Painter {
                 ((roll_w - left).ceil(), roll_h),
                 &none,
                 (roll_x + left, roll_y),
+                scene,
+            );
+        }
+        for (start, end, values) in sheet.bounds.iter().filter(|(start, end, _)| *end >= from && *start <= to) {
+            // Its ends off screen stay off screen, however long it is.
+            let (x0, x1) = (x_of(*start).max(-8.0).round(), x_of(*end).min(roll_w + 8.0).round());
+            place(
+                self,
+                key_of(values.key()),
+                page::BOUNDS,
+                ((x1 - x0).max(1.0), roll_h),
+                values,
+                (roll_x + x0, roll_y),
                 scene,
             );
         }
@@ -598,7 +683,11 @@ impl Painter {
             window,
             &Rect::new(roll_x, velocity_y, roll_x + roll_w, velocity_y + s.velocity),
         );
-        for note in sheet.notes.iter().filter(|note| note.start >= from - sheet.tpq && note.start <= to) {
+        for note in sheet
+            .notes
+            .iter()
+            .filter(|note| !note.ghost && note.start >= from - sheet.tpq && note.start <= to)
+        {
             let top = (note.stem * s.velocity).round();
             place(
                 self,
@@ -1021,6 +1110,7 @@ mod tests {
                 end: n as f64 * 960.0 + 480.0,
                 pitch: 60 + (n % 12) as u8,
                 hit: false,
+                ghost: false,
                 name: None,
                 key: key_of(values.key()),
                 values,
@@ -1048,6 +1138,7 @@ mod tests {
                 keys: 56.0,
                 bar: 28.0,
                 ruler: 24.0,
+                band: 16.0,
                 velocity: 64.0,
             },
             bar: Vec::new(),
@@ -1060,6 +1151,9 @@ mod tests {
                     label: format!("{}", n / 4 + 1),
                 })
                 .collect(),
+            bands: Vec::new(),
+            shades: Vec::new(),
+            bounds: Vec::new(),
             grid: 240.0,
             end: notes as f64 * 960.0,
             lanes: Vec::new(),
