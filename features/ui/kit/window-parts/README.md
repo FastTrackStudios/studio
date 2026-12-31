@@ -18,6 +18,7 @@ of it. A window writes no colour, radius, button height or font of its own.
 | A yes or no beside words | `Tick` |
 | Typing | `Field`: keys typed in it never reach the window |
 | A line of a list that's pressed | `Item` |
+| A panel that lists something (a manager, a bay) | `ListHead` and `ListRow` in a `fts-w-panel`; filter with `matches`, count with `counted` |
 | A window in the middle, the rest shaded | `Dialog` |
 | A panel in the corner, the rest still in use | `Corner` |
 | A menu | the kit's `components::Menu` |

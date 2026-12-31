@@ -566,7 +566,14 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, LANES, AUTOMATION, &["surface.sunken", "tcp.column"]],
-        parts: &[&["tcp.row", "tcp.envelope", "lane.envelope", "envelope.point", "automation.item"]],
+        parts: &[&[
+            "tcp.row",
+            "tcp.envelope",
+            "lane.envelope",
+            "envelope.point",
+            "automation.item",
+            "tool.multi.zone",
+        ]],
     },
     Shot {
         name: "arrangement.comping",

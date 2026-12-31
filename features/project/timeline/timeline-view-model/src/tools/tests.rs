@@ -2938,3 +2938,183 @@ fn every_factory_binding_reaches_its_tool_with_the_declared_modifiers_and_count(
         }
     }
 }
+
+/// The pan lane with the multi-tool on, over 1 s to 3 s.
+fn zoned_lane() -> (SceneRef, Geometry, Envelope) {
+    let (scene, geometry, tool) = pan_lane();
+    {
+        let mut scene = scene.borrow_mut();
+        scene.multi_tool = true;
+        scene.timeline.presence.time_selection = Some(timeline::Range { start: 1.0, end: 3.0 });
+    }
+    (scene, geometry, tool)
+}
+
+/// The middle of `zone`, and the press on it.
+fn on_zone(tool: &Envelope, geometry: &Geometry, zone: &str) -> (Point, Input) {
+    let mark = tool.marks(geometry).into_iter().find(|mark| mark.name.ends_with(zone)).expect(zone);
+    let at = Point {
+        x: mark.rect.x + mark.rect.w / 2.0,
+        y: mark.rect.y + mark.rect.h / 2.0,
+    };
+    let Input::Press {
+        anchors,
+        held,
+        button,
+        clicks,
+        ..
+    } = press(at, tool::Held::default())
+    else {
+        unreachable!()
+    };
+    let mark = Some(mark.name);
+    (
+        at,
+        Input::Press {
+            at,
+            mark,
+            anchors,
+            held,
+            button,
+            clicks,
+        },
+    )
+}
+
+/// `zone` dragged by (`dx`, `dy`): what it shows on the way and what it
+/// commits.
+fn zone_dragged(tool: &mut Envelope, geometry: &Geometry, zone: &str, (dx, dy): (f64, f64)) -> (Out<Act>, Out<Act>) {
+    let (from, pressed) = on_zone(tool, geometry, zone);
+    tool.input(geometry, &pressed);
+    let (at, held) = (
+        Point {
+            x: from.x + dx,
+            y: from.y + dy,
+        },
+        tool::Held::default(),
+    );
+    (
+        tool.input(geometry, &Input::Move { at, held }),
+        tool.input(geometry, &Input::Release { at, held }),
+    )
+}
+
+#[test]
+fn the_multi_tools_zones_shape_the_curve_in_the_time_selected() {
+    let (scene, geometry, mut tool) = zoned_lane();
+    // A quarter of the lane is half a pan's side.
+    let (shown, done) = zone_dragged(&mut tool, &geometry, "tilt-left", (0.0, -16.0));
+    assert_eq!(
+        pan_after(&scene, &done),
+        [(1.0, 0.0), (1.0, 0.5), (3.0, 0.5)],
+        "up to the selection the curve is as it was"
+    );
+    let Out::Preview { actions, readout } = shown else {
+        panic!("shown")
+    };
+    let [Act::Draft(draft)] = actions.as_slice() else {
+        panic!("drawn: {actions:?}")
+    };
+    assert_eq!(draft.envelope.value_at(1.0), Some(0.5), "the lane as letting go would leave it");
+    assert_eq!(readout.as_deref(), Some("Tilt +25 %"));
+    let (_, done) = zone_dragged(&mut tool, &geometry, "stretch-right", (-1.0 * PPS, 0.0));
+    assert_eq!(
+        pan_after(&scene, &done),
+        [(1.0, 0.0), (2.0, 0.5), (3.0, 0.5)],
+        "drawn in, the curve still leaves the selection where it did"
+    );
+}
+
+#[test]
+fn a_zone_never_runs_over_points_outside_what_it_holds() {
+    let (scene, geometry, mut tool) = zoned_lane();
+    let further = automation::AutomationAction::AddPoint {
+        id: automation::EnvelopeId(7),
+        point: curve::Point::new(3.5, -0.5),
+    };
+    let project = scene.borrow().project.apply(&further.into()).expect("a point");
+    scene.borrow_mut().project = project;
+    let (_, done) = zone_dragged(&mut tool, &geometry, "move", (PPS, 0.0));
+    assert_eq!(done, Out::Cancel, "it would land on the point at 3.5 s");
+    let (_, done) = zone_dragged(&mut tool, &geometry, "tilt-left", (0.0, -16.0));
+    assert_eq!(pan_after(&scene, &done), [(1.0, 0.0), (1.0, 0.5), (3.0, 0.5), (3.5, -0.5)]);
+}
+
+#[test]
+fn points_selected_one_by_one_are_moved_and_stay_themselves() {
+    let (scene, geometry, mut tool) = zoned_lane();
+    let ids = scene
+        .borrow()
+        .project
+        .automation
+        .get(automation::EnvelopeId(7))
+        .expect("it")
+        .point_ids
+        .clone();
+    assert_eq!(ids.len(), 2, "both have an id");
+    scene.borrow_mut().timeline.presence.envelope_points = Some(automation::PointSet {
+        envelope: automation::EnvelopeId(7),
+        ids: ids.clone(),
+    });
+    let (_, done) = zone_dragged(&mut tool, &geometry, "move", (PPS, 0.0));
+    let Out::Commit(acts) = done else { panic!("committed: {done:?}") };
+    let [Act::Edit(Edit::Together(actions))] = acts.as_slice() else {
+        panic!("one step of undo: {acts:?}")
+    };
+    let after = scene.borrow().project.apply_all(actions).expect("applies");
+    let lane = after.automation.get(automation::EnvelopeId(7)).expect("it");
+    assert_eq!(lane.point_ids, ids);
+    assert_eq!(lane.points.iter().map(|point| point.at).collect::<Vec<_>>(), [2.0, 4.0]);
+}
+
+#[test]
+fn off_the_multi_tool_is_not_there_and_a_switch_has_none() {
+    let (scene, geometry, tool) = zoned_lane();
+    scene.borrow_mut().multi_tool = false;
+    assert!(tool.marks(&geometry).is_empty());
+    scene.borrow_mut().multi_tool = true;
+    scene.borrow_mut().timeline.presence.time_selection = None;
+    assert!(tool.marks(&geometry).is_empty(), "nothing selected, nothing to take hold of");
+}
+
+/// A zone dragged, checked against the tool contract's promises.
+struct ZoneRig(Envelope, Geometry);
+
+impl tool_conformance::Rig for ZoneRig {
+    type Tool = Envelope;
+    fn tool(&mut self) -> &mut Envelope {
+        &mut self.0
+    }
+    fn geometry(&self) -> Geometry {
+        self.1.clone()
+    }
+    fn start(&self) -> Vec<Input> {
+        let (at, pressed) = on_zone(&self.0, &self.1, "scale-top");
+        let held = tool::Held::default();
+        vec![
+            pressed,
+            Input::Move {
+                at: Point { y: at.y - 9.0, ..at },
+                held,
+            },
+        ]
+    }
+    fn finish(&self) -> Input {
+        let (at, _) = on_zone(&self.0, &self.1, "scale-top");
+        Input::Release {
+            at: Point { y: at.y - 9.0, ..at },
+            held: tool::Held::default(),
+        }
+    }
+}
+
+mod zones {
+    use super::*;
+
+    fn zone_rig() -> ZoneRig {
+        let (_, geometry, tool) = zoned_lane();
+        ZoneRig(tool, geometry)
+    }
+
+    tool_conformance::suite!(zone_rig);
+}
