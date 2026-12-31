@@ -1685,6 +1685,7 @@ fn the_view_isnt_written() {
             "edit-events",
             "edit-zones",
             "mix-snapshots",
+            "recall-safes",
             "fixture-types",
             "patch",
             "fixtures",
@@ -3014,7 +3015,13 @@ fn with_snapshots(project: ProjectState, (seeds, head): (Vec<SnapshotSeed>, Opti
         .collect();
     let head = head.filter(|_| !taken.is_empty()).map(|head| taken[head.index(taken.len())].0);
     let mut parts = Parts::from(project);
-    parts.snapshots = MixSnapshots::from_parts(taken, head);
+    let tracks = parts.tracks.iter().map(|entry| entry.track.id.into());
+    let safes = tracks.chain([mixer::StripId::MASTER]).enumerate().filter(|(n, _)| n % 2 == 0);
+    let safes = safes.map(|(n, strip)| mix_snapshot::Safe {
+        strip,
+        only: [categories[n % 6], Category::Automation].into(),
+    });
+    parts.snapshots = MixSnapshots::from_parts(taken, head).with_safes(safes);
     ProjectState::from(parts)
 }
 

@@ -690,7 +690,8 @@ pub fn edit_report(state: &ProjectState, action: &ProjectAction) -> Option<serde
 /// What a snapshot `action` leaves otherwise than its mix alone would say:
 /// what it has that `state` doesn't (`missing`), what was made since and
 /// stays as it is (`newer`: tracks, sends, effects), and each effect a compare
-/// switches off (`switched_off`). Nothing when there's none of it, when it's
+/// switches off (`switched_off`), what the song keeps from it (`safe`), and
+/// what follows its envelope whatever it sets (`automated`). Nothing when there's none of it, when it's
 /// refused, or puts nothing back.
 fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) -> Option<serde_json::Value> {
     if !matches!(
@@ -734,6 +735,17 @@ fn snapshot_report(state: &ProjectState, action: &mix_snapshot::SnapshotAction) 
     let off = effects(&recall.switched_off);
     if !off.is_empty() {
         report.insert("switched_off".into(), off.into());
+    }
+    if let mix_snapshot::SnapshotAction::RecallSnapshot { id, scope, only } = action {
+        if !state.snapshots.safes().is_empty() {
+            report.insert("safe".into(), serde_json::json!(state.snapshots.safes()));
+        }
+        // As it will be: the recall may bring its own envelopes back.
+        let after = state.apply(&action.clone().into()).ok()?;
+        let automated = after.heard_over(*id, scope.as_ref(), only.as_ref());
+        if !automated.is_empty() {
+            report.insert("automated".into(), serde_json::json!(automated));
+        }
     }
     (!report.is_empty()).then(|| report.into())
 }

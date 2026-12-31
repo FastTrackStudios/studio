@@ -1793,3 +1793,28 @@ fn a_tracks_note_names_are_written_and_read_back() {
     assert_eq!(written.not_written, []);
     assert_eq!(read(&written.text), first);
 }
+
+/// REAPER has no snapshots placed in a song: the glide is an envelope there.
+#[test]
+fn a_placed_snapshot_is_written_as_automation() {
+    use mix_snapshot::{SnapshotAction, SnapshotId};
+    let id = SnapshotId(1);
+    let track = track::TrackId(1);
+    let gain = |gain| mixer::MixerAction::SetVolume { id: track.into(), gain };
+    let take = SnapshotAction::TakeSnapshot {
+        id,
+        name: "Low".into(),
+        scope: None,
+        only: Some([mix_snapshot::Category::Volume].into()),
+        parent: None,
+    };
+    let place = SnapshotAction::PlaceSnapshot { id, at: 4.0, glide: 2.0 };
+    let song = ProjectState::from_parts([track::Track::new(track, "Pad")], [])
+        .apply_all(&[gain(0.25).into(), take.into(), gain(1.0).into(), place.into()])
+        .unwrap();
+    let written = write(&song);
+    let back = read(&written.text);
+    let volume = automation::Target::Volume(back.tracks.all()[0].id).address();
+    let ride = back.automation.on(&volume).expect("it's automated");
+    assert_eq!([0.0, 4.0, 6.0, 9.0].map(|at| ride.value_at(at).unwrap()), [1.0, 1.0, 0.25, 0.25]);
+}

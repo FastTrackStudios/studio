@@ -150,6 +150,17 @@ impl ProjectState {
             parts.snapshots.all().map(|(id, snapshot)| (id, snapshot.clone())),
             parts.snapshots.head,
         )
+        .with_safes(
+            parts
+                .snapshots
+                .safes()
+                .iter()
+                .filter(|safe| match safe.strip {
+                    mixer::StripId::Track(track) => tracks.get(track).is_some(),
+                    mixer::StripId::Master(_) => true,
+                })
+                .cloned(),
+        )
         .comparing(parts.snapshots.comparing);
         let there = |owner| owner_is_there(owner, &tracks, &items);
         let effects = if parts.effects.is_empty() {

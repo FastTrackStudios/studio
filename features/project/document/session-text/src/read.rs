@@ -1748,7 +1748,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 55] = [
+const SECTIONS: [&str; 56] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1770,6 +1770,7 @@ const SECTIONS: [&str; 55] = [
     "automation-modes",
     "groups",
     "mix-snapshots",
+    "recall-safes",
     "editing",
     "edit-events",
     "edit-zones",
@@ -2401,6 +2402,11 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
         }
         out.snapshots.push((id, read, place));
     }
+    let mut safes: Vec<mix_snapshot::Safe> = Vec::new();
+    for safe in list(&reader, &mut root, "recall-safes")? {
+        let span = safe.span;
+        safes.push(crate::value_of(&safe).map_err(|why| reader.error(span, Problem::Invalid { what: "recall safe", why }))?);
+    }
     if let Some(recording) = root.take("recording") {
         out.parts.recording = reader.recording(recording)?;
     }
@@ -2555,7 +2561,8 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     // (`kept` refuses what that rule changes).
     let tracks = track::Tracks::from_tracks(out.parts.tracks.iter().map(|entry| entry.track.clone()));
     out.parts.groups = Groups::from_parts(out.groups.iter().map(|(id, group, _)| (*id, group.clone())), ganging, &tracks);
-    out.parts.snapshots = MixSnapshots::from_parts(out.snapshots.iter().map(|(id, snapshot, _)| (*id, snapshot.clone())), head);
+    out.parts.snapshots =
+        MixSnapshots::from_parts(out.snapshots.iter().map(|(id, snapshot, _)| (*id, snapshot.clone())), head).with_safes(safes);
     // The effects as chains: each owner's `effects` lines its one layer,
     // then the chains written whole.
     for ChainSlots { chain: owner, slots } in core::mem::take(&mut out.parts.fx) {
