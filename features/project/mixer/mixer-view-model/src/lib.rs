@@ -103,6 +103,8 @@ pub struct Strip {
     /// Volume as a gain: 1 is unity.
     pub volume: f64,
     pub edit_locked: bool,
+    /// What it was said to be for ([`track::Track::kind`]).
+    pub kind: Option<track::TrackKind>,
     pub volume_locked: bool,
     /// −1 hard left, 0 centre, 1 hard right.
     pub pan: f64,
@@ -197,6 +199,7 @@ impl Strip {
             selected: false,
             volume: defaults.gain,
             edit_locked: false,
+            kind: None,
             volume_locked: false,
             pan: defaults.pan,
             phase_inverted: defaults.inverted,
@@ -349,6 +352,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 armed: strip.armed,
                 selected: timeline.is_some_and(|timeline| timeline.presence.tracks.contains(&track.id)),
                 edit_locked: track.edit_locked,
+                kind: track.kind,
                 volume_locked: strip.volume_locked,
                 volume: strip.gain,
                 pan: strip.pan,
@@ -409,6 +413,7 @@ pub fn master(project: &ProjectState) -> Strip {
         armed: false,
         selected: false,
         edit_locked: false,
+        kind: None,
         volume_locked: strip.volume_locked,
         volume: strip.gain,
         pan: strip.pan,
@@ -677,6 +682,9 @@ pub enum IconKind {
     Vocals,
     Drums,
     Guitar,
+    Lighting,
+    Video,
+    Bus,
 }
 
 impl IconKind {
@@ -690,20 +698,32 @@ impl IconKind {
             IconKind::Vocals => 3.0,
             IconKind::Drums => 4.0,
             IconKind::Guitar => 5.0,
+            IconKind::Lighting => 6.0,
+            IconKind::Video => 7.0,
+            IconKind::Bus => 8.0,
         }
     }
 }
 
 /// `track`'s icon, as Logic picks one: a folder's; else what its own icon
 /// or its name says (a vocal, drums, a guitar or bass, keys or a synth);
-/// else an instrument for a track recording MIDI, audio for the rest.
+/// else an instrument for a MIDI track or one recording MIDI, audio for the rest.
 #[must_use]
 pub fn icon_kind(track: &Strip) -> IconKind {
+    // Said to be one of these: no name says it better, only an icon of its own.
+    if track.icon.is_none() && !track.is_folder {
+        match track.kind {
+            Some(track::TrackKind::Lighting) => return IconKind::Lighting,
+            Some(track::TrackKind::Video) => return IconKind::Video,
+            Some(track::TrackKind::Bus) => return IconKind::Bus,
+            Some(track::TrackKind::Audio | track::TrackKind::Midi | track::TrackKind::Folder | track::TrackKind::Mixed) | None => {}
+        }
+    }
     icon_said(
-        track.is_folder,
+        track.is_folder || track.kind == Some(track::TrackKind::Folder),
         track.icon.as_deref().unwrap_or(""),
         &track.name,
-        matches!(track.record_input, Some(mixer::Input::Midi { .. })),
+        track.kind == Some(track::TrackKind::Midi) || matches!(track.record_input, Some(mixer::Input::Midi { .. })),
     )
 }
 

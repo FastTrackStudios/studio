@@ -25,6 +25,7 @@ impl ProjectAction {
                         "Unlock track edits"
                     }
                 }
+                T::SetTrackType { .. } => "Track type",
                 T::SetHeight { .. } => "Track height",
                 T::MoveTrack { .. } => "Move track",
             },

@@ -201,6 +201,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `rename_track` | Rename a track. | changes | `id`, `name` | 1.0 |
 | `move_track` | Move a track to position `to` from the top (0 is first), in a folder or none. | changes | `id`, `parent`?, `to` | 1.0 |
 | `set_track_edit_lock` | Protect all items on this track, independently of the volume lock. | changes | `id`, `locked` | 1.0 |
+| `set_track_type` | Say what a track is for, or leave it to what it holds (none). | changes | `id`, `kind`? | 1.0 |
 | `set_height` | Draw a track `height` pixels tall (at a rows' zoom of 1), or the look's height (none). | changes | `height`?, `id` | 1.0 |
 
 ## item
@@ -718,6 +719,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `fold_track` | Shut a folder, or open it. | changes | `folded`, `track` | 1.0 |
 | `set_track_height` | Draw a track at a height of its own, or the default. | changes | `height`?, `track` | 1.0 |
 | `show_lanes` | Show a track's lanes, or only what sounds. | changes | `shown`, `track` | 1.0 |
+| `split_kinds` | Give each kind of item on a track (audio, MIDI, lighting, video) a lane of its own in this window, or draw them all on one. | changes | `split`, `track` | 1.0 |
 | `cycle_ripple` | Cycle off, per track, all tracks. | changes |  | 1.19 |
 | `set_snap` | Snapping on or off. | changes | `on` | 1.0 |
 | `set_group_follow` | Keep linked edits together in this window. | changes | `on` | 1.30 |

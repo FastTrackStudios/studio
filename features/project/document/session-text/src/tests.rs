@@ -2384,6 +2384,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                         parent,
                         // Some tracks at a height of their own, read back.
                         edit_locked: false,
+                        kind: track::TrackKind::ALL.get(n % 8).copied(),
                         height: (n % 3 == 1).then_some(20 + n as u32),
                     },
                     strip: *strip,

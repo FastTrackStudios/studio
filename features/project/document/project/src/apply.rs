@@ -518,7 +518,9 @@ impl ProjectState {
                 // of anything on it. Keep the items shared with the view.
                 if matches!(
                     action,
-                    track::TrackAction::RenameTrack { .. } | track::TrackAction::SetTrackEditLock { .. }
+                    track::TrackAction::RenameTrack { .. }
+                        | track::TrackAction::SetTrackEditLock { .. }
+                        | track::TrackAction::SetTrackType { .. }
                 ) {
                     return Ok(next);
                 }
