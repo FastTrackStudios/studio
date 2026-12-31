@@ -33,6 +33,13 @@ time.workspace = true
 # What the song is a source for.
 view-shell.workspace = true
 serde = { workspace = true, features = ["derive"] }
+# What a page keeps of the changes that haven't got there.
+serde_json.workspace = true
+base64.workspace = true
 
 launcher-model.workspace = true
 launcher-view.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+# The line and the people drawn as a phone has them.
+headless-window.workspace = true

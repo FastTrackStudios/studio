@@ -104,6 +104,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `ripple_delete` | What's selected taken out and what's later on its tracks moved up. | destroys |  | 1.0 |
 | `change_item_gain` | The selected items `db` louder (quieter below zero; 41925, 41924). | changes | `db` | 1.0 |
 | `reverse_items` | The selected items played backwards, or forwards again (41051). | changes |  | 1.0 |
+| `add_stretch_marker` | A stretch marker at the cursor in the selected items, the sound where it was. | changes |  | 1.0 |
+| `remove_stretch_marker` | The selected items' stretch marker nearest the cursor taken out. | changes |  | 1.0 |
+| `clear_stretch_markers` | All the selected items' stretch markers taken out. | changes |  | 1.0 |
 | `split_at_attacks` | The selected items split before each note or word. | changes |  | 1.0 |
 | `next_attack` | The edit cursor to the next note, word or edge on the selected tracks (`back`: the one before; 40375, 40376). | changes | `back`? | 1.0 |
 | `select_next_item` | Select the next item on this lane, or the previous one with `back`. | changes | `back`? | 1.18 |
@@ -646,6 +649,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `strip_silence` | The silence between phrases taken out. | changes | `after`?, `before`?, `fade`?, `least_silence`?, `on`, `threshold_db`? | 1.0 |
 | `clean_up` | Breaths, clicks and noise between phrases, turned down or taken out. | changes | `breaths`?, `clicks`?, `leave`?, `noise`?, `on`, `sensitivity`? | 1.0 |
 | `tighten` | A part's notes moved to the drums, a lead part or the grid. | changes | `leave`?, `method`?, `on`, `sensitivity`?, `strength`?, `to`, `window`? | 1.0 |
+| `pin_sound` | A stretch marker at each of these times, nothing moved by it. | changes | `at`, `on` | 1.0 |
+| `unpin_sound` | The stretch marker nearest `at` taken out, or with no time all of them. | changes | `at`?, `on` | 1.0 |
+| `conform_to_tempo` | The beats of what's played put on the song's beats, stretched between: whole items, all of them alike, so mics stay in phase. | changes | `near`?, `on`, `strength`? | 1.0 |
 
 ## arrange_read
 
@@ -964,6 +970,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_item_gain` | Set an audio item's own gain: 1 unchanged, 0 silent, at most 4. | changes | `gain`, `id` | 1.0 |
 | `set_channel_mode` | Choose which channels an audio item plays: normal, mono, left or right. | changes | `channels`, `id` | 1.0 |
 | `set_item_polarity` | Flip both sides without changing the gain control. | changes | `id`, `inverted` | 1.0 |
+| `set_stretch_mode` | Choose what stretching an audio item looks after: balanced, attacks or sustained. | changes | `id`, `mode` | 1.0 |
 | `relink` | Find media again: every audio item playing `from` (missing, moved, renamed) plays `to` instead. | changes | `from`, `to` | 1.0 |
 
 ## tuning

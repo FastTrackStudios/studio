@@ -1041,6 +1041,11 @@ impl Studio {
         self.host.is_lost()
     }
 
+    /// How many steps made here wait for that line.
+    pub fn waiting(&self) -> u32 {
+        self.host.waiting()
+    }
+
     /// All this window has, and whose copy it is; none for nothing.
     pub fn held(&self) -> Option<(u64, sync::Update)> {
         let all = self.shared.updates_since(sync::Version::NOTHING);
