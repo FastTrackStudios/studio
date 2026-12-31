@@ -232,6 +232,7 @@ impl ProjectAction {
             ProjectAction::Desk(_) => "Desk",
             ProjectAction::Levelers(_) => "Vocal leveling",
             ProjectAction::AutomationItems(_) => "Automation items",
+            ProjectAction::Revert(_) => "Revert step",
             ProjectAction::LiveTracks(_) => "Render live",
             ProjectAction::Show(action) => match action {
                 ShowAction::RenameShow { .. } | ShowAction::SetProfile { .. } | ShowAction::SetShowVenue { .. } => "Show",

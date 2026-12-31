@@ -2,8 +2,11 @@
 //! peer's number and the payload. A device's first frame is `HELLO`, the
 //! hub's first answer `ACCEPT`.
 
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
 use carrier::PeerId;
 use iroh::endpoint::{RecvStream, SendStream};
+use n0_future::time::Instant;
 use tokio::sync::mpsc;
 
 /// The largest message, in bytes: the contract's smallest largest.
@@ -77,20 +80,60 @@ pub async fn next(stream: &mut RecvStream, most: usize) -> Option<Frame> {
 /// any more or the line ends.
 pub async fn write_all(mut stream: SendStream, mut frames: mpsc::UnboundedReceiver<Vec<u8>>, waiting: Waiting) {
     while let Some(bytes) = frames.recv().await {
-        waiting.took(bytes.len());
-        if stream.write_all(&bytes).await.is_err() {
-            return;
+        // Piece by piece, so a slow line is seen to be taking it.
+        for piece in bytes.chunks(PIECE) {
+            if stream.write_all(piece).await.is_err() {
+                return;
+            }
+            waiting.took(piece.len());
         }
     }
 }
 
+/// Bytes written at once.
+const PIECE: usize = 64 * 1024;
+
 /// Bytes handed over and not yet written.
-#[derive(Clone, Default)]
-pub struct Waiting(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+#[derive(Clone)]
+pub struct Waiting(Arc<Mutex<Held>>);
+
+struct Held {
+    bytes: usize,
+    /// When some were last taken, or there were none.
+    taken: Instant,
+}
 
 impl Waiting {
+    fn new() -> Waiting {
+        Waiting(Arc::new(Mutex::new(Held {
+            bytes: 0,
+            taken: Instant::now(),
+        })))
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn took(&self, bytes: usize) {
-        self.0.fetch_sub(bytes, std::sync::atomic::Ordering::Relaxed);
+        let mut held = self.held();
+        held.bytes -= bytes;
+        held.taken = Instant::now();
+    }
+
+    /// `bytes` more; false when that's not to be waited for. A song may be
+    /// longer than what usually waits, so it's fine as long as it goes on.
+    fn takes_more(&self, bytes: usize) -> bool {
+        let mut held = self.held();
+        if held.bytes == 0 {
+            held.taken = Instant::now();
+        }
+        let is_stuck = held.bytes > crate::MOST_WAITING && held.taken.elapsed() > crate::TAKES_NOTHING;
+        if is_stuck || held.bytes > crate::MOST_HELD {
+            return false;
+        }
+        held.bytes += bytes;
+        true
     }
 }
 
@@ -104,7 +147,7 @@ pub struct Out {
 impl Out {
     pub fn new() -> (Out, mpsc::UnboundedReceiver<Vec<u8>>, Waiting) {
         let (frames, taken) = mpsc::unbounded_channel();
-        let waiting = Waiting::default();
+        let waiting = Waiting::new();
         (
             Out {
                 frames,
@@ -117,10 +160,6 @@ impl Out {
 
     /// Hand over `bytes`; false when the line has ended, or too much waits.
     pub fn send(&self, bytes: Vec<u8>) -> bool {
-        let length = bytes.len();
-        if self.waiting.0.fetch_add(length, std::sync::atomic::Ordering::Relaxed) > crate::MOST_WAITING {
-            return false;
-        }
-        self.frames.send(bytes).is_ok()
+        self.waiting.takes_more(bytes.len()) && self.frames.send(bytes).is_ok()
     }
 }

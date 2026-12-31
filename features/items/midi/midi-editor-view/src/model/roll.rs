@@ -177,9 +177,3 @@ pub fn shown_among(
         })
         .collect()
 }
-
-/// The notes still in `content` of a selection: what's drawn selected after
-/// someone else removed one.
-pub fn kept(selection: &BTreeSet<NoteId>, content: &MidiItem) -> BTreeSet<NoteId> {
-    selection.iter().copied().filter(|id| content.notes.contains_key(id)).collect()
-}

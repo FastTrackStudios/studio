@@ -92,6 +92,7 @@ sync.workspace = true
 carrier.workspace = true
 transport-link.workspace = true
 key-bindings.workspace = true
+macros.workspace = true
 control-surface.workspace = true
 serde.workspace = true
 schemars.workspace = true

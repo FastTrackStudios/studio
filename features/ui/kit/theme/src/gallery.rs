@@ -914,6 +914,14 @@ pub const UNSHOWN: &[(&str, &str)] = &[
         "another person's: the gallery's shots have one person in them, until its people shot (#1137)",
     ),
     (
+        "editor.dial",
+        "a panel's, open under the tool bar: every gallery shot has none open; drawn in the showcase's clips of the panels (#840)",
+    ),
+    (
+        "editor.trail",
+        "where a tool is being dragged: a gallery shot is still; drawn in the showcase's clips of the tools (#840)",
+    ),
+    (
         "editor.empty",
         "the editor with no MIDI item to edit: every gallery shot has one open; drawn and checked by midi-editor-view's `no_midi_item_is_a_page_too` (#834)",
     ),
@@ -1056,15 +1064,18 @@ mod tests {
         let tokens = spec::TOKENS.iter().map(|t| t.name).filter(|n| n.starts_with("editor."));
         // Presence pages (they bind the person) are shown by the people
         // shot, not the editor's (#1137).
-        // The editor with nothing open (`editor.empty`) is no shot's: it
-        // is explained in UNSHOWN.
+        // The editor with nothing open, a panel's dials and a dragged
+        // tool's trail are no shot's: UNSHOWN says why.
         let all: Vec<&str> = spec::PARTS
             .iter()
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(all.len(), 21, "the spec's editor pages");
-        let pages: Vec<&str> = all.into_iter().filter(|name| *name != "editor.empty").collect();
+        assert_eq!(all.len(), 23, "the spec's editor pages");
+        let pages: Vec<&str> = all
+            .into_iter()
+            .filter(|name| !["editor.empty", "editor.dial", "editor.trail"].contains(name))
+            .collect();
         for name in tokens.chain(pages) {
             assert!(SHOTS.iter().any(|s| s.shows(name)), "`{name}` is in no shot");
         }
