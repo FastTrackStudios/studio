@@ -87,7 +87,7 @@ impl Room {
         self.settle();
     }
 
-    fn picture(&self, name: &str) {
+    fn picture(&mut self, name: &str) {
         if let Some(folder) = std::env::var_os("PHONE_PICTURES") {
             let to = std::path::Path::new(&folder).join(format!("a70-1403-{name}.png"));
             headless_window::write_png(&to, &self.window.pixels()).expect("written");
