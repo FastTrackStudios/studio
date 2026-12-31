@@ -2659,6 +2659,8 @@ actions! {
         SetEditTool "set_edit_tool" Changes,
         SetItemLine "set_item_line" Changes,
         ShowTakes "show_takes" Changes,
+        SetDrawn "set_drawn" Changes,
+        SetSpectralRange "set_spectral_range" Changes,
         OpenFolder "open_folder" Changes,
         SetTrackAlone "set_track_alone" Changes,
         SetQuantise "set_quantise" Changes,
