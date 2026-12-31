@@ -172,6 +172,9 @@ const COMMENTS: &str = "comments";
 const SONG_TRACKS: &str = "song-tracks";
 /// The seek pre-roll (`seek_preroll.*`), one value.
 const SEEK_PREROLL: &str = "seek-preroll";
+/// What MIDI sends where playing starts in the middle (`midi_chase.*`), one
+/// value.
+const MIDI_CHASE: &str = "midi-chase";
 /// The show's typed palettes and schemes (`palette.*`), one value.
 const PALETTES: &str = "palettes";
 /// The show's desk (`desk.*`) as one value: a document from before its
@@ -1959,6 +1962,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         ),
         declared: song_value(doc, DECLARED).unwrap_or_default(),
         seek_preroll: song_value(doc, SEEK_PREROLL).unwrap_or_default(),
+        midi_chase: song_value(doc, MIDI_CHASE).unwrap_or_default(),
         song_tracks: song_value(doc, SONG_TRACKS).unwrap_or_default(),
         comments: read_comments(doc),
     }
@@ -2524,6 +2528,7 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     write_song_value(doc, "ears", before.routing.ears(), after.routing.ears())?;
     write_song_value(doc, "leave-points", &before.automation.leave_points, &after.automation.leave_points)?;
     write_song_value(doc, SEEK_PREROLL, &before.seek_preroll, &after.seek_preroll)?;
+    write_song_value(doc, MIDI_CHASE, &before.midi_chase, &after.midi_chase)?;
     write_song_value(doc, SONG_TRACKS, &before.song_tracks, &after.song_tracks)
 }
 
@@ -5809,6 +5814,21 @@ mod declared_findings {
         }
         copy.execute_all(&[SnapshotAction::CompareSnapshot { id }.into()]).unwrap();
         assert!(comparing(&copy).is_none());
+    }
+
+    /// What MIDI chases is the project's: another copy has it, and it's undone.
+    #[test]
+    fn the_midi_chase_is_kept() {
+        let mut project = LoroProject::new(1);
+        let off = midi_item::ChaseAction::SetMidiChase {
+            what: midi_item::Chased::Pedal,
+            on: false,
+        };
+        project.execute_all(&[off.into()]).unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        assert!(!copy.state().midi_chase.pedal);
+        assert!(copy.state().midi_chase.notes);
     }
 
     /// The seek pre-roll is the project's: another copy has it.

@@ -1927,3 +1927,17 @@ the session's own clock.
 | Edits, all in every copy at the end | 14,400 | the same |
 | Tracks at the end | 2,751 | the same |
 | Messages lost | 89,033 | the same |
+
+## Modulation routes at an effect's slot (2026-12-30, #1124)
+
+What a frame costs at a slot with one automated parameter, on a Ryzen 9
+9950X3D with other builds running. An effect without routes pays only the
+first row.
+
+| Routes | ns a frame |
+| --- | ---: |
+| None | 13.7 |
+| One | 65.3 |
+| Sixteen (the most a block takes) | 339.2 |
+
+`cargo test --release -p effect-slot --lib -- --ignored --nocapture what_a_route_costs`

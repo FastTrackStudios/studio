@@ -272,6 +272,20 @@ pub struct Presence {
     /// in their colour on everyone else's chart, never saved.
     #[serde(default)]
     pub chart: chart_presence::ChartPresence,
+    /// What they have open outside the views above: drawn as their tag on
+    /// its row on everyone else's screen, never saved. Old peers ignore it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open: Vec<Open>,
+}
+
+/// One thing a person has open or in hand, by its place in the song.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Open {
+    /// An effect's or an instrument's own controls, by its block's id.
+    Effect { block: u64 },
+    /// A clip picked in a lighting item's cue editor.
+    Clip { item: item::ItemId, clip: u32 },
 }
 
 /// One person on one device.

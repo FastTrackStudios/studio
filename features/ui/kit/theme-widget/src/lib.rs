@@ -261,3 +261,33 @@ fn use_drawn(state: Drawing, style: &str, onsize: Option<EventHandler<(f64, f64)
         }
     }
 }
+
+/// Someone else who has a thing open: who, as a row tags them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Here {
+    pub name: String,
+    pub initials: String,
+    /// 0 to 359.
+    pub hue: u16,
+}
+
+/// How wide one [`HereTag`] is, with the gap before it.
+pub const HERE_W: f64 = 23.0;
+
+/// `who`'s tag on the row of what they have open: the theme's
+/// `presence.tag` page, their name when pointed at.
+#[component]
+pub fn HereTag(who: Here) -> Element {
+    let look = theme::current::use_look();
+    let values = Values::new()
+        .text("person.name", &who.name)
+        .text("person.initials", &who.initials)
+        .color("person.color", theme::pages::person_color(who.hue))
+        .flag("person.is_me", false)
+        .flag("person.active", true);
+    rsx! {
+        div { "data-here": "{who.name}", title: "{who.name}", style: "flex:0 0 auto; margin-left:3px; pointer-events:none;",
+            Page { pages: look.pages.clone(), role: "presence.tag", values, style: "width:20px; height:12px;" }
+        }
+    }
+}

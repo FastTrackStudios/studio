@@ -290,6 +290,7 @@ dependencies = [
  "marker",
  "media-finding",
  "media-streaming",
+ "midi-audition",
  "midi-device",
  "midi-editor",
  "midi-item",
@@ -8543,6 +8544,7 @@ dependencies = [
  "dsp-core",
  "libm",
  "midi",
+ "parameter-modulation",
  "processor",
  "processor-conformance",
  "rtrb 0.4.1",
@@ -13967,6 +13969,7 @@ dependencies = [
  "project",
  "serde_json",
  "show",
+ "theme-widget",
  "time 26.12.3",
  "track",
 ]
@@ -14451,6 +14454,7 @@ dependencies = [
  "loro",
  "marker",
  "midi-conventions",
+ "midi-item",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -15216,6 +15220,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "midi-audition"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "midi-consts"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15298,6 +15313,7 @@ dependencies = [
  "headless-window",
  "item",
  "key-bindings",
+ "midi-audition",
  "midi-editor",
  "midi-editor-canvas",
  "midi-item",
@@ -17994,6 +18010,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "parameter-modulation"
+version = "26.12.3"
+dependencies = [
+ "curve",
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "parameters"
 version = "26.12.3"
 dependencies = [
@@ -19496,11 +19522,13 @@ dependencies = [
  "item",
  "light-safety",
  "marker",
+ "midi-item",
  "mix-snapshot",
  "mix-variants",
  "mixer",
  "note-map",
  "palette 26.12.3",
+ "parameter-modulation",
  "parameters",
  "patch",
  "playback",
@@ -21918,6 +21946,7 @@ dependencies = [
  "architect",
  "automation-writing",
  "carrier",
+ "item",
  "midi-selection",
  "schemars",
  "serde",
@@ -22083,6 +22112,7 @@ dependencies = [
  "lighting-item",
  "marker",
  "midi-conventions",
+ "midi-item",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -22662,7 +22692,9 @@ name = "signal"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "curve",
  "note-range",
+ "parameter-modulation",
  "parameters",
  "plugin-host",
  "proptest",
@@ -23263,6 +23295,7 @@ version = "26.12.3"
 dependencies = [
  "effect-chains",
  "face-form",
+ "parameter-modulation",
  "parameters",
  "plugin-host",
  "signal",
@@ -24593,13 +24626,14 @@ dependencies = [
  "loading",
  "loading-view",
  "lyrics-view",
- "mark-manager",
  "macros",
+ "mark-manager",
  "marker",
  "media",
  "media-bay",
  "media-finding",
  "mic-modeling",
+ "midi-audition",
  "midi-conventions",
  "midi-device",
  "midi-editor",
@@ -24703,6 +24737,7 @@ dependencies = [
  "tempfile",
  "tempo-map",
  "theme",
+ "theme-widget",
  "thiserror 2.0.21",
  "time 26.12.3",
  "timebase",
@@ -24991,8 +25026,10 @@ dependencies = [
  "guide-instrument",
  "held-notes",
  "history",
+ "home-link",
  "home-machine",
  "hound",
+ "iroh",
  "item",
  "item-editing",
  "job-board",
@@ -25028,6 +25065,7 @@ dependencies = [
  "mic-modeling",
  "mic-modeling-engine",
  "midi",
+ "midi-audition",
  "midi-conventions",
  "midi-device",
  "midi-item",
@@ -25049,6 +25087,7 @@ dependencies = [
  "offline-device",
  "old-session",
  "palette 26.12.3",
+ "parameter-modulation",
  "parameters",
  "patch",
  "patch-change",
@@ -25424,6 +25463,7 @@ dependencies = [
  "mixer",
  "modulation",
  "modulation-engine",
+ "parameter-modulation",
  "parameters",
  "pitch",
  "pitch-engine",
@@ -28954,6 +28994,7 @@ dependencies = [
  "lighting-item",
  "lighting-item-view",
  "media",
+ "midi-audition",
  "midi-editor",
  "midi-editor-canvas",
  "midi-editor-view",

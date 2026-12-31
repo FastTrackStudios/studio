@@ -1913,6 +1913,16 @@ pub trait ItemPlayer: Send + Sync {
         let _ = seconds;
     }
 
+    /// Sound these notes now, played by hand and not by the song (pitch,
+    /// velocity, channel), and end those it was given before that aren't
+    /// among them; all of them after `frames` at the latest. One sounding
+    /// already carries on, or starts again with the others where they're
+    /// struck `afresh`. Whether it can: a kind that sends no notes can't.
+    fn hear(&self, notes: &[[u8; 3]], frames: u64, afresh: bool) -> bool {
+        let _ = (notes, frames, afresh);
+        false
+    }
+
     /// The player is about to leave the graph, perhaps in the middle of its
     /// song: a node to put where it was, that ends what it leaves sounding,
     /// and whether it has. None for a kind that leaves nothing.

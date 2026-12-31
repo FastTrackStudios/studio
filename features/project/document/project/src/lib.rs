@@ -50,6 +50,7 @@ use alloc::{
 };
 
 mod apply;
+mod baking;
 mod building;
 mod edits;
 mod in_beats;
@@ -172,6 +173,8 @@ pub struct ProjectState {
     /// Whether a seek while playing waits for the sampler to rebuild
     /// before sound resumes, and for how long.
     pub seek_preroll: crate::SeekPreroll,
+    /// What a track's MIDI sends where playing starts in the middle.
+    pub midi_chase: midi_item::Chase,
     /// The track template the song goes by.
     pub song_tracks: SongTracks,
     /// What was said about the mix, where in the song, and the replies.
@@ -248,6 +251,7 @@ impl ProjectState {
             safety,
             declared,
             seek_preroll,
+            midi_chase,
             song_tracks,
             comments,
         } = self;
@@ -281,6 +285,7 @@ impl ProjectState {
             && *safety == other.safety
             && *declared == other.declared
             && *seek_preroll == other.seek_preroll
+            && *midi_chase == other.midi_chase
             && *song_tracks == other.song_tracks
             && *comments == other.comments
     }
@@ -627,6 +632,8 @@ pub enum ProjectAction {
     Declared(DeclaredAction),
     /// The seek pre-roll (`seek_preroll.*`).
     SeekPreroll(crate::SeekPrerollAction),
+    /// What MIDI sends where playing starts in the middle (`midi_chase.*`).
+    MidiChase(midi_item::ChaseAction),
     /// The track template the song goes by (`song_tracks.*`).
     SongTracks(SongTracksAction),
     /// Comments on the mix (`comments.*`).
@@ -715,6 +722,7 @@ from_actions!(
     NoteMap(NoteMapAction),
     Declared(DeclaredAction),
     SeekPreroll(crate::SeekPrerollAction),
+    MidiChase(midi_item::ChaseAction),
     SongTracks(SongTracksAction),
     Comments(CommentAction),
     Revert(RevertAction)
@@ -1008,6 +1016,7 @@ fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
         C::BypassBlock { .. } => "Bypass effect",
         C::SetBlockUnloaded { .. } => "Effect offline",
         C::SetBlockWet { .. } => "Effect wet",
+        C::SetModulation { .. } | C::RemoveModulation { .. } => "Modulation",
         C::SetBlockFace { .. } => "Effect view",
         C::SetBlockParameter { .. } | C::ResetBlockParameter { .. } => "Effect parameter",
         C::SetBlockText { .. } => "Name in effect",

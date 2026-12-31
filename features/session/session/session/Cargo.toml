@@ -18,6 +18,8 @@ timeline.workspace = true
 automation-writing.workspace = true
 # A person's selection in the MIDI editor, part of their presence.
 midi-selection.workspace = true
+# Which lighting item a person has a clip picked in.
+item.workspace = true
 track.workspace = true
 serde.workspace = true
 schemars.workspace = true
