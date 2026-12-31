@@ -708,7 +708,15 @@ fn a_strip_counts_its_effects_and_its_plus_adds_one() {
     settle(&mut window, 100.0);
     let of = |name: &str| format!("[{name}=Track(TrackId({}))]", KICK.0);
     let (add, all) = (of("data-fx-add"), of("data-fx-all"));
-    assert!(window.html().contains("aria-label=\"12 FX ▾\""), "it counts them");
+    let count_says = {
+        let doc = window.document();
+        let doc = doc.borrow();
+        let node = doc.query_selector("[data-fx-all]").expect("a selector").expect("a count");
+        let button = doc.get_node(node).and_then(|node| node.element_data()).expect("there");
+        let label = button.attrs().iter().find(|attr| &*attr.name.local == "aria-label");
+        label.expect("a label").value.to_string()
+    };
+    assert_eq!(count_says, "12 FX ▾");
     let (plus, count) = (window.find(&add).expect("a plus"), window.find(&all).expect("a count"));
     assert!(plus.0 + plus.2 <= count.0 + 0.5, "side by side: {plus:?}, {count:?}");
 
