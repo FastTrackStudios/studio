@@ -1756,8 +1756,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `set_edit_tool` | The tool in hand. | changes | `tool` | 1.0 |
-| `set_item_line` | Which of the items' envelopes the level and draw tools shape. | changes | `line` | 1.32 |
-| `show_takes` | A track's take lanes shown under what it plays, to swipe takes into its comp, or put away. | changes | `on` | 1.32 |
+| `set_item_line` | Which of the items' envelopes the level and draw tools shape. | changes | `line` | 1.33 |
+| `show_takes` | A track's take lanes shown under what it plays, to swipe takes into its comp, or put away. | changes | `on` | 1.33 |
 | `set_drawn` | Recordings drawn as waveforms, as their frequencies over time, or both. | changes | `drawn` | 1.35 |
 | `set_spectral_range` | The frequencies drawn, and how quiet the quietest is. | changes | `range` | 1.35 |
 | `open_folder` | A folder's tracks shown together; none: the selected item's. | changes | `folder`? | 1.0 |
