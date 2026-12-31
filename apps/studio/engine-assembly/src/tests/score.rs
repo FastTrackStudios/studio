@@ -34,7 +34,7 @@ fn a_midi_items_score_is_read_as_musicxml_with_its_tracks_name() {
             .into(),
         ])
         .unwrap();
-    let score = run(&engine, "read.get_score", json!({ "id": 1 })).expect("a score");
+    let score = run(&engine, "read.get_score", json!({ "item": 1 })).expect("a score");
     assert_eq!(score["name"], "Flute");
     let xml = score["musicxml"].as_str().expect("text");
     assert!(xml.contains("<score-partwise"), "{xml}");
@@ -42,7 +42,7 @@ fn a_midi_items_score_is_read_as_musicxml_with_its_tracks_name() {
     assert_eq!(steps, ["C", "G"]);
 
     assert_eq!(
-        run(&engine, "read.get_score", json!({ "id": 9 })),
+        run(&engine, "read.get_score", json!({ "item": 9 })),
         Err(Refusal::MidiItem(MidiItemError::NoSuchItem { id: ItemId(9) }))
     );
 }
