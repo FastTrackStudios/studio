@@ -1,4 +1,4 @@
-# Every action, version 1.43
+# Every action, version 1.44
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -740,6 +740,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scroll_tracks` | Scroll the tracks down to `top` pixels. | changes | `top` | 1.0 |
 | `set_rows` | Draw the tracks `rows` times the look's track height. | changes | `rows` | 1.0 |
 | `set_track_filter` | A case-insensitive name or wildcard pattern. | changes | `pattern` | 1.0 |
+| `show_takes_from` | Show only the take lanes with a take of so many stars, 1 to 5. | changes | `stars` | 1.44 |
 | `confirm_track_removal` | Open the track deletion preview. | changes | `tracks` | 1.0 |
 | `apply_track_view` | Recall a layout here only. | changes | `layout`? | 1.0 |
 | `fold_track` | Shut a folder, or open it. | changes | `folded`, `track` | 1.0 |
@@ -1845,7 +1846,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `rank_takes` | Every take of the group ranked for each stretch (`COMP_CANDIDATES`). | reads | `group`, `stretches` | 1.0 |
 | `survey_seams` | Every seam of the comp within `start..end` (none: all), with where each is heard least (`COMP_SEAMS`'s survey; a dry run). | reads | `end`?, `group`, `start`? | 1.0 |
-| `propose_best_comp` | The best take for every phrase of `phrase_bars` bars over the stretches (none: the whole song), kept stretches left out, the main take held to: only the phrases whose best take isn't playing (`COMP_BEST`'s plan; a dry run). | reads | `auto`?, `group`, `phrase_bars`?, `stretches`? | 1.0 |
+| `propose_best_comp` | The best take for every phrase of `phrase_bars` bars over the stretches (none: the whole song), kept stretches left out, the main take held to: only the phrases whose best take isn't playing (`COMP_BEST`'s plan; a dry run). | reads | `auto`?, `group`, `listen`?, `phrase_bars`?, `stretches`? | 1.0 |
 | `trim_seam` | The comp's seam nearest `at` trimmed: the take before ends, and the take after starts, `before_ms` ahead of the first attack there (of either take), with crossfades that long, so the downbeat sounds once (`COMP_SEAM_TRIM`; the double kick at a take switch). | reads | `at`, `before_ms`?, `group` | 1.0 |
 
 ## project_history

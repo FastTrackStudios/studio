@@ -1,5 +1,5 @@
 {
-"version": "1.43",
+"version": "1.44",
 "contracts": {
 "account": {
  "actions": {
@@ -687,12 +687,13 @@
 },
 "comp_analysis": {
  "actions": {
-  "propose_best_comp": {"effect":"reads","input":{"properties":{"auto":{"default":false,"type":"boolean"},"group":{"$ref":"#/$defs/TrackId"},"phrase_bars":{"default":4.0,"format":"double","type":"number"},"stretches":{"default":[],"items":{"$ref":"#/$defs/Stretch"},"type":"array"}},"required":["group"],"type":"object"},"since":"1.0"},
+  "propose_best_comp": {"effect":"reads","input":{"properties":{"auto":{"default":false,"type":"boolean"},"group":{"$ref":"#/$defs/TrackId"},"listen":{"$ref":"#/$defs/Listening","default":{"level":0.0,"pitch":0.0,"rating":0.0,"timing":1.0}},"phrase_bars":{"default":4.0,"format":"double","type":"number"},"stretches":{"default":[],"items":{"$ref":"#/$defs/Stretch"},"type":"array"}},"required":["group"],"type":"object"},"since":"1.0"},
   "rank_takes": {"effect":"reads","input":{"properties":{"group":{"$ref":"#/$defs/TrackId"},"stretches":{"items":{"$ref":"#/$defs/Stretch"},"type":"array"}},"required":["stretches","group"],"type":"object"},"since":"1.0"},
   "survey_seams": {"effect":"reads","input":{"properties":{"end":{"default":null,"format":"double","type":["number","null"]},"group":{"$ref":"#/$defs/TrackId"},"start":{"default":null,"format":"double","type":["number","null"]}},"required":["group"],"type":"object"},"since":"1.0"},
   "trim_seam": {"effect":"reads","input":{"properties":{"at":{"format":"double","type":"number"},"before_ms":{"default":3.0,"format":"double","type":"number"},"group":{"$ref":"#/$defs/TrackId"}},"required":["at","group"],"type":"object"},"since":"1.0"}
  },
  "definitions": {
+  "Listening": {"additionalProperties":false,"properties":{"level":{"default":0.0,"format":"double","type":"number"},"pitch":{"default":0.0,"format":"double","type":"number"},"rating":{"default":0.0,"format":"double","type":"number"},"timing":{"default":1.0,"format":"double","type":"number"}},"type":"object"},
   "Stretch": {"properties":{"end":{"format":"double","type":"number"},"start":{"format":"double","type":"number"}},"required":["start","end"],"type":"object"},
   "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
  }
@@ -2970,6 +2971,7 @@
   "show_mark_lane": {"effect":"changes","input":{"properties":{"lane":{"format":"uint32","minimum":0,"type":"integer"},"shown":{"type":"boolean"}},"required":["lane","shown"],"type":"object"},"since":"1.37"},
   "show_master": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
   "show_overview": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.39"},
+  "show_takes_from": {"effect":"changes","input":{"properties":{"stars":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["stars"],"type":"object"},"since":"1.44"},
   "split_kinds": {"effect":"changes","input":{"properties":{"split":{"type":"boolean"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","split"],"type":"object"},"since":"1.0"},
   "zoom_around": {"effect":"changes","input":{"properties":{"at":{"format":"double","type":"number"},"factor":{"format":"double","type":"number"}},"required":["factor","at"],"type":"object"},"since":"1.0"}
  },
