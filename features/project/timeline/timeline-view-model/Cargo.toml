@@ -14,6 +14,8 @@ kind = "library"
 rustc-hash.workspace = true
 # The tool interface its gestures are written against (#1138).
 tool.workspace = true
+# Its zones on an envelope lane.
+multi-tool.workspace = true
 # What a tool of yours asks for: an action by name.
 action-call.workspace = true
 # A lighting item's clips drawn in its box, named by the show's cues and
@@ -44,6 +46,9 @@ midi-conventions.workspace = true
 # A MIDI item's staff, what its notation is engraved from (#1139).
 score-items.workspace = true
 chart.workspace = true
+# A chord's notes, and what the MIDI editor shows of the song over its roll.
+chart-reader.workspace = true
+midi-editor.workspace = true
 chart-editing.workspace = true
 # The chord chart's bars as played, for its Master Rhythm row (#1139).
 chart-apply.workspace = true

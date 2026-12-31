@@ -38,6 +38,7 @@ const CAMERA: Camera = Camera {
     left: 0.0,
     top: 0.0,
     lines: 128.0,
+    first: 0.0,
 };
 
 /// A bar-long C4, and two points of modulation: 10 at the start, 90 at the

@@ -517,6 +517,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::InsertMedia
         | Command::PrintPath
             | Command::ToggleProgressBar
+            | Command::ToggleMultiTool
             | Command::ToggleMixerMaster
             | Command::MixVersions
             | Command::OpenSteps

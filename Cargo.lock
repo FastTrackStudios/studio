@@ -10907,6 +10907,7 @@ dependencies = [
  "midi-conventions",
  "midi-item",
  "mixer",
+ "mixer-view-model",
  "parameters",
  "pitch",
  "project",
@@ -10917,6 +10918,7 @@ dependencies = [
  "signal",
  "styx-tree",
  "thiserror 2.0.21",
+ "timeline",
  "track",
  "track-template",
  "unison",
@@ -15267,6 +15269,7 @@ dependencies = [
  "midi-editor-canvas",
  "midi-item",
  "midi-selection",
+ "multi-tool",
  "note-map",
  "note-map-library",
  "project",
@@ -15830,6 +15833,13 @@ name = "multi-stash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "685a9ac4b61f4e728e1d2c6a7844609c16527aeb5e6c865915c08e619c16410f"
+
+[[package]]
+name = "multi-tool"
+version = "26.12.3"
+dependencies = [
+ "tool",
+]
 
 [[package]]
 name = "multiband"
@@ -26719,6 +26729,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "chart-reader",
  "comment",
  "comping",
  "curve",
@@ -26735,9 +26746,11 @@ dependencies = [
  "marker",
  "media",
  "midi-conventions",
+ "midi-editor",
  "midi-item",
  "mixer",
  "mixer-view-model",
+ "multi-tool",
  "parameters",
  "patch-change",
  "project",
@@ -28843,6 +28856,7 @@ dependencies = [
  "spelling",
  "tempo-map",
  "time 26.12.3",
+ "timebase",
  "timeline",
  "timeline-view-model",
  "track",

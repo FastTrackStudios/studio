@@ -12,6 +12,10 @@ use crate::{
     hub::Hub,
     studio::{Parts, Studio, Who},
 };
+use actions::Action;
+use item::ItemId;
+use midi_editor::MidiEditorAction;
+use midi_item::{MidiItem, MidiItemAction, NewNote, Note, NoteId};
 use project::{Project, ProjectState};
 use session::{Author, DeviceId, DeviceKind, PersonId, Role};
 use studio_engine::Engine;
@@ -119,6 +123,43 @@ fn two_studios_share_one_project_over_loopback() {
         assert_eq!(process.engine.project.state(), project, "each engine plays what its windows show");
     }
     assert_eq!(first.person.borrow().others().len(), 1, "each sees the other person");
+}
+
+#[test]
+fn two_people_have_two_items_open_each_with_their_own_in_front() {
+    let traffic = studio_assembly::Traffic::default();
+    let relay = studio_assembly::host_counted(traffic.clone()).expect("a relay");
+    let mut first = Process::start(relay.addr(), &traffic, 1 << 20, "One");
+    let (keys, bass) = (ItemId(1), ItemId(2));
+    let song = ProjectState::from_parts(
+        [Track::new(TrackId(1), "Keys"), Track::new(TrackId(2), "Bass")],
+        [
+            MidiItem::new().item(keys, TrackId(1), 0.0, 4.0),
+            MidiItem::new().item(bass, TrackId(2), 0.0, 4.0),
+        ],
+    );
+    first.engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut second = Process::start(relay.addr(), &traffic, 2 << 20, "Two");
+    run(&mut [&mut first, &mut second], &traffic);
+
+    // Both items in both editors, each person writing in their own.
+    for (process, item, pitch) in [(&first, keys, 60), (&second, bass, 36)] {
+        let front = MidiEditorAction::FocusMidiItem { item: Some(item) };
+        common::run(&process.person, Action::MidiEditor(front)).expect("in front");
+        let notes = vec![NewNote {
+            id: NoteId(1),
+            note: Note::new(0, 960, pitch, 100),
+        }];
+        common::run(&process.person, MidiItemAction::AddNotes { id: item, notes }).expect("a note");
+    }
+    run(&mut [&mut first, &mut second], &traffic);
+    for (process, front) in [(&first, keys), (&second, bass)] {
+        let person = process.person.borrow();
+        assert_eq!(person.midi_view().items.focus, Some(front), "the other's choice moved nothing");
+        let project = person.project();
+        let pitch = |item| MidiItem::of(project.items.get(item).expect("the item")).expect("MIDI").notes[&NoteId(1)].pitch;
+        assert_eq!((pitch(keys), pitch(bass)), (60, 36), "both notes are in both");
+    }
 }
 
 // ── the songs change ────────────────────────────────────────────────────

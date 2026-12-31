@@ -53,6 +53,7 @@ pub mod hits;
 pub mod kind_lanes;
 pub mod kits;
 pub mod level;
+mod multi;
 pub mod people;
 pub mod pointing;
 pub mod riding;

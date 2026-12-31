@@ -16,7 +16,7 @@ pub fn accessible(sheet: &Sheet, camera: &Camera, size: (f64, f64)) -> Vec<Acces
         return Vec::new();
     }
     let s = sheet.sizes;
-    let top = s.bar + s.ruler;
+    let top = s.bar + s.ruler + s.band * sheet.bands.len() as f64;
     let roll = Edges {
         left: s.keys,
         top,
