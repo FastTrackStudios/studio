@@ -245,6 +245,16 @@ impl SamplerPlacement {
     }
 }
 
+/// One block's parameter in a chain that is one slot's effect.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChainParameter {
+    /// Its number in the slot.
+    pub number: u32,
+    /// Its block's id.
+    pub block: String,
+    pub parameter: parameters::Parameter,
+}
+
 /// The built-in effects an app has, and its plug-in host: what the
 /// engine's registry asks, by a built-in's name (`reverb` for
 /// `fts:reverb`). The signal chain (`fts:signal`) and the signal blocks
@@ -287,6 +297,16 @@ pub trait BuiltIns: Send + Sync {
     /// ([`chain`](Self::chain)): the instance's own, then every block's.
     /// `None` when it holds a block whose parameters aren't known here.
     fn chain_numbered(&self, chain: &signal::Chain) -> Option<usize>;
+
+    /// The parameters of `chain`'s blocks as it numbers them when it's one
+    /// slot's effect ([`chain`](Self::chain)): each with its number and its
+    /// block's id, described as that chain takes it. Empty where
+    /// [`chain_numbered`](Self::chain_numbered) says `None`, and in an app
+    /// without Signal.
+    fn chain_listed(&self, chain: &signal::Chain) -> Vec<ChainParameter> {
+        let _ = chain;
+        Vec::new()
+    }
 
     /// Whether Signal's chain reads `key` on its block `name` as a
     /// parameter's old name (`band.1.gain` on an EQ).

@@ -15,7 +15,7 @@ use std::{
 use crate::{HOST_PARAMETERS, SlotParameter, with_slot};
 use audio::Audio;
 use parameters::Normalized;
-use processor::{Format, Rig};
+use processor::{Format, Processor as _, Rig};
 use signal_dsp::block::ParamChange;
 use signal_dsp::engine::{HostParam, HostParamEvent};
 use signal_dsp::graph::{self, BuildOptions};
@@ -205,4 +205,46 @@ fn nothing_is_allocated_on_the_audio_thread_while_another_thread_sets_the_slot()
     });
     done.store(true, Ordering::Relaxed);
     assert!(turner.join().expect("the turner") > 0);
+}
+
+/// An envelope plays any of a chain's parameters by its number, over what
+/// the slot sets, and letting go of it goes back to that.
+#[test]
+fn an_envelope_plays_a_blocks_parameter_and_lets_it_go_again() {
+    let play = |automated: bool, set: f64, let_go: bool| {
+        let (slot, mut processor) = with_slot(FRAMES, chain());
+        let (n, ..) = preset_parameter(slot.numbered());
+        let mut rig = Rig::new(&processor, &FORMAT);
+        let mut clock = Block::new(0, FRAMES, SampleRate::constant(SR));
+        let mut heard = Vec::new();
+        for k in 0..24 {
+            if k == 4 {
+                slot.set_all([(n as u32, Normalized::new(set))]);
+            }
+            if automated && (4..12).contains(&k) {
+                processor.automate(clock.start, n as u32, 0.9);
+            }
+            if let_go && k == 12 {
+                processor.release_automation();
+            }
+            rig.clear_inputs(FRAMES);
+            for channel in 0..2 {
+                let into = rig.input::<Audio>(0).unwrap().channel_mut(channel);
+                into.iter_mut()
+                    .enumerate()
+                    .for_each(|(i, sample)| *sample = input(k * FRAMES as usize + i, channel));
+            }
+            architect::rt::assert_no_alloc(|| rig.run(&mut processor, &clock));
+            heard.push(rig.output::<Audio>(0).unwrap().channel(0).to_vec());
+            clock = clock.next();
+        }
+        heard
+    };
+    let held = play(true, 0.2, false);
+    assert_eq!(held, play(false, 0.9, false), "as it's heard set there by hand");
+    let by_hand = play(false, 0.2, false);
+    assert_ne!(held[4..], by_hand[4..]);
+    let let_go = play(true, 0.2, true);
+    assert_eq!(let_go[..12], held[..12]);
+    assert_ne!(let_go[12..], held[12..], "what the slot set comes back");
 }

@@ -1120,6 +1120,9 @@ pub struct Instanced {
     /// Seconds this frame has spent reading waveform columns.
     reading: f64,
     gpu: Option<Gpu>,
+    /// Taken to draw on a GPU, in a test without one.
+    #[cfg(test)]
+    pub(crate) as_if: bool,
 }
 
 impl Default for Instanced {
@@ -1147,6 +1150,8 @@ impl Instanced {
             pending: 0,
             reading: 0.0,
             gpu: None,
+            #[cfg(test)]
+            as_if: false,
         }
     }
 
@@ -1753,6 +1758,10 @@ impl Instanced {
     /// a pass not yet run), the painter draws items into its scene instead.
     #[must_use]
     pub fn active(&self) -> bool {
+        #[cfg(test)]
+        if self.as_if {
+            return true;
+        }
         self.gpu.is_some()
     }
 

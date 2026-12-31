@@ -414,6 +414,10 @@ impl Processor for SandboxedProcessor {
         self.region.grant(frames);
     }
 
+    fn automation(&self, _: u32) -> processor::Automation {
+        processor::Automation::Steps(processor::HOSTED_STEP)
+    }
+
     /// Sent with the next block handed over; a value whose time has passed
     /// by then lands on that block's first frame.
     fn automate(&mut self, at: u64, index: u32, value: f64) {

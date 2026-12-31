@@ -292,7 +292,7 @@ pub(crate) fn lanes(
             Some(LaneRole::Toms) => kit[2],
             Some(LaneRole::Other) | None => other,
         };
-        lanes.hits = below
+        let mut hits: Vec<arrangement_canvas::Hit> = below
             .hits
             .iter()
             .filter_map(|mark| {
@@ -327,7 +327,7 @@ pub(crate) fn lanes(
                 continue;
             };
             let rows: Vec<_> = track.order.iter().map(|id| order.iter().position(|own| own == id)).collect();
-            lanes.hits.extend(track.hits.iter().filter_map(|hit| {
+            hits.extend(track.hits.iter().filter_map(|hit| {
                 Some(arrangement_canvas::Hit {
                     row,
                     at: hit.at,
@@ -343,7 +343,8 @@ pub(crate) fn lanes(
                 })
             }));
         }
-        lanes.hits.sort_by(|a, b| a.row.cmp(&b.row).then(a.at.total_cmp(&b.at)));
+        hits.sort_by(|a, b| a.row.cmp(&b.row).then(a.at.total_cmp(&b.at)));
+        lanes.hits = Arc::new(hits);
     }
     // The items and their runs, as they were when nothing they're drawn
     // from has changed (`items_from`: the items, previews and lanes; and
