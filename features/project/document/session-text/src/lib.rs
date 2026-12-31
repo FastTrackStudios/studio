@@ -25,6 +25,7 @@
 //! (`timeline`: the playhead, the selection, the zoom) are never saved.
 
 mod diff;
+mod digest;
 pub mod light_show;
 mod mirror;
 mod read;
@@ -42,6 +43,7 @@ use routing::{Destination, Send, SendId};
 use track::TrackId;
 
 pub use diff::changes;
+pub use digest::{Digest, Part, digest};
 pub use read::{Kind, Place};
 pub use write::{quoted, to_text};
 

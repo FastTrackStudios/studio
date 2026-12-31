@@ -72,7 +72,7 @@ impl Shown {
 }
 
 /// When it was, as the clock here has it: the time today, else the day too.
-fn clock(when: When, now: &jiff::Zoned) -> String {
+pub(crate) fn clock(when: When, now: &jiff::Zoned) -> String {
     let Ok(at) = jiff::Timestamp::from_second(when.0) else {
         return String::new();
     };
@@ -119,7 +119,7 @@ fn go(screen: &Screen, to: RestoreTo, says: &'static str) {
 
 /// `work` on a thread of its own, what it couldn't do said in the window;
 /// `then`, in the window, once it's done.
-fn apart<T: Send + 'static>(
+pub(crate) fn apart<T: Send + 'static>(
     screen: &Screen,
     work: impl FnOnce(&studio_engine::Engine) -> Result<T, String> + Send + 'static,
     then: impl FnOnce(&Screen, T) + 'static,
@@ -172,7 +172,7 @@ fn open_as_a_copy(screen: &Screen, outside: String) {
     apart(screen, copied, open_copy);
 }
 
-fn open_copy(screen: &Screen, copy: std::path::PathBuf) {
+pub(crate) fn open_copy(screen: &Screen, copy: std::path::PathBuf) {
     // As Home opens one, its folder kept for this Session.
     if screen.platform.home.is_some() {
         return crate::launcher::press_open(screen, &copy.display().to_string());
@@ -245,8 +245,8 @@ fn keep(screen: &Screen) {
     shown.said.set(None);
 }
 
-const BUTTON: &str = "flex:none;box-sizing:border-box;height:18px;align-self:center;padding:0 8px;border-radius:4px;font-size:12px;background:transparent;cursor:pointer;";
-const CLOSE: &str = "flex:none;width:24px;font-size:14px;background:transparent;cursor:pointer;";
+pub(crate) const BUTTON: &str = "flex:none;box-sizing:border-box;height:18px;align-self:center;padding:0 8px;border-radius:4px;font-size:12px;background:transparent;cursor:pointer;";
+pub(crate) const CLOSE: &str = "flex:none;width:24px;font-size:14px;background:transparent;cursor:pointer;";
 
 /// In the status line.
 #[component]
@@ -310,7 +310,7 @@ pub(crate) fn InBar() -> Element {
     }
 }
 
-const CHOICE: &str = "display:flex;align-items:baseline;justify-content:space-between;gap:20px;padding:12px 14px;border:1px solid #2a2c31;border-radius:6px;background:#26282d;color:#e8e9ec;font-size:13px;text-align:left;cursor:pointer;";
+pub(crate) const CHOICE: &str = "display:flex;align-items:baseline;justify-content:space-between;gap:20px;padding:12px 14px;border:1px solid #2a2c31;border-radius:6px;background:#26282d;color:#e8e9ec;font-size:13px;text-align:left;cursor:pointer;";
 
 /// The question itself, in front of the song.
 #[component]

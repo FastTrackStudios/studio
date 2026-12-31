@@ -286,7 +286,12 @@ impl Inner {
             }
             return;
         }
-        let before = self.keep_two_steps(found.before, found.unsaved.is_some());
+        let was = if found.unsaved.is_some() {
+            "Changes not saved"
+        } else {
+            "As it was here"
+        };
+        let before = self.keep_two_steps(found.before, was, "Its file, changed outside, came in");
         let file_kept_as = found
             .unsaved
             .and_then(|_| self.keep_file_found(found.text, found.outside, found.stamps));

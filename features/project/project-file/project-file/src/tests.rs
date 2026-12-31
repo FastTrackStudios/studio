@@ -298,6 +298,25 @@ fn backup_and_check_saved_change_nothing_and_need_a_saved_song() {
 }
 
 #[test]
+fn a_copy_is_compared_and_brought_in_by_name_into_a_saved_song() {
+    let compare = |path: &str| CompareCopy { path: path.to_string() };
+    let merge = |path: &str| MergeCopy {
+        path: path.to_string(),
+        seen: None,
+    };
+    for action in [compare("/songs/Copy"), merge("/songs/Copy")] {
+        assert_eq!(files().apply(&action, NOW), Ok(files()));
+        let untitled = ProjectFile::default().opened(SongFile::untitled("New"), NOW);
+        assert_eq!(untitled.apply(&action, NOW), Err(ProjectFileError::Untitled));
+    }
+    for action in [compare(" "), merge("")] {
+        assert!(matches!(files().apply(&action, NOW), Err(ProjectFileError::CopyRefused { .. })));
+    }
+    let bare: ProjectFileAction = serde_json::from_str(r#"{"action": "merge_copy", "path": "/songs/Copy"}"#).unwrap();
+    assert_eq!(bare, merge("/songs/Copy"));
+}
+
+#[test]
 fn a_backup_goes_beside_the_song_or_where_it_is_told() {
     let song = "/songs/Unbreakable.session";
     assert_eq!(

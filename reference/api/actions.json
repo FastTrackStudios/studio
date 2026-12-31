@@ -1,5 +1,5 @@
 {
-"version": "1.66",
+"version": "1.67",
 "contracts": {
 "account": {
  "actions": {
@@ -494,6 +494,7 @@
  "actions": {
   "add_stretch_marker": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "align_tracks": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "bring_in_copy": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.67"},
   "change_item_gain": {"effect":"changes","input":{"properties":{"db":{"format":"int32","type":"integer"}},"required":["db"],"type":"object"},"since":"1.0"},
   "clear_selection": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "clear_stretch_markers": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -2365,8 +2366,10 @@
   "check_saved_session": {"effect":"reads","input":{"properties":{"path":{"type":"string"}},"required":["path"],"type":"object"},"needs":"load","since":"1.0"},
   "checkpoint_session": {"effect":"changes","input":{"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"},"needs":"load","since":"1.0"},
   "choose_light_show": {"effect":"changes","input":{"properties":{"name":{"default":null,"type":["string","null"]}},"required":[],"type":"object"},"needs":"load","since":"1.0"},
+  "compare_copy": {"effect":"reads","input":{"properties":{"path":{"type":"string"}},"required":["path"],"type":"object"},"needs":"load","since":"1.67"},
   "import_old_session": {"effect":"changes","input":{"properties":{"copy_media":{"default":false,"type":"boolean"},"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"],"type":"object"},"needs":"load","since":"1.0"},
   "import_show": {"effect":"changes","input":{"properties":{"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"],"type":"object"},"needs":"load","since":"1.56"},
+  "merge_copy": {"effect":"changes","input":{"properties":{"path":{"type":"string"},"seen":{"default":null,"type":["string","null"]}},"required":["path"],"type":"object"},"needs":"load","since":"1.67"},
   "new_session": {"effect":"changes","input":{"$ref":"#/$defs/NewSong","properties":{},"required":[],"type":"object"},"needs":"load","since":"1.0"},
   "open_as_its_own_song": {"effect":"changes","input":{"properties":{"path":{"type":"string"}},"required":["path"],"type":"object"},"needs":"load","since":"1.0"},
   "open_session": {"effect":"changes","input":{"properties":{"name":{"default":null,"type":["string","null"]},"path":{"default":null,"type":["string","null"]}},"required":[],"type":"object"},"needs":"load","since":"1.0"},

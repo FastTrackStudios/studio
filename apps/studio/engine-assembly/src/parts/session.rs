@@ -159,6 +159,24 @@ impl Engine {
                     .ok_or_else(|| refused(session_history::SessionError::NoFolder))?;
                 Ok(Some(serde_json::json!({ "show": show, "shows": shows, "actions": actions })))
             }
+            Action::ProjectFile(project_file::ProjectFileAction::CompareCopy { path }) => {
+                let compared = self.compare_copy(Path::new(path)).map_err(Refusal::ProjectFile)?;
+                Ok(answer(serde_json::to_value(project_file::FileDone::Compared(compared))))
+            }
+            Action::ProjectFile(project_file::ProjectFileAction::MergeCopy { path, seen }) => {
+                let _writing = crate::Activity::start(&self.jobs, "Bringing in a copy");
+                // What was done in the windows is here first.
+                self.keep_windows_changes(Windows::All).map_err(|error| {
+                    Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                        path: error.folder,
+                        why: error.why,
+                    })
+                })?;
+                let merged = self
+                    .merge_copy(Path::new(path), seen.as_deref(), request.by)
+                    .map_err(Refusal::ProjectFile)?;
+                Ok(answer(serde_json::to_value(project_file::FileDone::Merged(merged))))
+            }
             Action::ProjectFile(
                 project_file::ProjectFileAction::OpenAsItsOwnSong { path }
                 | project_file::ProjectFileAction::NewSession(project_file::NewSong { from: Some(path), .. }),

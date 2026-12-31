@@ -3839,6 +3839,7 @@ impl Screen {
             Command::NewProject if self.platform.home.is_some() => crate::launcher::press_new(self),
             Command::OpenProject if self.platform.home.is_some() => self.choose_project(),
             Command::OpenProject => return false,
+            Command::BringInCopy => self.choose_copy(),
             Command::ToggleLightsManual if crate::launch::product() == crate::launch::Product::Ignition => {
                 let on = !self.desk_live().manual;
                 let _ = self.run_playback(playback::PlaybackAction::SetManual { on });
@@ -4766,7 +4767,8 @@ impl Screen {
         let playing = self.transport.peek().playing;
         // While it's being changed it says nothing: as it was, till then.
         if let Some((_, said)) = engine.song_stands() {
-            self.status.came_back.follow(said, self.platform.studio.borrow().version(), playing);
+            let version = self.platform.studio.borrow().version();
+            self.status.came_back.follow(said, version, playing);
         }
         // The first window's to say and to do; a headless one leaves
         // nothing behind.
@@ -4964,9 +4966,25 @@ impl Screen {
         }));
     }
 
+    /// Another copy of the song, looked for beside it.
+    pub(crate) fn choose_copy(&self) {
+        let song = self.platform.hub.as_ref().and_then(|hub| hub.borrow().session_folder());
+        let Some(song) = song else {
+            let mut refused = self.refused;
+            refused.set(Some("Save the song first: a copy is brought into a saved one".into()));
+            return;
+        };
+        let mut picking = self.picking;
+        picking.set(Some(crate::folder_pick::Pick {
+            what: crate::folder_pick::For::Copy,
+            at: song.parent().map(std::path::Path::to_path_buf).unwrap_or(song),
+        }));
+    }
+
     /// The folder chosen, used for what it was chosen for.
     pub fn folder_picked(&self, what: &crate::folder_pick::For, folder: &std::path::Path) {
         match what {
+            crate::folder_pick::For::Copy => crate::copy_merge::look(self, folder),
             crate::folder_pick::For::OpenProject => {
                 crate::launcher::press_open(self, &folder.display().to_string());
             }
@@ -5304,6 +5322,8 @@ impl Screen {
             self.theme_looked.set(now);
             self.follow_theme_files();
         }
+        let studio = &self.platform.studio;
+        self.status.copy_merge.follow(|| studio.borrow().version(), now);
         let slow = self.installed_looks.changed.take() || now - self.kept_looked.get() >= KEPT_EVERY_MS;
         let working = self.working.get() != 0 || !self.long.peek().is_empty();
         if slow || working || now - self.status_checked.get() >= 150. {
@@ -6432,6 +6452,7 @@ pub fn App() -> Element {
             // A folder chosen (missing files, an imported song's first save).
             crate::folder_pick::FolderPickHere {}
             crate::came_back::Ask {}
+            crate::copy_merge::Ask {}
             crate::came_back::RefusedSong {}
             crate::own_song::Ask {}
             crate::theme_tools::Ask {}

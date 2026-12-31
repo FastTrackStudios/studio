@@ -464,6 +464,9 @@ pub enum Command {
     NewProject,
     /// The list of projects to open (⌘O; 40025).
     OpenProject,
+    /// Another copy of the song, chosen from the folders: what it would
+    /// change here is shown before it's brought in.
+    BringInCopy,
     /// Ignition: the lights to manual, or back in sync with the show (⌘⇧L).
     ToggleLightsManual,
     /// The Action List: every action and its keys, and the mouse map (`?`;
@@ -865,6 +868,7 @@ impl Command {
             Command::OpenRender => "command.open_render",
             Command::NewProject => "command.new_project",
             Command::OpenProject => "command.open_project",
+            Command::BringInCopy => "command.bring_in_copy",
             Command::ToggleLightsManual => "command.toggle_lights_manual",
             Command::ToggleActionList => "command.toggle_action_list",
             Command::MidiSelectAll => "command.midi_select_all",
@@ -1074,6 +1078,7 @@ impl Command {
             | Command::OpenRender
             | Command::NewProject
             | Command::OpenProject
+            | Command::BringInCopy
             | Command::ToggleLightsManual
             | Command::ToggleActionList
             | Command::MidiSelectAll
