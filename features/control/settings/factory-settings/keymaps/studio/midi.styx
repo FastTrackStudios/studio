@@ -23,6 +23,36 @@ bindings (
     {keys "#", action "command.midi_spell_sharps", context @Midi, desc "Write the selected notes with sharps"}
     {keys "b", action "command.midi_spell_flats", context @Midi, desc "Write the selected notes with flats"}
     {keys "n", action "command.midi_spell_by_rule", context @Midi, desc "Let the key's rule write the selected notes"}
+    // The edit cursor: with nothing selected the arrows are its own (above),
+    // a grid cell or a row; Escape lets go of the notes.
+    {keys "i", action "command.midi_insert_note", context @Midi, desc "Write a note at the cursor, and go on"}
+    {keys "<S-left>", action "command.midi_move_cursor to=grid by=-1 extend=true", context @Midi, desc "Select from the cursor, a grid cell back"}
+    {keys "<S-right>", action "command.midi_move_cursor to=grid by=1 extend=true", context @Midi, desc "Select from the cursor, a grid cell on"}
+    {keys "<C-left>", action "command.midi_move_cursor to=beat by=-1 extend=false", context @Midi, desc "The cursor a beat back"}
+    {keys "<C-right>", action "command.midi_move_cursor to=beat by=1 extend=false", context @Midi, desc "The cursor a beat on"}
+    {keys "<C-S-left>", action "command.midi_move_cursor to=beat by=-1 extend=true", context @Midi, desc "Select from the cursor, a beat back"}
+    {keys "<C-S-right>", action "command.midi_move_cursor to=beat by=1 extend=true", context @Midi, desc "Select from the cursor, a beat on"}
+    {keys "<D-left>", action "command.midi_move_cursor to=beat by=-1 extend=false", context @Midi, desc "The cursor a beat back"}
+    {keys "<D-right>", action "command.midi_move_cursor to=beat by=1 extend=false", context @Midi, desc "The cursor a beat on"}
+    {keys "<D-S-left>", action "command.midi_move_cursor to=beat by=-1 extend=true", context @Midi, desc "Select from the cursor, a beat back"}
+    {keys "<D-S-right>", action "command.midi_move_cursor to=beat by=1 extend=true", context @Midi, desc "Select from the cursor, a beat on"}
+    {keys "<pageup>", action "command.midi_move_cursor to=bar by=-1 extend=false", context @Midi, desc "The cursor a bar back"}
+    {keys "<pagedown>", action "command.midi_move_cursor to=bar by=1 extend=false", context @Midi, desc "The cursor a bar on"}
+    {keys "<S-pageup>", action "command.midi_move_cursor to=bar by=-1 extend=true", context @Midi, desc "Select from the cursor, a bar back"}
+    {keys "<S-pagedown>", action "command.midi_move_cursor to=bar by=1 extend=true", context @Midi, desc "Select from the cursor, a bar on"}
+    {keys "<tab>", action "command.midi_move_cursor to=note by=1 extend=false", context @Midi, desc "The next note"}
+    {keys "<S-tab>", action "command.midi_move_cursor to=note by=-1 extend=false", context @Midi, desc "The note before"}
+    {keys "]", action "command.midi_move_cursor to=chord by=1 extend=false", context @Midi, desc "The next chord"}
+    {keys "[", action "command.midi_move_cursor to=chord by=-1 extend=false", context @Midi, desc "The chord before"}
+    {keys "}", action "command.midi_move_cursor to=chord by=1 extend=true", context @Midi, desc "The next chord too"}
+    {keys "{", action "command.midi_move_cursor to=chord by=-1 extend=true", context @Midi, desc "The chord before too"}
+    // Length and loudness of the selected notes.
+    {keys "<A-right>", action "command.midi_lengthen_notes cells=1", context @Midi, desc "The selected notes a grid cell longer"}
+    {keys "<A-left>", action "command.midi_lengthen_notes cells=-1", context @Midi, desc "The selected notes a grid cell shorter"}
+    {keys "<C-up>", action "command.midi_change_velocity by=8", context @Midi, desc "The selected notes louder"}
+    {keys "<C-down>", action "command.midi_change_velocity by=-8", context @Midi, desc "The selected notes softer"}
+    {keys "<D-up>", action "command.midi_change_velocity by=8", context @Midi, desc "The selected notes louder"}
+    {keys "<D-down>", action "command.midi_change_velocity by=-8", context @Midi, desc "The selected notes softer"}
     // The tools: a number takes one up, a letter held is one until it's
     // let go. The letter's plain binding keeps the arrangement's from running.
     {keys "1", action "midi_editor.set_midi_tool tool=pointer", context @Midi, desc "Point: select, move, resize"}

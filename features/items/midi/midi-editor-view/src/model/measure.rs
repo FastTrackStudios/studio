@@ -78,6 +78,31 @@ impl Measure {
         (self.offset + (beats - self.start) * self.rate) * TPQ + self.ahead
     }
 
+    /// The `by`th bar line after `ticks` (before, below zero), or beat
+    /// line; the first tick when there are fewer before it.
+    #[must_use]
+    pub fn lines_on(&self, ticks: f64, by: i32, bars: bool) -> Option<f64> {
+        let nth = by.unsigned_abs().checked_sub(1)? as usize;
+        let wanted = |mark: &Mark| !bars || mark.beat == 1;
+        if by < 0 {
+            let before = self.marks(0.0, ticks - 0.5).into_iter().rev().filter(wanted).nth(nth);
+            return Some(before.map_or(0.0, |mark| mark.ticks.max(0.0)));
+        }
+        // No bar is longer than 64 quarter notes.
+        let far = ticks + f64::from(by) * 64.0 * TPQ * self.rate.max(1.0);
+        self.marks(ticks + 0.5, far)
+            .into_iter()
+            .filter(wanted)
+            .nth(nth)
+            .map(|mark| mark.ticks)
+    }
+
+    /// How many ticks later than the item's own these ticks are.
+    #[must_use]
+    pub fn ticks_ahead(&self) -> i64 {
+        self.ahead as i64
+    }
+
     /// The bar and beat at content tick `ticks`.
     pub fn bar_at(&self, ticks: f64) -> BarPosition {
         self.map.bar_at_beats(Beats(self.beats_of(ticks).max(0.0)))

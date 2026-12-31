@@ -1472,6 +1472,13 @@ pub const PARTS: &[Part] = &[
         &[],
     ),
     drawn(
+        "editor.cursor.edit",
+        "where the MIDI editor's keys write next: a line down the notes at its time, marked on its row (cursor.row pixels down, cursor.tall tall)",
+        &["cursor.row", "cursor.tall"],
+        &[],
+        &[],
+    ),
+    drawn(
         "editor.note.other",
         "over a note someone else has selected in the MIDI editor",
         PERSON,
@@ -1837,6 +1844,8 @@ pub const FIELDS: &[Field] = &[
     field("pointer.tool"),
     field("pointer.track"),
     field("pointer.row"),
+    field("cursor.row"),
+    field("cursor.tall"),
     field("gesture.drawing"),
     field("gesture.how"),
     field("drop.depth"),

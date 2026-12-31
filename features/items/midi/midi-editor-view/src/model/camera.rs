@@ -100,6 +100,28 @@ impl Camera {
         .held(height)
     }
 
+    /// This one moved as little as shows tick `at` and `row`, in a roll
+    /// `width` by `height`; the same when they're shown.
+    #[must_use]
+    pub fn showing(self, (at, row): (f64, u8), (width, height): (f64, f64)) -> Camera {
+        // A little of what's round it with it.
+        let room = (width * 0.1).min(48.0);
+        let x = self.x_of(at);
+        let dx = if x < 0.0 {
+            x - room
+        } else if x > width - room {
+            x - (width - room)
+        } else {
+            0.0
+        };
+        let y = self.y_of(row);
+        let dy = if y < 0.0 { y } else { (y + self.row - height).max(0.0) };
+        if dx == 0.0 && dy == 0.0 {
+            return self;
+        }
+        self.scrolled(dx, dy, height)
+    }
+
     /// The pitch or line whose row is nearest `y` pixels down.
     pub fn row_near(&self, y: f64) -> u8 {
         let last = (self.lines - 1.0).max(0.0);

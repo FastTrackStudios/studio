@@ -991,7 +991,12 @@ fn MidiEditorPanel() -> Element {
         .resolve(item.id, item.track, None)
         .map(|(owner, map)| (owner, map.clone()));
     rsx! {
-        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex; outline:none;",
+            // As the panel a window opens has the keys, with no click first.
+            tabindex: "0",
+            onmounted: move |evt: MountedEvent| async move {
+                let _ = evt.set_focus(true).await; // A window that can't: its first click does.
+            },
             onkeydown: move |evt: KeyboardEvent| {
                 let held = evt.modifiers();
                 let modifiers = key_bindings::Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };

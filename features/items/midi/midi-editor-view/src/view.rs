@@ -22,6 +22,7 @@ use crate::model::{
     bar::{self, Button, Placed},
     beside::{self, Beside, Ghost, Opened},
     camera::Camera,
+    cursor,
     gesture::{self, At, Editing, Grab},
     grid,
     index::NoteIndex,
@@ -278,6 +279,7 @@ pub fn MidiEditor(
     let beside_cache = use_hook(|| Rc::new(RefCell::new(None::<Beside>)));
     let together_cache = use_hook(|| Rc::new(RefCell::new(None::<ReadTogether>)));
     let behind_cache = use_hook(|| Rc::new(RefCell::new(None::<Behind>)));
+    let followed = use_hook(|| Rc::new(RefCell::new(None::<Followed>)));
     let library = use_hook(|| Rc::new(note_map_library::all()));
 
     let Some(read) = Read::of(&item, &read_cache) else {
@@ -433,6 +435,29 @@ pub fn MidiEditor(
             lines.map_or(cam, |lines| cam.over(lines.len(), roll_h))
         }
     };
+    let cam = {
+        let cursor = view.cursor_on(item.id);
+        let mut kept = followed.borrow_mut();
+        let shown = Followed::now(kept.as_ref(), cam, (cursor, view.camera), |cam| {
+            let here = cursor::here(&Editing {
+                item: item.id,
+                content: &lined,
+                rows: on_rows.laid.as_ref().map(|laid| laid.beside(&content)),
+                selection: &chosen,
+                points: &points_chosen,
+                lanes: &shown_lanes,
+                view: &view,
+                ids,
+                index: None,
+                mouse: &crate::model::mouse::MidiBindings::default(),
+                measure: Some(&measure),
+            });
+            cam.showing((here.at as f64, here.row), (roll_w, roll_h))
+        });
+        let cam = shown.cam;
+        *kept = Some(shown);
+        cam
+    };
     let mouse_now = mouse_map.0.borrow().1.clone();
     let ed = Editing {
         item: item.id,
@@ -445,7 +470,10 @@ pub fn MidiEditor(
         ids,
         index: Some(&on_rows.index),
         mouse: &mouse_now,
+        measure: Some(&measure),
     };
+    // Where a key would write next, once the keys have been used for it.
+    let cursor_at = view.cursor_on(item.id).map(|_| cursor::here(&ed));
 
     // While a drag moves: what letting go would leave, drawn instead.
     let drag_now = dragging();
@@ -722,6 +750,7 @@ pub fn MidiEditor(
             }),
             held,
             pointers,
+            cursor: cursor_at.map(|here| (here.at as f64, here.row)),
             empty: None,
         })
     };
@@ -769,6 +798,9 @@ pub fn MidiEditor(
             (&others, ahead as f64),
         );
         drawn.anchors.extend(parts);
+        if let Some(here) = cursor_at {
+            drawn.anchors.push(cursor_anchor(here, &cam, &measure, (body.keys, at.roll_y)));
+        }
         std::sync::Arc::new(drawn)
     };
     aimed.borrow_mut().clone_from(&drawn_geometry);
@@ -1484,6 +1516,60 @@ fn painted(placed: &Placed, open: &[Opened], view: &MidiView, own: ::theme::Colo
         key: hash_of((&placed.label, dial, placed.on, readout, placed.enabled, placed.fill.to_bits())),
         values,
     }
+}
+
+/// Where the roll looks for the edit cursor's sake: the camera kept is each
+/// person's choice, and this one is only moved from it when the cursor goes
+/// out of sight.
+#[derive(Clone, Copy)]
+struct Followed {
+    cursor: Option<midi_editor::EditCursor>,
+    kept: Option<midi_editor::Camera>,
+    cam: Camera,
+}
+
+impl Followed {
+    /// What's shown now that `cam` is asked for, `was` last time: the cursor
+    /// brought in sight by `showing` when it moved, else as it was left.
+    fn now(
+        was: Option<&Followed>,
+        cam: Camera,
+        (cursor, kept): (Option<midi_editor::EditCursor>, Option<midi_editor::Camera>),
+        showing: impl Fn(Camera) -> Camera,
+    ) -> Followed {
+        let cam = match was {
+            None => cam,
+            Some(_) if cursor.is_none() => cam,
+            // Fitted to the notes each time: from there, always.
+            Some(_) if kept.is_none() => showing(cam),
+            Some(was) => {
+                let (left, top) = if was.kept == kept {
+                    (was.cam.left, was.cam.top)
+                } else {
+                    (cam.left, cam.top)
+                };
+                let from = Camera { left, top, ..cam };
+                if was.cursor == cursor { from } else { showing(from) }
+            }
+        };
+        Followed { cursor, kept, cam }
+    }
+}
+
+/// The edit cursor, on its row: by its bar and beat.
+fn cursor_anchor(here: cursor::Here, cam: &Camera, measure: &Measure, (keys, roll_y): (f64, f64)) -> tool::Anchor {
+    let at = measure.bar_at(here.at as f64);
+    let rect = tool::Rect {
+        x: keys + cam.x_of(here.at as f64),
+        y: roll_y + cam.y_of(here.row),
+        w: 2.0,
+        h: cam.row,
+    };
+    let text = |text: String| tool::Value::Text(text.into());
+    tool::Anchor::new("edit-cursor", "edit-cursor", rect)
+        .with("edit_cursor", text(format!("{}.{}", at.bar, at.beat)))
+        .with("cursor_tick", tool::Value::Num(here.at as f64))
+        .with("cursor_row", tool::Value::Num(f64::from(here.row)))
 }
 
 /// Where a tool bar button is, under the name a script or a test finds it by.

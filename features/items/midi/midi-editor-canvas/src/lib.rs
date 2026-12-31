@@ -210,6 +210,8 @@ pub struct Sheet {
     pub held: Vec<Held>,
     /// Someone else's pointer: at a tick, its page's fields.
     pub pointers: Vec<(f64, Values)>,
+    /// The edit cursor: at a tick, on a row.
+    pub cursor: Option<(f64, u8)>,
     /// No item to edit: the editor is the `editor.empty` page saying this,
     /// and nothing else.
     pub empty: Option<String>,
@@ -245,6 +247,7 @@ impl Sheet {
             marquee: None,
             held: Vec::new(),
             pointers: Vec::new(),
+            cursor: None,
             empty: Some(says.to_owned()),
         }
     }
@@ -285,6 +288,7 @@ mod page {
     pub const NOTE_OTHER: &str = "editor.note.other";
     pub const MARQUEE: &str = "editor.marquee";
     pub const POINTER: &str = "editor.pointer";
+    pub const CURSOR: &str = "editor.cursor.edit";
     pub const STRIP: &str = "editor.strip";
     pub const STEM: &str = "editor.stem";
     pub const POINT: &str = "editor.point";
@@ -662,6 +666,18 @@ impl Painter {
                 (w, roll_h),
                 values,
                 (roll_x + x, roll_y),
+                scene,
+            );
+        }
+        if let Some((at, row)) = sheet.cursor {
+            let values = Values::new().num("cursor.row", camera.y_of(row)).num("cursor.tall", camera.row);
+            place(
+                self,
+                key_of(values.key()),
+                page::CURSOR,
+                (authored(&sheet.pages, page::CURSOR).0, roll_h),
+                &values,
+                (roll_x + x_of(at).round(), roll_y),
                 scene,
             );
         }
@@ -1162,6 +1178,7 @@ mod tests {
             marquee: None,
             held: Vec::new(),
             pointers: Vec::new(),
+            cursor: None,
             empty: None,
         }
     }
