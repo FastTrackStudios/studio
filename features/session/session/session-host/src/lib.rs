@@ -28,6 +28,9 @@
 //!   every host applies them by the session's rule, timed by its own clock
 //!   as they arrive (two programs' clocks needn't agree); a device not heard
 //!   from in [`session::PRESENCE_TIMEOUT_MS`] has gone.
+//! - **The cue line** ([`Host::calls`]): what's called on every screen, the
+//!   latest anybody said; said again with every heartbeat and to whoever
+//!   joins. A guest hears it and doesn't say it.
 //! - **Locked**, nothing goes out and what arrives waits; unlocking hands
 //!   both over, this device's first.
 //! - **Connecting** goes through the assembly's [`Network`]: sharing makes a
@@ -116,6 +119,9 @@ struct Inner {
     me: Option<Me>,
     /// Our person's presence, as last said.
     presence: Presence,
+    /// Whether this device knows its person's seat: it was said to it, or
+    /// it took the one another device of theirs had.
+    seat_known: bool,
     link: Option<Link>,
     /// What each of the others may do, and whether a change is a guest's own.
     standings: Standings,
@@ -125,6 +131,7 @@ struct Inner {
     /// Frames sent on links since dropped.
     sent_before: u64,
     session: Session,
+    calls: call::Calls,
     hold: Hold,
     status: ConnectionStatus,
     /// What the others have been sent of our copy.
@@ -173,6 +180,8 @@ struct Inner {
     sharer: Option<PeerId>,
     /// They were there, and went.
     is_gone: bool,
+    /// They went, and aren't back: not over by saying we join again.
+    on_its_own: bool,
     /// Joined, whether something done here isn't known to be there, and
     /// whether they've been gone since it was: it may never get there.
     unheard: bool,
@@ -195,9 +204,11 @@ impl Host {
             peer: PeerId(peer),
             me,
             presence: Presence::default(),
+            seat_known: false,
             link: None,
             sent_before: 0,
             session: Session::default(),
+            calls: call::Calls::default(),
             hold: Hold::default(),
             status: ConnectionStatus::default(),
             announced,
@@ -224,6 +235,7 @@ impl Host {
             not_of: None,
             sharer: None,
             is_gone: false,
+            on_its_own: false,
             unheard: false,
             waits: (0, 0.0),
             lost: false,
@@ -294,6 +306,12 @@ impl Host {
     pub fn is_lost(&self) -> bool {
         let inner = self.inner();
         inner.lost || inner.unheard && inner.hold.locked
+    }
+
+    /// Whether who shares the session we joined went, and isn't back: what's
+    /// here goes on by itself.
+    pub fn is_on_its_own(&self) -> bool {
+        self.inner().on_its_own
     }
 
     /// About how many steps made here wait for whoever shares the session to
@@ -451,6 +469,7 @@ impl Host {
     pub fn set_presence(&self, presence: Presence, now_ms: f64) {
         let mut inner = self.inner();
         inner.now_ms = now_ms;
+        let presence = inner.seated(presence);
         inner.presence = presence.clone();
         let Some(by) = inner.me.as_ref().map(|me| me.author) else { return };
         let set = SessionAction::SetPresence { presence, at_ms: now_ms };
@@ -458,6 +477,27 @@ impl Host {
             inner.session = next;
         }
         inner.send(To::Everyone, &Frame::Session(Said { by, actions: vec![set] }));
+    }
+
+    /// What's called on every screen of the session.
+    pub fn calls(&self) -> call::Calls {
+        self.inner().calls.clone()
+    }
+
+    /// The cue line changed as `change` says, and said to everyone.
+    ///
+    /// # Errors
+    /// What `change` refuses: nothing is changed.
+    pub fn call<E>(&self, change: impl FnOnce(&call::Calls) -> Result<call::Calls, E>) -> Result<(), E> {
+        let mut inner = self.inner();
+        inner.calls = change(&inner.calls)?;
+        inner.say_calls(To::Everyone);
+        Ok(())
+    }
+
+    /// Our name on a carrier: what tells two computers' calls apart.
+    pub fn peer(&self) -> u64 {
+        self.inner().peer.0
     }
 
     /// Now and then (every two seconds): say who we are and what we have,
@@ -475,6 +515,7 @@ impl Host {
                 inner.session = next;
             }
         }
+        inner.say_calls(To::Everyone);
         if !inner.hold.locked {
             // Said again however often: it may have been lost.
             if inner.sharing.is_some() {
@@ -552,7 +593,9 @@ impl Inner {
     /// Who shares the session is gone: what they aren't known to have may
     /// never get there.
     fn sharer_goes(&mut self) {
-        self.is_gone |= self.sharer.take().is_some();
+        let went = self.sharer.take().is_some();
+        self.is_gone |= went;
+        self.on_its_own |= went;
         self.lost |= self.unheard;
     }
 
@@ -706,6 +749,14 @@ impl Inner {
         self.say_version();
     }
 
+    /// The cue line, once anybody has used it.
+    fn say_calls(&mut self, to: To) {
+        if self.calls.turn > 0 {
+            let calls = Frame::Call(self.calls.clone());
+            self.send(to, &calls);
+        }
+    }
+
     fn hello(&self, now_ms: f64) -> Option<Frame> {
         let me = self.me.as_ref()?;
         Some(Frame::Session(Said {
@@ -832,6 +883,8 @@ impl Inner {
             Frame::Session(said) => said.by.peer() == from.0,
             // Which song is open isn't a guest's to say.
             Frame::Document(_) | Frame::Refused(_) | Frame::Authors(_) => false,
+            // Nor is what's called on every screen.
+            Frame::Call(_) => false,
         }
     }
 
@@ -976,6 +1029,7 @@ impl Inner {
                     }
                 }
                 Frame::Version(_) | Frame::Authors(_) => {}
+                Frame::Call(theirs) => self.calls = std::mem::take(&mut self.calls).merged(theirs),
                 Frame::Session(said) => {
                     let said = match standing {
                         Standing::Member => said,
@@ -985,6 +1039,7 @@ impl Inner {
                 }
                 Frame::Document(document) => {
                     self.sharer = Some(from);
+                    self.on_its_own = false;
                     // With another song than ours, ours stays without them.
                     self.is_gone &= ours.is_some_and(|ours| ours != document);
                     shown = Some(document);
@@ -1033,7 +1088,10 @@ impl Inner {
         for said in &arrived.said {
             for action in &said.actions {
                 match self.session.apply(said.by, action) {
-                    Ok(next) => self.session = next,
+                    Ok(next) => {
+                        self.session = next;
+                        self.take_seat(action);
+                    }
                     // Joining again, or presence from someone whose join we
                     // haven't seen: their next heartbeat says both.
                     Err(SessionError::AlreadyHere { .. } | SessionError::NotHere { .. }) => {}
@@ -1041,10 +1099,12 @@ impl Inner {
                 }
             }
         }
+        self.sit_with_their_others();
         for peer in arrived.joined.clone() {
             if let Some(hello) = self.hello(now_ms) {
                 self.send(To::Peer(peer), &hello);
             }
+            self.say_calls(To::Peer(peer));
             if !self.hold.locked {
                 if self.sharing.is_some()
                     && self.documents.is_some()
@@ -1058,12 +1118,48 @@ impl Inner {
         arrived
     }
 
+    /// `presence` as a window says it, which knows of no seat, with ours.
+    fn seated(&self, presence: Presence) -> Presence {
+        let seat = presence.seat.or_else(|| self.presence.seat.clone());
+        Presence { seat, ..presence }
+    }
+
+    /// `action` came to pass: if it's our person it seats, it's said with our
+    /// presence from now on, so whoever comes later hears it from us.
+    fn take_seat(&mut self, action: &SessionAction) {
+        if let (SessionAction::Seat { person, seat }, Some(me)) = (action, &self.me)
+            && me.author.person == *person
+        {
+            self.presence.seat = seat.clone();
+            self.seat_known = true;
+        }
+    }
+
+    /// A device of someone who sits already takes their seat as it comes:
+    /// once, for getting up is said to it after that.
+    fn sit_with_their_others(&mut self) {
+        let Some(me) = self.me.as_ref().map(|me| me.author) else { return };
+        if self.seat_known || self.session.devices_of(me.person).count() < 2 {
+            return;
+        }
+        self.seat_known = true;
+        let seat = self.session.seat_of(me.person).cloned();
+        let said = SessionAction::Seat { person: me.person, seat };
+        if let Ok(next) = self.session.apply(me, &said) {
+            self.session = next;
+        }
+        self.take_seat(&said);
+    }
+
     /// Alone again: no carrier, and of the session only ourselves.
     fn alone(&mut self) {
         self.drop_link();
+        self.on_its_own = false;
         self.sharing = None;
         self.shown = None;
         self.session = Session::default();
+        self.calls = call::Calls::default();
+        (self.presence.seat, self.seat_known) = (None, false);
         let now = self.now_ms;
         self.join_me(now);
     }
@@ -1092,7 +1188,15 @@ impl SessionHost for Host {
 
     fn act(&self, by: Author, action: SessionAction) -> Result<(), SessionError> {
         let mut inner = self.inner();
+        let action = match action {
+            SessionAction::SetPresence { presence, at_ms } if inner.me.as_ref().is_some_and(|me| me.author == by) => {
+                let presence = inner.seated(presence);
+                SessionAction::SetPresence { presence, at_ms }
+            }
+            other => other,
+        };
         inner.session = inner.session.apply(by, &action)?;
+        inner.take_seat(&action);
         if let (SessionAction::SetPresence { presence, .. }, Some(me)) = (&action, &inner.me)
             && me.author == by
         {

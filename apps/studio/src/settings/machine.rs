@@ -116,7 +116,15 @@ pub(crate) fn serve(engine: &Engine, args: &Value) -> Result<Value, String> {
                         settings.recording.inputs.insert(name, label.into());
                     }
                 } else {
+                    let before = settings.recording.pattern.clone();
                     settings.recording = patch(&settings.recording, value)?;
+                    // One kept from before still names takes, a slip in it and all.
+                    if settings.recording.pattern != before
+                        && let Some(slip) = settings.recording.unknown_token()
+                    {
+                        let known = device_settings::TAKE_TOKENS.join(", ");
+                        return Err(format!("A take's name can say {known}; {slip} stands for nothing"));
+                    }
                 }
                 settings.validate_defaults().map_err(str::to_owned)?;
                 engine

@@ -91,9 +91,9 @@ impl Log {
 /// A recording that never stopped: the program ended while it ran.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LeftOver {
-    recorded: Recorded,
-    written: Written,
-    whole: u64,
+    pub(crate) recorded: Recorded,
+    pub(crate) written: Written,
+    pub(crate) whole: u64,
 }
 
 /// The recordings of the song in `folder` that never stopped, first to

@@ -236,6 +236,8 @@ studio-config.workspace = true
 # The preset library in its folders (a load's changes found by session-text).
 preset-library.workspace = true
 device-settings.workspace = true
+# The day and the time a take is named after.
+jiff.workspace = true
 macros.workspace = true
 device-settings-file.workspace = true
 jobs.workspace = true
@@ -250,6 +252,8 @@ midi-conventions.workspace = true
 midi-ports.workspace = true
 midi-device.workspace = true
 surface-host.workspace = true
+# What a surface's button calls, run.
+action-call.workspace = true
 control-surface.workspace = true
 transport-link.workspace = true
 midi-sync.workspace = true
@@ -268,7 +272,28 @@ session-text.workspace = true
 setlist-files.workspace = true
 reference-playback.workspace = true
 set-performance.workspace = true
+# The cue line, and the words the guide has for it.
+call.workspace = true
+guide.workspace = true
 set-playback.workspace = true
+show-log.workspace = true
+show-mode.workspace = true
+show-log-file.workspace = true
+show-recording.workspace = true
+# Standing by for another computer, and what the two say of their songs.
+standby.workspace = true
+show-follow.workspace = true
+show-recording-import.workspace = true
+song-base.workspace = true
+# Collecting a song or a set with what it plays (parts/packaging.rs).
+package.workspace = true
+package-files.workspace = true
+# Each player's own click.
+player-click.workspace = true
+player-click-tracks.workspace = true
+song.workspace = true
+# The song's sections, and a marker dropped live.
+marker.workspace = true
 # The session's document, handed to the other copies of it.
 sync.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`
@@ -429,8 +454,6 @@ patch.workspace = true
 fixture.workspace = true
 dmx-encode.workspace = true
 dmx-out-fake.workspace = true
-# A request as a front end sends it.
-action-call.workspace = true
 comping.workspace = true
 # The EQ's parameter numbers (tests/effects.rs).
 # The dynamics' parameter numbers (tests/effects.rs).
@@ -444,9 +467,8 @@ test-plugins.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
 key-bindings.workspace = true
-# The listening service's promises, and a marker past the items (tests/render.rs).
+# The listening service's promises (tests/render.rs).
 render-conformance.workspace = true
-marker.workspace = true
 # The instruments' parameter numbers (tests/instruments.rs).
 time-conformance.workspace = true
 # The media contract's promises, run over the store it hands out (load_feed).
@@ -460,7 +482,6 @@ divan.workspace = true
 benchmark-scenarios.workspace = true
 libc.workspace = true
 # A setlist's songs named by id (tests/setlist.rs).
-song.workspace = true
 # The drums preset (tests/editing.rs).
 edit-classes-dsp.workspace = true
 # Ignition realtime perf bench and busk-during-playback regression tests.

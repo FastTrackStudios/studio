@@ -48,6 +48,7 @@ pub struct Given<'a> {
     pub metronome: bool,
     pub prepared: &'a SetPrepared,
     pub health: &'a Health,
+    pub calls: &'a call::Calls,
 }
 
 /// Where a section is from where the song plays.
@@ -177,6 +178,10 @@ pub struct Shown {
     /// Percent.
     pub nudge: f64,
     pub health: Health,
+    /// Something's called on every screen.
+    pub called: bool,
+    /// Calls are spoken into the guide too.
+    pub spoken: bool,
 }
 
 /// The bars `from` to `to` touch.
@@ -359,6 +364,8 @@ pub fn shown(given: &Given) -> Shown {
         pad: performance.pad,
         nudge: performance.nudge_percent,
         health: given.health.clone(),
+        called: given.calls.standing.is_some(),
+        spoken: given.calls.spoken,
         sections,
         songs,
     }

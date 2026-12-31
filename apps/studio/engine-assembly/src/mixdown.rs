@@ -89,6 +89,7 @@ impl EngineMixdown {
             state,
             plugins,
             tuner,
+            as_played: false,
         }
     }
 
@@ -122,6 +123,7 @@ impl EngineMixdown {
                 state,
                 plugins: Vec::new(),
                 tuner: None,
+                as_played: false,
             });
         }
         Err("it was being opened: try again".into())
@@ -144,9 +146,21 @@ pub(crate) struct SongAsItWas {
     /// What its instances held, for the copies' own.
     plugins: Vec<(crate::Effect, plugin_host::State)>,
     tuner: Option<crate::TunerRef>,
+    /// In the sound card's own blocks, by as many workers as play it live:
+    /// a measure of the work, not a render.
+    pub(crate) as_played: bool,
 }
 
 impl SongAsItWas {
+    /// The frames a copy renders at a time.
+    pub(crate) fn block_frames(&self) -> u32 {
+        if self.as_played {
+            self.config.block_frames
+        } else {
+            self.config.block_frames.max(crate::OFFLINE_BLOCK_FRAMES)
+        }
+    }
+
     /// For a bounce: nothing soloed, and nothing that starts after the
     /// song's end (scraps kept past `=END`, which its tail would play).
     pub(crate) fn whole_mix(mut self, part_end: Option<f64>) -> SongAsItWas {
@@ -776,15 +790,19 @@ impl SongAsItWas {
                 // More helpers than the device uses on large machines.
                 // Beyond twelve, contention outweighed the gain on long
                 // mixes. Honour an explicit count, including serial.
-                workers: Some(
-                    self.config
-                        .workers
-                        .unwrap_or_else(|| std::thread::available_parallelism().map_or(0, |n| n.get().saturating_sub(1).min(12))),
-                ),
+                workers: if self.as_played {
+                    self.config.workers
+                } else {
+                    Some(
+                        self.config
+                            .workers
+                            .unwrap_or_else(|| std::thread::available_parallelism().map_or(0, |n| n.get().saturating_sub(1).min(12))),
+                    )
+                },
                 channels: 2,
                 // Rendered in the offline block, at least: fewer crossings
                 // into sandboxed plug-ins for the same sound.
-                block_frames: self.config.block_frames.max(crate::OFFLINE_BLOCK_FRAMES),
+                block_frames: self.block_frames(),
                 inputs: 0,
                 loopback: None,
                 transport: Some(playing),

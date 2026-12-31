@@ -31,6 +31,10 @@ pub(super) fn watch(engine: &Arc<Engine>) -> io::Result<()> {
                 if prefs.minutes == 0 || last.elapsed() < Duration::from_secs(u64::from(prefs.minutes) * 60) {
                     continue;
                 }
+                // A song of a show plays: once it has stopped.
+                if engine.writes_wait() {
+                    continue;
+                }
                 let Some(song) = engine.session_folder() else { continue };
                 let id = engine.session_document();
                 let version = engine.shared().version();

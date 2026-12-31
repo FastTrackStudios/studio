@@ -361,3 +361,30 @@ fn old_studios_early_placement_only_when_asked() {
         "the accent on its own frame, as old Studio's was"
     );
 }
+
+#[test]
+fn in_a_song_with_outputs_of_the_players_the_guide_is_theirs_alone() {
+    use routing::{Audience, Channels, Destination, RoutingAction};
+    let engine = offline();
+    let ears = Channels { start: 2, count: 2 };
+    let verse = Region::new(MarkId(1), 0.0, 4.0, "Verse");
+    let said = RoutingAction::SetOutputAudience {
+        outputs: ears,
+        audience: Audience::Ears,
+    };
+    let actions = vec![
+        ProjectAction::Marker(MarkerAction::AddRegion { region: verse }),
+        ProjectAction::Routing(said),
+    ];
+    engine.project.execute_all(actions).unwrap();
+    assert!(engine.regenerate_guide().unwrap() > 0, "the guide made");
+    let state = engine.project.state();
+    for name in ["Click", "Count", "Guide"] {
+        let id = track(&engine, name);
+        assert!(state.routing.ears().tracks.contains(&id), "{name}");
+        let to: Vec<Destination> = state.routing.sends_from(id).map(|send| send.to).collect();
+        assert_eq!(to, [Destination::Hardware { outputs: ears }], "{name}");
+    }
+    assert!(left(&engine).iter().all(|sample| *sample == 0.0), "the house's mix has none of it");
+    assert_eq!(engine.regenerate_guide().unwrap(), 0, "again: nothing left to do");
+}

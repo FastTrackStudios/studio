@@ -447,6 +447,14 @@ round trip) shows in the chip.
 corrects drift. Lights and Signal follow it for song changes and timeline
 cues.
 
+What a follower is told is of the moment the host stamped it, not of when it
+arrives: a message overtaken on the way by a later one is dropped
+(`show_link::STALE_MS`), so nothing late takes the song back. Out to other
+gear, the clock stays even over a set's landings (`midi-sync`'s
+`the_clock_stays_even_over_a_sets_landings`), and a song with its own timecode
+(`setlist.set_entry_timecode`, `01:00:00:00`) starts there whenever it's
+played. **(built)**
+
 **When a link is lost** (no answer for 2 s **(guess)**, much shorter than
 presence's 6 s):
 
@@ -473,6 +481,19 @@ presence's 6 s):
 - **Planned (a later goal, owner): full redundancy**, such as a hot standby
   for lights sending at a lower sACN priority, so a dropped Lights holder is
   covered without a gap. Not in the first steps.
+- **A backup for the computer that plays the set (built, #1050).** A second
+  Session stands by (`standby.stand_by`, the Show page's Backup computer, or
+  `--standby-for <host>`): it follows the show link to the same song and place,
+  makes the queued moves itself on the same bar, and keeps its MIDI, clock,
+  patches and DMX in. **Take over** opens them, puts the synths on the song's
+  patches and starts the clock again; nothing playing moves. Taking over once
+  Main has been quiet for a while is off until it's turned on
+  (`standby.set_policy`), by the rule above. It's given back only by hand,
+  stopped, and to a Main that's heard. Songs that aren't the same on both are
+  said, not refused. For a hardware switcher, the computer with the show can
+  send a steady tone to an output of its own (`tone`): it stops with the sound.
+  Recording, stems muted by hand and the pad aren't mirrored, and what follows
+  Main (Lights, Signal) isn't told to follow the backup.
 - A new Tracks holder starts where the show's clock says the song is, at the
   next bar **(guess)**.
 
@@ -639,6 +660,13 @@ chip at the right of the status bar.
   that's up the window says "No sound" and "Waiting for sound…" (a phone's page
   the first alone, so nothing moves under a thumb), and every control works on:
   a busy home makes none for seconds.
+- **A seat opens its screen.** Whoever the open set's lineup names sits down as
+  they join (`SessionAction::Seat`, by the computer that has the song;
+  `apps/studio/src/players.rs`), and a device that joined from elsewhere opens
+  on what the seat needs, once (`seat_screens::opens_on`). A sub is given a seat
+  in View > Players. It gives nobody any right. Such a device that hears no more
+  of the session says "On your own" across its top and joins again by itself
+  (`session_host::Host::is_on_its_own`).
 - **Home started again** opened its song anew: every device goes on in that at
   once. What was done on one while home was away, or just before, may not be in
   it (`session_host::Host::is_lost`): it's kept beside, in "Not taken in", and

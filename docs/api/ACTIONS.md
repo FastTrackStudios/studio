@@ -1,4 +1,4 @@
-# Every action, version 1.56
+# Every action, version 1.64
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -50,7 +50,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `fade_out_from_cursor` | The selected items fade out from the edit cursor (40510). | changes |  | 1.0 |
 | `crossfade_items` | A crossfade wherever two of the selected items meet (40916). | changes |  | 1.0 |
 | `glue_items` | Render selected audio items into a float WAV per track, before track effects. | changes |  | 1.19 |
-| `print_effects` | Print what the tracks' MIDI effects play into their MIDI items, and turn the effects off. | changes |  | 1.56 |
+| `print_effects` | Print what the tracks' MIDI effects play into their MIDI items, and turn the effects off. | changes |  | 1.64 |
 | `insert_time` | Open a gap the length of the time selection. | changes |  | 1.19 |
 | `cycle_ripple` | Cycle ripple editing through off, per track and all tracks. | changes |  | 1.19 |
 | `toggle_automation_follows_items` | Carry track automation with arrangement edits. | changes |  | 1.22 |
@@ -151,6 +151,11 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_track_organizer` | Organize Tracks: what the song's track template would change on the selected tracks, each change ticked before it's made. | changes |  | 1.38 |
 | `toggle_big_clock` | The big clock: where the song is, readable from across a room. | changes |  | 1.39 |
 | `toggle_performer` | The performer's page: the set's sections, what's queued, how it stops, the song after and tonight's stems. | changes |  | 1.48 |
+| `toggle_collect` | Collect: what the song needs and whether it's here, and copying the song or the set with its recordings for another computer. | changes |  | 1.57 |
+| `toggle_players` | Who sits where tonight, and how finely each player's click goes. | changes |  | 1.58 |
+| `toggle_show_buttons` | The buttons a show is run from: learned from any controller or pedal, and how each is pressed. | changes |  | 1.59 |
+| `toggle_show` | The Show page: the set checked and locked for its show, the show recorded, and how the last one went. | changes |  | 1.54 |
+| `toggle_takes_panel` | The takes: each pass recorded, to hear, keep or take away. | changes |  | 1.53 |
 | `toggle_overview` | The whole song as a strip over the lanes. | changes |  | 1.39 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
@@ -186,7 +191,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `midi_apply_panel` | The MIDI editor's open panel does what it shows: its edit made, or its filter's notes selected. | changes |  | 1.34 |
 | `midi_move_cursor` | The MIDI editor's edit cursor `by` steps on (back below zero): where the next note is written, and with `extend` what it passes selected. | changes | `by`, `extend`, `to` | 1.40 |
 | `midi_insert_note` | A note at the edit cursor, a grid cell long, and the cursor after it. | changes |  | 1.40 |
-| `midi_tie_notes` | The notes that end at the edit cursor a grid cell longer, and the cursor after them: step input's tie. | changes |  | 1.55 |
+| `midi_tie_notes` | The notes that end at the edit cursor a grid cell longer, and the cursor after them: step input's tie. | changes |  | 1.63 |
 | `midi_hear_notes` | Hear the notes selected in the MIDI editor, or those under its cursor. | changes |  | 1.42 |
 | `midi_lengthen_notes` | The selected notes `cells` grid cells longer (shorter below zero). | changes | `cells` | 1.40 |
 | `midi_change_velocity` | The selected notes `by` louder (softer below zero), kept inside 1 to 127. | changes | `by` | 1.40 |
@@ -334,6 +339,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `clear_solo` | Unsolo every track. | changes |  | 1.0 |
 | `mute_all` | Mute, or unmute, every track (not the master). | changes | `muted` | 1.0 |
 | `set_record_arm` | Arm a track to record, or disarm it. | changes | `armed`, `id` | 1.0 |
+| `arm_all` | Arm every track that records, one with no input on the first; or disarm every track. | changes | `armed` | 1.53 |
 | `set_monitoring` | How an armed track hears its input: off, on, or auto (not while playing). | changes | `id`, `monitoring` | 1.0 |
 | `set_record` | Whether an armed track writes its input when the project records, or only plays through it. | changes | `id`, `record` | 1.0 |
 | `set_input` | What a track records from, or nothing. | changes | `id`, `input`?, `port`? | 1.0 |
@@ -463,8 +469,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_post_roll` | The post-roll, in measures (0 is none, and turns it off). | changes | `measures` | 1.0 |
 | `set_post_roll_on` | Playback run on past a punch's end by the post-roll and then stopped, or not. | changes | `on` | 1.0 |
 | `set_record_offset` | The correction set by hand, in frames. | changes | `frames` | 1.0 |
-| `set_midi_merge` | Where MIDI goes as it's recorded: a new take, or into the item playing there. | changes | `merge` | 1.55 |
-| `set_input_quantize` | The grid MIDI is recorded to, each note keeping when it was played (`midi_item.restore_played` puts it back); none: as it's played. | changes | `quantize`? | 1.55 |
+| `set_midi_merge` | Where MIDI goes as it's recorded: a new take, or into the item playing there. | changes | `merge` | 1.63 |
+| `set_input_quantize` | The grid MIDI is recorded to, each note keeping when it was played (`midi_item.restore_played` puts it back); none: as it's played. | changes | `quantize`? | 1.63 |
+| `set_click_when` | When the metronome clicks round a recording: always, only the bar counted in, only the pre-roll, or only while recording. | changes | `when` | 1.53 |
 
 ## group
 
@@ -618,8 +625,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `start_recording` | Record the armed tracks from where the transport is. | changes |  | 1.0 |
 | `record_anyway` | Start after confirming less than a minute remains on the drive. | changes |  | 1.0 |
 | `stop_recording` | Stop: each armed track's recording becomes a take. | changes |  | 1.0 |
+| `restart_recording` | Throw away what's being recorded and record again from where it began: a false start leaves nothing in the song. | destroys |  | 1.53 |
 | `toggle_recording` | Start when idle, stop when recording: the record button (old `TRANSPORT_RECORD` with `on` left out). | changes |  | 1.0 |
-| `capture_recent` | What was just played on a MIDI keyboard, though nothing recorded it, as an item: where it was played when the transport ran, else at the playhead's bar with its beats on the project's. | changes | `track`? | 1.55 |
+| `capture_recent` | What was just played on a MIDI keyboard, though nothing recorded it, as an item: where it was played when the transport ran, else at the playhead's bar with its beats on the project's. | changes | `track`? | 1.63 |
 
 ## grouped
 
@@ -672,7 +680,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `crossfade_items` | Crossfades of `seconds` where one item meets the next; a gap no longer than that is closed by it. | changes | `on`, `seconds`?, `shape`? | 1.0 |
 | `fade_items` | Set fades: how long, what shape, how bent (−1 to 1). | changes | `curve`?, `fade_in`?, `fade_out`?, `on`, `shape`? | 1.0 |
 | `glue_items` | Print selected audio before track effects, one file per track. | changes | `on` | 1.19 |
-| `print_effects` | Print what the tracks' MIDI effects play into their MIDI items, and turn the effects off. | changes | `on` | 1.56 |
+| `print_effects` | Print what the tracks' MIDI effects play into their MIDI items, and turn the effects off. | changes | `on` | 1.64 |
 | `join_pieces` | Pieces of one recording that still line up made one item again; a gap of up to `across` seconds between them comes back too. | changes | `across`?, `on` | 1.0 |
 | `close_gaps` | On each track, each item moved up to the end of the one before it, `gap` seconds between. | changes | `gap`?, `on` | 1.0 |
 | `change_gain` | Turn items up or down by `by_db` from where they are. | changes | `by_db`, `on` | 1.0 |
@@ -755,7 +763,6 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scroll_tracks` | Scroll the tracks down to `top` pixels. | changes | `top` | 1.0 |
 | `set_rows` | Draw the tracks `rows` times the look's track height. | changes | `rows` | 1.0 |
 | `set_track_filter` | A case-insensitive name or wildcard pattern. | changes | `pattern` | 1.0 |
-| `show_takes_from` | Show only the take lanes with a take of so many stars, 1 to 5. | changes | `stars` | 1.54 |
 | `confirm_track_removal` | Open the track deletion preview. | changes | `tracks` | 1.0 |
 | `apply_track_view` | Recall a layout here only. | changes | `layout`? | 1.0 |
 | `fold_track` | Shut a folder, or open it. | changes | `folded`, `track` | 1.0 |
@@ -975,12 +982,12 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `split_notes_at_grid` | Cut notes at every grid point inside them. | changes | `first`, `grid`, `id`, `notes` | 1.0 |
 | `glue_notes` | Join notes on one pitch and channel that follow each other with at most `max_gap` ticks between (overlapping ones too) into the first. | changes | `id`, `max_gap`, `notes` | 1.0 |
 | `remove_duplicate_notes` | Remove notes on the pitch and channel of an earlier one starting within `tolerance` ticks of it (de-flam, doubled notes). | destroys | `id`, `notes`, `tolerance` | 1.0 |
-| `restore_played` | Put notes that were moved to the grid as they were recorded back where they were played ([`MidiItem::played`]); those of `notes` that weren't are left as they are. | changes | `id`, `notes` | 1.55 |
-| `forget_played` | Let go of when notes were played: where they are now is where they stay ([`MidiItemAction::RestorePlayed`] has nothing to go back to). | changes | `id`, `notes` | 1.55 |
-| `set_notes_voice` | Put notes in one of a staff's voices, 1 to 4: how they're written, never how they sound. | changes | `id`, `notes`, `voice` | 1.55 |
-| `set_notes_staff` | Put notes on a grand staff's upper (1) or lower (2) staff; none: by their pitch. | changes | `id`, `notes`, `staff`? | 1.55 |
-| `set_notes_written` | Write notes at a length and place other than what's played, ticks: `length` long (none: as played), `later` than they're played (less than 0: before). | changes | `id`, `later`?, `length`?, `notes` | 1.55 |
-| `mark_notes` | Put an articulation or a dynamic on notes, or take it off; with no `on`, off when all of them have it. | changes | `id`, `mark`, `notes`, `on`? | 1.55 |
+| `restore_played` | Put notes that were moved to the grid as they were recorded back where they were played ([`MidiItem::played`]); those of `notes` that weren't are left as they are. | changes | `id`, `notes` | 1.63 |
+| `forget_played` | Let go of when notes were played: where they are now is where they stay ([`MidiItemAction::RestorePlayed`] has nothing to go back to). | changes | `id`, `notes` | 1.63 |
+| `set_notes_voice` | Put notes in one of a staff's voices, 1 to 4: how they're written, never how they sound. | changes | `id`, `notes`, `voice` | 1.63 |
+| `set_notes_staff` | Put notes on a grand staff's upper (1) or lower (2) staff; none: by their pitch. | changes | `id`, `notes`, `staff`? | 1.63 |
+| `set_notes_written` | Write notes at a length and place other than what's played, ticks: `length` long (none: as played), `later` than they're played (less than 0: before). | changes | `id`, `later`?, `length`?, `notes` | 1.63 |
+| `mark_notes` | Put an articulation or a dynamic on notes, or take it off; with no `on`, off when all of them have it. | changes | `id`, `mark`, `notes`, `on`? | 1.63 |
 | `transform` | The logical editor's "do" (#836): `steps` run in order on the notes `target` names (resolved once, before the first; a note a step removed is left out of the steps after), as one edit and one undo step. | changes | `id`, `steps`, `target` | 1.0 |
 | `edit_items` | One edit made over several MIDI items as if they were one, and one undo step: `edit` sees `first`'s content and the notes sounding in `others`, each at the tick of `first` where it plays (all of them as many whole notes later as it takes for none to be before 0; see [`crate::together`] for the ids the others' notes go by). | changes | `edit`, `extend`?, `first`, `others`? | 1.34 |
 | `move_notes_to_item` | Notes moved to another MIDI item, playing when they did: `first` is the id the first has there, the rest counting up from it. | changes | `copy`?, `first`, `id`, `notes`, `to` | 1.34 |
@@ -1088,8 +1095,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `leave` | Leave from this device. | changes |  | 1.0 |
 | `set_presence` | Say what you're doing now. | changes | `at_ms`, `presence` | 1.0 |
 | `follow` | Follow someone (their view and playhead), or no one. | changes | `whom`? | 1.0 |
-| `gather` | Bring everyone here: they all follow whoever says so, until they look elsewhere themselves. | changes |  | 1.53 |
 | `set_role` | Give someone a role. | changes | `person`, `role` | 1.0 |
+| `seat` | Take a seat of the band or the crew, or give someone theirs (whoever may choose what everyone has open: the leader, when there is one); none: they get up. | changes | `person`, `seat`? | 1.58 |
 | `rename` | Change your name. | changes | `name` | 1.0 |
 | `set_together` | Play one transport together, or each on your own. | changes | `together` | 1.0 |
 
@@ -1166,11 +1173,12 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `add_surface` | A surface, with its controls and any mappings. | changes | `surface` | 1.0 |
 | `remove_surface` | Take a surface away, with its mappings. | changes | `id` | 1.0 |
 | `map_control` | Map a control. | changes | `mapping`, `surface` | 1.0 |
+| `set_guard` | How each button that runs exactly `call` is pressed for it. | changes | `call`, `guard` | 1.59 |
 | `unmap_control` | Take a control's mapping out of a zone. | changes | `control`, `modifiers`?, `surface`, `zone`? | 1.0 |
 | `bank_surface` | Move the bank by this many strips (mackie's bank and channel buttons). | changes | `by`, `surface` | 1.0 |
 | `go_to_zone` | Show another zone's mappings. | changes | `surface`, `zone` | 1.0 |
 | `set_flip` | Swap what each strip's fader and knob do, or put them back. | changes | `on`, `surface` | 1.0 |
-| `learn_control` | Map `target` to the next control moved: on `surface`, or on any. | changes | `surface`?, `target` | 1.0 |
+| `learn_control` | Map `target` to the next control moved: on `surface`, or on any. | changes | `guard`?, `surface`?, `target` | 1.0 |
 | `cancel_learn` | Wait for no control any more. | changes |  | 1.0 |
 | `hear_control` | The control waited for was moved: it does what was being learned. | changes | `control`, `surface` | 1.0 |
 
@@ -1184,6 +1192,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_input_sync` | Follow an input's clock and transport, or not. | changes | `clock`, `port`, `transport` | 1.0 |
 | `enable_output` | Use an output, or not. | changes | `enabled`, `port` | 1.0 |
 | `set_output_sync` | Send an output clock and transport, or not. | changes | `clock`, `port`, `transport` | 1.0 |
+| `set_patch_lead` | Send an output a set's next song's patches `ms` before the song (at most [`MOST_PATCH_LEAD_MS`]). | changes | `ms`, `port` | 1.55 |
 | `virtual_note` | Play a note into the virtual keyboard ([`VIRTUAL_KEYBOARD`]): on with its velocity (1 to 127), or off; `channel` 1 to 16. | changes | `channel`?, `note`, `on`, `velocity`? | 1.0 |
 
 ## midi_audition
@@ -1213,6 +1222,56 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `prepare_song` | Hold `song` ready, wherever the set stands: before those only next in line. | changes | `song` | 1.44 |
 | `release_song` | Let go of `song`, made ready: it's loaded again when it's gone to. | changes | `song` | 1.44 |
 | `set_memory_budget` | The most memory the songs held ready may take, bytes; none is half of this machine's. | changes | `bytes`? | 1.44 |
+
+## show_log
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `start_log` | Write what happens from now on in a new file of `folder` (none: the show logs' own, beside the setlists). | changes | `folder`? | 1.54 |
+| `stop_log` | End the log: its file is whole and on the disk. | changes |  | 1.54 |
+
+## show_mode
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `enter_show` | Check the set, and lock it: refused while anything found would stop the show, naming it. | changes |  | 1.54 |
+| `leave_show` | Edits and background work again. | changes |  | 1.54 |
+| `check_show` | The check alone: read it with `read.get_show_mode`. | changes |  | 1.54 |
+
+## show_recording
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `start_show_recording` | Record from now on, in a new folder in `folder`, or in `Show Recordings` beside the setlists. | changes | `folder`? | 1.54 |
+| `stop_show_recording` | End it: every file whole. | changes |  | 1.54 |
+| `set_inputs` | Record these inputs of the sound card (from 0), or with none said every one it has. | changes | `inputs`? | 1.54 |
+| `set_prints` | Record these of what is played, too. | changes | `prints` | 1.54 |
+| `set_with_show` | Whether show mode begins and ends one. | changes | `on` | 1.54 |
+| `drop_marker` | Mark what is heard now: in the show's log, and in the song open unless the show has it locked. | changes | `color`?, `name`? | 1.54 |
+
+## standby
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `stand_by` | Stand by for the computer at `main` (`host` or `host:port`), or for the one before with none said. | changes | `main`? | 1.60 |
+| `stand_alone` | Stand by for nobody: whatever plays, plays on. | changes |  | 1.60 |
+| `take_over` | Take the show over now. | changes |  | 1.60 |
+| `give_back` | Give the show back to Main, and stand by for it again. | changes |  | 1.60 |
+| `set_policy` | When it takes over: by itself once Main has been quiet for `quiet_ms`, or only on a press; and the input Main's tone is heard on, from 0. | changes | `automatic`, `quiet_ms`, `tone`? | 1.60 |
+
+## call
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `say` | Show a call on every screen of the session, in place of the one standing. | changes | `kind`, `lands_at`?, `text`? | 1.56 |
+| `clear` | Take the call standing off every screen. | changes |  | 1.56 |
+| `set_spoken` | Speak calls into the guide a bar before they happen, or not: heard where the song's guide is, by the players alone. | changes | `on` | 1.56 |
+
+## player_click
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_players_click` | How finely the click goes on these outputs, which only a player hears. | changes | `every`, `outputs` | 1.58 |
 
 ## setlist_lighting
 
@@ -1244,6 +1303,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_entry_capo` | The guitars' capo on a song, by fret; 0: none. | changes | `capo`, `entry`, `setlist` | 1.0 |
 | `set_entry_count_in` | Bars counted before a song (0: none); not given: the song's own. | changes | `bars`?, `entry`, `setlist` | 1.0 |
 | `set_entry_stems` | The stems muted or trimmed on a song, all of them: a layer over its own mix, which stays as it is. | changes | `entry`, `setlist`, `stems`? | 1.47 |
+| `set_entry_patches` | Which patches hardware is put on for this date, in place of the song's own: the whole list (empty: as the song has them). | changes | `entry`, `patches`?, `setlist` | 1.55 |
+| `set_entry_timecode` | What timecode sent from here says where the song starts on this date (`01:00:00:00`); none: the song's own time. | changes | `entry`, `setlist`, `timecode`? | 1.59 |
 | `set_entry_pad` | The pad played under a song's end: a sound file, or a folder of them named by their keys; none: no pad. | changes | `entry`, `pad`?, `setlist` | 1.47 |
 | `set_entry_master` | Album bounds in seconds, fades and following gap in ms, optional limiter settings in tenths of a dB and the recording code. | changes | `album`, `entry`, `part`?, `setlist` | 1.16 |
 | `set_entry_notes` | Write an entry's notes, in place of what they were. | changes | `entry`, `notes`, `setlist` | 1.0 |
@@ -1890,8 +1951,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_midi_cursor` | The edit cursor put somewhere: where a key writes, and selects from; none: back at the item's start. | changes | `cursor`? | 1.40 |
 | `hear_midi_edits` | Notes heard as they're pressed, drawn, moved and stepped, or not; not said: the other way. | changes | `on`? | 1.42 |
 | `solo_midi_items` | The items open in the editor heard alone, or with the song; not said: the other way. | changes | `on`? | 1.42 |
-| `set_midi_step` | Step input: a chord played on a MIDI keyboard written at the cursor, a grid cell long, and the cursor after it; not said: the other way. | changes | `on`? | 1.55 |
-| `set_midi_staff` | The notes shown written too, on a staff over the roll, and edited there; not said: the other way. | changes | `on`? | 1.55 |
+| `set_midi_step` | Step input: a chord played on a MIDI keyboard written at the cursor, a grid cell long, and the cursor after it; not said: the other way. | changes | `on`? | 1.63 |
+| `set_midi_staff` | The notes shown written too, on a staff over the roll, and edited there; not said: the other way. | changes | `on`? | 1.63 |
 | `edit_midi_inline` | An item edited where it lies in the arrangement, in place of the one that was; none: no item is. | changes | `item`? | 1.43 |
 | `set_midi_inline_rows` | The pitches the item edited in the arrangement shows; none: those of its notes. | changes | `rows`? | 1.43 |
 
@@ -1901,7 +1962,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `rank_takes` | Every take of the group ranked for each stretch (`COMP_CANDIDATES`). | reads | `group`, `stretches` | 1.0 |
 | `survey_seams` | Every seam of the comp within `start..end` (none: all), with where each is heard least (`COMP_SEAMS`'s survey; a dry run). | reads | `end`?, `group`, `start`? | 1.0 |
-| `propose_best_comp` | The best take for every phrase of `phrase_bars` bars over the stretches (none: the whole song), kept stretches left out, the main take held to: only the phrases whose best take isn't playing (`COMP_BEST`'s plan; a dry run). | reads | `auto`?, `group`, `listen`?, `phrase_bars`?, `stretches`? | 1.0 |
+| `propose_best_comp` | The best take for every phrase of `phrase_bars` bars over the stretches (none: the whole song), kept stretches left out, the main take held to: only the phrases whose best take isn't playing (`COMP_BEST`'s plan; a dry run). | reads | `auto`?, `group`, `phrase_bars`?, `stretches`? | 1.0 |
 | `trim_seam` | The comp's seam nearest `at` trimmed: the take before ends, and the take after starts, `before_ms` ahead of the first attack there (of either take), with crossfades that long, so the downbeat sounds once (`COMP_SEAM_TRIM`; the double kick at a take switch). | reads | `at`, `before_ms`?, `group` | 1.0 |
 
 ## project_history
@@ -1933,6 +1994,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `prune_checkpoints` | Let go of older automatic checkpoints ([`prune_plan`]): keeping the newest `keep`, or none older than `older_than_days`; at least one of the two. | destroys | `dry_run`?, `keep`?, `older_than_days`? | 1.0 |
 | `check_saved_session` | Reopen a saved file as a second song and set it beside the one open (old `SESSION_CHECK_SAVED`). | reads | `path` | 1.0 |
 | `import_old_session` | Open a song old Studio saved (`from`: its song folder, a file in it, or its Styx folder) as a new session at `to`, built from it as one step and saved there. | changes | `copy_media`?, `from`, `to` | 1.0 |
+| `import_show` | Make a new song at `to` of the show recorded in the folder `from`: each input a track, playing the show's own files, with the songs, the sections, the tempo and the markers where they were in the show. | changes | `from`, `to` | 1.54 |
 | `open_as_its_own_song` | Leave the song open and open the `.session` at `path` as a song of its own, whichever folder it's in: a copy of it in a new folder beside that one, its media named where it is, never copied. | changes | `path` | 1.0 |
 | `choose_light_show` | Play the light show `name` (its file `Ignition/<name>.ignition` in the song's folder) in place of the one the song plays, as one undo step, and save the song naming it. | changes | `name`? | 1.0 |
 
@@ -1944,6 +2006,14 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `list_recent` | The songs opened lately (old `SESSION_RECENT`). | reads |  | 1.0 |
 | `get_opening` | How an open is going (old `SESSION_OPENING`). | reads |  | 1.0 |
 | `get_song_file` | The song's title, file and the version open (old `SONG_INFO`'s part that isn't the project's). | reads |  | 1.0 |
+
+## package
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `collect` | Copy the song open, or every song of `setlist` that's on this computer, with the recordings they play into a new folder in `to` (or one `.zip` there), and list what they need besides. | changes | `setlist`?, `to`, `zip`? | 1.57 |
+| `check_package` | Read the package at `at` (its folder or its `.zip`) file by file against its own list. | reads | `at` | 1.57 |
+| `bring_in` | Copy the songs and the set of the package at `at` to this computer's songs and setlists. | changes | `at` | 1.57 |
 
 ## jobs
 
@@ -2133,7 +2203,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `get_project` | The whole project, as its description: every track with its strip, every item, the tempo map, marks, sends, effects and envelopes (`project::ProjectState`). | reads |  | 1.0 |
 | `get_tracks` | The song's tracks, a line each (`project::TrackLine`): id, name, folder, how many items and from where to where. | reads |  | 1.0 |
 | `get_items` | The items heard from `from` to `to` (seconds) on `tracks` (every one when none are named), the earliest first, at most `limit` (100 when none), and how many there are (`project::ItemsBetween`). | reads | `every_lane`?, `from`?, `limit`?, `to`?, `tracks`? | 1.0 |
-| `get_score` | A MIDI item's score as it's written, a MusicXML document any notation program opens (`{"name": "…", "musicxml": "…"}`): its voices, spelling, marks and written lengths, for the instrument its track is named for. | reads | `item` | 1.55 |
+| `get_score` | A MIDI item's score as it's written, a MusicXML document any notation program opens (`{"name": "…", "musicxml": "…"}`): its voices, spelling, marks and written lengths, for the instrument its track is named for. | reads | `item` | 1.63 |
 | `list_steps` | Everyone's steps in the song's shared history, newest first (`project::SharedSteps`), at most `limit` (50 when none). | reads | `limit`?, `offset`? | 1.31 |
 | `get_transport` | The transport: playing or not, where, the tempo, the loop, the metronome (`transport::TransportState`). | reads |  | 1.0 |
 | `get_session` | Who is here and what each is doing (`session::Session`). | reads |  | 1.0 |
@@ -2154,6 +2224,14 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `get_setlist_problems` | The song and setlist files that couldn't be read, and why (`setlist::FileProblem`s). | reads |  | 1.0 |
 | `get_set_performance` | The setlist being played: the current song and the order (`Option<setlist::Performance>`). | reads |  | 1.0 |
 | `get_set_prepared` | How ready each song of the set is to be gone to, why one isn't, and the memory they may take (`set_playback::SetPrepared`). | reads |  | 1.44 |
+| `get_show_log` | The show log from line `from_line` on (`show_log::ShowLog`): the one being written, or the last. | reads | `from_line`? | 1.54 |
+| `get_show_report` | What the show came to, song by song (`show_log::report::ShowReport`). | reads |  | 1.54 |
+| `get_show_mode` | Whether show mode is on, and what the last check found (`show_mode::ShowModeNow`). | reads |  | 1.54 |
+| `get_show_recording` | What recording the whole show takes, the one going on, and how long the disk lasts (`show_recording::ShowRecordingNow`). | reads |  | 1.54 |
+| `get_standby` | Whether this computer stands by for another, how that one is heard, and whether it has the same songs (`standby::Standby`). | reads |  | 1.60 |
+| `get_call` | What's called on every screen, and the bars left until it happens (`call::CallNow`). | reads |  | 1.56 |
+| `get_players_clicks` | The click each player hears, by the outputs only they hear, and how finely it goes (`[player_click::PlayersClick]`). | reads |  | 1.58 |
+| `get_needs` | Everything the song open names and doesn't hold, and where each is: its recordings, plug-ins, instruments and models (`Vec<package::Found>`). | reads |  | 1.57 |
 | `get_followed_song` | The song the set follows now (`Option<setlist::Followed>`). | reads |  | 1.0 |
 | `get_following` | Following an outside clock now (`transport_link::Following`): locked, riding a dropout or lost; where it says; the song note held; the song and place that is. | reads |  | 1.0 |
 | `get_account` | Who one is: signed in or out, the organisations (`account::AccountState`), from the app's accounts. | reads |  | 1.0 |

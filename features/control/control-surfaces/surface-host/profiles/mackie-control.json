@@ -13,6 +13,11 @@
    "strip": 0
   },
   {
+   "id": "press1",
+   "kind": "button",
+   "strip": 0
+  },
+  {
    "id": "rec1",
    "kind": "button",
    "strip": 0
@@ -55,6 +60,11 @@
   {
    "id": "vpot2",
    "kind": "encoder",
+   "strip": 1
+  },
+  {
+   "id": "press2",
+   "kind": "button",
    "strip": 1
   },
   {
@@ -103,6 +113,11 @@
    "strip": 2
   },
   {
+   "id": "press3",
+   "kind": "button",
+   "strip": 2
+  },
+  {
    "id": "rec3",
    "kind": "button",
    "strip": 2
@@ -145,6 +160,11 @@
   {
    "id": "vpot4",
    "kind": "encoder",
+   "strip": 3
+  },
+  {
+   "id": "press4",
+   "kind": "button",
    "strip": 3
   },
   {
@@ -193,6 +213,11 @@
    "strip": 4
   },
   {
+   "id": "press5",
+   "kind": "button",
+   "strip": 4
+  },
+  {
    "id": "rec5",
    "kind": "button",
    "strip": 4
@@ -235,6 +260,11 @@
   {
    "id": "vpot6",
    "kind": "encoder",
+   "strip": 5
+  },
+  {
+   "id": "press6",
+   "kind": "button",
    "strip": 5
   },
   {
@@ -283,6 +313,11 @@
    "strip": 6
   },
   {
+   "id": "press7",
+   "kind": "button",
+   "strip": 6
+  },
+  {
    "id": "rec7",
    "kind": "button",
    "strip": 6
@@ -325,6 +360,11 @@
   {
    "id": "vpot8",
    "kind": "encoder",
+   "strip": 7
+  },
+  {
+   "id": "press8",
+   "kind": "button",
    "strip": 7
   },
   {
@@ -384,6 +424,30 @@
   },
   {
    "id": "fast_forward",
+   "kind": "button"
+  },
+  {
+   "id": "cycle",
+   "kind": "button"
+  },
+  {
+   "id": "click",
+   "kind": "button"
+  },
+  {
+   "id": "marker",
+   "kind": "button"
+  },
+  {
+   "id": "left",
+   "kind": "button"
+  },
+  {
+   "id": "right",
+   "kind": "button"
+  },
+  {
+   "id": "save",
    "kind": "button"
   },
   {
@@ -449,6 +513,10 @@
   {
    "id": "auto_write",
    "kind": "button"
+  },
+  {
+   "id": "jog",
+   "kind": "encoder"
   }
  ],
  "bank_size": 8,
@@ -1227,7 +1295,7 @@
     "does": "run",
     "call": {
      "action": "transport.seek",
-     "seconds": 0.0
+     "nudge": -5.0
     }
    }
   },
@@ -1543,6 +1611,268 @@
    "modifiers": [
     "shift"
    ]
+  },
+  {
+   "control": "rewind",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "transport.seek",
+     "seconds": 0.0
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "fast_forward",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "transport.seek",
+     "nudge": 5.0
+    }
+   }
+  },
+  {
+   "control": "record",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "command.toggle_recording"
+    }
+   }
+  },
+  {
+   "control": "cycle",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "command.toggle_repeat"
+    }
+   }
+  },
+  {
+   "control": "click",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "command.toggle_metronome"
+    }
+   }
+  },
+  {
+   "control": "marker",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "command.insert_marker"
+    }
+   }
+  },
+  {
+   "control": "left",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "command.step_marker",
+     "by": -1
+    }
+   }
+  },
+  {
+   "control": "right",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "command.step_marker",
+     "by": 1
+    }
+   }
+  },
+  {
+   "control": "save",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "project_file.save_session"
+    }
+   }
+  },
+  {
+   "control": "jog",
+   "target": {
+    "does": "move",
+    "call": {
+     "action": "transport.seek",
+     "nudge": 1.0
+    },
+    "argument": "seconds",
+    "shows": {
+     "shows": "position"
+    }
+   }
+  },
+  {
+   "control": "select1",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "timeline.select_tracks",
+     "how": "only"
+    }
+   }
+  },
+  {
+   "control": "press1",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.set_pan",
+     "pan": 0.0
+    }
+   }
+  },
+  {
+   "control": "select2",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "timeline.select_tracks",
+     "how": "only"
+    }
+   }
+  },
+  {
+   "control": "press2",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.set_pan",
+     "pan": 0.0
+    }
+   }
+  },
+  {
+   "control": "select3",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "timeline.select_tracks",
+     "how": "only"
+    }
+   }
+  },
+  {
+   "control": "press3",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.set_pan",
+     "pan": 0.0
+    }
+   }
+  },
+  {
+   "control": "select4",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "timeline.select_tracks",
+     "how": "only"
+    }
+   }
+  },
+  {
+   "control": "press4",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.set_pan",
+     "pan": 0.0
+    }
+   }
+  },
+  {
+   "control": "select5",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "timeline.select_tracks",
+     "how": "only"
+    }
+   }
+  },
+  {
+   "control": "press5",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.set_pan",
+     "pan": 0.0
+    }
+   }
+  },
+  {
+   "control": "select6",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "timeline.select_tracks",
+     "how": "only"
+    }
+   }
+  },
+  {
+   "control": "press6",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.set_pan",
+     "pan": 0.0
+    }
+   }
+  },
+  {
+   "control": "select7",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "timeline.select_tracks",
+     "how": "only"
+    }
+   }
+  },
+  {
+   "control": "press7",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.set_pan",
+     "pan": 0.0
+    }
+   }
+  },
+  {
+   "control": "select8",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "timeline.select_tracks",
+     "how": "only"
+    }
+   }
+  },
+  {
+   "control": "press8",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.set_pan",
+     "pan": 0.0
+    }
+   }
   }
  ]
 }

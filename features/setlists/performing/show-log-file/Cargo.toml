@@ -1,0 +1,17 @@
+[package]
+name = "show-log-file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The show log's file: lines handed over without waiting, written and put on the disk by a thread of its own"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+show-log.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

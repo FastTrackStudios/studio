@@ -55,6 +55,10 @@ pub fn it_changes_settings_by_the_rule<D: MidiDevice>(new: impl Fn() -> D, plug:
             port: input.clone(),
             to: Some(10),
         },
+        MidiDeviceAction::SetPatchLead {
+            port: output.clone(),
+            ms: 150,
+        },
         MidiDeviceAction::SetOutputSync {
             port: output.clone(),
             clock: true,

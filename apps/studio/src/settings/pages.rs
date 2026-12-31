@@ -123,17 +123,25 @@ pub(super) fn Export(p: ExportDefaults) -> Element {
 
 #[component]
 pub(super) fn Recording(p: RecordingDefaults, song: recording::RecordingSettings, audio: EventHandler<AudioChange>) -> Element {
+    let apply = use_context::<Apply>().0;
     let inputs = use_context::<View>().engine.map(|e| e.physical_input_names()).unwrap_or_default();
     rsx! {
         Group{title:"Takes",
-            Choice{label:"WAV depth",group:"recording",field:"pcm24",flag:true,value:u32::from(p.pcm24),options:&[(0,"32-bit float"),(1,"24-bit PCM")]}
-            Note{"32-bit float is the default. 24-bit PCM clips above full scale."}
+            Field{label:"WAV depth",Segments{mark:"depth",values:vec![32,24,16],on:Some(if p.pcm16{16}else if p.pcm24{24}else{32}),
+                words:|bits:u32|if bits==32{"32-bit float".to_owned()}else{format!("{bits}-bit")},
+                onpick:move|bits:u32|apply.call(json!({"recording":{"pcm24":bits==24,"pcm16":bits==16}}))
+            }}
+            Note{"32-bit float is the default. 24-bit and 16-bit clip above full scale; 16-bit is dithered."}
             Text{label:"Take name",group:"recording",field:"pattern",value:p.pattern,default:"$track",hint:"$track"}
-            Note{"$track uses the track name. Session adds the take number."}
+            Note{"$track, $song, $date and $time say the take's own. Session adds the take number."}
             Text{label:"Recording folder",group:"recording",field:"folder",value:p.folder,default:"",hint:"Song media folder"}
             Choice{label:"Warn when less than",group:"recording",field:"warn_minutes",value:p.warn_minutes,options:&[(1,"1 min"),(5,"5 min"),(10,"10 min"),(30,"30 min")]}
         }
         Group{title:"Timing · this song",
+            Field{label:"Click",Segments{mark:"click-when",values:vec![0,1,2,3],on:recording::ClickWhen::ALL.iter().position(|when|*when==song.click).and_then(|n|u32::try_from(n).ok()),
+                words:|n:u32|["Always","Count-in","Pre-roll","Recording"][n as usize].to_owned(),
+                onpick:move|n:u32|audio.call(AudioChange::Click(recording::ClickWhen::ALL[n as usize]))
+            }}
             Field{label:"Count-in",Toggle{mark:"count-in",on:song.pre_roll.count_in,ontoggle:move|on|{if on && !song.pre_roll.on {audio.call(AudioChange::Roll(true,true));}audio.call(AudioChange::Count(on));}}}
             for (pre,roll,measures,label,mark,bars) in [(true,song.pre_roll.on,song.pre_roll.measures,"Pre-roll","pre-roll","pre-bars"),(false,song.post_roll.on,song.post_roll.measures,"Post-roll","post-roll","post-bars")]{
                 Field{label,

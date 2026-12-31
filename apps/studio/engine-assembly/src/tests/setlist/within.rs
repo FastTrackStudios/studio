@@ -42,12 +42,16 @@ pub(super) fn sectioned(engine: &Engine, songs: &Path, name: &str, tone: Option<
 
 /// A set of `One` and `Two`, open and playing with the click `on`.
 pub(super) fn playing(tone: Option<f32>, click: bool) -> (Engine, tempfile::TempDir) {
+    playing_on(engine(), tone, click)
+}
+
+/// [`playing`], on `engine`.
+pub(super) fn playing_on(engine: Engine, tone: Option<f32>, click: bool) -> (Engine, tempfile::TempDir) {
     let root = tempfile::tempdir().unwrap();
     let folders = Folders {
         songs: root.path().join("Songs"),
         setlists: root.path().join("Setlists"),
     };
-    let engine = engine();
     for name in ["One", "Two"] {
         sectioned(&engine, &folders.songs, name, tone);
     }
@@ -68,6 +72,17 @@ pub(super) fn hear(engine: &Engine, seconds: f64) -> Vec<f32> {
     let mut samples = Vec::new();
     engine.render_into((seconds * f64::from(RATE)) as u64, &mut samples).unwrap();
     samples.iter().step_by(2).copied().collect()
+}
+
+/// `seconds` of the set heard, looked at every 50 ms as a window does.
+pub(super) fn on(engine: &Engine, seconds: f64) -> Vec<f32> {
+    let mut heard = Vec::new();
+    for _ in 0..(seconds * 20.0).round() as usize {
+        engine.link_tick(0);
+        heard.extend(hear(engine, 0.05));
+    }
+    engine.link_tick(0);
+    heard
 }
 
 pub(super) fn at(engine: &Engine) -> f64 {

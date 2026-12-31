@@ -776,3 +776,119 @@ fn a_folder_filed_takes_what_is_in_it_along() {
         ]
     );
 }
+
+// ── the players' ears ─────────────────────────────────────────────────
+
+const DRUMMER: Channels = Channels { start: 2, count: 2 };
+
+/// A click only the drummer hears, through a bus of theirs on outputs 3
+/// and 4, inside a folder that's heard nowhere else.
+fn with_a_click() -> Project {
+    let mut project = Project::with(&["Players", "Click", "Drummer"]);
+    let into = |id: u64, to: u32| {
+        Change::Track(TrackAction::MoveTrack {
+            id: t(id),
+            to,
+            parent: Some(t(1)),
+        })
+    };
+    let routing = [
+        RoutingAction::SetParentSend { track: t(1), on: false },
+        RoutingAction::SetParentSend { track: t(3), on: false },
+        RoutingAction::SetParentSend { track: t(2), on: false },
+        RoutingAction::SetOutputAudience {
+            outputs: DRUMMER,
+            audience: Audience::Ears,
+        },
+        RoutingAction::AddSend {
+            send: Send {
+                gain: 0.5,
+                ..Send::new(SendId(1), t(3), Destination::Hardware { outputs: DRUMMER })
+            },
+        },
+        RoutingAction::AddSend {
+            send: Send::to_track(SendId(2), t(2), t(3)),
+        },
+        RoutingAction::SetEarsOnly { track: t(2), on: true },
+    ];
+    project.run(&[into(2, 1), into(3, 2)]);
+    project.run(&routing.map(Change::Routing));
+    project
+}
+
+#[test]
+fn a_template_keeps_the_click_in_the_players_ears() {
+    let project = with_a_click();
+    let template = capture("Click", &[t(1)].into(), project.song());
+    let saved: TrackTemplate = serde_json::from_str(&serde_json::to_string(&template).expect("JSON")).expect("read back");
+    assert_eq!(saved, template);
+    let mut other = Project::with(&["Band"]);
+    other.run(&insert(&saved, other.song(), None, &mut counter(100)).expect("allowed"));
+    let ears = other.routing.ears();
+    assert_eq!((&ears.tracks[..], &ears.outputs[..]), (&[other.named("Click")][..], &[DRUMMER][..]));
+    let heard = other
+        .routing
+        .sends_from(other.named("Drummer"))
+        .next()
+        .expect("the drummer's outputs");
+    assert_eq!((heard.to, heard.gain), (Destination::Hardware { outputs: DRUMMER }, 0.5));
+    assert_eq!(other.routing.reaches_house(&other.tracks), None);
+}
+
+#[test]
+fn outputs_the_house_is_on_stay_the_houses_and_get_no_click() {
+    let template = capture("Click", &[t(1)].into(), with_a_click().song());
+    let mut other = Project::with(&["Band"]);
+    let on_both = Channels { start: 3, count: 1 };
+    other.run(&[Change::Routing(RoutingAction::AddSend {
+        send: Send::new(SendId(1), t(1), Destination::Hardware { outputs: on_both }),
+    })]);
+    other.run(&insert(&template, other.song(), None, &mut counter(100)).expect("allowed"));
+    assert_eq!(other.routing.ears().outputs, []);
+    assert_eq!(
+        other.routing.ears().tracks,
+        [other.named("Click")],
+        "heard by nobody rather than by everybody"
+    );
+    assert_eq!(other.routing.sends_from(other.named("Drummer")).count(), 0);
+}
+
+#[test]
+fn a_click_saved_without_the_folder_it_was_heard_through_isnt_the_houses() {
+    let mut project = with_a_click();
+    // Heard through its folder now, not through the drummer's bus.
+    project.run(
+        &[
+            RoutingAction::RemoveSend { id: SendId(2) },
+            RoutingAction::SetParentSend { track: t(2), on: true },
+        ]
+        .map(Change::Routing),
+    );
+    let template = capture("Click", &[t(2)].into(), project.song());
+    let mut other = Project::with(&["Band"]);
+    other.run(&insert(&template, other.song(), None, &mut counter(100)).expect("allowed"));
+    let click = other.named("Click");
+    assert!(!other.routing.parent_send(click));
+    assert_eq!(other.routing.ears().tracks, [click]);
+}
+
+#[test]
+fn a_file_of_ones_own_brings_no_word_of_the_ears() {
+    let written = serde_json::to_string(&TemplateTrack::new("Vox")).expect("JSON");
+    assert!(!written.contains("ears"), "{written}");
+}
+
+#[test]
+fn filing_a_click_leaves_it_in_the_players_ears() {
+    let mut project = with_a_click();
+    let template = TrackTemplate {
+        name: "Guide".into(),
+        tracks: vec![node("Guide", None, &[]), node("Click", Some(0), &["click"])],
+        metadata: Vec::new(),
+    };
+    let organized = organize(&template, project.song(), &[t(2)], &mut counter(100)).expect("allowed");
+    project.run(&organized.changes);
+    assert_eq!(project.outline().last().map(String::as_str), Some("Guide/Click"));
+    assert!(!project.routing.parent_send(t(2)));
+    assert_eq!(project.routing.sends_from(t(2)).count(), 1, "the drummer's");
+}

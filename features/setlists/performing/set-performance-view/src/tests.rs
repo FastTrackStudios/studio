@@ -111,6 +111,7 @@ fn page_of(project: &ProjectState, performance: &Performance, at: f64, prepared:
         metronome: true,
         prepared,
         health,
+        calls: &call::Calls::default(),
     })
 }
 
@@ -435,7 +436,18 @@ fn every_size_has_what_a_set_is_run_from_in_reach() {
             window.find(&format!("[data-performer={columns}]")).is_some(),
             "{size:?} is {columns}"
         );
-        for name in ["section-2", "vamp", "repeat", "skip", "cancel", "cue-Click", "cue-Guide", "stop"] {
+        for name in [
+            "show",
+            "section-2",
+            "vamp",
+            "repeat",
+            "skip",
+            "cancel",
+            "call",
+            "cue-Click",
+            "cue-Guide",
+            "stop",
+        ] {
             let (x, y, width, height) = window
                 .find(&format!("[data-perform={name}]"))
                 .unwrap_or_else(|| panic!("{columns}: {name}"));
@@ -465,6 +477,33 @@ fn a_stop_is_two_presses_and_now_a_hold() {
         fade_ms: press::FADE_MS,
     };
     assert_eq!(*asked.0.borrow(), [Ask::Perform(now)]);
+    assert!(window.find("[data-perform=vamp]").is_some(), "the moves are back");
+}
+
+#[test]
+fn a_call_is_two_presses_from_a_phone_and_goes_to_everyone() {
+    let calling = Shown {
+        called: true,
+        ..page(&performance(), 3.0)
+    };
+    let (mut window, asked) = drawn(Some(calling), SIZES[0].1);
+    for (press, ask) in [
+        ("call-again", press::call(CallKind::Again)),
+        ("call-last-time", press::call(CallKind::LastTime)),
+        ("call-spoken", Ask::Call(CallAction::SetSpoken { on: true })),
+        ("call-clear", Ask::Call(CallAction::Clear)),
+    ] {
+        if window.find("[data-perform=call]").is_some() {
+            press_for(&mut window, "call", 40.0);
+        }
+        let (x, y, width, height) = window
+            .find(&format!("[data-perform={press}]"))
+            .unwrap_or_else(|| panic!("{press} is there"));
+        assert!(width >= 48.0 && height >= 48.0, "{press} is {width} by {height}");
+        assert!(x >= 0.0 && x + width <= 390.0 && y + height <= 760.0, "{press} is all there");
+        press_for(&mut window, press, 40.0);
+        assert_eq!(asked.0.borrow_mut().pop(), Some(ask), "{press}");
+    }
     assert!(window.find("[data-perform=vamp]").is_some(), "the moves are back");
 }
 

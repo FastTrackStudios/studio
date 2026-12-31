@@ -342,6 +342,9 @@ impl Apart {
         let Some((last, before)) = edits.split_last() else {
             return Ok((None, None));
         };
+        if let Some(why) = edits.iter().find_map(|edit| self.engine.locked(edit)) {
+            return Err(why);
+        }
         let stop = self.stop();
         let one = |song: ProjectState, edit: &Action| match edit.project() {
             Some(step) => Ok(studio_engine::WorkedOut {
@@ -534,6 +537,11 @@ pub trait Recording {
     /// Start a recording in `mode`, whatever the project is set to: where
     /// playback goes. The window ends it with [`finish`](Self::finish).
     fn start(&self, mode: recording::RecordMode, by: Author, confirmed: bool) -> Result<f64, recording::RecordingError>;
+    /// What's being recorded thrown away and recorded again from where it
+    /// began: where playback goes.
+    fn restart(&self, _by: Author) -> Result<f64, recording::RecordingError> {
+        Err(recording::RecordingError::NotRecording)
+    }
     /// Whether a recording is under way.
     fn recording(&self) -> bool;
     /// Whether the recording `by`'s window started is over (its post-roll
@@ -584,6 +592,10 @@ pub trait Recording {
     }
     /// What a read of `project` answers.
     fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal>;
+    /// Why `action` isn't done now: the show is on.
+    fn locked(&self, _action: &Action) -> Option<Refusal> {
+        None
+    }
     /// The comments on a window's copy, or a wait for the next of them:
     /// never on the window's thread.
     fn read_comments(
@@ -646,6 +658,10 @@ impl Recording for studio_engine::Engine {
 
     fn start(&self, mode: recording::RecordMode, by: Author, confirmed: bool) -> Result<f64, recording::RecordingError> {
         self.start_recording(mode, by, confirmed)
+    }
+
+    fn restart(&self, by: Author) -> Result<f64, recording::RecordingError> {
+        self.restart_recording(by)
     }
 
     fn over(&self, by: Author) -> bool {
@@ -754,6 +770,10 @@ impl Recording for studio_engine::Engine {
 
     fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal> {
         studio_engine::Engine::read_edit(self, project, query)
+    }
+
+    fn locked(&self, action: &Action) -> Option<Refusal> {
+        studio_engine::Engine::locked(self, action)
     }
 
     fn monitor_description(&self, track: track::TrackId) -> Option<String> {
@@ -1087,6 +1107,11 @@ impl Studio {
         self.host.is_lost()
     }
 
+    /// Whether who shares the session this window joined went, and isn't back.
+    pub fn is_on_its_own(&self) -> bool {
+        self.host.is_on_its_own()
+    }
+
     /// How many steps made here wait for that line.
     pub fn waiting(&self) -> u32 {
         self.host.waiting()
@@ -1329,6 +1354,12 @@ impl Studio {
         needed.map_or(Ok(()), |needed| Ok(self.host.session().check(self.who.author, needed)?))
     }
 
+    /// Whether `action` may be done while the show is on, if it is.
+    fn unlocked(&self, action: &Action) -> Result<(), Refusal> {
+        let locked = self.recorder.as_ref().and_then(|engine| engine.locked(action));
+        locked.map_or(Ok(()), Err)
+    }
+
     /// The same, with the engine given (a control socket's, whose window
     /// may hold none).
     pub fn apart_on(&self, engine: std::sync::Arc<dyn Recording + Send + Sync>) -> Apart {
@@ -1455,6 +1486,8 @@ impl Studio {
             chart: session::chart_presence::ChartPresence::default(),
             looking: session::follow::Looking::at(&self.timeline.view, self.drawn),
             open: self.open.clone(),
+            // Given by its own action, and kept by the session.
+            seat: None,
         }
     }
 
@@ -1507,6 +1540,7 @@ impl Studio {
             return Err(SessionError::NotHere { author: by }.into());
         }
         self.may(action.needs())?;
+        self.unlocked(&action)?;
         let now = history::When((now_ms / 1_000.0) as i64);
         self.clock = now.0;
         self.way = crate::steps::Way::of(&action);
@@ -1802,6 +1836,10 @@ impl Studio {
             recording::RecorderAction::CaptureRecent { track } => {
                 return self.placed_here(|copy, make| recorder.capture(copy, track, by, make));
             }
+            recording::RecorderAction::RestartRecording => {
+                let from = recorder.restart(by).map_err(Refusal::Recording)?;
+                return Ok(Some(from.into()));
+            }
             recording::RecorderAction::StartRecording | recording::RecorderAction::RecordAnyway => true,
             recording::RecorderAction::StopRecording => false,
             recording::RecorderAction::ToggleRecording => !recorder.recording(),
@@ -1870,6 +1908,7 @@ impl Studio {
             if let Some(needed) = action.needs() {
                 session.check(by, needed)?;
             }
+            self.unlocked(&action)?;
             let name = action.name().to_string();
             let action = self.name_ports(action);
             project.push(action.project().ok_or(ActionError::NotServed { name })?);

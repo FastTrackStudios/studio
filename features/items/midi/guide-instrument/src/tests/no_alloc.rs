@@ -22,6 +22,7 @@ fn a_block_allocates_nothing_while_clicks_counts_and_cues_start_cut_and_end() {
     kit.cues[0] = Some((0..9_000).map(|i| (i as f32 * 0.01).sin() * 0.5).collect());
     kit.cues[1] = Some((0..9_000).map(|i| (i as f32 * 0.02).cos() * 0.5).collect());
     let mut instrument = GuideInstrument::new(kit);
+    let hand = instrument.hand();
     let mut rig = Rig::new(
         &instrument,
         &Format {
@@ -60,6 +61,9 @@ fn a_block_allocates_nothing_while_clicks_counts_and_cues_start_cut_and_end() {
                     bytes: [status, note, velocity],
                     turn: None,
                 });
+            }
+            if n % 50 == 0 {
+                hand.strike(Cue::Verse.note());
             }
             rig.run(&mut instrument, &block);
             if let Some(out) = rig.output::<Audio>(0) {

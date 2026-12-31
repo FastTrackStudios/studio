@@ -128,6 +128,12 @@ fn each_action_sets_what_it_says() {
                 transport: true,
             })
         })
+        .and_then(|s| {
+            s.apply(&MidiDeviceAction::SetPatchLead {
+                port: out.clone(),
+                ms: 9_000,
+            })
+        })
         .unwrap();
     assert_eq!(
         state.input(&port),
@@ -144,7 +150,8 @@ fn each_action_sets_what_it_says() {
         OutputSettings {
             enabled: true,
             clock: true,
-            transport: true
+            transport: true,
+            patch_lead_ms: MOST_PATCH_LEAD_MS,
         }
     );
 }

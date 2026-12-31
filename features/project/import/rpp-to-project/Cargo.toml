@@ -39,6 +39,7 @@ midi-item.workspace = true
 note-map.workspace = true
 midi-conventions.workspace = true
 guide.workspace = true
+player-click.workspace = true
 timebase.workspace = true
 video-item.workspace = true
 media.workspace = true

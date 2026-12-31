@@ -282,6 +282,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let across = width as f32;
     let me = crate::review::use_writer(&screen);
     let mut meter_at = use_signal(|| None);
+    // The Show page in place of the performer's, which opened it.
+    let mut showing = use_signal(|| false);
     use_context_provider(|| mixer_view::components::mixer::TrackMeter(meter_at));
     let slots = Slots {
         review: Some(rsx! { session_touch::review::ReviewHere { width, me,send_mix:rsx!{crate::machines::send_mix::SendMix{}} } }),
@@ -302,8 +304,16 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         }),
         perform: screen.set.read().current.is_some().then(|| {
             rsx! {
-                div { "data-home-performer": "live", style: "position:absolute; inset:0;", crate::performing::PerformerHere { width } }
+                div { "data-home-performer": "live", style: "position:absolute; inset:0;", if showing() {
+                        crate::show_page::ShowHere { width, on_back: move |()| showing.set(false) }
+                    } else {
+                        crate::performing::PerformerHere { width, on_show: move |()| showing.set(true) }
+                    }
+                }
             }
+        }),
+        takes: Some(rsx! {
+            div { "data-home-takes": "live", style: "position:absolute; inset:0;", crate::takes::TakesHere { width } }
         }),
         ..Slots::default()
     };

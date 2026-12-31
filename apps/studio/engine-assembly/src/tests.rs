@@ -92,6 +92,7 @@ mod seek_preroll;
 mod sends;
 mod served;
 mod session;
+mod set_patches;
 mod setlist;
 mod show_plays;
 mod signal;
@@ -99,6 +100,7 @@ mod signal_clap;
 mod signal_live;
 mod signal_view;
 mod song_analysis;
+mod standby;
 mod streaming;
 mod strips_there;
 #[path = "../tests/lighting_support/mod.rs"]

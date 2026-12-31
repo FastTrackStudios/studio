@@ -694,6 +694,8 @@ pub(crate) struct Live {
             rtrb::Producer<midi_ports::track_out::Sending>,
         ),
     >,
+    /// The patches the set puts its synths on, in place of the song's.
+    pub(crate) patches: Vec<setlist::PatchOverride>,
     /// A recording is under way: an armed track on auto hears its input
     /// (the recording contract's `hears_input`), stopped or playing.
     pub(crate) recording: bool,
@@ -753,8 +755,9 @@ impl Live {
     /// Where a track's MIDI goes out: the port it keeps, or where it keeps
     /// none the n-th output the computer lists (REAPER's device number);
     /// one that isn't there, or isn't open, nowhere.
-    pub(crate) fn sending(&self, mixer: &mixer::Mixer, track: TrackId) -> midi_ports::track_out::Sending {
+    pub(crate) fn sending(&self, project: &ProjectState, track: TrackId) -> midi_ports::track_out::Sending {
         use midi_ports::track_out::Sending;
+        let mixer = &project.mixer;
         let Some(mixer::MidiOutput { device, channel }) = mixer.strip(track).midi_output else {
             return Sending::default();
         };
@@ -765,11 +768,27 @@ impl Live {
                 .output_slot(&midi_device::PortId(port.id.clone()))
                 .and_then(|slot| u16::try_from(slot).ok())
         });
-        Sending { slot, channel }
+        let opening = match (&self.ports, slot) {
+            (Some(ports), Some(slot)) => ports.opening(usize::from(slot)),
+            _ => 0,
+        };
+        let mut patches = [None; 16];
+        if let Some(track) = project.tracks.get(track).filter(|_| !self.patches.is_empty()) {
+            for patch in self.patches.iter().filter(|patch| patch.is(&track.name)) {
+                let on = patch.channel.or(channel).unwrap_or(1).clamp(1, 16);
+                patches[usize::from(on - 1)] = Some(midi_ports::Patch::new(patch.bank, patch.program));
+            }
+        }
+        Sending {
+            slot,
+            opening,
+            channel,
+            patches,
+        }
     }
 
     pub(crate) fn out(&mut self, track: TrackId, project: &ProjectState) -> Option<midi_ports::track_out::TrackOut> {
-        let sending = self.sending(&project.mixer, track);
+        let sending = self.sending(project, track);
         let (out, to) = self.control.out()?;
         let (node, tell) = midi_ports::track_out::track_out(to, sending);
         self.outs.insert(track, (out, sending, tell));
@@ -781,7 +800,7 @@ impl Live {
     pub(crate) fn follow(&mut self, project: &ProjectState) {
         let outs: Vec<TrackId> = self.outs.keys().copied().collect();
         for track in outs {
-            let sending = self.sending(&project.mixer, track);
+            let sending = self.sending(project, track);
             let Some((_, held, tell)) = self.outs.get_mut(&track) else {
                 continue;
             };
@@ -2321,6 +2340,18 @@ impl Mix {
         self.stems = stems.to_vec();
         if !self.levels_wait {
             self.follow(project);
+        }
+    }
+
+    /// The set's own patches for its synths, from now; a song rolled in has
+    /// them as it lands.
+    pub(crate) fn play_patches(&mut self, patches: &[setlist::PatchOverride], project: &ProjectState) {
+        if self.live.patches == patches {
+            return;
+        }
+        self.live.patches = patches.to_vec();
+        if !self.levels_wait {
+            self.live.follow(project);
         }
     }
 

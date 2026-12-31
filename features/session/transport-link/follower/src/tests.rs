@@ -28,6 +28,7 @@ fn cue(entry: u64, seconds: f64, stamp: f64, section: Option<&str>) -> Cue {
         section: section.map(str::to_owned),
         looping: None,
         nth: None,
+        queued: None,
     }
 }
 

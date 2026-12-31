@@ -17,8 +17,8 @@ use set_playback::SetPlayback as _;
 pub(crate) mod holding;
 pub(crate) mod pads;
 
-pub(crate) use holding::Holder;
 pub use holding::Readiness;
+pub(crate) use holding::{Holder, recordings};
 
 impl Engine {
     /// [`run`](Self::run)'s setlists actions (its arms, as they were).
@@ -104,7 +104,7 @@ impl Engine {
             // Studio a remote: the outside player moves, the setlist as it's heard to.
             Action::Perform(act) if let Some(sent) = self.remote_perform(act) => sent.map(|()| None),
             Action::Perform(act) => match self.performer() {
-                Some(_) => self.perform(act.clone()).map(|()| None).map_err(Refusal::Perform),
+                Some(_) => self.performed(act.clone()).map(|()| None).map_err(Refusal::Perform),
                 None => Err(not_served()),
             },
             Action::Read(ReadAction::GetSetlists) => self
@@ -184,6 +184,11 @@ impl Engine {
     /// Keep songs and setlists in `folders` (the app's configuration,
     /// handed down) and play setlists from them. Replaces any before.
     pub fn open_setlists(&self, folders: Folders) {
+        let logs = folders.setlists.parent().map(|beside| beside.join("Show Logs"));
+        self.show_recording
+            .keep_in(folders.setlists.parent().map(|beside| beside.join(show_recording::FOLDER)));
+        self.show_log.lock().unwrap_or_else(PoisonError::into_inner).keep_in(logs);
+        let kept_in = folders.clone();
         let store: SetlistStoreRef = Arc::new(Traced(FolderStore::new(folders)));
         let (lighting, lighting_plays) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
@@ -244,7 +249,12 @@ impl Engine {
             pads: self.pads.clone(),
         };
         let performer = Arc::new(Performer::new(stage, store.clone()));
-        *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists { store, performer, ready });
+        *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists {
+            store,
+            folders: kept_in,
+            performer,
+            ready,
+        });
     }
 
     pub(crate) fn set(&self) -> Option<Setlists> {
@@ -328,6 +338,15 @@ impl Engine {
     /// performs: [`performer`](Self::performer)'s own `perform` switches
     /// songs without their on-open steps, until the engine next runs.
     pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
+        let name = actions::Action::Perform(action.clone()).name().to_string();
+        let done = self.performed(action);
+        let refused = done.clone().err().map(actions::Refusal::Perform);
+        self.log_action(&name, session::Author::LOCAL, refused.as_ref(), false);
+        done
+    }
+
+    /// [`perform`](Self::perform), for whoever writes it in the show's log.
+    fn performed(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
         // Pressed as this song's last moment plays, the set already rolling
         // on: the next song is the one coming in, not the one after it.
         if action == setlist::PerformAction::NextSong && self.rolling_on() {
@@ -352,10 +371,11 @@ impl Engine {
         let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
         // The song open may be left for another: what its plug-ins' windows
         // did is kept first, while their instances are still its.
-        if matches!(
+        let to_a_song = matches!(
             action,
             Act::OpenSetlist { .. } | Act::NextSong | Act::PreviousSong | Act::GoToSong { .. }
-        ) {
+        );
+        if to_a_song {
             self.leave_for_set().map_err(|unkept| setlist::PerformError::Stage {
                 folder: unkept.folder,
                 why: unkept.why,
@@ -378,6 +398,8 @@ impl Engine {
             // Refused once its song was open: what plays of that isn't left
             // waiting for a landing that won't come.
             self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.release_at(0);
+        } else if to_a_song {
+            self.patches_of_a_song_come_to();
         }
         self.song_opened_if_new();
         // The song Studio shows is the one its positions are in: a click
@@ -536,6 +558,7 @@ pub struct HeardNow {
 #[derive(Clone)]
 pub(crate) struct Setlists {
     pub(crate) store: SetlistStoreRef,
+    pub(crate) folders: Folders,
     pub(crate) performer: Arc<Performer<SetStage>>,
     pub(crate) ready: Arc<Holder>,
 }
@@ -1171,6 +1194,17 @@ impl set_performance::Engine for SetStage {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .mix_stems(stems, &self.project.state());
+    }
+
+    fn play_timecode(&self, start: Option<setlist::SongTimecode>, comes: bool) {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).lead.song_at(start, comes);
+    }
+
+    fn play_patches(&self, patches: &[setlist::PatchOverride]) {
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .play_patches(patches, &self.project.state());
     }
 
     fn prepare_pad(&self, file: &Path) {

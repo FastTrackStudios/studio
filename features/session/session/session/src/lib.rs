@@ -282,6 +282,20 @@ pub struct Presence {
     /// its row on everyone else's screen, never saved. Old peers ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open: Vec<Open>,
+    /// Where they sit in the band or the crew tonight. Given by
+    /// [`SessionAction::Seat`]; a person has one, on every device of theirs.
+    /// Old peers ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<Seat>,
+}
+
+/// A seat someone was given: what its screen and its parts are.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Seat {
+    /// Of the seats' vocabulary (`people::DEFAULT`): `guitar`, `foh`.
+    pub id: String,
+    /// What it's called tonight: `Guitar 2`.
+    pub name: String,
 }
 
 /// One thing a person has open or in hand, by its place in the song.
@@ -361,6 +375,11 @@ impl Session {
             .iter()
             .find(|person| person.role == Role::Leader)
             .map(|person| person.id)
+    }
+
+    /// Where `person` sits, if they were given a seat.
+    pub fn seat_of(&self, person: PersonId) -> Option<&Seat> {
+        self.devices_of(person).find_map(|device| device.presence.seat.as_ref())
     }
 
     /// Whom `person` follows.
@@ -581,6 +600,22 @@ impl Session {
                     }
                 }
             }
+            SessionAction::Seat { person, seat } => {
+                self.check_here(by)?;
+                if self.person(*person).is_none() {
+                    return Err(SessionError::NoSuchPerson { person: *person });
+                }
+                if *person != by.person {
+                    self.check(by, Permission::Load)?;
+                }
+                if let Some(seat) = seat {
+                    check_name(&seat.id)?;
+                    check_name(&seat.name)?;
+                }
+                for device in next.devices.iter_mut().filter(|device| device.author.person == *person) {
+                    device.presence.seat = seat.clone();
+                }
+            }
             SessionAction::Rename { name } => {
                 self.check_here(by)?;
                 check_name(name)?;
@@ -699,6 +734,14 @@ pub enum SessionAction {
     Gather,
     /// Give someone a role. Making someone the leader hands the lead over.
     SetRole { person: PersonId, role: Role },
+    /// Take a seat of the band or the crew, or give someone theirs (whoever
+    /// may choose what everyone has open: the leader, when there is one);
+    /// none: they get up. Their screens open on what that seat needs.
+    Seat {
+        person: PersonId,
+        #[serde(default)]
+        seat: Option<Seat>,
+    },
     /// Change your name.
     Rename { name: String },
     /// Play one transport together, or each on your own.

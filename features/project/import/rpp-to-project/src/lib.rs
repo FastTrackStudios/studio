@@ -438,7 +438,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                 let options = guide::Options {
                     count: false,
                     cues: false,
-                    subdivision: guide::Subdivision::Beat,
+                    every: player_click::Every::Beat,
                     ..Default::default()
                 };
                 let click = guide::items(&song, &parts.tempo, &options).into_iter().next();

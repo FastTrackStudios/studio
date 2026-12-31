@@ -14,7 +14,7 @@
 //! so the rules are tested with plain values.
 
 use carrier::CarrierRef;
-use show_follow::{Ask, Here, Step, Wanted};
+use show_follow::{Ask, Here, SetFiles, Step, Wanted};
 use show_link::{ShowLink, Status};
 
 /// What leads the show this app follows.
@@ -160,6 +160,29 @@ impl Follower {
     /// source instead. Whether it went (joined).
     pub fn ask(&mut self, ask: Ask) -> bool {
         self.show.ask(ask)
+    }
+
+    /// The move the source has queued within its song.
+    #[must_use]
+    pub fn queued(&self) -> Option<&setlist::QueuedMove> {
+        self.show.cue()?.queued.as_ref()
+    }
+
+    /// How long the source has been quiet at `now`, ms: none until it's
+    /// heard.
+    #[must_use]
+    pub fn quiet(&self, now: f64) -> Option<f64> {
+        self.show.quiet(now)
+    }
+
+    /// What the source's songs are made of, asked; whether it went.
+    pub fn ask_files(&mut self) -> bool {
+        self.show.ask_files()
+    }
+
+    /// Its answer, once.
+    pub fn take_files(&mut self) -> Option<SetFiles> {
+        self.show.take_files()
     }
 }
 

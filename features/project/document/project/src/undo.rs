@@ -108,6 +108,8 @@ impl ProjectAction {
                 X::SetPolarity { .. } => "Polarity",
                 X::SetSolo { .. } | X::SoloOnly { .. } | X::ClearSolo => "Solo track",
                 X::SetRecordArm { .. } => "Arm track",
+                X::ArmAll { armed: true } => "Arm every track",
+                X::ArmAll { armed: false } => "Disarm every track",
                 X::SetMonitoring { .. } => "Monitoring",
                 X::SetRecord { .. } => "Track record mode",
                 X::SetInput { .. } => "Track input",
@@ -349,6 +351,7 @@ impl ProjectAction {
                 RecordingAction::SetRecordOffset { .. } => "Record offset",
                 RecordingAction::SetMidiMerge { .. } => "MIDI recording",
                 RecordingAction::SetInputQuantize { .. } => "Input quantise",
+                RecordingAction::SetClickWhen { .. } => "When it clicks",
             },
         })
     }
