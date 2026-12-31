@@ -16,7 +16,8 @@
 //!
 //! What `until` waits for (`shows`): `{"gain": [track, gain]}`, `{"item":
 //! [id, track, position]}`, `{"tracks": [names]}` (in order), `{"others":
-//! n}` (others in the session besides this window, at least),
+//! n}` (others in the session besides this window, at least), `{"others_are":
+//! n}` (as many, no more),
 //! `{"playing_past": seconds}` (the engine's playhead), `{"playing": bool}`
 //! (whether it plays), `{"waveforms": n}`
 //! (the peaks of at least n media files held to draw).
@@ -204,6 +205,9 @@ fn seen(window: &Window, platform: &Platform, engine: &Engine, shows: &Value) ->
     }
     if let Some(others) = shows["others"].as_u64() {
         return platform.studio.borrow().others().len() as u64 >= others;
+    }
+    if let Some(others) = shows["others_are"].as_u64() {
+        return platform.studio.borrow().others().len() as u64 == others;
     }
     if let Some(past) = shows["playing_past"].as_f64() {
         return playhead(engine) > past;

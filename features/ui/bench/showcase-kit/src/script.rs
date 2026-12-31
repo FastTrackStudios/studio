@@ -35,6 +35,12 @@ pub struct Client {
     pub width: Option<u32>,
     #[facet(default)]
     pub height: Option<u32>,
+    /// Whether they lead the session.
+    #[facet(default)]
+    pub leads: Option<bool>,
+    /// They come once a step has their `line` up.
+    #[facet(default)]
+    pub late: Option<bool>,
 }
 
 impl Client {
@@ -46,6 +52,8 @@ impl Client {
             screenset: screenset.into(),
             width: None,
             height: None,
+            leads: None,
+            late: None,
         }
     }
 }
@@ -81,6 +89,10 @@ pub struct Step {
     pub then_hold: Option<String>,
     /// The step may change nothing (a wait for others, a look).
     pub quiet: Option<bool>,
+    /// The window must refuse it (a guest's fader): refused, it did what
+    /// it's there to show; taken, it failed.
+    #[facet(default)]
+    pub refused: Option<bool>,
     /// When the UI can't do it yet: this named action instead, with
     /// `or_args` (JSON), shown with the badge and counted as via action.
     pub or_action: Option<String>,
@@ -140,6 +152,12 @@ pub enum Does {
         file: String,
         text: String,
     },
+    /// Their line to the others goes, or is there again (`name`: down or
+    /// up): not a person's doing, so it's no gesture and changes nothing by
+    /// itself.
+    Line {
+        up: bool,
+    },
     Wait,
 }
 
@@ -164,6 +182,8 @@ pub struct Planned {
     pub then_hold: Option<String>,
     /// It must change the document, the person's presence or the window's view.
     pub must_change: bool,
+    /// The window must refuse it.
+    pub refused: bool,
     /// The named action (and its JSON arguments) run when the UI fails.
     pub fallback: Option<(String, String)>,
 }
@@ -249,6 +269,13 @@ impl Script {
                     args: step.args.clone().unwrap_or_else(|| "{}".into()),
                 },
                 "wait" => Does::Wait,
+                "line" => Does::Line {
+                    up: match step.name.as_deref() {
+                        Some("up") => true,
+                        Some("down") => false,
+                        _ => return Err(bad("`line` needs `name`: up or down")),
+                    },
+                },
                 "edit" => Does::Edit {
                     file: need(&step.name, "name")?,
                     text: step.text.clone().unwrap_or_default(),
@@ -262,7 +289,9 @@ impl Script {
             });
             let says = step.says.clone().unwrap_or_else(|| describe(&does));
             // An edit changes the look, not the document, the presence or the view.
-            let must_change = !matches!(does, Does::Wait | Does::Action { .. } | Does::Edit { .. }) && step.quiet != Some(true);
+            let must_change = !matches!(does, Does::Wait | Does::Line { .. } | Does::Action { .. } | Does::Edit { .. })
+                && step.quiet != Some(true)
+                && step.refused != Some(true);
             planned.push(Planned {
                 fallback: step
                     .or_action
@@ -271,6 +300,7 @@ impl Script {
                 hold: step.hold.clone().unwrap_or_default(),
                 then_hold: step.then_hold.clone(),
                 must_change,
+                refused: step.refused == Some(true),
                 index: index + 1,
                 at: step.at,
                 lasts,
@@ -303,6 +333,8 @@ pub fn describe(does: &Does) -> String {
         Does::Panel { name, open: false } => format!("close the {name}"),
         Does::Action { name, .. } => format!("{name} (via action)"),
         Does::Wait => "wait".into(),
+        Does::Line { up: true } => "the line is there".into(),
+        Does::Line { up: false } => "the line goes".into(),
         Does::Edit { file, .. } => format!("edit {file}"),
     }
 }
