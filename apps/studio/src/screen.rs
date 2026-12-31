@@ -343,6 +343,11 @@ pub struct Screen {
     /// What the inspector's selection asks the browser to show (Logic's
     /// Browser Focus): a rig's module or slot.
     pub browse_focus: Signal<Option<browser::Focus>>,
+    /// The slot or the gap the browser was opened for: what's picked in it
+    /// goes there, until it's left.
+    pub(crate) browse_into: Signal<Option<mixer_view_model::placement::Place>>,
+    /// How many rows the browser's pick was moved from outside it.
+    pub(crate) browse_step: Signal<i32>,
     pub monitor_open: Signal<bool>,
     pub send_faders: Signal<Option<track::TrackId>>,
     pub monitor: Signal<audio_device::Monitor>,
@@ -583,6 +588,9 @@ pub struct Screen {
     hidden: Rc<RefCell<Vec<Hidden>>>,
     /// The browser and the inspector in a small window.
     beside: Rc<Beside>,
+    /// The page under a finger is shown: its browser is a sheet of its own,
+    /// never the panel behind it.
+    pub(crate) touched: Rc<Cell<bool>>,
     /// The engine's peak store's version as last seen: what the
     /// arrangement's waveforms watch (with an engine in this process).
     pub peaks: Signal<u64>,
@@ -846,6 +854,8 @@ impl Screen {
             played_from: Rc::new(Cell::new(0.0)),
             played_in: Rc::new(Cell::new(None)),
             browse_focus: Signal::new(None),
+            browse_into: Signal::new(None),
+            browse_step: Signal::new(0),
             monitor_open: Signal::new(false),
             send_faders: Signal::new(None),
             monitor: Signal::new(settings.output.monitor),
@@ -971,6 +981,7 @@ impl Screen {
             docked: Signal::new(0),
             hidden: Rc::default(),
             beside: Rc::default(),
+            touched: Rc::default(),
             peaks: Signal::new(0),
             peak_zoom: Signal::new(0),
             peaks_told: Rc::new(Cell::new(f64::NEG_INFINITY)),
@@ -2254,6 +2265,10 @@ impl Screen {
                 })
         {
             self.beside.last(kind);
+            // Put away, it's no slot's any more.
+            if kind == LEFT_GROUP[0] && dock.shows(kind) {
+                self.browse_into.clone().set(None);
+            }
             dock.edit(|space| show_or_hide_beside(space, kind, self.beside.small.get()));
             self.redraw();
             return Ok(());
@@ -2299,6 +2314,17 @@ impl Screen {
         drop(hidden);
         self.redraw();
         Ok(())
+    }
+
+    /// The browser shown, for something to go to `place`.
+    pub(crate) fn browse(&self, place: mixer_view_model::placement::Place) {
+        self.browse_into.clone().set(Some(place));
+        self.browse_focus
+            .clone()
+            .set(Some(crate::browse::focus_for(&self.project.peek(), place)));
+        if !self.touched.get() && self.dock.get().is_some_and(|dock| !dock.shows(key_bindings::command::BROWSER)) {
+            let _ = self.toggle_panel(key_bindings::command::BROWSER);
+        }
     }
 
     /// The window is a laptop's now, or isn't any more: the browser and the
@@ -3778,6 +3804,14 @@ impl Screen {
                 }
             }
             Command::InsertMedia => self.insert_media.clone().set(true),
+            // Not open yet: opened, for the next press to step in.
+            Command::StepBrowser { by } => {
+                if !self.touched.get() && self.dock.get().is_some_and(|dock| !dock.shows(key_bindings::command::BROWSER)) {
+                    let _ = self.toggle_panel(key_bindings::command::BROWSER);
+                } else {
+                    *self.browse_step.clone().write() += by;
+                }
+            }
             Command::PrintPath => {
                 let id = self.timeline.peek().presence.tracks.first().copied();
                 if let Some(id) = id {
@@ -6255,6 +6289,7 @@ pub fn App() -> Element {
         move || timeline_view_model::tools::Calls(Rc::new(move |call, live| screen.run_call(call, live)))
     });
     use_context_provider(|| browser::BrowseFocus(screen.browse_focus));
+    use_context_provider(|| browser::BrowseStep(screen.browse_step));
     // Every strip's meter signal, for every view in the window that shows
     // meters (the track panel's, the mixer's), fed below from the engine.
     use_context_provider(mixer_store::Meters::new);
@@ -7455,7 +7490,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 19] = [
+pub const LAYOUTS: [(&str, Holds); 20] = [
     // 1: Performance, old Studio's lighting screen: the lighting surface
     // (`surface_pane`, a screen surface: the desk by hand, its masters, the
     // rig live) under the progress bar.
@@ -7491,6 +7526,18 @@ pub const LAYOUTS: [(&str, Holds); 19] = [
             under: None,
             track_panel: Some(THIN_TRACK_PANEL),
             beside: Some(("3d stage", 0.5)),
+        },
+    ),
+    // By name: the browser with room to look around in, and the tracks what
+    // it finds goes on.
+    (
+        crate::studio::BROWSER,
+        Holds {
+            transport: true,
+            centre: "browser",
+            under: None,
+            track_panel: None,
+            beside: Some(("arrangement", 0.5)),
         },
     ),
     // 4: the mixer, under the progress bar.
@@ -9115,6 +9162,21 @@ fn ChainHere(whose: effect_chains::Owner) -> Element {
     let (registry, catalog) = use_hook(signal_parts);
     let (execute, hold) = use_face_hand(&screen);
     use_context_provider(|| signal_view::Holding(hold));
+    let browsing = screen.clone();
+    let browse = use_callback(move |at: signal_view::BrowseAt| {
+        use mixer_view_model::placement::Place;
+        let by = |id: &str| id.parse().ok().map(effect_chains::BlockId);
+        let place = match &at {
+            signal_view::BrowseAt::Before(id) => by(id).map(Place::Before),
+            signal_view::BrowseAt::After(id) => by(id).map(Place::After),
+            signal_view::BrowseAt::Over(id) => by(id).map(Place::Over),
+            signal_view::BrowseAt::Chain(owner) => Some(Place::On(*owner)),
+        };
+        if let Some(place) = place {
+            browsing.browse(place);
+        }
+    });
+    use_context_provider(|| signal_view::BrowseInto(browse));
     let presets: Vec<signal_view::PresetEntry> = {
         let kept = screen.presets.read();
         let entry = |id: &signal::PresetId, name: &str, level| signal_view::PresetEntry {
@@ -9934,6 +9996,7 @@ pub fn ArrangementHere(
                         picked.open_effect(block, OpenedFrom::Elsewhere);
                     }
                     mixer_view_model::inserts::Ask::Edit(edit) => picked.run(edit.into()),
+                    mixer_view_model::inserts::Ask::Browse(place) => picked.browse(place),
                     _ => {}
                 },
                 onchosen: move |()| asked.shut.call(()),
@@ -10064,11 +10127,27 @@ pub fn ArrangementHere(
 /// The browser (the shared one, Logic's): Studio's library in it, drawn
 /// again as the project or the selection changes.
 #[component]
-fn BrowserHere() -> Element {
+pub(crate) fn BrowserHere(#[props(default)] touch: bool) -> Element {
     let screen: Screen = use_context();
     let library = use_hook({
         let screen = screen.clone();
-        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary::new(screen)) as Rc<dyn browser::Library>)
+        move || browser::Libraries(Rc::new(crate::browse::StudioLibrary::of(screen, touch)) as Rc<dyn browser::Library>)
+    });
+    // Another track picked: the slot it was opened for is behind it.
+    let (timeline, project, mut into) = (screen.timeline, screen.project, screen.browse_into);
+    let selected = use_memo(move || timeline.read().presence.tracks.clone());
+    let mut before = use_signal(|| selected.peek().clone());
+    use_effect(move || {
+        let now = selected();
+        if now == *before.peek() {
+            return;
+        }
+        let owner = now.first().copied().map(effect_chains::Owner::Track);
+        before.set(now);
+        let aimed = *into.peek();
+        if aimed.is_some_and(|place| place.owner(&project.peek()) != owner) {
+            into.set(None);
+        }
     });
     use_context_provider(|| library);
     // What it reads: the project (the rig, its patch; the track's
@@ -10079,21 +10158,24 @@ fn BrowserHere() -> Element {
             effect_chains::EffectChains::default(),
             Vec::new(),
             Vec::new(),
+            None,
         )))
     });
     let revision = {
+        let aimed = *screen.browse_into.read();
         let (project, timeline, presets) = (screen.project.read(), screen.timeline.read(), screen.presets.read());
         let mut drawn = drawn.borrow_mut();
-        let (revision, effects, tracks, blocks) = &mut *drawn;
-        if *effects != project.effects || *tracks != timeline.presence.tracks || *blocks != presets.blocks {
+        let (revision, effects, tracks, blocks, into) = &mut *drawn;
+        if *into != aimed || *effects != project.effects || *tracks != timeline.presence.tracks || *blocks != presets.blocks {
             *revision += 1;
+            *into = aimed;
             effects.clone_from(&project.effects);
             tracks.clone_from(&timeline.presence.tracks);
             blocks.clone_from(&presets.blocks);
         }
         *revision
     };
-    rsx! { browser::Browser { revision, follows: screen.shown_dock().is_some_and(|dock| dock.shows("inspector"))
+    rsx! { browser::Browser { revision, touch, follows: !touch && screen.shown_dock().is_some_and(|dock| dock.shows("inspector"))
         }
     }
 }
@@ -10265,6 +10347,8 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     });
     let dropping = screen.clone();
     let let_go = use_callback(move |place| crate::browse::drop_held(&dropping, place));
+    let browsing = screen.clone();
+    let browse = use_callback(move |place| browsing.browse(place));
     use_context_provider(|| mixer_view::components::rack::Preview(crate::insert_compare::curve));
     use_context_provider(|| mixer_view::InsertsHost {
         render_stems: Some(render_stems),
@@ -10286,6 +10370,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         presets: presets.into(),
         open,
         let_go: Some(let_go),
+        browse: Some(browse),
         stage,
     });
     // A held fader, heard as it moves and written where its strip's mode writes.

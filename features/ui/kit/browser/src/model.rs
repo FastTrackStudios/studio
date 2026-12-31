@@ -218,6 +218,14 @@ pub trait Library {
     fn adds_to(&self) -> Option<String> {
         None
     }
+    /// The one place everything picked goes until it's left, in words
+    /// ("Instead of EQ on Kick"): the slot or the gap the browser was opened
+    /// from. None: where the selection is.
+    fn target(&self) -> Option<String> {
+        None
+    }
+    /// What's picked goes where the selection is again.
+    fn leave_target(&self) {}
     /// Begin a potential drag from a file row.
     fn press_files(&self, _source: &str, _files: &[(Vec<String>, Item)]) {}
     /// Begin a potential drag from any other row that [`Kind::drags`].
@@ -303,9 +311,42 @@ pub fn found(library: &dyn Library, place: &Place, query: &Query, most: usize) -
     out
 }
 
+/// The row `by` rows on from `at` (none: from outside the list, so the first
+/// or the last) among `rows`, stopping at the ends. `sounds`: folders are
+/// passed over.
+#[must_use]
+pub fn stepped(rows: &[(Vec<String>, Item)], at: Option<usize>, by: i32, sounds: bool) -> Option<usize> {
+    let picks: Vec<usize> = (0..rows.len()).filter(|n| !(sounds && rows[*n].1.press_opens())).collect();
+    let last = picks.len().checked_sub(1)?;
+    let to = match at {
+        None if by < 0 => last,
+        None => 0,
+        Some(at) => {
+            // Between two picks (on a folder), the one before counts.
+            let before = picks.partition_point(|pick| *pick <= at) as i64 - 1;
+            (before + i64::from(by)).clamp(0, last as i64) as usize
+        }
+    };
+    Some(picks[to])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_step_stops_at_the_ends_and_passes_over_folders_for_a_sound() {
+        let rows: Vec<_> = [("Drums", true), ("Kick", false), ("More", true), ("Snare", false)]
+            .map(|(name, opens)| (Vec::new(), item(name, Kind::Preset, &[], opens)))
+            .into();
+        let next = |at, by, sounds| stepped(&rows, at, by, sounds);
+        assert_eq!((next(None, 1, false), next(None, -1, false)), (Some(0), Some(3)));
+        assert_eq!((next(Some(0), 1, false), next(Some(3), 1, false)), (Some(1), Some(3)));
+        assert_eq!((next(None, 1, true), next(Some(1), 1, true)), (Some(1), Some(3)));
+        assert_eq!((next(Some(3), -1, true), next(Some(1), -1, true)), (Some(1), Some(1)));
+        assert_eq!(next(Some(2), 1, true), Some(3), "from a folder, the one after it");
+        assert_eq!(stepped(&[], None, 1, false), None);
+    }
 
     fn item(id: &str, kind: Kind, tags: &[&str], opens: bool) -> Item {
         Item {

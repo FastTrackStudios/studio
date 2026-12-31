@@ -77,6 +77,46 @@ pub struct Live {
 #[derive(Clone, Copy)]
 pub struct LiveTaps(pub ReadSignal<Live>);
 
+/// Where in a chain something from the host's browser goes, by the id of the
+/// effect there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BrowseAt {
+    Before(String),
+    After(String),
+    Over(String),
+    /// A chain with nothing in it.
+    Chain(ChainOwner),
+}
+
+/// The host's browser, as context, asked for something to go there. Its gaps
+/// have a + then, and its blocks a way to try others in their place.
+#[derive(Clone, Copy)]
+pub struct BrowseInto(pub Callback<BrowseAt>);
+
+/// A + in a gap of the chain.
+#[component]
+fn Gap(at: BrowseAt) -> Element {
+    let Some(browse) = try_use_context::<BrowseInto>() else {
+        return rsx! {};
+    };
+    let named = match &at {
+        BrowseAt::Before(id) => format!("before:{id}"),
+        BrowseAt::After(id) => format!("after:{id}"),
+        BrowseAt::Over(id) => format!("over:{id}"),
+        BrowseAt::Chain(_) => "chain".to_owned(),
+    };
+    rsx! {
+        button { "data-gap": "{named}", title: "Add an effect here, from the browser", aria_label: "Add an effect here",
+            style: "flex:none; align-self:center; width:22px; height:22px; padding:0; display:flex; align-items:center; justify-content:center; border:1px dashed #555; border-radius:11px; background:transparent; color:#bbb;",
+            onclick: move |event| {
+                event.stop_propagation();
+                browse.0.call(at.clone());
+            },
+            "+"
+        }
+    }
+}
+
 use effect_panel::window::Feeds;
 
 /// The way to a block's own feeds (its bands' moving gains, its spectra), as
@@ -107,6 +147,8 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("bypass a block", "its footswitch (a pedal), its lamp, or On/Off on the block"),
     ("add a block", "a processor in the browser: at the end of the lane picked"),
     ("move a block", "drag its name onto another block, or a lane's end"),
+    ("add a block in a gap", "the + between two blocks, then a row of the browser"),
+    ("try others in a block's place", "Browse on the block, then the browser's rows"),
     ("remove a block", "× on the block"),
     ("replace a block", "replace mode, then a processor in the browser"),
     ("a lane's form", "the lane's form button: pedal, amp head, rack, strip, block, mini"),
@@ -218,6 +260,7 @@ pub fn ChainEditor(
             div { "data-chain": "none", class: "chain chain-empty", style: "display:flex; gap:12px; align-items:flex-start; padding:12px; color:#aaa; font-family:Fira Sans, DejaVu Sans, sans-serif; font-size:11px;",
                 div { style: "flex:1 1 auto; display:flex; flex-direction:column; gap:8px;",
                     span { style: "font-size:13px;", "No effects yet: add one from the browser, or load a chain preset." }
+                    Gap { at: BrowseAt::Chain(whose) }
                     LiveLine { tapped: true }
                 }
                 div { style: "display:flex; flex-direction:column; gap:8px; width:220px; flex:0 0 220px;",
@@ -413,11 +456,15 @@ fn Lane(
                             // beside it where the lane goes on below.
                             div { key: "{block.id}:{block.processor}:{block.name}", style: "display:flex; gap:8px; align-items:flex-start;",
                                 if tapped && block.index == 0 { TapMeter { place: 0 } }
+                                Gap { at: BrowseAt::Before(block.id.clone()) }
                                 Block { tapped, whose, layer: name.clone(), block: block.clone(), registry: registry.clone(), focus, execute }
                                 if tapped { TapMeter { place: block.index + 1 } }
                             }
                         }
                     }
+                }
+                if let Some(last) = layer.blocks().last() {
+                    Gap { at: BrowseAt::After(last.id.clone()) }
                 }
                 // The lane's end: a block dropped here goes last.
                 div { "data-lane-end": "{name}", style: "width:40px; min-height:40px; border:1px dashed #444; border-radius:6px;",
@@ -540,6 +587,7 @@ fn Block(
         let _ = execute.call(edit);
     };
     let (id, bypass) = (block.id.clone(), block.bypass);
+    let browse = try_use_context::<BrowseInto>();
     let (
         grab_layer,
         grab_id,
@@ -599,6 +647,9 @@ fn Block(
                 button { "data-block-bypass": "{id}", onclick: move |_| send(edit::bypass_block(whose, &bypass_layer, &bypass_id, !bypass)), if bypass { "Off" } else { "On" } }
                 if let Some(open) = edit::open_editor(&block) {
                     button { "data-open-editor": "{id}", title: "Open the plug-in's own window", onclick: move |_| send(open.clone()), "Edit" }
+                }
+                if let Some(browse) = browse {
+                    button { "data-browse-over": "{id}", title: "Try others in its place, from the browser", onclick: { let id = id.clone(); move |_| browse.0.call(BrowseAt::Over(id.clone())) }, "Browse" }
                 }
                 if block.module.is_none() {
                     button { "data-group": "{id}", onclick: { let (layer, id) = (layer.clone(), id.clone()); move |_| send(edit::add_module(whose, &layer, &format!("m{id}"), "Module", &[id.as_str()])) }, "Group" }

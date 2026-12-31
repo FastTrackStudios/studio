@@ -178,3 +178,120 @@ fn an_instrument_and_a_template_let_go_under_the_tracks_are_new_ones() {
     let bass = window.in_runtime(|| screen.project.peek().tracks.all().iter().any(|track| track.name == "Bass"));
     assert!(bass);
 }
+
+fn eq_of(window: &mut Headless, screen: &Screen) -> effect_chains::BlockId {
+    window.in_runtime(|| {
+        let project = screen.project.peek();
+        let chain = project.effects.chain(effect_chains::Owner::Track(KICK)).expect("the kick's chain");
+        effect_chains::BlockId(chain.lanes[0].blocks[0].id.parse().unwrap())
+    })
+}
+
+/// The browser opened for an effect's place steps through others there: the
+/// song is as it was until one is kept, which is one step.
+#[test]
+fn a_slot_tries_others_in_its_place_and_keeps_one_as_one_step() {
+    let (_room, mut window, screen) = at_the_plugins(true);
+    click(&mut window, "[data-browser-item=Effects]", 400.0);
+    click(&mut window, "[data-browser-add=EQ]", 500.0);
+    window.in_runtime(|| screen.toggle_panel("browser").unwrap());
+    settle(&mut window, 700.0);
+    let eq = eq_of(&mut window, &screen);
+    window.in_runtime(|| screen.browse(mixer_view_model::placement::Place::Over(eq)));
+    settle(&mut window, 900.0);
+    assert!(
+        window
+            .find("[data-browser-target=In\u{a0}place\u{a0}of\u{a0}EQ\u{a0}on\u{a0}Kick]")
+            .is_some(),
+        "it says where"
+    );
+
+    let step = |window: &mut Headless, by, at| {
+        window.in_runtime(|| screen.run_command(key_bindings::Command::StepBrowser { by }));
+        settle(window, at);
+    };
+    step(&mut window, 1, 1_000.0);
+    assert!(window.find("[data-browser-item=EQ][data-picked=true]").is_some(), "the first row");
+    step(&mut window, 1, 1_200.0);
+    assert!(window.find("[data-browser-item=Compressor][data-picked=true]").is_some());
+    step(&mut window, -1, 1_400.0);
+    step(&mut window, 2, 1_600.0);
+    assert!(window.find("[data-browser-item=Saturation][data-picked=true]").is_some());
+    assert_eq!(kinds_on(&mut window, &screen, KICK), ["fts:eq"], "nothing in the song yet");
+
+    click(&mut window, "[data-browser-item=Compressor]", 1_700.0);
+    window.key("ArrowDown", 1_800.0);
+    window.key("Enter", 1_900.0);
+    settle(&mut window, 2_100.0);
+    assert_eq!(kinds_on(&mut window, &screen, KICK), ["fts:saturation"]);
+    assert_eq!(eq_of(&mut window, &screen), eq, "it has the place, and its number");
+    assert!(
+        window
+            .find("[data-browser-target=In\u{a0}place\u{a0}of\u{a0}Saturation\u{a0}on\u{a0}Kick]")
+            .is_some(),
+        "still there to go on"
+    );
+    window.in_runtime(|| screen.run_command(key_bindings::Command::Undo));
+    settle(&mut window, 2_300.0);
+    assert_eq!(kinds_on(&mut window, &screen, KICK), ["fts:eq"], "one step");
+
+    click(&mut window, "[data-browser-item=Compressor]", 2_400.0);
+    window.key("Escape", 2_500.0);
+    settle(&mut window, 2_600.0);
+    assert!(window.find("[data-browser-target]").is_none(), "Escape leaves it");
+}
+
+/// A gap of the chain asks for the browser, and what's picked goes in it, the
+/// next one after that.
+#[test]
+fn a_gap_in_the_chain_is_filled_from_the_browser() {
+    let (_room, mut window, screen) = at_the_plugins(true);
+    click(&mut window, "[data-browser-item=Effects]", 400.0);
+    click(&mut window, "[data-browser-add=EQ]", 500.0);
+    settle(&mut window, 600.0);
+    let eq = eq_of(&mut window, &screen);
+    window.in_runtime(|| {
+        screen.toggle_panel("browser").unwrap();
+        screen.toggle_panel("fx-row").unwrap();
+    });
+    settle(&mut window, 800.0);
+    click(&mut window, &format!("[data-gap=before:{}]", eq.0), 900.0);
+    settle(&mut window, 1_100.0);
+    assert!(
+        window.find("[data-browser-target=Before\u{a0}EQ\u{a0}on\u{a0}Kick]").is_some(),
+        "the browser is up for it"
+    );
+    click(&mut window, "[data-browser-add=Gate]", 1_200.0);
+    settle(&mut window, 1_400.0);
+    assert_eq!(kinds_on(&mut window, &screen, KICK), ["fts:gate", "fts:eq"]);
+
+    click(&mut window, &format!("[data-gap=after:{}]", eq.0), 1_500.0);
+    settle(&mut window, 1_700.0);
+    click(&mut window, "[data-browser-add=Limiter]", 1_800.0);
+    settle(&mut window, 2_000.0);
+    click(&mut window, "[data-browser-add=Delay]", 2_100.0);
+    settle(&mut window, 2_300.0);
+    assert_eq!(
+        kinds_on(&mut window, &screen, KICK),
+        ["fts:gate", "fts:eq", "fts:limiter", "fts:delay"]
+    );
+
+    // Another track picked: it's the selection's again.
+    window.in_runtime(|| {
+        let (tracks, how) = (Vec::new(), timeline::Pick::Only);
+        screen.run_action(timeline::TimelineAction::SelectTracks { tracks, how }.into());
+    });
+    settle(&mut window, 2_500.0);
+    assert!(window.find("[data-browser-target]").is_none());
+}
+
+/// A window set for it: the browser with room, beside the tracks.
+#[test]
+fn the_browser_has_a_window_set_of_its_own() {
+    let song = ProjectState::from_parts([Track::new(KICK, "Kick")], []);
+    let (_room, _cody, mut window, screen) = shown_over(song, (1920, 1080), crate::studio::BROWSER);
+    assert!(window.find("[data-browser-sources=named]").is_some());
+    let (across, _) = place(&mut window, &screen, "tcp:2@name");
+    assert!(across > 0.0, "the tracks beside it");
+    picture(&mut window, "browser-set.png");
+}

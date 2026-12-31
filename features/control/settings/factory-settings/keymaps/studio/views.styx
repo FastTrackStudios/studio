@@ -35,6 +35,8 @@ bindings (
     {keys "x", action "command.toggle_mixer", desc "Toggle mixer"}
     {keys "<A-v>", action "command.toggle_stage_3d", desc "Toggle the 3D stage (V for visualizer)"}
     {keys "b", action "command.toggle_browser", desc "Toggle the browser (Logic's B)"}
+    {keys "<A-S-down>", action "command.step_browser by=1", desc "The browser's next sound, heard in place"}
+    {keys "<A-S-up>", action "command.step_browser by=-1", desc "The browser's last sound, heard in place"}
     {keys "i", action "command.toggle_inspector", desc "Toggle the inspector (Logic's I)"}
 )
 

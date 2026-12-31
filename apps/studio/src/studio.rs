@@ -852,6 +852,10 @@ pub const CHART_AND_LYRICS: &str = "Chart and Lyrics";
 /// arrangement on the left and the 3D stage on the right.
 pub const VENUE: &str = "Venue";
 
+/// The window's own screenset for finding a sound: the browser, wide, and the
+/// arrangement it goes into.
+pub const BROWSER: &str = "Browser";
+
 /// The screensets a window beside the arrangement shows: no song tabs there.
 pub const BESIDE_THE_ARRANGEMENT: [&str; 4] = [CHART_AND_LYRICS, IGNITION, MUSIC_STAND, MIXER_ALONE];
 
@@ -862,7 +866,7 @@ pub const MIDI: &str = "MIDI";
 /// The window's workspace as it starts: the contract's shipped screensets
 /// (old Studio's seven, by number), [`COLLABORATE`], [`VIDEO`], [`MIDI`],
 /// [`MUSIC_STAND`], [`STAGE`], [`IGNITION`], [`SIGNAL_LIVE`], [`SCORE`],
-/// [`MIXER_ALONE`], [`CHART_AND_LYRICS`] and [`VENUE`].
+/// [`MIXER_ALONE`], [`CHART_AND_LYRICS`], [`VENUE`] and [`BROWSER`].
 pub fn starting_workspace() -> workspace::Workspace {
     use workspace::{ScreensetId, WorkspaceAction};
     let shipped = workspace::Workspace::default();
@@ -932,7 +936,12 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 13),
             name: Some(VENUE.into()),
         })
-        .expect("Venue is a new name and a new id");
+        .expect("Venue is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 14),
+            name: Some(BROWSER.into()),
+        })
+        .expect("Browser is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours

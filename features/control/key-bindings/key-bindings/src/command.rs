@@ -384,6 +384,9 @@ pub enum Command {
     ToggleStage3d,
     /// The browser shown in the window it was pressed in, or hidden (B).
     ToggleBrowser,
+    /// The browser's pick moved `by` rows and heard: the next sound, or the
+    /// one before. Nothing in the song changes until it's kept.
+    StepBrowser { by: i32 },
     /// The inspector shown in the window it was pressed in, or hidden (I).
     ToggleInspector,
     /// The Project Media Bay: every media file the session uses (REAPER's
@@ -834,6 +837,7 @@ impl Command {
             Command::ToggleMixer => "command.toggle_mixer",
             Command::ToggleStage3d => "command.toggle_stage_3d",
             Command::ToggleBrowser => "command.toggle_browser",
+            Command::StepBrowser { .. } => "command.step_browser",
             Command::ToggleInspector => "command.toggle_inspector",
             Command::CreateNewTracks { .. } => "command.create_new_tracks",
             Command::ToggleMediaBay => "command.toggle_media_bay",
@@ -905,7 +909,9 @@ impl Command {
             }
         };
         match *self {
-            Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
+            Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } | Command::StepBrowser { by } => {
+                call.with("by", int(by))
+            }
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
             Command::StepRegion { by, sections } => call.with("by", int(by)).with("sections", Value::Bool(sections)),
             Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
