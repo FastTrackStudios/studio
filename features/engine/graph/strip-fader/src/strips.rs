@@ -20,10 +20,12 @@ use track::TrackId;
 
 use crate::{Lane, Lanes, Settings, StripFaderController, Vca};
 
-/// A fader and the envelopes last sent to it.
+/// A fader and the latest envelopes requested, including an unsent edit.
 pub struct Fader {
     pub controller: StripFaderController,
     pub lanes: Lanes,
+    revisions: TrackRevisions,
+    pending: bool,
 }
 
 impl Fader {
@@ -31,16 +33,33 @@ impl Fader {
         Fader {
             controller,
             lanes: Lanes::default(),
+            revisions: TrackRevisions::default(),
+            pending: false,
         }
     }
 
     /// Follow `settings` and `lanes`; the lanes are sent only when they
     /// changed (a busy queue leaves them for the next follow).
     pub fn follow(&mut self, settings: Settings, lanes: Lanes) {
+        if lanes != self.lanes {
+            self.lanes = lanes;
+            self.revisions = TrackRevisions::default();
+            self.pending = true;
+        }
+        self.send(settings);
+    }
+
+    /// Reuse each unchanged envelope even if a neighbour on the same strip moved.
+    pub fn follow_track(&mut self, settings: Settings, project: &ProjectState, track: TrackId) {
+        self.pending |= self.revisions.refresh(&mut self.lanes, project, track);
+        self.send(settings);
+    }
+
+    fn send(&mut self, settings: Settings) {
         self.controller.follow(settings);
         self.controller.collect();
-        if lanes != self.lanes && self.controller.play(lanes.clone()).is_ok() {
-            self.lanes = lanes;
+        if self.pending && self.controller.play(self.lanes.clone()).is_ok() {
+            self.pending = false;
         }
     }
 }
@@ -151,17 +170,73 @@ pub fn trim_settings(project: &ProjectState, track: TrackId) -> Settings {
 /// its VCA leads do there ([`vca`]). Its pre-FX volume and pan play on a
 /// node of their own, before its effects ([`pre_fx_lanes`]).
 pub fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
-    Lanes {
-        vca: vca(project, track, Stage::Fader),
-        ..lanes(
-            project,
-            Some(Target::Volume(track)),
-            trim(project, Holder::Track(track.0)),
-            Some(Target::Pan(track)),
-            None,
-            Some(Target::Mute(track)),
-            Some(Target::Width(track)),
-        )
+    let mut lanes = Lanes::default();
+    TrackRevisions::default().refresh(&mut lanes, project, track);
+    lanes
+}
+
+/// The last source of each lane. Use the played points themselves as the
+/// revision for ordinary seconds-based envelopes. An undo or a remote edit
+/// can change a curve without changing its id or number of points.
+#[derive(Default)]
+struct TrackRevisions {
+    volume: Option<automation::EnvelopeId>,
+    trim: Option<automation::EnvelopeId>,
+    pan: Option<automation::EnvelopeId>,
+    mute: Option<automation::EnvelopeId>,
+    width: Option<automation::EnvelopeId>,
+}
+
+impl TrackRevisions {
+    fn refresh(&mut self, lanes: &mut Lanes, project: &ProjectState, track: TrackId) -> bool {
+        let mut changed = lanes.pan_pre_fx.take().is_some() || lanes.volume_replaces;
+        lanes.volume_replaces = false;
+        let mut update = |id: &mut Option<automation::EnvelopeId>, lane: &mut Option<Lane>, key: &str| {
+            let address = parameters::Address::new(Holder::Track(track.0), key);
+            let Some(env) = project.automation.on(&address).filter(|env| project.plays(env)) else {
+                *id = None;
+                changed |= lane.take().is_some();
+                return false;
+            };
+            let replaces = project.mode_for(&address) != Mode::TrimRead;
+            if *id == Some(env.id)
+                && env.time == automation::EnvelopeTime::Seconds
+                && env.scaling == curve::Scaling::Amplitude
+                && project.automation_items.on(env.id).next().is_none()
+                && lane
+                    .as_ref()
+                    .is_some_and(|old| old.scaling == env.scaling && old.points == env.points)
+            {
+                return replaces;
+            }
+            // A tempo edit, fader scaling or shared pool can change what
+            // plays without any edit to this envelope's own points.
+            *id = Some(env.id);
+            let next = Lane {
+                points: played(project, env),
+                scaling: env.scaling,
+            };
+            if lane.as_ref() != Some(&next) {
+                *lane = Some(next);
+                changed = true;
+            }
+            replaces
+        };
+        use parameters::strip;
+        update(&mut self.volume, &mut lanes.volume, strip::VOLUME);
+        update(&mut self.trim, &mut lanes.trim, strip::TRIM_VOLUME);
+        update(&mut self.mute, &mut lanes.mute, strip::MUTE);
+        let pan = update(&mut self.pan, &mut lanes.pan, strip::PAN);
+        let width = update(&mut self.width, &mut lanes.width, strip::WIDTH);
+        changed |= lanes.pan_replaces != pan || lanes.width_replaces != width;
+        lanes.pan_replaces = pan;
+        lanes.width_replaces = width;
+        let leads = vca(project, track, Stage::Fader);
+        if lanes.vca != leads {
+            lanes.vca = leads;
+            changed = true;
+        }
+        changed
     }
 }
 
@@ -420,4 +495,44 @@ pub fn direct_gains(project: &ProjectState, track: TrackId, after: bool) -> Opti
     }
     let g = super::Gains::of(settings.matrix());
     Some((trim, [g.ll, g.lr, g.rl, g.rr]))
+}
+
+#[cfg(test)]
+mod revisions {
+    use super::*;
+    use automation::{Automation, Envelope, EnvelopeId};
+    use curve::Point;
+
+    #[test]
+    fn editing_pan_does_not_rebuild_the_volume_curve() {
+        let track = TrackId(1);
+        let mut project = ProjectState::default();
+        let volume = Envelope {
+            points: vec![Point::new(0., 0.5), Point::new(1., 0.75)],
+            ..Envelope::new(EnvelopeId(1), Target::Volume(track))
+        };
+        let pan = |value| Envelope {
+            points: vec![Point::new(0., value)],
+            ..Envelope::new(EnvelopeId(2), Target::Pan(track))
+        };
+        project.automation = Automation::from_envelopes([volume, pan(0.)]);
+        let (controller, _processor) = crate::StripFader::new(Settings::UNITY, time::SampleRate::constant(48_000));
+        let mut fader = Fader::new(controller);
+        fader.follow_track(Settings::UNITY, &project, track);
+        let buffer = fader.lanes.volume.as_ref().unwrap().points.as_ptr();
+        project.automation.put(pan(0.25));
+        fader.follow_track(Settings::UNITY, &project, track);
+        assert_eq!(fader.lanes.pan.as_ref().unwrap().points[0].value, 0.25);
+        assert_eq!(fader.lanes.volume.as_ref().unwrap().points.as_ptr(), buffer);
+        assert_eq!(fader.lanes, track_lanes(&project, track));
+        let mut next = pan(-0.5);
+        project.automation.put(next.clone());
+        fader.follow_track(Settings::UNITY, &project, track);
+        assert_eq!(fader.lanes.pan.as_ref().unwrap().points[0].value, -0.5);
+        next.bypassed = true;
+        project.automation.put(next);
+        fader.follow_track(Settings::UNITY, &project, track);
+        assert!(fader.lanes.pan.is_none());
+        assert_eq!(fader.lanes.volume.as_ref().unwrap().points.as_ptr(), buffer);
+    }
 }
