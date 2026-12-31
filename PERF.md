@@ -1955,3 +1955,21 @@ first row.
 | Sixteen (the most a block takes) | 339.2 |
 
 `cargo test --release -p effect-slot --lib -- --ignored --nocapture what_a_route_costs`
+
+## A three-song set, first frame to clean stop (2026-12-31, #1037)
+
+Three made-up songs of three streamed tones each, with a vamp, two hand-overs,
+two queued jumps and a stop: 78 seconds, rendered twice (with the click and
+without). A debug build on a ten-core M4 Mac mini that was building at the
+same time.
+
+| What | Number |
+| --- | ---: |
+| The set made, held ready and rendered once | 0.97 s (0.91 to 1.2) |
+| The slowest hand-over: 20 ms of sound around it | 0.75 ms (0.69 to 1.4) |
+| Memory the three songs hold | 1,814,400 bytes |
+
+`cargo test --lib -p studio-engine -- --nocapture three_songs`
+
+Rendered offline, so nothing here says what a sound card's callback allows, or
+that a hand-over allocates nothing on it (#1043).
