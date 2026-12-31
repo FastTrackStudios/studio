@@ -1276,11 +1276,15 @@ impl Screen {
                 *self.project_version.borrow_mut() = Some(version);
                 let latest = studio.latest();
                 // Said once for each undo: a later edit of somebody else's
-                // doesn't bring back what was read.
+                // doesn't bring back what was read. The song forgets it with
+                // the next edit, the window's own upkeep too; the line stays
+                // until it's read, or something else is asked for.
                 let theirs = studio.kept_theirs().map(|theirs| (studio.steps().len(), theirs));
                 if *self.kept_said.borrow() != theirs {
-                    let mut kept = self.kept;
-                    kept.set(theirs.as_ref().map(|(_, theirs)| theirs.clone()));
+                    if let Some((_, theirs)) = &theirs {
+                        let mut kept = self.kept;
+                        kept.set(Some(theirs.clone()));
+                    }
                     *self.kept_said.borrow_mut() = theirs;
                 }
                 if let Some(replaced) = studio.take_replaced() {
@@ -1395,8 +1399,11 @@ impl Screen {
         }
         // The last refusal is over; one the action says itself on the way (a
         // theme that couldn't be found, drawn as it was) stays, though it's
-        // word for word the same.
-        self.unrefuse();
+        // word for word the same. The view moved answers nothing: the window
+        // moves it by itself too (fitted to the song, a page turned).
+        if !moves_the_view(&action) {
+            self.unrefuse();
+        }
         let output = matches!(&action, Action::AudioOutput(_));
         let done = self.run_request(action);
         if output
@@ -10729,6 +10736,12 @@ pub(crate) fn wait_for_disk(action: &Action) -> bool {
     // In-place save has its own writer barrier. Save As must also work
     // when the original drive has failed. Reads can use the live copy.
     !matches!(action, Action::Read(_) | Action::ProjectFile(_))
+}
+
+/// Whether `action` only moves what the arrangement shows of the song.
+fn moves_the_view(action: &Action) -> bool {
+    use timeline::TimelineAction::{ScrollTo, ScrollTracks, SetRows, SetZoom};
+    matches!(action, Action::Timeline(ScrollTo { .. } | ScrollTracks { .. } | SetRows { .. } | SetZoom { .. }))
 }
 
 pub(crate) fn needs_written_song(action: &Action) -> bool {

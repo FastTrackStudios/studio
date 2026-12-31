@@ -845,15 +845,12 @@ fn an_undo_says_what_it_left_and_whose_it_is() {
     let strip = ann.borrow().state().mixer.strip(TrackId(1));
     assert_eq!((strip.gain, strip.pan), (0.8, 0.0));
     let kept = |window: &mut common::Window| window.does(|screen| screen.kept.peek().clone());
-    // A frame that finds the song in another thread's hands (its reader's)
-    // leaves it to the next one.
-    for _ in 0..500 {
+    // Frames go by, and what the window does by itself in them (the song
+    // fitted to it, a page turned): still there.
+    for _ in 0..3 {
         window.tick();
-        if kept(&mut window).is_some() {
-            break;
-        }
-        std::thread::park_timeout(std::time::Duration::from_millis(1));
     }
+    window.does(|screen| screen.run_action(timeline::TimelineAction::ScrollTo { at: 1.0 }.into()));
     assert_eq!(kept(&mut window).as_deref(), Some("Kept Bea's Drums volume"));
     assert!(window.html().contains("Kept Bea&#39;s Drums volume") || window.html().contains("Kept Bea's Drums volume"));
 
