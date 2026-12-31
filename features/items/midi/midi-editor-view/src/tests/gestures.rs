@@ -399,10 +399,12 @@ fn a_multi_tool_zone_scales_the_selected_notes_velocities() {
     view.settle();
     assert_eq!(view.sent().len(), 1, "one undo step");
     let after = content(&view);
+    // Scaled about the lowest of them, which stays.
+    let lowest = chosen.iter().map(|id| before.notes[id].velocity).min().expect("six");
     for (id, was) in &before.notes {
         let is = after.notes[id];
         assert_eq!((is.start, is.length, is.pitch), (was.start, was.length, was.pitch));
-        if chosen.contains(id) {
+        if chosen.contains(id) && was.velocity > lowest {
             assert!(is.velocity < was.velocity, "{id:?}: {} from {}", is.velocity, was.velocity);
         } else {
             assert_eq!(is.velocity, was.velocity);
