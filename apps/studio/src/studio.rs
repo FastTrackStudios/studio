@@ -1229,6 +1229,23 @@ impl Studio {
         self.project.steps(0, 2 * project::STEPS_PAGE).steps
     }
 
+    /// What the last undo or redo here left alone, and whose it is now, in a
+    /// line: `Kept Carter's Kick volume`.
+    #[must_use]
+    pub fn kept_theirs(&self) -> Option<String> {
+        let project::Skipped { by, what } = self.project.skipped()?;
+        let whose = self
+            .host
+            .session()
+            .devices()
+            .iter()
+            .find(|device| device.author.peer() == by)
+            .and_then(|device| self.host.session().person(device.author.person))
+            .map_or_else(|| "somebody else's".to_owned(), |person| format!("{}'s", person.name));
+        let what = if what.is_empty() { "newer change".to_owned() } else { what.join(", ") };
+        Some(format!("Kept {whose} {what}"))
+    }
+
     /// The time steps are made by, seconds.
     #[must_use]
     pub fn clock(&self) -> i64 {
@@ -1390,7 +1407,16 @@ impl Studio {
     ) -> Result<Option<Value>, Refusal> {
         let span = tracing::info_span!("action.run", action = %request.action.name(), source = self.source.get().word(), outcome = tracing::field::Empty);
         let _entered = span.enter();
+        // Undo in the middle of a drag takes back what the drag has done so
+        // far: that's its step, and what the hand does next is another.
+        let steps_back = matches!(request.action, Action::History(_));
+        if steps_back && self.grouped.is_none() {
+            self.let_go();
+        }
         self.keep_apart(|| {
+            if steps_back {
+                return false;
+            }
             let opens = matches!(
                 request.action,
                 Action::ProjectHistory(history::HistoryAction::BeginHistoryStep { .. })
@@ -1845,6 +1871,11 @@ impl Studio {
             self.let_go();
             self.hand = None;
         }
+    }
+
+    /// Whether a hand holds something now: a drag, or a key that nudges.
+    pub(crate) fn in_hand(&self) -> bool {
+        self.hand.is_some()
     }
 
     /// An edit is about to be made (`edits`). In the middle of a drag, one of

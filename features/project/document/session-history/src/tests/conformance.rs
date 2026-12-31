@@ -43,6 +43,10 @@ impl Project for InAFolder {
         self.session.steps(offset, limit)
     }
 
+    fn skipped(&self) -> Option<project::Skipped> {
+        self.session.skipped()
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }

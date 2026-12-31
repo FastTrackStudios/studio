@@ -534,6 +534,16 @@ pub struct SharedStep {
     pub yours: bool,
 }
 
+/// What an undo or a redo left as it is: somebody else had changed it since
+/// the step, and what they did stays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Skipped {
+    /// Whose copy changed it (as [`StepId::author`]).
+    pub by: u64,
+    /// What, in words: `Kick volume`.
+    pub what: Vec<String>,
+}
+
 /// How many steps a page of the shared history holds, unless asked otherwise.
 pub const STEPS_PAGE: usize = 50;
 
@@ -861,7 +871,7 @@ pub enum ProjectRefusal {
     NoSuchStep { step: StepId },
     #[error("some of what that step changed was changed again since. Revert with keep_later to leave that and take back the rest")]
     ChangedSince { by: u64 },
-    #[error("everything that step changed was changed again since")]
+    #[error("somebody else has changed everything that step changed since. Theirs stays")]
     Overwritten { by: u64 },
     #[error("later work uses what that step made. Reverting it would remove that work")]
     StepInUse { by: u64 },
@@ -905,6 +915,10 @@ pub trait Project {
     /// [`RevertAction::RevertStep`] can name.
     #[traced(skip)]
     fn steps(&self, offset: usize, limit: usize) -> SharedSteps;
+
+    /// What the last undo or redo made here left alone, if anything.
+    #[traced(skip)]
+    fn skipped(&self) -> Option<Skipped>;
 
     /// The last independent local step for display only. Never a read for
     /// another edit, a save, a sync version or a history operation.

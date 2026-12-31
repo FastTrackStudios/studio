@@ -966,6 +966,13 @@ impl SessionHistory {
         self.inner().doc.steps_since(&version.0)
     }
 
+    /// The song as it was at `version`, or none when its history no longer
+    /// goes back there.
+    #[must_use]
+    pub fn state_at(&self, version: &sync::Version) -> Option<ProjectState> {
+        self.inner().doc.state_at(&version.0)
+    }
+
     pub fn limit_undo(&self, steps: usize) {
         self.inner().doc.limit_undo(steps);
     }
@@ -2555,6 +2562,10 @@ impl project::Project for SessionHistory {
 
     fn steps(&self, offset: usize, limit: usize) -> project::SharedSteps {
         self.inner().doc.steps(offset, limit)
+    }
+
+    fn skipped(&self) -> Option<project::Skipped> {
+        self.inner().doc.skipped()
     }
 
     fn step_view(&self) -> Option<project::StepView> {

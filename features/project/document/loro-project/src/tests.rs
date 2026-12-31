@@ -4,7 +4,9 @@ mod midi_ports;
 mod old_session_sync;
 mod reference;
 mod revert;
+
 mod two_people;
+mod undo_together;
 
 use super::*;
 

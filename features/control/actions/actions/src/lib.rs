@@ -538,7 +538,8 @@ pub struct Batch {
     pub actions: Vec<Action>,
     /// The undo step's name.
     pub label: Option<String>,
-    /// Run only if the document is still at this revision (`changes`').
+    /// The revision the song was read at (`watch.changes_since`'s `next`):
+    /// refused when something this changes was changed since.
     pub if_revision: Option<u64>,
 }
 
@@ -555,12 +556,27 @@ pub enum BatchError {
     TooMany { count: usize },
     #[error("step {step} ({name}) doesn't change the document: a batch is document edits, one undo step")]
     NotADocumentEdit { step: usize, name: String },
-    #[error("the document moved on from revision {expected} to {now}")]
-    Stale { expected: u64, now: u64 },
+    /// What it would change was changed since `expected`. Changes elsewhere
+    /// in the song don't refuse it.
+    #[error("{}", stale(*expected, *now, changed))]
+    Stale {
+        expected: u64,
+        now: u64,
+        /// What both change, in words.
+        #[serde(default)]
+        changed: Vec<String>,
+    },
     #[error("step {step} isn't an action: {why}")]
     NotAnAction { step: usize, why: ActionError },
     #[error("step {step} was refused: {why}")]
     Refused { step: usize, why: alloc::boxed::Box<Refusal> },
+}
+
+fn stale(expected: u64, now: u64, changed: &[String]) -> String {
+    if changed.is_empty() {
+        return alloc::format!("revision {expected} is too old to compare with the song as it is ({now}): read it again");
+    }
+    alloc::format!("changed since revision {expected} (now {now}): {}", changed.join(", "))
 }
 
 impl Action {

@@ -280,6 +280,8 @@ pub struct LoroProject {
     /// Where the document was before it first put something of ours back,
     /// until that's handed on ([`take_put_back`](Self::take_put_back)).
     put_back_since: Option<VersionVector>,
+    /// What the last undo or redo left as somebody else had made it.
+    skipped: Option<project::Skipped>,
 }
 
 /// Which of the document's items changed since they were last read: those
@@ -515,6 +517,7 @@ impl LoroProject {
             doc,
             undo,
             past: past::Past::new(peer),
+            skipped: None,
             grouping: false,
             group_steps: false,
             seen: std::sync::Mutex::new(None),
@@ -795,6 +798,9 @@ impl LoroProject {
                 if *history == HistoryAction::Undo {
                     self.check_track_removal()?;
                 }
+                if self.step_past_others(*history)? {
+                    return Ok(changes_since(&self.doc, &version));
+                }
                 let done = self.personal_step(*history);
                 // A step Loro couldn't take back isn't silence: it's said,
                 // and nothing has changed.
@@ -807,6 +813,7 @@ impl LoroProject {
                 }
             }
             _ => {
+                self.skipped = None;
                 if let Some(ProjectAction::History(history)) = actions.iter().find(|action| matches!(action, ProjectAction::History(_))) {
                     return Err(nothing_to(*history));
                 }

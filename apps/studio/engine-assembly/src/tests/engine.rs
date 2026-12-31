@@ -289,7 +289,7 @@ fn a_batch_is_all_or_nothing_one_undo_step_and_guarded_by_its_revision() {
     assert!(matches!(refused, Err(actions::BatchError::Refused { step: 1, .. })), "{refused:?}");
     assert_eq!(tracks(&engine), 2, "none of a refused batch is applied");
     let stale = engine.run_batch(batch(
-        serde_json::json!({"actions": [{"action": "add_track", "track": {"id": 3, "name": "Tom"}}], "if_revision": revision}),
+        serde_json::json!({"actions": [{"action": "set_volume", "id": 2, "gain": 0.7}], "if_revision": revision}),
     ));
     assert!(
         matches!(stale, Err(actions::BatchError::Stale { .. })),
@@ -608,4 +608,62 @@ fn a_tempo_map_edit_moves_the_click() {
         .execute_all(vec![tempo_map::TempoAction::SetSongTempo { bpm: 90.0 }.into()])
         .expect("a tempo of 90");
     assert_eq!(clicks_from(&engine, 0.0, 1.5), [(0, true), (32_000, false), (64_000, false)]);
+}
+
+/// Read at one revision and run at a later one: refused only when what it
+/// changes was changed since, by the engine or by hand in a window.
+#[test]
+fn a_stale_outcome_is_refused_only_when_its_scope_changed() {
+    use project::Project;
+    let engine = offline();
+    let run = |action: serde_json::Value| engine.run(request(action)).expect("served");
+    let next = || {
+        let happened = run(serde_json::json!({"action": "changes_since"})).expect("an answer");
+        happened["next"].as_u64().expect("a revision")
+    };
+    let level = |id: u64, gain: f64, at: u64| {
+        engine.run_batch(batch(
+            serde_json::json!({"actions": [{"action": "set_volume", "id": id, "gain": gain}], "if_revision": at}),
+        ))
+    };
+    let gain = |id: u64| engine.project.state().mixer.strip(track::TrackId(id)).gain;
+    for (id, name) in [(1, "Kick"), (2, "Snare")] {
+        run(serde_json::json!({"action": "add_track", "track": {"id": id, "name": name}}));
+    }
+    let read_at = next();
+    run(serde_json::json!({"action": "set_volume", "id": 2, "gain": 0.5}));
+    level(1, 0.8, read_at).expect("the other track was changed, not this one");
+    let refused = level(2, 0.9, read_at).expect_err("this one was");
+    let actions::BatchError::Stale { expected, changed, .. } = &refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(*expected, read_at);
+    assert!(changed.iter().any(|thing| thing.contains('2')), "{changed:?}");
+    assert_eq!((gain(1), gain(2)), (0.8, 0.5));
+
+    // By hand, in a window: made on its copy, then told.
+    let read_at = next();
+    let by_hand = mixer::MixerAction::SetVolume {
+        id: track::TrackId(1).into(),
+        gain: 0.3,
+    };
+    engine.project.execute(by_hand.into()).expect("a step");
+    let version = sync::SharedDocument::version(&engine.session);
+    engine.tell_step(
+        session::Author {
+            person: session::PersonId(7),
+            device: session::DeviceId(1),
+        },
+        &version,
+        history::NewStep {
+            label: "Kick: volume".into(),
+            ..history::NewStep::default()
+        },
+    );
+    assert!(level(1, 1.0, read_at).is_err(), "the hand's level stays");
+    level(2, 0.6, read_at).expect("not what the hand changed");
+    assert_eq!((gain(1), gain(2)), (0.3, 0.6));
+    // From before anything kept: read again.
+    let refused = level(2, 0.1, 0).expect_err("no such revision");
+    assert!(refused.to_string().contains("read it again"), "{refused}");
 }

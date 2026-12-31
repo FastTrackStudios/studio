@@ -69,6 +69,10 @@ impl Project for Recorder {
         project::SharedSteps::default()
     }
 
+    fn skipped(&self) -> Option<project::Skipped> {
+        None
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }
