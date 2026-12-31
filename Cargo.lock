@@ -12152,6 +12152,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "image-item"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "media",
+ "track",
+]
+
+[[package]]
 name = "image-webp"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15122,6 +15131,25 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "media-pictures"
+version = "26.12.3"
+dependencies = [
+ "image",
+ "image-item",
+ "item",
+ "media",
+ "peniko 0.6.1",
+ "png 0.17.16",
+ "realtime-thread",
+ "tempfile",
+ "track",
+ "video",
+ "video-decoder",
+ "video-decoder-fake",
+ "video-item",
 ]
 
 [[package]]
@@ -24959,6 +24987,7 @@ dependencies = [
  "ignition-library",
  "ignition-link",
  "ignition-pages",
+ "image-item",
  "input-select",
  "item",
  "item-editing",
@@ -25198,11 +25227,13 @@ dependencies = [
  "guide-instrument",
  "home-link",
  "home-machine",
+ "image-item",
  "iroh",
  "iroh-carrier",
  "item",
  "jsfx-host",
  "lan-carrier",
+ "lighting-item",
  "lighting-pictures",
  "limiter",
  "limiter-engine",
@@ -25210,6 +25241,7 @@ dependencies = [
  "loopback-carrier",
  "media",
  "media-link",
+ "media-pictures",
  "mic-modeling",
  "mic-modeling-engine",
  "midi",
@@ -27254,6 +27286,7 @@ dependencies = [
  "mixer-view-model",
  "multi-tool",
  "note-map",
+ "palette 26.12.3",
  "parameters",
  "patch-change",
  "project",

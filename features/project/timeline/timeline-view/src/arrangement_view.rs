@@ -62,19 +62,19 @@ pub struct Waves {
     pub media: Option<media::MediaStoreRef>,
 }
 
-/// Where lighting items' pictures come from (#1144): the host's maker
-/// (Studio's `lighting-pictures`, the engine's evaluator off the window
-/// thread), asked for an item's picture with the show it's drawn from (the
-/// project's lighting parts) and two keys, the show's and the item's.
-/// Provided as context by the host; without it, a lighting item draws its
-/// swatches.
+/// Where lighting, video and image items' pictures come from (#1144): the
+/// host's maker (Studio's `lighting-pictures`, the engine's evaluator off
+/// the window thread, and `media-pictures`), asked for an item's picture
+/// with what it's drawn from (the project's lighting parts, and its video
+/// and image items) and two keys, that show's and the item's. Provided as
+/// context by the host; without it, a lighting item draws its swatches and
+/// the others their page alone.
 #[derive(Clone)]
 pub struct ItemPictures(pub std::sync::Arc<PictureMaker>);
 
 /// An item's picture, made by the host: the show, the item, (the show's key,
 /// the item's key); none for an item that has none.
-pub type PictureMaker =
-    dyn Fn(std::sync::Arc<ProjectState>, item::ItemId, (u64, u64)) -> Option<std::sync::Arc<dyn arrangement_canvas::Tiles>> + Send + Sync;
+pub type PictureMaker = dyn Fn(std::sync::Arc<ProjectState>, item::ItemId, (u64, u64)) -> Option<arrangement_canvas::Picture> + Send + Sync;
 
 /// How often the arrangement's parts rendered, counted by the parts
 /// (provided as context by a host that watches). Not reactive state:
@@ -290,7 +290,7 @@ pub(crate) fn item_page(kind: &str, media: bool) -> &'static str {
         "folder" => "item.audio",
         "midi" => "item.midi",
         "cue" | "lighting" | "light" => "item.lighting",
-        "video" => "item.video",
+        "video" | "image" => "item.video",
         // A patch change: its patch's name in its patch's colour.
         "patch" => "item.empty",
         _ => "item.empty",
@@ -4955,7 +4955,7 @@ impl Derived {
 /// lighting item's place and fields' serial (`rows`, `fields`), the tempo
 /// map's key, the tracks, and `parts` (the fixtures', patch's and show's
 /// key, [`timeline_view_model::ItemsMemo::lighting_parts`]). None without
-/// lighting items. Tens of microseconds an edit on Out of the Black (its
+/// lighting, video or image items. Tens of microseconds an edit on Out of the Black (its
 /// items printed whole took 2 ms).
 fn lighting_show(
     project: &ProjectState,
@@ -4978,11 +4978,16 @@ fn lighting_show(
             )
         })
         .collect();
-    if lighting.is_empty() {
-        return None;
-    }
-    let order: Vec<_> = project.tracks.all().iter().map(|track| track.id).collect();
-    let key = key_of_parts((lighting, format!("{order:?}"), tempo, parts));
+    let key = if lighting.is_empty() {
+        // A video or an image is drawn from its own fields and its file.
+        if !rows.iter().any(|row| matches!(&*row.kind, "video" | "image")) {
+            return None;
+        }
+        0
+    } else {
+        let order: Vec<_> = project.tracks.all().iter().map(|track| track.id).collect();
+        key_of_parts((lighting, format!("{order:?}"), tempo, parts))
+    };
     let show = ProjectState {
         tracks: project.tracks.clone(),
         items: project.items.clone(),

@@ -313,3 +313,45 @@ fn a_paired_sessions_strips_are_lit_and_the_same_from_frame_to_frame() {
         first.data.data().len() / 4
     );
 }
+
+/// Each layer alone: the trees' colour lane still lit with nothing else
+/// playing, a lane added with nothing on it dark; and neither is the whole.
+#[test]
+fn a_layer_is_its_own_lane_alone() {
+    let project = ootb();
+    let id = item_at(&project, "Key + Fill", 53.0);
+    let item = project.items.get(id).unwrap().clone();
+    let mut lights = lighting_item::LightingItem::from_data(&item.data).unwrap();
+    let (lit, empty) = (lights.lanes[0].id, lighting_item::LaneId(900));
+    lights.lanes.push(lighting_item::Lane::new(empty, "Nothing yet"));
+    let edited = item::Item {
+        data: lights.to_data(),
+        ..item
+    };
+    let items = project
+        .items
+        .all()
+        .iter()
+        .map(|own| if own.id == id { edited.clone() } else { own.clone() });
+    let project = Arc::new(ProjectState {
+        items: item::Items::from_items(items),
+        ..(*project).clone()
+    });
+    let pictures = Pictures::new();
+    let whole = pictures.picture(project, id, (1, 7)).expect("a lighting item");
+    let layers = [lit, empty].map(|lane| whole.layer(lane));
+    assert!(layers[0].key() != whole.key() && layers[0].key() != layers[1].key());
+    let lit: Vec<bool> = layers
+        .iter()
+        .map(|layer| {
+            assert!(layer.tile(-2, 0).is_none(), "asked for");
+            settled(&pictures);
+            let (tile, current) = layer.tile(-2, 0).expect("made");
+            assert!(current);
+            tile.data.as_ref().chunks_exact(4).any(|pixel| pixel[..3].iter().any(|v| *v > 24))
+        })
+        .collect();
+    assert_eq!(lit, [true, false]);
+    assert!(whole.tile(-2, 0).is_none(), "the whole wasn't made for them");
+    settled(&pictures);
+}

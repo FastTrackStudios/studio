@@ -804,7 +804,7 @@ fn magenta_in_lighting_item(view: &mut crate::Mounted) -> f64 {
 #[test]
 fn a_lighting_items_picture_is_drawn_where_its_swatches_were() {
     let maker = timeline_view::ItemPictures(std::sync::Arc::new(|_, _, _| {
-        Some(std::sync::Arc::new(Magenta) as std::sync::Arc<dyn arrangement_canvas::Tiles>)
+        Some(arrangement_canvas::Picture::Strip(std::sync::Arc::new(Magenta), Vec::new()))
     }));
     let mut pictured = Mounted::with_item_pictures(
         View::Arrangement,

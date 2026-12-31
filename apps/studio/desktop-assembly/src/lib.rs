@@ -284,21 +284,73 @@ pub fn claim_folder(folder: &Path, socket: &Path) -> io::Result<FolderClaim> {
 
 /// Item `item`'s picture in the arrangement, from the show it's drawn from
 /// and (the show's key, the item's key); none for an item that has none.
-pub type PictureMaker =
-    dyn Fn(Arc<project::ProjectState>, item::ItemId, (u64, u64)) -> Option<Arc<dyn arrangement_canvas::Tiles>> + Send + Sync;
+pub type PictureMaker = dyn Fn(Arc<project::ProjectState>, item::ItemId, (u64, u64)) -> Option<arrangement_canvas::Picture> + Send + Sync;
 
-/// What draws lighting items in the arrangement as what they do (#1144):
-/// each one's colour strip, worked out by the engine's evaluator on
-/// `lighting-pictures`' workers (threads of their own) and handed to the
-/// canvas in tiles. One for a window.
+/// What draws lighting, video and image items in the arrangement as what
+/// they show (#1144). A lighting item: its colour strip and each of its
+/// lanes' own, worked out by the engine's evaluator on `lighting-pictures`'
+/// workers (threads of their own) and handed to the canvas in tiles. A
+/// video: its frames, read by the system's decoder and kept beside its
+/// peaks; an image: itself (`media-pictures`). Their files are found in
+/// `folder`, the open song's. One for a window.
 #[must_use]
-pub fn item_pictures() -> Arc<PictureMaker> {
+pub fn item_pictures(folder: impl Fn() -> Option<PathBuf> + Send + Sync + 'static) -> Arc<PictureMaker> {
+    // layout:allow(static) one reader of files for every window: two would write a video's stills over each other's
+    static FILES: std::sync::OnceLock<Option<media_pictures::Pictures>> = std::sync::OnceLock::new();
     let pictures = lighting_pictures::Pictures::new();
+    let files = FILES
+        .get_or_init(|| media_pictures::Pictures::new(Arc::new(system_video_decoder::SystemDecoder::new())).ok())
+        .clone();
     Arc::new(move |show, item, keys| {
-        pictures
-            .picture(show, item, keys)
-            .map(|picture| Arc::new(Strip(picture)) as Arc<dyn arrangement_canvas::Tiles>)
+        let found = show.items.get(item)?;
+        if found.kind != lighting_item::KIND {
+            let picture = files.as_ref()?.picture(found, &folder()?)?;
+            return Some(arrangement_canvas::Picture::Film(Arc::new(Stills(picture))));
+        }
+        let lanes = lighting_item::LightingItem::from_data(&found.data)
+            .map(|lights| lights.lanes)
+            .unwrap_or_default();
+        let picture = pictures.picture(show, item, keys)?;
+        // One lane is the whole.
+        let apart = lanes.iter().filter(|_| lanes.len() > 1);
+        let apart = apart.map(|lane| Arc::new(Strip(picture.layer(lane.id))) as Arc<dyn arrangement_canvas::Tiles>);
+        let apart = apart.collect();
+        Some(arrangement_canvas::Picture::Strip(Arc::new(Strip(picture)), apart))
     })
+}
+
+/// What the image at `path` is, for an item of it.
+///
+/// # Errors
+/// Why it can't be read.
+pub fn image_info(path: &Path) -> Result<image_item::ImageInfo, String> {
+    media_pictures::info(path)
+}
+
+/// A video's or an image's stills, as the canvas asks for them.
+struct Stills(media_pictures::Picture);
+
+impl arrangement_canvas::Film for Stills {
+    fn key(&self) -> u64 {
+        self.0.key()
+    }
+
+    fn aspect(&self) -> Result<f64, bool> {
+        self.0.aspect().ok_or_else(|| !self.0.never())
+    }
+
+    fn still(&self, into: f64, every: f64, tall: f64) -> arrangement_canvas::Still {
+        match self.0.still(into, every, tall) {
+            media_pictures::Still::Made(image) => arrangement_canvas::Still::Made(image),
+            media_pictures::Still::Meanwhile(image) => arrangement_canvas::Still::Meanwhile(image),
+            media_pictures::Still::Waiting => arrangement_canvas::Still::Waiting,
+            media_pictures::Still::Never => arrangement_canvas::Still::Never,
+        }
+    }
+
+    fn moving_fps(&self) -> f64 {
+        self.0.moving_fps()
+    }
 }
 
 /// A lighting item's colour strip, as the canvas asks for its tiles.

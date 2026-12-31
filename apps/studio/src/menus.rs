@@ -67,7 +67,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.insert_section", "Section from Time Selection"),
                 ],
             ),
-            Menu::new("Insert", vec![action("command.insert_media", "Audio or MIDI file…")]),
+            Menu::new("Insert", vec![action("command.insert_media", "Audio, MIDI or image file…")]),
             Menu::new(
                 "View",
                 vec![
