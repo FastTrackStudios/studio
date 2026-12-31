@@ -9844,6 +9844,7 @@ dependencies = [
  "dioxus-native-dom",
  "dsp-core",
  "fontique 0.12.0",
+ "frame",
  "gloo-timers 0.3.0",
  "key-bindings",
  "kurbo 0.13.1",
