@@ -615,6 +615,7 @@ chip at the right of the status bar.
 | Protocol | What | Crates |
 |---|---|---|
 | `fts/session/sound/1` | the finished mix, lossless, each frame with home's clock and its place in the song | `sound-stream`, `sound-link` |
+| `fts/session/media/1` | the open song's recordings, or their small copies, to a device that may edit it: known by what's in them (SHA-256), gone on with where the line broke, what the playhead needs first, and only from the song's own folder. Answered by a home; no screen asks for them yet (#1022) | `media-transfer`, `media-link` |
 | `fts/session/document/1` | the session itself, as any window's | `iroh-carrier` |
 | `fts/session/desk/1` | the transport's moves, a control while a hand holds it, what home's transport and meters are, its projects, waveforms, what an effect shows of itself | `home-machine`, `home-link` |
 | `fts/session/pairing/1` | the code, once | `home-link` |
