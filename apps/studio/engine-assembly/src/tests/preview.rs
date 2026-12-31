@@ -167,10 +167,14 @@ fn a_previewed_batch_refused_at_a_step_says_which_and_why() {
         matches!(&typo.would, Would::Refuse(why) if why.message.contains("no parameter gian_1")),
         "{typo:?}"
     );
-    // Moved on since it was read, and nothing asked.
+    // Moved on since it was read: refused only where what changed is what
+    // would be changed (the last edit was an effect's, on another track).
     let now = engine.since(None).next;
-    assert!(matches!(preview_at(&engine, &[rename(1)], Some(now - 1)).would, Would::Refuse(why) if why.class == Class::Conflict));
-    assert_eq!(preview_at(&engine, &[rename(1)], Some(now)).would, Would::Apply);
+    assert_eq!(preview_at(&engine, &[rename(1)], Some(now - 1)).would, Would::Apply);
+    run(&engine, act("track.rename_track", json!({ "id": 1, "name": "Bass" }))).expect("renamed");
+    assert!(matches!(preview_at(&engine, &[rename(1)], Some(now)).would, Would::Refuse(why) if why.class == Class::Conflict));
+    assert_eq!(preview_at(&engine, &[rename(1)], Some(now + 1)).would, Would::Apply);
+    // Nothing asked.
     assert!(matches!(preview(&engine, &[]).would, Would::Refuse(why) if why.class == Class::BadCall));
 }
 
