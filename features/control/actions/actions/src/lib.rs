@@ -1356,6 +1356,7 @@ actions! {
         MidiHearNotes "midi_hear_notes" Changes,
         MidiLengthenNotes "midi_lengthen_notes" Changes,
         MidiChangeVelocity "midi_change_velocity" Changes,
+        MidiEditInline "midi_edit_inline" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
@@ -2752,6 +2753,8 @@ actions! {
         SetMidiCursor "set_midi_cursor" Changes,
         HearMidiEdits "hear_midi_edits" Changes,
         SoloMidiItems "solo_midi_items" Changes,
+        EditMidiInline "edit_midi_inline" Changes,
+        SetMidiInlineRows "set_midi_inline_rows" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,

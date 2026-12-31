@@ -127,6 +127,10 @@ pub fn of_clip(project: &ProjectState, presence: &Presence, id: ItemId, seconds:
         first.push(at("Remove nearest stretch marker", Command::RemoveStretchMarker));
         first.push(row("Remove all stretch markers", Command::ClearStretchMarkers, free));
     }
+    // One MIDI clip, edited where it lies.
+    if !areas && matches!(picked.as_slice(), [one] if one.kind == midi_item::KIND) {
+        first.push(row("Edit notes here", Command::MidiEditInline, presence.items.contains(&id)));
+    }
     Some(ClipMenu {
         heading: if areas {
             "Selected area".to_owned()
