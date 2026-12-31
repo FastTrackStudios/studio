@@ -305,7 +305,7 @@ pub struct Lanes {
     pub marks: Vec<BandMark>,
     pub drops: Vec<Drop>,
     /// Hits on rows (old Studio's hit overlay), in order of row then time.
-    pub hits: Vec<Hit>,
+    pub hits: Arc<Vec<Hit>>,
     pub hit_strips: Vec<HitStrip>,
     /// The track panel is closed. Pin the track names over their lanes.
     pub narrow: bool,
@@ -343,7 +343,7 @@ impl Lanes {
             marks: Vec::new(),
             drops: Vec::new(),
             overlays: Default::default(),
-            hits: Vec::new(),
+            hits: Arc::default(),
             hit_strips: Vec::new(),
             narrow: false,
             edit: None,
