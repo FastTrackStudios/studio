@@ -1455,15 +1455,70 @@ fn the_pan_matrix_is_reapers() {
 }
 
 #[test]
+fn a_fader_keeps_the_level_its_locked_at_until_its_unlocked() {
+    let tracks = tracks();
+    let id = StripId::MASTER;
+    let level = LockedLevel {
+        target_lufs: -23.0,
+        measured_lufs: -22.95,
+        tolerance_lu: 0.1,
+    };
+    let lock = |locked, level| MixerAction::SetVolumeLocked { id, locked, level };
+    let mixer = Mixer::default().apply(&tracks, &lock(true, Some(level))).unwrap();
+    assert_eq!(mixer.master.locked_level, Some(level));
+    assert!(level.holds(-23.1) && !level.holds(-22.8));
+    assert_eq!(level.drift(-20.0), 3.0);
+    let open = mixer.apply(&tracks, &lock(false, Some(level))).unwrap();
+    assert_eq!(open.master, Strip::default(), "gone with the lock");
+    let wild = LockedLevel {
+        target_lufs: f64::NAN,
+        ..level
+    };
+    assert_eq!(mixer.apply(&tracks, &lock(true, Some(wild))), Err(MixerError::NoSuchLevel));
+    // Put back, whatever it was before.
+    for (from, to) in [
+        (open.master, mixer.master),
+        (mixer.master, open.master),
+        (mixer.master, mixer.master),
+    ] {
+        let start = Mixer {
+            master: from,
+            ..Mixer::default()
+        };
+        let steps = restore_volume(id, from.fader(), to.fader());
+        let back = steps.iter().fold(start, |mixer, step| mixer.apply(&tracks, step).unwrap());
+        assert_eq!(back.master, to, "{steps:?}");
+    }
+}
+
+#[test]
 fn volume_lock_only_guards_the_fader() {
     let tracks = tracks();
     for id in [t(1).into(), StripId::MASTER] {
-        let mixer = Mixer::default().apply(&tracks, &SetVolumeLocked { id, locked: true }).unwrap();
+        let mixer = Mixer::default()
+            .apply(
+                &tracks,
+                &SetVolumeLocked {
+                    id,
+                    locked: true,
+                    level: None,
+                },
+            )
+            .unwrap();
         let volume = SetVolume { id, gain: 0.5 };
         assert_eq!(mixer.apply(&tracks, &volume), Err(MixerError::Locked));
         let mixer = mixer.apply(&tracks, &SetPan { id, pan: 0.2 }).unwrap();
         let mixer = mixer.apply(&tracks, &SetMute { id, muted: true }).unwrap();
-        let mixer = mixer.apply(&tracks, &SetVolumeLocked { id, locked: false }).unwrap();
+        let mixer = mixer
+            .apply(
+                &tracks,
+                &SetVolumeLocked {
+                    id,
+                    locked: false,
+                    level: None,
+                },
+            )
+            .unwrap();
         mixer.apply(&tracks, &volume).unwrap();
     }
 }

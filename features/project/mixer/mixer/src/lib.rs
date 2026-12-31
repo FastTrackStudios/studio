@@ -162,6 +162,56 @@ pub struct MidiOutput {
 /// bits of it).
 pub const MAX_MIDI_OUTPUT_DEVICE: u8 = 31;
 
+/// The loudness a fader was locked at: what it's checked against from then on.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LockedLevel {
+    /// The loudest three seconds asked for, LUFS.
+    pub target_lufs: f64,
+    /// What it came to when it was locked, LUFS.
+    pub measured_lufs: f64,
+    /// How far from the target still counts as on it, LU.
+    #[serde(default = "level_tolerance")]
+    pub tolerance_lu: f64,
+}
+
+/// A lock's tolerance when none is said, LU: what a meter shows as no change.
+pub const LEVEL_TOLERANCE: f64 = 0.1;
+
+fn level_tolerance() -> f64 {
+    LEVEL_TOLERANCE
+}
+
+impl LockedLevel {
+    /// How far `lufs` is from the target, LU: up is louder.
+    #[must_use]
+    pub fn drift(&self, lufs: f64) -> f64 {
+        lufs - self.target_lufs
+    }
+
+    /// Whether `lufs` still counts as the target. The edge counts: -23.1 is within 0.1 of -23.
+    #[must_use]
+    pub fn holds(&self, lufs: f64) -> bool {
+        self.drift(lufs).abs() <= self.tolerance_lu + 1e-9
+    }
+
+    fn check(&self) -> Result<(), MixerError> {
+        let level = |lufs: f64| (-150.0..=24.0).contains(&lufs);
+        if level(self.target_lufs) && level(self.measured_lufs) && (0.0..=24.0).contains(&self.tolerance_lu) {
+            Ok(())
+        } else {
+            Err(MixerError::NoSuchLevel)
+        }
+    }
+}
+
+/// A fader as a recall puts it back: its gain, and its lock with the level kept in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fader {
+    pub gain: f64,
+    pub locked: bool,
+    pub level: Option<LockedLevel>,
+}
+
 /// One channel strip.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Strip {
@@ -171,6 +221,9 @@ pub struct Strip {
     /// Protect the manual fader and its automation from writes.
     #[serde(default)]
     pub volume_locked: bool,
+    /// The level it was locked at, when it was locked at one. Gone with the lock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked_level: Option<LockedLevel>,
     /// −1 is hard left, 0 the middle, 1 hard right.
     #[serde(default)]
     pub pan: f64,
@@ -321,20 +374,33 @@ pub enum SoloMode {
     Afl,
 }
 
-/// Editing a fader is guarded. A deliberate recall restores both fields,
-/// in order, even if the fader was locked on either side.
-pub fn restore_volume(id: StripId, from: (f64, bool), to: (f64, bool)) -> Vec<MixerAction> {
+/// Editing a fader is guarded. A deliberate recall restores the gain and
+/// the lock, in order, even if the fader was locked on either side.
+pub fn restore_volume(id: StripId, from: Fader, to: Fader) -> Vec<MixerAction> {
     let mut actions = Vec::new();
-    if from.1 && (!to.1 || from.0 != to.0) {
-        actions.push(MixerAction::SetVolumeLocked { id, locked: false });
+    let lock = |locked, level| MixerAction::SetVolumeLocked { id, locked, level };
+    if from.locked && (!to.locked || from.gain != to.gain) {
+        actions.push(lock(false, None));
     }
-    if from.0 != to.0 {
-        actions.push(MixerAction::SetVolume { id, gain: to.0 });
+    if from.gain != to.gain {
+        actions.push(MixerAction::SetVolume { id, gain: to.gain });
     }
-    if to.1 && (!from.1 || from.0 != to.0) {
-        actions.push(MixerAction::SetVolumeLocked { id, locked: true });
+    if to.locked && (!from.locked || from.gain != to.gain || from.level != to.level) {
+        actions.push(lock(true, to.level));
     }
     actions
+}
+
+impl Strip {
+    /// Its fader and lock, as [`restore_volume`] takes them.
+    #[must_use]
+    pub fn fader(&self) -> Fader {
+        Fader {
+            gain: self.gain,
+            locked: self.volume_locked,
+            level: self.locked_level,
+        }
+    }
 }
 
 impl Default for Strip {
@@ -343,6 +409,7 @@ impl Default for Strip {
         Strip {
             gain: 1.0,
             volume_locked: false,
+            locked_level: None,
             pan: 0.0,
             muted: false,
             soloed: false,
@@ -864,11 +931,14 @@ impl Mixer {
             StripId::Track(track) => next.set(track, strip),
         };
         match action {
-            MixerAction::SetVolumeLocked { id, locked } => {
+            MixerAction::SetVolumeLocked { id, locked, level } => {
+                let level = level.filter(|_| *locked);
+                level.as_ref().map_or(Ok(()), LockedLevel::check)?;
                 put(
                     *id,
                     Strip {
                         volume_locked: *locked,
+                        locked_level: level,
                         ..strip(*id)?
                     },
                 );
@@ -1222,8 +1292,14 @@ pub enum MixerAction {
     SetTrackViews { views: Vec<track::TrackView> },
     /// Set a strip's volume as a gain: 1 unchanged, 0 silent, at most 4.
     SetVolume { id: StripId, gain: f64 },
-    /// Lock or unlock a fader. Existing automation still plays.
-    SetVolumeLocked { id: StripId, locked: bool },
+    /// Lock or unlock a fader. Existing automation still plays. `level`:
+    /// the loudness it's locked at, kept with the lock.
+    SetVolumeLocked {
+        id: StripId,
+        locked: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<LockedLevel>,
+    },
     /// Set a strip's pan: −1 hard left, 0 middle, 1 hard right.
     SetPan { id: StripId, pan: f64 },
     /// Mute or unmute a strip.
@@ -1337,6 +1413,8 @@ pub enum MixerAction {
 pub enum MixerError {
     #[error("Locked")]
     Locked,
+    #[error("a fader is locked at a level from -150 to 24 LUFS, within 24 LU of it")]
+    NoSuchLevel,
     #[error("there's no track {}", id.0)]
     NoSuchTrack { id: TrackId },
     #[error("a gain of {gain} is outside 0 to {MAX_GAIN}")]

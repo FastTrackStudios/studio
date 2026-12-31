@@ -91,6 +91,12 @@ fn strip(was: &Strip, now: &Strip) -> Vec<String> {
             said.push(if now { on } else { off }.to_owned());
         }
     }
+    if was.volume_locked && now.volume_locked && was.locked_level != now.locked_level {
+        said.push(now.locked_level.map_or_else(
+            || "locked at no level".to_owned(),
+            |level| format!("locked at {:.1} LUFS", level.target_lufs),
+        ));
+    }
     if said.is_empty() {
         said.push("strip settings changed".to_owned());
     }

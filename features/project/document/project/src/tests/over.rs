@@ -82,7 +82,11 @@ fn a_faders_level_over_a_section_leaves_the_fader_alone() {
 fn a_locked_fader_keeps_every_sections_level() {
     let set_first = set(&charted(), 1.5, &[span(8.0, 16.0)]);
     for project in [charted(), set_first] {
-        let lock = MixerAction::SetVolumeLocked { id: GUITAR, locked: true };
+        let lock = MixerAction::SetVolumeLocked {
+            id: GUITAR,
+            locked: true,
+            level: None,
+        };
         let locked = project.apply(&lock.into()).unwrap();
         // One with a level under its lock is still built as it is.
         let built = ProjectState::default().apply_all(&locked.building_actions());
@@ -230,7 +234,11 @@ fn an_effects_own_value_over_a_section_is_refused_where_the_effect_is_gone() {
 fn a_locked_or_bypassed_ride_moves_without_changing_its_switches() {
     let project = set(&charted(), 1.5, &[span(8.0, 16.0)]);
     let id = project.automation.envelopes()[0].id;
-    let locked = MixerAction::SetVolumeLocked { id: GUITAR, locked: true };
+    let locked = MixerAction::SetVolumeLocked {
+        id: GUITAR,
+        locked: true,
+        level: None,
+    };
     let bypass = AutomationAction::SetEnvelopeBypassed { id, bypassed: true };
     let off = AutomationAction::SetTrackMode {
         owner: ModeOwner::Track(TrackId(1)),

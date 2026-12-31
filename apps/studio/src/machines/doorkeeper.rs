@@ -222,6 +222,7 @@ pub(crate) fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Resu
                 why: "no song is open".into(),
             })
         }),
+        song: Arc::new(|| None),
     });
     if let Err(why) = account::known_to(&remote) {
         tracing::warn!(%why, "the account's devices aren't known");

@@ -38,7 +38,16 @@ pub fn gain_staged(staged: &Staged, now: &project::ProjectState) -> Vec<project:
                 id,
                 gain: 10_f64.powf(m.to_db / 20.),
             }),
-            project::ProjectAction::Mixer(mixer::MixerAction::SetVolumeLocked { id, locked: true }),
+            project::ProjectAction::Mixer(mixer::MixerAction::SetVolumeLocked {
+                id,
+                locked: true,
+                // What it's checked against from now on, and where the move put it.
+                level: Some(mixer::LockedLevel {
+                    target_lufs: staged.target.lufs,
+                    measured_lufs: m.short_term_max_lufs + m.by_db,
+                    tolerance_lu: mixer::LEVEL_TOLERANCE,
+                }),
+            }),
         ];
     }
     let moved = staged.moves.iter().filter(|moved| moved.by_db != 0.0 && as_measured(moved));

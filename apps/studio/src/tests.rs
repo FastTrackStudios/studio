@@ -20,6 +20,7 @@ mod grouped_move;
 mod harness;
 #[cfg(feature = "showcase")]
 mod ignition_alone;
+mod inspector;
 mod item_effects;
 #[cfg(feature = "window")]
 mod kept_view;
