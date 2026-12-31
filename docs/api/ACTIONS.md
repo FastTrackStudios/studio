@@ -1,4 +1,4 @@
-# Every action, version 1.31
+# Every action, version 1.32
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -905,6 +905,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_event` | Replace one event. | changes | `event`, `id`, `value` | 1.0 |
 | `move_events` | Move events by `ticks`, and their values by `by` (in what they hold: a controller's steps, an expression's units); sysex, text and the like have none. | changes | `by`?, `events`, `id`, `ticks` | 1.0 |
 | `draw_expression` | Draw one dimension of a note's own expression: its events from `start` to `end` are replaced by `points`, each held to the next. | changes | `dimension`, `end`, `id`, `note`, `points`, `start` | 1.0 |
+| `place_notes` | Put notes on the rows of a layout (a map of named notes, a scale's rows): `notes` each to a pitch of its own and `ticks` later (with `copies`, copies of them, their ids counting up from it), `new` ones added, and the controller events that say which row it is where one pitch is several: `remove_events` gone, then `add_events` put in. | changes | `add_events`?, `copies`?, `id`, `new`?, `notes`?, `remove_events`?, `ticks`? | 1.0 |
 | `draw_lane` | Draw a lane freehand: its events on `channel` from `start` to `end` are replaced by `points`. | changes | `channel`, `end`, `id`, `lane`, `points`, `shape`?, `start` | 1.0 |
 | `ramp_lane` | Draw a straight line in a lane: its events on `channel` from `start` to `end` are replaced by one every `step` ticks going from `from` to `to`, with ids counting up from `first`. | changes | `channel`, `end`, `first`, `from`, `id`, `lane`, `start`, `step`, `to` | 1.0 |
 | `scale_lane` | Scale a lane's values on `channel` from `start` to `end` about `pivot` by `factor`, kept inside its range. | changes | `channel`, `end`, `factor`, `id`, `lane`, `pivot`, `start` | 1.0 |
@@ -1103,6 +1104,16 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `unbind_mouse` | A mouse binding taken away, as your change. | changes | `held`?, `place` | 1.0 |
 | `reset_mouse` | Your change to a mouse binding undone: the factory's again. | changes | `held`?, `place` | 1.0 |
 | `list_mouse` | The mouse map as it stands: every place, keys and behaviour, and the behaviours each place offers (a read, answered by the window). | reads |  | 1.0 |
+
+## macros
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_macros` | Every macro here, the shipped ones among them. | reads |  | 1.32 |
+| `save_macro` | Keep a macro on this device; one of yours with its name is replaced. | changes | `macro` | 1.32 |
+| `delete_macro` | Delete one of yours. | destroys | `name` | 1.32 |
+| `run_macro` | Run one on what's selected in the window, as one undo step. | changes | `name` | 1.32 |
+| `record_macro` | Start noting what's done in the window as steps, or stop and answer them. | changes | `on` | 1.32 |
 
 ## control_surface
 
@@ -1424,6 +1435,17 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `set_track_render_live` | Keep `track` rendered live always, or let it render ahead when nothing plays it. | changes | `live`, `track` | 1.0 |
+
+## note_map
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_note_names` | The whole map, in place of the one there was. | changes | `map`, `owner` | 1.0 |
+| `clear_note_names` | No map of its own. | destroys | `owner` | 1.0 |
+| `add_note_name` | One more row, at `at` from the top (none: the last); the first makes the map. | changes | `at`?, `owner`, `row` | 1.0 |
+| `set_note_name` | A row as `value` says, where it was. | changes | `owner`, `row`, `value` | 1.0 |
+| `move_note_name` | A row `to` that many from the top. | changes | `owner`, `row`, `to` | 1.0 |
+| `remove_note_name` | A row gone; its notes stay. | destroys | `owner`, `row` | 1.0 |
 
 ## effects
 
@@ -1757,6 +1779,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `keep_midi_preset` | The panel's dials as they are, kept under `name` (over one of that name there); no name: what they say. | changes | `name`?, `panel` | 1.0 |
 | `recall_midi_preset` | A kept panel opened, its dials as they were kept. | changes | `name`, `panel` | 1.0 |
 | `forget_midi_preset` | A kept panel's settings gone; the panel's dials stay as they are. | changes | `name`, `panel` | 1.0 |
+| `fold_midi_rows` | A group of named rows put away under its header, or opened; neither said: the other way. | changes | `folded`?, `group` | 1.0 |
+| `choose_midi_row` | The row the panel's names are for; none: no row. | changes | `row`? | 1.0 |
+| `type_midi_row` | Which of the chosen row's names is being typed; none: done. | changes | `text`? | 1.0 |
 
 ## comp_analysis
 

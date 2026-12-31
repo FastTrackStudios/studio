@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 31);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 32);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,11 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("macros.list_macros", ApiVersion::new(1, 32)),
+    ("macros.save_macro", ApiVersion::new(1, 32)),
+    ("macros.delete_macro", ApiVersion::new(1, 32)),
+    ("macros.run_macro", ApiVersion::new(1, 32)),
+    ("macros.record_macro", ApiVersion::new(1, 32)),
     ("revert.revert_step", ApiVersion::new(1, 31)),
     ("read.list_steps", ApiVersion::new(1, 31)),
     ("command.open_steps", ApiVersion::new(1, 31)),
