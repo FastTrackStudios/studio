@@ -1749,7 +1749,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_midi_groove` | The feel quantise goes by; none: the grid. | changes | `groove`? | 1.0 |
 | `keep_midi_preset` | The panel's dials as they are, kept under `name` (over one of that name there); no name: what they say. | changes | `name`?, `panel` | 1.0 |
 | `recall_midi_preset` | A kept panel opened, its dials as they were kept. | changes | `name`, `panel` | 1.0 |
-| `forget_midi_preset` | midi_editor.forget_midi_preset | changes | `name`, `panel` | 1.0 |
+| `forget_midi_preset` | A kept panel's settings gone; the panel's dials stay as they are. | changes | `name`, `panel` | 1.0 |
 
 ## comp_analysis
 

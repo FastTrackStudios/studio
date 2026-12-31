@@ -550,7 +550,11 @@ impl Painter {
                 }
                 // A line up or down is steps a few pixels wide, each as
                 // tall as it climbs.
-                let steps = if down == to { 1 } else { ((end - x) / LINE_STEP).ceil().clamp(1.0, 512.0) as u32 };
+                let steps = if down == to {
+                    1
+                } else {
+                    ((end - x) / LINE_STEP).ceil().clamp(1.0, 512.0) as u32
+                };
                 for n in 0..steps {
                     let at = |n: u32| f64::from(n) / f64::from(steps);
                     let (a, b) = (at(n), at(n + 1));
@@ -742,9 +746,22 @@ impl Meter {
 /// refresh (the arrangement's, old Studio's "while anything moves").
 const KEEP_MOVING: std::time::Duration = std::time::Duration::from_millis(150);
 
-/// A frame painted: what it was drawn from (the sheet by identity, the
-/// camera), its size, and the scene.
-type Frame = ((usize, Camera), (u32, u32), anyrender::Scene);
+/// A frame painted: what it was drawn from, its size, and the scene. It
+/// holds its sheet: known by its address alone, a sheet built where a
+/// dropped one was would be taken for it and never drawn.
+struct Frame {
+    sheet: Rc<Sheet>,
+    camera: Camera,
+    size: (u32, u32),
+    scene: anyrender::Scene,
+}
+
+impl Frame {
+    /// Whether this is `sheet` as `camera` sees it.
+    fn shows(&self, sheet: &Rc<Sheet>, camera: &Camera) -> bool {
+        Rc::ptr_eq(&self.sheet, sheet) && self.camera == *camera
+    }
+}
 
 /// Who a widget tells that its size changed (set by its component).
 type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
@@ -788,17 +805,16 @@ impl blitz_dom::Widget for Widget {
         let Some(camera) = self.aim.get() else {
             return anyrender::Scene::new();
         };
-        let drawn = (Rc::as_ptr(&sheet) as usize, camera);
-        if let Some((from, size, scene)) = &self.kept
-            && *from == drawn
-            && *size == (width, height)
+        if let Some(kept) = &self.kept
+            && kept.shows(&sheet, &camera)
+            && kept.size == (width, height)
         {
             if let Some(meter) = &self.meter {
                 meter.0.borrow_mut().reused += 1;
             }
-            return scene.clone();
+            return kept.scene.clone();
         }
-        if self.kept.as_ref().is_none_or(|(from, _, _)| from.1 != camera) {
+        if self.kept.as_ref().is_none_or(|kept| kept.camera != camera) {
             self.moved = Some(web_time::Instant::now());
         }
         let mut scene = anyrender::Scene::new();
@@ -809,17 +825,22 @@ impl blitz_dom::Widget for Widget {
             counts.paint_ms.push(started.elapsed().as_secs_f64() * 1e3);
             counts.recorded += painted.recorded as u64;
         }
-        self.kept = Some((drawn, (width, height), scene.clone()));
+        self.kept = Some(Frame {
+            sheet,
+            camera,
+            size: (width, height),
+            scene: scene.clone(),
+        });
         scene
     }
 
     fn needs_redraw(&self) -> bool {
-        let sheet = self.sheet.borrow().as_ref().map(|sheet| Rc::as_ptr(sheet) as usize);
+        let sheet = self.sheet.borrow();
         self.moved.is_some_and(|at| at.elapsed() < KEEP_MOVING)
-            || self
-                .kept
-                .as_ref()
-                .is_some_and(|((ptr, camera), _, _)| Some(*ptr) != sheet || self.aim.get().is_some_and(|aim| aim != *camera))
+            || self.kept.as_ref().is_some_and(|kept| {
+                let camera = self.aim.get().unwrap_or(kept.camera);
+                sheet.as_ref().is_none_or(|sheet| !kept.shows(sheet, &camera))
+            })
     }
 }
 
@@ -985,6 +1006,33 @@ mod tests {
             &mut anyrender::Scene::new(),
         );
         assert!(scrolled.recorded <= 6, "a bar along, little is new: {scrolled:?}");
+    }
+
+    /// Allocators hand a dropped sheet's place to the next one.
+    #[test]
+    fn a_sheet_built_after_another_was_dropped_is_never_taken_for_it() {
+        let camera = Camera {
+            zoom: 80.0,
+            row: 12.0,
+            left: 0.0,
+            top: 84.0,
+        };
+        let shown = Shown::new();
+        shown.set(Rc::new(sheet(1)));
+        for _ in 0..64 {
+            let drawn = shown.0.borrow().clone().expect("a sheet");
+            let kept = Frame {
+                sheet: drawn.clone(),
+                camera,
+                size: (1280, 760),
+                scene: anyrender::Scene::new(),
+            };
+            assert!(kept.shows(&drawn, &camera));
+            drop(drawn);
+            shown.set(Rc::new(sheet(1)));
+            let next = shown.0.borrow().clone().expect("a sheet");
+            assert!(!kept.shows(&next, &camera), "a new sheet is drawn afresh");
+        }
     }
 
     /// A client reads each note on screen by its pitch and place, its
