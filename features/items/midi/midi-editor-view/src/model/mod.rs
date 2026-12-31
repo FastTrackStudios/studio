@@ -10,6 +10,7 @@ pub mod gesture;
 pub mod grid;
 pub mod heard;
 pub mod index;
+pub mod inline;
 pub mod lane_draw;
 pub mod lanes;
 pub mod layout;

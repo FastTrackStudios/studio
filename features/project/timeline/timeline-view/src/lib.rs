@@ -46,6 +46,7 @@ mod drop_preview;
 mod fingers;
 mod found;
 mod geometry;
+mod inside;
 mod levelled;
 mod meter;
 mod new_track;
@@ -67,6 +68,7 @@ pub use arrangement_view::{AddEffect, ArrangementView, ItemPictures, LookProfile
 pub use arrangement_view::{Driver, lanes_for};
 pub use clip_menu::Inspector as ItemProperties;
 pub use found::Found;
+pub use inside::{InItem, Inside};
 pub use meter::{ArrangementMeter, ArrangementReport};
 pub use new_track::NewTrackBelow;
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};

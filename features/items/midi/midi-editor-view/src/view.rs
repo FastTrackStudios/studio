@@ -26,6 +26,7 @@ use crate::model::{
     gesture::{self, At, Editing, Grab},
     grid, heard,
     index::NoteIndex,
+    inline::{self, Inline},
     lanes,
     layout::{BAND_H, KEYS_W, Layout, NAMES_W, RULER_H, Spot, UNMEASURED, VELOCITY_H},
     measure::Measure,
@@ -215,6 +216,10 @@ pub fn MidiEditor(
     /// the editor is in the window ([`crate::MidiRemote`]).
     #[props(default)]
     remote: Option<crate::MidiRemote>,
+    /// In an item of the arrangement: only the roll and its keys, where the
+    /// arrangement has them, the rows those `view` says.
+    #[props(default)]
+    inline: Option<Inline>,
     /// The multi-tool on: its zones over the velocity lane for the notes
     /// selected.
     #[props(default)]
@@ -238,6 +243,9 @@ pub fn MidiEditor(
         let mut view = view;
         if let Some((dial, value)) = turning() {
             view.turn(dial, value);
+        }
+        if inline.is_some() {
+            view.panel = None;
         }
         view
     };
@@ -336,7 +344,8 @@ pub fn MidiEditor(
     let song = open_items::song_bands(&bands, &view, (&item, &tempo, ahead));
     let measure = Measure::of(&item, &tempo).ahead(ahead);
     let guess = window.map_or(UNMEASURED, |(w, h)| (f64::from(w), f64::from(h)));
-    let (width, height) = size().unwrap_or(guess);
+    let measured = size();
+    let (width, height) = inline.map_or_else(|| measured.unwrap_or(guess), |inline| inline.size);
     let Selected {
         notes: chosen,
         points: points_chosen,
@@ -344,7 +353,10 @@ pub fn MidiEditor(
     } = beside.selected(selection).kept(&content);
     // The lanes under the roll, one being resized as tall as it's dragged.
     let shown_lanes = {
-        let mut shown = view.shown_lanes(&lanes::lanes(&content));
+        let mut shown = match inline {
+            Some(_) => Vec::new(),
+            None => view.shown_lanes(&lanes::lanes(&content)),
+        };
         if let Some(Dragging {
             grab: Grab::LaneSize { lane, height },
             value,
@@ -381,28 +393,37 @@ pub fn MidiEditor(
         view.camera_on(item.id).map_or(0, |camera| camera.left.round() as i64) + ahead,
     );
     let key_text = key.map_or_else(|| "C major".to_owned(), |key| key.name());
-    let bar = bar::lay(
-        &view,
-        &asks,
-        &bar::Says {
-            key: &key_text,
-            notes: content.notes.len(),
-            selected: chosen.len(),
-            refused: refusal.as_deref(),
-            found: found.as_ref().map(BTreeSet::len),
-            lanes: &shown_lanes,
-            offers: &offers,
-            names: Some(&names),
-            open: &open,
-            front: Some(item.id),
-        },
-        width,
-    );
+    let bar = match inline {
+        Some(_) => bar::inline(item.id, width, refusal.as_deref()),
+        None => bar::lay(
+            &view,
+            &asks,
+            &bar::Says {
+                key: &key_text,
+                notes: content.notes.len(),
+                selected: chosen.len(),
+                refused: refusal.as_deref(),
+                found: found.as_ref().map(BTreeSet::len),
+                lanes: &shown_lanes,
+                offers: &offers,
+                names: Some(&names),
+                open: &open,
+                front: Some(item.id),
+            },
+            width,
+        ),
+    };
     let body = Layout {
         width,
         height: (height - bar.height).max(0.0),
-        keys: if lines.is_some() { NAMES_W } else { KEYS_W },
+        keys: match inline {
+            Some(inline) => inline.keys,
+            None if lines.is_some() => NAMES_W,
+            None => KEYS_W,
+        },
         bar: bar.height,
+        ruler: if inline.is_some() { 0.0 } else { RULER_H },
+        velocity: if inline.is_some() { 0.0 } else { VELOCITY_H },
         bands: BAND_H * song.len() as f64,
         lanes: Layout::fitted(
             height - bar.height - BAND_H * song.len() as f64,
@@ -416,8 +437,15 @@ pub fn MidiEditor(
         .map(|(shown, height)| midi_editor::ShownLane { height: *height, ..shown })
         .collect();
     let (_, _, roll_w, roll_h) = body.roll();
-    let cam = match view.camera_on(item.id) {
-        Some(kept) => Camera {
+    // The pitches an item shows, as its keys' wheel last left them.
+    let inline_rows = inline.map(|_| {
+        view.inline
+            .and_then(|inline| inline.rows)
+            .unwrap_or_else(|| inline::rows_of(&own_content))
+    });
+    let cam = match (inline.zip(inline_rows), view.camera_on(item.id)) {
+        (Some((inline, rows)), _) => inline.camera(rows, lines.map(Lines::len), roll_h),
+        (None, Some(kept)) => Camera {
             zoom: kept.zoom,
             row: kept.row,
             left: (kept.left + ahead as f64).max(first),
@@ -426,7 +454,7 @@ pub fn MidiEditor(
             lines: lines.map_or(crate::model::camera::PITCHES, |lines| lines.len() as f64),
         }
         .held(roll_h),
-        None => {
+        (None, None) => {
             let cam = fit(
                 &fitted,
                 (item.id, bounds.len()),
@@ -442,7 +470,10 @@ pub fn MidiEditor(
             lines.map_or(cam, |lines| cam.over(lines.len(), roll_h))
         }
     };
-    let cam = {
+    // (In an item it looks where the arrangement does, whatever the cursor.)
+    let cam = if inline.is_some() {
+        cam
+    } else {
         let cursor = view.cursor_on(item.id);
         let mut kept = followed.borrow_mut();
         let shown = Followed::now(kept.as_ref(), cam, (cursor, view.camera), |cam| {
@@ -713,9 +744,9 @@ pub fn MidiEditor(
             sizes: midi_editor_canvas::Sizes {
                 keys: body.keys,
                 bar: bar.height,
-                ruler: RULER_H,
+                ruler: body.ruler,
                 band: BAND_H,
-                velocity: VELOCITY_H,
+                velocity: body.velocity,
             },
             bar: bar.buttons.iter().map(|placed| painted(placed, &open, &view, own)).collect(),
             trail,
@@ -789,6 +820,7 @@ pub fn MidiEditor(
             keys: body.keys,
             roll_y: body.bar + body.over_roll(),
             roll: (roll_w, roll_h),
+            inline: inline.is_some(),
             sizes,
             edges: edges.clone(),
         };
@@ -876,6 +908,7 @@ pub fn MidiEditor(
             let pages = look.pages.clone();
             Rc::new(move |width| open_items::chip_parts(&pages, width))
         },
+        inline: inline_rows,
         beside: beside.clone(),
         ghosts: behind.ghosts.clone(),
     };
@@ -1062,6 +1095,11 @@ pub fn MidiEditor(
         move |evt: WheelEvent| {
             let on = evt.element_coordinates();
             let dy = evt.delta().strip_units().y;
+            // Over an item's roll it's the arrangement's: only its keys take it.
+            if inline.is_some_and(|inline| on.x >= inline.keys) {
+                return;
+            }
+            evt.stop_propagation();
             evt.prevent_default();
             feed(tool_host::host::Raw::Wheel {
                 at: tool::Point { x: on.x, y: on.y },
@@ -1091,6 +1129,12 @@ pub fn MidiEditor(
         div {
             "data-midi-editor": "{item.id.0}",
             tabindex: "0",
+            // In an item it has the keys as it opens, with no click first.
+            onmounted: move |evt: MountedEvent| async move {
+                if inline.is_some() {
+                    let _ = evt.set_focus(true).await; // Where nothing can, a press gives it.
+                }
+            },
             onkeydown: escaped,
             // Sized as a flex item that stretches (its host is a flex box):
             // all it holds is placed absolutely, so it has no height of its own.
@@ -1619,6 +1663,8 @@ fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
         Button::Dial(dial) => Anchor::new(format!("dial:{dial:?}"), "dial", place)
             .with("dial", text(&placed.label))
             .with("value", text(placed.value.as_deref().unwrap_or_default())),
+        Button::Full(_) => control("control:full".into(), "full"),
+        Button::Leave => control("control:leave".into(), "leave"),
         Button::Apply => control("control:apply".into(), "apply").with("says", text(&placed.label)),
         Button::Groove => control("control:groove".into(), "groove").with("on", Value::Flag(placed.on)),
         Button::Keep => control("control:keep".into(), "keep"),
@@ -1675,6 +1721,8 @@ struct Placing {
     /// The roll's top.
     roll_y: f64,
     roll: (f64, f64),
+    /// In an item of the arrangement: no ruler and no velocities.
+    inline: bool,
     sizes: Sized,
     edges: Edges,
 }
@@ -1754,7 +1802,7 @@ fn geometry(
     let keys_w = at.keys;
     let (roll_x, roll_y) = (keys_w, at.roll_y);
     let velocity_y = roll_y + roll_h;
-    let lane_y = velocity_y + VELOCITY_H;
+    let lane_y = velocity_y + if at.inline { 0.0 } else { VELOCITY_H };
     // The whole editor, under everything: what the pointer's tool is
     // picked over.
     let mut anchors = vec![Anchor::new(
@@ -1772,8 +1820,10 @@ fn geometry(
         anchors.push(bar_anchor(n, placed, at.sizes.button_h));
     }
     // The ruler and its beats.
-    anchors.push(Anchor::new("ruler", "ruler", rect(roll_x, bar.height, roll_w, RULER_H)).with("roll_ruler", text("true")));
-    for mark in marks {
+    if !at.inline {
+        anchors.push(Anchor::new("ruler", "ruler", rect(roll_x, bar.height, roll_w, RULER_H)).with("roll_ruler", text("true")));
+    }
+    for mark in marks.iter().filter(|_| !at.inline) {
         let x = roll_x + cam.x_of(mark.ticks);
         let mut anchor = Anchor::new(
             format!("beat:{}.{}", mark.bar, mark.beat),
@@ -1822,8 +1872,11 @@ fn geometry(
         );
     }
     // The notes on screen, and their stems.
-    anchors
-        .push(Anchor::new("velocity", "velocity-lane", rect(roll_x, velocity_y, roll_w, VELOCITY_H)).with("velocity_lane", text("true")));
+    if !at.inline {
+        anchors.push(
+            Anchor::new("velocity", "velocity-lane", rect(roll_x, velocity_y, roll_w, VELOCITY_H)).with("velocity_lane", text("true")),
+        );
+    }
     for note in notes {
         anchors.push(
             Anchor::new(
@@ -1861,6 +1914,9 @@ fn geometry(
                 )
                 .inside(inside.clone()),
             );
+        }
+        if at.inline {
+            continue;
         }
         let top = lanes::y_of(None, f64::from(note.velocity), VELOCITY_H);
         let stem_w = at.sizes.stem_w;
