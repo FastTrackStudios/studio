@@ -10,6 +10,7 @@ use time::Seconds;
 
 use crate::Edit;
 
+pub mod kinds;
 pub mod tempo_band;
 
 /// One mark on the tempo lane: where, the tempo and the meter from there.

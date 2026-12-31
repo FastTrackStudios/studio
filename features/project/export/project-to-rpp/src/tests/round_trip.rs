@@ -1643,3 +1643,20 @@ fn an_effects_wet_is_written_with_it() {
     let second = read(&written.text);
     assert_eq!((wet(&second), &second.effects), (0.3, &first.effects));
 }
+
+#[test]
+fn named_mark_lanes_survive_an_exchange() {
+    let project = read(
+        r#"<REAPER_PROJECT 0.1 "7.0/test" 0
+  RULERLANE 1 8 "Sections" 0 -1
+  RULERLANE 4 0 "Song start" 0 -1
+  MARKER 1 1 "Downbeat" 0 0 1 B {00000000-0000-0000-0000-000000000000} 0 4
+  MARKER 2 2 "Verse" 1 0 1 B {00000000-0000-0000-0000-000000000000} 0 1
+  MARKER 2 6 "" 1
+>"#,
+    );
+    assert_eq!(project.marks.lanes(), ["", "Sections", "", "", "Song start"]);
+    assert_eq!(project.marks.markers()[0].lane, Some(4));
+    assert_eq!(project.marks.regions()[0].lane, Some(1));
+    assert_eq!(read(&write(&project).text).marks, project.marks);
+}

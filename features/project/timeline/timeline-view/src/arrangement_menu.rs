@@ -100,10 +100,9 @@ pub fn show(
         || matches!(target, Target::Point(..))
     {
         height + 10.
-    } else if matches!(
-        target,
-        Target::Tempo(_) | Target::ItemProperties(_) | Target::RegionContents(..) | Target::Region(_)
-    ) {
+    } else if matches!(target, Target::Region(_) | Target::Marker(_)) {
+        310.
+    } else if matches!(target, Target::Tempo(_) | Target::ItemProperties(_) | Target::RegionContents(..)) {
         240.
     } else if matches!(target, Target::Slice { .. }) {
         236.
@@ -753,7 +752,13 @@ pub fn show(
             }
         }
         Target::Marker(id) | Target::Region(id) => {
+            use timeline_view_model::song_lanes::kinds;
             let region = matches!(target, Target::Region(_));
+            let roles = if region { kinds::REGIONS } else { kinds::FLAGS };
+            let choices = roles
+                .iter()
+                .map(|&role| (role, kinds::assign(&song.marks, id, role)))
+                .collect::<Vec<_>>();
             let name = if region {
                 song.marks.region(id).map(|r| &r.name)
             } else {
@@ -795,6 +800,14 @@ pub fn show(
                         }
                     }
                     button {class:"fts-track-menu-item",style:button,onclick:move |_|change(colour(None)),"Default colour"}
+                    if !region { div {style:"padding:3px 10px;color:#aeb5c0;","Name this marker"} }
+                    for (role,choice) in choices {
+                        button {"data-mark-kind":role, class:"fts-track-menu-item",style:button,disabled:choice.is_err(),
+                            title:choice.as_ref().err().copied().unwrap_or(role),
+                            onclick:move |_|if let Ok(edit)=choice.clone(){finish(edit)},
+                            if role=="Sections" {"Section"} else {"{role}"}
+                        }
+                    }
                     button {"data-mark-delete":"yes",class:"fts-track-menu-item",style:button,onclick:move |_|change(if region{M::RemoveRegion{id}}else{M::RemoveMarker{id}}),"Delete"}
                 }
             }

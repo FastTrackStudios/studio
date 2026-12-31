@@ -3181,7 +3181,21 @@ impl Tool for Bands {
                                 range: Some(range),
                             }))]);
                         }
-                        Out::Commit(acts(crate::gesture::seek(at.x, scene.pixels_per_second)))
+                        let mut edits = crate::gesture::seek(at.x, scene.pixels_per_second);
+                        if let Some(Target::Marker(id) | Target::Region(id)) = d.target() {
+                            let how = if held.shift || held.ctrl || held.meta {
+                                timeline::Pick::Toggle
+                            } else {
+                                timeline::Pick::Only
+                            };
+                            if how == timeline::Pick::Only {
+                                edits.push(timeline::TimelineAction::ClearSelection.into());
+                                edits.push(timeline::TimelineAction::ClearRazor.into());
+                                edits.push(timeline::TimelineAction::SetTimeSelection { range: None }.into());
+                            }
+                            edits.push(timeline::TimelineAction::SelectMarks { marks: vec![id], how }.into());
+                        }
+                        Out::Commit(acts(edits))
                     } else if let Some(changes) = d.changes(&scene, at.x, *held) {
                         let rides = scene.project.rides_carried(&changes);
                         let mut actions: Vec<project::ProjectAction> = changes.into_iter().map(Into::into).collect();

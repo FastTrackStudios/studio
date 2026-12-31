@@ -42,7 +42,11 @@ pub(crate) fn song_bands(
     let regions = regions
         .iter()
         .map(|region| Region {
-            name: region.name.clone(),
+            name: if region.selected {
+                format!("✓ {}", region.name)
+            } else {
+                region.name.clone()
+            },
             start: region.time_range.start.seconds().unwrap_or(0.0),
             end: region.time_range.end.seconds().unwrap_or(0.0),
             colour: region.color,
@@ -51,7 +55,11 @@ pub(crate) fn song_bands(
     let markers = markers
         .iter()
         .map(|marker| Marker {
-            name: marker.name.clone(),
+            name: if marker.selected {
+                format!("✓ {}", marker.name)
+            } else {
+                marker.name.clone()
+            },
             at: marker.position.seconds().unwrap_or(0.0),
             colour: marker.color,
         })
