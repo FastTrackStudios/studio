@@ -87,8 +87,8 @@ pub(crate) fn listed(needs: &[Found]) -> Vec<(&'static str, usize, Vec<Found>)> 
 }
 
 /// `work` done off the window's thread; nothing if it died.
-async fn apart<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let job = std::thread::spawn(work);
+pub(crate) async fn apart<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let job = std::thread::Builder::new().spawn(work).ok()?;
     while !job.is_finished() {
         futures_timer::Delay::new(Duration::from_millis(30)).await;
     }

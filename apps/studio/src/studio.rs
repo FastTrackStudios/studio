@@ -1086,6 +1086,11 @@ impl Studio {
         self.host.is_lost()
     }
 
+    /// Whether who shares the session this window joined went, and isn't back.
+    pub fn is_on_its_own(&self) -> bool {
+        self.host.is_on_its_own()
+    }
+
     /// How many steps made here wait for that line.
     pub fn waiting(&self) -> u32 {
         self.host.waiting()
@@ -1460,6 +1465,8 @@ impl Studio {
             chart: session::chart_presence::ChartPresence::default(),
             looking: session::follow::Looking::at(&self.timeline.view, self.drawn),
             open: self.open.clone(),
+            // Given by its own action, and kept by the session.
+            seat: None,
         }
     }
 

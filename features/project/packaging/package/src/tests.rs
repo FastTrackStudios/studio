@@ -30,9 +30,19 @@ fn add(owner: Owner, block: Block) -> ProjectAction {
 fn song() -> ProjectState {
     let mut actions: Vec<ProjectAction> = Vec::new();
     for (id, name) in [(1, "Keys"), (2, "Guitar ")] {
-        actions.push(TrackAction::AddTrack { track: Track::new(TrackId(id), name) }.into());
+        actions.push(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(id), name),
+            }
+            .into(),
+        );
     }
-    for (id, track, source) in [(1, 1, "Media/keys.wav"), (2, 2, "/elsewhere/keys.wav"), (3, 1, "Media/keys.wav"), (4, 2, "Media/keys.wav")] {
+    for (id, track, source) in [
+        (1, 1, "Media/keys.wav"),
+        (2, 2, "/elsewhere/keys.wav"),
+        (3, 1, "Media/keys.wav"),
+        (4, 2, "Media/keys.wav"),
+    ] {
         let item = audio_item::AudioItem::new(source).item(ItemId(id), TrackId(track), 0.0, 1.0);
         actions.push(ItemAction::AddItem { item }.into());
     }
@@ -69,11 +79,19 @@ fn a_songs_needs_are_each_named_once_with_who_wants_them() {
             (NeedKind::Recording, "keys.wav", "/elsewhere/keys.wav", "Guitar".to_string()),
             (NeedKind::Recording, "keys.wav", "Media/keys.wav", "Keys, Guitar".to_string()),
             (NeedKind::PlugIn, "Reverb", "clap:com.example.reverb", "Keys, Master".to_string()),
-            (NeedKind::Instrument, "Piano.signalpack", "/Sounds/Piano.signalpack", "Keys".to_string()),
+            (
+                NeedKind::Instrument,
+                "Piano.signalpack",
+                "/Sounds/Piano.signalpack",
+                "Keys".to_string()
+            ),
             (NeedKind::Model, "clean.nam", "rig-library:models/clean.nam", "Guitar".to_string()),
         ]
     );
-    assert_eq!(needs.iter().map(|need| need.blocks.join(" ")).collect::<Vec<_>>(), ["", "", "10 11", "12", "13"]);
+    assert_eq!(
+        needs.iter().map(|need| need.blocks.join(" ")).collect::<Vec<_>>(),
+        ["", "", "10 11", "12", "13"]
+    );
     assert_eq!(needs_of(&ProjectState::default()), []);
 }
 
@@ -88,7 +106,11 @@ fn packed(path: &str) -> PackedFile {
 #[test]
 fn a_check_names_what_is_gone_and_what_is_changed() {
     let manifest = Manifest {
-        files: vec![packed("Songs/One/One.session"), packed("Songs/One/media/a.wav"), packed("Songs/One/media/b.wav")],
+        files: vec![
+            packed("Songs/One/One.session"),
+            packed("Songs/One/media/a.wav"),
+            packed("Songs/One/media/b.wav"),
+        ],
         ..Manifest::default()
     };
     let as_packed = |file: &PackedFile| Some((file.bytes, file.blake3.clone()));
@@ -101,7 +123,14 @@ fn a_check_names_what_is_gone_and_what_is_changed() {
         _ => as_packed(file),
     });
     assert!(!checked.is_whole());
-    assert_eq!((checked.whole, checked.missing, checked.changed), (1, vec!["Songs/One/media/a.wav".to_string()], vec!["Songs/One/media/b.wav".to_string()]));
+    assert_eq!(
+        (checked.whole, checked.missing, checked.changed),
+        (
+            1,
+            vec!["Songs/One/media/a.wav".to_string()],
+            vec!["Songs/One/media/b.wav".to_string()]
+        )
+    );
 }
 
 #[test]
@@ -122,7 +151,10 @@ fn what_two_songs_both_lack_is_said_once() {
         needs,
     };
     let manifest = Manifest {
-        songs: vec![song(vec![found("a", Place::Named), found("b", Place::Here)]), song(vec![found("a", Place::Named)])],
+        songs: vec![
+            song(vec![found("a", Place::Named), found("b", Place::Here)]),
+            song(vec![found("a", Place::Named)]),
+        ],
         ..Manifest::default()
     };
     let out: Vec<_> = manifest.left_out().iter().map(|found| found.need.written.as_str()).collect();
@@ -155,5 +187,8 @@ fn a_path_out_of_the_package_is_no_path() {
     ] {
         assert_eq!(stays_inside(path), inside, "{path}");
     }
-    assert_eq!((file_name("C:\\Media\\a.wav"), file_name("Media/a.wav"), file_name("a.wav")), ("a.wav", "a.wav", "a.wav"));
+    assert_eq!(
+        (file_name("C:\\Media\\a.wav"), file_name("Media/a.wav"), file_name("a.wav")),
+        ("a.wav", "a.wav", "a.wav")
+    );
 }

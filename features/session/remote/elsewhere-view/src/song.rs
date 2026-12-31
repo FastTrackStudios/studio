@@ -330,6 +330,7 @@ impl Song {
             midi: Default::default(),
             looking: Looking::at(&self.timeline.view, self.width),
             open: Vec::new(),
+            seat: None,
         }
     }
 

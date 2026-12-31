@@ -36,6 +36,10 @@
 //!   buses.rs`, `apply/mod.rs:1198`): only the outermost placed track on a
 //!   path does, and a bus is made, with its folders, when something placed
 //!   routes to it.
+//! - **The players' ears** ([`TemplateTrack::ears_only`], [`TemplateEars`]):
+//!   a click, a count or a guide only the players may hear, and the outputs
+//!   they hear it on, are saved with a template and said of the song it's
+//!   added to; the house's outputs there stay the house's.
 //! - **The vocabulary's other words** ([`Vocabulary`], and
 //!   [`TrackTemplate::metadata`]): old Studio's metadata fields (performer,
 //!   section, multi-mic…), their values, a group's tagged collection and
@@ -62,7 +66,7 @@ use effect_chains::old::Slot;
 use effect_chains::{EffectChains, EffectsAction, Owner};
 use item::ItemAction;
 use mixer::{Look, Mixer, MixerAction, Strip, StripId};
-use routing::{Routing, RoutingAction, Send, SendId, Tap};
+use routing::{Audience, Channels, Destination, Routing, RoutingAction, Send, SendId, Tap};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use signal::{Chain, ChainAction, MAIN};
@@ -164,6 +168,21 @@ pub struct TemplateSend {
     pub tap: Tap,
 }
 
+/// A send from a template track to outputs only the players hear: a
+/// drummer's headphones, a singer's in-ears.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TemplateEars {
+    pub outputs: Channels,
+    #[serde(default = "unity")]
+    pub gain: f64,
+    #[serde(default)]
+    pub pan: f64,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub tap: Tap,
+}
+
 fn unity() -> f64 {
     1.0
 }
@@ -221,6 +240,13 @@ pub struct TemplateTrack {
     pub effects: Option<Chain>,
     #[serde(default)]
     pub sends: Vec<TemplateSend>,
+    /// The players' outputs it's heard on: said to be theirs in the song
+    /// it's added to, unless something there goes to the house on them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ears: Vec<TemplateEars>,
+    /// Only the players may hear it: a click, a count, a guide.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub ears_only: bool,
 }
 
 impl TemplateTrack {
@@ -243,6 +269,8 @@ impl TemplateTrack {
             parent_send: true,
             effects: None,
             sends: Vec::new(),
+            ears: Vec::new(),
+            ears_only: false,
         }
     }
 
@@ -481,7 +509,8 @@ impl TrackTemplate {
 
 /// `roots` and everything inside them as a template called `name`: their
 /// names (each its own pattern), folders, strips (unsoloed), looks,
-/// parent sends, track effects and the sends among them.
+/// parent sends, track effects, the sends among them, and what of them only
+/// the players hear, with the outputs they hear it on.
 pub fn capture(name: impl Into<String>, roots: &BTreeSet<TrackId>, song: Song) -> TrackTemplate {
     let ids: Vec<TrackId> = song
         .tracks
@@ -490,6 +519,13 @@ pub fn capture(name: impl Into<String>, roots: &BTreeSet<TrackId>, song: Song) -
         .map(|track| track.id)
         .filter(|id| roots.iter().any(|root| song.tracks.is_within(*id, *root)))
         .collect();
+    // One of the players' heard through a folder left behind goes nowhere by
+    // itself: at the top of another song that's the house.
+    let loses_folder = |track: &Track| {
+        let left_behind = track.parent.is_some_and(|parent| !ids.contains(&parent));
+        let holds_ears = |ears: &TrackId| ids.contains(ears) && song.tracks.is_within(*ears, track.id);
+        left_behind && song.routing.ears().tracks.iter().any(holds_ears)
+    };
     let key_of = |id: TrackId| ids.iter().position(|kept| *kept == id).map(|n| TemplateKey(n as u32));
     let tracks = ids
         .iter()
@@ -502,7 +538,7 @@ pub fn capture(name: impl Into<String>, roots: &BTreeSet<TrackId>, song: Song) -
                     ..song.mixer.strip(*id)
                 },
                 look: song.mixer.look(*id),
-                parent_send: song.routing.parent_send(*id),
+                parent_send: song.routing.parent_send(*id) && !loses_folder(track),
                 effects: song.effects.chain(Owner::Track(*id)).cloned(),
                 sends: song
                     .routing
@@ -517,6 +553,23 @@ pub fn capture(name: impl Into<String>, roots: &BTreeSet<TrackId>, song: Song) -
                         })
                     })
                     .collect(),
+                ears: song
+                    .routing
+                    .sends_from(*id)
+                    .filter_map(|send| match send.to {
+                        Destination::Hardware { outputs } if song.routing.ears().audience(outputs) == Audience::Ears => {
+                            Some(TemplateEars {
+                                outputs,
+                                gain: send.gain,
+                                pan: send.pan,
+                                muted: send.muted,
+                                tap: send.tap,
+                            })
+                        }
+                        Destination::Hardware { .. } | Destination::Track { .. } => None,
+                    })
+                    .collect(),
+                ears_only: song.routing.ears().tracks.contains(id),
                 ..TemplateTrack::new(track.name.clone())
             }
         })
@@ -531,6 +584,11 @@ pub fn capture(name: impl Into<String>, roots: &BTreeSet<TrackId>, song: Song) -
 /// Fresh ids for what adding makes: tracks, sends, effect slots. Whoever
 /// adds picks them (at random, as for anything added).
 pub type Fresh<'a> = &'a mut dyn FnMut() -> u64;
+
+/// Whether only the players may hear `id` already.
+fn is_theirs(song: Song, id: TrackId) -> bool {
+    song.routing.ears().tracks.contains(&id)
+}
 
 /// The actions that give `id` the template track's settings: its strip
 /// where it isn't the default, its look, its parent send, its effects.
@@ -598,7 +656,8 @@ fn settings(track: &TemplateTrack, id: TrackId, parent_send: bool, song: Song, f
             icon: track.look.icon.clone(),
         },
     );
-    if parent_send != song.routing.parent_send(id) {
+    // What only the players hear isn't put in the mix by being filed.
+    if parent_send != song.routing.parent_send(id) && !(parent_send && is_theirs(song, id)) {
         out.push(Change::Routing(RoutingAction::SetParentSend {
             track: id,
             on: parent_send,
@@ -690,7 +749,7 @@ fn placed_settings(template: &TrackTemplate, placed: &BTreeMap<TemplateKey, Trac
         let (Some(from), Some(to)) = (placed.get(&key), placed.get(&bus)) else {
             continue;
         };
-        if !song.routing.sends_from(*from).any(|had| had.to_track_id() == Some(*to)) {
+        if !is_theirs(song, *from) && !song.routing.sends_from(*from).any(|had| had.to_track_id() == Some(*to)) {
             out.push(Change::Routing(RoutingAction::AddSend {
                 send: Send::to_track(SendId(fresh()), *from, *to),
             }));
@@ -703,7 +762,7 @@ fn placed_settings(template: &TrackTemplate, placed: &BTreeMap<TemplateKey, Trac
 /// those already there.
 fn sends(template: &TrackTemplate, placed: &BTreeMap<TemplateKey, TrackId>, routing: &Routing, fresh: Fresh) -> Vec<Change> {
     let mut out = Vec::new();
-    for (key, from) in placed {
+    for (key, from) in placed.iter().filter(|(_, from)| !routing.ears().tracks.contains(from)) {
         for send in &template.track(*key).sends {
             let Some(to) = placed.get(&send.to) else { continue };
             if routing.sends_from(*from).any(|had| had.to_track_id() == Some(*to)) {
@@ -718,6 +777,79 @@ fn sends(template: &TrackTemplate, placed: &BTreeMap<TemplateKey, TrackId>, rout
                     ..Send::to_track(SendId(fresh()), *from, *to)
                 },
             }));
+        }
+    }
+    out
+}
+
+/// The song's tracks and routing once `changes` have run.
+fn routed_after(song: Song, changes: &[Change]) -> (Tracks, Routing) {
+    let (mut tracks, mut routing) = (song.tracks.clone(), song.routing.clone());
+    for change in changes {
+        match change {
+            Change::Track(action) => tracks = tracks.apply(action).unwrap_or(tracks),
+            Change::Routing(action) => routing = routing.apply(&tracks, action).unwrap_or(routing),
+            Change::Mixer(_) | Change::Effects(_) | Change::Item(_) => {}
+        }
+    }
+    (tracks, routing)
+}
+
+/// What only the players hear, after everything else is in its place
+/// (`changes`): their outputs, the sends to them, and the tracks for their
+/// ears only. Outputs the song sends to the house on stay the house's and
+/// get nothing; a track with a way to the house isn't marked, for the song
+/// would refuse the whole step.
+fn ears(template: &TrackTemplate, placed: &BTreeMap<TemplateKey, TrackId>, song: Song, changes: &[Change], fresh: Fresh) -> Vec<Change> {
+    if !template.tracks.iter().any(|track| track.ears_only || !track.ears.is_empty()) {
+        return Vec::new();
+    }
+    let (tracks, mut routing) = routed_after(song, changes);
+    let mut out = Vec::new();
+    let mut run = |action: RoutingAction| {
+        if let Ok(next) = routing.apply(&tracks, &action) {
+            routing = next;
+            out.push(Change::Routing(action));
+        }
+    };
+    let to_outputs = |send: &Send| match send.to {
+        Destination::Hardware { outputs } => Some(outputs),
+        Destination::Track { .. } => None,
+    };
+    let the_houses: Vec<Channels> = song
+        .routing
+        .sends()
+        .iter()
+        .filter_map(to_outputs)
+        .filter(|outputs| song.routing.ears().audience(*outputs) == Audience::House)
+        .collect();
+    for (key, id) in placed {
+        for heard in &template.track(*key).ears {
+            if the_houses.iter().any(|house| house.meet(heard.outputs)) {
+                continue;
+            }
+            if song.routing.ears().audience(heard.outputs) == Audience::House {
+                run(RoutingAction::SetOutputAudience {
+                    outputs: heard.outputs,
+                    audience: Audience::Ears,
+                });
+            }
+            if !song.routing.sends_from(*id).any(|had| to_outputs(had) == Some(heard.outputs)) {
+                run(RoutingAction::AddSend {
+                    send: Send {
+                        gain: heard.gain,
+                        pan: heard.pan,
+                        muted: heard.muted,
+                        tap: heard.tap,
+                        ..Send::new(SendId(fresh()), *id, Destination::Hardware { outputs: heard.outputs })
+                    },
+                });
+            }
+        }
+    }
+    for (key, id) in placed {
+        if template.track(*key).ears_only && !is_theirs(song, *id) {
+            run(RoutingAction::SetEarsOnly { track: *id, on: true });
         }
     }
     out
@@ -762,6 +894,8 @@ pub fn insert(template: &TrackTemplate, song: Song, parent: Option<TrackId>, fre
     }
     out.extend(placed_settings(template, &placed, song, fresh));
     out.extend(sends(template, &placed, song.routing, fresh));
+    let theirs = ears(template, &placed, song, &out, fresh);
+    out.extend(theirs);
     Ok(out)
 }
 
@@ -1023,6 +1157,8 @@ pub fn organize(template: &TrackTemplate, song: Song, incoming: &[TrackId], fres
             parent: *parent,
         }));
     }
+    let theirs = ears(template, &placed, song, &changes, fresh);
+    changes.extend(theirs);
     Ok(Organized { landings, changes })
 }
 

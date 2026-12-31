@@ -70,7 +70,10 @@ pub fn someone(session: &session::Session, device: &session::Device, is_me: bool
         initials: initials(&name),
         name,
         role: person.map_or("", |person| role_name(person.role)).to_owned(),
-        seat: seat_name(device.kind).to_owned(),
+        seat: match session.seat_of(author.person) {
+            Some(seat) => seat.name.clone(),
+            None => seat_name(device.kind).to_owned(),
+        },
         hue: session.hue_of(author.person),
         is_me,
         idle_seconds,
