@@ -1786,6 +1786,7 @@ const SECTIONS: [&str; 52] = [
     "note-names",
     "leave-points",
     "seek-preroll",
+    "midi-chase",
 ];
 
 type Section<'t> = fn(&Reader<'t>, &mut Fields<'t>, &'static str) -> Result<Vec<Value>>;
