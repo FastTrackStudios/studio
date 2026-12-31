@@ -25,6 +25,7 @@ use marker::{Marker, MarkerAction, Region};
 use mix_snapshot::{Snapshot, SnapshotAction};
 use mix_variants::MixVariantAction;
 use mixer::{MixerAction, StripId, TrackPorts};
+use note_map::{MapOwner, NoteMapAction};
 use patch::{PatchAction, Patched};
 use project::CompHoldsAction;
 use project::{
@@ -2566,6 +2567,26 @@ impl Plan {
             }
         }
         self.mix_variants(to);
+        self.note_maps(to);
+    }
+
+    /// Note names: a map for each owner that has another, or has it no more.
+    fn note_maps(&mut self, to: &ProjectState) {
+        let gone: Vec<MapOwner> = self
+            .state
+            .note_maps
+            .all()
+            .map(|(owner, _)| owner)
+            .filter(|owner| to.note_maps.get(*owner).is_none())
+            .collect();
+        for owner in gone {
+            self.push(NoteMapAction::ClearNoteNames { owner });
+        }
+        for (owner, map) in to.note_maps.all() {
+            if self.state.note_maps.get(owner) != Some(map) {
+                self.push(NoteMapAction::SetNoteNames { owner, map: map.clone() });
+            }
+        }
     }
 
     /// Per track: regions edited field by field, added or removed; a

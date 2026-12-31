@@ -922,17 +922,57 @@ fn pieces<'a>(
         audio_item::KIND => audio_item::comp::pieces(on_track, lanes, takes),
         midi_item::KIND => {
             let song = item::Song::new(&project.tempo, &project.timebases);
-            let pieces = |whole| audio_item::comp::pieces_uncrossed([whole], lanes, takes);
             on_track
                 .flat_map(|whole| {
-                    let cut = pieces(whole).into_iter();
-                    cut.map(|piece| midi_item_player::piece_of(whole, piece, &song)).collect::<Vec<_>>()
+                    let whole = as_named(project, whole);
+                    let cut = audio_item::comp::pieces_uncrossed([&*whole], lanes, takes).into_iter();
+                    cut.map(|piece| midi_item_player::piece_of(&whole, piece, &song))
+                        .collect::<Vec<_>>()
                 })
                 .collect()
         }
         _ => on_track.cloned().collect(),
     };
     sounding.into_iter().filter(|item| item_plays(checked, kinds, item)).collect()
+}
+
+/// A MIDI item as its instrument is sent it: a row of its names can play
+/// another note than it's written on.
+fn as_named<'a>(project: &ProjectState, item: &'a item::Item) -> std::borrow::Cow<'a, item::Item> {
+    let map = project.note_maps.resolve(item.id, item.track, None);
+    let played = map
+        .filter(|(_, map)| map.rows.iter().any(|row| row.plays.is_some()))
+        .and_then(|(_, map)| note_map::convert::played(map, &midi_item::MidiItem::of(item)?));
+    match played {
+        Some(played) => std::borrow::Cow::Owned(item::Item {
+            data: played.write_into(&item.data),
+            ..item.clone()
+        }),
+        None => std::borrow::Cow::Borrowed(item),
+    }
+}
+
+#[test]
+fn a_named_row_sends_the_note_it_plays_and_the_document_keeps_its_own() {
+    let mut content = midi_item::MidiItem::new();
+    content.notes.insert(midi_item::NoteId(1), midi_item::Note::new(0, 240, 36, 100));
+    let row = note_map::Row {
+        plays: Some(48),
+        ..note_map::Row::named(36, "Low")
+    };
+    let map = note_map::NoteMap {
+        name: "Pads".into(),
+        rows: vec![row],
+    };
+    let project = ProjectState::from(project::Parts {
+        tracks: vec![track::Track::new(TrackId(1), "Pads").into()],
+        items: vec![content.item(item::ItemId(1), TrackId(1), 0.0, 2.0)],
+        note_maps: note_map::NoteMaps::from_maps([(note_map::MapOwner::Track(TrackId(1)), map)]),
+        ..project::Parts::default()
+    });
+    let item = project.items.get(item::ItemId(1)).expect("the item");
+    let pitch = |item: &item::Item| midi_item::MidiItem::of(item).expect("MIDI").notes[&midi_item::NoteId(1)].pitch;
+    assert_eq!((pitch(&as_named(&project, item)), pitch(item)), (48, 36));
 }
 
 /// Whether `item` plays, from `checked` when its data's map was checked

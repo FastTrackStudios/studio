@@ -25,14 +25,9 @@
 //!   as session frames, and everyone's `Session` holds everyone, this
 //!   person too (so "the others" is the session less oneself).
 //!
-//! **Not built** (parity walk row 78; ignored, each says what): splitting
-//! an update larger than one carrier message into parts (old `MAX_FRAME`,
-//! 16 MiB, parts completed by the next frame: today `Link::send` hands the
-//! carrier the whole update, the loopback carrier refuses anything over
-//! 8 MiB, and the refusal is logged and dropped, so a big seed never
-//! arrives); one host serving several documents by id (a set's songs);
-//! the session's shared clock (a peer's estimate of the host's); and the
-//! presence throttle.
+//! Since built: updates larger than one carrier message travel in parts, and
+//! every update and version says which document it's of. Not built (ignored,
+//! each says what): the session's shared clock, and the presence throttle.
 
 use std::{net::SocketAddr, time::Duration};
 
@@ -283,7 +278,6 @@ fn two_joiners_and_the_host_end_up_with_one_doc() {
 /// updates it lacks, history and all, and a copy doesn't say whether it's
 /// shallow.
 #[test]
-#[ignore = "not built: an update larger than one carrier message (8 MiB) sent in parts and taken in whole; today it is refused by the carrier and dropped"]
 fn a_seed_over_a_frame_comes_in_pieces_and_imports_whole() {
     let room = Room::new();
     let mut host = room.copy(1);
@@ -343,14 +337,32 @@ fn a_replica_that_edited_while_away_sends_it_on_reconnect() {
 }
 
 /// Old: `Hosts` (a set's) serves each song's document under its id (a
-/// UUID): a joiner of `DOC` gets "Set opener", and an id it doesn't have
-/// is an empty document. Today a session is one project on one carrier;
-/// nothing serves several documents by id (parity walk row 78: "Set host:
-/// a document per song plus one presence").
+/// UUID): a joiner of `DOC` gets "Set opener", and an id it doesn't have is an
+/// empty document. Now every update and version says which document it's of,
+/// so two songs go over one carrier and neither gets in the other.
 #[test]
-#[ignore = "not built: one host serving several documents by id (a set's songs), an unknown id an empty document"]
 fn hosts_serve_each_doc_under_its_id_and_an_unknown_one_empty() {
-    unimplemented!("a set host: add(id, document), a joiner of an id gets that document, an unknown id an empty one");
+    let room = Room::new();
+    let of = |peer: u64, document: u64| {
+        let mut copy = room.copy(peer);
+        copy.link.document = Some(document);
+        copy
+    };
+    let (mut opener, mut closer) = (of(1, 5), of(2, 6));
+    let mut joiners = [of(3, 5), of(4, 6), of(5, 9)];
+    opener.edit(song("Set opener"));
+    closer.edit(song("Set closer"));
+    for joiner in &mut joiners {
+        joiner.link.say_version();
+    }
+    let [a, b, c] = &mut joiners;
+    room.pump(&mut [&mut opener, &mut closer, &mut *a, &mut *b, &mut *c]);
+    let titles = joiners.each_ref().map(Copy::title);
+    assert_eq!(
+        titles.each_ref().map(Option::as_deref),
+        [Some("Set opener"), Some("Set closer"), None]
+    );
+    assert_eq!(opener.title().as_deref(), Some("Set opener"));
 }
 
 /// Old: two peers on a presence host whose clock reads 1e9 ms; each sets
@@ -393,7 +405,6 @@ fn presence_goes_both_ways_and_a_peer_reads_the_hosts_clock() {
 /// the app; `project-document`'s `tests/old_live_doc.rs` has the shallow
 /// case).
 #[test]
-#[ignore = "not built: an update larger than one carrier message (8 MiB) sent in parts and taken in whole; today it is refused by the carrier and dropped"]
 fn a_peer_seeds_an_empty_set_with_its_song_in_pieces_both_ways() {
     let room = Room::new();
     let mut host = room.copy(1);

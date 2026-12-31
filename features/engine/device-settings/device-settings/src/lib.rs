@@ -218,6 +218,12 @@ pub struct DeviceSettings {
     /// look's id. An effect left out opens with the factory's.
     #[serde(default)]
     pub effect_looks: BTreeMap<String, String>,
+    /// Your macros, by name.
+    #[serde(default)]
+    pub macros: alloc::vec::Vec<macros::Macro>,
+    /// The MIDI editor's panels kept by name.
+    #[serde(default)]
+    pub midi_presets: alloc::vec::Vec<midi_editor::MidiPreset>,
 }
 
 impl DeviceSettings {
@@ -285,6 +291,10 @@ pub enum DeviceAction {
     OpenHome(bool),
     PluginFolders(alloc::vec::Vec<String>),
     EffectLooks(BTreeMap<String, String>),
+    /// Kept, in place of one with its name (checked by who asks: `macros::checked`).
+    SaveMacro(macros::Macro),
+    DeleteMacro(String),
+    MidiPresets(alloc::vec::Vec<midi_editor::MidiPreset>),
     Import(alloc::boxed::Box<DeviceSettings>),
 }
 
@@ -320,6 +330,12 @@ impl DeviceSettings {
             DeviceAction::OpenHome(on) => next.open_home = *on,
             DeviceAction::PluginFolders(folders) => next.plugin_folders = folders.clone(),
             DeviceAction::EffectLooks(looks) => next.effect_looks = looks.clone(),
+            DeviceAction::SaveMacro(saved) => match next.macros.iter_mut().find(|other| other.name == saved.name) {
+                Some(other) => *other = saved.clone(),
+                None => next.macros.push(saved.clone()),
+            },
+            DeviceAction::DeleteMacro(name) => next.macros.retain(|other| other.name != *name),
+            DeviceAction::MidiPresets(presets) => next.midi_presets = presets.clone(),
             DeviceAction::Midi(state) => {
                 next.midi = state.clone();
                 next.midi.ports.clear();

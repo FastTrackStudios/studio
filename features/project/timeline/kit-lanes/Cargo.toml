@@ -1,0 +1,10 @@
+[package]
+name = "kit-lanes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Which part of a recorded kit a track is, from its folders and its name: what a shut kit folder's item and a track row draw it as"
+
+[package.metadata.style]
+kind = "library"

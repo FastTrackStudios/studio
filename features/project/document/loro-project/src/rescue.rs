@@ -54,6 +54,7 @@ use group::GroupId;
 use loro::event::Diff;
 use loro::{ContainerID, ContainerTrait, EventTriggerKind, ID, JsonMapOp, JsonOpContent, ValueOrContainer};
 use marker::{MarkId, OneTrack};
+use note_map::MapOwner;
 use project::lanes;
 use routing::{Destination, Send, SendId};
 
@@ -1712,6 +1713,22 @@ fn follow_tracks(was: &ProjectState, now: &ProjectState, lost: &Lost, homes: &Ho
         live.insert(homes.track(track).0);
     }
     after.live_tracks = serde_json::from_value(serde_json::json!(live)).unwrap_or_else(|_| now.live_tracks.clone());
+
+    // Note names go where their track or item went, when nobody else has
+    // named that one's since.
+    let homed = |owner: MapOwner| match owner {
+        MapOwner::Track(track) => MapOwner::Track(homes.track(track)),
+        MapOwner::Item(item) => MapOwner::Item(homes.item(item)),
+    };
+    let ours = was
+        .note_maps
+        .all()
+        .filter(|(owner, map)| homed(*owner) != *owner && now.note_maps.get(*owner) == Some(*map));
+    let ours: Vec<(MapOwner, MapOwner)> = ours.map(|(owner, _)| (owner, homed(owner))).collect();
+    after.note_maps = note_map::NoteMaps::from_maps(now.note_maps.all().map(|(owner, map)| {
+        let home = ours.iter().find(|(from, _)| *from == owner).map_or(owner, |(_, to)| *to);
+        (home, map.clone())
+    }));
 
     // What was said about a track of ours follows it, when it's the same
     // comment still about that number.

@@ -38,6 +38,8 @@ struct Clips {
 struct Interaction {
     name: String,
     binding: String,
+    /// Its own fixture, when not the file's.
+    fixture: Option<String>,
     seconds: f64,
     steps: Vec<Step>,
     expect: Option<Vec<String>>,
@@ -134,8 +136,29 @@ impl Editor {
     /// What the gestures left: every note and controller point, and which
     /// notes are drawn selected.
     fn outcome(&self) -> String {
+        let mut out = String::new();
         let desk = self.desk.borrow();
-        let item = desk.project().items.get(view_fixtures::midi::ids::ITEM).cloned().expect("the item");
+        for item in &desk.timeline().presence.items {
+            if *item != view_fixtures::midi::ids::ITEM {
+                out.push_str(&format!("item {}\n", item.0));
+            }
+            out.push_str(&self.item_outcome(*item));
+        }
+        let tree = self.shown();
+        let selected: Vec<&str> = tree
+            .elements
+            .iter()
+            .filter(|e| e.attr("data-note").is_some() && e.attr("data-selected") == Some("true"))
+            .filter_map(|e| e.attr("data-note"))
+            .collect();
+        out.push_str(&format!("selected: {selected:?}\n"));
+        out
+    }
+
+    /// Every note and controller point `item` has.
+    fn item_outcome(&self, item: item::ItemId) -> String {
+        let desk = self.desk.borrow();
+        let item = desk.project().items.get(item).cloned().expect("the item");
         let content = midi_item::MidiItem::of(&item).expect("a MIDI item");
         let mut out = String::new();
         for (id, note) in &content.notes {
@@ -149,14 +172,6 @@ impl Editor {
         for (id, event) in &content.events {
             out.push_str(&format!("event {}: {}\n", id.0, event.encode()));
         }
-        let tree = self.shown();
-        let selected: Vec<&str> = tree
-            .elements
-            .iter()
-            .filter(|e| e.attr("data-note").is_some() && e.attr("data-selected") == Some("true"))
-            .filter_map(|e| e.attr("data-note"))
-            .collect();
-        out.push_str(&format!("selected: {selected:?}\n"));
         out
     }
 }
@@ -238,14 +253,15 @@ impl Window for Editor {
 /// `interaction` filmed in `theme`: the run, what it left, and what it
 /// expected on screen that isn't there.
 fn film_one(clips: &Clips, interaction: &Interaction, theme: &str, filming: &Filming) -> (Run, String, Vec<String>) {
+    let fixture = interaction.fixture.as_ref().unwrap_or(&clips.fixture);
     let script = Script {
         name: interaction.name.clone(),
         seconds: interaction.seconds,
-        opens: Some(clips.fixture.clone()),
+        opens: Some(fixture.clone()),
         clients: vec![Client::new("You", theme, "MIDI editor")],
         steps: interaction.steps.clone(),
     };
-    let mut room = Editor::open(&clips.fixture, theme);
+    let mut room = Editor::open(fixture, theme);
     let run = runner::run(&script, &mut room, filming).expect("the clip runs");
     let tree = room.shown();
     let mut unmet = Vec::new();
@@ -289,15 +305,28 @@ fn every_clip_leaves_what_its_snapshot_says() {
         frames: false,
         ..Filming::default()
     };
-    let mut not_yet = Vec::new();
-    for interaction in &clips.interactions {
-        let (run, outcome, unmet) = film_one(&clips, interaction, "studio", &filming);
-        headless_window::assert_snapshot(&format!("interactions/{}", file_name(&interaction.name)), &outcome);
-        if let Err(why) = done(&run, &unmet) {
-            eprintln!("not yet: {}: {why}", interaction.name);
-            not_yet.push(interaction.name.as_str());
+    // Each clip is an editor of its own: as many at once as there are cores.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let film = || {
+        let mut found = Vec::new();
+        while let Some(interaction) = clips.interactions.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let (run, outcome, unmet) = film_one(&clips, interaction, "studio", &filming);
+            headless_window::assert_snapshot(&format!("interactions/{}", file_name(&interaction.name)), &outcome);
+            if let Err(why) = done(&run, &unmet) {
+                eprintln!("not yet: {}: {why}", interaction.name);
+                found.push(interaction.name.as_str());
+            }
         }
-    }
+        found
+    };
+    let not_yet: Vec<&str> = std::thread::scope(|scope| {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).min(8);
+        let workers: Vec<_> = (0..cores).map(|_| scope.spawn(film)).collect();
+        let done = workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap_or_else(|why| std::panic::resume_unwind(why)));
+        done.collect()
+    });
     assert_eq!(
         not_yet, NOT_YET,
         "the gestures not done yet changed: update NOT_YET (and the report)"

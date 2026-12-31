@@ -368,6 +368,11 @@ impl ProjectState {
                 .tracks()
                 .map(|track| LiveTrackAction::SetTrackRenderLive { track, live: true }.into()),
         );
+        actions.extend(
+            self.note_maps
+                .all()
+                .map(|(owner, map)| NoteMapAction::SetNoteNames { owner, map: map.clone() }.into()),
+        );
         actions
     }
 
@@ -475,6 +480,11 @@ impl ProjectState {
             self.live_tracks
                 .tracks()
                 .map(|track| LiveTrackAction::SetTrackRenderLive { track, live: false }.into()),
+        );
+        actions.extend(
+            self.note_maps
+                .all()
+                .map(|(owner, _)| NoteMapAction::ClearNoteNames { owner }.into()),
         );
         actions
     }
