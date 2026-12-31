@@ -980,30 +980,39 @@ pub fn selection_action(item: ItemId, notes: &BTreeSet<NoteId>) -> SelectionActi
 
 /// What [`release`] would leave if let go now: the content with its action
 /// applied by the contract's rule, for drawing while the pointer moves.
-/// `None` when it changes nothing or would be refused.
+/// `None` when it changes nothing or would be refused. Only what's [`shown`]
+/// is in it.
+pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap, near: &[NoteId]) -> Option<MidiItem> {
+    shown(ed.real(), &release(ed, grab, at, y_value, snap).action?, near)
+}
+
+/// What `action` would leave of `real`, for drawing; `None` when it would be
+/// refused.
 ///
 /// Only the notes `near` the screen and those the edit names are in it, for
 /// the edits that read no others: a drag in an item of 100,000 notes costs
 /// what's seen and held, not what's there (#899).
-pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap, near: &[NoteId]) -> Option<MidiItem> {
-    let action = release(ed, grab, at, y_value, snap).action?;
-    let real = ed.real();
-    let Some(named) = reads_only(&action) else {
-        return real.apply(&action).ok();
+pub fn shown(real: &MidiItem, action: &MidiItemAction, near: &[NoteId]) -> Option<MidiItem> {
+    let Some(named) = reads_only(action) else {
+        return real.apply(action).ok();
     };
-    let kept = || near.iter().chain(named).copied();
     let some = MidiItem {
         length: real.length,
-        notes: kept().filter_map(|id| Some((id, *real.notes.get(&id)?))).collect(),
+        notes: near
+            .iter()
+            .copied()
+            .chain(named)
+            .filter_map(|id| Some((id, *real.notes.get(&id)?)))
+            .collect(),
         events: real.events.clone(),
         notation: BTreeMap::new(),
     };
-    some.apply(&action).ok()
+    some.apply(action).ok()
 }
 
 /// The notes `action` reads, when it reads those it names and no others;
 /// none when it may read any.
-fn reads_only(action: &MidiItemAction) -> Option<&[NoteId]> {
+fn reads_only(action: &MidiItemAction) -> Option<Vec<NoteId>> {
     use MidiItemAction as A;
     match action {
         A::MoveNotes {
@@ -1029,9 +1038,21 @@ fn reads_only(action: &MidiItemAction) -> Option<&[NoteId]> {
         | A::SetNotesMuted {
             notes: Target::Notes(notes),
             ..
-        } => Some(notes),
-        A::ResizeNote { note, .. } => Some(std::slice::from_ref(note)),
-        A::AddNotes { .. } => Some(&[]),
+        } => Some(notes.clone()),
+        A::ResizeNote { note, .. } | A::SetNote { note, .. } => Some(vec![*note]),
+        A::AddNotes { .. } => Some(Vec::new()),
+        // The multi-tool's shape: each note given its own value.
+        A::Transform {
+            target: Target::Notes(notes),
+            steps,
+            ..
+        } => {
+            let set = steps.iter().map(|step| match step {
+                A::SetNote { note, .. } => Some(*note),
+                _ => None,
+            });
+            notes.iter().copied().map(Some).chain(set).collect()
+        }
         _ => None,
     }
 }
