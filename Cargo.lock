@@ -23657,6 +23657,7 @@ name = "song-structure"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "chart-document",
  "comping",
  "curve",
  "editing",
@@ -23666,6 +23667,8 @@ dependencies = [
  "mixer",
  "parameters",
  "project",
+ "song-chart",
+ "song-key",
  "tempo-map",
  "thiserror 2.0.21",
  "time 26.12.3",
@@ -26645,6 +26648,7 @@ dependencies = [
  "signal",
  "signal-performance",
  "song-key",
+ "song-structure",
  "tempo-map",
  "thiserror 2.0.21",
  "time 26.12.3",

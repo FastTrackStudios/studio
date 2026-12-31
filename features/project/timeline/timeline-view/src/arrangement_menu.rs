@@ -68,6 +68,7 @@ pub fn show(
         }
     }
     let width = match target {
+        Target::RegionContents(..) => 280f32.min((size.0 - 12.).max(0.)),
         Target::Tempo(_) => 236.,
         Target::Automation(_) => 410.,
         Target::Track(_) | Target::Promote(_) | Target::RemoveTracks(_) if !menu.finger => 220.,
@@ -93,7 +94,7 @@ pub fn show(
         offered.len() as f32 * if menu.finger { 44. } else { 27. } + 22.
     } else if menu.finger || manager || matches!(target, Target::Point(..)) {
         height + 10.
-    } else if matches!(target, Target::Tempo(_)) {
+    } else if matches!(target, Target::Tempo(_) | Target::RegionContents(..) | Target::Region(_)) {
         240.
     } else if matches!(target, Target::Slice { .. }) {
         236.
@@ -620,6 +621,59 @@ pub fn show(
                 }
             }
         },
+        Target::RegionContents(id, choice) => {
+            use timeline_view_model::contents::{self, Operation::*};
+            let mut choose = move |choice| {
+                open.set(Some(Menu {
+                    target: Target::RegionContents(id, choice),
+                    ..menu
+                }))
+            };
+            let Some(region) = song.marks.region(id) else { return rsx! {} };
+            let name = region.name.clone();
+            let label = |op| match op {
+                Duplicate => "Duplicate after",
+                Earlier => "Move earlier",
+                Later => "Move later",
+                Delete => "Delete region and contents",
+            };
+            let body = if let Some(op) = choice {
+                match contents::plan(song, id, op) {
+                    Err(reason) => rsx! {div {style:"padding:6px 10px;","{reason}"}},
+                    Ok(preview) => {
+                        let count = preview.items;
+                        let order = if preview.order.is_empty() {
+                            "No regions left on this lane".to_owned()
+                        } else {
+                            preview.order.join(" → ")
+                        };
+                        let detail = match op {
+                            Delete => "Remove this time from all tracks and close the gap.",
+                            Duplicate => "Insert a copy on all tracks and shift later material.",
+                            _ => "Reorder all tracks together.",
+                        };
+                        rsx! {
+                            div {style:"padding:4px 10px 8px;overflow-wrap:anywhere;",
+                                div {"Items in region · {count}"}
+                                div {style:"margin-top:6px;","{detail}"}
+                                div {style:"margin-top:8px;","After · {order}"}
+                            }
+                            button {"data-region-contents":"confirm",class:"fts-track-menu-item",style:button,onclick:move |_|finish(Edit::Together(preview.actions.clone())),"{label(op)}"}
+                        }
+                    }
+                }
+            } else {
+                rsx! {for op in [Duplicate,Earlier,Later,Delete] {
+                    button {"data-region-contents":label(op),class:"fts-track-menu-item",style:button,onclick:move |_|choose(Some(op)),"{label(op)}…"}
+                }}
+            };
+            rsx! {
+                div {style:"padding:5px 10px;font-weight:600;overflow-wrap:anywhere;","{name}"}
+                {body}
+                if choice.is_some(){button {class:"fts-track-menu-item",style:button,onclick:move |_|choose(None),"Back"}}
+                button {"data-region-contents":"cancel",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(None),"Cancel"}
+            }
+        }
         Target::Marker(id) | Target::Region(id) => {
             let region = matches!(target, Target::Region(_));
             let name = if region {
@@ -654,6 +708,7 @@ pub fn show(
                             open.set(None);
                             for edit in timeline_view_model::gesture::looped(range){run(Some(edit))}
                         },"Loop"}
+                        button {"data-region-contents":"open",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::RegionContents(id,None),..menu})),"Edit with contents…"}
                     }
                     button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Rename…"}
                     div {style:"display:flex;gap:5px;padding:5px 9px;",

@@ -1466,3 +1466,5 @@ fn master_mute_has_two_positions() {
         assert_eq!(lane_value(&address, height), expected);
     }
 }
+
+pub use song_structure::contents;

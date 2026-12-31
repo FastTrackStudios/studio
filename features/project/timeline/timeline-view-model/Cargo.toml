@@ -76,6 +76,7 @@ tempo-map.workspace = true
 time.workspace = true
 # The key lane.
 song-key.workspace = true
+song-structure.workspace = true
 timeline.workspace = true
 transport.workspace = true
 thiserror.workspace = true

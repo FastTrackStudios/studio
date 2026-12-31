@@ -14,6 +14,9 @@ kind = "library"
 project.workspace = true
 # Its sections (regions), markers, items, tempo map and automation.
 marker.workspace = true
+chart-document.workspace = true
+song-chart.workspace = true
+song-key.workspace = true
 item.workspace = true
 tempo-map.workspace = true
 timebase.workspace = true

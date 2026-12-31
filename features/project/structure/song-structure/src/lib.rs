@@ -28,6 +28,7 @@
 //! envelopes of an item or a take (their times count from the item, so
 //! they go with it).
 
+pub mod contents;
 mod edges;
 mod kits;
 mod layout;
@@ -543,7 +544,14 @@ fn automation(project: &ProjectState, layout: &Layout, tempo: &TempoMap) -> Vec<
             EnvelopeTime::Beats => tempo.beats_at(Seconds(at)).0,
         };
         let played = envelope.points_in_seconds(&project.tempo);
-        let laid = edges::laid(&played, &layout.blocks);
+        let mut laid = edges::laid(&played, &layout.blocks);
+        // A second occurrence of a point needs its own identity.
+        if layout.blocks.iter().any(|block| block.copy) {
+            let mut seen = BTreeSet::new();
+            for point in &mut laid {
+                point.was = point.was.filter(|n| seen.insert(*n));
+            }
+        }
         let ids: Vec<PointId> = envelope.identified().map(|(id, _)| id).collect();
         let stays: BTreeSet<usize> = laid.iter().filter_map(|laid| laid.was).collect();
         let gone = ids.iter().enumerate().filter(|(n, _)| !stays.contains(n));
