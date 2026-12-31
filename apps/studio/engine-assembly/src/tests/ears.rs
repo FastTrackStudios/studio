@@ -1,5 +1,5 @@
 //! Click, count and guide in the players' ears and never in the house
-//! (#1020), on a six-channel null device: outputs 1 and 2 are the house's,
+//! (#1020), routed as to a sound card of six channels: outputs 1 and 2 are the house's,
 //! 3 and 4 the drummer's, 5 and 6 the singer's.
 
 use routing::{Audience, Channels, Destination, RoutingAction, Send, SendId};
@@ -29,13 +29,14 @@ fn song() -> Song {
         "ears",
         None,
         crate::Config {
-            output: crate::Output::Null,
+            output: crate::Output::Offline,
             channels: 6,
             block_frames: 128,
-            tape_frames: 480_000,
             ..Default::default()
         },
     );
+    // A render has the house's mix and none of the card's other outputs.
+    song.engine().mix.lock().unwrap().rendering = effect_making::Rendering::Live;
     for (id, (name, level)) in (1..).zip(["Band", "Click", "Count", "Guide"].into_iter().zip(LEVELS)) {
         song.track(id, name, None);
         song.audio(id, id, 0., &vec![level; 480_000]);
@@ -72,27 +73,16 @@ fn song() -> Song {
     song
 }
 
-/// Play a third of a second; each pair's left side from a quarter of it in.
+/// Play half a second; each pair's left side from a sixth of it in.
 fn heard(song: &Song) -> [Vec<f32>; 3] {
     let engine = song.engine();
-    engine.report();
-    let heard = engine.device_heard().expect("the null device");
-    let start = heard.frames();
+    engine.wait_for_media();
+    // The changes so far taken, as an engine that's running has.
+    engine.render_wav(2_048).unwrap();
     song.play_from(0.);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while heard.frames() < start + 40_000 {
-        assert!(std::time::Instant::now() < deadline, "the null device stopped");
-        std::thread::yield_now();
-    }
-    let (width, tape) = heard.tape().unwrap();
-    [0, 2, 4].map(|output| {
-        tape.iter()
-            .skip((start as usize + 8_000) * width + output)
-            .step_by(width)
-            .take(28_000)
-            .copied()
-            .collect()
-    })
+    let mut samples = Vec::new();
+    engine.render_into(36_000, &mut samples).unwrap();
+    [0, 2, 4].map(|output| samples.iter().skip(8_000 * 6 + output).step_by(6).copied().collect())
 }
 
 fn is(heard: &[f32], level: f32) -> bool {
@@ -116,7 +106,9 @@ fn one_players_click_turned_off_leaves_the_others_as_they_were() {
         muted: true,
     });
     let [house, drummer, singer] = heard(&song);
-    assert!(is(&house, 0.25) && is(&drummer, 0.1) && is(&singer, 0.4));
+    for (heard, level) in [(&house, 0.25), (&drummer, 0.1), (&singer, 0.4)] {
+        assert!(is(heard, level), "{} for {level}", heard[0]);
+    }
 }
 
 #[test]
