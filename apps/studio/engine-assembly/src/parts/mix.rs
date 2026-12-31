@@ -388,6 +388,10 @@ pub(crate) struct EffectNode {
     pub(crate) chords_given: bool,
     /// The envelopes on its parameters, as last sent to its slot.
     pub(crate) lanes: Vec<(u32, Vec<curve::Point>)>,
+    /// What swings them, as last sent.
+    pub(crate) routes: Vec<effect_slot::Routed>,
+    /// Its parameters, in its own order (`ids` are theirs).
+    pub(crate) listed: Vec<parameters::Parameter>,
     /// Its parameters' ids in its own order (a hosted plug-in's stable ids,
     /// a built-in's names): what an envelope's address is resolved to its
     /// place with.
@@ -428,6 +432,9 @@ pub(crate) struct Laid {
     width: u16,
     pins: Option<signal::Pins>,
     key: Option<(u32, u32)>,
+    /// One of its routes follows its sidechain, which it has for that even
+    /// where its effect takes none.
+    listens: bool,
 }
 
 impl Laid {
@@ -445,18 +452,34 @@ impl EffectNode {
         }
     }
 
-    /// Play `lanes` on its slot, sent when they changed: a hosted plug-in is
-    /// told its ramps in steps, not on every frame.
-    fn play(&mut self, lanes: Vec<(u32, Vec<curve::Point>)>) {
-        let Some(controller) = self.controller.as_ref().filter(|_| lanes != self.lanes) else {
+    /// Play `lanes` on its slot, swung by `routes`, sent when they changed: a
+    /// hosted plug-in is told its ramps in steps, not on every frame.
+    fn play(&mut self, (lanes, routes): Played) {
+        let changed = lanes != self.lanes || routes != self.routes;
+        let Some(controller) = self.controller.as_ref().filter(|_| changed) else {
             return;
         };
-        let made = effect_slot::Lanes::new(lanes.clone());
+        let made = effect_slot::Lanes::new(lanes.clone()).swung(routes.clone());
         controller.play(match self.instance {
             Some(_) => made.stepped(effect_slot::HOSTED_STEP),
             None => made,
         });
         self.lanes = lanes;
+        self.routes = routes;
+    }
+
+    /// What its parameter at `place` is set to on `block` (0 to 1), under
+    /// anything that moves it: a hosted plug-in's own value where its block
+    /// sets none is what it was before that.
+    fn set_to(&self, block: &signal::Block, place: u32) -> Option<f64> {
+        if self.instance.is_some() {
+            let key = place.to_string();
+            let set = block.params.get(&key).copied();
+            return set.or_else(|| self.before.get(&key).map(|was| was.get()));
+        }
+        let parameter = self.listed.get(place as usize)?;
+        let plain = block.held(&self.listed, place as usize).unwrap_or(parameter.default);
+        Some(parameter.normalize(plain).get())
     }
 
     /// A hosted `instance` about to be given `values`, and `automated` by
@@ -505,10 +528,13 @@ fn parameter_of(ids: &[parameters::ParameterId], key: &str) -> Option<parameters
     ids.get(project_graph::effects::numbered(key)? as usize).cloned()
 }
 
+/// What a slot plays: its lanes, and what swings them.
+type Played = (Vec<(u32, Vec<curve::Point>)>, Vec<effect_slot::Routed>);
+
 /// The envelopes that play on effect `id`.
 fn envelopes_of(project: &ProjectState, id: Effect, node: &EffectNode) -> Vec<(u32, Vec<curve::Point>)> {
     match id {
-        Effect::Block(block) => automate::effect_lanes(project, block, &node.ids),
+        Effect::Block(block) => automate::effect_lanes(project, block, &node.ids, &node.listed),
         Effect::Chain(_) => Vec::new(),
     }
 }
@@ -521,9 +547,40 @@ fn held_over(envelopes: Vec<(u32, Vec<curve::Point>)>, id: Effect, hands: &autom
     }
 }
 
-/// The envelopes that play on effect `id`, under the hands on it.
-fn lanes_of(project: &ProjectState, id: Effect, node: &EffectNode, hands: &automate::Hands) -> Vec<(u32, Vec<curve::Point>)> {
-    held_over(envelopes_of(project, id, node), id, hands)
+/// What swings effect `id`.
+fn routes_of(project: &ProjectState, id: Effect, node: &EffectNode) -> Vec<effect_slot::Routed> {
+    match id {
+        Effect::Block(block) => automate::routes(project, block, &node.ids),
+        Effect::Chain(_) => Vec::new(),
+    }
+}
+
+/// `envelopes`, effect `id`'s, under the hands on it, swung by `routes`:
+/// a parameter with neither an envelope nor a hand on it swings around what
+/// it's set to.
+fn swung(
+    project: &ProjectState,
+    id: Effect,
+    node: &EffectNode,
+    envelopes: Vec<(u32, Vec<curve::Point>)>,
+    routes: Vec<effect_slot::Routed>,
+    hands: &automate::Hands,
+) -> Played {
+    let block = project_graph::effects::find(&project.effects, id).map(|run| run.block);
+    let lanes = automate::with_bases(envelopes, &routes, |place| node.set_to(block.as_deref()?, place));
+    (held_over(lanes, id, hands), routes)
+}
+
+/// What effect `id` plays, under the hands on it.
+fn lanes_of(project: &ProjectState, id: Effect, node: &EffectNode, hands: &automate::Hands) -> Played {
+    swung(
+        project,
+        id,
+        node,
+        envelopes_of(project, id, node),
+        routes_of(project, id, node),
+        hands,
+    )
 }
 
 impl Mix {
@@ -1592,11 +1649,19 @@ impl Mix {
                 Some(_) => envelopes_of(project, *id, node),
                 None => Vec::new(),
             };
+            let routes = routes_of(project, *id, node);
             node.held_delay = rolling && node.compensated() != 0;
             node.bypass_lane = envelopes.iter().any(|(place, _)| *place == effect_slot::BYPASS_LANE);
             let hosted = node.instance.zip(self.hosting.as_ref());
             let automated: std::collections::BTreeSet<String> = match hosted {
-                Some(_) => envelopes.iter().map(|(place, _)| place.to_string()).collect(),
+                Some(_) => {
+                    let swung = routes.iter().map(|routed| routed.lane);
+                    let moved = envelopes.iter().map(|(place, _)| *place).chain(swung);
+                    moved
+                        .filter(|place| *place < effect_slot::DEPTH_LANES)
+                        .map(|place| place.to_string())
+                        .collect()
+                }
                 None => std::collections::BTreeSet::new(),
             };
             let moved = automated != node.automated;
@@ -1608,8 +1673,8 @@ impl Mix {
             // Its automation, sent when it changed. At rest it takes none: it
             // goes when it's heard again.
             if !self.parked_effects.contains_key(id) {
-                let lanes = held_over(envelopes, *id, &self.hands);
-                if loaded && lanes == node.lanes {
+                let lanes = swung(project, *id, node, envelopes, routes, &self.hands);
+                if loaded && lanes.0 == node.lanes {
                     // The same, but told again over the state just loaded.
                     node.lanes.clear();
                 }
@@ -3021,16 +3086,11 @@ impl Mix {
                         let latency = processor::Processor::latency(&*made.processor);
                         // Hosted: the plug-in's own ids, as its host lists them;
                         // built in: its contract's.
-                        let ids: Vec<parameters::ParameterId> = match (made.instance, hosting) {
-                            (Some(instance), Some(hosting)) => hosting
-                                .host
-                                .parameters(instance)
-                                .map(|listed| listed.into_iter().map(|p| p.id).collect())
-                                .unwrap_or_default(),
-                            _ => effects::parameters_of(&block, &self.built_ins)
-                                .map(|listed| listed.into_iter().map(|p| p.id).collect())
-                                .unwrap_or_default(),
+                        let listed = match (made.instance, hosting) {
+                            (Some(instance), Some(hosting)) => hosting.host.parameters(instance).unwrap_or_default(),
+                            _ => effects::parameters_of(&block, &self.built_ins).unwrap_or_default(),
                         };
+                        let ids = listed.iter().map(|parameter| parameter.id.clone()).collect();
                         // A hosted plug-in's sound watched: one that hears sound and
                         // answers with silence is said (no licence, a trial ended).
                         // Only what comes with a licence: not a JSFX (text, free),
@@ -3065,6 +3125,7 @@ impl Mix {
                             name: processor::Processor::name(&processor),
                             latency,
                         };
+                        let processor = if laid.listens { processor.with_a_key() } else { processor };
                         let processor = if laid.wide() { processor.over_a_wide_chain() } else { processor };
                         (
                             Box::new(processor) as Box<dyn processor::Processor>,
@@ -3098,6 +3159,8 @@ impl Mix {
                                 chords: made.chords,
                                 chords_given: false,
                                 lanes: Vec::new(),
+                                routes: Vec::new(),
+                                listed,
                                 ids,
                                 instance: made.instance,
                                 silence,
@@ -3177,6 +3240,8 @@ impl Mix {
                                 chords: None,
                                 chords_given: false,
                                 lanes: Vec::new(),
+                                routes: Vec::new(),
+                                listed: Vec::new(),
                                 ids: Vec::new(),
                                 instance: None,
                                 silence: None,
@@ -3231,9 +3296,11 @@ impl Mix {
     /// How `block` of `owner`'s chain lies on it now.
     fn laid(&self, project: &ProjectState, owner: effect_chains::Owner, block: &signal::Block) -> Laid {
         let width = project_graph::width_of(project, owner);
+        let listens = effects::follows_its_key(block);
         if width <= 2 || !effects::takes(block, &self.built_ins, self.hosting.as_deref()).audio() {
             return Laid {
                 width: 2,
+                listens,
                 ..Laid::default()
             };
         }
@@ -3242,6 +3309,7 @@ impl Mix {
             width,
             pins: block.pins.clone(),
             key: key.map(|channels| (channels.start, channels.count)),
+            listens,
         }
     }
 

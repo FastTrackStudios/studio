@@ -42,6 +42,8 @@ midi-editor-canvas.workspace = true
 tool.workspace = true
 # The pointer's tool runs on the tool host, as the arrangement's and the mixer's.
 tool-host.workspace = true
+# Its zones over the velocity lane.
+multi-tool.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]

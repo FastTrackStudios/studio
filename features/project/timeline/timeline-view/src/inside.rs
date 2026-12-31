@@ -88,9 +88,10 @@ pub(crate) fn cut(item: OnLanes, seen: Seen) -> Option<Cut> {
     } else {
         (0.0, STRIP)
     };
-    // As the lanes draw an item in its row: a pixel down, three short.
-    let top = item.top * rows + 1.0 + NAME_H - down;
-    let bottom = (item.top + item.height) * rows - 3.0 - down;
+    // As the lanes draw an item in its row, then as tall as the rows are:
+    // a pixel down, three short.
+    let top = (item.top + 1.0) * rows + NAME_H - down;
+    let bottom = (item.top + item.height - 2.0) * rows - down;
     let (shown_top, shown_bottom) = (top.max(0.0), bottom.min(height));
     let room = right - left - strip;
     if room < LEAST.1 || bottom - top < LEAST.1 || shown_bottom - shown_top < 1.0 {
@@ -123,6 +124,9 @@ pub(crate) fn InsideItem(
     scene: SceneProp,
     /// The lanes' top left in the box this is in, and their size.
     lanes: (f64, f64, f64, f64),
+    /// What's behind it, so the item's own picture isn't seen between its
+    /// rows.
+    ground: String,
 ) -> Element {
     let _ = moved();
     // Whether the button went down in it: then what follows is its too, and
@@ -141,7 +145,7 @@ pub(crate) fn InsideItem(
             "data-inside-item": "{inside.item.0}",
             // A press in it holds the pointer for it, not for the lanes.
             "data-pointer-capture": "inside",
-            style: "position:absolute; z-index:4; overflow:hidden; left:{left + cut.left}px; top:{top + cut.top}px; width:{cut.inside.width}px; height:{cut.height}px;",
+            style: "position:absolute; z-index:4; overflow:hidden; left:{left + cut.left}px; top:{top + cut.top}px; width:{cut.inside.width}px; height:{cut.height}px; background:{ground};",
             onmousedown: move |evt: MouseEvent| {
                 pressed.set(true);
                 evt.stop_propagation();
@@ -191,10 +195,10 @@ mod tests {
         let cut = cut(ITEM, seen((0.0, 0.0))).expect("seen");
         assert_eq!(
             (cut.left, cut.top, cut.up),
-            (179.0, 133.0, 0.0),
+            (179.0, 134.0, 0.0),
             "the item is 200 across, its row 120 down"
         );
-        assert_eq!((cut.inside.width, cut.inside.height, cut.inside.strip), (420.0, 104.0, 22.0));
+        assert_eq!((cut.inside.width, cut.inside.height, cut.inside.strip), (420.0, 102.0, 22.0));
         assert!((cut.inside.from - 2.01).abs() < 1e-9, "a pixel into it");
     }
 
@@ -202,8 +206,8 @@ mod tests {
     fn scrolled_its_cut_where_the_lanes_are_and_its_time_goes_on() {
         let cut = cut(ITEM, seen((300.0, 150.0))).expect("seen");
         assert_eq!((cut.left, cut.top), (0.0, 0.0));
-        assert_eq!(cut.up, -17.0, "its top is over the lanes' top");
-        assert_eq!(cut.inside.height, 104.0, "its rows stay as tall as they are");
+        assert_eq!(cut.up, -16.0, "its top is over the lanes' top");
+        assert_eq!(cut.inside.height, 102.0, "its rows stay as tall as they are");
         assert_eq!((cut.inside.width, cut.inside.strip), (299.0, 22.0));
         assert!((cut.inside.from - 3.22).abs() < 1e-9);
     }

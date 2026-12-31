@@ -48,6 +48,7 @@ pub struct Traces {
     kept: HashMap<Place, Rc<[(f32, f32)]>>,
     /// Each recording's [`Trace::loudness`], once known.
     loud: HashMap<u64, f32>,
+    pub(crate) pictures: crate::spectrum::Pictures,
     /// Columns read since [`Traces::take_read`].
     read: usize,
 }

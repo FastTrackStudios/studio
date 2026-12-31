@@ -196,6 +196,14 @@
     </Frame>
   </Page>
 
+  <!-- One of the multi-tool's zones, over the points selected. -->
+  <Page name="tool.multi.zone">
+    <Frame name="Zone" w=80 h=22 bind:w="w" bind:h="h" clip=true>
+      <Rectangle name="Surface" x=0.5 y=0.5 w=79 h=21 radius=2 bind:w="w - 1" bind:h="h - 1" bind:fill="alpha($editor.zone, 0.14)" bind:stroke="alpha($editor.zone, 0.55)" stroke-weight=1 />
+      <Text name="Label" y=6 w=80 h=10 size=9 weight=600 text-align="center" bind:w="w" bind:y="h / 2 - 5" bind:text="zone.label" bind:fill="$ruler.ink">Scale</Text>
+    </Frame>
+  </Page>
+
   <!-- ── the ruler and its bands ───────────────────────────────────── -->
   <Page name="ruler">
     <Frame name="Ruler" w=800 h=27 bind:w="w" bind:h="h">
@@ -417,6 +425,14 @@
       <Vector name="Arrow" w=10 h=14 geometry="M0,0 L10,9 L5,9.5 L3,14 Z" bind:fill="person.color" stroke-weight=1 stroke="#00000066" />
       <Rectangle name="Chip" x=9 y=12 w=140 h=13 radius=3 bind:fill="person.color" />
       <Text name="Name" x=12 y=13 w=134 h=11 size=9 bind:text="person.name + (pointer.tool != \"pointer\" ? \" · \" + pointer.tool : \"\") + (pointer.track != \"\" ? \" · \" + pointer.track : \"\")" bind:fill="ink(person.color, #000000, #ffffff)">Name</Text>
+    </Frame>
+  </Page>
+  <!-- Who has it open: their initials in their colour, at the end of its
+       row (an effect's in the mixer, a clip's in the cue editor). -->
+  <Page name="presence.tag">
+    <Frame name="Tag" w=20 h=12 bind:opacity="person.active ? 1 : 0.45">
+      <Rectangle name="Chip" w=20 h=12 radius=3 bind:w="w" bind:h="h" bind:fill="person.color" />
+      <Text name="Who" y=1 w=20 h=10 size=8 weight=700 text-align="center" bind:w="w" bind:y="h / 2 - 5" bind:text="person.initials" bind:fill="ink(person.color, #000000, #ffffff)">AB</Text>
     </Frame>
   </Page>
   <!-- Over an item someone has selected: this person's own selection the

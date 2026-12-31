@@ -126,6 +126,11 @@ impl Mounted {
         Mounted::hosted_by(View::Arrangement, fixture, size, Host::with_tracks_alone)
     }
 
+    /// `view` on `fixture`, `size` pixels, with the multi-tool on.
+    pub fn multi_tool(view: View, fixture: Fixture, size: (u32, u32)) -> Mounted {
+        Mounted::hosted_by(view, fixture, size, Host::with_multi_tool)
+    }
+
     fn hosted(
         view: View,
         fixture: Fixture,

@@ -807,9 +807,9 @@ pub fn show(
                         },"Loop"}
                         button {"data-region-contents":"open",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::RegionContents(id,None),..menu})),"Edit with contents…"}
                     }
-                    button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Rename…"}
+                    button {"data-mark-rename":"open",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{rename:true,..menu})),"Rename…"}
                     div {style:"display:flex;gap:5px;padding:5px 9px;",
-                        for rgb in [0xd66666,0xe1a753,0x76bf85,0x559bea,0x9875dc,0xcd77aa] {
+                        for rgb in kinds::COLOURS {
                             button {"data-mark-colour":format!("{rgb:06x}"),style:format!("width:{swatch}px;height:{swatch}px;border:0;background:#{rgb:06x};"), title:format!("Colour #{rgb:06x}"),onclick:move |_|change(colour(Some(rgb)))}
                         }
                     }

@@ -399,6 +399,7 @@ impl Action {
             Action::LightingDeclared(action) => P::Declared(action.clone()),
             Action::SeekPreroll(action) => P::SeekPreroll(*action),
             Action::MidiChase(action) => P::MidiChase(*action),
+            Action::SongTracks(action) => P::SongTracks(action.clone()),
             Action::Palette(action) => P::Palette(action.clone()),
             Action::Desk(action) => P::Desk(action.clone()),
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
@@ -760,6 +761,8 @@ pub enum Refusal {
     #[error(transparent)]
     SeekPreroll(project::SeekPrerollError),
     #[error(transparent)]
+    SongTracks(project::SongTracksError),
+    #[error(transparent)]
     VocalLeveling(vocal_leveling::LevelerError),
     #[error(transparent)]
     AutomationItems(automation::AutomationItemError),
@@ -893,6 +896,7 @@ impl From<project::ProjectError> for Refusal {
             E::Safety(why) => Refusal::LightSafety(why),
             E::Declared(why) => Refusal::LightingDeclared(why),
             E::SeekPreroll(why) => Refusal::SeekPreroll(why),
+            E::SongTracks(why) => Refusal::SongTracks(why),
             E::Palette(why) => Refusal::Palette(why),
             E::Desk(why) => Refusal::Playback(why),
             E::Levelers(why) => Refusal::VocalLeveling(why),
@@ -1111,6 +1115,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "lighting_declared",
         "seek_preroll",
         "midi_chase",
+        "song_tracks",
         "palette",
         "desk",
         "vocal_leveling",
@@ -1217,6 +1222,7 @@ actions! {
         TogglePianoRoll "toggle_piano_roll" Changes,
         InsertTrack "insert_track" Changes,
         InsertRegion "insert_region" Changes,
+        InsertSection "insert_section" Changes,
         NextTake "next_take" Changes,
         KeepFolderTake "keep_folder_take" Changes,
         RankFolderTake "rank_folder_take" Changes,
@@ -1294,6 +1300,7 @@ actions! {
         RecallTrackView "recall_track_view" Changes,
         ToggleMixerMaster "toggle_mixer_master" Changes,
         ToggleProgressBar "toggle_progress_bar" Changes,
+        ToggleMultiTool "toggle_multi_tool" Changes,
         ToggleSnap "toggle_snap" Changes,
         RecallScreenset "recall_screenset" Changes,
         ToggleMixer "toggle_mixer" Changes,
@@ -1305,6 +1312,10 @@ actions! {
         ToggleEffectChain "toggle_effect_chain" Changes,
         ToggleReview "toggle_review" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
+        ToggleMarkManager "toggle_mark_manager" Changes,
+        ToggleTrackOrganizer "toggle_track_organizer" Changes,
+        ToggleBigClock "toggle_big_clock" Changes,
+        ToggleOverview "toggle_overview" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
         ToggleNoHitMarkers "toggle_no_hit_markers" Changes,
@@ -1524,6 +1535,7 @@ actions! {
         WriteAuthored "write_authored" Changes,
         SetOver "set_over" Changes,
         AutomateBySection "automate_by_section" Changes,
+        BakeModulation "bake_modulation" Changes,
         CarryOver "carry_automation" Changes,
         ShowEnvelopes "show_envelopes" Changes,
         ArmEnvelopes "arm_envelopes" Changes,
@@ -1824,6 +1836,9 @@ actions! {
         SetGroupFollow "set_group_follow" Changes,
         SetGrid "set_grid" Changes,
         SetRulers "set_rulers" Changes,
+        ShowMarkLane "show_mark_lane" Changes,
+        SetClock "set_clock" Changes,
+        ShowOverview "show_overview" Changes,
         SetSnapRelative "set_snap_relative" Changes,
         SetSnapTargets "set_snap_targets" Changes,
         SetFollow "set_follow" Changes,
@@ -2348,6 +2363,11 @@ actions! {
     MidiChase("midi_chase", midi_item::ChaseAction, midi_item::ChaseAction) {
         SetMidiChase "set_midi_chase" Changes,
     }
+    SongTracks("song_tracks", project::SongTracksAction, project::SongTracksAction) {
+        UseGoldenTemplate "use_golden_template" Changes,
+        UseNoTemplate "use_no_template" Changes,
+        UseTemplate "use_template" Changes,
+    }
     Palette("palette", palette::PaletteAction, palette::PaletteAction) {
         AddPalette "add_palette" Changes,
         ReplacePalette "replace_palette" Changes,
@@ -2429,6 +2449,8 @@ actions! {
         BypassBlock "bypass_block" Changes,
         SetBlockUnloaded "set_block_unloaded" Changes,
         SetBlockWet "set_block_wet" Changes,
+        SetModulation "set_modulation" Changes,
+        RemoveModulation "remove_modulation" Changes,
         SetBlockAlgorithm "set_block_algorithm" Changes,
         SetBlockFace "set_block_face" Changes,
         SetBlockParameter "set_block_parameter" Changes,
@@ -2674,6 +2696,8 @@ actions! {
         SetEditTool "set_edit_tool" Changes,
         SetItemLine "set_item_line" Changes,
         ShowTakes "show_takes" Changes,
+        SetDrawn "set_drawn" Changes,
+        SetSpectralRange "set_spectral_range" Changes,
         OpenFolder "open_folder" Changes,
         SetTrackAlone "set_track_alone" Changes,
         SetQuantise "set_quantise" Changes,

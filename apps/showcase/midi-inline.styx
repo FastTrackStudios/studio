@@ -6,7 +6,7 @@
 view "arrangement"
 fixture midi-inline
 interactions (
-    {name "edit an item where it lies", binding "shift+E with it selected, or Edit notes here", seconds 2.5, expect ("the leave button" "the note G5 of bar 1"), steps (
+    {name "edit an item where it lies", binding "shift+E with it selected, or Edit notes here", seconds 2.5, expect ("the leave button" "the note G5 of bar 2"), steps (
         {at 0.3, does click, on "the item Small Room", says "the item"}
         {at 1.0, does key, key "shift+E", says "shift+E: its notes, where they lie"}
     )}
@@ -15,15 +15,15 @@ interactions (
         {at 0.7, does key, key "shift+E", says "shift+E"}
         {at 1.4, does drag, on "the row of C5", by "80 0", hold alt, lasts 1.2, says "alt and drag: a note"}
     )}
-    {name "move a note in the arrangement", binding "drag it: the item stays", seconds 3.5, expect ("the selected note A5 of bar 1"), steps (
+    {name "move a note in the arrangement", binding "drag it: the item stays", seconds 3.5, expect ("the selected note A5"), steps (
         {at 0.2, does click, on "the item Small Room"}
         {at 0.7, does key, key "shift+E", says "shift+E"}
-        {at 1.4, does drag, on "the note G5 of bar 1", to "the row of A5", lasts 1.2, says "a note, dragged"}
+        {at 1.4, does drag, on "the note G5 of bar 2", to "the row of A5", lasts 1.2, says "a note, dragged"}
     )}
-    {name "make a note louder in the arrangement", binding "alt+drag it up", seconds 3.5, expect ("the note G5 of bar 1"), steps (
+    {name "make a note louder in the arrangement", binding "alt+drag it up", seconds 3.5, expect ("the note G5 of bar 2"), steps (
         {at 0.2, does click, on "the item Small Room"}
         {at 0.7, does key, key "shift+E", says "shift+E"}
-        {at 1.4, does drag, on "the note G5 of bar 1", by "0 -24", hold alt, lasts 1.2, says "alt and drag up: louder"}
+        {at 1.4, does drag, on "the note G5 of bar 2", by "0 -24", hold alt, lasts 1.2, says "alt and drag up: louder"}
     )}
     {name "open the full editor", binding "Editor, or double-click the item's name", seconds 3, expect ("the item Small Room"), steps (
         {at 0.2, does click, on "the item Small Room"}

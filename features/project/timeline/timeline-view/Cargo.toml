@@ -35,6 +35,8 @@ automation.workspace = true
 parameters.workspace = true
 curve.workspace = true
 timeline-view-model.workspace = true
+# Where a drop starts, in bars.
+time.workspace = true
 value-drag.workspace = true
 # A track's drum by its name and folders (a shut folder's item draws each drum in its colour).
 kit-lanes.workspace = true
@@ -58,6 +60,8 @@ theme.workspace = true
 fts-theme.workspace = true
 # The lanes, painted by themselves into the window's scene.
 arrangement-canvas.workspace = true
+# The whole song on a strip over the lanes.
+arrangement-overview.workspace = true
 # A MIDI item engraved in its slot, by the zoom (#1139).
 score-items.workspace = true
 midi-item.workspace = true

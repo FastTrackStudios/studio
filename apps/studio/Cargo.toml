@@ -238,6 +238,8 @@ lyrics-view.workspace = true
 stage-picture.workspace = true
 stage-view.workspace = true
 lighting-item-view.workspace = true
+# Who else has an effect or a clip open: the tag on its row.
+theme-widget.workspace = true
 # The desk screen: a show's desk live, each press `playback.*`.
 desk-view.workspace = true
 # The surface panel: a screen surface's document and its drawing.
@@ -284,6 +286,11 @@ browser.workspace = true
 media-bay.workspace = true
 fx-bay.workspace = true
 track-manager.workspace = true
+mark-manager.workspace = true
+# Organize Tracks: the selection by the song's track template, and yours saved.
+track-organizer.workspace = true
+track-template.workspace = true
+big-clock.workspace = true
 routing.workspace = true
 sampler-bank.workspace = true
 facet-styx = "5.0.0-rc.7"

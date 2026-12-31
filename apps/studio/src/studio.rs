@@ -181,7 +181,7 @@ impl Apart {
                 && let Some(actions) = edits.iter().map(Action::project).collect::<Option<Vec<_>>>()
             {
                 let state = self.project.state();
-                studio_engine::unless_compared(&state, &actions)?;
+                studio_engine::allowed(&state, &actions)?;
                 let actions = studio_engine::with_following_edits(&state, actions);
                 self.still_open()?;
                 let before = self.shared.version();
@@ -374,7 +374,7 @@ impl Apart {
         if worked.actions.is_empty() {
             return Ok((Some(worked.answer), None));
         }
-        studio_engine::unless_compared(&self.project.state(), &worked.actions)?;
+        studio_engine::allowed(&self.project.state(), &worked.actions)?;
         if self.long.as_ref().is_some_and(|long| !long.lands()) {
             return Err(refused("It was stopped"));
         }
@@ -449,6 +449,7 @@ pub struct Studio {
     /// Our presence changed since it was last sent.
     presence_changed: bool,
     mixer_hands: Vec<automation_writing::UnderWay>,
+    open: Vec<session::Open>,
     private_selection: Option<timeline::Presence>,
     /// Our playhead as it was last sent: who has our song's chart open
     /// follows it, and works out where it is between sends.
@@ -952,6 +953,7 @@ impl Studio {
             midi_selection: midi_selection::MidiSelection::default(),
             presence_changed: false,
             mixer_hands: Vec::new(),
+            open: Vec::new(),
             private_selection: None,
             playhead: None,
             shut_once: std::collections::HashSet::new(),
@@ -1021,6 +1023,7 @@ impl Studio {
             self.timeline.presence = timeline::Presence::default();
         }
         self.mixer_hands.clear();
+        self.open.clear();
         self.timeline.presence.time_selection = None;
         self.gesture = None;
         self.shut_once.clear();
@@ -1357,6 +1360,14 @@ impl Studio {
         }
     }
 
+    /// What this person has open outside the arrangement, for the others.
+    pub(crate) fn show_open(&mut self, open: Vec<session::Open>) {
+        if self.open != open {
+            self.open = open;
+            self.presence_changed = true;
+        }
+    }
+
     /// Our presence as it is now.
     pub fn presence(&self) -> Presence {
         Presence {
@@ -1371,6 +1382,7 @@ impl Studio {
             midi: self.midi_selection.clone(),
             // Studio has no chart page of its own: Keyflow's are theirs.
             chart: session::chart_presence::ChartPresence::default(),
+            open: self.open.clone(),
         }
     }
 
@@ -1441,7 +1453,7 @@ impl Studio {
         let action = self.name_ports(action);
         if let Some(project) = action.project() {
             let state = self.project.state();
-            studio_engine::unless_compared(&state, std::slice::from_ref(&project))?;
+            studio_engine::allowed(&state, std::slice::from_ref(&project))?;
             let is_said = matches!(&project, ProjectAction::Comments(said) if said.is_an_agents());
             // The window owns this undo step. Give its caller the same
             // report as a standalone engine.
@@ -1771,7 +1783,7 @@ impl Studio {
         }
         self.keep_apart(|| true);
         let state = self.project.state();
-        studio_engine::unless_compared(&state, &project)?;
+        studio_engine::allowed(&state, &project)?;
         let project = studio_engine::with_following_edits(&state, project);
         let before = self.shared.version();
         self.project.execute_all(project)?;
@@ -2182,6 +2194,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Declared(action) => action.into(),
         ProjectAction::SeekPreroll(action) => action.into(),
         ProjectAction::MidiChase(action) => action.into(),
+        ProjectAction::SongTracks(action) => action.into(),
         ProjectAction::Palette(action) => action.into(),
         ProjectAction::Desk(action) => action.into(),
         ProjectAction::Levelers(action) => action.into(),
