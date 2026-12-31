@@ -233,6 +233,41 @@ fn the_midi_editors_grid_and_snap_are_the_windows_own_actions() {
 }
 
 #[test]
+fn another_persons_selected_notes_are_drawn_in_the_editor() {
+    let mut room = room();
+    let (cody, ana) = (room.join(1, "Cody"), room.join(2, "Ana"));
+    room.pump();
+    select_the_item(&cody);
+    select_the_item(&ana);
+    let mut codys = Window::open_on(cody.clone(), Some(room.hub.clone()), "MIDI");
+    let mut anas = Window::open_on(ana.clone(), None, "MIDI");
+    let picks = |notes: Vec<NoteId>| {
+        midi_editor_view::Edit::Select(midi_selection::SelectionAction::SelectNotes {
+            item: item::ItemId(10),
+            notes,
+            how: midi_selection::Pick::Only,
+        })
+    };
+    let mut seen_after = |edit| {
+        anas.does(|screen| screen.run_midi_edit(edit)).expect("selected");
+        ana.borrow_mut().send_presence(room.now_ms);
+        room.pump();
+        codys.tick();
+        codys.settle();
+        codys.midi_shows("held", "person", "Ana")
+    };
+    assert!(seen_after(picks(vec![NoteId(1)])), "the C4, held by Ana");
+    if let Some(folder) = std::env::var_os("PHONE_PICTURES") {
+        let (mut window, _screen) = super::toolbars::drawn::drawn((1280, 800), cody.clone(), "MIDI");
+        super::strip_lists::settle(&mut window, 200.0);
+        let to = std::path::Path::new(&folder).join("a69-1137-notes.png");
+        headless_window::write_png(&to, &window.pixels()).expect("written");
+    }
+    assert!(!seen_after(picks(Vec::new())), "let go of");
+    assert!(cody.borrow().midi_selection().notes.is_empty(), "Cody's own selection is his");
+}
+
+#[test]
 fn a_tools_key_held_is_that_tool_until_its_let_go_and_never_the_arrangements_action() {
     use midi_editor::MidiTool;
     let mut room = room();

@@ -228,6 +228,14 @@
       <Frame name="@end" x=55 w=5 h=12 bind:x="w - min(5, w / 3)" bind:w="min(5, w / 3)" bind:h="h" />
     </Frame>
   </Page>
+  <!-- Over a note someone else has selected (presence, #1137): its edge in
+       their colour, outside this person's own selected edge. -->
+  <Page name="editor.note.other">
+    <Frame name="Held" w=60 h=12 bind:w="w" bind:h="h" bind:opacity="person.active ? 1 : 0.45">
+      <Rectangle name="Tint" w=60 h=12 radius=2 bind:w="w" bind:h="h" bind:fill="alpha(person.color, 0.35)" />
+      <Rectangle name="Edge" x=-1 y=-1 w=62 h=14 radius=3 bind:x="-1" bind:y="-1" bind:w="w + 2" bind:h="h + 2" stroke-weight=2 bind:stroke="person.color" />
+    </Frame>
+  </Page>
   <!-- A note on a row whose notes are marks: a diamond where it starts,
        the brighter the louder. -->
   <Page name="editor.note.hit">

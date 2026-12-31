@@ -910,6 +910,14 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ),
     ("arrange.toms", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
     (
+        "editor.note.other",
+        "another person's: the gallery's shots have one person in them; midi-editor-view's `anothers_selected_notes_wear_their_colour` draws it (#1137)",
+    ),
+    (
+        "presence.tag",
+        "another person's: the gallery's shots have one person in them; mixer-view and lighting-item-view draw it in their tests (#1137)",
+    ),
+    (
         "editor.pointer",
         "another person's: the gallery's shots have one person in them, until its people shot (#1137)",
     ),

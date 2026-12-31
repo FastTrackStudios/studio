@@ -13968,6 +13968,7 @@ dependencies = [
  "project",
  "serde_json",
  "show",
+ "theme-widget",
  "time 26.12.3",
  "track",
 ]
@@ -21933,6 +21934,7 @@ dependencies = [
  "architect",
  "automation-writing",
  "carrier",
+ "item",
  "midi-selection",
  "schemars",
  "serde",
@@ -24715,6 +24717,7 @@ dependencies = [
  "tempfile",
  "tempo-map",
  "theme",
+ "theme-widget",
  "thiserror 2.0.21",
  "time 26.12.3",
  "timebase",
