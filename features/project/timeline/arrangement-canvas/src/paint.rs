@@ -431,6 +431,9 @@ pub struct Painted {
     /// Pages placed stretched, to be recorded exactly on a later frame:
     /// another frame is wanted.
     pub pending: usize,
+    /// Items a plain block stood in for, their page not fitted yet (among
+    /// the pending, not the placed).
+    pub stood_in: usize,
     /// Waveform columns read from peaks.
     pub columns: usize,
     /// Runs of items drawn as one.
@@ -2270,8 +2273,19 @@ impl Painter {
             // Placed again next frame, when it's fitted.
             self.fell_back += 1;
             // No time left this frame to fit it: drawn on a later frame (the
-            // window never waits on a whole screen of fits at once).
+            // window never waits on a whole screen of fits at once), a plain
+            // block standing in: a flick never shows a hole where an item is.
             painted.pending += 1;
+            painted.stood_in += 1;
+            let (block, colour) = (Rect::new(0.0, 0.0, width, height), stand_in_colour(item, lanes.ink));
+            if let Some(instanced) = &self.instanced {
+                let clip = device.transform_rect_bbox(Rect::new(0.0, lanes.top, camera.width, camera.height));
+                instanced
+                    .borrow_mut()
+                    .fill_rect(at.transform_rect_bbox(block), colour.components, clip);
+            } else {
+                scene.fill(peniko::Fill::NonZero, at, colour, None, &block);
+            }
             return;
         }
         if let Fitting::Yes(fitted) = &fitted
@@ -2973,6 +2987,23 @@ impl Painter {
         let recorded = Arc::new(undashed(recording.flattened()));
         self.kept.insert(at, recorded.clone());
         recorded
+    }
+}
+
+/// The colour of the plain block that stands in for `item` until its page is
+/// fitted: its own, about as strong as its page's body is over the row's
+/// ground (`ink` for what has none).
+fn stand_in_colour(item: &crate::model::Shown, ink: peniko::Color) -> peniko::Color {
+    let values = &item.values;
+    let body = if item.page == "item.score" || values.flag_of("item.folder") {
+        0.17
+    } else {
+        0.42
+    };
+    let muted = if values.flag_of("item.muted") { 0.45 } else { 1.0 };
+    match values.color_of("item.color") {
+        Some(own) => peniko::Color::from_rgba8(own.r, own.g, own.b, own.a).multiply_alpha(body * muted),
+        None => ink.multiply_alpha(0.17 * muted),
     }
 }
 
