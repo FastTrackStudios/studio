@@ -176,6 +176,9 @@ fn played(songs: &Path, setlists: &Path, click: bool) -> (Vec<Vec<f32>>, std::ti
         ..Config::default()
     })
     .unwrap();
+    // Routed as it's played to a sound card: a render has the house's mix and
+    // none of the card's other outputs.
+    engine.mix.lock().unwrap().rendering = effect_making::Rendering::Live;
     if click {
         for made in &SONGS {
             make(&engine, songs, made);
@@ -203,6 +206,8 @@ fn played(songs: &Path, setlists: &Path, click: bool) -> (Vec<Vec<f32>>, std::ti
     // Three files a song, of a mono float each: streamed, all but their starts.
     let whole = 3 * 3 * 4 * u64::from(SECONDS * RATE);
     assert!((1..whole / 10).contains(&prepared.used), "{} of {whole}", prepared.used);
+    // The changes so far taken, as an engine that's running has.
+    engine.render_wav(2_048).unwrap();
     run(serde_json::json!({"action": "set_metronome", "on": click}));
     run(serde_json::json!({"action": "play_setlist"}));
     let mut samples = Vec::with_capacity(80 * FRAMES * WIDTH);
