@@ -143,6 +143,7 @@ click-instrument = { path = "features/items/midi/click-instrument" }
 color-palette = { path = "features/music/shared/color-palette" }
 comp = { path = "features/dsp/dynamics/comp" }
 comment = { path = "features/project/comments/comment" }
+script-state = { path = "features/project/document/script-state" }
 comp-engine = { path = "features/dsp/dynamics/comp-engine" }
 comping = { path = "features/project/comping/comping" }
 comping-dsp = { path = "features/project/comping/comping-dsp" }

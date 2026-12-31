@@ -321,7 +321,7 @@ impl ProjectFile {
             | ProjectFileAction::ChooseLightShow { .. } => {
                 self.saved_song()?;
             }
-            ProjectFileAction::ImportOldSession { from, to } => {
+            ProjectFileAction::ImportOldSession { from, to, .. } => {
                 if from.trim().is_empty() || to.trim().is_empty() {
                     return Err(ProjectFileError::ImportWhere);
                 }
@@ -681,7 +681,15 @@ pub enum ProjectFileAction {
     /// was. Opening an old song any other way is refused with this offered
     /// ([`ProjectFileError::OldSession`]): importing is a choice. Answers an
     /// [`ImportReport`].
-    ImportOldSession { from: String, to: String },
+    ImportOldSession {
+        from: String,
+        to: String,
+        /// Copy the media the song plays into the new session's folder, so
+        /// it no longer needs the old song's. Off, it plays the old song's
+        /// files where they are.
+        #[serde(default)]
+        copy_media: bool,
+    },
     /// Play the light show `name` (its file `Ignition/<name>.ignition` in
     /// the song's folder) in place of the one the song plays, as one undo
     /// step, and save the song naming it. A name with no file yet keeps the
@@ -707,6 +715,21 @@ pub struct ImportReport {
     pub actions: u32,
     /// What it holds that the project can't yet.
     pub not_carried: Vec<NotCarriedNote>,
+    /// The media copied into the new session, as it names them; none
+    /// unless it was asked for.
+    #[serde(default)]
+    pub media_copied: Vec<String>,
+    /// The media asked for that couldn't be copied: played from where it
+    /// was, if it's there at all.
+    #[serde(default)]
+    pub media_not_copied: Vec<NotCopied>,
+}
+
+/// A file of the song's that wasn't copied, and why.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NotCopied {
+    pub path: String,
+    pub why: String,
 }
 
 /// One thing an imported song holds that the project doesn't: where, what

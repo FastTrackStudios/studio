@@ -1,0 +1,14 @@
+# Writes the fixtures of old Studio's project document at schemas 1 to 3,
+# with the code that wrote each (see ../README.md). A cargo project of its
+# own, not a member of the workspace; `write.sh` fetches the three writers.
+[package]
+name = "old-session-older-writer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+loro = { version = "1.12", default-features = false }
+num-traits = "0.2"

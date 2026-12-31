@@ -186,6 +186,7 @@ contracts! {
     TrackMarks: "read.get_project";
     PointsOfInterest: "read.get_project";
     Comments: "review_read.list_comments";
+    ScriptState: "read.get_project";
     MixVariants: "read.get_project";
     NoteMap: "read.get_project";
     CompHolds: "read.get_project";
@@ -485,6 +486,10 @@ reasons! {
         NotFound: NoSuchComment;
         Conflict: CommentExists;
         Refused: NoWords NotATime NotYours NoSuchPlace NoOneTrack;
+    }
+    script_state::ScriptStateError {
+        NotFound: NoSuchState;
+        Refused: NoName KeyTooLong ValueTooLarge;
     }
     mix_variants::MixVariantError {
         NotFound: NoSuchGroup NoSuchVariant NoSuchLabel NoSuchSnapshot NoSuchTrack NotInVariant;

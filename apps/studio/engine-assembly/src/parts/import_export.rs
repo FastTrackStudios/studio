@@ -204,8 +204,10 @@ impl Engine {
     /// project can't yet. Imported into its own folder (`to` is the song
     /// folder), the old files move into the folder's `Backups/` first, so
     /// the song is converted where it is and its media paths stay as they
-    /// were. The song open is left first, as for any other.
-    pub fn import_old_session(&self, from: &Path, to: &Path) -> Result<project_file::ImportReport, OpenError> {
+    /// were. The song open is left first, as for any other. With
+    /// `copy_media` the files it plays are copied into `to`, and played
+    /// from there.
+    pub fn import_old_session(&self, from: &Path, to: &Path, copy_media: bool) -> Result<project_file::ImportReport, OpenError> {
         let unread = |why: String| OpenError::OldSessionUnread {
             path: from.display().to_string(),
             why,
@@ -215,7 +217,7 @@ impl Engine {
             .ok_or_else(|| unread("this app doesn't import old Studio's songs".into()))?;
         let opened = importing.import_old(from, to).map_err(unread)?;
         // All of it goes in, or nothing is moved.
-        project::ProjectState::default().apply_all(&opened.actions)?;
+        let song = project::ProjectState::default().apply_all(&opened.actions)?;
         self.leave_song()?;
         if same_folder(from, to) {
             keep_old_in_backups(importing.as_ref(), to)?;
@@ -228,9 +230,16 @@ impl Engine {
         }
         self.song_transport.opened();
         self.media_in(to);
-        let actions = opened.actions.len();
-        if actions > 0 {
-            self.project.execute_all(opened.actions)?;
+        let copied = if copy_media {
+            copy_media_in(&song, from, to)
+        } else {
+            MediaCopied::default()
+        };
+        let mut steps = opened.actions;
+        let actions = steps.len();
+        steps.extend(crate::parts::media_finding::relinked(&song, &copied.here));
+        if !steps.is_empty() {
+            self.project.execute_all(steps)?;
         }
         let file = self.save()?;
         let not_carried = opened
@@ -254,6 +263,8 @@ impl Engine {
             file: file.display().to_string(),
             actions: u32::try_from(actions).unwrap_or(u32::MAX),
             not_carried,
+            media_copied: copied.here.into_iter().map(|file| file.to).collect(),
+            media_not_copied: copied.not_copied,
         })
     }
 
@@ -262,6 +273,81 @@ impl Engine {
     pub fn import(&self, file: &Path) -> Result<usize, OpenError> {
         Ok(self.session.import(file)?)
     }
+}
+
+/// What [`copy_media_in`] did.
+#[derive(Default)]
+struct MediaCopied {
+    /// Each file, as the song named it and as it names it now.
+    here: Vec<media_finding::Found>,
+    not_copied: Vec<project_file::NotCopied>,
+}
+
+/// Copy the media `song` plays into its new folder `to`: what was in the
+/// old song's folder (`from`, or the folder it's in) at the same place, the
+/// rest in `Media/`. What's in `to` already is played as it is, and nothing
+/// there is written over.
+fn copy_media_in(song: &ProjectState, from: &Path, to: &Path) -> MediaCopied {
+    let whole = |path: &Path| std::fs::canonicalize(path).ok();
+    // A Styx folder is a folder in the song's, as the other layouts' files are.
+    let in_song = from.is_file() || from.extension().is_some_and(|extension| extension == "session");
+    let home = whole(if in_song { from.parent().unwrap_or(from) } else { from });
+    let new = whole(to).unwrap_or_else(|| to.to_path_buf());
+    let sources: std::collections::BTreeSet<&str> = audio_item::sources(song.items.all()).filter(|source| !source.is_empty()).collect();
+    let mut done = MediaCopied::default();
+    for source in sources {
+        let file = match std::fs::canonicalize(to.join(source)) {
+            Ok(file) => file,
+            Err(why) => {
+                done.not_copied.push(project_file::NotCopied {
+                    path: source.to_owned(),
+                    why: why.to_string(),
+                });
+                continue;
+            }
+        };
+        if file.starts_with(&new) {
+            continue;
+        }
+        let place = home
+            .as_ref()
+            .and_then(|home| file.strip_prefix(home).ok())
+            .map_or_else(|| Path::new("Media").join(file.file_name().unwrap_or_default()), Path::to_path_buf);
+        match copy_beside(&file, &new, &place) {
+            Ok(place) => done.here.push(media_finding::Found {
+                from: source.to_owned(),
+                to: place.to_string_lossy().replace('\\', "/"),
+            }),
+            Err(why) => done.not_copied.push(project_file::NotCopied {
+                path: source.to_owned(),
+                why: why.to_string(),
+            }),
+        }
+    }
+    done
+}
+
+/// Copy `file` to `place` in `folder`, or to the first `name 2`, `name 3`…
+/// that's free there. Whole, or not there at all.
+fn copy_beside(file: &Path, folder: &Path, place: &Path) -> std::io::Result<PathBuf> {
+    let stem = place.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let extension = place
+        .extension()
+        .map(|extension| format!(".{}", extension.to_string_lossy()))
+        .unwrap_or_default();
+    let place = std::iter::once(place.to_path_buf())
+        .chain((2..1_000).map(|n| place.with_file_name(format!("{stem} {n}{extension}"))))
+        .find(|place| !folder.join(place).exists())
+        .ok_or(std::io::ErrorKind::AlreadyExists)?;
+    let into = folder.join(&place);
+    std::fs::create_dir_all(into.parent().unwrap_or(folder))?;
+    let partial = hidden_beside(&into, "partial");
+    std::fs::copy(file, &partial)
+        .and_then(|_| std::fs::rename(&partial, &into))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&partial);
+        })?;
+    Ok(place)
 }
 
 /// The hidden file beside an export that says what we last wrote in it, as

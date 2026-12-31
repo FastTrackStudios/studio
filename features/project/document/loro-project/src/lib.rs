@@ -172,6 +172,9 @@ const DECLARED: &str = "lighting-declared";
 const COMMENTS: &str = "comments";
 /// The track template the song goes by (`song_tracks.*`), one value.
 const SONG_TRACKS: &str = "song-tracks";
+/// What scripts keep with the song, a record each by its track, section
+/// and key.
+const SCRIPT_STATE: &str = "script-state";
 /// The seek pre-roll (`seek_preroll.*`), one value.
 const SEEK_PREROLL: &str = "seek-preroll";
 /// What MIDI sends where playing starts in the middle (`midi_chase.*`), one
@@ -1973,6 +1976,11 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         midi_chase: song_value(doc, MIDI_CHASE).unwrap_or_default(),
         song_tracks: song_value(doc, SONG_TRACKS).unwrap_or_default(),
         comments: read_comments(doc),
+        script_state: read_records::<script_state::Entry>(doc, SCRIPT_STATE)
+            .into_iter()
+            .map(|(_, entry)| entry)
+            .collect::<Vec<_>>()
+            .into(),
     }
 }
 
@@ -2136,6 +2144,18 @@ fn read_comments(doc: &LoroDoc) -> comment::Comments {
             .into_iter()
             .map(|(_, comment)| comment),
     )
+}
+
+fn script_records(state: &script_state::ScriptState) -> BTreeMap<String, Fields> {
+    let entries: Vec<(String, script_state::Entry)> = state
+        .all()
+        .map(|entry| {
+            // The section's length first: a name can hold any character.
+            let track = entry.track.map_or_else(|| "-".to_owned(), |track| track.0.to_string());
+            (format!("{track}:{}:{}{}", entry.section.len(), entry.section, entry.key), entry)
+        })
+        .collect();
+    named(entries.iter().map(|(name, entry)| (name.as_str(), entry)))
 }
 
 fn comment_records<'a>(comments: impl IntoIterator<Item = &'a comment::Comment>) -> BTreeMap<String, Fields> {
@@ -2500,6 +2520,13 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
             &doc.get_map(COMMENTS),
             &comment_records(before.comments.all()),
             &comment_records(after.comments.all()),
+        )?;
+    }
+    if before.script_state != after.script_state {
+        write_records(
+            &doc.get_map(SCRIPT_STATE),
+            &script_records(&before.script_state),
+            &script_records(&after.script_state),
         )?;
     }
     if before.mix_variants != after.mix_variants {
