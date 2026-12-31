@@ -225,6 +225,7 @@ studio-config.workspace = true
 # The preset library in its folders (a load's changes found by session-text).
 preset-library.workspace = true
 device-settings.workspace = true
+macros.workspace = true
 device-settings-file.workspace = true
 jobs.workspace = true
 job-board.workspace = true

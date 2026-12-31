@@ -175,6 +175,18 @@ An item stretches in one of four ways, chosen in the audio editor's **Item** pan
 
 No stretch comes back exactly. Stretched by 4 to 10 % and back again, a test of plucked notes differs from the original by this much: Tape −50 dB (sample by sample), Attacks −33 dB, Balanced −21 dB, Sustained −17 dB (those three as loudness per frequency, since keeping the pitch moves the phase). With Attacks, the first 8 ms after each marker are the recording itself to −75 dB. An item that isn't stretched is untouched in every mode.
 
+## Macros
+
+A macro is several actions under one name. It runs from the Action List, from a key of your own, or from an agent, and it's one undo.
+
+- **Record:** open the Action List, choose **Macros**, then **Record**. Do the work as you always would, by key, menu or drag, then **Stop**, give it a name and **Save**. Moving the view, playing and undo aren't steps, and an edit you undo while recording is no longer one. Take a step out with its ×.
+- **Run it on something else:** what you did to the selection is done to whatever is selected when it runs. A step that named one selected item or track runs on each one selected. A step that named something you hadn't selected keeps to that one. The list says which, beside each step.
+- **A step that's refused** stops the macro and puts the song back as it was, and the bottom line says which step and why. An agent can save one that skips such a step instead (`"on_refusal": "skip"`).
+- **Keys:** every macro is a row of the Action List, as `Macro: <name>`. Give it a key as any action.
+- **With the app:** *Quantize the kit*, *Tighten the kit halfway* and *Strip silence and level*. They can't be changed or deleted. Yours are kept with this device's settings.
+
+An agent uses `macros.list_macros`, `macros.save_macro`, `macros.delete_macro`, `macros.record_macro` and `macros.run_macro`; from a shell, `session do macros.run_macro name="Quantize the kit"`.
+
 ## For an agent
 
 `arrange` with one of its requests does the edit; `arrange_read` with `preview_edit` and the same request says what it would do, changing nothing. Every request is in the [action reference](../api/ACTIONS.md).

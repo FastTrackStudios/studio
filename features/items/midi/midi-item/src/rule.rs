@@ -11,7 +11,7 @@ use timebase::{Ruler, Timebase};
 
 use spelling::{Interval, Spelling};
 
-use super::{Body, CurveShape, Event, EventId, Lane, MidiItem, Notation, Note, NoteId, TICKS_PER_QUARTER};
+use super::{Body, CurveShape, Dimension, Event, EventId, Lane, MidiItem, Notation, Note, NoteId, TICKS_PER_QUARTER};
 use crate::filter::Target;
 use crate::tools::{self, Axis, BadScale, Direction, Grid, Groove, QuantizeWhat, Scale, StrumShape, Toward};
 
@@ -41,6 +41,14 @@ pub struct LanePoint {
     pub id: EventId,
     pub at: i64,
     pub value: i32,
+}
+
+/// One point a note's expression is drawn through.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ExpressionPoint {
+    pub id: EventId,
+    pub at: i64,
+    pub value: f64,
 }
 
 /// Everything the MIDI editor does to a MIDI item's content. Positions and
@@ -131,8 +139,26 @@ pub enum MidiItemAction {
     RemoveEvents { id: ItemId, events: Vec<EventId> },
     /// Replace one event.
     SetEvent { id: ItemId, event: EventId, value: Event },
-    /// Move events by `ticks`.
-    MoveEvents { id: ItemId, events: Vec<EventId>, ticks: i64 },
+    /// Move events by `ticks`, and their values by `by` (in what they
+    /// hold: a controller's steps, an expression's units); sysex, text and
+    /// the like have none.
+    MoveEvents {
+        id: ItemId,
+        events: Vec<EventId>,
+        ticks: i64,
+        #[serde(default)]
+        by: f64,
+    },
+    /// Draw one dimension of a note's own expression: its events from
+    /// `start` to `end` are replaced by `points`, each held to the next.
+    DrawExpression {
+        id: ItemId,
+        note: NoteId,
+        dimension: Dimension,
+        start: i64,
+        end: i64,
+        points: Vec<ExpressionPoint>,
+    },
     /// Draw a lane freehand: its events on `channel` from `start` to `end` are replaced by `points`.
     DrawLane {
         id: ItemId,
@@ -915,9 +941,48 @@ impl MidiItem {
             A::SetEvent { event, value, .. } => {
                 *next.events.get_mut(event).ok_or(Refused::NoSuchEvent { event: *event })? = value.clone();
             }
-            A::MoveEvents { events, ticks, .. } => {
+            A::MoveEvents { events, ticks, by, .. } => {
+                if !by.is_finite() {
+                    return Err(Refused::BadAmount);
+                }
                 for id in events {
-                    next.events.get_mut(id).ok_or(Refused::NoSuchEvent { event: *id })?.at += ticks;
+                    let event = next.events.get_mut(id).ok_or(Refused::NoSuchEvent { event: *id })?;
+                    event.at += ticks;
+                    match &mut event.body {
+                        Body::Channel { message, .. } => {
+                            let value = message.value().saturating_add(round(*by) as i32);
+                            *message = message.with_value(value).ok_or(Refused::ValueOutOfRange { value })?;
+                        }
+                        Body::Expression { value, .. } => *value += by,
+                        Body::Sysex { .. } | Body::Text { .. } | Body::Key { .. } | Body::Notation { .. } => {}
+                    }
+                }
+            }
+            A::DrawExpression {
+                note,
+                dimension,
+                start,
+                end,
+                points,
+                ..
+            } => {
+                if !next.notes.contains_key(note) {
+                    return Err(Refused::NoSuchNote { note: *note });
+                }
+                next.events.retain(|_, event| {
+                    !((*start..=*end).contains(&event.at)
+                        && matches!(event.body, Body::Expression { note: of, dimension: what, .. } if (of, what) == (*note, *dimension)))
+                });
+                for point in points {
+                    if !(*start..=*end).contains(&point.at) {
+                        return Err(Refused::BadAmount);
+                    }
+                    let body = Body::Expression {
+                        note: *note,
+                        dimension: *dimension,
+                        value: point.value,
+                    };
+                    next.add_event(point.id, Event { at: point.at, body })?;
                 }
             }
             A::DrawLane {
@@ -1407,6 +1472,7 @@ impl MidiItemAction {
             | A::RemoveEvents { .. }
             | A::SetEvent { .. }
             | A::MoveEvents { .. }
+            | A::DrawExpression { .. }
             | A::DrawLane { .. }
             | A::RampLane { .. }
             | A::ScaleLane { .. }
@@ -1474,6 +1540,7 @@ impl MidiItemAction {
             | A::RemoveEvents { .. }
             | A::SetEvent { .. }
             | A::MoveEvents { .. }
+            | A::DrawExpression { .. }
             | A::DrawLane { .. }
             | A::RampLane { .. }
             | A::ScaleLane { .. }
@@ -1516,6 +1583,7 @@ impl MidiItemAction {
             A::RemoveEvents { id, .. } => *id = item,
             A::SetEvent { id, .. } => *id = item,
             A::MoveEvents { id, .. } => *id = item,
+            A::DrawExpression { id, .. } => *id = item,
             A::DrawLane { id, .. } => *id = item,
             A::RampLane { id, .. } => *id = item,
             A::ScaleLane { id, .. } => *id = item,
@@ -1582,6 +1650,7 @@ impl MidiItemAction {
             | A::RemoveEvents { id, .. }
             | A::SetEvent { id, .. }
             | A::MoveEvents { id, .. }
+            | A::DrawExpression { id, .. }
             | A::DrawLane { id, .. }
             | A::RampLane { id, .. }
             | A::ScaleLane { id, .. }

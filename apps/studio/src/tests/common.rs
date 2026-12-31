@@ -143,6 +143,10 @@ impl Room {
     /// `name` joins, as person `person` on their own device. Their Studio
     /// starts with nothing; the version exchange brings them the project.
     pub fn join(&mut self, person: u64, name: &str) -> Rc<RefCell<Studio>> {
+        self.join_as(person, name, Role::Member)
+    }
+
+    pub fn join_as(&mut self, person: u64, name: &str, role: Role) -> Rc<RefCell<Studio>> {
         let author = author(person);
         let copy = studio_assembly::copy(author.peer());
         let parts = Parts {
@@ -155,7 +159,7 @@ impl Room {
         let who = Who {
             author,
             name: name.into(),
-            role: Role::Member,
+            role,
             device: DeviceKind::Desktop,
         };
         let studio = Rc::new(RefCell::new(Studio::new(who, parts, self.now_ms)));

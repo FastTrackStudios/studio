@@ -65,6 +65,10 @@ impl Project for Recorder {
 
     fn remember_as(&self, _owner: u64) {}
 
+    fn steps(&self, _offset: usize, _limit: usize) -> project::SharedSteps {
+        project::SharedSteps::default()
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }
