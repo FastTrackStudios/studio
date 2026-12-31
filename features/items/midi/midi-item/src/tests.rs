@@ -939,8 +939,8 @@ fn actions_read_as_json_and_the_schema_lists_them() {
     );
     assert_eq!(
         serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(),
-        61,
-        "the 36 edits, the 23 tools (#835), transform (#836) and a note's drawn expression (#841)"
+        64,
+        "the 36 edits, the 23 tools (#835), transform (#836), a note's drawn expression (#841), notes placed on rows (#843), and an edit over several items and notes sent to another (#842)"
     );
 }
 

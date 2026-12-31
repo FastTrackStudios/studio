@@ -24,6 +24,7 @@ use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
 use super::camera::Camera;
 use super::grid;
 use super::mouse::{Does, MidiBindings, Place};
+use super::rows::Folded;
 use super::stroke::{self, Dot};
 use super::{lane_draw, lanes};
 
@@ -90,19 +91,34 @@ pub enum Hit {
 /// within [`EDGE_PX`] (a third of a short note), its edge. The note drawn
 /// last, on top, wins. The editor asks [`hit_with`] its pack's edges.
 pub fn hit(content: &MidiItem, camera: &Camera, x: f64, y: f64) -> Hit {
-    hit_with(content, camera, x, y, &|w, _| {
+    let edges = |w: f64, _: f64| {
         let edge = EDGE_PX.min(w / 3.0);
         (edge, edge)
-    })
+    };
+    hit_with(content, camera, (x, y), &edges, &|_| false)
 }
 
 /// [`hit`], with each note's edges as wide as `edges` says for a note `w`
 /// by `h` pixels drawn: `(start, end)`, from the look's `editor.note` page
-/// (its `@start` and `@end` hit areas).
-pub fn hit_with(content: &MidiItem, camera: &Camera, x: f64, y: f64, edges: &dyn Fn(f64, f64) -> (f64, f64)) -> Hit {
+/// (its `@start` and `@end` hit areas); a note on a row of `marks` is as
+/// wide as it's tall, round its start, and has no edges.
+pub fn hit_with(
+    content: &MidiItem,
+    camera: &Camera,
+    (x, y): (f64, f64),
+    edges: &dyn Fn(f64, f64) -> (f64, f64),
+    marks: &dyn Fn(u8) -> bool,
+) -> Hit {
     let Some(pitch) = camera.pitch_at(y) else { return Hit::Empty };
+    let mark = marks(pitch);
     for (id, note) in content.notes.iter().rev().filter(|(_, note)| note.pitch == pitch) {
         let (left, right) = (camera.x_of(note.start as f64), camera.x_of(note.end() as f64));
+        if mark {
+            if (x - left).abs() <= camera.row / 2.0 {
+                return Hit::Body(*id);
+            }
+            continue;
+        }
         if x < left || x > right {
             continue;
         }
@@ -124,7 +140,10 @@ pub fn hit_with(content: &MidiItem, camera: &Camera, x: f64, y: f64, edges: &dyn
 #[derive(Debug, Clone, Copy)]
 pub struct Editing<'a> {
     pub item: ItemId,
+    /// Each note on the row it's drawn on: its pitch, unless `rows` says.
     pub content: &'a MidiItem,
+    /// The rows, when they aren't a key each, and the item's own notes.
+    pub rows: Option<Folded<'a>>,
     pub selection: &'a BTreeSet<NoteId>,
     /// The lanes' points selected.
     pub points: &'a BTreeSet<EventId>,
@@ -154,11 +173,30 @@ impl Editing<'_> {
 
     /// The scale drawn notes are kept to, when they are.
     pub(super) fn drawn_scale(&self) -> Option<Scale> {
-        (self.view.dial(Dial::ScaleLock) > 0.0).then(|| self.view.scale(self.content))
+        (self.view.dial(Dial::ScaleLock) > 0.0 && self.rows.is_none()).then(|| self.view.scale(self.content))
     }
 
     fn note(&self, id: NoteId) -> Option<&Note> {
         self.content.notes.get(&id)
+    }
+
+    /// The item's own notes, whatever rows they're drawn on.
+    #[must_use]
+    pub fn real(&self) -> &MidiItem {
+        self.rows.map_or(self.content, |rows| rows.real)
+    }
+
+    /// The top row: a gesture goes no higher.
+    fn top(&self) -> i32 {
+        self.rows.map_or(127, |rows| rows.lines.len() as i32 - 1)
+    }
+
+    /// What a gesture on the rows asks of the item's own notes.
+    fn settled(&self, done: Done) -> Done {
+        match self.rows {
+            Some(rows) => rows.done(self, done),
+            None => done,
+        }
     }
 }
 
@@ -217,6 +255,8 @@ pub enum Grab {
     Time { from: i64, add: bool },
     /// The keys: every row from this one to where it's let go.
     Rows { from: u8, add: bool },
+    /// A row's name, to put another's place.
+    NameRow { from: u8 },
 }
 
 /// The selection with `id` toggled in or out.
@@ -350,7 +390,7 @@ pub(super) fn selecting(ed: &Editing<'_>, action: &SelectionAction) -> Done {
     let now = MidiSelection {
         item: Some(ed.item),
         notes: ed.selection.clone(),
-        events: BTreeSet::new(),
+        ..MidiSelection::default()
     };
     match now.apply(ed.content, action) {
         Ok(next) => Done::selects(next.notes),
@@ -398,9 +438,16 @@ fn select_where(ed: &Editing<'_>, filter: NoteFilter, add: bool) -> Done {
 #[must_use]
 pub fn apply_panel(ed: &Editing<'_>) -> Done {
     let notes: Vec<NoteId> = ed.selection.iter().copied().collect();
-    match ed.view.asks(ed.item, ed.content, &notes) {
+    // A panel's pitches are the notes' own.
+    let own = Editing {
+        content: ed.real(),
+        rows: None,
+        index: None,
+        ..*ed
+    };
+    match ed.view.asks(ed.item, own.content, &notes) {
         Asks::Nothing => Done::default(),
-        Asks::Select(filter) => select_where(ed, filter, false),
+        Asks::Select(filter) => select_where(&own, filter, false),
         Asks::Edit(action) => Done {
             view: Some(MidiEditorAction::SetMidiPanel { panel: None }),
             ..Done::sends(action, None)
@@ -412,6 +459,11 @@ pub fn apply_panel(ed: &Editing<'_>) -> Done {
 /// pointer is at in a lane (a velocity, a controller's value), when the
 /// grab is in one; `snap` how its press said it snaps.
 pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) -> Done {
+    ed.settled(let_go(ed, grab, at, y_value, snap))
+}
+
+/// [`release`], on the rows.
+fn let_go(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) -> Done {
     let snapping = ed.snapping(snap);
     let item = ed.item;
     match grab {
@@ -491,7 +543,7 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) 
             let (low, high) = moved.iter().fold((127i32, 0i32), |(low, high), note| {
                 (low.min(i32::from(note.pitch)), high.max(i32::from(note.pitch)))
             });
-            let semitones = (i32::from(at.pitch) - i32::from(from.pitch)).clamp(-low, 127 - high);
+            let semitones = (i32::from(at.pitch) - i32::from(from.pitch)).clamp(-low, (ed.top() - high).max(-low));
             if ticks == 0 && semitones == 0 {
                 return Done::selects(on_click.clone());
             }
@@ -567,6 +619,8 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) 
         Grab::Points { .. } | Grab::NewPoint { .. } | Grab::LaneStroke { .. } | Grab::LaneErase { .. } | Grab::LaneBox { .. } => {
             lane_draw::release(ed, grab, at, y_value, snapping)
         }
+        // The note map's, not the item's: `pointer::Scene::release`.
+        Grab::NameRow { .. } => Done::default(),
         Grab::LaneSize { lane, height } => {
             let mut lanes = ed.lanes.to_vec();
             let Some(shown) = lanes.get_mut(*lane) else {
@@ -612,13 +666,13 @@ pub fn double_click(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Done {
             let (start, pitch) = cell_at(ed, at, !does.free());
             let id = fresh_notes(ed.content, ed.ids);
             let note = Note::new(start, ed.view.grid.max(1), pitch, VELOCITY);
-            Done::sends(
+            ed.settled(Done::sends(
                 MidiItemAction::AddNotes {
                     id: ed.item,
                     notes: vec![NewNote { id, note }],
                 },
                 Some(BTreeSet::from([id])),
-            )
+            ))
         }
     }
 }
@@ -746,7 +800,7 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
             let span = grid::nearest(end - start, ed.view.grid).max(ed.view.grid);
             let first = fresh_notes(ed.content, ed.ids);
             let copies = (0..notes.len() as u64).map(|n| NoteId(first.0 + n)).collect();
-            return Done::sends(
+            return ed.settled(Done::sends(
                 MidiItemAction::CopyNotes {
                     id: item,
                     notes: notes.into(),
@@ -755,7 +809,7 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
                     first,
                 },
                 Some(copies),
-            );
+            ));
         }
         Key::Quantize => MidiItemAction::Quantize {
             id: item,
@@ -789,7 +843,7 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
         },
         Key::SelectAll | Key::SelectNone | Key::InvertSelection | Key::ApplyPanel => return Done::default(),
     };
-    Done::sends(action, None)
+    ed.settled(Done::sends(action, None))
 }
 
 /// What `key` asks of the lanes' selected points: gone, a step up or down
@@ -864,5 +918,5 @@ pub fn selection_action(item: ItemId, notes: &BTreeSet<NoteId>) -> SelectionActi
 /// `None` when it changes nothing or would be refused.
 pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) -> Option<MidiItem> {
     let action = release(ed, grab, at, y_value, snap).action?;
-    ed.content.apply(&action).ok()
+    ed.real().apply(&action).ok()
 }

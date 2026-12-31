@@ -70,6 +70,7 @@ impl Engine {
             | Action::VocalLeveling(_)
             | Action::AutomationItems(_)
             | Action::LiveTracks(_)
+            | Action::NoteMap(_)
             | Action::Revert(_)
             | Action::History(_) => {
                 // A ride going on is what was done last: it's taken back first.

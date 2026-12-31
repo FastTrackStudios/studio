@@ -3,6 +3,8 @@
 //! (the extractor in `extract/` over `dynamic_template::default_config()`,
 //! `buses::BUS_TREE`; the mix rules' tables in `mix_chains.rs`).
 
+mod multitracks;
+
 use std::collections::BTreeSet;
 
 use crate::effects::{self, Unmapped};

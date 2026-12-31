@@ -282,6 +282,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     // The sends first (their ids don't depend on anything after), so a
     // receive's envelopes can land on the send it became.
     let (sends, made_of) = carry::sends(file, &mut notes);
+    let mut note_maps = Vec::new();
     parts.envelopes.extend(carry::envelopes(
         None,
         &file.envelopes,
@@ -318,6 +319,9 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                     samples: flags & 2 != 0,
                 },
             );
+        }
+        if let Some(map) = carry::note_names(from) {
+            note_maps.push((note_map::MapOwner::Track(id), map));
         }
         let (lanes, lane_ids) = carry::lanes(from, &mut numbers, &place, &mut notes);
         if let Some(comping) = lanes {
@@ -520,6 +524,7 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
     parts.automation_items = kept;
     parts.parent_send_off = carry::parent_send_off(file);
     parts.groups = carry::groups(file, &parts.tracks);
+    parts.note_maps = note_map::NoteMaps::from_maps(note_maps);
     let asked = parts.sends.len();
     let project = ProjectState::from(parts);
     if project.routing.sends().len() < asked {

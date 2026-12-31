@@ -186,6 +186,7 @@ contracts! {
     PointsOfInterest: "read.get_project";
     Comments: "review_read.list_comments";
     MixVariants: "read.get_project";
+    NoteMap: "read.get_project";
     CompHolds: "read.get_project";
     SongKey: "read.get_project";
     SongChart: "read.get_chart";
@@ -381,7 +382,7 @@ reasons! {
         Conflict: NoteExists EventExists;
         Refused: NotMidi BeforeTheContent TooShort PitchOutOfRange VelocityOutOfRange ChannelOutOfRange ValueOutOfRange
             BadExpression BadSysex BadKey BadAmount NotInsideNote CantJoinNotes CantJoinItems WrongSpelling EmptyNotation
-            EmptyScale EmptyGroove OffScale EmptyTransform;
+            EmptyScale EmptyGroove OffScale EmptyTransform NoBeats NotTogether;
     }
     midi_selection::SelectionError {
         NotFound: NoSuchNote NoSuchEvent;
@@ -650,9 +651,14 @@ reasons! {
         Refused: NoGrid OutOfRange;
         Unavailable: NotShown;
     }
+    note_map::NoteMapError {
+        NotFound: NoSuchOwner NoMap NoSuchRow;
+        Conflict: DuplicateRow;
+        Refused: BadRow;
+    }
     midi_editor::MidiEditorError {
         NotFound: NoSuchPreset;
-        Refused: NoGrid NoSuchCamera OutOfRange EmptyGroove BadLanes;
+        Refused: NoGrid NoSuchCamera OutOfRange EmptyGroove BadLanes NoRowChosen;
     }
     comping::CompAnalysisError {
         Refused: NotATime EmptyStretch NoStretch PhraseTooShort;

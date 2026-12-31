@@ -14,6 +14,7 @@ kind = "contract"
 fake = ["architect/fake"]
 
 [dependencies]
+note-map.workspace = true
 track.workspace = true
 item.workspace = true
 comping.workspace = true

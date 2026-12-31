@@ -13,7 +13,7 @@ use ::theme::pages::Values;
 use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
 #[path = "kit_gate.rs"]
 mod kit_gate;
-use midi_editor_view_model::drum_families::{LaneRole, is_kit_folder, is_trigger_name, kit_role};
+use kit_lanes::{LaneRole, is_kit_folder, is_trigger_name, kit_role};
 use mixer_view_model::Strip as Track;
 use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item, drag::lanes::Depth, kind_lanes};
 
@@ -286,7 +286,7 @@ pub(crate) fn lanes(
                 })
             })
             .collect();
-        let ink_of = |class: &str| match midi_editor_view_model::drum_families::folder_role(class) {
+        let ink_of = |class: &str| match kit_lanes::folder_role(class) {
             Some(LaneRole::Kick) => kit[0],
             Some(LaneRole::Snare) => kit[1],
             Some(LaneRole::Toms) => kit[2],

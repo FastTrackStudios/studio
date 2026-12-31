@@ -3,8 +3,12 @@
 
 /// The keyboard's width, pixels.
 pub const KEYS_W: f64 = 56.0;
+/// The width of rows' names in its place.
+pub const NAMES_W: f64 = 108.0;
 /// The ruler's height, pixels.
 pub const RULER_H: f64 = 24.0;
+/// How tall a band of the song's chords or markers is, pixels.
+pub const BAND_H: f64 = 16.0;
 /// The velocity lane's height, pixels.
 pub const VELOCITY_H: f64 = 64.0;
 /// How much of the roll the lanes leave, pixels.
@@ -22,8 +26,12 @@ pub const UNMEASURED: (f64, f64) = (1280.0, 760.0);
 pub struct Layout {
     pub width: f64,
     pub height: f64,
+    /// How wide the keys down the left are.
+    pub keys: f64,
     /// How tall the tool bar over it is.
     pub bar: f64,
+    /// How tall the song's bands under the ruler are, together.
+    pub bands: f64,
     /// How tall each lane under the velocities is.
     pub lanes: Vec<f64>,
 }
@@ -62,7 +70,7 @@ pub enum Spot {
     LaneName {
         lane: usize,
     },
-    /// The corners left of the ruler and the velocities.
+    /// The corners left of the ruler and the velocities, and the bands.
     Gutter,
 }
 
@@ -71,22 +79,27 @@ impl Layout {
         VELOCITY_H + self.lanes.iter().sum::<f64>()
     }
 
+    /// How tall what's between the tool bar and the roll is.
+    pub fn over_roll(&self) -> f64 {
+        RULER_H + self.bands
+    }
+
     pub fn roll(&self) -> Area {
         (
-            KEYS_W,
-            RULER_H,
-            (self.width - KEYS_W).max(0.0),
-            (self.height - RULER_H - self.lanes_h()).max(0.0),
+            self.keys,
+            self.over_roll(),
+            (self.width - self.keys).max(0.0),
+            (self.height - self.over_roll() - self.lanes_h()).max(0.0),
         )
     }
 
-    pub fn keys(&self) -> Area {
+    pub fn keys_area(&self) -> Area {
         let (_, y, _, h) = self.roll();
-        (0.0, y, KEYS_W, h)
+        (0.0, y, self.keys, h)
     }
 
     pub fn ruler(&self) -> Area {
-        (KEYS_W, 0.0, (self.width - KEYS_W).max(0.0), RULER_H)
+        (self.keys, 0.0, (self.width - self.keys).max(0.0), RULER_H)
     }
 
     pub fn velocity(&self) -> Area {
@@ -127,8 +140,10 @@ impl Layout {
         Some(if inside(self.roll()) {
             let (x, y) = within(self.roll());
             Spot::Roll { x, y }
-        } else if inside(self.keys()) {
-            Spot::Keys { y: within(self.keys()).1 }
+        } else if inside(self.keys_area()) {
+            Spot::Keys {
+                y: within(self.keys_area()).1,
+            }
         } else if inside(self.ruler()) {
             Spot::Ruler { x: within(self.ruler()).0 }
         } else if inside(self.velocity()) {

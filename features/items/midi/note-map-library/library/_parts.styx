@@ -1,0 +1,49 @@
+// What a percussion map's rows play, and the nearest to play where a map
+// has none of it.
+parts (
+    {name "kick"}
+    {name "kick.left", nearest "kick"}
+    {name "snare"}
+    {name "snare.right", nearest "snare"}
+    {name "snare.cross-stick", nearest "snare"}
+    {name "snare.buzz", nearest "snare"}
+    {name "snare.flam", nearest "snare"}
+    {name "snare.rimshot", nearest "snare"}
+    {name "tom.1"}
+    {name "tom.2", nearest "tom.1"}
+    {name "tom.3", nearest "tom.1"}
+    {name "tom.4", nearest "tom.3"}
+    {name "tom.1.rim", nearest "tom.1"}
+    {name "tom.2.rim", nearest "tom.2"}
+    {name "tom.3.rim", nearest "tom.3"}
+    {name "tom.4.rim", nearest "tom.4"}
+    {name "sticks", nearest "snare"}
+    {name "hat.tight.tip", nearest "hat.closed.tip"}
+    {name "hat.tight.edge", nearest "hat.tight.tip"}
+    {name "hat.closed.tip"}
+    {name "hat.closed.edge", nearest "hat.closed.tip"}
+    {name "hat.open.1"}
+    {name "hat.open.2", nearest "hat.open.1"}
+    {name "hat.open.3", nearest "hat.open.1"}
+    {name "hat.pedal"}
+    {name "hat.splash", nearest "hat.pedal"}
+    {name "hat.bell", nearest "hat.splash"}
+    {name "crash.left"}
+    {name "crash.left.choke", nearest "crash.left"}
+    {name "crash.centre", nearest "crash.left"}
+    {name "crash.centre.choke", nearest "crash.left.choke"}
+    {name "crash.right"}
+    {name "crash.right.choke", nearest "crash.right"}
+    {name "ride"}
+    {name "ride.high", nearest "ride"}
+    {name "ride.bell"}
+    {name "ride.crash", nearest "ride"}
+    {name "ride.choke", nearest "ride"}
+    {name "china"}
+    {name "china.choke", nearest "china"}
+    {name "splash", nearest "crash.right"}
+    {name "splash.choke", nearest "crash.right.choke"}
+    {name "stack", nearest "china"}
+    {name "splash.small.left", nearest "splash"}
+    {name "splash.small.right", nearest "splash"}
+)
