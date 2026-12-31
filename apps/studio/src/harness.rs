@@ -888,6 +888,7 @@ fn draw(person: &mut Person, now: f64, tick: f64) -> Frame {
 ///                               (a track by name, its folders' before it when
 ///                               names repeat; "Hi Hat" quoted)
 /// press / release / click       the main button
+/// tap [data-clips-here]         what that is on, by its selector, pressed in the middle
 /// drag 12.5 Kick 14 Kick 10     pressed there, carried there over 10 frames, let go
 /// wheel -1 ctrl                 the wheel, keys held (ctrl, alt, shift)
 /// key s                         a key pressed and let go, keys held after it
@@ -1036,6 +1037,13 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
         "press" => harness.press(who),
         "release" => harness.release(who),
         "click" => {
+            harness.press(who)?;
+            harness.release(who)
+        }
+        "tap" => {
+            let selector = step.strip_prefix("tap").unwrap_or_default().trim();
+            let at = harness.person(who)?.window.middle(selector);
+            harness.point_at(who, at.ok_or_else(|| format!("{selector} isn't on screen"))?)?;
             harness.press(who)?;
             harness.release(who)
         }
