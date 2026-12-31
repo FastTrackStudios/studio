@@ -84,6 +84,8 @@ mod toolbars;
 mod tuning_editor;
 mod two_studios;
 mod typed_words;
+#[cfg(feature = "showcase")]
+mod uncovered;
 mod unwritten;
 pub(crate) mod window_point;
 mod workflows;

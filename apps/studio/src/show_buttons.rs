@@ -89,6 +89,11 @@ fn rows(surfaces: &Surfaces) -> Vec<Row> {
 }
 
 const CHOICE: &str = "flex:none; width:96px; height:28px; padding:0 8px; border:1px solid #2a2c31; border-radius:5px; background:#26282d; color:#e8e9ec; font:inherit;";
+/// In a panel too narrow for both, what a row's button does is a line over
+/// its controls.
+const LINE: &str = "flex:none; flex-wrap:wrap; gap:2px 12px; height:auto; min-height:32px; padding:2px 10px;";
+/// The least room for that beside them, px.
+const NAMED: u32 = 230;
 const WORDS: &str = "min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;";
 
 #[component]
@@ -110,31 +115,35 @@ fn ShowButton(row: Row, guard: Guard, ask: Callback<Vec<SurfaceAction>>, onguard
     };
     let waiting = row.waiting;
     rsx! {
-        div { class: "fts-w-line", "data-show-button": "{row.call.name}", style: "flex:none; gap:12px;",
-            span { class: "fts-w-item-name", style: "flex:1 1 0; {WORDS}", "{row.words}" }
-            span { class: "fts-w-note", title: "{by}", style: "flex:1 1 0; {WORDS}", "{by}" }
-            components::Dropdown {
-                style: CHOICE,
-                aria_label: "{row.words}: how it's pressed",
-                shown: pressed(guard),
-                rows: components::choices(PRESSES.map(|(words, _)| words), at),
-                onpick: move |n: usize| if let Some((_, guard)) = PRESSES.get(n) { onguard.call(*guard) },
-                onreset: move |()| onguard.call(usual),
+        div { class: "fts-w-line", "data-show-button": "{row.call.name}", style: LINE,
+            div { style: "flex:1 1 {NAMED}px; min-width:0; display:flex; gap:12px;",
+                span { "data-show-words": "{row.call.name}", style: "flex:none; white-space:nowrap;", "{row.words}" }
+                span { class: "fts-w-note", title: "{by}", style: "flex:1 1 0; {WORDS}", "{by}" }
             }
-            Button {
-                tone: if waiting { Tone::Main } else { Tone::default() },
-                "data-show-learn": "{row.call.name}",
-                onpress: move |()| ask.call(vec![if waiting { SurfaceAction::CancelLearn {} } else { learn.clone() }]),
-                if waiting { "Cancel" } else { "Learn" }
-            }
-            Button {
-                disabled: !has,
-                "data-show-forget": "{row.call.name}",
-                onpress: move |()| {
-                    let now = screen.platform.hub.as_ref().map(|hub| hub.borrow().engine().control_surfaces());
-                    ask.call(now.map_or_else(Vec::new, |now| forgotten(&now, &forget)));
-                },
-                "Clear"
+            div { style: "flex:none; margin-left:auto; display:flex; align-items:center; gap:12px;",
+                components::Dropdown {
+                    style: CHOICE,
+                    aria_label: "{row.words}: how it's pressed",
+                    shown: pressed(guard),
+                    rows: components::choices(PRESSES.map(|(words, _)| words), at),
+                    onpick: move |n: usize| if let Some((_, guard)) = PRESSES.get(n) { onguard.call(*guard) },
+                    onreset: move |()| onguard.call(usual),
+                }
+                Button {
+                    tone: if waiting { Tone::Main } else { Tone::default() },
+                    "data-show-learn": "{row.call.name}",
+                    onpress: move |()| ask.call(vec![if waiting { SurfaceAction::CancelLearn {} } else { learn.clone() }]),
+                    if waiting { "Cancel" } else { "Learn" }
+                }
+                Button {
+                    disabled: !has,
+                    "data-show-forget": "{row.call.name}",
+                    onpress: move |()| {
+                        let now = screen.platform.hub.as_ref().map(|hub| hub.borrow().engine().control_surfaces());
+                        ask.call(now.map_or_else(Vec::new, |now| forgotten(&now, &forget)));
+                    },
+                    "Clear"
+                }
             }
         }
     }

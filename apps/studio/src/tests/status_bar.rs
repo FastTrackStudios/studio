@@ -138,13 +138,17 @@ fn a_narrow_window_still_says_saved_and_leaves_the_device_to_the_list() {
 }
 
 #[test]
-fn a_standstill_opens_the_list_and_is_the_first_thing_in_it() {
+fn a_standstill_is_said_in_the_bar_and_is_the_first_thing_in_the_list_a_press_opens() {
     let (_room, mut window, screen) = opened(LAPTOP);
     let line = "Sound is standing still: waiting for Compressor on Drums";
     let mut standstill = screen.status.standstill;
     window.in_runtime(|| standstill.set(Some(line.into())));
     rested(&mut window, 200.0);
-    assert!(window.in_runtime(|| *screen.status.open.peek()));
+    assert!(shows(&window, "status-notices") && !shows(&window, "status-list"));
+    let at = window.middle("[data-testid=status-notices]").expect("it's said");
+    window.down(at, 220.0);
+    window.up(at, 240.0);
+    rested(&mut window, 260.0);
     assert!(window.find("[data-testid=status-list] [data-testid=sound-standstill]").is_some());
     let status = window.in_runtime(|| crate::status::describe(&screen));
     assert_eq!(status["notices"]["urgent"], serde_json::json!([line]));
