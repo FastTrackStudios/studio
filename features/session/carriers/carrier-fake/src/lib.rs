@@ -1,7 +1,9 @@
 //! A carrier for tests: peers on one in-memory network. What's sent is in
 //! the receiver's inbox at once, so nothing waits; told to, the network
 //! loses a share of the bytes sent (never a peer coming or going), the way
-//! gossip does, so a session's repair is tested against real loss.
+//! gossip does, so a session's repair is tested against real loss. A
+//! [faulty](FakeNetwork::faulty) one repeats and delays them too, by a clock
+//! the test moves ([`FakeNetwork::step`]), and any can be split in parts.
 //!
 //! It keeps the contract's promises (`carrier-conformance`).
 
@@ -18,29 +20,91 @@ pub struct FakeNetwork {
     inner: Arc<Mutex<Net>>,
 }
 
+/// What a network does wrong, each by chance from its seed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Faults {
+    /// One message in this many is lost (0: none).
+    pub lose_one_in: u64,
+    /// One in this many comes twice (0: none).
+    pub twice_one_in: u64,
+    /// How long one takes, at least and at most: with room between them, a
+    /// later one may overtake it.
+    pub delay_ms: (u64, u64),
+}
+
+/// A message on its way.
+struct Flying {
+    from: PeerId,
+    to: PeerId,
+    bytes: Vec<u8>,
+}
+
 #[derive(Default)]
 struct Net {
     /// Every peer's events not yet received.
     inboxes: BTreeMap<PeerId, Vec<Event>>,
-    /// Lose one message in this many (0: none), by a seeded generator.
-    lose_one_in: u64,
+    faults: Faults,
+    /// The seeded generator's.
     random: u64,
+    now_ms: u64,
+    /// By when they arrive, then as they were sent.
+    flying: BTreeMap<(u64, u64), Flying>,
+    sent: u64,
     /// How many messages were lost.
     lost: u64,
     /// Those whose line is cut: nothing reaches them, nor leaves them.
     cut: BTreeSet<PeerId>,
+    /// Pairs that don't reach each other, each both ways round.
+    apart: BTreeSet<(PeerId, PeerId)>,
 }
 
 impl Net {
-    /// Whether the next message is lost.
-    fn loses(&mut self) -> bool {
-        if self.lose_one_in == 0 {
-            return false;
-        }
+    fn next(&mut self) -> u64 {
         self.random ^= self.random << 13;
         self.random ^= self.random >> 7;
         self.random ^= self.random << 17;
-        self.random.is_multiple_of(self.lose_one_in)
+        self.random
+    }
+
+    /// Whether the next is one in `one_in`.
+    fn is_one_in(&mut self, one_in: u64) -> bool {
+        one_in != 0 && self.next().is_multiple_of(one_in)
+    }
+
+    fn is_way(&self, from: PeerId, to: PeerId) -> bool {
+        !self.cut.contains(&from) && !self.cut.contains(&to) && !self.apart.contains(&(from, to))
+    }
+
+    fn send(&mut self, message: Flying) {
+        if !self.is_way(message.from, message.to) || self.is_one_in(self.faults.lose_one_in) {
+            self.lost += 1;
+            return;
+        }
+        if self.is_one_in(self.faults.twice_one_in) {
+            self.fly(Flying {
+                bytes: message.bytes.clone(),
+                ..message
+            });
+        }
+        self.fly(message);
+    }
+
+    fn fly(&mut self, message: Flying) {
+        let (least, most) = self.faults.delay_ms;
+        if most == 0 {
+            return self.arrives(message);
+        }
+        let takes = least + self.next() % (most.saturating_sub(least) + 1);
+        self.sent += 1;
+        self.flying.insert((self.now_ms + takes, self.sent), message);
+    }
+
+    /// At whoever is still there.
+    fn arrives(&mut self, message: Flying) {
+        let Flying { from, to, bytes } = message;
+        if let Some(inbox) = self.inboxes.get_mut(&to) {
+            inbox.push(Event::Received { from, bytes });
+        }
     }
 }
 
@@ -52,13 +116,33 @@ impl FakeNetwork {
 
     /// A network that loses one message in `one_in`, in an order fixed by `seed`.
     pub fn losing(one_in: u64, seed: u64) -> FakeNetwork {
+        let faults = Faults {
+            lose_one_in: one_in,
+            ..Faults::default()
+        };
+        FakeNetwork::faulty(faults, seed)
+    }
+
+    /// One with these `faults`, each time as `seed` has it.
+    pub fn faulty(faults: Faults, seed: u64) -> FakeNetwork {
         let network = FakeNetwork::default();
         {
             let mut net = network.net();
-            net.lose_one_in = one_in;
+            net.faults = faults;
             net.random = seed.max(1);
         }
         network
+    }
+
+    /// `ms` go by: what was due by then has arrived.
+    pub fn step(&self, ms: u64) {
+        let mut net = self.net();
+        net.now_ms += ms;
+        let later = net.now_ms.saturating_add(1);
+        let on_its_way = net.flying.split_off(&(later, 0));
+        for message in std::mem::replace(&mut net.flying, on_its_way).into_values() {
+            net.arrives(message);
+        }
     }
 
     /// Nothing that holds the lock can panic, so a poisoned lock still holds a good network.
@@ -86,6 +170,24 @@ impl FakeNetwork {
     /// until it's [healed](FakeNetwork::heal).
     pub fn cut(&self, peer: PeerId) {
         self.net().cut.insert(peer);
+    }
+
+    /// Nothing goes between `these` and `those`, though each still reaches its
+    /// own. What's on its way still arrives.
+    pub fn partition(&self, these: &[PeerId], those: &[PeerId]) {
+        let mut net = self.net();
+        for this in these {
+            for that in those {
+                net.apart.extend([(*this, *that), (*that, *this)]);
+            }
+        }
+    }
+
+    /// Every line is as it was.
+    pub fn heal_all(&self) {
+        let mut net = self.net();
+        net.cut.clear();
+        net.apart.clear();
     }
 
     /// `peer`'s line is as it was. What was lost meanwhile stays lost.
@@ -165,16 +267,11 @@ impl Carrier for FakeCarrier {
             To::Everyone => net.inboxes.keys().copied().filter(|peer| *peer != self.me).collect(),
         };
         for target in targets {
-            if net.cut.contains(&self.me) || net.cut.contains(&target) || net.loses() {
-                net.lost += 1;
-                continue;
-            }
-            if let Some(inbox) = net.inboxes.get_mut(&target) {
-                inbox.push(Event::Received {
-                    from: self.me,
-                    bytes: bytes.clone(),
-                });
-            }
+            net.send(Flying {
+                from: self.me,
+                to: target,
+                bytes: bytes.clone(),
+            });
         }
         Ok(())
     }
@@ -201,5 +298,54 @@ mod tests {
         let arrived = b.receive().iter().filter(|event| matches!(event, Event::Received { .. })).count() as u64;
         assert_eq!(arrived + network.lost(), 1_000);
         assert!((150..250).contains(&network.lost()), "about a fifth: {}", network.lost());
+    }
+
+    fn heard(peer: &FakeCarrier) -> Vec<Vec<u8>> {
+        let bytes = |event| match event {
+            Event::Received { bytes, .. } => Some(bytes),
+            _ => None,
+        };
+        peer.receive().into_iter().filter_map(bytes).collect()
+    }
+
+    #[test]
+    fn a_message_arrives_when_its_due_and_a_later_one_may_overtake_it() {
+        let faults = Faults {
+            delay_ms: (10, 100),
+            ..Faults::default()
+        };
+        let network = FakeNetwork::faulty(faults, 7);
+        let (a, b) = (network.join(PeerId(1)), network.join(PeerId(2)));
+        for n in 0..50 {
+            a.send(To::Everyone, vec![n]).expect("b is there");
+        }
+        network.step(9);
+        assert!(heard(&b).is_empty());
+        network.step(91);
+        let came = heard(&b);
+        assert_eq!(came.len(), 50);
+        assert!(!came.is_sorted());
+    }
+
+    #[test]
+    fn those_apart_reach_their_own_until_its_healed() {
+        let network = FakeNetwork::faulty(
+            Faults {
+                twice_one_in: 1,
+                ..Faults::default()
+            },
+            1,
+        );
+        let [a, b, c] = [1, 2, 3].map(|peer| network.join(PeerId(peer)));
+        network.partition(&[a.me()], &[b.me()]);
+        a.send(To::Everyone, vec![1]).expect("they're there");
+        assert_eq!((heard(&b).len(), heard(&c).len(), network.lost()), (0, 2, 1));
+        network.heal_all();
+        network.cut(c.me());
+        a.send(To::Everyone, vec![2]).expect("they're there");
+        assert_eq!((heard(&b).len(), heard(&c).len()), (2, 0));
+        network.heal(c.me());
+        a.send(To::Everyone, vec![3]).expect("they're there");
+        assert_eq!(heard(&c).len(), 2);
     }
 }

@@ -5,12 +5,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use carrier_fake::FakeNetwork;
+use carrier_fake::{FakeNetwork, Faults};
 use elsewhere_view::{Song, Way};
 use home_machine::{
     desk::Say,
     effects::{Packed, Reading},
 };
+use item::{Item, ItemAction, ItemId};
 use mixer::{MixerAction, StripId};
 use session::{Author, DeviceId, DeviceKind, PersonId};
 use sound_stream::Moment;
@@ -249,4 +250,63 @@ fn what_waits_for_the_line_outlives_the_page() {
     let was = again.project().clone();
     assert!(!again.take_back(another), "of the song before it was opened anew");
     assert_eq!(*again.project(), was);
+}
+
+/// What one does to the mix or the arrangement is at the other within a second,
+/// both ways, over a line that's slow and says some of it twice.
+#[test]
+fn a_fader_and_an_item_are_at_the_other_within_a_second_both_ways() {
+    const FRAME_MS: u64 = 50;
+    let mut slowest = 0;
+    for seed in 1..=8 {
+        let faults = Faults {
+            twice_one_in: 5,
+            delay_ms: (20, 150),
+            ..Faults::default()
+        };
+        let network = FakeNetwork::faulty(faults, seed);
+        let line = Rc::new(Line(Cell::new(true), Cell::default()));
+        let mut now = 0.0;
+        let mut there = someone(1, &network, &line);
+        let track = Track::new(TrackId(1), "Vocal");
+        there.execute(Edit::Project(TrackAction::AddTrack { track }.into()), now).unwrap();
+        let mut here = someone(2, &network, &line);
+        let mut frame = |both: [&mut Song; 2]| {
+            network.step(FRAME_MS);
+            now += FRAME_MS as f64;
+            both.map(|song| song.tick(now));
+        };
+        for _ in 0..200 {
+            frame([&mut there, &mut here]);
+        }
+        assert_eq!(here.project(), there.project(), "seed {seed}");
+
+        for turn in 0..12_u64 {
+            let edit: project::ProjectAction = if turn % 4 < 2 {
+                MixerAction::SetVolume {
+                    id: VOCAL,
+                    gain: 0.9 - turn as f64 * 0.05,
+                }
+                .into()
+            } else {
+                ItemAction::AddItem {
+                    item: Item::new(ItemId(100 + turn), TrackId(1), "midi", turn as f64 * 4.0, 4.0),
+                }
+                .into()
+            };
+            let (from, to) = match turn % 2 {
+                0 => (&mut there, &mut here),
+                _ => (&mut here, &mut there),
+            };
+            from.execute(Edit::Project(edit), 0.0).unwrap();
+            let mut waited = 0;
+            while from.project() != to.project() {
+                frame([&mut *from, &mut *to]);
+                waited += FRAME_MS;
+                assert!(waited <= 1_000, "seed {seed}, edit {turn}: not there after a second");
+            }
+            slowest = slowest.max(waited);
+        }
+    }
+    println!("at the other after {slowest} ms at most");
 }
