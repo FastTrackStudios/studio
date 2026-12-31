@@ -11,6 +11,8 @@ kind = "library"
 
 [dependencies]
 actions.workspace = true
+# A macro's own name as an action's.
+macros.workspace = true
 action-call.workspace = true
 changes.workspace = true
 history.workspace = true

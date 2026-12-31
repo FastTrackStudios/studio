@@ -5,10 +5,11 @@
 //! studio <a song old Studio saved> --import-to <new session folder> [...]
 //! studio --join unix:<socket> [--people 2] [--headless | --drive]
 //! studio signal [<session folder>] [--profile <name>] [--device <name>] [--input <n>] [--block <frames>] [--null]
-//! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
+//! studio mcp [--tools core,mix] [--pass <card> | --socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
 //! studio do <action> [field=value…] [--json '{…}'] [--window <n>]
 //! studio render-plugin --plugin format:id [--state file] [--set parameter=text] input.wav output.wav
-//! studio look [--out picture.png] [--window <n>]
+//! studio agent-pass --name <agent> [--may look|play|edit|all] [--for <minutes>] | --list | --stop <agent> | --let-in <agent>
+//! studio look [--out picture.png] [--window <n>] [--view Edit] [--bars 17-24] [--tracks "Bass,Keys"] [--theme fts] [--size 1280x800] [--at 640,200] [--views]
 //! studio point [--held ctrl] --drag "t=1,track=3" "t=4,track=5" [--ms 300]   the arrangement's pointer, as the mouse
 //! studio light-set <setlist> [--start]        each song: its session, sections, lighting, length
 //! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,
@@ -644,6 +645,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 .collect();
             std::process::exit(crate::agent::act(&call))
         }
+        Some(("agent-pass", rest)) => std::process::exit(crate::agent::pass(rest)),
+        Some(("workflow", rest)) => return crate::agent::workflow(rest),
         Some(("look", rest)) => std::process::exit(crate::agent::look(rest)),
         Some(("point", rest)) => std::process::exit(crate::agent::point(rest)),
         Some(("gallery", rest)) => std::process::exit(crate::gallery::gallery(rest)),
@@ -1407,6 +1410,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 windows: platforms.len(),
                 engine: engine.clone(),
                 shots,
+                who: None,
             });
             match agent_socket::serve(host, product().name(), &agent_socket::runtime_path(), folder.as_deref()) {
                 Ok(serving) => {

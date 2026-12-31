@@ -1,0 +1,21 @@
+[package]
+name = "macro-files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Macros as files people share: one macro a file, in Styx, written, read back and found in a folder"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+macros.workspace = true
+# A step written as a session writes a value.
+session-text.workspace = true
+styx-tree = "5.0.0-rc.5"
+serde.workspace = true
+
+[dev-dependencies]
+action-call.workspace = true
+tempfile = "3.8"

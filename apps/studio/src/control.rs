@@ -43,7 +43,7 @@ use std::{
 };
 
 use actions::{ActionError, Refusal, Request};
-use agent_socket::{Look, PointStep, Pointing};
+use agent_socket::{Agent, Framing, Look, Passes, PointStep, Pointing};
 use base64::Engine as _;
 use dioxus::prelude::ReadableExt as _;
 use serde_json::{Value, json};
@@ -73,7 +73,13 @@ enum Ask {
         picture: bool,
         anchor: Option<String>,
         press: Vec<String>,
+        framing: Framing,
+        at: Option<[f64; 2]>,
     },
+    /// The views and the themes a look can ask for.
+    Views,
+    /// An agent's action, done: where it's at work, for everyone to see.
+    Did(actions::Action),
     /// One input to the arrangement's pointer, as the mouse's.
     Point(timeline_view::PointerInput),
     /// What runs a computed edit on this window's copy, on our thread: the
@@ -107,14 +113,16 @@ enum Answer {
 
 /// A window drawn again from its state.
 pub(crate) struct Drawn {
-    elements: Vec<Value>,
+    pub(crate) elements: Vec<Value>,
     /// The box of the element the anchor asked for, in points.
     anchor: Option<[f64; 4]>,
     picture: Option<Picture>,
-    screenset: Option<String>,
+    pub(crate) screenset: Option<String>,
     took: Duration,
     /// Each press asked for: what it matched and how long it took.
     pressed: Vec<Value>,
+    /// What's at the point asked about.
+    pub(crate) under: Option<Value>,
 }
 
 /// RGBA pixels.
@@ -129,6 +137,8 @@ struct Job {
     edit: Option<crate::meter::EditTime>,
     ticket: Option<Arc<()>>,
     window: usize,
+    /// The agent asking, where it says who it is.
+    who: Option<Agent>,
     ask: Ask,
     reply: mpsc::Sender<(Answer, Option<sync::Version>)>,
 }
@@ -141,6 +151,8 @@ pub struct Inbox(Arc<Waiting>);
 struct Waiting {
     queue: Mutex<Queue>,
     kept: std::sync::Condvar,
+    /// The agents let in, and those stopped: the app's, for every window.
+    passes: Arc<Passes>,
 }
 
 #[derive(Default)]
@@ -150,8 +162,25 @@ struct Queue {
 }
 
 impl Inbox {
+    /// The passes made for agents ([`agent_socket::Passes`]).
+    pub(crate) fn passes(&self) -> &Arc<Passes> {
+        &self.0.passes
+    }
+
+    #[cfg(test)]
     fn put(
         &self,
+        window: usize,
+        ask: Ask,
+        ticket: Option<Arc<()>>,
+        edit: Option<crate::meter::EditTime>,
+    ) -> mpsc::Receiver<(Answer, Option<sync::Version>)> {
+        self.put_by(None, window, ask, ticket, edit)
+    }
+
+    fn put_by(
+        &self,
+        who: Option<Agent>,
         window: usize,
         ask: Ask,
         ticket: Option<Arc<()>>,
@@ -162,6 +191,7 @@ impl Inbox {
         queue.jobs.push_back(Job {
             edit,
             window,
+            who,
             ask,
             reply,
             ticket,
@@ -238,7 +268,10 @@ impl Slot {
         let served = jobs.len();
         for job in jobs {
             let before = platform.studio.borrow().published_version();
+            let named = job.who.as_ref().map(|agent| agent.name.clone());
+            platform.studio.borrow_mut().agent = named.clone();
             let answer = match job.ask {
+                Ask::Run(request) if let Some(why) = takes_anothers(&request.action, named.as_deref(), platform) => Answer::Ran(Err(why)),
                 Ask::Run(request) if let Some(why) = opens_first(&request.action, platform) => Answer::Ran(Err(why)),
                 Ask::Apart(_, _, true) if let Some(why) = replaces_the_song(platform) => Answer::Apart(Err(why), None),
                 Ask::HistoryReady(disk) => Answer::HistoryReady(platform.studio.borrow().song(), screen.history_wait(disk)),
@@ -305,13 +338,23 @@ impl Slot {
                     picture,
                     anchor,
                     press,
+                    framing,
+                    at,
                 } => Answer::Drawn(draw(
                     platform,
                     screen,
                     Drawing { size, density },
-                    picture,
-                    anchor.as_deref(),
-                    &press,
+                    Shows {
+                        picture,
+                        anchor: anchor.as_deref(),
+                        press: &press,
+                        framing: &framing,
+                        at,
+                    },
+                )),
+                Ask::Views => Answer::Described(crate::framed::views(
+                    platform.studio.borrow().workspace(),
+                    platform.themes.as_deref(),
                 )),
                 Ask::Apart(engine, needed, edits) => {
                     let at_work = edits.then(|| screen.agent_at_work());
@@ -333,6 +376,12 @@ impl Slot {
                     screen.redraw_after_edit(job.edit);
                     Answer::Stepped
                 }
+                Ask::Did(action) => {
+                    if let Some(agent) = named.as_deref() {
+                        screen.agent_did(agent, &action);
+                    }
+                    Answer::Changed
+                }
                 Ask::Working => {
                     let (working, refused) = screen.still_working();
                     Answer::Working(working, refused)
@@ -344,6 +393,7 @@ impl Slot {
                 let mut refusal = screen.refused;
                 refusal.set(Some(mixer::MixerError::Locked.to_string()));
             }
+            platform.studio.borrow_mut().agent = None;
             // An apart edit was made before this turn but published here.
             let after = platform.studio.borrow().published_version();
             let published = (before != after || matches!(answer, Answer::Stepped)).then_some(after).flatten();
@@ -351,6 +401,24 @@ impl Slot {
         }
         served
     }
+}
+
+/// Why the agent called `agent` may not go through the undo by `action`: the
+/// step it would take back, or bring again, is somebody else's. A person's
+/// command line (no name) goes through it as its keys do.
+fn takes_anothers(action: &actions::Action, agent: Option<&str>, platform: &Platform) -> Option<Refusal> {
+    let agent = agent?;
+    let way = crate::steps::Way::of(action);
+    let whose = platform.studio.borrow().step_ahead(&way)?;
+    let why = match whose {
+        Some(name) if *name == *agent => return None,
+        Some(name) => format!("the step is {name}'s, not {agent}'s"),
+        None => format!("the step is a person's, not {agent}'s"),
+    };
+    Some(Refusal::Action(ActionError::NotForThisAgent {
+        name: action.name().to_string(),
+        why: format!("{why}: take back one of your own wherever it is with revert.revert_step"),
+    }))
 }
 
 /// Whether `action` puts a song the engine makes in place of the one open.
@@ -480,6 +548,7 @@ const HEADLESS_SIZE: (u32, u32) = (1440, 900);
 
 /// The app as the control socket's host: its windows (`windows` of them,
 /// each on the inbox) and its engine.
+#[derive(Clone)]
 pub struct Host {
     pub inbox: Inbox,
     pub windows: usize,
@@ -487,6 +556,8 @@ pub struct Host {
     /// The windows' shot socket (app-shell's, `shot <path.png> window
     /// <id>`), when a window is on screen.
     pub shots: Option<PathBuf>,
+    /// Whose calls these are ([`agent_socket::Host::acting`]).
+    pub who: Option<Agent>,
 }
 
 impl Host {
@@ -504,7 +575,7 @@ impl Host {
         let ticket = matches!(ask, Ask::Run(_) | Ask::Inserts(..) | Ask::Freeze(..)).then(|| Arc::new(()));
         // Made already, on its way to everybody.
         let made = matches!(ask, Ask::Stepped(..));
-        let waiting = self.inbox.put(window, ask, ticket.clone(), edit);
+        let waiting = self.inbox.put_by(self.who.clone(), window, ask, ticket.clone(), edit);
         let (answer, published) = match waiting.recv_timeout(within) {
             Ok(reply) => reply,
             Err(mpsc::RecvTimeoutError::Timeout) if made || ticket.as_ref().is_some_and(|t| !self.inbox.cancel(t)) => {
@@ -552,7 +623,7 @@ impl Host {
         self.engine.wait_for_history(version, within)
     }
 
-    fn draw(&self, window: usize, drawing: Drawing, picture: bool, anchor: Option<String>, press: Vec<String>) -> Result<Drawn, String> {
+    fn draw(&self, window: usize, drawing: Drawing, picture: bool, look: &Look) -> Result<Drawn, String> {
         let Drawing { size, density } = drawing;
         match self.ask(
             window,
@@ -560,8 +631,10 @@ impl Host {
                 size,
                 density,
                 picture,
-                anchor,
-                press,
+                anchor: look.anchor.clone(),
+                press: look.press.clone(),
+                framing: look.framing.clone(),
+                at: look.at,
             },
         ) {
             Some(Answer::Drawn(drawn)) => drawn,
@@ -989,7 +1062,128 @@ fn a_full_project_request_is_never_encoded_in_a_window_frame() {
     assert!(!waits_on_the_song(&read));
 }
 
+impl Host {
+    /// `request` in `window`, or wherever it belongs.
+    fn run_here(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
+        // An effect or a parameter nothing here has is refused before it runs.
+        if self.windows == 0 {
+            self.engine.check_from_outside(&request.action)?;
+            self.engine.within_its_range(&request.action)?;
+            return self.engine.run(request);
+        }
+        let window = window.unwrap_or(0).min(self.windows - 1);
+        let name = request.action.name().to_string();
+        let unanswered = || {
+            Err(Refusal::Action(ActionError::BadArguments {
+                name: name.clone(),
+                why: format!("window {window} didn't take it in within {WINDOW_ANSWERS_WITHIN:?}"),
+            }))
+        };
+        if matches!(request.action, actions::Action::Effects(_)) {
+            // Against the window's chains, where it will run: they may hold
+            // edits the engine hasn't yet (a step still open), and a block
+            // the engine doesn't know is one it can't refuse a parameter of.
+            let Some(Answer::Chains(chains)) = self.ask(window, Ask::Chains) else {
+                return unanswered();
+            };
+            self.engine.check_from_outside_on(&chains, &request.action)?;
+        }
+        self.engine.within_its_range(&request.action)?;
+        if crate::screen::needs_written_song(&request.action)
+            || matches!(request.action, actions::Action::Read(actions::read::ReadAction::GetProject))
+        {
+            let started = Instant::now();
+            let mut opened = None;
+            loop {
+                let Some(Answer::HistoryReady(song, pending)) =
+                    self.ask(window, Ask::HistoryReady(crate::screen::wait_for_disk(&request.action)))
+                else {
+                    return unanswered();
+                };
+                if *opened.get_or_insert(song) != song {
+                    return Err(ActionError::BadArguments {
+                        name,
+                        why: "Another song was opened while waiting for the last edit".into(),
+                    }
+                    .into());
+                }
+                match pending {
+                    Ok(false) => break,
+                    Ok(true) if started.elapsed() < WORKED_OUT_WITHIN => std::thread::sleep(LOOKED_AT_EVERY),
+                    Ok(true) => return unanswered(),
+                    Err(why) => return Err(ActionError::BadArguments { name, why: why.into() }.into()),
+                }
+            }
+        }
+        if matches!(request.action, actions::Action::Macros(macros::MacroAction::ReviewMacro { .. })) {
+            return Err(Refusal::Macros(macros::MacroError::PersonReviews));
+        }
+        if waits_on_the_song(&request.action) {
+            return self.engine.run(request);
+        }
+        // An edit the engine works out is the window's to make (its undo
+        // takes it back), on this thread rather than between its frames; a
+        // read is of the same copy, so it sees the edit before it. What
+        // listens to the song takes as long as the song may: the window
+        // goes on drawing, and answering, meanwhile.
+        let edit = crate::meter::EditTime::begin(&request.action);
+        let answer = if runs_apart(&request.action) {
+            let edits = matches!(
+                request.action,
+                actions::Action::Edit(_)
+                    | actions::Action::Arrange(_)
+                    | actions::Action::GainStaging(_)
+                    | actions::Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
+            );
+            self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs(), edits))
+        } else {
+            self.ask_timed(window, Ask::Run(request.clone()), edit)
+        };
+        let ran = match answer {
+            // Hand the token to the window until publication. The socket can
+            // then wait for disk without refusing undo of an already visible step.
+            Some(Answer::Apart(apart, at_work)) => {
+                let ran = apart?.run(request.action);
+                if let Some(before) = ran.stepped_from {
+                    match self.ask_timed(window, Ask::Stepped(ran.song, before, ran.called, at_work), edit) {
+                        Some(Answer::Stepped) => {}
+                        Some(Answer::Ran(Ok(Some(said)))) => return ran.answer.map(|answer| Some(beside(answer, &said))),
+                        _ => return unanswered(),
+                    }
+                }
+                return ran.answer;
+            }
+            Some(Answer::Ran(ran)) => ran,
+            _ => return unanswered(),
+        };
+        match ran {
+            // Not the window's: the engine's (renders, listens, the set).
+            Err(Refusal::Action(ActionError::NotServed { .. })) if !request.action.is_document_edit() => self.engine.run(request),
+            Ok(answer)
+                if matches!(
+                    request.action,
+                    actions::Action::AudioEditor(_) | actions::Action::Macros(macros::MacroAction::RunMacro { .. })
+                ) =>
+            {
+                self.when_done(window, &request.action, answer)
+            }
+            ran => ran,
+        }
+    }
+}
+
 impl agent_socket::Host for Host {
+    fn passes(&self) -> Option<Arc<Passes>> {
+        Some(self.inbox.passes().clone())
+    }
+
+    fn acting(&self, agent: &Agent) -> Option<Box<dyn agent_socket::Host>> {
+        Some(Box::new(Host {
+            who: Some(agent.clone()),
+            ..self.clone()
+        }))
+    }
+
     fn settings(&self, args: &Value) -> Result<Value, String> {
         crate::settings::serve(&self.engine, args)
     }
@@ -1285,107 +1479,14 @@ impl agent_socket::Host for Host {
     }
 
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
-        // An effect or a parameter nothing here has is refused before it runs.
-        if self.windows == 0 {
-            self.engine.check_from_outside(&request.action)?;
-            self.engine.within_its_range(&request.action)?;
-            return self.engine.run(request);
+        let done = (self.who.is_some() && self.windows > 0).then(|| request.action.clone());
+        let ran = self.run_here(window, request);
+        if let (Some(done), Ok(_)) = (done, &ran) {
+            // Drawn on the window's next turn: nothing waits for it.
+            let window = window.unwrap_or(0).min(self.windows - 1);
+            drop(self.inbox.put_by(self.who.clone(), window, Ask::Did(done), None, None));
         }
-        let window = window.unwrap_or(0).min(self.windows - 1);
-        let name = request.action.name().to_string();
-        let unanswered = || {
-            Err(Refusal::Action(ActionError::BadArguments {
-                name: name.clone(),
-                why: format!("window {window} didn't take it in within {WINDOW_ANSWERS_WITHIN:?}"),
-            }))
-        };
-        if matches!(request.action, actions::Action::Effects(_)) {
-            // Against the window's chains, where it will run: they may hold
-            // edits the engine hasn't yet (a step still open), and a block
-            // the engine doesn't know is one it can't refuse a parameter of.
-            let Some(Answer::Chains(chains)) = self.ask(window, Ask::Chains) else {
-                return unanswered();
-            };
-            self.engine.check_from_outside_on(&chains, &request.action)?;
-        }
-        self.engine.within_its_range(&request.action)?;
-        if crate::screen::needs_written_song(&request.action)
-            || matches!(request.action, actions::Action::Read(actions::read::ReadAction::GetProject))
-        {
-            let started = Instant::now();
-            let mut opened = None;
-            loop {
-                let Some(Answer::HistoryReady(song, pending)) =
-                    self.ask(window, Ask::HistoryReady(crate::screen::wait_for_disk(&request.action)))
-                else {
-                    return unanswered();
-                };
-                if *opened.get_or_insert(song) != song {
-                    return Err(ActionError::BadArguments {
-                        name,
-                        why: "Another song was opened while waiting for the last edit".into(),
-                    }
-                    .into());
-                }
-                match pending {
-                    Ok(false) => break,
-                    Ok(true) if started.elapsed() < WORKED_OUT_WITHIN => std::thread::sleep(LOOKED_AT_EVERY),
-                    Ok(true) => return unanswered(),
-                    Err(why) => return Err(ActionError::BadArguments { name, why: why.into() }.into()),
-                }
-            }
-        }
-        if waits_on_the_song(&request.action) {
-            return self.engine.run(request);
-        }
-        // An edit the engine works out is the window's to make (its undo
-        // takes it back), on this thread rather than between its frames; a
-        // read is of the same copy, so it sees the edit before it. What
-        // listens to the song takes as long as the song may: the window
-        // goes on drawing, and answering, meanwhile.
-        let edit = crate::meter::EditTime::begin(&request.action);
-        let answer = if runs_apart(&request.action) {
-            let edits = matches!(
-                request.action,
-                actions::Action::Edit(_)
-                    | actions::Action::Arrange(_)
-                    | actions::Action::GainStaging(_)
-                    | actions::Action::ProjectHistory(history::HistoryAction::RestoreHistory { .. })
-            );
-            self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs(), edits))
-        } else {
-            self.ask_timed(window, Ask::Run(request.clone()), edit)
-        };
-        let ran = match answer {
-            // Hand the token to the window until publication. The socket can
-            // then wait for disk without refusing undo of an already visible step.
-            Some(Answer::Apart(apart, at_work)) => {
-                let ran = apart?.run(request.action);
-                if let Some(before) = ran.stepped_from {
-                    match self.ask_timed(window, Ask::Stepped(ran.song, before, ran.called, at_work), edit) {
-                        Some(Answer::Stepped) => {}
-                        Some(Answer::Ran(Ok(Some(said)))) => return ran.answer.map(|answer| Some(beside(answer, &said))),
-                        _ => return unanswered(),
-                    }
-                }
-                return ran.answer;
-            }
-            Some(Answer::Ran(ran)) => ran,
-            _ => return unanswered(),
-        };
-        match ran {
-            // Not the window's: the engine's (renders, listens, the set).
-            Err(Refusal::Action(ActionError::NotServed { .. })) if !request.action.is_document_edit() => self.engine.run(request),
-            Ok(answer)
-                if matches!(
-                    request.action,
-                    actions::Action::AudioEditor(_) | actions::Action::Macros(macros::MacroAction::RunMacro { .. })
-                ) =>
-            {
-                self.when_done(window, &request.action, answer)
-            }
-            ran => ran,
-        }
+        ran
     }
 
     /// Another song (or the open one, by name): the engine's, never a
@@ -1411,8 +1512,10 @@ impl agent_socket::Host for Host {
         let window = window.unwrap_or(0).min(self.windows - 1);
         let began = Instant::now();
         // The window's own presented frame, where it's on screen.
-        // A size asked for, or presses: drawn from its state, not the frame.
-        let live = match (&self.shots, look.picture && look.press.is_empty() && look.width.is_none()) {
+        // A size asked for, presses, a view framed as asked: drawn from its
+        // state, not the frame.
+        let as_it_is = look.press.is_empty() && look.width.is_none() && !look.framing.asks();
+        let live = match (&self.shots, look.picture && as_it_is) {
             (Some(socket), true) => Some(shot(socket, &window_id(window))?),
             _ => None,
         };
@@ -1429,16 +1532,11 @@ impl agent_socket::Host for Host {
         let shot_took = began.elapsed();
         // The state drawn again: the elements, an anchor's box, and the
         // picture itself where there's no live one.
-        let needs_tree = look.elements || look.anchor.is_some() || !look.press.is_empty();
-        let drawn = if needs_tree || live.is_none() {
+        let needs_tree = look.elements || look.anchor.is_some() || look.at.is_some() || !look.press.is_empty();
+        let only_views = look.views && !look.picture && as_it_is;
+        let drawn = if needs_tree || (live.is_none() && !only_views) {
             let density = look.density.map_or(1.0, |density| density.clamp(1.0, 4.0) as f32);
-            Some(self.draw(
-                window,
-                Drawing { size, density },
-                live.is_none() && look.picture,
-                look.anchor.clone(),
-                look.press.clone(),
-            )?)
+            Some(self.draw(window, Drawing { size, density }, live.is_none() && look.picture, &look)?)
         } else {
             None
         };
@@ -1468,7 +1566,7 @@ impl agent_socket::Host for Host {
             "title": described["title"],
             "size": [size.0, size.1],
             "scale": scale,
-            "screenset": described["screenset"].as_str().map(str::to_owned).or_else(|| drawn.as_ref().and_then(|drawn| drawn.screenset.clone())),
+            "screenset": drawn.as_ref().and_then(|drawn| drawn.screenset.clone()).or_else(|| described["screenset"].as_str().map(str::to_owned)),
             "source": source,
             "why": why,
             "crop": crop,
@@ -1496,6 +1594,15 @@ impl agent_socket::Host for Host {
             && !drawn.pressed.is_empty()
         {
             seen["pressed"] = Value::Array(drawn.pressed.clone());
+        }
+        if let Some(under) = drawn.as_ref().and_then(|drawn| drawn.under.clone()) {
+            seen["under"] = under;
+        }
+        if look.views
+            && let Some(Answer::Described(views)) = self.ask(window, Ask::Views)
+        {
+            seen["views"] = views["views"].clone();
+            seen["themes"] = views["themes"].clone();
         }
         if look.elements
             && let Some(drawn) = drawn
@@ -1615,20 +1722,37 @@ pub(crate) struct Drawing {
     pub(crate) density: f32,
 }
 
+/// What a drawing answers: its pixels, the box `anchor` names, each `press`
+/// done first, a view `framing` asks for, and what's `at` a point.
+#[derive(Clone, Copy)]
+pub(crate) struct Shows<'a> {
+    pub(crate) picture: bool,
+    pub(crate) anchor: Option<&'a str>,
+    pub(crate) press: &'a [String],
+    pub(crate) framing: &'a Framing,
+    pub(crate) at: Option<[f64; 2]>,
+}
+
 /// The window drawn again from its state, at `size` points: its elements
 /// and anchors on screen, the box `anchor` names, and, asked for, pixels.
 /// On the window's thread (its state isn't `Send`): the window misses
 /// frames for as long as this takes (`took`).
-pub(crate) fn draw(
-    platform: &Platform,
-    screen: &Screen,
-    drawing: Drawing,
-    picture: bool,
-    anchor: Option<&str>,
-    press: &[String],
-) -> Result<Drawn, String> {
+///
+/// Framed as asked (`crate::framed`), and the window's own view and
+/// workspace left as they were: the copy has its screen, not its Studio.
+/// Presses are for real, so what they moved stays moved.
+pub(crate) fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, shows: Shows<'_>) -> Result<Drawn, String> {
     use dioxus::prelude::*;
     let began = Instant::now();
+    let Shows {
+        picture,
+        anchor,
+        press,
+        framing,
+        at,
+    } = shows;
+    let found = crate::framed::find(framing, &platform.studio.borrow(), screen.screenset().as_deref())?;
+    let _as_it_was = (press.is_empty() || framing.asks()).then(|| crate::framed::AsItWas::of(&platform.studio));
     let (width, height) = (drawing.size.0.clamp(320, 7680), drawing.size.1.clamp(240, 4320));
     let shown = Platform {
         // Drawn, not run: no control, a slot of its own; the window's hub, so
@@ -1637,7 +1761,11 @@ pub(crate) fn draw(
         // The window's frames pass the engine's time, not the copy's.
         keeps_time: false,
         screen: Rc::new(RefCell::new(None)),
-        screenset: screen.screenset().unwrap_or_else(|| platform.screenset.clone()),
+        screenset: found
+            .screenset
+            .clone()
+            .or_else(|| screen.screenset())
+            .unwrap_or_else(|| platform.screenset.clone()),
         ..platform.clone()
     };
     let slot = shown.screen.clone();
@@ -1676,6 +1804,12 @@ pub(crate) fn draw(
         handles.follow_song_name();
     });
     drawn.settle(0.0);
+    if framing.asks() {
+        drawn.in_runtime(|| found.dress(&handles))?;
+        drawn.settle(0.0);
+        drawn.in_runtime(|| found.frame(&handles))?;
+        drawn.settle(0.0);
+    }
     drawn.in_runtime(|| handles.redraw());
     drawn.settle(0.0);
     // What the window finishes on threads of its own (a chart's pages,
@@ -1699,6 +1833,10 @@ pub(crate) fn draw(
             let (x, y, w, h) = tree.elements[at].shown;
             [f64::from(x), f64::from(y), f64::from(w), f64::from(h)]
         });
+    let under = at.map(|[x, y]| {
+        let studio = platform.studio.borrow();
+        crate::framed::under(&tree, handles.geometry.borrow().as_deref(), &studio.project().tempo, (x, y))
+    });
     let elements = tree
         .elements
         .iter()
@@ -1724,6 +1862,7 @@ pub(crate) fn draw(
         screenset: handles.screenset(),
         took: began.elapsed(),
         pressed,
+        under,
     })
 }
 
@@ -2012,6 +2151,7 @@ fn an_edit_said_not_to_be_taken_in_is_never_made_later() {
         windows: 1,
         engine: Arc::new(engine.expect("an offline engine")),
         shots: None,
+        who: None,
     };
     let edit = Request {
         by: session::Author::LOCAL,

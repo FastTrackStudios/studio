@@ -41,6 +41,7 @@ fn the_agent_hears_of_a_comment_left_on_another_device_and_answers_it() {
         windows: 1,
         engine: engine.clone(),
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     let mut ask = |action: Action, meanwhile: &mut dyn FnMut()| -> Value {

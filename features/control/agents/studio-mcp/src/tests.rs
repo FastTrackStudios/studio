@@ -511,3 +511,28 @@ fn session_has_a_prompt_for_each_of_its_jobs_and_each_names_real_tools() {
         }
     }
 }
+
+/// Each app offers the workflows it has the tools for, none that can't be
+/// begun yet, and each prompt asks for the sets it needs.
+#[test]
+fn an_app_has_a_prompt_for_each_workflow_it_has_the_tools_for() {
+    let offers = |server: architect_mcp::Server| {
+        let reply = server.handle(
+            &mut Session::default(),
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list" }),
+        );
+        let prompts = reply[0]["result"]["prompts"].as_array().unwrap().clone();
+        let names: Vec<String> = prompts.iter().map(|prompt| prompt["name"].as_str().unwrap().to_owned()).collect();
+        ["mix-a-kit", "comp-takes", "lighting-from-chart", "chart-from-recording"]
+            .into_iter()
+            .filter(|workflow| names.iter().any(|name| name == workflow))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(offers(session()), ["mix-a-kit", "comp-takes"]);
+    assert_eq!(offers(ignition()), ["lighting-from-chart"]);
+    let told = json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": { "name": "comp-takes", "arguments": { "group": "7", "stretches": "[]" } } });
+    let reply = session().handle(&mut Session::default(), told).pop().unwrap();
+    let text = reply.pointer("/result/messages/0/content/text").and_then(Value::as_str).unwrap();
+    assert!(text.contains(r#"tools {sets: ["workflow", "comp", "listen"]}"#), "{text}");
+    assert!(text.contains("group: 7") && text.contains("workflow_begin"), "{text}");
+}

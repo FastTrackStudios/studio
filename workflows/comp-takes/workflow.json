@@ -1,0 +1,67 @@
+{
+  "name": "comp-takes",
+  "says": "Comp a track's takes, or a kit's: the best take of every phrase, seams where they are heard least, the takes left as they are.",
+  "args": [
+    { "name": "group", "says": "The track whose lanes hold the takes, or the folder of a group comped as one, by id." },
+    { "name": "stretches", "says": "The phrases or sections to choose for: [{start, end}] in seconds." },
+    { "name": "phrase_bars", "says": "How many bars a phrase is, where one take is kept.", "default": 4 }
+  ],
+  "sets": ["comp", "listen"],
+  "steps": [
+    {
+      "name": "survey",
+      "goal": "Know every take, phrase by phrase, before choosing any.",
+      "uses": ["comp_analysis.rank_takes", "read.get_items"],
+      "checks": [
+        {
+          "says": "every phrase has takes to choose from",
+          "read": "comp_analysis.rank_takes",
+          "with": { "group": { "arg": "group" }, "stretches": { "arg": "stretches" } },
+          "at": "stretches/*/takes",
+          "must": { "be_empty": false }
+        }
+      ]
+    },
+    {
+      "name": "choose",
+      "goal": "The best take of each phrase plays, in a comp of its own beside the one that was there.",
+      "uses": ["comp_analysis.propose_best_comp", "comping.add_comp_area", "comping.set_active_comp", "comping.audition_lane"],
+      "checks": [
+        {
+          "says": "no phrase has a better take that isn't playing",
+          "read": "comp_analysis.propose_best_comp",
+          "with": { "group": { "arg": "group" }, "phrase_bars": { "arg": "phrase_bars" } },
+          "at": "choices",
+          "must": { "be_empty": true }
+        }
+      ]
+    },
+    {
+      "name": "seams",
+      "goal": "Every change of take is cut where it is heard least.",
+      "uses": ["comp_analysis.survey_seams", "comp_analysis.trim_seam", "comping.move_comp_area_edge", "comping.set_comp_area_fades", "listen.listen"],
+      "checks": [
+        {
+          "says": "no seam would be heard less somewhere else",
+          "read": "comp_analysis.survey_seams",
+          "with": { "group": { "arg": "group" } },
+          "at": "seams/*/moves",
+          "must": { "be": false }
+        }
+      ]
+    },
+    {
+      "name": "leave",
+      "goal": "The takes not chosen still there, the song saved.",
+      "uses": ["project_file.save_session"],
+      "checks": [
+        {
+          "says": "the song is saved",
+          "read": "project_file_read.list_versions",
+          "at": "versions/unsaved",
+          "must": { "be": false }
+        }
+      ]
+    }
+  ]
+}

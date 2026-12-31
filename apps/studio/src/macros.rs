@@ -7,16 +7,18 @@
 //! as it was asked for ([`Macros::note`]), aimed at the selection rather
 //! than at the items it held ([`steps_of`]).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use action_call::{Call, Value};
 use actions::{Action, Refusal, Request};
+use dioxus::html::HasFileData as _;
 use dioxus::prelude::*;
 use history::HistoryAction;
 use item::ItemId;
 use item_editing::On;
-use macros::{Macro, MacroAction, MacroError, OnRefusal, Selected, Step, Target};
+use macros::{Found, Macro, MacroAction, MacroError, OnRefusal, Place, Selected, Step, Target};
 use project::ProjectState;
 use window_parts::{Button, Field, Tone};
 
@@ -27,6 +29,9 @@ const LOOKED_AT_EVERY: std::time::Duration = std::time::Duration::from_millis(8)
 /// How long the undo step stays open: a step may listen to a whole song.
 const STEP_OPEN_S: f64 = 3600.0;
 
+/// The macros the list shows, and which change and song they were read at.
+type Listed = ((u64, u64), Rc<studio_engine::Macros>);
+
 /// The macro being recorded, or run, in one window.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Macros {
@@ -34,6 +39,7 @@ pub(crate) struct Macros {
     /// What's been noted, kept until it's saved or put away.
     steps: Signal<Vec<Step>>,
     running: Rc<Cell<bool>>,
+    listed: Rc<RefCell<Option<Listed>>>,
     /// How deep in one press: what an action runs in turn isn't noted.
     depth: Rc<Cell<u32>>,
 }
@@ -44,6 +50,7 @@ impl Default for Macros {
             recording: Signal::new(false),
             steps: Signal::new(Vec::new()),
             running: Rc::default(),
+            listed: Rc::default(),
             depth: Rc::default(),
         }
     }
@@ -266,20 +273,31 @@ fn is_selection(on: &Value, aim: &Aim) -> bool {
     on != On::default() && (bare(&on) == bare(&aim.on) || (!aim.items.is_empty() && bare(&on) == On::items(aim.items.clone())))
 }
 
-/// Yours, then the shipped ones.
-fn all(screen: &Screen) -> Vec<Macro> {
-    yours(screen).into_iter().chain(macros::shipped()).collect()
+/// Every macro here, the files read again.
+fn all(screen: &Screen) -> studio_engine::Macros {
+    let hub = screen.platform.hub.as_ref();
+    hub.map(|hub| hub.borrow().engine().macros()).unwrap_or_default()
 }
 
-fn yours(screen: &Screen) -> Vec<Macro> {
-    let hub = screen.platform.hub.as_ref();
-    hub.map(|hub| hub.borrow().engine().device_settings().macros).unwrap_or_default()
+/// The ones the Action List shows: read again when one changed here, or
+/// another song is open, not as often as the list is drawn.
+fn listed(screen: &Screen) -> Rc<studio_engine::Macros> {
+    let now = ((screen.keys_version)(), screen.studio().borrow().song());
+    let mut listed = screen.macros.listed.borrow_mut();
+    match &*listed {
+        Some((of, macros)) if *of == now => macros.clone(),
+        _ => {
+            let macros = Rc::new(all(screen));
+            *listed = Some((now, macros.clone()));
+            macros
+        }
+    }
 }
 
 /// A macro action, in this window.
 pub(crate) fn execute(screen: &Screen, asked: &MacroAction) -> Result<Option<serde_json::Value>, Refusal> {
     match asked {
-        MacroAction::RunMacro { name } => start(screen, name).map(|()| None).map_err(Refusal::Macros),
+        MacroAction::RunMacro { name, with } => start(screen, name, with).map(|()| None).map_err(Refusal::Macros),
         MacroAction::RecordMacro { on } => {
             let Macros {
                 mut recording, mut steps, ..
@@ -290,7 +308,19 @@ pub(crate) fn execute(screen: &Screen, asked: &MacroAction) -> Result<Option<ser
             recording.set(*on);
             Ok((!on).then(|| serde_json::json!({ "steps": *steps.peek() })))
         }
-        MacroAction::ListMacros | MacroAction::SaveMacro { .. } | MacroAction::DeleteMacro { .. } => {
+        MacroAction::ReviewMacro { read } => {
+            if let Some(hub) = &screen.platform.hub {
+                let allowed = device_settings::DeviceAction::ReadMacro(read.clone());
+                hub.borrow().engine().change_settings(allowed)?;
+            }
+            relist(screen);
+            Ok(None)
+        }
+        MacroAction::ListMacros
+        | MacroAction::SaveMacro { .. }
+        | MacroAction::DeleteMacro { .. }
+        | MacroAction::ExportMacro { .. }
+        | MacroAction::ImportMacro { .. } => {
             let action = Action::Macros(asked.clone());
             let Some(hub) = &screen.platform.hub else {
                 return Err(Refusal::Action(actions::ActionError::NotServed {
@@ -299,20 +329,29 @@ pub(crate) fn execute(screen: &Screen, asked: &MacroAction) -> Result<Option<ser
             };
             let by = screen.studio().borrow().who().author;
             let done = hub.borrow().engine().run(Request { by, action });
-            // The Action List lists them.
-            let mut version = screen.keys_version;
-            version += 1;
+            if !matches!(asked, MacroAction::ListMacros) {
+                relist(screen);
+            }
             done
         }
     }
 }
 
-fn start(screen: &Screen, name: &str) -> Result<(), MacroError> {
+/// The Action List lists them.
+fn relist(screen: &Screen) {
+    let mut version = screen.keys_version;
+    version += 1;
+}
+
+fn start(screen: &Screen, name: &str, with: &BTreeMap<String, Value>) -> Result<(), MacroError> {
     if screen.macros.running() {
         return Err(MacroError::Running);
     }
-    let found = all(screen).into_iter().find(|one| one.name == name);
-    let found = found.ok_or_else(|| MacroError::NoSuchMacro { name: name.to_owned() })?;
+    let found = macros::to_run(&all(screen).found, name)?.clone();
+    let found = Macro {
+        steps: found.given(with)?,
+        ..found
+    };
     screen.unrefuse();
     screen.macros.running.set(true);
     let screen = screen.clone();
@@ -444,7 +483,7 @@ async fn settled(screen: &Screen, song: u64) -> bool {
 /// Each macro a row of the Action List, so it's found, run and bound to
 /// keys as any other.
 pub(crate) fn add_rows(screen: &Screen, rows: &mut Vec<action_list::ActionRow>) {
-    for one in all(screen) {
+    for Found { made: one, .. } in &listed(screen).found {
         let run = running(&one.name);
         let said = format!("Macro: {}", one.name);
         match rows.iter_mut().find(|row| row.run == run) {
@@ -499,24 +538,40 @@ pub(crate) fn MacrosHere() -> Element {
             let saved = Macro {
                 name: name.peek().trim().to_owned(),
                 says: String::new(),
+                params: Vec::new(),
                 steps: steps.peek().clone(),
                 on_refusal: OnRefusal::TakeBack,
             };
             let called = saved.name.clone();
             ask(MacroAction::SaveMacro { saved });
-            if yours(&screen).iter().any(|one| one.name == called) {
+            if listed(&screen)
+                .found
+                .iter()
+                .any(|one| one.place == Place::Yours && one.made.name == called)
+            {
                 steps.set(Vec::new());
                 name.set(String::new());
             }
         })
     };
     let record = ask.clone();
-    let listed: Vec<(Macro, bool)> = yours(&screen)
-        .into_iter()
-        .map(|one| (one, true))
-        .chain(macros::shipped().into_iter().map(|one| (one, false)))
-        .collect();
+    let here = listed(&screen);
     let empty = steps.read().is_empty();
+    let in_song = screen
+        .platform
+        .hub
+        .as_ref()
+        .is_some_and(|hub| hub.borrow().session_folder().is_some());
+    let mut file = use_signal(String::new);
+    let import = {
+        let ask = ask.clone();
+        EventHandler::new(move |()| {
+            ask(MacroAction::ImportMacro {
+                file: file.peek().trim().trim_matches('"').to_owned(),
+            });
+            file.set(String::new());
+        })
+    };
     rsx! {
         div { class: "fts-al-bar",
             Button { "data-macro-record": "{recording()}", tone: if recording() { Tone::Main } else { Tone::default() },
@@ -541,37 +596,122 @@ pub(crate) fn MacrosHere() -> Element {
                     Button { bar: true, title: "Take this step out", onpress: move |()| drop(steps.write().remove(n)), "×" }
                 }
             }
-            for (one , mine) in listed {
-                MacroLine { key: "{one.name}", one, mine, ask: { let ask = ask.clone(); move |asked| ask(asked) } }
+            for one in here.found.iter().cloned() {
+                MacroLine { key: "{one.place:?} {one.made.name}", one, song: in_song, ask: { let ask = ask.clone(); move |asked| ask(asked) } }
+            }
+            div { class: "fts-al-row",
+                ondragover: move |e| e.prevent_default(),
+                ondrop: move |e| {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    if let Some(dropped) = e.files().first() { file.set(dropped.path().display().to_string()); }
+                },
+                Field { style: "flex:1 1 120px; min-width:0;", "data-macro-file": "", placeholder: "Drop a macro's file, or enter its path", value: file(),
+                    oninput: move |text| file.set(text), onenter: import }
+                Button { bar: true, "data-macro-import": "", disabled: file.read().trim().is_empty(), onpress: import, "Import" }
+            }
+            for (file , why) in &here.unreadable {
+                div { class: "fts-al-row", "data-macro-unreadable": "{file}",
+                    div { class: "fts-al-name", title: "{file}", span { class: "fts-al-program", "{file_name(file)}: {why}" } }
+                }
             }
         }
     }
 }
 
+fn file_name(file: &str) -> &str {
+    file.rsplit(['/', '\\']).next().unwrap_or(file)
+}
+
+/// What was typed for a parameter: a number or a yes where it's one.
+fn typed(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or_else(|_| Value::Text(text.to_owned()))
+}
+
+/// A parameter's value as it's typed.
+fn shown(value: &Value) -> String {
+    match value {
+        Value::Text(text) => text.clone(),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+/// One macro: its Run, or, of one that came in a file, a look at what it does
+/// first. Opened, its steps, what a run may say otherwise, and what else can
+/// be done with it. `song`: whether the open song has a folder to keep it in.
 #[component]
-fn MacroLine(one: Macro, mine: bool, ask: EventHandler<MacroAction>) -> Element {
+fn MacroLine(one: Found, song: bool, ask: EventHandler<MacroAction>) -> Element {
     let mut open = use_signal(|| false);
-    let (runs, goes) = (one.name.clone(), one.name.clone());
-    let says = if one.says.is_empty() {
-        format!("{} steps", one.steps.len())
-    } else {
-        one.says.clone()
+    let mut with = use_signal(BTreeMap::<String, Value>::new);
+    let Found { made, place, unread, .. } = one;
+    let steps = match made.steps.len() {
+        1 => "1 step".to_owned(),
+        count => format!("{count} steps"),
     };
+    let says = if made.says.is_empty() { steps } else { made.says.clone() };
+    let from = match place {
+        Place::Song => "In the song · ",
+        Place::Folder => "From a file · ",
+        Place::Yours | Place::Shipped => "",
+    };
+    let name = made.name.clone();
+    let run = {
+        let name = name.clone();
+        move |()| {
+            ask.call(MacroAction::RunMacro {
+                name: name.clone(),
+                with: with.peek().clone(),
+            })
+        }
+    };
+    let export = |to: &'static str| {
+        let name = name.clone();
+        move |()| {
+            ask.call(MacroAction::ExportMacro {
+                name: name.clone(),
+                to: to.into(),
+            })
+        }
+    };
+    let (allows, goes) = (made.clone(), name.clone());
     rsx! {
-        div { class: "fts-al-row", "data-macro": "{one.name}",
+        div { class: "fts-al-row", "data-macro": "{name}",
             div { class: "fts-al-name", title: "{says}", onclick: move |_| open.toggle(),
                 // Narrow, the name keeps its room and what it does is cut.
-                span { class: "fts-al-said", style: "flex:none; max-width:70%;", "{one.name}" }
-                span { class: "fts-al-program", style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{says}" }
+                span { class: "fts-al-said", style: "flex:none; max-width:70%;", "{name}" }
+                span { class: "fts-al-program", style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{from}{says}" }
             }
-            if mine {
-                Button { bar: true, tone: Tone::Quiet, "data-macro-delete": "{one.name}", onpress: move |()| ask.call(MacroAction::DeleteMacro { name: goes.clone() }), "Delete" }
+            if place != Place::Shipped && open() {
+                Button { bar: true, tone: Tone::Quiet, "data-macro-delete": "{name}", onpress: move |()| ask.call(MacroAction::DeleteMacro { name: goes.clone() }), "Delete" }
             }
-            Button { bar: true, "data-macro-run": "{one.name}", onpress: move |()| ask.call(MacroAction::RunMacro { name: runs.clone() }), "Run" }
+            if !unread {
+                Button { bar: true, "data-macro-run": "{name}", onpress: run, "Run" }
+            } else if open() {
+                Button { bar: true, tone: Tone::Main, "data-macro-allow": "{name}", title: "It does what's listed below",
+                    onpress: move |()| ask.call(MacroAction::ReviewMacro { read: allows.clone() }), "Allow" }
+            } else {
+                Button { bar: true, "data-macro-review": "{name}", title: "It came in a file: see what it does first", onpress: move |()| open.set(true), "Review" }
+            }
         }
         if open() {
-            for (n , step) in one.steps.iter().enumerate() {
+            for param in made.params.iter().cloned() {
+                div { class: "fts-al-row", key: "{param.name}", style: "padding-left:26px;", title: "{param.says}",
+                    div { class: "fts-al-name", span { class: "fts-al-program", "{param.name}" } }
+                    Field { style: "flex:0 1 110px; min-width:0;", "data-macro-param": "{param.name}",
+                        value: shown(with.read().get(&param.name).unwrap_or(&param.default)),
+                        oninput: move |text: String| drop(with.write().insert(param.name.clone(), typed(&text))) }
+                }
+            }
+            for (n , step) in made.steps.iter().enumerate() {
                 div { class: "fts-al-row", style: "padding-left:26px;", span { class: "fts-al-program", "{n + 1}. {words(step)}" } }
+            }
+            div { class: "fts-al-row", style: "padding-left:26px;",
+                if song && place != Place::Song {
+                    Button { bar: true, "data-macro-to-song": "{name}", title: "Write it in the song's folder: it goes where the song goes", onpress: export("song"), "Keep in the song" }
+                }
+                if place != Place::Folder {
+                    Button { bar: true, "data-macro-to-file": "{name}", title: "Write it as a file in this device's folder of macros, to send to someone", onpress: export("folder"), "Save as a file" }
+                }
             }
         }
     }

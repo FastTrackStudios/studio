@@ -514,6 +514,11 @@ pub const SETS: &[Set] = &[
         ops: &["studio", "workspace", "dock", "windows", "arrangement", "command"],
     },
     Set {
+        name: "workflow",
+        about: "Jobs done step by step, each step checked before the next: mixing a kit, comping takes. Lists them, begins one, says where a run is",
+        ops: &["workflow"],
+    },
+    Set {
         name: "devices",
         about: "Audio, keys, surfaces, plug-ins, streaming and video",
         ops: &[
@@ -542,6 +547,7 @@ pub const APP_MODULES: &[&str] = &[
     "lighting.setlist",
     "signal",
     "song_notes",
+    "workflow",
 ];
 
 /// The set made of every module no set in [`SETS`] names: a contract added
@@ -681,12 +687,6 @@ pub fn prompts() -> Vec<Prompt> {
             text: "Studio refused a call with this:\n\n{{refusal}}\n\nSay in one sentence why, read what its `see` names (with `run`), and propose the corrected call.".into(),
         },
         Prompt {
-            name: "mix-a-kit".into(),
-            description: "Balance a drum kit step by step, measuring as you go.".into(),
-            arguments: vec![("bus".into(), "The drum bus's track name.".into(), true)],
-            text: "In the open session, find the tracks under {{bus}} (read.get_project). Measure the kit (listen.measure_mix), then set each close mic's volume (mixer.set_volume) so the kick and snare lead, as one batch with the label \"Mix: kit\". Measure again and report the change.".into(),
-        },
-        Prompt {
             name: "light-a-song".into(),
             description: "Make the lighting for the open song from its sections.".into(),
             arguments: vec![("palette".into(), "Colours to use, in order (names or hex).".into(), false)],
@@ -746,7 +746,15 @@ pub const STUDIO: Profile = Profile {
 pub const IGNITION: Profile = Profile {
     name: "Ignition",
     scheme: "ignition",
-    offers: Some(&["ignition", "lighting", "lighting_rig", "setlist", "transport", "session"]),
+    offers: Some(&[
+        "ignition",
+        "lighting",
+        "lighting_rig",
+        "setlist",
+        "transport",
+        "session",
+        "workflow",
+    ]),
     more: false,
     // `lighting_rig` is offered, not started with: with `lighting` its
     // schemas pass what a client holds (the_ignition_tool_list_…).
@@ -823,6 +831,28 @@ pub fn ignition_prompts() -> Vec<Prompt> {
     ]
 }
 
+/// A prompt for each workflow that can be begun with the sets `offered`, made
+/// from its folder.
+fn workflow_prompts(offered: &dyn Fn(&str) -> bool) -> Vec<Prompt> {
+    let can = |workflow: &&workflows::Workflow| {
+        workflow.waits_on.is_empty() && offered("workflow") && workflow.sets.iter().all(|set| offered(set))
+    };
+    workflows::shipped()
+        .iter()
+        .filter(can)
+        .map(|workflow| Prompt {
+            name: workflow.name.clone(),
+            description: workflow.says.clone(),
+            arguments: workflow
+                .args
+                .iter()
+                .map(|arg| (arg.name.clone(), arg.says.clone(), arg.default.is_none()))
+                .collect(),
+            text: workflows::words::prompt(workflow),
+        })
+        .collect()
+}
+
 /// Studio's server over `surface` (and `scripts` for the `script` tool).
 pub fn server(surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> Server {
     server_as(&STUDIO, surface, scripts)
@@ -858,7 +888,7 @@ pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<A
         .with_sets(sets)
         .with_default_sets(profile.default_sets.iter().copied())
         .with_aliases(if profile.offers.is_none() { aliases() } else { Vec::new() })
-        .with_prompts((profile.prompts)())
+        .with_prompts((profile.prompts)().into_iter().chain(workflow_prompts(&offered)).collect())
         .with_instructions(profile.instructions);
     match scripts {
         Some(scripts) => server.with_scripts(scripts),

@@ -83,6 +83,7 @@ mod two_studios;
 mod typed_words;
 mod unwritten;
 pub(crate) mod window_point;
+mod workflows;
 mod your_tools;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.

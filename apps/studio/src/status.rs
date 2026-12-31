@@ -22,6 +22,10 @@ pub(crate) struct Status {
     /// Who did what to the song ([`crate::steps`]), and whether it's listed.
     pub steps: Signal<crate::steps::Shown>,
     pub steps_open: Signal<bool>,
+    /// The agents at work here.
+    pub agents: Signal<Vec<crate::steps::AgentShown>>,
+    /// The workflow an agent is in the middle of ([`crate::guided`]).
+    pub guided: Signal<Option<crate::guided::Shown>>,
     /// Everyone's, beside them.
     pub everyones: Signal<crate::steps::Everyones>,
     pub save_error: Signal<Option<String>>,
@@ -183,6 +187,16 @@ impl Status {
 
     pub fn sample(mut self, screen: &Screen, slow: bool) {
         self.sample_steps(screen);
+        let agents = screen.agents_shown();
+        if *self.agents.peek() != agents {
+            self.agents.set(agents);
+        }
+        if slow {
+            let guided = crate::guided::here(screen);
+            if *self.guided.peek() != guided {
+                self.guided.set(guided);
+            }
+        }
         let Some(hub) = &screen.platform.hub else { return };
         let engine = hub.borrow().engine().clone();
         let jobs = engine.jobs.list();

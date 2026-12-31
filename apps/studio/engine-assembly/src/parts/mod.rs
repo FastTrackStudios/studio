@@ -18,6 +18,7 @@ pub(crate) mod import_export;
 pub(crate) mod in_place;
 pub(crate) mod leaving;
 pub(crate) mod lighting;
+pub(crate) mod macros;
 pub(crate) mod media;
 pub(crate) mod media_finding;
 pub(crate) mod midi;

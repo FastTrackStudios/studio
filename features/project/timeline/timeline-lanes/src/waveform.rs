@@ -122,6 +122,11 @@ impl arrangement_canvas::Wave for PeaksWave {
         ))
     }
 
+    fn known_by_address(&self, hold: &mut dyn FnMut(std::sync::Weak<dyn std::any::Any + Send + Sync>)) {
+        let peaks: std::sync::Weak<MediaPeaks> = std::sync::Arc::downgrade(&self.peaks);
+        hold(peaks);
+    }
+
     fn next_pass(&self, after: f64) -> Option<f64> {
         if !self.looped || after >= self.length || self.peaks.rate == 0 {
             return None;
@@ -184,6 +189,73 @@ mod tests {
             .map(|n| (n as f32 / frames as f32) * (2.0 * std::f32::consts::PI * 100.0 * n as f32 / HZ as f32).sin())
             .collect();
         MediaPeaks::of(&Decoded::new(HZ, HZ, vec![left, vec![0.0; frames]]))
+    }
+
+    /// Peaks drawn once keep their address for as long as the painter knows
+    /// them by it: another recording's are never taken for them.
+    #[test]
+    fn no_other_peaks_can_be_where_drawn_ones_were() {
+        use std::sync::Arc;
+        let mut lanes = arrangement_canvas::Lanes::empty(theme::pages::Pages::fts());
+        lanes.rows.push(arrangement_canvas::Row {
+            top: 0.0,
+            height: 70.0,
+            page: "lane.track",
+            values: theme::pages::Values::new(),
+            key: 0,
+            fill: None,
+            head: None,
+            layers: Vec::new(),
+            follow: None,
+            scales: true,
+        });
+        let song = |peaks: Arc<MediaPeaks>| {
+            let mut lanes = lanes.clone();
+            lanes.items = Arc::new(vec![arrangement_canvas::Shown {
+                row: 0,
+                start: 0.0,
+                length: 10.0,
+                page: "item.audio",
+                values: theme::pages::Values::new(),
+                fades: (0.0, 0.0),
+                key: 9,
+                fill: None,
+                band: None,
+                wave: Some(Arc::new(PeaksWave {
+                    peaks,
+                    warp: Warp::straight(0.0, 1.0),
+                    looped: false,
+                    length: 10.0,
+                })),
+                detail: None,
+                run: None,
+                plays: true,
+                look: None,
+                name: "".into(),
+                id: "".into(),
+            }]);
+            lanes
+        };
+        let view = arrangement_canvas::Camera {
+            scroll: 0.0,
+            zoom: 50.0,
+            top: 0.0,
+            width: 600.0,
+            height: 100.0,
+            rows: 1.0,
+        };
+        let mut painter = arrangement_canvas::Painter::new();
+        let mut read = |lanes: &arrangement_canvas::Lanes| -> usize {
+            (0..3)
+                .map(|_| painter.paint_lanes(lanes, &view, 1.0, &mut Default::default()).columns)
+                .sum()
+        };
+        let peaks = Arc::new(MediaPeaks::of(&Decoded::new(HZ, HZ, vec![vec![0.5; HZ as usize / 10]])));
+        let shown = song(peaks.clone());
+        assert!(read(&shown) > 0);
+        assert_eq!(read(&shown), 0, "kept, while they're the same ones");
+        // While the painter knows them by their address, it holds that address.
+        assert!(Arc::weak_count(&peaks) > 0, "others could be put where these are");
     }
 
     #[test]

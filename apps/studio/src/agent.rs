@@ -58,9 +58,25 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 /// Connect to the running Studio `which` names.
 pub fn connect(which: &Which) -> Result<Arc<Client>, String> {
     let card = agent_socket::find(&agent_socket::runtime_path(), which)?;
+    let client = Client::connect(&card)
+        .map(Arc::new)
+        .map_err(|why| format!("Studio (process {}) refused the connection: {why}", card.pid))?;
+    // So its steps say whose they are, and a person can stop it by name.
+    client.called(crate::signed::Name::of_the_environment().get());
+    Ok(client)
+}
+
+/// Connect with the pass in `file`: as the agent it was made for.
+fn connect_with(file: &std::path::Path) -> Result<Arc<Client>, String> {
+    let card = agent_socket::Card::read(file).map_err(|why| {
+        format!(
+            "the pass {}: {why} (it may have been taken back, or the app closed)",
+            file.display()
+        )
+    })?;
     Client::connect(&card)
         .map(Arc::new)
-        .map_err(|why| format!("Studio (process {}) refused the connection: {why}", card.pid))
+        .map_err(|why| format!("Studio (process {}) refused the pass: {why}", card.pid))
 }
 
 /// The window's own ops beside the table: the windows, which one calls go
@@ -184,8 +200,14 @@ pub fn window_ops() -> Vec<Op> {
             Op::new(
                 "studio.look",
                 Effect::Reads,
-                "Draw the window even when covered, minimised or locked. Includes main window menus. Pop-outs and headless windows redraw from state. Excludes GPU-only textures, video and stage viewer. Use `anchor` with [data-anchor=mixer] or [data-strip][data-track-name=Bass], `crop` in points [x,y,w,h], `scale` up to 1, `elements` for the anchor tree or `picture: false` for data alone.",
+                "Draw the window even when covered, minimised or locked. Includes main window menus. Pop-outs and headless windows redraw from state. Excludes GPU-only textures, video and stage viewer. Use `anchor` with [data-anchor=mixer] or [data-strip][data-track-name=Bass], `crop` in points [x,y,w,h], `scale` up to 1, `elements` for the anchor tree or `picture: false` for data alone. To see one part of the song without moving the window on screen: `view` (a screenset by name; `views: true` lists them and the themes), `span` across the arrangement, `tracks` alone, `theme`, `width` and `height`. `at` [x,y] answers what's drawn there (`under`: the items, tracks and controls with their ids, topmost first, and the second and bar).",
                 object(json!({
+                    "view": { "type": ["string", "null"] },
+                    "span": { "description": "{\"bars\": {\"first\": 17, \"last\": 24}}, {\"seconds\": {\"from\": 8, \"to\": 12.5}} or {\"section\": {\"name\": \"Chorus\", \"nth\": 1}}", "type": ["object", "null"] },
+                    "tracks": { "type": ["array", "null"], "items": { "type": ["integer", "string"] }, "minItems": 1 },
+                    "theme": { "description": "pack or pack/theme", "type": ["string", "null"] },
+                    "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "views": { "type": "boolean" },
                     "window": { "type": ["integer", "string"] },
                     "anchor": { "type": "string" },
                     "crop": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
@@ -712,6 +734,7 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
     // machine is no failure: the devices are reached through it.
     let relays = crate::agent_devices::Relays::from_args(args);
     let mut started = None;
+    let mut reached: Option<Arc<Client>> = None;
     let local: Option<Arc<dyn Surface>> = if args.iter().any(|arg| arg == "--offline") {
         Some(offline(flag(args, "--session").map(PathBuf::from))?)
     } else {
@@ -720,6 +743,7 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
                 started = child;
                 // Signal's window serves its live tools, a headless Signal a song's session.
                 profile = studio_mcp::attached(profile, client.hello());
+                reached = Some(client.clone());
                 Some(surface(client))
             }
             Err(why) if !relays.is_empty() => {
@@ -762,6 +786,7 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
                 .try_for_each(|line| {
                     server.serve_stdio(line?.as_bytes(), std::io::stdout().lock(), &mut session)?;
                     session.client.iter().for_each(|client| name.or_client(client));
+                    reached.iter().for_each(|app| app.called(name.get()));
                     Ok(())
                 })
                 .map_err(|why: std::io::Error| format!("stdio: {why}"))
@@ -784,7 +809,11 @@ pub fn attach(args: &[String]) -> Result<(Arc<Client>, Option<Started>), String>
         })?;
         return Ok((client, Some(Started(child))));
     }
-    let client = match connect(&which(args)) {
+    let reached = match flag(args, "--pass") {
+        Some(file) => Ok(connect_with(&PathBuf::from(file))?),
+        None => connect(&which(args)),
+    };
+    let client = match reached {
         Ok(client) => client,
         Err(_) if args.iter().any(|arg| arg == "--start") => start(flag(args, "--session").map(PathBuf::from))?,
         Err(why) => return Err(why),
@@ -866,15 +895,6 @@ impl Drop for Started {
 /// A headless engine of this process's own, no window: what `--offline`
 /// serves (tests, a machine with no Studio open).
 fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
-    struct Engined(Arc<studio_engine::Engine>);
-    impl action_surface::Runner for Engined {
-        fn run(&self, request: actions::Request) -> Result<Option<Value>, actions::Refusal> {
-            self.0.run_from_outside(request)
-        }
-        fn edits_alone(&self) -> bool {
-            true
-        }
-    }
     let engine = Arc::new(
         crate::start_engine(studio_engine::Config {
             output: studio_engine::Output::Offline,
@@ -885,6 +905,20 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     if let Some(folder) = session {
         engine.open(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     }
+    Ok(over_engine(engine))
+}
+
+/// Everything an agent reaches of `engine` with no window.
+pub(crate) fn over_engine(engine: Arc<studio_engine::Engine>) -> Arc<dyn Surface> {
+    struct Engined(Arc<studio_engine::Engine>);
+    impl action_surface::Runner for Engined {
+        fn run(&self, request: actions::Request) -> Result<Option<Value>, actions::Refusal> {
+            self.0.run_from_outside(request)
+        }
+        fn edits_alone(&self) -> bool {
+            true
+        }
+    }
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL));
     let signal: Arc<dyn Surface> = Arc::new(signal_lens::Lens::new(actions.clone()));
     let notes: Arc<dyn Surface> = Arc::new(song_notes_lens::Notes::new(actions.clone()));
@@ -893,7 +927,7 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     surfaces.push(signal);
     surfaces.push(notes);
     surfaces.push(Arc::new(crate::mix_transfer::Tools::new(actions.clone())));
-    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(surfaces))))
+    crate::scripting::with_scripting(Arc::new(Joined::new(surfaces)))
 }
 
 /// `--start`: a headless app of its own started (on `session`, if
@@ -1087,7 +1121,11 @@ pub fn act(args: &[String]) -> i32 {
         );
         return exit::REFUSED;
     };
-    let client = match connect(&which(args)) {
+    let reached = match flag(args, "--pass") {
+        Some(file) => connect_with(&PathBuf::from(file)),
+        None => connect(&which(args)),
+    };
+    let client = match reached {
         Ok(client) => client,
         Err(why) => {
             eprintln!("studio: {why}");
@@ -1112,7 +1150,7 @@ pub fn act(args: &[String]) -> i32 {
         while let Some(arg) = rest.next() {
             if let Some(named) = arg.strip_prefix("song=").filter(|_| !own_song) {
                 song.get_or_insert_with(|| named.to_owned());
-            } else if matches!(arg.as_str(), "--json" | "--window" | "--socket" | "--session" | "--song") {
+            } else if matches!(arg.as_str(), "--json" | "--window" | "--socket" | "--session" | "--song" | "--pass") {
                 rest.next();
             } else {
                 kept.push(arg.clone());
@@ -1145,6 +1183,97 @@ pub fn act(args: &[String]) -> i32 {
                 exit::REFUSED
             }
         }
+    }
+}
+
+/// `studio agent-pass --name <agent> [--may look|play|edit|all] [--for <minutes>]`:
+/// a pass for one agent, in a file of its own it is started with
+/// (`mcp --pass <file>`); `--list` says which hold and who is stopped;
+/// `--stop <agent>` and `--let-in <agent>`.
+pub fn pass(args: &[String]) -> i32 {
+    let asked = match (flag(args, "--stop"), flag(args, "--let-in"), flag(args, "--name")) {
+        (Some(agent), ..) => json!({"stop": agent}),
+        (_, Some(agent), _) => json!({"let_in": agent}),
+        (.., Some(agent)) => {
+            let minutes = match flag(args, "--for").map(|minutes| minutes.parse::<u64>()) {
+                None => None,
+                Some(Ok(minutes)) if minutes > 0 => Some(minutes),
+                Some(_) => {
+                    eprintln!("studio agent-pass: --for takes minutes, 1 or more");
+                    return exit::REFUSED;
+                }
+            };
+            json!({"make": {
+                "agent": agent,
+                "scope": flag(args, "--may").unwrap_or_else(|| "edit".to_owned()),
+                "lasts_s": minutes.map(|minutes| minutes.saturating_mul(60)),
+            }})
+        }
+        _ if args.iter().any(|arg| arg == "--list") => json!({}),
+        _ => {
+            eprintln!(
+                "studio agent-pass --name <agent> [--may look|play|edit|all] [--for <minutes>] | --list | --stop <agent> | --let-in <agent>"
+            );
+            return exit::REFUSED;
+        }
+    };
+    let client = match connect(&which(args)) {
+        Ok(client) => client,
+        Err(why) => {
+            eprintln!("studio: {why}");
+            return exit::NO_STUDIO;
+        }
+    };
+    // A person's own command: never as an agent.
+    client.called(None);
+    match client.ask(json!({"passes": asked})) {
+        Ok(answer) if answer.get("err").is_none() => {
+            println!("{}", answer.get("ok").unwrap_or(&answer));
+            0
+        }
+        Ok(answer) => {
+            println!("{}", answer["err"]);
+            exit::REFUSED
+        }
+        Err(why) => {
+            eprintln!("studio agent-pass: {why}");
+            exit::NO_STUDIO
+        }
+    }
+}
+
+/// `studio workflow list`, `studio workflow export <name> --to <folder>`: a
+/// workflow as a skill for an agent's own tooling, `<folder>/<name>/SKILL.md`.
+/// Run by an agent as `workflow.begin` and what follows it.
+///
+/// # Errors
+/// No such workflow, or the file couldn't be written.
+pub fn workflow(args: &[String]) -> Result<(), String> {
+    match args.first().map(String::as_str) {
+        Some("list") => {
+            for workflow in workflows::shipped() {
+                let waits = if workflow.waits_on.is_empty() {
+                    ""
+                } else {
+                    " (can't be begun yet)"
+                };
+                println!("{}{waits}: {}", workflow.name, workflow.says);
+            }
+            Ok(())
+        }
+        Some("export") => {
+            let name = args.get(1).map_or("", String::as_str);
+            let workflow = workflows::shipped().iter().find(|workflow| workflow.name == name);
+            let workflow = workflow.ok_or_else(|| format!("there's no workflow called {name}"))?;
+            let folder = PathBuf::from(flag(args, "--to").ok_or("--to <folder>: where the skill goes")?).join(name);
+            let file = folder.join("SKILL.md");
+            std::fs::create_dir_all(&folder)
+                .and_then(|()| std::fs::write(&file, workflows::words::skill(workflow)))
+                .map_err(|why| format!("{}: {why}", file.display()))?;
+            println!("{}", file.display());
+            Ok(())
+        }
+        _ => Err("workflow list | workflow export <name> --to <folder>".into()),
     }
 }
 
@@ -1309,6 +1438,33 @@ pub fn look(args: &[String]) -> i32 {
     }) {
         asked.insert("width".into(), json!(width));
         asked.insert("height".into(), json!(height));
+    }
+    for (name, value) in [("view", flag(args, "--view")), ("theme", flag(args, "--theme"))] {
+        if let Some(value) = value {
+            asked.insert(name.into(), json!(value));
+        }
+    }
+    // `--bars 17-24`, `--seconds 8-12.5`, `--section Chorus`: this much of
+    // the song; `--tracks "Bass,Kick In"`: these alone.
+    let pair = |name: &str| flag(args, name).and_then(|span| span.split_once('-').map(|(a, b)| (a.trim().to_owned(), b.trim().to_owned())));
+    let number = |text: &str| serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
+    if let Some((first, last)) = pair("--bars") {
+        asked.insert("span".into(), json!({ "bars": { "first": number(&first), "last": number(&last) } }));
+    } else if let Some((from, to)) = pair("--seconds") {
+        asked.insert("span".into(), json!({ "seconds": { "from": number(&from), "to": number(&to) } }));
+    } else if let Some(name) = flag(args, "--section") {
+        asked.insert("span".into(), json!({ "section": { "name": name, "nth": 1 } }));
+    }
+    if let Some(tracks) = flag(args, "--tracks") {
+        let tracks: Vec<&str> = tracks.split(',').map(str::trim).collect();
+        asked.insert("tracks".into(), json!(tracks));
+    }
+    // `--at 640,200`: what's drawn there.
+    if let Some(at) = flag(args, "--at") {
+        asked.insert("at".into(), json!(at.split(',').map(|n| number(n.trim())).collect::<Vec<_>>()));
+    }
+    if args.iter().any(|arg| arg == "--views") {
+        asked.insert("views".into(), json!(true));
     }
     let presses: Vec<&String> = args.windows(2).filter(|pair| pair[0] == "--press").map(|pair| &pair[1]).collect();
     if !presses.is_empty() {

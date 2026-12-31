@@ -39,7 +39,7 @@ use dock_model::screenset::{FormClass, Screenset, ScreensetId, Screensets};
 use mixer_view::MixerPanel;
 use progress_view::ProgressBar;
 use project::ProjectState;
-use session::{Author, Device, Pointer, Presence};
+use session::{Author, Device, Pointer, Presence, SessionHost as _};
 use session_people as people;
 use timeline::Timeline;
 use timeline::Tool;
@@ -638,6 +638,8 @@ pub struct Screen {
     /// Held once more by each edit an agent has worked out on this window's
     /// copy, until it's done ([`Screen::agent_at_work`]).
     agents_at_work: Rc<RefCell<std::sync::Arc<()>>>,
+    /// The agents in the session from this window ([`crate::agents_here`]).
+    agents_here: Rc<RefCell<crate::agents_here::AgentsHere>>,
     /// The song all of those are of ([`Studio::song`]).
     asked_on: Rc<Cell<u64>>,
     /// How many times the audio editor has asked for a change: whether a key
@@ -1000,6 +1002,7 @@ impl Screen {
             began: now,
             show_work: Signal::new(None),
             agents_at_work: Rc::default(),
+            agents_here: Rc::default(),
             asked_on: Rc::new(Cell::new(song)),
             audio_asked: Rc::default(),
             audio_reads: Signal::new(audio_editor_view::Reads::default()),
@@ -1612,6 +1615,69 @@ impl Screen {
     pub(crate) fn agent_at_work(&self) -> std::sync::Arc<()> {
         self.follow_open_song();
         self.agents_at_work.borrow().clone()
+    }
+
+    /// The agent `name` did `action` here: it's in the session, its cursor
+    /// on what that worked on.
+    pub(crate) fn agent_did(&self, name: &str, action: &Action) {
+        let (me, cursor) = {
+            let studio = self.platform.studio.borrow();
+            (studio.who().author, studio.timeline().presence.edit_cursor)
+        };
+        let touched = crate::agents_here::touched(action, &self.project.peek());
+        self.agents_here.borrow_mut().did(name, me, touched, cursor, self.now());
+        self.say_agents();
+    }
+
+    /// The session told where the agents at work here are, when it's due.
+    fn say_agents(&self) {
+        if self.agents_here.borrow().is_empty() {
+            return;
+        }
+        let studio = self.platform.studio.borrow();
+        let said = self
+            .agents_here
+            .borrow_mut()
+            .say(&studio.session(), studio.who().author, self.now());
+        for (by, action) in said {
+            if let Err(why) = studio.host().act(by, action) {
+                tracing::debug!(%why, "an agent's place in the session");
+            }
+        }
+    }
+
+    /// The agents at work here, and those stopped, as the steps list them.
+    pub(crate) fn agents_shown(&self) -> Vec<crate::steps::AgentShown> {
+        let Some(control) = &self.platform.control else { return Vec::new() };
+        let passes = control.inbox.passes();
+        let mut names = self.agents_here.borrow().names();
+        names.extend(passes.stopped());
+        names.sort();
+        names.dedup();
+        if names.is_empty() {
+            return Vec::new();
+        }
+        let studio = self.platform.studio.borrow();
+        let session = studio.session();
+        let hue = |name: &str| session.hue_of(crate::agents_here::author_of(name, studio.who().author).person);
+        names
+            .into_iter()
+            .map(|name| crate::steps::AgentShown {
+                hue: hue(&name),
+                stopped: passes.is_stopped(&name),
+                name,
+            })
+            .collect()
+    }
+
+    /// A person here stops the agent `name`, or lets it go on.
+    pub(crate) fn stop_agent(&self, name: &str, stop: bool) {
+        let Some(control) = &self.platform.control else { return };
+        if stop {
+            control.inbox.passes().stop(name);
+        } else {
+            control.inbox.passes().let_in(name);
+        }
     }
 
     /// Another song opened in this window: what was asked for the last one
@@ -5237,6 +5303,7 @@ impl Screen {
         let working = self.working.get() != 0 || !self.long.peek().is_empty();
         if slow || working || now - self.status_checked.get() >= 150. {
             self.status_checked.set(now);
+            self.say_agents();
             self.status.sample(self, slow);
             let mut until = self.status.read_until;
             if until.peek().is_some_and(|end| end <= now) {

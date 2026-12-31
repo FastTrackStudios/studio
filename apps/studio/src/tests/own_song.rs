@@ -193,6 +193,7 @@ fn a_song_an_agent_opens_is_read_beside_the_window_and_its_folder_is_held() {
         windows: 1,
         engine,
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     let run = |action: actions::Action| agent_socket::Host::run(&host, None, actions::Request { by: author(1), action });
@@ -323,6 +324,7 @@ fn killed_during_a_tool_open_with_an_older_versions_mix_beside_the_song() {
             windows: 1,
             engine,
             shots: None,
+            who: None,
         };
         let action = project_file::ProjectFileAction::OpenSession {
             name: None,

@@ -10,6 +10,7 @@ fn one(run: Call, target: Target) -> Macro {
     Macro {
         name: " Mine ".into(),
         says: String::new(),
+        params: Vec::new(),
         steps: vec![Step { run, target }],
         on_refusal: OnRefusal::default(),
     }
@@ -107,4 +108,85 @@ fn a_macro_reads_back_as_it_was_written() {
     .unwrap();
     let MacroAction::SaveMacro { saved } = read else { panic!("a save") };
     assert_eq!((saved.steps[0].target, saved.on_refusal), (Target::AsSaid, OnRefusal::TakeBack));
+}
+
+fn param(name: &str) -> Value {
+    Value::Map([(String::from("param"), Value::Text(name.into()))].into())
+}
+
+#[test]
+fn a_run_says_a_macros_parameters_otherwise() {
+    let settings = Value::Map(
+        [
+            (String::from("strength"), param("strength")),
+            (String::from("grid"), Value::Uint(16)),
+        ]
+        .into(),
+    );
+    let tighten = Macro {
+        params: vec![Param {
+            name: "strength".into(),
+            says: String::new(),
+            default: Value::Float(0.5),
+        }],
+        ..one(Call::new("edit.quantize_events").with("settings", settings), Target::Kit)
+    };
+    let strength = |with: BTreeMap<String, Value>| {
+        let steps = tighten.given(&with)?;
+        let Value::Map(settings) = &steps[0].run.args["settings"] else {
+            panic!("settings")
+        };
+        assert_eq!(settings["grid"], Value::Uint(16));
+        Ok(settings["strength"].clone())
+    };
+    assert_eq!(strength(BTreeMap::new()), Ok(Value::Float(0.5)));
+    assert_eq!(strength([("strength".into(), Value::Uint(1))].into()), Ok(Value::Uint(1)));
+    let none = MacroError::NoSuchParam { name: "force".into() };
+    assert_eq!(strength([("force".into(), Value::Uint(1))].into()), Err(none.clone()));
+    // Checked with its own in it, and refused where a step wants one it hasn't.
+    let check = |call: Call| {
+        if alloc::format!("{:?}", call.args).contains("param") {
+            Err("unfilled".into())
+        } else {
+            Ok(())
+        }
+    };
+    assert!(checked(&tighten, &check).is_ok());
+    let unsaid = one(Call::new("a.b").with("db", param("force")), Target::AsSaid);
+    assert_eq!(checked(&unsaid, &ok), Err(none));
+    let twice = Macro {
+        params: vec![tighten.params[0].clone(); 2],
+        ..tighten
+    };
+    assert_eq!(checked(&twice, &ok), Err(MacroError::ParamTwice { name: "strength".into() }));
+}
+
+#[test]
+fn a_name_means_the_first_macro_and_one_nobody_read_doesnt_run() {
+    let found = |name: &str, says: &str, unread| Found {
+        made: Macro {
+            name: name.into(),
+            says: says.into(),
+            ..one(Call::new("a.b"), Target::AsSaid)
+        },
+        place: Place::Song,
+        file: None,
+        unread,
+    };
+    let here = [
+        found("Tighten the kit!", "mine", false),
+        found("Tighten the kit!", "theirs", false),
+        found("Theirs", "", true),
+    ];
+    assert_eq!(to_run(&here, "Tighten the kit!").unwrap().says, "mine");
+    assert_eq!(
+        called("macro.tighten-the-kit").map(|name| to_run(&here, name).unwrap().says.as_str()),
+        Some("mine")
+    );
+    assert_eq!(to_run(&here, "Theirs"), Err(MacroError::Unread { name: "Theirs".into() }));
+    assert_eq!(to_run(&here, "Nothing"), Err(MacroError::NoSuchMacro { name: "Nothing".into() }));
+    assert_eq!(
+        (slug("Kick & Snare, 1/16"), called("macros.run_macro"), called("macro.")),
+        ("kick-snare-1-16".into(), None, None)
+    );
 }

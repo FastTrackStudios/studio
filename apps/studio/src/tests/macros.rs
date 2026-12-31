@@ -90,7 +90,13 @@ fn done(window: &mut Window) -> Option<String> {
 }
 
 fn run(window: &mut Window, name: &str) -> Option<String> {
-    ask(window, MacroAction::RunMacro { name: name.into() });
+    ask(
+        window,
+        MacroAction::RunMacro {
+            name: name.into(),
+            with: Default::default(),
+        },
+    );
     done(window)
 }
 
@@ -98,6 +104,7 @@ fn save(window: &mut Window, name: &str, steps: Vec<Step>) {
     let saved = Macro {
         name: name.into(),
         says: String::new(),
+        params: Vec::new(),
         steps,
         on_refusal: OnRefusal::TakeBack,
     };
@@ -240,6 +247,7 @@ fn a_refused_step_takes_back_the_steps_before_it() {
     let saved = Macro {
         name: "Half done".into(),
         says: String::new(),
+        params: Vec::new(),
         steps: vec![louder.clone(), refused, louder],
         on_refusal: OnRefusal::Skip,
     };
@@ -367,6 +375,7 @@ fn a_macro_is_kept_listed_with_keys_and_deleted() {
     let bad = Macro {
         name: "Bad".into(),
         says: String::new(),
+        params: Vec::new(),
         steps: vec![step(Call::new("item.no_such"), Target::AsSaid)],
         on_refusal: OnRefusal::TakeBack,
     };
@@ -407,6 +416,134 @@ fn a_macro_is_kept_listed_with_keys_and_deleted() {
     ask(&mut window, MacroAction::DeleteMacro { name: "Louder".into() });
     assert_eq!(done(&mut window), None);
     assert!(run(&mut window, "Louder").is_some(), "gone");
+}
+
+/// A macro in a file by the song: listed, not run until its steps were read
+/// here, run with what it's given, and read again once the file changes.
+#[test]
+fn a_macro_in_the_songs_folder_runs_once_a_person_allowed_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (room, mut window) = kit(dir.path());
+    let folder = room
+        .hub
+        .borrow()
+        .session_folder()
+        .expect("a song's folder")
+        .join(macro_files::FOLDER);
+    let db = Value::Map([("param".to_owned(), Value::Text("db".into()))].into());
+    let theirs = Macro {
+        name: "Lift it".into(),
+        says: "The selected item up".into(),
+        params: vec![macros::Param {
+            name: "db".into(),
+            says: "How much".into(),
+            default: Value::Uint(2),
+        }],
+        steps: vec![step(Call::new("command.change_item_gain").with("db", db), Target::AsSaid)],
+        on_refusal: OnRefusal::TakeBack,
+    };
+    let file = macro_files::write(&folder, &theirs).unwrap();
+    select(&mut window, 2);
+    assert_eq!(done(&mut window), None);
+    let found = room.hub.borrow().engine().macros();
+    assert!(
+        matches!(macros::to_run(&found.found, "Lift it"), Err(macros::MacroError::Unread { .. })),
+        "{found:?}"
+    );
+    let before = song(&mut window);
+    let level = |window: &mut Window| gain(song(window).items.get(ItemId(2)).unwrap());
+    let was = level(&mut window);
+    let why = run(&mut window, "Lift it").expect("not read yet");
+    assert!(why.contains("came in a file"), "{why}");
+    assert_eq!(song(&mut window), before);
+    // Whoever asks from outside can't allow it.
+    let allow = MacroAction::ReviewMacro { read: theirs.clone() };
+    let asked = room.hub.borrow().engine().run(actions::Request {
+        by: session::Author::LOCAL,
+        action: allow.clone().into(),
+    });
+    assert!(asked.is_err(), "{asked:?}");
+    ask(&mut window, allow);
+    assert_eq!(done(&mut window), None);
+    assert_eq!(run(&mut window, "Lift it"), None);
+    let decibels = |gain: f64| 20.0 * (gain / was).log10();
+    assert!((decibels(level(&mut window)) - 2.0).abs() < 0.01, "its own two decibels");
+    undo(&mut window);
+    // By its name as an action's, with more: as a key, a tool or the command line has it.
+    let call = Call::new("macro.lift-it").with("db", Value::Uint(5));
+    ask(&mut window, Action::from_call(call).unwrap());
+    assert_eq!(done(&mut window), None);
+    assert!((decibels(level(&mut window)) - 5.0).abs() < 0.01, "the five it was given");
+    undo(&mut window);
+    let call = Call::new("macro.lift-it").with("dB", Value::Uint(5));
+    ask(&mut window, Action::from_call(call).unwrap());
+    assert!(done(&mut window).is_some_and(|why| why.contains("dB")), "no such parameter");
+    // The file says something else now.
+    let changed = std::fs::read_to_string(&file).unwrap().replace("default 2", "default 40");
+    std::fs::write(&file, changed).unwrap();
+    assert!(run(&mut window, "Lift it").is_some_and(|why| why.contains("came in a file")));
+}
+
+/// Kept as a file, sent on, and taken in on another device: it has to be
+/// read there, never written over another, and goes with a delete.
+#[test]
+fn a_macro_is_sent_as_a_file_and_taken_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (room, mut window) = kit(dir.path());
+    let run_it = |action: MacroAction| {
+        room.hub.borrow().engine().run(actions::Request {
+            by: session::Author::LOCAL,
+            action: action.into(),
+        })
+    };
+    let export = |to: &Path| {
+        run_it(MacroAction::ExportMacro {
+            name: "louder".into(),
+            to: to.to_string_lossy().into_owned(),
+        })
+    };
+    let steps = |db| {
+        vec![step(
+            Call::new("command.change_item_gain").with("db", Value::Uint(db)),
+            Target::AsSaid,
+        )]
+    };
+    save(&mut window, "Louder", steps(1));
+    let desk = dir.path().join("sent");
+    std::fs::create_dir(&desk).unwrap();
+    let file = export(&desk).unwrap().unwrap()["file"].as_str().unwrap().to_owned();
+    assert!(file.ends_with("louder.macro.styx"));
+    export(&desk).expect("the same again is there");
+    save(&mut window, "Louder", steps(3));
+    assert!(export(&desk).is_err(), "another by that name isn't written over");
+    let import = || run_it(MacroAction::ImportMacro { file: file.clone() });
+    assert!(import().is_err(), "there's a Louder that does something else here");
+    run_it(MacroAction::DeleteMacro { name: "Louder".into() }).unwrap();
+    assert!(import().unwrap_err().to_string().contains("no folder"));
+    let at = |name: &str| dir.path().join("library").join(name);
+    let config = studio_config::Config {
+        songs: at("Songs"),
+        setlists: at("Setlists"),
+        presets: at("Presets"),
+        rooms: at("Rooms"),
+        lighting_effects: at("Effects"),
+        themes: at("Themes"),
+        keymaps: at("Keymaps"),
+        factory_presets: None,
+        device_settings: Some(at("device.styx")),
+        person: None,
+        plugin_folders: Vec::new(),
+        file: None,
+        reference: false,
+    };
+    room.hub.borrow().engine().open_library(&config);
+    let listed = import().unwrap().unwrap();
+    assert_eq!(listed["files"][0]["place"], "folder");
+    assert_eq!(listed["files"][0]["unread"], true);
+    assert!(run(&mut window, "Louder").is_some(), "nobody here has read it");
+    let listed = run_it(MacroAction::DeleteMacro { name: "Louder".into() }).unwrap().unwrap();
+    assert_eq!(listed["files"].as_array().unwrap().len(), 0);
+    assert!(Path::new(&file).exists(), "the one that was sent stays");
 }
 
 /// Its page in the Action List, at a desk and on a phone: every macro with

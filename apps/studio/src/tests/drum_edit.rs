@@ -53,6 +53,7 @@ fn an_edit_an_agent_asks_for_is_the_windows_own_step_to_undo() {
         windows: 1,
         engine,
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     // The agent asks from a thread of its own; the window answers between frames.
@@ -175,6 +176,7 @@ fn twelve_mics_plan_apply_and_undo() {
         windows: 1,
         engine: engine.clone(),
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     // The agent asks from a thread of its own; the window answers between frames.

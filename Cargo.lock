@@ -245,6 +245,7 @@ dependencies = [
  "changes",
  "effect-chains",
  "history",
+ "macros",
  "mixer",
  "serde_json",
  "session",
@@ -459,6 +460,8 @@ dependencies = [
  "serde_json",
  "session",
  "tempfile",
+ "thiserror 2.0.21",
+ "timeline",
  "tracing",
  "track",
 ]
@@ -14765,6 +14768,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "macro-files"
+version = "26.12.3"
+dependencies = [
+ "action-call",
+ "macros",
+ "serde",
+ "session-text",
+ "styx-tree",
+ "tempfile",
+]
+
+[[package]]
 name = "macro-modulation"
 version = "26.12.3"
 dependencies = [
@@ -24955,6 +24970,7 @@ dependencies = [
  "loading-view",
  "loop-info",
  "lyrics-view",
+ "macro-files",
  "macros",
  "mark-manager",
  "marker",
@@ -25119,6 +25135,7 @@ dependencies = [
  "wgpu_context",
  "which-key",
  "window-parts",
+ "workflows",
  "workspace",
 ]
 
@@ -25405,6 +25422,7 @@ dependencies = [
  "loading",
  "loop-info",
  "mackie-control",
+ "macro-files",
  "macros",
  "marker",
  "media",
@@ -25632,6 +25650,7 @@ dependencies = [
  "signal-lens",
  "signal-live",
  "song-notes-lens",
+ "workflows",
 ]
 
 [[package]]
@@ -31742,6 +31761,17 @@ dependencies = [
 [[package]]
 name = "word-merge"
 version = "26.12.3"
+
+[[package]]
+name = "workflows"
+version = "26.12.3"
+dependencies = [
+ "architect-surface",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "workspace"

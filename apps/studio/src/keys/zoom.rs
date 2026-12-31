@@ -115,7 +115,7 @@ impl Lanes {
 
     /// From the top of the first of `tracks`' lanes to the bottom of the
     /// last, at the rows' zoom of one (every lane when `tracks` is none).
-    fn span(&self, tracks: Option<&[TrackId]>) -> Option<(f64, f64)> {
+    pub(crate) fn span(&self, tracks: Option<&[TrackId]>) -> Option<(f64, f64)> {
         let kept = self
             .rows
             .iter()

@@ -13,6 +13,8 @@
 //! ([`project::RevertAction`]). That's a step of its own, listed and undone
 //! here as the rest.
 
+use std::sync::Arc;
+
 use dioxus::prelude::*;
 use project::ProjectState;
 
@@ -42,10 +44,12 @@ impl By {
         }
     }
 
-    fn name(self) -> &'static str {
+    /// What whoever made a step is called: an agent by its `name`, when it
+    /// said one.
+    fn name(self, name: Option<&str>) -> &str {
         match self {
             By::You => "You",
-            By::Agent => "Agent",
+            By::Agent => name.unwrap_or("Agent"),
         }
     }
 }
@@ -77,6 +81,8 @@ impl Way {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub by: By,
+    /// The agent that made it, where it said its name.
+    pub agent: Option<Arc<str>>,
     pub words: String,
     /// When, seconds.
     pub at: i64,
@@ -88,6 +94,7 @@ pub struct Line {
 #[derive(Debug, Clone)]
 struct Made {
     by: By,
+    agent: Option<Arc<str>>,
     way: Way,
     at: i64,
     /// What was asked for, when that says more than what it changed
@@ -115,6 +122,7 @@ pub struct Steps {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Told {
     pub by: By,
+    pub agent: Option<Arc<str>>,
     pub words: String,
     pub kind: history::ChangeKind,
     pub track: Option<u64>,
@@ -133,7 +141,48 @@ impl Steps {
     /// ([`Steps::read`]).
     pub(crate) fn made(&mut self, by: By, way: Way, at: i64) {
         self.depth += if way == Way::Undo { -1 } else { 1 };
-        self.made.push(Made { by, way, at, called: None });
+        self.made.push(Made {
+            by,
+            agent: None,
+            way,
+            at,
+            called: None,
+        });
+    }
+
+    /// The step just made is the agent `name`'s.
+    pub(crate) fn last_is_agents(&mut self, name: Option<Arc<str>>) {
+        if let Some(last) = self.made.last_mut().filter(|made| made.by == By::Agent) {
+            last.agent = name;
+        }
+    }
+
+    /// Whose step an undo would take back, or a redo bring again: an
+    /// agent's name, or none for a person's (or an agent's that said none).
+    /// Nothing for anything else, or with no step there.
+    pub(crate) fn ahead(&self, way: &Way) -> Option<Option<Arc<str>>> {
+        // The steps made since the song was last read, gone through too.
+        let mut there: Vec<Option<Arc<str>>> = Vec::new();
+        let mut gone: Vec<Option<Arc<str>>> = Vec::new();
+        for line in &self.lines {
+            if line.undone { &mut gone } else { &mut there }.push(line.agent.clone());
+        }
+        gone.reverse();
+        for made in &self.made {
+            match made.way {
+                Way::New | Way::Back(_) => {
+                    there.push(made.agent.clone());
+                    gone.clear();
+                }
+                Way::Undo => gone.extend(there.pop()),
+                Way::Redo => there.extend(gone.pop()),
+            }
+        }
+        match way {
+            Way::Undo => there.pop(),
+            Way::Redo => gone.pop(),
+            Way::New | Way::Back(_) => None,
+        }
     }
 
     /// The step just made is a computed edit's, known by its name.
@@ -163,7 +212,14 @@ impl Steps {
             let kind = said.as_ref().map_or_else(Default::default, |said| said.kind);
             let track = said.as_ref().and_then(|said| said.track).map(|track| track.0);
             let words = said.map_or_else(|| "A setting changed".to_owned(), |said| said.words);
-            for Made { by, way, at, called } in made {
+            for Made {
+                by,
+                agent,
+                way,
+                at,
+                called,
+            } in made
+            {
                 let (words, kind) = match way {
                     Way::New | Way::Back(_) => {
                         let back = match &way {
@@ -173,6 +229,7 @@ impl Steps {
                         let words = back.or(called).unwrap_or_else(|| words.clone());
                         self.push(Line {
                             by,
+                            agent: agent.clone(),
                             words: words.clone(),
                             at,
                             undone: false,
@@ -182,7 +239,13 @@ impl Steps {
                     Way::Undo => (format!("Undo: {}", self.back()), history::ChangeKind::Undo),
                     Way::Redo => (format!("Redo: {}", self.forward()), history::ChangeKind::Undo),
                 };
-                told.push(Told { by, words, kind, track });
+                told.push(Told {
+                    by,
+                    agent,
+                    words,
+                    kind,
+                    track,
+                });
             }
         }
         self.seen = Some(now.clone());
@@ -346,7 +409,7 @@ pub(crate) fn LastStep() -> Element {
                 style: "flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; \
                         padding:0 10px; font-size:12px; color:{tone.css()}; background:transparent; cursor:pointer;",
                 onclick: move |_| open.toggle(),
-                if last.by == By::Agent { "Agent \u{b7} {last.words}" } else { "{last.words}" }
+                if last.by == By::Agent { "{last.by.name(last.agent.as_deref())} \u{b7} {last.words}" } else { "{last.words}" }
             }
             if agents {
                 button {
@@ -375,6 +438,8 @@ pub(crate) fn List() -> Element {
     let start = screen.clone();
     let (lines, all, first) = (shown.lines.clone(), shown.lines.clone(), shown.lines.clone());
     let at = lines.iter().rposition(|line| !line.undone);
+    // Room for an agent's name, once one that says it did something.
+    let names = if lines.iter().any(|line| line.agent.is_some()) { 92 } else { 44 };
     let mut everyones = screen.status.everyones;
     let all_of_us = everyones.read().looked_at;
     rsx! {
@@ -405,6 +470,8 @@ pub(crate) fn List() -> Element {
                         "\u{d7}"
                     }
                 }
+                Agents {}
+                crate::guided::Strip {}
                 if all_of_us {
                     EveryonesList { now: shown.now }
                 } else {
@@ -421,8 +488,8 @@ pub(crate) fn List() -> Element {
                                 move |_: MouseEvent| go_to(&screen, &all, Some(index))
                             },
                             span {
-                                style: "flex:0 0 44px; font-size:12px; color:{who(line.by, &chrome)};",
-                                {line.by.name()}
+                                style: "flex:0 0 {names}px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:{who(line.by, &chrome)};",
+                                {line.by.name(line.agent.as_deref()).to_owned()}
                             }
                             span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{line.words}", "{line.words}" }
                             span { style: "flex:none; font-size:12px; color:{chrome.text_dim.css()};", {ago(shown.now - line.at)} }
@@ -439,6 +506,47 @@ pub(crate) fn List() -> Element {
             }
         }
     }
+}
+
+/// The agents at work here, each with its colour in the song and a Stop;
+/// one stopped does nothing more until it's let in again.
+#[component]
+fn Agents() -> Element {
+    let screen: Screen = use_context();
+    let chrome = theme::current::use_look().chrome;
+    let agents = (screen.status.agents)();
+    rsx! {
+        for AgentShown { name, hue, stopped } in agents {
+            div {
+                key: "{name}",
+                "data-testid": "agent-{name}",
+                style: "flex:none; display:flex; align-items:center; gap:10px; padding:0 0 0 12px;",
+                span { style: "flex:none; width:8px; height:8px; border-radius:4px; background:{theme::pages::person_color(hue).css()};" }
+                span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;",
+                    if stopped { "{name} is stopped" } else { "{name} is at work here" }
+                }
+                button {
+                    "data-testid": "agent-stop-{name}",
+                    title: if stopped { "Let it go on" } else { "Refuse everything it asks from now on. What it did stays" },
+                    style: "flex:none; padding:6px 12px; font-size:12px; cursor:pointer; background:transparent; color:{chrome.accent.css()};",
+                    onclick: {
+                        let (screen, name) = (screen.clone(), name.clone());
+                        move |_| screen.stop_agent(&name, !stopped)
+                    },
+                    if stopped { "Let in" } else { "Stop" }
+                }
+            }
+        }
+    }
+}
+
+/// An agent as the list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentShown {
+    pub name: String,
+    /// Its colour round the wheel, 0 to 359: the session's, as its cursor's.
+    pub hue: u16,
+    pub stopped: bool,
 }
 
 /// Everyone's steps, newest first, each with its Revert.
@@ -530,6 +638,27 @@ mod tests {
     }
 
     #[test]
+    fn an_agents_step_has_its_name_and_the_undo_ahead_says_whose_it_is() {
+        let mut steps = Steps::default();
+        steps.read(&song(1.0), 0);
+        assert_eq!(steps.ahead(&Way::Undo), None, "nothing to take back");
+        steps.made(By::You, Way::New, 1);
+        steps.last_is_agents(Some("Mix".into()));
+        assert_eq!(steps.ahead(&Way::Undo), Some(None), "a person's, whoever is asking");
+        steps.read(&song(0.5), 0);
+        steps.made(By::Agent, Way::New, 2);
+        steps.last_is_agents(Some("Mix".into()));
+        assert_eq!(steps.ahead(&Way::Undo), Some(Some("Mix".into())), "before it's read too");
+        steps.read(&song(0.25), 0);
+        let last = steps.lines().iter().find(|line| line.agent.is_some()).expect("the agent's");
+        assert_eq!(last.by.name(last.agent.as_deref()), "Mix");
+        steps.made(By::Agent, Way::Undo, 3);
+        assert_eq!(steps.ahead(&Way::Undo), Some(None), "the person's is next");
+        assert_eq!(steps.ahead(&Way::Redo), Some(Some("Mix".into())));
+        assert_eq!(steps.ahead(&Way::New), None);
+    }
+
+    #[test]
     fn each_step_is_listed_with_who_made_it_and_undo_takes_back_the_last() {
         let mut steps = Steps::default();
         assert!(steps.read(&song(1.0), 0).is_empty(), "the song opened is no step");
@@ -605,6 +734,7 @@ mod tests {
     fn a_line_pressed_is_so_many_undos_or_redos() {
         let line = |undone| Line {
             by: By::You,
+            agent: None,
             words: String::new(),
             at: 0,
             undone,

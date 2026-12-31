@@ -217,6 +217,39 @@ folder and its name here. A track that's removed takes its own along.
 5. **Save.** `project_file_save_session` writes the song; `history_undo` takes a
    step back; `mix_snapshot_recall_snapshot` puts a mix back.
 
+## Workflows: a job done step by step, each step checked
+
+A workflow is a folder of `workflows/`: its steps, the read that says each is
+done, its guide, and a proof that does the whole job on a made-up song. From
+that folder come the MCP prompt of its name, `workflow export` and its page in
+[`docs/workflows`](../workflows/). The tools are the `workflow` set:
+
+| Tool | What it does |
+|---|---|
+| `workflow_list`, `workflow_get` | the workflows, with what each is told and what it waits on if it can't be begun; the runs of this song |
+| `workflow_begin {name, args}` | a run, kept in the song's folder (`workflows/<run>.json`), with a history mark from before it |
+| `workflow_step_done {run, step}` | reads the step's checks now. One that doesn't hold refuses it, with what was read and what must be there. Otherwise a mark, and the next step with its guide |
+| `workflow_status {run}` | where a run is; another agent can go on from it |
+| `workflow_abandon {run, restore}` | given up; `restore` puts the song back to how it was before, as one undo step |
+
+A step with nothing to do in this song is left out with the reason
+(`leave_out`), which the run keeps. The window shows the run and its step with
+the song's steps, and ends it or puts the song back.
+
+`session workflow list` names them; `session workflow export mix-a-kit --to
+~/.claude/skills` writes one as a skill (`mix-a-kit/SKILL.md`).
+
+| Workflow | Offered by |
+|---|---|
+| `mix-a-kit`, `comp-takes` | Session, Studio |
+| `lighting-from-chart` | Ignition, Studio |
+| `chart-from-recording` | listed, can't be begun yet: `workflow_get` says what it waits on |
+
+To add one: a folder with `workflow.json`, `guide.md` (a `## <step>` for each
+step) and `proof.luau`, its line in `features/control/workflows/workflows/src/shipped.rs`,
+a proof in `apps/studio/src/tests/workflows.rs`, and `UPDATE_WORKFLOWS=1 cargo
+test -p workflows` for its page.
+
 ## The jobs (each a prompt)
 
 | Prompt | The calls, in order |
@@ -450,6 +483,63 @@ session point --press "[data-title-drag=tempo]" --clicks 2                   # a
 Only the main window's document is reachable (app-shell hands it over); a
 pop-out answers that it isn't. What a handler runs later (on a timer, or the
 frame after) isn't in that step's `committed`: read the state back.
+
+## Several agents, each seen and stopped by name
+
+An agent says its name with each call: `FTS_AGENT_NAME`, else what its MCP
+client calls itself. Then, in the window it works in and for everyone in the
+session:
+
+- It is there as a person is, with its name, a colour of its own and a cursor
+  on what it last worked on, until a minute after its last call.
+- Its steps are said to be its (`Mix · Snare: volume …`), each with its Revert.
+- It can't undo or redo a step that isn't its own (`undo`, `redo` are
+  refused and say whose it is); `revert.revert_step` takes back one of its own
+  wherever it is.
+- The list of steps has it at the top with **Stop**: every call after that is
+  refused until **Let in**. What it did stays.
+
+A pass keeps an agent to less than everything:
+
+```sh
+session agent-pass --name Mix --may edit --for 240   # look | play | edit | all; minutes
+session mcp --pass <the card it answers>             # the agent, started with it
+session agent-pass --list                            # which hold, and who is stopped
+session agent-pass --stop Mix                        # or --let-in Mix
+```
+
+`look` reads and looks, `play` also plays, `edit` also changes the song, `all`
+also opens another song and changes this device's settings. The scope and the
+time are looked at on each call, not once at the start: `not_for_this_agent`
+says what is missing. Passes last as long as the app runs. They keep an agent to
+its task; they are no wall between programs of one account on one computer.
+
+An agent edits as the person whose window it works in: that person's role in
+the session, their copy of the song and their undo.
+
+## Looking at one part of the song
+
+`studio.look` draws the window as it is. It also draws a view of your own
+beside it, and the window on screen doesn't move:
+
+| Field | What it does |
+|---|---|
+| `views: true` | lists the views (each screenset, its panels, what can be framed in it) and the themes |
+| `view` | a screenset, by its name (`Mix`) or its number key |
+| `span` | this much of the song across the arrangement: `{"bars": {"first": 17, "last": 24}}`, `{"seconds": {"from": 8, "to": 12.5}}` or `{"section": {"name": "Chorus", "nth": 1}}` |
+| `tracks` | these tracks alone, by name or id, as tall as fits (the mixer: their strips) |
+| `theme` | `pack` or `pack/theme` |
+| `width`, `height`, `density` | the size to draw at |
+| `at: [x, y]` | what's drawn at that point, as things of the song: `under.things` (each its anchor's kind, id and fields, topmost first), `under.seconds` and `under.bar` |
+
+```sh
+session look --view Edit --bars 17-24 --tracks "Kick In,Bass" --size 1600x900 --out look.png
+session look --bars 17-24 --at 820,240      # which item is that, and in which bar
+session look --views
+```
+
+`elements: true` lists every item, lane and strip drawn with its box, so a
+place in the picture can be read either way.
 
 ## Notes on a song (shared)
 

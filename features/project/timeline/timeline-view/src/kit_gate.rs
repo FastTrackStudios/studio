@@ -2,7 +2,8 @@
 //! of different recordings separate, even where their times overlap.
 use arrangement_canvas::Wave;
 use kit_lanes::{LaneRole, folder_role};
-use std::sync::Arc;
+use std::any::Any;
+use std::sync::{Arc, Weak};
 use timeline_view_model::hits::HitMark;
 
 struct Gated {
@@ -90,6 +91,9 @@ fn amount(elapsed: f64, hold: f64, fade: f64) -> f32 {
 impl Wave for Gated {
     fn key(&self) -> u64 {
         self.key
+    }
+    fn known_by_address(&self, hold: &mut dyn FnMut(Weak<dyn Any + Send + Sync>)) {
+        self.wave.known_by_address(hold);
     }
     fn length(&self) -> f64 {
         self.wave.length()

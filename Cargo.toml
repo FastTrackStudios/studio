@@ -335,6 +335,7 @@ jobs-conformance = { path = "features/engine/jobs/jobs-conformance" }
 jobs-fake = { path = "features/engine/jobs/jobs-fake" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
 key-profiles = { path = "features/control/key-bindings/key-profiles" }
+macro-files = { path = "features/control/macros/macro-files" }
 macros = { path = "features/control/macros/macros" }
 key-sequence = { path = "features/control/key-bindings/key-sequence" }
 keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
@@ -620,6 +621,7 @@ studio-mcp = { path = "features/control/agents/studio-mcp" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 studio-web-engine = { path = "apps/studio-web/engine-assembly" }
 studio-web-assembly = { path = "apps/studio-web/web-assembly" }
+workflows = { path = "features/control/workflows/workflows" }
 surface-host = { path = "features/control/control-surfaces/surface-host" }
 sync = { path = "features/session/sync/sync" }
 sync-conformance = { path = "features/session/sync/sync-conformance" }

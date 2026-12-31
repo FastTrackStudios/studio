@@ -219,6 +219,9 @@ impl Default for RecoveryDefaults {
     }
 }
 
+/// How many macros in files are known as read: the latest.
+pub const MOST_READ_MACROS: usize = 500;
+
 /// This device's settings, a value per group. A group left out of a file
 /// is its default.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -260,6 +263,10 @@ pub struct DeviceSettings {
     /// Your macros, by name.
     #[serde(default)]
     pub macros: alloc::vec::Vec<macros::Macro>,
+    /// Macros in files whose steps a person here has read, as they were
+    /// then: these run, a file changed since doesn't.
+    #[serde(default)]
+    pub read_macros: alloc::vec::Vec<macros::Macro>,
     /// The MIDI editor's panels kept by name.
     #[serde(default)]
     pub midi_presets: alloc::vec::Vec<midi_editor::MidiPreset>,
@@ -397,6 +404,8 @@ pub enum DeviceAction {
     /// Kept, in place of one with its name (checked by who asks: `macros::checked`).
     SaveMacro(macros::Macro),
     DeleteMacro(String),
+    /// A person has read what one in a file does.
+    ReadMacro(macros::Macro),
     MidiPresets(alloc::vec::Vec<midi_editor::MidiPreset>),
     ShowRecording(show_recording::ShowRecordingSettings),
     Standby(standby::StandbySettings),
@@ -440,6 +449,12 @@ impl DeviceSettings {
                 Some(other) => *other = saved.clone(),
                 None => next.macros.push(saved.clone()),
             },
+            DeviceAction::ReadMacro(read) if next.read_macros.contains(read) => {}
+            DeviceAction::ReadMacro(read) => {
+                next.read_macros.push(read.clone());
+                let over = next.read_macros.len().saturating_sub(MOST_READ_MACROS);
+                next.read_macros.drain(..over);
+            }
             DeviceAction::DeleteMacro(name) => next.macros.retain(|other| other.name != *name),
             DeviceAction::MidiPresets(presets) => next.midi_presets = presets.clone(),
             DeviceAction::ShowRecording(value) => next.show_recording = value.clone(),

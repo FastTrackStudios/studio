@@ -241,6 +241,8 @@ device-settings.workspace = true
 # The day and the time a take is named after.
 jiff.workspace = true
 macros.workspace = true
+# Macros in the song's folder and this device's.
+macro-files.workspace = true
 device-settings-file.workspace = true
 jobs.workspace = true
 job-board.workspace = true

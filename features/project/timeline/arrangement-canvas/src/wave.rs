@@ -7,9 +7,10 @@
 //! again. Peaks that aren't here yet draw nothing (the page's own centre
 //! line is drawn as ever); their arrival is another [`Wave::key`].
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use kurbo::{Affine, BezPath, Rect, Shape as _};
 use peniko::{Brush, Fill};
@@ -21,6 +22,12 @@ pub trait Wave: Send + Sync {
     /// What it's drawn from, as a number: another once its peaks arrive or
     /// change, so what was kept of the old ones isn't drawn.
     fn key(&self) -> u64;
+
+    /// Hands `hold` whatever its key knows by its address (its peaks), its
+    /// own waves' too. Who keeps something by the key keeps these with it:
+    /// while they're held nothing else is put at that address, so another
+    /// recording never has the key of one that's gone.
+    fn known_by_address(&self, hold: &mut dyn FnMut(Weak<dyn Any + Send + Sync>));
 
     /// How long the item is, seconds.
     fn length(&self) -> f64;
@@ -177,6 +184,12 @@ impl Wave for Layered {
         self.length
     }
 
+    fn known_by_address(&self, hold: &mut dyn FnMut(Weak<dyn Any + Send + Sync>)) {
+        for (wave, _) in &self.layers {
+            wave.known_by_address(hold);
+        }
+    }
+
     fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool {
         out.fill(0.0);
         let mut own = vec![0.0f32; out.len()];
@@ -229,6 +242,12 @@ impl Wave for Joined {
 
     fn length(&self) -> f64 {
         self.length
+    }
+
+    fn known_by_address(&self, hold: &mut dyn FnMut(Weak<dyn Any + Send + Sync>)) {
+        for (_, wave) in &self.members {
+            wave.known_by_address(hold);
+        }
     }
 
     fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool {
@@ -302,6 +321,11 @@ impl Waves {
     #[must_use]
     pub fn new() -> Waves {
         Waves::default()
+    }
+
+    /// Every waveform kept, forgotten: read again as it's next drawn.
+    pub(crate) fn forget(&mut self) {
+        self.kept.clear();
     }
 
     /// Columns read from peaks since the last call.
@@ -447,6 +471,7 @@ mod tests {
             fn key(&self) -> u64 {
                 1
             }
+            fn known_by_address(&self, _: &mut dyn FnMut(Weak<dyn Any + Send + Sync>)) {}
             fn length(&self) -> f64 {
                 4.0
             }
@@ -476,6 +501,7 @@ mod column_budget {
         fn key(&self) -> u64 {
             1
         }
+        fn known_by_address(&self, _: &mut dyn FnMut(Weak<dyn Any + Send + Sync>)) {}
         fn length(&self) -> f64 {
             self.0
         }

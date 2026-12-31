@@ -147,6 +147,11 @@ pub fn text(settings: &DeviceSettings) -> String {
         text.push_str(&session_text::value_text(&settings.macros));
         text.push('\n');
     }
+    if !settings.read_macros.is_empty() {
+        text.push_str("read_macros ");
+        text.push_str(&session_text::value_text(&settings.read_macros));
+        text.push('\n');
+    }
     if !settings.export_presets.is_empty() {
         text.push_str("export_presets ");
         text.push_str(&session_text::value_text(&settings.export_presets));
@@ -284,6 +289,7 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
             "plugin_folders" => group(value).map(|v| settings.plugin_folders = v),
             "effect_looks" => group(value).map(|v| settings.effect_looks = v),
             "macros" => group(value).map(|v| settings.macros = v),
+            "read_macros" => group(value).map(|v| settings.read_macros = v),
             "show_recording" => group(value).map(|v| settings.show_recording = v),
             "standby" => group(value).map(|v| settings.standby = v),
             "midi" => group(value).map(|v| settings.midi = v),

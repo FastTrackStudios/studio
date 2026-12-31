@@ -9,10 +9,19 @@ use std::sync::Arc;
 use architect_surface::{Effect, Fault, Joined, Op, Surface};
 use serde_json::{Value, json};
 
-/// `base` with the agent's ops joined to it.
+/// `base` with the agent's ops joined to it, the workflows' among them.
 pub fn with_scripting(base: Arc<dyn Surface>) -> Arc<dyn Surface> {
+    let guided: Arc<dyn Surface> = Arc::new(workflows::lens::Workflows::new(base.clone(), now_s));
+    let base: Arc<dyn Surface> = Arc::new(Joined::new(vec![base, guided]));
     let agent: Arc<dyn Surface> = Arc::new(Agent::new(base.clone()));
     Arc::new(Joined::new(vec![base, agent]))
+}
+
+/// This computer's clock, seconds since 1970.
+pub(crate) fn now_s() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 /// The Luau runtime over `surface`: every module a table

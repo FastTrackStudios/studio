@@ -271,6 +271,7 @@
   45 lyrics
    6 lyrics-view
    8 mackie-control
+   8 macro-files
   24 macro-modulation
  134 marker
    3 mcp-client
@@ -631,5 +632,6 @@
    7 web-page
    4 which-key
   32 window-parts
+   7 workflows
   23 workspace
    0 xtask

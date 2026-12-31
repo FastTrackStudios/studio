@@ -52,6 +52,12 @@ fn wall_ms() -> f64 {
         .map_or(0.0, |since| since.as_secs_f64() * 1e3)
 }
 
+/// The action `call` names, as the command line, HTTP and MCP say it.
+fn action_of(call: serde_json::Value) -> Result<actions::Action, String> {
+    let value: action_call::Value = serde_json::from_value(call).map_err(|why| format!("not an action: {why}"))?;
+    actions::Action::from_value(value).map_err(|why| why.to_string())
+}
+
 fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
     Box::pin(std::future::pending())
 }
@@ -331,7 +337,11 @@ impl Harness {
             keeps_time: true,
             themes: None,
             keymaps: None,
-            control: None,
+            // Its own, asked by nobody: the agents at work are listed from it.
+            control: Some(crate::control::Slot {
+                inbox: crate::control::Inbox::default(),
+                window: 0,
+            }),
             home: self.options.home.clone().filter(|_| self.people.is_empty()),
         };
         let slot = platform.screen.clone();
@@ -640,11 +650,24 @@ impl Harness {
     /// A named action as `name`, given as its JSON (`{"action": "...", ...}`),
     /// run through their window as any of its panels runs one.
     pub fn run(&mut self, name: &str, call: serde_json::Value) -> Result<(), String> {
-        let value: action_call::Value = serde_json::from_value(call).map_err(|why| format!("not an action: {why}"))?;
-        let action = actions::Action::from_value(value).map_err(|why| why.to_string())?;
+        let action = action_of(call)?;
         let person = self.person(name)?;
         let screen = person.screen.clone();
         person.window.in_runtime(|| screen.run_action(action));
+        Ok(())
+    }
+
+    /// The same, run by the agent called `agent` in `name`'s window.
+    pub fn run_by_agent(&mut self, name: &str, agent: &str, call: serde_json::Value) -> Result<(), String> {
+        let action = action_of(call)?;
+        let person = self.person(name)?;
+        let (screen, studio) = (person.screen.clone(), person.studio.clone());
+        person.window.in_runtime(|| {
+            studio.borrow_mut().agent = Some(agent.into());
+            screen.from(crate::studio::Source::Socket, || screen.run_action(action.clone()));
+            screen.agent_did(agent, &action);
+            studio.borrow_mut().agent = None;
+        });
         Ok(())
     }
 
@@ -893,6 +916,8 @@ fn draw(person: &mut Person, now: f64, tick: f64) -> Frame {
 /// wheel -1 ctrl                 the wheel, keys held (ctrl, alt, shift)
 /// key s                         a key pressed and let go, keys held after it
 /// do {"action": "mixer.set_volume", "id": {"track": 3}, "gain": 0.5}
+/// agent Mix {"action": "track.rename_track", "id": 3, "name": "Bass"}
+///                               the same, run by the agent called Mix in this person's window
 /// select-time 4 8               time 4 to 8 s selected
 /// razor Kick 4 8                a razor area on Kick, 4 to 8 s
 /// select-items Kick 0 30        the items on Kick within 0 to 30 s selected
@@ -1058,6 +1083,11 @@ fn one(harness: &mut Harness, who: &str, step: &str, base: &Path) -> Result<(), 
         "do" => {
             let json = step.strip_prefix("do").unwrap_or_default().trim();
             harness.run(who, serde_json::from_str(json).map_err(|why| format!("not JSON: {why}"))?)
+        }
+        "agent" => {
+            let agent = word(&words, 1, "the agent's name")?;
+            let json = step.split_once(agent).map_or("", |(_, json)| json.trim());
+            harness.run_by_agent(who, agent, serde_json::from_str(json).map_err(|why| format!("not JSON: {why}"))?)
         }
         "select-time" => {
             let range = Range {
