@@ -1,5 +1,5 @@
 {
-"version": "1.35",
+"version": "1.36",
 "contracts": {
 "account": {
  "actions": {
@@ -164,9 +164,11 @@
  "actions": {
   "open_folder": {"effect":"changes","input":{"properties":{"folder":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}],"default":null}},"required":[],"type":"object"},"since":"1.0"},
   "set_audition_loop": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
+  "set_drawn": {"effect":"changes","input":{"properties":{"drawn":{"$ref":"#/$defs/Drawn"}},"required":["drawn"],"type":"object"},"since":"1.35"},
   "set_edit_tool": {"effect":"changes","input":{"properties":{"tool":{"$ref":"#/$defs/EditTool"}},"required":["tool"],"type":"object"},"since":"1.0"},
   "set_item_line": {"effect":"changes","input":{"properties":{"line":{"$ref":"#/$defs/Line"}},"required":["line"],"type":"object"},"since":"1.33"},
   "set_quantise": {"effect":"changes","input":{"properties":{"quantise":{"$ref":"#/$defs/Quantise"}},"required":["quantise"],"type":"object"},"since":"1.0"},
+  "set_spectral_range": {"effect":"changes","input":{"properties":{"range":{"$ref":"#/$defs/SpectralRange"}},"required":["range"],"type":"object"},"since":"1.35"},
   "set_track_alone": {"effect":"changes","input":{"properties":{"alone":{"type":"boolean"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","alone"],"type":"object"},"since":"1.0"},
   "set_view_follow": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
   "show_judge": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
@@ -174,10 +176,12 @@
   "show_takes": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.33"}
  },
  "definitions": {
+  "Drawn": {"oneOf":[{"enum":["waveform"],"type":"string"},{"const":"spectrum","type":"string"},{"const":"both","type":"string"}]},
   "EditTool": {"oneOf":[{"const":"pointer","type":"string"},{"const":"slice","type":"string"},{"const":"slip","type":"string"},{"const":"trim","type":"string"},{"const":"fade","type":"string"},{"const":"level","type":"string"},{"const":"draw","type":"string"},{"const":"stretch","type":"string"}]},
   "Line": {"oneOf":[{"enum":["pan","mute","pitch"],"type":"string"},{"const":"volume","type":"string"}]},
   "Method": {"oneOf":[{"const":"slice","type":"string"},{"const":"stretch","type":"string"}]},
   "Quantise": {"properties":{"follow_reference":{"default":false,"type":"boolean"},"grid":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"groove":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}],"default":null},"leave_ms":{"default":3.0,"format":"double","type":"number"},"method":{"$ref":"#/$defs/Method","default":"slice"},"strength":{"default":100.0,"format":"double","type":"number"},"swing":{"default":0.0,"format":"double","type":"number"}},"type":"object"},
+  "SpectralRange": {"properties":{"floor_db":{"default":-90.0,"format":"double","type":"number"},"high_hz":{"default":16000.0,"format":"double","type":"number"},"low_hz":{"default":40.0,"format":"double","type":"number"}},"type":"object"},
   "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
  }
 },
@@ -615,7 +619,7 @@
   "toggle_metronome": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_mixer": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_mixer_master": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
-  "toggle_multi_tool": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.35"},
+  "toggle_multi_tool": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.36"},
   "toggle_no_hit_markers": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_pan_envelope": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
   "toggle_piano_roll": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},

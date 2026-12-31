@@ -1,4 +1,4 @@
-# Every action, version 1.35
+# Every action, version 1.36
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -133,7 +133,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `recall_track_view` | Recall a track layout in this window. | changes | `slot` | 1.0 |
 | `toggle_mixer_master` | Pin or hide the master strip in the mixer. | changes |  | 1.0 |
 | `toggle_progress_bar` | Show or hide the window’s song progress bar. | changes |  | 1.0 |
-| `toggle_multi_tool` | The multi-tool's zones on or off: over the points selected on an envelope, and the velocities of the notes selected. | changes |  | 1.35 |
+| `toggle_multi_tool` | The multi-tool's zones on or off: over the points selected on an envelope, and the velocities of the notes selected. | changes |  | 1.36 |
 | `toggle_snap` | Snapping on or off (1157). | changes |  | 1.0 |
 | `recall_screenset` | The workspace's screenset in slot `slot` (40454 to 40463). | changes | `slot` | 1.0 |
 | `toggle_mixer` | The mixer shown in the window it was pressed in, or hidden: the arrangement takes its room (40078). | changes |  | 1.0 |
@@ -1759,6 +1759,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_edit_tool` | The tool in hand. | changes | `tool` | 1.0 |
 | `set_item_line` | Which of the items' envelopes the level and draw tools shape. | changes | `line` | 1.33 |
 | `show_takes` | A track's take lanes shown under what it plays, to swipe takes into its comp, or put away. | changes | `on` | 1.33 |
+| `set_drawn` | Recordings drawn as waveforms, as their frequencies over time, or both. | changes | `drawn` | 1.35 |
+| `set_spectral_range` | The frequencies drawn, and how quiet the quietest is. | changes | `range` | 1.35 |
 | `open_folder` | A folder's tracks shown together; none: the selected item's. | changes | `folder`? | 1.0 |
 | `set_track_alone` | Edit a track on its own, or with its group again. | changes | `alone`, `track` | 1.0 |
 | `set_quantise` | What the quantise bar is set to; its preview follows. | changes | `quantise` | 1.0 |
