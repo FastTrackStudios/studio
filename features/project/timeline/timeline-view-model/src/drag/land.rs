@@ -130,6 +130,8 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
 pub(crate) struct Motion(Option<Followers>);
 
 struct Followers {
+    independent: bool,
+    tracks: track::Tracks,
     items: item::Items,
     lanes: project::lanes::Compings,
     groups: group::Groups,
@@ -142,6 +144,8 @@ impl Motion {
     fn along<'a>(&mut self, project: &'a ProjectState, timeline: &Timeline, item: ItemId) -> Vec<&'a Item> {
         if let Some(last) = &self.0
             && last.going.first() == Some(&item)
+            && last.independent == timeline.view.independent
+            && last.tracks == project.tracks
             && last.selected == timeline.presence.items
             && last.items == project.items
             && last.lanes == project.compings
@@ -152,6 +156,8 @@ impl Motion {
         }
         let going = along(project, timeline, item);
         self.0 = Some(Followers {
+            independent: timeline.view.independent,
+            tracks: project.tracks.clone(),
             items: project.items.clone(),
             lanes: project.compings.clone(),
             groups: project.groups.clone(),
@@ -171,6 +177,48 @@ impl Motion {
         held: Held,
         bindings: &Bindings,
     ) -> Vec<Landing> {
+        if timeline.view.ripple != timeline::Ripple::Off
+            && !bindings.copies(held)
+            && let Grab::Move {
+                item,
+                track,
+                position,
+                offset,
+                copy: false,
+            } = grab
+            && at.track.is_none_or(|onto| onto == track)
+        {
+            let going = self.along(project, timeline, item);
+            let on = item_editing::On {
+                independent: timeline.view.independent,
+                ..item_editing::On::items(going.iter().map(|i| i.id).collect())
+            };
+            let request = item_editing::ArrangeRequest::NudgeItems {
+                on,
+                by: (at.seconds - offset).max(0.) - position,
+            };
+            let actions = match crate::by_hand::ripple(project, timeline, &[request]) {
+                Some(Edit::Project(a)) => vec![a],
+                Some(Edit::Together(actions)) => actions,
+                _ => return Vec::new(),
+            };
+            return actions
+                .into_iter()
+                .filter_map(|action| {
+                    let ProjectAction::Item(ItemAction::MoveItem { id, position, track }) = action else {
+                        return None;
+                    };
+                    let old = project.items.get(id)?;
+                    let moved = ItemAction::MoveItem { id, position, track };
+                    Some(Landing {
+                        track,
+                        start: position,
+                        end: position + old.length,
+                        ..Landing::staying(old, Reshape::Move, [moved])
+                    })
+                })
+                .collect();
+        }
         locations(project, timeline, grab, at, held, bindings, Some(self))
     }
 }

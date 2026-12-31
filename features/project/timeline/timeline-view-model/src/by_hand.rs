@@ -25,7 +25,13 @@ const SAMPLE: f64 = 1.0 / 48_000.0;
 /// else the selected items; else what plays on the selected tracks inside
 /// the time selection.
 fn stretches(now: &Now<'_>) -> Vec<On> {
-    on_each(now, |razor| apart(now.project, razor))
+    on_each(now, |razor| {
+        if now.timeline.view.independent {
+            razor
+        } else {
+            apart(now.project, razor)
+        }
+    })
 }
 
 /// The same, with every razor area's own edges.
@@ -43,7 +49,13 @@ fn on_each(now: &Now<'_>, areas: impl FnOnce(Vec<Stretch>) -> Vec<Stretch>) -> V
     }
     let mut razor = areas(razor);
     razor.sort_by(|(a, _), (b, _)| b.start.total_cmp(&a.start));
-    razor.into_iter().map(inside).collect()
+    razor
+        .into_iter()
+        .map(|area| On {
+            independent: now.timeline.view.independent,
+            ..inside(area)
+        })
+        .collect()
 }
 
 /// A stretch of time, and the tracks it's on.
@@ -115,7 +127,10 @@ fn whole(now: &Now<'_>) -> On {
         .collect();
     items.sort_unstable();
     items.dedup();
-    On::items(items)
+    On {
+        independent: now.timeline.view.independent,
+        ..On::items(items)
+    }
 }
 
 /// The same for a window that cleans up whole parts: the razor area made
@@ -123,7 +138,10 @@ fn whole(now: &Now<'_>) -> On {
 #[must_use]
 pub fn chosen(project: &ProjectState, timeline: &timeline::Timeline) -> On {
     if let Some(last) = drag::razor_stretches(&timeline.presence.razor).pop() {
-        return inside(last);
+        return On {
+            independent: timeline.view.independent,
+            ..inside(last)
+        };
     }
     let on = selected(project, timeline);
     if on == On::default() {
@@ -147,6 +165,13 @@ fn inside((range, tracks): (Range, Vec<TrackId>)) -> On {
 }
 
 fn selected(project: &ProjectState, timeline: &timeline::Timeline) -> On {
+    On {
+        independent: timeline.view.independent,
+        ..selection(project, timeline)
+    }
+}
+
+fn selection(project: &ProjectState, timeline: &timeline::Timeline) -> On {
     let presence = &timeline.presence;
     if !presence.items.is_empty() {
         // One of them may just have been removed by somebody else.
@@ -198,16 +223,27 @@ pub(crate) fn ripple(project: &ProjectState, timeline: &timeline::Timeline, requ
             Err(ArrangeError::NothingThere) if on.from.is_some() && on.to.is_some() => Vec::new(),
             result => result.ok()?,
         };
-        let tracks = ripple_tracks(
-            &after,
-            timeline.view.ripple,
-            on.tracks.iter().copied().chain(items.iter().map(|i| i.track)),
-        );
+        let tracks = if timeline.view.independent && timeline.view.ripple == timeline::Ripple::Track {
+            on.tracks
+                .iter()
+                .copied()
+                .chain(items.iter().map(|i| i.track))
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        } else {
+            ripple_tracks(
+                &after,
+                timeline.view.ripple,
+                on.tracks.iter().copied().chain(items.iter().map(|i| i.track)),
+            )
+        };
         if tracks.is_empty() {
             return None;
         }
         let close = |start, end| R::RemoveItems {
             on: On {
+                independent: timeline.view.independent,
                 tracks: tracks.clone(),
                 from: Some(start),
                 to: Some(end),
@@ -447,6 +483,7 @@ fn split(now: &Now<'_>) -> Vec<ArrangeRequest> {
     if on.items.is_empty() {
         on = On {
             tracks: presence.tracks.clone(),
+            independent: now.timeline.view.independent,
             ..On::default()
         };
     }

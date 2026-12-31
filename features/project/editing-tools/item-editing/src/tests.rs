@@ -2527,3 +2527,96 @@ fn a_sections_own_level_closes_up_and_makes_room_once() {
     assert_eq!(of(&after(&project, &insert(6.0)).0), (8.0, 12.0));
     assert_eq!(of(&after(&project, &insert(10.0)).0), (6.0, 12.0));
 }
+
+#[test]
+fn grouped_move_refuses_to_leave_a_locked_member_behind() {
+    let a = Item {
+        group: Some(7),
+        ..piece(1, AMP, 1., 4., 0.)
+    };
+    let b = Item {
+        group: Some(7),
+        locked: true,
+        ..piece(2, DI, 1., 4., 0.)
+    };
+    let song = with([a, b]);
+    assert!(plan(&song, &R::NudgeItems { on: on(&[1]), by: 1. }).is_err());
+    assert!(
+        plan(
+            &song,
+            &R::SplitItems {
+                on: on(&[1]),
+                at: vec![2.]
+            }
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn grouped_move_cross_track_paste_matches_named_lanes_then_falls_back_to_the_playing_lane() {
+    let lane = |track, n, name| {
+        ProjectAction::from(LaneAction {
+            owner: Owner::Track(track),
+            action: CompingAction::AddLane {
+                lane: Lane::new(LaneId(n), name),
+                at: None,
+            },
+        })
+    };
+    let play = |track, n| {
+        ProjectAction::from(LaneAction {
+            owner: Owner::Track(track),
+            action: CompingAction::PlayLane { lane: LaneId(n) },
+        })
+    };
+    let third = TrackId(3);
+    let fourth = TrackId(4);
+    let song = song()
+        .apply_all(&[
+            TrackAction::AddTrack {
+                track: Track::new(third, "Left"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track::new(fourth, "Right"),
+            }
+            .into(),
+            lane(AMP, 1, "Pass"),
+            lane(DI, 2, "Pass"),
+            lane(third, 3, "Alternate"),
+            lane(third, 4, "Pass"),
+            lane(fourth, 5, "Other"),
+            play(third, 3),
+            play(fourth, 5),
+            ItemAction::AddItem {
+                item: Item {
+                    group: Some(6),
+                    lane: Some(LaneId(1)),
+                    ..piece(1, AMP, 1., 3., 0.)
+                },
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: Item {
+                    group: Some(6),
+                    lane: Some(LaneId(2)),
+                    ..piece(2, DI, 1., 3., 0.)
+                },
+            }
+            .into(),
+        ])
+        .unwrap();
+    let (pasted, _) = after(
+        &song,
+        &R::CopyItems {
+            on: on(&[1]),
+            to: 8.,
+            track: Some(third),
+        },
+    );
+    let a = pasted.items.on(third).next().unwrap();
+    let b = pasted.items.on(fourth).next().unwrap();
+    assert_eq!((a.lane, b.lane), (Some(LaneId(4)), Some(LaneId(5))));
+    assert!(a.group.is_some() && a.group == b.group && a.group != Some(6));
+}
