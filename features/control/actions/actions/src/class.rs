@@ -20,6 +20,7 @@ const LIVE: &[&str] = &[
     "show_recording",
     "standby",
     "call",
+    "clip_launch",
     "recorder",
     "video_capture",
     "automation_writing",

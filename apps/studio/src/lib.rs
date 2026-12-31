@@ -61,6 +61,7 @@ pub mod bounce_command;
 pub mod browse;
 mod called;
 mod came_back;
+mod clips;
 mod closed_there;
 #[cfg(feature = "window")]
 mod closing;

@@ -330,6 +330,8 @@ impl ProjectState {
                 .into_iter()
                 .map(ProjectAction::from),
         );
+        let clips = clip_grid::ClipGrid::default().actions_to(&self.clip_grid);
+        actions.extend(clips.into_iter().map(ProjectAction::from));
         actions.extend(self.show.palettes.actions().into_iter().map(ProjectAction::from));
         actions.extend(self.show.desk.actions().into_iter().map(ProjectAction::from));
         for (track, leveler) in self.levelers.tracks() {
@@ -461,6 +463,8 @@ impl ProjectState {
                 .into_iter()
                 .map(ProjectAction::from),
         );
+        let clips = self.clip_grid.actions_to(&clip_grid::ClipGrid::default());
+        actions.extend(clips.into_iter().map(ProjectAction::from));
         actions.extend(
             self.show
                 .desk

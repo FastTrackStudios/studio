@@ -154,6 +154,11 @@ impl Engine {
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.open_song = Some(crate::parts::setlists::Cooking::key(&song_folder));
         mix.song_folder = Some(song_folder);
+        // Another song's clips aren't launched in this one.
+        let clips = self.with_launcher(|launcher| launcher.clone());
+        if mix.clips != clips {
+            (mix.clips, mix.heard) = (clips, None);
+        }
     }
 }
 

@@ -52,6 +52,7 @@ use alloc::{
 mod apply;
 mod baking;
 mod building;
+mod copies;
 mod edits;
 mod in_beats;
 pub mod lanes;
@@ -79,6 +80,7 @@ pub use outline::{ItemsBetween, MOST_ITEMS, TrackLine};
 pub use parts::Parts;
 
 use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope};
+use clip_grid::{ClipGrid, ClipGridAction, ClipGridError};
 use comment::{CommentAction, CommentError, Comments};
 use comping::{CompHoldAction, CompHoldError, CompHolds};
 use editing::{Editing, EditingAction, EditingError};
@@ -182,6 +184,8 @@ pub struct ProjectState {
     pub comments: Comments,
     /// What scripts and agents keep with the song.
     pub script_state: ScriptState,
+    /// The clips to launch from a grid of tracks and scenes (`clip_grid.*`).
+    pub clip_grid: ClipGrid,
 }
 
 /// A track, its channel strip and its look, as a description has them:
@@ -258,6 +262,7 @@ impl ProjectState {
             song_tracks,
             comments,
             script_state,
+            clip_grid,
         } = self;
         items.shares(&other.items)
             && *tracks == other.tracks
@@ -293,6 +298,7 @@ impl ProjectState {
             && *song_tracks == other.song_tracks
             && *comments == other.comments
             && *script_state == other.script_state
+            && *clip_grid == other.clip_grid
     }
 }
 
@@ -667,6 +673,8 @@ pub enum ProjectAction {
     Comments(CommentAction),
     /// What scripts keep with the song (`script_state.*`).
     ScriptState(ScriptStateAction),
+    /// The grid clips are launched from (`clip_grid.*`).
+    ClipGrid(ClipGridAction),
     History(HistoryAction),
     /// One chosen step taken back (`revert.*`).
     Revert(RevertAction),
@@ -755,6 +763,7 @@ from_actions!(
     SongTracks(SongTracksAction),
     Comments(CommentAction),
     ScriptState(ScriptStateAction),
+    ClipGrid(ClipGridAction),
     Revert(RevertAction)
 );
 
@@ -869,6 +878,8 @@ pub enum ProjectError {
     Comments(#[from] CommentError),
     #[error(transparent)]
     ScriptState(#[from] ScriptStateError),
+    #[error(transparent)]
+    ClipGrid(#[from] ClipGridError),
     #[error(transparent)]
     Palette(#[from] PaletteError),
     #[error(transparent)]

@@ -146,6 +146,9 @@ color-palette = { path = "features/music/shared/color-palette" }
 comp = { path = "features/dsp/dynamics/comp" }
 comment = { path = "features/project/comments/comment" }
 script-state = { path = "features/project/document/script-state" }
+clip-grid = { path = "features/project/clip-launcher/clip-grid" }
+clip-grid-view = { path = "features/project/clip-launcher/clip-grid-view" }
+clip-launch = { path = "features/project/clip-launcher/clip-launch" }
 comp-engine = { path = "features/dsp/dynamics/comp-engine" }
 comping = { path = "features/project/comping/comping" }
 comping-dsp = { path = "features/project/comping/comping-dsp" }

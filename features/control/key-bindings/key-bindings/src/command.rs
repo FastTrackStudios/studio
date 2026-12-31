@@ -62,6 +62,9 @@ pub const COLLECT: &str = "collect";
 /// Who sits where and each player's click, which [`Command::TogglePlayers`]
 /// opens.
 pub const PLAYERS: &str = "players";
+/// The clips launched from a grid, which [`Command::ToggleClips`] opens
+/// beside the arrangement.
+pub const CLIPS: &str = "clips";
 /// The buttons a show is run from, which [`Command::ToggleShowButtons`]
 /// opens.
 pub const SHOW_BUTTONS: &str = "show buttons";
@@ -413,6 +416,9 @@ pub enum Command {
     ToggleCollect,
     /// Who sits where tonight, and how finely each player's click goes.
     TogglePlayers,
+    /// The song's clips, a row a scene, launched on the beat: beside the
+    /// arrangement.
+    ToggleClips,
     /// The buttons a show is run from: learned from any controller or
     /// pedal, and how each is pressed.
     ToggleShowButtons,
@@ -844,6 +850,7 @@ impl Command {
             Command::TogglePerformer => "command.toggle_performer",
             Command::ToggleCollect => "command.toggle_collect",
             Command::TogglePlayers => "command.toggle_players",
+            Command::ToggleClips => "command.toggle_clips",
             Command::ToggleShowButtons => "command.toggle_show_buttons",
             Command::ToggleShow => "command.toggle_show",
             Command::ToggleTakesPanel => "command.toggle_takes_panel",
@@ -1053,6 +1060,7 @@ impl Command {
             | Command::TogglePerformer
             | Command::ToggleCollect
             | Command::TogglePlayers
+            | Command::ToggleClips
             | Command::ToggleShowButtons
             | Command::ToggleShow
             | Command::ToggleTakesPanel
@@ -1136,6 +1144,7 @@ impl Command {
             Command::TogglePerformer => Some(PERFORMER),
             Command::ToggleCollect => Some(COLLECT),
             Command::TogglePlayers => Some(PLAYERS),
+            Command::ToggleClips => Some(CLIPS),
             Command::ToggleShowButtons => Some(SHOW_BUTTONS),
             Command::ToggleShow => Some(SHOW),
             Command::ToggleTakesPanel => Some(TAKES),

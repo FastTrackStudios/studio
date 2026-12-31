@@ -21,6 +21,7 @@ comping.workspace = true
 # Comments on the mix (`comments.*`).
 comment.workspace = true
 script-state.workspace = true
+clip-grid.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 timebase.workspace = true

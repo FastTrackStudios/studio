@@ -55,6 +55,8 @@ automation-writing.workspace = true
 reference-compare.workspace = true
 # The song's chart played on a piano, when it's asked for.
 chart-playback.workspace = true
+clip-grid.workspace = true
+clip-launch.workspace = true
 # Tracks brought to a loudness (`gain_staging.match_loudness`).
 gain-staging.workspace = true
 automation-writer.workspace = true

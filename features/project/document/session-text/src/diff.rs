@@ -2543,6 +2543,9 @@ impl Plan {
         for action in self.state.script_state.actions_to(&to.script_state) {
             self.push(action);
         }
+        for action in self.state.clip_grid.actions_to(&to.clip_grid) {
+            self.push(action);
+        }
         self.comp_holds(to);
         self.key(to);
         let (from, want) = (self.state.chart.clone(), &to.chart);

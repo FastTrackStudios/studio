@@ -2160,8 +2160,8 @@ impl Screen {
         let Some(dock) = self.dock.get() else {
             return Err("the window's panels aren't built yet".to_owned());
         };
-        // The song's chart and lyrics, its notes and the comments: the right
-        // side, each column's two over one another when both are showing.
+        // The song's chart, lyrics and clips, its notes and the comments: the
+        // right side, each column's over one another when several show.
         if RIGHT_GROUP.contains(&kind) {
             dock.edit(|space| show_or_hide_stacked(space, kind));
             self.redraw();
@@ -7104,6 +7104,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::dialogs::Floats { crate::players::PlayersHere {} } },
         ),
         kind(
+            key_bindings::command::CLIPS,
+            "Clips",
+            "CLIPS",
+            Place::Edge(Side::Right),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::clips::ClipsHere {} } },
+        ),
+        kind(
             key_bindings::command::SHOW_BUTTONS,
             "Show Buttons",
             "SHOW BUTTONS",
@@ -8342,8 +8350,10 @@ fn beside(space: &Dockspace) -> [bool; 2] {
 }
 
 /// The right side's panels, in two columns: the song's chart over its
-/// lyrics, and at the far right its review notes over the comments on its mix.
-const RIGHT_GROUP: [&str; 4] = ["chart", dock::builtin::kind::LYRICS, NOTES, REVIEW];
+/// lyrics over its clips, and at the far right its review notes over the comments on its mix.
+const RIGHT_GROUP: [&str; 5] = ["chart", dock::builtin::kind::LYRICS, key_bindings::command::CLIPS, NOTES, REVIEW];
+/// How many of them are the inner column's.
+const INNER: usize = 3;
 
 /// The notes panel's kind, and the comments'.
 const NOTES: &str = "notes";
@@ -8367,7 +8377,8 @@ fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
     };
     // What shows after the press: the others as they are, this one flipped.
     let showing = |which: &&str| (open && here(space, which).is_some()) != (*which == kind);
-    let [inner, far] = [&RIGHT_GROUP[..2], &RIGHT_GROUP[2..]].map(|column| column.iter().copied().filter(showing).collect::<Vec<_>>());
+    let [inner, far] = [&RIGHT_GROUP[..INNER], &RIGHT_GROUP[INNER..]]
+        .map(|column| column.iter().copied().filter(showing).collect::<Vec<_>>());
     // Wide enough first, for the two columns (a split the edge has no room
     // for is refused).
     let wide = |column: &[&str], width: f32| if column.is_empty() { 0.0 } else { width };
@@ -8386,8 +8397,12 @@ fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
     });
     let inner_top = inner.first().and_then(|kind| open_at(space, kind, beside));
     for (column, top) in [(&inner, inner_top), (&far, far_top)] {
-        if let (Some(kind), Some(stack)) = (column.get(1), top) {
-            open_at(space, kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(0.5))));
+        let mut above = top;
+        for (at, kind) in column.iter().enumerate().skip(1) {
+            let Some(stack) = above else { break };
+            // As high as each other: the one above gives up all but its part.
+            let part = 1.0 / (column.len() - at + 1) as f32;
+            above = open_at(space, kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(part))));
         }
     }
     let shown = !(inner.is_empty() && far.is_empty());
@@ -11658,11 +11673,13 @@ mod right_group_tests {
     #[test]
     fn the_notes_sit_far_right_and_the_chart_over_the_lyrics_left_of_them() {
         let mut space = layout(holds("Session").expect("the Session screenset"));
-        for kind in [NOTES, RIGHT_GROUP[0], REVIEW, RIGHT_GROUP[1]] {
+        for kind in [NOTES, RIGHT_GROUP[0], REVIEW, RIGHT_GROUP[1], RIGHT_GROUP[2]] {
             show_or_hide_stacked(&mut space, kind);
             assert!(on_the_right(&space, kind), "{kind} opened at the right");
         }
-        assert!(RIGHT_GROUP.iter().all(|kind| on_the_right(&space, kind)), "all four showing");
+        assert!(RIGHT_GROUP.iter().all(|kind| on_the_right(&space, kind)), "all five showing");
+        show_or_hide_stacked(&mut space, RIGHT_GROUP[2]);
+        assert!(!on_the_right(&space, RIGHT_GROUP[2]), "the clips shut, the rest stays");
         show_or_hide_stacked(&mut space, REVIEW);
         assert!(
             !on_the_right(&space, REVIEW) && on_the_right(&space, NOTES),

@@ -1759,6 +1759,41 @@ fn what_scripts_keep_is_written_when_theres_some() {
 }
 
 #[test]
+fn the_clip_grid_is_written_when_theres_one() {
+    let has = |song: &ProjectState| to_text(song).lines().any(|line| line.starts_with("clip-grid"));
+    let mut song = song();
+    song.clip_grid = Vec::new().into();
+    assert!(!has(&song), "an older Session refuses a section it doesn't know");
+    let item = song.items.all().iter().next().expect("an item");
+    let scene = clip_grid::Scene {
+        id: clip_grid::SceneId(4),
+        name: "Verse \"1\"".into(),
+    };
+    let clip = clip_grid::Clip {
+        start: 0.1,
+        length: Some(8.0),
+        follow: Some(clip_grid::Follow {
+            after_bars: None,
+            to: clip_grid::FollowTo::Other,
+        }),
+        ..clip_grid::Clip::new(item.track, scene.id, item.id)
+    };
+    let to = clip_grid::Quantize::TwoBars;
+    song.clip_grid = vec![
+        clip_grid::Entry::Scene { row: 0, scene },
+        clip_grid::Entry::Clip(clip),
+        clip_grid::Entry::Quantize { to },
+    ]
+    .into();
+    assert!(has(&song));
+    let text = to_text(&song);
+    assert_eq!(from_text(&text).unwrap().clip_grid, song.clip_grid);
+    let astray = text.replace("scene 4", "scene 5");
+    assert_ne!(astray, text);
+    assert!(from_text(&astray).is_err(), "a clip in no scene is said, not lost");
+}
+
+#[test]
 fn it_reads_as_a_person_would_write_it() {
     let text = to_text(&song());
     let mut lines = text.lines().filter(|line| !line.starts_with("//"));

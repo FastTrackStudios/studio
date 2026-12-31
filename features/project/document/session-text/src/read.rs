@@ -1755,7 +1755,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 57] = [
+const SECTIONS: [&str; 58] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1794,6 +1794,7 @@ const SECTIONS: [&str; 57] = [
     "points-of-interest",
     "comments",
     "script-state",
+    "clip-grid",
     "mix-variants",
     "comp-holds",
     "key-changes",
@@ -2059,6 +2060,24 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
         entries.push(entry);
     }
     out.parts.script_state = entries.into();
+    let (mut entries, mut last_place) = (Vec::new(), None);
+    for line in list(reader, root, "clip-grid")? {
+        let (entry, place) = reader.mirrored::<clip_grid::Entry>(&line, "clip grid", &[])?;
+        entries.push(entry);
+        last_place = Some(place);
+    }
+    let count = entries.len();
+    let grid = clip_grid::ClipGrid::from(entries);
+    if let (true, Some(place)) = (grid.entries().count() != count, last_place) {
+        return Err(reader.at(
+            place,
+            Problem::NotKept {
+                what: "clip grid",
+                why: "a clip is in a scene that isn't there, or a scene or a slot is there twice",
+            },
+        ));
+    }
+    out.parts.clip_grid = grid;
     let mut groups = Vec::new();
     let mut active = None;
     for line in list(reader, root, "mix-variants")? {

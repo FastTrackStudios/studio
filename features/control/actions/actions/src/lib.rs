@@ -214,6 +214,9 @@ pub mod read {
         /// What's called on every screen, and the bars left until it happens
         /// (`call::CallNow`).
         GetCall,
+        /// What plays from the clip grid now, and what waits for its beat
+        /// (`clip_grid::ClipsNow`). The grid itself is the project's.
+        GetClips,
         /// The click each player hears, by the outputs only they hear, and
         /// how finely it goes (`[player_click::PlayersClick]`).
         GetPlayersClicks,
@@ -431,6 +434,7 @@ impl Action {
             Action::PointsOfInterest(action) => P::PointsOfInterest(action.clone()),
             Action::Comments(action) => P::Comments(action.clone()),
             Action::ScriptState(action) => P::ScriptState(action.clone()),
+            Action::ClipGrid(action) => P::ClipGrid(action.clone()),
             Action::MixVariants(action) => P::MixVariants(action.clone()),
             Action::CompHolds(action) => P::CompHolds(action.clone()),
             Action::SongKey(action) => P::SongKey(action.clone()),
@@ -531,6 +535,7 @@ impl Action {
             | Action::ShowRecording(_)
             | Action::Standby(_)
             | Action::Call(_)
+            | Action::ClipLaunch(_)
             | Action::PlayerClick(_)
             // Songs, setlists and who one is: files and an account, not the document.
             | Action::Setlist(_)
@@ -808,6 +813,8 @@ pub enum Refusal {
     #[error(transparent)]
     Call(call::CallError),
     #[error(transparent)]
+    ClipLaunch(clip_grid::ClipLaunchError),
+    #[error(transparent)]
     PlayerClick(player_click::ClickError),
     #[error(transparent)]
     Package(package::PackageError),
@@ -821,6 +828,8 @@ pub enum Refusal {
     Comments(comment::CommentError),
     #[error(transparent)]
     ScriptState(script_state::ScriptStateError),
+    #[error(transparent)]
+    ClipGrid(clip_grid::ClipGridError),
     #[error(transparent)]
     MixVariants(mix_variants::MixVariantError),
     #[error(transparent)]
@@ -968,6 +977,7 @@ impl From<project::ProjectError> for Refusal {
             E::PointsOfInterest(why) => Refusal::PointsOfInterest(why),
             E::Comments(why) => Refusal::Comments(why),
             E::ScriptState(why) => Refusal::ScriptState(why),
+            E::ClipGrid(why) => Refusal::ClipGrid(why),
             E::MixVariants(why) => Refusal::MixVariants(why),
             E::NoteMap(why) => Refusal::NoteMap(why),
             E::CompHolds(why) => Refusal::CompHolds(why),
@@ -1041,6 +1051,8 @@ from_errors!(
     Playback(playback::PlaybackError),
     Comments(comment::CommentError),
     ScriptState(script_state::ScriptStateError),
+    ClipGrid(clip_grid::ClipGridError),
+    ClipLaunch(clip_grid::ClipLaunchError),
     PatchImport(patch::PatchImportError),
     LightsRead(lights::LightsReadError),
     Hand(show::HandError),
@@ -1193,6 +1205,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "points_of_interest",
         "comments",
         "script_state",
+        "clip_grid",
         "review",
         "mix_variants",
         "comp_holds",
@@ -1249,6 +1262,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         || is(contract, "show_recording")
         || is(contract, "standby")
         || is(contract, "call")
+        || is(contract, "clip_launch")
         || is(contract, "perform")
         || is(contract, "video_capture")
         || is(contract, "hand")
@@ -1414,6 +1428,7 @@ actions! {
         TogglePerformer "toggle_performer" Changes,
         ToggleCollect "toggle_collect" Changes,
         TogglePlayers "toggle_players" Changes,
+        ToggleClips "toggle_clips" Changes,
         ToggleShowButtons "toggle_show_buttons" Changes,
         ToggleShow "toggle_show" Changes,
         ToggleTakesPanel "toggle_takes_panel" Changes,
@@ -2497,6 +2512,26 @@ actions! {
         SetScriptState "set_script_state" Changes,
         RemoveScriptState "remove_script_state" Destroys,
     }
+    // The grid of tracks and scenes clips are launched from: what's in it…
+    ClipGrid("clip_grid", clip_grid::ClipGridAction, clip_grid::ClipGridAction) {
+        AddScene "add_scene" Changes,
+        RenameScene "rename_scene" Changes,
+        MoveScene "move_scene" Changes,
+        RemoveScene "remove_scene" Destroys,
+        SetClip "set_clip" Changes,
+        RemoveClip "remove_clip" Destroys,
+        SetFollow "set_follow" Changes,
+        SetQuantize "set_quantize" Changes,
+    }
+    // … and launching it.
+    ClipLaunch("clip_launch", clip_grid::ClipLaunchAction, clip_grid::ClipLaunchAction) {
+        LaunchClip "launch_clip" Changes,
+        LaunchScene "launch_scene" Changes,
+        StopTrack "stop_track" Changes,
+        StopClips "stop_clips" Changes,
+        BackToArrangement "back_to_arrangement" Changes,
+        RecordClip "record_clip" Changes,
+    }
     MixVariants("mix_variants", mix_variants::MixVariantAction, mix_variants::MixVariantAction) {
         CreateMixVariantGroup "create_mix_variant_group" Changes,
         AddMixVariant "add_mix_variant" Changes,
@@ -3130,6 +3165,7 @@ actions! {
         GetShowRecording "get_show_recording" Reads,
         GetStandby "get_standby" Reads,
         GetCall "get_call" Reads,
+        GetClips "get_clips" Reads,
         GetPlayersClicks "get_players_clicks" Reads,
         GetNeeds "get_needs" Reads,
         GetFollowedSong "get_followed_song" Reads,

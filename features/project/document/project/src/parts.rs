@@ -102,6 +102,8 @@ pub struct Parts {
     pub comments: Comments,
     #[serde(default, skip_serializing_if = "script_state::ScriptState::is_empty")]
     pub script_state: script_state::ScriptState,
+    #[serde(default, skip_serializing_if = "clip_grid::ClipGrid::is_empty")]
+    pub clip_grid: clip_grid::ClipGrid,
     /// The items' timebase where neither they nor their track say.
     #[serde(default)]
     pub timebase: Timebase,
@@ -245,7 +247,10 @@ impl ProjectState {
             song_tracks: parts.song_tracks,
             comments: Comments::from_parts(parts.comments.all().iter().cloned()),
             script_state: parts.script_state,
+            clip_grid: parts.clip_grid,
         };
+        // Somebody took the item away while somebody else put it in a slot.
+        project.clip_grid = core::mem::take(&mut project.clip_grid).following(|item| project.items.get(item).map(|item| item.track));
         for owned in parts.compings {
             if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
                 project.compings.set(owned.owner, owned.comping);
@@ -363,6 +368,7 @@ impl From<ProjectState> for Parts {
             song_tracks: project.song_tracks,
             comments: project.comments,
             script_state: project.script_state,
+            clip_grid: project.clip_grid,
         }
     }
 }

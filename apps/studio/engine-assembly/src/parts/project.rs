@@ -59,6 +59,7 @@ impl Engine {
             | Action::PointsOfInterest(_)
             | Action::Comments(_)
             | Action::ScriptState(_)
+            | Action::ClipGrid(_)
             | Action::MixVariants(_)
             | Action::CompHolds(_)
             | Action::SongKey(_)

@@ -25,6 +25,7 @@ marker.workspace = true
 # Comments on the mix (`comments.*`, `review.*`, `review_read.*`).
 comment.workspace = true
 script-state.workspace = true
+clip-grid.workspace = true
 routing.workspace = true
 mixer.workspace = true
 automation.workspace = true

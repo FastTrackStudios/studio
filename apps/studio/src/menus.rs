@@ -76,6 +76,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.toggle_show", "Show"),
                     action("command.toggle_takes_panel", "Takes"),
                     action("command.toggle_players", "Players"),
+                    action("command.toggle_clips", "Clips"),
                     action("command.toggle_show_buttons", "Show Buttons"),
                     action("command.toggle_overview", "Overview"),
                     action("command.toggle_mixer", "Mixer"),

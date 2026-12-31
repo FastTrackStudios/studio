@@ -179,6 +179,8 @@ const SONG_TRACKS: &str = "song-tracks";
 /// What scripts keep with the song, a record each by its track, section
 /// and key.
 const SCRIPT_STATE: &str = "script-state";
+/// The grid clips are launched from, a record for each scene and each slot.
+const CLIP_GRID: &str = "clip-grid";
 /// The seek pre-roll (`seek_preroll.*`), one value.
 const SEEK_PREROLL: &str = "seek-preroll";
 /// What MIDI sends where playing starts in the middle (`midi_chase.*`), one
@@ -2005,6 +2007,11 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
             .map(|(_, entry)| entry)
             .collect::<Vec<_>>()
             .into(),
+        clip_grid: read_records::<clip_grid::Entry>(doc, CLIP_GRID)
+            .into_iter()
+            .map(|(_, entry)| entry)
+            .collect::<Vec<_>>()
+            .into(),
     }
 }
 
@@ -2179,6 +2186,11 @@ fn script_records(state: &script_state::ScriptState) -> BTreeMap<String, Fields>
             (format!("{track}:{}:{}{}", entry.section.len(), entry.section, entry.key), entry)
         })
         .collect();
+    named(entries.iter().map(|(name, entry)| (name.as_str(), entry)))
+}
+
+fn clip_records(grid: &clip_grid::ClipGrid) -> BTreeMap<String, Fields> {
+    let entries: Vec<(String, clip_grid::Entry)> = grid.entries().map(|entry| (entry.key(), entry)).collect();
     named(entries.iter().map(|(name, entry)| (name.as_str(), entry)))
 }
 
@@ -2551,6 +2563,13 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
             &doc.get_map(SCRIPT_STATE),
             &script_records(&before.script_state),
             &script_records(&after.script_state),
+        )?;
+    }
+    if before.clip_grid != after.clip_grid {
+        write_records(
+            &doc.get_map(CLIP_GRID),
+            &clip_records(&before.clip_grid),
+            &clip_records(&after.clip_grid),
         )?;
     }
     if before.mix_variants != after.mix_variants {

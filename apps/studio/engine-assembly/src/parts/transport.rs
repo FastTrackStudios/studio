@@ -432,6 +432,7 @@ impl Engine {
         self.recording_over();
         self.log_show();
         self.follow_calls();
+        self.follow_clips();
         self.watch_show_recording();
         self.others_watched();
         self.follow_media_brought();

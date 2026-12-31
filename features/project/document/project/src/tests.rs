@@ -377,6 +377,13 @@ fn full() -> ProjectState {
         value: "440".into(),
     };
     parts.script_state = vec![kept(None), kept(Some(TrackId(3)))].into();
+    let scene = clip_grid::Scene {
+        id: clip_grid::SceneId(1),
+        name: "Verse".into(),
+    };
+    let on = parts.items[0].track;
+    let clip = clip_grid::Clip::new(on, scene.id, ItemId(10));
+    parts.clip_grid = vec![clip_grid::Entry::Scene { row: 0, scene }, clip_grid::Entry::Clip(clip)].into();
     parts.mixing = mixer::Settings {
         pan_mode: mixer::PanMode::Classic,
         exclusive_solo: true,
@@ -479,6 +486,28 @@ fn removing_a_track_takes_what_hangs_on_it() {
     let without_item = full().apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).unwrap();
     assert!(without_item.effects.chain(Chain::Item(ItemId(10))).is_none());
     assert!(without_item.automation.get(EnvelopeId(4)).is_none());
+    assert_eq!((full().clip_grid.clips().count(), without_item.clip_grid.clips().count()), (1, 0), "its clip");
+}
+
+#[test]
+fn a_copy_is_played_as_the_item_it_is_of() {
+    let mut project = full();
+    let was = project.items.get(ItemId(10)).expect("in it").clone();
+    let copy = Item {
+        id: ItemId(77),
+        position: was.position + 100.0,
+        ..was
+    };
+    let envelopes = project.automation.envelopes().len();
+    project.add_copies([(ItemId(10), copy.clone()), (ItemId(404), copy.clone()), (ItemId(10), copy)]);
+    assert!(project.items.get(ItemId(77)).is_some());
+    let theirs = |id: u64| {
+        let on = |envelope: &&automation::Envelope| envelope.target.holder == parameters::Holder::Item(id);
+        project.automation.envelopes().iter().filter(on).map(|envelope| envelope.points.clone()).collect::<Vec<_>>()
+    };
+    assert!(!theirs(10).is_empty());
+    assert_eq!(theirs(77), theirs(10));
+    assert_eq!(project.automation.envelopes().len(), envelopes + theirs(10).len(), "one copy: the others weren't of anything, or there");
 }
 
 #[test]

@@ -2406,6 +2406,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::PointsOfInterest(action) => action.into(),
         ProjectAction::Comments(action) => action.into(),
         ProjectAction::ScriptState(action) => action.into(),
+        ProjectAction::ClipGrid(action) => action.into(),
         ProjectAction::MixVariants(action) => action.into(),
         ProjectAction::CompHolds(action) => action.into(),
         ProjectAction::SongKey(action) => action.into(),
