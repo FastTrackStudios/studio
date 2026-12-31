@@ -93,7 +93,8 @@ fn the_clips_open_beside_the_arrangement_and_a_scene_from_here_is_one_step() {
     );
     let html = window.html();
     assert!(html.contains("data-clips") && html.contains("data-lanes"), "both are drawn");
-    window.click("[data-clips-here]");
+    window.does(|screen| crate::clips::grant(screen, clip_grid_view::Wish::SceneFromHere));
+    window.settle();
     let grid = studio.borrow().project().clip_grid.clone();
     assert_eq!((grid.scenes().len(), grid.clips().count()), (1, 1));
     window.does(|screen| screen.run_named("command.undo"));

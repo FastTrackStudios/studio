@@ -29,6 +29,25 @@ fn granted(screen: &Screen, wish: Wish) -> Result<Ask, &'static str> {
     }
 }
 
+/// `ask` run: an edit is one step.
+fn run(screen: &Screen, ask: Ask) {
+    match ask {
+        Ask::Edit(actions) => screen.run_actions(actions.into_iter().map(Action::from).collect()),
+        Ask::Launch(action) => screen.run_action(action.into()),
+    }
+}
+
+/// `wish` run, or said why not.
+pub(crate) fn grant(screen: &Screen, wish: Wish) {
+    match granted(screen, wish) {
+        Ok(ask) => run(screen, ask),
+        Err(why) => {
+            let mut told = screen.told;
+            told.set(Some(why.to_owned()));
+        }
+    }
+}
+
 /// A leaf: what plays is asked for as often as the levels are, and only the
 /// grid is drawn again.
 #[component]
@@ -42,21 +61,8 @@ pub(crate) fn ClipsHere() -> Element {
         let now = hub.map(|hub| hub.borrow().engine().clips_now()).unwrap_or_default();
         clip_grid_view::shown(&watched.project.read(), &now)
     });
-    let ask = use_callback(move |ask: Ask| {
-        let screen: Screen = consume_context();
-        match ask {
-            Ask::Edit(actions) => screen.run_actions(actions.into_iter().map(Action::from).collect()),
-            Ask::Launch(action) => screen.run_action(action.into()),
-        }
-    });
-    let wish = move |wish| match granted(&screen, wish) {
-        Ok(asked) => ask.call(asked),
-        Err(why) => {
-            let mut told = screen.told;
-            told.set(Some(why.to_owned()));
-        }
-    };
+    let asking = screen.clone();
     rsx! {
-        clip_grid_view::ClipGridView { shown, onask: ask, onwish: wish }
+        clip_grid_view::ClipGridView { shown, onask: move |ask| run(&asking, ask), onwish: move |wish| grant(&screen, wish) }
     }
 }
