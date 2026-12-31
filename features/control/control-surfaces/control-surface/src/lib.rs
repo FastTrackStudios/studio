@@ -32,7 +32,8 @@ use alloc::{
     vec::Vec,
 };
 
-use action_call::Call;
+use action_call::{Call, Value};
+use mixer::StripId;
 use project::ProjectState;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -67,6 +68,22 @@ pub enum Takeover {
     Jump,
     /// Nothing moves until the control reaches the target's value.
     Pickup,
+}
+
+/// How a surface talks: which messages its controls are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Wire {
+    /// Mackie Control (MCU, X-Touch).
+    #[default]
+    Mackie,
+    /// Mackie HUI.
+    Hui,
+    /// Open Sound Control, over the network: the ports are addresses.
+    Osc,
+    /// Any other MIDI controller: each control is the message it sends,
+    /// known once it's learned.
+    Midi,
 }
 
 /// One control of a surface.
@@ -129,6 +146,8 @@ pub enum Target {
     Bank { by: i32 },
     /// A button goes to another zone (a page of mappings).
     GoToZone { zone: String },
+    /// A button swaps what the faders and the knobs do ([`Surface::flipped`]).
+    Flip,
 }
 
 impl Target {
@@ -136,7 +155,7 @@ impl Target {
     pub fn fits(&self, kind: ControlKind) -> bool {
         use ControlKind as K;
         match self {
-            Target::Run { .. } | Target::Toggle { .. } | Target::Bank { .. } | Target::GoToZone { .. } => kind == K::Button,
+            Target::Run { .. } | Target::Toggle { .. } | Target::Bank { .. } | Target::GoToZone { .. } | Target::Flip => kind == K::Button,
             Target::Move { .. } => matches!(kind, K::Fader | K::Knob | K::Encoder),
             Target::Show { .. } => matches!(kind, K::Display | K::Led | K::Meter | K::Fader | K::Knob | K::Encoder | K::Button),
         }
@@ -148,7 +167,7 @@ impl Target {
         match self {
             Target::Show { shows } | Target::Toggle { shows, .. } => Some(shows),
             Target::Move { shows, .. } => shows.as_ref(),
-            Target::Run { .. } | Target::Bank { .. } | Target::GoToZone { .. } => None,
+            Target::Run { .. } | Target::Bank { .. } | Target::GoToZone { .. } | Target::Flip => None,
         }
     }
 
@@ -156,7 +175,7 @@ impl Target {
     pub fn call(&self) -> Option<&Call> {
         match self {
             Target::Run { call } | Target::Move { call, .. } | Target::Toggle { call, .. } => Some(call),
-            Target::Show { .. } | Target::Bank { .. } | Target::GoToZone { .. } => None,
+            Target::Show { .. } | Target::Bank { .. } | Target::GoToZone { .. } | Target::Flip => None,
         }
     }
 
@@ -168,6 +187,7 @@ impl Target {
             Target::Show { .. } => "show",
             Target::Bank { .. } => "bank",
             Target::GoToZone { .. } => "go_to_zone",
+            Target::Flip => "flip",
         }
     }
 }
@@ -186,6 +206,10 @@ pub struct Mapping {
     #[serde(default)]
     pub modifiers: Vec<String>,
     pub target: Target,
+    /// It acts on what its call names, whatever strip its control is on
+    /// and wherever the bank is: a control learned for one track.
+    #[serde(default)]
+    pub fixed: bool,
 }
 
 fn home() -> String {
@@ -227,6 +251,12 @@ pub struct Surface {
     pub input: Option<String>,
     #[serde(default)]
     pub output: Option<String>,
+    #[serde(default)]
+    pub wire: Wire,
+    /// Each strip's fader does what its knob does, and the knob what the
+    /// fader does.
+    #[serde(default)]
+    pub flipped: bool,
 }
 
 impl Surface {
@@ -243,27 +273,75 @@ impl Surface {
     /// What `control` does now (in this zone, with these modifiers held):
     /// the mapping with exactly those modifiers.
     pub fn target(&self, control: &str, modifiers: &[String]) -> Option<&Target> {
+        self.mapping(control, modifiers).map(|mapping| &mapping.target)
+    }
+
+    /// [`target`](Self::target)'s mapping: while flipped, a strip's fader
+    /// has its knob's and the knob the fader's.
+    pub fn mapping(&self, control: &str, modifiers: &[String]) -> Option<&Mapping> {
+        let does = self.flipped.then(|| self.across(control)).flatten().unwrap_or(control);
         let probe = Mapping {
-            control: control.to_string(),
+            control: does.to_string(),
             zone: self.zone.clone(),
             modifiers: modifiers.to_vec(),
-            target: Target::Bank { by: 0 },
+            target: Target::Flip,
+            fixed: false,
         };
-        self.mappings
+        self.mappings.iter().find(|mapping| mapping.same_place(&probe))
+    }
+
+    /// The knob on `control`'s strip when it's a fader, the fader when it's
+    /// a knob.
+    fn across(&self, control: &str) -> Option<&str> {
+        let knob = |kind| matches!(kind, ControlKind::Knob | ControlKind::Encoder);
+        let from = self.control(control)?;
+        let strip = from.strip?;
+        let other = |kind| {
+            if from.kind == ControlKind::Fader {
+                knob(kind)
+            } else {
+                kind == ControlKind::Fader
+            }
+        };
+        if from.kind != ControlKind::Fader && !knob(from.kind) {
+            return None;
+        }
+        let other = self
+            .controls
             .iter()
-            .find(|mapping| mapping.same_place(&probe))
-            .map(|mapping| &mapping.target)
+            .find(|control| control.strip == Some(strip) && other(control.kind));
+        other.map(|control| control.id.as_str())
+    }
+
+    /// The strip `mapping` acts on: the track `control`'s strip shows, or
+    /// for a fixed one, and for a control on no strip, the one its call
+    /// names. `Err` for a strip past the last track.
+    pub fn acts_on(&self, mapping: &Mapping, control: &str, project: &ProjectState) -> Result<Option<StripId>, NoTrack> {
+        let strip = self.control(control).and_then(|control| control.strip).filter(|_| !mapping.fixed);
+        let Some(strip) = strip else {
+            let named = mapping.target.call().and_then(|call| call.args.get("id"));
+            return Ok(match named {
+                Some(Value::Uint(track)) => Some(TrackId(*track).into()),
+                Some(Value::Text(word)) if word == "master" => Some(StripId::MASTER),
+                _ => None,
+            });
+        };
+        self.track_of(strip, project).map(|track| Some(track.into())).ok_or(NoTrack)
     }
 
     /// The call a strip control's target makes for `track`: its `id` the track.
     pub fn call_for(target: &Target, track: Option<TrackId>) -> Option<Call> {
         let call = target.call()?.clone();
         Some(match track {
-            Some(track) => call.with("id", action_call::Value::Uint(track.0)),
+            Some(track) => call.with("id", Value::Uint(track.0)),
             None => call,
         })
     }
 }
+
+/// A strip of the surface that shows no track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoTrack;
 
 /// What a control showing something shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -278,20 +356,34 @@ pub enum Shown {
     Nothing,
 }
 
-/// What `shows` shows for `track` in `project`.
-pub fn shown(shows: &Shows, track: Option<TrackId>, project: &ProjectState) -> Shown {
+/// Strip `id` as the mixer has it.
+#[must_use]
+pub fn strip_of(project: &ProjectState, id: StripId) -> mixer::Strip {
+    match id {
+        StripId::Track(track) => project.mixer.strip(track),
+        StripId::Master(_) => project.mixer.master,
+    }
+}
+
+/// What `shows` shows for strip `id` in `project`.
+pub fn shown(shows: &Shows, id: Option<StripId>, project: &ProjectState) -> Shown {
     if let Shows::Text { text } = shows {
         return Shown::Text(text.clone());
     }
     if matches!(shows, Shows::Level | Shows::Position) {
         return Shown::Live;
     }
-    let Some(track) = track.and_then(|track| project.tracks.get(track)) else {
-        return Shown::Nothing;
+    let Some(id) = id else { return Shown::Nothing };
+    let name = match id {
+        StripId::Track(track) => match project.tracks.get(track) {
+            Some(track) => track.name.as_str(),
+            None => return Shown::Nothing,
+        },
+        StripId::Master(_) => "Master",
     };
-    let strip = project.mixer.strip(track.id);
+    let strip = strip_of(project, id);
     match shows {
-        Shows::TrackName => Shown::Text(track.name.clone()),
+        Shows::TrackName => Shown::Text(name.to_string()),
         Shows::Volume => Shown::Number(strip.gain),
         Shows::Pan => Shown::Text(pan_text(strip.pan)),
         Shows::Muted => Shown::On(strip.muted),
@@ -316,11 +408,37 @@ pub fn pan_text(pan: f64) -> String {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Surfaces {
     surfaces: Vec<Surface>,
+    /// What the next control moved is to do, while one is waited for.
+    #[serde(default)]
+    learning: Option<Learning>,
+}
+
+/// Something of the mixer waiting for a control ([`SurfaceAction::LearnControl`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Learning {
+    /// The surface it must be on; none, any.
+    #[serde(default)]
+    pub surface: Option<String>,
+    /// What the control will do: its call names what it acts on.
+    pub target: Target,
 }
 
 impl Surfaces {
     pub fn all(&self) -> &[Surface] {
         &self.surfaces
+    }
+
+    /// What's waiting for a control.
+    pub fn learning(&self) -> Option<&Learning> {
+        self.learning.as_ref()
+    }
+
+    /// Every learned control doing what `call` does: its surface and
+    /// mapping. `call`'s arguments are the ones that say what it acts on.
+    pub fn learned<'a>(&'a self, call: &'a Call) -> impl Iterator<Item = (&'a Surface, &'a Mapping)> {
+        let all = self.surfaces.iter();
+        all.flat_map(|surface| surface.mappings.iter().map(move |mapping| (surface, mapping)))
+            .filter(move |(_, mapping)| mapping.fixed && mapping.target.call() == Some(call))
     }
 
     pub fn surface(&self, id: &str) -> Option<&Surface> {
@@ -381,7 +499,8 @@ impl Surfaces {
                     control: control.clone(),
                     zone: zone.clone(),
                     modifiers: modifiers.clone(),
-                    target: Target::Bank { by: 0 },
+                    target: Target::Flip,
+                    fixed: false,
                 };
                 let mappings = &mut next.surfaces[at].mappings;
                 let before = mappings.len();
@@ -403,6 +522,53 @@ impl Surfaces {
                     return Err(SurfaceError::NoSuchZone { zone: zone.clone() });
                 }
                 next.surfaces[at].zone = zone.clone();
+            }
+            SurfaceAction::SetFlip { surface, on } => {
+                let at = index(surface)?;
+                next.surfaces[at].flipped = *on;
+            }
+            SurfaceAction::LearnControl { surface, target } => {
+                if let Some(surface) = surface {
+                    index(surface)?;
+                }
+                let Some(call) = target.call() else {
+                    return Err(SurfaceError::NothingToLearn);
+                };
+                if !is_action(&call.name) {
+                    return Err(SurfaceError::UnknownAction { name: call.name.clone() });
+                }
+                next.learning = Some(Learning {
+                    surface: surface.clone(),
+                    target: target.clone(),
+                });
+            }
+            SurfaceAction::CancelLearn {} => next.learning = None,
+            SurfaceAction::HearControl { surface, control } => {
+                let at = index(surface)?;
+                let waiting = self
+                    .learning
+                    .as_ref()
+                    .filter(|learning| learning.surface.as_ref().is_none_or(|of| of == surface));
+                let Some(learning) = waiting else {
+                    return Err(SurfaceError::NotLearning);
+                };
+                let on = &mut next.surfaces[at];
+                match on.controls.iter_mut().find(|known| known.id == control.id) {
+                    None => on.controls.push(control.clone()),
+                    // What it's like is only known by what it's given to do.
+                    Some(known) if on.wire == Wire::Midi => known.kind = control.kind,
+                    Some(_) => {}
+                }
+                let mapping = Mapping {
+                    control: control.id.clone(),
+                    zone: on.zone.clone(),
+                    modifiers: Vec::new(),
+                    target: learning.target.clone(),
+                    fixed: true,
+                };
+                check_mapping(on, &mapping, is_action)?;
+                on.mappings.push(mapping);
+                next.learning = None;
             }
         }
         Ok(next)
@@ -465,6 +631,18 @@ pub enum SurfaceAction {
     BankSurface { surface: String, by: i32 },
     /// Show another zone's mappings.
     GoToZone { surface: String, zone: String },
+    /// Swap what each strip's fader and knob do, or put them back.
+    SetFlip { surface: String, on: bool },
+    /// Map `target` to the next control moved: on `surface`, or on any.
+    LearnControl {
+        #[serde(default)]
+        surface: Option<String>,
+        target: Target,
+    },
+    /// Wait for no control any more.
+    CancelLearn {},
+    /// The control waited for was moved: it does what was being learned.
+    HearControl { surface: String, control: Control },
 }
 
 /// Why a surface action was refused.
@@ -495,6 +673,12 @@ pub enum SurfaceError {
     NotMapped { control: String },
     #[error("the surface has no zone {zone}")]
     NoSuchZone { zone: String },
+    #[error("only something with an action can be learned")]
+    NothingToLearn,
+    #[error("no control is being waited for")]
+    NotLearning,
+    #[error("{address} isn't an address that can be used here")]
+    NoAddress { address: String },
 }
 
 /// The JSON Schema of [`SurfaceAction`], for the command line's and MCP's lists.

@@ -7,6 +7,11 @@
 //! your undo: one line here is one Undo. [`Steps`] keeps the lines in step
 //! with it. The words are the song's own ([`step_words`]): what a step came
 //! to, whatever made it.
+//!
+//! Beside them, everyone's: the song's shared history, where any one step
+//! can be reverted, whoever made it and whatever came after
+//! ([`project::RevertAction`]). That's a step of its own, listed and undone
+//! here as the rest.
 
 use dioxus::prelude::*;
 use project::ProjectState;
@@ -242,6 +247,36 @@ impl Shown {
     }
 }
 
+/// Everyone's steps, read while they're looked at.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Everyones {
+    /// Shown in place of this window's own.
+    pub looked_at: bool,
+    /// The song they were read of.
+    pub at: Option<sync::Version>,
+    pub steps: Vec<project::SharedStep>,
+    /// The one asked about: some of it was changed again since.
+    pub partly: Option<project::StepId>,
+}
+
+/// Revert `step`. With some of it changed again since, ask first.
+fn revert(screen: &Screen, step: project::StepId, keep_later: bool) {
+    let mut everyones = screen.status.everyones;
+    everyones.write().partly = None;
+    let action = project::RevertAction::RevertStep { step, keep_later };
+    let answer = screen.run_request(action.into());
+    let refused = match answer {
+        Ok(_) => return,
+        Err(actions::Refusal::Project(project::ProjectRefusal::ChangedSince { .. })) => {
+            everyones.write().partly = Some(step);
+            return;
+        }
+        Err(refused) => refused,
+    };
+    let mut said = screen.refused;
+    said.set(Some(refused.to_string()));
+}
+
 /// Take the song to where it was after line `to`.
 fn go_to(screen: &Screen, lines: &[Line], to: Option<usize>) {
     go(screen, steps_to(lines, to));
@@ -281,8 +316,22 @@ pub(crate) fn LastStep() -> Element {
     let shown = (screen.status.steps)();
     let mut open = screen.status.steps_open;
     let look = theme::current::use_look();
+    let mut everyones = screen.status.everyones;
+    // Nothing done here yet, but somebody else is in the song.
     let Some(last) = shown.last().cloned() else {
-        return rsx! {};
+        return rsx! {
+            button {
+                "data-testid": "last-step",
+                title: "What was done to the song, and by whom",
+                aria_expanded: open(),
+                style: "flex:none; padding:0 10px; font-size:12px; color:{look.chrome.text_dim.css()}; background:transparent; cursor:pointer;",
+                onclick: move |_| {
+                    everyones.write().looked_at = true;
+                    open.toggle();
+                },
+                "Steps"
+            }
+        };
     };
     let agents = last.by == By::Agent && shown.now - last.at < FRESH;
     let tone = if agents { look.chrome.accent } else { look.chrome.text_dim };
@@ -326,6 +375,8 @@ pub(crate) fn List() -> Element {
     let start = screen.clone();
     let (lines, all, first) = (shown.lines.clone(), shown.lines.clone(), shown.lines.clone());
     let at = lines.iter().rposition(|line| !line.undone);
+    let mut everyones = screen.status.everyones;
+    let all_of_us = everyones.read().looked_at;
     rsx! {
         components::InFront {
             div {
@@ -334,14 +385,29 @@ pub(crate) fn List() -> Element {
                         z-index:66; background:{chrome.surface_raised.css()}; color:{chrome.text.css()}; \
                         border:1px solid {chrome.border.css()}; font-size:13px;",
                 div { style: "display:flex; align-items:center; gap:12px; flex:none; padding:4px 12px;",
-                    span { "Steps" }
-                    span { style: "flex:1; font-size:12px; color:{chrome.text_dim.css()};", "Press one to go back to it" }
+                    for (label, theirs) in [("This window", false), ("Everyone", true)] {
+                        button {
+                            key: "{label}",
+                            "data-testid": if theirs { "steps-everyone" } else { "steps-window" },
+                            aria_pressed: all_of_us == theirs,
+                            style: "flex:none; padding:4px 0; cursor:pointer; background:transparent; color:{tab(all_of_us == theirs, &chrome)};",
+                            onclick: move |_| everyones.write().looked_at = theirs,
+                            "{label}"
+                        }
+                    }
+                    span {
+                        style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:{chrome.text_dim.css()};",
+                        if all_of_us { "Revert one, keep the rest" } else { "Press one to go back to it" }
+                    }
                     button {
                         title: "Close", style: "color:inherit; padding:4px 8px;",
                         onclick: move |_| open.set(false),
                         "\u{d7}"
                     }
                 }
+                if all_of_us {
+                    EveryonesList { now: shown.now }
+                } else {
                 div { style: "flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;",
                     for (index, line) in lines.into_iter().enumerate().rev() {
                         button {
@@ -369,9 +435,54 @@ pub(crate) fn List() -> Element {
                         "As it was when these began"
                     }
                 }
+                }
             }
         }
     }
+}
+
+/// Everyone's steps, newest first, each with its Revert.
+#[component]
+fn EveryonesList(now: i64) -> Element {
+    let screen: Screen = use_context();
+    let chrome = theme::current::use_look().chrome;
+    let everyones = screen.status.everyones;
+    let Everyones { steps, partly, .. } = everyones();
+    rsx! {
+        div { style: "flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;",
+            for (index, step) in steps.into_iter().enumerate() {
+                div {
+                    key: "{String::from(step.step)}",
+                    "data-testid": "everyones-step-{index}",
+                    style: "flex:none; display:flex; align-items:center; gap:10px; padding:0 0 0 12px;",
+                    span {
+                        style: "flex:0 0 44px; font-size:12px; color:{chrome.text_dim.css()};",
+                        if step.yours { "You" } else { "Other" }
+                    }
+                    span { style: "flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", title: "{step.label}",
+                        if partly == Some(step.step) { "Partly changed since. That stays" } else { "{step.label}" }
+                    }
+                    span { style: "flex:none; font-size:12px; color:{chrome.text_dim.css()};", {ago(now - step.when)} }
+                    button {
+                        "data-testid": "revert-{index}",
+                        title: "Take this step back and keep everything done since",
+                        style: "flex:none; padding:6px 12px; font-size:12px; cursor:pointer; background:transparent; color:{chrome.accent.css()};",
+                        onclick: {
+                            let screen = screen.clone();
+                            let keep_later = partly == Some(step.step);
+                            move |_| revert(&screen, step.step, keep_later)
+                        },
+                        if partly == Some(step.step) { "Revert the rest" } else { "Revert" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The list looked at is in the text's colour, the other faint.
+fn tab(is_here: bool, chrome: &theme::look::Chrome) -> String {
+    if is_here { chrome.text.css() } else { chrome.text_dim.css() }
 }
 
 /// What was taken back is faint.

@@ -177,6 +177,7 @@ contracts! {
     Connection: "read.get_session";
     TransportLink: "read.get_following";
     KeyBindings: "key_bindings.list";
+    Macros: "macros.list_macros";
     ControlSurface: ;
     MidiDevice: ;
     PluginHost: "plugin_query.list_effects";
@@ -185,6 +186,7 @@ contracts! {
     PointsOfInterest: "read.get_project";
     Comments: "review_read.list_comments";
     MixVariants: "read.get_project";
+    NoteMap: "read.get_project";
     CompHolds: "read.get_project";
     SongKey: "read.get_project";
     SongChart: "read.get_chart";
@@ -269,10 +271,10 @@ reasons! {
         Limit: NotesTooLong;
     }
     automation::AutomationError {
-        NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated;
+        NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated NoSuchSection NothingPicked;
         Conflict: EnvelopeExists TargetTaken PointIdTaken HasPoints RiddenByHand;
         Refused: NotATime ValueOutOfRange TensionOutOfRange OutOfOrder BackwardsRange NotAutomatable Unreadable PointIdsDontMatch
-            NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert;
+            NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert SectionsNotMeasured NeedsTheSong;
     }
     comping::CompingError {
         NotFound: NoSuchLane NoSuchComp NoSuchArea;
@@ -290,9 +292,9 @@ reasons! {
         Refused: SlotOutOfRange NotLinked NoRole VcaLoop;
     }
     mix_snapshot::SnapshotError {
-        NotFound: NoSuchSnapshot NoSuchTrack;
-        Conflict: SnapshotExists NameTaken;
-        Refused: EmptyName OutOfRange;
+        NotFound: NoSuchSnapshot NoSuchTrack NothingPlaced;
+        Conflict: SnapshotExists NameTaken PlaceTaken;
+        Refused: EmptyName OutOfRange BadPlace;
     }
     reference_compare::Refused {
         NotFound: NoReference NoSuchTrack;
@@ -347,9 +349,9 @@ reasons! {
         => inside: Item;
     }
     project::ProjectRefusal {
-        NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane;
-        Conflict: LaneInUse TrackInUse;
-        Refused: Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo AutomationOff;
+        NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane NoSuchStep;
+        Conflict: LaneInUse TrackInUse ChangedSince Overwritten StepInUse;
+        Refused: NothingToRevert RevertAlone Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo AutomationOff;
         Failed: Unreadable;
     }
     timeline::TimelineError {
@@ -434,10 +436,15 @@ reasons! {
         Conflict: ProfileExists Conflict;
         Refused: NoName NoKeys HeldIsOneKey NoMouse;
     }
+    macros::MacroError {
+        NotFound: NoSuchMacro;
+        Conflict: Shipped Running;
+        Refused: NoName NoSteps TooManySteps BadStep;
+    }
     control_surface::SurfaceError {
         NotFound: NoSuchSurface NoSuchControl UnknownAction NotMapped NoSuchZone;
-        Conflict: SurfaceExists ControlTaken;
-        Refused: NoStrips ControlTwice WrongKind;
+        Conflict: SurfaceExists ControlTaken NotLearning;
+        Refused: NoStrips ControlTwice WrongKind NothingToLearn NoAddress;
     }
     midi_device::MidiDeviceError {
         NotFound: NoSuchPort;
@@ -643,8 +650,14 @@ reasons! {
         Refused: NoGrid OutOfRange NoSpectrum;
         Unavailable: NotShown;
     }
+    note_map::NoteMapError {
+        NotFound: NoSuchOwner NoMap NoSuchRow;
+        Conflict: DuplicateRow;
+        Refused: BadRow;
+    }
     midi_editor::MidiEditorError {
-        Refused: NoGrid NoSuchCamera;
+        NotFound: NoSuchPreset;
+        Refused: NoGrid NoSuchCamera OutOfRange EmptyGroove BadLanes NoRowChosen;
     }
     comping::CompAnalysisError {
         Refused: NotATime EmptyStretch NoStretch PhraseTooShort;

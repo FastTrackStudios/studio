@@ -13,8 +13,9 @@ the same item.
 | `midi-conventions` | library | the note numbers, velocities, text events and data keys below, as typed values |
 | `midi-item-player` | impl | the kind's player part: a track's MIDI items as `foundation/midi` events on the exact frame |
 | `click-instrument` | impl | the click's sound for the click as MIDI, until a track can hold an instrument |
+| `note-map` | contract | what notes are called: a track's or an item's named rows (name, colour, group, shape, what a drawn note starts as), notes rewritten from one map to another by what each row plays, and other editors' plain text name files |
+| `note-map-library` | library | the maps that come with the app, as data files: kits, a key switch layout, the click and the guide |
 | `midi-editor-view` | ui | the MIDI editor, made new: one item's piano roll (keys and notes named by the spelling rule, a bar and beat ruler on the item's ruler), its velocity and controller lanes; every gesture one action here, from a pure function in its `model` (bindings in its `GESTURES`, names for scripts in its `POINTING`) |
-| `midi-editor-view-model` | library | old Studio's editor's model, ported before the owner chose a new editor; nothing uses it |
 
 The player is at the end of this page.
 

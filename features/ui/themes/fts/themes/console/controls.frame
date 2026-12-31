@@ -15,6 +15,12 @@
           <Vector name="Drums" w=24 h=24 geometry="M4,9 C4,12 20,12 20,9 L20,16 C20,19 4,19 4,16 Z M4,9 C4,6 20,6 20,9 M6,2 L11,7 M18,2 L13,7" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 4" bind:stroke="mix((track.has_color ? track.band : #d9dce3), #ffffff, 0.13)" />
           <Vector name="Halo Guitar" w=24 h=24 geometry="M19,4 L13,10 M17,3 L20,6 M13,10 L10,9 L6,12 L5,16 L8,19 L12,18 L15,14 L14,11 Z M9,14 L10,15" stroke-weight=6 stroke-join="round" bind:visible="row.icon_kind == 5" bind:stroke="alpha((track.has_color ? track.band : #d9dce3), 0.15)" />
           <Vector name="Guitar" w=24 h=24 geometry="M19,4 L13,10 M17,3 L20,6 M13,10 L10,9 L6,12 L5,16 L8,19 L12,18 L15,14 L14,11 Z M9,14 L10,15" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 5" bind:stroke="mix((track.has_color ? track.band : #d9dce3), #ffffff, 0.13)" />
+          <Vector name="Halo Lighting" w=24 h=24 geometry="M8,4 L16,4 L18,11 L6,11 Z M9,14 L7,20 M12,14 L12,20 M15,14 L17,20" stroke-weight=6 stroke-join="round" bind:visible="row.icon_kind == 6" bind:stroke="alpha((track.has_color ? track.band : #d9dce3), 0.15)" />
+          <Vector name="Lighting" w=24 h=24 geometry="M8,4 L16,4 L18,11 L6,11 Z M9,14 L7,20 M12,14 L12,20 M15,14 L17,20" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 6" bind:stroke="mix((track.has_color ? track.band : #d9dce3), #ffffff, 0.13)" />
+          <Vector name="Halo Video" w=24 h=24 geometry="M4,6 L20,6 L20,18 L4,18 Z M10,9 L15,12 L10,15 Z" stroke-weight=6 stroke-join="round" bind:visible="row.icon_kind == 7" bind:stroke="alpha((track.has_color ? track.band : #d9dce3), 0.15)" />
+          <Vector name="Video" w=24 h=24 geometry="M4,6 L20,6 L20,18 L4,18 Z M10,9 L15,12 L10,15 Z" stroke-weight=1.7 stroke-join="round" bind:visible="row.icon_kind == 7" bind:stroke="mix((track.has_color ? track.band : #d9dce3), #ffffff, 0.13)" />
+          <Vector name="Halo Bus" w=24 h=24 geometry="M5,5 L5,8 L12,13 L12,20 M19,5 L19,8 L12,13 M12,4 L12,13" stroke-weight=6 stroke-join="round" bind:visible="row.icon_kind == 8" bind:stroke="alpha((track.has_color ? track.band : #d9dce3), 0.15)" />
+          <Vector name="Bus" w=24 h=24 geometry="M5,5 L5,8 L12,13 L12,20 M19,5 L19,8 L12,13 M12,4 L12,13" stroke-weight=1.8 stroke-join="round" bind:visible="row.icon_kind == 8" bind:stroke="mix((track.has_color ? track.band : #d9dce3), #ffffff, 0.13)" />
         </Frame>
     </Component>
     <Component name="pan" w=24 h=25 arg:value="0">

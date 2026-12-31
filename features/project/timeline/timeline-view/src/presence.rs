@@ -92,9 +92,18 @@ pub(crate) struct Placed {
     pub colour: Color,
     /// An audio item's own gain, dB.
     pub gain: Option<f64>,
+    /// Its kind's lane down its track's row (top and height, of 1), where
+    /// the track has one for each.
+    pub band: Option<(f64, f64)>,
 }
 
 impl Placed {
+    /// Where it is down its track's row, `top` and `height`.
+    fn within(&self, (top, height): (f32, f32)) -> (f32, f32) {
+        self.band
+            .map_or((top, height), |(down, share)| (top + height * down as f32, height * share as f32))
+    }
+
     /// Its span, at least wide enough to see.
     fn span(&self) -> Place {
         Place::Span {
@@ -338,7 +347,7 @@ pub(crate) fn shown(look: &Look, lanes: &Lanes, someone: &Someone) -> Vec<Shown>
     let mut items: Vec<(&Placed, (f32, f32))> = people::selected_items(someone)
         .iter()
         .filter_map(|id| lanes.item(*id))
-        .filter_map(|item| Some((item, lanes.row(item.track)?)))
+        .filter_map(|item| Some((item, item.within(lanes.row(item.track)?))))
         .collect();
     items.sort_by(|(a, (a_top, _)), (b, (b_top, _))| a_top.total_cmp(b_top).then(a.start.total_cmp(&b.start)));
     let mut filled: HashMap<(&str, Color), (Values, u64)> = HashMap::new();
@@ -521,6 +530,9 @@ pub(crate) fn landing(look_at: &Lanes, me: &Someone, landings: &[Landing]) -> Ve
         let (Some((top, height)), placed) = (look_at.row(landing.track), look_at.item(landing.item)) else {
             continue;
         };
+        let (top, height) = placed
+            .filter(|placed| placed.track == landing.track)
+            .map_or((top, height), |placed| placed.within((top, height)));
         let name = landing
             .readout()
             .unwrap_or_else(|| placed.map_or(String::new(), |placed| placed.name.to_string()));
@@ -727,6 +739,7 @@ mod tests {
             name: name.into(),
             colour: Color::rgb(90, 90, 90),
             gain: None,
+            band: None,
         };
         Lanes {
             rows: vec![(Some(DRUMS), 0.0, 60.0), (Some(KICK), 60.0, 60.0), (Some(BASS), 120.0, 60.0)],

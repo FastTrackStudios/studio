@@ -227,6 +227,7 @@
    4 keyflow-pages
    1 keyflow-web-assembly
    0 kf
+  15 kit-lanes
    9 lan-carrier
    0 launcher-dev
    6 launcher-home
@@ -293,7 +294,6 @@
   33 midi-editor
   15 midi-editor-canvas
   14 midi-editor-view
-  16 midi-editor-view-model
   95 midi-item
    7 midi-item-document
   10 midi-item-player
@@ -324,6 +324,8 @@
    1 notation-conformance
    0 notation-fake
   23 notation-view
+ 122 note-map
+  14 note-map-library
  172 note-range
    4 notes-view
    7 null-device
@@ -560,7 +562,6 @@
   66 timeline
   30 timeline-editing
   25 timeline-lanes
-   0 timeline-state
   15 timeline-view
   21 timeline-view-model
   51 tool

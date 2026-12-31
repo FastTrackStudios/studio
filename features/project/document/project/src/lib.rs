@@ -90,6 +90,7 @@ use marker::{PointOfInterestAction, PointOfInterestError, PointsOfInterest, Trac
 use mix_snapshot::{Change, Mix, MixSnapshots, SnapshotAction, SnapshotError};
 use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
 use mixer::{Look, Mixer, MixerAction, MixerError, Strip, StripId, TrackPorts};
+use note_map::{NoteMapAction, NoteMapError, NoteMaps};
 use palette::{PaletteAction, PaletteError};
 use patch::{Patch, PatchAction, PatchError};
 use playback::{DeskAction, PlaybackError};
@@ -161,6 +162,8 @@ pub struct ProjectState {
     pub automation_items: AutomationItems,
     /// Tracks rendered live rather than ahead.
     pub live_tracks: LiveTracks,
+    /// What a track's or an item's notes are called.
+    pub note_maps: NoteMaps,
     /// Findings of the lighting check declared meant (a dark count-in),
     /// kept with the show (#1149).
     pub declared: Declarations,
@@ -237,6 +240,7 @@ impl ProjectState {
             levelers,
             automation_items,
             live_tracks,
+            note_maps,
             safety,
             declared,
             seek_preroll,
@@ -268,6 +272,7 @@ impl ProjectState {
             && *levelers == other.levelers
             && *automation_items == other.automation_items
             && *live_tracks == other.live_tracks
+            && *note_maps == other.note_maps
             && *safety == other.safety
             && *declared == other.declared
             && *seek_preroll == other.seek_preroll
@@ -486,6 +491,83 @@ pub enum HistoryAction {
     Redo,
 }
 
+/// A step in the song's shared history: whose copy wrote it, and where in
+/// that copy's writing it begins. The same on every copy. As text,
+/// `8213-47` (the writer is a 64-bit number, more than JSON's readers keep).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(into = "String", try_from = "String")]
+#[schemars(with = "String")]
+pub struct StepId {
+    pub author: u64,
+    pub first: i32,
+}
+
+impl From<StepId> for String {
+    fn from(step: StepId) -> String {
+        alloc::format!("{}-{}", step.author, step.first)
+    }
+}
+
+/// Text that names no step.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} isn't a step, as `list_steps` names them (8213-47)")]
+pub struct NotAStep(pub String);
+
+impl TryFrom<String> for StepId {
+    type Error = NotAStep;
+
+    fn try_from(text: String) -> Result<StepId, NotAStep> {
+        let read = text
+            .split_once('-')
+            .and_then(|(author, first)| Some((author.parse().ok()?, first.parse().ok()?)));
+        match read {
+            Some((author, first)) if first >= 0 => Ok(StepId { author, first }),
+            _ => Err(NotAStep(text)),
+        }
+    }
+}
+
+/// One step of the song's shared history, whoever made it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SharedStep {
+    pub step: StepId,
+    /// What it did, in a few words.
+    pub label: String,
+    /// When, seconds since 1970.
+    pub when: i64,
+    /// Whether it was made in this window: undo takes it back too.
+    pub yours: bool,
+}
+
+/// How many steps a page of the shared history holds, unless asked otherwise.
+pub const STEPS_PAGE: usize = 50;
+
+/// A page of the shared history, newest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SharedSteps {
+    pub steps: Vec<SharedStep>,
+    pub total: usize,
+}
+
+/// Taking back one chosen step, whoever made it and whatever came after.
+/// Undo ([`HistoryAction`]) is each person's own, and only their last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum RevertAction {
+    /// Take back one step of the shared history (`read.list_steps`) as a new
+    /// step of your own, which undo takes back. What was changed again since
+    /// stays: refused with a warning when there is any, unless `keep_later`.
+    /// Refused when it would take out something in use by later work.
+    RevertStep {
+        #[schemars(example = "8213-47")]
+        step: StepId,
+        /// Go on when some of it was changed again since: that stays as it
+        /// is now, and the rest is taken back.
+        #[serde(default)]
+        keep_later: bool,
+    },
+}
+
 /// Everything anyone can do to the project. As JSON each is the inner
 /// action as it is, `{"action": "set_mute", "id": 2, "muted": true}`: every
 /// contract's action names are different, so each reads as exactly one.
@@ -533,6 +615,8 @@ pub enum ProjectAction {
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
+    /// What notes are called (`note_map.*`).
+    NoteMap(NoteMapAction),
     /// The lighting check's declared findings (`lighting_declared.*`).
     Declared(DeclaredAction),
     /// The seek pre-roll (`seek_preroll.*`).
@@ -540,6 +624,8 @@ pub enum ProjectAction {
     /// Comments on the mix (`comments.*`).
     Comments(CommentAction),
     History(HistoryAction),
+    /// One chosen step taken back (`revert.*`).
+    Revert(RevertAction),
 }
 
 /// The grouped mixer gesture as a front end names it, `grouped.gang`:
@@ -618,9 +704,11 @@ from_actions!(
     Levelers(LevelerAction),
     AutomationItems(AutomationItemAction),
     LiveTracks(LiveTrackAction),
+    NoteMap(NoteMapAction),
     Declared(DeclaredAction),
     SeekPreroll(crate::SeekPrerollAction),
-    Comments(CommentAction)
+    Comments(CommentAction),
+    Revert(RevertAction)
 );
 
 /// What a group comped as one holds, changed: the action's own fields
@@ -739,6 +827,8 @@ pub enum ProjectError {
     #[error(transparent)]
     AutomationItems(#[from] AutomationItemError),
     #[error(transparent)]
+    NoteMap(#[from] NoteMapError),
+    #[error(transparent)]
     Project(#[from] ProjectRefusal),
 }
 
@@ -777,6 +867,18 @@ pub enum ProjectRefusal {
     TrackInUse { track: track::TrackId, by: u64 },
     #[error("there's nothing to redo")]
     NothingToRedo,
+    #[error("the song's history has no step {}", String::from(*step))]
+    NoSuchStep { step: StepId },
+    #[error("some of what that step changed was changed again since. Revert with keep_later to leave that and take back the rest")]
+    ChangedSince { by: u64 },
+    #[error("everything that step changed was changed again since")]
+    Overwritten { by: u64 },
+    #[error("later work uses what that step made. Reverting it would remove that work")]
+    StepInUse { by: u64 },
+    #[error("nothing of that step is left to revert")]
+    NothingToRevert,
+    #[error("a revert is a step of its own: run it without other actions")]
+    RevertAlone,
     #[error("the project file couldn't be read: {why}")]
     Unreadable { why: String },
 }
@@ -808,6 +910,11 @@ pub trait Project {
     /// last, a moment behind; any other copy reads now.
     #[traced(skip)]
     fn latest(&self) -> Latest;
+
+    /// The song's shared steps, everyone's, newest first: what
+    /// [`RevertAction::RevertStep`] can name.
+    #[traced(skip)]
+    fn steps(&self, offset: usize, limit: usize) -> SharedSteps;
 
     /// The last independent local step for display only. Never a read for
     /// another edit, a save, a sync version or a history operation.

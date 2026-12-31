@@ -78,6 +78,11 @@ impl ProjectState {
         let tracks = &self.tracks;
         self.comp_holds.retain(|track, _| tracks.get(*track).is_some());
         self.live_tracks = self.live_tracks.retain(|track| tracks.get(track).is_some());
+        let items = &self.items;
+        self.note_maps = self.note_maps.retain(|owner| match owner {
+            note_map::MapOwner::Track(track) => tracks.get(track).is_some(),
+            note_map::MapOwner::Item(item) => items.get(item).is_some(),
+        });
         // What was said stays; what it was about is gone.
         let gone: Vec<TrackId> = self.comments.tracks().filter(|track| tracks.get(*track).is_none()).collect();
         for track in gone {
@@ -518,7 +523,9 @@ impl ProjectState {
                 // of anything on it. Keep the items shared with the view.
                 if matches!(
                     action,
-                    track::TrackAction::RenameTrack { .. } | track::TrackAction::SetTrackEditLock { .. }
+                    track::TrackAction::RenameTrack { .. }
+                        | track::TrackAction::SetTrackEditLock { .. }
+                        | track::TrackAction::SetTrackType { .. }
                 ) {
                     return Ok(next);
                 }
@@ -565,6 +572,9 @@ impl ProjectState {
                 let now = next.tempo.clone();
                 let on_beats = follows && next.timebases.project.follows_beats();
                 next.rides_stay_on_their_sections(self, |at| if on_beats { on_its_beat(&self.tempo, &now, at) } else { at });
+                if on_beats {
+                    next.snapshots.keep_placed(|at| on_its_beat(&self.tempo, &now, at));
+                }
                 next.pin_comments(follows);
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
@@ -647,6 +657,11 @@ impl ProjectState {
                     return Err(ProjectRefusal::NoTrackForMode { track: *track }.into());
                 }
                 next.automation = match action {
+                    AutomationAction::AutomateBySection { by_section } => {
+                        let (automation, items) = self.by_section(by_section)?;
+                        next.automation_items = items;
+                        automation
+                    }
                     AutomationAction::SetOver { rides } => self.set_over(rides)?,
                     AutomationAction::CarryOver { rides } => self.carry_over(rides)?,
                     _ => self.automation.apply(action)?,
@@ -784,9 +799,16 @@ impl ProjectState {
                 self.track_is_there(*track)?;
                 next.live_tracks = self.live_tracks.apply(action);
             }
+            ProjectAction::NoteMap(action) => {
+                next.note_maps = self.note_maps.apply(action, |owner| match owner {
+                    note_map::MapOwner::Track(track) => self.tracks.get(track).is_some(),
+                    note_map::MapOwner::Item(item) => self.items.get(item).is_some(),
+                })?;
+            }
             ProjectAction::Takes(action) => next = self.apply_takes(action)?,
             ProjectAction::Recording(action) => next.recording = self.recording.apply(action)?,
-            ProjectAction::History(_) => {}
+            // The document's own: only it has the steps.
+            ProjectAction::History(_) | ProjectAction::Revert(_) => {}
         }
         // What can change where an item is pins it again: an item edit pins
         // the items it names (above), a tempo edit every item (above); a
@@ -828,6 +850,8 @@ impl ProjectState {
             | ProjectAction::Levelers(_)
             | ProjectAction::AutomationItems(_)
             | ProjectAction::LiveTracks(_)
+            | ProjectAction::NoteMap(_)
+            | ProjectAction::Revert(_)
             | ProjectAction::History(_) => {}
         }
         // A take, lane, tempo or key change can rewrite items without an

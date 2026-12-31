@@ -71,7 +71,7 @@ use track::TrackId;
 
 pub use filter::{EventFilter, NoteFilter, Target};
 pub use notation::{Notation, NotationKind, decode_list as decode_notation, encode_list as encode_notation};
-pub use rule::{LanePoint, MOST_RAMP_POINTS, MidiItemAction, MidiItemError, NewEvent, NewNote, action_schema};
+pub use rule::{ExpressionPoint, LanePoint, MOST_RAMP_POINTS, MidiItemAction, MidiItemError, NewEvent, NewNote, NotePitch, action_schema};
 
 /// What the MIDI kind's items say they are.
 pub const KIND: &str = "midi";
@@ -293,6 +293,20 @@ pub enum CurveShape {
 }
 
 impl CurveShape {
+    /// How far a value has come from one event's toward the next's, `along`
+    /// of the way (0 to 1): a held one not at all.
+    #[must_use]
+    pub fn ease(self, along: f64) -> f64 {
+        let x = along.clamp(0.0, 1.0);
+        match self {
+            CurveShape::Square => 0.0,
+            CurveShape::Linear => x,
+            CurveShape::SlowStartEnd | CurveShape::Bezier => x * x * (3.0 - 2.0 * x),
+            CurveShape::FastStart => 1.0 - (1.0 - x) * (1.0 - x),
+            CurveShape::FastEnd => x * x,
+        }
+    }
+
     const ALL: [CurveShape; 6] = [
         CurveShape::Square,
         CurveShape::Linear,
@@ -337,7 +351,7 @@ pub enum Dimension {
 }
 
 impl Dimension {
-    const ALL: [Dimension; 7] = [
+    pub const ALL: [Dimension; 7] = [
         Dimension::Volume,
         Dimension::Pan,
         Dimension::Tuning,
@@ -574,6 +588,49 @@ impl MidiItem {
         let notes = self.notes.values().map(Note::end);
         let events = self.events.values().map(|event| event.at);
         notes.chain(events).fold(self.length, i64::max)
+    }
+
+    /// The messages a lane's curves pass through between its events: a
+    /// linear or bent one's value each time it changes, at most one every
+    /// `step` ticks; `(tick, channel, message)`, in no order. A held one,
+    /// and a program, has none.
+    #[must_use]
+    pub fn curved(&self, step: i64) -> Vec<(i64, u8, Message)> {
+        let mut lanes: Vec<((u8, Lane), Vec<(i64, Message, CurveShape)>)> = Vec::new();
+        for event in self.events.values() {
+            let Body::Channel { channel, message, shape } = event.body else {
+                continue;
+            };
+            let lane = (channel, message.lane());
+            let point = (event.at, message, shape);
+            match lanes.iter_mut().find(|(at, _)| *at == lane) {
+                Some((_, points)) => points.push(point),
+                None => lanes.push((lane, alloc::vec![point])),
+            }
+        }
+        let mut between = Vec::new();
+        for ((channel, lane), mut points) in lanes {
+            points.sort_by_key(|(at, ..)| *at);
+            for pair in points.windows(2) {
+                let [(from, was, shape), (to, next, _)] = pair else { continue };
+                if *shape == CurveShape::Square || lane == Lane::Program || was.value() == next.value() {
+                    continue;
+                }
+                let (low, span) = (f64::from(was.value()), f64::from(next.value() - was.value()));
+                let mut last = was.value();
+                for at in ((*from + step.max(1))..*to).step_by(step.max(1) as usize) {
+                    let along = (at - from) as f64 / (to - from) as f64;
+                    let value = rule::round(low + span * shape.ease(along)) as i32;
+                    if value != last
+                        && let Some(message) = was.with_value(value)
+                    {
+                        between.push((at, channel, message));
+                        last = value;
+                    }
+                }
+            }
+        }
+        between
     }
 
     /// The content, read from an item's data. `None` when a field of its

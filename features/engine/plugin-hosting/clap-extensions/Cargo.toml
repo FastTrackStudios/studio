@@ -13,3 +13,7 @@ kind = "library"
 clap-sys = "0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+automation.workspace = true
+curve.workspace = true

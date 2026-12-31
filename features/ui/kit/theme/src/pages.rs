@@ -739,13 +739,16 @@ mod tests {
         let files: Vec<_> = fts_theme::FILES
             .iter()
             .map(|&(file, source)| {
-                let changed = source
-                    .replace(r#"bind:fill="track.tint""#, r##"fill="#f012a8""##)
-                    .replace(
-                        r#"bind:fill="alpha(item.color, item.folder ? 0.17 : (item.in_lane ? 0.38 : 0.42))""#,
-                        r##"fill="#1bdacf""##,
-                    )
-                    .replace(r#"bind:fill="track.ground""#, r##"fill="#db7312""##);
+                let band = r#"bind:fill="(track.has_color ? track.band : #d9dce3)""#;
+                let own = if file.ends_with("tcp.frame") {
+                    r##"fill="#f012a8""##
+                } else {
+                    r##"fill="#db7312""##
+                };
+                let changed = source.replace(band, own).replace(
+                    r#"bind:fill="alpha(item.color, item.folder ? 0.17 : (item.in_lane ? 0.38 : 0.42))""#,
+                    r##"fill="#1bdacf""##,
+                );
                 (file, changed)
             })
             .collect();
@@ -829,15 +832,64 @@ mod tests {
         let _ = Values::new().num("no.such.field", 1.0);
     }
 
-    /// A track's name in the panel is drawn in an ink its row's colour
-    /// can't hide: dark on a light row (old Studio's Guide slate made the
-    /// names white on near-white), near-white on a mid row, the panel's own
-    /// greys on its own dark ground.
+    /// What every host says of its window and its track: a mouse's, nothing
+    /// hidden, and a plain track with nothing on.
+    fn on_a_desktop() -> Values {
+        let window = ["ui.fingers", "ui.mixing", "ui.compact", "ui.automation", "ui.rack", "row.renaming"];
+        let track = [
+            "track.folder",
+            "track.collapsed",
+            "track.selected",
+            "track.mute",
+            "track.solo",
+            "track.armed",
+            "track.hits",
+            "track.takes",
+            "track.volume_locked",
+            "track.vca_control",
+            "track.vca_muted",
+            "track.has_edge",
+        ];
+        let off = window
+            .into_iter()
+            .chain(track)
+            .fold(Values::new(), |all, name| all.flag(name, false));
+        let none = ["track.depth", "track.lanes", "track.fx", "track.sends", "track.receives"];
+        let off = none.into_iter().fold(off, |all, name| all.num(name, 0.));
+        off.flag("ui.recording", true).flag("track.has_color", true)
+    }
+
+    /// `over` as it looks on `ground`, `part` of it (0 to 1).
+    fn laid(over: Color, part: f64, ground: Color) -> Color {
+        let mix = |over: u8, ground: u8| (f64::from(over) * part + f64::from(ground) * (1.0 - part)).round() as u8;
+        Color::rgb(mix(over.r, ground.r), mix(over.g, ground.g), mix(over.b, ground.b))
+    }
+
+    /// The ink `says` is written in.
+    fn ink_of(svg: &str, says: &str) -> Color {
+        let (before, _) = svg
+            .split_once(&format!(">{says}</text>"))
+            .unwrap_or_else(|| panic!("{says} in {svg}"));
+        let (_, text) = before.rsplit_once("<text").expect("its text element");
+        let fill = text.split_once("fill=\"rgb").and_then(|(_, fill)| fill.split_once(')'));
+        let (fill, _) = fill.unwrap_or_else(|| panic!("its fill in {text}"));
+        let parts: Vec<f64> = fill
+            .trim_start_matches(['a', '('])
+            .split(',')
+            .map(|part| part.trim().parse().expect("a number"))
+            .collect();
+        let alpha = parts.get(3).map_or(255, |alpha| (alpha * 255.).round() as u8);
+        Color {
+            a: alpha,
+            ..Color::rgb(parts[0] as u8, parts[1] as u8, parts[2] as u8)
+        }
+    }
+
     #[test]
     fn folder_tools_read_on_pale_yellow_and_red_rows_and_have_room_to_press() {
         let pages = Pages::fts();
         for tint in [Color::rgb(169, 172, 174), Color::rgb(166, 134, 24), Color::rgb(157, 54, 66)] {
-            let fields = Values::new()
+            let fields = on_a_desktop()
                 .color("track.tint", tint)
                 .flag("track.folder", true)
                 .flag("track.hits", true)
@@ -873,7 +925,7 @@ mod tests {
     fn a_folders_tools_are_there_where_theyre_of_use() {
         let pages = Pages::fts();
         let shown = |hits: bool, takes: bool, armed: bool| {
-            let fields = Values::new()
+            let fields = on_a_desktop()
                 .flag("track.folder", !armed)
                 .flag("track.hits", hits)
                 .flag("track.takes", takes);
@@ -890,27 +942,24 @@ mod tests {
         assert_eq!(shown(false, true, true), [None, None], "an armed track's input is there");
     }
 
+    /// The name and its fader have the row's left, the switches the line
+    /// beside them, whatever the row's height.
     #[test]
-    fn track_switches_share_a_line_beside_the_name_or_under_it_and_leave_the_last_line() {
+    fn track_switches_share_a_line_beside_the_name_and_leave_the_last_line() {
         let pages = Pages::fts();
-        let fields = Values::new().flag("ui.recording", true).num("row.lead", 56.).num("row.less", 0.);
+        let fields = on_a_desktop().num("row.lead", 56.).num("row.less", 0.);
         for height in [26., 36., 58., 70.] {
             let places = pages.places("tcp.row", (343., height), &fields);
-            let target = |name| places.target(name).unwrap();
-            let arm = target("arm");
-            let mute = target("mute");
-            let solo = target("solo");
+            let target = |name| places.target(name).unwrap_or_else(|| panic!("{name} at {height}"));
+            let [arm, mute, solo] = ["arm", "mute", "solo"].map(target);
             let name = target("name");
-            assert!(mute.x1 <= solo.x0 && solo.x1 <= 343.);
+            assert!(arm.x1 <= mute.x0 && mute.x1 <= solo.x0 && solo.x1 <= 343.);
             for rect in [arm, mute, solo] {
-                assert_eq!(rect.size(), kurbo::Size::new(24., 24.));
-                assert_eq!(rect.y0, arm.y0);
-                assert!(rect.intersect(name).is_zero_area(), "{height}: {rect:?} on {name:?}");
-                // A tall row has room to breathe: its lines 4 px lower.
-                assert!(rect.y1 <= height.min(if height >= 64. { 42. } else { 38. }));
+                assert!(rect.width() >= 20. && rect.height() >= 20., "{height}: {rect:?}");
+                assert_eq!(rect.center().y, arm.center().y, "{height}: one line");
+                assert!(rect.x0 >= name.x1, "{height}: {rect:?} beside {name:?}");
+                assert!(rect.y0 >= 0. && rect.y1 <= height.min(38.), "{height}: {rect:?}");
             }
-            // From 40 on the name has a line of its own over them.
-            assert_eq!(name.y1 <= arm.y0, height >= 40., "{height}: {name:?}");
         }
     }
 
@@ -918,7 +967,7 @@ mod tests {
     fn armed_inputs_clear_the_nested_icon_and_leave_room_for_automation() {
         let pages = Pages::fts();
         for automation in [false, true] {
-            let fields = Values::new()
+            let fields = on_a_desktop()
                 .flag("ui.automation", automation)
                 .flag("track.armed", true)
                 .num("row.lead", 80.)
@@ -938,7 +987,7 @@ mod tests {
     #[test]
     fn short_strips_use_the_hidden_inputs_space_for_fader_travel() {
         let pages = Pages::fts();
-        let values = Values::new().flag("ui.mixing", false).flag("track.armed", true);
+        let values = on_a_desktop().flag("track.armed", true).num("track.number", 1.);
         for h in [260., 300., 339., 340., 500.] {
             let places = pages.places("mcp.strip", (86., h), &values);
             let fader = places.target("fader").unwrap();
@@ -953,14 +1002,13 @@ mod tests {
         }
     }
 
+    /// The number is white at the strip's foot, where the track's colour is
+    /// a light on the dark strip: read there on the palest colour too.
     #[test]
     fn mixer_numbers_read_on_light_and_dark_track_bands() {
         let pages = Pages::fts();
-        for (band, ink) in [
-            (Color::rgb(244, 211, 60), "rgb(0,0,0)"),
-            (Color::rgb(45, 53, 86), "rgb(255,255,255)"),
-        ] {
-            let values = Values::new().num("track.number", 121.).color("track.band", band);
+        for band in [Color::rgb(244, 211, 60), Color::rgb(241, 245, 249), Color::rgb(45, 53, 86)] {
+            let values = on_a_desktop().num("track.number", 121.).color("track.band", band);
             let svg = pages
                 .draw(
                     "mcp.strip",
@@ -972,43 +1020,36 @@ mod tests {
                 )
                 .unwrap()
                 .svg;
-            let (before, _) = svg.split_once(">121</text>").expect("strip number");
-            assert!(before.rsplit_once("<text").unwrap().1.contains(ink));
+            let ink = ink_of(&svg, "121");
+            assert_eq!((ink.r, ink.g, ink.b), (255, 255, 255));
+            let strip = laid(band, 0.30, Color::rgb(18, 18, 21));
+            // The foot's light over it, darkest where the number is: half of it at most.
+            let ground = laid(band, 0.29 / 2., strip);
+            assert!(ink.contrast(ground) >= 3., "{band:?}: {}", ink.contrast(ground));
         }
     }
 
+    /// A track's name is near-white on its row, whose colour is mixed into
+    /// the dark so far that the palest one never hides it.
     #[test]
     fn a_tracks_name_reads_on_any_row_colour() {
         let pages = Pages::fts();
-        let ink_on = |tint: Color| {
-            let values = Values::new()
-                .color("track.tint", tint)
-                .color("track.band", tint)
+        for band in [
+            Color::rgb(0xf1, 0xf5, 0xf9),
+            Color::rgb(0x94, 0xa3, 0xb8),
+            Color::rgb(0x11, 0x11, 0x14),
+        ] {
+            let values = on_a_desktop()
+                .color("track.band", band)
                 .text("row.name", "GUIDE")
-                .num("row.name_size", 11.0)
-                .num("row.indent", 0.0)
                 .flag("track.selected", false);
             let svg = pages
                 .draw("tcp.row", (343.0, 70.0), &values, "k", Color::rgb(255, 255, 255), &mut |_, _| {})
                 .expect("FTS draws a row")
                 .svg;
-            let at = svg.find(">GUIDE</text>").unwrap_or_else(|| panic!("the name in {svg}"));
-            let open = svg[..at].rfind("<text").expect("its text element");
-            let text = &svg[open..at];
-            let from = text.find("fill=\"").expect("its fill") + 6;
-            text[from..from + text[from..].find('"').expect("closed")].to_owned()
-        };
-        let mixed = |r: u8, g: u8, b: u8| Color::rgb((f64::from(r) * 0.7) as u8, (f64::from(g) * 0.7) as u8, (f64::from(b) * 0.7) as u8);
-        assert_eq!(ink_on(mixed(0xf1, 0xf5, 0xf9)), "rgb(24,24,27)", "near-white row: dark name");
-        assert_eq!(
-            ink_on(mixed(0x94, 0xa3, 0xb8)),
-            "rgb(250,250,250)",
-            "slate-400 row: near-white name"
-        );
-        assert_eq!(
-            ink_on(Color::rgb(0x11, 0x11, 0x14)),
-            "rgb(161,161,170)",
-            "the panel's own ground: its grey, as before"
-        );
+            let ground = laid(band, 0.53, Color::rgb(18, 18, 21));
+            let ink = ink_of(&svg, "GUIDE");
+            assert!(ink.contrast(ground) >= 3., "{band:?}: {ink:?}, {}", ink.contrast(ground));
+        }
     }
 }

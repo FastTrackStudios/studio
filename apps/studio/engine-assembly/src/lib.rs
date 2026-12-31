@@ -577,6 +577,8 @@ pub struct Engine {
     /// Control surfaces: their mappings, what each was sent, and what
     /// each has said and isn't handled yet.
     surfaces: Mutex<Hosted>,
+    /// What the network's surfaces are timed from.
+    surfaces_since: std::time::Instant,
     /// How the transport keeps time with the outside, and the clock it
     /// follows.
     link: Arc<Mutex<LinkHost>>,
@@ -1512,11 +1514,8 @@ fn start_output(
         elsewhere,
         mouth: Mutex::new(mouth),
         midi: Mutex::new(MidiHost::default()),
-        surfaces: Mutex::new(Hosted {
-            host: surface_host::SurfaceHost::new(actions::is_action),
-            heard: BTreeMap::new(),
-            plugged: BTreeMap::new(),
-        }),
+        surfaces: Mutex::new(Hosted::new()),
+        surfaces_since: std::time::Instant::now(),
         link,
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),
@@ -1580,7 +1579,7 @@ impl Engine {
         // A track's MIDI device by its number: its port kept beside it.
         let action = self.name_ports(request.action);
         // A document step is numbered for whoever follows the document.
-        let steps = action.is_document_edit() || matches!(action, Action::History(_));
+        let steps = action.is_document_edit() || matches!(action, Action::History(_) | Action::Revert(_));
         let asked = Asked { by: request.by };
         // A step someone opened and left: closed before this could join it
         // (more than document actions record: an edit, an import, a take).
@@ -1631,7 +1630,9 @@ impl Engine {
             | Action::VocalLeveling(_)
             | Action::AutomationItems(_)
             | Action::LiveTracks(_)
+            | Action::NoteMap(_)
             | Action::History(_)
+            | Action::Revert(_)
             | Action::AudioItem(_)
             | Action::Tuning(_)
             | Action::Tuner(_)
@@ -1644,6 +1645,7 @@ impl Engine {
                 ReadAction::GetProject
                 | ReadAction::GetTracks
                 | ReadAction::GetItems { .. }
+                | ReadAction::ListSteps { .. }
                 | ReadAction::GetTransport
                 | ReadAction::ListActions,
             )
@@ -1673,9 +1675,11 @@ impl Engine {
             Action::MediaFinding(_) => self.run_media_finding(&action),
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
             Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
-            Action::KeyBindings(_) | Action::TransportPreferences(_) | Action::RenderAhead(_) | Action::AudioOutput(_) => {
-                self.run_devices(&action, asked)
-            }
+            Action::KeyBindings(_)
+            | Action::Macros(_)
+            | Action::TransportPreferences(_)
+            | Action::RenderAhead(_)
+            | Action::AudioOutput(_) => self.run_devices(&action, asked),
             Action::Hand(_)
             | Action::EffectLibrary(_)
             | Action::DmxOutput(_)
