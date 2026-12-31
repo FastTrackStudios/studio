@@ -435,7 +435,17 @@ fn every_size_has_what_a_set_is_run_from_in_reach() {
             window.find(&format!("[data-performer={columns}]")).is_some(),
             "{size:?} is {columns}"
         );
-        for name in ["section-2", "vamp", "repeat", "skip", "cancel", "cue-Click", "cue-Guide", "stop"] {
+        for name in [
+            "show",
+            "section-2",
+            "vamp",
+            "repeat",
+            "skip",
+            "cancel",
+            "cue-Click",
+            "cue-Guide",
+            "stop",
+        ] {
             let (x, y, width, height) = window
                 .find(&format!("[data-perform={name}]"))
                 .unwrap_or_else(|| panic!("{columns}: {name}"));

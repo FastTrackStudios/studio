@@ -549,8 +549,14 @@ show = { path = "features/lighting/shows/show" }
 show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }
 show-import = { path = "features/lighting/shows/show-import" }
+show-log = { path = "features/setlists/performing/show-log" }
+show-mode = { path = "features/setlists/performing/show-mode" }
+show-mode-view = { path = "features/setlists/performing/show-mode-view" }
+show-log-file = { path = "features/setlists/performing/show-log-file" }
 show-player = { path = "features/lighting/shows/show-player" }
 show-position = { path = "features/session/transport-link/show-position" }
+show-recording = { path = "features/project/recording/show-recording" }
+show-recording-import = { path = "features/project/import/show-recording-import" }
 showcase-kit = { path = "features/ui/bench/showcase-kit" }
 signal = { path = "features/signal/chain/signal" }
 signal-conformance = { path = "features/signal/chain/signal-conformance" }

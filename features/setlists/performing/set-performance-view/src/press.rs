@@ -10,6 +10,8 @@ pub enum Ask {
     Perform(PerformAction),
     /// The transport's metronome, for a song without a click of its own.
     Metronome(bool),
+    /// The Show page: the set checked, locked and recorded.
+    Show,
 }
 
 /// How long a finger stays down for a press to count as a hold, ms.

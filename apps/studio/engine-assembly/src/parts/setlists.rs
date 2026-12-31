@@ -17,8 +17,8 @@ use set_playback::SetPlayback as _;
 pub(crate) mod holding;
 pub(crate) mod pads;
 
-pub(crate) use holding::Holder;
 pub use holding::Readiness;
+pub(crate) use holding::{Holder, recordings};
 
 impl Engine {
     /// [`run`](Self::run)'s setlists actions (its arms, as they were).
@@ -104,7 +104,7 @@ impl Engine {
             // Studio a remote: the outside player moves, the setlist as it's heard to.
             Action::Perform(act) if let Some(sent) = self.remote_perform(act) => sent.map(|()| None),
             Action::Perform(act) => match self.performer() {
-                Some(_) => self.perform(act.clone()).map(|()| None).map_err(Refusal::Perform),
+                Some(_) => self.performed(act.clone()).map(|()| None).map_err(Refusal::Perform),
                 None => Err(not_served()),
             },
             Action::Read(ReadAction::GetSetlists) => self
@@ -184,6 +184,10 @@ impl Engine {
     /// Keep songs and setlists in `folders` (the app's configuration,
     /// handed down) and play setlists from them. Replaces any before.
     pub fn open_setlists(&self, folders: Folders) {
+        let logs = folders.setlists.parent().map(|beside| beside.join("Show Logs"));
+        self.show_recording
+            .keep_in(folders.setlists.parent().map(|beside| beside.join(show_recording::FOLDER)));
+        self.show_log.lock().unwrap_or_else(PoisonError::into_inner).keep_in(logs);
         let store: SetlistStoreRef = Arc::new(Traced(FolderStore::new(folders)));
         let (lighting, lighting_plays) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
@@ -328,6 +332,15 @@ impl Engine {
     /// performs: [`performer`](Self::performer)'s own `perform` switches
     /// songs without their on-open steps, until the engine next runs.
     pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
+        let name = actions::Action::Perform(action.clone()).name().to_string();
+        let done = self.performed(action);
+        let refused = done.clone().err().map(actions::Refusal::Perform);
+        self.log_action(&name, session::Author::LOCAL, refused.as_ref(), false);
+        done
+    }
+
+    /// [`perform`](Self::perform), for whoever writes it in the show's log.
+    fn performed(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
         // Pressed as this song's last moment plays, the set already rolling
         // on: the next song is the one coming in, not the one after it.
         if action == setlist::PerformAction::NextSong && self.rolling_on() {

@@ -146,6 +146,7 @@ pub mod setlist_import;
 pub mod sets;
 pub mod settings;
 pub mod show_follow;
+mod show_page;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;

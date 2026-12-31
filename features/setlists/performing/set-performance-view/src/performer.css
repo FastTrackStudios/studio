@@ -17,7 +17,8 @@
 .sp-none { margin: auto; color: var(--sp-dim); }
 
 .sp-lost { flex: none; padding: 12px 14px; border-radius: 10px; background: #a3201b; font-weight: 700; }
-.sp-health { flex: none; min-height: 18px; display: flex; gap: 12px; justify-content: flex-end; font-size: 13px; color: var(--sp-dim); }
+.sp-health { flex: none; display: flex; align-items: center; gap: 12px; justify-content: flex-end; font-size: 13px; color: var(--sp-dim); }
+.sp-health button { min-width: 48px; min-height: 48px; padding: 0 12px; border-radius: 10px; background: var(--sp-tile); }
 .sp-health b { color: var(--sp-wrong); }
 
 .sp-now { flex: none; display: flex; flex-direction: column; gap: 6px; }

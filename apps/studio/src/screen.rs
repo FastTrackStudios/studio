@@ -6875,7 +6875,15 @@ fn catalog() -> Catalog {
             "SET",
             floating(120.0, 60.0, 1100.0, 720.0),
             Chrome::Bare,
-            |_| rsx! { crate::performing::PerformerHere { width: 1100.0 } },
+            |_| rsx! { crate::performing::PerformerPanel {} },
+        ),
+        kind(
+            key_bindings::command::SHOW,
+            "Show",
+            "SHOW",
+            floating(160.0, 80.0, 900.0, 680.0),
+            Chrome::Bare,
+            |_| rsx! { crate::show_page::ShowHere { width: 900.0 } },
         ),
         kind(
             key_bindings::command::TAKES,

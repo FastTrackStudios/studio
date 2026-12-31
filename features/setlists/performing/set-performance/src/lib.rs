@@ -605,6 +605,11 @@ impl<E: Engine> Performer<E> {
         Self::rolls_on(&inner, performance, performance.current).then(|| self.span_of(&inner, performance.current).end)
     }
 
+    /// What the setlist open is called.
+    pub fn set_name(&self) -> Option<String> {
+        self.lock().resolved.as_ref().map(|resolved| resolved.setlist.name.clone())
+    }
+
     /// The folder of the song after the current one, when it's here: in the
     /// setlist as it is now, as next finds it (a song added since it was
     /// opened too).
