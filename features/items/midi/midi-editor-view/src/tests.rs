@@ -10,4 +10,3 @@ mod pointer;
 mod remote;
 mod rows;
 mod together;
-mod tmp_pictures;
