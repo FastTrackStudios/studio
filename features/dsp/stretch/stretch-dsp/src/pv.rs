@@ -275,6 +275,13 @@ impl Stretcher {
         self.n
     }
 
+    /// The input frame the next output sample is.
+    #[must_use]
+    pub fn position(&self) -> f64 {
+        let unplayed = self.hop.saturating_sub(self.ready_at);
+        count_to_f64((self.n >> 1).saturating_add(unplayed)).mul_add(-self.ratio, self.centre)
+    }
+
     /// Start (again) so that the next output sample is input frame
     /// `position`, running at `ratio` input frames per output frame and
     /// `transpose` (frequency factor). Reads the source for the frames that

@@ -1,4 +1,4 @@
-# Every action, version 1.52
+# Every action, version 1.54
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -185,6 +185,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `midi_apply_panel` | The MIDI editor's open panel does what it shows: its edit made, or its filter's notes selected. | changes |  | 1.34 |
 | `midi_move_cursor` | The MIDI editor's edit cursor `by` steps on (back below zero): where the next note is written, and with `extend` what it passes selected. | changes | `by`, `extend`, `to` | 1.40 |
 | `midi_insert_note` | A note at the edit cursor, a grid cell long, and the cursor after it. | changes |  | 1.40 |
+| `midi_tie_notes` | The notes that end at the edit cursor a grid cell longer, and the cursor after them: step input's tie. | changes |  | 1.54 |
 | `midi_hear_notes` | Hear the notes selected in the MIDI editor, or those under its cursor. | changes |  | 1.42 |
 | `midi_lengthen_notes` | The selected notes `cells` grid cells longer (shorter below zero). | changes | `cells` | 1.40 |
 | `midi_change_velocity` | The selected notes `by` louder (softer below zero), kept inside 1 to 127. | changes | `by` | 1.40 |
@@ -208,7 +209,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_looping` | Turn looping on or off. | changes | `on` | 1.0 |
 | `set_metronome` | Turn the metronome's click on or off. | changes | `on` | 1.0 |
 | `set_meter` | Set the time signature: `numerator` beats (1 to 64) of `1 / denominator` notes (1, 2, 4… 64) to a bar. | changes | `denominator`, `numerator` | 1.0 |
-| `set_play_rate` | Play faster or slower (varispeed), 0.25 to 4 times: 1 is as recorded. | changes | `rate` | 1.0 |
+| `set_play_rate` | Play faster or slower, 0.25 to 4 times: 1 is as recorded. | changes | `rate` | 1.0 |
+| `set_play_preserve_pitch` | Whether recordings keep their pitch when played faster or slower. | changes | `on` | 1.51 |
 
 ## track
 
@@ -460,6 +462,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_post_roll` | The post-roll, in measures (0 is none, and turns it off). | changes | `measures` | 1.0 |
 | `set_post_roll_on` | Playback run on past a punch's end by the post-roll and then stopped, or not. | changes | `on` | 1.0 |
 | `set_record_offset` | The correction set by hand, in frames. | changes | `frames` | 1.0 |
+| `set_midi_merge` | Where MIDI goes as it's recorded: a new take, or into the item playing there. | changes | `merge` | 1.54 |
+| `set_input_quantize` | The grid MIDI is recorded to, each note keeping when it was played (`midi_item.restore_played` puts it back); none: as it's played. | changes | `quantize`? | 1.54 |
 
 ## group
 
@@ -614,6 +618,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `record_anyway` | Start after confirming less than a minute remains on the drive. | changes |  | 1.0 |
 | `stop_recording` | Stop: each armed track's recording becomes a take. | changes |  | 1.0 |
 | `toggle_recording` | Start when idle, stop when recording: the record button (old `TRANSPORT_RECORD` with `on` left out). | changes |  | 1.0 |
+| `capture_recent` | What was just played on a MIDI keyboard, though nothing recorded it, as an item: where it was played when the transport ran, else at the playhead's bar with its beats on the project's. | changes | `track`? | 1.54 |
 
 ## grouped
 
@@ -967,6 +972,12 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `split_notes_at_grid` | Cut notes at every grid point inside them. | changes | `first`, `grid`, `id`, `notes` | 1.0 |
 | `glue_notes` | Join notes on one pitch and channel that follow each other with at most `max_gap` ticks between (overlapping ones too) into the first. | changes | `id`, `max_gap`, `notes` | 1.0 |
 | `remove_duplicate_notes` | Remove notes on the pitch and channel of an earlier one starting within `tolerance` ticks of it (de-flam, doubled notes). | destroys | `id`, `notes`, `tolerance` | 1.0 |
+| `restore_played` | Put notes that were moved to the grid as they were recorded back where they were played ([`MidiItem::played`]); those of `notes` that weren't are left as they are. | changes | `id`, `notes` | 1.54 |
+| `forget_played` | Let go of when notes were played: where they are now is where they stay ([`MidiItemAction::RestorePlayed`] has nothing to go back to). | changes | `id`, `notes` | 1.54 |
+| `set_notes_voice` | Put notes in one of a staff's voices, 1 to 4: how they're written, never how they sound. | changes | `id`, `notes`, `voice` | 1.54 |
+| `set_notes_staff` | Put notes on a grand staff's upper (1) or lower (2) staff; none: by their pitch. | changes | `id`, `notes`, `staff`? | 1.54 |
+| `set_notes_written` | Write notes at a length and place other than what's played, ticks: `length` long (none: as played), `later` than they're played (less than 0: before). | changes | `id`, `later`?, `length`?, `notes` | 1.54 |
+| `mark_notes` | Put an articulation or a dynamic on notes, or take it off; with no `on`, off when all of them have it. | changes | `id`, `mark`, `notes`, `on`? | 1.54 |
 | `transform` | The logical editor's "do" (#836): `steps` run in order on the notes `target` names (resolved once, before the first; a note a step removed is left out of the steps after), as one edit and one undo step. | changes | `id`, `steps`, `target` | 1.0 |
 | `edit_items` | One edit made over several MIDI items as if they were one, and one undo step: `edit` sees `first`'s content and the notes sounding in `others`, each at the tick of `first` where it plays (all of them as many whole notes later as it takes for none to be before 0; see [`crate::together`] for the ids the others' notes go by). | changes | `edit`, `extend`?, `first`, `others`? | 1.34 |
 | `move_notes_to_item` | Notes moved to another MIDI item, playing when they did: `first` is the id the first has there, the rest counting up from it. | changes | `copy`?, `first`, `id`, `notes`, `to` | 1.34 |
@@ -1074,7 +1085,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `leave` | Leave from this device. | changes |  | 1.0 |
 | `set_presence` | Say what you're doing now. | changes | `at_ms`, `presence` | 1.0 |
 | `follow` | Follow someone (their view and playhead), or no one. | changes | `whom`? | 1.0 |
-| `gather` | Bring everyone here: they all follow whoever says so, until they look elsewhere themselves. | changes |  | 1.52 |
+| `gather` | Bring everyone here: they all follow whoever says so, until they look elsewhere themselves. | changes |  | 1.53 |
 | `set_role` | Give someone a role. | changes | `person`, `role` | 1.0 |
 | `rename` | Change your name. | changes | `name` | 1.0 |
 | `set_together` | Play one transport together, or each on your own. | changes | `together` | 1.0 |
@@ -1333,6 +1344,13 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `edit_comment` | Change the words of a comment or reply of one's own. | changes | `by`, `id`, `text` | 1.26 |
 | `set_comment_done` | Tick a comment off, or open it again. | changes | `by`, `done`, `id` | 1.26 |
 | `remove_comment` | Remove one's own comment or reply. | destroys | `by`, `id` | 1.26 |
+
+## script_state
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_script_state` | Keep a value with the song, or with one of its tracks, under a section (your script's name) and a key. | changes | `key`, `section`, `track`?, `value` | 1.52 |
+| `remove_script_state` | Forget a value kept with the song or a track. | destroys | `key`, `section`, `track`? | 1.52 |
 
 ## mix_variants
 
@@ -1869,6 +1887,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_midi_cursor` | The edit cursor put somewhere: where a key writes, and selects from; none: back at the item's start. | changes | `cursor`? | 1.40 |
 | `hear_midi_edits` | Notes heard as they're pressed, drawn, moved and stepped, or not; not said: the other way. | changes | `on`? | 1.42 |
 | `solo_midi_items` | The items open in the editor heard alone, or with the song; not said: the other way. | changes | `on`? | 1.42 |
+| `set_midi_step` | Step input: a chord played on a MIDI keyboard written at the cursor, a grid cell long, and the cursor after it; not said: the other way. | changes | `on`? | 1.54 |
+| `set_midi_staff` | The notes shown written too, on a staff over the roll, and edited there; not said: the other way. | changes | `on`? | 1.54 |
 | `edit_midi_inline` | An item edited where it lies in the arrangement, in place of the one that was; none: no item is. | changes | `item`? | 1.43 |
 | `set_midi_inline_rows` | The pitches the item edited in the arrangement shows; none: those of its notes. | changes | `rows`? | 1.43 |
 
@@ -1909,7 +1929,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `backup_session` | A consistent copy of the song's file, read back whole: to `to`, else `Backups/` beside it ([`backup_path`]). | changes | `to`? | 1.0 |
 | `prune_checkpoints` | Let go of older automatic checkpoints ([`prune_plan`]): keeping the newest `keep`, or none older than `older_than_days`; at least one of the two. | destroys | `dry_run`?, `keep`?, `older_than_days`? | 1.0 |
 | `check_saved_session` | Reopen a saved file as a second song and set it beside the one open (old `SESSION_CHECK_SAVED`). | reads | `path` | 1.0 |
-| `import_old_session` | Open a song old Studio saved (`from`: its song folder, a file in it, or its Styx folder) as a new session at `to`, built from it as one step and saved there. | changes | `from`, `to` | 1.0 |
+| `import_old_session` | Open a song old Studio saved (`from`: its song folder, a file in it, or its Styx folder) as a new session at `to`, built from it as one step and saved there. | changes | `copy_media`?, `from`, `to` | 1.0 |
 | `open_as_its_own_song` | Leave the song open and open the `.session` at `path` as a song of its own, whichever folder it's in: a copy of it in a new folder beside that one, its media named where it is, never copied. | changes | `path` | 1.0 |
 | `choose_light_show` | Play the light show `name` (its file `Ignition/<name>.ignition` in the song's folder) in place of the one the song plays, as one undo step, and save the song naming it. | changes | `name`? | 1.0 |
 
@@ -2110,6 +2130,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `get_project` | The whole project, as its description: every track with its strip, every item, the tempo map, marks, sends, effects and envelopes (`project::ProjectState`). | reads |  | 1.0 |
 | `get_tracks` | The song's tracks, a line each (`project::TrackLine`): id, name, folder, how many items and from where to where. | reads |  | 1.0 |
 | `get_items` | The items heard from `from` to `to` (seconds) on `tracks` (every one when none are named), the earliest first, at most `limit` (100 when none), and how many there are (`project::ItemsBetween`). | reads | `every_lane`?, `from`?, `limit`?, `to`?, `tracks`? | 1.0 |
+| `get_score` | A MIDI item's score as it's written, a MusicXML document any notation program opens (`{"name": "…", "musicxml": "…"}`): its voices, spelling, marks and written lengths, for the instrument its track is named for. | reads | `item` | 1.54 |
 | `list_steps` | Everyone's steps in the song's shared history, newest first (`project::SharedSteps`), at most `limit` (50 when none). | reads | `limit`?, `offset`? | 1.31 |
 | `get_transport` | The transport: playing or not, where, the tempo, the loop, the metronome (`transport::TransportState`). | reads |  | 1.0 |
 | `get_session` | Who is here and what each is doing (`session::Session`). | reads |  | 1.0 |

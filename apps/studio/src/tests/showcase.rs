@@ -21,7 +21,7 @@ opens song
 clients (
     {name Cody, theme studio, screenset Edit}
     {name Ana, theme studio, screenset Edit}
-    {name Sam, theme studio, screenset Collaborate}
+    {name Sam, theme studio, screenset Mix}
 )
 steps (
     // A session opens with its top-level folders shut (old Studio's
@@ -125,7 +125,7 @@ fn the_same_script_makes_the_same_frames() {
 #[test]
 #[ignore = "the long renders: `just showcase` makes the files"]
 fn the_shipped_scripts_run_to_their_end() {
-    for name in ["everything", "three-clients"] {
+    for name in ["everything", "three-clients", "line-lost", "who-leads"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../showcase/scripts/{name}.styx"));
         let mut script = Script::parse(&std::fs::read_to_string(&path).expect("the script is there")).expect("it reads");
         // The built-in look for everyone: the outside packs are fetched, not built
@@ -139,7 +139,7 @@ fn the_shipped_scripts_run_to_their_end() {
         let mut room = ShowRoom::open(engine(&opens).expect("an engine"), &script.clients).expect("its windows");
         // Written with every folder open: a session now opens as its
         // families, each shut (old Studio's window), so open them first.
-        open_every_folder(&mut room, &opens);
+        open_every_folder(&mut room, &opens, &script.clients);
         let run = runner::run(
             &script,
             &mut room,
@@ -150,6 +150,9 @@ fn the_shipped_scripts_run_to_their_end() {
         )
         .expect("it runs");
         assert_eq!(run.reports.len(), script.steps.len(), "{name}: every step was tried");
+        if matches!(name, "line-lost" | "who-leads") {
+            assert!(run.failed().is_empty(), "{name}: {:?}", run.failed());
+        }
         let projects = room.projects();
         assert!(projects.windows(2).all(|pair| pair[0] == pair[1]), "{name}: everyone converged");
         // No text drawn as boxes: a glyph the window's font lacks.
@@ -182,7 +185,7 @@ fn the_shipped_scripts_run_to_their_end() {
 /// Every folder of `project` opened in every window of `room`, once each
 /// window has seen the session (and shut its top-level folders, as a
 /// session opens).
-fn open_every_folder(room: &mut ShowRoom, project: &project::ProjectState) {
+fn open_every_folder(room: &mut ShowRoom, project: &project::ProjectState, clients: &[showcase_kit::script::Client]) {
     use showcase_kit::runner::Room as _;
     for frame in 0..5 {
         room.advance(f64::from(frame) * 16.0);
@@ -193,7 +196,11 @@ fn open_every_folder(room: &mut ShowRoom, project: &project::ProjectState) {
         .filter(|t| tracks.iter().any(|c| c.parent == Some(t.id)))
         .map(|t| t.id.0)
         .collect();
-    for window in room.windows() {
+    for (window, client) in room.windows().into_iter().zip(clients) {
+        // One who comes late has no folders to open yet.
+        if client.late == Some(true) {
+            continue;
+        }
         for folder in &folders {
             window
                 .action("timeline.fold_track", &format!("{{\"track\": {folder}, \"folded\": false}}"), 80.0)
@@ -373,4 +380,33 @@ fn a_saved_theme_file_restyles_the_running_window() {
     assert!(!console.join("zz-live.frame").exists(), "the run took away what it wrote");
     drop(room);
     let _ = std::fs::remove_dir_all(&themes);
+}
+
+/// Whoever comes late has the song by their next heartbeat, however seldom
+/// their window is drawn: here ten times a second.
+#[test]
+fn whoever_comes_late_has_the_song_by_their_next_heartbeat() {
+    use showcase_kit::runner::{Room as _, Window as _};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../showcase/scripts/line-lost.styx");
+    let script = Script::parse(&std::fs::read_to_string(path).expect("the script is there")).expect("it reads");
+    let opens = view_fixtures::named("golden").expect("the golden fixture").project;
+    let mut room = ShowRoom::open(engine(&opens).expect("an engine"), &script.clients).expect("three windows");
+    let mut has_it = None;
+    for frame in 0..140 {
+        if frame == 20 {
+            room.windows[1].line(true).expect("a line");
+        }
+        room.advance(f64::from(frame) * 100.0);
+        let tracks = room.projects()[1].tracks.all().len();
+        if tracks > 0 {
+            has_it = Some(frame);
+            break;
+        }
+    }
+    let has_it = has_it.expect("she has the song");
+    assert!(
+        (20..=43).contains(&has_it),
+        "her line came at 2 s, and the song at {} s",
+        f64::from(has_it) / 10.0
+    );
 }

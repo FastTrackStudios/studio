@@ -2311,6 +2311,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::TrackMarks(action) => action.into(),
         ProjectAction::PointsOfInterest(action) => action.into(),
         ProjectAction::Comments(action) => action.into(),
+        ProjectAction::ScriptState(action) => action.into(),
         ProjectAction::MixVariants(action) => action.into(),
         ProjectAction::CompHolds(action) => action.into(),
         ProjectAction::SongKey(action) => action.into(),

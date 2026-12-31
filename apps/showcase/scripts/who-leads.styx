@@ -1,0 +1,22 @@
+// Who may do what: Cody leads, makes Sam a guest, whose fader is refused,
+// lets him in again, and hands the lead to Ana, who does the same to Cody.
+// No panel sets roles yet, so those steps are by action.
+name who-leads
+seconds 11
+opens golden
+clients (
+    {name Cody, theme studio, screenset Mix, leads true}
+    {name Ana, theme studio, screenset Mix}
+    {name Sam, theme studio, screenset Mix}
+)
+steps (
+    {at 0.5, who Cody, group guest, does action, name "session.set_role", args "{\"person\":3,\"role\":\"guest\"}", says "Sam is a guest"}
+    {at 1.5, who Sam, group guest, does drag, on "the fader of track Bass", by "0 -30", refused true, says "may only watch"}
+    {at 3.0, who Cody, group guest, does action, name "session.set_role", args "{\"person\":3,\"role\":\"member\"}", says "Sam may edit again"}
+    {at 4.0, who Sam, group guest, does drag, on "the fader of track Bass", by "0 -30", says "bass up"}
+
+    {at 5.5, who Cody, group handover, does action, name "session.set_role", args "{\"person\":2,\"role\":\"leader\"}", says "hands the lead to Ana"}
+    {at 7.0, who Ana, group handover, does action, name "session.set_role", args "{\"person\":1,\"role\":\"guest\"}", says "leads: Cody is a guest"}
+    {at 8.0, who Cody, group handover, does drag, on "the fader of track Keys", by "0 25", refused true, says "may only watch"}
+    {at 9.2, who Ana, group handover, does drag, on "the fader of track Keys", by "0 25", says "keys down"}
+)
