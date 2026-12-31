@@ -221,6 +221,7 @@ fn sample(name: &str, kick: &str) -> Option<Value> {
         "edit.quantize_events" => json!({"settings": {"grid": 16, "target": "Grid"}}),
         "edit.revert" => json!({"where": {"spans": [{"from": 2.5, "to": 3.5}]}}),
         "edit.place" => json!({"ids": [kick], "to": {"by": {"ms": 2.0}}}),
+        "edit.move_event_marker" => json!({"id": kick, "to": {"by": {"ms": 2.0}}, "snap": false}),
         "edit.stretch" => json!({"id": kick, "to": {"by": {"ms": 2.0}}}),
         "edit.delete" => json!({"ids": [kick]}),
         "edit.remove_span" => json!({"span": {"from": 2.0, "to": 2.4}}),
@@ -232,6 +233,7 @@ fn sample(name: &str, kick: &str) -> Option<Value> {
         "edit_read.note_map" | "edit_read.settings" | "edit_read.detect_settings" | "edit_read.zones" | "edit_read.change_list" => {
             json!({})
         }
+        "edit_read.no_hit" => json!({}),
         "edit_read.explain" => json!({"id": kick}),
         "edit_read.bars" => json!({"from_bar": 1, "to_bar": 4}),
         "edit_read.compare" => json!({"class": "Kick"}),
