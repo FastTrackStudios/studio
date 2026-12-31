@@ -350,6 +350,7 @@ pub struct Screen {
     pub print_path: Signal<Option<track::TrackId>>,
     pub master_history: Signal<bool>,
     pub align: Signal<bool>,
+    pub render_takes: Signal<Vec<item::ItemId>>,
     /// The ruler's global tracks open, or folded into it (the default).
     pub ruler_open: Signal<bool>,
     /// The workspace's mode (Organize, Record, Edit, Mix…), as drawn: which
@@ -810,6 +811,7 @@ impl Screen {
             print_path: Signal::new(None),
             master_history: Signal::new(false),
             align: Signal::new(false),
+            render_takes: Signal::new(Vec::new()),
             ruler_open: Signal::new(false),
             mode: Signal::new(mode),
             zooming: timeline_view_model::tools::ZoomingCell(Rc::new(Cell::new(crate::settings::zoom(display)))),
@@ -3139,6 +3141,10 @@ impl Screen {
             Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
             Asked::Envelope(action) => self.run(Edit::Together(vec![project::ProjectAction::Automation(action)])),
+            Asked::RenderTakes(ids) => {
+                let mut open = self.render_takes;
+                open.set(ids);
+            }
             Asked::Slipped(items) => {
                 let mut actions: Vec<project::ProjectAction> = items.into_iter().map(project::ProjectAction::Item).collect();
                 let project = self.project.peek().clone();
@@ -5819,6 +5825,7 @@ pub fn App() -> Element {
             crate::monitor::Window {}
             crate::master_history::Window {}
             crate::prints::Window {}
+            crate::render_takes::Window {}
             crate::insert_compare::Window {}
             crate::versions::Window {}
             // The Render window, over everything while it's open.

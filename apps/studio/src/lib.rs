@@ -122,6 +122,7 @@ mod prints;
 pub mod record_space;
 pub mod reference;
 pub mod rehearse;
+mod render_takes;
 pub mod render_window;
 mod replace;
 pub mod review;

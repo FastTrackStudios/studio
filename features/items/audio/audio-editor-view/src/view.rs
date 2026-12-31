@@ -1291,6 +1291,7 @@ pub fn AudioEditor(
                     Gap {}
                 }
                 Press { name: "Item properties", word: "Item", on: properties() && single.is_some(), off: single.is_none(), onpress: move |()| properties.toggle() }
+                Press { name: "Render as take", word: "Render as take", off: !has_selection, onpress: move |()| send.call(Edit::RenderTakes(selected.peek().clone())) }
                 for (tool, icon) in [
                     (EditTool::Pointer, icon::POINTER),
                     (EditTool::Slice, icon::SLICE),
