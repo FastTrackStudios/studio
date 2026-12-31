@@ -44,12 +44,14 @@ fn sample(name: &str) -> Option<Value> {
         "midi_device.set_input_sync" => json!({"port": "in:Keys", "clock": true, "transport": true}),
         "midi_device.enable_output" => json!({"port": "out:Synth", "enabled": true}),
         "midi_device.set_output_sync" => json!({"port": "out:Synth", "clock": true, "transport": false}),
+        "midi_device.set_patch_lead" => json!({"port": "out:Synth", "ms": 120}),
         "midi_device.virtual_note" => json!({"note": 60, "velocity": 100, "channel": 1, "on": true}),
         "control_surface.add_surface" => json!({"surface": {"id": "other", "name": "Other", "controls": [], "bank_size": 8}}),
         "control_surface.remove_surface" => json!({"id": "desk"}),
         "control_surface.map_control" => {
-            json!({"surface": "desk", "mapping": {"control": "select1", "target": {"does": "run", "call": {"action": "transport.play"}}}})
+            json!({"surface": "desk", "mapping": {"control": "select1", "modifiers": ["shift"], "target": {"does": "run", "call": {"action": "transport.play"}}}})
         }
+        "control_surface.set_guard" => json!({"call": {"action": "transport.stop"}, "guard": {"press": "hold", "ms": 600}}),
         "control_surface.unmap_control" => json!({"surface": "desk", "control": "fader1"}),
         "control_surface.bank_surface" => json!({"surface": "desk", "by": 8}),
         "control_surface.go_to_zone" => json!({"surface": "desk", "zone": "home"}),
@@ -86,7 +88,7 @@ fn every_device_host_name_is_served() {
         .filter(|e| matches!(e.name.contract, "midi_device" | "control_surface" | "transport_link"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 31, "{names:?}");
+    assert_eq!(names.len(), 33, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let engine = offline();
