@@ -199,7 +199,9 @@ fn every_page_of_every_face_is_there_for_a_thumb() {
                     drawn += 1;
                 }
             }
-            assert!(drawn >= 4, "{effect}: {drawn} controls");
+            // The smallest MIDI effects have one control, or three.
+            let has = phone.pages.iter().map(|page| page.cells.len()).sum::<usize>();
+            assert!(drawn >= has.clamp(1, 4), "{effect}: {drawn} controls of {has}");
         }
     }
 }

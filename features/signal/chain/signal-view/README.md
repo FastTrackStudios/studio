@@ -60,5 +60,15 @@ view says so instead of drawing meters.
 | `fts:synth` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:sampler` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `fts:layers` | own | · | own | own | own | · | · | own | · | · | · | own |
+| `fts:note-transpose` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:note-velocity` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:note-scale` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:note-chord` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:note-length` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:arpeggiator` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:note-repeat` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:note-echo` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:note-random` | · | · | · | · | · | · | · | · | · | · | · | · |
+| `fts:note-filter` | · | · | · | · | · | · | · | · | · | · | · | · |
 | `clap:com.example.room` | · | · | · | · | · | · | · | · | · | · | · | · |
 <!-- end of faces table -->

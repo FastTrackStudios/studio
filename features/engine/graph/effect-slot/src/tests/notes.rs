@@ -8,8 +8,9 @@ use std::sync::{
 
 use curve::Point;
 use midi::{Midi, MidiEvent};
-use processor::{Inputs, Outputs, Port, Processor, Rig};
-use time::Block;
+use processor::{Direction, Inputs, Outputs, Port, Processor, Rig};
+use time::{Block, Samples};
+use transport::{Timeline, TimelineEvent};
 
 use super::slot::{FORMAT, RATE};
 use crate::{BYPASS_LANE, EffectSlot, EffectSlotController, Lanes, Unavailable};
@@ -86,6 +87,15 @@ impl Played {
                 turn: None,
             });
         }
+        // An envelope is read where the song is.
+        let mut inputs = self.slot.ports().iter().filter(|port| port.direction == Direction::Input);
+        let timeline = inputs.position(|port| port.name == "timeline").expect("a timeline");
+        self.rig.input::<Timeline>(timeline).unwrap().push(TimelineEvent {
+            position: Samples(self.block.start as i64),
+            playing: true,
+            bpm: 120.0,
+            ..TimelineEvent::default()
+        });
         self.rig.run(&mut self.slot, &self.block);
         self.block = self.block.next();
         let out = self.rig.output::<Midi>(0).expect("notes out");

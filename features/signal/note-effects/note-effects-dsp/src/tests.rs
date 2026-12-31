@@ -505,7 +505,7 @@ fn printing_a_chain_gives_the_notes_the_chain_plays() {
 }
 
 #[test]
-fn a_latch_printed_ends_with_the_item() {
+fn a_latch_printed_lets_go_where_the_item_ends() {
     let mut chain = [core(NoteEffect::Arpeggiator, &[("latch", 1.0)])];
     let printed = print(&mut chain, &[note(0, 100, 60)], (0, 13_000, 48_000), |at, frames, spans| {
         spans.push(Span {
@@ -517,5 +517,7 @@ fn a_latch_printed_ends_with_the_item() {
         });
     });
     assert_eq!(printed.iter().map(|note| note.start).collect::<Vec<_>>(), [0, 6_000, 12_000]);
-    assert!(printed.iter().all(|note| note.end <= 13_000));
+    // No step after it, and the last one struck plays its gate out, as it
+    // does when a key is let go.
+    assert_eq!(printed.iter().map(|note| note.end).collect::<Vec<_>>(), [4_800, 10_800, 16_800]);
 }
