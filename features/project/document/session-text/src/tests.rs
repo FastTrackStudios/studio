@@ -1532,6 +1532,24 @@ fn a_pre_roll_written_before_the_switch_reads_as_on_and_a_post_roll_reads_back()
 }
 
 #[test]
+fn the_track_template_is_written_when_it_isnt_the_golden_one_and_read_back() {
+    let plain = song();
+    assert!(!to_text(&plain).contains("song-tracks"), "the default isn't written");
+    let own = project::SongTracksAction::UseTemplate {
+        template: Box::new(track_template::TrackTemplate {
+            name: "Live".into(),
+            tracks: vec![track_template::TemplateTrack::new("Band")],
+            metadata: Vec::new(),
+        }),
+    };
+    for action in [project::SongTracksAction::UseNoTemplate, own] {
+        let song = plain.apply_all(&[action.into()]).unwrap();
+        let text = to_text(&song);
+        assert_eq!(from_text(&text).unwrap().song_tracks, song.song_tracks, "{text}");
+    }
+}
+
+#[test]
 fn a_seek_preroll_is_written_when_it_isnt_the_default_and_read_back() {
     let plain = song();
     assert!(!to_text(&plain).contains("seek-preroll"), "the default isn't written");

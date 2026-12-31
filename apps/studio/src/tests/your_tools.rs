@@ -144,3 +144,126 @@ fn muter_rig() -> MuterRig {
 }
 
 tool_conformance::suite!(muter_rig);
+
+/// A script's own handle, on the lane the multi-tool's zones are over.
+const HANDLE: &str = r#"
+local from = nil
+function input(event)
+  if event.input == "press" then
+    from = event.x
+    return nil
+  elseif event.input == "move" and from ~= nil then
+    return { preview = { { action = "timeline.scroll_to", at = 1.0 } } }
+  elseif event.input == "release" and from ~= nil then
+    local start = from
+    from = nil
+    if event.x == start then return nil end
+    return { commit = { { action = "item.set_item_mute", id = 7, muted = true } } }
+  elseif event.input == "cancel" then
+    from = nil
+    return { cancel = true }
+  end
+  return nil
+end
+"#;
+
+/// What the host makes of each input, whoever's tool it is: whether a
+/// gesture is held, whether a preview is shown, and how many steps are
+/// written.
+fn course(
+    tool: Box<dyn tool::Tool<Action = timeline_view_model::tools::Act>>,
+    geometry: &Geometry,
+    inputs: &[tool_host::host::Raw],
+) -> Vec<(bool, bool, usize)> {
+    let profile = tool::Profile {
+        name: "one".into(),
+        picks: vec![tool::Pick {
+            over: "envelope-lane".into(),
+            held: None,
+            on: tool::Trigger::default(),
+            tool: tool.id().to_owned(),
+        }],
+    };
+    let mut host = tool_host::host::Host::new(vec![tool], profile);
+    inputs
+        .iter()
+        .map(|raw| {
+            let effects = host.input(geometry, raw);
+            let shown = matches!(&effects.preview, tool_host::host::Preview::Show { actions, .. } if !actions.is_empty());
+            (effects.holding.is_some(), shown, effects.commit.len())
+        })
+        .collect()
+}
+
+/// The multi-tool's own zone and a script's, side by side in one place:
+/// every gesture runs the same course through the tool host.
+#[test]
+fn a_scripts_handle_and_a_built_in_one_run_the_same_course() {
+    use timeline_view_model::tools::{Envelope, Scene};
+    use tool_host::host::Raw;
+    let envelope = {
+        let mut envelope = automation::Envelope::new(automation::EnvelopeId(7), automation::Target::Pan(track::TrackId(1)));
+        envelope.points = vec![curve::Point::new(0.0, 0.0), curve::Point::new(1.0, 0.5)];
+        envelope.visible = true;
+        envelope
+    };
+    let actions = [
+        track::TrackAction::AddTrack {
+            track: track::Track::new(track::TrackId(1), "One"),
+        }
+        .into(),
+        automation::AutomationAction::AddEnvelope { envelope }.into(),
+    ];
+    let mut scene = Scene {
+        project: project::ProjectState::default().apply_all(&actions).expect("a song"),
+        pixels_per_second: 100.0,
+        multi_tool: true,
+        ..Scene::default()
+    };
+    scene.timeline.presence.time_selection = Some(timeline::Range { start: 0.0, end: 1.0 });
+    let mut geometry = Geometry::default();
+    let lane = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 400.0,
+        h: 40.0,
+    };
+    geometry
+        .anchors
+        .push(Anchor::new("envelope:7", "envelope-lane", lane).with("envelope", tool::Value::Num(7.0)));
+
+    let held = Held::NONE;
+    let (start, end) = (Point { x: 8.0, y: 4.0 }, Point { x: 14.0, y: 12.0 });
+    let down = |at| Raw::Down {
+        at,
+        held,
+        button: Button::Left,
+        clicks: 1,
+    };
+    let key = |name: &str| Raw::Key { name: name.into(), held };
+    let cases = [
+        ("a drag", vec![down(start), Raw::Move { at: end, held }, Raw::Up { at: end, held }]),
+        ("a click", vec![down(start), Raw::Up { at: start, held }]),
+        (
+            "Escape on the way",
+            vec![down(start), Raw::Move { at: end, held }, key("Escape"), Raw::Up { at: end, held }],
+        ),
+        ("a hover", vec![Raw::Move { at: end, held }, Raw::Up { at: end, held }]),
+        (
+            "one drag after another",
+            vec![
+                down(start),
+                Raw::Move { at: end, held },
+                Raw::Up { at: end, held },
+                down(start),
+                Raw::Move { at: end, held },
+                Raw::Up { at: end, held },
+            ],
+        ),
+    ];
+    for (case, inputs) in cases {
+        let built_in = Box::new(Envelope::new(std::rc::Rc::new(std::cell::RefCell::new(scene.clone()))));
+        let script = Box::new(your_tools::YourTool::load("handle.luau", HANDLE.as_bytes()).expect("loads"));
+        assert_eq!(course(built_in, &geometry, &inputs), course(script, &geometry, &inputs), "{case}");
+    }
+}

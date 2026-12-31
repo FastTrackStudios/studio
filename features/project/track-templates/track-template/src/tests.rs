@@ -681,3 +681,98 @@ fn a_template_track_saved_with_slots_reads_as_the_chain_it_would_save_now() {
     );
     assert_eq!(serde_json::from_value::<TemplateTrack>(saved).unwrap(), old);
 }
+
+// ── chosen tracks filed, the rest left alone ──────────────────────────
+
+/// `project` after filing `chosen`: every track with its folder, in order.
+fn filed(project: &mut Project, chosen: &[u64]) -> Vec<(String, Option<String>)> {
+    let mut next = 100;
+    let chosen: Vec<TrackId> = chosen.iter().map(|n| t(*n)).collect();
+    let changes = file(&golden(), project.song(), &chosen, &mut || {
+        next += 1;
+        next
+    })
+    .expect("filed");
+    for change in &changes {
+        match change {
+            Change::Track(action) => project.tracks = project.tracks.apply(action).expect("a track change"),
+            Change::Mixer(MixerAction::SetColor { .. } | MixerAction::SetIcon { .. }) => {}
+            other => panic!("only tracks and looks: {other:?}"),
+        }
+    }
+    let name = |id: TrackId| project.tracks.get(id).expect("there").name.clone();
+    project
+        .tracks
+        .all()
+        .iter()
+        .map(|track| (track.name.clone(), track.parent.map(name)))
+        .collect()
+}
+
+fn at(name: &str, folder: Option<&str>) -> (String, Option<String>) {
+    (name.to_string(), folder.map(ToString::to_string))
+}
+
+#[test]
+fn filing_a_selection_leaves_the_other_tracks_where_they_are() {
+    let mut project = Project::with(&["Piano", "Kick In", "Snare Top", "Choir", "Snare"]);
+    assert_eq!(
+        filed(&mut project, &[2, 3]),
+        [
+            at("Piano", None),
+            at("Drums", None),
+            at("Drum Kit", Some("Drums")),
+            at("Kick In", Some("Drum Kit")),
+            at("Snare Top", Some("Drum Kit")),
+            at("Choir", None),
+            at("Snare", None),
+        ]
+    );
+    // The folder is there now: the one left goes in it, after what's there.
+    let after = filed(&mut project, &[5]);
+    assert_eq!(after[5], at("Snare", Some("Drum Kit")));
+    assert_eq!(after.len(), 7, "no second folder: {after:?}");
+}
+
+#[test]
+fn filing_again_changes_nothing_and_a_name_that_matches_nothing_stays() {
+    let mut project = Project::with(&["Whistle", "Kick", "Vocal"]);
+    let once = filed(&mut project, &[1, 2, 3]);
+    assert_eq!(once[0], at("Whistle", None), "matched nothing: left alone");
+    let mut never = || panic!("nothing is made");
+    let ids: Vec<TrackId> = project.tracks.all().iter().map(|track| track.id).collect();
+    assert_eq!(file(&golden(), project.song(), &ids, &mut never), Ok(Vec::new()));
+}
+
+#[test]
+fn a_folder_filed_takes_what_is_in_it_along() {
+    let mut project = Project::with(&["Vocal", "Piano", "Low", "High"]);
+    for id in [3, 4] {
+        project.tracks = project
+            .tracks
+            .apply(&TrackAction::MoveTrack {
+                id: t(id),
+                to: id as u32 - 1,
+                parent: Some(t(2)),
+            })
+            .expect("inside");
+    }
+    project.tracks = project
+        .tracks
+        .apply(&TrackAction::RenameTrack {
+            id: t(2),
+            name: "Kick".into(),
+        })
+        .expect("renamed");
+    let after = filed(&mut project, &[2]);
+    assert_eq!(
+        after[1..],
+        [
+            at("Drums", None),
+            at("Drum Kit", Some("Drums")),
+            at("Kick", Some("Drum Kit")),
+            at("Low", Some("Kick")),
+            at("High", Some("Kick")),
+        ]
+    );
+}
