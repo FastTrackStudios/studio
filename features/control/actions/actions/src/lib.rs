@@ -1489,6 +1489,7 @@ actions! {
         ClearEnvelope "clear_envelope" Destroys,
         WriteAuthored "write_authored" Changes,
         SetOver "set_over" Changes,
+        AutomateBySection "automate_by_section" Changes,
         CarryOver "carry_automation" Changes,
         ShowEnvelopes "show_envelopes" Changes,
         ArmEnvelopes "arm_envelopes" Changes,
@@ -1563,6 +1564,9 @@ actions! {
         RenameSnapshot "rename_snapshot" Changes,
         DeleteSnapshot "delete_snapshot" Destroys,
         MoveSnapshot "move_snapshot" Changes,
+        PlaceSnapshot "place_snapshot" Changes,
+        MovePlacedSnapshot "move_placed_snapshot" Changes,
+        RemovePlacedSnapshot "remove_placed_snapshot" Destroys,
         CompareSnapshot "compare_snapshot" Changes,
         KeepSnapshot "keep_snapshot" Changes,
     }

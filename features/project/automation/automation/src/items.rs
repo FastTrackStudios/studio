@@ -882,7 +882,7 @@ pub enum AutomationItemAction {
 }
 
 /// Why an automation item action was refused.
-#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum AutomationItemError {
     #[error("there's no pool {}", id.0)]

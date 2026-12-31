@@ -1,8 +1,8 @@
 //! Who wrote a point (automation 16), and the one rule for how a write by
 //! intent (a leveler, a plug-in's own lanes, an agent, a by-section move)
-//! meets what's there: [`plan_authored`]. Ported from the CLAP host
-//! automation extension's `merge_points` (`clap-extensions`), which keeps
-//! only its wire format now that this is the rule everyone uses.
+//! meets what's there: [`plan_authored`], and [`plan_authored_over`] for a
+//! writer that says what span it owns (a plug-in, through the CLAP host
+//! automation extension, which is only the wire format).
 
 use alloc::{string::String, vec::Vec};
 
@@ -50,7 +50,27 @@ pub fn plan_authored(envelope: &Envelope, author: &Author, points: &[Point], kee
         return Ok(envelope.clone());
     };
     let (from, to) = (first.at, last.at);
-    let inside = |at: f64| at >= from && at <= to;
+    Ok(replaced(envelope, author, points, keep_user_edits, |at| at >= from && at <= to))
+}
+
+/// [`plan_authored`] over the span `[from, to)`, whether or not `points`
+/// reach its ends: what was there goes, and a point outside it is left out.
+pub fn plan_authored_over(
+    envelope: &Envelope,
+    author: &Author,
+    span: core::ops::Range<f64>,
+    points: &[Point],
+    keep_user_edits: bool,
+) -> Result<Envelope, AutomationError> {
+    if points.windows(2).any(|pair| pair[1].at < pair[0].at) {
+        return Err(AutomationError::OutOfOrder);
+    }
+    let points: Vec<Point> = points.iter().filter(|point| span.contains(&point.at)).copied().collect();
+    Ok(replaced(envelope, author, &points, keep_user_edits, |at| span.contains(&at)))
+}
+
+/// `envelope` with what is `inside` replaced by `points`, by `author`.
+fn replaced(envelope: &Envelope, author: &Author, points: &[Point], keep_user_edits: bool, inside: impl Fn(f64) -> bool) -> Envelope {
     // The user's points kept, and the stretches they shape.
     let mut kept: Vec<usize> = Vec::new();
     let mut shaped: Vec<(f64, f64)> = Vec::new();
@@ -87,7 +107,7 @@ pub fn plan_authored(envelope: &Envelope, author: &Author, points: &[Point], kee
             next.authors.insert(id, author.clone());
         }
     }
-    Ok(next)
+    next
 }
 
 /// `envelope` without the points `author` wrote.

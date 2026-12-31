@@ -462,6 +462,7 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
         parents_off,
         chains_off,
         parent,
+        placed,
     } = snapshot;
     let mut line = Line::new();
     line.field("id", id.0.to_string()).field("name", text(name));
@@ -476,6 +477,9 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
     }
     if let Some(rides) = rides {
         line.field("rides", crate::value_text(rides));
+    }
+    if !placed.is_empty() {
+        line.field("placed", crate::value_text(placed));
     }
     if *only != Category::all() {
         line.field("only", words(only.iter().copied()));
