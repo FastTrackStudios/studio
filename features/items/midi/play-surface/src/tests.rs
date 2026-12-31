@@ -203,7 +203,11 @@ fn kit() -> NoteMap {
     let mut rows = vec![open];
     rows.extend((50..66).map(|pitch| hit(pitch, "Tom")));
     rows.extend([hit(38, "Snare"), hit(36, "Kick"), hit(35, "Kick 2"), hit(39, "Clap")]);
-    NoteMap { name: "Kit".into(), rows }
+    NoteMap {
+        name: "Kit".into(),
+        rows,
+        ..NoteMap::default()
+    }
 }
 
 #[test]
