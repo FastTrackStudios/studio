@@ -407,6 +407,60 @@ pub struct Look {
     /// took.
     #[serde(default)]
     pub press: Vec<String>,
+    #[serde(flatten)]
+    pub framing: Framing,
+    /// What's drawn at this point of the window (points, as `crop`'s): each
+    /// thing of the song there, topmost first, and the second and the bar.
+    #[serde(default)]
+    pub at: Option<[f64; 2]>,
+    /// The views there are to ask for, and the themes.
+    #[serde(default)]
+    pub views: bool,
+}
+
+/// One view of the song, framed as asked and drawn apart: the window on
+/// screen keeps its screenset, its zoom, its tracks and its theme.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Framing {
+    /// A screenset by its name (`Mix`) or its number key.
+    #[serde(default)]
+    pub view: Option<String>,
+    /// This much of the song across the arrangement: `{"bars": {"first":
+    /// 17, "last": 24}}`, `{"seconds": {"from": 8, "to": 12.5}}` or
+    /// `{"section": {"name": "Chorus", "nth": 2}}`.
+    #[serde(default)]
+    pub span: Option<timeline::SpanAsk>,
+    /// Only these tracks, as tall as fits.
+    #[serde(default)]
+    pub tracks: Option<Vec<TrackNamed>>,
+    /// `pack` or `pack/theme`.
+    #[serde(default)]
+    pub theme: Option<String>,
+}
+
+impl Framing {
+    /// Whether it asks for anything the window itself may not show.
+    #[must_use]
+    pub fn asks(&self) -> bool {
+        *self != Framing::default()
+    }
+}
+
+/// A track by its id or its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TrackNamed {
+    Id(u64),
+    Name(String),
+}
+
+impl std::fmt::Display for TrackNamed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TrackNamed::Id(id) => write!(f, "{id}"),
+            TrackNamed::Name(name) => write!(f, "called {name}"),
+        }
+    }
 }
 
 fn yes() -> bool {
@@ -425,6 +479,9 @@ impl Default for Look {
             width: None,
             height: None,
             press: Vec::new(),
+            framing: Framing::default(),
+            at: None,
+            views: false,
         }
     }
 }

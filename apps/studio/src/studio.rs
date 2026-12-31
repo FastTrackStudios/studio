@@ -1198,6 +1198,13 @@ impl Studio {
         &self.workspace
     }
 
+    /// This window's view and workspace as they were before a look was
+    /// framed on a copy of it (`crate::framed`).
+    pub(crate) fn show_as(&mut self, view: timeline::View, workspace: workspace::Workspace) {
+        self.timeline.view = view;
+        self.workspace = workspace;
+    }
+
     /// The arrangement's item style and page: this window's own.
     pub fn arrangement(&self) -> &timeline::Arrangement {
         &self.arrangement

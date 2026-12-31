@@ -451,6 +451,30 @@ Only the main window's document is reachable (app-shell hands it over); a
 pop-out answers that it isn't. What a handler runs later (on a timer, or the
 frame after) isn't in that step's `committed`: read the state back.
 
+## Looking at one part of the song
+
+`studio.look` draws the window as it is. It also draws a view of your own
+beside it, and the window on screen doesn't move:
+
+| Field | What it does |
+|---|---|
+| `views: true` | lists the views (each screenset, its panels, what can be framed in it) and the themes |
+| `view` | a screenset, by its name (`Mix`) or its number key |
+| `span` | this much of the song across the arrangement: `{"bars": {"first": 17, "last": 24}}`, `{"seconds": {"from": 8, "to": 12.5}}` or `{"section": {"name": "Chorus", "nth": 1}}` |
+| `tracks` | these tracks alone, by name or id, as tall as fits (the mixer: their strips) |
+| `theme` | `pack` or `pack/theme` |
+| `width`, `height`, `density` | the size to draw at |
+| `at: [x, y]` | what's drawn at that point, as things of the song: `under.things` (each its anchor's kind, id and fields, topmost first), `under.seconds` and `under.bar` |
+
+```sh
+session look --view Edit --bars 17-24 --tracks "Kick In,Bass" --size 1600x900 --out look.png
+session look --bars 17-24 --at 820,240      # which item is that, and in which bar
+session look --views
+```
+
+`elements: true` lists every item, lane and strip drawn with its box, so a
+place in the picture can be read either way.
+
 ## Notes on a song (shared)
 
 `song_notes_write` and `song_notes_read` are the same two tools in every app's

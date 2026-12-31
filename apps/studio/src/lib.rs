@@ -74,6 +74,7 @@ mod dialogs;
 pub mod dmx_blind;
 pub mod dock_actions;
 pub mod effects_not_running;
+mod framed;
 pub mod faces;
 pub mod fakes;
 pub mod fixture_test_pane;
