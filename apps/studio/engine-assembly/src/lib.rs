@@ -574,6 +574,10 @@ pub struct Engine {
     pub(crate) absent_output: Mutex<Option<(audio_device::OutputChoice, Option<std::time::Instant>)>>,
     /// When the sound card open went, while it's gone.
     pub(crate) device_lost_at: Mutex<Option<std::time::Instant>>,
+    /// The person allowed the input, not opened since.
+    pub(crate) input_allowed: Arc<std::sync::atomic::AtomicBool>,
+    /// The inputs' loudest samples, for a meter.
+    pub(crate) input_peaks: device_input::InputReader,
     /// The device last looked at: how long the computer had been on and
     /// awake then ([`Engine::keep_device`]).
     pub(crate) looked_awake: Mutex<parts::devices::Awake>,
@@ -778,6 +782,7 @@ fn start_output(
     let (mut midi_in, midi_in_control) = midi_ports::live::midi_in();
     // The device's input for the tracks' input nodes, written before the graph runs.
     let (mut device_input, input) = device_input::device_input(usize::from(config.inputs), config.block_frames as usize);
+    let input_peaks = input.clone();
     let period = std::time::Duration::from_secs_f64(f64::from(config.block_frames) / f64::from(config.rate.hz().max(1)));
     // The audio callback's thread: CoreAudio's is real-time already; on
     // Linux a sound card's (cpal's) isn't, and makes itself so on its first
@@ -1018,6 +1023,7 @@ fn start_output(
                 .or_else(|| config.sound_card.cloned())
                 .map_or_else(SoundCard::new, SoundCard::choosing)
                 .with_xruns(driver)
+                .asks_first()
                 .all_outputs(),
         ),
         (Output::Null, _) => Device::Null(
@@ -1551,6 +1557,8 @@ fn start_output(
         song_transport,
         absent_output: Mutex::new(None),
         device_lost_at: Mutex::new(None),
+        input_allowed: Arc::default(),
+        input_peaks,
         looked_awake: Mutex::default(),
         preroll: Arc::default(),
         switch_to: Arc::new(Mutex::new(None)),
@@ -1627,6 +1635,10 @@ impl Engine {
         }
         // A track's MIDI device by its number: its port kept beside it.
         let action = self.name_ports(request.action);
+        // A track armed by hand wants an input: the system may ask now.
+        if matches!(action, Action::Mixer(mixer::MixerAction::SetRecordArm { armed: true, .. })) {
+            self.ask_for_input();
+        }
         // A document step is numbered for whoever follows the document.
         let steps = action.is_document_edit() || matches!(action, Action::History(_) | Action::Revert(_));
         let asked = Asked { by: request.by };

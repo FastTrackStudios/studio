@@ -127,6 +127,14 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     MenuItem::Standard(Standard::BringAllToFront),
                 ],
             ),
+            Menu::new(
+                "Help",
+                vec![
+                    action("command.show_start_here", "Show Start Here"),
+                    action("command.open_example_song", "Open the Example Song"),
+                    action("command.bring_old_settings", "Bring Old Studio's Settings…"),
+                ],
+            ),
         ],
     }
 }

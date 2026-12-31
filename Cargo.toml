@@ -114,6 +114,7 @@ deesser-view = { path = "features/dsp/dynamics/deesser-view" }
 drive-carrier = { path = "features/session/carriers/drive-carrier" }
 drive-walk = { path = "features/session/drive/drive-walk" }
 elsewhere-view = { path = "features/session/remote/elsewhere-view" }
+example-song = { path = "features/project/document/example-song" }
 home-link = { path = "features/session/remote/home-link" }
 home-machine = { path = "features/session/remote/home-machine" }
 ignition-desk = { path = "features/lighting/ignition/ignition-desk" }
@@ -145,6 +146,7 @@ click-instrument = { path = "features/items/midi/click-instrument" }
 color-palette = { path = "features/music/shared/color-palette" }
 comp = { path = "features/dsp/dynamics/comp" }
 comment = { path = "features/project/comments/comment" }
+old-settings = { path = "features/project/import/old-settings" }
 script-state = { path = "features/project/document/script-state" }
 comp-engine = { path = "features/dsp/dynamics/comp-engine" }
 comping = { path = "features/project/comping/comping" }

@@ -30,6 +30,10 @@
 //! don't need one ([`Interleaver`], [`Inlet`], [`Handback`]) are tested by
 //! hand.
 
+mod permission;
+
+pub use self::permission::{ask_for_input, input_access};
+
 use std::{
     sync::{
         Arc, Mutex, PoisonError,
@@ -173,6 +177,9 @@ pub struct SoundCard {
     choice: Choice,
     /// Its input is played through live ([`SoundCard::live`]).
     live: bool,
+    /// Its input stays shut while the system would ask about it
+    /// ([`SoundCard::asks_first`]).
+    asks_first: bool,
     config: Option<Config>,
     frames: Arc<AtomicU64>,
     xruns: Arc<AtomicU64>,
@@ -284,6 +291,21 @@ impl SoundCard {
     #[must_use]
     pub fn live(self) -> Self {
         Self { live: true, ..self }
+    }
+
+    /// The person is told why before the system asks whether the app may
+    /// hear an input: while it hasn't asked ([`input_access`]), the input
+    /// stays shut and only the output opens. Once it's allowed
+    /// ([`ask_for_input`]), [`wake`](Self::wake) opens it.
+    #[must_use]
+    pub fn asks_first(self) -> Self {
+        Self { asks_first: true, ..self }
+    }
+
+    /// Whether its input is shut until the system has been asked.
+    #[must_use]
+    pub fn waits_to_ask(&self) -> bool {
+        self.asks_first && input_access() == audio_device::InputAccess::NotAsked
     }
 
     /// Open it, or, its device not there or refusing, wait for it:
@@ -542,6 +564,7 @@ impl SoundCard {
         let output_at = usize::from(choice.output_at);
         let all_outputs = self.all_outputs;
         let input_opened = self.input.clone();
+        let wants_input = config.inputs > 0 && !self.waits_to_ask();
         let holder = thread::Builder::new()
             .name("sound card".into())
             .spawn(move || {
@@ -624,7 +647,7 @@ impl SoundCard {
                         let mut ring = Some(into_ring);
                         let mut input = None;
                         let mut waits = INPUT_WAITS.iter();
-                        if config.inputs > 0 {
+                        if wants_input {
                             while let Some(into_ring) = ring.take().or_else(|| ring_from.try_recv().ok()) {
                                 let lent = Lent {
                                     ring: Some(into_ring),
@@ -645,7 +668,7 @@ impl SoundCard {
                                 }
                             }
                         }
-                        no_input.store(config.inputs > 0 && input.is_none(), Relaxed);
+                        no_input.store(wants_input && input.is_none(), Relaxed);
                         // Hold the streams until the sound card is dropped or
                         // reopened (its sender going away ends the wait, as an
                         // error). The output stream dropped hands the engine back.

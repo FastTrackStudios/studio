@@ -166,6 +166,7 @@ mod songs_drive;
 pub mod stage;
 pub mod stage_pane;
 pub mod standby;
+mod start_here;
 mod status;
 pub mod status_icons;
 pub mod steps;

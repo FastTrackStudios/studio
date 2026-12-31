@@ -687,6 +687,25 @@ pub(crate) fn press_new_in(screen: &Screen, folder: &Path) {
     }
 }
 
+/// The example song made in the songs' folder and opened.
+pub(crate) fn press_example(screen: &Screen) {
+    let (Some(places), Some(hub)) = (screen.platform.home.clone(), screen.platform.hub.clone()) else {
+        return;
+    };
+    let now = (screen.platform.now_ms)();
+    let made = example(&mut hub.borrow_mut(), &places, now);
+    shown_or_refused(screen, made, PROJECT);
+}
+
+/// [`press_example`]'s song, in `hub`.
+pub(crate) fn example(hub: &mut Hub, places: &Places, now_ms: f64) -> Result<(), String> {
+    launcher_home::drive::make(&places.songs)?;
+    let folder = new_project_in(hub, places, new_project_folder(&places.songs, Some(example_song::NAME)), now_ms)?;
+    crate::start_here::fill_example(hub.engine(), &folder)?;
+    hub.follow(now_ms);
+    Ok(())
+}
+
 /// The session folder `path` opened, from a window's Open list.
 pub fn press_open(screen: &Screen, path: &str) {
     act(screen, Does::Open(path.to_owned()));

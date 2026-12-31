@@ -23,6 +23,12 @@ rtrb.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = { workspace = true, features = ["pipewire"] }
 
+# A Mac and an iPhone ask before an app hears an input (src/permission.rs).
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+block2 = "0.6.2"
+objc2 = "0.6.4"
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
+
 [dev-dependencies]
 # The audio device's promises (tests/conformance.rs), ignored: they open the card.
 audio-device-conformance.workspace = true

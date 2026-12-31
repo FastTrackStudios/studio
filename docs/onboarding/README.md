@@ -66,6 +66,10 @@ dropped. Waiting and reading are not steps; they are the time.
    wants next, each a button that does it. It disappears for good when they
    do one of them or press "I'll explore". It never comes back on its own;
    Help ▸ "Show Start here" brings it back.
+   In Session on a computer it's built: the example song, the sound (a
+   test tone, why the system will ask for the microphone, the input's
+   level) and old Studio's settings, when there are any. Settings ▸ Audio
+   has the test sound and the meter too, for later.
 3. **Hints in place, at most three per app**, each shown once, the first
    time the thing it explains is on screen and the person hasn't used it
    yet (Session's mode switch, Signal's input, Ignition's Rig tab). One
@@ -166,8 +170,10 @@ Each journey page ranks its own. The ones several share, ranked:
    isn't reachable. (FastTrackStudio thread, infra)
 4. **Session and Signal's web builds still land on the Overview**, against
    "No launchers". (Session, Signal threads)
-5. **No first-run state anywhere:** no Start here, no hints, no
-   `first_purpose`, no "dismissed" memory. One small crate
+5. **First-run state in Session only:** its Start here is
+   `apps/studio/src/start_here.rs`, its "seen" one line of the device's
+   settings (`started true`). No hints and no `first_purpose` yet, and
+   nothing in the other apps. One small crate
    (`features/ui/first-run`: the card, the hint, what's been seen, as a
    contract with a file and a fake store) serves all five apps.
    (shell/ui thread)

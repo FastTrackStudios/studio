@@ -99,6 +99,7 @@ fn sample(name: &str) -> Option<Value> {
         "audio_output.choose_output" => json!({"output_device": "Scarlett", "sample_rate": 48000}),
         "audio_output.choose_input" => json!({"input_device": "Studio Inputs"}),
         "audio_output.set_monitor" => json!({"level_db":-17}),
+        "audio_output.play_test_sound" | "audio_output.allow_input" => json!({}),
         "audio_output.toggle_monitor" => json!({"control":"dim"}),
         "audio_output.set_reference_monitor" => json!({"on": false, "outputs": 3}),
         _ => return None,
@@ -119,7 +120,7 @@ fn every_device_setting_name_is_served() {
         .filter(|e| e.effect != actions::Effect::Reads)
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 21, "{names:?}");
+    assert_eq!(names.len(), 23, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();

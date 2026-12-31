@@ -525,6 +525,9 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleRoutingMatrix
         | Command::OpenSettings
         | Command::OpenAudioSettings
+        | Command::ShowStartHere
+        | Command::OpenExampleSong
+        | Command::BringOldSettings
         | Command::InsertMedia
         | Command::PrintPath
             | Command::ToggleProgressBar

@@ -1,0 +1,24 @@
+[package]
+name = "example-song"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The example song a first run offers: sixteen bars made from tones, its sound files and the actions that build the project"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The sound files, written beside the project.
+audio-files = { path = "../../media/audio-files", default-features = false, features = ["write"] }
+project.workspace = true
+track.workspace = true
+item.workspace = true
+audio-item.workspace = true
+marker.workspace = true
+mixer.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+tempfile = "3"
