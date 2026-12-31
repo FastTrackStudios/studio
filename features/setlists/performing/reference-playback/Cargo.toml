@@ -10,8 +10,13 @@ description = "What is heard of a song in a set: its reference recording alone, 
 kind = "library"
 
 [dependencies]
+chart.workspace = true
+chart-editing.workspace = true
+session-chart.workspace = true
 item.workspace = true
 mixer.workspace = true
+midi-conventions.workspace = true
+song-chart.workspace = true
 project.workspace = true
 # Which tracks are the reference: the shared base's rule.
 song-base.workspace = true

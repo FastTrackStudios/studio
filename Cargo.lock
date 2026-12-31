@@ -20255,11 +20255,16 @@ dependencies = [
 name = "reference-playback"
 version = "26.12.3"
 dependencies = [
+ "chart",
+ "chart-editing",
  "item",
+ "midi-conventions",
  "mixer",
  "project",
  "serde_json",
+ "session-chart",
  "song-base",
+ "song-chart",
  "song-key",
  "track",
 ]
