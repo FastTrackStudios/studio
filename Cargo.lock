@@ -290,6 +290,7 @@ dependencies = [
  "marker",
  "media-finding",
  "media-streaming",
+ "midi-audition",
  "midi-device",
  "midi-editor",
  "midi-item",
@@ -1400,6 +1401,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "arrangement-overview"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "headless-window",
+ "item",
+ "marker",
+ "progress-view-model",
+ "project",
+ "track",
+ "web-time",
+]
+
+[[package]]
 name = "arrangement-raw"
 version = "26.12.3"
 dependencies = [
@@ -1879,6 +1894,7 @@ dependencies = [
  "item",
  "kurbo 0.13.1",
  "peniko 0.6.1",
+ "spectrum-dsp",
  "tempo-map",
  "theme",
  "time 26.12.3",
@@ -1908,6 +1924,7 @@ dependencies = [
  "peniko 0.6.1",
  "project",
  "slicing-dsp",
+ "spectrum-dsp",
  "tempo-map",
  "theme",
  "time 26.12.3",
@@ -1918,6 +1935,7 @@ dependencies = [
  "tool-host",
  "track",
  "value-drag",
+ "vocal-tuning",
  "web-time",
 ]
 
@@ -3877,6 +3895,20 @@ dependencies = [
  "rand 0.9.5",
  "rand_distr 0.5.1",
  "rayon",
+]
+
+[[package]]
+name = "big-clock"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "headless-window",
+ "marker",
+ "progress-view-model",
+ "project",
+ "tempo-map",
+ "time 26.12.3",
+ "timeline",
 ]
 
 [[package]]
@@ -8513,6 +8545,7 @@ dependencies = [
  "dsp-core",
  "libm",
  "midi",
+ "parameter-modulation",
  "processor",
  "processor-conformance",
  "rtrb 0.4.1",
@@ -9842,6 +9875,7 @@ dependencies = [
  "dioxus-native-dom",
  "dsp-core",
  "fontique 0.12.0",
+ "frame",
  "gloo-timers 0.3.0",
  "key-bindings",
  "kurbo 0.13.1",
@@ -10020,6 +10054,7 @@ dependencies = [
  "signal",
  "timeline",
  "track",
+ "window-parts",
 ]
 
 [[package]]
@@ -13935,6 +13970,7 @@ dependencies = [
  "project",
  "serde_json",
  "show",
+ "theme-widget",
  "time 26.12.3",
  "track",
 ]
@@ -14419,6 +14455,7 @@ dependencies = [
  "loro",
  "marker",
  "midi-conventions",
+ "midi-item",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -14439,6 +14476,7 @@ dependencies = [
  "timebase",
  "tracing",
  "track",
+ "track-template",
  "word-merge",
 ]
 
@@ -14854,6 +14892,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mark-manager"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "dioxus",
+ "headless-window",
+ "marker",
+ "project",
+ "tempo-map",
+ "timeline",
+ "timeline-view-model",
+ "transport",
+ "window-parts",
+]
+
+[[package]]
 name = "marker"
 version = "26.12.3"
 dependencies = [
@@ -14957,6 +15011,7 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "track",
+ "window-parts",
 ]
 
 [[package]]
@@ -15166,6 +15221,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "midi-audition"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "midi-consts"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15248,10 +15314,12 @@ dependencies = [
  "headless-window",
  "item",
  "key-bindings",
+ "midi-audition",
  "midi-editor",
  "midi-editor-canvas",
  "midi-item",
  "midi-selection",
+ "multi-tool",
  "note-map",
  "note-map-library",
  "project",
@@ -15815,6 +15883,13 @@ name = "multi-stash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "685a9ac4b61f4e728e1d2c6a7844609c16527aeb5e6c865915c08e619c16410f"
+
+[[package]]
+name = "multi-tool"
+version = "26.12.3"
+dependencies = [
+ "tool",
+]
 
 [[package]]
 name = "multiband"
@@ -17936,6 +18011,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "parameter-modulation"
+version = "26.12.3"
+dependencies = [
+ "curve",
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "parameters"
 version = "26.12.3"
 dependencies = [
@@ -19438,11 +19523,13 @@ dependencies = [
  "item",
  "light-safety",
  "marker",
+ "midi-item",
  "mix-snapshot",
  "mix-variants",
  "mixer",
  "note-map",
  "palette 26.12.3",
+ "parameter-modulation",
  "parameters",
  "patch",
  "playback",
@@ -19462,6 +19549,7 @@ dependencies = [
  "time 26.12.3",
  "timebase",
  "track",
+ "track-template",
  "vocal-leveling",
 ]
 
@@ -21859,6 +21947,7 @@ dependencies = [
  "architect",
  "automation-writing",
  "carrier",
+ "item",
  "midi-selection",
  "schemars",
  "serde",
@@ -22024,6 +22113,7 @@ dependencies = [
  "lighting-item",
  "marker",
  "midi-conventions",
+ "midi-item",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -22050,6 +22140,7 @@ dependencies = [
  "thiserror 2.0.21",
  "timebase",
  "track",
+ "track-template",
  "vocal-leveling",
 ]
 
@@ -22597,7 +22688,9 @@ name = "signal"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "curve",
  "note-range",
+ "parameter-modulation",
  "parameters",
  "plugin-host",
  "proptest",
@@ -23198,6 +23291,7 @@ version = "26.12.3"
 dependencies = [
  "effect-chains",
  "face-form",
+ "parameter-modulation",
  "parameters",
  "plugin-host",
  "signal",
@@ -23939,6 +24033,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "spectrum-dsp"
+version = "26.12.3"
+dependencies = [
+ "dsp-core",
+ "realfft",
+]
+
+[[package]]
 name = "spelling"
 version = "26.12.3"
 dependencies = [
@@ -24419,6 +24521,7 @@ dependencies = [
  "base64 0.22.1",
  "bass-channel",
  "bass-channel-dsp",
+ "big-clock",
  "blake3",
  "blitz-dom",
  "blitz-shell",
@@ -24520,11 +24623,13 @@ dependencies = [
  "loading-view",
  "lyrics-view",
  "macros",
+ "mark-manager",
  "marker",
  "media",
  "media-bay",
  "media-finding",
  "mic-modeling",
+ "midi-audition",
  "midi-conventions",
  "midi-device",
  "midi-editor",
@@ -24628,6 +24733,7 @@ dependencies = [
  "tempfile",
  "tempo-map",
  "theme",
+ "theme-widget",
  "thiserror 2.0.21",
  "time 26.12.3",
  "timebase",
@@ -24645,6 +24751,8 @@ dependencies = [
  "track",
  "track-colours",
  "track-manager",
+ "track-organizer",
+ "track-template",
  "transport",
  "transport-bar",
  "transport-link",
@@ -24854,6 +24962,7 @@ dependencies = [
  "changes",
  "changes-conformance",
  "chart",
+ "chart-apply",
  "chart-editing",
  "chart-part",
  "chart-playback",
@@ -24913,8 +25022,10 @@ dependencies = [
  "guide-instrument",
  "held-notes",
  "history",
+ "home-link",
  "home-machine",
  "hound",
+ "iroh",
  "item",
  "item-editing",
  "job-board",
@@ -24950,6 +25061,7 @@ dependencies = [
  "mic-modeling",
  "mic-modeling-engine",
  "midi",
+ "midi-audition",
  "midi-conventions",
  "midi-device",
  "midi-item",
@@ -24971,6 +25083,7 @@ dependencies = [
  "offline-device",
  "old-session",
  "palette 26.12.3",
+ "parameter-modulation",
  "parameters",
  "patch",
  "patch-change",
@@ -25346,6 +25459,7 @@ dependencies = [
  "mixer",
  "modulation",
  "modulation-engine",
+ "parameter-modulation",
  "parameters",
  "pitch",
  "pitch-engine",
@@ -26642,6 +26756,7 @@ version = "26.12.3"
 dependencies = [
  "action-call",
  "arrangement-canvas",
+ "arrangement-overview",
  "audio-item",
  "automation",
  "chart-editing",
@@ -26675,6 +26790,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "score-items",
  "theme",
+ "time 26.12.3",
  "timeline",
  "timeline-lanes",
  "timeline-view-model",
@@ -26723,6 +26839,7 @@ dependencies = [
  "midi-item",
  "mixer",
  "mixer-view-model",
+ "multi-tool",
  "parameters",
  "patch-change",
  "project",
@@ -27482,6 +27599,22 @@ dependencies = [
  "timeline",
  "timeline-view-model",
  "track",
+ "window-parts",
+]
+
+[[package]]
+name = "track-organizer"
+version = "26.12.3"
+dependencies = [
+ "components",
+ "dioxus",
+ "headless-window",
+ "mixer",
+ "project",
+ "timeline-view-model",
+ "track",
+ "track-colours",
+ "track-template",
 ]
 
 [[package]]
@@ -28857,6 +28990,7 @@ dependencies = [
  "lighting-item",
  "lighting-item-view",
  "media",
+ "midi-audition",
  "midi-editor",
  "midi-editor-canvas",
  "midi-editor-view",

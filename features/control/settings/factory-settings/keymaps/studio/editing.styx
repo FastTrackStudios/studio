@@ -1,4 +1,5 @@
 bindings (
+    {keys "<C-A-S-m>", action "command.toggle_multi_tool", desc "Multi-tool on envelopes and velocities"}
     {keys "<C-A-u>", action "command.print_path", desc "Review prints on selected track path"}
     {keys "<C-A-s>", action "command.mix_versions", desc "Mix snapshots"}
     {keys "<C-A-b>", action "command.compare_inserts", desc "Compare inserts and show CPU and latency"}

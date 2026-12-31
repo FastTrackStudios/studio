@@ -105,6 +105,7 @@ impl Mix {
             && !self.hears_a_part()
             && !self.compared.on
             && self.chart_piano.is_none()
+            && self.alone.is_empty()
             && let Some(previous) = &mut self.previous
         {
             if !previous.original.items.shares(&project.items) {
@@ -491,6 +492,7 @@ impl Mix {
             || self.hears_a_part()
             || self.compared.on
             || self.chart_piano.is_some()
+            || !self.alone.is_empty()
             || !self.remaining.pending.is_empty()
     }
 

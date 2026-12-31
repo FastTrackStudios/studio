@@ -172,8 +172,13 @@ const SAFETY: &str = "light-safety";
 const DECLARED: &str = "lighting-declared";
 /// Comments on the mix and their replies, a record each by its id.
 const COMMENTS: &str = "comments";
+/// The track template the song goes by (`song_tracks.*`), one value.
+const SONG_TRACKS: &str = "song-tracks";
 /// The seek pre-roll (`seek_preroll.*`), one value.
 const SEEK_PREROLL: &str = "seek-preroll";
+/// What MIDI sends where playing starts in the middle (`midi_chase.*`), one
+/// value.
+const MIDI_CHASE: &str = "midi-chase";
 /// The show's typed palettes and schemes (`palette.*`), one value.
 const PALETTES: &str = "palettes";
 /// The show's desk (`desk.*`) as one value: a document from before its
@@ -1980,6 +1985,8 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         ),
         declared: song_value(doc, DECLARED).unwrap_or_default(),
         seek_preroll: song_value(doc, SEEK_PREROLL).unwrap_or_default(),
+        midi_chase: song_value(doc, MIDI_CHASE).unwrap_or_default(),
+        song_tracks: song_value(doc, SONG_TRACKS).unwrap_or_default(),
         comments: read_comments(doc),
     }
 }
@@ -2542,7 +2549,9 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     write_records(&doc.get_map(NOTE_MAPS), &note_maps(before), &note_maps(after))?;
     write_song_value(doc, DECLARED, &before.declared, &after.declared)?;
     write_song_value(doc, "leave-points", &before.automation.leave_points, &after.automation.leave_points)?;
-    write_song_value(doc, SEEK_PREROLL, &before.seek_preroll, &after.seek_preroll)
+    write_song_value(doc, SEEK_PREROLL, &before.seek_preroll, &after.seek_preroll)?;
+    write_song_value(doc, MIDI_CHASE, &before.midi_chase, &after.midi_chase)?;
+    write_song_value(doc, SONG_TRACKS, &before.song_tracks, &after.song_tracks)
 }
 
 /// The patch: its fixtures by number, its groups and focus points in their
@@ -5845,7 +5854,44 @@ mod declared_findings {
         assert!(comparing(&copy).is_none());
     }
 
+    /// What MIDI chases is the project's: another copy has it, and it's undone.
+    #[test]
+    fn the_midi_chase_is_kept() {
+        let mut project = LoroProject::new(1);
+        let off = midi_item::ChaseAction::SetMidiChase {
+            what: midi_item::Chased::Pedal,
+            on: false,
+        };
+        project.execute_all(&[off.into()]).unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        assert!(!copy.state().midi_chase.pedal);
+        assert!(copy.state().midi_chase.notes);
+    }
+
     /// The seek pre-roll is the project's: another copy has it.
+    #[test]
+    fn the_songs_own_track_template_is_kept() {
+        let mut project = LoroProject::new(1);
+        project
+            .execute_all(&[project::SongTracksAction::UseTemplate {
+                template: Box::new(track_template::TrackTemplate {
+                    name: "Live".into(),
+                    tracks: vec![track_template::TemplateTrack::new("Band")],
+                    metadata: Vec::new(),
+                }),
+            }
+            .into()])
+            .unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        let project::SongTracks::Own(template) = copy.state().song_tracks.clone() else {
+            panic!("the song's own")
+        };
+        assert_eq!(template.name, "Live");
+        assert_eq!(copy.state().song_tracks, project.state().song_tracks);
+    }
+
     #[test]
     fn the_seek_preroll_is_kept() {
         let mut project = LoroProject::new(1);

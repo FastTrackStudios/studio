@@ -48,11 +48,16 @@ impl Target {
     pub fn mark_near(scene: &Scene, x: f64, reach: f64) -> Option<Target> {
         let (scale, marks) = (scene.pixels_per_second, &scene.project.marks);
         let off = |at: f64| (at * scale - x).abs();
-        let nearest = marks.markers().iter().min_by(|a, b| off(a.at).total_cmp(&off(b.at)));
+        let shown = |lane| scene.timeline.view.shows_mark_on(lane);
+        let nearest = marks
+            .markers()
+            .iter()
+            .filter(|m| shown(m.lane))
+            .min_by(|a, b| off(a.at).total_cmp(&off(b.at)));
         let marker = nearest.filter(|marker| off(marker.at) <= reach);
         let within = |start: f64, end: f64| (start * scale..end * scale).contains(&x);
         marker.map(|marker| Target::Marker(marker.id)).or_else(|| {
-            let mut regions = marks.regions().iter().rev();
+            let mut regions = marks.regions().iter().rev().filter(|r| shown(r.lane));
             regions
                 .find(|region| within(region.start, region.end))
                 .map(|region| Target::Region(region.id))
@@ -80,8 +85,9 @@ impl Drag {
     pub fn hit(scene: &Scene, band: &str, press: Point) -> Option<Self> {
         let scale = scene.pixels_per_second;
         let marks = &scene.project.marks;
+        let shown = |lane| scene.timeline.view.shows_mark_on(lane);
         match band {
-            "markers" => marks.markers().iter().rev().find_map(|m| {
+            "markers" => marks.markers().iter().rev().filter(|m| shown(m.lane)).find_map(|m| {
                 let dx = press.x - m.at * scale;
                 (-5.0..=16.0 + 7.0 * m.name.chars().count() as f64).contains(&dx).then_some(Self {
                     press,
@@ -89,7 +95,7 @@ impl Drag {
                     part: Part::Flag(m.id),
                 })
             }),
-            "regions" => marks.regions().iter().rev().find_map(|r| {
+            "regions" => marks.regions().iter().rev().filter(|r| shown(r.lane)).find_map(|r| {
                 let left = press.x - r.start * scale;
                 let right = r.end * scale - press.x;
                 if left.min(right) < -2.0 {
@@ -245,7 +251,7 @@ impl Drag {
     }
 }
 
-pub(super) fn next(marks: &marker::Marks) -> MarkId {
+pub(crate) fn next(marks: &marker::Marks) -> MarkId {
     MarkId(
         marks
             .markers()

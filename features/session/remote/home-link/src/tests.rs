@@ -13,6 +13,7 @@ use home_machine::{
     desk::{Answer, Ask, Hand, House, News, Offered, Open, Say},
     effects::{Packed, Reading},
     machines::Rights,
+    strips::{StripLine, StripPoint, StripReading, StripTap},
 };
 use iroh::{
     Endpoint, EndpointAddr, RelayMode, SecretKey,
@@ -67,6 +68,28 @@ struct Fake {
     hands: Mutex<Vec<Option<Hand>>>,
     /// What the desks said they're called.
     names: Mutex<Vec<String>>,
+    /// The points being measured now.
+    strips: Arc<Mutex<Vec<StripPoint>>>,
+}
+
+/// A point of the fake home, measured until it's dropped.
+struct FakeStrip(StripPoint, Arc<Mutex<Vec<StripPoint>>>);
+
+impl StripLine for FakeStrip {
+    fn read(&mut self) -> StripReading {
+        StripReading {
+            figures: Ok(None),
+            reduction_db: Some(self.0.track.0 as f32),
+        }
+    }
+}
+
+impl Drop for FakeStrip {
+    fn drop(&mut self) {
+        let mut open = self.1.lock().unwrap();
+        let at = open.iter().position(|point| *point == self.0).expect("it was opened");
+        open.remove(at);
+    }
 }
 
 impl Fake {
@@ -77,6 +100,7 @@ impl Fake {
             moves: Mutex::default(),
             hands: Mutex::default(),
             names: Mutex::default(),
+            strips: Arc::default(),
         })
     }
 }
@@ -168,6 +192,10 @@ impl House for Fake {
             clock: 1_000,
             effects: slots.iter().map(shows).collect(),
         }
+    }
+    fn strip(&self, point: StripPoint) -> Box<dyn StripLine> {
+        self.strips.lock().unwrap().push(point);
+        Box::new(FakeStrip(point, Arc::clone(&self.strips)))
     }
 }
 
@@ -614,4 +642,127 @@ async fn only_an_editing_phone_can_ask_home_for_kit_sounds() {
             assert!(answer.is_err());
         }
     }
+}
+
+/// The reading of `point`, once one comes.
+fn strip_of(hearing: &mpsc::Receiver<Heard>, point: StripPoint) -> StripReading {
+    until(hearing, |heard| match heard {
+        Heard::News(News::Strip { point: of, reading }) if of == point => Some(reading),
+        _ => None,
+    })
+}
+
+/// Until home measures exactly `points`.
+#[track_caller]
+fn measured(house: &Fake, points: &[StripPoint]) {
+    let from = std::panic::Location::caller();
+    let until = Instant::now() + Duration::from_secs(20);
+    tokio::task::block_in_place(|| {
+        loop {
+            let now = house.strips.lock().unwrap().clone();
+            if now == points {
+                return;
+            }
+            assert!(Instant::now() < until, "still {now:?}, not {points:?} ({from})");
+            std::thread::park_timeout(Duration::from_millis(5));
+        }
+    });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_strip_is_measured_for_each_desk_only_while_its_card_is_open() {
+    let house = Fake::new();
+    let (home, _answering) = home(Arc::clone(&house), SecretKey::generate(), Rights::OWN).await;
+    let (a, hear_a) = desk(&home).await;
+    // A device's endpoint outlives its line, or its goodbye is lost with it.
+    let phone = endpoint(SecretKey::generate(), DESK).await;
+    let (b, hear_b) = desk_from(phone.clone(), at(&home));
+    for heard in [&hear_a, &hear_b] {
+        until(heard, |h| (h == Heard::Up).then_some(()));
+    }
+    let point = |track, tap| StripPoint {
+        track: TrackId(track),
+        tap,
+    };
+    let watch = |desk: &Desk, point| assert!(desk.say(Say::Strip { point }));
+    let (one, two) = (point(1, StripTap::Input), point(2, StripTap::PostFader));
+
+    watch(&a, Some(one));
+    assert_eq!(strip_of(&hear_a, one).reduction_db, Some(1.0));
+    // Said again, as after silence: it's still the one line.
+    watch(&a, Some(one));
+    strip_of(&hear_a, one);
+    measured(&house, &[one]);
+    watch(&b, Some(two));
+    assert_eq!(strip_of(&hear_b, two).reduction_db, Some(2.0));
+    assert!(
+        !hear_b
+            .try_iter()
+            .any(|heard| matches!(heard, Heard::News(News::Strip { point, .. }) if point != two)),
+        "each hears of its own"
+    );
+    // Another tap of the same channel.
+    let pre = point(1, StripTap::PreFader);
+    watch(&a, Some(pre));
+    strip_of(&hear_a, pre);
+    measured(&house, &[two, pre]);
+    // Another song: the track there is another one.
+    house.open.lock().unwrap().project = Some((8, "Another".into()));
+    measured(&house, &[]);
+    watch(&a, Some(pre));
+    strip_of(&hear_a, pre);
+    watch(&a, None);
+    measured(&house, &[]);
+    // The line ends under an open card.
+    watch(&b, Some(two));
+    strip_of(&hear_b, two);
+    drop(b);
+    measured(&house, &[]);
+    phone.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "integration: waits for a lost line to be given up, half a minute"]
+async fn a_strip_is_let_go_of_when_its_phone_vanishes() {
+    let house = Fake::new();
+    let (home, _answering) = home(Arc::clone(&house), SecretKey::generate(), Rights::OWN).await;
+    let (there, plugged, _carrying) = cable(&home).await;
+    let phone = endpoint_at("[::1]:0", SecretKey::generate(), DESK, Duration::from_secs(1)).await;
+    let (desk, hearing) = desk_from(phone, there);
+    until(&hearing, |h| (h == Heard::Up).then_some(()));
+    let point = StripPoint {
+        track: TrackId(1),
+        tap: StripTap::Input,
+    };
+    assert!(desk.say(Say::Strip { point: Some(point) }));
+    strip_of(&hearing, point);
+    plugged.store(false, Ordering::Relaxed);
+    let from = Instant::now();
+    while !house.strips.lock().unwrap().is_empty() {
+        assert!(
+            from.elapsed() < Duration::from_secs(60),
+            "home still measures for a phone that's gone"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    eprintln!("let go of after {:.1} s", from.elapsed().as_secs_f64());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_desk_that_may_only_listen_has_nothing_measured() {
+    let house = Fake::new();
+    let may = Rights {
+        edit: false,
+        ..Rights::OWN
+    };
+    let (home, _answering) = home(Arc::clone(&house), SecretKey::generate(), may).await;
+    let (desk, hearing) = desk(&home).await;
+    until(&hearing, |h| (h == Heard::Up).then_some(()));
+    let point = StripPoint {
+        track: TrackId(1),
+        tap: StripTap::Input,
+    };
+    assert!(desk.say(Say::Strip { point: Some(point) }));
+    assert!(strip_of(&hearing, point).figures.is_err());
+    measured(&house, &[]);
 }

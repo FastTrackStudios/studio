@@ -1115,6 +1115,290 @@ fn ruler_rates_four_rows_in_the_arrangement() {
     }
 }
 
+/// Everything the bands and their menu do to marks, one after another as a
+/// person does it, in each look: a flag dropped while the song plays, two
+/// sections drawn, named and coloured, the edge between them moved, and one
+/// more from the time selection.
+#[test]
+fn the_bands_make_name_colour_and_trim_marks_in_every_look() {
+    use marker::roles::SECTIONS_LANE;
+    use timeline_view_model::song_lanes::kinds;
+    use view_test::Mounted;
+    fn choose(view: &mut Mounted, at: (f32, f32), what: (&str, &str)) {
+        view.finger_down(1, at)
+            .wait(timeline_view_model::fingers::REST_MS + 60)
+            .finger_up(1);
+        view.settle();
+        let row = view.middle(what.0, what.1).unwrap_or_else(|| panic!("{what:?}"));
+        view.click(row);
+        view.settle();
+    }
+    for (name, look) in [("fts", theme::Look::fts()), ("light", view_test::light_look())] {
+        let mut fixture = view_fixtures::song();
+        fixture.project.marks = Default::default();
+        fixture.timeline.view.snap = false;
+        let mut view = Mounted::sized(view_shell::View::Arrangement, fixture, (1080, 640));
+        view.set_look(look);
+        view.settle();
+        view.run(timeline_view_model::Edit::Transport(transport::TransportAction::Play))
+            .expect("it plays");
+        let band = |view: &Mounted, band: &str, offset: f32| {
+            let (x, y, _, h) = view.anchor(&format!("band:{band}")).unwrap();
+            (x + offset, y + h / 2.)
+        };
+        let zoom = view.timeline().view.zoom;
+        let flag = band(&view, "markers", 600.);
+        view.click(flag).click(flag);
+        view.settle();
+        assert_eq!(view.project().marks.markers().len(), 1, "{name}: a flag while it plays");
+
+        for (from, to) in [(20., 180.), (184., 340.)] {
+            let (from, to) = (band(&view, "regions", from), band(&view, "regions", to));
+            view.drag(from, to);
+            view.settle();
+        }
+        let ids: Vec<_> = view.project().marks.regions().iter().map(|region| region.id).collect();
+        assert_eq!(ids.len(), 2, "{name}: two drawn");
+        for (x, typed, colour) in [(100., "V", "559bea"), (260., "C", "e1a753")] {
+            let at = band(&view, "regions", x);
+            choose(&mut view, at, ("data-mark-kind", "Sections"));
+            choose(&mut view, at, ("data-mark-colour", colour));
+            choose(&mut view, at, ("data-mark-rename", "open"));
+            let field = view.middle("data-mark-name", "yes").expect("the name's field");
+            view.click(field).key(typed).key("Enter");
+            view.settle();
+        }
+        let sections = |view: &Mounted| view.project().marks.sections().cloned().collect::<Vec<_>>();
+        let made = sections(&view);
+        let said: Vec<_> = made.iter().map(|section| (section.name.as_str(), section.color)).collect();
+        assert_eq!(said, [("V", Some(0x55_9b_ea)), ("C", Some(0xe1_a7_53))], "{name}");
+
+        // The edge between two that touch moves both.
+        view.run(timeline_view_model::Edit::Project(
+            MarkerAction::SetRegionBounds {
+                id: ids[1],
+                start: made[0].end,
+                end: made[1].end,
+            }
+            .into(),
+        ))
+        .expect("they touch");
+        let edge = (made[0].end * zoom) as f32;
+        let (from, to) = (band(&view, "regions", edge - 1.), band(&view, "regions", edge + 39.));
+        view.drag(from, to);
+        view.settle();
+        let trimmed = sections(&view);
+        assert_eq!(trimmed[0].end, trimmed[1].start, "{name}: one edge");
+        assert!(
+            (trimmed[0].end - made[0].end - 40. / zoom).abs() < 0.02,
+            "{name}: where it was let go"
+        );
+
+        let range = timeline::Range {
+            start: trimmed[1].end,
+            end: trimmed[1].end + 1.,
+        };
+        let marks = view.project().marks;
+        let (id, edit) = kinds::section(&marks, range);
+        view.run(edit).expect("a section from the time selection");
+        assert_eq!(sections(&view).last().map(|section| section.id), Some(id));
+        assert_eq!(marks.region(id), None);
+
+        // Hidden in this window, and so not under a press either.
+        if let Some(folder) = std::env::var_os("PHONE_PICTURES") {
+            let (width, height, rgba) = view.pixels();
+            let to = std::path::Path::new(&folder).join(format!("a69-1095-bands-{name}.png"));
+            headless_window::write_png(&to, &headless_window::Picture { width, height, rgba }).unwrap();
+        }
+        let hide = timeline::TimelineAction::ShowMarkLane {
+            lane: SECTIONS_LANE,
+            shown: false,
+        };
+        view.run(timeline_view_model::Edit::Timeline(hide)).expect("this window's");
+        let at = band(&view, "regions", 100.);
+        view.click(at);
+        view.settle();
+        assert!(view.timeline().presence.marks.is_empty(), "{name}: nothing there to pick");
+        assert_eq!(sections(&view).len(), 3, "still the song's");
+    }
+}
+
+/// The multi-tool in the window, on the volume lane from 1 to 4 seconds.
+mod multi_tool {
+    use super::*;
+    use view_test::{At, Mounted};
+
+    fn fixture() -> view_fixtures::Fixture {
+        let mut fixture = view_fixtures::automation();
+        fixture.timeline.presence.time_selection = Some(timeline::Range { start: 1., end: 4. });
+        fixture
+    }
+
+    /// The zone second from the top of the box: scale.
+    fn scale(view: &Mounted) -> At {
+        let (x, y, _, height) = view.anchor("envelope:1").expect("the volume lane");
+        let pps = view.timeline().view.zoom as f32;
+        (x + pps * 2.5, y + height * 0.255)
+    }
+
+    fn points(view: &Mounted) -> Vec<Point> {
+        view.project().automation.get(EnvelopeId(1)).expect("volume").points.clone()
+    }
+
+    fn picture(name: &str, picture: impl FnOnce() -> headless_window::Picture) {
+        if let Some(dir) = std::env::var_os("PHONE_PICTURES") {
+            headless_window::write_png(&std::path::Path::new(&dir).join(name), &picture()).expect("written");
+        }
+    }
+
+    #[test]
+    fn a_zone_dragged_writes_one_edit_and_escape_writes_none() {
+        let mut view = Mounted::multi_tool(view_shell::View::Arrangement, fixture(), (1080, 580));
+        let before = points(&view);
+        let from = scale(&view);
+        let to = (from.0, from.1 + 14.);
+        view.move_to(from, false).down(from).move_to(to, true);
+        view.settle();
+        assert_eq!(points(&view), before, "nothing written on the way");
+        picture("a69-1138-desktop.png", || {
+            let (width, height, rgba) = view.pixels();
+            headless_window::Picture { width, height, rgba }
+        });
+        view.key("Escape").up(to);
+        view.settle();
+        assert_eq!(points(&view), before, "given up");
+
+        view.applied();
+        view.drag(from, to);
+        view.settle();
+        assert_ne!(points(&view), before);
+        let written = view.applied().iter().filter(|edit| !matches!(edit, Edit::Timeline(_))).count();
+        assert_eq!(written, 1, "one undo step");
+    }
+
+    #[test]
+    fn on_a_phone_the_zones_are_over_the_lane() {
+        #[component]
+        fn Phone(on: bool) -> Element {
+            let play = use_signal(|| 0f32);
+            let fixture = use_hook(fixture);
+            rsx! {div{style:"width:402px;height:874px;display:flex;position:relative;",
+                ArrangementView{project:fixture.project,timeline:fixture.timeline,play_position:play,execute:execute(),
+                track_panel_width:0.,toolbar:false,multi_tool:on,rows_for:crate::tcp::RowsFor::Fingers{arm:false}}
+            }}
+        }
+        let drawn = |on: bool| {
+            let mut phone = headless_window::Headless::new(VirtualDom::new_with_props(Phone, PhoneProps { on }), (402, 874), 0.);
+            phone.settle(100.);
+            // Drawn once, the canvas knows its size; the zones follow.
+            phone.pixels();
+            phone.settle(200.);
+            phone.pixels()
+        };
+        let on = drawn(true);
+        assert_ne!(on.rgba, drawn(false).rgba);
+        picture("a69-1138-phone.png", || on);
+    }
+}
+
+/// The song's overview over the lanes, and what's dragged in drawn where it
+/// would land.
+mod around_the_lanes {
+    use super::*;
+    use timeline_view_model::dropping::{Dropping, Held, Offered};
+    use view_shell::View;
+    use view_test::Mounted;
+
+    fn mounted(size: (u32, u32)) -> Mounted {
+        Mounted::sized(View::Arrangement, view_fixtures::song(), size)
+    }
+
+    fn picture(view: &mut Mounted, name: &str) {
+        if let Some(folder) = std::env::var_os("PHONE_PICTURES") {
+            let to = std::path::Path::new(&folder).join(format!("a69-1096-{name}.png"));
+            let (width, height, rgba) = view.pixels();
+            headless_window::write_png(&to, &headless_window::Picture { width, height, rgba }).expect("written");
+        }
+    }
+
+    #[test]
+    fn the_overview_shows_the_stretch_on_show_and_moves_it() {
+        for (name, size) in [("overview-desktop", (1280, 720)), ("overview-phone", (402, 874))] {
+            let mut view = mounted(size);
+            assert!(view.find("data-arrangement-overview", "").is_none(), "off until it's asked for");
+            view.run(TimelineAction::ShowOverview { on: true }.into()).expect("shown");
+            view.settle();
+            let (x, y, wide, tall) = view.find("data-arrangement-overview", "").expect("over the lanes");
+            let before = view.timeline().view;
+            // A click near the end looks there; the song's edit cursor and
+            // playhead stay.
+            view.click((x + wide * 0.8, y + tall / 2.0));
+            view.settle();
+            let after = view.timeline().view;
+            assert!(after.scroll > before.scroll, "{} then {}", before.scroll, after.scroll);
+            assert!((after.zoom / before.zoom - 1.0).abs() < 1e-6, "as near as it was");
+            let shown = view.find("data-overview-shown", "").expect("its stretch");
+            assert!(
+                (shown.0 + shown.2 / 2.0 - (x + wide * 0.8)).abs() < 3.0,
+                "{shown:?} about the click"
+            );
+            picture(&mut view, name);
+        }
+    }
+
+    #[test]
+    fn a_file_dragged_in_is_drawn_where_it_would_land() {
+        let mut view = mounted((1280, 720));
+        let bass = view_fixtures::song::BASS;
+        let on = view.at(4.0, bass);
+        let dragged = |name: &str, plays, at: (f32, f32)| Dropping {
+            held: Held::Files {
+                files: vec![Offered {
+                    name: name.to_owned(),
+                    seconds: Some(4.0),
+                    plays,
+                }],
+                apart: false,
+            },
+            at: (f64::from(at.0), f64::from(at.1)),
+        };
+        let mut show = |view: &mut Mounted, now: Option<Dropping>| {
+            view.with_bench(|bench| {
+                let mut dropping = bench.dropping;
+                dropping.set(now);
+            });
+        };
+        show(&mut view, Some(dragged("Loop.wav", true, on)));
+        let landing = view.find("data-drop-landing", "track").expect("on the track");
+        assert!((landing.0 - on.0).abs() < 60.0, "{landing:?} near {on:?}, on the grid");
+        picture(&mut view, "drop-track");
+        show(&mut view, Some(dragged("Notes.txt", false, on)));
+        assert!(view.find("data-drop-refused", "").is_some(), "and says why not");
+        picture(&mut view, "drop-refused");
+        // Under the last track, in a window that shows it.
+        let mut view = mounted((1280, 1600));
+        let foot = (view.at(4.0, bass).0, 1540.0);
+        show(&mut view, Some(dragged("Loop.wav", true, foot)));
+        assert!(view.find("data-drop-landing", "new").is_some(), "a track of its own");
+        picture(&mut view, "drop-new");
+        show(&mut view, None);
+        assert!(view.find("data-drop-preview", "").is_none(), "let go: gone");
+    }
+
+    #[test]
+    fn a_template_dragged_from_its_browser_is_drawn_below_the_last_track() {
+        let mut view = mounted((1280, 720));
+        let from = view.middle("data-template", "Vocals").expect("offered");
+        let to = view.at(4.0, view_fixtures::song::BASS);
+        view.down(from).move_to((from.0 + 4.0, from.1), true);
+        assert!(view.find("data-drop-preview", "").is_none(), "a press, not a drag yet");
+        view.move_to(to, true);
+        assert!(view.find("data-drop-landing", "new").is_some());
+        view.up(to);
+        assert!(view.find("data-drop-preview", "").is_none());
+    }
+}
+
 /// Keys: its part, the audio of it under it, and a cue.
 fn mixed_keys() -> view_fixtures::Fixture {
     use view_fixtures::song::KEYS;

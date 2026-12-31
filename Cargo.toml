@@ -270,6 +270,7 @@ library-bundle = { path = "features/setlists/library/library-bundle" }
 lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
 lighting-lane = { path = "features/items/lighting-cues/lighting-lane" }
 ignition-arrangement = { path = "features/lighting/ignition/ignition-arrangement" }
+midi-audition = { path = "features/items/midi/midi-audition" }
 midi-editor = { path = "features/items/midi/midi-editor" }
 note-range = { path = "features/instruments/shared/note-range" }
 notes-view = { path = "features/project/notes/notes-view" }
@@ -314,6 +315,7 @@ song-view = { path = "features/ui/workspace/song-view" }
 sound-layers = { path = "features/instruments/sampler/sound-layers" }
 sound-layers-engine = { path = "features/instruments/sampler/sound-layers-engine" }
 sound-layers-view = { path = "features/instruments/sampler/sound-layers-view" }
+spectrum-dsp = { path = "features/dsp/analysis/spectrum-dsp" }
 stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }
@@ -370,6 +372,7 @@ macro-cells = { path = "features/signal/macros/macro-cells" }
 macro-modulation = { path = "features/signal/macros/macro-modulation" }
 macro-page = { path = "features/signal/macros/macro-page" }
 macro-sets = { path = "features/signal/macros/macro-sets" }
+mark-manager = { path = "features/project/markers/mark-manager" }
 marker = { path = "features/project/markers/marker" }
 media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }
@@ -429,6 +432,7 @@ null-device = { path = "features/engine/devices/null-device" }
 offline-device = { path = "features/engine/devices/offline-device" }
 old-session = { path = "features/project/import/old-session" }
 palette = { path = "features/lighting/palettes/palette" }
+parameter-modulation = { path = "features/signal/macros/parameter-modulation" }
 parameters = { path = "foundation/parameters" }
 parameters-conformance = { path = "foundation/parameters-conformance" }
 parameters-fake = { path = "features/project/automation/parameters-fake" }
@@ -467,6 +471,8 @@ preset-library = { path = "features/signal/chain/preset-library" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }
+big-clock = { path = "features/project/transport/big-clock" }
+arrangement-overview = { path = "features/project/timeline/arrangement-overview" }
 progress-view = { path = "features/project/transport/progress-view" }
 progress-view-model = { path = "features/project/transport/progress-view-model" }
 project = { path = "features/project/document/project" }
@@ -621,12 +627,14 @@ timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 tool = { path = "features/ui/tools/tool" }
 tool-conformance = { path = "features/ui/tools/tool-conformance" }
+multi-tool = { path = "features/ui/tools/multi-tool" }
 tool-host = { path = "features/ui/tools/tool-host" }
 tool-script = { path = "features/ui/tools/tool-script" }
 track = { path = "features/project/tracks/track" }
 track-colours = { path = "features/project/track-templates/track-colours" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }
+track-organizer = { path = "features/project/track-templates/track-organizer" }
 track-manager = { path = "features/project/tracks/track-manager" }
 track-template = { path = "features/project/track-templates/track-template" }
 transient = { path = "features/dsp/transient/transient" }

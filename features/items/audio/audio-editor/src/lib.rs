@@ -194,6 +194,57 @@ impl Quantise {
     }
 }
 
+/// What a recording is drawn as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Drawn {
+    #[default]
+    Waveform,
+    /// Its frequencies, low to high, over time.
+    Spectrum,
+    /// The waveform over its frequencies.
+    Both,
+}
+
+impl Drawn {
+    #[must_use]
+    pub const fn waveform(self) -> bool {
+        matches!(self, Drawn::Waveform | Drawn::Both)
+    }
+
+    #[must_use]
+    pub const fn spectrum(self) -> bool {
+        matches!(self, Drawn::Spectrum | Drawn::Both)
+    }
+}
+
+/// What part of the spectrum is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SpectralRange {
+    /// The frequencies at a lane's bottom and top, Hz.
+    pub low_hz: f64,
+    pub high_hz: f64,
+    /// As quiet as this isn't drawn, dB.
+    pub floor_db: f64,
+}
+
+impl Default for SpectralRange {
+    fn default() -> SpectralRange {
+        SpectralRange {
+            low_hz: 40.0,
+            high_hz: 16_000.0,
+            floor_db: -90.0,
+        }
+    }
+}
+
+impl SpectralRange {
+    fn is_drawable(&self) -> bool {
+        self.low_hz >= 10.0 && self.high_hz <= 96_000.0 && self.high_hz >= self.low_hz * 2.0 && (-120.0..=-20.0).contains(&self.floor_db)
+    }
+}
+
 /// What a window's audio editor shows.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -203,6 +254,9 @@ pub struct AudioView {
     pub line: Line,
     /// A track's take lanes shown under what it plays.
     pub takes: bool,
+    /// What recordings are drawn as, and what part of their spectrum.
+    pub drawn: Drawn,
+    pub spectral: SpectralRange,
     /// The folder opened, when one was: every audio track in it.
     pub folder: Option<TrackId>,
     /// Tracks edited on their own; every other is edited with its group.
@@ -229,6 +283,10 @@ pub enum AudioEditorAction {
     /// A track's take lanes shown under what it plays, to swipe takes into
     /// its comp, or put away.
     ShowTakes { on: bool },
+    /// Recordings drawn as waveforms, as their frequencies over time, or both.
+    SetDrawn { drawn: Drawn },
+    /// The frequencies drawn, and how quiet the quietest is.
+    SetSpectralRange { range: SpectralRange },
     /// A folder's tracks shown together; none: the selected item's.
     OpenFolder {
         #[serde(default)]
@@ -256,6 +314,8 @@ pub enum AudioEditorError {
     NoGrid,
     #[error("swing goes to 50 %, strength to 100 %, and hits within at most 100 ms are left")]
     OutOfRange,
+    #[error("the spectrum is drawn from 10 Hz at the lowest, over an octave at least, down to between -120 and -20 dB")]
+    NoSpectrum,
     #[error("no audio editor is shown: select an audio item and open the Editor panel")]
     NotShown,
 }
@@ -265,13 +325,20 @@ impl AudioView {
     ///
     /// # Errors
     ///
-    /// Quantise settings out of range.
+    /// Quantise settings, or a spectrum, out of range.
     pub fn apply(&self, action: &AudioEditorAction) -> Result<AudioView, AudioEditorError> {
         let mut next = self.clone();
         match *action {
             AudioEditorAction::SetEditTool { tool } => next.tool = tool,
             AudioEditorAction::SetItemLine { line } => next.line = line,
             AudioEditorAction::ShowTakes { on } => next.takes = on,
+            AudioEditorAction::SetDrawn { drawn } => next.drawn = drawn,
+            AudioEditorAction::SetSpectralRange { range } => {
+                if !range.is_drawable() {
+                    return Err(AudioEditorError::NoSpectrum);
+                }
+                next.spectral = range;
+            }
             AudioEditorAction::OpenFolder { folder } => next.folder = folder,
             AudioEditorAction::SetTrackAlone { track, alone: true } => {
                 next.alone.insert(track);

@@ -117,3 +117,28 @@ one field per fact:
 | A touch is held: a second person's begin on it is refused | yes, as `Held` (one writer); who holds it (`Held { by }`) waits on presence (#930) | `automation-writing-conformance::one_hand_at_a_time` |
 | One undo step per pass, drag, typed value or bulk edit | yes: each is one action | `automation-conformance`, `automation-writer` |
 | A snapshot recall onto an automated parameter is refused per parameter (`Automated`), or written in with `write: true` | not here: the mix snapshots' (#908) | — |
+
+## Modulation on top of it (#1124)
+
+What an effect hears of a parameter is `clamp(base + Σ depth · source)`, all
+from 0 to 1 of its range. The **base** is automation's: the envelope, a hand's
+hold over it, or what the control is set to. The **sum** is modulation's: the
+routes kept on the effect's own block (`parameter-modulation`,
+`set_modulation`), so they go along with a preset and never into an envelope.
+Both meet in the effect's slot (`effect-slot`, `Lanes::swung`), on every
+frame; a hosted plug-in is told in its usual steps.
+
+- A wave or a drawn pattern is a function of the song's place (its seconds, or
+  its beats through the tempo map), so a seek and a render hear the same.
+  Stopped, it goes on by the engine's own frames. A follower listens to the
+  effect's input or to its sidechain, which any effect then has.
+- A route's depth is a parameter too (`modulation/<id>` on the block): an
+  envelope or another route can move it. One that would move itself is refused.
+- A chain's macro knob takes an envelope (`macro/<n>` on the track or the
+  master). It plays what turning the knob would set, on every effect in it.
+- `bake_modulation` writes the sum over a stretch as points and switches those
+  routes off.
+- `Engine::rings_on` says where each swung parameter is and how far it swings.
+
+Not here: routes on a strip's own fader or pan, notes and controllers as
+sources, and the pages that show routes (Signal, #996).
