@@ -152,9 +152,38 @@ pub fn key_actions(project: &ProjectState, own: Option<Key>, key: Key) -> Vec<Pr
 /// is when it can't be moved.
 #[must_use]
 pub fn in_key(project: &ProjectState, own: Option<Key>, key: Key) -> ProjectState {
-    project
-        .apply_all(&key_actions(project, own, key))
-        .unwrap_or_else(|_| project.clone())
+    moved(project, own, key).unwrap_or_else(|| project.clone())
+}
+
+/// Standalone players have no document to transpose the notation for
+/// them. Keep this temporary copy intact if any part of the move fails.
+fn moved(project: &ProjectState, own: Option<Key>, key: Key) -> Option<ProjectState> {
+    let from = project.key.key().or(own)?;
+    let by = song_key::interval(from.root, key.root) as i8;
+    let mut song = project.apply_all(&key_actions(project, own, key)).ok()?;
+    if by == 0 {
+        return Some(song);
+    }
+    if let Some(text) = &mut song.chart.text {
+        *text = chart_editing::transpose(text, by).ok()?;
+    }
+    if project.chart.document.is_some() || chart_editing::chart_item(project).is_some() {
+        let action = chart::ChartAction::TransposeChart { semitones: by, bars: None };
+        // Keep the existing regions, tempo, item spans and track layout.
+        for edit in session_chart::edit(project, &action).ok()? {
+            match &edit {
+                ProjectAction::SongChart(song_chart::SongChartAction::SetDocument { .. }) => {}
+                ProjectAction::Item(item::ItemAction::SetItemData { id, .. })
+                    if matches!(
+                        midi_conventions::Role::of(&project.items.get(*id)?.data),
+                        Some(midi_conventions::Role::Chart | midi_conventions::Role::ChartPart)
+                    ) => {}
+                _ => continue,
+            }
+            song = song.apply(&edit).ok()?;
+        }
+    }
+    Some(song)
 }
 
 #[cfg(test)]

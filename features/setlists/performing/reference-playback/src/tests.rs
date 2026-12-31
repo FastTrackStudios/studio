@@ -132,3 +132,30 @@ fn the_key_moves_from_the_session_s_key_or_the_song_s() {
     assert_eq!(in_key(&in_e, None, Key::major(2)).key.key(), Some(Key::major(2)));
     assert_eq!(in_key(&keyless, None, Key::major(2)), keyless);
 }
+
+#[test]
+fn the_set_entry_moves_both_chart_representations_without_changing_the_file() {
+    let song = keyed(Some(Key::major(0)));
+    let source = "#C 120bpm 4/4\n\nVS 4\nC\nF\nG\nC\n";
+    let mut legacy = song.clone();
+    legacy.chart.text = Some(source.to_owned());
+    let text = "#D 120bpm 4/4\n\nVS 4\nD\nG\nA\nD\n";
+    assert_eq!(in_key(&legacy, None, Key::major(2)).chart.text.as_deref(), Some(text));
+    assert_eq!(legacy.chart.text.as_deref(), Some(source));
+
+    let edits = session_chart::edit(&song, &chart::ChartAction::SetChartText { text: source.into() }).unwrap();
+    let typed = song.apply_all(&edits).unwrap();
+    let shifted = in_key(&typed, Some(Key::major(0)), Key::major(2));
+    assert_eq!(shifted.key.key(), Some(Key::major(2)));
+    assert_eq!(shifted.marks, typed.marks);
+    assert_eq!(shifted.tempo, typed.tempo);
+    assert_eq!(
+        session_chart::text_of(&shifted, shifted.chart.document.as_ref().unwrap()).trim(),
+        text.trim()
+    );
+    assert!(chart_editing::chart_text(&shifted, "Test").unwrap().contains("\nD\nG\nA\nD"));
+    assert_eq!(
+        session_chart::text_of(&typed, typed.chart.document.as_ref().unwrap()).trim(),
+        source.trim()
+    );
+}
