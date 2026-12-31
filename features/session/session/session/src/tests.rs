@@ -437,3 +437,55 @@ fn an_action_reads_as_json() {
 
 mod looking;
 mod old_live_doc;
+
+fn seat(person: u64, id: &str, name: &str) -> SessionAction {
+    SessionAction::Seat {
+        person: PersonId(person),
+        seat: Some(super::Seat {
+            id: id.to_string(),
+            name: name.to_string(),
+        }),
+    }
+}
+
+#[test]
+fn a_late_sub_is_seated_by_the_leader_and_can_get_up_again() {
+    let session = after(&room(), CODY, seat(3, "bass", "Bass"));
+    assert_eq!(
+        session.seat_of(PersonId(3)).map(|seat| seat.name.as_str()),
+        Some("Bass"),
+        "a guest too"
+    );
+    assert_eq!(session.seat_of(PersonId(2)), None);
+    // Their own seat is their own to take, as another's is the leader's to give.
+    let session = after(&session, CARTER, seat(2, "guitar", "Guitar 2"));
+    assert_eq!(session.seat_of(PersonId(2)).map(|seat| seat.id.as_str()), Some("guitar"));
+    assert_eq!(
+        session.apply(CARTER, &seat(3, "keys", "Keys")),
+        Err(SessionError::NotAllowed {
+            person: PersonId(2),
+            what: Permission::Load
+        })
+    );
+    let up = SessionAction::Seat {
+        person: PersonId(3),
+        seat: None,
+    };
+    assert_eq!(after(&session, CODY, up).seat_of(PersonId(3)), None);
+}
+
+#[test]
+fn a_seat_needs_someone_here_and_a_name() {
+    assert_eq!(
+        room().apply(CODY, &seat(7, "bass", "Bass")),
+        Err(SessionError::NoSuchPerson { person: PersonId(7) })
+    );
+    assert_eq!(room().apply(CODY, &seat(3, "bass", " ")), Err(SessionError::NoName));
+}
+
+#[test]
+fn a_presence_from_before_seats_is_read_and_one_without_is_written_as_before() {
+    let old = serde_json::to_string(&Presence::default()).expect("plain data");
+    assert!(!old.contains("seat"), "{old}");
+    assert_eq!(serde_json::from_str::<Presence>(&old).expect("read").seat, None);
+}

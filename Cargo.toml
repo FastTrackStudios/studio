@@ -301,6 +301,7 @@ session-chart = { path = "features/music/chord-charts/session-chart" }
 setlist-drive = { path = "features/setlists/setlists/setlist-drive" }
 setlist-planner = { path = "features/setlists/planning/setlist-planner" }
 setlist-send = { path = "features/setlists/sending/setlist-send" }
+seat-screens = { path = "features/setlists/performing/seat-screens" }
 show-follow = { path = "features/session/transport-link/show-follow" }
 show-link = { path = "features/session/transport-link/show-link" }
 signal-arrangement-view = { path = "features/signal/app/signal-arrangement-view" }
@@ -456,6 +457,8 @@ people-conformance = { path = "features/setlists/people/people-conformance" }
 people-fake = { path = "features/setlists/people/people-fake" }
 people-files = { path = "features/setlists/people/people-files" }
 people-text = { path = "features/setlists/people/people-text" }
+player-click = { path = "features/items/midi/player-click" }
+player-click-tracks = { path = "features/items/midi/player-click-tracks" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
 pitch-correction = { path = "features/dsp/vocal-tuning/pitch-correction" }

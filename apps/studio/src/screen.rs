@@ -686,6 +686,10 @@ pub struct Screen {
     pub left_at: Signal<std::collections::BTreeMap<setlist::EntryId, f64>>,
     /// The hub's setlist revision when they were last read.
     sets_seen: Rc<Cell<Option<u64>>>,
+    /// Who was given a seat, and where this window's person sits.
+    pub(crate) seats: Rc<RefCell<crate::players::Seats>>,
+    /// Joined a session on another computer, which isn't to be heard.
+    pub(crate) on_its_own: Signal<bool>,
     /// The setlist's navigator down the window's left, open.
     pub navigator: Signal<bool>,
     /// The setlist is drawn in the window's own title bar (the shell's,
@@ -1001,6 +1005,8 @@ impl Screen {
             outlines: Signal::new(std::collections::BTreeMap::new()),
             left_at: Signal::new(std::collections::BTreeMap::new()),
             sets_seen: Rc::new(Cell::new(None)),
+            seats: Rc::default(),
+            on_its_own: Signal::new(false),
             navigator: Signal::new(false),
             in_title_bar: Rc::new(Cell::new(false)),
             over: components::Over::default(),
@@ -1254,7 +1260,7 @@ impl Screen {
         if people_due {
             self.people_looked.set(Some((now, heard)));
         }
-        let (project, timeline, others, everyone, me) = {
+        let (project, timeline, others, everyone, me, session) = {
             let studio = self.platform.studio.borrow();
             let session = people_due.then(|| studio.session());
             let author = studio.who().author;
@@ -1319,8 +1325,12 @@ impl Screen {
                     .as_ref()
                     .map(|session| people::others(session, author, now, &mut self.seen.borrow_mut())),
                 session.as_ref().map(|session| people::me(session, author)),
+                session,
             )
         };
+        if let Some(session) = &session {
+            crate::players::sit(self, session);
+        }
         if let (Some(mut everyone), Some(me)) = (everyone, me) {
             // And the made-up people, as they last moved.
             if let Some(fakes) = &self.fakes {
@@ -6120,6 +6130,7 @@ pub fn App() -> Element {
             },
             SetlistBarHere {}
             crate::called::CallBandHere {}
+            crate::players::OnYourOwnHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}
@@ -6910,6 +6921,14 @@ fn catalog() -> Catalog {
             floating(180.0, 100.0, 620.0, 560.0),
             Chrome::Bare,
             |_| rsx! { crate::dialogs::Floats { crate::packaging::PackagingHere {} } },
+        ),
+        kind(
+            key_bindings::command::PLAYERS,
+            "Players",
+            "PLAYERS",
+            floating(180.0, 100.0, 520.0, 480.0),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::players::PlayersHere {} } },
         ),
         kind(
             key_bindings::command::CLEAN_UP,

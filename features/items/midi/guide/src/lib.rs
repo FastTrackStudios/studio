@@ -37,45 +37,38 @@
 pub mod count_in;
 pub mod sections;
 
-use item::{Item, ItemId};
+use item::{Item, ItemId, KindData, KindValue};
 use midi_conventions::{Cue, Role, click, count, trigger_length};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER};
+use player_click::Every;
 use tempo_map::{TempoMap, TempoShape};
 use time::{Beats, Seconds};
 use track::TrackId;
 
 pub use sections::{Section, Song, parse_name, song_of};
 
-/// How finely the click goes (`midi.rs:186` `ClickSubdivision`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Subdivision {
-    /// Eighths below [`click::EIGHTHS_BELOW_BPM`], a note a beat at or
-    /// above it, decided per tempo segment.
-    #[default]
-    Auto,
-    Beat,
-    Eighth,
-    Sixteenth,
-    Triplet,
+/// The item data field that holds how finely a click item goes (`Every`'s
+/// word). A click without one is automatic.
+pub const EVERY: &str = "every";
+
+/// How finely the click written with this item data goes.
+pub fn every_of(data: &KindData) -> Every {
+    match data.get(EVERY) {
+        Some(KindValue::Text(name)) => Every::named(name).unwrap_or_default(),
+        Some(KindValue::Flag(_) | KindValue::Number(_)) | None => Every::Auto,
+    }
 }
 
-impl Subdivision {
-    fn at(self, bpm: f64) -> Subdivision {
-        match self {
-            Subdivision::Auto if bpm < click::EIGHTHS_BELOW_BPM => Subdivision::Eighth,
-            Subdivision::Auto => Subdivision::Beat,
-            fixed => fixed,
-        }
-    }
-
-    /// Notes a beat, and the note off the beat.
-    fn divisions(self) -> (u32, u8) {
-        match self {
-            Subdivision::Auto | Subdivision::Beat => (1, click::BEAT),
-            Subdivision::Eighth => (2, click::EIGHTH),
-            Subdivision::Sixteenth => (4, click::SIXTEENTH),
-            Subdivision::Triplet => (3, click::TRIPLET),
-        }
+/// Notes a beat at `bpm`, and the note off the beat: automatic is eighths
+/// below [`click::EIGHTHS_BELOW_BPM`] and the beat at or above it, decided
+/// per tempo segment (`midi.rs:186` `ClickSubdivision`).
+fn divisions(every: Every, bpm: f64) -> (u32, u8) {
+    match every {
+        Every::Auto if bpm < click::EIGHTHS_BELOW_BPM => (2, click::EIGHTH),
+        Every::Auto | Every::Beat => (1, click::BEAT),
+        Every::Eighth => (2, click::EIGHTH),
+        Every::Sixteenth => (4, click::SIXTEENTH),
+        Every::Triplet => (3, click::TRIPLET),
     }
 }
 
@@ -87,7 +80,8 @@ pub struct Options {
     pub click: bool,
     pub count: bool,
     pub cues: bool,
-    pub subdivision: Subdivision,
+    /// How finely the click goes.
+    pub every: Every,
     /// A bar counted into every new section.
     pub count_into_sections: bool,
     /// Of a count-in over several bars, only the last counted.
@@ -134,7 +128,7 @@ impl Default for Options {
             click: true,
             count: true,
             cues: true,
-            subdivision: Subdivision::Auto,
+            every: Every::Auto,
             count_into_sections: true,
             count_final_measure_only: true,
             count_out: true,
@@ -214,7 +208,7 @@ fn changes(tempo: &TempoMap, start: f64, end: f64) -> bool {
 /// The click over `start..end` on a tempo that changes there: every beat
 /// where `tempo` puts it, the bars counted on from `start` and again from
 /// each meter change.
-pub fn click_through(tempo: &TempoMap, start: f64, end: f64, subdivision: Subdivision) -> Vec<GuideNote> {
+pub fn click_through(tempo: &TempoMap, start: f64, end: f64, every: Every) -> Vec<GuideNote> {
     let mut bars: Vec<f64> = tempo
         .points()
         .iter()
@@ -243,7 +237,7 @@ pub fn click_through(tempo: &TempoMap, start: f64, end: f64, subdivision: Subdiv
                 pitch: if downbeat { click::ACCENT } else { click::BEAT },
                 velocity: if downbeat { click::ACCENT_VELOCITY } else { click::VELOCITY },
             });
-            let (per_beat, off) = subdivision.at(tempo.tempo_at(Seconds(at))).divisions();
+            let (per_beat, off) = divisions(every, tempo.tempo_at(Seconds(at)));
             notes.extend(
                 (1..per_beat)
                     .map(|part| time(f64::from(part) / f64::from(per_beat)))
@@ -266,10 +260,10 @@ pub const MOST_CLICKS: usize = 100_000;
 
 /// The click over `[start of the first segment, end)` (`midi.rs:233`), as
 /// far as [`MOST_CLICKS`].
-pub fn click_notes(segments: &[Segment], end: f64, subdivision: Subdivision) -> Vec<GuideNote> {
+pub fn click_notes(segments: &[Segment], end: f64, every: Every) -> Vec<GuideNote> {
     let mut notes = Vec::new();
     for (i, segment) in segments.iter().enumerate() {
-        let (per_beat, off) = subdivision.at(segment.bpm).divisions();
+        let (per_beat, off) = divisions(every, segment.bpm);
         let until = segments.get(i + 1).map_or(end, |next| next.start).min(end);
         let beat = segment.beat();
         if until <= segment.start || beat <= 0.0 {
@@ -471,8 +465,8 @@ pub fn notes(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<GuideNote>
     let mut notes = Vec::new();
     if options.click {
         notes.extend(match changes(tempo, song.start, song.end) {
-            true => click_through(tempo, song.start, song.end, options.subdivision),
-            false => click_notes(&segments(tempo, song.start, song.end), song.end, options.subdivision),
+            true => click_through(tempo, song.start, song.end, options.every),
+            false => click_notes(&segments(tempo, song.start, song.end), song.end, options.every),
         });
     }
     if options.count || options.cues {
@@ -576,6 +570,8 @@ pub struct Written {
     /// Seconds.
     pub start: f64,
     pub end: f64,
+    /// How finely it goes, if it's the click.
+    pub every: Every,
     pub content: MidiItem,
 }
 
@@ -584,6 +580,9 @@ impl Written {
     pub fn item(&self, id: ItemId, track: TrackId) -> Item {
         let mut item = self.content.item(id, track, self.start, self.end - self.start);
         self.role.write_into(&mut item.data);
+        if self.every != Every::Auto {
+            item.data.insert(EVERY.into(), KindValue::Text(self.every.name().into()));
+        }
         item
     }
 }
@@ -627,10 +626,29 @@ pub fn items(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<Written> {
                 role,
                 start,
                 end: song.end.max(start),
+                every: if role == Role::Click { options.every } else { Every::Auto },
                 content,
             })
         })
         .collect()
+}
+
+/// The click alone over `start..end`, seconds, going `every`; none where
+/// there's no room for one.
+pub fn click_over(start: f64, end: f64, tempo: &TempoMap, every: Every) -> Option<Written> {
+    let song = Song {
+        sections: Vec::new(),
+        start,
+        end,
+        count_in: None,
+    };
+    let options = Options {
+        count: false,
+        cues: false,
+        every,
+        ..Options::default()
+    };
+    items(&song, tempo, &options).pop()
 }
 
 #[cfg(test)]

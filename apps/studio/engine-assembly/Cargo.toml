@@ -281,6 +281,9 @@ song-base.workspace = true
 # Collecting a song or a set with what it plays (parts/packaging.rs).
 package.workspace = true
 package-files.workspace = true
+# Each player's own click.
+player-click.workspace = true
+player-click-tracks.workspace = true
 song.workspace = true
 # The song's sections, and a marker dropped live.
 marker.workspace = true

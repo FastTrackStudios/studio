@@ -150,7 +150,11 @@ impl Package {
             at: at.display().to_string(),
         };
         let (at, holds, text) = if at.is_dir() {
-            (at.to_owned(), Holds::Folder, fs::read_to_string(at.join(MANIFEST)).map_err(|_| not_one())?)
+            (
+                at.to_owned(),
+                Holds::Folder,
+                fs::read_to_string(at.join(MANIFEST)).map_err(|_| not_one())?,
+            )
         } else if at.file_name().is_some_and(|name| name == MANIFEST) {
             let root = at.parent().unwrap_or(Path::new(""));
             (root.to_owned(), Holds::Folder, fs::read_to_string(at).map_err(|_| not_one())?)
@@ -233,7 +237,10 @@ impl Package {
             by_song.insert(&song.folder, files.collect());
         }
         for (folder, files) in by_song {
-            let own = folder.strip_prefix(package::SONGS).and_then(|own| own.strip_prefix('/')).unwrap_or(folder);
+            let own = folder
+                .strip_prefix(package::SONGS)
+                .and_then(|own| own.strip_prefix('/'))
+                .unwrap_or(folder);
             let to = songs.join(own);
             if to.exists() {
                 brought.already.push(to.display().to_string());
@@ -262,7 +269,11 @@ impl Package {
         }
         let set = self.manifest.setlist.as_ref();
         if let Some(file) = set.and_then(|set| self.manifest.files.iter().find(|file| file.path == *set)) {
-            let own = file.path.strip_prefix(SETLISTS).and_then(|own| own.strip_prefix('/')).unwrap_or(&file.path);
+            let own = file
+                .path
+                .strip_prefix(SETLISTS)
+                .and_then(|own| own.strip_prefix('/'))
+                .unwrap_or(&file.path);
             match setlists.map(|setlists| setlists.join(own)) {
                 Some(to) if !to.exists() => {
                     self.take(file, &to).inspect_err(|_| {

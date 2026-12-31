@@ -59,6 +59,9 @@ pub const TAKES: &str = "takes";
 /// What the song needs and collecting it, which [`Command::ToggleCollect`]
 /// shows or hides.
 pub const COLLECT: &str = "collect";
+/// Who sits where and each player's click, which [`Command::TogglePlayers`]
+/// opens.
+pub const PLAYERS: &str = "players";
 pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
@@ -403,6 +406,8 @@ pub enum Command {
     /// Collect: what the song needs and whether it's here, and copying the
     /// song or the set with its recordings for another computer.
     ToggleCollect,
+    /// Who sits where tonight, and how finely each player's click goes.
+    TogglePlayers,
     /// The Show page: the set checked and locked for its show, the show
     /// recorded, and how the last one went.
     ToggleShow,
@@ -826,6 +831,7 @@ impl Command {
             Command::ToggleBigClock => "command.toggle_big_clock",
             Command::TogglePerformer => "command.toggle_performer",
             Command::ToggleCollect => "command.toggle_collect",
+            Command::TogglePlayers => "command.toggle_players",
             Command::ToggleShow => "command.toggle_show",
             Command::ToggleTakesPanel => "command.toggle_takes_panel",
             Command::ToggleOverview => "command.toggle_overview",
@@ -1031,6 +1037,7 @@ impl Command {
             | Command::ToggleBigClock
             | Command::TogglePerformer
             | Command::ToggleCollect
+            | Command::TogglePlayers
             | Command::ToggleShow
             | Command::ToggleTakesPanel
             | Command::ToggleOverview
@@ -1111,6 +1118,7 @@ impl Command {
             Command::ToggleBigClock => Some(BIG_CLOCK),
             Command::TogglePerformer => Some(PERFORMER),
             Command::ToggleCollect => Some(COLLECT),
+            Command::TogglePlayers => Some(PLAYERS),
             Command::ToggleShow => Some(SHOW),
             Command::ToggleTakesPanel => Some(TAKES),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),

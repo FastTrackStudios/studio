@@ -24,6 +24,7 @@ pub(crate) mod mix;
 pub(crate) mod outside;
 pub(crate) mod packaging;
 pub(crate) mod patches;
+pub(crate) mod player_clicks;
 pub(crate) mod playing;
 pub(crate) mod prepare;
 pub(crate) mod preview;

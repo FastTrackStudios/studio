@@ -232,6 +232,17 @@ impl Hub {
         self.joined = Some(joined);
     }
 
+    /// Whether this one is in someone else's session: another computer has the
+    /// song.
+    pub(crate) fn is_away(&self) -> bool {
+        self.engine.is_a_copy() || self.engine.is_elsewhere()
+    }
+
+    /// Whether they went, and aren't back.
+    pub(crate) fn is_on_its_own(&self) -> bool {
+        self.host.is_on_its_own()
+    }
+
     /// The song joined from another app, if this one is.
     #[must_use]
     pub fn joined(&self) -> Option<&crate::closed_there::Joined> {

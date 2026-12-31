@@ -1,0 +1,25 @@
+[package]
+name = "player-click-tracks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Which click each player hears in a song, and one of their own made for them, as ordinary track, routing and item actions"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+effect-chains.workspace = true
+guide.workspace = true
+item.workspace = true
+midi-conventions.workspace = true
+mixer.workspace = true
+player-click.workspace = true
+project.workspace = true
+routing.workspace = true
+signal.workspace = true
+track.workspace = true
+
+[dev-dependencies]
+midi-item.workspace = true

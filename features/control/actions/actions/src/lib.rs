@@ -206,6 +206,9 @@ pub mod read {
         /// What's called on every screen, and the bars left until it happens
         /// (`call::CallNow`).
         GetCall,
+        /// The click each player hears, by the outputs only they hear, and
+        /// how finely it goes (`[player_click::PlayersClick]`).
+        GetPlayersClicks,
         /// Everything the song open names and doesn't hold, and where each
         /// is: its recordings, plug-ins, instruments and models
         /// (`Vec<package::Found>`).
@@ -519,6 +522,7 @@ impl Action {
             | Action::ShowMode(_)
             | Action::ShowRecording(_)
             | Action::Call(_)
+            | Action::PlayerClick(_)
             // Songs, setlists and who one is: files and an account, not the document.
             | Action::Setlist(_)
             | Action::SetlistLighting(_)
@@ -793,6 +797,8 @@ pub enum Refusal {
     #[error(transparent)]
     Call(call::CallError),
     #[error(transparent)]
+    PlayerClick(player_click::ClickError),
+    #[error(transparent)]
     Package(package::PackageError),
     #[error(transparent)]
     TrackMarks(marker::TrackMarkError),
@@ -1014,6 +1020,7 @@ from_errors!(
     ShowLog(show_log::ShowLogError),
     ShowMode(show_mode::ShowModeError),
     ShowRecording(show_recording::ShowRecordingError),
+    PlayerClick(player_click::ClickError),
     Call(call::CallError),
     Package(package::PackageError),
     Effects(effect_chains::EffectsError),
@@ -1203,6 +1210,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "tuning",
         "tuner",
         "media_finding",
+        "player_click",
         "midi_item",
         "chart",
         "video_item",
@@ -1391,6 +1399,7 @@ actions! {
         ToggleBigClock "toggle_big_clock" Changes,
         TogglePerformer "toggle_performer" Changes,
         ToggleCollect "toggle_collect" Changes,
+        TogglePlayers "toggle_players" Changes,
         ToggleShow "toggle_show" Changes,
         ToggleTakesPanel "toggle_takes_panel" Changes,
         ToggleOverview "toggle_overview" Changes,
@@ -2209,6 +2218,7 @@ actions! {
         Follow "follow" Changes,
         Gather "gather" Changes,
         SetRole "set_role" Changes,
+        Seat "seat" Changes,
         Rename "rename" Changes,
         SetTogether "set_together" Changes,
     }
@@ -2330,6 +2340,10 @@ actions! {
         Say "say" Changes,
         Clear "clear" Changes,
         SetSpoken "set_spoken" Changes,
+    }
+    // Each player's own click, on the outputs only they hear.
+    PlayerClick("player_click", player_click::ClickAction, player_click::ClickAction) {
+        SetPlayersClick "set_players_click" Changes,
     }
     SetlistLighting("setlist_lighting", setlist::SetlistLighting, setlist::SetlistLighting) {
         CopyToSet "copy_to_set" Changes,
@@ -3076,6 +3090,7 @@ actions! {
         GetShowMode "get_show_mode" Reads,
         GetShowRecording "get_show_recording" Reads,
         GetCall "get_call" Reads,
+        GetPlayersClicks "get_players_clicks" Reads,
         GetNeeds "get_needs" Reads,
         GetFollowedSong "get_followed_song" Reads,
         GetFollowing "get_following" Reads,

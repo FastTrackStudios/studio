@@ -90,6 +90,23 @@ pub fn session_actions_do_what_the_rule_says<R: Rig>(mut rig: R) {
                     role: Role::Leader,
                 },
             ),
+            (
+                carter,
+                SessionAction::Seat {
+                    person: PersonId(3),
+                    seat: Some(session::Seat {
+                        id: "bass".into(),
+                        name: "Bass".into(),
+                    }),
+                },
+            ),
+            (
+                cody,
+                SessionAction::Seat {
+                    person: PersonId(2),
+                    seat: None,
+                },
+            ),
             (author(9), SessionAction::Leave),
             (guest, SessionAction::Leave),
         ],

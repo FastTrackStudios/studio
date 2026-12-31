@@ -1,0 +1,21 @@
+[package]
+name = "player-click"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Each player's own click: how finely it goes on the outputs only they hear"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+# The outputs that are the players'.
+routing.workspace = true
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+track.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

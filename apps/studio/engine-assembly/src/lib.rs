@@ -1715,6 +1715,7 @@ impl Engine {
             Action::ShowLog(_) | Action::Read(ReadAction::GetShowLog { .. } | ReadAction::GetShowReport) => self.run_show_log(&action),
             Action::ShowRecording(_) | Action::Read(ReadAction::GetShowRecording) => self.run_show_recording(&action, request.by),
             Action::Call(_) | Action::Read(ReadAction::GetCall) => self.run_call(&action, request.by),
+            Action::PlayerClick(_) | Action::Read(ReadAction::GetPlayersClicks) => self.run_player_click(&action, request.by),
             Action::Package(_) | Action::Read(ReadAction::GetNeeds) => self.run_packaging(&action),
             Action::ShowMode(_) | Action::Read(ReadAction::GetShowMode) => self.run_show_mode(&action),
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
