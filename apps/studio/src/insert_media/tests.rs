@@ -61,7 +61,7 @@ fn recorded_sample_overrides_cursor_and_odd_chunks_are_padded() {
 #[test]
 fn midi_notes_follow_song_quarters_and_preserve_channel() {
     let bytes = b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk\0\0\0\x11\0\xb2\x07\x40\0\x92\x3c\x60\x83\x60\x82\x3c\x2a\0\xff\x2f\0";
-    let content = midi::read(bytes).unwrap();
+    let content = midi_file::read(bytes).unwrap();
     assert_eq!(content.events.len(), 1);
     let note = content.notes.values().next().unwrap();
     assert_eq!((note.length, note.channel, note.release), (960, 2, 42));
@@ -72,7 +72,7 @@ fn midi_notes_follow_song_quarters_and_preserve_channel() {
     };
     let next = state.apply_all(&edits(&state, vec![file], target()).unwrap()).unwrap();
     assert!(midi_item::MidiItem::of(&next.items.all()[0]).is_some());
-    assert!(midi::read(b"broken").is_err());
+    assert!(midi_file::read(b"broken").is_err());
 }
 
 #[test]

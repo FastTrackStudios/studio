@@ -2,14 +2,7 @@
 //! document only when every file is ready, then submit one project edit.
 use jobs::Jobs as _;
 use media::MediaStore;
-mod midi;
 pub(crate) mod preview;
-fn is_midi(path: &Path) -> bool {
-    matches!(
-        path.extension().unwrap_or_default().to_ascii_lowercase().to_str(),
-        Some("mid" | "midi")
-    )
-}
 use crate::screen::Screen;
 use dioxus::prelude::*;
 use std::{
@@ -206,8 +199,8 @@ fn prepare(engine: &studio_engine::Engine, root: &Path, path: &Path) -> Result<P
         return Err("File changed during copy".into());
     }
     tmp.as_file().sync_all().map_err(|e| e.to_string())?;
-    let content = if is_midi(path) {
-        Content::Midi(midi::read(&std::fs::read(tmp.path()).map_err(|e| e.to_string())?)?)
+    let content = if midi_file::is_midi(path) {
+        Content::Midi(midi_file::read(&std::fs::read(tmp.path()).map_err(|e| e.to_string())?)?)
     } else {
         let frames = engine
             .media
