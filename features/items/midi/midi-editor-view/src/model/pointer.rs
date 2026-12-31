@@ -18,7 +18,7 @@ use std::{
 
 use item::ItemId;
 use midi_audition::MidiAuditionAction;
-use midi_editor::{Dial, MidiEditorAction, MidiTool as Drawn, MidiView, Panel, RowText, ShownLane};
+use midi_editor::{Dial, MidiEditorAction, MidiTool as Drawn, MidiView, Panel, PitchRange, RowText, ShownLane};
 use midi_item::{EventId, MidiItem, MidiItemAction, Note, NoteId};
 use midi_selection::SelectionAction;
 use note_map::{NoteMapAction, RowKey, Shape};
@@ -48,6 +48,8 @@ pub enum Edit {
     Names(NoteMapAction),
     /// What's heard: live, no edit.
     Hear(MidiAuditionAction),
+    /// An item opened in the full editor.
+    Open(ItemId),
 }
 
 /// What's selected: the item's notes, and its lanes' points.
@@ -169,6 +171,8 @@ pub struct Scene {
     pub edges: Edges,
     pub row_parts: RowParts,
     pub item_parts: ItemParts,
+    /// The pitches shown, when it's in an item of the arrangement.
+    pub inline: Option<PitchRange>,
     /// The other items open, and which of their notes can be pressed.
     pub beside: Beside,
     pub ghosts: Rc<[Ghost]>,
@@ -192,6 +196,8 @@ impl Default for Scene {
                 height: 0.0,
                 keys: KEYS_W,
                 bar: super::layout::BAR_H,
+                ruler: super::layout::RULER_H,
+                velocity: VELOCITY_H,
                 bands: 0.0,
                 lanes: Vec::new(),
             },
@@ -205,6 +211,7 @@ impl Default for Scene {
             }),
             row_parts: Rc::new(|_| [(0.0, 0.0); 2]),
             item_parts: Rc::new(|_| [(0.0, 0.0); 2]),
+            inline: None,
             beside: Beside::default(),
             ghosts: Rc::new([]),
         }
@@ -368,7 +375,8 @@ impl Scene {
     /// and what it does at once.
     fn press(&self, (x, y): (f64, f64), mods: Mods, clicks: u8) -> (Option<Holding>, Vec<Edit>) {
         let bar = self.body.bar;
-        if y < bar {
+        // In an item its buttons lie over the roll.
+        if y < bar || (self.inline.is_some() && self.button_at((x, y)).is_some()) {
             return (None, self.press_bar((x, y), clicks));
         }
         let Some(spot) = self.body.locate(x, y - bar) else {
@@ -426,6 +434,12 @@ impl Scene {
                 if clicks >= 2 {
                     return done(gesture::double_click(&ed, hit, roll_at(&cam, (x, y)), mods));
                 }
+                // With no velocity lane there, a note is made louder itself.
+                let louder = self.inline.is_some() && ed.does(Place::InlineNote, mods) == Some(Does::Louder);
+                if louder && matches!(hit, gesture::Hit::Body(_)) {
+                    let (tool, path) = (Drawn::Loudness, vec![dot_at(&cam, (x, y))]);
+                    return hold(Some((Grab::Stroke { tool, path, add: false }, Snap::Free)));
+                }
                 hold(gesture::press(&ed, hit, roll_at(&cam, (x, y)), mods))
             }
             Spot::Velocity { x, .. } if clicks == 1 && ed.does(Place::Velocity, mods) == Some(Does::PaintVelocity) => {
@@ -458,6 +472,10 @@ impl Scene {
             Spot::LaneName { .. } if clicks == 1 => {
                 let panel = (self.view.panel != Some(Panel::Lanes)).then_some(Panel::Lanes);
                 (None, vec![Edit::View(MidiEditorAction::SetMidiPanel { panel })])
+            }
+            // The rows its notes fit in again.
+            Spot::Keys { .. } if clicks >= 2 && self.inline.is_some() => {
+                (None, vec![Edit::View(MidiEditorAction::SetMidiInlineRows { rows: None })])
             }
             Spot::Keys { y } if clicks >= 2 => {
                 // Its name, typed.
@@ -645,6 +663,12 @@ impl Scene {
                 let first = gesture::fresh_notes(&self.real, self.ids);
                 self.beside.pressed(item, &notes, first, &self.view, &self.cam)
             }
+            Button::Full(item) => {
+                let mut edits = shows(A::EditMidiInline { item: None });
+                edits.push(Edit::Open(*item));
+                edits
+            }
+            Button::Leave => shows(A::EditMidiInline { item: None }),
             Button::Dial(_) | Button::Readout => Vec::new(),
         }
     }
@@ -710,6 +734,19 @@ impl Scene {
             &self.selection,
             gesture::release(&ed, &drag.grab, drag.at, drag.value, drag.snap),
         ))
+    }
+
+    /// What the wheel turned `lines` over an item's keys in the arrangement
+    /// asks for.
+    fn wheel_keys(&self, x: f64, lines: f64, mods: Mods) -> Option<Edit> {
+        let rows = self.inline.filter(|_| x < self.body.keys && self.laid.is_none())?;
+        let zooms = match self.mouse.0.borrow().1.find(Place::Wheel, mods)? {
+            Does::ScrollRows => false,
+            Does::ZoomRows => true,
+            _ => return None,
+        };
+        let rows = Some(super::inline::turned(rows, lines, zooms));
+        Some(Edit::View(MidiEditorAction::SetMidiInlineRows { rows }))
     }
 
     /// The camera the wheel turned `lines` (down is positive) at `(x, y)`
@@ -965,6 +1002,9 @@ impl Tool for MidiTool {
             }
             Input::Wheel { at, lines, held, .. } => {
                 let scene = self.scene.borrow();
+                if scene.inline.is_some() {
+                    return edits(scene.wheel_keys(at.x, *lines, mods_of(*held)).into_iter().collect());
+                }
                 match scene.wheel((at.x, at.y), *lines, mods_of(*held)) {
                     Some(cam) => {
                         let camera = Some(kept_camera(scene.item, &cam));

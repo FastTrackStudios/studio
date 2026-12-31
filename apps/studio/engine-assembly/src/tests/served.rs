@@ -250,6 +250,8 @@ fn by_hand(name: &str) -> Option<Value> {
         "show.replace_part" => json!({"list": 1, "cue": 1, "index": 0, "part": {"part": "look", "look": "warm"}}),
         // Its schema says only "a mixer action".
         "grouped.gang" => json!({"grouped": {"action": "set_volume", "id": 1, "gain": 0.5}}),
+        // Its schema says only "another of these".
+        "midi_item.edit_items" => json!({"first": 1, "edit": {"action": "remove_notes", "id": 1, "notes": [1]}}),
         _ => return None,
     })
 }
