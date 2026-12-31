@@ -567,7 +567,6 @@ pub fn MidiEditor(
             .iter()
             .flat_map(|other| {
                 let values = person(other);
-                let on_lines = &on_lines;
                 other.notes.iter().filter_map(move |id| {
                     let note = on_lines.notes.get(id)?;
                     Some(midi_editor_canvas::Held {
