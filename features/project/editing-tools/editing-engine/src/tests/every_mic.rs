@@ -321,3 +321,32 @@ fn integrated_loudness_keeps_opposite_stereo_channels_separate() {
     // A stereo 1 kHz sine at quarter scale measures about -12 LUFS.
     assert!((20.0 * gain.log10() + 6.).abs() < 0.2, "{gain}");
 }
+
+#[test]
+fn an_items_levels_are_as_recorded_whatever_its_gain() {
+    // Samples either side of each crest: the true peak is between them.
+    let tone: Vec<f32> = (0..96_000)
+        .map(|n| ((n as f32 + 0.5) * std::f32::consts::TAU / 4.0).sin() * 0.5)
+        .collect();
+    let engine = EditingEngine::new(Memory::with_channels([("tone.wav", vec![tone.clone(), tone])]));
+    let id = ItemId(1);
+    let quiet = audio_item::AudioItem {
+        gain: 0.1,
+        ..audio_item::AudioItem::new("tone.wav")
+    };
+    let project = ProjectState::from_parts([Track::new(KICK, "Tone")], [quiet.item(id, KICK, 0., 2.)]);
+    let said = engine
+        .arrange_read(&project, &item_editing::ArrangeQuery::ItemLevels { item: id })
+        .unwrap();
+    let levels: item_editing::Levels = serde_json::from_value(said).unwrap();
+    let peak = levels.true_peak_db.expect("it sounds");
+    assert!((peak + 6.02).abs() < 0.5, "between the samples, at -9: {peak}");
+    assert!((levels.most_gain().unwrap() - (-1.0 - peak)).abs() < 1e-9);
+    assert!(levels.lufs.is_some());
+    assert_eq!((levels.rate, levels.channels, levels.seconds), (48_000, 2, 2.0));
+    assert!(
+        engine
+            .arrange_read(&project, &item_editing::ArrangeQuery::ItemLevels { item: ItemId(9) })
+            .is_err()
+    );
+}

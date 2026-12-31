@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 36);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 34);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,10 +52,13 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
-    ("command.toggle_big_clock", ApiVersion::new(1, 36)),
-    ("command.toggle_overview", ApiVersion::new(1, 36)),
-    ("timeline.set_clock", ApiVersion::new(1, 36)),
-    ("timeline.show_overview", ApiVersion::new(1, 36)),
+    ("command.toggle_big_clock", ApiVersion::new(1, 34)),
+    ("command.toggle_overview", ApiVersion::new(1, 34)),
+    ("timeline.set_clock", ApiVersion::new(1, 34)),
+    ("timeline.show_overview", ApiVersion::new(1, 34)),
+    ("arrange_read.item_levels", ApiVersion::new(1, 33)),
+    ("audio_editor_view.set_item_line", ApiVersion::new(1, 33)),
+    ("audio_editor_view.show_takes", ApiVersion::new(1, 33)),
     ("macros.list_macros", ApiVersion::new(1, 32)),
     ("macros.save_macro", ApiVersion::new(1, 32)),
     ("macros.delete_macro", ApiVersion::new(1, 32)),
