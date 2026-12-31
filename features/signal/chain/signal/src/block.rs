@@ -24,6 +24,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 
+use parameter_modulation::Route;
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{Format, PluginId};
 use schemars::JsonSchema;
@@ -315,6 +316,10 @@ pub struct Block {
     /// Original insert kept offline while this substitute plays, on the same chain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaces: Option<String>,
+    /// What swings its parameters while it plays, on top of what each is
+    /// set or automated to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modulation: Vec<Route>,
 }
 
 impl Serialize for Block {
@@ -375,6 +380,7 @@ impl Block {
             analysis: None,
             pins: None,
             replaces: None,
+            modulation: Vec::new(),
         }
     }
 

@@ -476,6 +476,8 @@ pub struct Bench {
     pub midi_view: Signal<midi_editor::MidiView>,
     /// The notes selected in the MIDI editor: `midi_selection`'s rule.
     pub midi_selection: Signal<midi_selection::MidiSelection>,
+    /// What the MIDI editor asked to be heard, in order.
+    pub midi_heard: Rc<RefCell<Vec<midi_audition::MidiAuditionAction>>>,
     /// The factory keymap: what a key in the MIDI editor runs.
     keys: Rc<key_bindings::KeyBindings>,
     /// What the arrangement costs, taken into each frame-rate report.
@@ -527,6 +529,7 @@ impl Bench {
             midi_meter: midi_editor_canvas::Meter::new(),
             midi_view: Signal::new(midi_editor::MidiView::default()),
             midi_selection: Signal::new(midi_selection::MidiSelection::default()),
+            midi_heard: Rc::default(),
             keys: Rc::new(factory_keys()),
             arrangement_meter: timeline_view::ArrangementMeter::new(),
             pointer: timeline_view::AgentPointer::new(),
@@ -599,6 +602,11 @@ impl Bench {
                 Ok(())
             }
             midi_editor_view::Edit::Names(action) => self.run(Edit::Project(action.into())).map_err(|why| why.to_string()),
+            midi_editor_view::Edit::Hear(action) => {
+                action.check().map_err(|why| why.to_string())?;
+                self.midi_heard.borrow_mut().push(action);
+                Ok(())
+            }
             midi_editor_view::Edit::View(action) => {
                 let next = self.midi_view.peek().apply(&action).map_err(|why| why.to_string())?;
                 let mut view = self.midi_view;
@@ -991,7 +999,12 @@ fn MidiEditorPanel() -> Element {
         .resolve(item.id, item.track, None)
         .map(|(owner, map)| (owner, map.clone()));
     rsx! {
-        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex; outline:none;",
+            // As the panel a window opens has the keys, with no click first.
+            tabindex: "0",
+            onmounted: move |evt: MountedEvent| async move {
+                let _ = evt.set_focus(true).await; // A window that can't: its first click does.
+            },
             onkeydown: move |evt: KeyboardEvent| {
                 let held = evt.modifiers();
                 let modifiers = key_bindings::Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };

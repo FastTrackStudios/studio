@@ -313,6 +313,17 @@ fn velocity_edits() {
         127,
         "a nudge clamps"
     );
+    let nudged = |by, least| MidiItemAction::NudgeNoteLength {
+        id: ID,
+        notes: vec![n(1)].into(),
+        by,
+        least,
+    };
+    let length = after(nudged(0, 1)).notes[&n(1)].length;
+    assert_eq!(after(nudged(240, 1)).notes[&n(1)].length, length + 240);
+    assert_eq!(after(nudged(-length, 1)).notes[&n(1)].length, 1, "never nothing");
+    assert_eq!(after(nudged(-1, 2 * length)).notes[&n(1)].length, length, "a shorter one stays");
+    assert_eq!(refused(nudged(1, 0)), MidiItemError::BadAmount);
     let ramp = after(MidiItemAction::RampVelocity {
         id: ID,
         notes: all().into(),
@@ -939,8 +950,8 @@ fn actions_read_as_json_and_the_schema_lists_them() {
     );
     assert_eq!(
         serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(),
-        64,
-        "the 36 edits, the 23 tools (#835), transform (#836), a note's drawn expression (#841), notes placed on rows (#843), and an edit over several items and notes sent to another (#842)"
+        65,
+        "the 36 edits, the 23 tools (#835), transform (#836), a note's drawn expression (#841), notes placed on rows (#843), an edit over several items and notes sent to another (#842), and lengths nudged (#848)"
     );
 }
 
@@ -1151,4 +1162,26 @@ fn a_curve_passes_through_every_value_between_its_events_and_a_held_one_none() {
     content.events.insert(e(3), point(1920, 0, CurveShape::Square));
     let values: Vec<i32> = content.curved(10).iter().map(|(_, _, message)| message.value()).collect();
     assert_eq!(values, vec![1, 2, 3, 4], "once each on the way up, then held");
+}
+
+#[test]
+fn a_chase_is_all_of_it_until_one_is_turned_off_and_an_item_carries_it_to_its_player() {
+    use crate::{Chase, ChaseAction, Chased};
+    let all = Chase::default();
+    assert!(Chased::ALL.iter().all(|what| all.has(*what)));
+    let some = Chase {
+        notes: false,
+        bend: false,
+        ..all
+    };
+    let turned: Vec<ChaseAction> = all.actions_to(&some).collect();
+    assert_eq!(turned.len(), 2);
+    assert_eq!(turned.iter().fold(all, |chase, action| chase.apply(action)), some);
+    assert_eq!(some.actions_to(&some).count(), 0);
+    let mut data = item::KindData::new();
+    all.write_into(&mut data);
+    assert!(data.is_empty(), "nothing said is all of it");
+    some.write_into(&mut data);
+    assert_eq!(Chase::of(&data), some);
+    assert_eq!(serde_json::from_str::<Chase>("{}").unwrap(), all, "a project from before it");
 }

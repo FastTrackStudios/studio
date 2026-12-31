@@ -78,7 +78,17 @@ impl Default for EditorLook {
 
 /// The cue editor on `editor` (None: no lighting item to edit, said so).
 #[component]
-pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, execute: Callback<Change, Result<(), String>>) -> Element {
+pub fn CueEditor(
+    editor: Option<Editor>,
+    #[props(default)] look: EditorLook,
+    execute: Callback<Change, Result<(), String>>,
+    /// The clips other people have picked here, and who.
+    #[props(default)]
+    others: Vec<(ClipId, theme_widget::Here)>,
+    /// The clip picked by hand, for the others.
+    #[props(default)]
+    on_picked: Option<EventHandler<ClipId>>,
+) -> Element {
     let mut picked = use_signal(|| None::<ClipId>);
     let mut refused = use_signal(|| None::<String>);
     let Some(editor) = editor else {
@@ -120,10 +130,18 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
                 "data-picked": "{on}",
                 "data-playing": "{row.playing}",
                 style: "display:flex; flex-direction:row; align-items:center; padding:1px 6px; border:1px solid {edge}; border-radius:3px; cursor:pointer; font-size:11px;",
-                onclick: move |_| picked.set(Some(id)),
+                onclick: move |_| {
+                    picked.set(Some(id));
+                    if let Some(told) = on_picked {
+                        told.call(id);
+                    }
+                },
                 div { style: "width:10px; height:10px; border-radius:2px; background:{dot}; margin-right:6px;" }
                 div { style: "flex:1; white-space:nowrap; overflow:hidden;", "{playing}{row.name}" }
                 div { style: "color:{look.faint}; margin-left:6px;", "{row.lane_name} · {row.start:.0}–{row.start + row.length:.0} · {level}%" }
+                for (_, who) in others.iter().filter(|(clip, _)| *clip == id) {
+                    theme_widget::HereTag { key: "{who.name}", who: who.clone() }
+                }
             }
         }
     });

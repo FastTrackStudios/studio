@@ -797,6 +797,7 @@ pub(crate) fn midi_action(edit: midi_editor_view::Edit) -> actions::Action {
         midi_editor_view::Edit::Select(action) => actions::Action::MidiSelection(action),
         midi_editor_view::Edit::View(action) => actions::Action::MidiEditor(action),
         midi_editor_view::Edit::Names(action) => actions::Action::NoteMap(action),
+        midi_editor_view::Edit::Hear(action) => actions::Action::MidiAudition(action),
     }
 }
 

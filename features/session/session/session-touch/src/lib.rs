@@ -333,7 +333,7 @@ pub fn TouchSession(
                     (Some(own), _) => rsx! { {own} },
                     (None, Page::Play) => rsx! { play::PlayPage { width, wide } },
                     (None, Page::Inspector) => rsx! { inspector::Inspector {width} },
-                    (None, Page::Mix) => rsx! { mix::MixPage {} },
+                    (None, Page::Mix) => rsx! { mix::MixPage {} {slots.over_mix.clone()} },
                     (None, Page::Tracks | Page::Arrange) => rsx! {},
                     (None, Page::Fx) => rsx! { strip::FxPage { width } },
                     (None, Page::Takes) => rsx! { record::TakesPage {} },

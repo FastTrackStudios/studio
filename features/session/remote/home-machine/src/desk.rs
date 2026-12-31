@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use track::TrackId;
 use transport::{TransportAction, TransportError, TransportState};
 
-use crate::effects::Reading;
+use crate::{
+    effects::Reading,
+    strips::{NoStrip, StripLine, StripPoint, StripReading},
+};
 
 /// The longest an [`Ask`] or a [`Say`] may be, and the longest answer.
 pub const MOST_ASKED: usize = 16 * 1024;
@@ -51,6 +54,11 @@ pub enum Say {
     Kit {
         number: u64,
         request: Kit,
+    },
+    /// The one point this desk's meter card shows, in place of the last;
+    /// none once it's closed.
+    Strip {
+        point: Option<StripPoint>,
     },
 }
 
@@ -98,6 +106,12 @@ pub enum News {
     Kit {
         number: u64,
         answer: Result<String, String>,
+    },
+    /// What the point asked about measures. Only a desk that asked is told,
+    /// so one from before this never hears of it.
+    Strip {
+        point: StripPoint,
+        reading: StripReading,
     },
 }
 
@@ -381,6 +395,10 @@ pub trait House: Send + Sync + 'static {
     /// The device's clock, and what the effects of `slots` show of
     /// themselves; without those that can't be read just now.
     fn effects(&self, slots: &[u64]) -> Reading;
+    /// Measure `point` for as long as what's returned is kept.
+    fn strip(&self, _point: StripPoint) -> Box<dyn StripLine> {
+        Box::new(NoStrip("No song is open on that computer."))
+    }
 }
 
 /// Peaks on the way: as the sixteen bits a peak file has.

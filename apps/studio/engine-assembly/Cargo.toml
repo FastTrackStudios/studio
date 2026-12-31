@@ -67,6 +67,7 @@ vocal-tuning.workspace = true
 # MIDI edits, turned into item actions.
 midi-item.workspace = true
 midi-selection.workspace = true
+midi-audition.workspace = true
 # The media a player may produce, each with its outlet.
 midi.workspace = true
 dmx.workspace = true
@@ -179,6 +180,7 @@ click-instrument.workspace = true
 # Effects: each one in its node (bypass, wet, latency-aligned dry), the
 # chains it names, the built-in effects and instruments, and plug-in hosting.
 effect-slot.workspace = true
+parameter-modulation.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
 # A hosted plug-in that hears sound and puts out none (no licence) is said.
@@ -457,6 +459,9 @@ flate2 = "1"
 launcher-model.workspace = true
 light-safety.workspace = true
 effect-library-show.workspace = true
+# Two phones joined to an engine over a real line (tests/strips_there.rs).
+home-link.workspace = true
+iroh.workspace = true
 
 [[bench]]
 name = "overhead"

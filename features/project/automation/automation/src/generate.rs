@@ -6,30 +6,10 @@
 
 use alloc::{vec, vec::Vec};
 
+pub use curve::Wave;
 use curve::{Point, Shape};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-/// The shape one cycle takes.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Wave {
-    /// Up from the middle, over the top, down through it, back: 16 points
-    /// a cycle, straight between (within 2 % of the range of a true sine).
-    Sine,
-    /// Up from 0 to 1 and back down, its top at `skew`'s place.
-    Triangle,
-    /// 0 up to 1, then back to 0 at once.
-    SawUp,
-    /// 1 down to 0, then back to 1 at once.
-    SawDown,
-    /// 1 for the first half, 0 for the second.
-    Square,
-    /// A held value a cycle, each drawn from `seed` (the same seed, the same values).
-    Random { seed: u64 },
-    /// These values in turn, one a cycle, held.
-    Steps { values: Vec<f64> },
-}
 
 /// How a pool is generated: `cycles` of `wave` over its length, started
 /// `phase` (0 to 1) of a cycle in, the triangle's top moved by `skew`
