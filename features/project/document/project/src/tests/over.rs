@@ -435,3 +435,172 @@ fn a_placed_snapshot_leaves_an_authored_envelope_alone() {
     let drawn = project.apply(&AutomationAction::AddEnvelope { envelope: ride }.into()).unwrap();
     assert_eq!(drawn.placed_ride(&volume), None);
 }
+
+/// A ride of its own on the guitar's volume and pan, and a snapshot of it
+/// louder and hard left.
+fn ridden_and_kept(mode: Mode) -> ProjectState {
+    let ride = |id, target: automation::Target, value| AutomationAction::AddEnvelope {
+        envelope: Envelope {
+            points: vec![curve::Point::new(0.0, value)],
+            ..Envelope::new(automation::EnvelopeId(id), target)
+        },
+    };
+    let rides = [
+        ride(1, automation::Target::Volume(TrackId(1)), 0.5),
+        ride(2, automation::Target::Pan(TrackId(1)), 0.25),
+    ];
+    let keep = SnapshotAction::TakeSnapshot {
+        id: SnapshotId(1),
+        name: "Loud".into(),
+        scope: None,
+        only: Some([mix_snapshot::Category::Volume, mix_snapshot::Category::Pan].into()),
+        parent: None,
+    };
+    let mode = AutomationAction::SetTrackMode {
+        owner: ModeOwner::Track(TrackId(1)),
+        mode,
+    };
+    let mut steps: Vec<ProjectAction> = vec![
+        MixerAction::SetVolume { id: GUITAR, gain: 0.8 }.into(),
+        MixerAction::SetPan { id: GUITAR, pan: -0.5 }.into(),
+        keep.into(),
+        MixerAction::SetVolume { id: GUITAR, gain: 0.4 }.into(),
+        MixerAction::SetPan { id: GUITAR, pan: 0.1 }.into(),
+        mode.into(),
+    ];
+    steps.extend(rides.map(Into::into));
+    charted().apply_all(&steps).expect("allowed")
+}
+
+fn recall_loud() -> ProjectAction {
+    let recall = SnapshotAction::RecallSnapshot {
+        id: SnapshotId(1),
+        scope: None,
+        only: None,
+    };
+    recall.into()
+}
+
+fn write_loud() -> ProjectAction {
+    let write = SnapshotAction::WriteSnapshot {
+        id: SnapshotId(1),
+        from: 4.0,
+        to: 6.0,
+        scope: None,
+        only: None,
+    };
+    write.into()
+}
+
+fn ride_at(song: &ProjectState, id: u64, at: f64) -> f64 {
+    let value = song.automation.get(automation::EnvelopeId(id)).unwrap().value_at(at).unwrap();
+    (value * 1e9).round() / 1e9
+}
+
+/// The four ways a recall meets an automated control: it trims it, its
+/// envelope is heard over it, it's safe, or it's written into the envelope.
+#[test]
+fn a_recall_trims_reads_over_leaves_or_writes_what_is_automated() {
+    let pan = Address::from(automation::Target::Pan(TrackId(1)));
+    let trimmed = ridden_and_kept(Mode::TrimRead);
+    assert_eq!(trimmed.heard_over(SnapshotId(1), None, None), []);
+    let back = trimmed.apply(&recall_loud()).unwrap();
+    assert_eq!((back.mixer.strip(TrackId(1)).gain, back.mixer.strip(TrackId(1)).pan), (0.8, -0.5));
+    assert_eq!(back.automation, trimmed.automation, "the envelopes stay, trimmed");
+
+    let read = ridden_and_kept(Mode::Read);
+    assert_eq!(read.heard_over(SnapshotId(1), None, None), std::slice::from_ref(&pan));
+    assert_eq!(read.apply(&recall_loud()).unwrap().automation, read.automation);
+    let volume = [mix_snapshot::Category::Volume].into();
+    assert_eq!(read.heard_over(SnapshotId(1), None, Some(&volume)), []);
+
+    // Written: what is heard from 4 to 6 is the snapshot's, over the
+    // strip's own level, and the curve around it stays.
+    let written = read.apply(&write_loud()).unwrap();
+    assert_eq!([3.9, 4.0, 5.9, 6.0].map(|at| ride_at(&written, 1, at)), [0.5, 2.0, 2.0, 0.5]);
+    assert_eq!([3.9, 4.0, 5.9, 6.0].map(|at| ride_at(&written, 2, at)), [0.25, -0.5, -0.5, 0.25]);
+    assert_eq!(written.mixer, read.mixer);
+    let trims = trimmed.apply(&write_loud()).unwrap();
+    assert_eq!(ride_at(&trims, 2, 5.0), -0.6, "with the strip's own pan of 0.1");
+
+    let safe = SnapshotAction::SetRecallSafe {
+        strips: [GUITAR].into(),
+        only: [mix_snapshot::Category::Pan].into(),
+    };
+    let safe = read.apply(&safe.into()).unwrap();
+    assert_eq!(safe.heard_over(SnapshotId(1), None, None), []);
+    let back = safe.apply(&recall_loud()).unwrap();
+    assert_eq!((back.mixer.strip(TrackId(1)).gain, back.mixer.strip(TrackId(1)).pan), (0.8, 0.1));
+    assert_eq!(back.at_snapshot(), Some((SnapshotId(1), true)), "it's there, but for what's safe");
+    let written = safe.apply(&write_loud()).unwrap();
+    assert_eq!((ride_at(&written, 1, 5.0), ride_at(&written, 2, 5.0)), (2.0, 0.25));
+    assert_eq!(safe.apply_all(&safe.clearing_actions()), Ok(ProjectState::default()));
+
+    let backwards = SnapshotAction::WriteSnapshot {
+        id: SnapshotId(1),
+        from: 6.0,
+        to: 4.0,
+        scope: None,
+        only: None,
+    };
+    assert!(read.apply(&backwards.into()).is_err());
+}
+
+#[test]
+fn a_safe_ride_is_not_put_back_and_a_safe_fader_not_moved_by_a_placed_snapshot() {
+    let song = ridden_and_kept(Mode::TrimRead);
+    let keep = SnapshotAction::TakeSnapshot {
+        id: SnapshotId(2),
+        name: "With rides".into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    let ride = AutomationAction::WritePoints {
+        id: automation::EnvelopeId(1),
+        points: vec![curve::Point::new(0.0, 0.9)],
+    };
+    let safe = SnapshotAction::SetRecallSafe {
+        strips: [GUITAR].into(),
+        only: [mix_snapshot::Category::Automation].into(),
+    };
+    let back = SnapshotAction::RecallSnapshot {
+        id: SnapshotId(2),
+        scope: None,
+        only: None,
+    };
+    let song = song.apply_all(&[keep.into(), ride.into()]).unwrap();
+    let recalled = |song: &ProjectState| song.apply(&back.clone().into()).unwrap();
+    assert_eq!(ride_at(&recalled(&song), 1, 1.0), 0.5);
+    let song = song.apply(&safe.into()).unwrap();
+    let kept = recalled(&song);
+    assert_eq!(ride_at(&kept, 1, 1.0), 0.9);
+    assert_eq!(kept.at_snapshot(), Some((SnapshotId(2), true)));
+
+    let place = SnapshotAction::PlaceSnapshot {
+        id: SnapshotId(1),
+        at: 10.0,
+        glide: 1.0,
+    };
+    let volume = Address::from(automation::Target::Volume(TrackId(1)));
+    let off = AutomationAction::SetEnvelopeBypassed {
+        id: automation::EnvelopeId(1),
+        bypassed: true,
+    };
+    let placed = song.apply(&place.into()).unwrap();
+    assert!(placed.rides_over_a_placed(&volume) && placed.placed_ride(&volume).is_none());
+    let placed = placed.apply(&off.into()).unwrap();
+    assert!(!placed.rides_over_a_placed(&volume) && placed.placed_ride(&volume).is_some());
+    let safe = SnapshotAction::SetRecallSafe {
+        strips: [GUITAR].into(),
+        only: [mix_snapshot::Category::Volume].into(),
+    };
+    assert_eq!(placed.apply(&safe.into()).unwrap().placed_ride(&volume), None);
+
+    // For a format with no snapshots: the same, as an envelope.
+    let written = placed.placed_as_rides().expect("one is placed");
+    assert!(written.snapshots.placed().is_empty());
+    let level = |at| ride_at(&written, 1, at) * written.mixer.strip(TrackId(1)).gain;
+    assert_eq!([level(9.0), level(11.0), level(20.0)], [0.4, 0.8, 0.8]);
+    assert_eq!(song.placed_as_rides(), None);
+}

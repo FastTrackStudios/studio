@@ -121,6 +121,8 @@ pub struct Strip {
     /// Each side's place, in dual pan.
     pub dual: mixer::DualPan,
     /// Kept sounding when another track is soloed.
+    /// Something of it no mix snapshot changes.
+    pub recall_safe: bool,
     pub solo_safe: bool,
     /// How its automation plays and writes.
     pub automation_mode: automation::Mode,
@@ -208,6 +210,7 @@ impl Strip {
             notes: None,
             pan_mode: defaults.pan_mode,
             dual: defaults.dual,
+            recall_safe: false,
             solo_safe: defaults.solo_safe,
             automation_mode: automation::Mode::default(),
             input_monitor: defaults.monitoring,
@@ -321,6 +324,11 @@ pub fn arrangement_visible(project: &ProjectState, timeline: Option<&Timeline>, 
     ) && timeline.is_none_or(|t| matches_track_name(&track.name, &t.view.track_filter))
 }
 
+/// Whether no mix snapshot changes some part of `strip`.
+fn is_recall_safe(project: &ProjectState, strip: StripId) -> bool {
+    project.snapshots.safes().iter().any(|safe| safe.strip == strip)
+}
+
 /// Mixer strips and the arrangement's per-window visibility.
 
 pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip> {
@@ -362,6 +370,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 notes: project.mixer.look(track.id).notes,
                 pan_mode: strip.pan_mode,
                 dual: strip.dual,
+                recall_safe: is_recall_safe(project, track.id.into()),
                 solo_safe: strip.solo_safe,
                 automation_mode: modes::mode_of(project, track.id.into()),
                 input_monitor: strip.monitoring,
@@ -423,6 +432,7 @@ pub fn master(project: &ProjectState) -> Strip {
         notes: None,
         pan_mode: strip.pan_mode,
         dual: strip.dual,
+        recall_safe: is_recall_safe(project, StripId::MASTER),
         solo_safe: false,
         automation_mode: modes::mode_of(project, StripId::MASTER),
         input_monitor: Monitoring::Off,

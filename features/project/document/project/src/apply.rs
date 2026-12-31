@@ -45,6 +45,7 @@ impl ProjectState {
             self.timebases = self.timebases.clone().without_track(gone.id);
             self.editing = self.editing.without_track(gone.id);
             self.effects = self.effects.without_track(gone.id);
+            self.snapshots = self.snapshots.without_track(gone.id);
         }
         let (tracks, items) = (&self.tracks, &self.items);
         self.effects = self.effects.with_owners(|owner| owner_is_there(owner, tracks, items));
@@ -597,6 +598,9 @@ impl ProjectState {
                     next = next.apply(&change.clone().into())?;
                 }
                 next.snapshot_rides(self, action, &recall)?;
+                if let mix_snapshot::SnapshotAction::WriteSnapshot { id, from, to, scope, only } = action {
+                    next.write_snapshot(*id, (*from, *to), scope.as_ref(), only.as_ref())?;
+                }
             }
             // An old slot action (a saved history's): run as the chain
             // change it is, refused as the chains refuse it.

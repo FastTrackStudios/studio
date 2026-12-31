@@ -1499,3 +1499,87 @@ fn a_placed_snapshot_glides_from_where_the_control_is() {
     assert_eq!([at(4.0), at(5.0)], [1.0, 0.6]);
     assert!((at(6.0) - own).abs() < 1e-9);
 }
+
+#[test]
+fn a_snapshot_leaves_what_is_safe_and_changes_the_rest() {
+    let mut song = Song::new();
+    let mut snapshots = take(&MixSnapshots::default(), &song, 1, "A");
+    let safe = |strips: &[StripId], only: &[Category]| SetRecallSafe {
+        strips: strips.iter().copied().collect(),
+        only: only.iter().copied().collect(),
+    };
+    let kick = StripId::Track(t(2));
+    let mut run = |snapshots: &mut MixSnapshots, song: &Song, action| *snapshots = snapshots.apply(&action, song.mix()).unwrap().0;
+    run(
+        &mut snapshots,
+        &song,
+        safe(&[kick], &[Category::Volume, Category::Sends, Category::FxParams]),
+    );
+    assert!(snapshots.is_safe(kick, Category::FxState), "all about its effects, or none");
+    assert_eq!(
+        snapshots.apply(&safe(&[t(9).into()], &[Category::Pan]), song.mix()).unwrap_err(),
+        SnapshotError::NoSuchTrack { track: t(9) }
+    );
+    song.run(&[
+        Change::Mixer(M::SetVolume { id: kick, gain: 0.1 }),
+        Change::Mixer(M::SetPan { id: kick, pan: 0.7 }),
+        Change::Mixer(M::SetVolume {
+            id: t(3).into(),
+            gain: 0.1,
+        }),
+        Change::Routing(RoutingAction::RemoveSend { id: SendId(2) }),
+        Change::Routing(RoutingAction::SetSendLevel { id: SendId(1), gain: 0.3 }),
+        fx(FxAction::SetEffectEnabled {
+            id: BlockId(1),
+            enabled: false,
+        }),
+        fx(FxAction::SetEffectEnabled {
+            id: BlockId(2),
+            enabled: false,
+        }),
+    ]);
+    let left = song.clone();
+    let bypassed = |song: &Song, id: u64| song.effects.block(id).unwrap().2.bypass;
+    let as_kept = |song: &Song| {
+        assert_eq!(song.mixer.strip(t(2)).gain, 0.1, "safe");
+        assert_eq!(song.mixer.strip(t(2)).pan, 0.0, "the rest of the strip goes back");
+        assert_eq!(song.mixer.strip(t(3)).gain, 1.0, "another strip's isn't safe");
+        assert!(song.routing.send(SendId(2)).is_none(), "its send stays off");
+        assert_eq!(song.routing.send(SendId(1)).unwrap().gain, 1.0);
+        assert_eq!([bypassed(song, 1), bypassed(song, 2)], [true, false]);
+    };
+
+    let recall = RecallSnapshot {
+        id: s(1),
+        scope: None,
+        only: None,
+    };
+    let (_, back) = snapshots.apply(&recall, song.mix()).unwrap();
+    song.run(&back.changes);
+    as_kept(&song);
+
+    // Compared, and back.
+    let mut song = left.clone();
+    let (comparing, heard) = snapshots.apply(&CompareSnapshot { id: s(1) }, song.mix()).unwrap();
+    song.run(&heard.changes);
+    as_kept(&song);
+    let (_, ended) = comparing.apply(&CompareSnapshot { id: s(1) }, song.mix()).unwrap();
+    song.run(&ended.changes);
+    assert_eq!(song.mixer, left.mixer);
+    assert_eq!(song.routing, left.routing);
+    assert_eq!(song.effects, left.effects);
+
+    // The song built again has them; let go of, or its track gone, none.
+    let built = snapshots
+        .building_actions()
+        .iter()
+        .fold(MixSnapshots::default(), |built, action| built.apply(action, left.mix()).unwrap().0);
+    assert_eq!(built, snapshots);
+    assert_eq!(snapshots.clone().without_track(t(2)).safes(), []);
+    run(&mut snapshots, &left, safe(&[kick], &[]));
+    assert_eq!(snapshots.safes(), []);
+    let mut song = left;
+    let (_, back) = snapshots.apply(&recall, song.mix()).unwrap();
+    song.run(&back.changes);
+    assert_eq!(song.mixer.strip(t(2)).gain, 0.5);
+}

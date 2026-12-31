@@ -119,6 +119,8 @@ const MIXING: &str = "mixing";
 const GANGING: &str = "ganging";
 const SNAPSHOT_HEAD: &str = "mix-snapshot-head";
 const SNAPSHOT_COMPARING: &str = "mix-snapshot-comparing";
+/// What no snapshot changes, by strip.
+const RECALL_SAFES: &str = "recall-safes";
 const EDIT_GROUPS: &str = "edit-groups";
 const EDIT_GROUP_ORDER: &str = "edit-group-order";
 const EDIT_EVENTS: &str = "edit-events";
@@ -1917,7 +1919,13 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         recording,
         mixing,
         groups,
-        snapshots: MixSnapshots::from_parts(snapshots, head).comparing(comparing),
+        snapshots: MixSnapshots::from_parts(snapshots, head)
+            .with_safes(
+                read_records::<mix_snapshot::Safe>(doc, RECALL_SAFES)
+                    .into_iter()
+                    .map(|(_, safe)| safe),
+            )
+            .comparing(comparing),
         timebase,
         editing: tracing::info_span!("project.parts.editing").in_scope(|| read_editing(doc)),
         fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t))
@@ -3721,6 +3729,14 @@ fn write_changed(doc: &LoroDoc, before: &ProjectState, after: &ProjectState, cha
             &doc.get_movable_list(SNAPSHOT_ORDER),
             &after.snapshots.all().map(|(id, _)| id.0.to_string()).collect::<Vec<_>>(),
         )?;
+        // The master's under 0, which no track has.
+        let safes = |project: &ProjectState| {
+            keyed(project.snapshots.safes().iter().map(|safe| match safe.strip {
+                mixer::StripId::Track(track) => (track.0, safe),
+                mixer::StripId::Master(_) => (0, safe),
+            }))
+        };
+        write_records(&doc.get_map(RECALL_SAFES), &safes(before), &safes(after))?;
     }
     let settings = |project: &ProjectState| project.mixer.settings();
     // One set as its track went, on two devices, reads as none until a new
@@ -5781,6 +5797,39 @@ mod declared_findings {
         let mut again = LoroProject::new(3);
         again.import_all(&[project.snapshot()]).unwrap();
         assert!(again.state().declared.declared.is_empty());
+    }
+
+    /// What no snapshot changes is the song's: another copy has it, two
+    /// people's strips both stay, and it's undone.
+    #[test]
+    fn recall_safes_are_kept_and_two_peoples_both_stay() {
+        use mix_snapshot::{Category, SnapshotAction};
+        use mixer::StripId;
+        let safe = |strip: StripId, only: &[Category]| {
+            ProjectAction::from(SnapshotAction::SetRecallSafe {
+                strips: [strip].into(),
+                only: only.iter().copied().collect(),
+            })
+        };
+        let mut one = LoroProject::new(1);
+        let add = track::TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Kick"),
+        };
+        one.execute_all(&[add.into()]).unwrap();
+        let mut two = LoroProject::new(2);
+        two.import_all(&[one.snapshot()]).unwrap();
+        one.execute_all(&[safe(TrackId(1).into(), &[Category::Volume])]).unwrap();
+        two.execute_all(&[safe(StripId::MASTER, &[Category::Pan])]).unwrap();
+        one.import_all(&[two.snapshot()]).unwrap();
+        two.import_all(&[one.snapshot()]).unwrap();
+        for copy in [&one, &two] {
+            let snapshots = copy.state().snapshots.clone();
+            assert_eq!(snapshots.safes().len(), 2);
+            assert!(snapshots.is_safe(TrackId(1).into(), Category::Volume) && snapshots.is_safe(StripId::MASTER, Category::Pan));
+        }
+        one.execute_all(&[ProjectAction::History(project::HistoryAction::Undo)]).unwrap();
+        assert!(!one.state().snapshots.is_safe(TrackId(1).into(), Category::Volume));
+        assert!(one.state().snapshots.is_safe(StripId::MASTER, Category::Pan));
     }
 
     /// Hearing a kept mix against the one as it was is still on once the

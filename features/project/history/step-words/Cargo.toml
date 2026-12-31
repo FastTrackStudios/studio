@@ -31,3 +31,4 @@ track.workspace = true
 
 [dev-dependencies]
 comping.workspace = true
+curve.workspace = true
