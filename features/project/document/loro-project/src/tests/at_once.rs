@@ -105,14 +105,16 @@ fn a_track_deleted_under_someone_working_on_it_comes_back() {
 
             // Nothing is left of the delete to take back, and trying does
             // no harm: the undo after it is the step before.
-            let refused = people[other].execute_all(&[HistoryAction::Undo.into()]);
+            let refused = people[other].execute_all(&[ProjectAction::History(HistoryAction::Undo)]);
             assert!(
                 matches!(refused, Err(ProjectError::Project(ProjectRefusal::Overwritten { .. }))),
                 "{refused:?}"
             );
             assert_eq!(meet(people), had);
             // The work is still a step of whoever did it.
-            people[one].execute_all(&[HistoryAction::Undo.into()]).expect("their own step");
+            people[one]
+                .execute_all(&[ProjectAction::History(HistoryAction::Undo)])
+                .expect("their own step");
             let undone = meet(people);
             assert_eq!(undone.tracks.all().len(), 3);
             assert_eq!(placed(&undone, 10), (1, 4.0));
@@ -160,7 +162,9 @@ fn a_delete_that_had_seen_the_work_stays() {
         assert!(state.items.all().is_empty());
         assert_eq!(people[other].take_replaced(), Vec::<Replaced>::new());
         // And undo has it all again.
-        people[other].execute_all(&[HistoryAction::Undo.into()]).expect("the delete");
+        people[other]
+            .execute_all(&[ProjectAction::History(HistoryAction::Undo)])
+            .expect("the delete");
         assert_eq!(meet(people).items.all().len(), 2);
     });
 }
@@ -212,7 +216,9 @@ fn two_bulk_edits_never_mix() {
             }
             // Whoever's stands takes it back: the other's is there, whole.
             let (winner, others) = if whose == 0.25 { (one, 0.5) } else { (other, 0.25) };
-            people[winner].execute_all(&[HistoryAction::Undo.into()]).expect("their own step");
+            people[winner]
+                .execute_all(&[ProjectAction::History(HistoryAction::Undo)])
+                .expect("their own step");
             let state = meet(people);
             for id in 100..120 {
                 let is_others = if winner == one { second.contains(&id) } else { first.contains(&id) };
