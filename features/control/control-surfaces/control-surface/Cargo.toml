@@ -11,6 +11,7 @@ kind = "contract"
 
 [dependencies]
 action-call.workspace = true
+mixer.workspace = true
 project.workspace = true
 track.workspace = true
 serde.workspace = true
@@ -19,4 +20,3 @@ thiserror.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-mixer.workspace = true

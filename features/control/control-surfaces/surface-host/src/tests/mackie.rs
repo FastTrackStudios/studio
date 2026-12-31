@@ -115,9 +115,9 @@ fn a_surface_plugged_out_with_shift_and_a_fader_held_comes_back_with_neither() {
     let id = host.surfaces().all()[0].id.clone();
     let live = host.live.entry(id.clone()).or_default();
     live.held.insert("shift".into());
-    live.touched[0] = true;
+    live.touched.insert("fader1".into());
     host.refresh(&id);
-    assert!(host.live[&id].held.is_empty() && !host.live[&id].touched[0]);
+    assert!(host.live[&id].held.is_empty() && host.live[&id].touched.is_empty());
 }
 
 #[test]

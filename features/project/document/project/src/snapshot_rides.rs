@@ -39,6 +39,63 @@ impl ProjectState {
             None => false,
         }
     }
+    /// The mix snapshots placed in the song, each at the time `now` says it
+    /// is (none: that part of the song is gone), as an edit of the song's
+    /// time moves its marks. The later of two that land on one place goes.
+    #[must_use]
+    pub fn placed_snapshots_at(&self, now: impl Fn(f64) -> Option<f64>) -> Vec<Action> {
+        let was = self.snapshots.placed();
+        let mut there: Vec<(mix_snapshot::Placed, SnapshotId)> = Vec::new();
+        for (placed, id) in &was {
+            let Some(at) = now(placed.at).map(|at| at.max(0.0)) else { continue };
+            if there.iter().all(|(other, _)| (other.at - at).abs() > 1e-3) {
+                there.push((mix_snapshot::Placed { at, ..*placed }, *id));
+            }
+        }
+        if there == was {
+            return Vec::new();
+        }
+        let gone = was.iter().map(|(placed, _)| Action::RemovePlacedSnapshot { at: placed.at });
+        let put = there.iter().map(|(placed, id)| Action::PlaceSnapshot {
+            id: *id,
+            at: placed.at,
+            glide: placed.glide,
+        });
+        gone.chain(put).collect()
+    }
+
+    /// What the control at `address` plays because of the snapshots placed
+    /// in the song, in seconds. None where it has an envelope that plays (that
+    /// is followed), or its fader is locked, or no placed snapshot keeps it.
+    #[must_use]
+    pub fn placed_ride(&self, address: &Address) -> Option<Vec<curve::Point>> {
+        use mix_snapshot::Control;
+        use mixer::StripId;
+        if self.snapshots.placed().is_empty() || self.automation.on(address).is_some_and(|ride| self.plays(ride)) {
+            return None;
+        }
+        let strip = |id: StripId| match id {
+            StripId::Track(track) => self.mixer.strip(track),
+            StripId::Master(_) => self.mixer.master.clone(),
+        };
+        let (control, own) = match automation::Target::from_address(address)? {
+            automation::Target::Volume(track) => (Control::Volume(track.into()), strip(track.into()).gain),
+            automation::Target::Pan(track) => (Control::Pan(track.into()), strip(track.into()).pan),
+            automation::Target::Width(track) => (Control::Width(track.into()), strip(track.into()).width),
+            automation::Target::MasterVolume => (Control::Volume(StripId::MASTER), self.mixer.master.gain),
+            automation::Target::MasterPan => (Control::Pan(StripId::MASTER), self.mixer.master.pan),
+            automation::Target::SendVolume(send) => (Control::SendVolume(send), self.routing.send(send)?.gain),
+            automation::Target::SendPan(send) => (Control::SendPan(send), self.routing.send(send)?.pan),
+            _ => return None,
+        };
+        if let Control::Volume(id) = control
+            && strip(id).volume_locked
+        {
+            return None;
+        }
+        self.snapshots.placed_curve(control, own)
+    }
+
     /// The snapshot last taken or gone back to, and whether the mix still is
     /// as it says: nothing of it to put back, and nothing made since.
     pub fn at_snapshot(&self) -> Option<(SnapshotId, bool)> {

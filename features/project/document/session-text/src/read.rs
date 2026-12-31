@@ -440,6 +440,12 @@ impl<'t> Reader<'t> {
             hidden_in_mixer: fields.take("hidden-in-mixer").map(|v| self.flag(v)).transpose()?.unwrap_or(false),
         };
         let timebase = fields.take("timebase").map(|v| self.word(v)).transpose()?;
+        // A word a newer Studio wrote is left out, not refused.
+        let kind = fields
+            .take("track-kind")
+            .map(|v| self.text(v))
+            .transpose()?
+            .and_then(|word| track::TrackKind::from_word(&word));
         let edit_locked = fields.take("edit-lock").map(|v| self.flag(v)).transpose()?.unwrap_or(false);
         let height = fields
             .take("height")
@@ -453,6 +459,7 @@ impl<'t> Reader<'t> {
                 parent,
                 height,
                 edit_locked,
+                kind,
             },
             strip,
             look,
@@ -1127,6 +1134,18 @@ impl<'t> Reader<'t> {
                 })
             })
             .transpose()?;
+        let placed = match fields.take("placed") {
+            None => Vec::new(),
+            Some(v) => crate::value_of(v).map_err(|why| {
+                self.error(
+                    v.span,
+                    Problem::Invalid {
+                        what: "mix snapshot's places",
+                        why,
+                    },
+                )
+            })?,
+        };
         self.finish(fields)?;
         let snapshot = Snapshot {
             rides,
@@ -1140,6 +1159,7 @@ impl<'t> Reader<'t> {
             parents_off,
             chains_off,
             parent,
+            placed,
         };
         Ok((id, snapshot, head, place))
     }

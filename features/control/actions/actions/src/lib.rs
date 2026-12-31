@@ -1334,6 +1334,7 @@ actions! {
         RenameTrack "rename_track" Changes,
         MoveTrack "move_track" Changes,
         SetTrackEditLock "set_track_edit_lock" Changes,
+        SetTrackType "set_track_type" Changes,
         SetHeight "set_height" Changes,
     }
     Item("item", item::ItemAction, item::ItemAction) {
@@ -1492,6 +1493,7 @@ actions! {
         ClearEnvelope "clear_envelope" Destroys,
         WriteAuthored "write_authored" Changes,
         SetOver "set_over" Changes,
+        AutomateBySection "automate_by_section" Changes,
         CarryOver "carry_automation" Changes,
         ShowEnvelopes "show_envelopes" Changes,
         ArmEnvelopes "arm_envelopes" Changes,
@@ -1566,6 +1568,9 @@ actions! {
         RenameSnapshot "rename_snapshot" Changes,
         DeleteSnapshot "delete_snapshot" Destroys,
         MoveSnapshot "move_snapshot" Changes,
+        PlaceSnapshot "place_snapshot" Changes,
+        MovePlacedSnapshot "move_placed_snapshot" Changes,
+        RemovePlacedSnapshot "remove_placed_snapshot" Destroys,
         CompareSnapshot "compare_snapshot" Changes,
         KeepSnapshot "keep_snapshot" Changes,
     }
@@ -1779,6 +1784,7 @@ actions! {
         FoldTrack "fold_track" Changes,
         SetTrackHeight "set_track_height" Changes,
         ShowLanes "show_lanes" Changes,
+        SplitKinds "split_kinds" Changes,
         CycleRipple "cycle_ripple" Changes,
         SetSnap "set_snap" Changes,
         SetGroupFollow "set_group_follow" Changes,
@@ -2118,6 +2124,10 @@ actions! {
         UnmapControl "unmap_control" Changes,
         BankSurface "bank_surface" Changes,
         GoToZone "go_to_zone" Changes,
+        SetFlip "set_flip" Changes,
+        LearnControl "learn_control" Changes,
+        CancelLearn "cancel_learn" Changes,
+        HearControl "hear_control" Changes,
     }
     MidiDevice("midi_device", midi_device::MidiDeviceAction, midi_device::MidiDeviceAction) {
         EnableInput "enable_input" Changes,

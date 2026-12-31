@@ -50,6 +50,7 @@ pub mod fingers;
 pub mod folds;
 pub mod gesture;
 pub mod hits;
+pub mod kind_lanes;
 pub mod kits;
 pub mod level;
 pub mod people;
@@ -283,6 +284,9 @@ pub struct EnvelopeLaneView {
     pub over_media: bool,
     /// Indices into the preview, derived from live point ids after drafting.
     pub selected: std::collections::BTreeSet<usize>,
+    /// The points that aren't somebody's own, by their place in the preview:
+    /// a leveler's, a plug-in's, an agent's or a section move's.
+    pub authored: std::collections::BTreeSet<usize>,
     pub gain: bool,
     pub id: automation::EnvelopeId,
     pub envelope: EnvelopePreview,
@@ -748,6 +752,12 @@ fn drafted_lane(project: &ProjectState, draft: &envelope::Draft) -> EnvelopeLane
 fn lane_view(project: &ProjectState, envelope: &Envelope, readout: &str) -> EnvelopeLaneView {
     EnvelopeLaneView {
         selected: Default::default(),
+        authored: envelope
+            .point_ids
+            .iter()
+            .enumerate()
+            .filter_map(|(index, id)| envelope.authors.contains_key(id).then_some(index))
+            .collect(),
         over_media: envelope.placement == automation::Placement::OverMedia,
         gain: automation::edits::is_gain(&envelope.target),
         id: envelope.id,

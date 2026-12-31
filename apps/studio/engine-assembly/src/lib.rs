@@ -577,6 +577,8 @@ pub struct Engine {
     /// Control surfaces: their mappings, what each was sent, and what
     /// each has said and isn't handled yet.
     surfaces: Mutex<Hosted>,
+    /// What the network's surfaces are timed from.
+    surfaces_since: std::time::Instant,
     /// How the transport keeps time with the outside, and the clock it
     /// follows.
     link: Arc<Mutex<LinkHost>>,
@@ -1512,11 +1514,8 @@ fn start_output(
         elsewhere,
         mouth: Mutex::new(mouth),
         midi: Mutex::new(MidiHost::default()),
-        surfaces: Mutex::new(Hosted {
-            host: surface_host::SurfaceHost::new(actions::is_action),
-            heard: BTreeMap::new(),
-            plugged: BTreeMap::new(),
-        }),
+        surfaces: Mutex::new(Hosted::new()),
+        surfaces_since: std::time::Instant::now(),
         link,
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),

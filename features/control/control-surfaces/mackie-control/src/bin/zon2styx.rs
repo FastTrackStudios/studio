@@ -1,7 +1,7 @@
 //! Convert CSI `.zon` zone files to daw-csi Styx zone files.
 //!
 //! ```sh
-//! cargo run -p daw-csi --bin zon2styx -- <files-or-dirs…> > out.zones.styx
+//! cargo run -p mackie-control --bin zon2styx -- <files-or-dirs…> > out.zones.styx
 //! ```
 //!
 //! Maps the CSI action/widget vocabulary onto ours where an
@@ -30,20 +30,22 @@ fn main() {
     }
     files.sort();
 
-    let mut zones: BTreeMap<String, ZoneOut> = BTreeMap::new();
-    for f in &files {
-        let text = match std::fs::read_to_string(f) {
-            Ok(t) => t,
-            Err(e) => {
-                eprintln!("skip {}: {e}", f.display());
-                continue;
-            }
-        };
-        for zone in parse_zon(&text) {
-            zones.insert(zone.key.clone(), zone);
+    let texts = files.iter().filter_map(|file| match std::fs::read_to_string(file) {
+        Ok(text) => Some(text),
+        Err(why) => {
+            eprintln!("skip {}: {why}", file.display());
+            None
         }
-    }
+    });
+    print!("{}", convert(texts));
+}
 
+/// Every zone of `texts` as one zones file; of two with one name, the last.
+fn convert(texts: impl Iterator<Item = String>) -> String {
+    let zones: BTreeMap<String, ZoneOut> = texts
+        .flat_map(|text| parse_zon(&text))
+        .map(|zone| (zone.key.clone(), zone))
+        .collect();
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -56,7 +58,7 @@ fn main() {
         emit_zone(&mut out, zone);
     }
     let _ = writeln!(out, "}}");
-    print!("{out}");
+    out
 }
 
 fn collect_zon(dir: &Path, files: &mut Vec<PathBuf>) {
@@ -155,7 +157,7 @@ fn parse_zon(text: &str) -> Vec<ZoneOut> {
             continue;
         }
         if in_includes {
-            zone.includes.push(zone_key(tokens[0]));
+            zone.includes.push(zone_key(tokens[0].trim_matches('"')));
             continue;
         }
         if tokens[0] == "OnZoneActivation" {
@@ -452,4 +454,33 @@ fn emit_zone(out: &mut String, zone: &ZoneOut) {
         }
     }
     let _ = writeln!(out, "    }}");
+}
+
+#[cfg(test)]
+mod tests {
+    use mackie_control::action::Action;
+    use mackie_control::mcu::Button;
+    use mackie_control::zones::{GlobalWidget, SHIFT, StripWidget, ZoneSet};
+
+    /// A zone file converted is one the surface reads, with what has no
+    /// equivalent kept as a comment.
+    #[test]
+    fn a_converted_zone_file_is_read_and_nothing_is_dropped_silently() {
+        let home = "Zone \"Home\"\n    IncludedZones\n        \"Buttons\"\n    IncludedZonesEnd\n    Fader| TrackVolume\n    Shift+Mute| TrackSolo\n    / Solo| TrackSolo\n    Rotary| FocusedFXParam\nZoneEnd\n";
+        let buttons = "Zone \"Buttons\"\n    BankRight Bank Track 8\n    MasterFader TrackVolume\nZoneEnd\n";
+        let text = super::convert([home, buttons].into_iter().map(str::to_owned));
+        let set = ZoneSet::parse(&text).unwrap_or_else(|why| panic!("{why}\n{text}"));
+        let zone = set.zone("home").expect("home");
+        assert_eq!(zone.strip_action(0, StripWidget::Fader), Some(&Action::TrackVolume));
+        assert_eq!(zone.strip_action(SHIFT, StripWidget::Mute), Some(&Action::TrackSolo));
+        assert_eq!(zone.strip_action(0, StripWidget::Solo), None, "a line switched off");
+        let on = |widget| zone.global_action(0, widget).cloned();
+        assert_eq!(
+            on(GlobalWidget::Button(Button::BankRight)),
+            Some(Action::Bank { amount: 8 }),
+            "included"
+        );
+        assert_eq!(on(GlobalWidget::MasterFader), Some(Action::MasterVolume));
+        assert!(text.contains("// Rotary| FocusedFXParam"), "{text}");
+    }
 }
