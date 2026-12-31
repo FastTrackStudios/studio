@@ -1244,3 +1244,77 @@ mod comments {
         assert_eq!(meet(&mut pair).comments.all()[0].track, Some(TrackId(2)));
     }
 }
+
+#[test]
+fn author_undo_cannot_take_a_track_another_person_recorded_on() {
+    let mut people = copies::<2>(&[track(1, "One")]);
+    run(&mut people[0], &[track(2, "New")]);
+    meet(&mut people);
+    run(&mut people[1], &[item(1, 2, 0.)]);
+    let before = meet(&mut people);
+    let undo = ProjectAction::History(HistoryAction::Undo);
+    let version = people[0].version();
+    assert_eq!(
+        people[0].execute_all(std::slice::from_ref(&undo)),
+        Err(project::ProjectError::Project(project::ProjectRefusal::TrackInUse {
+            track: TrackId(2),
+            by: 2
+        }))
+    );
+    assert_eq!(people[0].version(), version);
+    assert_eq!(people[0].undo_count(), 1);
+    assert_eq!(meet(&mut people), before);
+    run(&mut people[1], &[undo.clone()]);
+    meet(&mut people);
+    run(&mut people[0], &[undo]);
+    assert!(meet(&mut people).tracks.get(TrackId(2)).is_none());
+}
+
+#[test]
+fn author_undo_after_reconnect_preserves_newer_fields_and_unrelated_redo() {
+    let mut people = copies::<2>(&[track(1, "One"), track(2, "Two")]);
+    let name = |id, s: &str| {
+        ProjectAction::from(TrackAction::RenameTrack {
+            id: TrackId(id),
+            name: s.into(),
+        })
+    };
+    let volume = |gain| {
+        ProjectAction::from(MixerAction::SetVolume {
+            id: TrackId(1).into(),
+            gain,
+        })
+    };
+    run(&mut people[0], &[name(1, "First"), name(2, "Second"), volume(0.2)]);
+    meet(&mut people);
+    run(&mut people[1], &[name(1, "Later"), volume(0.7)]);
+    meet(&mut people);
+    run(&mut people[0], &[ProjectAction::History(HistoryAction::Undo)]);
+    assert_eq!(names(&meet(&mut people)), ["Later", "Two"]);
+    assert_eq!(people[0].state().mixer.strip(TrackId(1)).gain, 0.7);
+    run(&mut people[1], &[track(3, "Third")]);
+    meet(&mut people);
+    run(&mut people[0], &[ProjectAction::History(HistoryAction::Redo)]);
+    assert_eq!(names(&meet(&mut people)), ["Later", "Second", "Third"]);
+    assert_eq!(people[0].state().mixer.strip(TrackId(1)).gain, 0.7);
+}
+
+#[test]
+fn author_undo_allows_a_new_local_edit_and_redo_after_the_remote_one() {
+    let mut pair = copies::<2>(&[track(1, "One")]);
+    let rename = |s: &str| {
+        ProjectAction::from(TrackAction::RenameTrack {
+            id: TrackId(1),
+            name: s.into(),
+        })
+    };
+    run(&mut pair[0], &[rename("Mine")]);
+    meet(&mut pair);
+    run(&mut pair[1], &[rename("Theirs")]);
+    meet(&mut pair);
+    run(&mut pair[0], &[rename("Later")]);
+    run(&mut pair[0], &[ProjectAction::History(HistoryAction::Undo)]);
+    assert_eq!(names(&meet(&mut pair)), ["Theirs"]);
+    run(&mut pair[0], &[ProjectAction::History(HistoryAction::Redo)]);
+    assert_eq!(names(&meet(&mut pair)), ["Later"]);
+}
