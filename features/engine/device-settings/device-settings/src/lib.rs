@@ -221,6 +221,9 @@ pub struct DeviceSettings {
     /// Your macros, by name.
     #[serde(default)]
     pub macros: alloc::vec::Vec<macros::Macro>,
+    /// The MIDI editor's panels kept by name.
+    #[serde(default)]
+    pub midi_presets: alloc::vec::Vec<midi_editor::MidiPreset>,
 }
 
 impl DeviceSettings {
@@ -291,6 +294,7 @@ pub enum DeviceAction {
     /// Kept, in place of one with its name (checked by who asks: `macros::checked`).
     SaveMacro(macros::Macro),
     DeleteMacro(String),
+    MidiPresets(alloc::vec::Vec<midi_editor::MidiPreset>),
     Import(alloc::boxed::Box<DeviceSettings>),
 }
 
@@ -331,6 +335,7 @@ impl DeviceSettings {
                 None => next.macros.push(saved.clone()),
             },
             DeviceAction::DeleteMacro(name) => next.macros.retain(|other| other.name != *name),
+            DeviceAction::MidiPresets(presets) => next.midi_presets = presets.clone(),
             DeviceAction::Midi(state) => {
                 next.midi = state.clone();
                 next.midi.ports.clear();

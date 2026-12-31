@@ -606,14 +606,15 @@ impl Bench {
             let Some(content) = midi_item::MidiItem::of(item) else {
                 return false;
             };
-            let shown = midi_editor_view::model::roll::kept(&self.selected_notes(item.id), &content);
-            let view = *self.midi_view.peek();
+            let shown = self.selected_in(item.id).kept(&content);
+            let view = self.midi_view.peek().clone();
             let ed = midi_editor_view::model::gesture::Editing {
                 item: item.id,
                 content: &content,
-                selection: &shown,
-                grid: view.grid,
-                snap: view.snap,
+                selection: &shown.notes,
+                points: &shown.points,
+                lanes: &view.shown_lanes(&midi_editor_view::model::lanes::lanes(&content)),
+                view: &view,
                 ids: 0,
                 index: None,
                 mouse: &midi_editor_view::model::mouse::MidiBindings::default(),
@@ -631,14 +632,9 @@ impl Bench {
         }
     }
 
-    /// The notes selected in `item`, none if the selection is another's.
-    pub fn selected_notes(&self, item: item::ItemId) -> std::collections::BTreeSet<midi_item::NoteId> {
-        let selection = self.midi_selection.read();
-        if selection.item == Some(item) {
-            selection.notes.clone()
-        } else {
-            std::collections::BTreeSet::new()
-        }
+    /// What's selected in `item`, nothing if the selection is another's.
+    pub fn selected_in(&self, item: item::ItemId) -> midi_editor_view::Selected {
+        midi_editor_view::Selected::of(&self.midi_selection.read(), item)
     }
 
     /// A cue editor's change: a lighting item's edit as its item's edits, or
@@ -987,7 +983,7 @@ fn MidiEditorPanel() -> Element {
     let (pointing, placed, tempo) = (bench.clone(), item.clone(), project.tempo.clone());
     let timebase = project.timebases.resolve(item.timebase, item.track);
     let (keyed, keyed_item) = (bench.clone(), item.clone());
-    let selection = bench.selected_notes(item.id);
+    let selection = bench.selected_in(item.id);
     let view = (bench.midi_view)();
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",

@@ -6778,6 +6778,7 @@ dependencies = [
  "key-bindings",
  "macros",
  "midi-device",
+ "midi-editor",
  "render-ahead",
  "schemars",
  "serde",
@@ -15198,9 +15199,11 @@ name = "midi-editor"
 version = "26.12.3"
 dependencies = [
  "item",
+ "midi-item",
  "schemars",
  "serde",
  "serde_json",
+ "spelling",
  "thiserror 2.0.21",
 ]
 

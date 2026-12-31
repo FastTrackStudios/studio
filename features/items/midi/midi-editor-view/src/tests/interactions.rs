@@ -289,15 +289,28 @@ fn every_clip_leaves_what_its_snapshot_says() {
         frames: false,
         ..Filming::default()
     };
-    let mut not_yet = Vec::new();
-    for interaction in &clips.interactions {
-        let (run, outcome, unmet) = film_one(&clips, interaction, "studio", &filming);
-        headless_window::assert_snapshot(&format!("interactions/{}", file_name(&interaction.name)), &outcome);
-        if let Err(why) = done(&run, &unmet) {
-            eprintln!("not yet: {}: {why}", interaction.name);
-            not_yet.push(interaction.name.as_str());
+    // Each clip is an editor of its own: as many at once as there are cores.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let film = || {
+        let mut found = Vec::new();
+        while let Some(interaction) = clips.interactions.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let (run, outcome, unmet) = film_one(&clips, interaction, "studio", &filming);
+            headless_window::assert_snapshot(&format!("interactions/{}", file_name(&interaction.name)), &outcome);
+            if let Err(why) = done(&run, &unmet) {
+                eprintln!("not yet: {}: {why}", interaction.name);
+                found.push(interaction.name.as_str());
+            }
         }
-    }
+        found
+    };
+    let not_yet: Vec<&str> = std::thread::scope(|scope| {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).min(8);
+        let workers: Vec<_> = (0..cores).map(|_| scope.spawn(film)).collect();
+        let done = workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap_or_else(|why| std::panic::resume_unwind(why)));
+        done.collect()
+    });
     assert_eq!(
         not_yet, NOT_YET,
         "the gestures not done yet changed: update NOT_YET (and the report)"
