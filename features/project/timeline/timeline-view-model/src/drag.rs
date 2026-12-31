@@ -154,6 +154,29 @@ impl Grab {
         }
     }
 
+    /// The items it takes hold of: one, two where they meet, or none.
+    pub fn items(self) -> impl Iterator<Item = ItemId> {
+        let (one, other) = match self {
+            Self::Move { item, .. }
+            | Self::Trim { item, .. }
+            | Self::Fade { item, .. }
+            | Self::Slip { item, .. }
+            | Self::Pull { item, .. }
+            | Self::Stretch { item, .. }
+            | Self::Gain { item, .. }
+            | Self::FadeCurve { item, .. }
+            | Self::NextFadeShape { item, .. } => (Some(item), None),
+            Self::Roll { join, .. } => (Some(join.before), Some(join.after)),
+            Self::Swipe { .. }
+            | Self::Seam { .. }
+            | Self::Range { .. }
+            | Self::Marquee { .. }
+            | Self::Razor { .. }
+            | Self::MoveRazor { .. } => (None, None),
+        };
+        one.into_iter().chain(other)
+    }
+
     /// The item whose box the pointer's `across` is measured down, when
     /// it's not its track's row.
     #[must_use]
