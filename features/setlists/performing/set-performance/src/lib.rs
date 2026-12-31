@@ -12,6 +12,12 @@
 //! hand-over is on the sample. Next, previous and go to load the song
 //! now, and play it from its start when the set is playing.
 //!
+//! Every song of the setlist is made ready ahead while they fit a budget
+//! of memory; past it, the one the set stands on and the two after it
+//! (`set_playback::held`). The performer says where the set stands and
+//! which songs are asked for or let go by name; the engine, which knows what
+//! each takes, holds them ([`Engine::stands_at`], [`Engine::holding`]).
+//!
 //! What it needs of the engine is [`Engine`], which the assembly gives it.
 //! What it decides is the contracts': `setlist::Stage::apply`,
 //! `SetState::apply` and `tick`. What an entry's key does to its song, and
@@ -23,6 +29,9 @@
 //! song's: reference mode changes no session ([`Engine::hear`]), and is
 //! saved with the setlist (`Details::hear`).
 
+mod moves;
+mod within;
+
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -31,12 +40,14 @@ use std::{
 
 use project::{ProjectAction, ProjectState};
 use reference_playback::key_actions;
-use set_playback::{SetAction, SetError, SetPlayback, SetState, SongId as PlayingId};
+use set_playback::{Prepared, PreparedSong, SetAction, SetError, SetPlayback, SetPrepared, SetState, SongId as PlayingId};
 use setlist::{
     Availability, EntryId, Followed, Hearing, PerformAction, PerformError, Performance, Piece, Resolved, SetPerformer, SetlistStore,
     SetlistStoreRef, Stage, Transition,
 };
 use song_key::Key;
+pub use within::Kept;
+use within::Moving;
 
 /// The engine, as playing a setlist needs it. Every method is the
 /// engine's own, done now.
@@ -77,6 +88,35 @@ pub trait Engine: Send + Sync {
     fn prepare(&self, folders: &[std::path::PathBuf]) {
         let _ = folders;
     }
+    /// The set stands on the first of `coming`, and goes on through the
+    /// others (their session folders): what a set too big for its budget is
+    /// held by. Nothing by default.
+    fn stands_at(&self, coming: &[std::path::PathBuf]) {
+        let _ = coming;
+    }
+    /// Hold the song in `folder` ready, wherever the set stands.
+    ///
+    /// # Errors
+    ///
+    /// The budget hasn't the room.
+    fn prepare_song(&self, folder: &Path) -> Result<(), NoRoom> {
+        let _ = folder;
+        Ok(())
+    }
+    /// Let go of the song in `folder`, made ready, until it's asked for or
+    /// gone to. Nothing by default.
+    fn release_song(&self, folder: &Path) {
+        let _ = folder;
+    }
+    /// The most memory the songs held may take, bytes; none is the engine's
+    /// own choice. Nothing by default.
+    fn set_memory_budget(&self, bytes: Option<u64>) {
+        let _ = bytes;
+    }
+    /// What it holds of the set, and in what budget. Nothing by default.
+    fn holding(&self) -> Holding {
+        Holding::default()
+    }
     /// Hear every song `by` from now (reference mode, or as each session
     /// says): the engine's own setting, changing no song. Songs made ready
     /// are made ready again after. Nothing by default.
@@ -87,6 +127,90 @@ pub trait Engine: Send + Sync {
     fn hearing(&self) -> Hearing {
         Hearing::Stems
     }
+    /// Where it plays, as its clock has it now: `None` for an engine that
+    /// doesn't say, which makes no moves within a song.
+    fn playhead(&self) -> Option<Playhead> {
+        None
+    }
+    /// Play from one second to another round and round; none: on past it.
+    ///
+    /// # Errors
+    ///
+    /// Its words, when it can't.
+    fn go_round(&self, stretch: Option<(f64, f64)>) -> Result<(), String> {
+        let _ = stretch;
+        Err("this engine plays nothing round".into())
+    }
+    /// While playing, be at `seconds` on frame `at` of the engine's clock.
+    ///
+    /// # Errors
+    ///
+    /// Its words, when it can't.
+    fn locate_at(&self, seconds: f64, at: u64) -> Result<(), String> {
+        let _ = (seconds, at);
+        Err("this engine makes no moves on a frame".into())
+    }
+    /// Stop on frame `at` of the engine's clock, faded out over the `fade`
+    /// frames before it.
+    ///
+    /// # Errors
+    ///
+    /// Its words, when it can't.
+    fn stop_at(&self, at: u64, fade: u64) -> Result<(), String> {
+        let _ = (at, fade);
+        Err("this engine makes no moves on a frame".into())
+    }
+    /// Take back a [`locate_at`](Self::locate_at) or a
+    /// [`stop_at`](Self::stop_at) that isn't made yet.
+    fn call_off(&self) {}
+    /// Click from one second of the song up to another, with the metronome
+    /// off too: bars counted in. Nothing by default.
+    fn count(&self, span: Option<(f64, f64)>) {
+        let _ = span;
+    }
+}
+
+/// Where the engine plays ([`Engine::playhead`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Playhead {
+    /// The engine's clock, frames.
+    pub clock: u64,
+    /// Where in the song that is, seconds.
+    pub seconds: f64,
+    /// How fast it's played: 1 is normal.
+    pub rate: f64,
+    /// The stretch played round and round, seconds.
+    pub round: Option<(f64, f64)>,
+    /// A move it was told of isn't made yet.
+    pub moving: bool,
+    /// How soon a move told now can be made, frames.
+    pub margin: u64,
+}
+
+/// A song asked for that the budget hasn't the room for: what the songs
+/// held would come to, bytes, and the most they may.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoRoom {
+    pub needs: u64,
+    pub has: u64,
+}
+
+/// What the engine holds of the set ([`Engine::holding`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Holding {
+    /// The most memory the songs held may take, and what they do, bytes.
+    pub budget: u64,
+    pub used: u64,
+    pub songs: Vec<HeldSong>,
+}
+
+/// One song's session, and how ready it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldSong {
+    pub folder: std::path::PathBuf,
+    /// The memory it takes held, bytes, once worked out.
+    pub bytes: Option<u64>,
+    pub prepared: Prepared,
 }
 
 struct Inner {
@@ -115,6 +239,8 @@ struct Inner {
     set: SetState,
     /// The engine's clock, in frames, as last told.
     now: u64,
+    /// The move queued in the song, as the engine has it.
+    moving: Moving,
 }
 
 /// Where a song starts and ends in its session, seconds.
@@ -206,6 +332,7 @@ impl<E: Engine> Performer<E> {
                 resolved: None,
                 set: SetState::default(),
                 now: 0,
+                moving: Moving::default(),
             }),
         }
     }
@@ -249,6 +376,7 @@ impl<E: Engine> Performer<E> {
         if load || inner.stage.performance.as_ref().is_some_and(|was| was.current != entry.id) {
             self.engine.leave_song();
         }
+        self.stands_at(inner, entry.id);
         let folder = &folder;
         let project = self.engine.project();
         let is = project.key.key();
@@ -364,18 +492,19 @@ impl<E: Engine> Performer<E> {
         if inner.set.playing.is_some() {
             inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
         }
+        let from = self.plays_from(inner, performance.current, span.start);
         inner.set = inner
             .set
             .apply(
                 &SetAction::PlaySong {
                     song: PlayingId(performance.current.0),
-                    from: span.start,
+                    from,
                 },
                 inner.now,
                 rate,
             )
             .map_err(set_refused)?;
-        self.engine.locate(span.start, true).map_err(stage_error(""))?;
+        self.engine.locate(from, true).map_err(stage_error(""))?;
         self.queue_after(inner, performance, span.end)
     }
 
@@ -385,6 +514,7 @@ impl<E: Engine> Performer<E> {
     pub fn advance_to(&self, now: u64) -> Result<(), PerformError> {
         let mut inner = self.lock();
         inner.now = now;
+        self.keep(&mut inner)?;
         let before = inner.set.playing.map(|playing| playing.song);
         inner.set = inner.set.tick(now, self.engine.rate());
         let after = inner.set.playing.map(|playing| playing.song);
@@ -395,12 +525,15 @@ impl<E: Engine> Performer<E> {
             // No setlist open: the next song is the project open, from its start.
             return self.engine.locate(0.0, true).map_err(stage_error(""));
         };
-        let performance = Performance {
+        let mut performance = Performance {
             current: EntryId(after.0),
             ..performance
         };
         let span = self.enter(&mut inner, performance.current)?;
-        self.engine.locate(span.start, true).map_err(stage_error(""))?;
+        self.drop_moves(&mut inner, &mut performance);
+        let from = self.plays_from(&mut inner, performance.current, span.start);
+        inner.set.playing = inner.set.playing.map(|playing| set_playback::Playing { from, ..playing });
+        self.engine.locate(from, true).map_err(stage_error(""))?;
         inner.stage.performance = Some(performance.clone());
         self.queue_after(&mut inner, &performance, span.end)
     }
@@ -408,10 +541,15 @@ impl<E: Engine> Performer<E> {
     /// Where the current song ends in its session (seconds), when the set
     /// rolls on from it: what a real-time engine goes to the next song at
     /// ([`PerformAction::NextSong`], which finds it in the setlist as it is
-    /// by then, or says this was the last).
+    /// by then, or says this was the last). Nowhere while a move is to come
+    /// within the song; where its last section, left out, begins.
     pub fn rolls_on_at(&self) -> Option<f64> {
         let inner = self.lock();
         let performance = inner.stage.performance.as_ref()?;
+        if performance.queued.is_some() {
+            let ends = self.ends_at(&inner, performance)?;
+            return self.engine.playhead().is_none_or(|head| head.seconds <= ends).then_some(ends);
+        }
         Self::rolls_on(&inner, performance, performance.current).then(|| self.span_of(&inner, performance.current).end)
     }
 
@@ -527,6 +665,9 @@ impl<E: Engine> Performer<E> {
             self.engine.prepare_more(&new);
             inner.readied.extend(new);
         }
+        let held = inner.resolved.replace(resolved.clone());
+        self.stands_at(&inner, performance.current);
+        inner.resolved = held;
         let (Some(now), was) = (named(&resolved), inner.resolved.as_ref().and_then(named)) else {
             inner.was_edited |= std::mem::take(&mut inner.edited);
             return Ok(());
@@ -572,11 +713,21 @@ impl<E: Engine> Performer<E> {
         gone
     }
 
-    /// The next frame something happens on (a queued hand-over), if any.
+    /// The next frame something happens on (a queued hand-over, a move
+    /// within the song), or is to be looked at again; if any.
     pub fn next_boundary(&self) -> Option<u64> {
         let inner = self.lock();
-        let (playing, queued) = (inner.set.playing?, inner.set.queued?);
-        Some(queued.frame.unwrap_or_else(|| playing.frame_of(queued.at, self.engine.rate())))
+        let rate = self.engine.rate();
+        let hands_over = inner
+            .set
+            .playing
+            .zip(inner.set.queued)
+            .map(|(playing, queued)| queued.frame.unwrap_or_else(|| playing.frame_of(queued.at, rate)));
+        let performance = inner.stage.performance.as_ref();
+        let moves = performance
+            .is_some_and(|performance| performance.queued.is_some())
+            .then(|| Self::moves_on(&inner).unwrap_or(inner.now + u64::from(rate) / 8));
+        hands_over.into_iter().chain(moves).min()
     }
 
     /// Render `frames` frames from `now` with `render` (frames at a
@@ -595,15 +746,37 @@ impl<E: Engine> Performer<E> {
         Ok(())
     }
 
+    /// Tell the engine the set stands on `entry`.
+    fn stands_at(&self, inner: &Inner, entry: EntryId) {
+        let Some(resolved) = inner.resolved.as_ref() else { return };
+        let from = resolved.setlist.entries.iter().position(|at| at.id == entry).unwrap_or(0);
+        let coming: Vec<std::path::PathBuf> = resolved.availability.iter().skip(from).filter_map(Self::folder_of).collect();
+        self.engine.stands_at(&coming);
+    }
+
+    fn folder_of(found: &Availability) -> Option<std::path::PathBuf> {
+        match found {
+            Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
+            _ => None,
+        }
+    }
+
+    /// The session folder of `song` in the set open.
+    fn song_folder(inner: &Inner, song: PlayingId) -> Result<std::path::PathBuf, SetError> {
+        inner
+            .resolved
+            .as_ref()
+            .and_then(|resolved| resolved.find(EntryId(song.0)))
+            .and_then(|(_, found)| Self::folder_of(found))
+            .ok_or(SetError::NotHere { song })
+    }
+
     /// The session folders of the setlist open that are here, in order.
     fn folders(resolved: Option<&Resolved>) -> Vec<std::path::PathBuf> {
         resolved
             .into_iter()
             .flat_map(|resolved| &resolved.availability)
-            .filter_map(|found| match found {
-                Availability::Here { folder, .. } => Some(std::path::PathBuf::from(folder)),
-                _ => None,
-            })
+            .filter_map(Self::folder_of)
             .collect()
     }
 
@@ -661,7 +834,17 @@ impl<E: Engine> SetPerformer for Performer<E> {
             | PerformAction::PlaySetlist
             | PerformAction::StopSetlist
             | PerformAction::SetLive { .. }
-            | PerformAction::Hear { .. } => None,
+            | PerformAction::Hear { .. }
+            | PerformAction::VampSection
+            | PerformAction::ReleaseVamp
+            | PerformAction::JumpToSection { .. }
+            | PerformAction::NextSection { .. }
+            | PerformAction::PreviousSection { .. }
+            | PerformAction::RepeatSection
+            | PerformAction::SkipSection
+            | PerformAction::StopSetAt { .. }
+            | PerformAction::CountIn { .. }
+            | PerformAction::CancelQueued => None,
         };
         // Stopped at the transport, the set isn't playing either.
         if inner.set.playing.is_some() && !self.engine.playing() {
@@ -710,6 +893,9 @@ impl<E: Engine> SetPerformer for Performer<E> {
         let playing = inner.set.playing.is_some();
         match (&action, next.performance.clone()) {
             (PerformAction::CloseSetlist, _) | (_, None) => {
+                if let Some(mut left) = was {
+                    self.drop_moves(&mut inner, &mut left);
+                }
                 if playing {
                     inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
                 }
@@ -732,13 +918,18 @@ impl<E: Engine> SetPerformer for Performer<E> {
                         return Err(why);
                     }
                 };
+                if let Some(mut left) = was {
+                    self.drop_moves(&mut inner, &mut left);
+                }
                 self.engine.locate(span.start, false).map_err(stage_error(""))?;
                 // Every song of it made ready, the open one first loaded.
                 self.engine.prepare(&Self::folders(inner.resolved.as_ref()));
                 inner.readied.clear();
             }
-            (PerformAction::NextSong | PerformAction::PreviousSong | PerformAction::GoToSong { .. }, Some(performance)) => {
+            (PerformAction::NextSong | PerformAction::PreviousSong | PerformAction::GoToSong { .. }, Some(mut performance)) => {
                 let span = self.go(&mut inner, performance.current)?;
+                self.drop_moves(&mut inner, &mut performance);
+                next.performance = Some(performance.clone());
                 // Stopped while it opened, it stays stopped.
                 let stopped = playing && !self.engine.playing();
                 if stopped {
@@ -757,7 +948,9 @@ impl<E: Engine> SetPerformer for Performer<E> {
                     self.play_from_start(&mut inner, &performance, span)?;
                 }
             }
-            (PerformAction::StopSetlist, Some(_)) => {
+            (PerformAction::StopSetlist, Some(mut performance)) => {
+                self.drop_moves(&mut inner, &mut performance);
+                next.performance = Some(performance);
                 if playing {
                     inner.set = inner.set.apply(&SetAction::StopSong, inner.now, rate).map_err(set_refused)?;
                 }
@@ -765,9 +958,24 @@ impl<E: Engine> SetPerformer for Performer<E> {
             }
             (PerformAction::SetLive { .. }, Some(performance)) => {
                 if playing {
-                    let end = self.span_of(&inner, performance.current).end;
-                    self.queue_after(&mut inner, &performance, end)?;
+                    self.queue_again(&mut inner, &performance)?;
                 }
+            }
+            (
+                PerformAction::VampSection
+                | PerformAction::ReleaseVamp
+                | PerformAction::JumpToSection { .. }
+                | PerformAction::NextSection { .. }
+                | PerformAction::PreviousSection { .. }
+                | PerformAction::RepeatSection
+                | PerformAction::SkipSection
+                | PerformAction::StopSetAt { .. }
+                | PerformAction::CountIn { .. }
+                | PerformAction::CancelQueued,
+                Some(performance),
+            ) => {
+                let within = self.within(&mut inner, &action, performance)?;
+                next.performance = Some(within);
             }
             (PerformAction::Hear { by }, Some(performance)) => {
                 if self.engine.hearing() != *by {
@@ -833,20 +1041,45 @@ impl<E: Engine> SetPlayback for Performer<E> {
                 // A part of a show starts where its part does: `from` before it is its start.
                 let mut at = from;
                 if let Some(performance) = inner.stage.performance.clone() {
-                    let performance = Performance {
+                    let mut performance = Performance {
                         current: EntryId(song.0),
                         ..performance
                     };
                     let span = self
                         .enter(&mut inner, performance.current)
                         .map_err(|_| SetError::NotHere { song })?;
+                    self.drop_moves(&mut inner, &mut performance);
                     at = at.max(span.start);
                     inner.stage.performance = Some(performance);
                 }
                 self.engine.locate(at, true).map_err(|_| SetError::NotHere { song })?;
             }
-            SetAction::StopSong => self.engine.stop(),
+            SetAction::StopSong => {
+                if let Some(mut performance) = inner.stage.performance.clone() {
+                    self.drop_moves(&mut inner, &mut performance);
+                    inner.stage.performance = Some(performance);
+                }
+                self.engine.stop();
+            }
             SetAction::QueueSong { .. } | SetAction::Unqueue => {}
+            SetAction::PrepareSong { song } => {
+                let folder = Self::song_folder(&inner, song)?;
+                self.engine
+                    .prepare_song(&folder)
+                    .map_err(|NoRoom { needs, has }| SetError::OverBudget { needs, has })?;
+            }
+            SetAction::ReleaseSong { song } => {
+                let folder = Self::song_folder(&inner, song)?;
+                if self.engine.is_open(&folder) {
+                    return Err(SetError::StillSounding { song });
+                }
+                let holding = self.engine.holding();
+                if !holding.songs.iter().any(|held| held.folder == folder && held.prepared.is_held()) {
+                    return Err(SetError::NotPrepared { song });
+                }
+                self.engine.release_song(&folder);
+            }
+            SetAction::SetMemoryBudget { bytes } => self.engine.set_memory_budget(bytes),
         }
         inner.set = next;
         Ok(())
@@ -858,6 +1091,27 @@ impl<E: Engine> SetPlayback for Performer<E> {
 
     fn now(&self) -> u64 {
         self.lock().now
+    }
+
+    fn prepared(&self) -> SetPrepared {
+        let Holding { budget, used, songs } = self.engine.holding();
+        let inner = self.lock();
+        let entries = inner
+            .resolved
+            .iter()
+            .flat_map(|resolved| resolved.setlist.entries.iter().zip(&resolved.availability));
+        let songs = entries
+            .filter_map(|(entry, found)| {
+                let folder = Self::folder_of(found)?;
+                let held = songs.iter().find(|held| held.folder == folder);
+                Some(PreparedSong {
+                    song: PlayingId(entry.id.0),
+                    bytes: held.and_then(|held| held.bytes),
+                    prepared: held.map(|held| held.prepared.clone()).unwrap_or_default(),
+                })
+            })
+            .collect();
+        SetPrepared { budget, used, songs }
     }
 }
 

@@ -15,9 +15,14 @@ set-playback.workspace = true
 project.workspace = true
 reference-playback.workspace = true
 song-key.workspace = true
+song-base.workspace = true
+render.workspace = true
+tempo-map.workspace = true
+time.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
+transport.workspace = true
 setlist-conformance.workspace = true
 setlist-fake.workspace = true
 set-playback-conformance.workspace = true

@@ -734,6 +734,19 @@ impl SessionHistory {
             .retain(|_, prepared| prepared.pinned || prepared.doc.own_trouble() != std::task::Poll::Ready(None));
     }
 
+    /// The song made ready from `folder` dropped, as
+    /// [`forget_prepared`](Self::forget_prepared) drops them all.
+    pub fn release_prepared(&self, folder: &Path) {
+        let key = Self::key(folder);
+        let mut prepared = self.prepared();
+        if prepared
+            .get(&key)
+            .is_some_and(|ready| !ready.pinned && ready.doc.own_trouble() == std::task::Poll::Ready(None))
+        {
+            prepared.remove(&key);
+        }
+    }
+
     /// A prepared song's project, as it was made ready, left, or edited since.
     pub fn prepared_state(&self, folder: &Path) -> Option<ProjectState> {
         self.prepared().get(&Self::key(folder)).map(Prepared::state)

@@ -6,13 +6,15 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use set_playback::{SetAction, SetError, SetPlayback, SetState};
+use set_playback::{SetAction, SetError, SetPlayback, SetPrepared, SetState};
 
 pub struct InstantSet {
     rate: u32,
     /// The clock, in frames, and the state as of it: locked together so an
     /// action is checked against the state at its own frame.
     inner: Mutex<(u64, SetState)>,
+    /// The memory its songs may take, as last asked.
+    budget: Mutex<u64>,
 }
 
 impl InstantSet {
@@ -21,6 +23,7 @@ impl InstantSet {
         InstantSet {
             rate,
             inner: Mutex::new((0, SetState::default())),
+            budget: Mutex::new(0),
         }
     }
 
@@ -42,6 +45,14 @@ impl SetPlayback for InstantSet {
         let mut inner = self.lock();
         let now = inner.0;
         inner.1 = inner.1.apply(&action, now, self.rate)?;
+        match action {
+            // It has no set, so no songs to hold.
+            SetAction::PrepareSong { song } | SetAction::ReleaseSong { song } => return Err(SetError::NotHere { song }),
+            SetAction::SetMemoryBudget { bytes } => {
+                *self.budget.lock().unwrap_or_else(PoisonError::into_inner) = bytes.unwrap_or_default();
+            }
+            SetAction::PlaySong { .. } | SetAction::StopSong | SetAction::QueueSong { .. } | SetAction::Unqueue => {}
+        }
         Ok(())
     }
 
@@ -51,6 +62,13 @@ impl SetPlayback for InstantSet {
 
     fn now(&self) -> u64 {
         self.lock().0
+    }
+
+    fn prepared(&self) -> SetPrepared {
+        SetPrepared {
+            budget: *self.budget.lock().unwrap_or_else(PoisonError::into_inner),
+            ..SetPrepared::default()
+        }
     }
 }
 

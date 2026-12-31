@@ -454,8 +454,8 @@ reasons! {
         Failed: LoadFailed Crashed;
     }
     set_playback::SetError {
-        Conflict: AlreadyPlaying NotPlaying NothingQueued PointPassed Scheduled;
-        Refused: NotATime;
+        Conflict: AlreadyPlaying NotPlaying NothingQueued PointPassed Scheduled NotPrepared StillSounding;
+        Refused: NotATime OverBudget;
         Unavailable: NotHere;
     }
     marker::TrackMarkError {
@@ -571,9 +571,9 @@ reasons! {
         => inside: Song;
     }
     setlist::PerformError {
-        NotFound: NoSuchEntry;
-        Conflict: NothingOpen;
-        Refused: NothingToPlay NotASong AtTheEnd AtTheStart;
+        NotFound: NoSuchEntry NoSuchSection;
+        Conflict: NothingOpen NothingQueued NotVamping NotPlaying;
+        Refused: NothingToPlay NotASong AtTheEnd AtTheStart FadeTooLong CountOutOfRange NoBarToCount;
         Unavailable: NotHere;
         Failed: Stage;
         => inside: Setlist;

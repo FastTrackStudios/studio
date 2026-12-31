@@ -59,8 +59,8 @@ pub fn transport(initial: TransportState) -> (TransportController, TransportProc
     Transport::pair(initial, None, (None, None))
 }
 
-/// `timeline`, and `declick`: an event on the frame a locate while
-/// playing starts, its position the target, for the master to fade the old
+/// `timeline`, and `declick`: an event a fade's length before a locate
+/// while playing jumps, its position as far before where it lands, for the master to fade the old
 /// place out over [`transport::DECLICK_FRAMES`] and the new one in after;
 /// and one on the frame play starts, `playing: false` (nothing played
 /// before it), for the master to fade in only.
@@ -78,7 +78,6 @@ impl Processor for TransportProcessor {
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, _: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let mut state = self.state.get();
-        let before = state.locating;
         let was_playing = state.playing;
         // Actions take effect on the block's first frame.
         while let Some(action) = self.actions.pop() {
@@ -89,11 +88,13 @@ impl Processor for TransportProcessor {
         // for a block to start: never inside one.
         state = state.on_block(block.start, block.end());
         self.state.set(state); // tells subscribers, and only if it changed
-        // A locate started this block: the master's notice to fade (none
-        // for a locate on a block: it cuts).
-        let started = state
+        // A locate a fade's length on: the master's notice to fade (none
+        // for a locate on a block: it cuts; nor for a stop).
+        let notice = state
             .locating
-            .filter(|locate| Some(*locate) != before && !locate.on_block && locate.at == block.start + transport::DECLICK_FRAMES);
+            .filter(|locate| !locate.on_block && !locate.stops)
+            .and_then(|locate| Some((locate, locate.at.checked_sub(transport::DECLICK_FRAMES)?)))
+            .filter(|(_, from)| (block.start..block.end()).contains(from));
 
         // The playhead's next jump in the block: a loop going round, a
         // locate landing.
@@ -116,7 +117,7 @@ impl Processor for TransportProcessor {
                     // `at` is inside the block, so the offset fits.
                     offset: u32::try_from(at - block.start).unwrap_or(u32::MAX),
                     position,
-                    playing: state.playing,
+                    playing: state.plays_at(at),
                     bpm,
                     quarters_past,
                     metronome: state.metronome,
@@ -137,9 +138,10 @@ impl Processor for TransportProcessor {
             }
         }
         let (bpm, quarters_past) = tempo(block.start);
-        if let (Some(locate), Some(declick)) = (started, outputs.get_mut::<Timeline>(1)) {
+        if let (Some((locate, from)), Some(declick)) = (notice, outputs.get_mut::<Timeline>(1)) {
             declick.push(TimelineEvent {
-                offset: 0,
+                // `from` is inside the block, so the offset fits.
+                offset: u32::try_from(from - block.start).unwrap_or(0),
                 position: Samples(locate.to.0 - transport::DECLICK_FRAMES as i64),
                 playing: true,
                 bpm,
@@ -235,7 +237,8 @@ impl transport::Transport for TransportController {
     }
 
     fn sent(&self) -> TransportState {
-        *self.expected.lock()
+        let sent = *self.expected.lock();
+        sent.stopped_by(self.now()).unwrap_or(sent)
     }
 
     fn now(&self) -> u64 {

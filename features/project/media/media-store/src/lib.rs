@@ -301,6 +301,68 @@ impl FileStore {
         self.load(id).map(|_| true)
     }
 
+    /// The memory `id` takes made ready ([`prepare`](Self::prepare)),
+    /// bytes, read from its header alone: its frames when it's loaded
+    /// whole, its window when it streams. `whole` is what the files loaded
+    /// whole have come to before it, and is added to: past
+    /// [`Streaming::most_whole`] a compressed one streams too. `None` when
+    /// it isn't here or doesn't read.
+    pub fn takes(&self, id: &MediaId, whole: &mut u64) -> Option<u64> {
+        let path = self.path(id);
+        let held = self
+            .loaded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&path)
+            .map(|held| (held.frames() * usize::from(held.info.channels) * size_of::<f32>()) as u64);
+        if let Some(bytes) = held {
+            *whole += bytes;
+            return Some(bytes);
+        }
+        if !path.exists() {
+            return None;
+        }
+        let (source, wave) = open_source(&path);
+        let source = source?;
+        let frame = source.channels() as u64 * size_of::<f32>() as u64;
+        let frames = source.frames() * u64::from(self.rate) / u64::from(source.rate().max(1));
+        let bytes = frames * frame;
+        if let Some(streaming) = self.streaming
+            && frames >= streaming.longer_than
+            && (wave || *whole >= streaming.most_whole)
+        {
+            return Some((streaming.shape.head + streaming.shape.ring) * frame);
+        }
+        *whole += bytes;
+        Some(bytes)
+    }
+
+    /// What was made ready of `ids` let go (a song of the setlist released):
+    /// their windows, and their frames where they were loaded whole. One
+    /// still played is freed once nothing plays it.
+    pub fn release(&self, ids: impl IntoIterator<Item = MediaId>) {
+        let paths: Vec<PathBuf> = ids.into_iter().map(|id| self.path(&id)).collect();
+        let mut ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
+        let windows: Vec<_> = paths.iter().filter_map(|path| ready.remove(path)).collect();
+        drop(ready);
+        let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        let frames: Vec<_> = paths.iter().filter_map(|path| loaded.remove(path)).collect();
+        drop(loaded);
+        self.let_go(&paths);
+        // Freed here, with no lock held.
+        drop((windows, frames));
+    }
+
+    /// The memory the files loaded whole take, bytes.
+    pub fn held_whole(&self) -> u64 {
+        self.loaded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .map(|held| (held.frames() * usize::from(held.info.channels) * size_of::<f32>()) as u64)
+            .sum()
+    }
+
     /// The windows made ready let go (the setlist made ready again).
     pub fn forget_prepared(&self) {
         self.ready.lock().unwrap_or_else(PoisonError::into_inner).clear();
