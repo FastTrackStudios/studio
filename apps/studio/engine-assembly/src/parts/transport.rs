@@ -1059,6 +1059,11 @@ impl Engine {
         // As it will be once what's already sent is applied: a stop right
         // after play is a stop while playing.
         let before = self.transport.sent();
+        // What stretches the recordings is made before a block needs it.
+        if let transport::TransportAction::SetPlayPreservePitch { on } = action {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            mix.keep_pitch.stretch(on || mix.chasing);
+        }
         let here = self.playhead();
         let stopping = matches!(action, transport::TransportAction::Stop) && before.playing;
         if self.is_elsewhere() {

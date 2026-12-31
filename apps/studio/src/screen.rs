@@ -58,8 +58,10 @@ use crate::studio::{Studio, named};
 /// Presence goes out at most once every this many frames: 30 times a
 /// second at 60 Hz, however fast the pointer moves.
 const PRESENCE_EVERY_FRAMES: u64 = 2;
-/// How often we say who we are and what we have: about two seconds.
-const HEARTBEAT_FRAMES: u64 = 120;
+/// How often we say who we are and what we have, ms: by the clock, for a
+/// window drawn seldom is still here, and the others forget whoever is quiet
+/// ([`session::PRESENCE_TIMEOUT_MS`]).
+const HEARTBEAT_EVERY_MS: f64 = 2_000.0;
 /// How often everyone's presence is looked at again with nothing heard,
 /// ms: someone goes idle in steps of seconds.
 const PEOPLE_EVERY_MS: f64 = 1_000.0;
@@ -179,6 +181,8 @@ pub struct Shown {
     pub rate: u32,
     /// How fast it plays, 1 its own speed.
     pub play_rate: f64,
+    /// Whether recordings keep their pitch at it.
+    pub preserve_pitch: bool,
     /// The loop range, seconds: here so that a new one is drawn at once
     /// (the ruler's band followed `looping` alone, so a range dragged while
     /// looping was drawn only on the next redraw, a range behind).
@@ -200,6 +204,7 @@ impl Default for Shown {
             denominator: 4,
             rate: 48_000,
             play_rate: 1.0,
+            preserve_pitch: false,
             loop_range: None,
         }
     }
@@ -243,6 +248,8 @@ pub struct Screen {
     /// was made.
     new_track: Signal<Option<track::TrackId>>,
     new_track_at: Rc<Cell<f64>>,
+    /// When we last said who we are and what we have, ms.
+    heartbeat_at: Rc<Cell<Option<f64>>>,
     pub hit_selection: Signal<timeline_view_model::hits::Selection>,
     pub hit_quantize: Signal<timeline_view_model::hits::Quantize>,
     /// The notes this person has selected in the MIDI editor, and what
@@ -902,6 +909,7 @@ impl Screen {
             geometry: Rc::default(),
             new_track: Signal::new(None),
             new_track_at: Rc::default(),
+            heartbeat_at: Rc::default(),
             mixer_geometry: Rc::default(),
             keys: Rc::new(RefCell::new(key_files.profiles.configured(None, None))),
             keys_from: Rc::default(),
@@ -5171,7 +5179,10 @@ impl Screen {
             studio.is_in_midi(self.midi_doing.borrow().clone());
             studio.send_presence(now);
         }
-        if frame.is_multiple_of(HEARTBEAT_FRAMES) {
+        let beat = self.heartbeat_at.get().unwrap_or(now);
+        self.heartbeat_at.set(Some(beat));
+        if now - beat >= HEARTBEAT_EVERY_MS {
+            self.heartbeat_at.set(Some(now));
             self.follow_song_name();
             let _span = tracing::info_span!("ui.heartbeat").entered();
             self.platform.studio.borrow_mut().heartbeat(now);
@@ -5746,6 +5757,7 @@ impl Screen {
             denominator: state.meter.denominator,
             rate: state.rate.hz(),
             play_rate: state.play_rate,
+            preserve_pitch: state.preserve_pitch,
             loop_range: self.platform.studio.borrow().loop_range(),
         };
         let mut transport = self.transport;

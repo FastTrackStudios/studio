@@ -182,8 +182,9 @@ fn what_someone_is_drawing_is_seen_before_its_let_go() {
         ..doing
     };
     ana.borrow_mut().is_in_midi(Some(drawing));
-    room.now_ms += 200.0;
-    ana.borrow_mut().send_presence(room.now_ms);
+    // By the windows' clock, as her own window has sent it so far.
+    common::advance(200.0);
+    ana.borrow_mut().send_presence(common::now_ms());
     room.pump();
     codys.tick();
     codys.settle();
@@ -225,8 +226,11 @@ fn one_follows_anothers_midi_editor_until_they_move_their_own() {
     codys
         .does(|screen| screen.run_midi_edit(camera(100.0, 0.0, 90.0)))
         .expect("his own");
-    codys.settle();
-    codys.tick();
+    // At once, not when people are next looked at.
+    for _ in 0..4 {
+        codys.tick();
+        codys.settle();
+    }
     assert_eq!(cody.borrow().session().follows(PersonId(1)), None, "he follows no longer");
     assert!(looks(&cody).from.abs() < 1.0, "and looks where he put it: {:?}", looks(&cody));
 }

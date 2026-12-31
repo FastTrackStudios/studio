@@ -84,6 +84,7 @@ impl ProjectState {
             note_map::MapOwner::Track(track) => tracks.get(track).is_some(),
             note_map::MapOwner::Item(item) => items.get(item).is_some(),
         });
+        self.script_state = core::mem::take(&mut self.script_state).of_tracks(|track| tracks.get(track).is_some());
         // What was said stays; what it was about is gone.
         let gone: Vec<TrackId> = self.comments.tracks().filter(|track| tracks.get(*track).is_none()).collect();
         for track in gone {
@@ -784,6 +785,12 @@ impl ProjectState {
                 next.comments = self.comments.apply(action)?;
                 next.pin_comments(true);
             }
+            ProjectAction::ScriptState(action) => {
+                if let Some(track) = action.track() {
+                    self.track_is_there(track)?;
+                }
+                next.script_state = self.script_state.apply(action)?;
+            }
             ProjectAction::Palette(action) => next.show.palettes = self.show.palettes.apply(action)?,
             ProjectAction::Desk(action) => next.show.desk = self.show.desk.apply(action)?,
             ProjectAction::Levelers(action) => {
@@ -859,6 +866,7 @@ impl ProjectState {
             | ProjectAction::MidiChase(_)
             | ProjectAction::SongTracks(_)
             | ProjectAction::Comments(_)
+            | ProjectAction::ScriptState(_)
             | ProjectAction::Palette(_)
             | ProjectAction::Desk(_)
             | ProjectAction::Levelers(_)

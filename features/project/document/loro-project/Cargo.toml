@@ -23,6 +23,7 @@ loro.workspace = true
 tempo-map.workspace = true
 comping.workspace = true
 comment.workspace = true
+script-state.workspace = true
 timebase.workspace = true
 editing.workspace = true
 fixture.workspace = true

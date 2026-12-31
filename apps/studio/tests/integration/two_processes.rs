@@ -484,6 +484,99 @@ fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
     );
 }
 
+impl Studio {
+    /// Send the process a signal: `STOP` is a computer that hangs, `CONT` it
+    /// going on, `KILL` one that dies with nothing said.
+    fn signal(&self, signal: &str) {
+        let sent = Command::new("kill").args(["-s", signal, &self.child.id().to_string()]).status();
+        assert!(sent.expect("kill runs").success(), "{} takes {signal}", self.name);
+    }
+
+    fn turns(&mut self, track: u64, gain: f64) {
+        let id = StripId::Track(TrackId(track));
+        self.does("mixer.set_volume", MixerAction::SetVolume { id, gain });
+    }
+}
+
+/// Four processes at once: one comes late, one hangs for longer than anybody
+/// is waited for and goes on, one dies, and at last the host dies. Everyone
+/// left has every edit each time, and the next host has the song with all of
+/// it, saved or not.
+#[test]
+#[ignore = "integration: four real Studio processes (the studio binary), one hosting the session and three joining over a socket"]
+fn four_studios_keep_every_edit_through_a_late_one_a_hang_and_two_deaths() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = Places::under(root.path());
+    let song = root.path().join("Song");
+    r1_session(&song);
+    let mut host = Studio::start("the host", &song, &places, &["--null"]);
+    let mut anna = Studio::start("Anna", &song, &places, &[]);
+    let mut ben = Studio::start("Ben", &song, &places, &[]);
+    host.shows(json!({ "others_are": 2 }));
+    host.does("transport.play", json!({}));
+    host.turns(1, 0.9);
+    anna.turns(2, 0.8);
+    ben.turns(3, 0.7);
+
+    // Late: everything done so far, and where it plays.
+    let mut late = Studio::start("the late one", &song, &places, &[]);
+    for (track, gain) in [(1, 0.9), (2, 0.8), (3, 0.7)] {
+        late.shows(json!({ "gain": [track, gain] }));
+    }
+    late.shows(json!({ "playing_past": 0.5 }));
+    for studio in [&mut host, &mut anna, &mut ben, &mut late] {
+        studio.shows(json!({ "others_are": 3 }));
+    }
+
+    // A hang: gone from the others, whose work goes on, and all there after.
+    anna.signal("STOP");
+    for studio in [&mut host, &mut ben, &mut late] {
+        studio.shows(json!({ "others_are": 2 }));
+    }
+    late.turns(1, 0.6);
+    ben.shows(json!({ "gain": [1, 0.6] }));
+    anna.signal("CONT");
+    anna.shows(json!({ "gain": [1, 0.6] }));
+    anna.turns(2, 0.5);
+    for studio in [&mut host, &mut ben, &mut late] {
+        studio.shows(json!({ "gain": [2, 0.5] }));
+        studio.shows(json!({ "others_are": 3 }));
+    }
+
+    // A death: what it did just before is everybody's.
+    ben.turns(3, 0.4);
+    host.shows(json!({ "gain": [3, 0.4] }));
+    ben.signal("KILL");
+    drop(ben);
+    for studio in [&mut host, &mut anna, &mut late] {
+        studio.shows(json!({ "others_are": 2 }));
+        studio.shows(json!({ "gain": [3, 0.4] }));
+    }
+
+    // The host dies: the others are told, and whoever starts next hosts the
+    // song as they all had it. Nobody saved it.
+    late.turns(1, 0.3);
+    host.shows(json!({ "gain": [1, 0.3] }));
+    host.signal("KILL");
+    drop(host);
+    for mut studio in [anna, late] {
+        assert_eq!(studio.next()["event"], "host_gone", "{}", studio.name);
+        assert!(studio.ends().success());
+    }
+    let mut next = Studio::start("the next host", &song, &places, &["--null"]);
+    let mut again = Studio::start("Anna again", &song, &places, &[]);
+    assert_eq!(next.ask(json!({ "cmd": "status" }))["device"], "null", "it hosts");
+    for studio in [&mut next, &mut again] {
+        for (track, gain) in [(1, 0.3), (2, 0.5), (3, 0.4)] {
+            studio.shows(json!({ "gain": [track, gain] }));
+        }
+    }
+    assert_eq!(next.ask(json!({ "cmd": "quit" }))["ok"], true);
+    assert_eq!(again.next()["event"], "host_gone");
+    assert!(next.ends().success() && again.ends().success());
+    assert!(!song.join(".session-host").exists(), "nothing is left behind");
+}
+
 /// An agent on the running Studio, through MCP (`studio mcp`).
 #[path = "agents/mcp.rs"]
 mod agents;

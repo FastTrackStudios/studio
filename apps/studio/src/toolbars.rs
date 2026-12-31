@@ -284,7 +284,7 @@ pub fn ToolbarHere(slot: Slot) -> Element {
 }
 
 /// The phone has no title bar. Its sliding track panel carries the same
-/// tempo control when the global tracks are open.
+/// tempo control, and the play rate's, when the global tracks are open.
 #[component]
 pub(crate) fn PhoneRuler() -> Element {
     let screen: Screen = use_context();
@@ -294,7 +294,8 @@ pub(crate) fn PhoneRuler() -> Element {
         div { style: "display:flex; flex-direction:column; align-items:center; width:100%; min-width:0; overflow:hidden; gap:6px;",
             WidgetHere { widget: Widget::GlobalTracks, screen: handle.clone() }
             if open {
-                crate::title_bar::TempoAndMeter { screen: handle }
+                crate::title_bar::TempoAndMeter { screen: handle.clone() }
+                crate::title_bar::PlayRate { screen: handle }
             }
         }
     }
