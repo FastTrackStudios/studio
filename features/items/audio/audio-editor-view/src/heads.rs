@@ -10,6 +10,8 @@ use crate::controls::{Number, icon};
 
 /// How wide the heads are.
 pub const HEADS: f64 = 216.0;
+/// How wide they are on a phone, holding only names.
+pub const NAMES: f64 = 96.0;
 /// How tall a chip is.
 const CHIP: f64 = 18.0;
 
