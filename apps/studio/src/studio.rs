@@ -449,6 +449,11 @@ pub struct Studio {
     /// Our presence changed since it was last sent.
     presence_changed: bool,
     mixer_hands: Vec<automation_writing::UnderWay>,
+    /// What of it the others have, and when each part was last said.
+    pace: session::pace::Pace,
+    follower: session::follow::Follower,
+    /// How wide the arrangement is drawn, pixels; 0 before it is.
+    drawn: f64,
     open: Vec<session::Open>,
     private_selection: Option<timeline::Presence>,
     /// Our playhead as it was last sent: who has our song's chart open
@@ -953,6 +958,9 @@ impl Studio {
             midi_selection: midi_selection::MidiSelection::default(),
             presence_changed: false,
             mixer_hands: Vec::new(),
+            pace: session::pace::Pace::default(),
+            follower: session::follow::Follower::default(),
+            drawn: 0.0,
             open: Vec::new(),
             private_selection: None,
             playhead: None,
@@ -1034,7 +1042,8 @@ impl Studio {
         // heartbeat: the engine sends the song to everyone as it opens it,
         // and a version said before our carrier's arrival reaches it would
         // be answered to a peer it doesn't know yet.
-        self.publish_presence(now_ms);
+        let ours = self.told_presence();
+        self.host.set_presence(self.pace.all(&ours, now_ms), now_ms);
     }
 
     /// Whether the computer whose session this window is in refuses what it
@@ -1382,6 +1391,7 @@ impl Studio {
             midi: self.midi_selection.clone(),
             // Studio has no chart page of its own: Keyflow's are theirs.
             chart: session::chart_presence::ChartPresence::default(),
+            looking: session::follow::Looking::at(&self.timeline.view, self.drawn),
             open: self.open.clone(),
         }
     }
@@ -2062,25 +2072,61 @@ impl Studio {
         }
     }
 
-    fn publish_presence(&mut self, now_ms: f64) {
+    /// Our presence as the others are told it.
+    fn told_presence(&mut self) -> Presence {
         let mut presence = self.presence();
         if self.private_selection.as_ref() == Some(&presence.timeline) {
             presence.timeline = timeline::Presence::default();
         } else {
             self.private_selection = None;
         }
-        self.host.set_presence(presence, now_ms);
+        presence
     }
 
-    /// Send our presence if it changed. Called at a steady rate (30 times a
+    /// Send of our presence what changed and has its turn
+    /// ([`session::pace`]). Called at a steady rate (some sixty times a
     /// second), however often the pointer moves.
     pub fn send_presence(&mut self, now_ms: f64) {
         self.look_at_playhead(now_ms);
+        self.keep_up();
         if !self.presence_changed {
             return;
         }
-        self.presence_changed = false;
-        self.publish_presence(now_ms);
+        let ours = self.told_presence();
+        if let Some(presence) = self.pace.next(&ours, self.host.people(), now_ms) {
+            self.host.set_presence(presence, now_ms);
+        }
+        self.presence_changed = !self.pace.has_said(&ours);
+    }
+
+    /// The arrangement is drawn this many pixels wide.
+    pub fn is_drawn(&mut self, width: f64) {
+        if self.drawn != width {
+            self.drawn = width;
+            self.presence_changed = true;
+        }
+    }
+
+    /// The view kept to whoever this person follows, until they move it.
+    fn keep_up(&mut self) {
+        use session::follow::Next;
+        let by = self.who.author;
+        let (follows, theirs) = self.host.followed(by.person);
+        let actions = match self.follower.next(follows, theirs, &self.timeline.view, self.drawn) {
+            Next::Stay => return,
+            Next::Go(actions) => actions,
+            Next::LetGo(actions) => {
+                // They're here, and following nobody goes round in no circle.
+                let _: Result<(), _> = self.host.act(by, session::SessionAction::Follow { whom: None });
+                actions
+            }
+        };
+        for action in actions {
+            if let Ok(next) = self.timeline.apply(&action) {
+                self.timeline = next;
+            }
+        }
+        self.presence_changed = true;
     }
 
     fn playhead_now(&self, now_ms: f64) -> session::Playhead {
@@ -2119,7 +2165,8 @@ impl Studio {
     /// come, or has another clock, goes by when it reaches them.
     pub fn heartbeat(&mut self, now_ms: f64) {
         self.playhead = Some(self.playhead_now(now_ms)).filter(|here| here.playing).or(self.playhead);
-        self.publish_presence(now_ms);
+        let ours = self.told_presence();
+        self.host.set_presence(self.pace.all(&ours, now_ms), now_ms);
         self.host.heartbeat(now_ms);
     }
 }
