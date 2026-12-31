@@ -2054,3 +2054,64 @@ fn mute_and_width_write_from_the_strip() {
         }
     }
 }
+
+#[test]
+fn recall_keeps_a_protected_child_and_its_automation() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let (_room, studio, mut window, screen) = mixing();
+    let lane = EnvelopeId(1);
+    window.in_runtime(|| {
+        screen.run_action(
+            AutomationAction::AddEnvelope {
+                envelope: Envelope {
+                    points: vec![curve::Point::new(0., 0.6)],
+                    ..Envelope::new(lane, Target::Volume(KICK))
+                },
+            }
+            .into(),
+        );
+        screen
+            .run_request(actions::Action::MixSnapshot(mix_snapshot::SnapshotAction::TakeSnapshot {
+                id: mix_snapshot::SnapshotId(1),
+                name: "First".into(),
+                scope: None,
+                only: None,
+                parent: None,
+            }))
+            .unwrap();
+        for track in [KICK, SNARE] {
+            screen.run_action(
+                mixer::MixerAction::SetVolume {
+                    id: track.into(),
+                    gain: 0.25,
+                }
+                .into(),
+            );
+        }
+        screen.run_action(
+            AutomationAction::WritePoints {
+                id: lane,
+                points: vec![curve::Point::new(0., 0.8)],
+            }
+            .into(),
+        );
+        screen.run_action(
+            timeline::TimelineAction::SelectTracks {
+                tracks: vec![KICK],
+                how: timeline::Pick::Only,
+            }
+            .into(),
+        );
+        screen.run_command(key_bindings::Command::MixVersions);
+    });
+    settle(&mut window, 200.);
+    click(&mut window, "[data-protect-selected]", 300.);
+    settle(&mut window, 350.);
+    assert!(window.find("[data-version-diff=1]").is_some());
+    picture(&mut window, "a66-safe.png");
+    click(&mut window, "[data-version-recall=1]", 400.);
+    let song = studio.borrow().project();
+    assert_eq!(song.mixer.strip(SNARE).gain, 1.);
+    assert_eq!(song.mixer.strip(KICK).gain, 0.25);
+    assert_eq!(song.automation.get(lane).unwrap().points[0].value, 0.8);
+}
