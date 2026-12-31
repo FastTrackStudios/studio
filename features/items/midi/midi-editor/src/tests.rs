@@ -8,7 +8,7 @@ use midi_item::{MidiItem, MidiItemAction, Note, NoteId};
 
 use crate::panel::{DIALS, MODES, THEN};
 use crate::{
-    Asks, Camera, Dial, GRID, LaneDraw, MidiEditorAction as A, MidiEditorError, MidiLane, MidiTool, MidiView, Panel, ShownLane, lanes,
+    Asks, Camera, Dial, EditCursor, GRID, LaneDraw, MidiEditorAction as A, MidiEditorError, MidiLane, MidiTool, MidiView, Panel, ShownLane, lanes,
 };
 
 fn camera(item: u64) -> Camera {
@@ -436,4 +436,22 @@ fn lanes_stack_in_order_each_once_and_no_shorter_than_its_name() {
 #[test]
 fn a_lane_dials_words_are_what_it_draws() {
     assert_eq!(Dial::LaneDraw.spec().words.len(), LaneDraw::ALL.len());
+}
+
+#[test]
+fn a_cursor_is_put_somewhere_in_one_item_and_refused_nowhere() {
+    let cursor = |at, pitch| EditCursor {
+        item: ItemId(7),
+        at,
+        pitch,
+        anchor: None,
+    };
+    let put = |cursor| MidiView::default().apply(&A::SetMidiCursor { cursor });
+    let view = put(Some(cursor(960, 60))).expect("a cursor");
+    assert_eq!(view.cursor_on(ItemId(7)), Some(cursor(960, 60)));
+    assert_eq!(view.cursor_on(ItemId(8)), None, "another item's is no use here");
+    assert_eq!(put(None).expect("none").cursor, None);
+    for nowhere in [cursor(-1, 60), cursor(0, 128)] {
+        assert_eq!(put(Some(nowhere)), Err(MidiEditorError::NoSuchCursor));
+    }
 }

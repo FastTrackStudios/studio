@@ -5,6 +5,7 @@
 pub mod bar;
 pub mod beside;
 pub mod camera;
+pub mod cursor;
 pub mod gesture;
 pub mod grid;
 pub mod index;

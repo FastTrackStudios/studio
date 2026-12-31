@@ -79,6 +79,7 @@ fn asked(content: &MidiItem, dials: &[(Dial, f64)], points: &[u64], work: impl F
         ids: 0,
         index: None,
         mouse: &MidiBindings::default(),
+        measure: None,
     })
 }
 

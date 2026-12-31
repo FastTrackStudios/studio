@@ -1327,6 +1327,10 @@ actions! {
         MidiSpellFlats "midi_spell_flats" Changes,
         MidiSpellByRule "midi_spell_by_rule" Changes,
         MidiApplyPanel "midi_apply_panel" Changes,
+        MidiMoveCursor "midi_move_cursor" Changes,
+        MidiInsertNote "midi_insert_note" Changes,
+        MidiLengthenNotes "midi_lengthen_notes" Changes,
+        MidiChangeVelocity "midi_change_velocity" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
@@ -1983,6 +1987,7 @@ actions! {
         QuantizeToGroove "quantize_to_groove" Changes,
         StretchNotes "stretch_notes" Changes,
         SetNoteLength "set_note_length" Changes,
+        NudgeNoteLength "nudge_note_length" Changes,
         ScaleNoteLength "scale_note_length" Changes,
         TrimOverlaps "trim_overlaps" Changes,
         FixLengthsToGrid "fix_lengths_to_grid" Changes,
@@ -2671,6 +2676,7 @@ actions! {
         FocusMidiItem "focus_midi_item" Changes,
         ShowMidiItem "show_midi_item" Changes,
         LockMidiItem "lock_midi_item" Changes,
+        SetMidiCursor "set_midi_cursor" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,

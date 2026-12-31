@@ -313,6 +313,17 @@ fn velocity_edits() {
         127,
         "a nudge clamps"
     );
+    let nudged = |by, least| MidiItemAction::NudgeNoteLength {
+        id: ID,
+        notes: vec![n(1)].into(),
+        by,
+        least,
+    };
+    let length = after(nudged(0, 1)).notes[&n(1)].length;
+    assert_eq!(after(nudged(240, 1)).notes[&n(1)].length, length + 240);
+    assert_eq!(after(nudged(-length, 1)).notes[&n(1)].length, 1, "never nothing");
+    assert_eq!(after(nudged(-1, 2 * length)).notes[&n(1)].length, length, "a shorter one stays");
+    assert_eq!(refused(nudged(1, 0)), MidiItemError::BadAmount);
     let ramp = after(MidiItemAction::RampVelocity {
         id: ID,
         notes: all().into(),
@@ -939,8 +950,8 @@ fn actions_read_as_json_and_the_schema_lists_them() {
     );
     assert_eq!(
         serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(),
-        62,
-        "the 36 edits, the 23 tools (#835), transform (#836), a note's drawn expression (#841) and notes placed on rows (#843)"
+        65,
+        "the 36 edits, the 23 tools (#835), transform (#836), a note's drawn expression (#841), notes placed on rows (#843), an edit over several items and notes sent to another (#842), and lengths nudged (#848)"
     );
 }
 

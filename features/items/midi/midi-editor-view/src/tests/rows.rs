@@ -97,6 +97,7 @@ fn asked(view: &MidiView, content: &MidiItem, selected: &[u64], work: impl FnOnc
         ids: 0,
         index: None,
         mouse: &MidiBindings::default(),
+        measure: None,
     };
     work(&ed, &laid)
 }

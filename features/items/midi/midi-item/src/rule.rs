@@ -288,6 +288,14 @@ pub enum MidiItemAction {
     },
     /// Give notes one length, ticks.
     SetNoteLength { id: ItemId, notes: Target, length: i64 },
+    /// Add `by` ticks to notes' lengths; shortened, none goes under `least`
+    /// (a shorter one stays as it is).
+    NudgeNoteLength {
+        id: ItemId,
+        notes: Target,
+        by: i64,
+        least: i64,
+    },
     /// Scale notes' lengths by `factor` (above 0), starts kept.
     ScaleNoteLength { id: ItemId, notes: Target, factor: f64 },
     /// End each note where the next note on its pitch and channel starts, if it overlaps it.
@@ -1252,6 +1260,14 @@ impl MidiItem {
                 })?;
             }
             A::SetNoteLength { notes, length, .. } => next.each(&self.resolve(notes), |note| note.length = *length)?,
+            A::NudgeNoteLength { notes, by, least, .. } => {
+                if *least < 1 {
+                    return Err(Refused::BadAmount);
+                }
+                next.each(&self.resolve(notes), |note| {
+                    note.length = note.length.saturating_add(*by).max((*least).min(note.length));
+                })?;
+            }
             A::ScaleNoteLength { notes, factor, .. } => {
                 if !(factor.is_finite() && *factor > 0.0) {
                     return Err(Refused::BadAmount);
@@ -1553,6 +1569,7 @@ impl MidiItemAction {
             | A::QuantizeToGroove { notes, .. }
             | A::StretchNotes { notes, .. }
             | A::SetNoteLength { notes, .. }
+            | A::NudgeNoteLength { notes, .. }
             | A::ScaleNoteLength { notes, .. }
             | A::TrimOverlaps { notes, .. }
             | A::FixLengthsToGrid { notes, .. }
@@ -1624,6 +1641,7 @@ impl MidiItemAction {
             | A::QuantizeToGroove { notes, .. }
             | A::StretchNotes { notes, .. }
             | A::SetNoteLength { notes, .. }
+            | A::NudgeNoteLength { notes, .. }
             | A::ScaleNoteLength { notes, .. }
             | A::TrimOverlaps { notes, .. }
             | A::FixLengthsToGrid { notes, .. }
@@ -1716,6 +1734,7 @@ impl MidiItemAction {
             A::QuantizeToGroove { id, .. } => *id = item,
             A::StretchNotes { id, .. } => *id = item,
             A::SetNoteLength { id, .. } => *id = item,
+            A::NudgeNoteLength { id, .. } => *id = item,
             A::ScaleNoteLength { id, .. } => *id = item,
             A::TrimOverlaps { id, .. } => *id = item,
             A::FixLengthsToGrid { id, .. } => *id = item,
@@ -1784,6 +1803,7 @@ impl MidiItemAction {
             | A::QuantizeToGroove { id, .. }
             | A::StretchNotes { id, .. }
             | A::SetNoteLength { id, .. }
+            | A::NudgeNoteLength { id, .. }
             | A::ScaleNoteLength { id, .. }
             | A::TrimOverlaps { id, .. }
             | A::FixLengthsToGrid { id, .. }

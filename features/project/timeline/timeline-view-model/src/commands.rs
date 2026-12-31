@@ -532,6 +532,10 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::MidiSpellSharps
         | Command::MidiSpellFlats
         | Command::MidiSpellByRule
+        | Command::MidiMoveCursor { .. }
+        | Command::MidiInsertNote
+        | Command::MidiLengthenNotes { .. }
+        | Command::MidiChangeVelocity { .. }
         | Command::MidiApplyPanel => Vec::new(),
         // A kind of instrument's tracks at the selection, from the golden
         // template, as one step; its folder selected after.

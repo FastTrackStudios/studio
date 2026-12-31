@@ -349,6 +349,7 @@ impl Scene {
             ids: self.ids,
             index: self.index.as_deref(),
             mouse,
+            measure: None,
         }
     }
 

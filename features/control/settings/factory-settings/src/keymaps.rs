@@ -76,7 +76,7 @@ pub fn keymap(folder: Option<&Path>) -> (key_bindings::Profile, Vec<(String, Str
 
 #[cfg(test)]
 mod tests {
-    use key_bindings::{Command, Context, Keys};
+    use key_bindings::{Command, Context, CursorStep, Keys};
 
     use super::*;
 
@@ -210,6 +210,35 @@ mod tests {
         assert_eq!(run("b"), Some(Command::MidiSpellFlats), "the editor's b, not the browser");
         assert_eq!(run("#"), Some(Command::MidiSpellSharps));
         assert_eq!(run("<escape>"), Some(Command::MidiSelectNone));
+        let moved = |to, by, extend| Some(Command::MidiMoveCursor { to, by, extend });
+        assert_eq!(run("<tab>"), moved(CursorStep::Note, 1, false), "not the arrangement's next attack");
+        assert_eq!(run("["), moved(CursorStep::Chord, -1, false));
+        assert_eq!(run("<S-pagedown>"), moved(CursorStep::Bar, 1, true));
+        assert_eq!(run("<A-left>"), Some(Command::MidiLengthenNotes { cells: -1 }), "not the song before");
+        assert_eq!(run("<C-up>"), Some(Command::MidiChangeVelocity { by: 8 }));
+        assert_eq!(run("i"), Some(Command::MidiInsertNote));
+    }
+
+    /// Another set of keys is a file like the factory's: the same commands
+    /// under other keys, the editor none the wiser.
+    #[test]
+    fn a_persons_own_keys_for_the_midi_editor_go_over_the_factorys() {
+        let theirs = r#"bindings (
+            {keys "<left>", action "command.midi_move_cursor to=beat by=-1 extend=false", context @Midi, desc "A beat back"}
+            {keys "z c", action "command.midi_move_cursor to=chord by=1 extend=true", context @Midi, desc "The next chord too"}
+            {keys "+", action "command.midi_change_velocity by=1", context @Midi, desc "A step louder"}
+        )"#;
+        let theirs = Definitions::of_section(theirs).expect("a keymap");
+        let keys = key_bindings::KeyBindings::from_profiles(vec![factory().then(theirs).profile("Mine")], Some("Mine".into()));
+        let run = |keys_: &str| match keys.lookup(&Context::Midi, &Keys::parse(keys_).expect("keys")) {
+            key_bindings::Lookup::Run(binding) => Command::of_call(&binding.run),
+            _ => None,
+        };
+        let moved = |to, by, extend| Some(Command::MidiMoveCursor { to, by, extend });
+        assert_eq!(run("<left>"), moved(CursorStep::Beat, -1, false));
+        assert_eq!(run("z c"), moved(CursorStep::Chord, 1, true));
+        assert_eq!(run("+"), Some(Command::MidiChangeVelocity { by: 1 }));
+        assert_eq!(run("<tab>"), moved(CursorStep::Note, 1, false), "the rest is the factory's");
     }
 
     #[test]
