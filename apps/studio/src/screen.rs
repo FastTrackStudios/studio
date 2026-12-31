@@ -9450,6 +9450,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         opened.stems = Some(tracks);
         sheet.set(opened);
     });
+    use_context_provider(|| mixer_view::components::rack::Preview(crate::insert_compare::curve));
     use_context_provider(|| mixer_view::InsertsHost {
         render_stems: Some(render_stems),
         punch: preview.map(|p| p.punch),

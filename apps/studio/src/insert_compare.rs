@@ -73,6 +73,71 @@ pub fn execute(screen: &Screen, track: Option<track::TrackId>, operation: Op) ->
     Ok(None)
 }
 
+/// The miniature is a static settings curve. It needs neither an open
+/// editor nor a subscription to the audio thread.
+pub(crate) fn curve(block: &signal::Block) -> Option<String> {
+    let value = |name: &str, default: f64| block.params.get(name).copied().unwrap_or(default);
+    let samples = 25;
+    let x = |n: usize| n as f64 / (samples - 1) as f64;
+    let ys: Vec<f64> = match block.kind.processor().to_string().as_str() {
+        "fts:eq" => {
+            let hz: Vec<_> = (0..samples).map(|n| 20. * 1000_f64.powf(x(n))).collect();
+            eq_view::registered::response(&value, &hz)
+                .into_iter()
+                .map(|db| 0.5 - db / 36.)
+                .collect()
+        }
+        "fts:comp" => {
+            let threshold = value("threshold", -20.);
+            let ratio = value("ratio", 4.).max(1.);
+            let knee = value("knee", 6.).max(0.);
+            let slope = if ratio >= 99.95 { 1. } else { 1. - 1. / ratio };
+            (0..samples)
+                .map(|n| {
+                    let input = 60. * (x(n) - 1.);
+                    let over = input - threshold;
+                    let above = if over.abs() < knee * 0.5 {
+                        (over + knee * 0.5).powi(2) / (2. * knee)
+                    } else {
+                        over.max(0.)
+                    };
+                    (slope * above - input) / 60.
+                })
+                .collect()
+        }
+        _ => return None,
+    };
+    use std::fmt::Write;
+    let mut path = String::new();
+    for (n, y) in ys.into_iter().enumerate() {
+        if !y.is_finite() {
+            return None;
+        }
+        let op = if n == 0 { 'M' } else { 'L' };
+        write!(path, "{op}{:.1} {:.1}", x(n) * 36., 1. + 14. * y.clamp(0., 1.)).ok()?;
+    }
+    Some(path)
+}
+
+fn reading(samples: u32, cpu: f64) -> String {
+    format!("{samples} samples    {cpu:.2} % CPU")
+}
+
+#[test]
+fn miniature_curves_follow_the_settings() {
+    let mut eq = signal::Block::new("1", signal::BlockKind::Signal("eq".into()));
+    let flat = curve(&eq).unwrap();
+    eq.params.insert("gain_1".into(), -9.);
+    let cut = curve(&eq).unwrap();
+    assert_ne!(flat, cut);
+    assert!(!cut.starts_with("M0.0 8.0"));
+    let mut comp = signal::Block::new("2", signal::BlockKind::Signal("comp".into()));
+    let compressed = curve(&comp).unwrap();
+    comp.params.insert("ratio".into(), 1.);
+    assert!(curve(&comp).unwrap().ends_with("L36.0 1.0"));
+    assert_ne!(curve(&comp).unwrap(), compressed);
+}
+
 #[component]
 pub fn Window() -> Element {
     let screen: Screen = use_context();
@@ -104,6 +169,30 @@ fn Panel(owner: Owner) -> Element {
         "Master".into()
     };
     let rows = mixer_view_model::fx_rows(&song, owner);
+    // The track meter includes input and item processing and measures a
+    // grouped chain once. Never divide that cost among its blocks.
+    let grouped = song.effects.chain(owner).is_some_and(|chain| chain.plain().is_none());
+    let total = match owner {
+        Owner::Track(id) => screen.platform.hub.as_ref().and_then(|hub| {
+            hub.borrow()
+                .engine()
+                .performance()
+                .tracks
+                .into_iter()
+                .find(|track| track.track == id.0 && track.fx_count > 0)
+                .map(|track| reading(track.pdc_samples, track.fx_cpu_pct))
+        }),
+        _ if !grouped && !rows.is_empty() => rows
+            .iter()
+            .try_fold((0u32, 0.), |(delay, load), row| {
+                costs
+                    .get(&row.slot.0)
+                    .map(|&(samples, cpu)| (delay.saturating_add(samples), load + cpu))
+            })
+            .map(|(delay, load)| reading(delay, load)),
+        _ => None,
+    };
+    let total = total.unwrap_or_else(|| "No meter".to_owned());
     let missing = screen.unavailable_slots.read();
     let stored = screen.alternates.read().contains_key(&owner);
     let store = screen.clone();
@@ -126,16 +215,25 @@ fn Panel(owner: Owner) -> Element {
                 }
             },
             div { class: "fts-w-list",
+                div {class:"fts-w-row","data-insert-total":"",
+                    span {class:"fts-w-row-name",title:"Track totals include input and item effects", "Total FX"}
+                    strong {style:"font-variant-numeric:tabular-nums;","{total}"}
+                }
                 for row in rows {
                     div { key: "{row.slot.0}", class: "fts-w-row",
                         span { class: "fts-w-row-name", "{row.name}" }
+                        if let Some(path)=song.effects.block(row.slot.0).and_then(|(_,_,b)|curve(b)){
+                            mixer_view::components::rack::Thumbnail{path,width:48.,enabled:row.enabled}
+                        }
                         span { class: "fts-w-note", style: "font-variant-numeric:tabular-nums;",
                             {if missing.contains(&row.slot.0) {
                                 "Unavailable".to_owned()
                             } else if !row.enabled {
                                 "Bypassed".to_owned()
                             } else if let Some((samples, cpu)) = costs.get(&row.slot.0) {
-                                format!("{samples} samples    {cpu:.2} % CPU")
+                                reading(*samples,*cpu)
+                            } else if grouped {
+                                "Grouped · shared meter".to_owned()
                             } else {
                                 "No separate meter".to_owned()
                             }}
