@@ -2544,6 +2544,10 @@ impl project::Project for SessionHistory {
         None
     }
 
+    fn remember_as(&self, owner: u64) {
+        self.inner().doc.remember_as(owner);
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }

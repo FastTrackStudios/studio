@@ -640,6 +640,10 @@ impl project::Project for ProjectDocument {
         Some(state)
     }
 
+    fn remember_as(&self, owner: u64) {
+        self.copy().remember_as(owner);
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         // A reader or the next serial write can own the document for a
         // long time. Its lock says nothing about whether this pair is

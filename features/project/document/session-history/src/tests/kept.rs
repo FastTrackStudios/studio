@@ -1000,3 +1000,38 @@ fn item_levels_channels_polarity_and_points_survive_undo_and_reopening() {
     opened.open(&folder).unwrap();
     assert_eq!(opened.state(), expected);
 }
+
+#[test]
+fn personal_undo_and_redo_after_reopening_a_saved_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    add(&session, 1, "Keys");
+    let edit = |session: &SessionHistory, peer, action| {
+        let mut window = session.for_window(peer).unwrap();
+        window.remember_as(222);
+        let bytes = window.execute_all(&[action]).unwrap();
+        session.receive_of(session.document(), vec![sync::Update(bytes)]).unwrap();
+        session.save().unwrap();
+    };
+    edit(
+        &session,
+        11,
+        TrackAction::RenameTrack {
+            id: TrackId(1),
+            name: "Piano".into(),
+        }
+        .into(),
+    );
+    let session = reopened(session, &folder);
+    assert_eq!(names(&session.state()), ["Piano"]);
+    let mut other = session.for_window(12).unwrap();
+    other.remember_as(223);
+    assert!(other.execute_all(&[ProjectAction::History(Undo::Undo)]).is_err());
+    edit(&session, 13, ProjectAction::History(Undo::Undo));
+    let session = reopened(session, &folder);
+    assert_eq!(names(&session.state()), ["Keys"]);
+    edit(&session, 14, ProjectAction::History(Undo::Redo));
+    let session = reopened(session, &folder);
+    assert_eq!(names(&session.state()), ["Piano"]);
+}

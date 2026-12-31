@@ -44,6 +44,7 @@
 //! a fresh number when it takes the other's change in (`rescue`).
 
 mod key;
+mod past;
 mod rescue;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -245,6 +246,7 @@ impl PreparedBatch {
 pub struct LoroProject {
     doc: LoroDoc,
     undo: UndoManager,
+    past: past::Past,
     /// Whether steps are being gathered into one ([`begin_group`](Self::begin_group)).
     grouping: bool,
     /// Something in the group made a step: what's no step on its own joins
@@ -466,6 +468,7 @@ fn watch_items(doc: &LoroDoc, changed: std::sync::Arc<std::sync::Mutex<ItemsChan
 impl LoroProject {
     /// Limit future undo history growth on this local copy.
     pub fn limit_undo(&mut self, steps: usize) {
+        self.past.limit(steps);
         self.undo.set_max_undo_steps(steps.max(1));
     }
 
@@ -498,6 +501,7 @@ impl LoroProject {
         let mut undo = UndoManager::new(&doc);
         undo.set_merge_interval(0); // one step is one undo
         undo.add_exclude_origin_prefix(UNSTEPPED);
+        undo.add_exclude_origin_prefix("undo");
         let items_changed = std::sync::Arc::new(std::sync::Mutex::new(ItemsChanged::All));
         let _items_watch = watch_items(&doc, items_changed.clone());
         let roots_changed: std::sync::Arc<std::sync::Mutex<ChangedRoots>> = std::sync::Arc::default();
@@ -507,6 +511,7 @@ impl LoroProject {
         LoroProject {
             doc,
             undo,
+            past: past::Past::new(peer),
             grouping: false,
             group_steps: false,
             seen: std::sync::Mutex::new(None),
@@ -787,7 +792,7 @@ impl LoroProject {
                 if *history == HistoryAction::Undo {
                     self.check_track_removal()?;
                 }
-                let done = self.step(*history);
+                let done = self.personal_step(*history);
                 // A step Loro couldn't take back isn't silence: it's said,
                 // and nothing has changed.
                 let done = done.unwrap_or_else(|error| {
@@ -826,6 +831,8 @@ impl LoroProject {
                 // the group in two.
                 if !steps && !self.group_steps {
                     self.doc.set_next_commit_origin(UNSTEPPED);
+                } else {
+                    self.past.mark(&self.doc, &version, self.grouping, (&before, &after, actions));
                 }
                 self.doc.commit();
                 // What the rules made of it is what the document now reads
@@ -1140,6 +1147,7 @@ impl LoroProject {
         if self.group_steps {
             self.undo.group_end();
         }
+        self.past.end();
         self.grouping = false;
         self.group_steps = false;
     }

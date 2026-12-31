@@ -239,3 +239,55 @@ fn a_hundred_current_reads_queue_one_item_index_and_no_edits() {
     assert_eq!(window.version(), before);
     assert_eq!(window.copy().undo_count(), 0);
 }
+
+#[test]
+fn author_undo_after_restart_of_a_large_song() {
+    let owner = 301;
+    let mut original = crate::LoroProject::new(1);
+    let song = ProjectState::from_parts(
+        [Track::new(VERB, "Kit")],
+        (1..=25_000).map(|i| item::Item::new(item::ItemId(i), VERB, "audio", i as f64, 1.)),
+    );
+    original.execute_all(&song.building_actions()).unwrap();
+    let mut window = original.for_window(2).unwrap();
+    window.remember_as(owner);
+    let gain = |gain| MixerAction::SetVolume { id: VERB.into(), gain }.into();
+    window.execute_all(&[gain(0.25)]).unwrap();
+    let changes = [window.snapshot()];
+    let mut baseline = Vec::new();
+    let mut opening = Vec::new();
+    let mut restoring = Vec::new();
+    for n in 0..40 {
+        let start = std::time::Instant::now();
+        let engine = crate::LoroProject::restore(123, &changes).unwrap();
+        let mut local = engine.for_window(1000 + n).unwrap();
+        let resumed = matches!(n % 4, 1 | 2);
+        if resumed {
+            local.remember_as(owner);
+        }
+        let window = ProjectDocument::local(local, 1000 + n, false);
+        assert_eq!(window.state().mixer.strip(VERB).gain, 0.25);
+        if !resumed {
+            baseline.push(start.elapsed());
+            continue;
+        }
+        opening.push(start.elapsed());
+        let start = std::time::Instant::now();
+        window
+            .execute_all(&[project::ProjectAction::History(project::HistoryAction::Undo)])
+            .unwrap();
+        assert_eq!(window.state().mixer.strip(VERB).gain, 1.);
+        restoring.push(start.elapsed());
+        window
+            .execute_all(&[project::ProjectAction::History(project::HistoryAction::Redo)])
+            .unwrap();
+        assert_eq!(window.state().mixer.strip(VERB).gain, 0.25);
+    }
+    baseline.sort();
+    opening.sort();
+    restoring.sort();
+    eprintln!(
+        "25k baseline p50 {:?} p95 {:?}, open p50 {:?} p95 {:?}, first Undo p50 {:?} p95 {:?}",
+        baseline[9], baseline[18], opening[9], opening[18], restoring[9], restoring[18]
+    );
+}
