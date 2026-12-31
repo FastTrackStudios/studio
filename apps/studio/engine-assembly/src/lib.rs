@@ -1715,6 +1715,7 @@ impl Engine {
             Action::ShowLog(_) | Action::Read(ReadAction::GetShowLog { .. } | ReadAction::GetShowReport) => self.run_show_log(&action),
             Action::ShowRecording(_) | Action::Read(ReadAction::GetShowRecording) => self.run_show_recording(&action, request.by),
             Action::Call(_) | Action::Read(ReadAction::GetCall) => self.run_call(&action, request.by),
+            Action::Package(_) | Action::Read(ReadAction::GetNeeds) => self.run_packaging(&action),
             Action::ShowMode(_) | Action::Read(ReadAction::GetShowMode) => self.run_show_mode(&action),
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
             Action::MidiAudition(heard) => self.audition(heard).map(|()| None).map_err(actions::Refusal::MidiAudition),
@@ -1837,6 +1838,12 @@ impl Activity {
     fn start(board: &jobs::JobsRef, label: &str) -> Self {
         use jobs::Jobs as _;
         Self(board.clone(), board.start(label.into(), 0, false))
+    }
+
+    fn at(&self, done: usize, total: usize) {
+        use jobs::Jobs as _;
+        // One nobody lists any more has nobody to tell.
+        let _ = self.0.progress(self.1, done as u64, total as u64);
     }
 }
 impl Drop for Activity {

@@ -437,6 +437,8 @@ notation-view = { path = "features/music/notation/notation-view" }
 null-device = { path = "features/engine/devices/null-device" }
 offline-device = { path = "features/engine/devices/offline-device" }
 old-session = { path = "features/project/import/old-session" }
+package = { path = "features/project/packaging/package" }
+package-files = { path = "features/project/packaging/package-files" }
 palette = { path = "features/lighting/palettes/palette" }
 parameter-modulation = { path = "features/signal/macros/parameter-modulation" }
 parameters = { path = "foundation/parameters" }

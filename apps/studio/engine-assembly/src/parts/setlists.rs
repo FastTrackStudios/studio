@@ -188,6 +188,7 @@ impl Engine {
         self.show_recording
             .keep_in(folders.setlists.parent().map(|beside| beside.join(show_recording::FOLDER)));
         self.show_log.lock().unwrap_or_else(PoisonError::into_inner).keep_in(logs);
+        let kept_in = folders.clone();
         let store: SetlistStoreRef = Arc::new(Traced(FolderStore::new(folders)));
         let (lighting, lighting_plays) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
@@ -248,7 +249,12 @@ impl Engine {
             pads: self.pads.clone(),
         };
         let performer = Arc::new(Performer::new(stage, store.clone()));
-        *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists { store, performer, ready });
+        *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists {
+            store,
+            folders: kept_in,
+            performer,
+            ready,
+        });
     }
 
     pub(crate) fn set(&self) -> Option<Setlists> {
@@ -552,6 +558,7 @@ pub struct HeardNow {
 #[derive(Clone)]
 pub(crate) struct Setlists {
     pub(crate) store: SetlistStoreRef,
+    pub(crate) folders: Folders,
     pub(crate) performer: Arc<Performer<SetStage>>,
     pub(crate) ready: Arc<Holder>,
 }

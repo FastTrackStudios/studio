@@ -125,6 +125,7 @@ mod mixer_layout;
 mod monitor;
 pub mod opening;
 mod own_song;
+mod packaging;
 mod page_turn;
 mod people_here;
 mod performing;

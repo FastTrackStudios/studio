@@ -50,6 +50,7 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
         ("command.toggle_performer", "performer", "data-performer"),
         ("command.toggle_show", "show", "data-show-page"),
         ("command.toggle_takes_panel", "takes", "data-takes"),
+        ("command.toggle_collect", "collect", "data-packaging"),
         ("command.toggle_envelope_manager", "envelope manager", "data-envelope-manager"),
         ("command.toggle_clean_up", "clean up", "data-clean-up"),
         ("command.toggle_no_hit_markers", "no hit markers", "data-no-hit"),

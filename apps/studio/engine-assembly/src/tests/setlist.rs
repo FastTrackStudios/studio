@@ -8,6 +8,7 @@ mod held;
 mod live;
 mod locked;
 mod logged;
+mod packaged;
 mod recorded;
 mod three_songs;
 mod within;

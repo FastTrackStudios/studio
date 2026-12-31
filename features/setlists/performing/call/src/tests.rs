@@ -124,7 +124,11 @@ fn speaking_is_turned_on_and_off_with_the_call_left_standing() {
 #[test]
 fn a_call_expires_when_the_playhead_passes_it() {
     let tempo = tempo();
-    let call = Calls::default().apply(&say(CallKind::Again), &here(&tempo)).unwrap().standing.unwrap();
+    let call = Calls::default()
+        .apply(&say(CallKind::Again), &here(&tempo))
+        .unwrap()
+        .standing
+        .unwrap();
     let entry = Some(2);
     assert!(!call.is_over(entry, 3.0, 5.9));
     assert!(call.is_over(entry, 5.9, 6.0));
@@ -138,7 +142,11 @@ fn a_call_expires_when_the_playhead_passes_it() {
 #[test]
 fn bars_to_go_counts_down_through_a_tempo_change() {
     let tempo = tempo();
-    let mut call = Calls::default().apply(&say(CallKind::Out), &here(&tempo)).unwrap().standing.unwrap();
+    let mut call = Calls::default()
+        .apply(&say(CallKind::Out), &here(&tempo))
+        .unwrap()
+        .standing
+        .unwrap();
     // The seventh bar: four of two seconds, two of one.
     call.lands_at = Some(10.0);
     let at = [0.0, 1.99, 2.0, 7.9, 8.0, 8.99, 9.0, 9.99, 10.0, 12.0];
@@ -154,7 +162,10 @@ fn the_latest_wins_whoever_is_heard_first() {
     let at = |at| Here { at, ..here(&tempo) };
     let first = Calls::default().apply(&say(CallKind::Again), &at(1)).unwrap();
     // Two said at once, neither having heard the other.
-    let (out, bridge) = (first.apply(&say(CallKind::Out), &at(1)).unwrap(), first.apply(&say(CallKind::Bridge), &at(2)).unwrap());
+    let (out, bridge) = (
+        first.apply(&say(CallKind::Out), &at(1)).unwrap(),
+        first.apply(&say(CallKind::Bridge), &at(2)).unwrap(),
+    );
     let all = [first, out, bridge.clone()];
     for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
         let end = order.iter().fold(Calls::default(), |calls, n| calls.merged(all[*n].clone()));

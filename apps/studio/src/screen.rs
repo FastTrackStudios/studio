@@ -4728,6 +4728,7 @@ impl Screen {
             }
             crate::folder_pick::For::BassPresets(chosen)
             | crate::folder_pick::For::Masters(chosen)
+            | crate::folder_pick::For::Package(chosen)
             | crate::folder_pick::For::Recovery(chosen) => chosen.call(folder.to_owned()),
             crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
             crate::folder_pick::For::NewSong { .. } => crate::launcher::press_new_in(self, folder),
@@ -6901,6 +6902,14 @@ fn catalog() -> Catalog {
             floating(200.0, 120.0, 720.0, 560.0),
             Chrome::Bare,
             |_| rsx! { crate::bays::EnvelopeManagerHere {} },
+        ),
+        kind(
+            key_bindings::command::COLLECT,
+            "Collect",
+            "PACK",
+            floating(180.0, 100.0, 620.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::packaging::PackagingHere {} } },
         ),
         kind(
             key_bindings::command::CLEAN_UP,
