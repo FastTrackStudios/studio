@@ -8,6 +8,8 @@ use setlist_fake::MemoryStore;
 use song::{LibraryAction, Song, SongId};
 use song_key::{Key, KeyChange, SongKeyAction};
 
+use transport::{TransportAction, TransportState};
+
 use super::*;
 
 const RATE: u32 = 48_000;
@@ -45,6 +47,21 @@ struct Room {
     /// Where the set stands: the folders from there on.
     coming: Vec<String>,
     holding: Holding,
+    /// The transport by its own rule, on the engine's clock, when a test
+    /// looks at the moves within a song.
+    rolling: Option<(TransportState, u64)>,
+    /// The bars counted in, and the stop's fade.
+    counted: Option<(f64, f64)>,
+    fade: Option<u64>,
+}
+
+impl Room {
+    fn transport(&mut self, action: TransportAction) -> Result<(), String> {
+        if let Some((state, clock)) = &mut self.rolling {
+            *state = state.apply(action, *clock).map_err(|why| why.to_string())?;
+        }
+        Ok(())
+    }
 }
 
 /// The engine, in memory: a session per folder, a transport that only
@@ -97,6 +114,10 @@ impl Engine for FakeEngine {
 
     fn locate(&self, seconds: f64, play: bool) -> Result<(), String> {
         let mut room = self.room();
+        room.transport(TransportAction::SeekNow { seconds })?;
+        if play {
+            let _ = room.transport(TransportAction::Play);
+        }
         room.at = (seconds, play || room.at.1);
         room.log
             .push(format!("locate {seconds} {}", if play { "play" } else { "" }).trim_end().into());
@@ -106,11 +127,56 @@ impl Engine for FakeEngine {
     fn stop(&self) {
         let mut room = self.room();
         room.at.1 = false;
+        let _ = room.transport(TransportAction::Stop);
         room.log.push("stop".into());
     }
 
     fn playing(&self) -> bool {
-        self.room().at.1
+        let room = self.room();
+        room.rolling
+            .map_or(room.at.1, |(state, clock)| state.stopped_by(clock).unwrap_or(state).playing)
+    }
+
+    fn playhead(&self) -> Option<Playhead> {
+        let (state, clock) = self.room().rolling?;
+        let seconds = |at: time::Samples| at.0 as f64 / f64::from(RATE);
+        Some(Playhead {
+            clock,
+            seconds: seconds(state.position_at(clock)),
+            rate: state.play_rate,
+            round: state
+                .loop_range
+                .filter(|_| state.looping)
+                .map(|range| (seconds(range.start), seconds(range.end))),
+            moving: state.locating.is_some_and(|locate| clock < locate.at),
+            margin: 2 * transport::DECLICK_FRAMES,
+        })
+    }
+
+    fn go_round(&self, stretch: Option<(f64, f64)>) -> Result<(), String> {
+        let mut room = self.room();
+        if let Some((start, end)) = stretch {
+            room.transport(TransportAction::SetLoopRange { start, end })?;
+        }
+        room.transport(TransportAction::SetLooping { on: stretch.is_some() })
+    }
+
+    fn locate_at(&self, seconds: f64, at: u64) -> Result<(), String> {
+        self.room().transport(TransportAction::LocateAt { seconds, at })
+    }
+
+    fn stop_at(&self, at: u64, fade: u64) -> Result<(), String> {
+        let mut room = self.room();
+        room.fade = Some(fade);
+        room.transport(TransportAction::StopAt { at })
+    }
+
+    fn call_off(&self) {
+        let _ = self.room().transport(TransportAction::CancelSeek);
+    }
+
+    fn count(&self, span: Option<(f64, f64)>) {
+        self.room().counted = span;
     }
 
     fn leave_song(&self) {
@@ -958,6 +1024,7 @@ fn the_performance_is_read_while_a_change_holds_the_performer() {
 }
 
 mod setlist_conformance;
+mod within;
 
 #[test]
 fn a_stop_pressed_while_the_next_song_opens_stays() {

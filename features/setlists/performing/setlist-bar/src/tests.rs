@@ -61,6 +61,8 @@ fn performance(current: u64) -> Performance {
         live: false,
         hearing: Hearing::default(),
         playable: vec![EntryId(2), EntryId(3), EntryId(5)],
+        vamping: None,
+        queued: None,
     }
 }
 

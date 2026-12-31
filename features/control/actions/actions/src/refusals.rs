@@ -587,9 +587,9 @@ reasons! {
         => inside: Song;
     }
     setlist::PerformError {
-        NotFound: NoSuchEntry;
-        Conflict: NothingOpen;
-        Refused: NothingToPlay NotASong AtTheEnd AtTheStart;
+        NotFound: NoSuchEntry NoSuchSection;
+        Conflict: NothingOpen NothingQueued NotVamping NotPlaying;
+        Refused: NothingToPlay NotASong AtTheEnd AtTheStart FadeTooLong CountOutOfRange NoBarToCount;
         Unavailable: NotHere;
         Failed: Stage;
         => inside: Setlist;

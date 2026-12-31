@@ -426,6 +426,7 @@ impl Engine {
         }
         self.levels_land();
         self.stop_at_song_end();
+        self.keep_set_moves();
         self.roll_on();
         self.recording_over();
         self.others_watched();
@@ -660,6 +661,23 @@ impl Engine {
                 host.told = Some(now_us);
                 host.worst_ms = 0.0;
             }
+        }
+    }
+
+    /// The move queued in the set's song put to the transport as it nears,
+    /// and done with once it's made. A stop so made ends a recording, as
+    /// the transport's own does.
+    fn keep_set_moves(&self) {
+        let Some(set) = self.set() else { return };
+        match set.performer.keep_moves() {
+            Ok(set_performance::Kept::Nothing) => {}
+            Ok(set_performance::Kept::Stopped) => {
+                if let Some(Err(why)) = self.stop_if_recording() {
+                    tracing::warn!(%why, "recording stopped with the set, not as it should");
+                    self.tell(format!("Recording stopped with the set: {why}"));
+                }
+            }
+            Err(why) => tracing::warn!(%why, "the set's queued move couldn't be made"),
         }
     }
 
@@ -1062,6 +1080,8 @@ impl Engine {
                 | transport::TransportAction::Seek { .. }
                 | transport::TransportAction::SeekNow { .. }
                 | transport::TransportAction::LocateOnBlock { .. }
+                | transport::TransportAction::LocateAt { .. }
+                | transport::TransportAction::StopAt { .. }
                 | transport::TransportAction::CancelSeek
         );
         let rolling = moves && preroll.cancel();

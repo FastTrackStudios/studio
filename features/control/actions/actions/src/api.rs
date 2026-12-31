@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 44);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 45);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,18 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("perform.vamp_section", ApiVersion::new(1, 45)),
+    ("perform.release_vamp", ApiVersion::new(1, 45)),
+    ("perform.jump_to_section", ApiVersion::new(1, 45)),
+    ("perform.next_section", ApiVersion::new(1, 45)),
+    ("perform.previous_section", ApiVersion::new(1, 45)),
+    ("perform.repeat_section", ApiVersion::new(1, 45)),
+    ("perform.skip_section", ApiVersion::new(1, 45)),
+    ("perform.stop_set_at", ApiVersion::new(1, 45)),
+    ("perform.count_in", ApiVersion::new(1, 45)),
+    ("perform.cancel_queued", ApiVersion::new(1, 45)),
+    ("transport.locate_at", ApiVersion::new(1, 45)),
+    ("transport.stop_at", ApiVersion::new(1, 45)),
     ("set_playback.prepare_song", ApiVersion::new(1, 44)),
     ("set_playback.release_song", ApiVersion::new(1, 44)),
     ("set_playback.set_memory_budget", ApiVersion::new(1, 44)),

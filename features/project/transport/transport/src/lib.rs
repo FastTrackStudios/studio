@@ -90,6 +90,9 @@ pub struct Locate {
     pub to: Samples,
     #[serde(default)]
     pub on_block: bool,
+    /// Playing stops there ([`TransportAction::StopAt`]).
+    #[serde(default)]
+    pub stops: bool,
 }
 
 impl Locate {
@@ -246,13 +249,15 @@ impl TransportState {
         (self.anchor < range.end && range.length() > 0).then_some(range)
     }
 
-    /// The state for the block from `start` to `end`: a locate on a block
+    /// The state for the block from `start` to `end`: a stop come by `start`
+    /// has stopped; a locate on a block
     /// due by `start` lands now (the playhead at its target on `start`, the
     /// locate done); one due inside the block waits for the next to start;
     /// anything else as it is.
     #[must_use]
     pub fn on_block(self, start: u64, end: u64) -> Self {
         match self.locating {
+            Some(locate) if locate.stops => self.landed(start).unwrap_or(self),
             Some(locate) if locate.on_block => {
                 let locate = locate.for_block(start, end);
                 if locate.at <= start {
@@ -278,6 +283,7 @@ impl TransportState {
     fn landed(&self, clock: u64) -> Option<Self> {
         let locate = self.locating.filter(|locate| clock >= locate.at)?;
         Some(Self {
+            playing: self.playing && !locate.stops,
             anchor: locate.to,
             anchor_fraction: 0.0,
             anchor_clock: locate.at,
@@ -303,6 +309,18 @@ impl TransportState {
             Some(range) if ran >= range.end.0 => Samples(range.start.0 + (ran - range.end.0) % range.length()),
             _ => Samples(ran),
         }
+    }
+
+    /// The state a stop put for a frame come by `clock` has left.
+    #[must_use]
+    pub fn stopped_by(&self, clock: u64) -> Option<Self> {
+        self.locating.filter(|locate| locate.stops)?;
+        self.landed(clock)
+    }
+
+    /// Whether it plays on frame `clock`: not from a stop's frame on.
+    pub fn plays_at(&self, clock: u64) -> bool {
+        self.playing && !self.locating.is_some_and(|locate| locate.stops && clock >= locate.at)
     }
 
     /// Whether the playhead moves whole samples (at rate 1, from a sample):
@@ -373,6 +391,9 @@ impl TransportState {
     /// refused. The one rule: the engine applies an action with it, and a
     /// screen asks it whether a button is enabled.
     pub fn apply(&self, action: TransportAction, clock: u64) -> Result<Self, TransportError> {
+        if let Some(stopped) = self.stopped_by(clock) {
+            return stopped.apply(action, clock);
+        }
         let here = self.position_at(clock);
         // Between two samples (varispeed), the playhead carries on from
         // exactly where it is; a stop or a seek puts it on one.
@@ -390,15 +411,18 @@ impl TransportState {
             TransportAction::Play if self.playing => Err(TransportError::AlreadyPlaying),
             TransportAction::Play => Ok(Self { playing: true, ..moved }),
             TransportAction::Stop if !self.playing => Err(TransportError::NotPlaying),
-            // Stopped mid-locate: where it was going (its target).
+            // Stopped mid-locate: where it was going (its target). One put
+            // for later, its fade not begun, is called off.
             TransportAction::Stop => Ok(Self {
                 playing: false,
                 // A seek's target has its fade's length added; a locate on
                 // a block's hasn't.
-                anchor: pending.map_or(here, |locate| {
-                    let fade = if locate.on_block { 0 } else { self.ran(DECLICK_FRAMES) };
-                    Samples(locate.to.0 - fade)
-                }),
+                anchor: pending
+                    .filter(|locate| locate.on_block || !locate.stops && locate.at <= clock + DECLICK_FRAMES)
+                    .map_or(here, |locate| {
+                        let fade = if locate.on_block { 0 } else { self.ran(DECLICK_FRAMES) };
+                        Samples((locate.to.0 - fade).max(0))
+                    }),
                 anchor_fraction: 0.0,
                 locating: None,
                 ..moved
@@ -412,27 +436,65 @@ impl TransportState {
                     at: clock + DECLICK_FRAMES,
                     to: Samples(self.timeline(seconds)?.0 + self.ran(DECLICK_FRAMES)),
                     on_block: false,
+                    stops: false,
                 }),
                 ..moved
             }),
+            // Playing: the playhead is at the target on that very frame. The
+            // jump is a fade's length before it, to as far before the target,
+            // so what's there starts whole.
+            TransportAction::LocateAt { seconds, at } if self.playing => {
+                let target = self.timeline(seconds)?;
+                let early = self.frames_for(u64::try_from(target.0).unwrap_or(0)).min(DECLICK_FRAMES);
+                let lands = at.saturating_sub(early).max(clock + DECLICK_FRAMES);
+                let to = if lands < at {
+                    target.0 - self.ran(at - lands)
+                } else {
+                    target.0 + self.ran(lands - at)
+                };
+                Ok(Self {
+                    locating: Some(Locate {
+                        at: lands,
+                        to: Samples(to),
+                        on_block: false,
+                        stops: false,
+                    }),
+                    ..moved
+                })
+            }
+            TransportAction::StopAt { .. } if !self.playing => Err(TransportError::NotPlaying),
+            TransportAction::StopAt { at } => {
+                let at = at.max(clock);
+                Ok(Self {
+                    locating: Some(Locate {
+                        at,
+                        to: Self { locating: None, ..moved }.position_at(at),
+                        on_block: false,
+                        stops: true,
+                    }),
+                    ..moved
+                })
+            }
             // Playing: lands on the first block from `from`, no fade.
             TransportAction::LocateOnBlock { seconds, from } if self.playing => Ok(Self {
                 locating: Some(Locate {
                     at: from.max(clock),
                     to: self.timeline(seconds)?,
                     on_block: true,
+                    stops: false,
                 }),
                 ..moved
             }),
             TransportAction::CancelSeek => Ok(Self { locating: None, ..moved }),
-            TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } | TransportAction::LocateOnBlock { seconds, .. } => {
-                Ok(Self {
-                    anchor: self.timeline(seconds)?,
-                    anchor_fraction: 0.0,
-                    locating: None,
-                    ..moved
-                })
-            }
+            TransportAction::Seek { seconds }
+            | TransportAction::SeekNow { seconds }
+            | TransportAction::LocateOnBlock { seconds, .. }
+            | TransportAction::LocateAt { seconds, .. } => Ok(Self {
+                anchor: self.timeline(seconds)?,
+                anchor_fraction: 0.0,
+                locating: None,
+                ..moved
+            }),
             TransportAction::SetTempo { bpm } if !(MIN_BPM..=MAX_BPM).contains(&bpm) => Err(TransportError::TempoOutOfRange { bpm }),
             TransportAction::SetTempo { bpm } => Ok(Self { bpm, ..moved }),
             TransportAction::SetLoopRange { start, end } => {
@@ -501,6 +563,13 @@ pub enum TransportAction {
     /// fade (stopped, at once): a setlist's song coming in, its graph
     /// changing on the same block.
     LocateOnBlock { seconds: f64, from: u64 },
+    /// Be at `seconds` on frame `at` of the engine's clock (stopped, at
+    /// once): a jump that lands on a bar line. The old place is faded out
+    /// and the new one in just before it. An `at` too near lands as soon as
+    /// it can, as far past `seconds` as it's late.
+    LocateAt { seconds: f64, at: u64 },
+    /// Stop on frame `at` of the engine's clock, on whatever is there.
+    StopAt { at: u64 },
     /// Take back a seek that hasn't landed: playback goes on from where it
     /// is (sent before the seek is applied, it never happens; during its
     /// fade, the old place plays on). Nothing to take back: nothing done.
@@ -607,6 +676,74 @@ mod tests {
     #[test]
     fn play_is_refused_while_playing() {
         assert_eq!(playing().apply(Play, 10), Err(TransportError::AlreadyPlaying));
+    }
+
+    #[test]
+    fn a_jump_put_for_a_frame_has_the_playhead_at_its_place_on_that_frame() {
+        let going = playing().apply(LocateAt { seconds: 3.0, at: SECOND }, 100).unwrap();
+        let jumps = SECOND - DECLICK_FRAMES;
+        assert_eq!(going.locate_in(0, SECOND), Some(jumps));
+        assert_eq!(going.position_at(jumps - 1), Samples(jumps as i64 - 1), "the old place up to there");
+        assert_eq!(going.position_at(SECOND), Samples(3 * 48_000));
+        assert_eq!(going.position_at(SECOND + 10), Samples(3 * 48_000 + 10));
+        // To the very start, there's nothing before it to come in on.
+        let home = playing().apply(LocateAt { seconds: 0.0, at: SECOND }, 100).unwrap();
+        assert_eq!(
+            (home.locate_in(0, 2 * SECOND), home.position_at(SECOND)),
+            (Some(SECOND), Samples(0))
+        );
+        // Asked too late, it lands when it can, in time.
+        let late = playing().apply(LocateAt { seconds: 3.0, at: SECOND }, SECOND - 10).unwrap();
+        assert_eq!(late.position_at(SECOND + 500), Samples(3 * 48_000 + 500));
+    }
+
+    #[test]
+    fn a_stop_put_for_a_frame_stops_there_and_a_stop_before_it_is_where_it_is() {
+        let ending = playing().apply(StopAt { at: SECOND }, 100).unwrap();
+        assert_eq!(ending.position_at(SECOND - 1), Samples(SECOND as i64 - 1));
+        assert_eq!(ending.position_at(3 * SECOND), Samples(SECOND as i64), "it stays there");
+        assert!(ending.plays_at(SECOND - 1) && !ending.plays_at(SECOND));
+        assert!(ending.on_block(SECOND - 256, SECOND).playing);
+        let stopped = ending.on_block(SECOND, SECOND + 256);
+        assert_eq!(
+            (stopped.playing, stopped.anchor, stopped.locating),
+            (false, Samples(SECOND as i64), None)
+        );
+        for put in [StopAt { at: SECOND }, LocateAt { seconds: 3.0, at: SECOND }] {
+            let stopped = playing().apply(put, 100).unwrap().apply(Stop, 5_000).unwrap();
+            assert_eq!((stopped.position_at(SECOND), stopped.locating), (Samples(5_000), None), "{put:?}");
+        }
+        assert_eq!(START.apply(StopAt { at: 5 }, 0), Err(TransportError::NotPlaying));
+        // It has stopped for the next action too.
+        assert_eq!(ending.apply(Stop, 2 * SECOND), Err(TransportError::NotPlaying));
+        let again = ending.apply(Play, 2 * SECOND).unwrap();
+        assert_eq!(
+            again.position_at(3 * SECOND),
+            Samples(2 * SECOND as i64),
+            "on from where it stopped"
+        );
+    }
+
+    #[test]
+    fn a_jump_out_of_a_loop_on_its_end_lands_there_and_not_at_its_start() {
+        let round = START
+            .apply(SetLoopRange { start: 0.5, end: 1.0 }, 0)
+            .and_then(|state| state.apply(SetLooping { on: true }, 0))
+            .and_then(|state| state.apply(Play, 0))
+            .unwrap();
+        // Its third time round ends on frame 96,000.
+        let out = round
+            .apply(
+                LocateAt {
+                    seconds: 4.0,
+                    at: 2 * SECOND,
+                },
+                60_000,
+            )
+            .unwrap();
+        assert_eq!(out.loop_jump_in(60_000, 73_000), Some(72_000), "round once more before");
+        assert_eq!(out.position_at(2 * SECOND), Samples(4 * 48_000));
+        assert_eq!(out.loop_jump_in(2 * SECOND - DECLICK_FRAMES, 4 * SECOND), None);
     }
 
     #[test]
@@ -951,6 +1088,7 @@ mod tests {
             at: 600,
             to: Samples(0),
             on_block: false,
+            stops: false,
         };
         assert_eq!(plain.for_block(512, 768), plain, "a fading locate lands where it is due");
         let stopped = START.apply(LocateOnBlock { seconds: 2.0, from: 9_000 }, 0).unwrap();
