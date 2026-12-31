@@ -1,6 +1,7 @@
 #[allow(dead_code, reason = "shared with follow.rs: preloaded.rs uses one of its songs")]
 mod follow_support;
 #[allow(dead_code)] // each old suite's port uses part of it
+mod heard_first;
 mod old_support;
 // Shared with the examples (`rig_levels`, `rig_soak`), which include it by path as an outside user of this crate.
 #[path = "../tests/studio_parts/mod.rs"]
