@@ -345,6 +345,9 @@ pub enum Command {
     ToggleMixerMaster,
     /// Show or hide the window’s song progress bar.
     ToggleProgressBar,
+    /// The multi-tool's zones on or off: over the points selected on an
+    /// envelope, and the velocities of the notes selected.
+    ToggleMultiTool,
     /// Snapping on or off (1157).
     ToggleSnap,
     /// The workspace's screenset in slot `slot` (40454 to 40463).
@@ -718,6 +721,7 @@ impl Command {
             Command::ZoomBack => "command.zoom_back",
             Command::ZoomForward => "command.zoom_forward",
             Command::ToggleProgressBar => "command.toggle_progress_bar",
+            Command::ToggleMultiTool => "command.toggle_multi_tool",
             Command::ToggleMixerMaster => "command.toggle_mixer_master",
             Command::ToggleMasterTrack => "command.toggle_master_track",
             Command::RecallTrackView { .. } => "command.recall_track_view",
@@ -905,6 +909,7 @@ impl Command {
             | Command::ZoomBack
             | Command::ZoomForward
             | Command::ToggleProgressBar
+            | Command::ToggleMultiTool
             | Command::ToggleMixerMaster
             | Command::ToggleMasterTrack
             | Command::ToggleSnap

@@ -1115,6 +1115,84 @@ fn ruler_rates_four_rows_in_the_arrangement() {
     }
 }
 
+/// The multi-tool in the window, on the volume lane from 1 to 4 seconds.
+mod multi_tool {
+    use super::*;
+    use view_test::{At, Mounted};
+
+    fn fixture() -> view_fixtures::Fixture {
+        let mut fixture = view_fixtures::automation();
+        fixture.timeline.presence.time_selection = Some(timeline::Range { start: 1., end: 4. });
+        fixture
+    }
+
+    /// The zone second from the top of the box: scale.
+    fn scale(view: &Mounted) -> At {
+        let (x, y, _, height) = view.anchor("envelope:1").expect("the volume lane");
+        let pps = view.timeline().view.zoom as f32;
+        (x + pps * 2.5, y + height * 0.255)
+    }
+
+    fn points(view: &Mounted) -> Vec<Point> {
+        view.project().automation.get(EnvelopeId(1)).expect("volume").points.clone()
+    }
+
+    fn picture(name: &str, picture: impl FnOnce() -> headless_window::Picture) {
+        if let Some(dir) = std::env::var_os("PHONE_PICTURES") {
+            headless_window::write_png(&std::path::Path::new(&dir).join(name), &picture()).expect("written");
+        }
+    }
+
+    #[test]
+    fn a_zone_dragged_writes_one_edit_and_escape_writes_none() {
+        let mut view = Mounted::multi_tool(view_shell::View::Arrangement, fixture(), (1080, 580));
+        let before = points(&view);
+        let from = scale(&view);
+        let to = (from.0, from.1 + 14.);
+        view.move_to(from, false).down(from).move_to(to, true);
+        view.settle();
+        assert_eq!(points(&view), before, "nothing written on the way");
+        picture("a69-1138-desktop.png", || {
+            let (width, height, rgba) = view.pixels();
+            headless_window::Picture { width, height, rgba }
+        });
+        view.key("Escape").up(to);
+        view.settle();
+        assert_eq!(points(&view), before, "given up");
+
+        view.applied();
+        view.drag(from, to);
+        view.settle();
+        assert_ne!(points(&view), before);
+        let written = view.applied().iter().filter(|edit| !matches!(edit, Edit::Timeline(_))).count();
+        assert_eq!(written, 1, "one undo step");
+    }
+
+    #[test]
+    fn on_a_phone_the_zones_are_over_the_lane() {
+        #[component]
+        fn Phone(on: bool) -> Element {
+            let play = use_signal(|| 0f32);
+            let fixture = use_hook(fixture);
+            rsx! {div{style:"width:402px;height:874px;display:flex;position:relative;",
+                ArrangementView{project:fixture.project,timeline:fixture.timeline,play_position:play,execute:execute(),
+                track_panel_width:0.,toolbar:false,multi_tool:on,rows_for:crate::tcp::RowsFor::Fingers{arm:false}}
+            }}
+        }
+        let drawn = |on: bool| {
+            let mut phone = headless_window::Headless::new(VirtualDom::new_with_props(Phone, PhoneProps { on }), (402, 874), 0.);
+            phone.settle(100.);
+            // Drawn once, the canvas knows its size; the zones follow.
+            phone.pixels();
+            phone.settle(200.);
+            phone.pixels()
+        };
+        let on = drawn(true);
+        assert_ne!(on.rgba, drawn(false).rgba);
+        picture("a69-1138-phone.png", || on);
+    }
+}
+
 /// Keys: its part, the audio of it under it, and a cue.
 fn mixed_keys() -> view_fixtures::Fixture {
     use view_fixtures::song::KEYS;

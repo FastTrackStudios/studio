@@ -340,6 +340,8 @@ pub struct Screen {
     pub send_faders: Signal<Option<track::TrackId>>,
     pub monitor: Signal<audio_device::Monitor>,
     pub title_prefs: Signal<crate::title_bar::Prefs>,
+    /// The multi-tool's zones, off until asked for.
+    pub multi_tool: Signal<bool>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
     pub insert_media: Signal<bool>,
     pub(crate) versions: Signal<bool>,
@@ -807,6 +809,7 @@ impl Screen {
             send_faders: Signal::new(None),
             monitor: Signal::new(settings.output.monitor),
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
+            multi_tool: Signal::new(false),
             held_files: Default::default(),
             insert_media: Signal::new(false),
             versions: Signal::new(false),
@@ -3388,6 +3391,10 @@ impl Screen {
                     self.print_path.clone().set(Some(id))
                 }
             }
+            Command::ToggleMultiTool => {
+                let mut on = self.multi_tool;
+                on.toggle();
+            }
             Command::ToggleProgressBar => {
                 if let Some(dock) = self.dock() {
                     self.run_action(crate::dock_actions::progress_toggled(dock.space().edges.top.shown).into());
@@ -5741,6 +5748,7 @@ pub fn App() -> Element {
     use_context_provider(|| screen.hit_selection);
     use_context_provider(|| screen.hit_quantize);
     use_context_provider(|| screen.your_tools.clone());
+    use_context_provider(|| timeline_view::LookProfile(Signal::new(None)));
     use_context_provider({
         let screen = screen.clone();
         move || timeline_view_model::tools::Calls(Rc::new(move |call, live| screen.run_call(call, live)))
@@ -5942,6 +5950,7 @@ pub fn App() -> Element {
             crate::came_back::Ask {}
             crate::came_back::RefusedSong {}
             crate::own_song::Ask {}
+            crate::theme_tools::Ask {}
             crate::closed_there::Over {}
             {close_prompt}
             // The title bar's menus (the clock's units, the tempo's note,
@@ -9358,6 +9367,7 @@ pub fn ArrangementHere(
         ArrangementView {
             // A scroll or a zoom moves only the canvas until the view rests (old Studio's).
             sample_rate:sample_rate(),
+            multi_tool: (screen.multi_tool)(),
             view_settle_ms: if only_tracks { 0 } else { 120 },
             driver: Some(screen.driver.clone()),
             pointer: Some(screen.agent_pointer.clone()),
@@ -10235,6 +10245,7 @@ fn MidiEditorPanel() -> Element {
                 on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
                 meter: Some(screen.midi.clone()),
                 remote: Some(screen.midi_remote.clone()),
+                multi_tool: (screen.multi_tool)(),
             }
         }
     }

@@ -15255,6 +15255,7 @@ dependencies = [
  "midi-editor-canvas",
  "midi-item",
  "midi-selection",
+ "multi-tool",
  "note-map",
  "note-map-library",
  "project",
@@ -15818,6 +15819,13 @@ name = "multi-stash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "685a9ac4b61f4e728e1d2c6a7844609c16527aeb5e6c865915c08e619c16410f"
+
+[[package]]
+name = "multi-tool"
+version = "26.12.3"
+dependencies = [
+ "tool",
+]
 
 [[package]]
 name = "multiband"
@@ -26734,6 +26742,7 @@ dependencies = [
  "midi-item",
  "mixer",
  "mixer-view-model",
+ "multi-tool",
  "parameters",
  "patch-change",
  "project",

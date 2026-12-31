@@ -1288,6 +1288,7 @@ actions! {
         RecallTrackView "recall_track_view" Changes,
         ToggleMixerMaster "toggle_mixer_master" Changes,
         ToggleProgressBar "toggle_progress_bar" Changes,
+        ToggleMultiTool "toggle_multi_tool" Changes,
         ToggleSnap "toggle_snap" Changes,
         RecallScreenset "recall_screenset" Changes,
         ToggleMixer "toggle_mixer" Changes,
