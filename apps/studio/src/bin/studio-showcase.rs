@@ -143,7 +143,10 @@ fn run(args: &[String]) -> Result<(), String> {
     println!(
         "{} steps: {} through the UI, {} via action, {failed} failed (the table: {})",
         made.reports.len(),
-        made.reports.iter().filter(|r| matches!(r.outcome, Outcome::Done(_))).count(),
+        made.reports
+            .iter()
+            .filter(|r| matches!(r.outcome, Outcome::Done(_) | Outcome::Refused(_)))
+            .count(),
         made.via_action(),
         stem.with_extension("md").display()
     );

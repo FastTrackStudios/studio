@@ -128,9 +128,85 @@ pub fn me(session: &session::Session, me: session::Author) -> Someone {
     }
 }
 
+/// The others in the session as a list of people, each to follow.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Here {
+    pub others: Vec<Other>,
+    /// Whether this person may bring everyone to where they look.
+    pub may_gather: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Other {
+    pub id: session::PersonId,
+    pub name: String,
+    pub hue: u16,
+    /// This person follows them.
+    pub followed: bool,
+    pub follows_me: bool,
+    /// They show an arrangement to follow.
+    pub looks: bool,
+}
+
+/// Who else is in `session`, for its person `me`.
+#[must_use]
+pub fn here(session: &session::Session, me: session::PersonId) -> Here {
+    let is_engine = |person: session::PersonId| session.devices_of(person).all(|device| device.kind == session::DeviceKind::Engine);
+    let others: Vec<Other> = session
+        .people()
+        .iter()
+        .filter(|person| person.id != me && person.kind == session::PersonKind::Human && !is_engine(person.id))
+        .map(|person| Other {
+            id: person.id,
+            name: person.name.clone(),
+            hue: session.hue_of(person.id),
+            followed: session.follows(me) == Some(person.id),
+            follows_me: session.follows(person.id) == Some(me),
+            looks: session.looks(person.id).is_some(),
+        })
+        .collect();
+    Here {
+        may_gather: !others.is_empty() && session.allows(me, session::Permission::Transport),
+        others,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_others_are_listed_without_engines_and_a_guest_gathers_nobody() {
+        use session::{Author, DeviceId, DeviceKind, PersonId, PersonKind, Role, SessionAction};
+        let author = |n: u64| Author {
+            person: PersonId(n),
+            device: DeviceId(n),
+        };
+        let join = |n: u64, role, device| SessionAction::Join {
+            name: format!("P{n}"),
+            kind: PersonKind::Human,
+            role,
+            device,
+            at_ms: 0.0,
+        };
+        let mut session = session::Session::default();
+        for (n, role, device) in [
+            (1, Role::Leader, DeviceKind::Desktop),
+            (2, Role::Guest, DeviceKind::Phone),
+            (3, Role::Member, DeviceKind::Engine),
+        ] {
+            session = session.apply(author(n), &join(n, role, device)).expect("joins");
+        }
+        session = session.apply(author(1), &SessionAction::Gather).expect("they lead");
+        let mine = here(&session, PersonId(1));
+        assert_eq!(
+            mine.others.iter().map(|other| (other.id.0, other.follows_me)).collect::<Vec<_>>(),
+            [(2, true)]
+        );
+        assert!(mine.may_gather);
+        let guests = here(&session, PersonId(2));
+        assert!(guests.others[0].followed && !guests.may_gather);
+    }
 
     #[test]
     fn idle_counts_from_the_last_change_not_the_last_word() {

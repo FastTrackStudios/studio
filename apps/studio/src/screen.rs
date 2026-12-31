@@ -58,8 +58,10 @@ use crate::studio::{Studio, named};
 /// Presence goes out at most once every this many frames: 30 times a
 /// second at 60 Hz, however fast the pointer moves.
 const PRESENCE_EVERY_FRAMES: u64 = 2;
-/// How often we say who we are and what we have: about two seconds.
-const HEARTBEAT_FRAMES: u64 = 120;
+/// How often we say who we are and what we have, ms: by the clock, for a
+/// window drawn seldom is still here, and the others forget whoever is quiet
+/// ([`session::PRESENCE_TIMEOUT_MS`]).
+const HEARTBEAT_EVERY_MS: f64 = 2_000.0;
 /// How often everyone's presence is looked at again with nothing heard,
 /// ms: someone goes idle in steps of seconds.
 const PEOPLE_EVERY_MS: f64 = 1_000.0;
@@ -246,6 +248,8 @@ pub struct Screen {
     /// was made.
     new_track: Signal<Option<track::TrackId>>,
     new_track_at: Rc<Cell<f64>>,
+    /// When we last said who we are and what we have, ms.
+    heartbeat_at: Rc<Cell<Option<f64>>>,
     pub hit_selection: Signal<timeline_view_model::hits::Selection>,
     pub hit_quantize: Signal<timeline_view_model::hits::Quantize>,
     /// The notes this person has selected in the MIDI editor, and what
@@ -904,6 +908,7 @@ impl Screen {
             geometry: Rc::default(),
             new_track: Signal::new(None),
             new_track_at: Rc::default(),
+            heartbeat_at: Rc::default(),
             mixer_geometry: Rc::default(),
             keys: Rc::new(RefCell::new(key_files.profiles.configured(None, None))),
             keys_from: Rc::default(),
@@ -5120,9 +5125,19 @@ impl Screen {
         if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
             let _span = tracing::info_span!("ui.presence").entered();
             self.say_open();
-            self.platform.studio.borrow_mut().send_presence(now);
+            let geometry = self.geometry.borrow().clone();
+            let mut studio = self.platform.studio.borrow_mut();
+            let rows = studio.timeline().view.rows;
+            let lanes = geometry
+                .as_deref()
+                .and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, rows));
+            studio.is_drawn(lanes.map_or(0.0, |lanes| lanes.width));
+            studio.send_presence(now);
         }
-        if frame.is_multiple_of(HEARTBEAT_FRAMES) {
+        let beat = self.heartbeat_at.get().unwrap_or(now);
+        self.heartbeat_at.set(Some(beat));
+        if now - beat >= HEARTBEAT_EVERY_MS {
+            self.heartbeat_at.set(Some(now));
             self.follow_song_name();
             let _span = tracing::info_span!("ui.heartbeat").entered();
             self.platform.studio.borrow_mut().heartbeat(now);

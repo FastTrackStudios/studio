@@ -2152,6 +2152,7 @@ actions! {
         Leave "leave" Changes,
         SetPresence "set_presence" Changes,
         Follow "follow" Changes,
+        Gather "gather" Changes,
         SetRole "set_role" Changes,
         Rename "rename" Changes,
         SetTogether "set_together" Changes,

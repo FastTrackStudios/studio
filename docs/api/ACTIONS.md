@@ -1,4 +1,4 @@
-# Every action, version 1.53
+# Every action, version 1.54
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -749,7 +749,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scroll_tracks` | Scroll the tracks down to `top` pixels. | changes | `top` | 1.0 |
 | `set_rows` | Draw the tracks `rows` times the look's track height. | changes | `rows` | 1.0 |
 | `set_track_filter` | A case-insensitive name or wildcard pattern. | changes | `pattern` | 1.0 |
-| `show_takes_from` | Show only the take lanes with a take of so many stars, 1 to 5. | changes | `stars` | 1.53 |
+| `show_takes_from` | Show only the take lanes with a take of so many stars, 1 to 5. | changes | `stars` | 1.54 |
 | `confirm_track_removal` | Open the track deletion preview. | changes | `tracks` | 1.0 |
 | `apply_track_view` | Recall a layout here only. | changes | `layout`? | 1.0 |
 | `fold_track` | Shut a folder, or open it. | changes | `folded`, `track` | 1.0 |
@@ -1076,6 +1076,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `leave` | Leave from this device. | changes |  | 1.0 |
 | `set_presence` | Say what you're doing now. | changes | `at_ms`, `presence` | 1.0 |
 | `follow` | Follow someone (their view and playhead), or no one. | changes | `whom`? | 1.0 |
+| `gather` | Bring everyone here: they all follow whoever says so, until they look elsewhere themselves. | changes |  | 1.53 |
 | `set_role` | Give someone a role. | changes | `person`, `role` | 1.0 |
 | `rename` | Change your name. | changes | `name` | 1.0 |
 | `set_together` | Play one transport together, or each on your own. | changes | `together` | 1.0 |
