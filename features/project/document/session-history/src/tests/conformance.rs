@@ -47,6 +47,10 @@ impl Project for InAFolder {
         project::Latest::now(self.state())
     }
 
+    fn begin_named_group(&self, name: &str) {
+        self.session.begin_named_group(name);
+    }
+
     fn begin_group(&self) {
         Project::begin_group(&self.session);
     }

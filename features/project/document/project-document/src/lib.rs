@@ -535,6 +535,11 @@ impl ProjectDocument {
         self.copy().adds_only_by(change, theirs)
     }
 
+    /// Shared history gained since a sync version, separate from personal Undo.
+    pub fn steps_since(&self, version: &sync::Version) -> Result<Vec<loro_project::DocumentStep>, loro_project::NotAVersion> {
+        self.copy().steps_since(&version.0)
+    }
+
     /// All that was ever done here, as text that is the same wherever the
     /// same was done.
     pub fn history(&self) -> String {
@@ -653,6 +658,12 @@ impl project::Project for ProjectDocument {
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
             .map(|(_, pair)| pair.clone())
+    }
+
+    fn begin_named_group(&self, name: &str) {
+        let mut copy = self.read_copy();
+        *self.view.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        copy.begin_named_group(name);
     }
 
     fn begin_group(&self) {

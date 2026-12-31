@@ -227,6 +227,10 @@ impl Project for Song {
         }
     }
 
+    fn begin_named_group(&self, name: &str) {
+        self.copy().project.begin_named_group(name);
+    }
+
     fn begin_group(&self) {
         self.copy().project.begin_group();
     }
