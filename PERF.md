@@ -837,11 +837,11 @@ Dragging (2026-12-31, on airlock, an M4 Mac mini, release, the same command
 and window): a move of the pointer reads the notes near the screen and the
 ones held, not the whole item. A frame's host work, median of 30:
 
-| notes | one note dragged | a tenth of them all dragged |
-|---|---|---|
-| 1,030 | 0.45 ms | 0.44 ms |
-| 10,030 | 0.44 ms | 0.62 ms |
-| 100,030 | 0.43 ms | 3.00 ms (10,000 notes held) |
+| notes | one note dragged: before | after | a tenth of them all dragged: before | after |
+|---|---|---|---|---|
+| 1,030 | 0.52 ms | 0.45 ms | 0.50 ms | 0.44 ms |
+| 10,030 | 1.13 ms | 0.44 ms | 1.20 ms | 0.62 ms |
+| 100,030 | 8.51 ms | 0.43 ms | 9.81 ms | 3.00 ms (10,000 notes held) |
 
 The same run scrolls 100,030 notes in 1.89 ms with every note fitted and
 0.44 ms zoomed in. Notes too narrow to tell apart are drawn as runs
