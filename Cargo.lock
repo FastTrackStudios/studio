@@ -300,6 +300,7 @@ dependencies = [
  "mix-variants",
  "mixer",
  "note-map",
+ "package",
  "palette 26.12.3",
  "patch",
  "performance-meter",
@@ -17980,6 +17981,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "package"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "effect-chains",
+ "item",
+ "plugin-host",
+ "project",
+ "schemars",
+ "serde",
+ "signal",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "package-files"
+version = "26.12.3"
+dependencies = [
+ "blake3",
+ "package",
+ "serde_json",
+ "tempfile",
+ "zip 2.6.1",
+]
+
+[[package]]
 name = "palette"
 version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24845,6 +24873,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
+ "package",
  "palette 26.12.3",
  "parameters",
  "patch",
@@ -25288,6 +25317,8 @@ dependencies = [
  "null-device",
  "offline-device",
  "old-session",
+ "package",
+ "package-files",
  "palette 26.12.3",
  "parameter-modulation",
  "parameters",

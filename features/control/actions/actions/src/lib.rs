@@ -206,6 +206,10 @@ pub mod read {
         /// What's called on every screen, and the bars left until it happens
         /// (`call::CallNow`).
         GetCall,
+        /// Everything the song open names and doesn't hold, and where each
+        /// is: its recordings, plug-ins, instruments and models
+        /// (`Vec<package::Found>`).
+        GetNeeds,
         /// The song the set follows now (`Option<setlist::Followed>`).
         GetFollowedSong,
         /// Following an outside clock now (`transport_link::Following`):
@@ -475,6 +479,7 @@ impl Action {
             | Action::ProjectHistoryRead(_)
             | Action::ProjectFile(_)
             | Action::ProjectFileRead(_)
+            | Action::Package(_)
             | Action::Jobs(_)
             | Action::RenderAhead(_)
             | Action::AudioOutput(_)
@@ -788,6 +793,8 @@ pub enum Refusal {
     #[error(transparent)]
     Call(call::CallError),
     #[error(transparent)]
+    Package(package::PackageError),
+    #[error(transparent)]
     TrackMarks(marker::TrackMarkError),
     #[error(transparent)]
     PointsOfInterest(marker::PointOfInterestError),
@@ -1008,6 +1015,7 @@ from_errors!(
     ShowMode(show_mode::ShowModeError),
     ShowRecording(show_recording::ShowRecordingError),
     Call(call::CallError),
+    Package(package::PackageError),
     Effects(effect_chains::EffectsError),
     DmxOutput(dmx_out::OutputError),
     Palette(palette::PaletteError),
@@ -1227,7 +1235,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         return Some(Permission::Transport);
     }
     // Opening or making a song replaces what everyone has open.
-    if is(contract, "connection") || is(contract, "project_file") {
+    if is(contract, "connection") || is(contract, "project_file") || is(contract, "package") {
         return Some(Permission::Load);
     }
     None
@@ -1382,6 +1390,7 @@ actions! {
         ToggleTrackOrganizer "toggle_track_organizer" Changes,
         ToggleBigClock "toggle_big_clock" Changes,
         TogglePerformer "toggle_performer" Changes,
+        ToggleCollect "toggle_collect" Changes,
         ToggleShow "toggle_show" Changes,
         ToggleTakesPanel "toggle_takes_panel" Changes,
         ToggleOverview "toggle_overview" Changes,
@@ -2910,6 +2919,12 @@ actions! {
         GetOpening "get_opening" Reads,
         GetSongFile "get_song_file" Reads,
     }
+    // A song or a set with all it plays, for another computer.
+    Package("package", package::PackageAction, package::PackageAction) {
+        Collect "collect" Changes,
+        CheckPackage "check_package" Reads,
+        BringIn "bring_in" Changes,
+    }
     Jobs("jobs", jobs::JobsAction, jobs::JobsAction) {
         ListJobs "list_jobs" Reads,
         CancelJob "cancel_job" Changes,
@@ -3061,6 +3076,7 @@ actions! {
         GetShowMode "get_show_mode" Reads,
         GetShowRecording "get_show_recording" Reads,
         GetCall "get_call" Reads,
+        GetNeeds "get_needs" Reads,
         GetFollowedSong "get_followed_song" Reads,
         GetFollowing "get_following" Reads,
         GetAccount "get_account" Reads,

@@ -36,7 +36,10 @@ fn it_says_the_bars_left_and_nothing_when_nothings_called() {
     assert_eq!(shown(&CallNow::default()), None);
     for (bars, when) in [(None, ""), (Some(0), "now"), (Some(1), "in 1 bar"), (Some(4), "in 4 bars")] {
         let shown = shown(&now(bars)).unwrap();
-        assert_eq!((shown.text.as_str(), shown.when.as_str(), shown.by.as_str()), ("Chorus again", when, "Mina"));
+        assert_eq!(
+            (shown.text.as_str(), shown.when.as_str(), shown.by.as_str()),
+            ("Chorus again", when, "Mina")
+        );
     }
 }
 

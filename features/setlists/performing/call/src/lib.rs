@@ -214,7 +214,11 @@ impl Calls {
     /// The later of this and `theirs`: the same whoever hears whom first.
     #[must_use]
     pub fn merged(self, theirs: Calls) -> Calls {
-        if (theirs.turn, theirs.at) > (self.turn, self.at) { theirs } else { self }
+        if (theirs.turn, theirs.at) > (self.turn, self.at) {
+            theirs
+        } else {
+            self
+        }
     }
 }
 
