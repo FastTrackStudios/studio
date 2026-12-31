@@ -55,6 +55,11 @@ fn arrived(engine: &Engine) -> u64 {
     engine.link.lock().unwrap().osc_arrived.load(std::sync::atomic::Ordering::Acquire)
 }
 
+/// Whether `engine`'s listener has its port.
+fn listens(engine: &Engine) -> bool {
+    engine.link.lock().unwrap().osc_open.load(std::sync::atomic::Ordering::Acquire)
+}
+
 /// Where the playhead is going: a locate while playing lands on the next
 /// block (declicked), and nothing renders between ticks here.
 fn heading(engine: &Engine) -> f64 {
@@ -1805,7 +1810,7 @@ fn ableton_over_osc_is_followed_within_23_ms() {
     .unwrap();
     // The listener binds its port on a thread of its own: the first burst
     // sent before that would be lost.
-    until("the OSC port bound", || std::net::UdpSocket::bind(("0.0.0.0", port)).is_err());
+    until("the OSC port bound", || listens(&engine));
     let sender = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
 
     // What the engine's follower must read once it has heard a burst.
@@ -2016,8 +2021,7 @@ impl Remote {
         if self.at == 0 {
             // The listener binds its port on a thread of its own: what's
             // sent before that is lost.
-            let port = self.live.port;
-            until("the OSC port bound", || std::net::UdpSocket::bind(("0.0.0.0", port)).is_err());
+            until("the OSC port bound", || listens(&self.engine));
         }
         for _ in 0..ms / 10 {
             let before = self.at;

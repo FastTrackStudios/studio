@@ -14,9 +14,9 @@ use crate::paint::{Painted, Painter, Recorded};
 /// chunk across.
 pub(crate) type ChunkKey = (usize, bool, i64);
 
-/// Which chunks a chunk belongs with: the lanes (by identity) and the zoom
-/// they're recorded at.
-pub(crate) type SetId = (usize, u64);
+/// Which chunks a chunk belongs with: the list of items (a number of its
+/// own, never used again) and the zoom they're recorded at.
+pub(crate) type SetId = (u64, u64);
 
 /// A chunk to record.
 #[derive(Clone)]

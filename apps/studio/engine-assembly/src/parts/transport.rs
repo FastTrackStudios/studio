@@ -888,6 +888,8 @@ impl Engine {
         let stopping = stop.clone();
         let arrived = Arc::new(std::sync::atomic::AtomicU64::new(0));
         host.osc_arrived = arrived.clone();
+        let open = Arc::new(AtomicBool::new(false));
+        host.osc_open = open.clone();
         let spawned = std::thread::Builder::new().name("transport link osc".into()).spawn(move || {
             // The port may still be the last listener's for a moment.
             let socket = (0..50).find_map(|_| {
@@ -902,6 +904,7 @@ impl Engine {
                 stopping.store(true, Ordering::Release);
                 return;
             };
+            open.store(true, Ordering::Release);
             let _ = socket.set_read_timeout(Some(std::time::Duration::from_millis(100)));
             let mut buffer = [0u8; 1_536];
             while !stopping.load(Ordering::Acquire) {
@@ -1344,6 +1347,10 @@ pub(crate) struct LinkHost {
     /// manual clock on only when the ones it sent are in.
     #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests that send OSC"))]
     pub(crate) osc_arrived: Arc<std::sync::atomic::AtomicU64>,
+    /// Whether that thread has its port: what's sent before is lost. A test
+    /// that tried the port itself could be what kept it from opening.
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests that send OSC"))]
+    pub(crate) osc_open: Arc<std::sync::atomic::AtomicBool>,
     /// What following read at the last tick.
     pub(crate) following: transport_link::Following,
     /// The song of the set last heard: where a place of Studio's is sent
