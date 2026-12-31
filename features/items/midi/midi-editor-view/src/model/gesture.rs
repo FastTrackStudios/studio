@@ -757,6 +757,8 @@ pub enum Key {
     Louder(i32),
     /// The selected notes heard, or those under the cursor.
     Hear,
+    /// The item edited where it lies in the arrangement, or no longer.
+    Inline,
 }
 
 /// How [`Key::Spell`] writes the notes.
@@ -785,8 +787,16 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
         Key::Insert => return cursor::written(ed),
         // Heard, not done ([`super::heard`]).
         Key::Hear => return Done::default(),
-        // Escape: the panel's preview first, the selection next.
+        Key::Inline => {
+            let item = (ed.view.inlined() != Some(item)).then_some(item);
+            return Done::shows(MidiEditorAction::EditMidiInline { item });
+        }
+        // Escape: the panel's preview first, the selection next, and with
+        // neither an item edited in the arrangement is left.
         Key::SelectNone if ed.view.panel.is_some() => return Done::shows(MidiEditorAction::SetMidiPanel { panel: None }),
+        Key::SelectNone if ed.selection.is_empty() && ed.points.is_empty() && ed.view.inlined() == Some(item) => {
+            return Done::shows(MidiEditorAction::EditMidiInline { item: None });
+        }
         Key::SelectNone => return Done::selects(BTreeSet::new()),
         Key::InvertSelection => return selecting(ed, &SelectionAction::InvertSelection { item }),
         // With points selected, a key is theirs.
@@ -883,9 +893,14 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
             notes: notes.into(),
             by,
         },
-        Key::SelectAll | Key::SelectNone | Key::InvertSelection | Key::ApplyPanel | Key::MoveCursor { .. } | Key::Insert | Key::Hear => {
-            return Done::default();
-        }
+        Key::SelectAll
+        | Key::SelectNone
+        | Key::InvertSelection
+        | Key::ApplyPanel
+        | Key::MoveCursor { .. }
+        | Key::Insert
+        | Key::Hear
+        | Key::Inline => return Done::default(),
     };
     ed.settled(Done::sends(action, None))
 }
@@ -943,6 +958,7 @@ pub fn key_of(command: key_bindings::Command) -> Option<Key> {
         C::MidiMoveCursor { to, by, extend } => Key::MoveCursor { to, by, extend },
         C::MidiInsertNote => Key::Insert,
         C::MidiHearNotes => Key::Hear,
+        C::MidiEditInline => Key::Inline,
         C::MidiLengthenNotes { cells } => Key::Lengthen(cells),
         C::MidiChangeVelocity { by } => Key::Louder(by),
         _ => return None,

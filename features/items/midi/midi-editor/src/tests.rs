@@ -8,8 +8,8 @@ use midi_item::{MidiItem, MidiItemAction, Note, NoteId};
 
 use crate::panel::{DIALS, MODES, THEN};
 use crate::{
-    Asks, Camera, Dial, EditCursor, GRID, LaneDraw, MidiEditorAction as A, MidiEditorError, MidiLane, MidiTool, MidiView, Panel, ShownLane,
-    lanes,
+    Asks, Camera, Dial, EditCursor, GRID, Inline, LaneDraw, MidiEditorAction as A, MidiEditorError, MidiLane, MidiTool, MidiView, Panel,
+    PitchRange, ShownLane, lanes,
 };
 
 fn camera(item: u64) -> Camera {
@@ -455,4 +455,48 @@ fn a_cursor_is_put_somewhere_in_one_item_and_refused_nowhere() {
     for nowhere in [cursor(-1, 60), cursor(0, 128)] {
         assert_eq!(put(Some(nowhere)), Err(MidiEditorError::NoSuchCursor));
     }
+}
+
+#[test]
+fn an_item_is_edited_in_the_arrangement_until_its_left_or_another_is() {
+    let view = MidiView {
+        panel: Some(Panel::Quantize),
+        ..MidiView::default()
+    };
+    let edit = |item: Option<u64>| A::EditMidiInline { item: item.map(ItemId) };
+    let rows = |low, high| A::SetMidiInlineRows {
+        rows: Some(PitchRange { low, high }),
+    };
+    assert_eq!(view.apply(&rows(60, 72)), Err(MidiEditorError::NotInline));
+    let open = view.apply(&edit(Some(3))).expect("taken");
+    assert_eq!(
+        (open.inlined(), open.panel),
+        (Some(ItemId(3)), None),
+        "a panel's preview isn't seen there"
+    );
+    let tall = open.apply(&rows(60, 72)).expect("a range");
+    assert_eq!(tall.apply(&edit(Some(3))).expect("the same"), tall, "the same item keeps its rows");
+    for bad in [rows(72, 60), rows(60, 63), rows(120, 128)] {
+        assert_eq!(tall.apply(&bad), Err(MidiEditorError::BadInlineRows), "{bad:?}");
+    }
+    let next = tall.apply(&edit(Some(4))).expect("another");
+    assert_eq!(
+        next.inline,
+        Some(Inline {
+            item: ItemId(4),
+            rows: None
+        })
+    );
+    assert_eq!(next.apply(&edit(None)).expect("left").inline, None);
+}
+
+#[test]
+fn a_range_of_pitches_stays_among_those_there_are() {
+    let range = PitchRange { low: 60, high: 71 };
+    assert_eq!(range.rows(), 12);
+    assert_eq!(range.from_low(125), PitchRange { low: 116, high: 127 });
+    assert_eq!(range.from_low(-3), PitchRange { low: 0, high: 11 });
+    assert_eq!(range.resized(6), PitchRange { low: 63, high: 68 });
+    assert_eq!(range.resized(1).rows(), PitchRange::LEAST);
+    assert_eq!(range.resized(500), PitchRange { low: 0, high: 127 });
 }

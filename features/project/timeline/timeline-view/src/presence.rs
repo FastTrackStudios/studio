@@ -99,7 +99,7 @@ pub(crate) struct Placed {
 
 impl Placed {
     /// Where it is down its track's row, `top` and `height`.
-    fn within(&self, (top, height): (f32, f32)) -> (f32, f32) {
+    pub(crate) fn within(&self, (top, height): (f32, f32)) -> (f32, f32) {
         self.band
             .map_or((top, height), |(down, share)| (top + height * down as f32, height * share as f32))
     }
@@ -116,7 +116,7 @@ impl Placed {
 
 impl Lanes {
     /// The item `id`, where it's placed (the items are kept by id).
-    fn item(&self, id: ItemId) -> Option<&Placed> {
+    pub(crate) fn item(&self, id: ItemId) -> Option<&Placed> {
         let items = &self.items.0;
         items.binary_search_by_key(&id, |placed| placed.id).ok().map(|at| &items[at])
     }
