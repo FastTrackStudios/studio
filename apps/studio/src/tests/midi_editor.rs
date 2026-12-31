@@ -241,7 +241,7 @@ fn a_tools_key_held_is_that_tool_until_its_let_go_and_never_the_arrangements_act
     select_the_item(&cody);
     let mut window = Window::open_on(cody.clone(), None, "MIDI");
     let hand = || cody.borrow().midi_view().tool_now();
-    let before = cody.borrow().project().clone();
+    let before = cody.borrow().project();
     for (key, tool) in [
         ("d", MidiTool::Draw),
         ("p", MidiTool::Paint),
@@ -258,7 +258,7 @@ fn a_tools_key_held_is_that_tool_until_its_let_go_and_never_the_arrangements_act
         assert_eq!(hand(), MidiTool::Pointer, "{key} let go");
     }
     assert!(key_in_midi(&mut window, "2") && hand() == MidiTool::Draw, "2 takes it up for good");
-    assert_eq!(*cody.borrow().project(), before, "no item deleted, joined or split");
+    assert_eq!(cody.borrow().project(), before, "no item deleted, joined or split");
 }
 
 #[test]
