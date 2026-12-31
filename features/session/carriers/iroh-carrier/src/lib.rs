@@ -17,9 +17,9 @@
 //! what for by the protocol it asked for: one that didn't ask for
 //! [`SESSION`] never gets here.
 //!
-//! `send` and `receive` never wait. A device that takes nothing for so long
-//! that [`MOST_WAITING`] bytes wait for it is let go; it comes back when it
-//! can.
+//! `send` and `receive` never wait. A device that takes nothing for
+//! [`TAKES_NOTHING`] while more than [`MOST_WAITING`] bytes wait for it is let
+//! go; it comes back when it can. One that takes a long song slowly isn't.
 //!
 //! Only an assembly depends on it.
 #![forbid(unsafe_code)]
@@ -41,6 +41,10 @@ pub const SESSION: &[u8] = b"fts/session/document/1";
 
 /// Bytes that may wait for one device: four of the largest messages.
 pub const MOST_WAITING: usize = 4 * MAX_MESSAGE;
+/// More than that may, as long as some of it is taken this often.
+pub const TAKES_NOTHING: std::time::Duration = std::time::Duration::from_secs(10);
+/// And never more than this: half a gigabyte.
+pub const MOST_HELD: usize = 64 * MAX_MESSAGE;
 
 /// Closed because the door is.
 const NOT_LET_IN: u32 = 1;

@@ -286,6 +286,7 @@ dependencies = [
  "light-safety",
  "lighting-item",
  "lights",
+ "macros",
  "marker",
  "media-finding",
  "media-streaming",
@@ -5121,7 +5122,9 @@ dependencies = [
 name = "clap-extensions"
 version = "26.12.3"
 dependencies = [
+ "automation",
  "clap-sys",
+ "curve",
  "serde",
  "serde_json",
 ]
@@ -6773,7 +6776,9 @@ dependencies = [
  "architect",
  "audio-device",
  "key-bindings",
+ "macros",
  "midi-device",
+ "midi-editor",
  "render-ahead",
  "schemars",
  "serde",
@@ -14733,6 +14738,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 
 [[package]]
+name = "macros"
+version = "26.12.3"
+dependencies = [
+ "action-call",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "malloc_size_of_derive"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15184,9 +15200,11 @@ name = "midi-editor"
 version = "26.12.3"
 dependencies = [
  "item",
+ "midi-item",
  "schemars",
  "serde",
  "serde_json",
+ "spelling",
  "thiserror 2.0.21",
 ]
 
@@ -15468,6 +15486,7 @@ name = "mix-snapshot"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "curve",
  "effect-chains",
  "item",
  "mixer",
@@ -19458,8 +19477,11 @@ name = "project-document"
 version = "26.12.3"
 dependencies = [
  "automation-conformance",
+ "carrier",
+ "carrier-fake",
  "chart",
  "comping",
+ "deterministic",
  "editing",
  "fixture",
  "group",
@@ -19474,6 +19496,7 @@ dependencies = [
  "project-conformance",
  "routing",
  "session-chart",
+ "session-link",
  "show",
  "song-chart",
  "sync",
@@ -24243,6 +24266,7 @@ dependencies = [
  "automation",
  "curve",
  "item",
+ "mix-snapshot",
  "mixer",
  "parameters",
  "processor",
@@ -24379,6 +24403,7 @@ dependencies = [
  "comment",
  "comping",
  "components",
+ "control-surface",
  "crash-report",
  "curve",
  "desk-items",
@@ -24463,6 +24488,7 @@ dependencies = [
  "loading",
  "loading-view",
  "lyrics-view",
+ "macros",
  "marker",
  "media",
  "media-bay",
@@ -24882,6 +24908,7 @@ dependencies = [
  "live-tap",
  "loading",
  "mackie-control",
+ "macros",
  "marker",
  "media",
  "media-conformance",
@@ -25602,6 +25629,7 @@ dependencies = [
  "mixer",
  "project",
  "serde_json",
+ "tracing",
  "track",
 ]
 
@@ -26574,13 +26602,6 @@ dependencies = [
  "time 26.12.3",
  "timeline",
  "track",
-]
-
-[[package]]
-name = "timeline-state"
-version = "26.12.3"
-dependencies = [
- "web-time",
 ]
 
 [[package]]

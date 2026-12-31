@@ -819,7 +819,7 @@ pub const SHOTS: &[Shot] = &[
         size: PHONE,
         frame: Frame::OPENING,
         tokens: &[INK, STRIP],
-        parts: &[&["mcp.strip", "rails"]],
+        parts: &[&["mcp.strip", "mcp.overview", "rails"]],
     },
     Shot {
         name: "editor.drums.phone",
@@ -907,6 +907,14 @@ pub const UNSHOWN: &[(&str, &str)] = &[
         "another person's: the gallery's shots have one person in them, until its people shot (#1137)",
     ),
     (
+        "editor.dial",
+        "a panel's, open under the tool bar: every gallery shot has none open; drawn in the showcase's clips of the panels (#840)",
+    ),
+    (
+        "editor.trail",
+        "where a tool is being dragged: a gallery shot is still; drawn in the showcase's clips of the tools (#840)",
+    ),
+    (
         "editor.empty",
         "the editor with no MIDI item to edit: every gallery shot has one open; drawn and checked by midi-editor-view's `no_midi_item_is_a_page_too` (#834)",
     ),
@@ -914,6 +922,8 @@ pub const UNSHOWN: &[(&str, &str)] = &[
         "strip.touch",
         "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
     ),
+    ("lane.name", PHONE_PAGE),
+    ("cursor.play.knob", PHONE_PAGE),
     (
         "item.score",
         "a MIDI item engraved once zoomed in: the gallery's arrangement shots are zoomed out; the showcase's orchestra shot shows it (#1139)",
@@ -961,6 +971,9 @@ const HOME: &str = "Home is its own place, not a view of the golden session: `ho
 
 /// Why the setlist bar's pages aren't in a gallery shot.
 const SETLIST: &str = "the setlist shows only with a setlist open (in the window's title bar, and its navigator): the gallery's shots are of the golden session alone; `setlist-bar`'s own tests draw it";
+
+/// Why what only a phone's arrangement draws is not in this gallery.
+const PHONE_PAGE: &str = "drawn where an arrangement has no track panel, a phone's page: the gallery's shots all have one; `arrangement-canvas`'s own tests draw it";
 
 /// Why the engraved page's parts are not in this gallery.
 const ENGRAVED: &str = "drawn by the engraved page (notation-view), which this gallery's views don't host: the showcase's chart shots show them (`just shot Chart`)";
@@ -1044,15 +1057,18 @@ mod tests {
         let tokens = spec::TOKENS.iter().map(|t| t.name).filter(|n| n.starts_with("editor."));
         // Presence pages (they bind the person) are shown by the people
         // shot, not the editor's (#1137).
-        // The editor with nothing open (`editor.empty`) is no shot's: it
-        // is explained in UNSHOWN.
+        // The editor with nothing open, a panel's dials and a dragged
+        // tool's trail are no shot's: UNSHOWN says why.
         let all: Vec<&str> = spec::PARTS
             .iter()
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(all.len(), 21, "the spec's editor pages");
-        let pages: Vec<&str> = all.into_iter().filter(|name| *name != "editor.empty").collect();
+        assert_eq!(all.len(), 23, "the spec's editor pages");
+        let pages: Vec<&str> = all
+            .into_iter()
+            .filter(|name| !["editor.empty", "editor.dial", "editor.trail"].contains(name))
+            .collect();
         for name in tokens.chain(pages) {
             assert!(SHOTS.iter().any(|s| s.shows(name)), "`{name}` is in no shot");
         }

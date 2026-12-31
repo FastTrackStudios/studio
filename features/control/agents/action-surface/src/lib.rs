@@ -94,6 +94,7 @@ pub const WINDOWS_OWN: &[&str] = &[
     "timeline.set_track_height",
     "timeline.show_lanes",
     "timeline.show_takes_from",
+    "timeline.split_kinds",
     "timeline.show_all_automation",
     "timeline.show_master",
     "timeline.show_last_touched",
@@ -105,6 +106,12 @@ pub const WINDOWS_OWN: &[&str] = &[
     "timeline.set_grid",
     "timeline.set_snap_relative",
     "timeline.set_follow",
+    "timeline.set_follow_mode",
+    "timeline.set_snap_targets",
+    "timeline.set_rulers",
+    "timeline.set_group_follow",
+    "timeline.set_track_filter",
+    "timeline.confirm_track_removal",
     "timeline.set_concert_pitch",
     // The keymap's commands: what a key does in the window it's pressed in.
     "command",
@@ -113,6 +120,9 @@ pub const WINDOWS_OWN: &[&str] = &[
     "key_bindings.for_action",
     "key_bindings.conflicts",
     "key_bindings.list_mouse",
+    // What's selected there is what a macro is done to.
+    "macros.run_macro",
+    "macros.record_macro",
 ];
 
 /// Whether `entry` is a window's own.

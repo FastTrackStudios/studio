@@ -39,6 +39,8 @@ pub(crate) struct Laid<'a> {
     /// its row's height equally), and its comp's areas (lane index, start
     /// and end in seconds).
     pub take_lanes: &'a [TakeLanes],
+    /// Each track with a lane for each kind of item, by its guid.
+    pub kinds: &'a HashMap<String, Vec<String>>,
     /// Each track's take lanes by its guid: which an item is drawn on (in
     /// its lane's band when they show; when not, only if its lane plays).
     pub lanes: &'a HashMap<String, crate::canvas::TrackLanes>,
@@ -414,6 +416,15 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
                 }
                 None if !own.plays.contains(&lane) => continue,
                 None => {}
+            }
+        }
+        if let Some(kinds) = laid.kinds.get(&*item.track_guid)
+            && let Some(n) = kinds.iter().position(|kind| **kind == *item.kind)
+        {
+            // (Too thin to read: the row's height, the canvas's rule.)
+            let (lane_top, each) = timeline_view_model::kind_lanes::band(height, kinds.len(), n);
+            if each >= arrangement_canvas::LANE_MIN_PX {
+                (y, h) = (top + lane_top + 1.0, (each - 2.0).max(1.0));
             }
         }
         if !near_down(&visible, y, h) {

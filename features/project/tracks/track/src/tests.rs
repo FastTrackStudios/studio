@@ -284,7 +284,15 @@ fn the_schema_lists_every_action_with_its_description() {
             )
         })
         .collect();
-    let expected = ["add_track", "remove_track", "rename_track", "set_height", "move_track"];
+    let expected = [
+        "add_track",
+        "remove_track",
+        "set_track_edit_lock",
+        "set_track_type",
+        "rename_track",
+        "set_height",
+        "move_track",
+    ];
     assert_eq!(names, expected.map(|name| (name.to_string(), true)));
 }
 
@@ -294,4 +302,19 @@ fn a_taken_name_is_numbered_past_every_one_taken() {
     assert_eq!(free_name("Bass", taken), "Bass");
     assert_eq!(free_name("Snare", taken), "Snare 2");
     assert_eq!(free_name("Kick", taken), "Kick 3");
+}
+
+#[test]
+fn a_track_kind_is_kept_as_its_word_and_an_older_song_has_none() {
+    let set = |kind| SetTrackType { id: id(1), kind };
+    for kind in TrackKind::ALL {
+        let tracks = band().apply(&set(Some(kind))).unwrap();
+        let track = tracks.get(id(1)).unwrap();
+        assert_eq!(track.kind, Some(kind));
+        assert_eq!(TrackKind::from_word(kind.word()), Some(kind));
+        assert_eq!(serde_json::to_value(track).unwrap()["kind"], kind.word(), "one word everywhere");
+        assert_eq!(tracks.apply(&set(None)).unwrap(), band(), "left to what it holds again");
+    }
+    let old: Track = serde_json::from_str(r#"{"id": 7, "name": "Keys"}"#).unwrap();
+    assert_eq!(old.kind, None);
 }

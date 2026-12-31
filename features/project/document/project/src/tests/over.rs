@@ -3,6 +3,7 @@
 
 use automation::{Envelope, EnvelopeTime, Mode, ModeOwner, Over, Span};
 use marker::Marks;
+use mix_snapshot::SnapshotId;
 use mixer::{MixerError, StripId};
 use parameters::{Address, Holder};
 
@@ -298,4 +299,139 @@ fn a_tempo_change_keeps_the_ride_at_the_sections_edges() {
             );
         }
     }
+}
+
+// ── by section ─────────────────────────────────────────────────────────
+
+fn by_section(values: &[(&str, f64)]) -> automation::BySection {
+    let value = |(section, value): &(&str, f64)| automation::by_section::SectionValue {
+        section: (*section).into(),
+        value: *value,
+    };
+    automation::BySection {
+        address: Address::new(Holder::Track(1), parameters::strip::TRIM_VOLUME),
+        values: values.iter().map(value).collect(),
+        rest: 1.0,
+        as_items: false,
+        heard: Vec::new(),
+    }
+}
+
+fn automate(project: &ProjectState, by_section: automation::BySection) -> Result<ProjectState, ProjectError> {
+    project.apply(&AutomationAction::AutomateBySection { by_section }.into())
+}
+
+/// Two choruses, one of them loud and sung.
+fn two_choruses() -> ProjectState {
+    let mut project = charted();
+    let rename = |id, name: &str| MarkerAction::RenameRegion { id, name: name.into() };
+    for action in [rename(VERSE, "CH 1"), rename(CHORUS, "VS 1"), rename(BRIDGE, "CH 2")] {
+        project = project.apply(&action.into()).unwrap();
+    }
+    project
+}
+
+#[test]
+fn vocals_up_two_db_in_every_chorus_writes_ramped_steps_at_each_chorus() {
+    let up = 10f64.powf(2.0 / 20.0);
+    let project = automate(&two_choruses(), by_section(&[("ch", up)])).unwrap();
+    assert_eq!(levels(&project), [(0.0, 8.0, up), (16.0, 24.0, up)]);
+    let ride = &project.automation.envelopes()[0];
+    assert!(ride.identified().all(|(id, _)| ride.author_of(id) == automation::Author::Sections));
+    // Asked again it replaces what it wrote, and nothing is left behind.
+    let less = automate(&project, by_section(&[("CH 2", 0.5)])).unwrap();
+    assert_eq!(levels(&less), [(16.0, 24.0, 0.5)]);
+}
+
+#[test]
+fn a_section_is_picked_by_how_it_sounds_once_it_is_measured() {
+    let project = two_choruses();
+    let mut by = by_section(&[("loud vocal", 0.8)]);
+    let not_measured = automation::by_section::SectionHeard {
+        region: VERSE.0,
+        level_db: -30.0,
+        sung: 0.0,
+    };
+    by.heard = vec![not_measured];
+    assert!(matches!(
+        automate(&project, by.clone()),
+        Err(ProjectError::Automation(AutomationError::SectionsNotMeasured { .. }))
+    ));
+    let heard = |region: MarkId, level_db, sung| automation::by_section::SectionHeard {
+        region: region.0,
+        level_db,
+        sung,
+    };
+    by.heard = vec![heard(VERSE, -30.0, 0.0), heard(CHORUS, -20.0, 0.9), heard(BRIDGE, -10.0, 0.6)];
+    assert_eq!(levels(&automate(&project, by.clone()).unwrap()), [(16.0, 24.0, 0.8)]);
+    by.values[0].section = "quiet vocal instrumental".into();
+    assert!(matches!(
+        automate(&project, by),
+        Err(ProjectError::Automation(AutomationError::NothingPicked { .. }))
+    ));
+    assert!(matches!(
+        automate(&project, by_section(&[("solo", 0.8)])),
+        Err(ProjectError::Automation(AutomationError::NoSuchSection { .. }))
+    ));
+}
+
+#[test]
+fn as_items_makes_one_pool_per_section_kind() {
+    let mut by = by_section(&[("ch", 1.2), ("vs", 0.8)]);
+    by.as_items = true;
+    let project = automate(&two_choruses(), by.clone()).unwrap();
+    let (items, ride) = (&project.automation_items, &project.automation.envelopes()[0]);
+    assert_eq!(items.pools().len(), 2);
+    let pools: Vec<_> = items.on(ride.id).map(|item| (item.at, item.pool)).collect();
+    assert_eq!(pools.len(), 3);
+    assert_eq!(
+        pools.iter().filter(|(_, pool)| *pool == pools[0].1).count(),
+        2,
+        "both choruses are one"
+    );
+    let played = automation::flatten_in_seconds(ride, items, &project.tempo);
+    let at = |t| curve::value_at(&played, t).unwrap();
+    assert_eq!([at(4.0), at(12.0), at(20.0)], [1.2, 0.8, 1.2]);
+    // Its items are there: changed in their pools, or cleared first.
+    assert!(matches!(
+        automate(&project, by),
+        Err(ProjectError::Automation(AutomationError::RiddenByHand { .. }))
+    ));
+}
+
+#[test]
+fn a_placed_snapshot_leaves_an_authored_envelope_alone() {
+    let mut project = charted();
+    let take = SnapshotAction::TakeSnapshot {
+        id: SnapshotId(1),
+        name: "Low".into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    project = project.apply(&take.into()).unwrap();
+    let up = MixerAction::SetVolume { id: GUITAR, gain: 0.25 };
+    let place = |at| SnapshotAction::PlaceSnapshot {
+        id: SnapshotId(1),
+        at,
+        glide: 1.0,
+    };
+    project = project.apply(&up.into()).unwrap().apply(&place(10.0).into()).unwrap();
+    let volume = Address::from(automation::Target::Volume(TrackId(1)));
+    let was = charted().mixer.strip(TrackId(1)).gain;
+    let ride = project.placed_ride(&volume).expect("it goes there");
+    assert_eq!((ride[0].value, ride[1].value), (0.25, was));
+    // Opened up before it, it goes along; its part cut out, it goes.
+    let later = project.placed_snapshots_at(|at| Some(at + 2.0));
+    let later: Vec<ProjectAction> = later.into_iter().map(Into::into).collect();
+    assert_eq!(project.apply_all(&later).unwrap().snapshots.placed()[0].0.at, 12.0);
+    assert_eq!(
+        project.placed_snapshots_at(|_| None),
+        [SnapshotAction::RemovePlacedSnapshot { at: 10.0 }]
+    );
+
+    let mut ride = Envelope::new(automation::EnvelopeId(1), volume.clone());
+    ride.points = vec![curve::Point::new(0.0, 0.7)];
+    let drawn = project.apply(&AutomationAction::AddEnvelope { envelope: ride }.into()).unwrap();
+    assert_eq!(drawn.placed_ride(&volume), None);
 }

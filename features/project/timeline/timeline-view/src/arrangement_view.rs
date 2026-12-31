@@ -189,6 +189,15 @@ pub(crate) fn take_lane_counts(project: &ProjectState, view: &timeline::View) ->
             )
         })
         .filter(|(_, count)| *count > 0)
+        .chain(kinds_by_guid(project, view).into_iter().map(|(guid, kinds)| (guid, kinds.len())))
+        .collect()
+}
+
+/// Each track with a lane for each kind of item in `view`, by its guid.
+fn kinds_by_guid(project: &ProjectState, view: &timeline::View) -> HashMap<String, Vec<String>> {
+    timeline_view_model::kind_lanes::of(project, view)
+        .into_iter()
+        .map(|(track, kinds)| (mixer_view_model::guid_of(mixer::StripId::Track(track)), kinds))
         .collect()
 }
 
@@ -1093,7 +1102,9 @@ pub fn ArrangementView(
             mine.set(None);
         }
     }
+    let kinds = kinds_by_guid(&project, &view);
     let derived_from = DerivedFrom {
+        kinds: view.kinds_split.clone(),
         open_takes: timeline.view.lanes_shown.clone(),
         muted_folders: shut.iter().copied().filter(|id| project.mixer.strip(*id).muted).collect(),
         project: ProjectState {
@@ -1229,7 +1240,11 @@ pub fn ArrangementView(
         .collect();
     // Which lanes show, in what order: what an item's place in its row is by.
     let lane_order: Vec<_> = shown_lanes.iter().map(|(track, lanes, _)| (*track, lanes.clone())).collect();
-    let take_counts = lane_bands.iter().map(|(guid, lanes, _)| (guid.clone(), lanes.len())).collect();
+    let take_counts = lane_bands
+        .iter()
+        .map(|(guid, lanes, _)| (guid.clone(), lanes.len()))
+        .chain(kinds.iter().map(|(guid, kinds)| (guid.clone(), kinds.len())))
+        .collect();
     let pending = drafting.read().as_ref().and_then(|draft| draft.selection.clone());
     let point_selection = pending.as_ref().or(timeline.presence.envelope_points.as_ref());
     if let Some(set) = point_selection
@@ -1243,9 +1258,13 @@ pub fn ArrangementView(
             .or_else(|| project.automation.get(set.envelope))
         {
             if lane.readout.is_empty()
-                && let Some(point) = set.ids.last().and_then(|id| env.index_of(*id)).and_then(|i| env.points.get(i))
+                && let Some(id) = set.ids.last()
+                && let Some(point) = env.index_of(*id).and_then(|i| env.points.get(i))
             {
                 lane.readout = timeline_view_model::envelope::said(&env.target, point.value);
+                if let Some(author) = timeline_view_model::envelope::author_said(&env.author_of(*id)) {
+                    lane.readout = format!("{} · {author}", lane.readout);
+                }
             }
             let ids: std::collections::BTreeSet<_> = set.ids.iter().collect();
             lane.selected = env
@@ -1317,6 +1336,7 @@ pub fn ArrangementView(
                     shut: shut.clone(),
                     plan: base_plan.clone(),
                     takes: lane_bands.clone(),
+                    kinds: kinds.clone(),
                     envelopes: env_lanes_snapshot.clone(),
                     waves: waves
                         .as_ref()
@@ -1592,6 +1612,7 @@ pub fn ArrangementView(
             sample_rate,
             top: header_tall,
             takes: lane_bands.clone(),
+            kinds: kinds.clone(),
             envelopes: env_lanes_snapshot.clone(),
             concert: view.concert,
         };
@@ -1609,6 +1630,7 @@ pub fn ArrangementView(
                 };
                 let below = crate::canvas::Below {
                     takes: &lane_bands,
+                    kinds: &kinds,
                     envelopes: &env_lanes_snapshot,
                     lanes: &derived.lanes,
                     roles: &derived.roles,
@@ -2169,6 +2191,7 @@ pub fn ArrangementView(
                 items: &item_list,
                 spans: &derived.spans,
                 take_lanes: &take_lanes,
+                kinds: &kinds,
                 lanes: &derived.lanes,
                 envelopes: &envelopes,
                 names: &track_names,
@@ -4405,6 +4428,7 @@ pub fn lanes_for(
     };
     let below = crate::canvas::Below {
         takes: &lane_bands,
+        kinds: &kinds_by_guid(project, &view),
         envelopes: &env_lanes,
         lanes: &derived.lanes,
         roles: &derived.roles,
@@ -4522,6 +4546,7 @@ impl Driver {
 /// its items by whether they're the same list).
 #[derive(Clone)]
 pub(crate) struct DerivedFrom {
+    kinds: Vec<(track::TrackId, bool)>,
     open_takes: Vec<track::TrackId>,
     muted_folders: Vec<track::TrackId>,
     /// The project's parts it's made from, the rest as a new project's (a
@@ -4535,7 +4560,8 @@ pub(crate) struct DerivedFrom {
 
 impl PartialEq for DerivedFrom {
     fn eq(&self, other: &DerivedFrom) -> bool {
-        self.open_takes == other.open_takes
+        self.kinds == other.kinds
+            && self.open_takes == other.open_takes
             && self.muted_folders == other.muted_folders
             && self.project.same_as(&other.project)
             && self.colours == other.colours
@@ -4611,6 +4637,7 @@ impl Derived {
                 mixer::StripId::Master(_) => None,
             })
             .collect();
+        let kinds = timeline_view_model::kind_lanes::of(project, &timeline.view);
         let mut placed: Vec<crate::presence::Placed> = project
             .items
             .all()
@@ -4623,6 +4650,9 @@ impl Derived {
                 name: memo.name_of(item.id).unwrap_or_else(|| timeline_view_model::item_name(item).into()),
                 colour: colours.get(&item.track).copied().unwrap_or(look.tracks.none),
                 gain: memo.gain_db(item.id),
+                band: kinds
+                    .get(&item.track)
+                    .and_then(|kinds| timeline_view_model::kind_lanes::place(kinds, item)),
             })
             .collect();
         // By id: what presence finds a selected item by (`Lanes::item`).
@@ -4732,6 +4762,7 @@ struct CanvasFrom {
     top: f32,
     /// The take lanes shown and the envelope lanes: drawn on the rows.
     takes: Vec<LaneBand>,
+    kinds: HashMap<String, Vec<String>>,
     envelopes: HashMap<String, Vec<EnvelopeLaneView>>,
     /// Transposing parts at concert pitch.
     concert: bool,

@@ -178,6 +178,7 @@ theme.workspace = true
 # Keys: the contract, the shipped profiles, the sequence being typed, the
 # which-key popup, and whether text is being typed (keys stand aside).
 key-bindings.workspace = true
+macros.workspace = true
 value-drag.workspace = true
 factory-settings.workspace = true
 key-sequence.workspace = true
@@ -187,6 +188,8 @@ keyboard-focus.workspace = true
 # The views a zoom key framed, for `z u`, `z r` and the toggles.
 timeline-editing.workspace = true
 action-call.workspace = true
+# A strip's control learned from a controller's knob.
+control-surface.workspace = true
 item.workspace = true
 # A best comp the engine proposes, applied.
 comping.workspace = true

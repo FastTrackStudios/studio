@@ -8,10 +8,53 @@ use std::sync::{Arc, Mutex};
 
 use crate::automation::{
     AutomationPoint, By, Caller, HostAutomation, HostAutomationClient, HostAutomationLookup, HostAutomationVtable, LaneInfo, LaneMode,
-    TimeRange, WriteFlags, WriteReport, merge_points,
+    Shape, TimeRange, WriteFlags, WriteReport,
 };
 use crate::{ExtError, sys};
+use automation::{Author, Envelope, EnvelopeId, PointId, Target};
 use clap_sys::host::clap_host;
+
+/// This host's one plug-in block.
+const PLUGIN: Author = Author::Plugin(1);
+
+/// A lane as the song keeps it, for the song's own rule.
+fn envelope(lane: &[AutomationPoint]) -> Envelope {
+    let mut out = Envelope::new(EnvelopeId(1), Target::MasterVolume);
+    for (point, id) in lane.iter().zip((1..).map(PointId)) {
+        out.points.push(song_point(point));
+        out.point_ids.push(id);
+        if point.by == By::Plugin {
+            out.authors.insert(id, PLUGIN);
+        }
+    }
+    out
+}
+
+fn song_point(point: &AutomationPoint) -> curve::Point {
+    curve::Point {
+        shape: match point.shape {
+            Shape::Linear => curve::Shape::Linear,
+            Shape::Square => curve::Shape::Square,
+            Shape::Slow => curve::Shape::SlowStartEnd,
+            Shape::Fast => curve::Shape::FastStart,
+            Shape::Bezier => curve::Shape::Bezier,
+        },
+        tension: point.tension.unwrap_or(0.0),
+        ..curve::Point::new(point.t, point.value)
+    }
+}
+
+fn wire_points(envelope: &Envelope) -> Vec<AutomationPoint> {
+    let by = |id| {
+        if envelope.author_of(id) == Author::User {
+            By::User
+        } else {
+            By::Plugin
+        }
+    };
+    let point = |(id, point): (PointId, &curve::Point)| AutomationPoint::new(point.at, point.value).by(by(id));
+    envelope.identified().map(point).collect()
+}
 
 /// A host keeping lanes per (plugin, param), with an undo list.
 #[derive(Default)]
@@ -84,8 +127,16 @@ impl HostAutomation for Host {
             return Err(ExtError::NotFound("no lane".into()));
         }
         let lane = lanes.entry((caller, param)).or_default();
-        let (merged, kept) = merge_points(lane, range, points, flags.has(WriteFlags::KEEP_USER_EDITS));
-        *lane = merged;
+        let new: Vec<curve::Point> = points.iter().map(song_point).collect();
+        let keep = flags.has(WriteFlags::KEEP_USER_EDITS);
+        let merged = automation::plan_authored_over(&envelope(lane), &PLUGIN, range.from..range.to, &new, keep)
+            .map_err(|why| ExtError::Failed(why.to_string()))?;
+        *lane = wire_points(&merged);
+        let kept: Vec<AutomationPoint> = lane
+            .iter()
+            .filter(|p| keep && p.by == By::User && range.contains(p.t))
+            .copied()
+            .collect();
         let written = lane.iter().filter(|p| p.by == By::Plugin && range.contains(p.t)).count();
         drop(lanes);
         self.changed("Write automation");

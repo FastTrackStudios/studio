@@ -21,6 +21,7 @@ fn map(control: &str, target: Target) -> Mapping {
         zone: HOME.into(),
         modifiers: Vec::new(),
         target,
+        fixed: false,
     }
 }
 
@@ -49,6 +50,8 @@ fn desk() -> Surface {
         mappings: Vec::new(),
         input: None,
         output: None,
+        wire: Wire::Mackie,
+        flipped: false,
     }
 }
 
@@ -363,11 +366,14 @@ fn a_zone_must_have_mappings_to_go_to() {
 #[test]
 fn what_a_display_shows_comes_from_the_project() {
     let project = project();
-    assert_eq!(shown(&Shows::TrackName, Some(TrackId(1)), &project), Shown::Text("Kick".into()));
-    assert_eq!(shown(&Shows::Pan, Some(TrackId(2)), &project), Shown::Text("12L".into()));
-    assert_eq!(shown(&Shows::Volume, Some(TrackId(1)), &project), Shown::Number(1.0));
-    assert_eq!(shown(&Shows::Muted, Some(TrackId(1)), &project), Shown::On(false));
-    assert_eq!(shown(&Shows::Level, Some(TrackId(1)), &project), Shown::Live);
+    assert_eq!(
+        shown(&Shows::TrackName, Some(TrackId(1).into()), &project),
+        Shown::Text("Kick".into())
+    );
+    assert_eq!(shown(&Shows::Pan, Some(TrackId(2).into()), &project), Shown::Text("12L".into()));
+    assert_eq!(shown(&Shows::Volume, Some(TrackId(1).into()), &project), Shown::Number(1.0));
+    assert_eq!(shown(&Shows::Muted, Some(TrackId(1).into()), &project), Shown::On(false));
+    assert_eq!(shown(&Shows::Level, Some(TrackId(1).into()), &project), Shown::Live);
     assert_eq!(shown(&Shows::TrackName, None, &project), Shown::Nothing);
     assert_eq!(shown(&Shows::Text { text: "FX".into() }, None, &project), Shown::Text("FX".into()));
     assert_eq!(
@@ -405,4 +411,85 @@ fn a_toggle_is_a_button_s_and_shows_what_it_sets() {
         shows: None,
     };
     assert_eq!(moved.shows(), None, "a fader shows what it moves only when it says");
+}
+
+fn volume(id: Option<u64>) -> Target {
+    let call = Call::new("mixer.set_volume");
+    Target::Move {
+        call: match id {
+            Some(id) => call.with("id", Value::Uint(id)),
+            None => call,
+        },
+        argument: "gain".into(),
+        shows: Some(Shows::Volume),
+    }
+}
+
+/// Flipped, a strip's fader and knob change places, and each is itself
+/// again when it's put back; the buttons stay.
+#[test]
+fn flip_puts_the_knobs_on_the_faders() {
+    let mut surface = desk();
+    surface.controls.push(control("knob0", ControlKind::Encoder, Some(0)));
+    let pan = Target::Move {
+        call: Call::new("mixer.set_mute"),
+        argument: "pan".into(),
+        shows: Some(Shows::Pan),
+    };
+    surface.mappings = vec![map("fader0", volume(None)), map("knob0", pan.clone()), map("fader1", volume(None))];
+    let surfaces = after(&Surfaces::default(), AddSurface { surface });
+    let set = |surfaces: &Surfaces, on| {
+        let surface = "x-touch".into();
+        after(surfaces, SetFlip { surface, on })
+    };
+    let flipped = set(&surfaces, true);
+    let does = |surfaces: &Surfaces, control: &str| surfaces.surface("x-touch").unwrap().target(control, &[]).cloned();
+    assert_eq!(does(&flipped, "fader0"), Some(pan.clone()));
+    assert_eq!(does(&flipped, "knob0"), Some(volume(None)));
+    assert_eq!(does(&flipped, "fader1"), Some(volume(None)), "its strip has no knob");
+    assert_eq!(does(&set(&flipped, false), "fader0"), Some(volume(None)));
+}
+
+/// The next control moved does what's waiting, on its own track wherever
+/// the bank is; one already taken is refused and the wait goes on.
+#[test]
+fn a_learned_control_is_the_next_one_moved_and_a_taken_one_is_refused() {
+    let taken = MapControl {
+        surface: "x-touch".into(),
+        mapping: map("fader0", volume(None)),
+    };
+    let surfaces = after(&added(), taken);
+    let hear = |control: Control| HearControl {
+        surface: "x-touch".into(),
+        control,
+    };
+    let knob = control("cc1.20", ControlKind::Knob, None);
+    assert_eq!(surfaces.apply(&hear(knob.clone()), &known), Err(SurfaceError::NotLearning));
+    let learn = |target| LearnControl { surface: None, target };
+    assert_eq!(
+        surfaces.apply(&learn(Target::Show { shows: Shows::Pan }), &known),
+        Err(SurfaceError::NothingToLearn)
+    );
+    let waiting = after(&surfaces, learn(volume(Some(3))));
+    assert_eq!(
+        waiting.apply(&hear(control("fader0", ControlKind::Fader, Some(0))), &known),
+        Err(SurfaceError::ControlTaken {
+            control: "fader0".into(),
+            zone: HOME.into()
+        })
+    );
+    assert!(waiting.learning().is_some());
+    assert!(after(&waiting, CancelLearn {}).learning().is_none());
+    let learned = after(&waiting, hear(knob));
+    assert!(learned.learning().is_none(), "once");
+    let surface = learned.surface("x-touch").unwrap();
+    let mapping = surface.mapping("cc1.20", &[]).expect("the control is the surface's now");
+    assert_eq!(surface.acts_on(mapping, "cc1.20", &project()), Ok(Some(TrackId(3).into())));
+    let does = volume(Some(3));
+    assert_eq!(learned.learned(does.call().unwrap()).count(), 1);
+    assert!(
+        Surfaces::default()
+            .apply(&learn(volume(Some(1))), &|_| false)
+            .is_err_and(|why| matches!(why, SurfaceError::UnknownAction { .. }))
+    );
 }

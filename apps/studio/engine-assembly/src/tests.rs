@@ -97,6 +97,7 @@ mod streaming;
 #[path = "../tests/lighting_support/mod.rs"]
 mod support;
 mod surface_meters;
+mod surfaces;
 mod template;
 mod tuning;
 mod video;

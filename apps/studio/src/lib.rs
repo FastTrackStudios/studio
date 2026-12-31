@@ -100,6 +100,7 @@ pub mod late_parts;
 /// The program: arguments, the engine, the windows ([`launch::main`]).
 pub mod launch;
 pub mod launcher;
+mod learn;
 pub mod library;
 pub mod lights_busk;
 pub mod lights_link;
@@ -110,6 +111,7 @@ pub mod live;
 #[cfg(feature = "showcase")]
 pub mod loading_film;
 mod machines;
+mod macros;
 mod master_history;
 /// The Mac's menu bar: File, Edit, View, Transport, Window.
 #[cfg(feature = "window")]

@@ -100,7 +100,7 @@ pub fn inside(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
 /// since is taken into the group its neighbours are in: cut without it, it
 /// would play beside the others out of step. Percussion only joins what it
 /// was recorded with, and is a group of its own otherwise.
-fn groups(project: &ProjectState, folder: TrackId) -> (Vec<EditGroupId>, Vec<EngineAsk>) {
+pub fn groups(project: &ProjectState, folder: TrackId) -> (Vec<EditGroupId>, Vec<EngineAsk>) {
     let tracks = inside(project, folder);
     let all = project.editing.groups();
     let found: Vec<&EditGroup> = all

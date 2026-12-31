@@ -16,7 +16,7 @@ use alloc::{string::String, vec::Vec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{AutomationItem, AutomationItemId, EnvelopeId, Pool, PoolId};
+use crate::{Address, AutomationError, AutomationItem, AutomationItemId, EnvelopeId, Pool, PoolId};
 use curve::{Point, Shape};
 
 /// A section of the song and how loud and how sung it is.
@@ -48,10 +48,104 @@ pub fn traits(sections: &[SectionFacts]) -> Vec<SectionTraits> {
     sections
         .iter()
         .map(|s| SectionTraits {
-            loud: s.level_db >= middle,
+            loud: s.level_db > middle,
             vocal: s.sung >= 0.25,
         })
         .collect()
+}
+
+/// Whether every word of `pick` is one of what a section sounds like
+/// (`loud`, `quiet`, `vocal`, `sung`, `instrumental`, `inst`), which only a
+/// measured song answers.
+pub fn is_by_content(pick: &str) -> bool {
+    let is_content = |word: &str| {
+        ["loud", "quiet", "vocal", "sung", "instrumental", "inst"]
+            .iter()
+            .any(|content| word.eq_ignore_ascii_case(content))
+    };
+    pick.split_whitespace().next().is_some() && pick.split_whitespace().all(is_content)
+}
+
+/// How loud and how sung one section is, by its region: a row of
+/// `sections_measured`, as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SectionHeard {
+    pub region: u64,
+    /// dB, against the song's other sections.
+    pub level_db: f64,
+    /// Of the section, 0 to 1.
+    pub sung: f64,
+}
+
+/// A parameter automated section by section: the values, and what picks
+/// the sections each is for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BySection {
+    pub address: Address,
+    /// Each with the sections it picks: a section's name (`CH 2`), its kind
+    /// (`CH`), or words for what it sounds like (`loud vocal`), which need
+    /// `heard`. A section goes with the first that picks it.
+    pub values: Vec<SectionValue>,
+    /// What it plays in the rest of the song, in its envelope's units (a
+    /// trim volume: 1).
+    pub rest: f64,
+    /// Pooled automation items, one pool per value, so one chorus changed
+    /// is every chorus changed. Without: a ride with a short ramp at each
+    /// edge, which goes along when a section is moved.
+    #[serde(default)]
+    pub as_items: bool,
+    /// How loud and how sung the sections are (`sections_measured`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heard: Vec<SectionHeard>,
+}
+
+impl BySection {
+    /// The value for each of `sections` (their regions beside them), or why
+    /// one of `values` picks none.
+    ///
+    /// # Errors
+    /// Nothing to set, a section that isn't there, or content asked for with
+    /// a section not measured.
+    pub fn plan(&self, sections: &[(u64, SectionFacts)]) -> Result<Vec<SectionSet>, AutomationError> {
+        if self.values.is_empty() {
+            return Err(AutomationError::NothingPicked { pick: String::new() });
+        }
+        let mut facts: Vec<SectionFacts> = Vec::with_capacity(sections.len());
+        let mut unheard = false;
+        for (region, section) in sections {
+            let heard = self.heard.iter().find(|heard| heard.region == *region);
+            unheard |= heard.is_none();
+            facts.push(SectionFacts {
+                level_db: heard.map_or(0.0, |heard| heard.level_db),
+                sung: heard.map_or(0.0, |heard| heard.sung),
+                ..section.clone()
+            });
+        }
+        let traits = traits(&facts);
+        for SectionValue { section: pick, .. } in &self.values {
+            let named = |section: &SectionFacts| {
+                let pick = pick.trim();
+                pick.eq_ignore_ascii_case(section.name.trim()) || pick.eq_ignore_ascii_case(&kind_of(&section.name))
+            };
+            if facts.iter().any(named) {
+                continue;
+            }
+            if !is_by_content(pick) {
+                return Err(AutomationError::NoSuchSection { section: pick.clone() });
+            }
+            if unheard {
+                return Err(AutomationError::SectionsNotMeasured { pick: pick.clone() });
+            }
+            if !facts
+                .iter()
+                .zip(&traits)
+                .any(|(section, traits)| picks(pick, &section.name, *traits))
+            {
+                return Err(AutomationError::NothingPicked { pick: pick.clone() });
+            }
+        }
+        Ok(plan(&facts, &self.values, self.rest))
+    }
 }
 
 /// A section's kind: its name up to its number (`CH 2` → `CH`, `VS 1B` →
