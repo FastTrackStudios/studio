@@ -5,7 +5,9 @@
 use routing::{Audience, Channels, Destination, RoutingAction, Send, SendId};
 
 use super::old_support::Song;
+use project::Project as _;
 use track::TrackId;
+use transport::Transport as _;
 
 const PAIRS: [Channels; 2] = [Channels { start: 2, count: 2 }, Channels { start: 4, count: 2 }];
 /// The band's level, the click's, the count's and the guide's.
