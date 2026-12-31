@@ -257,6 +257,12 @@ fn another_persons_selected_notes_are_drawn_in_the_editor() {
         codys.midi_shows("held", "person", "Ana")
     };
     assert!(seen_after(picks(vec![NoteId(1)])), "the C4, held by Ana");
+    if let Some(folder) = std::env::var_os("PHONE_PICTURES") {
+        let (mut window, _screen) = super::toolbars::drawn::drawn((1280, 800), cody.clone(), "MIDI");
+        super::strip_lists::settle(&mut window, 200.0);
+        let to = std::path::Path::new(&folder).join("a69-1137-notes.png");
+        headless_window::write_png(&to, &window.pixels()).expect("written");
+    }
     assert!(!seen_after(picks(Vec::new())), "let go of");
     assert!(cody.borrow().midi_selection().notes.is_empty(), "Cody's own selection is his");
 }
