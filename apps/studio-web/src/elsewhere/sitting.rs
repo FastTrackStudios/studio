@@ -879,7 +879,7 @@ fn keep_unsent(key: &str, project: u64, unsent: Option<&str>) {
         None => storage.remove_item(&place),
     };
     if kept.is_err() {
-        tracing::warn!("this browser doesn't keep what waits for the line");
+        web_sys::console::warn_1(&"this browser doesn't keep what waits for the line".into());
     }
 }
 
