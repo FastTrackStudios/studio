@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 53);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 54);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,19 +52,19 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
-    ("midi_item.set_notes_voice", ApiVersion::new(1, 53)),
-    ("midi_item.set_notes_staff", ApiVersion::new(1, 53)),
-    ("midi_item.set_notes_written", ApiVersion::new(1, 53)),
-    ("midi_item.mark_notes", ApiVersion::new(1, 53)),
-    ("midi_editor.set_midi_staff", ApiVersion::new(1, 53)),
-    ("read.get_score", ApiVersion::new(1, 53)),
-    ("recorder.capture_recent", ApiVersion::new(1, 53)),
-    ("recording.set_midi_merge", ApiVersion::new(1, 53)),
-    ("recording.set_input_quantize", ApiVersion::new(1, 53)),
-    ("midi_item.restore_played", ApiVersion::new(1, 53)),
-    ("midi_item.forget_played", ApiVersion::new(1, 53)),
-    ("midi_editor.set_midi_step", ApiVersion::new(1, 53)),
-    ("command.midi_tie_notes", ApiVersion::new(1, 53)),
+    ("midi_item.set_notes_voice", ApiVersion::new(1, 54)),
+    ("midi_item.set_notes_staff", ApiVersion::new(1, 54)),
+    ("midi_item.set_notes_written", ApiVersion::new(1, 54)),
+    ("midi_item.mark_notes", ApiVersion::new(1, 54)),
+    ("midi_editor.set_midi_staff", ApiVersion::new(1, 54)),
+    ("read.get_score", ApiVersion::new(1, 54)),
+    ("recorder.capture_recent", ApiVersion::new(1, 54)),
+    ("recording.set_midi_merge", ApiVersion::new(1, 54)),
+    ("recording.set_input_quantize", ApiVersion::new(1, 54)),
+    ("midi_item.restore_played", ApiVersion::new(1, 54)),
+    ("midi_item.forget_played", ApiVersion::new(1, 54)),
+    ("midi_editor.set_midi_step", ApiVersion::new(1, 54)),
+    ("command.midi_tie_notes", ApiVersion::new(1, 54)),
     ("session.gather", ApiVersion::new(1, 53)),
     ("script_state.set_script_state", ApiVersion::new(1, 52)),
     ("script_state.remove_script_state", ApiVersion::new(1, 52)),
