@@ -19460,8 +19460,11 @@ name = "project-document"
 version = "26.12.3"
 dependencies = [
  "automation-conformance",
+ "carrier",
+ "carrier-fake",
  "chart",
  "comping",
+ "deterministic",
  "editing",
  "fixture",
  "group",
@@ -19476,6 +19479,7 @@ dependencies = [
  "project-conformance",
  "routing",
  "session-chart",
+ "session-link",
  "show",
  "song-chart",
  "sync",
