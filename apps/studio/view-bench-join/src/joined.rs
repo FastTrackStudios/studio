@@ -98,6 +98,7 @@ impl Joined {
             midi: Default::default(),
             looking: None,
             open: Vec::new(),
+            seat: None,
         }
     }
 

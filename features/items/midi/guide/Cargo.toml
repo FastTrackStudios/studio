@@ -14,6 +14,8 @@ kind = "library"
 midi-item.workspace = true
 midi-conventions.workspace = true
 item.workspace = true
+# How finely a click goes.
+player-click.workspace = true
 track.workspace = true
 # What it's made from: the song's sections and markers, its tempo map.
 marker.workspace = true

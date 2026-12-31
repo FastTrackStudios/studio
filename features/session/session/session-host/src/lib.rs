@@ -119,6 +119,9 @@ struct Inner {
     me: Option<Me>,
     /// Our person's presence, as last said.
     presence: Presence,
+    /// Whether this device knows its person's seat: it was said to it, or
+    /// it took the one another device of theirs had.
+    seat_known: bool,
     link: Option<Link>,
     /// What each of the others may do, and whether a change is a guest's own.
     standings: Standings,
@@ -177,6 +180,8 @@ struct Inner {
     sharer: Option<PeerId>,
     /// They were there, and went.
     is_gone: bool,
+    /// They went, and aren't back: not over by saying we join again.
+    on_its_own: bool,
     /// Joined, whether something done here isn't known to be there, and
     /// whether they've been gone since it was: it may never get there.
     unheard: bool,
@@ -199,6 +204,7 @@ impl Host {
             peer: PeerId(peer),
             me,
             presence: Presence::default(),
+            seat_known: false,
             link: None,
             sent_before: 0,
             session: Session::default(),
@@ -229,6 +235,7 @@ impl Host {
             not_of: None,
             sharer: None,
             is_gone: false,
+            on_its_own: false,
             unheard: false,
             waits: (0, 0.0),
             lost: false,
@@ -299,6 +306,12 @@ impl Host {
     pub fn is_lost(&self) -> bool {
         let inner = self.inner();
         inner.lost || inner.unheard && inner.hold.locked
+    }
+
+    /// Whether who shares the session we joined went, and isn't back: what's
+    /// here goes on by itself.
+    pub fn is_on_its_own(&self) -> bool {
+        self.inner().on_its_own
     }
 
     /// About how many steps made here wait for whoever shares the session to
@@ -456,6 +469,7 @@ impl Host {
     pub fn set_presence(&self, presence: Presence, now_ms: f64) {
         let mut inner = self.inner();
         inner.now_ms = now_ms;
+        let presence = inner.seated(presence);
         inner.presence = presence.clone();
         let Some(by) = inner.me.as_ref().map(|me| me.author) else { return };
         let set = SessionAction::SetPresence { presence, at_ms: now_ms };
@@ -579,7 +593,9 @@ impl Inner {
     /// Who shares the session is gone: what they aren't known to have may
     /// never get there.
     fn sharer_goes(&mut self) {
-        self.is_gone |= self.sharer.take().is_some();
+        let went = self.sharer.take().is_some();
+        self.is_gone |= went;
+        self.on_its_own |= went;
         self.lost |= self.unheard;
     }
 
@@ -1023,6 +1039,7 @@ impl Inner {
                 }
                 Frame::Document(document) => {
                     self.sharer = Some(from);
+                    self.on_its_own = false;
                     // With another song than ours, ours stays without them.
                     self.is_gone &= ours.is_some_and(|ours| ours != document);
                     shown = Some(document);
@@ -1071,7 +1088,10 @@ impl Inner {
         for said in &arrived.said {
             for action in &said.actions {
                 match self.session.apply(said.by, action) {
-                    Ok(next) => self.session = next,
+                    Ok(next) => {
+                        self.session = next;
+                        self.take_seat(action);
+                    }
                     // Joining again, or presence from someone whose join we
                     // haven't seen: their next heartbeat says both.
                     Err(SessionError::AlreadyHere { .. } | SessionError::NotHere { .. }) => {}
@@ -1079,6 +1099,7 @@ impl Inner {
                 }
             }
         }
+        self.sit_with_their_others();
         for peer in arrived.joined.clone() {
             if let Some(hello) = self.hello(now_ms) {
                 self.send(To::Peer(peer), &hello);
@@ -1097,13 +1118,48 @@ impl Inner {
         arrived
     }
 
+    /// `presence` as a window says it, which knows of no seat, with ours.
+    fn seated(&self, presence: Presence) -> Presence {
+        let seat = presence.seat.or_else(|| self.presence.seat.clone());
+        Presence { seat, ..presence }
+    }
+
+    /// `action` came to pass: if it's our person it seats, it's said with our
+    /// presence from now on, so whoever comes later hears it from us.
+    fn take_seat(&mut self, action: &SessionAction) {
+        if let (SessionAction::Seat { person, seat }, Some(me)) = (action, &self.me)
+            && me.author.person == *person
+        {
+            self.presence.seat = seat.clone();
+            self.seat_known = true;
+        }
+    }
+
+    /// A device of someone who sits already takes their seat as it comes:
+    /// once, for getting up is said to it after that.
+    fn sit_with_their_others(&mut self) {
+        let Some(me) = self.me.as_ref().map(|me| me.author) else { return };
+        if self.seat_known || self.session.devices_of(me.person).count() < 2 {
+            return;
+        }
+        self.seat_known = true;
+        let seat = self.session.seat_of(me.person).cloned();
+        let said = SessionAction::Seat { person: me.person, seat };
+        if let Ok(next) = self.session.apply(me, &said) {
+            self.session = next;
+        }
+        self.take_seat(&said);
+    }
+
     /// Alone again: no carrier, and of the session only ourselves.
     fn alone(&mut self) {
         self.drop_link();
+        self.on_its_own = false;
         self.sharing = None;
         self.shown = None;
         self.session = Session::default();
         self.calls = call::Calls::default();
+        (self.presence.seat, self.seat_known) = (None, false);
         let now = self.now_ms;
         self.join_me(now);
     }
@@ -1132,7 +1188,15 @@ impl SessionHost for Host {
 
     fn act(&self, by: Author, action: SessionAction) -> Result<(), SessionError> {
         let mut inner = self.inner();
+        let action = match action {
+            SessionAction::SetPresence { presence, at_ms } if inner.me.as_ref().is_some_and(|me| me.author == by) => {
+                let presence = inner.seated(presence);
+                SessionAction::SetPresence { presence, at_ms }
+            }
+            other => other,
+        };
         inner.session = inner.session.apply(by, &action)?;
+        inner.take_seat(&action);
         if let (SessionAction::SetPresence { presence, .. }, Some(me)) = (&action, &inner.me)
             && me.author == by
         {

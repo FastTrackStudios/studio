@@ -573,6 +573,32 @@ fn what_is_done_here_is_lost_until_who_shares_the_session_has_it() {
     assert!(!guest.stays_behind() && !guest.is_lost(), "it went with the song it was done to");
 }
 
+/// It's on its own from when they go to when they're heard again, through
+/// every attempt to join in between; and not once it left by itself.
+#[test]
+fn a_guest_is_on_its_own_until_who_shares_the_session_is_back() {
+    let network = FakeNetwork::new();
+    let [(_, host), (_, guest)] = shared_and_joined(&network);
+    host.heartbeat(2_000.0);
+    run(&[&host, &guest]);
+    assert!(!guest.is_on_its_own() && !host.is_on_its_own());
+
+    host.connect(ConnectionAction::Disconnect).expect("goes");
+    guest.receive(2_501.0);
+    assert!(guest.is_on_its_own() && !host.is_on_its_own());
+
+    host.connect(ConnectionAction::Share).expect("comes back");
+    for now_ms in [4_000.0, 4_500.0] {
+        host.heartbeat(now_ms);
+        guest.heartbeat(now_ms);
+        run(&[&host, &guest]);
+    }
+    assert!(!guest.is_on_its_own());
+
+    guest.connect(ConnectionAction::Disconnect).expect("leaves");
+    assert!(!guest.is_on_its_own(), "it left");
+}
+
 /// What's held while locked isn't there either.
 #[test]
 fn what_a_lock_holds_is_lost_if_its_copy_goes() {
@@ -760,7 +786,8 @@ fn a_join_during_reversals_gets_one_update_after_the_last_answer() {
     }
 }
 
-fn called(text: &str) -> impl FnOnce(&call::Calls) -> Result<call::Calls, std::convert::Infallible> {
+/// Said on the device of peer `at`.
+fn called(text: &str, at: u64) -> impl FnOnce(&call::Calls) -> Result<call::Calls, std::convert::Infallible> {
     let call = call::Call {
         text: text.into(),
         kind: call::CallKind::Custom,
@@ -771,7 +798,7 @@ fn called(text: &str) -> impl FnOnce(&call::Calls) -> Result<call::Calls, std::c
         at: 1,
         queued: false,
     };
-    move |calls| Ok(calls.with(call, 1))
+    move |calls| Ok(calls.with(call, at))
 }
 
 fn standing(host: &Host) -> Option<String> {
@@ -783,7 +810,7 @@ fn a_call_is_on_every_computer_and_whoever_joins_late_has_it_too() {
     let network = FakeNetwork::new();
     let mut devices = vec![on(&network, 1), on(&network, 2)];
     pump(&devices, 0.0);
-    let Ok(()) = devices[0].host.call(called("Chorus again"));
+    let Ok(()) = devices[0].host.call(called("Chorus again", 1));
     pump(&devices, 0.0);
     assert_eq!(standing(&devices[1].host).as_deref(), Some("Chorus again"));
     devices.push(on(&network, 3));
@@ -804,7 +831,7 @@ fn calls_come_to_the_same_over_a_network_that_loses_a_fifth() {
     let network = FakeNetwork::losing(5, 0xCA11);
     let devices: Vec<Device> = (1..=4).map(|person| on(&network, person)).collect();
     for said in 0..12 {
-        let Ok(()) = devices[said % 4].host.call(called(&format!("Call {said}")));
+        let Ok(()) = devices[said % 4].host.call(called(&format!("Call {said}"), said as u64 % 4 + 1));
         pump(&devices, 0.0);
     }
     for round in 1..=8 {
@@ -831,10 +858,81 @@ fn a_guest_hears_the_call_and_cant_say_one() {
         Arc::new(|_, _| false),
     );
     pump(&devices, 0.0);
-    let Ok(()) = devices[0].host.call(called("Out"));
+    let Ok(()) = devices[0].host.call(called("Out", 1));
     pump(&devices, 0.0);
     assert_eq!(standing(&devices[1].host).as_deref(), Some("Out"));
-    let Ok(()) = devices[1].host.call(called("Mine"));
+    let Ok(()) = devices[1].host.call(called("Mine", 2));
     pump(&devices, 0.0);
     assert_eq!(standing(&devices[0].host).as_deref(), Some("Out"));
+}
+
+fn sits(host: &Host, person: u64) -> Option<String> {
+    host.session().seat_of(PersonId(person)).map(|seat| seat.name.clone())
+}
+
+fn seat(person: u64, name: &str) -> SessionAction {
+    SessionAction::Seat {
+        person: PersonId(person),
+        seat: Some(session::Seat {
+            id: "guitar".into(),
+            name: name.into(),
+        }),
+    }
+}
+
+#[test]
+fn a_seat_given_is_on_every_screen_and_whoever_comes_later_hears_of_it() {
+    let network = FakeNetwork::new();
+    let mut devices = vec![on(&network, 1), on(&network, 2)];
+    pump(&devices, 0.0);
+    devices[0].host.act(me(1).author, seat(2, "Guitar 2")).expect("allowed");
+    pump(&devices, 0.0);
+    assert_eq!(sits(&devices[1].host, 2).as_deref(), Some("Guitar 2"), "on their own screen");
+    // A window says its presence and knows of no seat: it's kept.
+    devices[1].host.set_presence(Presence::default(), 10.0);
+    pump(&devices, 10.0);
+    assert_eq!(sits(&devices[0].host, 2).as_deref(), Some("Guitar 2"));
+    devices.push(on(&network, 3));
+    pump(&devices, 20.0);
+    for device in &devices {
+        device.host.heartbeat(2_000.0);
+    }
+    pump(&devices, 2_000.0);
+    assert_eq!(sits(&devices[2].host, 2).as_deref(), Some("Guitar 2"));
+    // Up again, and up it stays.
+    let up = SessionAction::Seat {
+        person: PersonId(2),
+        seat: None,
+    };
+    devices[2].host.act(me(3).author, up).expect("allowed");
+    pump(&devices, 2_000.0);
+    for device in &devices {
+        device.host.heartbeat(4_000.0);
+    }
+    pump(&devices, 4_000.0);
+    assert!(devices.iter().all(|device| sits(&device.host, 2).is_none()));
+}
+
+#[test]
+fn a_second_device_of_someone_who_sits_sits_there_too() {
+    let network = FakeNetwork::new();
+    let first = on(&network, 1);
+    first.host.act(me(1).author, seat(1, "Guitar 2")).expect("allowed");
+    let document = Arc::new(FakeDocument::new(9));
+    let mut tablet = me(1);
+    tablet.author.device = session::DeviceId(99);
+    let host = host(&document, 9, Some(tablet));
+    host.attach(
+        Arc::new(network.join(PeerId(9))),
+        Connection::Joined {
+            invite: Invite::loopback(4100),
+        },
+    );
+    let devices = [first, Device { document, host }];
+    pump(&devices, 0.0);
+    devices[1].host.heartbeat(1.0);
+    pump(&devices, 1.0);
+    let theirs = devices[1].host.session();
+    assert_eq!(theirs.devices_of(PersonId(1)).count(), 2);
+    assert!(theirs.devices_of(PersonId(1)).all(|device| device.presence.seat.is_some()));
 }

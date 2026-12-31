@@ -404,7 +404,7 @@ pub fn pass(given: Option<String>, pass_file: Option<&Path>) -> Result<String, S
 }
 
 /// The setlist open in `engine`, by its id.
-fn open_set(engine: &Engine) -> Option<String> {
+pub(crate) fn open_set(engine: &Engine) -> Option<String> {
     let performance = engine.performer()?.performance()?;
     Some(performance.setlist.0)
 }

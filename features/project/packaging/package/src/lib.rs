@@ -117,7 +117,11 @@ pub fn needs_of(song: &ProjectState) -> Vec<Need> {
             need(NeedKind::Recording, file_name(source), source, track(item.track), None);
         }
     }
-    let tracks = song.tracks.all().iter().flat_map(|track| [Owner::Track(track.id), Owner::Input(track.id)]);
+    let tracks = song
+        .tracks
+        .all()
+        .iter()
+        .flat_map(|track| [Owner::Track(track.id), Owner::Input(track.id)]);
     let items = song.items.all().iter().map(|item| Owner::Item(item.id));
     for owner in tracks.chain(items).chain([Owner::Master, Owner::Monitoring]) {
         let by = || match owner {
@@ -126,7 +130,12 @@ pub fn needs_of(song: &ProjectState) -> Vec<Need> {
             Owner::Master => "Master".to_string(),
             Owner::Monitoring => "Monitoring".to_string(),
         };
-        let blocks = song.effects.chain(owner).into_iter().flat_map(|chain| &chain.lanes).flat_map(|lane| &lane.blocks);
+        let blocks = song
+            .effects
+            .chain(owner)
+            .into_iter()
+            .flat_map(|chain| &chain.lanes)
+            .flat_map(|lane| &lane.blocks);
         for block in blocks {
             let id = Some(block.id.as_str());
             match &block.kind {
@@ -198,8 +207,16 @@ impl Manifest {
     /// What didn't go with it, each once: whoever opens it needs their own.
     pub fn left_out(&self) -> Vec<&Found> {
         let mut out: Vec<&Found> = Vec::new();
-        for found in self.songs.iter().flat_map(|song| &song.needs).filter(|found| found.place != Place::Here) {
-            if !out.iter().any(|known| known.need.kind == found.need.kind && known.need.written == found.need.written) {
+        for found in self
+            .songs
+            .iter()
+            .flat_map(|song| &song.needs)
+            .filter(|found| found.place != Place::Here)
+        {
+            if !out
+                .iter()
+                .any(|known| known.need.kind == found.need.kind && known.need.written == found.need.written)
+            {
                 out.push(found);
             }
         }

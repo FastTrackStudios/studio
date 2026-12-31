@@ -372,6 +372,8 @@ set-performance-view.workspace = true
 # What's called to the band, across every window.
 call.workspace = true
 call-view.workspace = true
+player-click.workspace = true
+seat-screens.workspace = true
 show-log.workspace = true
 show-mode.workspace = true
 show-mode-view.workspace = true

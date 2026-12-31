@@ -639,6 +639,13 @@ chip at the right of the status bar.
   that's up the window says "No sound" and "Waiting for sound…" (a phone's page
   the first alone, so nothing moves under a thumb), and every control works on:
   a busy home makes none for seconds.
+- **A seat opens its screen.** Whoever the open set's lineup names sits down as
+  they join (`SessionAction::Seat`, by the computer that has the song;
+  `apps/studio/src/players.rs`), and a device that joined from elsewhere opens
+  on what the seat needs, once (`seat_screens::opens_on`). A sub is given a seat
+  in View > Players. It gives nobody any right. Such a device that hears no more
+  of the session says "On your own" across its top and joins again by itself
+  (`session_host::Host::is_on_its_own`).
 - **Home started again** opened its song anew: every device goes on in that at
   once. What was done on one while home was away, or just before, may not be in
   it (`session_host::Host::is_lost`): it's kept beside, in "Not taken in", and

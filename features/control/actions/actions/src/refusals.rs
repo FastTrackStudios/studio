@@ -187,6 +187,7 @@ contracts! {
     ShowMode: "read.get_show_mode";
     ShowRecording: "read.get_show_recording";
     Call: "read.get_call";
+    PlayerClick: "read.get_players_clicks";
     Package: "read.get_needs";
     TrackMarks: "read.get_project";
     PointsOfInterest: "read.get_project";
@@ -501,6 +502,10 @@ reasons! {
         Refused: NotAPackage TooNew;
         NotServed: NoLibrary;
         Failed: Disk;
+    }
+    player_click::ClickError {
+        NotFound: NoClick;
+        Refused: NotAPlayers WayShared;
     }
     marker::TrackMarkError {
         NotFound: NoSuchTrackMark;
