@@ -284,42 +284,42 @@ interactions (
     )}
     {name "name the rows", binding "Shift+N, then a set of names", seconds 2.5, expect ("the key Ride" "the group Toms" "the note Spl of bar 1"), steps (
         {at 0.3, does click, on "the Rows panel", says "the Rows panel"}
-        {at 0.8, does click, on "the Maps panel", says "which names"}
+        {at 0.8, does click, on "the Names panel", says "which names"}
         {at 1.3, does click, on "the note map General MIDI percussion", says "these: a row a name"}
     )}
     {name "fold a group of rows", binding "click its header", seconds 3.5, expect ("the group Toms"), steps (
         {at 0.3, does click, on "the Rows panel", says "the Rows panel"}
-        {at 0.8, does click, on "the Maps panel", says "which names"}
+        {at 0.8, does click, on "the Names panel", says "which names"}
         {at 1.3, does click, on "the note map General MIDI percussion", says "these: a row a name"}
         {at 2.2, does click, on "the group Toms", says "a click on its header folds a group, its notes on the header"}
     )}
     {name "draw on a named row", binding "alt+drag it, or double-click", seconds 3.5, expect ("the note S of bar 2"), steps (
         {at 0.3, does click, on "the Rows panel", says "the Rows panel"}
-        {at 0.8, does click, on "the Maps panel", says "which names"}
+        {at 0.8, does click, on "the Names panel", says "which names"}
         {at 1.3, does click, on "the note map General MIDI percussion", says "these: a row a name"}
         {at 2.2, does double_click, on "the row of Snare in bar 2", says "a note there is the row's: its pitch, its length"}
     )}
     {name "move a note to another row", binding "drag it there", seconds 4, expect ("the note C1 of bar 1"), steps (
         {at 0.3, does click, on "the Rows panel", says "the Rows panel"}
-        {at 0.8, does click, on "the Maps panel", says "which names"}
+        {at 0.8, does click, on "the Names panel", says "which names"}
         {at 1.3, does click, on "the note map General MIDI percussion", says "these: a row a name"}
         {at 2.2, does drag, on "the note Spl of bar 1", to "the row of Crash in bar 1", lasts 1.0, says "dragged to a row, it's that row's"}
     )}
     {name "mute a row", binding "its M", seconds 3.5, expect ("the key Ride"), steps (
         {at 0.3, does click, on "the Rows panel", says "the Rows panel"}
-        {at 0.8, does click, on "the Maps panel", says "which names"}
+        {at 0.8, does click, on "the Names panel", says "which names"}
         {at 1.3, does click, on "the note map General MIDI percussion", says "these: a row a name"}
         {at 2.2, does click, on "the mute of Ride", says "M: this row's notes silent"}
     )}
     {name "hear a row alone", binding "its S", seconds 3.5, expect ("the key Ride"), steps (
         {at 0.3, does click, on "the Rows panel", says "the Rows panel"}
-        {at 0.8, does click, on "the Maps panel", says "which names"}
+        {at 0.8, does click, on "the Names panel", says "which names"}
         {at 1.3, does click, on "the note map General MIDI percussion", says "these: a row a name"}
         {at 2.2, does click, on "the solo of Ride", says "S: every other row silent"}
     )}
     {name "name a row", binding "double-click it, type, Enter", seconds 5, expect ("the key Swell"), steps (
         {at 0.3, does click, on "the Rows panel", says "the Rows panel"}
-        {at 0.8, does click, on "the Maps panel", says "which names"}
+        {at 0.8, does click, on "the Names panel", says "which names"}
         {at 1.3, does click, on "the note map General MIDI percussion", says "these: a row a name"}
         {at 2.2, does double_click, on "the key Ride", says "double-click a row"}
         {at 2.8, does type, text "Swell", lasts 0.8, says "type its name"}
@@ -327,7 +327,7 @@ interactions (
     )}
     {name "colour a row", binding "Rows, the row, a colour", seconds 4.5, expect ("the chosen row Ride" "the chosen colour E06C5B"), steps (
         {at 0.3, does click, on "the Rows panel", says "the Rows panel"}
-        {at 0.8, does click, on "the Maps panel", says "which names"}
+        {at 0.8, does click, on "the Names panel", says "which names"}
         {at 1.3, does click, on "the note map General MIDI percussion", says "these: a row a name"}
         {at 2.0, does click, on "the Rows panel", says "the Rows panel again"}
         {at 2.6, does click, on "the key Ride", says "the row"}
@@ -335,14 +335,14 @@ interactions (
     )}
     {name "reorder the rows", binding "Rows, then drag a row", seconds 4.5, expect ("the key Ride"), steps (
         {at 0.3, does click, on "the Rows panel", says "the Rows panel"}
-        {at 0.8, does click, on "the Maps panel", says "which names"}
+        {at 0.8, does click, on "the Names panel", says "which names"}
         {at 1.3, does click, on "the note map General MIDI percussion", says "these: a row a name"}
         {at 2.0, does click, on "the Rows panel", says "the Rows panel again"}
         {at 2.6, does drag, on "the key Ride", to "the key Crash", lasts 1.0, says "a row dragged takes the other's place"}
     )}
     {name "show only the rows with notes", binding "Rows, then Used", seconds 4.5, expect ("the key Ride"), steps (
         {at 0.3, does click, on "the Rows panel", says "the Rows panel"}
-        {at 0.8, does click, on "the Maps panel", says "which names"}
+        {at 0.8, does click, on "the Names panel", says "which names"}
         {at 1.3, does click, on "the note map General MIDI percussion", says "these: a row a name"}
         {at 2.0, does click, on "the Rows panel", says "the Rows panel again"}
         {at 2.6, does drag, on "the Rows dial", by "50 0", lasts 0.9, says "Used: only what the item plays"}
