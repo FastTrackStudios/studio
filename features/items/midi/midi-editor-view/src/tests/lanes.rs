@@ -170,10 +170,13 @@ fn a_freehand_stroke_keeps_the_points_that_shape_it() {
     let after = drawn(&content(), MODULATION, LaneDraw::Freehand, &[], &path);
     let kept = marks(&after, MODULATION);
     assert!(kept.len() < 8, "not one a mark: {kept:?}");
-    let heard = after.curved(10);
+    // What's sent: the points, and what the lines between them pass through.
+    let mut heard = kept;
+    heard.extend(after.curved(10).iter().map(|(at, _, message)| (*at, f64::from(message.value()))));
+    heard.sort_by_key(|(at, _)| *at);
     for (at, value) in &path {
-        let last = heard.iter().rfind(|(then, _, _)| then <= at).expect("a value by then");
-        assert!((f64::from(last.2.value()) - value).abs() <= 3.0, "at {at}: {value} drawn, {last:?} heard");
+        let last = heard.iter().rfind(|(then, _)| then <= at).expect("a value by then");
+        assert!((last.1 - value).abs() <= 3.0, "at {at}: {value} drawn, {last:?} heard");
     }
 }
 

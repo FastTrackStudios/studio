@@ -223,7 +223,7 @@ fn the_wheel_does_what_the_map_says() {
 fn a_tool_bar_button_is_a_view_action() {
     let scene = scene(MidiBindings::default());
     let shown = midi_editor::MidiView::default();
-    scene.borrow_mut().bar = bar::lay(&shown, &Asks::Nothing, &Says::default(), 800.0).buttons;
+    scene.borrow_mut().bar = bar::lay(&shown, &Asks::Nothing, &Says::default(), 1280.0).buttons;
     let middle = |button: Button| {
         let scene = scene.borrow();
         let placed = scene.bar.iter().find(|placed| placed.button == button).expect("on the bar");
@@ -389,14 +389,14 @@ fn the_loudness_tool_dragged_up_is_louder_and_the_lasso_holds_what_it_goes_round
     let mut tool = MidiTool::new(drawn(|view| view.tool = T::Lasso));
     let geometry = tool::Geometry::default();
     // Round the first C4, over empty roll only.
-    tool.input(&geometry, &press(up(on_c4(-2.0), 1.0), Held::NONE, 1));
-    for at in [up(on_c4(76.0), 1.0), up(on_c4(76.0), -1.0), up(on_c4(-2.0), -1.0)] {
+    tool.input(&geometry, &press(up(on_c4(1.0), 1.0), Held::NONE, 1));
+    for at in [up(on_c4(76.0), 1.0), up(on_c4(76.0), -1.0), up(on_c4(1.0), -1.0)] {
         tool.input(&geometry, &Input::Move { at, held: Held::NONE });
     }
     let done = tool.input(
         &geometry,
         &Input::Release {
-            at: up(on_c4(-2.0), 1.0),
+            at: up(on_c4(1.0), 1.0),
             held: Held::NONE,
         },
     );
