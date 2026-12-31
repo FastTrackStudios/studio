@@ -112,6 +112,12 @@ pub(crate) struct Made {
     /// The records others put since this copy first made one, still there:
     /// no step of ours has to do with them, so none takes them back.
     others: HashMap<At, ID>,
+    /// The latest track fields received while local steps could still undo them.
+    incoming: HashMap<(ContainerID, String), i64>,
+    /// End of the newest local step when a remote field arrives.
+    through: i64,
+    /// Undo and redo carry the original step's start to the opposite stack.
+    stepping: Option<i64>,
     /// Whether a step was made here, which could be taken back.
     ever: bool,
 }
@@ -247,7 +253,15 @@ fn made_by(value: &ValueOrContainer) -> Option<ID> {
 }
 
 /// A subscription that keeps `made` true.
-pub(crate) fn watch_made(doc: &LoroDoc, made: Arc<Mutex<Made>>) -> loro::Subscription {
+pub(crate) fn watch_made(doc: &LoroDoc, undo: &mut UndoManager, made: Arc<Mutex<Made>>) -> loro::Subscription {
+    let steps = made.clone();
+    undo.set_on_push(Some(Box::new(move |_, span, _| {
+        let mut steps = steps.lock().unwrap_or_else(PoisonError::into_inner);
+        steps.through = i64::from(span.end);
+        let mut meta = loro::UndoItemMeta::new();
+        meta.set_value(LoroValue::I64(steps.stepping.unwrap_or(i64::from(span.start))));
+        meta
+    })));
     let peer = doc.peer_id();
     doc.subscribe_root(Arc::new(move |event: loro::event::DiffEvent<'_>| {
         let mut made = made.lock().unwrap_or_else(PoisonError::into_inner);
@@ -260,6 +274,16 @@ pub(crate) fn watch_made(doc: &LoroDoc, made: Arc<Mutex<Made>>) -> loro::Subscri
         let is_step = !taken_in && !matches!(event.origin, UNSTEPPED | UNDO);
         made.ever |= is_step;
         for diff in &event.events {
+            if taken_in
+                && let [(ContainerID::Root { name, .. }, _), (_, loro::Index::Key(_))] = diff.path
+                && name.as_str() == TRACKS
+                && let Diff::Map(delta) = &diff.diff
+            {
+                let through = made.through;
+                for key in delta.updated.keys() {
+                    made.incoming.insert((diff.target.clone(), key.to_string()), through);
+                }
+            }
             let ContainerID::Root { name, .. } = diff.target else { continue };
             let Some(map) = WATCHED.into_iter().find(|map| *map == name.as_str()) else {
                 continue;
@@ -383,17 +407,93 @@ impl LoroProject {
         }
     }
 
+    /// Refuse before popping the step. Removing the last item frees the
+    /// track, and the same Undo then works without changing anyone's stack.
+    pub(crate) fn check_track_removal(&self) -> Result<(), ProjectError> {
+        let Some(LoroValue::I64(start)) = self.undo.top_undo_value() else {
+            return Ok(());
+        };
+        let made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+        if made.others.is_empty() {
+            return Ok(());
+        }
+        let mut project = None;
+        for ((map, key), creator) in &made.others {
+            if *map != ITEMS {
+                continue;
+            }
+            let Ok(id) = key.parse() else { continue };
+            let Some(item) = project.get_or_insert_with(|| self.state()).items.get(ItemId(id)) else {
+                continue;
+            };
+            if made
+                .here
+                .get(&(TRACKS, item.track.0.to_string()))
+                .is_some_and(|id| i64::from(id.counter) >= start)
+            {
+                return Err(ProjectRefusal::TrackInUse {
+                    track: item.track,
+                    by: creator.peer,
+                }
+                .into());
+            }
+        }
+        Ok(())
+    }
+
     /// Undo or redo a step, leaving what somebody else has made at the same
     /// numbers since: whether there was one.
     pub(crate) fn step(&mut self, history: HistoryAction) -> LoroResult<bool> {
-        let theirs = self.made.lock().unwrap_or_else(PoisonError::into_inner).others.clone();
+        let top = match history {
+            HistoryAction::Undo => self.undo.top_undo_value(),
+            HistoryAction::Redo => self.undo.top_redo_value(),
+        };
+        let Some(LoroValue::I64(start)) = top else { return Ok(false) };
+        let (theirs, incoming) = {
+            let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+            made.stepping = Some(start);
+            let keys = made
+                .incoming
+                .iter()
+                .filter(|(_, until)| start < **until)
+                .map(|(field, _)| field.clone())
+                .collect::<Vec<_>>();
+            (made.others.clone(), keys)
+        };
+        // A map inverse may write over a later remote edit. Keep those
+        // fields through this step, but allow steps made after the import.
+        let keep: Vec<_> = incoming
+            .into_iter()
+            .filter_map(|(id, key)| {
+                let map = self.doc.try_get_map(id)?;
+                let current = map.get(&key).and_then(|v| v.into_value().ok());
+                Some((map, key, current))
+            })
+            .collect();
         let before = self.doc.state_frontiers();
         let said = agents_comments(&self.doc);
         let done = match history {
             HistoryAction::Undo => self.undo.undo(),
             HistoryAction::Redo => self.undo.redo(),
-        }?;
+        };
+        self.made.lock().unwrap_or_else(PoisonError::into_inner).stepping = None;
+        let done = done?;
         if done {
+            let mut changed = false;
+            for (map, key, value) in keep {
+                if map.is_deleted() || map.get(&key).and_then(|v| v.into_value().ok()) == value {
+                    continue;
+                }
+                match value {
+                    Some(value) => map.insert(&key, value)?,
+                    None => map.delete(&key)?,
+                }
+                changed = true;
+            }
+            if changed {
+                self.doc.set_next_commit_origin(UNSTEPPED);
+                self.doc.commit();
+            }
             self.spare(theirs, &before);
             self.keep_said(&said);
         }

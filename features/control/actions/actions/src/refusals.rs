@@ -348,7 +348,7 @@ reasons! {
     }
     project::ProjectRefusal {
         NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane;
-        Conflict: LaneInUse;
+        Conflict: LaneInUse TrackInUse;
         Refused: Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo AutomationOff;
         Failed: Unreadable;
     }

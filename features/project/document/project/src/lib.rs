@@ -773,6 +773,8 @@ pub enum ProjectRefusal {
     CantImplode,
     #[error("there's nothing of yours to undo")]
     NothingToUndo,
+    #[error("someone else added an item to track {}. Removing the track would remove their work", track.0)]
+    TrackInUse { track: track::TrackId, by: u64 },
     #[error("there's nothing to redo")]
     NothingToRedo,
     #[error("the project file couldn't be read: {why}")]

@@ -503,7 +503,7 @@ impl LoroProject {
         let roots_changed: std::sync::Arc<std::sync::Mutex<ChangedRoots>> = std::sync::Arc::default();
         let _roots_watch = watch_roots(&doc, roots_changed.clone());
         let made: std::sync::Arc<std::sync::Mutex<rescue::Made>> = std::sync::Arc::default();
-        let _made_watch = rescue::watch_made(&doc, made.clone());
+        let _made_watch = rescue::watch_made(&doc, &mut undo, made.clone());
         LoroProject {
             doc,
             undo,
@@ -784,6 +784,9 @@ impl LoroProject {
         let version = self.doc.oplog_vv();
         match actions {
             [ProjectAction::History(history)] => {
+                if *history == HistoryAction::Undo {
+                    self.check_track_removal()?;
+                }
                 let done = self.step(*history);
                 // A step Loro couldn't take back isn't silence: it's said,
                 // and nothing has changed.
