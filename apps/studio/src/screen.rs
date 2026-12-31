@@ -3856,7 +3856,9 @@ impl Screen {
                 let said = match gone {
                     0 => None,
                     1 => Some("One of those notes is gone: someone else deleted it. The rest are done.".to_owned()),
-                    n => Some(format!("{n} of those notes are gone: someone else deleted them. The rest are done.")),
+                    n => Some(format!(
+                        "{n} of those notes are gone: someone else deleted them. The rest are done."
+                    )),
                 };
                 if *refused.peek() != said {
                     refused.set(said);
