@@ -1,0 +1,27 @@
+// Three people on one project over lines that fail. Ana comes late and has
+// everything done before her. Sam's line goes: he works on, and so do the
+// others. When it's back, everybody has it all.
+name line-lost
+seconds 16
+opens golden
+clients (
+    {name Cody, theme studio, screenset Mix}
+    {name Ana, theme studio, screenset Mix, late true}
+    {name Sam, theme studio, screenset Mix}
+)
+steps (
+    {at 0.3, who Cody, group late, does drag, on "the fader of track Bass", by "0 -30", says "bass up"}
+    {at 0.9, who Sam, group late, does click, on "the mixer mute of track Harmony", says "mute the harmony"}
+    {at 0.9, who Ana, group late, does wait, says "not here yet"}
+    {at 2.0, who Ana, group late, does line, name up, says "comes, and has it all"}
+
+    {at 5.0, who Sam, group lost, does line, name down, says "his line goes"}
+    {at 5.5, who Sam, group lost, does drag, on "the fader of track Vocal", by "0 30", says "works on: vocal down"}
+    {at 5.8, who Cody, group lost, does click, on "the mixer mute of track Guitars", says "mute the guitars"}
+    {at 6.4, who Ana, group lost, does drag, on "the fader of track Keys", by "0 25", says "keys down"}
+    {at 7.2, who Sam, group lost, does click, on "the mixer mute of track Harmony", says "the harmony back in"}
+
+    {at 11.0, who Sam, group back, does line, name up, says "it's there again"}
+    {at 13.5, who Cody, group back, does wait, says "has Sam's"}
+    {at 13.5, who Sam, group back, does wait, says "has the others'"}
+)

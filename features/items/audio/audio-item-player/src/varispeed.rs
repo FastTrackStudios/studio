@@ -47,8 +47,13 @@ const BETA: f64 = 8.6;
 /// Samples rendered at a time into the history.
 pub const CHUNK: u32 = 256;
 /// The history's length: a chunk and the taps, with room (and, pitch
-/// kept, a splice's search either side of the place heard).
+/// kept, a splice's search either side of the place heard). One that is
+/// stretched ([`History::for_stretching`]) keeps more.
 const RING: usize = 2_048;
+
+/// What the player renders a run of its clips at rate 1 with.
+pub trait Render: FnMut(&Run, &mut AudioBuffer) {}
+impl<F: FnMut(&Run, &mut AudioBuffer)> Render for F {}
 /// Pitch kept: how far (samples) the place heard may fall behind the
 /// playhead, or run ahead of it, before a splice (2 ms at 48 kHz).
 pub const SPLICE_AFTER: i64 = 96;
@@ -139,6 +144,8 @@ pub struct History {
     right: Vec<f32>,
     until: Option<i64>,
     filled: usize,
+    /// Just past the last sample kept that isn't silence.
+    sounds_until: i64,
     scratch: AudioBuffer,
     /// Pitch kept: the next sample heard, and a splice under way.
     heard: Option<i64>,
@@ -161,11 +168,23 @@ impl Default for History {
 
 impl History {
     pub fn new() -> History {
+        History::holding(RING)
+    }
+
+    /// One long enough for a stretch at any play rate, at
+    /// `frames_per_second`: eight of the vocoder's frames (it reads one
+    /// and a half round each place, up to four times as far ahead).
+    pub fn for_stretching(frames_per_second: f64) -> History {
+        History::holding((8 * stretch_dsp::pv::Config::for_sample_rate(frames_per_second).frame).max(RING))
+    }
+
+    fn holding(samples: usize) -> History {
         History {
-            left: vec![0.0; RING],
-            right: vec![0.0; RING],
+            left: vec![0.0; samples],
+            right: vec![0.0; samples],
             until: None,
             filled: 0,
+            sounds_until: i64::MIN,
             scratch: AudioBuffer::new(2, CHUNK),
             heard: None,
             splice: None,
@@ -176,8 +195,43 @@ impl History {
     pub fn clear(&mut self) {
         self.until = None;
         self.filled = 0;
+        self.sounds_until = i64::MIN;
         self.heard = None;
         self.splice = None;
+    }
+
+    /// Whether what's heard is a sample at a time, pitch kept.
+    pub(crate) fn is_spliced(&self) -> bool {
+        self.heard.is_some()
+    }
+
+    /// No longer played a sample at a time.
+    pub(crate) fn unheard(&mut self) {
+        self.heard = None;
+        self.splice = None;
+    }
+
+    /// Start again from sample `from`, unless what's kept goes back to it.
+    pub(crate) fn reach(&mut self, from: i64) {
+        if !self.until.is_some_and(|until| from <= until && from >= self.kept_from()) {
+            self.until = Some(from);
+            self.filled = 0;
+            self.sounds_until = i64::MIN;
+        }
+    }
+
+    /// Whether everything kept from sample `from` on is silence.
+    pub(crate) fn silent_from(&self, from: i64) -> bool {
+        self.sounds_until <= from
+    }
+
+    /// Sample `sample`, silence if it isn't kept.
+    pub(crate) fn kept(&self, sample: i64) -> (f32, f32) {
+        if sample >= self.kept_from() && self.until.is_some_and(|until| sample < until) {
+            self.at(sample)
+        } else {
+            (0.0, 0.0)
+        }
     }
 
     /// Pitch kept, whether `run` (at rate 1, on a sample) can't be played
@@ -189,7 +243,7 @@ impl History {
     /// Pitch kept: play `run` into `out` a sample of the history a frame,
     /// spliced to keep up with the playhead (the module's notes). `render`
     /// is as for [`play`](Self::play).
-    pub fn play_kept(&mut self, run: &Run, out: &mut AudioBuffer, mut render: impl FnMut(&Run, &mut AudioBuffer)) {
+    pub fn play_kept(&mut self, run: &Run, out: &mut AudioBuffer, mut render: impl Render) {
         for n in 0..run.frames {
             let place = run.exact(n);
             let aiming = self.splice.map(|splice| splice.to).or(self.heard);
@@ -217,7 +271,10 @@ impl History {
             let (mut l, mut r) = self.at(heard);
             let mut next = heard + 1;
             if let Some(splice) = self.splice.as_mut() {
-                let (l2, r2) = (self.left[ring(splice.to)], self.right[ring(splice.to)]);
+                let (l2, r2) = (
+                    self.left[ring(splice.to, self.left.len())],
+                    self.right[ring(splice.to, self.left.len())],
+                );
                 let fade = 0.5 - 0.5 * (core::f32::consts::PI * (splice.done as f32 + 0.5) / CROSSFADE as f32).cos();
                 l += (l2 - l) * fade;
                 r += (r2 - r) * fade;
@@ -245,11 +302,11 @@ impl History {
     }
 
     fn at(&self, sample: i64) -> (f32, f32) {
-        (self.left[ring(sample)], self.right[ring(sample)])
+        (self.left[ring(sample, self.left.len())], self.right[ring(sample, self.left.len())])
     }
 
     /// Render ahead until sample `last` is kept.
-    fn render_to(&mut self, last: i64, run: &Run, render: &mut impl FnMut(&Run, &mut AudioBuffer)) {
+    pub(crate) fn render_to(&mut self, last: i64, run: &Run, render: &mut impl Render) {
         while self.until.is_some_and(|until| until <= last) {
             self.render_chunk(run, render);
         }
@@ -276,15 +333,16 @@ impl History {
     /// Keep what a run played at rate 1 wrote into `out`, if it carries
     /// on from what's kept (else start again from it).
     /// Only the taps' worth at its end is kept: all a switch into
-    /// varispeed reads from before.
-    pub fn keep(&mut self, run: &Run, out: &AudioBuffer) {
+    /// varispeed reads from before. `whole`: all of it, for a stretch.
+    pub fn keep(&mut self, run: &Run, out: &AudioBuffer, whole: bool) {
         self.heard = None;
         self.splice = None;
-        let kept = (run.frames as usize).min(TAPS);
+        let kept = (run.frames as usize).min(if whole { self.left.len() } else { TAPS });
         let first = run.position.0 + i64::from(run.frames) - kept as i64;
         if self.until != Some(first) {
             self.until = Some(first);
             self.filled = 0;
+            self.sounds_until = i64::MIN;
         }
         let from = (run.offset + run.frames) as usize - kept;
         for k in from..from + kept {
@@ -295,17 +353,20 @@ impl History {
 
     fn push(&mut self, left: f32, right: f32) {
         let Some(until) = self.until.as_mut() else { return };
-        let slot = until.rem_euclid(RING as i64) as usize;
+        let slot = ring(*until, self.left.len());
         self.left[slot] = left;
         self.right[slot] = right;
         *until += 1;
-        self.filled = (self.filled + 1).min(RING);
+        if left != 0.0 || right != 0.0 {
+            self.sounds_until = *until;
+        }
+        self.filled = (self.filled + 1).min(self.left.len());
     }
 
     /// Play `run` (any rate, from any place between two samples) into
     /// `out`: `render` adds the clips' samples of a run at rate 1 into a
     /// buffer, as the player does; it's asked for a chunk at a time, ahead.
-    pub fn play(&mut self, run: &Run, out: &mut AudioBuffer, mut render: impl FnMut(&Run, &mut AudioBuffer)) {
+    pub fn play(&mut self, run: &Run, out: &mut AudioBuffer, mut render: impl Render) {
         let kernel = Kernel::get();
         self.heard = None;
         self.splice = None;
@@ -324,7 +385,7 @@ impl History {
                 self.render_chunk(run, &mut render);
             }
             let (left, right) = (&self.left, &self.right);
-            let at = |k: usize| (first + k as i64).rem_euclid(RING as i64) as usize;
+            let at = |k: usize| ring(first + k as i64, left.len());
             let fraction = place - below as f64;
             let l = kernel.read(fraction, |k| left[at(k)]);
             let r = kernel.read(fraction, |k| right[at(k)]);
@@ -339,7 +400,7 @@ impl History {
     }
 
     /// The next chunk, rendered at rate 1 from where the history ends.
-    fn render_chunk(&mut self, run: &Run, render: &mut impl FnMut(&Run, &mut AudioBuffer)) {
+    fn render_chunk(&mut self, run: &Run, render: &mut impl Render) {
         let Some(until) = self.until else { return };
         for channel in self.scratch.channels_mut() {
             channel.fill(0.0);
@@ -361,9 +422,9 @@ impl History {
     }
 }
 
-/// Where `sample` is kept in the ring.
-fn ring(sample: i64) -> usize {
-    sample.rem_euclid(RING as i64) as usize
+/// Where `sample` is kept in a ring of `length`, a power of two.
+fn ring(sample: i64, length: usize) -> usize {
+    sample.rem_euclid(length as i64) as usize
 }
 
 /// Frame `k` of channel `n` (the first, for a mono buffer's second).
@@ -486,7 +547,7 @@ mod tests {
             meter: Default::default(),
         };
         ramp(&run, &mut out);
-        history.keep(&run, &out);
+        history.keep(&run, &out, false);
         let mut asked = vec![];
         let varispeed = Run {
             position: Samples(1_064),

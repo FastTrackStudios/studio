@@ -181,6 +181,21 @@ do review.reply to=c7f3k9x2m text="Voice down 1.5 dB" name=Mixer`.
 `comments.*` are the document's own actions the pages use; an agent uses
 `review.*`.
 
+## Keep something with the song
+
+An agent's or a script's own notes, by section (your script's name) and key,
+on the song or on one of its tracks. They're saved, shared and undone with the
+song, and an old Studio session brings the ones it had.
+
+| Do | Call |
+|---|---|
+| Keep a value | `script_state_set_script_state {section, key, value, track?}` |
+| Forget it | `script_state_remove_script_state {section, key, track?}` |
+| Read them | `read_get_project`, under `script_state` |
+
+A name is at most 256 bytes and a value 65,536: a file goes in the song's
+folder and its name here. A track that's removed takes its own along.
+
 ## The workflow
 
 1. **Read the set.** `read_get_setlist {setlist}`: its entries (song, title, key,

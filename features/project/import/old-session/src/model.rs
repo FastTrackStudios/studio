@@ -472,7 +472,9 @@ impl Default for TakeState {
 }
 
 /// A MIDI take's events other than its notes, each kind in order. Times
-/// are in the take's ticks, as [`NoteState::start`].
+/// are quarter notes from the item's start, as [`NoteState::start`]: old
+/// Studio's engine added one to the item's beat and played it there
+/// (`standalone/src/audio_engine/render/snapshot.rs`, `to_seconds`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MidiEvents {
     pub ccs: Vec<CcState>,

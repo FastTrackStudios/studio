@@ -79,6 +79,47 @@ pub struct ShowWindow {
     caption: Signal<Caption>,
     look: Look,
     words: Vocabulary,
+    line: Line,
+}
+
+/// A window's line to the relay, which a script takes down.
+#[derive(Clone)]
+struct Line {
+    over: carrier::CarrierRef,
+    is_up: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Line {
+    fn is_up(&self) -> bool {
+        self.is_up.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl carrier::Carrier for Line {
+    fn me(&self) -> carrier::PeerId {
+        self.over.me()
+    }
+
+    fn peers(&self) -> Vec<carrier::PeerId> {
+        self.over.peers()
+    }
+
+    fn max_message(&self) -> usize {
+        self.over.max_message()
+    }
+
+    /// Down, it's lost and nobody is told, as on a real line.
+    fn send(&self, to: carrier::To, bytes: Vec<u8>) -> Result<(), carrier::CarrierError> {
+        if self.is_up() { self.over.send(to, bytes) } else { Ok(()) }
+    }
+
+    fn receive(&self) -> Vec<carrier::Event> {
+        let mut events = self.over.receive();
+        if !self.is_up() {
+            events.retain(|event| !matches!(event, carrier::Event::Received { .. }));
+        }
+        events
+    }
 }
 
 /// The engine and every client's window in one session.
@@ -397,29 +438,34 @@ impl ShowRoom {
             home,
             lost: std::cell::Cell::new(false),
         };
-        let mut studios = Vec::new();
+        let (mut studios, mut lines) = (Vec::new(), Vec::new());
         for (n, client) in clients.iter().enumerate() {
             let author = Author {
                 person: PersonId(n as u64 + 1),
                 device: DeviceId(101 + n as u64),
             };
             let copy = studio_assembly::copy(author.peer());
+            let line = Line {
+                over: room_carrier(&room, author.peer())?,
+                is_up: Arc::new((client.late != Some(true)).into()),
+            };
             let parts = Parts {
                 project: copy.project,
                 shared: copy.shared,
-                carrier: room_carrier(&room, author.peer())?,
+                carrier: Arc::new(line.clone()),
                 invite: invite.clone(),
                 transport: engine.transport.clone(),
             };
             let who = Who {
                 author,
                 name: client.name.clone(),
-                role: Role::Member,
+                role: if client.leads == Some(true) { Role::Leader } else { Role::Member },
                 device: DeviceKind::Desktop,
             };
             let studio = Rc::new(RefCell::new(Studio::new(who, parts, 0.0)));
             studio.borrow_mut().set_recorder(engine.clone());
             studios.push(studio);
+            lines.push(line);
         }
         // Another session the engine opens (a new project, a setlist's
         // song): each window follows it, back in on a carrier of its own.
@@ -436,7 +482,7 @@ impl ShowRoom {
             }
         }
         room.pump();
-        for (client, studio) in clients.iter().zip(studios) {
+        for ((client, studio), line) in clients.iter().zip(studios).zip(lines) {
             let look = chrome::look(&client.theme)
                 .ok_or_else(|| format!("no theme named {} (the looks: studio, ableton, pro-tools)", client.theme))?;
             // The window opens in the workspace's theme: the client's pack's,
@@ -498,6 +544,7 @@ impl ShowRoom {
                 caption,
                 look,
                 words: vocabulary(),
+                line,
             });
         }
         room.pump();
@@ -644,6 +691,11 @@ impl Window for ShowWindow {
         self.screen.in_runtime(|| handles.redraw());
         self.screen.settle(now);
         done
+    }
+
+    fn line(&mut self, up: bool) -> Result<(), String> {
+        self.line.is_up.store(up, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
     }
 
     fn screensets(&self) -> Vec<(String, Option<u8>)> {

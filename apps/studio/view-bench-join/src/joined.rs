@@ -96,6 +96,7 @@ impl Joined {
             gesture: self.gesture.clone(),
             mixer: Vec::new(),
             midi: Default::default(),
+            looking: None,
             open: Vec::new(),
         }
     }
