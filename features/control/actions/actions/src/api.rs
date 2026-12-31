@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 31);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 33);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,22 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("perform.vamp_section", ApiVersion::new(1, 33)),
+    ("perform.release_vamp", ApiVersion::new(1, 33)),
+    ("perform.jump_to_section", ApiVersion::new(1, 33)),
+    ("perform.next_section", ApiVersion::new(1, 33)),
+    ("perform.previous_section", ApiVersion::new(1, 33)),
+    ("perform.repeat_section", ApiVersion::new(1, 33)),
+    ("perform.skip_section", ApiVersion::new(1, 33)),
+    ("perform.stop_set_at", ApiVersion::new(1, 33)),
+    ("perform.count_in", ApiVersion::new(1, 33)),
+    ("perform.cancel_queued", ApiVersion::new(1, 33)),
+    ("transport.locate_at", ApiVersion::new(1, 33)),
+    ("transport.stop_at", ApiVersion::new(1, 33)),
+    ("set_playback.prepare_song", ApiVersion::new(1, 32)),
+    ("set_playback.release_song", ApiVersion::new(1, 32)),
+    ("set_playback.set_memory_budget", ApiVersion::new(1, 32)),
+    ("read.get_set_prepared", ApiVersion::new(1, 32)),
     ("revert.revert_step", ApiVersion::new(1, 31)),
     ("read.list_steps", ApiVersion::new(1, 31)),
     ("command.open_steps", ApiVersion::new(1, 31)),

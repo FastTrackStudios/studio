@@ -1656,7 +1656,63 @@ pub struct Performance {
     /// The song entries that can be played here, in order: what next and
     /// previous step through.
     pub playable: Vec<EntryId>,
+    /// The section played round and round until it's released: its region.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vamping: Option<u64>,
+    /// The move that's coming, before it lands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<QueuedMove>,
 }
+
+/// A move within the song that lands on a bar line, till it does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct QueuedMove {
+    pub to: MoveTo,
+    /// Where in the song playing it's made, seconds.
+    pub lands_at: f64,
+    /// Asked too near the place it was asked for: it lands a bar later.
+    #[serde(default)]
+    pub late: bool,
+    /// Bars counted in before it lands.
+    #[serde(default)]
+    pub count_in: u8,
+}
+
+/// Where a queued move goes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "to", rename_all = "snake_case")]
+pub enum MoveTo {
+    /// The section whose region is `section`, from `start` (seconds).
+    Section { section: u64, name: String, start: f64 },
+    /// The song's end (the section skipped was its last).
+    End { start: f64 },
+    /// Stopped there, faded out over `fade_ms`.
+    Stop { fade_ms: u32 },
+}
+
+/// When a move within the song is made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum When {
+    Now,
+    EndOfBar,
+    #[default]
+    EndOfSection,
+}
+
+/// When a set stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StopWhen {
+    #[default]
+    Now,
+    EndOfBar,
+    EndOfSection,
+    EndOfSong,
+}
+
+/// The longest a stop fades, milliseconds.
+pub const MOST_FADE_MS: u32 = 30_000;
 
 impl Performance {
     /// The playable entry after the current, if any.
@@ -1731,6 +1787,43 @@ pub enum PerformAction {
     SetLive { on: bool },
     /// Old `SESSION_HEAR`'s `by`.
     Hear { by: Hearing },
+    /// Play the section now playing round and round, until released.
+    VampSection,
+    /// Leave the vamp at the section's end, and go on.
+    ReleaseVamp,
+    /// To the section whose region is `section`, from its first bar.
+    JumpToSection {
+        section: u64,
+        #[serde(default)]
+        when: When,
+    },
+    /// The section after the one now playing.
+    NextSection {
+        #[serde(default)]
+        when: When,
+    },
+    /// The section before the one now playing.
+    PreviousSection {
+        #[serde(default)]
+        when: When,
+    },
+    /// Play this section once more, then go on.
+    RepeatSection,
+    /// Leave out the section after this one.
+    SkipSection,
+    /// Stop the set on a bar line, faded out over `fade_ms` up to it (now:
+    /// from now).
+    StopSetAt {
+        #[serde(default)]
+        when: StopWhen,
+        #[serde(default)]
+        fade_ms: u32,
+    },
+    /// Count `bars` bars in before the move that's queued lands; stopped,
+    /// play from `bars` bars before here, counted in.
+    CountIn { bars: u8 },
+    /// Call off the move that's queued.
+    CancelQueued,
 }
 
 /// Why a perform action was refused.
@@ -1751,6 +1844,24 @@ pub enum PerformError {
     AtTheEnd,
     #[error("that's the first song")]
     AtTheStart,
+    /// By its region; none: there's none where that asks for one.
+    #[error("the song has no such section")]
+    NoSuchSection {
+        #[serde(default)]
+        section: Option<u64>,
+    },
+    #[error("nothing is queued")]
+    NothingQueued,
+    #[error("no section is played round")]
+    NotVamping,
+    #[error("the set isn't playing")]
+    NotPlaying,
+    #[error("there's no bar before here to count in")]
+    NoBarToCount,
+    #[error("a fade of {fade_ms} ms is longer than {MOST_FADE_MS} ms")]
+    FadeTooLong { fade_ms: u32 },
+    #[error("a count of {bars} bars isn't 1 to {} bars", plan::COUNT_IN_MAX)]
+    CountOutOfRange { bars: u8 },
     /// The engine couldn't load or play the song: its words.
     #[error("the engine couldn't load {folder}: {why}")]
     Stage { folder: String, why: String },
@@ -1797,6 +1908,8 @@ impl Stage {
                         _ => Hearing::Stems,
                     },
                     playable,
+                    vamping: None,
+                    queued: None,
                 })
             }
             PerformAction::CloseSetlist => {
@@ -1832,6 +1945,31 @@ impl Stage {
                 Some(Performance { current: *entry, ..was })
             }
             PerformAction::PlaySetlist | PerformAction::StopSetlist => Some(open()?),
+            // Where in the song they land is the performer's to say.
+            PerformAction::VampSection
+            | PerformAction::JumpToSection { .. }
+            | PerformAction::NextSection { .. }
+            | PerformAction::PreviousSection { .. }
+            | PerformAction::RepeatSection
+            | PerformAction::SkipSection => Some(open()?),
+            PerformAction::ReleaseVamp => {
+                let was = open()?;
+                was.vamping.ok_or(PerformError::NotVamping)?;
+                Some(was)
+            }
+            PerformAction::CancelQueued => {
+                let was = open()?;
+                was.queued.as_ref().ok_or(PerformError::NothingQueued)?;
+                Some(Performance { queued: None, ..was })
+            }
+            PerformAction::StopSetAt { fade_ms, .. } if *fade_ms > MOST_FADE_MS => {
+                return Err(PerformError::FadeTooLong { fade_ms: *fade_ms });
+            }
+            PerformAction::StopSetAt { .. } => Some(open()?),
+            PerformAction::CountIn { bars } if !(1..=plan::COUNT_IN_MAX).contains(bars) => {
+                return Err(PerformError::CountOutOfRange { bars: *bars });
+            }
+            PerformAction::CountIn { .. } => Some(open()?),
             PerformAction::SetLive { on } => Some(Performance { live: *on, ..open()? }),
             PerformAction::Hear { by } => Some(Performance { hearing: *by, ..open()? }),
         };

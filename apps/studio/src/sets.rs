@@ -173,6 +173,8 @@ mod tests {
             live: false,
             hearing: Hearing::default(),
             playable: vec![EntryId(1), EntryId(2)],
+            vamping: None,
+            queued: None,
         }
     }
 

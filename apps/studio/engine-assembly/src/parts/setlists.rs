@@ -1076,4 +1076,80 @@ impl set_performance::Engine for SetStage {
     fn hearing(&self) -> setlist::Hearing {
         *self.hearing_now.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    fn playhead(&self) -> Option<set_performance::Playhead> {
+        use transport::Transport as _;
+        let (state, clock) = (self.transport.sent(), self.transport.now());
+        Some(set_performance::Playhead {
+            clock,
+            seconds: state.rate.seconds(state.position_at(clock)).0,
+            rate: state.play_rate,
+            round: super::health::looping_of(&state),
+            moving: state.locating.is_some_and(|locate| clock < locate.at),
+            // Its fade, and the blocks that may start as it's being told.
+            margin: 2 * (transport::DECLICK_FRAMES + self.lead),
+        })
+    }
+
+    fn go_round(&self, stretch: Option<(f64, f64)>) -> Result<(), String> {
+        use transport::Transport as _;
+        let tell = |action| self.transport.execute(action).map_err(|why| why.to_string());
+        if let Some((start, end)) = stretch {
+            tell(TransportAction::SetLoopRange { start, end })?;
+        } else if !self.transport.sent().looping {
+            return Ok(());
+        }
+        tell(TransportAction::SetLooping { on: stretch.is_some() })?;
+        // The players are told where it goes round before it gets there.
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        if mix.set_looping(super::health::looping_of(&self.transport.sent())) {
+            mix.follow_loop(|| self.project.state());
+        }
+        Ok(())
+    }
+
+    fn locate_at(&self, seconds: f64, at: u64) -> Result<(), String> {
+        {
+            // What's there read first, as for a person's own seek.
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            mix.prioritize(seconds, &self.streamed.0);
+            mix.land(seconds);
+        }
+        self.transport
+            .execute(TransportAction::LocateAt { seconds, at })
+            .map_err(|why| why.to_string())
+    }
+
+    fn stop_at(&self, at: u64, fade: u64) -> Result<(), String> {
+        self.transport
+            .execute(TransportAction::StopAt { at })
+            .map_err(|why| why.to_string())?;
+        if fade > 0 {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            // What the master mixes on a frame was played its latency before.
+            mix.master.fade_out(Some(strip_fader::FadeOut {
+                at: at + u64::from(mix.graph.latency()),
+                // At most half a minute (`setlist::MOST_FADE_MS`).
+                frames: u32::try_from(fade).unwrap_or(u32::MAX),
+                second: self.rate,
+            }));
+        }
+        Ok(())
+    }
+
+    fn call_off(&self) {
+        // Nothing on its way is called off already.
+        let _ = self.transport.execute(TransportAction::CancelSeek);
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).master.fade_out(None);
+    }
+
+    fn count(&self, span: Option<(f64, f64)>) {
+        // A song that brings its own click counts itself in.
+        let span = span.filter(|_| !chart_playback::has_its_own_click(&self.project.state()));
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .metronome
+            .count_in(span.map(|(from, to)| (time::Seconds(from), time::Seconds(to))));
+    }
 }

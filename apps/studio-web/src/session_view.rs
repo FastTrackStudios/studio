@@ -175,10 +175,11 @@ mod views {
                     match action {
                         TransportAction::Play if self.on_it() => self.act(ShowAction::Play),
                         TransportAction::Play => self.act(ShowAction::PlayFrom { song, seconds: 0.0 }),
-                        TransportAction::Stop => self.act(ShowAction::Pause),
+                        TransportAction::Stop | TransportAction::StopAt { .. } => self.act(ShowAction::Pause),
                         TransportAction::Seek { seconds }
                         | TransportAction::SeekNow { seconds }
-                        | TransportAction::LocateOnBlock { seconds, .. } => match self.on_it() {
+                        | TransportAction::LocateOnBlock { seconds, .. }
+                        | TransportAction::LocateAt { seconds, .. } => match self.on_it() {
                             true => self.act(ShowAction::Seek { seconds: seconds.max(0.0) }),
                             false => self.act(ShowAction::Cue {
                                 song,

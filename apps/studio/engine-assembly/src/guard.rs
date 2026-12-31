@@ -698,14 +698,14 @@ impl Guarded {
             .and_then(|events| events.iter().find(|event| event.playing).copied());
         if let Some(event) = declick {
             let declick = transport::DECLICK_FRAMES;
-            let landing = block.start + declick;
+            let landing = block.start + u64::from(event.offset) + declick;
             let to = event.position.0 as f64 + declick as f64;
             let played = self.player.played();
             let frame = (played + landing).checked_sub(block.end());
             let foreseen =
                 self.mode == Mode::Ahead && frame.is_some_and(|frame| self.player.jump(frame, to, frame + u64::from(graph.latency())));
             if !foreseen {
-                self.locating = declick + u64::from(block.frames);
+                self.locating = u64::from(event.offset) + declick + u64::from(block.frames);
             }
         }
         let Some(events) = graph.output::<Timeline>(self.transport, 0) else {

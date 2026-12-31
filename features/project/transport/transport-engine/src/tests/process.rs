@@ -234,3 +234,49 @@ fn a_locate_on_a_block_lands_on_the_first_block_from_its_frame() {
     rig.run(&mut processor, &Block::new(0, 256, RATE));
     assert_eq!(timeline(&rig), [(0, 96_000, false)], "stopped: at once");
 }
+
+#[test]
+fn a_stop_put_for_a_frame_ends_the_timeline_inside_its_block() {
+    let (controller, mut processor) = transport(START);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    controller.execute(Play).unwrap();
+    controller.execute(StopAt { at: 812 }).unwrap();
+    rig.run(&mut processor, &Block::new(0, 512, RATE));
+    assert_eq!(timeline(&rig), [(0, 0, true)]);
+    rig.run(&mut processor, &Block::new(512, 512, RATE));
+    assert_eq!(timeline(&rig), [(0, 512, true), (300, 812, false)]);
+    rig.run(&mut processor, &Block::new(1_024, 512, RATE));
+    assert_eq!(timeline(&rig), [(0, 812, false)]);
+    use transport::Transport as _;
+    assert!(!controller.sent().playing, "what's sent next is checked against it stopped");
+    controller.execute(Play).unwrap();
+    rig.run(&mut processor, &Block::new(1_536, 512, RATE));
+    assert_eq!(timeline(&rig), [(0, 812, true)]);
+}
+
+#[test]
+fn a_jump_put_for_a_frame_tells_the_master_a_fade_ahead_and_is_there_on_it() {
+    let (controller, mut processor) = transport(START);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    controller.execute(Play).unwrap();
+    controller.execute(LocateAt { seconds: 2.0, at: 2_000 }).unwrap();
+    let notices = |rig: &Rig| -> Vec<(u32, bool)> {
+        let events = rig.output::<Timeline>(1).unwrap();
+        events.iter().map(|event| (event.offset, event.playing)).collect()
+    };
+    let mut told = Vec::new();
+    let mut jumped = Vec::new();
+    for n in 0..6 {
+        rig.run(&mut processor, &Block::new(n * 512, 512, RATE));
+        told.extend(
+            notices(&rig)
+                .into_iter()
+                .filter(|(_, playing)| *playing)
+                .map(|(offset, _)| n * 512 + u64::from(offset)),
+        );
+        jumped.extend(timeline(&rig).into_iter().skip(1).map(|(offset, to, _)| (n * 512 + u64::from(offset), to)));
+    }
+    // On frame 2,000 it's at 96,000: jumped to 256 before it, 256 ahead,
+    // and faded for 256 before that.
+    assert_eq!((told, jumped), (vec![1_488], vec![(1_744, 95_744)]));
+}
