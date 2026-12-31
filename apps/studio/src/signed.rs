@@ -42,7 +42,8 @@ impl Name {
         }
     }
 
-    fn get(&self) -> Option<String> {
+    #[must_use]
+    pub fn get(&self) -> Option<String> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }

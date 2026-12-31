@@ -460,6 +460,7 @@ dependencies = [
  "serde_json",
  "session",
  "tempfile",
+ "thiserror 2.0.21",
  "timeline",
  "tracing",
  "track",

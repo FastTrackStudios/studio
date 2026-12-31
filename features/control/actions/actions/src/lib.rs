@@ -303,6 +303,10 @@ pub enum ActionError {
     /// window, and never sent to anyone, the engine included.
     #[error("{name} is a window's own: run it in the window (it never leaves it)")]
     WindowsOwn { name: String },
+    /// An agent's: its pass isn't for it, or it would take back somebody
+    /// else's step.
+    #[error("{name}: {why}")]
+    NotForThisAgent { name: String, why: String },
     /// Show mode is on (`show_mode::Mode::lets`).
     #[error("the show is on, and {name} waits until {until}")]
     Locked { name: String, until: String },

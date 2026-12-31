@@ -766,6 +766,7 @@ reasons! {
         NotFound: UnknownAction;
         NotServed: NotServed NotInThisApp;
         Unavailable: WindowsOwn SongElsewhere;
+        NotAllowed: NotForThisAgent;
         Conflict: Locked;
         BadCall: NotAnObject NoName Ambiguous BadArguments;
     }
