@@ -18,10 +18,12 @@ mod cursor;
 mod maths;
 mod scaling;
 mod thin;
+mod wave;
 
 pub use self::cursor::{Cursor, fill};
 pub use self::scaling::{Scaling, fader_gain, gain_fader};
 pub use self::thin::{thin, thin_by};
+pub use self::wave::Wave;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

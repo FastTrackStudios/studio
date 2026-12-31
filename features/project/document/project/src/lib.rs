@@ -50,6 +50,7 @@ use alloc::{
 };
 
 mod apply;
+mod baking;
 mod building;
 mod edits;
 mod in_beats;
@@ -1008,6 +1009,7 @@ fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
         C::BypassBlock { .. } => "Bypass effect",
         C::SetBlockUnloaded { .. } => "Effect offline",
         C::SetBlockWet { .. } => "Effect wet",
+        C::SetModulation { .. } | C::RemoveModulation { .. } => "Modulation",
         C::SetBlockFace { .. } => "Effect view",
         C::SetBlockParameter { .. } | C::ResetBlockParameter { .. } => "Effect parameter",
         C::SetBlockText { .. } => "Name in effect",

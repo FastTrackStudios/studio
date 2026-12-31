@@ -272,10 +272,10 @@ reasons! {
         Limit: NotesTooLong;
     }
     automation::AutomationError {
-        NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated NoSuchSection NothingPicked;
+        NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated NoSuchSection NothingPicked NotModulated;
         Conflict: EnvelopeExists TargetTaken PointIdTaken HasPoints RiddenByHand;
         Refused: NotATime ValueOutOfRange TensionOutOfRange OutOfOrder BackwardsRange NotAutomatable Unreadable PointIdsDontMatch
-            NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert SectionsNotMeasured NeedsTheSong;
+            NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert SectionsNotMeasured NeedsTheSong FollowsASound NeedsItsValue;
     }
     comping::CompingError {
         NotFound: NoSuchLane NoSuchComp NoSuchArea;
@@ -598,7 +598,7 @@ reasons! {
         NotFound: NoSuchLayer NoSuchBlock NoSuchModule NoSuchMacro NoSuchTarget NoSuchParameter NoSuchSend NoSuchPreset
             NoSuchEffect UnknownParameter;
         Conflict: LayerExists BlockExists ModuleExists MacroExists TargetExists SendExists PresetExists LayerInUse;
-        Refused: FactoryPreset OutOfRange BadName BadNotes NotFinite WetOutOfRange FeedsItself WrongLevel;
+        Refused: FactoryPreset OutOfRange BadName BadNotes NotFinite WetOutOfRange FeedsItself WrongLevel Modulation;
         Failed: PresetFiles;
     }
     project_export::ExportError {

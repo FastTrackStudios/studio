@@ -1,6 +1,6 @@
 //! Browser inserts share the desktop processors, dry delay and bypass fade.
 use super::MAX_FRAMES;
-use effect_slot::{EffectSlot, EffectSlotController, Lanes};
+use effect_slot::{EffectSlot, EffectSlotController, Lanes, Routed};
 use parameters::{Holder, Normalized, Parameter, ParameterId};
 use processor::Processor;
 use project::ProjectState;
@@ -48,8 +48,15 @@ pub fn takes(block: &Block) -> Option<Takes> {
     EFFECTS.contains(&name.as_str()).then_some(Takes::Audio)
 }
 
+/// Whether one of its modulation routes follows its sidechain.
+fn follows_its_key(block: &Block) -> bool {
+    let listens = |route: &parameter_modulation::Route| route.enabled && route.source.listens_to_the_key();
+    block.modulation.iter().any(listens)
+}
+
 pub fn takes_key(block: &Block) -> bool {
-    matches!(&block.kind,BlockKind::Signal(n) if matches!(n.as_str(), "gate" | "eq" | "comp" | "de-esser" | "saturation"))
+    follows_its_key(block)
+        || matches!(&block.kind,BlockKind::Signal(n) if matches!(n.as_str(), "gate" | "eq" | "comp" | "de-esser" | "saturation"))
 }
 
 type Apply = Box<dyn Fn(&[(u32, Normalized)]) -> u32>;
@@ -62,6 +69,9 @@ pub struct Insert {
     slot: EffectSlotController,
     apply: Apply,
     lanes: Vec<(u32, Vec<curve::Point>)>,
+    routes: Vec<Routed>,
+    /// It was made with a sidechain for its followers.
+    follows_its_key: bool,
 }
 
 impl Insert {
@@ -72,12 +82,27 @@ impl Insert {
         self.sampler.as_ref().is_some_and(|(playing, _)| playing != named)
     }
 
+    /// The lane the parameter a block's `key` names plays on, or a
+    /// modulation route's depth.
+    fn lane_of(&self, key: &str) -> Option<u32> {
+        effect_slot::depth_lane(key).or_else(|| {
+            let place = self.contract.iter().position(|p| signal::parameter_key(&p.id) == key)?;
+            u32::try_from(place).ok()
+        })
+    }
+
+    /// Whether `run` needs another slot than the one made: its followers
+    /// listen to a sidechain it has no input for, or no longer do.
+    pub fn listens_elsewhere(&self, run: &Run<'_>) -> bool {
+        self.follows_its_key != follows_its_key(&run.block)
+    }
+
     pub fn follow(&mut self, project: &ProjectState, id: Effect) -> Option<u32> {
         let Effect::Block(number) = id else { return None };
         let run = find(&project.effects, id)?;
         self.slot.follow(run.on, run.wet);
         self.slot.collect();
-        let lanes: Vec<_> = project
+        let mut lanes: Vec<_> = project
             .automation
             .envelopes()
             .iter()
@@ -85,14 +110,33 @@ impl Insert {
             .filter_map(|e| {
                 let index = match &e.target.parameter {
                     ParameterId::Number(n) => *n,
-                    key => self.contract.iter().position(|p| p.id == *key)? as u32,
+                    ParameterId::Name(key) => self.lane_of(key)?,
                 };
                 Some((index, strip_fader::strips::played(project, e)))
             })
             .collect();
-        if lanes != self.lanes {
-            self.slot.play(Lanes::new(lanes.clone()));
+        // What swings them, each around its envelope or what it's set to.
+        let on = run.block.modulation.iter().filter(|route| route.enabled);
+        let routes: Vec<Routed> = on
+            .filter_map(|route| {
+                Some(Routed {
+                    lane: self.lane_of(&route.parameter)?,
+                    route: route.clone(),
+                })
+            })
+            .collect();
+        for place in routes.iter().map(|routed| routed.lane) {
+            if !lanes.iter().any(|(each, _)| *each == place)
+                && let Some(parameter) = self.contract.get(place as usize)
+            {
+                let plain = run.block.held(&self.contract, place as usize).unwrap_or(parameter.default);
+                lanes.push((place, vec![curve::Point::new(0.0, parameter.normalize(plain).get())]));
+            }
+        }
+        if lanes != self.lanes || routes != self.routes {
+            self.slot.play(Lanes::new(lanes.clone()).swung(routes.clone()));
             self.lanes = lanes;
+            self.routes = routes;
         }
         if self.last.as_ref() == Some(&run.block.params) {
             return None;
@@ -204,6 +248,11 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
         _ => unreachable!("supported insert"),
     };
     let (slot, processor) = EffectSlot::with_most_latency(processor, rate, 2, run.on, run.wet, max);
+    let processor = if follows_its_key(&run.block) {
+        processor.with_a_key()
+    } else {
+        processor
+    };
     (
         Insert {
             kind: run.block.kind.clone(),
@@ -213,6 +262,8 @@ pub fn new(rate: SampleRate, run: &Run<'_>) -> (Insert, EffectSlot) {
             apply,
             last: None,
             lanes: Vec::new(),
+            routes: Vec::new(),
+            follows_its_key: follows_its_key(&run.block),
         },
         processor,
     )
