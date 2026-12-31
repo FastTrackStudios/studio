@@ -88,6 +88,7 @@ pub struct Parts {
     pub declared: show::Declarations,
     #[serde(default)]
     pub seek_preroll: crate::SeekPreroll,
+    #[serde(default)]
     pub song_tracks: crate::SongTracks,
     #[serde(default)]
     pub comments: Comments,
