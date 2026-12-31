@@ -11294,12 +11294,19 @@ fn WhichKeyPopup() -> Element {
     rsx! { which_key::Panel { showing: (screen.which_key)(), look } }
 }
 
+/// Whether a window shows the developer's lines, given with it (a test's);
+/// without it, as the program was started.
+#[derive(Clone, Copy)]
+pub struct DevLines(pub bool);
+
 /// The developer's lines at the window's foot (the last key, the frame
-/// rate): shown only with `STUDIO_DEV_LINES=1`.
+/// rate): shown only with `STUDIO_DEV_LINES=1` ([`DevLines`]).
 fn dev_display() -> &'static str {
     // layout:allow(static) read once: whether this run shows the developer's lines
     static SHOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *SHOWN.get_or_init(|| std::env::var("STUDIO_DEV_LINES").is_ok_and(|v| v == "1")) {
+    let shown = try_consume_context::<DevLines>()
+        .map_or_else(|| *SHOWN.get_or_init(|| std::env::var("STUDIO_DEV_LINES").is_ok_and(|v| v == "1")), |lines| lines.0);
+    if shown {
         "block"
     } else {
         "none"
