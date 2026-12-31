@@ -449,6 +449,7 @@ pub struct Studio {
     /// Our presence changed since it was last sent.
     presence_changed: bool,
     mixer_hands: Vec<automation_writing::UnderWay>,
+    open: Vec<session::Open>,
     private_selection: Option<timeline::Presence>,
     /// Our playhead as it was last sent: who has our song's chart open
     /// follows it, and works out where it is between sends.
@@ -952,6 +953,7 @@ impl Studio {
             midi_selection: midi_selection::MidiSelection::default(),
             presence_changed: false,
             mixer_hands: Vec::new(),
+            open: Vec::new(),
             private_selection: None,
             playhead: None,
             shut_once: std::collections::HashSet::new(),
@@ -1021,6 +1023,7 @@ impl Studio {
             self.timeline.presence = timeline::Presence::default();
         }
         self.mixer_hands.clear();
+        self.open.clear();
         self.timeline.presence.time_selection = None;
         self.gesture = None;
         self.shut_once.clear();
@@ -1357,6 +1360,14 @@ impl Studio {
         }
     }
 
+    /// What this person has open outside the arrangement, for the others.
+    pub(crate) fn show_open(&mut self, open: Vec<session::Open>) {
+        if self.open != open {
+            self.open = open;
+            self.presence_changed = true;
+        }
+    }
+
     /// Our presence as it is now.
     pub fn presence(&self) -> Presence {
         Presence {
@@ -1371,6 +1382,7 @@ impl Studio {
             midi: self.midi_selection.clone(),
             // Studio has no chart page of its own: Keyflow's are theirs.
             chart: session::chart_presence::ChartPresence::default(),
+            open: self.open.clone(),
         }
     }
 

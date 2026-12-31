@@ -45,7 +45,8 @@ pub struct Pointing {
     pub pitch: Option<u8>,
 }
 
-/// Someone else's pointer over this item: who, their hue, and where.
+/// Someone else in this item: who, their hue, where they point and which
+/// notes they have selected.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Other {
     pub name: String,
@@ -55,8 +56,11 @@ pub struct Other {
     pub hue: u16,
     /// Whether they've done anything lately.
     pub active: bool,
-    pub ticks: f64,
+    /// Their pointer, a tick of the item; none: it's elsewhere.
+    pub ticks: Option<f64>,
     pub pitch: Option<u8>,
+    /// The notes of this item they have selected.
+    pub notes: std::collections::BTreeSet<midi_item::NoteId>,
 }
 
 /// What an item's fields were read as: its content, how each note is
@@ -654,18 +658,35 @@ pub fn MidiEditor(
         });
         // The others' first, under the front one's.
         let notes = ghosts.into_iter().chain(own_notes).collect();
+        let person = |other: &Other| {
+            ::theme::pages::Values::new()
+                .text("person.name", &other.name)
+                .color("person.color", ::theme::pages::person_color(other.hue))
+                .text("person.initials", &other.initials)
+                .flag("person.is_me", false)
+                .flag("person.active", other.active)
+        };
         let pointers = others
             .iter()
-            .map(|other| {
+            .filter_map(|other| {
                 let row = other.pitch.map_or(-1.0, |pitch| cam.y_of(pitch));
-                let values = ::theme::pages::Values::new()
-                    .text("person.name", &other.name)
-                    .color("person.color", ::theme::pages::person_color(other.hue))
-                    .text("person.initials", &other.initials)
-                    .flag("person.is_me", false)
-                    .flag("person.active", other.active)
-                    .num("pointer.row", row);
-                (other.ticks + ahead as f64, values)
+                Some((other.ticks? + ahead as f64, person(other).num("pointer.row", row)))
+            })
+            .collect();
+        let held = others
+            .iter()
+            .flat_map(|other| {
+                let values = person(other);
+                other.notes.iter().filter_map(move |id| {
+                    let note = on_lines.notes.get(id)?;
+                    Some(midi_editor_canvas::Held {
+                        start: note.start as f64,
+                        end: note.end() as f64,
+                        pitch: note.pitch,
+                        hit: lines.is_some_and(|lines| lines.hits(note.pitch)),
+                        values: values.clone(),
+                    })
+                })
             })
             .collect();
         std::rc::Rc::new(midi_editor_canvas::Sheet {
@@ -727,6 +748,7 @@ pub fn MidiEditor(
                     from.pitch.min(to.pitch),
                 )
             }),
+            held,
             pointers,
             cursor: cursor_at.map(|here| (here.at as f64, here.row)),
             empty: None,
@@ -1877,7 +1899,17 @@ fn geometry(
         anchors.push(Anchor::new("marquee", "marquee", rect(roll_x + x0, roll_y + y0, x1 - x0, y1 - y0)).with("marquee", text("true")));
     }
     for other in others {
-        let x = roll_x + cam.x_of(other.ticks + ahead);
+        for note in notes.iter().map(|note| note.id).filter(|id| other.notes.contains(id)) {
+            let Some(at) = anchors.iter().find(|anchor| anchor.id == format!("note:{}", note.0)) else {
+                continue;
+            };
+            let held = Anchor::new(format!("held:{}:{}", other.name, note.0), "held", at.rect)
+                .with("presence", text("note"))
+                .with("person", text(&other.name));
+            anchors.push(held);
+        }
+        let Some(ticks) = other.ticks else { continue };
+        let x = roll_x + cam.x_of(ticks + ahead);
         anchors.push(
             Anchor::new(format!("pointer:{}", other.name), "pointer", rect(x, roll_y, 1.0, roll_h))
                 .with("pointer", text(&other.name))

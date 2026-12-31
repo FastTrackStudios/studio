@@ -1147,6 +1147,13 @@ pub const PARTS: &[Part] = &[
         &[],
         &[],
     ),
+    drawn(
+        "presence.tag",
+        "who has it open, on the row of what's open: an effect in the mixer's inserts, a clip in the cue editor",
+        PERSON,
+        &[],
+        &[],
+    ),
     drawn("selection.item", "over an item someone has selected", SELECTED_ITEM, &[], &[]),
     drawn(
         "selection.track",
@@ -1468,6 +1475,13 @@ pub const PARTS: &[Part] = &[
         "editor.cursor.edit",
         "where the MIDI editor's keys write next: a line down the notes at its time, marked on its row (cursor.row pixels down, cursor.tall tall)",
         &["cursor.row", "cursor.tall"],
+        &[],
+        &[],
+    ),
+    drawn(
+        "editor.note.other",
+        "over a note someone else has selected in the MIDI editor",
+        PERSON,
         &[],
         &[],
     ),
