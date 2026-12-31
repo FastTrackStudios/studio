@@ -170,6 +170,7 @@ fn each_choice_changes_its_own_part_of_one_songs_plan() {
         count_in: Some(1),
         reference: String::new(),
         stems: Vec::new(),
+        patches: Vec::new(),
         pad: None,
     };
     assert_eq!(plan(&state, 2), expected);

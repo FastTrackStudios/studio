@@ -103,23 +103,32 @@ fn regions(song: &ProjectState, lane: u32) -> Vec<(String, f64, f64)> {
 
 fn near(found: &[(String, f64, f64)], expected: &[(&str, f64, f64)]) {
     let same = found.len() == expected.len()
-        && found.iter().zip(expected).all(|((name, start, end), (expected, from, to))| {
-            name == expected && (start - from).abs() < 1e-6 && (end - to).abs() < 1e-6
-        });
+        && found
+            .iter()
+            .zip(expected)
+            .all(|((name, start, end), (expected, from, to))| name == expected && (start - from).abs() < 1e-6 && (end - to).abs() < 1e-6);
     assert!(same, "{found:?}");
 }
 
 #[test]
 fn import_show_lays_out_the_vamp_as_played() {
     let song = imported();
-    near(&regions(&song, SECTIONS), &[
-        ("Verse", 1.0, 5.0),
-        ("Verse (2)", 5.0, 9.0),
-        ("Chorus", 9.0, 13.0),
-        ("Intro", 15.0, 31.0),
-    ]);
+    near(
+        &regions(&song, SECTIONS),
+        &[
+            ("Verse", 1.0, 5.0),
+            ("Verse (2)", 5.0, 9.0),
+            ("Chorus", 9.0, 13.0),
+            ("Intro", 15.0, 31.0),
+        ],
+    );
     near(&regions(&song, SONGS), &[("Opener", 1.0, 13.0), ("Closer", 15.0, 31.0)]);
-    let markers: Vec<(f64, &str)> = song.marks.markers().iter().map(|marker| (marker.at, marker.name.as_str())).collect();
+    let markers: Vec<(f64, &str)> = song
+        .marks
+        .markers()
+        .iter()
+        .map(|marker| (marker.at, marker.name.as_str()))
+        .collect();
     assert_eq!(markers, [(7.5, "Good one"), (23.0, "The sound card went")]);
 }
 
@@ -156,7 +165,10 @@ fn each_source_is_a_track_with_its_files_where_they_were_recorded() {
         items.sort_by(|a, b| a.1.total_cmp(&b.1));
         items
     };
-    near(&on(1), &[("/shows/friday/Kick-01.wav", 0.0, 20.0), ("/shows/friday/Kick-02.wav", 23.0, 10.0)]);
+    near(
+        &on(1),
+        &[("/shows/friday/Kick-01.wav", 0.0, 20.0), ("/shows/friday/Kick-02.wav", 23.0, 10.0)],
+    );
     let muted = |track| song.mixer.strip(TrackId(track)).muted;
     assert!(muted(2) && !muted(1), "the house is made of the inputs");
 }
@@ -184,7 +196,13 @@ fn a_show_recorded_from_the_middle_of_a_song_begins_there() {
         line(1_750, place(0.0, 1.0)),
         line(1_750, tempo(0.0, 120.0, 4)),
         line(1_750, section("Intro", 1)),
-        line(3_000, Kind::Marker { id: 1, name: "Early".into() }),
+        line(
+            3_000,
+            Kind::Marker {
+                id: 1,
+                name: "Early".into(),
+            },
+        ),
         line(3_750, section("Verse", 1)),
         line(29_000, section("Chorus", 1)),
         line(50_000, section("Long after", 1)),

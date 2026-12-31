@@ -201,7 +201,9 @@ impl ShowRecordingSettings {
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum Source {
     /// The sound card's input, from 0.
-    Input { channel: u16 },
+    Input {
+        channel: u16,
+    },
     Print(Print),
 }
 
@@ -265,9 +267,7 @@ impl Show {
 
     /// How long it is, in its frames, as far as is written down.
     pub fn frames(&self) -> u64 {
-        self.pieces
-            .last()
-            .map_or(0, |piece| piece.at + piece.frames.unwrap_or(0))
+        self.pieces.last().map_or(0, |piece| piece.at + piece.frames.unwrap_or(0))
     }
 
     /// Whether the program ended before the recording did.
