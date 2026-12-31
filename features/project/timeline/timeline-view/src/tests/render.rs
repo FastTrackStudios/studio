@@ -321,6 +321,8 @@ fn a_themes_own_hit_area_is_published_as_an_anchor() {
     let geometry = published(Some(absurd));
     let top = geometry.get("item:11@top").expect("the bass item's top zone");
     let bass = geometry.get("item:11").expect("the bass item");
+    let edge = geometry.get("item:11@start").unwrap();
+    assert_eq!(timeline_view_model::tools::edge_margin(bass, edge), 13.);
     assert_eq!((top.rect.y, top.rect.w), (bass.rect.y, bass.rect.w));
     assert!((top.rect.h - bass.rect.h / 2.0).abs() < 0.5, "its top half");
 }
@@ -550,6 +552,35 @@ fn folding_at_this_level_closes_both_folders() {
     view.settle();
     let shown = view.timeline().view;
     assert!(shown.is_folded(DRUMS) && shown.is_folded(GUITARS));
+}
+
+#[test]
+fn theme_edge_margin_trims_on_the_visible_grid_after_zoom_and_scroll() {
+    let mut fixture = view_fixtures::song();
+    fixture.project = project();
+    fixture.timeline.view.zoom = 100.;
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1280, 720));
+    view.run(TimelineAction::SetZoom { zoom: 120. }.into()).unwrap();
+    view.run(TimelineAction::ScrollTo { at: 1. }.into()).unwrap();
+    view.run(TimelineAction::SetGrid { grid: timeline::Grid::Bar }.into()).unwrap();
+    view.settle();
+    let (x, y, w, h) = view.anchor("item:11@start").unwrap();
+    let from = (x + w * 0.5, y + h * 0.7);
+    let to = (from.0 + 240., from.1);
+    view.move_to(from, false).down(from).move_to(to, true);
+    view.settle();
+    assert_eq!(view.project().items.get(ItemId(11)).unwrap().position, 2.);
+    if let Some(path) = std::env::var_os("EDGE_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+    view.up(to);
+    view.settle();
+    let song = view.project();
+    let item = song.items.get(ItemId(11)).unwrap();
+    assert_eq!((item.position, item.end()), (4., 8.), "{:?}", view.applied());
+    let (new_x, _, _, _) = view.anchor("item:11@start").unwrap();
+    assert!((new_x - x - 240.).abs() < 1.);
 }
 
 #[test]
