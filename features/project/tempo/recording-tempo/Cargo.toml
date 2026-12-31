@@ -1,0 +1,28 @@
+[package]
+name = "recording-tempo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song's tempo map taken from its own recording: the chart's meters, the places bar 1 may be with what speaks for each, which checks to go by, and the one step that lays the map"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The beats, the candidates for bar 1 and the measurements.
+tempo-detect.workspace = true
+# The meters and the length its chart says.
+chart-apply.workspace = true
+# The bars before bar 1, written as the chart's count-in.
+chart.workspace = true
+chart-editing.workspace = true
+# What the map is laid on, and the actions that lay it.
+project.workspace = true
+marker.workspace = true
+item.workspace = true
+midi-conventions.workspace = true
+song-key.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+serde.workspace = true

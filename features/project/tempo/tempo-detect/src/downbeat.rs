@@ -6,6 +6,8 @@
 //! the arrangement changes, the crashes, where the music starts) and what
 //! is heard there, for the owner to confirm by ear.
 
+use std::collections::BTreeSet;
+
 use crate::features::{Features, Stem};
 use crate::meter::{Layout, Meter};
 use crate::phase::{self, Phase};
@@ -16,7 +18,7 @@ pub struct Candidate {
     /// The beat's index.
     pub beat: usize,
     pub time: f64,
-    /// 0 to 1; the list is sorted by it.
+    /// 0 to 1, a little over after a count; the list is sorted by it.
     pub score: f64,
     /// What the score is made of, each 0 to 1.
     pub backbeat: f64,
@@ -28,6 +30,53 @@ pub struct Candidate {
     pub heard: Vec<String>,
     /// The beats with music before it (a pickup, or bars before bar 1).
     pub beats_before: usize,
+    /// How many of those are only counted: one voice alone, a hit on each,
+    /// before the band comes in here (sticks, a clap, "three, four").
+    #[serde(default)]
+    pub counted: usize,
+}
+
+/// The beats just before beat `at` that only count it in: on each, one
+/// stem alone (the same), as short as a count is; and two or more come in
+/// at `at`. Eight at most, two bars of four.
+fn counted_in(features: &Features, beats: &[f64], at: usize) -> usize {
+    let stems: Vec<&Stem> = features
+        .stems
+        .values()
+        .filter(|s| s.name != "Mix" && s.name != "Drums" && s.audible())
+        .collect();
+    let end = |i: usize| beats.get(i + 1).copied().unwrap_or_else(|| beats[i] + 0.5);
+    // What sounds on beat `i`: within 30 dB of the stem's own level.
+    let sounding = |i: usize| {
+        stems
+            .iter()
+            .enumerate()
+            // Short of the next beat, whose hits begin a hair before it.
+            .filter(|(_, s)| 20.0 * (s.rms_between(beats[i], end(i) - 0.05) + 1e-9).log10() > s.rms_db - 30.0)
+            .map(|(n, _)| n)
+            .collect::<Vec<usize>>()
+    };
+    if at == 0 || sounding(at).len() < 2 {
+        return 0;
+    }
+    let mut who = None;
+    let mut counted = 0;
+    for i in (at.saturating_sub(8)..at).rev() {
+        let alone = sounding(i);
+        let &[one] = alone.as_slice() else { break };
+        // On the beat, and gone by the end of it: a count, not a player
+        // who starts alone.
+        let (from, to) = (beats[i], end(i));
+        let half = (from + to) / 2.0;
+        let first = stems[one].rms_between(from - 0.05, half);
+        let rest = stems[one].rms_between(half, to - 0.05);
+        if who.is_some_and(|who| who != one) || first < 4.0 * rest {
+            break;
+        }
+        who = Some(one);
+        counted += 1;
+    }
+    counted
 }
 
 /// One number per beat for `stem`: its peak on the beat.
@@ -107,14 +156,41 @@ fn change(by_stem: &[Vec<f64>], beats: usize, pulses: usize) -> Vec<f64> {
         .collect()
 }
 
-/// The candidates for bar 1's downbeat among `beats`, best first.
+/// What the band says of bar 1 being on one beat.
+#[derive(Clone, Copy)]
+struct Cues {
+    backbeat: f64,
+    low: f64,
+    changes: f64,
+    crashes: f64,
+}
+
+impl Cues {
+    /// Those that are only more or less than each other's, made 0 to 1.
+    fn spread(mut all: Vec<Self>) -> Vec<Self> {
+        for of in [
+            (|cues| &mut cues.low) as fn(&mut Self) -> &mut f64,
+            |cues| &mut cues.changes,
+            |cues| &mut cues.crashes,
+        ] {
+            let values: Vec<f64> = all.iter_mut().map(|cues| *of(cues)).collect();
+            for (cues, value) in all.iter_mut().zip(spread(&values)) {
+                *of(cues) = value;
+            }
+        }
+        all
+    }
+}
+
+/// The candidates for bar 1's downbeat among `beats`, best first: the bars
+/// from it as `layout` has them.
 #[must_use]
-pub fn candidates(features: &Features, beats: &[f64], meter: Meter) -> Vec<Candidate> {
+pub fn candidates(features: &Features, beats: &[f64], layout: &Layout) -> Vec<Candidate> {
+    let meter = layout.meter;
     let pulses = meter.pulses().max(1);
     if beats.len() < 4 * pulses {
         return Vec::new();
     }
-    let layout = Layout::new(meter, Vec::new());
     let back: Vec<f32> = phase::backbeat_stem(features, beats)
         .map(|s| phase::beat_peaks(s, beats))
         .unwrap_or_default();
@@ -137,11 +213,6 @@ pub fn candidates(features: &Features, beats: &[f64], meter: Meter) -> Vec<Candi
     let (by_stem, total) = levels(features, beats);
     let changes = change(&by_stem, beats.len(), pulses);
 
-    // Per offset in the bar: how well each cue says "this is beat 1".
-    let mut backbeat = vec![0.0_f64; pulses];
-    let mut low = vec![0.0_f64; pulses];
-    let mut crashes = vec![0.0_f64; pulses];
-    let mut turns = vec![0.0_f64; pulses];
     // The beats where the arrangement changes most: one for every four
     // bars or so.
     let mut order: Vec<usize> = (0..beats.len()).collect();
@@ -156,22 +227,29 @@ pub fn candidates(features: &Features, beats: &[f64], meter: Meter) -> Vec<Candi
             top.push(i);
         }
     }
-    for offset in 0..pulses {
-        if !back.is_empty() {
-            let read = phase::phases(&back, &layout, offset);
-            let on = read.iter().filter(|(_, p)| *p == Phase::On).count();
-            let said = read.iter().filter(|(_, p)| matches!(p, Phase::On | Phase::Turned(_))).count();
-            backbeat[offset] = if said == 0 { 0.5 } else { on as f64 / said as f64 };
+    // How well each cue says "bar 1 is on beat `from`", its bars after it
+    // as `layout` has them.
+    let cues = |from: usize, layout: &Layout| {
+        let read = if back.is_empty() {
+            Vec::new()
         } else {
-            backbeat[offset] = 0.5;
+            phase::phases(&back, layout, from)
+        };
+        let on = read.iter().filter(|(_, p)| *p == Phase::On).count();
+        let said = read.iter().filter(|(_, p)| matches!(p, Phase::On | Phase::Turned(_))).count();
+        let backbeat = if said == 0 { 0.5 } else { on as f64 / said as f64 };
+        let firsts: BTreeSet<usize> = layout.bars(beats.len() - from).iter().map(|bar| from + bar.start).collect();
+        let mean = |values: &[f64]| firsts.iter().map(|i| values[*i]).sum::<f64>() / firsts.len().max(1) as f64;
+        Cues {
+            backbeat,
+            low: mean(&kick) + mean(&bass),
+            changes: top.iter().filter(|i| firsts.contains(i)).count() as f64 / top.len().max(1) as f64,
+            crashes: mean(&crash),
         }
-        let own: Vec<usize> = (offset..beats.len()).step_by(pulses).collect();
-        let mean = |values: &[f64]| own.iter().map(|i| values[*i]).sum::<f64>() / own.len().max(1) as f64;
-        low[offset] = mean(&kick) + mean(&bass);
-        crashes[offset] = mean(&crash);
-        turns[offset] = top.iter().filter(|i| *i % pulses == offset).count() as f64 / top.len().max(1) as f64;
-    }
-    let (low, crashes, turns) = (spread(&low), spread(&crashes), spread(&turns));
+    };
+    // One meter throughout: each offset in the bar is one way to count.
+    let plain = Layout::new(meter, Vec::new());
+    let by_offset = Cues::spread((0..pulses).map(|offset| cues(offset, &plain)).collect());
 
     // Where the music starts: the first beat with a tenth of the song's
     // usual level that holds for a bar.
@@ -184,26 +262,38 @@ pub fn candidates(features: &Features, beats: &[f64], meter: Meter) -> Vec<Candi
         .unwrap_or(0);
 
     let mut out = Vec::new();
+    let (mut said, mut placings) = (Vec::new(), Vec::new());
     for offset in 0..pulses {
         // The downbeats at this offset around the start: the one before
         // it, the first at or after it, and the next (a pickup).
         let first = start + (offset + pulses - start % pulses) % pulses;
-        let around = [first.checked_sub(pulses), Some(first), Some(first + pulses)];
+        // One two bars on only where a long count puts it.
+        let around = [
+            first.checked_sub(pulses),
+            Some(first),
+            Some(first + pulses),
+            Some(first + 2 * pulses),
+        ];
         for (k, beat) in around.into_iter().enumerate() {
             let Some(beat) = beat.filter(|b| b + pulses <= beats.len()) else {
                 continue;
             };
             // The first downbeat with music is the likeliest; one with
-            // less than a bar of music before it is a pickup's.
+            // less than a bar of music before it is a pickup's. A count
+            // before it is the surest: it says where the band comes in.
             let before = (0..beat).filter(|i| loud(*i)).count();
+            let counted = counted_in(features, beats, beat);
+            if k == 3 && counted < 2 {
+                continue;
+            }
             let placed: f64 = match k {
+                _ if counted >= 2 && counted + 1 >= before => 1.4,
                 1 if before == 0 => 1.0,
                 1 => 0.85,
                 2 if before < 2 * pulses => 0.6,
                 0 => 0.35,
                 _ => 0.3,
             };
-            let score = 0.35 * backbeat[offset] + 0.15 * low[offset] + 0.2 * turns[offset] + 0.05 * crashes[offset] + 0.25 * placed;
             let end = beats.get(beat + pulses).copied().unwrap_or(beats[beat] + 2.0);
             let heard: Vec<String> = features
                 .stems
@@ -212,19 +302,30 @@ pub fn candidates(features: &Features, beats: &[f64], meter: Meter) -> Vec<Candi
                 .filter(|s| 20.0 * (s.rms_between(beats[beat], end) + 1e-9).log10() > -50.0)
                 .map(|s| s.name.clone())
                 .collect();
+            placings.push(placed);
             out.push(Candidate {
                 beat,
                 time: beats[beat],
-                score,
-                backbeat: backbeat[offset],
-                low: low[offset],
-                changes: turns[offset],
-                crashes: crashes[offset],
-                start: placed,
+                score: 0.0,
+                backbeat: 0.0,
+                low: 0.0,
+                changes: 0.0,
+                crashes: 0.0,
+                start: placed.min(1.0),
                 heard,
                 beats_before: before,
+                counted,
             });
+            said.push(by_offset[offset]);
         }
+    }
+    // Its meter changes: the bars after each place are its own.
+    if !layout.changes.is_empty() {
+        said = Cues::spread(out.iter().map(|place| cues(place.beat, layout)).collect());
+    }
+    for ((place, cues), placed) in out.iter_mut().zip(said).zip(placings) {
+        place.score = 0.35 * cues.backbeat + 0.15 * cues.low + 0.2 * cues.changes + 0.05 * cues.crashes + 0.25 * placed;
+        (place.backbeat, place.low, place.changes, place.crashes) = (cues.backbeat, cues.low, cues.changes, cues.crashes);
     }
     out.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.beat.cmp(&b.beat)));
     out

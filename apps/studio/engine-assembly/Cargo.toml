@@ -142,6 +142,8 @@ lighting-item-player.workspace = true
 # `lighting_item_read.unreachable`: what an item plays that no press could.
 desk-items.workspace = true
 tempo-map.workspace = true
+# A song's tempo taken from its own recording.
+recording-tempo.workspace = true
 timebase.workspace = true
 chart-editing.workspace = true
 song-key.workspace = true

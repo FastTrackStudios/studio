@@ -130,6 +130,7 @@ pub mod phone;
 pub mod presses;
 mod prints;
 pub mod record_space;
+mod recorded_tempo;
 pub mod reference;
 pub mod rehearse;
 mod render_takes;
