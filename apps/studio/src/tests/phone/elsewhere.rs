@@ -206,8 +206,29 @@ fn a_joined_phones_meter_card_shows_what_home_measures() {
     let engine = run.harness.engine.clone();
     engine.go_elsewhere(std::sync::Arc::new(Measures(std::sync::Arc::downgrade(&engine))));
     run.run_for(Duration::from_millis(300));
-    let track = project::Project::state(&*engine.project).tracks.all()[0].name.clone();
-    let name = format!("[data-touch-strip={}] [data-touch=meter]", track.replace(' ', "\u{a0}"));
+    let names: Vec<String> = project::Project::state(&*engine.project)
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.name.replace(' ', "\u{a0}"))
+        .collect();
+    // A folder's name folds it; held, it opens its meter.
+    let folder = format!("[data-touch-strip={}] [data-touch-into]", names[0]);
+    let at = run.window().middle(&folder).expect("a folder");
+    run.harness.point_at("Phone", at).expect("the phone's window");
+    run.harness.press("Phone").expect("pressed");
+    run.run_for(Duration::from_millis(600));
+    run.harness.release("Phone").expect("let go");
+    run.until("the folder's meter", Duration::from_secs(10), |run| run.has("[data-meter-gr]"));
+    run.tap("[data-meter-close]");
+    run.run_for(Duration::from_millis(300));
+    assert!(!run.has("[data-meter-showing]"));
+    run.tap(&folder);
+    // Another strip's opens and closes by its name.
+    let name = |name: &String| format!("[data-touch-strip={name}] [data-touch=meter]");
+    let has = |run: &Run| names.iter().map(name).find(|name| run.has(name));
+    run.until("a strip that's no folder", Duration::from_secs(5), |run| has(run).is_some());
+    let name = has(&run).expect("just seen");
     run.tap(&name);
     run.until("home's reading", Duration::from_secs(10), |run| run.has("[data-meter-gr]"));
     for figure in ["-19.4", "-6.2", "-21.7", "15.5", "3.4 dB"] {
@@ -219,7 +240,8 @@ fn a_joined_phones_meter_card_shows_what_home_measures() {
     run.until("another point's", Duration::from_secs(10), |run| {
         run.has("[data-meter-showing=input]") && run.has("[data-meter-gr]")
     });
-    run.tap(&name);
-    assert!(!run.has("[data-meter-showing]"), "its name again puts it away");
+    run.tap("[data-meter-close]");
+    run.run_for(Duration::from_millis(300));
+    assert!(!run.has("[data-meter-showing]"), "put away");
     engine.come_home();
 }
