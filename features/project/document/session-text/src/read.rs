@@ -1733,7 +1733,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 54] = [
+const SECTIONS: [&str; 55] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1785,6 +1785,7 @@ const SECTIONS: [&str; 54] = [
     "live-tracks",
     "note-names",
     "leave-points",
+    "ears",
     "seek-preroll",
     "midi-chase",
     "song-tracks",
@@ -2119,6 +2120,9 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     if let Some(line) = root.take("lighting-declared") {
         out.parts.declared = reader.mirrored::<show::Declarations>(line, "declared findings", &[])?.0;
         out.lighting.insert("declared findings".into(), reader.place(line.span));
+    }
+    if let Some(line) = root.take("ears") {
+        out.parts.ears = reader.mirrored::<routing::Ears>(line, "ears", &[])?.0;
     }
     if let Some(line) = root.take("leave-points") {
         out.parts.leave_points = reader.flag(line)?;

@@ -174,3 +174,22 @@ fn a_note_on_the_early_channel_sounds_as_if_begun_a_frame_before() {
         "from its second sample on frame 100: begun on 99"
     );
 }
+
+/// A spoken cue comes from the kit read when its instrument was made: said
+/// as often as it's asked, and as its file is now the next time one is made.
+#[test]
+fn a_spoken_cue_is_said_again_from_the_kit_and_a_changed_file_by_the_next_kit() {
+    let dir = tempfile::tempdir().unwrap();
+    let verse = dir.path().join("Guide/English Female - Verse.wav");
+    write(&verse, &[0.5; 100], RATE);
+    let note = Cue::Verse.note();
+    let said = |kit: Kit| play(kit, &[(0, note, 127), (600, note, 127)], 3).0;
+    let kit = Kit::from_folder(dir.path(), RATE);
+    write(&verse, &[0.25; 200], RATE);
+    let before = said(kit);
+    let after = said(Kit::from_folder(dir.path(), RATE));
+    for at in [0, 600] {
+        assert_eq!((before[at + 99], before[at + 100]), (0.5 * VOICE_GAIN, 0.0));
+        assert_eq!((after[at + 199], after[at + 200]), (0.25 * VOICE_GAIN, 0.0));
+    }
+}

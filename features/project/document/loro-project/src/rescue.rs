@@ -1101,6 +1101,9 @@ fn put_tracks_back(was: &ProjectState, lost: &Lost, homes: &Homes, after: &mut P
         if !was.routing.parent_send(id) {
             after.parent_send_off.push(homes.track(id));
         }
+        if was.routing.ears().tracks.contains(&id) {
+            after.ears.tracks.push(homes.track(id));
+        }
     }
 }
 

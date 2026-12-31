@@ -264,7 +264,7 @@ reasons! {
     routing::RoutingError {
         NotFound: NoSuchSend NoSuchTrack;
         Conflict: SendExists;
-        Refused: Feedback GainOutOfRange PanOutOfRange BadChannels BadMidiChannel;
+        Refused: Feedback GainOutOfRange PanOutOfRange BadChannels BadMidiChannel WouldReachHouse;
     }
     mixer::MixerError {
         NotFound: NoSuchTrack;
