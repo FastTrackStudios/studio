@@ -233,8 +233,10 @@ impl MidiItem {
 
     /// Whether every one of `notes` has `mark`.
     pub fn all_marked<'n>(&self, notes: impl IntoIterator<Item = &'n NoteId>, mark: Mark) -> bool {
-        notes
-            .into_iter()
-            .all(|note| self.notation.get(note).is_some_and(|list| list.iter().any(|event| Mark::of(event) == Some(mark))))
+        notes.into_iter().all(|note| {
+            self.notation
+                .get(note)
+                .is_some_and(|list| list.iter().any(|event| Mark::of(event) == Some(mark)))
+        })
     }
 }

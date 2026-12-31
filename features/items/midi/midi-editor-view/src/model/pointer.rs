@@ -402,7 +402,18 @@ impl Scene {
             Spot::LaneName { .. } | Spot::Gutter => (x, y - bar),
         };
         let origin = (x - local.0, y - local.1);
-        let hold = |grab: Option<(Grab, Snap)>| (grab.map(|(grab, snap)| Holding { grab, snap, origin, staff: None, last: None }), Vec::new());
+        let hold = |grab: Option<(Grab, Snap)>| {
+            (
+                grab.map(|(grab, snap)| Holding {
+                    grab,
+                    snap,
+                    origin,
+                    staff: None,
+                    last: None,
+                }),
+                Vec::new(),
+            )
+        };
         let done = |done: Done| (None, self.sent(done_edits(self.item, &self.selection, done)));
         let cam = self.cam;
         match spot {
@@ -456,7 +467,16 @@ impl Scene {
                 match held {
                     Some((grab, snap, from)) => {
                         let staff = Some(from);
-                        (Some(Holding { grab, snap, origin, staff, last: None }), Vec::new())
+                        (
+                            Some(Holding {
+                                grab,
+                                snap,
+                                origin,
+                                staff,
+                                last: None,
+                            }),
+                            Vec::new(),
+                        )
                     }
                     None => done(act),
                 }
@@ -566,7 +586,14 @@ impl Scene {
                 let Some(note) = self.content.notes.get(&id) else { return nothing };
                 let middle = note.start as f64 + note.length as f64 / 2.0;
                 let path = vec![(middle, f64::from(note.pitch) + 0.5)];
-                return held(Grab::Stroke { tool, path, add: mods.shift }, snap);
+                return held(
+                    Grab::Stroke {
+                        tool,
+                        path,
+                        add: mods.shift,
+                    },
+                    snap,
+                );
             }
             (_, gesture::Hit::Empty) => return nothing,
         }
@@ -797,7 +824,10 @@ impl Scene {
     fn dragging(&self, holding: &mut Holding, (x, y): (f64, f64)) -> Dragging {
         let local = (x - holding.origin.0, y - holding.origin.1);
         if let Some(from) = &holding.staff {
-            let at = self.staff.as_ref().and_then(|strip| self.on_row(strip.dragged(from, local, &self.cam)?));
+            let at = self
+                .staff
+                .as_ref()
+                .and_then(|strip| self.on_row(strip.dragged(from, local, &self.cam)?));
             // Off the keyboard, or with the staff gone: where it was.
             let at = at.or(holding.last).unwrap_or(At { ticks: 0, pitch: 60 });
             holding.last = Some(at);

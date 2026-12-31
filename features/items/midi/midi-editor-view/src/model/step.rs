@@ -160,7 +160,11 @@ mod tests {
         let down = [[0x90, 60, 90], [0x90, 64, 80], [0x90, 67, 70], [0x80, 64, 0], [0x90, 67, 0]];
         assert!(heard(&mut keys, &down).is_empty(), "one is still held");
         assert_eq!(heard(&mut keys, &[[0x80, 60, 0]]), [[(60, 90), (64, 80), (67, 70)]]);
-        assert_eq!(heard(&mut keys, &[[0x90, 62, 50], [0x80, 62, 0]]), [[(62, 50)]], "and the next is its own");
+        assert_eq!(
+            heard(&mut keys, &[[0x90, 62, 50], [0x80, 62, 0]]),
+            [[(62, 50)]],
+            "and the next is its own"
+        );
     }
 
     #[test]

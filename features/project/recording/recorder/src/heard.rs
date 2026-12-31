@@ -71,7 +71,9 @@ impl Log {
             self.kept.push_back(heard);
             self.count += 1;
         }
-        let Some(newest) = self.kept.back().map(|last| last.frame) else { return };
+        let Some(newest) = self.kept.back().map(|last| last.frame) else {
+            return;
+        };
         let oldest = newest.saturating_sub(HEARD_FOR * u64::from(self.rate));
         while self.kept.len() > MOST || self.kept.front().is_some_and(|first| first.frame < oldest) {
             self.kept.pop_front();
@@ -115,8 +117,7 @@ impl Listens {
     }
 
     fn hears(&self, heard: &capture::Heard) -> bool {
-        self.slot.is_none_or(|slot| slot == Some(heard.slot))
-            && self.channel.is_none_or(|channel| (heard.bytes[0] & 0x0f) + 1 == channel)
+        self.slot.is_none_or(|slot| slot == Some(heard.slot)) && self.channel.is_none_or(|channel| (heard.bytes[0] & 0x0f) + 1 == channel)
     }
 }
 
@@ -279,7 +280,11 @@ impl Recorder {
                 at: from,
                 frames: (to - from) as u64,
             }],
-            midi: heard.iter().zip(&at).map(|(heard, at)| (at - from, heard.slot, heard.bytes)).collect(),
+            midi: heard
+                .iter()
+                .zip(&at)
+                .map(|(heard, at)| (at - from, heard.slot, heard.bytes))
+                .collect(),
             ..Written::default()
         };
         let recorded = Recorded {
@@ -424,7 +429,9 @@ mod tests {
             seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             (f64::from(seed >> 16 & 0x7fff) / 32_767.0 - 0.5) * 0.03
         };
-        let onsets: Vec<f64> = (0..100).map(|n| f64::from(n) * 60.0 / 92.0 + if n == 0 { 0.0 } else { late() }).collect();
+        let onsets: Vec<f64> = (0..100)
+            .map(|n| f64::from(n) * 60.0 / 92.0 + if n == 0 { 0.0 } else { late() })
+            .collect();
         let guessed = guess_tempo(&onsets, 120.0).unwrap();
         assert!((guessed - 92.0).abs() < 0.3, "{guessed}");
     }

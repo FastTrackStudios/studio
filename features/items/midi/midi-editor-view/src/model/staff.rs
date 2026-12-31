@@ -269,7 +269,10 @@ impl Engraver {
         let mut pieces = Vec::new();
         for (from, to, lead) in pieces_of(&strip.staff.bars) {
             let geometry = Geometry {
-                widths: strip.staff.bars[from..to].iter().map(|bar| bar.length as f64 / TPQ * bucket).collect(),
+                widths: strip.staff.bars[from..to]
+                    .iter()
+                    .map(|bar| bar.length as f64 / TPQ * bucket)
+                    .collect(),
                 ..strip.geometry.clone()
             };
             let Some(music) = self.engraved(strip.staff.window(from, to), geometry, inks) else {
@@ -285,7 +288,10 @@ impl Engraver {
             let mut times: Vec<(f64, i64)> = Vec::new();
             for (n, bar) in bars.iter().enumerate().skip(lead) {
                 times.push((cam.x_of(bar.start as f64), bar.start));
-                let ended = music.barlines.get(n).map_or(cam.x_of((bar.start + bar.length) as f64), |x| left + x * by);
+                let ended = music
+                    .barlines
+                    .get(n)
+                    .map_or(cam.x_of((bar.start + bar.length) as f64), |x| left + x * by);
                 times.push((ended, bar.start + bar.length));
             }
             for head in music.heads.iter().filter(|head| head.bar >= lead) {
@@ -330,7 +336,11 @@ impl Engraver {
             return Some(music);
         }
         let music = score_items::engrave_staff(&staff, &geometry, Some(inks));
-        let music = Rc::new(music.inspect_err(|why| tracing::warn!(error = %why, "the staff didn't engrave")).ok()?);
+        let music = Rc::new(
+            music
+                .inspect_err(|why| tracing::warn!(error = %why, "the staff didn't engrave"))
+                .ok()?,
+        );
         if self.kept.len() >= KEPT {
             self.kept.remove(0);
         }
@@ -349,7 +359,10 @@ fn pieces_of(bars: &[Bar]) -> Vec<(usize, usize, usize)> {
     let mut from = usize::from(bars.len() > 1 && bars.get(1).is_some_and(|next| piece(next) != piece(begin)));
     while from < bars.len() {
         let of = piece(&bars[from]);
-        let to = bars[from..].iter().position(|bar| piece(bar) != of).map_or(bars.len(), |n| from + n);
+        let to = bars[from..]
+            .iter()
+            .position(|bar| piece(bar) != of)
+            .map_or(bars.len(), |n| from + n);
         let lead = usize::from(from > 0);
         found.push((from - lead, to, lead));
         from = to;
@@ -401,7 +414,9 @@ impl Agrees {
             any: !written.is_empty(),
             voice: all(written.iter().map(|(_, written)| written.voice)),
             staff: all(written.iter().map(|(_, written)| written.staff)),
-            length: all(written.iter().map(|(played, written)| (written.length != *played).then_some(written.length))),
+            length: all(written
+                .iter()
+                .map(|(played, written)| (written.length != *played).then_some(written.length))),
             marks: marks.into_iter().filter(has).collect(),
             grand,
         }

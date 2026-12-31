@@ -78,11 +78,7 @@ fn a_held_second_voice_is_drawn_tied_under_the_first() {
     apart.sort();
     assert_eq!(
         apart,
-        [
-            (0, q, vec![(72, false)]),
-            (0, 2 * q, vec![(60, false)]),
-            (q, q, vec![(74, false)])
-        ]
+        [(0, q, vec![(72, false)]), (0, 2 * q, vec![(60, false)]), (q, q, vec![(74, false)])]
     );
     assert_eq!(
         chords(&drawn(&staff)),
@@ -193,10 +189,17 @@ fn a_part_written_as_musicxml_reads_back_the_same() {
             let measures = score.parts[0].measures.iter();
             let told = |event: &Event| match event {
                 Event::Chord(chord) => {
-                    let mut notes: Vec<_> = chord.notes.iter().map(|note| (note.pitch.midi(), note.tie_start, note.tie_stop)).collect();
+                    let mut notes: Vec<_> = chord
+                        .notes
+                        .iter()
+                        .map(|note| (note.pitch.midi(), note.tie_start, note.tie_stop))
+                        .collect();
                     notes.sort_unstable();
                     let marks = &chord.articulations;
-                    Some(format!("{} {} {} {:?} {notes:?} {marks:?}", chord.staff, chord.tick, chord.duration, chord.written))
+                    Some(format!(
+                        "{} {} {} {:?} {notes:?} {marks:?}",
+                        chord.staff, chord.tick, chord.duration, chord.written
+                    ))
                 }
                 Event::Rest(_) => None,
             };

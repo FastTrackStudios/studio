@@ -113,10 +113,24 @@ impl Measure {
     /// is left out.
     #[must_use]
     pub fn bars(&self, first: i32, to: f64) -> Vec<score_items::Bar> {
-        let beats = |bar: i32| self.map.beats_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+        let beats = |bar: i32| {
+            self.map
+                .beats_at_bar(BarPosition {
+                    bar,
+                    beat: 1,
+                    fraction: 0.0,
+                })
+                .0
+        };
         // Bounded, as `marks` is.
         (first..first + 20_000)
-            .map(|number| (number, self.ticks_of(beats(number)).round(), self.ticks_of(beats(number + 1)).round()))
+            .map(|number| {
+                (
+                    number,
+                    self.ticks_of(beats(number)).round(),
+                    self.ticks_of(beats(number + 1)).round(),
+                )
+            })
             .take_while(|(number, start, _)| *number == first || *start <= to)
             .filter(|(_, start, end)| (end - start) as i64 >= score_items::staff::SLIVER)
             .map(|(number, start, end)| {

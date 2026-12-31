@@ -586,7 +586,10 @@ fn MidiRecording(screen: crate::screen::ScreenHandle) -> Element {
     let screen = screen.0;
     let settings = screen.project.read().recording;
     let menu = components::use_menu_button("midi-recording");
-    let into = MERGES.iter().find(|(merge, _)| *merge == settings.midi_merge).map_or("", |(_, label)| *label);
+    let into = MERGES
+        .iter()
+        .find(|(merge, _)| *merge == settings.midi_merge)
+        .map_or("", |(_, label)| *label);
     let plain = settings.midi_merge == recording::MidiMerge::NewTake && settings.input_quantize.is_none();
     let grid = settings.input_quantize.map(|quantize| {
         let named = GRIDS.iter().find(|(ticks, _)| *ticks == Some(quantize.grid));
@@ -797,7 +800,10 @@ mod tests {
             .collect();
         assert_eq!(ticked, ["Overdub", "1/16"]);
         let eighths = InputQuantize { grid: 480, ..swung };
-        assert_eq!(sent("1/8"), Some(RecordingAction::SetInputQuantize { quantize: Some(eighths) }.into()));
+        assert_eq!(
+            sent("1/8"),
+            Some(RecordingAction::SetInputQuantize { quantize: Some(eighths) }.into())
+        );
         assert_eq!(sent("As played"), Some(RecordingAction::SetInputQuantize { quantize: None }.into()));
         assert_eq!(
             sent("Capture what was just played"),

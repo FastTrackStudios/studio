@@ -165,12 +165,7 @@ impl Word for LanePolicy {
 }
 
 impl Word for MidiMerge {
-    const ALL: &'static [Self] = &[
-        MidiMerge::NewTake,
-        MidiMerge::Overdub,
-        MidiMerge::Replace,
-        MidiMerge::TouchReplace,
-    ];
+    const ALL: &'static [Self] = &[MidiMerge::NewTake, MidiMerge::Overdub, MidiMerge::Replace, MidiMerge::TouchReplace];
     const WHAT: &'static str = "where recorded MIDI goes (new-take, overdub, replace or touch-replace)";
     fn word(self) -> &'static str {
         match self {

@@ -80,7 +80,9 @@ pub(crate) fn merged(content: &MidiItem, id: ItemId, played: &MidiItem, span: (i
     let events: Vec<EventId> = content
         .events
         .iter()
-        .filter(|(_, event)| !spans.is_empty() && (span.0..span.1).contains(&event.at) && lane(&event.body).is_some_and(|lane| moved.contains(&lane)))
+        .filter(|(_, event)| {
+            !spans.is_empty() && (span.0..span.1).contains(&event.at) && lane(&event.body).is_some_and(|lane| moved.contains(&lane))
+        })
         .map(|(event, _)| *event)
         .collect();
     if !events.is_empty() {
@@ -91,7 +93,14 @@ pub(crate) fn merged(content: &MidiItem, id: ItemId, played: &MidiItem, span: (i
     if !played.notes.is_empty() {
         edits.push(MidiItemAction::AddNotes {
             id,
-            notes: played.notes.iter().map(|(note, value)| NewNote { id: numbered(*note), note: *value }).collect(),
+            notes: played
+                .notes
+                .iter()
+                .map(|(note, value)| NewNote {
+                    id: numbered(*note),
+                    note: *value,
+                })
+                .collect(),
         });
     }
     let next = content.events.keys().last().map_or(0, |last| last.0 + 1);
