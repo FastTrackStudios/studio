@@ -114,7 +114,7 @@ fn a_track_deleted_under_someone_working_on_it_comes_back() {
             // The work is still a step of whoever did it.
             people[one]
                 .execute_all(&[ProjectAction::History(HistoryAction::Undo)])
-                .expect("their own step");
+                .unwrap_or_else(|why| panic!("their own step, {one}: {work:?}: {why:?}"));
             let undone = meet(people);
             assert_eq!(undone.tracks.all().len(), 3);
             assert_eq!(placed(&undone, 10), (1, 4.0));

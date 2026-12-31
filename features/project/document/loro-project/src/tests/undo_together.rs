@@ -218,8 +218,12 @@ fn undo_and_redo_of_two_people_leave_exactly_the_steps_in_force() {
                         }
                         Says::Passed => {
                             said[1] += 1;
-                            let by = 2 - who as u64;
-                            assert_eq!(done, Err(ProjectError::Project(ProjectRefusal::Overwritten { by })), "{when}");
+                            // By the other; or by a step of its author's own,
+                            // passed over since.
+                            assert!(
+                                matches!(done, Err(ProjectError::Project(ProjectRefusal::Overwritten { .. }))),
+                                "{when}: {done:?}"
+                            );
                         }
                         Says::Partly => {
                             said[2] += 1;

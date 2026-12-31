@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use loro::{ContainerID, ContainerTrait, ValueOrContainer, event::Diff};
 use project::{Skipped, StepId};
 
+use super::remade::Field;
 use super::*;
 
 /// The project without the step.
@@ -26,9 +27,6 @@ pub(super) struct Reverted {
     /// What of it was changed again since, and stays.
     pub skipped: Option<Skipped>,
 }
-
-/// A field somebody wrote, by the record it's in.
-type Field = (ContainerID, String);
 
 /// The fields that differ between `from` and `to`.
 fn fields_between(doc: &LoroDoc, from: &loro::Frontiers, to: &loro::Frontiers) -> LoroResult<Vec<Field>> {
@@ -233,28 +231,52 @@ impl LoroProject {
             let next = changes.get(at + 1).map_or(&now, |next| &next.deps);
             later.extend(fields_between(&fork, &end, next).map_err(cannot)?);
         }
+        let remade = self.remade(&fork, changes);
+        let span = loro::IdSpan::new(step.author, step.first, end_of(changes.last().expect("the first")).counter + 1);
+        let mut at_once = self.written_at_once(span);
+        at_once.retain(|(id, key, _)| !later.contains(&(id.clone(), key.clone())));
         let kept: Vec<_> = later
             .into_iter()
             .filter_map(|(id, key)| {
-                let map = fork.try_get_map(id).filter(|map| !map.is_deleted())?;
+                let map = fork.try_get_map(id).filter(|map| !map.is_deleted() && !remade.covers(map, &key))?;
                 let (value, by) = (map.get(&key), map.get_last_editor(&key).unwrap_or_default());
                 let by = if by == peer { theirs } else { by };
                 Some((map, key, value, by))
             })
             .collect();
 
-        let span = loro::IdSpan::new(step.author, step.first, end_of(changes.last().expect("the first")).counter + 1);
-        drop(
-            fork.inner()
-                .undo_internal(span, &mut Default::default(), None, &mut |_| {})
-                .map_err(cannot)?,
-        );
+        // The records put back since are other ones: there's nothing for Loro.
+        if !remade.is_all {
+            drop(
+                fork.inner()
+                    .undo_internal(span, &mut Default::default(), None, &mut |_| {})
+                    .map_err(cannot)?,
+            );
+        }
+        for (id, key, value) in at_once {
+            let Some(map) = fork.try_get_map(id).filter(|map| !map.is_deleted()) else {
+                continue;
+            };
+            match value {
+                Some(value) => map.insert(&key, value).map_err(cannot)?,
+                None if map.get(&key).is_some() => map.delete(&key).map_err(cannot)?,
+                None => {}
+            }
+        }
         let mut changed_since = None;
         let mut what = BTreeSet::new();
         let shown = self.state();
         for (map, key, was, by) in kept {
             if map.is_deleted() {
-                return Err(ProjectRefusal::StepInUse { by }.into());
+                // A point of a pass somebody has moved since stays theirs.
+                let Some(is_new) = self.point_kept(&fork, &map.id()).map_err(cannot)? else {
+                    return Err(ProjectRefusal::StepInUse { by }.into());
+                };
+                if is_new {
+                    changed_since = Some(by);
+                    what.insert("automation points".to_owned());
+                }
+                continue;
             }
             if is_same(was.as_ref(), map.get(&key).as_ref()) {
                 continue;
@@ -277,6 +299,15 @@ impl LoroProject {
             }
             changed_since = Some(by);
             what.extend(words_of(&fork, &shown, &map.id(), &key));
+        }
+        let mut stays = Vec::new();
+        remade
+            .take_back(|map, key, by| stays.push((map.id(), key.to_owned(), by)))
+            .map_err(cannot)?
+            .map_err(|by| ProjectRefusal::StepInUse { by })?;
+        for (id, key, by) in stays {
+            changed_since = Some(by);
+            what.extend(words_of(&fork, &shown, &id, &key));
         }
         fork.commit();
 
@@ -309,6 +340,30 @@ impl LoroProject {
                 what: what.into_iter().collect(),
             }),
         })
+    }
+
+    /// Put the automation point whose record was `id` back in `fork`, as it
+    /// is here: whether it wasn't there yet. None when it's no point, or its
+    /// envelope has gone.
+    fn point_kept(&self, fork: &LoroDoc, id: &ContainerID) -> LoroResult<Option<bool>> {
+        let path = self.doc.get_path_to_container(id).unwrap_or_default();
+        let (Some((ContainerID::Root { name, .. }, _)), Some((_, loro::Index::Key(key)))) = (path.first(), path.get(1)) else {
+            return Ok(None);
+        };
+        let envelope = key.split('/').next().unwrap_or_default();
+        if name.as_str() != ENVELOPE_POINTS || fork.get_map(ENVELOPES).get(envelope).is_none() {
+            return Ok(None);
+        }
+        let points = fork.get_map(ENVELOPE_POINTS);
+        if points.get(key).is_some() {
+            return Ok(Some(false));
+        }
+        let here = self.doc.get_map(ENVELOPE_POINTS).get(key);
+        let Some(ValueOrContainer::Container(loro::Container::Map(here))) = here else {
+            return Ok(None);
+        };
+        rescue::copy_record(&here, &points.insert_container(key, LoroMap::new())?);
+        Ok(Some(true))
     }
 
     /// Whether somebody else has written since in a record that `span`, a
@@ -364,6 +419,9 @@ impl LoroProject {
         if !self.kept_for(step, &changes).is_empty() {
             return true;
         }
+        if self.others_since(span).next().is_some() && self.has_lost_a_record(&self.changes_in(span)) {
+            return true;
+        }
         let length = (span.counter.end - span.counter.start) as usize;
         let written = self.doc.get_changed_containers_in(first, length);
         let is_making = |id: &ContainerID| matches!(id, ContainerID::Root { name, .. } if [TRACKS, ITEMS].contains(&name.as_str()));
@@ -389,8 +447,21 @@ impl LoroProject {
             })
     }
 
+    /// The changes in `span`, oldest first.
+    fn changes_in(&self, span: loro::IdSpan) -> Vec<ChangeMeta> {
+        let mut changes = Vec::new();
+        let mut at = span.counter.start;
+        while at < span.counter.end
+            && let Some(change) = self.doc.get_change(ID::new(span.peer, at))
+        {
+            at = change.id.counter + change.len as i32;
+            changes.push(change);
+        }
+        changes
+    }
+
     /// The changes others made that `span`'s last hadn't seen.
-    fn others_since(&self, span: loro::IdSpan) -> impl Iterator<Item = ChangeMeta> {
+    pub(super) fn others_since(&self, span: loro::IdSpan) -> impl Iterator<Item = ChangeMeta> {
         let last = loro::Frontiers::from_id(ID::new(span.peer, span.counter.end - 1));
         let seen = self.doc.frontiers_to_vv(&last).unwrap_or_default();
         let own = format!("/{}/", self.past.owner());
@@ -465,14 +536,7 @@ impl LoroProject {
             author: span.peer,
             first: span.counter.start,
         };
-        let mut changes = Vec::new();
-        let mut at = span.counter.start;
-        while at < span.counter.end
-            && let Some(change) = self.doc.get_change(ID::new(span.peer, at))
-        {
-            at = change.id.counter + change.len as i32;
-            changes.push(change);
-        }
+        let changes = self.changes_in(span);
         let without = match self.without(step, &changes) {
             Err(why @ ProjectError::Project(ProjectRefusal::Overwritten { .. } | ProjectRefusal::NothingToRevert)) => {
                 self.undo.clear();

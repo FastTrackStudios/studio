@@ -47,6 +47,7 @@ mod key;
 mod past;
 mod revert;
 pub use past::DocumentStep;
+mod remade;
 mod rescue;
 mod together;
 
@@ -3470,22 +3471,13 @@ fn track_records(project: &ProjectState, other: &ProjectState) -> BTreeMap<Strin
         .collect()
 }
 
-/// How many of [`item_fields`] say where an item is.
+/// How many of [`item_fields`] say where an item is: of two people moving
+/// one, one's place stands whole (`together`).
 const PLACE: usize = 4;
-
-/// Whether an item was put somewhere else: its place is then written whole,
-/// so of two people moving one item at once one's place stands, never the
-/// track of one and the time of the other. A trim's new start, and one a
-/// tempo edit gives an item on beats, aren't: the other's track stays.
-fn is_placed_anew(was: &Item, is: &Item) -> bool {
-    let is_trimmed = was.length != is.length || was.offset != is.offset;
-    let is_kept_on_its_beats = is.beats.is_some() && was.beats == is.beats;
-    was.track != is.track || was.lane != is.lane || was.position != is.position && !is_trimmed && !is_kept_on_its_beats
-}
 
 fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
     vec![
-        // Its place, together and in this order ([`is_placed_anew`]).
+        // Its place ([`PLACE`]).
         ("track", LoroValue::I64(item.track.0 as i64)),
         ("position", LoroValue::Double(item.position)),
         ("lane", item.lane.map_or(LoroValue::Null, |lane| LoroValue::I64(lane.0 as i64))),
@@ -3536,7 +3528,6 @@ fn write_record(
     key: &str,
     before: Option<Vec<(&'static str, LoroValue)>>,
     after: Vec<(&'static str, LoroValue)>,
-    is_placed: bool,
 ) -> LoroResult<LoroMap> {
     let record = match (&before, map.get(key).and_then(|value| value.into_container().ok()?.into_map().ok())) {
         (Some(_), Some(record)) => record,
@@ -3547,7 +3538,7 @@ fn write_record(
     let previous = before.as_deref().unwrap_or(&DEFAULTS);
     for (n, (name, value)) in after.into_iter().enumerate() {
         let required = matches!(name, "track" | "kind" | "position" | "length");
-        if (before.is_none() && required) || is_placed && n < PLACE || previous[n].1 != value {
+        if (before.is_none() && required) || previous[n].1 != value {
             record.insert(name, value)?;
         }
     }
@@ -3789,8 +3780,7 @@ fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState, chang
             let LoroValue::Map(fields) = record.get_value() else { return None };
             item_header(&key, &fields)
         });
-        let is_placed = was.is_some_and(|was| is_placed_anew(was, item));
-        let record = write_record(&items, &key, raw.as_ref().or(was).map(item_fields), item_fields(item), is_placed)?;
+        let record = write_record(&items, &key, raw.as_ref().or(was).map(item_fields), item_fields(item))?;
         let data = match (was, record.get(DATA).and_then(|value| value.into_container().ok()?.into_map().ok())) {
             (Some(_), Some(data)) => data,
             _ => record.insert_container(DATA, LoroMap::new())?,
@@ -5082,14 +5072,14 @@ mod items_read_again {
         moved.position = 3.;
         moved.rate = 1.25;
         moved.preserve_pitch = false;
-        let record = write_record(&map, "1", None, item_fields(&original), false).unwrap();
+        let record = write_record(&map, "1", None, item_fields(&original)).unwrap();
         assert_eq!(record.len(), 4);
         let read = || item_of(&doc, "1", &record.get_deep_value()).unwrap();
         assert_eq!(read(), original);
-        write_record(&map, "1", Some(item_fields(&original)), item_fields(&moved), false).unwrap();
+        write_record(&map, "1", Some(item_fields(&original)), item_fields(&moved)).unwrap();
         assert_eq!(record.len(), 6);
         assert_eq!(read(), moved);
-        write_record(&map, "1", Some(item_fields(&moved)), item_fields(&original), false).unwrap();
+        write_record(&map, "1", Some(item_fields(&moved)), item_fields(&original)).unwrap();
         assert_eq!(read(), original);
         // A fully populated record from an older writer reads identically.
         for (key, value) in item_fields(&original) {

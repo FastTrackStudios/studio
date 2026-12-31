@@ -40,6 +40,37 @@ struct Write {
     value: Option<LoroValue>,
 }
 
+/// A field another's write stands on, and what ours was there.
+type Lost = (Field, Option<LoroValue>);
+
+/// Whether the field `name` of an item is of its place, or says that it was
+/// trimmed.
+fn is_of_place(name: &str) -> bool {
+    ["track", "position", "lane", "beats", "length", "offset"].contains(&name)
+}
+
+/// The records put somewhere else, and the last write that did: a trim's
+/// new start isn't one, nor is an item's time as the tempo it follows is
+/// changed.
+fn placed(writes: &HashMap<Field, Write>) -> HashMap<ContainerID, &Write> {
+    let has = |id: &ContainerID, name: &str| writes.contains_key(&(id.clone(), name.to_owned()));
+    let mut placed: HashMap<ContainerID, &Write> = HashMap::new();
+    for ((id, name), write) in writes {
+        if !["track", "position", "lane", "beats"].contains(&name.as_str()) {
+            continue;
+        }
+        let is_time = matches!(name.as_str(), "position" | "beats");
+        if is_time && (has(id, "length") || has(id, "offset")) && !has(id, "track") && !has(id, "lane") {
+            continue;
+        }
+        let last = placed.entry(id.clone()).or_insert(write);
+        if last.order < write.order {
+            *last = write;
+        }
+    }
+    placed
+}
+
 /// The step a change is of, if it's one made or done again.
 fn step_of(peer: u64, message: &str) -> Option<Step> {
     let mut parts = message.lines().next()?.split('/');
@@ -146,12 +177,19 @@ impl LoroProject {
         if ours.is_empty() {
             return;
         }
-        let theirs = writes(&self.doc, &before.version, &self.doc.oplog_vv(), |field| ours.contains_key(field));
+        let moved: HashSet<ContainerID> = placed(&ours).into_keys().filter(|id| self.is_item(id)).collect();
+        let theirs = writes(&self.doc, &before.version, &self.doc.oplog_vv(), |field| {
+            ours.contains_key(field) || is_of_place(&field.1) && moved.contains(&field.0)
+        });
         let mut seen = Seen::default();
         // By the two steps: the fields of ours that stand, and that don't.
-        let mut overlaps: BTreeMap<(Step, Step), (usize, Vec<&Field>)> = BTreeMap::new();
+        let mut overlaps: BTreeMap<(Step, Step), (usize, Vec<Lost>)> = BTreeMap::new();
         for (field, their) in &theirs {
-            let our = &ours[field];
+            let Some(our) = ours.get(field) else { continue };
+            // Both made it the same: nobody's was replaced.
+            if our.value == their.value {
+                continue;
+            }
             if seen.had(&self.doc, their.id, our.id) != Some(false) {
                 continue;
             }
@@ -159,9 +197,10 @@ impl LoroProject {
             if our.order > their.order {
                 *stands += 1;
             } else {
-                lost.push(field);
+                lost.push((field.clone(), our.value.clone()));
             }
         }
+        self.add_places(&moved, (&ours, &theirs), before, &mut seen, &mut overlaps);
         let began = |step: Step| self.doc.get_change(ID::new(step.0, step.1)).map(|change| (change.lamport, step.0));
         let mut told: BTreeMap<u64, BTreeSet<String>> = BTreeMap::new();
         for ((our_step, their_step), (stands, lost)) in overlaps {
@@ -169,15 +208,15 @@ impl LoroProject {
                 continue;
             }
             if stands > 0 && began(our_step) > began(their_step) {
-                for field in lost {
+                for (field, value) in lost {
                     let Some(map) = self.doc.try_get_map(field.0.clone()).filter(|map| !map.is_deleted()) else {
                         continue;
                     };
                     if map.get_last_editor(&field.1) != Some(their_step.0) {
                         continue;
                     }
-                    match &ours[field].value {
-                        Some(value) => map.insert(&field.1, value.clone()),
+                    match value {
+                        Some(value) => map.insert(&field.1, value),
                         None => map.delete(&field.1),
                     }
                     .expect("an edit to our own document");
@@ -189,7 +228,7 @@ impl LoroProject {
             } else {
                 // Theirs stands: on all of it once they have heard of ours.
                 let shown = self.state();
-                let words = lost.iter().filter_map(|(id, key)| words_of(&self.doc, &shown, id, key));
+                let words = lost.iter().filter_map(|((id, key), _)| words_of(&self.doc, &shown, id, key));
                 told.entry(their_step.0).or_default().extend(words);
             }
         }
@@ -200,6 +239,63 @@ impl LoroProject {
                 deleted: false,
             });
         }
+    }
+
+    /// Where an item is, is one thing: what only one of two who moved it
+    /// wrote of its place, the other had as it was before.
+    fn add_places(
+        &self,
+        moved: &HashSet<ContainerID>,
+        (ours, theirs): (&HashMap<Field, Write>, &HashMap<Field, Write>),
+        before: &Before,
+        seen: &mut Seen,
+        overlaps: &mut BTreeMap<(Step, Step), (usize, Vec<Lost>)>,
+    ) {
+        if moved.is_empty() {
+            return;
+        }
+        let (our_places, their_places) = (placed(ours), placed(theirs));
+        let mut was = None;
+        for id in moved {
+            let (Some(our), Some(their)) = (our_places.get(id), their_places.get(id)) else {
+                continue;
+            };
+            if seen.had(&self.doc, their.id, our.id) != Some(false) {
+                continue;
+            }
+            let was = was.get_or_insert_with(|| self.read_at(before));
+            let Some(item) = was.as_ref().zip(self.item_at(id)).and_then(|(was, id)| was.items.get(id)) else {
+                continue;
+            };
+            // One on beats whose time alone was written followed the tempo.
+            let has = |writes: &HashMap<Field, Write>, name: &str| writes.contains_key(&(id.clone(), name.to_owned()));
+            let is_moved = |writes| ["track", "lane", "beats"].iter().any(|name| has(writes, name));
+            if item.beats.is_some() && !(is_moved(ours) && is_moved(theirs)) {
+                continue;
+            }
+            let (stands, lost) = overlaps.entry((our.step, their.step)).or_default();
+            for (name, had) in item_fields(item).into_iter().take(PLACE) {
+                let field = (id.clone(), name.to_owned());
+                match (ours.contains_key(&field), theirs.get(&field)) {
+                    (true, None) => *stands += 1,
+                    (false, Some(their)) if their.value.as_ref() != Some(&had) => lost.push((field, Some(had))),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// The item whose record is `id`.
+    fn item_at(&self, id: &ContainerID) -> Option<ItemId> {
+        let path = self.doc.get_path_to_container(id)?;
+        let [(ContainerID::Root { name, .. }, _), (_, loro::Index::Key(key))] = path.as_slice() else {
+            return None;
+        };
+        (name.as_str() == ITEMS).then(|| key.parse().ok().map(ItemId)).flatten()
+    }
+
+    fn is_item(&self, id: &ContainerID) -> bool {
+        self.item_at(id).is_some()
     }
 
     /// Of `gone`, tracks and items others took out, put back those a step
@@ -250,6 +346,11 @@ impl LoroProject {
                 let Some(by) = gone.contains(&on).then(|| deleted_by(&on)).flatten() else {
                     continue;
                 };
+                // One made here that they hadn't heard of: `rescue` puts it back.
+                let ours = then.get_map(on.0).get(&on.1).as_ref().and_then(made_by);
+                if ours.is_some_and(|ours| seen.had(&self.doc, by, ours) == Some(false)) {
+                    continue;
+                }
                 // The last of ours: a delete that has seen it all was meant.
                 if seen.had(&self.doc, by, ID::new(me, end - 1)) == Some(false) {
                     wanted.insert(on);

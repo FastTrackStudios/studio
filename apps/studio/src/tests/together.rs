@@ -837,6 +837,11 @@ fn an_undo_says_what_it_left_and_whose_it_is() {
 
     let mut window = common::Window::open(ann.clone(), None);
     window.does(|screen| screen.run_action(HistoryAction::Undo.into()));
+    // Worked out on a thread of its own: drawn once it's there.
+    while window.does(|screen| screen.still_working().0) > 0 {
+        window.tick();
+        std::thread::yield_now();
+    }
     window.tick();
     let strip = ann.borrow().state().mixer.strip(TrackId(1));
     assert_eq!((strip.gain, strip.pan), (0.8, 0.0));
