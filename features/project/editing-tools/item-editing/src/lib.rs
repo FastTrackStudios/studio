@@ -34,6 +34,7 @@ mod comped;
 mod copied;
 mod edited;
 mod kits;
+mod pins;
 mod plan;
 mod reach;
 mod rides;
@@ -42,8 +43,9 @@ mod tests;
 
 pub use comped::{Landed, areas_as, carry_plain_moves, comps_along, go_along};
 pub use copied::hangs_on;
-pub use edited::{Edited, Groups, from_db, gain_of};
+pub use edited::{Edited, Groups, SHORTEST, from_db, gain_of};
 pub use kits::{groups_replaced, hits_go_along};
+pub use pins::{pin_at, pin_place, unpinnable};
 pub use plan::{CopiedFrom, cut, landing_lane, paste, pieces, plan, plan_scoped, ripple_move};
 pub use reach::{held_in_group, media_pair, plays, reached, with_followers};
 
@@ -319,6 +321,25 @@ pub enum ArrangeRequest {
         #[serde(default)]
         leave: Vec<f64>,
     },
+    /// A stretch marker at each of these times, nothing moved by it.
+    PinSound { on: On, at: Vec<f64> },
+    /// The stretch marker nearest `at` taken out, or with no time all of them.
+    UnpinSound {
+        on: On,
+        #[serde(default)]
+        at: Option<f64>,
+    },
+    /// The beats of what's played put on the song's beats, stretched
+    /// between: whole items, all of them alike, so mics stay in phase.
+    ConformToTempo {
+        on: On,
+        /// Roughly how fast it was played, bpm; none: as the song.
+        #[serde(default)]
+        near: Option<f64>,
+        /// How far of the way: 0 to 1.
+        #[serde(default = "whole")]
+        strength: f64,
+    },
 }
 
 /// What's asked without changing anything.
@@ -400,6 +421,17 @@ pub struct Report {
     /// How tight the part was and is, when it was tightened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tightness: Option<Tight>,
+    /// The tempo heard, when it was conformed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tempo: Option<Played>,
+}
+
+/// How fast a recording was played, bpm.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Played {
+    pub bpm: f64,
+    pub slowest: f64,
+    pub fastest: f64,
 }
 
 /// An item left as it was.
@@ -413,7 +445,7 @@ pub struct Left {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Spot {
     pub track: TrackId,
-    /// `silence`, `breath`, `click`, `noise`, `attack` or `note`.
+    /// `silence`, `breath`, `click`, `noise`, `attack`, `note` or `beat`.
     pub what: String,
     pub start: f64,
     pub end: f64,
@@ -467,10 +499,16 @@ impl ArrangeRequest {
     /// Whether it needs the recording heard first.
     #[must_use]
     pub fn listens(&self) -> bool {
-        use ArrangeRequest::{CleanUp, GlueItems, NormalizeItems, SplitAtAttacks, StripSilence, Tighten};
+        use ArrangeRequest::{CleanUp, ConformToTempo, GlueItems, NormalizeItems, SplitAtAttacks, StripSilence, Tighten};
         matches!(
             self,
-            GlueItems { .. } | NormalizeItems { .. } | SplitAtAttacks { .. } | StripSilence { .. } | CleanUp { .. } | Tighten { .. }
+            GlueItems { .. }
+                | NormalizeItems { .. }
+                | SplitAtAttacks { .. }
+                | StripSilence { .. }
+                | CleanUp { .. }
+                | Tighten { .. }
+                | ConformToTempo { .. }
         )
     }
 }

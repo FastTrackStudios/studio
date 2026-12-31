@@ -219,6 +219,10 @@ pub struct View {
     /// show only what sounds (`TRACK_SHOW_LANES`).
     #[serde(default)]
     pub lanes_shown: Vec<TrackId>,
+    /// Tracks set here to draw each kind of item on a lane of its own, or
+    /// all on one. The rest go by the track's kind ([`View::splits_kinds`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kinds_split: Vec<(TrackId, bool)>,
     /// Snapping to the grid and to marks: on by default.
     #[serde(default = "yes")]
     pub snap: bool,
@@ -340,6 +344,7 @@ impl Default for View {
             visibility: None,
             heights: Vec::new(),
             lanes_shown: Vec::new(),
+            kinds_split: Vec::new(),
             ripple: Ripple::Off,
             independent: false,
             fades: FadeDefaults::default(),
@@ -372,6 +377,15 @@ impl View {
 
     pub fn is_folded(&self, track: TrackId) -> bool {
         self.folded.contains(&track)
+    }
+
+    /// Whether `track` asks for a lane for each kind of item: as this window
+    /// says, else a mixed track does.
+    pub fn splits_kinds(&self, track: &track::Track) -> bool {
+        self.kinds_split
+            .iter()
+            .find(|(id, _)| *id == track.id)
+            .map_or(track.kind == Some(track::TrackKind::Mixed), |(_, split)| *split)
     }
 
     /// The height `track` is drawn at, if it has its own.
@@ -447,6 +461,7 @@ impl Timeline {
         next.view.folded.retain(|id| track(*id));
         next.view.heights.retain(|(id, _)| track(*id));
         next.view.lanes_shown.retain(|id| track(*id));
+        next.view.kinds_split.retain(|(id, _)| track(*id));
         next
     }
 
@@ -585,6 +600,14 @@ impl Timeline {
                 }
             }
             TimelineAction::SetGroupFollow { on } => view.independent = !*on,
+            TimelineAction::SplitKinds { track, split } => {
+                view.kinds_split.retain(|(id, _)| id != track);
+                view.kinds_split.push((*track, *split));
+                // One layout at a time: its take lanes make way.
+                if *split {
+                    view.lanes_shown.retain(|id| id != track);
+                }
+            }
             TimelineAction::CycleRipple => {
                 view.ripple = match view.ripple {
                     Ripple::Off => Ripple::Track,
@@ -753,6 +776,9 @@ pub enum TimelineAction {
     },
     /// Show a track's lanes, or only what sounds.
     ShowLanes { track: TrackId, shown: bool },
+    /// Give each kind of item on a track (audio, MIDI, lighting, video) a
+    /// lane of its own in this window, or draw them all on one.
+    SplitKinds { track: TrackId, split: bool },
     /// Snapping on or off.
     SetSnap { on: bool },
     /// Keep linked edits together in this window.
@@ -823,6 +849,7 @@ impl TimelineAction {
             | TimelineAction::SetTrackHeight { .. }
             | TimelineAction::ShowLanes { .. }
             | TimelineAction::SetGroupFollow { .. }
+            | TimelineAction::SplitKinds { .. }
             | TimelineAction::CycleRipple
             | TimelineAction::SetSnap { .. }
             | TimelineAction::SetGrid { .. }

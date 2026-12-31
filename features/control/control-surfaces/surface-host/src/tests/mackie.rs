@@ -115,9 +115,9 @@ fn a_surface_plugged_out_with_shift_and_a_fader_held_comes_back_with_neither() {
     let id = host.surfaces().all()[0].id.clone();
     let live = host.live.entry(id.clone()).or_default();
     live.held.insert("shift".into());
-    live.touched[0] = true;
+    live.touched.insert("fader1".into());
     host.refresh(&id);
-    assert!(host.live[&id].held.is_empty() && !host.live[&id].touched[0]);
+    assert!(host.live[&id].held.is_empty() && host.live[&id].touched.is_empty());
 }
 
 #[test]
@@ -228,7 +228,14 @@ fn meters_go_out_at_their_rate_and_only_as_they_rise() {
 #[test]
 fn volume_lock_refuses_a_control_surface_fader() {
     let id = TrackId(1).into();
-    let project = mix(&song(), MixerAction::SetVolumeLocked { id, locked: true });
+    let project = mix(
+        &song(),
+        MixerAction::SetVolumeLocked {
+            id,
+            locked: true,
+            level: None,
+        },
+    );
     let calls = host().input("desk", &mcu::encode_fader(0, 12_000), &project);
     assert_eq!(calls[0].name, "mixer.set_volume");
     let Value::Float(gain) = arg(&calls[0], "gain") else {

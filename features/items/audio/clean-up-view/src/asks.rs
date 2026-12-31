@@ -12,11 +12,12 @@ pub enum Page {
     Silence,
     Breaths,
     Tighten,
+    Tempo,
     Level,
 }
 
 impl Page {
-    pub const ALL: [Page; 4] = [Page::Silence, Page::Breaths, Page::Tighten, Page::Level];
+    pub const ALL: [Page; 5] = [Page::Silence, Page::Breaths, Page::Tighten, Page::Tempo, Page::Level];
 
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -24,6 +25,7 @@ impl Page {
             Page::Silence => "Silence",
             Page::Breaths => "Breaths",
             Page::Tighten => "Tighten",
+            Page::Tempo => "Tempo",
             Page::Level => "Level",
         }
     }
@@ -35,6 +37,7 @@ impl Page {
             Page::Silence => "Strip Silence",
             Page::Breaths => "Clean Up",
             Page::Tighten => "Tighten",
+            Page::Tempo => "Conform",
             Page::Level => "Set Level",
         }
     }
@@ -62,6 +65,10 @@ pub struct Settings {
     pub strength: f64,
     /// None: what suits what's followed.
     pub window_ms: Option<f64>,
+    /// How fast it was played, roughly; none: as the song.
+    pub near: Option<f64>,
+    /// How far onto the song's beats, per cent.
+    pub conform: f64,
     pub level_db: f64,
     pub by: Measure,
     pub together: bool,
@@ -87,6 +94,8 @@ impl Default for Settings {
             method: Method::Slice,
             strength: 100.0,
             window_ms: None,
+            near: None,
+            conform: 100.0,
             level_db: -18.0,
             by: Measure::Average,
             together: false,
@@ -153,6 +162,11 @@ impl Settings {
                 sensitivity: self.sensitivity / 100.0,
                 leave: leave.to_vec(),
             },
+            Page::Tempo => ArrangeRequest::ConformToTempo {
+                on,
+                near: self.near,
+                strength: self.conform / 100.0,
+            },
             Page::Level => ArrangeRequest::NormalizeItems {
                 on,
                 db: self.level_db,
@@ -180,6 +194,13 @@ pub struct Heard {
 pub fn heard(project: &ProjectState, request: &ArrangeRequest) -> Heard {
     let (on, to) = match request {
         ArrangeRequest::Tighten { on, to, .. } => (on, Some(to)),
+        ArrangeRequest::ConformToTempo { on, .. } => {
+            return Heard {
+                items: item_editing::reached(project, on).unwrap_or_default(),
+                tempo: Some(project.tempo.clone()),
+                ..Heard::default()
+            };
+        }
         ArrangeRequest::StripSilence { on, .. } | ArrangeRequest::CleanUp { on, .. } | ArrangeRequest::NormalizeItems { on, .. } => {
             (on, None)
         }

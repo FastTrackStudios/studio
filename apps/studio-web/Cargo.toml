@@ -22,10 +22,11 @@ path = "src/main.rs"
 default = ["chart-pages", "session-pages", "signal-pages", "lights-pages"]
 # Chart and Lyrics: the engraver and the lyrics view.
 chart-pages = ["dep:notation-view", "dep:lyrics-view"]
-# Session, Mixer, Editor, FX: the desktop's arrangement and mixer.
-session-pages = ["dep:app-frame", "dep:elsewhere-view", "dep:media", "dep:progress-view-model", "dep:effect-panel", "dep:effect-schemas", "dep:view-shell", "dep:session-touch", "dep:sound-layers-view", "dep:signal-view", "dep:eq-view", "dep:timeline", "dep:timeline-view", "dep:timeline-view-model", "dep:transport"]
+# Session, Mixer, Editor, FX: the desktop's arrangement and mixer. A rig in a
+# song opens from its mixer in the rig editor, which is Signal's pages.
+session-pages = ["dep:app-frame", "dep:elsewhere-view", "dep:media", "dep:progress-view-model", "dep:effect-panel", "dep:effect-schemas", "dep:view-shell", "dep:session-touch", "dep:sound-layers-view", "dep:signal-view", "dep:eq-view", "dep:timeline", "dep:timeline-view", "dep:timeline-view-model", "dep:transport", "signal-pages"]
 # Signal, Switches, Macros, Browser: Signal's pages over the rig's link.
-signal-pages = ["dep:effect-panel", "dep:signal-live-view", "dep:signal-performance"]
+signal-pages = ["dep:effect-panel", "dep:signal", "dep:signal-live-view", "dep:signal-performance"]
 # Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
 lights-pages = ["dep:ignition-pages"]
 # FastTrackStudio's own pages (apps/fasttrackstudio): Home, a set's songs, lineup and Send, People.
@@ -96,6 +97,8 @@ song-arrangement.workspace = true
 ignition-arrangement.workspace = true
 # Signal's tab: its pages over a rig in this page's AudioWorklet.
 signal-live-view = { workspace = true, optional = true }
+# A song's rig, written back into its insert.
+signal = { workspace = true, optional = true }
 # Their effects' panels are told when less motion is wanted.
 effect-panel = { workspace = true, features = ["window"], optional = true }
 effect-schemas = { workspace = true, optional = true }

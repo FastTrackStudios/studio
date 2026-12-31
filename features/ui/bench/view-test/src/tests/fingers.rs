@@ -316,9 +316,16 @@ fn a_long_press_on_empty_lanes_offers_a_marker_there() {
     assert!(near, "where the finger was: {:?}", marks.markers());
 }
 
-/// A phone's page of tracks, `height` pixels: the panel alone.
+/// A track's row for a finger, before the rows' zoom: the same beside the
+/// lanes and on the page of tracks alone.
+const TRACK: f32 = 72.0;
+
+/// A phone's page of tracks, `height` pixels: the panel alone, the master
+/// shown under them.
 fn tracks_page(height: u32) -> Mounted {
-    let mut view = Mounted::tracks_alone(view_fixtures::song(), (402, height));
+    let mut fixture = view_fixtures::song();
+    fixture.timeline = fixture.timeline.apply(&timeline::TimelineAction::ShowMaster { on: true }).unwrap();
+    let mut view = Mounted::tracks_alone(fixture, (402, height));
     view.applied();
     view
 }
@@ -351,8 +358,8 @@ fn track_menu(view: &Mounted) -> Option<(f32, f32, f32, f32)> {
 
 #[test]
 fn the_page_of_tracks_is_the_panel_across_it_with_every_button_for_a_finger() {
-    let view = tracks_page(1200);
-    assert_eq!(row(&view, song::DRUMS), (0.0, 0.0, 402.0, 60.0), "from the top, from side to side");
+    let view = tracks_page(1600);
+    assert_eq!(row(&view, song::DRUMS), (0.0, 0.0, 402.0, TRACK), "from the top, from side to side");
     assert!(view.anchor("tcp:master@volume").is_some());
     for control in ["fx", "mute", "solo"] {
         let (_, _, w, h) = view
@@ -367,12 +374,13 @@ fn the_page_of_tracks_is_the_panel_across_it_with_every_button_for_a_finger() {
 }
 
 #[test]
-fn the_rows_zoom_beside_the_lanes_changes_nothing_on_the_page_of_tracks() {
+fn the_page_of_tracks_has_the_rows_zoom_it_has_beside_the_lanes() {
     for rows in [0.5, 2.0] {
         let mut view = tracks_page(1200);
         view.run(Edit::Timeline(TimelineAction::SetRows { rows })).expect("the rows' zoom");
         let (_, y, _, h) = row(&view, song::KICK);
-        assert!((y - 61.0).abs() < 0.01 && (h - 60.0).abs() < 0.01, "at {rows}: {y}, {h}");
+        let tall = TRACK * rows as f32;
+        assert!((y - (tall + 1.0)).abs() < 0.01 && (h - tall).abs() < 0.01, "at {rows}: {y}, {h}");
         assert_eq!(view.timeline().view.rows, rows, "the zoom is what it was set to");
     }
 }

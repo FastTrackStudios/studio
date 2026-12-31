@@ -42,6 +42,7 @@ use home_machine::{
     effects::{Question, Reading},
 };
 use media::{MediaId, MediaPeaks};
+use project::Project as _;
 use serde::Serialize;
 use session::Author;
 use sound_stream::{Counts, Hearing, Speaker};
@@ -598,6 +599,7 @@ impl Machines {
         self.here.offered_at(rate);
         // Nothing but changes to the song open here gets in with them.
         let door = self.here.door();
+        let engine = Arc::clone(&self.engine);
         self.remote.offer(remote::Offer {
             house: self.here.clone(),
             sound: self.engine.outgoing.clone(),
@@ -608,6 +610,12 @@ impl Machines {
                     why: "no session is shared here".into(),
                 })?;
                 Ok(door.through(machines.local.connect(&invite, peer)?))
+            }),
+            song: Arc::new(move || {
+                let folder = engine.session_folder()?;
+                let state = engine.project.state();
+                let plays = audio_item::sources(state.items.all()).map(MediaId::from).collect();
+                Some(remote::Song { folder, plays })
             }),
         });
     }

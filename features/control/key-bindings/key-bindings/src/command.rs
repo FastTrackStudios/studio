@@ -272,6 +272,12 @@ pub enum Command {
     ChangeItemGain { db: i32 },
     /// The selected items played backwards, or forwards again (41051).
     ReverseItems,
+    /// A stretch marker at the cursor in the selected items, the sound where it was.
+    AddStretchMarker,
+    /// The selected items' stretch marker nearest the cursor taken out.
+    RemoveStretchMarker,
+    /// All the selected items' stretch markers taken out.
+    ClearStretchMarkers,
     /// The selected items split before each note or word.
     SplitAtAttacks,
     /// The edit cursor to the next note, word or edge on the selected tracks (`back`: the one before; 40375, 40376).
@@ -686,6 +692,9 @@ impl Command {
             Command::RippleDelete => "command.ripple_delete",
             Command::ChangeItemGain { .. } => "command.change_item_gain",
             Command::ReverseItems => "command.reverse_items",
+            Command::AddStretchMarker => "command.add_stretch_marker",
+            Command::RemoveStretchMarker => "command.remove_stretch_marker",
+            Command::ClearStretchMarkers => "command.clear_stretch_markers",
             Command::SplitAtAttacks => "command.split_at_attacks",
             Command::SelectNextItem { .. } => "command.select_next_item",
             Command::NextAttack { .. } => "command.next_attack",
@@ -874,6 +883,9 @@ impl Command {
             | Command::CloseItemGaps
             | Command::RippleDelete
             | Command::ReverseItems
+            | Command::AddStretchMarker
+            | Command::RemoveStretchMarker
+            | Command::ClearStretchMarkers
             | Command::SplitAtAttacks
             | Command::FlattenComp
             | Command::MuteSelectedItems

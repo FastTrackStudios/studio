@@ -410,6 +410,58 @@ fn a_horizontal_slice_selects_the_dip_without_the_media() {
     }
 }
 
+/// `fixture`'s arrangement as a desktop window or as a phone draws it.
+fn arrangement_picture(fixture: view_fixtures::Fixture, phone: bool) -> headless_window::Picture {
+    if !phone {
+        let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1080, 580));
+        let (width, height, rgba) = view.pixels();
+        return headless_window::Picture { width, height, rgba };
+    }
+    fn app() -> Element {
+        let play = use_signal(|| 1.5f32);
+        let fixture = use_context::<view_fixtures::Fixture>();
+        rsx! {div{style:"width:402px;height:874px;display:flex;position:relative;",
+            ArrangementView{project:fixture.project,timeline:fixture.timeline,play_position:play,execute:execute(),
+            track_panel_width:0.,toolbar:false,rows_for:crate::tcp::RowsFor::Fingers{arm:false}}
+        }}
+    }
+    let mut phone = headless_window::Headless::new(VirtualDom::new(app).with_root_context(fixture), (402, 874), 0.);
+    phone.settle(100.);
+    phone.pixels()
+}
+
+/// A leveler's points beside the song's own: hollow, and named when picked.
+#[test]
+fn a_lane_shows_which_points_somebody_else_wrote() {
+    let plain = view_fixtures::automation();
+    let mut fixture = plain.clone();
+    let lane = fixture.project.automation.get(EnvelopeId(1)).expect("volume").clone();
+    let level = automation::AutomationAction::WriteAuthored {
+        id: lane.id,
+        author: automation::Author::Leveler,
+        points: lane.points[1..lane.points.len() - 1].to_vec(),
+        keep_user_edits: false,
+    };
+    fixture.project = fixture.project.apply(&level.into()).expect("leveled");
+    let written = fixture.project.automation.get(lane.id).expect("volume");
+    let last = *written.authors.keys().next_back().expect("the leveler's");
+    let mut picked = fixture.clone();
+    picked.timeline.presence.envelope_points = Some(automation::PointSet {
+        envelope: lane.id,
+        ids: vec![last],
+    });
+    for (name, phone) in [("desktop", false), ("phone", true)] {
+        let picked = arrangement_picture(picked.clone(), phone);
+        if let Some(folder) = std::env::var_os("AUTHOR_PICTURE") {
+            let path = std::path::Path::new(&folder).join(format!("a66-1128-{name}.png"));
+            headless_window::write_png(&path, &picked).unwrap();
+        }
+        let by_hand = arrangement_picture(plain.clone(), phone);
+        let leveled = arrangement_picture(fixture.clone(), phone);
+        assert!(by_hand.rgba != leveled.rgba, "{name}: the lane says whose they are");
+    }
+}
+
 #[test]
 fn a_pencil_drawn_in_the_arrangement_keeps_the_middle_of_a_ride() {
     use view_test::{Modifiers, Mounted};
@@ -1157,5 +1209,112 @@ mod around_the_lanes {
         assert!(view.find("data-drop-landing", "new").is_some());
         view.up(to);
         assert!(view.find("data-drop-preview", "").is_none());
+    }
+}
+
+/// Keys: its part, the audio of it under it, and a cue.
+fn mixed_keys() -> view_fixtures::Fixture {
+    use view_fixtures::song::KEYS;
+    let mut fixture = view_fixtures::band();
+    let item = |id, kind: &str, start, length| ItemAction::AddItem {
+        item: item::Item::new(ItemId(id), KEYS, kind, start, length),
+    };
+    fixture.project = fixture
+        .project
+        .apply_all(&[item(9_001, "audio", 0., 8.).into(), item(9_002, "lighting", 2., 4.).into()])
+        .unwrap();
+    fixture
+}
+
+#[test]
+fn a_lane_for_each_type_from_the_track_menu_and_a_press_takes_the_type_under_it() {
+    use view_fixtures::song::{KEYS, KEYS_MIDI};
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, mixed_keys(), (1280, 1100));
+    let place = |view: &view_test::Mounted, id: ItemId| view.anchor(&format!("item:{}", id.0)).unwrap_or_else(|| panic!("{id:?}"));
+    let (audio, cue) = (ItemId(9_001), ItemId(9_002));
+    let row = |view: &view_test::Mounted| view.anchor(&format!("tcp:{}", KEYS.0)).unwrap();
+    assert_eq!(place(&view, audio).1, place(&view, KEYS_MIDI).1, "one lane: over each other");
+    let before = row(&view).3;
+    let (x, y, w, h) = view.anchor(&format!("tcp:{}@volume", KEYS.0)).unwrap();
+    view.finger_down(1, (x + w / 2., y + h / 2.))
+        .wait(timeline_view_model::fingers::REST_MS + 60)
+        .finger_up(1);
+    view.settle();
+    let at = view.middle("data-track-lanes", "kinds").expect("offered: it holds three types");
+    view.click(at);
+    view.settle();
+    assert_eq!(view.timeline().view.kinds_split, [(KEYS, true)]);
+    assert!(row(&view).3 > before * 1.5, "taller, for each to be read");
+    let (top, middle, foot) = (place(&view, audio), place(&view, KEYS_MIDI), place(&view, cue));
+    assert!(
+        top.1 + top.3 <= middle.1 && middle.1 + middle.3 <= foot.1,
+        "{top:?} {middle:?} {foot:?}"
+    );
+    for (id, (x, y, _, h)) in [(audio, top), (KEYS_MIDI, middle), (cue, foot)] {
+        view.click((x + 30., y + h / 2.));
+        view.settle();
+        assert_eq!(view.timeline().presence.items, [id]);
+    }
+    if let Some(path) = std::env::var_os("KINDS_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+}
+
+#[test]
+fn a_track_said_to_be_mixed_has_a_lane_for_each_type_on_the_phone() {
+    use view_fixtures::song::KEYS;
+    let mut view = view_test::Mounted::tracks_alone(mixed_keys(), (402, 874));
+    let press = |view: &mut view_test::Mounted| {
+        let (x, y, w, h) = view.anchor(&format!("tcp:{}@volume", KEYS.0)).unwrap();
+        view.finger_down(1, (x + w / 2., y + h / 2.))
+            .wait(timeline_view_model::fingers::REST_MS + 60)
+            .finger_up(1);
+        view.settle();
+    };
+    let picture = |view: &mut view_test::Mounted, name: &str| {
+        if let Some(dir) = std::env::var_os("PHONE_PICTURES") {
+            let (width, height, rgba) = view.pixels();
+            headless_window::write_png(
+                &std::path::Path::new(&dir).join(name),
+                &headless_window::Picture { width, height, rgba },
+            )
+            .unwrap();
+        }
+    };
+    press(&mut view);
+    for (field, value) in [
+        ("data-track-choices", "open"),
+        ("data-track-details", "open"),
+        ("data-row-kind", "mixed"),
+        ("data-row-notes", "apply"),
+    ] {
+        let at = view.middle(field, value).unwrap_or_else(|| panic!("{field} {value}"));
+        if value == "apply" {
+            picture(&mut view, "a63-1075-type.png");
+        }
+        view.finger_down(1, at).finger_up(1);
+        view.settle();
+    }
+    assert_eq!(view.project().tracks.get(KEYS).unwrap().kind, Some(track::TrackKind::Mixed));
+    picture(&mut view, "a63-1075-kinds-tcp.png");
+    if let Some(dir) = std::env::var_os("PHONE_PICTURES") {
+        fn app() -> Element {
+            let play = use_signal(|| 1.5f32);
+            let fixture = use_hook(|| {
+                let mut fixture = mixed_keys();
+                fixture.timeline.view.kinds_split = vec![(view_fixtures::song::KEYS, true)];
+                fixture.timeline.view.top = 260.;
+                fixture.timeline.view.zoom = 40.;
+                fixture
+            });
+            rsx! {div{style:"width:402px;height:874px;display:flex;position:relative;",
+                ArrangementView{project:fixture.project,timeline:fixture.timeline,play_position:play,execute:execute(),
+                track_panel_width:0.,toolbar:false,rows_for:crate::tcp::RowsFor::Fingers{arm:false}}
+            }}
+        }
+        let mut phone = headless_window::Headless::new(VirtualDom::new(app), (402, 874), 0.);
+        phone.settle(100.);
+        headless_window::write_png(&std::path::Path::new(&dir).join("a63-1075-kinds-phone.png"), &phone.pixels()).unwrap();
     }
 }

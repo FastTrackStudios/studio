@@ -71,6 +71,7 @@ mod views {
 
     use super::{Forward, Keep, Played};
     use crate::session_touched::{BESIDE_PX, Benched, EffectBeside, Opened};
+    use crate::song_rig_page::{SongRig, is_rig};
 
     /// The meters are read this often, ms.
     const METER_MS: u32 = 45;
@@ -299,8 +300,15 @@ mod views {
     #[component]
     fn ViewsOf(view: View, shown: SongShown, played: Played, there: Option<crate::elsewhere::SongThere>) -> Element {
         let mut opened = use_signal(|| None::<Opened>);
+        let mut rig = use_signal(|| None::<effect_chains::BlockId>);
         let of = shown.0.clone();
         let open = use_callback(move |block: effect_chains::BlockId| {
+            // A rig has an editor of its own, the whole page's.
+            if is_rig(of.borrow().project(), block) {
+                opened.set(None);
+                rig.set(Some(block));
+                return;
+            }
             let strip = match of.borrow().project().effects.block(block.0) {
                 Some((Owner::Track(track), ..)) => StripId::Track(track),
                 Some((Owner::Master, ..)) => StripId::MASTER,
@@ -346,11 +354,35 @@ mod views {
         });
         // An effect has the page's right side, and the views the rest.
         let beside = opened().and_then(|opened| Some((opened, bench.borrow().clone()?)));
+        let edited = use_callback({
+            let bench = bench.clone();
+            move |action: ProjectAction| {
+                let bench = bench.borrow().clone().ok_or_else(|| "the song isn't open".to_owned())?;
+                bench.run(Edit::Project(action)).map_err(|why| why.to_string())
+            }
+        });
+        let shut = use_callback(move |()| rig.set(None));
+        let of_song = rig().and_then(|block| {
+            let project = bench.borrow().as_ref()?.project.into();
+            Some(SongRig {
+                project,
+                run: edited,
+                block,
+                phone: false,
+                on_close: shut,
+            })
+        });
         let room = if beside.is_some() { BESIDE_PX } else { 0 };
         rsx! {
             div { "data-session-view": "{view:?}", style: "position:absolute; inset:0 {room}px 96px 0; overflow:hidden;", Shell {} }
             for (opened, bench) in beside {
-                EffectBeside { key: "{opened.nth}", opened, bench: Benched(bench), there: there.clone(), on_close: close }
+                EffectBeside { key: "{opened.nth}", opened, bench: Benched(bench), there: there.clone(), on_rig: open, on_close: close }
+            }
+            // Over the mixer, which is there as it was left; the page's foot stays.
+            for of in of_song {
+                div { key: "rig{of.block.0}", style: "position:absolute; inset:0 0 96px; z-index:2;",
+                    crate::split::Split { chunk: crate::song_rig_page::chunk(of) }
+                }
             }
         }
     }

@@ -968,7 +968,15 @@ fn moving_an_item_preserves_a_concurrent_take_edit_through_undo() {
 fn volume_lock_reaches_another_person_and_undo_is_one_step() {
     let id = TrackId(1).into();
     let mut pair = copies::<2>(&[track(1, "Drums")]);
-    run(&mut pair[0], &[MixerAction::SetVolumeLocked { id, locked: true }.into()]);
+    run(
+        &mut pair[0],
+        &[MixerAction::SetVolumeLocked {
+            id,
+            locked: true,
+            level: None,
+        }
+        .into()],
+    );
     assert!(meet(&mut pair).mixer.strip(TrackId(1)).volume_locked);
     let change = MixerAction::SetVolume { id, gain: 0.2 }.into();
     assert!(pair[1].execute_all(core::slice::from_ref(&change)).is_err());

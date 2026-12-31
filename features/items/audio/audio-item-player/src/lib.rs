@@ -972,13 +972,14 @@ fn how(item: &Item, per_second: f64, voice: Option<&Arc<Voice>>, pitch: Option<(
         return How::Varispeed(warp);
     }
     let with_rate = !item.preserve_pitch;
+    let mode = audio_item::stretch_mode(&item.data);
     let (curve, shift) = pitch.unwrap_or_default();
     match voice {
-        Some(voice) if voice.plays(&warp, item.pitch, with_rate) && voice.pitch_curve == curve && voice.curve_shift == shift => {
+        Some(voice) if voice.plays(&warp, item.pitch, with_rate, mode) && voice.pitch_curve == curve && voice.curve_shift == shift => {
             How::Vocoder(voice.clone())
         }
         _ => How::Vocoder(Arc::new(
-            Voice::new(warp, item.pitch, with_rate, per_second).with_pitch_curve(curve, shift),
+            Voice::new(warp, item.pitch, with_rate, mode, per_second).with_pitch_curve(curve, shift),
         )),
     }
 }

@@ -11,6 +11,7 @@ kind = "contract"
 
 [dependencies]
 automation.workspace = true
+curve.workspace = true
 track.workspace = true
 mixer.workspace = true
 routing.workspace = true

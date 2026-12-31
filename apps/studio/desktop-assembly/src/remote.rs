@@ -2,12 +2,13 @@
 //! and opened from another (`home-machine` says what each part is).
 //!
 //! One endpoint and one lasting key a device (`sound-link`'s `device`), and
-//! on it three protocols, each let in by what [`Machines::may`] says of the
+//! on it four protocols, each let in by what [`Machines::may`] says of the
 //! key that calls: the sound (`sound-link`), the session itself
-//! (`iroh-carrier`) and the desk (`home-link`). There is no endpoint, and
-//! nothing listens, until a person turns [`Remote::turn_on`] on here or opens
-//! something elsewhere ([`journey`]). They're known by a code, or by the
-//! account a person is signed in with ([`account`]).
+//! (`iroh-carrier`), its recordings (`media-link`) and the desk
+//! (`home-link`). There is no endpoint, and nothing listens, until a person
+//! turns [`Remote::turn_on`] on here or opens something elsewhere
+//! ([`journey`]). They're known by a code, or by the account a person is
+//! signed in with ([`account`]).
 //!
 //! The app gives what a home needs ([`Offer`]) and draws what [`Status`] has.
 
@@ -34,6 +35,8 @@ use home_machine::{
 };
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl, SecretKey, endpoint::Connection};
 use iroh_carrier::{Gate, SESSION};
+use media_link::{MEDIA, home as media_home};
+pub use media_link::{away as recordings, home::Song};
 pub use setlist_files::text::song_from_text;
 use sound_link::{
     SOUND,
@@ -51,7 +54,13 @@ pub struct Offer {
     pub rate: u32,
     /// A carrier into its session, as the peer it's given.
     pub inside: Arc<dyn Fn(PeerId) -> Result<CarrierRef, CarrierError> + Send + Sync>,
+    /// The song open just now, whose recordings go to whoever may edit it.
+    pub song: media_home::Shelf,
 }
+
+/// The most of a recording a second to a device that's listening meanwhile:
+/// what it hears and changes goes first.
+const BESIDE_THE_SOUND: u64 = 1 << 20;
 
 /// This device among the others. Clone it to share it.
 #[derive(Clone)]
@@ -482,6 +491,26 @@ impl Remote {
         runtime.block_on(home_link::desk::library(endpoint, address, self.0.name.clone()))
     }
 
+    /// Keep the recordings of the song open on the computer whose key is `key`
+    /// in `folder`, those `wanted` needs first, till nobody wants any more
+    /// ([`recordings::keep`]).
+    ///
+    /// # Errors
+    ///
+    /// That computer can't be asked, in words.
+    pub fn keep_recordings(
+        &self,
+        key: &str,
+        folder: PathBuf,
+        wanted: tokio::sync::watch::Receiver<recordings::Wanted>,
+        (room, tell): (recordings::Room, recordings::Tell),
+    ) -> Result<(), String> {
+        let home = self.address(key.parse().map_err(|_| "that isn't a computer's key")?)?;
+        let (runtime, endpoint) = self.device()?;
+        runtime.spawn(recordings::keep(endpoint, home, folder, wanted, room, tell));
+        Ok(())
+    }
+
     fn address(&self, key: EndpointId) -> Result<EndpointAddr, String> {
         let relay: RelayUrl = self.0.relay.parse().map_err(|_| "the relay's address isn't one")?;
         Ok(EndpointAddr::new(key).with_relay_url(relay))
@@ -511,7 +540,15 @@ impl Remote {
             let remote = self.clone();
             move |who: EndpointId| remote.now().machines.may(&who.to_string())
         };
-        let (listens, edits) = (may.clone(), may.clone());
+        let (listens, edits, takes) = (may.clone(), may.clone(), may.clone());
+        let beside = {
+            let remote = self.clone();
+            move |who: EndpointId| {
+                let now = remote.now();
+                let listens = now.lines.values().any(|(one, what, _)| *one == who && *what == "sound");
+                listens.then_some(BESIDE_THE_SOUND)
+            }
+        };
         let called = {
             let remote = self.clone();
             move |who: EndpointId, name: &str| remote.called(&who.to_string(), name)
@@ -532,8 +569,9 @@ impl Remote {
                 iroh_carrier::Traffic::default(),
             ),
             desk: desk.clone(),
+            recordings: media_home::Home::new(Arc::clone(&offer.song), Arc::new(move |who| takes(who).edit), Arc::new(beside)),
         };
-        endpoint.set_alpns([SOUND, SESSION, DESK, HELLO].map(<[u8]>::to_vec).into());
+        endpoint.set_alpns([SOUND, SESSION, MEDIA, DESK, HELLO].map(<[u8]>::to_vec).into());
         let task = runtime.spawn(answer_all(self.clone(), endpoint, answers));
         now.answering = Some(Answering {
             task,
@@ -674,6 +712,7 @@ struct Answers {
     sound: sound_home::Home,
     gate: Gate,
     desk: home_link::home::Home,
+    recordings: media_home::Home,
 }
 
 /// Whoever calls, each by what it asked for.
@@ -686,6 +725,7 @@ async fn answer_all(remote: Remote, endpoint: Endpoint, answers: Answers) {
             let what = match connection.alpn() {
                 SOUND => "sound",
                 SESSION => "session",
+                MEDIA => "recordings",
                 DESK => "desk",
                 HELLO => "hello",
                 _ => return,
@@ -706,6 +746,7 @@ async fn answer_all(remote: Remote, endpoint: Endpoint, answers: Answers) {
             let let_in = match what {
                 "sound" => answers.sound.answer(connection).await != Err(sound_link::LinkError::NotLetIn),
                 "session" => answers.gate.answer(connection).await,
+                "recordings" => answers.recordings.answer(connection).await,
                 _ => answers.desk.answer(connection).await,
             };
             remote.now().lines.remove(&number);

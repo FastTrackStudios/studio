@@ -48,6 +48,7 @@
 // The pure half of the old `control-surfaces` crate. The driver (`driver.rs`,
 // on `daw-control`) and the midir port (`midi.rs`) were not moved.
 pub mod action;
+pub mod hui;
 pub mod mcu;
 pub mod navigator;
 pub mod shadow;

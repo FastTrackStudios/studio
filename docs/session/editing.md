@@ -154,9 +154,26 @@ Shading marks fills and protected ranges. At the foot of an edit row, blue marks
 
 ## Clean Up
 
-A page each for **Silence**, **Breaths** (clicks and noise too), **Tighten** and **Level**. It works on the selection, or on whole selected tracks. What it would do is listed as the settings change: press a line to hear it there, switch it off to leave it alone. **Put Back** takes the found gains off and closes the cuts.
+A page each for **Silence**, **Breaths** (clicks and noise too), **Tighten**, **Tempo** and **Level**. It works on the selection, or on whole selected tracks. What it would do is listed as the settings change: press a line to hear it there, switch it off to leave it alone. **Put Back** takes the found gains off and closes the cuts.
 
 Tighten follows the kick and snare's close mics, one lead part, or the grid. *Slice* cuts and moves notes (bass, guitars); *Stretch* sets stretch markers (doubled vocals). A note further than **Furthest** from what it follows is left alone: 50 ms to the drums or the grid, 80 ms to a lead part, unless you set it.
+
+Tempo puts a recording that drifts on the song's beats. It lists the beats it hears in the selection and says how fast they were played, with the slowest and fastest stretch. **Conform** then stretches every selected track by the same amounts, so mics stay in phase, and the whole of it is one undo. If the beats come out at half or twice the speed, press **Half** or **Double**. At 50 % strength each beat goes half the way.
+
+## Stretch markers
+
+Right-click an item and choose **Stretch marker here** to pin the sound at the cursor. Nothing moves until you drag it. The marker goes on every item of the group. **Remove nearest stretch marker** and **Remove all stretch markers** are in the same menu.
+
+An item stretches in one of four ways, chosen in the audio editor's **Item** panel:
+
+| Stretch | For |
+|---|---|
+| Balanced | most things |
+| Attacks | drums, picked and slapped parts: around each marker the sound plays at its recorded speed, so its attack keeps its edge |
+| Sustained | pads, organs, held voices |
+| Tape | pitch goes with speed, and nothing else changes in the sound |
+
+No stretch comes back exactly. Stretched by 4 to 10 % and back again, a test of plucked notes differs from the original by this much: Tape −50 dB (sample by sample), Attacks −33 dB, Balanced −21 dB, Sustained −17 dB (those three as loudness per frequency, since keeping the pitch moves the phase). With Attacks, the first 8 ms after each marker are the recording itself to −75 dB. An item that isn't stretched is untouched in every mode.
 
 ## For an agent
 

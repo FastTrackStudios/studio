@@ -1,0 +1,26 @@
+[package]
+name = "media-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song's recordings to another of a person's computers over iroh: known by what's in them, gone on with where the line broke, what the playhead needs first"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+media.workspace = true
+media-streaming.workspace = true
+media-transfer.workspace = true
+iroh.workspace = true
+n0-future.workspace = true
+postcard.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["sync", "macros", "rt"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }
