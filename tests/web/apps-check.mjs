@@ -139,9 +139,6 @@ async function browser() {
     "--no-first-run", "--enable-unsafe-webgpu", "--use-angle=swiftshader",
     // WebGPU on SwiftShader's Vulkan, for Ignition's stage (docs/web.md).
     "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--enable-unsafe-swiftshader", "--hide-scrollbars",
-    // The pages paint their 2D canvases on the CPU. Kept on a GPU that is
-    // software too, the first ones hold every frame back for seconds.
-    "--disable-accelerated-2d-canvas",
     "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   ], { stdio: ["ignore", "ignore", "pipe"] });
   const url = await new Promise((ok, fail) => {
@@ -160,6 +157,8 @@ async function browser() {
   // What the page (and the stage's frame) says: errors apart from warnings.
   const errors = [];
   const warnings = [];
+  // Every address asked for, in order (`APPS_REQUESTS=<file>` keeps them).
+  const requests = [];
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
     if (message.id && waiting.has(message.id)) {
@@ -168,6 +167,8 @@ async function browser() {
       message.error ? fail(new Error(message.error.message)) : ok(message.result);
     } else if (message.method === "Runtime.exceptionThrown") {
       errors.push("exception: " + (message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text));
+    } else if (message.method === "Network.requestWillBeSent") {
+      requests.push(message.params.request.url);
     } else if (message.method === "Runtime.consoleAPICalled") {
       const said = message.params.args.map((a) => a.value ?? a.description).join(" ").slice(0, 600);
       if (message.params.type === "error" || /panick/.test(said)) errors.push("console.error: " + said);
@@ -187,6 +188,7 @@ async function browser() {
   await page("Page.enable");
   await page("Runtime.enable");
   await page("Log.enable");
+  await page("Network.enable");
   const close = async () => {
     // Chrome may be gone before it answers.
     await Promise.race([send("Browser.close").catch(() => {}), new Promise((ok) => setTimeout(ok, 3000))]);
@@ -195,8 +197,12 @@ async function browser() {
     if (chrome.exitCode === null) chrome.kill("SIGKILL");
     await rm(profile, { recursive: true, force: true });
   };
-  return { page, errors, warnings, close };
+  return { page, errors, warnings, requests, close };
 }
+
+// One of the factory's captures: an amp's or a pedal's model, a cabinet's
+// sound. They come with the desktop app; no bundle has one and no page asks.
+const isCapture = (path) => /\/captures\/|\.nam(\.|\?|$)/i.test(path);
 
 const results = [];
 function check(name, passed, detail = "") {
@@ -240,12 +246,14 @@ async function run() {
       check(`${app.name}: bundled`, false, `no ${root}/index.html (just web-app-${app.name})`);
       continue;
     }
+    const captures = (await readdir(root, { recursive: true })).filter((path) => isCapture("/" + path));
+    check(`${app.name}: no captures in its bundle`, captures.length === 0, captures.slice(0, 3).join(" "));
     for (const { file, raw, br } of await weigh(root)) console.log(`     ${app.name}: ${file} ${mb(raw)}${br ? `, brotli ${mb(br)}` : ""}`);
     const server = await serve(root);
     servers.push(server);
     origins[app.name] = `http://127.0.0.1:${server.address().port}`;
   }
-  const { page, errors, warnings, close } = await browser();
+  const { page, errors, warnings, requests, close } = await browser();
   const js = async (expression) => {
     const { result, exceptionDetails } = await page("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
@@ -569,6 +577,13 @@ async function run() {
     await wait(600);
     await shot(`${app.name}-${label}-rig`);
     if (label === "phone") {
+      // Loaded, it says which of the rig isn't on the web: no picture of the chain does here.
+      await press("[data-signal-load]");
+      const without = await until(`document.querySelector("[data-signal-desktop-only]")?.innerText`, 30000);
+      check(`${tag}: a loaded rig says what isn't available on the web`, /aren't available on the web/.test(without ?? ""), without ? "" : "nothing said");
+      await shot(`${app.name}-${label}-loaded`);
+      await press("[data-signal-unload]");
+      await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000);
       // Its pages, by the tabs at the foot; back on the first at the end.
       for (const tab of ["Switches", "Macros", "Browser", "Signal"]) {
         const pressed = await press(`[data-signal-to=${tab}]`);
@@ -593,6 +608,13 @@ async function run() {
       await press("[data-signal-load]");
       const loaded = await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "loaded" || document.querySelector("[data-signal-live=unavailable]")?.innerText`, 30000);
       check(`${tag}: Load starts the rig`, loaded === true, String(loaded ?? (await js(`document.querySelector("[data-signal-rig-row]")?.innerText ?? "no row"`))).replace(/\s+/g, " "));
+      // The factory's amps and pedals aren't on the web: each says so, and none is asked for.
+      const says = await until(`document.querySelector("[data-signal-icon=warning][data-signal-icon-state=warn]")?.title`, 5000);
+      check(`${tag}: an amp it hasn't says it isn't available on the web`, /isn't available on the web/.test(says ?? ""), String(says ?? "nothing said").slice(0, 200));
+      const asked = requests.filter(isCapture);
+      check(`${tag}: no capture is asked for`, asked.length === 0, asked.length ? asked.slice(0, 3).join(" ") : `${requests.length} requests`);
+      await wait(400);
+      await shot(`${app.name}-${label}-loaded`);
       await press("[data-signal-unload]");
       check(`${tag}: Unload stops it`, (await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000)) === true);
       for (const [view, shows] of app.rig) {
@@ -1150,6 +1172,7 @@ async function run() {
       check(`${app.name}: no console errors on the deep links`, linkErrors.length === 0, linkErrors.slice(0, 3).join(" | "));
     }
   } finally {
+    if (process.env.APPS_REQUESTS) await writeFile(process.env.APPS_REQUESTS, requests.join("\n") + "\n");
     await close();
     for (const server of servers) server.close();
   }

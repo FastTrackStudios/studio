@@ -2,7 +2,7 @@
    wrong, nothing else. Nothing to press is under 48 px. */
 .rv {
   --rv-ink: var(--ink, #f1f2f4); --rv-dim: var(--ink-3, #9a9ea8); --rv-tile: var(--surface, #ffffff12);
-  --rv-red: var(--err-strong, #d8392f); --rv-warn: #ffb74d; --rv-accent: var(--accent, #7cc0ff);
+  --rv-red: var(--err-strong, #d8392f); --rv-warn: #ffb74d; --rv-accent: var(--acc, #7cc0ff);
   width: 100%; height: 100%; box-sizing: border-box; padding: 8px 12px; overflow: hidden;
   display: flex; flex-direction: column; gap: 8px; color: var(--rv-ink);
   font-size: 15px; line-height: 1.3; font-variant-numeric: tabular-nums;

@@ -165,12 +165,8 @@ impl Run {
             step: "opening",
         };
         run.run_for(Duration::from_millis(400));
-        // This engine has no sound device, and the notice of that opens by
-        // itself over the page: read and shut, as a person would, or a later
-        // press lands on it.
-        if run.has("[data-testid=status-list]") {
-            run.tap("[data-testid=status-toggle]");
-        }
+        // This engine has no sound device: said in the bar, never over the page.
+        assert!(!run.has("[data-testid=status-list]"));
         run
     }
 
@@ -295,6 +291,9 @@ fn over_the_foot(run: &mut Run) {
                 }
             }
             run.shot(&format!("{mode}-{page}"));
+            if page == "Listen" && mode == "Live" {
+                shows_page(run);
+            }
         }
     }
     for shown in [false, true] {
@@ -302,6 +301,18 @@ fn over_the_foot(run: &mut Run) {
         run.run_for(Duration::from_millis(200));
         assert_eq!(run.has("[data-touch=play]"), shown, "the transport");
     }
+}
+
+/// The performer's page and the Show page it opens, this engine having no
+/// sound card: every button in sight takes its own press.
+fn shows_page(run: &mut Run) {
+    super::uncovered::all_pressable(run.window(), "data-perform", &["vamp", "repeat", "skip", "call"]);
+    run.tap("[data-perform=show]");
+    run.until("the Show page", Duration::from_secs(5), |run| run.has("[data-show=enter]"));
+    run.shot("Live-Show");
+    super::uncovered::all_pressable(run.window(), "data-show", &["back", "enter", "check", "record", "marker"]);
+    run.tap("[data-show=back]");
+    run.until("the performer's page", Duration::from_secs(5), |run| run.has("[data-perform=vamp]"));
 }
 
 /// Settings, from under the mode button: over the whole phone, and shut again.

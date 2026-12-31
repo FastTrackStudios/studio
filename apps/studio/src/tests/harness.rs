@@ -518,7 +518,7 @@ fn charted_song(base: &Path) -> std::path::PathBuf {
 
 /// Two made-up songs (`One` with an item, `Two` with an item) and a setlist
 /// of them, under `base`: (the songs' folder, the setlists' folder).
-fn two_songs(base: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+pub(super) fn two_songs(base: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
     songs(base, &[("One", 2.0, 30.0), ("Two", 5.0, 30.0)])
 }
 
