@@ -1213,6 +1213,7 @@ impl ListenAction {
             ListenAction::Compare(compare) => match &compare.source {
                 Some(crate::Hears::Point { point }) => point.at.check(),
                 Some(crate::Hears::Solo { tracks }) if tracks.is_empty() => Err(ListenError::NothingToMeasure),
+                Some(crate::Hears::Version { heard, .. }) if heard.is_empty() => Err(ListenError::NothingToMeasure),
                 _ => Ok(()),
             },
             ListenAction::Listen(listen) => listen.check(),

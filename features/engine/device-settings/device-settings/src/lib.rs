@@ -121,6 +121,17 @@ pub struct ExportDefaults {
     pub pattern: String,
 }
 
+impl ExportDefaults {
+    fn is_valid(&self) -> bool {
+        !(self.aiff && self.sample == 3)
+            && self.sample <= 3
+            && matches!(self.rate, 44100 | 48000 | 88200 | 96000)
+            && self.level <= 2
+            && !self.pattern.trim().is_empty()
+            && !self.folder.trim().is_empty()
+    }
+}
+
 impl Default for ExportDefaults {
     fn default() -> Self {
         Self {
@@ -134,6 +145,26 @@ impl Default for ExportDefaults {
             pattern: "$project".into(),
         }
     }
+}
+
+/// The Render window's form under a name: what's heard and over what, by
+/// their places in its lists, and the files' format, level, name and folder.
+/// Of no one song: it names no tracks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExportPreset {
+    pub name: String,
+    /// 0 the master, 1 the mix and its buses, 2 stems, 3 tracks alone, 4 a
+    /// mix per version.
+    pub source: u32,
+    /// 0 the whole song, 1 the time selection, 2 each region, 3 `start` to `end`.
+    pub over: u32,
+    pub start: String,
+    pub end: String,
+    pub no_tail: bool,
+    /// A bounce's rate; 0: the project's.
+    pub bounce_rate: u32,
+    pub format: ExportDefaults,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -193,6 +224,8 @@ pub struct DeviceSettings {
     #[serde(default)]
     pub export_defaults: ExportDefaults,
     #[serde(default)]
+    pub export_presets: alloc::vec::Vec<ExportPreset>,
+    #[serde(default)]
     pub recording: RecordingDefaults,
     #[serde(default)]
     pub key_bindings: KeyBindings,
@@ -247,14 +280,19 @@ impl DeviceSettings {
         {
             return Err("Choose a take name without a path and a warning between 0 and 1440 minutes");
         }
-        if (export.aiff && export.sample == 3)
-            || export.sample > 3
-            || !matches!(export.rate, 44100 | 48000 | 88200 | 96000)
-            || export.level > 2
-            || export.pattern.trim().is_empty()
-            || export.folder.trim().is_empty()
-        {
+        if !export.is_valid() {
             return Err("Invalid render defaults");
+        }
+        let presets = &self.export_presets;
+        if presets.iter().any(|preset| {
+            preset.name.trim().is_empty()
+                || presets.iter().filter(|other| other.name == preset.name).count() > 1
+                || preset.source > 4
+                || preset.over > 3
+                || !matches!(preset.bounce_rate, 0 | 44100 | 48000 | 88200 | 96000)
+                || !preset.format.is_valid()
+        }) {
+            return Err("Invalid render preset");
         }
         if edit.ripple > 2
             || edit.fade_ms > 10000
@@ -279,6 +317,7 @@ pub enum DeviceAction {
     Recovery(RecoveryDefaults),
     Editing(EditingDefaults),
     Export(ExportDefaults),
+    ExportPresets(alloc::vec::Vec<ExportPreset>),
     Recording(RecordingDefaults),
     KeyBindings(KeyAction),
     Transport(TransportPreferenceAction),
@@ -319,6 +358,7 @@ impl DeviceSettings {
         match action {
             DeviceAction::Recording(value) => next.recording = value.clone(),
             DeviceAction::Export(value) => next.export_defaults = value.clone(),
+            DeviceAction::ExportPresets(value) => next.export_presets = value.clone(),
             DeviceAction::Editing(value) => next.editing = value.clone(),
             DeviceAction::Recovery(value) => next.recovery = value.clone(),
             DeviceAction::KeyBindings(keys) => next.key_bindings = self.key_bindings.apply(keys, is_action)?,
