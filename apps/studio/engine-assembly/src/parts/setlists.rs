@@ -1127,7 +1127,7 @@ impl set_performance::Engine for SetStage {
         if fade > 0 {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             // What the master mixes on a frame was played its latency before.
-            mix.master.fade_out(Some(strip_fader::FadeOut {
+            mix.master.controller.fade_out(Some(strip_fader::FadeOut {
                 at: at + u64::from(mix.graph.latency()),
                 // At most half a minute (`setlist::MOST_FADE_MS`).
                 frames: u32::try_from(fade).unwrap_or(u32::MAX),
@@ -1140,7 +1140,12 @@ impl set_performance::Engine for SetStage {
     fn call_off(&self) {
         // Nothing on its way is called off already.
         let _ = self.transport.execute(TransportAction::CancelSeek);
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).master.fade_out(None);
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .master
+            .controller
+            .fade_out(None);
     }
 
     fn count(&self, span: Option<(f64, f64)>) {
