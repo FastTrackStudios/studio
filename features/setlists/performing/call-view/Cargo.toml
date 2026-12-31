@@ -1,0 +1,18 @@
+[package]
+name = "call-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The cue line as a band across every window: what's called, the bars left and who called it, a press to take it off"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+call.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# The band drawn and pressed with no screen.
+headless-window.workspace = true

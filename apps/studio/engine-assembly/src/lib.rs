@@ -436,6 +436,8 @@ pub struct Engine {
     show_recording: parts::show_recording::ShowRecordingHere,
     /// The show written down as it goes (`parts::show_log`).
     show_log: Mutex<parts::show_log::ShowLogging>,
+    /// The cue line as last looked at (`parts::calls`).
+    calls: Mutex<parts::calls::CallsHere>,
     /// The project file the open song was imported from, until it's saved
     /// in a folder of its own.
     imported_from: Mutex<Option<PathBuf>>,
@@ -1487,6 +1489,7 @@ fn start_output(
         media_finding: Mutex::default(),
         show_recording: parts::show_recording::ShowRecordingHere::over(show_recorder),
         show_log: Mutex::default(),
+        calls: Mutex::default(),
         show_mode: parts::show_mode::ShowModeHere::over(board),
         imported_from: Mutex::default(),
         not_imported: Mutex::default(),
@@ -1711,6 +1714,7 @@ impl Engine {
             Action::MediaFinding(_) => self.run_media_finding(&action),
             Action::ShowLog(_) | Action::Read(ReadAction::GetShowLog { .. } | ReadAction::GetShowReport) => self.run_show_log(&action),
             Action::ShowRecording(_) | Action::Read(ReadAction::GetShowRecording) => self.run_show_recording(&action, request.by),
+            Action::Call(_) | Action::Read(ReadAction::GetCall) => self.run_call(&action, request.by),
             Action::ShowMode(_) | Action::Read(ReadAction::GetShowMode) => self.run_show_mode(&action),
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
             Action::MidiAudition(heard) => self.audition(heard).map(|()| None).map_err(actions::Refusal::MidiAudition),

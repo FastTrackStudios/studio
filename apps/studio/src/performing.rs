@@ -74,6 +74,7 @@ pub(crate) fn PerformerHere(width: f64, on_show: EventHandler<()>) -> Element {
             metronome: transport.metronome,
             prepared: &slow.prepared,
             health: &slow.health,
+            calls: &engine.session_host().calls(),
         }))
     });
     let now_ms = screen.platform.now_ms;
@@ -85,6 +86,7 @@ pub(crate) fn PerformerHere(width: f64, on_show: EventHandler<()>) -> Element {
             now_ms,
             on_ask: move |ask| match ask {
                 Ask::Perform(action) => screen.perform(action),
+                Ask::Call(action) => screen.run_action(action.into()),
                 Ask::Show => on_show.call(()),
                 Ask::Metronome(on) => screen.run_action(transport::TransportAction::SetMetronome { on }.into()),
             },

@@ -12,6 +12,8 @@ kind = "ui"
 [dependencies]
 # What a press does: the setlist contract's own actions.
 setlist.workspace = true
+# What's called on every screen, and spoken.
+call.workspace = true
 # How ready each song of the set is.
 set-playback.workspace = true
 # The song's sections, its bars, its key and its tracks.

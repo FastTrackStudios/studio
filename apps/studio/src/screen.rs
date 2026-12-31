@@ -6118,6 +6118,7 @@ pub fn App() -> Element {
                 }
             },
             SetlistBarHere {}
+            crate::called::CallBandHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}

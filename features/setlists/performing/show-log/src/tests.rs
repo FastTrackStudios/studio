@@ -43,6 +43,10 @@ fn every_kind() -> Vec<Kind> {
             id: u64::MAX,
             name: odd.into(),
         },
+        Kind::Call {
+            text: odd.into(),
+            by: String::new(),
+        },
         Kind::ShowMode { on: true },
         Kind::ShowMode { on: false },
         Kind::Lost { lines: 12 },

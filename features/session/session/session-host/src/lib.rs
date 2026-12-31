@@ -28,6 +28,9 @@
 //!   every host applies them by the session's rule, timed by its own clock
 //!   as they arrive (two programs' clocks needn't agree); a device not heard
 //!   from in [`session::PRESENCE_TIMEOUT_MS`] has gone.
+//! - **The cue line** ([`Host::calls`]): what's called on every screen, the
+//!   latest anybody said; said again with every heartbeat and to whoever
+//!   joins. A guest hears it and doesn't say it.
 //! - **Locked**, nothing goes out and what arrives waits; unlocking hands
 //!   both over, this device's first.
 //! - **Connecting** goes through the assembly's [`Network`]: sharing makes a
@@ -125,6 +128,7 @@ struct Inner {
     /// Frames sent on links since dropped.
     sent_before: u64,
     session: Session,
+    calls: call::Calls,
     hold: Hold,
     status: ConnectionStatus,
     /// What the others have been sent of our copy.
@@ -198,6 +202,7 @@ impl Host {
             link: None,
             sent_before: 0,
             session: Session::default(),
+            calls: call::Calls::default(),
             hold: Hold::default(),
             status: ConnectionStatus::default(),
             announced,
@@ -460,6 +465,27 @@ impl Host {
         inner.send(To::Everyone, &Frame::Session(Said { by, actions: vec![set] }));
     }
 
+    /// What's called on every screen of the session.
+    pub fn calls(&self) -> call::Calls {
+        self.inner().calls.clone()
+    }
+
+    /// The cue line changed as `change` says, and said to everyone.
+    ///
+    /// # Errors
+    /// What `change` refuses: nothing is changed.
+    pub fn call<E>(&self, change: impl FnOnce(&call::Calls) -> Result<call::Calls, E>) -> Result<(), E> {
+        let mut inner = self.inner();
+        inner.calls = change(&inner.calls)?;
+        inner.say_calls(To::Everyone);
+        Ok(())
+    }
+
+    /// Our name on a carrier: what tells two computers' calls apart.
+    pub fn peer(&self) -> u64 {
+        self.inner().peer.0
+    }
+
     /// Now and then (every two seconds): say who we are and what we have,
     /// so newcomers see us and anything lost is sent again, and forget
     /// whoever has gone quiet.
@@ -475,6 +501,7 @@ impl Host {
                 inner.session = next;
             }
         }
+        inner.say_calls(To::Everyone);
         if !inner.hold.locked {
             // Said again however often: it may have been lost.
             if inner.sharing.is_some() {
@@ -706,6 +733,14 @@ impl Inner {
         self.say_version();
     }
 
+    /// The cue line, once anybody has used it.
+    fn say_calls(&mut self, to: To) {
+        if self.calls.turn > 0 {
+            let calls = Frame::Call(self.calls.clone());
+            self.send(to, &calls);
+        }
+    }
+
     fn hello(&self, now_ms: f64) -> Option<Frame> {
         let me = self.me.as_ref()?;
         Some(Frame::Session(Said {
@@ -832,6 +867,8 @@ impl Inner {
             Frame::Session(said) => said.by.peer() == from.0,
             // Which song is open isn't a guest's to say.
             Frame::Document(_) | Frame::Refused(_) | Frame::Authors(_) => false,
+            // Nor is what's called on every screen.
+            Frame::Call(_) => false,
         }
     }
 
@@ -976,6 +1013,7 @@ impl Inner {
                     }
                 }
                 Frame::Version(_) | Frame::Authors(_) => {}
+                Frame::Call(theirs) => self.calls = std::mem::take(&mut self.calls).merged(theirs),
                 Frame::Session(said) => {
                     let said = match standing {
                         Standing::Member => said,
@@ -1045,6 +1083,7 @@ impl Inner {
             if let Some(hello) = self.hello(now_ms) {
                 self.send(To::Peer(peer), &hello);
             }
+            self.say_calls(To::Peer(peer));
             if !self.hold.locked {
                 if self.sharing.is_some()
                     && self.documents.is_some()
@@ -1064,6 +1103,7 @@ impl Inner {
         self.sharing = None;
         self.shown = None;
         self.session = Session::default();
+        self.calls = call::Calls::default();
         let now = self.now_ms;
         self.join_me(now);
     }

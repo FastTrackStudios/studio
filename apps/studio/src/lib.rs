@@ -59,6 +59,7 @@ pub mod benchrun;
 pub mod bounce_command;
 /// What Studio's browser shows: the selected track's rig, the Songs folder, recent sessions.
 pub mod browse;
+mod called;
 mod came_back;
 mod closed_there;
 #[cfg(feature = "window")]
