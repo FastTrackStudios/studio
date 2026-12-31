@@ -12,6 +12,8 @@ pub(super) struct Past {
     replaying: bool,
     limit: usize,
     undone: usize,
+    /// Steps an undo or a redo found nothing left of: passed over since.
+    passed: std::collections::BTreeSet<(u64, i32)>,
 }
 
 /// A small, reversible change to a strip or a name. On a newly opened
@@ -84,11 +86,43 @@ impl Past {
             replaying: false,
             limit: 200,
             undone: 0,
+            passed: Default::default(),
         }
     }
     pub(super) fn limit(&mut self, steps: usize) {
         self.limit = steps.max(1);
     }
+    pub(super) fn owner(&self) -> u64 {
+        self.owner
+    }
+
+    /// Whether as many steps are undone as may be.
+    pub(super) fn is_at_the_limit(&self, direction: HistoryAction) -> bool {
+        direction == HistoryAction::Undo && self.undone >= self.limit
+    }
+
+    /// Nothing of `step` is left to take back.
+    pub(super) fn pass(&mut self, step: project::StepId) {
+        self.passed.insert((step.author, step.first));
+        self.replaying = true;
+    }
+
+    /// The marker of a step undone or redone, written from `start` on.
+    pub(super) fn reversal(&mut self, direction: HistoryAction, start: i32) -> String {
+        self.replaying = true;
+        let kind = match direction {
+            HistoryAction::Undo => {
+                self.undone += 1;
+                "undo"
+            }
+            HistoryAction::Redo => {
+                self.undone = self.undone.saturating_sub(1);
+                "redo"
+            }
+        };
+        format!("{kind}/{}/{start}", self.owner)
+    }
+
     pub(super) fn end(&mut self) {
         self.group = None;
         self.name = None;
@@ -233,7 +267,7 @@ impl LoroProject {
     /// Each peer is a chain of changes. Merge just their tails in reverse
     /// causal order. A later inverse cancels an earlier step. Reversing an
     /// inverse is itself a step, so Redo works after a second restart too.
-    fn previous(&self, direction: HistoryAction) -> Option<loro::IdSpan> {
+    pub(super) fn previous(&self, direction: HistoryAction) -> Option<loro::IdSpan> {
         let mut heads = BinaryHeap::new();
         let preceding = |peer, end| (end > 0).then(|| self.doc.get_change(ID::new(peer, end - 1))).flatten();
         for (&peer, &end) in self.doc.oplog_vv().iter() {
@@ -263,6 +297,15 @@ impl LoroProject {
                 heads.push(other)
             }
             if !mine {
+                continue;
+            }
+            // Passed over where it was next in line; the other way it still
+            // counts for what it did.
+            let is_next = match direction {
+                HistoryAction::Undo => matches!(kind, "step" | "redo"),
+                HistoryAction::Redo => kind == "undo",
+            };
+            if is_next && self.past.passed.contains(&(peer, start)) {
                 continue;
             }
             match (direction, kind) {

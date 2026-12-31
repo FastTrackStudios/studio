@@ -531,7 +531,7 @@ pub(crate) fn local_media(doc: &mut LoroProject, folder: &mut Folder) -> Result<
         .map(project::ProjectAction::from)
         .chain(state.end_lane_auditions().map(Into::into))
         .collect();
-    if !edits.is_empty() {
+    if !edits.is_empty() && doc.newer().is_none() {
         doc.mend(&edits).map_err(|why| SessionError::Refused {
             path: shown(&history),
             why,

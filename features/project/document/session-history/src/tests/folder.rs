@@ -1006,3 +1006,44 @@ fn shutdown_record_recovers_the_visible_choice_at_the_confirmed_base() {
     assert_eq!(opened.state(), target);
     assert!(!song.join(".session-pending").exists());
 }
+
+/// The song as an app of another layout left it in `folder`: its history and
+/// its text.
+fn left_by_a_newer_app(folder: &std::path::Path, writes_from: i64, reads_from: i64) -> String {
+    let session = SessionHistory::new(crate::fresh_peer());
+    session.create(folder).unwrap();
+    let track = track::Track::new(track::TrackId(1), "Kick");
+    project::Project::execute(&session, track::TrackAction::AddTrack { track }.into()).unwrap();
+    let file = session.save().unwrap();
+    session.finish();
+    drop(session);
+    let store = crate::Store::open(&folder.join(HISTORY)).unwrap();
+    let mut song = loro_project::LoroProject::restore(crate::fresh_peer(), &store.load().unwrap().all()).unwrap();
+    let before = song.version();
+    song.require(writes_from, reads_from);
+    store.append(&song.missing_from(&before)).unwrap();
+    std::fs::read_to_string(file).unwrap()
+}
+
+#[test]
+fn a_song_a_newer_app_upgraded_opens_to_be_heard_and_is_never_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let next = loro_project::SCHEMA + 1;
+    let text = left_by_a_newer_app(&folder, next, 1);
+    let session = SessionHistory::new(crate::fresh_peer());
+    session.open(&folder).expect("it opens");
+    assert_eq!(session.state().tracks.all()[0].name, "Kick");
+    let track = track::Track::new(track::TrackId(2), "Snare");
+    let refused = project::Project::execute(&session, track::TrackAction::AddTrack { track }.into());
+    assert_eq!(refused, Err(project::ProjectRefusal::SchemaTooNew { needs: next }.into()));
+    let refused = session.save().expect_err("not written over");
+    assert!(matches!(refused, crate::SessionError::TooNew { .. }), "{refused}");
+    assert_eq!(std::fs::read_to_string(crate::song_file(&folder)).unwrap(), text);
+
+    let folder = dir.path().join("Later");
+    left_by_a_newer_app(&folder, next, next);
+    let session = SessionHistory::new(crate::fresh_peer());
+    let refused = session.open(&folder).expect_err("it can't be read");
+    assert_eq!(refused.read_failure(), Some(crate::ReadFailure::Newer), "{refused}");
+}

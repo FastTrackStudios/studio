@@ -13,7 +13,7 @@ use track::{Track, TrackAction, TrackId};
 
 use crate::LoroProject;
 
-fn track(id: u64, name: &str) -> ProjectAction {
+pub(super) fn track(id: u64, name: &str) -> ProjectAction {
     TrackAction::AddTrack {
         track: Track::new(TrackId(id), name),
     }
@@ -21,7 +21,7 @@ fn track(id: u64, name: &str) -> ProjectAction {
 }
 
 /// An item on `track`, told apart by where it starts.
-fn item(id: u64, track: u64, at: f64) -> ProjectAction {
+pub(super) fn item(id: u64, track: u64, at: f64) -> ProjectAction {
     ItemAction::AddItem {
         item: Item::new(ItemId(id), TrackId(track), "audio", at, 1.0),
     }
@@ -41,7 +41,7 @@ fn effect(id: u64, owner: Owner, kind: &str) -> ProjectAction {
 }
 
 /// Copies of the one song `song` makes, each its own peer.
-fn copies<const N: usize>(song: &[ProjectAction]) -> [LoroProject; N] {
+pub(super) fn copies<const N: usize>(song: &[ProjectAction]) -> [LoroProject; N] {
     let mut made = LoroProject::new(100);
     made.execute_all(song).expect("the song builds");
     let whole = made.snapshot();
@@ -52,18 +52,18 @@ fn copies<const N: usize>(song: &[ProjectAction]) -> [LoroProject; N] {
     })
 }
 
-fn run(copy: &mut LoroProject, actions: &[ProjectAction]) {
+pub(super) fn run(copy: &mut LoroProject, actions: &[ProjectAction]) {
     copy.execute_all(actions).expect("the edit is taken");
 }
 
 /// What `to` lacks of `from`, or none.
-fn owed(from: &LoroProject, to: &LoroProject) -> Option<Vec<u8>> {
+pub(super) fn owed(from: &LoroProject, to: &LoroProject) -> Option<Vec<u8>> {
     from.updates_since(&to.version()).expect("a version")
 }
 
 /// Everybody sends everybody what they lack until nobody lacks anything;
 /// the project every copy then reads.
-fn meet(copies: &mut [LoroProject]) -> ProjectState {
+pub(super) fn meet(copies: &mut [LoroProject]) -> ProjectState {
     for _ in 0..20 {
         let mut quiet = true;
         for from in 0..copies.len() {
@@ -88,13 +88,13 @@ fn meet(copies: &mut [LoroProject]) -> ProjectState {
 }
 
 /// The tracks' names, sorted: which number each has is no promise.
-fn names(state: &ProjectState) -> Vec<&str> {
+pub(super) fn names(state: &ProjectState) -> Vec<&str> {
     let mut names: Vec<&str> = state.tracks.all().iter().map(|track| track.name.as_str()).collect();
     names.sort_unstable();
     names
 }
 
-fn named(state: &ProjectState, name: &str) -> TrackId {
+pub(super) fn named(state: &ProjectState, name: &str) -> TrackId {
     let named: Vec<TrackId> = state
         .tracks
         .all()

@@ -441,6 +441,8 @@ pub enum SessionError {
         "{path} is in the folder of the song {song:?}, and a folder opens as its one song: open it as its own song, a copy in a folder of its own"
     )]
     InAnotherSongsFolder { path: String, song: String },
+    #[error("{path} was changed by a newer version of the app: update this one to change it")]
+    TooNew { path: String },
     #[error("`{name}` can't be a light show's name: give it a name that's a file name")]
     ShowName { name: String },
 }
@@ -887,6 +889,9 @@ impl SessionHistory {
         } else {
             LoroProject::new(fresh_peer())
         };
+        if doc.newer().is_some_and(|newer| !newer.is_readable) {
+            return Err(SessionError::TooNew { path: shown(folder) });
+        }
         let since_snapshot = store
             .last_update()
             .and_then(|last| Ok(last - store.last_snapshot()?))
@@ -964,6 +969,13 @@ impl SessionHistory {
     /// Shared history gained since a sync version, separate from personal Undo.
     pub fn steps_since(&self, version: &sync::Version) -> Result<Vec<loro_project::DocumentStep>, loro_project::NotAVersion> {
         self.inner().doc.steps_since(&version.0)
+    }
+
+    /// The song as it was at `version`, or none when its history no longer
+    /// goes back there.
+    #[must_use]
+    pub fn state_at(&self, version: &sync::Version) -> Option<ProjectState> {
+        self.inner().doc.state_at(&version.0)
     }
 
     pub fn limit_undo(&self, steps: usize) {
@@ -1923,6 +1935,12 @@ impl SessionHistory {
         let _saving = self.shared.saving.lock().unwrap_or_else(PoisonError::into_inner);
         let mut inner = self.inner();
         let id = inner.id;
+        // Its text would lack what this build can't name: the song a newer
+        // one saved stays as it is.
+        if inner.doc.newer().is_some() {
+            let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
+            return Err(SessionError::TooNew { path: shown(&folder.path) });
+        }
         inner.folder.as_mut().ok_or(SessionError::NoFolder)?.keep_older()?;
         let folder = inner.folder.as_ref().expect("open folder");
         let file = folder.text_file();
@@ -2555,6 +2573,14 @@ impl project::Project for SessionHistory {
 
     fn steps(&self, offset: usize, limit: usize) -> project::SharedSteps {
         self.inner().doc.steps(offset, limit)
+    }
+
+    fn skipped(&self) -> Option<project::Skipped> {
+        self.inner().doc.skipped()
+    }
+
+    fn take_replaced(&self) -> Vec<project::Replaced> {
+        self.inner().doc.take_replaced()
     }
 
     fn step_view(&self) -> Option<project::StepView> {

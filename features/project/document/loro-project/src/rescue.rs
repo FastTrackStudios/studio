@@ -92,7 +92,7 @@ const WATCHED: [&str; 20] = [
 const UNDO: &str = "undo";
 
 /// A record's place: its map, and its key there.
-type At = (&'static str, String);
+pub(super) type At = (&'static str, String);
 
 /// Whether `map` holds tracks' own marks, which share their numbers.
 fn is_track_marks(map: &str) -> bool {
@@ -103,7 +103,7 @@ fn is_track_marks(map: &str) -> bool {
 /// change taken in has put another in the place of, not looked at yet.
 #[derive(Default)]
 pub(crate) struct Made {
-    here: HashMap<At, ID>,
+    pub(super) here: HashMap<At, ID>,
     /// Which of them are tracks' own marks, by their numbers.
     marks: HashMap<u64, Vec<At>>,
     replaced: Vec<Replaced>,
@@ -121,20 +121,24 @@ pub(crate) struct Made {
     stepping: Option<i64>,
     /// Whether a step was made here, which could be taken back.
     ever: bool,
+    /// The tracks and items a change taken in took out, not looked at yet.
+    pub(super) gone: Vec<At>,
+    /// Those a step made here took out.
+    pub(super) emptied: HashSet<At>,
 }
 
 /// A record made here that isn't at its key any more.
-struct Replaced {
-    map: &'static str,
-    key: String,
+pub(super) struct Replaced {
+    pub(super) map: &'static str,
+    pub(super) key: String,
     /// The step that made ours.
-    ours: ID,
+    pub(super) ours: ID,
     /// The step that made the one there now; none when the key was emptied.
-    theirs: Option<ID>,
+    pub(super) theirs: Option<ID>,
     /// A region a marker took the number of, or a track's mark another
     /// track's has the number of: its record is still there, and no copy
     /// shows it.
-    shadowed: bool,
+    pub(super) shadowed: bool,
 }
 
 impl Replaced {
@@ -292,6 +296,13 @@ pub(crate) fn watch_made(doc: &LoroDoc, undo: &mut UndoManager, made: Arc<Mutex<
             let Diff::Map(delta) = &diff.diff else { continue };
             for (key, value) in &delta.updated {
                 let record = value.as_ref().and_then(made_by);
+                if matches!(map, TRACKS | ITEMS) && record.is_none() {
+                    if taken_in {
+                        made.gone.push((map, key.to_string()));
+                    } else if is_step {
+                        made.emptied.insert((map, key.to_string()));
+                    }
+                }
                 let is_ours = record.is_some_and(|id| id.peer == peer);
                 match record.filter(|_| taken_in && !is_ours) {
                     Some(id) => made.others.insert((map, key.to_string()), id),
@@ -312,18 +323,18 @@ pub(crate) fn watch_made(doc: &LoroDoc, undo: &mut UndoManager, made: Arc<Mutex<
 
 /// Where the document was before changes were taken in.
 pub(crate) struct Before {
-    at: loro::Frontiers,
-    version: VersionVector,
+    pub(super) at: loro::Frontiers,
+    pub(super) version: VersionVector,
     /// What this copy had then, when it isn't simply the document then.
     read: Option<ProjectState>,
 }
 
 impl LoroProject {
-    /// Where the document is, to put back from; none when nothing was made
+    /// Where the document is, to put back from; none when nothing was done
     /// here, so there's nothing to lose.
     pub(crate) fn before_taking_in(&self) -> Option<Before> {
         let made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
-        (!made.is_empty()).then(|| Before {
+        (made.ever || !made.is_empty()).then(|| Before {
             at: self.doc.state_frontiers(),
             version: self.doc.oplog_vv(),
             read: None,
@@ -349,12 +360,12 @@ impl LoroProject {
                 made.put((one.map, one.key), one.ours);
             }
         }
-        self.put_these_back(lost, waiting, before);
+        self.put_these_back(lost, waiting, before, None);
     }
 
     /// `lost`, records of ours another's took the place of since `before`,
     /// and what of `waiting` can go back now, put back as one step.
-    fn put_these_back(&mut self, mut lost: Vec<Replaced>, mut waiting: Vec<Waiting>, before: &Before) {
+    pub(super) fn put_these_back(&mut self, mut lost: Vec<Replaced>, mut waiting: Vec<Waiting>, before: &Before, message: Option<&str>) {
         if lost.is_empty() && waiting.is_empty() {
             return;
         }
@@ -399,6 +410,9 @@ impl LoroProject {
         }
         // Undone, what was on ours would go on theirs, which has its number.
         self.doc.set_next_commit_origin(UNSTEPPED);
+        if let Some(message) = message {
+            self.doc.set_next_commit_message(message);
+        }
         self.doc.commit();
         // A track put back under its own number shows again what was hidden
         // with it (its items' lanes): read whole, not from the last read.
@@ -619,7 +633,7 @@ impl LoroProject {
         };
         // What hung on theirs shows again: read whole.
         *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        self.put_these_back(ours, waiting, &undone);
+        self.put_these_back(ours, waiting, &undone, None);
     }
 
     /// What `was` had one of on something, `lost`, to go back when its
@@ -649,7 +663,7 @@ impl LoroProject {
     }
 
     /// The project at `before`: as last read, if that was then.
-    fn read_at(&self, before: &Before) -> Option<ProjectState> {
+    pub(super) fn read_at(&self, before: &Before) -> Option<ProjectState> {
         if before.read.is_some() {
             return before.read.clone();
         }
@@ -687,7 +701,7 @@ fn without_what_was_there(undone: LoroDoc, then: &LoroDoc) -> LoroDoc {
 
 /// The record that what `key` of `map` holds is on, when there's one of it
 /// on each: a track's or an item's lanes, mode, holds, leveler or chain.
-fn owner_at(map: &str, key: &str) -> Option<At> {
+pub(super) fn owner_at(map: &str, key: &str) -> Option<At> {
     use effect_chains::Owner;
     match map {
         COMPINGS => match owner(key)? {
@@ -744,7 +758,7 @@ pub(super) fn owned_by(
 }
 
 /// Every field of `from` in `to`, records in it as records.
-fn copy_record(from: &LoroMap, to: &LoroMap) {
+pub(super) fn copy_record(from: &LoroMap, to: &LoroMap) {
     const OWN: &str = "an edit to our own document";
     from.for_each(|name, value| match value {
         ValueOrContainer::Container(loro::Container::Map(inner)) => {
@@ -775,12 +789,12 @@ fn made_at_once(doc: &LoroDoc, replaced: Vec<Replaced>, before: &VersionVector) 
 /// What whoever made each change had seen, worked out once a change: one
 /// that removes a thousand items is asked about a thousand times.
 #[derive(Default)]
-struct Seen(HashMap<ID, Option<VersionVector>>);
+pub(super) struct Seen(HashMap<ID, Option<VersionVector>>);
 
 impl Seen {
     /// Whether whoever made the step `by` had seen the step `what`,
     /// somebody else's; none when the history can't say.
-    fn had(&mut self, doc: &LoroDoc, by: ID, what: ID) -> Option<bool> {
+    pub(super) fn had(&mut self, doc: &LoroDoc, by: ID, what: ID) -> Option<bool> {
         let change = doc.try_get_change(by).ok()??;
         self.0
             .entry(change.id)
@@ -792,7 +806,7 @@ impl Seen {
 
 /// Each watched key emptied since `before`, by map, with the last step to,
 /// as the document orders them.
-fn emptied_since(doc: &LoroDoc, before: &VersionVector) -> HashMap<&'static str, HashMap<String, (u32, ID)>> {
+pub(super) fn emptied_since(doc: &LoroDoc, before: &VersionVector) -> HashMap<&'static str, HashMap<String, (u32, ID)>> {
     let mut emptied: HashMap<&'static str, HashMap<String, (u32, ID)>> = HashMap::new();
     for change in doc.oplog_vv().sub_iter(before).flat_map(|span| doc.export_json_in_id_span(span)) {
         for op in &change.ops {
@@ -1801,7 +1815,7 @@ fn moved<K: Copy + PartialEq, V>(
 
 /// Something of ours that somebody else's took the place of, where there is
 /// one of it: put back when its place is free.
-struct Waiting {
+pub(super) struct Waiting {
     kept: Kept,
     /// Whether theirs will leave the place; otherwise it's theirs for good.
     waits: bool,

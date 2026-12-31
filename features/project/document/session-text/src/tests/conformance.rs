@@ -69,6 +69,14 @@ impl Project for Recorder {
         project::SharedSteps::default()
     }
 
+    fn skipped(&self) -> Option<project::Skipped> {
+        None
+    }
+
+    fn take_replaced(&self) -> Vec<project::Replaced> {
+        Vec::new()
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }

@@ -24,6 +24,8 @@ use home_machine::desk::Hand;
 use parameters::{Address, Holder, ParameterId, strip};
 use strip_fader::{Held, Hold};
 
+mod taken_back;
+
 /// The writer, and what each fader is holding.
 pub(crate) struct Writing {
     pub(crate) writer: AutomationWriter,

@@ -17,6 +17,7 @@ impl SessionError {
             Self::Text { error, .. } if matches!(error.problem, Problem::Newer { .. } | Problem::Version { .. }) => {
                 Some(ReadFailure::Newer)
             }
+            Self::TooNew { .. } => Some(ReadFailure::Newer),
             Self::File { why, .. } if why.kind() == std::io::ErrorKind::InvalidData => Some(ReadFailure::Damaged),
             Self::File { .. } | Self::History { .. } => Some(ReadFailure::Drive),
             Self::Text { .. } | Self::Refused { .. } | Self::NotAHistory { .. } => Some(ReadFailure::Damaged),
@@ -133,6 +134,10 @@ impl Folder {
             self.show = other.and_then(|disk| disk.show_name().map(str::to_owned));
             self.seen = Stamps::of(self);
             self.is_not_the_file();
+            return Ok(Opened::History);
+        }
+        // It can take in no text: what the newer app saved is in its history.
+        if doc.newer().is_some() {
             return Ok(Opened::History);
         }
         let saved = disk::writes(self)?;

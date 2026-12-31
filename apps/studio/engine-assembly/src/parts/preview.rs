@@ -75,11 +75,7 @@ impl Engine {
         if actions.len() > actions::MAX_BATCH {
             return Err(BatchError::TooMany { count: actions.len() });
         }
-        if let (Some(expected), Some(now)) = (if_revision, revision)
-            && expected != now
-        {
-            return Err(BatchError::Stale { expected, now });
-        }
+        let before = if_revision.map(|_| state.clone());
         for (step, action) in actions.iter().enumerate() {
             let refused = |why: Refusal| BatchError::Refused { step, why: Box::new(why) };
             if !action.is_document_edit() {
@@ -95,6 +91,9 @@ impl Engine {
             state = state.apply_all(&mine).map_err(|why| refused(why.into()))?;
             did(action, Some(&state));
         }
+        if let (Some(expected), Some(now), Some(before)) = (if_revision, revision, &before) {
+            self.unless_changed_since(expected, now, before, &state)?;
+        }
         Ok(state)
     }
 }
@@ -102,6 +101,6 @@ impl Engine {
 /// What a step that isn't an edit of the document says.
 const NOT_TRIED: &str = "not tried: it isn't an edit of the document, so what it does shows only when it runs";
 
-fn written(state: &ProjectState) -> serde_json::Value {
+pub(super) fn written(state: &ProjectState) -> serde_json::Value {
     serde_json::to_value(state).expect("our own values serialize")
 }
