@@ -1235,7 +1235,9 @@ pub fn ArrangementView(
     // Both sides of the splitter share their plan, including after a pinch.
     if rows_for != RowsFor::Mouse {
         for track in &mut tracks {
-            track.height = track.height.map(|own| own.max(rows_for.height(&look) as u32));
+            // A height set with a mouse is for a big screen: rows for fingers
+            // are all one height, so a phone shows as many as fit.
+            track.height = None;
         }
     }
     let plan = plan_rows(&tracks, &env_lanes_snapshot, (row_h, view.rows as f32), &take_counts);

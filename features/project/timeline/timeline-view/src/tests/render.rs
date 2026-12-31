@@ -463,6 +463,20 @@ fn dragging_the_foot_of_selected_rows_changes_both_heights() {
 }
 
 #[test]
+fn a_phone_gives_a_row_made_tall_with_a_mouse_the_height_of_the_others() {
+    use view_fixtures::song::{BASS, KICK};
+    let mut fixture = view_fixtures::song();
+    let tall = |track: &track::Track| track::Track {
+        height: (track.id == KICK).then_some(138),
+        ..track.clone()
+    };
+    fixture.project.tracks = track::Tracks::from_tracks(fixture.project.tracks.all().iter().map(tall).collect::<Vec<_>>());
+    let view = view_test::Mounted::tracks_alone(fixture, (402, 874));
+    let height = |id: track::TrackId| view.anchor(&format!("tcp:{}", id.0)).unwrap().3;
+    assert_eq!(height(KICK), height(BASS));
+}
+
+#[test]
 fn folding_at_this_level_closes_both_folders() {
     use view_fixtures::song::{DRUMS, GUITARS};
     let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, view_fixtures::song(), (1080, 740));
