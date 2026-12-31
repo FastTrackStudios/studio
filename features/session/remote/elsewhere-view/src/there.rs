@@ -297,11 +297,14 @@ pub(crate) mod tests {
             ..there()
         };
         assert_eq!(line(&dropped), "Connection lost · Joining again…");
-        for (waiting, says) in [
-            (1, "1 change waits · Joining again…"),
-            (12, "12 changes wait · Joining again…"),
-        ] {
-            assert_eq!(line(&There { waiting, ..dropped.clone() }), says);
+        for (waiting, says) in [(1, "1 change waits · Joining again…"), (12, "12 changes wait · Joining again…")] {
+            assert_eq!(
+                line(&There {
+                    waiting,
+                    ..dropped.clone()
+                }),
+                says
+            );
         }
         let rates = There {
             rates_differ: Some((48_000, 44_100)),

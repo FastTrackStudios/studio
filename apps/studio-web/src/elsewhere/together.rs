@@ -163,9 +163,7 @@ fn what_an_effect_shows_there_is_asked_for_while_its_drawn_and_comes_with_the_so
 fn a_song_on_both(network: &FakeNetwork, line: &Rc<Line>, now: &mut f64) -> [Song; 2] {
     let mut there = someone(1, network, line);
     let track = Track::new(TrackId(1), "Vocal");
-    there
-        .execute(Edit::Project(TrackAction::AddTrack { track }.into()), *now)
-        .unwrap();
+    there.execute(Edit::Project(TrackAction::AddTrack { track }.into()), *now).unwrap();
     let mut here = someone(2, network, line);
     time_passes(now, &mut [&mut there, &mut here]);
     [there, here]

@@ -871,7 +871,9 @@ fn kept_unsent(key: &str, project: u64) -> Option<Unsent> {
 }
 
 fn keep_unsent(key: &str, project: u64, unsent: Option<&str>) {
-    let Some((storage, place)) = unsent_place(key, project) else { return };
+    let Some((storage, place)) = unsent_place(key, project) else {
+        return;
+    };
     let kept = match unsent {
         Some(unsent) => storage.set_item(&place, unsent),
         None => storage.remove_item(&place),
@@ -884,7 +886,9 @@ fn keep_unsent(key: &str, project: u64, unsent: Option<&str>) {
 /// What waits for the line, written as it changes.
 fn keeps_unsent(at: &Computer, now_ms: f64) {
     let mut now = at.now.borrow_mut();
-    let Some(taken) = now.song.as_mut().filter(|taken| taken.whole) else { return };
+    let Some(taken) = now.song.as_mut().filter(|taken| taken.whole) else {
+        return;
+    };
     let Some((project, _)) = &taken.project else { return };
     let song = taken.there.song.borrow();
     let is = song.has_unsent().then(|| song.version());
