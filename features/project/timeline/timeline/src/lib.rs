@@ -32,7 +32,7 @@ extern crate alloc;
 pub mod arrangement;
 mod gesture;
 mod rulers;
-pub use rulers::{FrameRate, RulerMode, Rulers};
+pub use rulers::{Clock, FrameRate, RulerMode, Rulers};
 
 use alloc::collections::BTreeSet;
 use alloc::string::String;
@@ -231,6 +231,12 @@ pub struct View {
     pub grid: Grid,
     #[serde(default)]
     pub rulers: Rulers,
+    /// How this window's big clock counts.
+    #[serde(default)]
+    pub clock: Clock,
+    /// The whole song as a strip over the lanes, with the stretch on show.
+    #[serde(default)]
+    pub overview: bool,
     /// Ruler lanes whose markers and regions aren't shown here (by number;
     /// a mark with no lane is on the first).
     #[serde(default)]
@@ -349,6 +355,8 @@ impl Default for View {
             snap: true,
             grid: Grid::Smart,
             rulers: Rulers::default(),
+            clock: Clock::default(),
+            overview: false,
             mark_lanes_hidden: Vec::new(),
             snap_relative: false,
             targets: SnapTargets::default(),
@@ -619,6 +627,13 @@ impl Timeline {
             }
             TimelineAction::SetSnap { on } => view.snap = *on,
             TimelineAction::SetRulers { rulers } => view.rulers = *rulers,
+            TimelineAction::SetClock { clock } => {
+                if clock.main == clock.second {
+                    return Err(TimelineError::SameModeTwice { mode: clock.main });
+                }
+                view.clock = *clock;
+            }
+            TimelineAction::ShowOverview { on } => view.overview = *on,
             TimelineAction::ShowMarkLane { lane, shown } => {
                 view.mark_lanes_hidden.retain(|hidden| hidden != lane);
                 if !*shown {
@@ -790,6 +805,10 @@ pub enum TimelineAction {
     SetGrid { grid: Grid },
     /// Change the primary ruler, companion rulers or timecode rate in this window.
     SetRulers { rulers: Rulers },
+    /// How the big clock counts: its main line and the one under it.
+    SetClock { clock: Clock },
+    /// Show or hide the overview strip over the lanes.
+    ShowOverview { on: bool },
     /// Show the markers and regions on a ruler lane in this window, or not.
     ShowMarkLane { lane: u32, shown: bool },
     /// Items dragged snap relative to where they were (in grid steps) or
@@ -853,6 +872,8 @@ impl TimelineAction {
             | TimelineAction::SetSnap { .. }
             | TimelineAction::SetGrid { .. }
             | TimelineAction::SetRulers { .. }
+            | TimelineAction::SetClock { .. }
+            | TimelineAction::ShowOverview { .. }
             | TimelineAction::ShowMarkLane { .. }
             | TimelineAction::SetSnapTargets { .. }
             | TimelineAction::SetSnapRelative { .. }
@@ -893,6 +914,8 @@ pub enum TimelineError {
     RowsOutOfRange { rows: f64 },
     #[error("a track can't be {height} pixels tall")]
     BadHeight { height: u32 },
+    #[error("The clock counts {} on its other line already", mode.name())]
+    SameModeTwice { mode: RulerMode },
     #[error("a grid of 1/{value} notes isn't one: 1, 2, 4, 8, 16, 32 or 64")]
     NoSuchNote { value: u16 },
 }

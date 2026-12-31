@@ -343,6 +343,9 @@ pub struct Screen {
     /// The multi-tool's zones, off until asked for.
     pub multi_tool: Signal<bool>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
+    /// What the pointer drags into the window, for the arrangement to draw
+    /// where it would land.
+    pub(crate) dropping: Signal<Option<timeline_view_model::dropping::Dropping>>,
     pub insert_media: Signal<bool>,
     pub(crate) versions: Signal<bool>,
     pub(crate) matched: Signal<crate::versions::Preview>,
@@ -811,6 +814,7 @@ impl Screen {
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             multi_tool: Signal::new(false),
             held_files: Default::default(),
+            dropping: Signal::new(None),
             insert_media: Signal::new(false),
             versions: Signal::new(false),
             matched: Signal::new(Default::default()),
@@ -6636,6 +6640,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::dialogs::Floats { crate::bays::TrackOrganizerHere {} } },
         ),
         kind(
+            key_bindings::command::BIG_CLOCK,
+            "Clock",
+            "CLOCK",
+            floating(220.0, 120.0, 520.0, 280.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::BigClockHere {} },
+        ),
+        kind(
             key_bindings::command::ENVELOPE_MANAGER,
             "Envelope Manager",
             "ENVS",
@@ -9427,6 +9439,7 @@ pub fn ArrangementHere(
             key_and_chords: key_and_chords && desk,
             me: screen.me.read().clone(),
             media: screen.media.read().clone(),
+            dropping: Some(screen.dropping.into()),
             on_pointer: move |at| pointing.pointer_at(at),
             on_removed: {
                 let mut refused=screen.refused;

@@ -43,6 +43,7 @@ pub mod clip_menu;
 pub mod commands;
 pub mod cover;
 pub mod drag;
+pub mod dropping;
 pub mod edge;
 pub mod editing_ui;
 pub mod envelope;

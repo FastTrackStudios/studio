@@ -114,6 +114,51 @@ fn reference(file: &mut File) -> std::io::Result<Option<u64>> {
     Ok(None)
 }
 
+/// How long the wave file at the start of `file` plays, from its header
+/// alone; none for another kind, or one that doesn't say.
+#[cfg(any(feature = "window", test))]
+fn wave_seconds(file: &mut (impl Read + Seek)) -> Option<f64> {
+    let mut header = [0; 12];
+    file.read_exact(&mut header).ok()?;
+    if &header[8..] != b"WAVE" {
+        return None;
+    }
+    let (mut chunk, mut rate) = ([0; 8], None);
+    loop {
+        file.read_exact(&mut chunk).ok()?;
+        let size = u32::from_le_bytes(chunk[4..].try_into().ok()?);
+        let mut skip = i64::from(size) + i64::from(size % 2);
+        match &chunk[..4] {
+            b"fmt " if size >= 12 => {
+                let mut format = [0; 12];
+                file.read_exact(&mut format).ok()?;
+                skip -= 12;
+                // Bytes a second.
+                rate = Some(u32::from_le_bytes(format[8..].try_into().ok()?)).filter(|rate| *rate > 0);
+            }
+            // RF64 says its size elsewhere.
+            b"data" => return Some(f64::from(size) / f64::from(rate?)).filter(|_| size != u32::MAX),
+            _ => {}
+        }
+        file.seek(SeekFrom::Current(skip)).ok()?;
+    }
+}
+
+/// `files` as the arrangement draws them on their way in.
+#[cfg(any(feature = "window", test))]
+fn offered(files: &[PathBuf]) -> Vec<timeline_view_model::dropping::Offered> {
+    files
+        .iter()
+        .map(|path| timeline_view_model::dropping::Offered {
+            name: path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(),
+            seconds: File::open(path)
+                .ok()
+                .and_then(|file| wave_seconds(&mut std::io::BufReader::new(file))),
+            plays: crate::browse::plays(path),
+        })
+        .collect()
+}
+
 fn prepare_all(engine: &studio_engine::Engine, root: &Path, files: &[PathBuf]) -> Result<Vec<Prepared>, String> {
     files
         .iter()
@@ -277,8 +322,24 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
     let mut position = None;
     let mut dropped = false;
     let mut separate = false;
+    // What's on its way in, read once as it sets out.
+    let mut coming: Option<Vec<timeline_view_model::dropping::Offered>> = None;
     dioxus_native::use_window_event(move |event, events| {
         let Some(screen) = current.borrow().clone() else { return };
+        let show = |coming: &Option<Vec<_>>, point: Option<dioxus_native::winit::dpi::PhysicalPosition<f64>>, apart| {
+            use timeline_view_model::dropping::{Dropping, Held};
+            let next = coming.clone().zip(point).map(|(files, point)| {
+                let at = point.to_logical::<f64>(window.scale_factor());
+                Dropping {
+                    held: Held::Files { files, apart },
+                    at: (at.x, at.y),
+                }
+            });
+            let mut dropping = screen.dropping;
+            if *dropping.peek() != next {
+                dropping.set(next);
+            }
+        };
         let release = |files: Vec<PathBuf>, point: dioxus_native::winit::dpi::PhysicalPosition<f64>, separate| {
             let p = point.to_logical::<f64>(window.scale_factor());
             if !files.is_empty()
@@ -305,21 +366,32 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
                     hub.borrow().engine().audition.stop();
                 }
                 screen.held_files.borrow_mut().clear();
+                coming = None;
+                show(&coming, None, separate);
             }
             E::ModifiersChanged(mods) => separate = mods.state().shift_key(),
+            E::PointerMoved { position: at, .. } if !screen.held_files.borrow().is_empty() => {
+                let files = coming.get_or_insert_with(|| offered(&screen.held_files.borrow())).clone();
+                show(&Some(files), Some(*at), separate);
+            }
             E::PointerButton {
                 position,
                 state: ElementState::Released,
                 ..
             } => {
+                coming = None;
+                show(&coming, None, separate);
                 release(screen.held_files.take(), *position, separate);
             }
             E::Focused(false) => {
                 screen.held_files.borrow_mut().clear();
+                coming = None;
+                show(&coming, None, separate);
             }
             E::DragEntered { id, position: at, .. } => {
                 request = None;
                 files = None;
+                coming = None;
                 position = *at;
                 dropped = false;
                 if events.data_transfer(*id).is_ok_and(|data| data.has_type(&TypeHint::UriList))
@@ -328,15 +400,24 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
                     request = events.fetch_data_transfer(*id, &TypeHint::UriList).ok().map(|serial| (*id, serial));
                 }
             }
-            E::DragPosition { id, position: at, .. } if request.is_some_and(|r| r.0 == *id) => position = Some(*at),
-            E::DragLeft { id } if !dropped && request.is_some_and(|r| r.0 == *id) => request = None,
+            E::DragPosition { id, position: at, .. } if request.is_some_and(|r| r.0 == *id) => {
+                position = Some(*at);
+                show(&coming, position, separate);
+            }
+            E::DragLeft { id } if !dropped && request.is_some_and(|r| r.0 == *id) => {
+                request = None;
+                coming = None;
+                show(&coming, None, separate);
+            }
             E::DragDropped { id, .. } if request.is_some_and(|r| r.0 == *id) => dropped = true,
             E::DataTransferReceived { id, serial, value } if request == Some((*id, *serial)) => {
                 files = value.try_as_uris().ok().map(|uris| {
                     uris.into_iter()
                         .filter_map(|uri| url::Url::parse(&uri).ok()?.to_file_path().ok())
-                        .collect()
+                        .collect::<Vec<_>>()
                 });
+                coming = files.as_deref().map(offered);
+                show(&coming, position, separate);
             }
             _ => return,
         }
@@ -346,6 +427,8 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
         {
             request = None;
             dropped = false;
+            coming = None;
+            show(&coming, None, separate);
             release(files.take().unwrap(), point, separate);
         }
     });

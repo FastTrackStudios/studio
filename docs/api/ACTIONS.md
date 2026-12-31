@@ -1,4 +1,4 @@
-# Every action, version 1.39
+# Every action, version 1.40
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -146,6 +146,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_effect_chain` | The picked track's whole effect chain: its layers, macros and modules. | changes |  | 1.0 |
 | `toggle_review` | What everyone says about the mix, each at its moment in the song. | changes |  | 1.26 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
+| `toggle_big_clock` | The big clock: where the song is, readable from across a room. | changes |  | 1.39 |
+| `toggle_overview` | The whole song as a strip over the lanes. | changes |  | 1.39 |
 | `toggle_track_organizer` | Organize Tracks: what the song's track template would change on the selected tracks, each change ticked before it's made. | changes |  | 1.38 |
 | `toggle_mark_manager` | The Marker Manager: every marker, region and section as a row of a table (REAPER's Region/Marker Manager). | changes |  | 1.37 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
@@ -180,10 +182,10 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `midi_spell_flats` | The selected notes written with flats. | changes |  | 1.0 |
 | `midi_spell_by_rule` | The selected notes written as the key's rule writes them. | changes |  | 1.0 |
 | `midi_apply_panel` | The MIDI editor's open panel does what it shows: its edit made, or its filter's notes selected. | changes |  | 1.34 |
-| `midi_move_cursor` | The MIDI editor's edit cursor `by` steps on (back below zero): where the next note is written, and with `extend` what it passes selected. | changes | `by`, `extend`, `to` | 1.39 |
-| `midi_insert_note` | A note at the edit cursor, a grid cell long, and the cursor after it. | changes |  | 1.39 |
-| `midi_lengthen_notes` | The selected notes `cells` grid cells longer (shorter below zero). | changes | `cells` | 1.39 |
-| `midi_change_velocity` | The selected notes `by` louder (softer below zero), kept inside 1 to 127. | changes | `by` | 1.39 |
+| `midi_move_cursor` | The MIDI editor's edit cursor `by` steps on (back below zero): where the next note is written, and with `extend` what it passes selected. | changes | `by`, `extend`, `to` | 1.40 |
+| `midi_insert_note` | A note at the edit cursor, a grid cell long, and the cursor after it. | changes |  | 1.40 |
+| `midi_lengthen_notes` | The selected notes `cells` grid cells longer (shorter below zero). | changes | `cells` | 1.40 |
+| `midi_change_velocity` | The selected notes `by` louder (softer below zero), kept inside 1 to 127. | changes | `by` | 1.40 |
 
 ## transport
 
@@ -746,6 +748,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_group_follow` | Keep linked edits together in this window. | changes | `on` | 1.30 |
 | `set_grid` | What snapping snaps to. | changes | `grid` | 1.0 |
 | `set_rulers` | Change the primary ruler, companion rulers or timecode rate in this window. | changes | `rulers` | 1.0 |
+| `set_clock` | How the big clock counts: its main line and the one under it. | changes | `clock` | 1.39 |
+| `show_overview` | Show or hide the overview strip over the lanes. | changes | `on` | 1.39 |
 | `show_mark_lane` | Show the markers and regions on a ruler lane in this window, or not. | changes | `lane`, `shown` | 1.37 |
 | `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |
 | `set_snap_targets` | Choose the extra points that attract items and edges during a drag. | changes | `targets` | 1.27 |
@@ -932,7 +936,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `quantize_to_groove` | Quantise to a groove: starts toward its nearest step by `timing`, velocity and length scaled as the step says by `velocity` and `length` (each 0 to 1). | changes | `groove`, `id`, `length`, `notes`, `timing`, `velocity` | 1.0 |
 | `stretch_notes` | Time-stretch notes about tick `anchor` by `factor` (above 0): starts and ends both. | changes | `anchor`, `factor`, `id`, `notes` | 1.0 |
 | `set_note_length` | Give notes one length, ticks. | changes | `id`, `length`, `notes` | 1.0 |
-| `nudge_note_length` | Add `by` ticks to notes' lengths; shortened, none goes under `least` (a shorter one stays as it is). | changes | `by`, `id`, `least`, `notes` | 1.39 |
+| `nudge_note_length` | Add `by` ticks to notes' lengths; shortened, none goes under `least` (a shorter one stays as it is). | changes | `by`, `id`, `least`, `notes` | 1.40 |
 | `scale_note_length` | Scale notes' lengths by `factor` (above 0), starts kept. | changes | `factor`, `id`, `notes` | 1.0 |
 | `trim_overlaps` | End each note where the next note on its pitch and channel starts, if it overlaps it. | changes | `id`, `notes` | 1.0 |
 | `fix_lengths_to_grid` | Round notes' lengths to whole `grid`s (at least one). | changes | `grid`, `id`, `notes` | 1.0 |
@@ -1811,7 +1815,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `focus_midi_item` | The open item in front, the one edited; none: the first open. | changes | `item`? | 1.34 |
 | `show_midi_item` | An open item drawn behind the one in front, or not; neither said: the other way. | changes | `item`, `shown`? | 1.34 |
 | `lock_midi_item` | An open item kept from being edited with the others, or by a press on its notes; neither said: the other way. | changes | `item`, `locked`? | 1.34 |
-| `set_midi_cursor` | The edit cursor put somewhere: where a key writes, and selects from; none: back at the item's start. | changes | `cursor`? | 1.39 |
+| `set_midi_cursor` | The edit cursor put somewhere: where a key writes, and selects from; none: back at the item's start. | changes | `cursor`? | 1.40 |
 
 ## comp_analysis
 
