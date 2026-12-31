@@ -57,6 +57,17 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     // The kept mixes before the mix: one being compared that goes ends the
     // compare, which puts the mix as it was before.
     plan.snapshots(to);
+    for track in from
+        .tracks
+        .all()
+        .iter()
+        .filter(|t| t.edit_locked && to.tracks.get(t.id).is_some_and(|next| !next.edit_locked))
+    {
+        plan.push(TrackAction::SetTrackEditLock {
+            id: track.id,
+            locked: false,
+        });
+    }
     plan.removals(to);
     plan.tracks(to);
     plan.mixer(to);
@@ -81,6 +92,14 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.groups(to);
     plan.editing(to);
     plan.lighting(to);
+    for track in to.tracks.all().iter().filter(|t| t.edit_locked) {
+        if plan.state.tracks.get(track.id).is_some_and(|t| !t.edit_locked) {
+            plan.push(TrackAction::SetTrackEditLock {
+                id: track.id,
+                locked: true,
+            });
+        }
+    }
     plan.extras(to);
     // The venue it's paired with, last: a paired session refuses what puts
     // a venue's part back, so a target holding both (an older Studio's
@@ -285,6 +304,7 @@ impl Plan {
             }
             self.push(TrackAction::AddTrack {
                 track: Track {
+                    edit_locked: false,
                     parent: None,
                     ..track.clone()
                 },
@@ -1684,6 +1704,9 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
     }
     if now.color != to.color {
         edits.push(ItemAction::SetItemColor { id, color: to.color });
+    }
+    if now.name != to.name {
+        edits.push(ItemAction::RenameItem { id, name: to.name.clone() });
     }
     if now.notes != to.notes {
         edits.push(ItemAction::SetItemNotes {

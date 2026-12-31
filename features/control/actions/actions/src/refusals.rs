@@ -239,7 +239,7 @@ reasons! {
     track::TrackError {
         NotFound: NoSuchTrack;
         Conflict: TrackExists FolderNotEmpty;
-        Refused: FolderLoop OutOfRange BadHeight;
+        Refused: FolderLoop OutOfRange BadHeight EditLocked;
     }
     item::ItemError {
         NotFound: NoSuchItem NoSuchTake NoSuchTakeMarker NoSuchStretchMarker;

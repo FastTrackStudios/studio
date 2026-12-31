@@ -203,6 +203,7 @@ impl ProjectState {
     /// changed part way: only its items, which [`ProjectState::apply_mut`]
     /// puts back.
     fn apply_item_mut(&mut self, action: &ItemAction) -> Result<(), ProjectError> {
+        self.check_item_edit(action)?;
         // A placing is the moves and fades it is (`Items::placing`), each
         // checked as its own.
         if let ItemAction::PlaceItem { id, track, position, copy } = action {
@@ -262,6 +263,7 @@ impl ProjectState {
             | ItemAction::SetStretchMarker { .. }
             | ItemAction::RemoveStretchMarker { .. }
             | ItemAction::SetItemColor { .. }
+            | ItemAction::RenameItem { .. }
             | ItemAction::SetItemNotes { .. } => None,
         };
         if let Some(track) = onto.filter(|track| self.tracks.get(*track).is_none()) {
@@ -362,8 +364,35 @@ impl ProjectState {
         InBeats(&self.tempo)
     }
 
+    // Check both sides of a move, including the fast paths used by batch cuts.
+    fn check_edit_track(&self, id: TrackId) -> Result<(), ProjectError> {
+        if self.tracks.get(id).is_some_and(|track| track.edit_locked) {
+            return Err(TrackError::EditLocked { id }.into());
+        }
+        Ok(())
+    }
+
+    fn check_item_edit(&self, action: &ItemAction) -> Result<(), ProjectError> {
+        match action {
+            ItemAction::AddItem { item } => return self.check_edit_track(item.track),
+            ItemAction::MoveItem { track, .. } | ItemAction::PlaceItem { track, .. } => self.check_edit_track(*track)?,
+            _ => {}
+        }
+        for id in item_ids(action) {
+            if let Some(item) = self.items.get(id) {
+                self.check_edit_track(item.track)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Several items taken out, what hung on them let go of once.
-    fn remove_items(mut self, ids: impl IntoIterator<Item = item::ItemId>) -> Result<ProjectState, ProjectError> {
+    fn remove_items(mut self, ids: impl Iterator<Item = item::ItemId> + Clone) -> Result<ProjectState, ProjectError> {
+        for id in ids.clone() {
+            if let Some(item) = self.items.get(id) {
+                self.check_edit_track(item.track)?;
+            }
+        }
         self.items.remove_all(ids)?;
         let tracks = self.tracks.clone();
         Ok(self.settle(&tracks))
@@ -487,7 +516,10 @@ impl ProjectState {
                 next.tracks = self.tracks.apply(action)?;
                 // A name changes neither the track tree nor the timebase
                 // of anything on it. Keep the items shared with the view.
-                if matches!(action, track::TrackAction::RenameTrack { .. }) {
+                if matches!(
+                    action,
+                    track::TrackAction::RenameTrack { .. } | track::TrackAction::SetTrackEditLock { .. }
+                ) {
                     return Ok(next);
                 }
                 // A removed track takes its items with it.
@@ -798,6 +830,17 @@ impl ProjectState {
             | ProjectAction::LiveTracks(_)
             | ProjectAction::History(_) => {}
         }
+        // A take, lane, tempo or key change can rewrite items without an
+        // ItemAction. Compare by id so reordering tracks stays possible.
+        if !matches!(action, ProjectAction::Item(_)) && !self.items.shares(&next.items) {
+            for track in self.tracks.all().iter().filter(|t| t.edit_locked) {
+                if self.items.on(track.id).any(|item| next.items.get(item.id) != Some(item))
+                    || next.items.on(track.id).any(|item| self.items.get(item.id) != Some(item))
+                {
+                    return Err(TrackError::EditLocked { id: track.id }.into());
+                }
+            }
+        }
         Ok(next)
     }
 
@@ -887,6 +930,7 @@ impl ProjectState {
                     for action in run {
                         let ProjectAction::Item(item) = action else { unreachable!() };
                         if matches!(item, ItemAction::RemoveItem { .. }) {
+                            project.check_item_edit(item)?;
                             project.items.apply_in_place(item)?;
                             removed = true;
                         } else {
@@ -980,6 +1024,7 @@ fn item_ids(action: &ItemAction) -> Vec<item::ItemId> {
         | ItemAction::SetStretchMarker { id, .. }
         | ItemAction::RemoveStretchMarker { id, .. }
         | ItemAction::SetItemColor { id, .. }
+        | ItemAction::RenameItem { id, .. }
         | ItemAction::SetItemNotes { id, .. } => alloc::vec![*id],
     }
 }

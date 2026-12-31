@@ -4149,3 +4149,65 @@ fn recalling_only_automation_follows_remade_sends_and_keeps_new_ones() {
 }
 
 mod over;
+
+#[test]
+fn edit_lock_covers_both_sides_of_moves_and_batched_removal() {
+    let id = TrackId(1);
+    let lock = |locked| ProjectAction::from(TrackAction::SetTrackEditLock { id, locked });
+    let locked = song().apply(&lock(true)).unwrap();
+    let remove = |n| ProjectAction::from(ItemAction::RemoveItem { id: ItemId(n) });
+    let change = |n| {
+        ProjectAction::from(ItemAction::TrimItem {
+            id: ItemId(n),
+            start: 1.,
+            end: 2.,
+        })
+    };
+    for action in [
+        TrackAction::RemoveTrack { id }.into(),
+        ItemAction::AddItem { item: item(12, 1) }.into(),
+        ItemAction::MoveItem {
+            id: ItemId(11),
+            track: id,
+            position: 4.,
+        }
+        .into(),
+        ItemAction::PlaceItem {
+            id: ItemId(11),
+            track: id,
+            position: 4.,
+            copy: Some(ItemId(20)),
+        }
+        .into(),
+        ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(2),
+            position: 4.,
+        }
+        .into(),
+        ItemAction::SetItemNotes {
+            id: ItemId(10),
+            notes: "New".into(),
+        }
+        .into(),
+        change(10),
+        remove(10),
+    ] {
+        assert!(locked.apply(&action).unwrap_err().to_string().contains("locked"));
+        assert!(locked.apply_all(&[change(11), action.clone()]).is_err());
+        assert!(locked.apply_all(&[remove(11), action]).is_err());
+    }
+    assert_eq!(locked.items.all().len(), 2);
+    let changed = locked
+        .apply_all(&[
+            TrackAction::RenameTrack { id, name: "Lead".into() }.into(),
+            TrackAction::MoveTrack { id, to: 1, parent: None }.into(),
+            mixer::MixerAction::SetVolume { id: id.into(), gain: 0.5 }.into(),
+        ])
+        .unwrap();
+    assert!(!changed.mixer.strip(id).volume_locked);
+    assert_eq!(changed.mixer.strip(id).gain, 0.5);
+    assert_eq!(ProjectState::default().apply_all(&changed.building_actions()).unwrap(), changed);
+    assert!(changed.apply_all(&changed.clearing_actions()).unwrap().tracks.all().is_empty());
+    assert!(changed.apply_all(&[lock(false), remove(10)]).is_ok());
+}

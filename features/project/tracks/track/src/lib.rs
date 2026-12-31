@@ -70,6 +70,9 @@ pub struct Track {
     /// track height. Saved with the song (REAPER's `TRACKHEIGHT`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// Protect the track from deletion and its items from editing. Mixing stays available.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub edit_locked: bool,
 }
 
 /// The tallest a track can be drawn, pixels.
@@ -83,6 +86,7 @@ impl Track {
             name: name.into(),
             parent: None,
             height: None,
+            edit_locked: false,
         }
     }
 }
@@ -198,11 +202,15 @@ impl Tracks {
             }
             TrackAction::RemoveTrack { id } => {
                 let at = self.index_of(*id).ok_or(TrackError::NoSuchTrack { id: *id })?;
+                if self.list[at].edit_locked {
+                    return Err(TrackError::EditLocked { id: *id });
+                }
                 if self.list.iter().any(|track| track.parent == Some(*id)) {
                     return Err(TrackError::FolderNotEmpty { id: *id });
                 }
                 next.list.remove(at);
             }
+            TrackAction::SetTrackEditLock { id, locked } => next.track_mut(*id)?.edit_locked = *locked,
             TrackAction::RenameTrack { id, name } => next.track_mut(*id)?.name.clone_from(name),
             TrackAction::SetHeight { id, height } => {
                 if let Some(height) = height.filter(|height| !(1..=MAX_HEIGHT).contains(height)) {
@@ -239,6 +247,8 @@ pub enum TrackAction {
     AddTrack { track: Track },
     /// Remove a track. A folder must be emptied first.
     RemoveTrack { id: TrackId },
+    /// Protect all items on this track, independently of the volume lock.
+    SetTrackEditLock { id: TrackId, locked: bool },
     /// Rename a track.
     RenameTrack { id: TrackId, name: String },
     /// Draw a track `height` pixels tall (at a rows' zoom of 1), or the
@@ -261,6 +271,8 @@ pub enum TrackAction {
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum TrackError {
+    #[error("Track {} is locked. Unlock edits in the track menu first.",id.0)]
+    EditLocked { id: TrackId },
     #[error("there's no track {}", id.0)]
     NoSuchTrack { id: TrackId },
     #[error("track {} already exists", id.0)]

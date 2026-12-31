@@ -18,6 +18,13 @@ impl ProjectAction {
                 T::AddTrack { .. } => "Add track",
                 T::RemoveTrack { .. } => "Remove track",
                 T::RenameTrack { .. } => "Rename track",
+                T::SetTrackEditLock { locked, .. } => {
+                    if *locked {
+                        "Lock track edits"
+                    } else {
+                        "Unlock track edits"
+                    }
+                }
                 T::SetHeight { .. } => "Track height",
                 T::MoveTrack { .. } => "Move track",
             },
@@ -49,6 +56,7 @@ impl ProjectAction {
                 I::SetPitch { .. } | I::SetPreservePitch { .. } => "Item pitch",
                 I::AddStretchMarker { .. } | I::SetStretchMarker { .. } | I::RemoveStretchMarker { .. } => "Stretch marker",
                 I::SetItemColor { .. } => "Item colour",
+                I::RenameItem { .. } => "Rename item",
                 I::SetItemNotes { .. } => "Item notes",
             },
             ProjectAction::Tempo(action) => match action {

@@ -103,11 +103,12 @@ pub struct ItemRow {
     /// by its kind. (**Unavailable**: take names.)
     pub name: std::sync::Arc<str>,
     /// What its box says: its name.
+    pub locked: bool,
     pub label: Option<std::sync::Arc<str>>,
     pub muted: bool,
     /// Picked in this person's presence.
     pub selected: bool,
-    /// **Unavailable**: items have no colour yet. Always `None`.
+    /// Explicit colour, then the patch colour, then the track.
     pub color: Option<u32>,
     /// Which kind it is: `audio`, `midi`, `cue`.
     pub kind: std::sync::Arc<str>,
@@ -357,6 +358,9 @@ fn starred(item: &item::Item, name: String) -> String {
 /// [`item_name`] with the show at hand: a lighting item playing a cue is
 /// named by the cue's name.
 pub fn item_name_in(item: &item::Item, show: &show::ShowDocument) -> String {
+    if !item.name.is_empty() {
+        return item.name.clone();
+    }
     match audio_item::AudioItem::from_data(&item.data) {
         Some(audio) if item.kind == audio_item::KIND => {
             let file = audio.source.0.rsplit(['/', '\\']).next().unwrap_or(&audio.source.0);
@@ -432,6 +436,16 @@ fn picked(timeline: Option<&Timeline>) -> rustc_hash::FxHashSet<ItemId> {
         .unwrap_or_default()
 }
 
+fn clip_label(item: &item::Item, locked: bool, name: &std::sync::Arc<str>) -> std::sync::Arc<str> {
+    let badge = match (locked, item.notes.is_empty()) {
+        (false, true) => return name.clone(),
+        (true, true) => "Locked",
+        (false, false) => "Note",
+        (true, false) => "Locked · Note",
+    };
+    format!("{badge} · {name}").into()
+}
+
 /// Every item's box, in the project's order, selection from the timeline.
 pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow> {
     let rigs = rigs(project);
@@ -442,18 +456,25 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
         .iter()
         .map(|item| {
             let patch = patch_look(item, &rigs);
-            let colour = patch.as_ref().and_then(|(_, colour)| *colour);
+            let colour = item.color.or_else(|| patch.as_ref().and_then(|(_, colour)| *colour));
             let audio = (item.kind == audio_item::KIND)
                 .then(|| audio_item::AudioItem::from_data(&item.data))
                 .flatten();
-            let name: std::sync::Arc<str> = starred(item, patch.map_or_else(|| item_name_in(item, &project.show), |(name, _)| name)).into();
+            let name: std::sync::Arc<str> = starred(
+                item,
+                patch
+                    .filter(|_| item.name.is_empty())
+                    .map_or_else(|| item_name_in(item, &project.show), |(name, _)| name),
+            )
+            .into();
             ItemRow {
                 id: item.id,
                 guid: item_guid(item.id).into(),
                 track_guid: mixer_view_model::guid_of(item.track.into()).into(),
                 position: Seconds(item.position),
                 length: Seconds(item.length),
-                label: Some(name.clone()),
+                locked: item.locked,
+                label: Some(clip_label(item, item.locked, &name)),
                 name,
                 muted: item.muted,
                 selected: picked.contains(&item.id),
@@ -1080,6 +1101,7 @@ struct Engraved {
 
 /// What one item's fields made.
 struct Memo {
+    custom_name: String,
     data: item::KindData,
     kind: std::sync::Arc<str>,
     name: std::sync::Arc<str>,
@@ -1119,9 +1141,13 @@ impl Memo {
             kind: item.kind.as_str().into(),
             name: starred(
                 item,
-                patch.as_ref().map_or_else(|| item_name_in(item, show), |(name, _)| name.clone()),
+                patch
+                    .as_ref()
+                    .filter(|_| item.name.is_empty())
+                    .map_or_else(|| item_name_in(item, show), |(name, _)| name.clone()),
             )
             .into(),
+            custom_name: item.name.clone(),
             rating: rating_of(item),
             guid: item_guid(item.id).into(),
             colour: patch.and_then(|(_, colour)| colour),
@@ -1201,7 +1227,14 @@ impl ItemsMemo {
                 self.visited += 1;
             }
             let made = match self.kept.get_mut(&item.id) {
-                Some(memo) if memo.data.shares(&item.data) && *memo.kind == *item.kind && memo.rating == rating_of(item) => continue,
+                Some(memo)
+                    if memo.data.shares(&item.data)
+                        && *memo.kind == *item.kind
+                        && memo.rating == rating_of(item)
+                        && memo.custom_name == item.name =>
+                {
+                    continue;
+                }
                 Some(memo) => {
                     self.next += 1;
                     *memo = Memo::of(item, self.next, show, rigs);
@@ -1257,11 +1290,12 @@ impl ItemsMemo {
                     track_guid,
                     position: Seconds(item.position),
                     length: Seconds(item.length),
-                    label: Some(memo.name.clone()),
+                    locked: item.locked,
+                    label: Some(clip_label(item, item.locked, &memo.name)),
                     name: memo.name.clone(),
                     muted: item.muted,
                     selected: picked.contains(&item.id),
-                    color: memo.colour,
+                    color: item.color.or(memo.colour),
                     kind: memo.kind.clone(),
                     media: memo.media.clone(),
                     offset: Seconds(item.offset),

@@ -114,6 +114,7 @@ pub(crate) fn at_drop(song: &ProjectState, selected: &[TrackId], command: Comman
                                 id,
                                 parent,
                                 name,
+                                edit_locked: false,
                                 ..t.clone()
                             },
                         }
@@ -135,6 +136,9 @@ pub(crate) fn at_drop(song: &ProjectState, selected: &[TrackId], command: Comman
             map.contents(song, &mut out);
             // The copy has to accept its volume envelope before it is locked.
             for (old, copy) in map.tracks {
+                if song.tracks.get(old).is_some_and(|track| track.edit_locked) {
+                    out.push(T::SetTrackEditLock { id: copy, locked: true }.into());
+                }
                 if song.mixer.strip(old).volume_locked {
                     out.push(
                         M::SetVolumeLocked {

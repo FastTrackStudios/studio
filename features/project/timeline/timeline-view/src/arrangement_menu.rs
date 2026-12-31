@@ -46,7 +46,7 @@ pub fn show(
         Target::Place(at) => offers::for_place(song, timeline, at),
         _ => Vec::new(),
     };
-    if offered.is_empty() && matches!(target, Target::Items | Target::Place(_)) {
+    if offered.is_empty() && matches!(target, Target::Place(_)) {
         return rsx! {};
     }
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..) | Target::Sends(_));
@@ -68,6 +68,7 @@ pub fn show(
         }
     }
     let width = match target {
+        Target::ItemProperties(_) => 288f32.min((size.0 - 12.).max(0.)),
         Target::RegionContents(..) => 280f32.min((size.0 - 12.).max(0.)),
         Target::Tempo(_) => 236.,
         Target::Automation(_) => 410.,
@@ -94,7 +95,10 @@ pub fn show(
         offered.len() as f32 * if menu.finger { 44. } else { 27. } + 22.
     } else if menu.finger || manager || matches!(target, Target::Point(..)) {
         height + 10.
-    } else if matches!(target, Target::Tempo(_) | Target::RegionContents(..) | Target::Region(_)) {
+    } else if matches!(
+        target,
+        Target::Tempo(_) | Target::ItemProperties(_) | Target::RegionContents(..) | Target::Region(_)
+    ) {
         240.
     } else if matches!(target, Target::Slice { .. }) {
         236.
@@ -133,9 +137,27 @@ pub fn show(
             }
         }
 
+        Target::ItemProperties(pressed) => {
+            let ids = pressed
+                .filter(|id| !presence.items.contains(id))
+                .map(|id| vec![id])
+                .unwrap_or_else(|| presence.items.clone());
+            let Some(values) = timeline_view_model::clip_menu::Properties::read(song, &ids) else {
+                return rsx! {};
+            };
+            rsx! {crate::clip_menu::Inspector{values,done:move |edit:Option<Edit>|{open.set(None);run(edit)}}}
+        }
         Target::Clip(..) | Target::Lane(..) => {
             let Some(clips) = clips else { return rsx! {} };
-            crate::clip_menu::show(clips, slides, open, run)
+            let properties = if let Target::Clip(id, _) = target
+                && !clips.coloured.is_empty()
+            {
+                rsx! {button {"data-clip-properties":"open",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::ItemProperties(Some(id)),..menu})),"Item properties…"}}
+            } else {
+                rsx! {}
+            };
+            let rows = crate::clip_menu::show(clips, slides, open, run);
+            rsx! {{properties}{rows}}
         }
         Target::Slice {
             range,
@@ -561,6 +583,7 @@ pub fn show(
             let selected = if selection.contains(&id) { selection.to_vec() } else { vec![id] };
             let rows = selected.clone();
             let folders: std::collections::BTreeSet<_> = song.tracks.all().iter().filter_map(|track| track.parent).collect();
+            let protected = song.tracks.get(id).is_some_and(|t| t.edit_locked);
             let locked = song.mixer.strip(id).volume_locked;
             let folder = song.tracks.all().iter().any(|t| t.parent.is_some_and(|p| selected.contains(&p)));
             // On the row itself where they're mostly wanted (`tcp.frame`).
@@ -572,6 +595,10 @@ pub fn show(
             let song = song.clone();
             let choose = move |command| finish(Edit::Together(track_edits::plan(&song, &selected, command)));
             rsx! {
+                button {"data-track-edit-lock":"toggle",class:"fts-track-menu-item",style:button,
+                    onclick:move |_|finish(Edit::Project(track::TrackAction::SetTrackEditLock{id,locked:!protected}.into())),
+                    if protected {"Unlock track edits"}else{"Lock track edits"}
+                }
                 button {class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Automation(id.into()),..menu})),"Automation…"}
                 button { class:"fts-track-menu-item",style: button,
                     onclick: move |_| finish(mixer_view_model::gesture::toggle_volume_lock(id.into(), locked).into()),
@@ -609,6 +636,9 @@ pub fn show(
             }
         }
         Target::Items | Target::Place(_) => rsx! {
+            if matches!(target,Target::Items) && !presence.items.is_empty(){
+                button {"data-clip-properties":"open",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::ItemProperties(None),..menu})),"Item properties…"}
+            }
             for Offer { command, label, edits } in offered {
                 button { "data-offer": command.name(), class: "fts-track-menu-item", style: button,
                     onclick: move |_| {

@@ -488,6 +488,93 @@ fn folding_at_this_level_closes_both_folders() {
 }
 
 #[test]
+fn edit_lock_inspector_applies_to_the_selection_in_one_step() {
+    let mut fixture = view_fixtures::song();
+    fixture.project = project()
+        .apply_all(&[
+            ItemAction::RenameItem {
+                id: ItemId(10),
+                name: "Intro".into(),
+            }
+            .into(),
+            ItemAction::SetItemNotes {
+                id: ItemId(10),
+                notes: "First pass".into(),
+            }
+            .into(),
+            ItemAction::SetItemColor {
+                id: ItemId(10),
+                color: Some(0x559bea),
+            }
+            .into(),
+            ItemAction::SetItemLock {
+                id: ItemId(10),
+                locked: true,
+            }
+            .into(),
+        ])
+        .unwrap();
+    fixture.timeline.view.zoom = 70.;
+    fixture.timeline.presence.items = vec![ItemId(10), ItemId(11)];
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1280, 720));
+    let (x, y, w, h) = view.anchor("item:11").unwrap();
+    view.finger_down(1, (x + w / 2., y + h / 2.))
+        .wait(timeline_view_model::fingers::REST_MS + 60)
+        .finger_up(1);
+    view.settle();
+    for (field, word) in [
+        ("data-clip-properties", "open"),
+        ("data-item-lock", "lock"),
+        ("data-item-field", "apply"),
+    ] {
+        let at = view.middle(field, word).unwrap_or_else(|| panic!("{word}"));
+        if word == "lock"
+            && let Some(path) = std::env::var_os("ITEM_PICTURE")
+        {
+            let (width, height, rgba) = view.pixels();
+            headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+        }
+        view.click(at);
+        view.settle();
+    }
+    assert!(view.project().items.all().iter().all(|clip| clip.locked));
+    assert_eq!(view.project().items.get(ItemId(10)).unwrap().notes, "First pass");
+    assert!(view.project().items.get(ItemId(11)).unwrap().notes.is_empty());
+}
+
+#[test]
+fn edit_lock_phone_track_toggle_and_arrangement() {
+    let mut view = view_test::Mounted::tracks_alone(view_fixtures::song(), (402, 874));
+    let id = view_fixtures::song::BASS;
+    let (x, y, w, h) = view.anchor(&format!("tcp:{}@volume", id.0)).unwrap();
+    view.finger_down(1, (x + w / 2., y + h / 2.))
+        .wait(timeline_view_model::fingers::REST_MS + 60)
+        .finger_up(1);
+    view.settle();
+    let at = view.middle("data-track-edit-lock", "toggle").unwrap();
+    view.finger_down(1, at).finger_up(1);
+    view.settle();
+    assert!(view.project().tracks.get(id).unwrap().edit_locked);
+    assert!(!view.project().mixer.strip(id).volume_locked);
+    if let Some(dir) = std::env::var_os("PHONE_PICTURES") {
+        let dir = std::path::Path::new(&dir);
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(&dir.join("a69-1083-tcp.png"), &headless_window::Picture { width, height, rgba }).unwrap();
+        fn app() -> Element {
+            let play = use_signal(|| 1.5f32);
+            let fixture = use_hook(view_fixtures::song);
+            rsx! {div{style:"width:402px;height:874px;display:flex;position:relative;",
+                ArrangementView{project:fixture.project,timeline:fixture.timeline,play_position:play,execute:execute(),
+                track_panel_width:0.,toolbar:false,rows_for:crate::tcp::RowsFor::Fingers{arm:false}}
+            }}
+        }
+        let mut phone = headless_window::Headless::new(VirtualDom::new(app), (402, 874), 0.);
+        phone.settle(100.);
+        headless_window::write_png(&dir.join("a69-1083-arrange.png"), &phone.pixels()).unwrap();
+    }
+}
+
+#[test]
 fn deleting_a_folder_from_its_menu_shows_the_count_before_removing_anything() {
     use view_fixtures::song::{BASS, DRUMS, KICK};
     for keep in [false, true] {

@@ -258,6 +258,7 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 track_guid: mixer_view_model::guid_of(span.folder.into()).into(),
                 position: crate::Seconds(span.start),
                 length: crate::Seconds(span.end - span.start),
+                locked: false,
                 label: Some(label.clone()),
                 name: label,
                 muted: project.mixer.strip(span.folder).muted
