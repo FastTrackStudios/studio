@@ -126,6 +126,17 @@ pub struct Note {
     pub stem: f64,
 }
 
+/// A note someone else has selected: where it's drawn, as [`Note`], and its
+/// page's fields (`editor.note.other`).
+#[derive(Clone)]
+pub struct Held {
+    pub start: f64,
+    pub end: f64,
+    pub pitch: u8,
+    pub hit: bool,
+    pub values: Values,
+}
+
 /// A ruler mark: at `ticks`, a bar's (labelled) or a beat's.
 #[derive(Clone)]
 pub struct Mark {
@@ -195,8 +206,12 @@ pub struct Sheet {
     /// A marquee being dragged: from tick, to tick, the top pitch and the
     /// bottom one.
     pub marquee: Option<(f64, f64, u8, u8)>,
+    /// The notes someone else has selected.
+    pub held: Vec<Held>,
     /// Someone else's pointer: at a tick, its page's fields.
     pub pointers: Vec<(f64, Values)>,
+    /// The edit cursor: at a tick, on a row.
+    pub cursor: Option<(f64, u8)>,
     /// No item to edit: the editor is the `editor.empty` page saying this,
     /// and nothing else.
     pub empty: Option<String>,
@@ -230,7 +245,9 @@ impl Sheet {
             lane_box: None,
             trail: Vec::new(),
             marquee: None,
+            held: Vec::new(),
             pointers: Vec::new(),
+            cursor: None,
             empty: Some(says.to_owned()),
         }
     }
@@ -268,8 +285,10 @@ mod page {
     pub const GRID: &str = "editor.grid";
     pub const PAST: &str = "editor.past";
     pub const NOTE: &str = "editor.note";
+    pub const NOTE_OTHER: &str = "editor.note.other";
     pub const MARQUEE: &str = "editor.marquee";
     pub const POINTER: &str = "editor.pointer";
+    pub const CURSOR: &str = "editor.cursor.edit";
     pub const STRIP: &str = "editor.strip";
     pub const STEM: &str = "editor.stem";
     pub const POINT: &str = "editor.point";
@@ -597,6 +616,28 @@ impl Painter {
                 scene,
             );
         }
+        for held in &sheet.held {
+            let y = camera.y_of(held.pitch);
+            if held.end < from || held.start > to || y + camera.row < 0.0 || y > roll_h {
+                continue;
+            }
+            let (x0, x1) = (x_of(held.start), x_of(held.end));
+            let h = (camera.row - 1.0).max(1.0);
+            let (left, w) = if held.hit {
+                (x0 - h / 2.0, h)
+            } else {
+                (x0, (x1 - x0).max(2.0).round())
+            };
+            place(
+                self,
+                key_of(held.values.key()),
+                page::NOTE_OTHER,
+                (w, h),
+                &held.values,
+                (roll_x + left.round(), roll_y + y),
+                scene,
+            );
+        }
         for (x, y) in dots(&sheet.trail, |(ticks, line)| (x_of(ticks), (camera.top - line) * camera.row)) {
             let dot = authored(&sheet.pages, page::TRAIL);
             let at = (roll_x + x - dot.0 / 2.0, roll_y + y - dot.1 / 2.0);
@@ -625,6 +666,18 @@ impl Painter {
                 (w, roll_h),
                 values,
                 (roll_x + x, roll_y),
+                scene,
+            );
+        }
+        if let Some((at, row)) = sheet.cursor {
+            let values = Values::new().num("cursor.row", camera.y_of(row)).num("cursor.tall", camera.row);
+            place(
+                self,
+                key_of(values.key()),
+                page::CURSOR,
+                (authored(&sheet.pages, page::CURSOR).0, roll_h),
+                &values,
+                (roll_x + x_of(at).round(), roll_y),
                 scene,
             );
         }
@@ -1123,7 +1176,9 @@ mod tests {
             lane_box: None,
             trail: Vec::new(),
             marquee: None,
+            held: Vec::new(),
             pointers: Vec::new(),
+            cursor: None,
             empty: None,
         }
     }

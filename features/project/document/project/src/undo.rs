@@ -219,6 +219,7 @@ impl ProjectAction {
             },
             ProjectAction::Declared(_) => "Declared findings",
             ProjectAction::SeekPreroll(_) => "Seek pre-roll",
+            ProjectAction::MidiChase(_) => "MIDI chase",
             ProjectAction::SongTracks(_) => "Track template",
             // An agent writes in the window of the person it works for:
             // their undo is for what they did.
@@ -329,6 +330,7 @@ impl ProjectAction {
                 A::RemoveEmptyEnvelopes { .. } | A::Unautomate { .. } => "Remove envelopes",
                 A::Automate { .. } => "Automate",
                 A::AutomateBySection { .. } => "Automate sections",
+                A::BakeModulation { .. } => "Modulation to automation",
                 A::SetOver { .. } => "Change a section",
                 A::CarryOver { .. } => "Move a section's settings",
                 A::ClearAuthored { .. } => "Clear written automation",

@@ -320,6 +320,7 @@ impl Song {
             gesture: self.gesture.clone(),
             mixer: Vec::new(),
             midi: Default::default(),
+            open: Vec::new(),
         }
     }
 

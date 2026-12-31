@@ -19,6 +19,10 @@ use super::rows::Names;
 pub enum Button {
     Grid(i64),
     Snap,
+    /// Edits heard, or not.
+    Hear,
+    /// The items open here heard alone, or with the song.
+    Solo,
     /// A lane shown, or put away.
     Lane(MidiLane),
     Tool(MidiTool),
@@ -120,6 +124,9 @@ pub const COLOURS: [[u8; 3]; 8] = [
 /// The room an open item's colour, eye and lock take beside its name.
 const ITEM_PARTS: f64 = 40.0;
 
+const HEAR: &str = "Hear";
+const SOLO: &str = "Solo";
+
 const EDGE: f64 = 8.0;
 const GAP: f64 = 4.0;
 
@@ -198,7 +205,7 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
         across(MidiTool::ALL.into_iter().map(MidiTool::name)),
         across(grid::DIVISIONS.into_iter().map(|(name, _)| name)),
     );
-    let panels = across(Panel::EDITS.into_iter().map(Panel::name));
+    let panels = across(Panel::EDITS.into_iter().map(Panel::name).chain([HEAR, SOLO]));
     // Room for snap, the lanes, the button of what's folded and a count.
     let left = width - 2.0 * EDGE - 320.0;
     let (wide_tools, wide_grids, wide_panels) = (tools <= left, tools + grids <= left, tools + grids + panels <= left);
@@ -271,6 +278,8 @@ fn choices(rows: &mut Rows, view: &MidiView, of: Panel) {
                 rows.button(Button::Open(panel), panel.name(), view.panel == Some(panel));
             }
             rows.button(Button::Open(Panel::Items), Panel::Items.name(), view.panel == Some(Panel::Items));
+            rows.button(Button::Hear, HEAR, view.hears);
+            rows.button(Button::Solo, SOLO, view.solo);
         }
     }
 }

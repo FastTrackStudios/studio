@@ -14,7 +14,8 @@ use mixer_view_model::{Edit, Refusal, Strip as Track};
 use project::ProjectState;
 use timeline::Timeline;
 
-/// A strip's meter, opened next to it in the mixer that owns the engine.
+/// A strip's meter card, opened next to it by whoever holds the engine:
+/// from the strip's menu, or by its name under a finger.
 #[derive(Clone, Copy)]
 pub struct TrackMeter(pub Signal<Option<(track::TrackId, f64)>>);
 

@@ -176,6 +176,8 @@ fn pick(window: &mut Headless, of: &str, item: &str, at_ms: f64) {
 fn hover(window: &mut Headless, label: &str, at_ms: f64) {
     let selector = format!("[data-menu-submenu={}]", value(label));
     let at = window.middle(&selector).unwrap_or_else(|| panic!("{label} is on the list"));
+    // A list that came up under the pointer hasn't been entered.
+    window.move_to((1.0, 1.0), false, at_ms);
     window.move_to(at, false, at_ms);
     settle(window, at_ms);
     assert!(
@@ -1781,7 +1783,7 @@ fn the_floating_meter_follows_the_effect_shown_without_a_chain_panel() {
     let read = |slot| crate::live::effect(&room.engine, slot).unwrap().compressors;
     assert!(read(1).is_empty(), "the EQ has no compressor meter");
     let comp = read(2);
-    assert!(crate::screen::strip_meter::reduction(&room.engine, &room.engine.project.state(), KICK).is_some());
+    assert!(room.engine.strip_reduction(KICK).is_some());
     assert_eq!(comp.len(), 1);
     assert_eq!(comp[0].0, "2");
     assert!(read(1).is_empty(), "back to the EQ");
@@ -2488,4 +2490,78 @@ fn two_desks_see_one_edit_on_release() {
 #[test]
 fn two_desks_see_the_live_fader() {
     shared_drag(true)
+}
+
+/// What `from` has open said to everyone and drawn in `window`, as the
+/// frame loop does a few times a second.
+fn heard(room: &mut Room, from: &Rc<RefCell<Studio>>, window: &mut Headless, screen: &Screen, at_ms: f64) {
+    room.now_ms += 1_000.0;
+    from.borrow_mut().send_presence(room.now_ms);
+    room.pump();
+    window.in_runtime(|| screen.redraw());
+    settle(window, at_ms);
+}
+
+/// An effect's window open says so to the others, and an effect someone
+/// else has open wears their tag on its row.
+#[test]
+fn an_effect_open_on_another_computer_is_tagged_with_who() {
+    let (mut room, cody, mut window, screen) = an_effects_window();
+    window.in_runtime(|| screen.say_open());
+    let open = |block| vec![session::Open::Effect { block }];
+    assert_eq!(cody.borrow().presence().open, open(1), "Cody's EQ");
+    let ana = room.join(2, "Ana");
+    room.pump();
+    assert!(window.find("[data-here]").is_none());
+    let mut says = |open, at| {
+        ana.borrow_mut().show_open(open);
+        heard(&mut room, &ana, &mut window, &screen, at);
+        let row = window.find("[data-fx-slot-named=Compressor]").expect("its row");
+        if window.find("[data-here]").is_some() {
+            picture(&mut window, "effect-open-elsewhere.png");
+        }
+        window.find("[data-here=Ana]").map(|tag| (tag, row))
+    };
+    let (tag, row) = says(open(2), 1_500.0).expect("Ana's tag");
+    assert!(
+        tag.1 >= row.1 && tag.1 + tag.3 <= row.1 + row.3,
+        "on the compressor's row: {tag:?} in {row:?}"
+    );
+    assert!(tag.0 >= row.0 && tag.0 + tag.2 <= row.0 + row.2, "inside it: {tag:?} in {row:?}");
+    assert_eq!(says(Vec::new(), 1_800.0), None, "she closed it");
+}
+
+/// The clip picked in the cue editor is said to the others, and theirs is
+/// tagged with who on its row.
+#[test]
+fn a_clip_picked_on_another_computer_is_tagged_with_who() {
+    use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem};
+    let content = ClipContent::Cue {
+        list: show::CueListId(1),
+        cue: show::CueId(1),
+    };
+    let mut lights = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Wash")],
+        clips: Default::default(),
+    };
+    for (id, at) in [(1, 0.0), (2, 8.0)] {
+        let clip = Clip::new(ClipId(id), LaneId(1), at, 8.0, content.clone());
+        lights = lights.apply(&Edit::AddClip { clip }).expect("a clip");
+    }
+    let item = item::ItemId(1);
+    let song = ProjectState::from_parts([Track::new(KICK, "Wash")], [lights.item(item, KICK, 0.0, 12.0)]);
+    let (mut room, cody, mut window, screen) = shown_over(song, (1280, 800), "Ignition");
+    let ana = room.join(2, "Ana");
+    room.pump();
+    ana.borrow_mut().show_open(vec![session::Open::Clip { item, clip: 2 }]);
+    heard(&mut room, &ana, &mut window, &screen, 300.0);
+    assert!(window.find("[data-here=Ana]").is_some(), "Ana's tag");
+    picture(&mut window, "clip-open-elsewhere.png");
+    assert_eq!(cody.borrow().presence().open, []);
+    click(&mut window, "[data-clip-row]", 600.0);
+    window.in_runtime(|| screen.say_open());
+    assert!(
+        matches!(cody.borrow().presence().open[..], [session::Open::Clip { item: of, .. }] if of == item),
+        "Cody's own, said"
+    );
 }
