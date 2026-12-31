@@ -329,17 +329,17 @@
   23 notation-view
   40 note-effects
   31 note-effects-dsp
-   4 note-effects-engine
+  13 note-effects-engine
  122 note-map
   14 note-map-library
- 193 note-range
+ 199 note-range
    4 notes-view
    7 null-device
    7 offline-device
    9 old-session
    1 old-signal-import
  128 palette
- 322 parameters
+ 328 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
@@ -380,7 +380,7 @@
    7 preset-library
    0 pro-faces
    3 pro-tools
- 322 processor
+ 328 processor
   54 processor-conformance
   22 progress-view
   26 progress-view-model
@@ -563,7 +563,7 @@
   21 text-files
   64 theme
   18 theme-widget
- 351 time
+ 359 time
    3 time-conformance
  199 timebase
   11 timecode
