@@ -7297,7 +7297,6 @@ fn catalog() -> Catalog {
             Chrome::Bare,
             |_| rsx! { crate::dialogs::Floats { crate::players::PlayersHere {} } },
         ),
-        // Not a dialog's: with it in front the window's keys still play.
         kind(
             key_bindings::command::KEYBOARD,
             "Keyboard",
@@ -7347,6 +7346,8 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::action_list::ActionListHere {} },
         ),
     ])
+    // Played beside the song: with it in front the window's keys still work.
+    .beside(&[key_bindings::command::KEYBOARD])
 }
 
 /// The kind of panel an effect's own window is.

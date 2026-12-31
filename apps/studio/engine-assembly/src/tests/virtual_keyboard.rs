@@ -219,27 +219,37 @@ fn the_pedal_and_the_bend_are_recorded_with_the_notes() {
     assert_eq!(take.notes.len(), 1);
 }
 
-/// An instrument rig: its instrument in a layer of its own, not at the head
-/// of the track. What's played reaches it, and ends.
+/// An instrument rig: patches in one effect, the one playing with its
+/// instrument in a layer that takes no audio. What's played reaches it, and
+/// ends.
 #[test]
 fn the_keyboard_plays_the_instrument_in_a_rig_s_layer() {
     let folder = tempfile::tempdir().unwrap();
     let (engine, clock) = ready(folder.path());
     let mut actions = keyboard_track(1, None);
     let owner = effect_chains::Owner::Track(TrackId(1));
-    let rig = signal::ChainAction::AddLayer {
-        layer: signal::Layer {
-            name: "Keys".into(),
-            blocks: vec![synth(7)],
-            ..signal::Layer::default()
-        },
-        at: None,
+    let mut chain = signal::Chain::serial("Keys", Vec::new());
+    chain.lanes = vec![signal::Layer {
+        name: "Keys".into(),
+        blocks: vec![synth(1)],
+        ..signal::Layer::default()
+    }];
+    let patches = signal::Patches {
+        patches: vec![("keys".into(), chain)],
+        playing: "keys".into(),
     };
+    let mut rig = signal::Block::signal("11", "signal");
+    rig.state = Some(serde_json::to_string(&patches).unwrap());
     let bare = signal::ChainAction::RemoveBlock {
         layer: signal::MAIN.into(),
         block: "10".into(),
     };
-    actions.extend([bare, rig].map(|action| ProjectAction::Effects(effect_chains::EffectsAction { owner, action })));
+    let add = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block: rig,
+        at: None,
+    };
+    actions.extend([bare, add].map(|action| ProjectAction::Effects(effect_chains::EffectsAction { owner, action })));
     engine.project.execute_all(actions).unwrap();
     let mut now = 1_000;
     let mut heard = |blocks: usize| {
