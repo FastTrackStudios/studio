@@ -84,7 +84,7 @@ one field per fact:
 | Concurrent adds both stay | when the two use different point ids: a client places points under its own range (`PointId::of_person`, `place_point`); `add_point`'s next free id is for one person (two people's `add_point` at once can pick the same id, and one is lost) | `two_people::concurrent_point_adds_both_stay` |
 | A delete beats a concurrent move | yes | `two_people::a_delete_beats_a_move` |
 | Two moves of one point keep each one's latest field | yes (time from one, value from the other) | `two_people::two_moves_of_one_point_keep_each_ones_change` |
-| Two write passes over overlapping spans never interleave | **not yet**: a pass is stored as its points, so two passes at once keep both people's points in the overlap. Needs a pass stored as "this span replaced", with the later pass owning the overlap | — |
+| Two write passes over overlapping spans never interleave | The later pass in document order owns the overlap. Each pass records its span and its own point IDs. Undoing the winner reveals the other pass. Interpolation at the cut still follows the surviving points. | `loro-project` two_people |
 | A touch is held: a second person's begin on it is refused | yes, as `Held` (one writer); who holds it (`Held { by }`) waits on presence (#930) | `automation-writing-conformance::one_hand_at_a_time` |
 | One undo step per pass, drag, typed value or bulk edit | yes: each is one action | `automation-conformance`, `automation-writer` |
 | A snapshot recall onto an automated parameter is refused per parameter (`Automated`), or written in with `write: true` | not here: the mix snapshots' (#908) | — |

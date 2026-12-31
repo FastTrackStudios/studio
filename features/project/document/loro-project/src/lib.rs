@@ -805,16 +805,23 @@ impl LoroProject {
                 // From what's shown, over what's there: a chart laid again is written with it.
                 let shown = self.state();
                 let before = self.raw();
-                let after = match prepared {
+                let mut after = match prepared {
                     Some(ready) if ready.version == version && ready.actions == actions => ready.after,
                     _ => validated(&shown, &before, actions, mending)?,
                 };
+                let passes = number_passes(&self.doc, actions, &mut after);
                 self.start_from_read();
                 let changed = after.items.changed_since(&before.items);
                 if !mending && !self.grouping && actions.iter().any(|action| action.undo() != Undo::Unstepped) {
                     show(&shown, &after);
                 }
                 write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
+                for (key, pass) in passes {
+                    self.doc
+                        .get_map(PASSES)
+                        .insert(&key, json(&pass))
+                        .expect("a span in our own document");
+                }
                 drop(changed);
                 let steps = !mending && actions.iter().any(|action| action.undo() != Undo::Unstepped);
                 if self.grouping && steps && !self.group_steps {
@@ -1493,11 +1500,107 @@ fn by_envelope<T: DeserializeOwned>(doc: &LoroDoc, map: &str) -> BTreeMap<u64, V
     points
 }
 
+const PASSES: &str = "automation-passes";
+
+/// A pass and its point records share one undo step. The key names the
+/// envelope and first point. The span survives edits to individual points.
+#[derive(Serialize, Deserialize)]
+struct Pass {
+    start: f64,
+    end: f64,
+    count: u64,
+    // Lamport clock, peer (hex keeps all 64 bits in Loro), action in batch.
+    order: (u64, String, usize),
+}
+
+fn number_passes(doc: &LoroDoc, actions: &[ProjectAction], after: &mut ProjectState) -> Vec<(String, Pass)> {
+    let mut passes = Vec::new();
+    let mut offset = 0;
+    for (index, action) in actions.iter().enumerate().rev() {
+        let ProjectAction::Automation(automation::AutomationAction::WritePoints { id, points }) = action else {
+            continue;
+        };
+        let (Some(first), Some(last)) = (points.first(), points.last()) else {
+            continue;
+        };
+        let Some(mut lane) = after.automation.get(*id).cloned() else {
+            continue;
+        };
+        let peer = doc.peer_id();
+        let clock = doc
+            .oplog_frontiers()
+            .iter()
+            .filter_map(|id| doc.get_change(id))
+            .map(|change| u64::from(change.lamport) + change.len as u64)
+            .max()
+            .unwrap_or_default();
+        let counter = doc.oplog_vv().get(&peer).copied().unwrap_or_default() as u64;
+        // Reserve the upper half of the person's counter space for passes.
+        // Walk backwards so the last write in a batch owns its whole span.
+        let start = first.at;
+        let end = last.at;
+        let base = automation::PointId::of_person(peer as u32, (1 << 39) + counter + offset);
+        let prefix = format!("{}/", id.0);
+        let mut count = 0;
+        for (point, point_id) in lane.points.iter().zip(&mut lane.point_ids) {
+            if !(start..=end).contains(&point.at)
+                || points.binary_search_by(|written| written.at.total_cmp(&point.at)).is_err()
+                || passes
+                    .iter()
+                    .any(|(key, pass): &(String, Pass)| key.starts_with(&prefix) && (pass.start..=pass.end).contains(&point.at))
+            {
+                continue;
+            }
+            *point_id = automation::PointId(base.0 + count);
+            count += 1;
+        }
+        if count != 0 {
+            offset += count;
+            after.automation.put(lane);
+            passes.push((
+                format!("{}/{}", id.0, base.0),
+                Pass {
+                    start,
+                    end,
+                    count,
+                    order: (clock, format!("{peer:016x}"), index),
+                },
+            ));
+        }
+    }
+    passes
+}
+
+/// Sweep in time order. Only competing passes replace one another. A
+/// manually placed point has no pass and keeps its ordinary merge rule.
+fn resolve_passes(points: &mut Vec<(automation::PointId, curve::Point)>, mut passes: Vec<(automation::PointId, Pass)>) {
+    if passes.len() < 2 {
+        return;
+    }
+    passes.sort_by(|a, b| a.1.start.total_cmp(&b.1.start));
+    let owners: BTreeMap<_, _> = passes.iter().map(|(first, pass)| (first.0, pass)).collect();
+    let mut starts = passes.iter().peekable();
+    let mut active = BTreeMap::new();
+    points.retain(|(id, point)| {
+        while let Some((_, pass)) = starts.next_if(|(_, pass)| pass.start <= point.at) {
+            active.insert(&pass.order, pass.end);
+        }
+        while active.last_key_value().is_some_and(|(_, end)| *end < point.at) {
+            active.pop_last();
+        }
+        let Some((&first, owner)) = owners.range(..=id.0).next_back() else {
+            return true;
+        };
+        id.0 - first >= owner.count || active.last_key_value().is_none_or(|(&order, _)| order <= &owner.order)
+    });
+}
+
 /// Every envelope, its points read from their own records (by
 /// `<envelope>/<point>`, in time order, ties by id); one with none there
 /// keeps the points its record held (a document from before), with what
 /// was edited of them since.
 fn read_envelopes(doc: &LoroDoc) -> Vec<Envelope> {
+    let mut passes = by_envelope::<Pass>(doc, PASSES);
     let mut points = by_envelope::<curve::Point>(doc, ENVELOPE_POINTS);
     let mut edits = by_envelope::<PointEdit>(doc, POINT_EDITS);
     read_records::<Envelope>(doc, ENVELOPES)
@@ -1517,6 +1620,9 @@ fn read_envelopes(doc: &LoroDoc) -> Vec<Envelope> {
             });
             if let Some(mut own) = own {
                 own.sort_by(|a, b| a.1.at.total_cmp(&b.1.at).then(a.0.cmp(&b.0)));
+                if let Some(writes) = passes.remove(&envelope.id.0) {
+                    resolve_passes(&mut own, writes);
+                }
                 envelope.point_ids = own.iter().map(|(id, _)| *id).collect();
                 envelope.points = own.into_iter().map(|(_, point)| point).collect();
             }
@@ -4308,6 +4414,72 @@ mod old_targets {
             manual.velocity = Some(80);
             manual.confidence = 0.4;
             reset(event, manual, event_fields, 3);
+        }
+
+        fn pass(start: f64, value: f64) -> ProjectAction {
+            A::WritePoints {
+                id: EnvelopeId(1),
+                points: (0..=4).map(|i| curve::Point::new(start + f64::from(i) * 0.5, value)).collect(),
+            }
+            .into()
+        }
+
+        #[test]
+        fn overlapping_passes_keep_the_outside_and_one_writer_inside() {
+            let (mut one, mut two) = shared();
+            one.execute_all(&[pass(0.5, 0.2)]).unwrap();
+            two.execute_all(&[pass(1.25, 0.7)]).unwrap();
+            let song = merged(one, two);
+            let all = points(&song);
+            let at = |time| all.iter().find(|p| p.1 == time).map(|p| p.2);
+            assert_eq!(at(0.5), Some(0.2), "{all:?}");
+            assert_eq!(at(3.25), Some(0.7), "{all:?}");
+            let middle: Vec<_> = all.iter().filter(|p| (1.25..=2.5).contains(&p.1)).map(|p| p.2).collect();
+            assert_eq!(middle, [0.7; 3], "{all:?}");
+        }
+
+        #[test]
+        fn undoing_the_winning_pass_reveals_the_other_pass() {
+            let (mut one, mut two) = shared();
+            one.execute_all(&[pass(0.5, 0.2)]).unwrap();
+            two.execute_all(&[pass(1.25, 0.7)]).unwrap();
+            two.import_all(&[one.snapshot()]).unwrap();
+            two.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+            assert_eq!(points(&two.state()), points(&one.state()));
+        }
+
+        #[test]
+        fn separate_passes_keep_every_point_after_reopening() {
+            let (mut one, mut two) = shared();
+            one.execute_all(&[pass(0.5, 0.2)]).unwrap();
+            two.execute_all(&[pass(5., 0.7)]).unwrap();
+            let mut reopened = LoroProject::new(3);
+            reopened.import_all(&[one.snapshot(), two.snapshot()]).unwrap();
+            let all = points(&reopened.state());
+            assert_eq!(all.iter().filter(|p| p.2 == 0.2).count(), 5);
+            assert_eq!(all.iter().filter(|p| p.2 == 0.7).count(), 5);
+        }
+
+        #[test]
+        fn undoing_a_pass_keeps_a_later_point_from_another_copy() {
+            let (mut one, mut two) = shared();
+            let first = one.execute_all(&[pass(0.5, 0.2)]).unwrap();
+            two.import_all(&[first]).unwrap();
+            let later = two
+                .execute_all(&[A::PlacePoint {
+                    id: EnvelopeId(1),
+                    point_id: PointId::of_person(2, 1),
+                    point: curve::Point::new(1.75, 0.8),
+                }
+                .into()])
+                .unwrap();
+            one.import_all(&[later]).unwrap();
+            one.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+            let left = points(&one.state());
+            assert_eq!(
+                left.iter().map(|p| (p.1, p.2)).collect::<Vec<_>>(),
+                [(0., 1.), (1.75, 0.8), (4., 0.5)]
+            );
         }
 
         #[test]
