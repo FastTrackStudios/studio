@@ -1418,6 +1418,7 @@ actions! {
         RecallScreenset "recall_screenset" Changes,
         ToggleMixer "toggle_mixer" Changes,
         ToggleBrowser "toggle_browser" Changes,
+        StepBrowser "step_browser" Changes,
         ToggleInspector "toggle_inspector" Changes,
         CreateNewTracks "create_new_tracks" Changes,
         ToggleMediaBay "toggle_media_bay" Changes,

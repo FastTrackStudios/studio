@@ -52,6 +52,7 @@ use icon::{I, Icon};
 pub use live::{Feeds, Live};
 pub use mix_wave::Shapes;
 use sheet::Sheets;
+pub use strip::Browsing;
 use strip::Fx;
 
 const STYLE: &str = concat!(include_str!("../assets/touch.css"), include_str!("../assets/rack.css"));

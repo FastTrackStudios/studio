@@ -531,6 +531,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
             | Command::ToggleMixerMaster
             | Command::MixVersions
             | Command::OpenSteps
+            | Command::StepBrowser { .. }
             | Command::CompareInserts
             | Command::SpillMixer
             | Command::MasterHistory

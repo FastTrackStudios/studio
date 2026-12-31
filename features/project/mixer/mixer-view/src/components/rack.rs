@@ -68,6 +68,9 @@ pub struct InsertsHost {
     /// The pointer let go over a place in a chain, nothing of the rack's
     /// own held: something dragged from the browser goes there.
     pub let_go: Option<Callback<Place>>,
+    /// The browser, for something to go there; none where there is no
+    /// browser, and no row offers it.
+    pub browse: Option<Callback<Place>>,
     /// Tracks to bring to a loudness: measured and moved by the engine.
     pub stage: Callback<gain_staging::MatchLoudness>,
 }
@@ -172,6 +175,11 @@ pub(super) fn done(
                 open.push(block);
             }
         }),
+        Ask::Browse(place) => {
+            if let Some(browse) = host.and_then(|host| host.browse) {
+                browse.call(place);
+            }
+        }
         Ask::NamePreset(block) => naming.set(Some(Naming {
             owner,
             block,
@@ -753,7 +761,7 @@ pub(super) fn InsertRack(
                 {
                     let owner = which.owner(&project);
                     let asked_of = project.clone();
-                    let rows: Vec<Row<Ask>> = match which {
+                    let mut rows: Vec<Row<Ask>> = match which {
                         Listed::Insert(insert) => inserts::menu(&project, insert, open.read().contains(&insert), &picked, &kept),
                         Listed::Add(owner) if mastering=>inserts::OFFERED.iter().filter(|(id,_)|matches!(*id,"fts:eq"|"fts:comp"|"fts:saturation"|"fts:limiter"|"fts:master-limiter"))
                         .filter(|(id,_)|*id!="fts:master-limiter" || !project.effects.chain(owner).is_some_and(|c|c.lanes.iter().flat_map(|l|&l.blocks).any(|b|b.kind.processor().id=="master-limiter")))
@@ -762,6 +770,9 @@ pub(super) fn InsertRack(
                         Listed::Chain(owner) => inserts::effects_menu(&project, owner),
                         Listed::Originals(owner) => mixer_view_model::originals::menu(&project, owner),
                     };
+                    if host.is_none_or(|host| host.browse.is_none()) {
+                        rows.retain(|row| !matches!(row, Row::Pick { edit: Ask::Browse(_), .. }));
+                    }
                     rsx! {
                         AskList {
                             named: "inserts",

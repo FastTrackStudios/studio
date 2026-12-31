@@ -39,6 +39,51 @@ pub(crate) fn drop_held(screen: &Screen, place: Place) {
     StudioLibrary::new(screen.clone()).put_row(&source, &path, &item, Some(place));
 }
 
+/// Where the browser goes when it's opened for `place`: the effects, or the
+/// instruments when it's one's place.
+pub(crate) fn focus_for(project: &project::ProjectState, place: Place) -> browser::Focus {
+    let over = match place {
+        Place::Over(by) => project.effects.block(by.0),
+        _ => None,
+    };
+    let group = if over.is_some_and(|(_, _, block)| block.kind.is_instrument()) {
+        INSTRUMENTS
+    } else {
+        EFFECTS
+    };
+    browser::Focus {
+        place: browser::Place::at(PLUGINS).inside(group),
+        label: String::new(),
+    }
+}
+
+/// `place` as the browser says it; none once what it was by is gone.
+fn said(project: &project::ProjectState, place: Place) -> Option<String> {
+    let whose = match place.owner(project)? {
+        effect_chains::Owner::Track(track) => {
+            let name = project.tracks.get(track)?.name.trim();
+            if name.is_empty() {
+                "this track".to_owned()
+            } else {
+                name.to_owned()
+            }
+        }
+        effect_chains::Owner::Master => "the master".to_owned(),
+        _ => "this item".to_owned(),
+    };
+    let by = place
+        .by()
+        .and_then(|by| project.effects.block(by.0))
+        .map(|(_, _, block)| mixer_view_model::inserts::block_name(block))
+        .unwrap_or_default();
+    Some(match place {
+        Place::Before(_) => format!("Before {by} on {whose}"),
+        Place::After(_) => format!("After {by} on {whose}"),
+        Place::Over(_) => format!("In place of {by} on {whose}"),
+        Place::On(_) | Place::NewTrack => format!("Add to {whose}"),
+    })
+}
+
 /// What a rig's place holds after its module: its module presets
 /// (`MODULE_PRESET` + name) and its slots (`SLOT` + name); in a slot, its
 /// kind's presets (`BLOCK_PRESET` + name).
@@ -345,6 +390,8 @@ pub(crate) fn plays(path: &std::path::Path) -> bool {
 /// Studio's library, read from the window's screen as it is when asked.
 pub struct StudioLibrary {
     screen: Screen,
+    /// Under a finger: a sheet over the page, away once something's added.
+    touch: bool,
     /// The plug-ins, once they're read for what's drawn now.
     plugins: RefCell<Option<Rc<Vec<Plugin>>>>,
 }
@@ -354,8 +401,13 @@ type TrackBlock = (String, String, String);
 impl StudioLibrary {
     #[must_use]
     pub fn new(screen: Screen) -> StudioLibrary {
+        StudioLibrary::of(screen, false)
+    }
+
+    pub(crate) fn of(screen: Screen, touch: bool) -> StudioLibrary {
         StudioLibrary {
             screen,
+            touch,
             plugins: RefCell::default(),
         }
     }
@@ -432,9 +484,18 @@ impl StudioLibrary {
         kind.is_instrument() || self.plugins().iter().any(|plugin| plugin.instrument && plugin.is(&id))
     }
 
-    /// Where a press puts a row: on the selected track; with none, an
-    /// instrument makes its own.
+    /// The slot or the gap it was opened for, while it's there.
+    fn aimed(&self) -> Option<Place> {
+        let place = (*self.screen.browse_into.peek())?;
+        place.owner(&self.screen.project.peek()).map(|_| place)
+    }
+
+    /// Where a press puts a row: where it was opened for; else on the
+    /// selected track; with none, an instrument makes its own.
     fn pressed_place(&self, kind: &signal::BlockKind) -> Option<Place> {
+        if let Some(place) = self.aimed() {
+            return Some(place);
+        }
         match self.selected() {
             Some(track) => Some(Place::On(effect_chains::Owner::Track(track))),
             None if self.plays_notes(kind) => Some(Place::NewTrack),
@@ -442,6 +503,42 @@ impl StudioLibrary {
                 self.refuse("Select a track to add it to");
                 None
             }
+        }
+    }
+
+    /// `block` heard where it was opened for, as it would be there.
+    fn heard_there(&self, block: signal::Block) -> Option<preview::Try> {
+        let (place, project) = (self.aimed()?, self.screen.project.peek());
+        let effect_chains::Owner::Track(track) = place.owner(&project)? else {
+            return None;
+        };
+        let placed = placement::place(&project, block, "", place, &|kind| self.plays_notes(kind)).ok()?;
+        match placed.edit {
+            mixer_view_model::Edit::Together(actions) => Some(preview::Try::On(track, actions)),
+            _ => None,
+        }
+    }
+
+    /// The block a plug-in's row adds.
+    fn block_of(&self, item: &Item) -> Option<(signal::Block, Plugin)> {
+        let plugin = self.plugin_of(item)?;
+        let id = plugin.ids.first().and_then(|id| plugin_id(id))?;
+        let kind = signal::BlockKind::from_processor(&id, plugin.name.clone());
+        Some((signal::Block::new("", kind), plugin))
+    }
+
+    /// Something was added at `place`: the next goes after it, and a sheet
+    /// has done what it came up for.
+    fn added(&self, place: Place, block: effect_chains::BlockId) {
+        let mut into = self.screen.browse_into;
+        if *into.peek() != Some(place) {
+            return;
+        }
+        match place {
+            Place::Over(_) => {}
+            _ if self.touch => into.set(None),
+            Place::After(_) => into.set(Some(Place::After(block))),
+            _ => {}
         }
     }
 
@@ -460,7 +557,11 @@ impl StudioLibrary {
                 if let Some(track) = placed.track {
                     self.screen.pick_track(track);
                 }
-                self.open_added(placed.block);
+                self.added(place, placed.block);
+                // The page under a finger shows the effect itself.
+                if !self.touch {
+                    self.open_added(placed.block);
+                }
             }
             Err(why) => self.refuse(why),
         }
@@ -483,7 +584,7 @@ impl StudioLibrary {
                     Some((owner, lane.name.clone(), there.id.clone()))
                 })
             }),
-            Place::Before(_) | Place::NewTrack => None,
+            Place::Before(_) | Place::After(_) | Place::NewTrack => None,
         };
         let own = own.and_then(|(owner, layer, block)| match owner {
             effect_chains::Owner::Track(track) => Some((track, layer, block)),
@@ -520,11 +621,7 @@ impl StudioLibrary {
         let place_for = |kind: &signal::BlockKind| place.or_else(|| self.pressed_place(kind));
         match (source, item.kind) {
             (PLUGINS, Kind::Plugin) => {
-                let Some(plugin) = self.plugin_of(item) else { return };
-                let Some(id) = plugin.ids.first().and_then(|id| plugin_id(id)) else {
-                    return;
-                };
-                let block = signal::Block::new("", signal::BlockKind::from_processor(&id, plugin.name.clone()));
+                let Some((block, plugin)) = self.block_of(item) else { return };
                 if let Some(place) = place_for(&block.kind) {
                     self.put(block, &plugin.name, place);
                 }
@@ -657,9 +754,11 @@ impl StudioLibrary {
     }
 
     fn hear_plugin(&self, item: &Item) {
-        let Some(id) = self.plugin_of(item).and_then(|plugin| plugin.ids.first().cloned()) else {
-            return;
-        };
+        let Some((block, plugin)) = self.block_of(item) else { return };
+        if let Some(there) = self.heard_there(block) {
+            return preview::hear(&self.screen, there);
+        }
+        let Some(id) = plugin.ids.into_iter().next() else { return };
         let track = self.selected();
         preview::hear(&self.screen, preview::Try::Source(render::AuditionSource::Plugin { id, track }));
     }
@@ -882,7 +981,22 @@ impl Library for StudioLibrary {
         }
     }
 
+    fn target(&self) -> Option<String> {
+        said(&self.screen.project.peek(), self.aimed()?)
+    }
+
+    fn leave_target(&self) {
+        let mut into = self.screen.browse_into;
+        if into.peek().is_some() {
+            into.set(None);
+        }
+    }
+
     fn adds_to(&self) -> Option<String> {
+        if let Some(place) = self.aimed() {
+            return said(&self.screen.project.peek(), Place::On(place.owner(&self.screen.project.peek())?))
+                .map(|said| said.trim_start_matches("Add to ").to_owned());
+        }
         let track = self.screen.timeline.peek().presence.tracks.first().copied()?;
         let project = self.screen.project.peek();
         let name = project.tracks.get(track)?.name.trim();
@@ -895,12 +1009,21 @@ impl Library for StudioLibrary {
                 .media_paths(source, &[(path.to_vec(), item.clone())])
                 .first()
                 .map(|file| preview::Try::file(file)),
-            (PLUGINS, Kind::Preset) => item.id.strip_prefix(PRESET).map(|id| {
-                preview::Try::Source(render::AuditionSource::Preset {
-                    id: id.to_owned(),
-                    track: self.selected(),
+            (PLUGINS, Kind::Preset) => item.id.strip_prefix(PRESET).and_then(|id| {
+                let there = self.block_preset(id).and_then(|preset| self.heard_there(preset.block));
+                there.or_else(|| {
+                    Some(preview::Try::Source(render::AuditionSource::Preset {
+                        id: id.to_owned(),
+                        track: self.selected(),
+                    }))
                 })
             }),
+            // One of ours is there at once, so it's heard in the slot's place
+            // as it's picked; a plug-in takes a while ([`HEAR`]).
+            (PLUGINS, Kind::Plugin) => self
+                .block_of(item)
+                .filter(|(block, _)| matches!(block.kind, signal::BlockKind::Signal(_)))
+                .and_then(|(block, _)| self.heard_there(block)),
             (RIG, Kind::Preset) => self
                 .rig_edit(path, item)
                 .map(|(track, edit)| preview::Try::On(track, vec![edit.into()])),

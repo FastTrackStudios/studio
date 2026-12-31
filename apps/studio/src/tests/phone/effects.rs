@@ -113,3 +113,48 @@ fn picture(run: &mut Run) -> Option<Vec<u8>> {
         .flat_map(|row| &row[left * 4..right * 4]);
     Some(pixels.copied().collect())
 }
+
+/// A strip's effects end with a way to add one: the browser comes up over the
+/// page for it, and goes once it's added; opened from an effect, it stays, to
+/// try another in its place.
+#[test]
+#[ignore = "sets the phone window's process environment, run alone"]
+fn the_browser_comes_up_for_a_strips_effects() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (folders, setlist) = library(root.path(), None);
+    let mut run = Run::open(root.path(), &folders, &setlist);
+    run.go(&format!("setlist={setlist},set=session,tab=mixer,song=0"));
+    run.until("the master", Duration::from_secs(20), |run| run.has("[data-touch-master]"));
+    run.tap("[data-touch-master] [data-touch=effects]");
+    run.until("its sides", Duration::from_secs(5), |run| run.has("[data-touch-side=Effects]"));
+    run.tap("[data-touch-side=Effects]");
+    run.until("a way to add one", Duration::from_secs(5), |run| run.has("[data-touch=add-effect]"));
+    run.shot("a63-910-phone-effects");
+    run.tap("[data-touch=add-effect]");
+    run.until("the browser", Duration::from_secs(5), |run| {
+        run.has("[data-browser-sheet] [data-browser-item=EQ]") && run.has("[data-browser-sources=rail]")
+    });
+    let row = run.window().find("[data-browser-item=EQ]").expect("a row");
+    run.shot("a63-910-phone");
+    assert!(row.3 >= 44.0, "as tall as a finger needs: {row:?}");
+    run.tap("[data-browser-add=EQ]");
+    run.until("it's added, the sheet gone", Duration::from_secs(5), |run| {
+        run.has("[data-touch-effect=EQ]") && !run.has("[data-browser-sheet]")
+    });
+    run.tap("[data-touch-effect=EQ]");
+    run.until("a way to change it", Duration::from_secs(5), |run| {
+        run.has("[data-touch=change-effect]")
+    });
+    run.shot("a63-910-phone-change");
+    run.tap("[data-touch=change-effect]");
+    run.until("the browser for its place", Duration::from_secs(5), |run| {
+        run.has("[data-browser-target=In\u{a0}place\u{a0}of\u{a0}EQ\u{a0}on\u{a0}the\u{a0}master]")
+    });
+    run.tap("[data-browser-item=Compressor]");
+    run.tap("[data-browser-use]");
+    run.until("the compressor there", Duration::from_secs(5), |run| {
+        run.has("[data-browser-target=In\u{a0}place\u{a0}of\u{a0}Compressor\u{a0}on\u{a0}the\u{a0}master]")
+    });
+    run.tap("[data-browser-target-leave]");
+    run.until("away", Duration::from_secs(5), |run| !run.has("[data-browser-sheet]"));
+}

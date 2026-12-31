@@ -1,4 +1,4 @@
-# Every action, version 1.67
+# Every action, version 1.68
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -140,6 +140,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `recall_screenset` | The workspace's screenset in slot `slot` (40454 to 40463). | changes | `slot` | 1.0 |
 | `toggle_mixer` | The mixer shown in the window it was pressed in, or hidden: the arrangement takes its room (40078). | changes |  | 1.0 |
 | `toggle_browser` | The browser shown in the window it was pressed in, or hidden (B). | changes |  | 1.0 |
+| `step_browser` | The browser's pick moved `by` rows and heard: the next sound, or the one before. | changes | `by` | 1.68 |
 | `toggle_inspector` | The inspector shown in the window it was pressed in, or hidden (I). | changes |  | 1.0 |
 | `create_new_tracks` | A kind of instrument's tracks added at the selection, its folder and what's in it, as one step: the track templates of the Organize and Record modes' left toolbar (old Studio's `FTS_SESSION_CREATE_NEW_*`, the REAPER configuration's empty-TCP-area toolbar). | changes | `tracks` | 1.0 |
 | `toggle_media_bay` | The Project Media Bay: every media file the session uses (REAPER's Project Bay, media tab). | changes |  | 1.0 |

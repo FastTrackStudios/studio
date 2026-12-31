@@ -1,5 +1,5 @@
 {
-"version": "1.67",
+"version": "1.68",
 "contracts": {
 "account": {
  "actions": {
@@ -620,6 +620,7 @@
   "split_at_cursor": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "split_right": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "split_selection": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
+  "step_browser": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"}},"required":["by"],"type":"object"},"since":"1.68"},
   "step_marker": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"}},"required":["by"],"type":"object"},"since":"1.0"},
   "step_region": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"},"sections":{"type":"boolean"}},"required":["by","sections"],"type":"object"},"since":"1.28"},
   "step_track": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"},"extend":{"default":false,"type":"boolean"}},"required":["by"],"type":"object"},"since":"1.0"},

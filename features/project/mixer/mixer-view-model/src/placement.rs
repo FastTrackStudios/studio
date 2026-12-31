@@ -5,7 +5,7 @@
 //! | put | an effect | an instrument |
 //! |---|---|---|
 //! | on a track | after what's there | first, in place of the instrument there |
-//! | before an effect | in that gap | the same |
+//! | before or after an effect | in that gap | the same |
 //! | over an effect | in its place, which it keeps (its number, its module) | the same |
 //! | on a new track | a track named after it, with it | the same, armed and heard |
 
@@ -27,6 +27,8 @@ pub enum Place {
     On(Owner),
     /// In the gap before this effect.
     Before(BlockId),
+    /// In the gap after it.
+    After(BlockId),
     /// Instead of this effect.
     Over(BlockId),
     NewTrack,
@@ -36,6 +38,25 @@ impl Place {
     #[must_use]
     pub fn on(track: TrackId) -> Place {
         Place::On(Owner::Track(track))
+    }
+
+    /// The effect it's told by, where it is.
+    #[must_use]
+    pub fn by(self) -> Option<BlockId> {
+        match self {
+            Place::Before(by) | Place::After(by) | Place::Over(by) => Some(by),
+            Place::On(_) | Place::NewTrack => None,
+        }
+    }
+
+    /// The chain it's in; none for a new track's, or once its effect is gone.
+    #[must_use]
+    pub fn owner(self, project: &ProjectState) -> Option<Owner> {
+        match self {
+            Place::On(owner) => Some(owner),
+            Place::NewTrack => None,
+            Place::Before(by) | Place::After(by) | Place::Over(by) => project.effects.block(by.0).map(|(owner, ..)| owner),
+        }
     }
 }
 
@@ -64,11 +85,10 @@ pub fn place(
     let instrument = plays_notes(&block.kind);
     let number = project.next_block();
     let gone = || "The effect it was to go by isn't there any more".to_owned();
-    let into = match place {
-        Place::On(owner) => Some(owner),
-        Place::Before(by) | Place::Over(by) => Some(project.effects.block(by.0).ok_or_else(gone)?.0),
-        Place::NewTrack => None,
-    };
+    let into = place.owner(project);
+    if into.is_none() && place != Place::NewTrack {
+        return Err(gone());
+    }
     if instrument && into.is_some_and(|owner| !matches!(owner, Owner::Track(_))) {
         return Err("An instrument goes on a track: only a track has notes to play it".into());
     }
@@ -95,14 +115,15 @@ pub fn place(
             };
             (id, None, actions)
         }
-        Place::Before(by) => {
+        Place::Before(by) | Place::After(by) => {
+            let past = usize::from(matches!(place, Place::After(_)));
             let (owner, layer, next) = project.effects.block(by.0).ok_or_else(gone)?;
             let at = project
                 .effects
                 .chain(owner)
                 .and_then(|chain| chain.lanes.iter().find(|lane| lane.name == layer))
                 .and_then(|lane| lane.blocks.iter().position(|block| block.id == next.id));
-            let (id, actions) = add(owner, layer.to_owned(), at.map(|at| at as u32))?;
+            let (id, actions) = add(owner, layer.to_owned(), at.map(|at| (at + past) as u32))?;
             (id, None, actions)
         }
         Place::Over(by) => {
@@ -215,6 +236,8 @@ mod tests {
         let comp = numbered(&song, 1);
         let (next, _) = after(&song, "gate", Place::Before(comp));
         assert_eq!(kinds(&next, VOCAL), ["eq", "gate", "comp"]);
+        let (next, _) = after(&song, "gate", Place::After(comp));
+        assert_eq!(kinds(&next, VOCAL), ["eq", "comp", "gate"]);
         let (next, placed) = after(&song, "limiter", Place::Over(comp));
         assert_eq!(kinds(&next, VOCAL), ["eq", "limiter"]);
         assert_eq!((placed.block, numbered(&next, 1)), (comp, comp), "it keeps its number");
