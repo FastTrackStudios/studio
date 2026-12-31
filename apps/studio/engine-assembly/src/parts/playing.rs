@@ -105,6 +105,8 @@ impl Engine {
     /// Whether played slower or faster the recordings keep their pitch
     /// (practising), or go down and up with it (varispeed).
     pub fn keep_pitch(&self, on: bool) {
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).keep_pitch.set(on);
+        if let Err(why) = self.move_transport(transport::TransportAction::SetPlayPreservePitch { on }) {
+            tracing::warn!(%why, on, "whether pitch is preserved wasn't set");
+        }
     }
 }

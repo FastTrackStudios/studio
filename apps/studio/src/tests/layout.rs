@@ -894,10 +894,11 @@ fn a_preset_from_the_browser_changes_the_playing_rig() {
     let mut window = Window::open_on(cody, Some(room.hub.clone()), "Mix");
     window.does(|screen| {
         let library = crate::browse::StudioLibrary::new(screen.clone());
-        library.edit_playing(track, profile.clone(), |chain| {
+        let edit = library.playing_edit(track, profile.clone(), |chain| {
             chain.name = "From The Browser".into();
             Ok(())
         });
+        screen.run_action(actions::Action::Effects(edit.expect("a patch plays")));
     });
     room.pump();
     let edited = room.engine.profile_on(track).expect("still a rig");

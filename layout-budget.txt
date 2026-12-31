@@ -263,6 +263,7 @@
    8 loading
    4 loading-view
    3 logic
+   7 loop-info
    7 loopback-carrier
   17 loro-project
   30 luau-web
@@ -295,6 +296,7 @@
   33 midi-editor
   15 midi-editor-canvas
   14 midi-editor-view
+    7 midi-file
   95 midi-item
    7 midi-item-document
   10 midi-item-player
@@ -430,6 +432,7 @@
   23 score-items
    5 screen-surface
    4 screen-surface-view
+ 125 script-state
   42 session
    0 session-app
    6 session-chart

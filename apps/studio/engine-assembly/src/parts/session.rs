@@ -104,19 +104,21 @@ impl Engine {
             })),
             // An old Studio song: imported into a new session folder, by
             // choice; opened any other way, refused with the import offered.
-            Action::ProjectFile(project_file::ProjectFileAction::ImportOldSession { from, to }) => {
+            Action::ProjectFile(project_file::ProjectFileAction::ImportOldSession { from, to, copy_media }) => {
                 if from.trim().is_empty() || to.trim().is_empty() {
                     return Err(Refusal::ProjectFile(project_file::ProjectFileError::ImportWhere));
                 }
                 if self.importing().is_none() {
                     return Err(engine_part::not_in_this_app(action, project_import::IMPORT));
                 }
-                let report = self.import_old_session(Path::new(from), Path::new(to)).map_err(|why| {
-                    Refusal::ProjectFile(project_file::ProjectFileError::Disk {
-                        path: from.clone(),
-                        why: why.to_string(),
-                    })
-                })?;
+                let report = self
+                    .import_old_session(Path::new(from), Path::new(to), *copy_media)
+                    .map_err(|why| {
+                        Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                            path: from.clone(),
+                            why: why.to_string(),
+                        })
+                    })?;
                 self.record_change(request.by, vec![action.name().to_string()], None);
                 Ok(answer(serde_json::to_value(project_file::FileDone::Imported(report))))
             }

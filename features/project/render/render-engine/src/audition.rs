@@ -20,7 +20,11 @@ pub struct Monitor {
     retired: rtrb::Producer<Clip>,
     current: Option<Clip>,
     at: usize,
+    /// Frames left of the fade a stopped clip ends with.
+    fade: usize,
 }
+/// How long a stopped clip takes to go: 5 ms at 48 kHz, never a click.
+const FADE: usize = 240;
 pub fn pair(rate: u32) -> (Audition, Monitor) {
     let generation = Arc::new(AtomicU64::new(0));
     let (send, queue) = rtrb::RingBuffer::new(8);
@@ -37,6 +41,7 @@ pub fn pair(rate: u32) -> (Audition, Monitor) {
             retired,
             current: None,
             at: 0,
+            fade: 0,
         },
     )
 }
@@ -62,18 +67,26 @@ impl Monitor {
                 let _ = self.retired.push(old);
             }
             self.at = 0;
+            self.fade = 0;
         }
         let Some(clip) = &self.current else { return };
-        if clip.generation != self.generation.load(Ordering::Relaxed) {
-            return;
+        let mut n = frames.min(out.frames()).min(clip.samples.len() - self.at);
+        let playing = clip.generation == self.generation.load(Ordering::Relaxed);
+        if playing {
+            self.fade = FADE;
+        } else {
+            n = n.min(self.fade);
         }
-        let n = frames.min(out.frames()).min(clip.samples.len() - self.at);
+        let gain = |frame: usize| if playing { 1.0 } else { (self.fade - frame) as f32 / FADE as f32 };
         for (side, channel) in out.channels_mut().take(2).enumerate() {
-            for (to, pair) in channel[..n].iter_mut().zip(&clip.samples[self.at..]) {
-                *to += pair[side];
+            for (frame, (to, pair)) in channel[..n].iter_mut().zip(&clip.samples[self.at..]).enumerate() {
+                *to += pair[side] * gain(frame);
             }
         }
         self.at += n;
+        if !playing {
+            self.fade -= n;
+        }
     }
 }
 
@@ -87,7 +100,25 @@ fn audition_escape_also_cancels_unfinished_reads() {
     let mut out = audio::AudioBuffer::new(2, 2);
     architect::rt::assert_no_alloc(|| monitor.process(&mut out, 2));
     assert_eq!(out.channel(0), &[0.2, 0.2]);
+}
+
+#[test]
+fn a_stopped_audition_fades_out_and_is_then_silent() {
+    let (play, mut monitor) = pair(48000);
+    play.play(play.stop(), vec![[0.5, 0.5]; 2000]).unwrap();
+    let mut heard = |frames| {
+        let mut out = audio::AudioBuffer::new(2, frames);
+        architect::rt::assert_no_alloc(|| monitor.process(&mut out, frames as usize));
+        out.channel(0).to_vec()
+    };
+    assert_eq!(heard(100), [0.5; 100]);
     play.stop();
-    architect::rt::assert_no_alloc(|| monitor.process(&mut out, 2));
-    assert_eq!(out.channel(1), &[0.4, 0.4]);
+    let ending = heard(512);
+    assert_eq!(ending[0], 0.5, "from where it was");
+    assert!(
+        ending.windows(2).all(|pair| pair[1] <= pair[0] && pair[0] - pair[1] < 0.01),
+        "no click"
+    );
+    assert!(ending[FADE..].iter().all(|sample| *sample == 0.0), "silent within the block");
+    assert_eq!(heard(100), [0.0; 100]);
 }

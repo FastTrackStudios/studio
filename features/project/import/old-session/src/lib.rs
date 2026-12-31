@@ -102,7 +102,8 @@ pub enum What {
     },
     /// Take markers (drum hits among them), kept by recording.
     TakeMarkers { count: usize },
-    /// State extensions wrote (`ProjExtState`, a track's ext sections).
+    /// State extensions wrote (`ProjExtState`, a track's ext sections) too
+    /// large to keep with the song, each as `section/key`.
     ExtState { sections: Vec<String> },
     /// The ruler's named lanes: markers and regions keep their lane number.
     RulerLanes { count: usize },
@@ -263,6 +264,7 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     mod fixtures;
+    mod older;
 
     use super::relative;
     use std::path::{Path, PathBuf};

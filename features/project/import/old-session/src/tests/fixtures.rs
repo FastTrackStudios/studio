@@ -24,7 +24,7 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
 }
 
-fn song_folder(format: &str) -> PathBuf {
+pub(super) fn song_folder(format: &str) -> PathBuf {
     fixtures().join(format).join("Small Song")
 }
 
@@ -54,7 +54,7 @@ fn contents(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     out
 }
 
-fn model_of(format: &str) -> crate::folder::ModelSource {
+pub(super) fn model_of(format: &str) -> crate::folder::ModelSource {
     let found = crate::find(&song_folder(format)).expect("an old session");
     match crate::folder::read(&found).expect("it reads").source {
         crate::folder::Source::Model(source) => *source,
@@ -63,7 +63,7 @@ fn model_of(format: &str) -> crate::folder::ModelSource {
 }
 
 /// The project the actions build.
-fn built(opened: &crate::Opened) -> ProjectState {
+pub(super) fn built(opened: &crate::Opened) -> ProjectState {
     ProjectState::default()
         .apply_all(&opened.actions)
         .expect("the actions build a project")
@@ -424,10 +424,17 @@ fn nothing_the_project_cant_hold_is_dropped_without_a_word() {
             ..TakeMarkerState::default()
         },
     );
-    model
-        .project
-        .ext
-        .insert("fts".into(), BTreeMap::from([("key".into(), "value".into())]));
+    model.project.ext.insert(
+        "fts".into(),
+        BTreeMap::from([
+            ("key".into(), "value".into()),
+            ("large".into(), "v".repeat(script_state::MOST_VALUE + 1)),
+        ]),
+    );
+    model.tracks[0].ext.insert("FTS:kind".into(), "drums".into());
+    model.tracks[0]
+        .ext_sections
+        .insert("tuner".into(), BTreeMap::from([("last".into(), "440".into())]));
     model.project.monitoring_fx = vec![FxState {
         plugin: "clap:com.x.y".into(),
         ..FxState::default()
@@ -489,6 +496,27 @@ fn nothing_the_project_cant_hold_is_dropped_without_a_word() {
         })
         .collect();
     let state = built(&opened);
+    let kept: Vec<String> = state
+        .script_state
+        .all()
+        .map(|entry| {
+            format!(
+                "{:?} {}/{}={}",
+                entry.track.map(|track| track.0),
+                entry.section,
+                entry.key,
+                entry.value
+            )
+        })
+        .collect();
+    assert_eq!(kept, ["None fts/key=value", "Some(1) ext/FTS:kind=drums", "Some(1) tuner/last=440"]);
+    let large = crate::What::ExtState {
+        sections: vec!["fts/large".into()],
+    };
+    assert!(
+        opened.not_carried.iter().any(|entry| entry.what == large),
+        "what's too large is said"
+    );
     let kick = state
         .items
         .all()
@@ -567,6 +595,35 @@ fn every_entry_says_what_it_means() {
 
 /// Old Studio lifted the playing take's start offset onto the item (for
 /// drawing): carried as the item's offset, it isn't something left out.
+/// Old Studio's engine played a controller at the item's beat plus its
+/// `at`, as it did a note: quarter notes, whatever the names said (PPQ).
+#[test]
+fn a_controller_stays_on_its_beat_beside_the_notes() {
+    use crate::folder::Source;
+    let mut read = crate::folder::read(&crate::find(&song_folder("one-file")).expect("an old session")).expect("it reads");
+    let Source::Model(source) = &mut read.source else {
+        panic!("a store")
+    };
+    let line = source.model.items.values_mut().find(|item| item.take.midi).expect("the bass line");
+    line.take.midi_events.ccs = vec![CcState {
+        at: 2.0,
+        channel: 0,
+        controller: 64,
+        value: 127,
+    }];
+    let state = built(&crate::open_read(&read, &song_folder("one-file")).expect("it opens"));
+    let bass = state
+        .items
+        .all()
+        .iter()
+        .find(|item| item.track == TrackId(4))
+        .expect("the bass line");
+    let midi = midi_item::MidiItem::from_data(&bass.data).expect("a MIDI item");
+    let second = midi.notes.values().find(|note| note.pitch == 43).expect("the note on beat 3");
+    assert_eq!(second.start, 2 * midi_item::TICKS_PER_QUARTER);
+    assert_eq!(midi.events.values().map(|event| event.at).collect::<Vec<_>>(), [second.start]);
+}
+
 /// Only an item offset of its own, not its take's, is reported.
 #[test]
 fn an_items_start_offset_that_is_its_takes_is_not_reported() {

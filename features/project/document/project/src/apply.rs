@@ -45,6 +45,7 @@ impl ProjectState {
             self.timebases = self.timebases.clone().without_track(gone.id);
             self.editing = self.editing.without_track(gone.id);
             self.effects = self.effects.without_track(gone.id);
+            self.snapshots = self.snapshots.without_track(gone.id);
         }
         let (tracks, items) = (&self.tracks, &self.items);
         self.effects = self.effects.with_owners(|owner| owner_is_there(owner, tracks, items));
@@ -83,6 +84,7 @@ impl ProjectState {
             note_map::MapOwner::Track(track) => tracks.get(track).is_some(),
             note_map::MapOwner::Item(item) => items.get(item).is_some(),
         });
+        self.script_state = core::mem::take(&mut self.script_state).of_tracks(|track| tracks.get(track).is_some());
         // What was said stays; what it was about is gone.
         let gone: Vec<TrackId> = self.comments.tracks().filter(|track| tracks.get(*track).is_none()).collect();
         for track in gone {
@@ -597,6 +599,9 @@ impl ProjectState {
                     next = next.apply(&change.clone().into())?;
                 }
                 next.snapshot_rides(self, action, &recall)?;
+                if let mix_snapshot::SnapshotAction::WriteSnapshot { id, from, to, scope, only } = action {
+                    next.write_snapshot(*id, (*from, *to), scope.as_ref(), only.as_ref())?;
+                }
             }
             // An old slot action (a saved history's): run as the chain
             // change it is, refused as the chains refuse it.
@@ -780,6 +785,12 @@ impl ProjectState {
                 next.comments = self.comments.apply(action)?;
                 next.pin_comments(true);
             }
+            ProjectAction::ScriptState(action) => {
+                if let Some(track) = action.track() {
+                    self.track_is_there(track)?;
+                }
+                next.script_state = self.script_state.apply(action)?;
+            }
             ProjectAction::Palette(action) => next.show.palettes = self.show.palettes.apply(action)?,
             ProjectAction::Desk(action) => next.show.desk = self.show.desk.apply(action)?,
             ProjectAction::Levelers(action) => {
@@ -855,6 +866,7 @@ impl ProjectState {
             | ProjectAction::MidiChase(_)
             | ProjectAction::SongTracks(_)
             | ProjectAction::Comments(_)
+            | ProjectAction::ScriptState(_)
             | ProjectAction::Palette(_)
             | ProjectAction::Desk(_)
             | ProjectAction::Levelers(_)

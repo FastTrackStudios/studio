@@ -1685,6 +1685,7 @@ fn the_view_isnt_written() {
             "edit-events",
             "edit-zones",
             "mix-snapshots",
+            "recall-safes",
             "fixture-types",
             "patch",
             "fixtures",
@@ -1737,6 +1738,24 @@ fn named_notes_are_kept_and_a_song_without_any_has_no_section_for_them() {
         .unwrap();
     assert!(has(&named));
     assert_eq!(from_text(&to_text(&named)).unwrap().note_maps, named.note_maps);
+}
+
+#[test]
+fn what_scripts_keep_is_written_when_theres_some() {
+    let has = |song: &ProjectState| to_text(song).lines().any(|line| line.starts_with("script-state"));
+    let mut song = song();
+    song.script_state = Vec::new().into();
+    assert!(!has(&song), "an older Session refuses a section it doesn't know");
+    let kept = |track, value: &str| script_state::Entry {
+        track,
+        section: "my script".into(),
+        key: "last \"run\"".into(),
+        value: value.into(),
+    };
+    let first = song.tracks.all()[0].id;
+    song.script_state = vec![kept(None, "1\n2 // {3}"), kept(Some(first), "")].into();
+    assert!(has(&song));
+    assert_eq!(from_text(&to_text(&song)).unwrap().script_state, song.script_state);
 }
 
 #[test]
@@ -3014,7 +3033,13 @@ fn with_snapshots(project: ProjectState, (seeds, head): (Vec<SnapshotSeed>, Opti
         .collect();
     let head = head.filter(|_| !taken.is_empty()).map(|head| taken[head.index(taken.len())].0);
     let mut parts = Parts::from(project);
-    parts.snapshots = MixSnapshots::from_parts(taken, head);
+    let tracks = parts.tracks.iter().map(|entry| entry.track.id.into());
+    let safes = tracks.chain([mixer::StripId::MASTER]).enumerate().filter(|(n, _)| n % 2 == 0);
+    let safes = safes.map(|(n, strip)| mix_snapshot::Safe {
+        strip,
+        only: [categories[n % 6], Category::Automation].into(),
+    });
+    parts.snapshots = MixSnapshots::from_parts(taken, head).with_safes(safes);
     ProjectState::from(parts)
 }
 
