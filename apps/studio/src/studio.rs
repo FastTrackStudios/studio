@@ -894,6 +894,11 @@ fn short(what: &[String]) -> String {
 }
 
 impl Studio {
+    /// The MIDI editor's kept panels, as this device has them.
+    pub(crate) fn take_midi_presets(&mut self, presets: Vec<midi_editor::MidiPreset>) {
+        self.midi_view.presets = presets;
+    }
+
     pub(crate) fn edit_defaults(&mut self, prefs: &device_settings::EditingDefaults, previous: Option<&device_settings::EditingDefaults>) {
         let view = &mut self.timeline.view;
         if previous.is_none_or(|old| old.snap != prefs.snap) {

@@ -177,6 +177,7 @@ contracts! {
     Connection: "read.get_session";
     TransportLink: "read.get_following";
     KeyBindings: "key_bindings.list";
+    Macros: "macros.list_macros";
     ControlSurface: ;
     MidiDevice: ;
     PluginHost: "plugin_query.list_effects";
@@ -435,6 +436,11 @@ reasons! {
         Conflict: ProfileExists Conflict;
         Refused: NoName NoKeys HeldIsOneKey NoMouse;
     }
+    macros::MacroError {
+        NotFound: NoSuchMacro;
+        Conflict: Shipped Running;
+        Refused: NoName NoSteps TooManySteps BadStep;
+    }
     control_surface::SurfaceError {
         NotFound: NoSuchSurface NoSuchControl UnknownAction NotMapped NoSuchZone;
         Conflict: SurfaceExists ControlTaken NotLearning;
@@ -645,7 +651,8 @@ reasons! {
         Unavailable: NotShown;
     }
     midi_editor::MidiEditorError {
-        Refused: NoGrid NoSuchCamera;
+        NotFound: NoSuchPreset;
+        Refused: NoGrid NoSuchCamera OutOfRange EmptyGroove BadLanes;
     }
     comping::CompAnalysisError {
         Refused: NotATime EmptyStretch NoStretch PhraseTooShort;

@@ -462,6 +462,44 @@ fn pedal(value: u8) -> Message {
     Message::Controller { controller: 64, value }
 }
 
+/// A controller drawn as a line is heard as one: every value on the way,
+/// each on its frame, and what a key's pressure and a note's own bend are.
+#[test]
+fn a_drawn_curve_is_heard_all_the_way_along() {
+    let mut content = MidiItem::new();
+    let point = |at, value| Event {
+        at,
+        body: Body::Channel {
+            channel: 0,
+            message: Message::Controller { controller: 1, value },
+            shape: midi_item::CurveShape::Linear,
+        },
+    };
+    content.events.insert(EventId(1), point(0, 0));
+    content.events.insert(EventId(2), point(Q, 8));
+    let pressed = Body::Channel {
+        channel: 0,
+        message: Message::PolyPressure { note: 60, pressure: 90 },
+        shape: Default::default(),
+    };
+    content.events.insert(EventId(3), Event { at: Q / 2, body: pressed });
+    let item = content.item(ItemId(1), TrackId(1), 0.0, 4.0);
+    let mut player = Player::new(512);
+    player.follow(&[item], &constant());
+    let sent = player.run_to(48_000);
+    let mut values: Vec<u8> = sent
+        .iter()
+        .filter(|(_, bytes)| bytes[..2] == [0xb0, 1])
+        .map(|(_, bytes)| bytes[2])
+        .collect();
+    // The line rounds to 8 just before the point at its end says it.
+    values.dedup();
+    assert_eq!(values, (0..=8).collect::<Vec<u8>>());
+    let half = sent.iter().find(|(_, bytes)| bytes[2] == 4 && bytes[0] == 0xb0).expect("halfway").0;
+    assert!((half - 48_000 / 4).abs() < 48_000 / 16, "about halfway along: {half}");
+    assert!(sent.iter().any(|(_, bytes)| *bytes == [0xa0, 60, 90]), "a key's pressure");
+}
+
 /// An item trimmed before its pedal comes up: what plays after it on the
 /// same instrument doesn't ring on for the rest of the song.
 #[test]

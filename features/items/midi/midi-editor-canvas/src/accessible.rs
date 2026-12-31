@@ -21,19 +21,21 @@ pub fn accessible(sheet: &Sheet, camera: &Camera, size: (f64, f64)) -> Vec<Acces
         left: s.keys,
         top,
         right: size.0,
-        bottom: (size.1 - s.velocity - s.lane).max(top),
+        bottom: (size.1 - s.velocity - sheet.lanes.iter().map(|lane| lane.height).sum::<f64>()).max(top),
     };
     let buttons = sheet.bar.iter().filter_map(|button| {
-        let label = button.values.text_of("button.label").filter(|label| !label.is_empty())?;
+        let name = if button.dial { "dial.label" } else { "button.label" };
+        let label = button.values.text_of(name).filter(|label| !label.is_empty())?;
         Some(AccessibleChild {
             key: BUTTON | button.key >> 1,
-            role: "button",
+            role: if button.dial { "slider" } else { "button" },
             label: label.to_owned(),
+            value: button.values.text_of("dial.value").map(str::to_owned),
             bounds: AccessibleBounds {
                 x: button.x,
-                y: 0.0,
+                y: button.row,
                 width: button.width,
-                height: s.bar,
+                height: super::BAR_ROW,
             },
             ..AccessibleChild::default()
         })

@@ -476,6 +476,7 @@ impl Action {
             | Action::Connection(_)
             | Action::TransportLink(_)
             | Action::KeyBindings(_)
+            | Action::Macros(_)
             | Action::ControlSurface(_)
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
@@ -734,6 +735,8 @@ pub enum Refusal {
     #[error(transparent)]
     KeyBindings(key_bindings::KeyError),
     #[error(transparent)]
+    Macros(macros::MacroError),
+    #[error(transparent)]
     ControlSurface(control_surface::SurfaceError),
     #[error(transparent)]
     MidiDevice(midi_device::MidiDeviceError),
@@ -943,6 +946,7 @@ from_errors!(
     Connection(carrier::CarrierError),
     TransportLink(transport_link::LinkError),
     KeyBindings(key_bindings::KeyError),
+    Macros(macros::MacroError),
     ControlSurface(control_surface::SurfaceError),
     MidiDevice(midi_device::MidiDeviceError),
     PluginHost(plugin_host::PluginError),
@@ -1337,6 +1341,7 @@ actions! {
         MidiSpellSharps "midi_spell_sharps" Changes,
         MidiSpellFlats "midi_spell_flats" Changes,
         MidiSpellByRule "midi_spell_by_rule" Changes,
+        MidiApplyPanel "midi_apply_panel" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
@@ -1975,6 +1980,7 @@ actions! {
         RemoveEvents "remove_events" Destroys,
         SetEvent "set_event" Changes,
         MoveEvents "move_events" Changes,
+        DrawExpression "draw_expression" Changes,
         DrawLane "draw_lane" Changes,
         RampLane "ramp_lane" Changes,
         ScaleLane "scale_lane" Changes,
@@ -2136,6 +2142,13 @@ actions! {
         UnbindMouse "unbind_mouse" Changes,
         ResetMouse "reset_mouse" Changes,
         ListMouse "list_mouse" Reads,
+    }
+    Macros("macros", macros::MacroAction, macros::MacroAction) {
+        ListMacros "list_macros" Reads,
+        SaveMacro "save_macro" Changes,
+        DeleteMacro "delete_macro" Destroys,
+        RunMacro "run_macro" Changes,
+        RecordMacro "record_macro" Changes,
     }
     ControlSurface("control_surface", control_surface::SurfaceAction, control_surface::SurfaceAction) {
         AddSurface "add_surface" Changes,
@@ -2644,14 +2657,24 @@ actions! {
         SetAuditionLoop "set_audition_loop" Changes,
         SetViewFollow "set_view_follow" Changes,
     }
-    // What a window's MIDI editor shows: its grid, snap, lane and camera.
+    // What a window's MIDI editor shows: its grid, snap, tool, panel, lane
+    // and camera.
     MidiEditor("midi_editor", midi_editor::MidiEditorAction, midi_editor::MidiEditorAction) {
         SetMidiGrid "set_midi_grid" Changes,
         SetMidiSnap "set_midi_snap" Changes,
         ToggleMidiSnap "toggle_midi_snap" Changes,
         ShowMidiLane "show_midi_lane" Changes,
         NextMidiLane "next_midi_lane" Changes,
+        SetMidiLanes "set_midi_lanes" Changes,
         SetMidiCamera "set_midi_camera" Changes,
+        SetMidiTool "set_midi_tool" Changes,
+        HoldMidiTool "hold_midi_tool" Changes,
+        SetMidiPanel "set_midi_panel" Changes,
+        SetMidiDial "set_midi_dial" Changes,
+        SetMidiGroove "set_midi_groove" Changes,
+        KeepMidiPreset "keep_midi_preset" Changes,
+        RecallMidiPreset "recall_midi_preset" Changes,
+        ForgetMidiPreset "forget_midi_preset" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,

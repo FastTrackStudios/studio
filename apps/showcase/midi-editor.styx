@@ -11,7 +11,8 @@
 // Names (`midi_editor_view::POINTING`): "the note G5 of bar 1", "the start
 // of …", "the end of …", "the row of C4 in bar 2", "the row of C5 at beat
 // 2.3", "the velocity of the note …", "point 2 of the controller lane",
-// "the key G5", "the grid 1/8", "the snap button".
+// "the key G5", "the grid 1/8", "the snap button", "the Draw tool",
+// "the Strum panel", "the Spread dial", "the ruler at beat 2.1".
 view "midi editor"
 fixture midi
 interactions (
@@ -121,6 +122,49 @@ interactions (
     {name "remove a controller point", binding "double-click a point", seconds 2, expect ("0 of point 4 of the controller lane"), steps (
         {at 0.3, does double_click, on "point 3 of the controller lane", says "double-click a point: it goes"}
     )}
+    {name "show another lane", binding "Shift+C, then the lane", seconds 2.5, expect ("the Pitch bend lane" "the CC 1 lane"), steps (
+        {at 0.2, does click, on "the Lanes panel", says "the lanes"}
+        {at 1.0, does click, on "the Pitch bend lane button", says "one more lane, under the others"}
+    )}
+    {name "resize a lane", binding "drag its top edge", seconds 2.5, steps (
+        {at 0.3, does drag, on "the top of the CC 1 lane", by "0 -70", lasts 1.2, says "drag its top edge: as tall as you need"}
+    )}
+    {name "draw in a lane", binding "alt+drag a lane", seconds 3, steps (
+        {at 0.3, does drag, on "the controller lane in bar 2", by "300 -26", lasts 1.6, hold alt, says "alt+drag: what the pointer draws, over what was there"}
+    )}
+    {name "draw a line in a lane", binding "Drag draws Line, then drag", seconds 3.5, expect ("the controller lane"), steps (
+        {at 0.2, does click, on "the Lanes panel", says "the lanes"}
+        {at 0.7, does drag, on "the Drag draws dial", by "48 0", lasts 0.7, says "turn to Line"}
+        {at 1.8, does drag, on "the controller lane in bar 2", by "400 -24", lasts 1.2, says "drag: a straight ramp"}
+    )}
+    {name "draw a curve in a lane", binding "Drag draws Curve, then drag", seconds 3.5, expect ("the controller lane"), steps (
+        {at 0.2, does click, on "the Lanes panel", says "the lanes"}
+        {at 0.7, does drag, on "the Drag draws dial", by "72 0", lasts 0.7, says "turn to Curve"}
+        {at 1.8, does drag, on "the controller lane in bar 2", by "400 -24", lasts 1.2, says "drag: an eased one"}
+    )}
+    {name "draw a shape in a lane", binding "Drag draws Sine, then drag", seconds 3.5, expect ("the controller lane"), steps (
+        {at 0.2, does click, on "the Lanes panel", says "the lanes"}
+        {at 0.7, does drag, on "the Drag draws dial", by "96 0", lasts 0.7, says "turn to Sine"}
+        {at 1.8, does drag, on "the controller lane in bar 2", by "400 -24", lasts 1.2, says "drag: up and down as many times as Cycles says"}
+    )}
+    {name "erase in a lane", binding "Erase (4), then drag a lane", seconds 3, expect ("0 of point 4 of the controller lane"), steps (
+        {at 0.3, does click, on "the Erase tool", says "the Erase tool"}
+        {at 0.9, does drag, on "the controller lane at beat 1.4", by "160 0", lasts 1.2, says "drag: the points it passes go"}
+    )}
+    {name "select points", binding "ctrl+drag a lane", seconds 2.5, expect ("2 of the selected points"), steps (
+        {at 0.3, does drag, on "the controller lane at beat 1.4", by "720 -30", lasts 1.4, hold ctrl, says "ctrl+drag a box round them"}
+    )}
+    {name "move points together", binding "drag a selected point", seconds 3.5, expect ("2 of the selected points"), steps (
+        {at 0.3, does click, on "point 2 of the controller lane", says "select a point"}
+        {at 0.9, does click, on "point 3 of the controller lane", hold ctrl, says "ctrl+click: another"}
+        {at 1.6, does drag, on "point 2 of the controller lane", by "72 -10", lasts 1.2, says "drag one: both go"}
+    )}
+    {name "bend a note", binding "Note bend, then drag the lane under it", seconds 4, steps (
+        {at 0.2, does click, on "the Lanes panel", says "the lanes"}
+        {at 0.7, does drag, on "the Drag draws dial", by "48 0", lasts 0.6, says "turn to Line"}
+        {at 1.5, does click, on "the Note bend lane button", says "each note's own bend"}
+        {at 2.2, does drag, on "the Note bend lane in bar 2", by "100 -20", lasts 1.2, says "drag under a note: only it bends"}
+    )}
     {name "zoom across", binding "ctrl+wheel", seconds 2, steps (
         {at 0.3, does wheel, on "the note F5 of bar 2", by "-1", hold ctrl, says "ctrl+wheel: zoom about the pointer"}
     )}
@@ -138,5 +182,104 @@ interactions (
     )}
     {name "snap on and off", binding "the snap button", seconds 2, steps (
         {at 0.3, does click, on "the snap button", says "snap off"}
+    )}
+    {name "draw with the pen", binding "Draw (2), then drag", seconds 3, expect ("the note G4 of bar 2"), steps (
+        {at 0.3, does click, on "the Draw tool", says "the Draw tool"}
+        {at 1.0, does drag, on "the row of G4 in bar 2", to "the row of G4 in bar 3", lasts 1.0, says "drag: a note as long as the drag"}
+    )}
+    {name "paint notes", binding "Paint (3), then drag", seconds 3, expect ("16 of the note G4 of bar 2"), steps (
+        {at 0.3, does click, on "the Paint tool", says "the Paint tool"}
+        {at 1.0, does drag, on "the row of G4 in bar 2", by "280 0", lasts 1.2, says "drag: a note in every cell"}
+    )}
+    {name "erase along a stroke", binding "Erase (4), then drag", seconds 3, expect ("0 of the note Eb3 of bar 1" "0 of the note Bb3 of bar 1"), steps (
+        {at 0.3, does click, on "the Erase tool", says "the Erase tool"}
+        {at 1.0, does drag, on "the row of C4 at beat 1.2", to "the row of D3 at beat 1.2", lasts 1.0, says "drag over the notes: they go, in one step"}
+    )}
+    {name "cut notes", binding "Split (5), then drag", seconds 3, expect ("2 of the note Eb3 of bar 1" "2 of the note Bb3 of bar 1"), steps (
+        {at 0.3, does click, on "the Split tool", says "the Split tool"}
+        {at 1.0, does drag, on "the row of C4 at beat 1.3", to "the row of D3 at beat 1.3", lasts 1.0, says "drag down the notes: cut at the line"}
+    )}
+    {name "join notes", binding "Glue (6), then click", seconds 4, expect ("1 of the note Eb3 of bar 1"), steps (
+        {at 0.3, does click, on "the Split tool", says "a note cut in two"}
+        {at 0.8, does click, on "the row of Eb3 at beat 1.3", says "cut"}
+        {at 1.6, does click, on "the Glue tool", says "the Glue tool"}
+        {at 2.4, does click, on "the row of Eb3 at beat 1.2", says "click: joined to the next on its pitch"}
+    )}
+    {name "mute along a stroke", binding "Mute (7), then drag", seconds 3, steps (
+        {at 0.3, does click, on "the Mute tool", says "the Mute tool"}
+        {at 1.0, does drag, on "the row of C4 at beat 1.2", to "the row of D3 at beat 1.2", lasts 1.0, says "drag over the notes: muted"}
+    )}
+    {name "drag a note louder", binding "Louder (8), then drag up", seconds 3, steps (
+        {at 0.3, does click, on "the Louder tool", says "the Louder tool"}
+        {at 1.0, does drag, on "the note G5 of bar 1", by "0 40", lasts 1.0, says "drag down: softer, up: louder"}
+    )}
+    {name "select along a line", binding "Lasso (9), then drag", seconds 3, expect ("3 of the selected notes"), steps (
+        {at 0.3, does click, on "the Lasso tool", says "the Lasso tool"}
+        {at 1.0, does drag, on "the row of C4 at beat 1.2", to "the row of D3 at beat 1.2", lasts 1.0, says "drag over or round the notes"}
+    )}
+    {name "select a stretch of time", binding "drag the ruler", seconds 2.5, expect ("the selected note Eb5 of bar 2"), steps (
+        {at 0.3, does drag, on "the ruler at beat 2.1", to "the ruler at beat 3.1", lasts 1.0, says "drag the ruler: every note that starts there"}
+    )}
+    {name "select rows", binding "drag the keys", seconds 2.5, expect ("3 of the selected note G5"), steps (
+        {at 0.3, does drag, on "the key G5", to "the key C5", lasts 1.0, says "drag the keys: every row between"}
+    )}
+    {name "quantize with swing", binding "Shift+Q, turn, Enter", seconds 3.5, steps (
+        {at 0.2, does key, key "ctrl+a", says "every note"}
+        {at 0.7, does click, on "the Edit panel", says "the edits"}
+        {at 1.1, does click, on "the Quantize panel", says "the Quantize panel"}
+        {at 1.5, does drag, on "the Swing dial", by "60 0", lasts 0.9, says "turn the swing: heard and seen as it turns"}
+        {at 2.8, does click, on "the apply button", says "Apply: one step"}
+    )}
+    {name "humanize notes", binding "Shift+H, turn, Enter", seconds 3.5, steps (
+        {at 0.2, does key, key "ctrl+a", says "every note"}
+        {at 0.7, does click, on "the Edit panel", says "the edits"}
+        {at 1.1, does click, on "the Humanize panel", says "the Humanize panel"}
+        {at 1.5, does drag, on "the Velocity dial", by "40 0", lasts 0.9, says "turn how far the velocities stray"}
+        {at 2.8, does click, on "the apply button", says "Apply: one step"}
+    )}
+    {name "strum chords", binding "Shift+R, turn, Enter", seconds 3.5, steps (
+        {at 0.2, does key, key "ctrl+a", says "every note"}
+        {at 0.7, does click, on "the Edit panel", says "the edits"}
+        {at 1.1, does click, on "the Strum panel", says "the Strum panel"}
+        {at 1.5, does drag, on "the Spread dial", by "50 0", lasts 0.9, says "turn how far apart a chord's notes start"}
+        {at 2.8, does click, on "the apply button", says "Apply: one step"}
+    )}
+    {name "change note lengths", binding "Shift+L, turn, Enter", seconds 3.5, steps (
+        {at 0.2, does key, key "ctrl+a", says "every note"}
+        {at 0.7, does click, on "the Edit panel", says "the edits"}
+        {at 1.1, does click, on "the Length panel", says "the Length panel"}
+        {at 1.5, does drag, on "the Scale dial", by "-12 0", lasts 0.9, says "turn: shorter"}
+        {at 2.8, does click, on "the apply button", says "Apply: one step"}
+    )}
+    {name "shape velocities", binding "Shift+V, turn, Enter", seconds 3.5, steps (
+        {at 0.2, does key, key "ctrl+a", says "every note"}
+        {at 0.7, does click, on "the Edit panel", says "the edits"}
+        {at 1.1, does click, on "the Velocity panel", says "the Velocity panel"}
+        {at 1.5, does drag, on "the Add dial", by "-20 0", lasts 0.9, says "turn: softer"}
+        {at 2.8, does click, on "the apply button", says "Apply: one step"}
+    )}
+    {name "transpose in the scale", binding "Shift+T, turn, Enter", seconds 3.5, steps (
+        {at 0.2, does key, key "ctrl+a", says "every note"}
+        {at 0.7, does click, on "the Edit panel", says "the edits"}
+        {at 1.1, does click, on "the Transpose panel", says "the Transpose panel"}
+        {at 1.5, does drag, on "the Scale steps dial", by "12 0", lasts 0.9, says "turn: up the scale"}
+        {at 2.8, does click, on "the apply button", says "Apply: one step"}
+    )}
+    {name "show a scale", binding "Shift+S", seconds 3, steps (
+        {at 0.7, does click, on "the Edit panel", says "the edits"}
+        {at 1.1, does click, on "the Scale panel", says "the Scale panel"}
+        {at 1.6, does click, on "the Other rows dial", says "the rows off the scale dimmed"}
+    )}
+    {name "find notes", binding "Shift+F, turn, Enter", seconds 3.5, expect ("6 of the selected notes"), steps (
+        {at 0.7, does click, on "the Edit panel", says "the edits"}
+        {at 1.1, does click, on "the Filter panel", says "the Filter panel"}
+        {at 1.5, does drag, on "the Lowest dial", by "76 0", lasts 0.9, says "only the highest"}
+        {at 2.8, does click, on "the apply button", says "select them"}
+    )}
+    {name "keep a panel's settings", binding "Keep", seconds 3.5, steps (
+        {at 0.7, does click, on "the Edit panel", says "the edits"}
+        {at 1.1, does click, on "the Strum panel", says "the Strum panel"}
+        {at 1.5, does drag, on "the Spread dial", by "50 0", lasts 0.8, says "turn a dial"}
+        {at 2.6, does click, on "the keep button", says "Keep: there next time"}
     )}
 )

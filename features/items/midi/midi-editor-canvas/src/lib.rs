@@ -48,22 +48,24 @@ impl Camera {
 }
 
 /// The fixed parts' sizes: the keys' width, the tool bar's, the ruler's,
-/// the velocity lane's and the controller lane's (0: none) heights.
+/// and the velocity lane's heights.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sizes {
     pub keys: f64,
     pub bar: f64,
     pub ruler: f64,
     pub velocity: f64,
-    pub lane: f64,
 }
 
-/// A tool bar item: where it is across the bar, how wide, and its button
-/// page's fields (`button.label`, `button.on`, `button.readout`…).
+/// A tool bar item: where it is across the bar, the top of its row, how
+/// wide, and its page's fields: a button's (`button.label`, `button.on`,
+/// `button.readout`…) or a dial's (`dial.label`, `dial.value`…).
 #[derive(Clone)]
 pub struct Button {
     pub x: f64,
+    pub row: f64,
     pub width: f64,
+    pub dial: bool,
     pub values: Values,
     pub key: u64,
 }
@@ -89,12 +91,15 @@ pub struct Mark {
     pub label: String,
 }
 
-/// The controller lane shown: its name, and its points (at a tick, where
-/// down the lane, 0 to 1).
+/// A lane shown: its name, how tall it is, its points (at a tick, where
+/// down the lane, 0 to 1, and whether it's selected) and the lines between
+/// them (from a tick to one, or for good; from down to down).
 #[derive(Clone)]
 pub struct Lane {
     pub label: String,
-    pub points: Vec<(f64, f64)>,
+    pub height: f64,
+    pub points: Vec<(f64, f64, bool)>,
+    pub pieces: Vec<(f64, Option<f64>, f64, f64)>,
 }
 
 /// Everything the editor draws, in the item's units.
@@ -115,7 +120,14 @@ pub struct Sheet {
     pub grid: f64,
     /// Where the item's content ends, ticks.
     pub end: f64,
-    pub lane: Option<Lane>,
+    /// The lanes under the velocities, top first.
+    pub lanes: Vec<Lane>,
+    /// A box over a lane's points: two corners, a tick and pixels down the lanes.
+    pub lane_box: Option<((f64, f64), (f64, f64))>,
+    /// The pitch classes off the scale shown, their rows dimmed.
+    pub outside: [bool; 12],
+    /// Where a tool drawn over the roll has been: ticks, and the pitch line.
+    pub trail: Vec<(f64, f64)>,
     /// A marquee being dragged: from tick, to tick, the top pitch and the
     /// bottom one.
     pub marquee: Option<(f64, f64, u8, u8)>,
@@ -139,7 +151,6 @@ impl Sheet {
                 bar: 0.0,
                 ruler: 0.0,
                 velocity: 0.0,
-                lane: 0.0,
             },
             bar: Vec::new(),
             keys: Vec::new(),
@@ -147,13 +158,23 @@ impl Sheet {
             marks: Vec::new(),
             grid: 0.0,
             end: 0.0,
-            lane: None,
+            lanes: Vec::new(),
+            lane_box: None,
+            outside: [false; 12],
+            trail: Vec::new(),
             marquee: None,
             pointers: Vec::new(),
             empty: Some(says.to_owned()),
         }
     }
 }
+
+/// A row of the tool bar, pixels.
+const BAR_ROW: f64 = 28.0;
+/// How wide a step of a lane's sloped line is, pixels.
+const LINE_STEP: f64 = 3.0;
+/// How far apart a trail's dots are, pixels.
+const TRAIL_STEP: f64 = 5.0;
 
 /// The pages each part is drawn by.
 mod accessible;
@@ -162,6 +183,8 @@ pub use accessible::accessible;
 mod page {
     pub const BAR: &str = "editor.bar";
     pub const BUTTON: &str = "editor.button";
+    pub const DIAL: &str = "editor.dial";
+    pub const TRAIL: &str = "editor.trail";
     pub const RULER: &str = "editor.ruler";
     pub const TICK: &str = "editor.tick";
     pub const KEYS: &str = "editor.keys";
@@ -197,6 +220,21 @@ fn rows(camera: &Camera, height: f64) -> impl Iterator<Item = u8> {
         let y = camera.y_of(*pitch);
         y + camera.row >= 0.0 && y <= height
     })
+}
+
+/// Dots along `trail`, [`TRAIL_STEP`] apart, where `at` puts them.
+fn dots(trail: &[(f64, f64)], at: impl Fn((f64, f64)) -> (f64, f64)) -> Vec<(f64, f64)> {
+    let points: Vec<(f64, f64)> = trail.iter().map(|dot| at(*dot)).collect();
+    let mut found: Vec<(f64, f64)> = points.first().copied().into_iter().collect();
+    for line in points.windows(2) {
+        let (dx, dy) = (line[1].0 - line[0].0, line[1].1 - line[0].1);
+        let steps = (dx.hypot(dy) / TRAIL_STEP).ceil().clamp(1.0, 2048.0) as u32;
+        found.extend((1..=steps).map(|n| {
+            let along = f64::from(n) / f64::from(steps);
+            (line[0].0 + dx * along, line[0].1 + dy * along)
+        }));
+    }
+    found
 }
 
 fn key_of(parts: impl std::hash::Hash) -> u64 {
@@ -258,7 +296,7 @@ impl Painter {
         let stem_w = authored(&sheet.pages, page::STEM).0;
         let point = authored(&sheet.pages, page::POINT);
         let s = sheet.sizes;
-        let lanes_h = s.velocity + s.lane;
+        let lanes_h = s.velocity + sheet.lanes.iter().map(|lane| lane.height).sum::<f64>();
         let (roll_x, roll_y) = (s.keys, s.bar + s.ruler);
         let (roll_w, roll_h) = ((width - s.keys).max(0.0), (height - roll_y - lanes_h).max(0.0));
         let x_of = |ticks: f64| camera.x_of(ticks, sheet.tpq);
@@ -278,13 +316,14 @@ impl Painter {
         // The tool bar, and its buttons and readouts.
         place(self, 0, page::BAR, (width, s.bar), &none, (0.0, 0.0), scene);
         for button in &sheet.bar {
+            let page = if button.dial { page::DIAL } else { page::BUTTON };
             place(
                 self,
                 button.key,
-                page::BUTTON,
+                page,
                 (button.width, button_h),
                 &button.values,
-                (button.x, (s.bar - button_h) / 2.0),
+                (button.x, button.row + (BAR_ROW - button_h) / 2.0),
                 scene,
             );
         }
@@ -347,10 +386,11 @@ impl Painter {
         for pitch in rows(camera, roll_h) {
             let values = Values::new()
                 .flag("roll.black", matches!(pitch % 12, 1 | 3 | 6 | 8 | 10))
-                .flag("roll.octave", pitch % 12 == 0);
+                .flag("roll.octave", pitch % 12 == 0)
+                .flag("roll.outside", sheet.outside[usize::from(pitch % 12)]);
             place(
                 self,
-                u64::from(pitch % 12),
+                u64::from(pitch % 12) | (u64::from(sheet.outside[usize::from(pitch % 12)]) << 8),
                 page::ROW,
                 (roll_w, camera.row),
                 &values,
@@ -422,6 +462,11 @@ impl Painter {
                 scene,
             );
         }
+        for (x, y) in dots(&sheet.trail, |(ticks, line)| (x_of(ticks), (camera.top - line) * camera.row)) {
+            let dot = authored(&sheet.pages, page::TRAIL);
+            let at = (roll_x + x - dot.0 / 2.0, roll_y + y - dot.1 / 2.0);
+            place(self, 0, page::TRAIL, dot, &none, at, scene);
+        }
         if let Some((t0, t1, top, bottom)) = sheet.marquee {
             let (x0, x1) = (x_of(t0.min(t1)), x_of(t0.max(t1)));
             let (y0, y1) = (camera.y_of(top), camera.y_of(bottom) + camera.row);
@@ -480,15 +525,15 @@ impl Painter {
         }
         scene.pop_layer();
 
-        // The controller lane, when one shows: each point, its value held
-        // until the next.
-        if let Some(lane) = &sheet.lane {
-            let lane_y = velocity_y + s.velocity;
+        // The lanes: the lines, then the points on them.
+        let lanes_y = velocity_y + s.velocity;
+        let mut lane_y = lanes_y;
+        for lane in &sheet.lanes {
             place(
                 self,
                 key_of(&lane.label),
                 page::STRIP,
-                (width, s.lane),
+                (width, lane.height),
                 &Values::new().text("strip.label", &lane.label),
                 (0.0, lane_y),
                 scene,
@@ -496,35 +541,74 @@ impl Painter {
             scene.push_clip_layer(
                 peniko::Fill::NonZero,
                 window,
-                &Rect::new(roll_x, lane_y, roll_x + roll_w, lane_y + s.lane),
+                &Rect::new(roll_x, lane_y, roll_x + roll_w, lane_y + lane.height),
             );
-            for (n, (at, down)) in lane.points.iter().enumerate() {
-                let x = x_of(*at);
-                let until = lane.points.get(n + 1).map_or(roll_w, |(next, _)| x_of(*next));
-                if until < 0.0 || x > roll_w {
+            for (from, until, down, to) in &lane.pieces {
+                let (x, end) = (x_of(*from), until.map_or(roll_w, &x_of));
+                if end < 0.0 || x > roll_w {
                     continue;
                 }
-                let y = lane_y + down * s.lane;
+                // A line up or down is steps a few pixels wide, each as
+                // tall as it climbs.
+                let steps = if down == to {
+                    1
+                } else {
+                    ((end - x) / LINE_STEP).ceil().clamp(1.0, 512.0) as u32
+                };
+                for n in 0..steps {
+                    let at = |n: u32| f64::from(n) / f64::from(steps);
+                    let (a, b) = (at(n), at(n + 1));
+                    let (left, right) = (x + (end - x) * a, x + (end - x) * b);
+                    let (top, bottom) = {
+                        let (one, two) = (down + (to - down) * a, down + (to - down) * b);
+                        ((one.min(two) * lane.height).round(), (one.max(two) * lane.height).round())
+                    };
+                    if right < 0.0 || left > roll_w {
+                        continue;
+                    }
+                    place(
+                        self,
+                        0,
+                        page::HOLD,
+                        ((right - left).max(1.0).round(), bottom - top + 1.0),
+                        &none,
+                        (roll_x + left, lane_y + top),
+                        scene,
+                    );
+                }
+            }
+            for (at, down, selected) in &lane.points {
+                let x = x_of(*at);
+                if x < -point.0 || x > roll_w + point.0 {
+                    continue;
+                }
                 place(
                     self,
-                    0,
-                    page::HOLD,
-                    ((until - x).max(1.0).round(), 1.0),
-                    &none,
-                    (roll_x + x, y),
-                    scene,
-                );
-                place(
-                    self,
-                    0,
+                    u64::from(*selected),
                     page::POINT,
                     point,
-                    &Values::new().flag("point.selected", false),
-                    (roll_x + x - (point.0 / 2.0).floor(), y - (point.1 / 2.0).floor()),
+                    &Values::new().flag("point.selected", *selected),
+                    (
+                        roll_x + x - (point.0 / 2.0).floor(),
+                        lane_y + down * lane.height - (point.1 / 2.0).floor(),
+                    ),
                     scene,
                 );
             }
             scene.pop_layer();
+            lane_y += lane.height;
+        }
+        if let Some(((from, y), (to, end))) = sheet.lane_box {
+            let (x0, x1) = (x_of(from.min(to)), x_of(from.max(to)));
+            place(
+                self,
+                0,
+                page::MARQUEE,
+                ((x1 - x0).max(1.0).round(), (y - end).abs().max(1.0).round()),
+                &none,
+                (roll_x + x0, lanes_y + y.min(end)),
+                scene,
+            );
         }
         painted
     }
@@ -662,9 +746,22 @@ impl Meter {
 /// refresh (the arrangement's, old Studio's "while anything moves").
 const KEEP_MOVING: std::time::Duration = std::time::Duration::from_millis(150);
 
-/// A frame painted: what it was drawn from (the sheet by identity, the
-/// camera), its size, and the scene.
-type Frame = ((usize, Camera), (u32, u32), anyrender::Scene);
+/// A frame painted: what it was drawn from, its size, and the scene. It
+/// holds its sheet: known by its address alone, a sheet built where a
+/// dropped one was would be taken for it and never drawn.
+struct Frame {
+    sheet: Rc<Sheet>,
+    camera: Camera,
+    size: (u32, u32),
+    scene: anyrender::Scene,
+}
+
+impl Frame {
+    /// Whether this is `sheet` as `camera` sees it.
+    fn shows(&self, sheet: &Rc<Sheet>, camera: &Camera) -> bool {
+        Rc::ptr_eq(&self.sheet, sheet) && self.camera == *camera
+    }
+}
 
 /// Who a widget tells that its size changed (set by its component).
 type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
@@ -708,17 +805,16 @@ impl blitz_dom::Widget for Widget {
         let Some(camera) = self.aim.get() else {
             return anyrender::Scene::new();
         };
-        let drawn = (Rc::as_ptr(&sheet) as usize, camera);
-        if let Some((from, size, scene)) = &self.kept
-            && *from == drawn
-            && *size == (width, height)
+        if let Some(kept) = &self.kept
+            && kept.shows(&sheet, &camera)
+            && kept.size == (width, height)
         {
             if let Some(meter) = &self.meter {
                 meter.0.borrow_mut().reused += 1;
             }
-            return scene.clone();
+            return kept.scene.clone();
         }
-        if self.kept.as_ref().is_none_or(|(from, _, _)| from.1 != camera) {
+        if self.kept.as_ref().is_none_or(|kept| kept.camera != camera) {
             self.moved = Some(web_time::Instant::now());
         }
         let mut scene = anyrender::Scene::new();
@@ -729,17 +825,22 @@ impl blitz_dom::Widget for Widget {
             counts.paint_ms.push(started.elapsed().as_secs_f64() * 1e3);
             counts.recorded += painted.recorded as u64;
         }
-        self.kept = Some((drawn, (width, height), scene.clone()));
+        self.kept = Some(Frame {
+            sheet,
+            camera,
+            size: (width, height),
+            scene: scene.clone(),
+        });
         scene
     }
 
     fn needs_redraw(&self) -> bool {
-        let sheet = self.sheet.borrow().as_ref().map(|sheet| Rc::as_ptr(sheet) as usize);
+        let sheet = self.sheet.borrow();
         self.moved.is_some_and(|at| at.elapsed() < KEEP_MOVING)
-            || self
-                .kept
-                .as_ref()
-                .is_some_and(|((ptr, camera), _, _)| Some(*ptr) != sheet || self.aim.get().is_some_and(|aim| aim != *camera))
+            || self.kept.as_ref().is_some_and(|kept| {
+                let camera = self.aim.get().unwrap_or(kept.camera);
+                sheet.as_ref().is_none_or(|sheet| !kept.shows(sheet, &camera))
+            })
     }
 }
 
@@ -857,7 +958,6 @@ mod tests {
                 bar: 28.0,
                 ruler: 24.0,
                 velocity: 64.0,
-                lane: 0.0,
             },
             bar: Vec::new(),
             keys,
@@ -871,7 +971,10 @@ mod tests {
                 .collect(),
             grid: 240.0,
             end: notes as f64 * 960.0,
-            lane: None,
+            lanes: Vec::new(),
+            lane_box: None,
+            outside: [false; 12],
+            trail: Vec::new(),
             marquee: None,
             pointers: Vec::new(),
             empty: None,
@@ -903,6 +1006,33 @@ mod tests {
             &mut anyrender::Scene::new(),
         );
         assert!(scrolled.recorded <= 6, "a bar along, little is new: {scrolled:?}");
+    }
+
+    /// Allocators hand a dropped sheet's place to the next one.
+    #[test]
+    fn a_sheet_built_after_another_was_dropped_is_never_taken_for_it() {
+        let camera = Camera {
+            zoom: 80.0,
+            row: 12.0,
+            left: 0.0,
+            top: 84.0,
+        };
+        let shown = Shown::new();
+        shown.set(Rc::new(sheet(1)));
+        for _ in 0..64 {
+            let drawn = shown.0.borrow().clone().expect("a sheet");
+            let kept = Frame {
+                sheet: drawn.clone(),
+                camera,
+                size: (1280, 760),
+                scene: anyrender::Scene::new(),
+            };
+            assert!(kept.shows(&drawn, &camera));
+            drop(drawn);
+            shown.set(Rc::new(sheet(1)));
+            let next = shown.0.borrow().clone().expect("a sheet");
+            assert!(!kept.shows(&next, &camera), "a new sheet is drawn afresh");
+        }
     }
 
     /// A client reads each note on screen by its pitch and place, its

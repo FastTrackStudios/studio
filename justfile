@@ -554,6 +554,11 @@ soak-two-processes runs="25" copies="8":
     if [ -e target/soak/failed ]; then exit 1; fi
     echo "{{runs}} x {{copies}} = $(({{runs}} * {{copies}})) passes in a row"
 
+# Sixteen copies of one song over a network that loses, repeats and delays, for an
+# hour of the session's own clock (some 40 minutes here). A failure names its seed.
+soak-sync:
+    cargo test -p project-document --lib -- --ignored --nocapture an_hour_of_sixteen_copies
+
 # studio-connect-ableton (the friend's one download: Studio Link into Live), for this computer.
 # The two that ship: `just studio-connect-ableton-mac` on a Mac (universal), `just studio-connect-ableton-windows`
 # on Windows; or CI's `studio-connect-ableton` workflow, which builds both (.github/workflows/studio-connect-ableton.yml)

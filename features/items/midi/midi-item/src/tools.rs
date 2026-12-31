@@ -484,20 +484,7 @@ pub enum Axis {
 /// bezier as slow start and end.
 #[must_use]
 pub fn curved(from: u8, to: u8, along: f64, shape: CurveShape) -> u8 {
-    let x = along.clamp(0.0, 1.0);
-    let y = match shape {
-        CurveShape::Square => {
-            if x >= 1.0 {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        CurveShape::Linear => x,
-        CurveShape::SlowStartEnd | CurveShape::Bezier => x * x * (3.0 - 2.0 * x),
-        CurveShape::FastStart => 1.0 - (1.0 - x) * (1.0 - x),
-        CurveShape::FastEnd => x * x,
-    };
+    let y = if along >= 1.0 { 1.0 } else { shape.ease(along) };
     round(f64::from(from) + (f64::from(to) - f64::from(from)) * y).clamp(1, 127) as u8
 }
 
