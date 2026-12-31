@@ -1,4 +1,4 @@
-# Every action, version 1.47
+# Every action, version 1.48
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -149,6 +149,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_mark_manager` | The Marker Manager: every marker, region and section as a row of a table (REAPER's Region/Marker Manager). | changes |  | 1.37 |
 | `toggle_track_organizer` | Organize Tracks: what the song's track template would change on the selected tracks, each change ticked before it's made. | changes |  | 1.38 |
 | `toggle_big_clock` | The big clock: where the song is, readable from across a room. | changes |  | 1.39 |
+| `toggle_performer` | The performer's page: the set's sections, what's queued, how it stops, the song after and tonight's stems. | changes |  | 1.48 |
 | `toggle_overview` | The whole song as a strip over the lanes. | changes |  | 1.39 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
