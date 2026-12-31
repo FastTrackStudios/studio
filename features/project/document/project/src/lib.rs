@@ -786,6 +786,11 @@ pub enum ProjectRefusal {
 /// it (`project-document`); a test hands over the generated `FakeProject`.
 #[architect::service(fake)]
 pub trait Project {
+    /// Associate window steps with the same person and device on a later
+    /// opening. Independent of the peer used to exchange changes.
+    #[traced(skip)]
+    fn remember_as(&self, owner: u64);
+
     /// Run an action: one step. `Err` is why it was refused, and nothing changed.
     #[traced(name = "action", record(action))]
     fn execute(&self, action: ProjectAction) -> Result<(), ProjectError>;

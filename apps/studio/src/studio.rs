@@ -410,6 +410,9 @@ pub struct Studio {
     who: Who,
     /// Whom a comment written in this window is by, when its account says.
     pub(crate) signed_in: Option<comment::Writer>,
+    /// Held for this window across song changes. A second instance takes a
+    /// different slot, never the first one's personal undo stack.
+    undo_owner: Option<(u64, std::fs::File)>,
     project: ProjectRef,
     /// The same document as the session sees it: its version says, in a
     /// few bytes, whether the project changed (reading the project is a
@@ -906,6 +909,11 @@ impl Studio {
         };
     }
 
+    pub(crate) fn keep_undo(&mut self, owner: u64, file: std::fs::File) {
+        self.project.remember_as(owner);
+        self.undo_owner = Some((owner, file));
+    }
+
     /// Join the session as `who`, at `now_ms` on this machine's clock.
     pub fn new(who: Who, parts: Parts, now_ms: f64) -> Studio {
         let me = Me {
@@ -959,6 +967,7 @@ impl Studio {
             heard: 0,
             source: std::cell::Cell::default(),
             signed_in: None,
+            undo_owner: None,
             who,
         };
         studio.prune();
@@ -982,7 +991,7 @@ impl Studio {
         // A step still open was of that song: what it holds goes there.
         self.end_step();
         (self.named, self.hand) = (history::History::default(), None);
-        // The new song's undo is empty.
+        // History rows are scoped to the song.
         self.steps = Default::default();
         // What's still worked out for the old song is for nobody now.
         self.touched_control = None;
@@ -994,6 +1003,9 @@ impl Studio {
         self.host = studio_engine::window_host(parts.shared.clone(), me, now_ms, studio_assembly::window_network());
         self.host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
         self.project = parts.project;
+        if let Some((owner, _)) = &self.undo_owner {
+            self.project.remember_as(*owner);
+        }
         self.shared = parts.shared;
         self.transport = parts.transport;
         // Stretches of the song before: Loop pressed in this one goes round its own bars.

@@ -1318,3 +1318,102 @@ fn author_undo_allows_a_new_local_edit_and_redo_after_the_remote_one() {
     run(&mut pair[0], &[ProjectAction::History(HistoryAction::Redo)]);
     assert_eq!(names(&meet(&mut pair)), ["Later"]);
 }
+#[test]
+fn author_undo_after_restart() {
+    let [mut copy] = copies(&[track(1, "One")]);
+    run(&mut copy, &[track(2, "New")]);
+    let mut again = LoroProject::restore(copy.author(), &[copy.snapshot()]).unwrap();
+    run(&mut again, &[ProjectAction::History(HistoryAction::Undo)]);
+    assert_eq!(names(&again.state()), ["One"]);
+}
+
+#[test]
+fn author_undo_across_restarts_keeps_grouping_and_redo() {
+    let [mut copy] = copies(&[track(1, "One")]);
+    copy.begin_group();
+    run(&mut copy, &[track(2, "Piano")]);
+    run(&mut copy, &[track(3, "Voice")]);
+    copy.end_group();
+    let mut again = LoroProject::restore(copy.author(), &[copy.snapshot()]).unwrap();
+    run(&mut again, &[ProjectAction::History(HistoryAction::Undo)]);
+    assert_eq!(names(&again.state()), ["One"]);
+    let mut third = LoroProject::restore(again.author(), &[again.snapshot()]).unwrap();
+    run(&mut third, &[ProjectAction::History(HistoryAction::Redo)]);
+    assert_eq!(names(&third.state()), ["One", "Piano", "Voice"]);
+    run(&mut third, &[ProjectAction::History(HistoryAction::Undo)]);
+    assert_eq!(names(&third.state()), ["One"]);
+}
+
+#[test]
+fn author_undo_after_restart_belongs_to_the_window_not_the_sync_peer() {
+    let mut pair = copies::<2>(&[track(1, "One")]);
+    pair[0].remember_as(301);
+    pair[1].remember_as(302);
+    let name = |s: &str| {
+        ProjectAction::from(TrackAction::RenameTrack {
+            id: TrackId(1),
+            name: s.into(),
+        })
+    };
+    run(&mut pair[0], &[name("Mine"), track(2, "Piano")]);
+    meet(&mut pair);
+    run(&mut pair[1], &[name("Theirs")]);
+    meet(&mut pair);
+    let mut again = LoroProject::restore(55, &[pair[0].snapshot()]).unwrap();
+    let undo = ProjectAction::History(HistoryAction::Undo);
+    assert!(again.execute_all(std::slice::from_ref(&undo)).is_err());
+    again.remember_as(301);
+    run(&mut again, &[undo]);
+    assert_eq!(names(&again.state()), ["Theirs"]);
+    let mut third = LoroProject::restore(56, &[again.snapshot()]).unwrap();
+    third.remember_as(301);
+    run(&mut third, &[ProjectAction::History(HistoryAction::Redo)]);
+    assert_eq!(names(&third.state()), ["Piano", "Theirs"]);
+}
+
+#[test]
+fn author_undo_after_restart_still_protects_another_persons_recording() {
+    let mut pair = copies::<2>(&[track(1, "One")]);
+    run(&mut pair[0], &[track(2, "Piano")]);
+    meet(&mut pair);
+    run(&mut pair[1], &[item(1, 2, 0.)]);
+    let before = meet(&mut pair);
+    let mut again = LoroProject::restore(55, &[pair[0].snapshot()]).unwrap();
+    again.remember_as(1);
+    assert!(again.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).is_err());
+    assert_eq!(again.state(), before);
+}
+
+#[test]
+fn personal_stack_discards_redo_only_for_a_new_local_edit() {
+    let [mut copy] = copies(&[track(1, "Drums")]);
+    let level = |gain| {
+        ProjectAction::from(MixerAction::SetVolume {
+            id: TrackId(1).into(),
+            gain,
+        })
+    };
+    let undo = ProjectAction::History(HistoryAction::Undo);
+    let redo = ProjectAction::History(HistoryAction::Redo);
+    let open = |doc: &LoroProject, peer| {
+        let mut copy = LoroProject::restore(peer, &[doc.snapshot()]).unwrap();
+        copy.remember_as(1);
+        copy
+    };
+    run(&mut copy, &[level(0.2)]);
+    run(&mut copy, &[level(0.3)]);
+    let mut again = open(&copy, 8);
+    run(&mut again, std::slice::from_ref(&undo));
+    assert_eq!(again.state().mixer.strip(TrackId(1)).gain, 0.2);
+    run(&mut again, std::slice::from_ref(&undo));
+    assert_eq!(again.state().mixer.strip(TrackId(1)).gain, 1.);
+    let mut third = open(&again, 9);
+    run(&mut third, std::slice::from_ref(&redo));
+    assert_eq!(third.state().mixer.strip(TrackId(1)).gain, 0.2);
+    run(&mut third, &[level(0.4)]);
+    assert!(third.execute_all(std::slice::from_ref(&redo)).is_err());
+    let mut last = open(&third, 10);
+    assert!(last.execute_all(&[redo]).is_err());
+    run(&mut last, &[undo]);
+    assert_eq!(last.state().mixer.strip(TrackId(1)).gain, 0.2);
+}

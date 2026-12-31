@@ -35,6 +35,10 @@ impl Project for InAFolder {
         None
     }
 
+    fn remember_as(&self, owner: u64) {
+        self.session.remember_as(owner);
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }

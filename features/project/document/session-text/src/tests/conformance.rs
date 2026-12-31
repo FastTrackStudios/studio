@@ -63,6 +63,8 @@ impl Project for Recorder {
         None
     }
 
+    fn remember_as(&self, _owner: u64) {}
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }
