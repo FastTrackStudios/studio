@@ -202,6 +202,7 @@ fn learn(track: u64) -> SurfaceAction {
             argument: "gain".into(),
             shows: Some(control_surface::Shows::Volume),
         },
+        guard: control_surface::Guard::Once,
     }
 }
 
@@ -329,4 +330,60 @@ fn a_control_is_learned_from_any_controller_and_kept() {
     run(&engine, SurfaceAction::RemoveSurface { id }).unwrap();
     drop(engine);
     assert!(open().control_surfaces().all().is_empty());
+}
+
+/// A Mackie desk's transport asks the window for what only it can do (its
+/// recording checks, its markers), once, and the desk's lights follow what
+/// plays.
+#[test]
+fn a_desks_buttons_reach_the_window_and_are_lit_by_what_plays() {
+    use mcu::Button;
+    let engine = engine();
+    add(&engine, Wire::Mackie, (None, None)).unwrap();
+    engine.surface_tick();
+    let lit = |on| mcu::encode_button_led(Button::Play, on).to_vec();
+    assert!(engine.surface_feedback("desk").contains(&lit(false)));
+    let press = |button| hand(&engine, &[0x90, mcu::note_for_button(button), 0x7f]);
+    press(Button::Record);
+    press(Button::Marker);
+    let asked: Vec<String> = engine
+        .asked_of_the_window()
+        .iter()
+        .map(|action| action.name().to_string())
+        .collect();
+    assert_eq!(asked, ["command.toggle_recording", "command.insert_marker"]);
+    assert!(engine.asked_of_the_window().is_empty(), "once");
+    press(Button::Play);
+    assert!(engine.transport.sent().playing);
+    engine.surface_tick();
+    assert!(engine.surface_feedback("desk").contains(&lit(true)));
+}
+
+/// Whatever a set is played by can be put on a button.
+#[test]
+fn every_perform_action_is_bindable() {
+    let perform: Vec<String> = actions::CATALOG
+        .iter()
+        .map(|entry| entry.name.to_string())
+        .filter(|name| name.starts_with("perform."))
+        .collect();
+    assert!(perform.len() > 20, "{perform:?}");
+    let engine = engine();
+    add(&engine, Wire::Midi, (None, None)).unwrap();
+    for (n, name) in (0..).zip(perform) {
+        let learn = SurfaceAction::LearnControl {
+            surface: None,
+            target: Target::Run {
+                call: action_call::Call::new(name.as_str()),
+            },
+            guard: control_surface::Guard::HOLD,
+        };
+        run(&engine, learn).unwrap_or_else(|why| panic!("{name}: {why}"));
+        hand(&engine, &[0x90, n, 0x7f]);
+        assert_eq!(
+            engine.control_surfaces().learned(&action_call::Call::new(name.as_str())).count(),
+            1,
+            "{name}"
+        );
+    }
 }

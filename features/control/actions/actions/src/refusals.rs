@@ -454,7 +454,7 @@ reasons! {
     control_surface::SurfaceError {
         NotFound: NoSuchSurface NoSuchControl UnknownAction NotMapped NoSuchZone;
         Conflict: SurfaceExists ControlTaken NotLearning;
-        Refused: NoStrips ControlTwice WrongKind NothingToLearn NoAddress;
+        Refused: NoStrips ControlTwice WrongKind NothingToLearn NotAGuard NoAddress;
     }
     midi_audition::MidiAuditionError {
         NotFound: NoSuchItem;

@@ -24,6 +24,11 @@
 //! missing on one machine doesn't shift the others. Nothing here sleeps or
 //! spawns; each side is polled by its app's clock. A follower that loses
 //! the host carries on where it was told last (playing on), never stops.
+//!
+//! A cue is of the moment the host stamped it, whenever it comes: one
+//! overtaken by a later one is dropped ([`STALE_MS`]), so a message late on
+//! the network never takes the song back. A host's clock only goes back when
+//! its app is started again, and by more than that.
 
 use carrier::{Carrier as _, CarrierRef, Event, PeerId, To};
 use serde::Serialize;
@@ -39,6 +44,9 @@ pub const HEARTBEAT_MS: f64 = 250.0;
 pub const PING_MS: f64 = 500.0;
 /// …and reads Lost after hearing nothing this long.
 pub const LOST_MS: f64 = 2_000.0;
+/// A cue this much older than the one had, or less, was overtaken on its way;
+/// older still, it's on another clock.
+pub const STALE_MS: f64 = 5_000.0;
 /// Round trips an offset is chosen from (the quickest's is truest).
 const SAMPLES: usize = 8;
 fn encode<T: Serialize>(message: &T) -> Vec<u8> {
@@ -181,6 +189,12 @@ impl ShowLink {
         }
     }
 
+    /// Whether what `cue` says was said before what's known.
+    fn is_overtaken(&self, cue: &Cue) -> bool {
+        let known = self.cue.as_ref().map(|known| known.position.stamp - cue.position.stamp);
+        known.is_some_and(|older| older > 0.0 && older <= STALE_MS)
+    }
+
     fn there(&self) -> bool {
         self.carrier.peers().contains(&HOST)
     }
@@ -195,6 +209,7 @@ impl ShowLink {
                     self.heard_at = Some(now);
                     match serde_json::from_slice::<ToFollower>(&bytes) {
                         Ok(ToFollower::Cue(cue)) if self.rejoined => self.held = Some(cue),
+                        Ok(ToFollower::Cue(cue)) if self.is_overtaken(&cue) => {}
                         Ok(ToFollower::Cue(cue)) => {
                             came = true;
                             self.cue = Some(cue);

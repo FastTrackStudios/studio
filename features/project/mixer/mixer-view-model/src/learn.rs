@@ -53,7 +53,7 @@ pub fn rows(now: &Learned) -> Vec<Row<Learn>> {
 #[must_use]
 pub fn control_words(control: &str) -> String {
     let Some(at) = control.find(|c: char| c.is_ascii_digit()) else {
-        return control.into();
+        return control.replace('_', " ");
     };
     let (kind, numbers) = control.split_at(at);
     let of_channel = |words: String, channel: &str| match channel {
@@ -64,7 +64,7 @@ pub fn control_words(control: &str) -> String {
         ("cc", Some((channel, number))) => of_channel(format!("CC {number}"), channel),
         ("note", Some((channel, number))) => of_channel(format!("Note {number}"), channel),
         ("bend", None) => of_channel("Pitch bend".into(), numbers),
-        _ => format!("{kind} {numbers}"),
+        _ => format!("{} {numbers}", kind.trim_end_matches('_')),
     }
 }
 

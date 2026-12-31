@@ -16,6 +16,8 @@ mackie-control.workspace = true
 action-call.workspace = true
 mixer.workspace = true
 project.workspace = true
+# What a set's queued move is: its button flashes till it lands.
+setlist.workspace = true
 track.workspace = true
 # The Mackie Control profile, as data.
 serde_json.workspace = true

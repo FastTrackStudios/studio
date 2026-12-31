@@ -1,6 +1,6 @@
 //! A set's hardware synths are on the right patch (#1016): a date's own in
 //! place of the song's, again after the port was away, and the next song's
-//! sent before it lands. The synth is plugged into a computer made here
+//! sent before it lands; and timecode says each song's own hour (#1024). The synth is plugged into a computer made here
 //! (`midi_ports::fake`); the songs are made up.
 
 use super::studio_parts;
@@ -268,4 +268,45 @@ fn the_next_songs_patch_is_sent_before_it_lands() {
         landed.saturating_sub(programs[0].0) >= u64::from(ms) * 1_000 / 2
     });
     assert!(early, "the patch came with the song, not before it");
+}
+
+/// Timecode led out of a set: each song from its own hour, the one before
+/// keeping its own till the next lands.
+#[test]
+fn each_song_is_at_its_own_hour_of_the_shows_timecode() {
+    let root = tempfile::tempdir().unwrap();
+    let clock = Clock::manual(0);
+    let studio = studio(Output::Offline, &clock, root.path());
+    let store = studio.engine.setlist_store().unwrap();
+    for (n, timecode) in [(0, "01:00:00:00"), (1, "02:00:00:00")] {
+        store
+            .execute(SetlistAction::SetEntryTimecode {
+                setlist: show(),
+                entry: studio.entry(n),
+                timecode: Some(timecode.parse().unwrap()),
+            })
+            .unwrap();
+    }
+    let outputs = json!([{"kind": "mtc", "port": studio.synth}]);
+    studio.run(json!({"action": "transport_link.lead_clock", "outputs": outputs}));
+    let open = PerformAction::OpenSetlist {
+        setlist: show(),
+        from: None,
+    };
+    studio.engine.perform(open).unwrap();
+    studio.engine.transport.execute(TransportAction::Play).unwrap();
+    // The hours said, one for each eighth quarter frame.
+    let hours = |blocks: usize| -> Vec<u8> {
+        let sent: Vec<_> = (0..blocks).flat_map(|_| studio.block(&clock)).collect();
+        let pieces = sent.iter().filter(|bytes| bytes[0] == 0xf1).map(|bytes| bytes[1]);
+        pieces.filter(|piece| piece >> 4 == 6).map(|piece| piece & 0xf).collect()
+    };
+    let first = hours(100);
+    assert!(first.len() > 5 && first.iter().all(|hour| *hour == 1), "{first:?}");
+    // Gone to while it plays: song 1's hour till song 2 is there.
+    studio.engine.perform(PerformAction::NextSong).unwrap();
+    let second = hours(100);
+    let lands = second.iter().take_while(|hour| **hour == 1).count();
+    assert!(lands < 5 && second[lands..].iter().all(|hour| *hour == 2), "{second:?}");
+    assert!(second.len() > lands + 5, "{second:?}");
 }

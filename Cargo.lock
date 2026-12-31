@@ -26065,6 +26065,7 @@ dependencies = [
  "mixer",
  "project",
  "serde_json",
+ "setlist",
  "tracing",
  "track",
 ]

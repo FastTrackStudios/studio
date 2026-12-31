@@ -62,6 +62,9 @@ pub const COLLECT: &str = "collect";
 /// Who sits where and each player's click, which [`Command::TogglePlayers`]
 /// opens.
 pub const PLAYERS: &str = "players";
+/// The buttons a show is run from, which [`Command::ToggleShowButtons`]
+/// opens.
+pub const SHOW_BUTTONS: &str = "show buttons";
 pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
@@ -408,6 +411,9 @@ pub enum Command {
     ToggleCollect,
     /// Who sits where tonight, and how finely each player's click goes.
     TogglePlayers,
+    /// The buttons a show is run from: learned from any controller or
+    /// pedal, and how each is pressed.
+    ToggleShowButtons,
     /// The Show page: the set checked and locked for its show, the show
     /// recorded, and how the last one went.
     ToggleShow,
@@ -832,6 +838,7 @@ impl Command {
             Command::TogglePerformer => "command.toggle_performer",
             Command::ToggleCollect => "command.toggle_collect",
             Command::TogglePlayers => "command.toggle_players",
+            Command::ToggleShowButtons => "command.toggle_show_buttons",
             Command::ToggleShow => "command.toggle_show",
             Command::ToggleTakesPanel => "command.toggle_takes_panel",
             Command::ToggleOverview => "command.toggle_overview",
@@ -1038,6 +1045,7 @@ impl Command {
             | Command::TogglePerformer
             | Command::ToggleCollect
             | Command::TogglePlayers
+            | Command::ToggleShowButtons
             | Command::ToggleShow
             | Command::ToggleTakesPanel
             | Command::ToggleOverview
@@ -1119,6 +1127,7 @@ impl Command {
             Command::TogglePerformer => Some(PERFORMER),
             Command::ToggleCollect => Some(COLLECT),
             Command::TogglePlayers => Some(PLAYERS),
+            Command::ToggleShowButtons => Some(SHOW_BUTTONS),
             Command::ToggleShow => Some(SHOW),
             Command::ToggleTakesPanel => Some(TAKES),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
