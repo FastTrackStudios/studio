@@ -321,6 +321,7 @@ impl ProjectState {
                 .into_iter()
                 .map(ProjectAction::from),
         );
+        actions.extend(crate::SongTracks::default().action_to(&self.song_tracks).map(ProjectAction::from));
         actions.extend(Comments::default().actions_to(&self.comments).into_iter().map(ProjectAction::from));
         actions.extend(self.show.palettes.actions().into_iter().map(ProjectAction::from));
         actions.extend(self.show.desk.actions().into_iter().map(ProjectAction::from));
@@ -444,6 +445,7 @@ impl ProjectState {
                 .into_iter()
                 .map(ProjectAction::from),
         );
+        actions.extend(self.song_tracks.action_to(&crate::SongTracks::default()).map(ProjectAction::from));
         actions.extend(self.comments.actions_to(&Comments::default()).into_iter().map(ProjectAction::from));
         actions.extend(
             self.show

@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 38);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 42);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,24 +52,36 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
-    ("routing.set_ears_only", ApiVersion::new(1, 38)),
-    ("routing.set_output_audience", ApiVersion::new(1, 38)),
-    ("perform.vamp_section", ApiVersion::new(1, 37)),
-    ("perform.release_vamp", ApiVersion::new(1, 37)),
-    ("perform.jump_to_section", ApiVersion::new(1, 37)),
-    ("perform.next_section", ApiVersion::new(1, 37)),
-    ("perform.previous_section", ApiVersion::new(1, 37)),
-    ("perform.repeat_section", ApiVersion::new(1, 37)),
-    ("perform.skip_section", ApiVersion::new(1, 37)),
-    ("perform.stop_set_at", ApiVersion::new(1, 37)),
-    ("perform.count_in", ApiVersion::new(1, 37)),
-    ("perform.cancel_queued", ApiVersion::new(1, 37)),
-    ("transport.locate_at", ApiVersion::new(1, 37)),
-    ("transport.stop_at", ApiVersion::new(1, 37)),
-    ("set_playback.prepare_song", ApiVersion::new(1, 36)),
-    ("set_playback.release_song", ApiVersion::new(1, 36)),
-    ("set_playback.set_memory_budget", ApiVersion::new(1, 36)),
-    ("read.get_set_prepared", ApiVersion::new(1, 36)),
+    ("routing.set_ears_only", ApiVersion::new(1, 42)),
+    ("routing.set_output_audience", ApiVersion::new(1, 42)),
+    ("perform.vamp_section", ApiVersion::new(1, 41)),
+    ("perform.release_vamp", ApiVersion::new(1, 41)),
+    ("perform.jump_to_section", ApiVersion::new(1, 41)),
+    ("perform.next_section", ApiVersion::new(1, 41)),
+    ("perform.previous_section", ApiVersion::new(1, 41)),
+    ("perform.repeat_section", ApiVersion::new(1, 41)),
+    ("perform.skip_section", ApiVersion::new(1, 41)),
+    ("perform.stop_set_at", ApiVersion::new(1, 41)),
+    ("perform.count_in", ApiVersion::new(1, 41)),
+    ("perform.cancel_queued", ApiVersion::new(1, 41)),
+    ("transport.locate_at", ApiVersion::new(1, 41)),
+    ("transport.stop_at", ApiVersion::new(1, 41)),
+    ("set_playback.prepare_song", ApiVersion::new(1, 40)),
+    ("set_playback.release_song", ApiVersion::new(1, 40)),
+    ("set_playback.set_memory_budget", ApiVersion::new(1, 40)),
+    ("read.get_set_prepared", ApiVersion::new(1, 40)),
+    ("command.toggle_big_clock", ApiVersion::new(1, 39)),
+    ("command.toggle_overview", ApiVersion::new(1, 39)),
+    ("timeline.set_clock", ApiVersion::new(1, 39)),
+    ("timeline.show_overview", ApiVersion::new(1, 39)),
+    ("command.toggle_track_organizer", ApiVersion::new(1, 38)),
+    ("song_tracks.use_golden_template", ApiVersion::new(1, 38)),
+    ("song_tracks.use_no_template", ApiVersion::new(1, 38)),
+    ("song_tracks.use_template", ApiVersion::new(1, 38)),
+    ("command.insert_section", ApiVersion::new(1, 37)),
+    ("command.toggle_mark_manager", ApiVersion::new(1, 37)),
+    ("timeline.show_mark_lane", ApiVersion::new(1, 37)),
+    ("command.toggle_multi_tool", ApiVersion::new(1, 36)),
     ("audio_editor_view.set_drawn", ApiVersion::new(1, 35)),
     ("audio_editor_view.set_spectral_range", ApiVersion::new(1, 35)),
     ("arrange_read.item_levels", ApiVersion::new(1, 33)),

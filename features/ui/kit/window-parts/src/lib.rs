@@ -12,12 +12,14 @@
 
 mod dialog;
 mod field;
+mod list;
 mod press;
 #[cfg(test)]
 mod tests;
 
 pub use dialog::{Corner, Corners, Dialog, Head};
 pub use field::Field;
+pub use list::{ListHead, ListRow, counted, matches};
 pub use press::{Button, Choices, Close, Item, Tick, Tone};
 
 use dioxus::prelude::*;
