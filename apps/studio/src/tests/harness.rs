@@ -87,7 +87,10 @@ fn a_setlist_opened_shows_in_the_shells_title_bar() {
     let tab = window.find("[data-setlist-song]").expect("a song's tab is drawn");
     let bar = window.find("[data-setlist-bar]").expect("the setlist's part of the bar");
     // Under the strip of the window's own tabs: the control bar (Logic's).
-    let (from, to) = (app_frame::look::STRIP_H as f32, (app_frame::look::STRIP_H + app_frame::look::CONTROL_BAR_H) as f32);
+    let (from, to) = (
+        app_frame::look::STRIP_H as f32,
+        (app_frame::look::STRIP_H + app_frame::look::CONTROL_BAR_H) as f32,
+    );
     assert!(
         tab.1 >= from - 0.5 && tab.1 + tab.3 <= to + 0.5,
         "the tabs in the shell's control bar ({from} to {to} px): {tab:?}"

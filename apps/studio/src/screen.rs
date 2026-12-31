@@ -11304,13 +11304,11 @@ pub struct DevLines(pub bool);
 fn dev_display() -> &'static str {
     // layout:allow(static) read once: whether this run shows the developer's lines
     static SHOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let shown = try_consume_context::<DevLines>()
-        .map_or_else(|| *SHOWN.get_or_init(|| std::env::var("STUDIO_DEV_LINES").is_ok_and(|v| v == "1")), |lines| lines.0);
-    if shown {
-        "block"
-    } else {
-        "none"
-    }
+    let shown = try_consume_context::<DevLines>().map_or_else(
+        || *SHOWN.get_or_init(|| std::env::var("STUDIO_DEV_LINES").is_ok_and(|v| v == "1")),
+        |lines| lines.0,
+    );
+    if shown { "block" } else { "none" }
 }
 
 /// What the last key did: always one line high, so it showing (or not)

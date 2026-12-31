@@ -479,7 +479,11 @@ const PRODUCT_VAR: &str = "FTS_STUDIO_PRODUCT";
 
 /// Which app this process is ([`main_as`]); Studio unless told.
 pub fn product() -> Product {
-    ACTED.get().or_else(|| PRODUCT.get().copied()).or_else(product_from_env).unwrap_or(Product::Studio)
+    ACTED
+        .get()
+        .or_else(|| PRODUCT.get().copied())
+        .or_else(product_from_env)
+        .unwrap_or(Product::Studio)
 }
 
 /// The app [`PRODUCT_VAR`] names, if it names one.
