@@ -469,7 +469,7 @@ reasons! {
     set_playback::SetError {
         Conflict: AlreadyPlaying NotPlaying NothingQueued PointPassed Scheduled NotPrepared StillSounding;
         Refused: NotATime OverBudget;
-        Unavailable: NotHere;
+        NotFound: NotHere;
     }
     marker::TrackMarkError {
         NotFound: NoSuchTrackMark;
