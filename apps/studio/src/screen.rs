@@ -7403,6 +7403,7 @@ pub(crate) mod long;
 #[cfg(feature = "window")]
 mod looks;
 pub(crate) mod pending;
+pub(crate) mod strip_meter;
 
 /// A keyboard reversal of one validated pair. The writer and the next
 /// key race to claim the queued request. A started write always finishes.
@@ -9498,6 +9499,8 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     // Gain staging measures: asked of the engine apart, off this thread.
     let staging = screen.clone();
     let stage = use_callback(move |wanted| staging.stage_gains(wanted));
+    let mut meter_at = use_signal(|| None);
+    use_context_provider(|| mixer_view::components::mixer::TrackMeter(meter_at));
     let mut replacing = use_signal(|| None::<crate::replace::Choice>);
     let replace_screen = screen.clone();
     let replace = use_callback(move |id: Option<effect_chains::BlockId>| {
@@ -9611,6 +9614,9 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         }
         }
         div {style:"height:100%;flex:none;box-sizing:border-box;padding-top:{corner}px;display:flex;",crate::reference::LoudnessHere { length, folded, on_fold }}
+        if let Some((track,x))=meter_at() {
+            strip_meter::StripMeter { key:"meter-{track.0}",track,left:x+f64::from(width),close:move |()|meter_at.set(None) }
+        }
         if measuring {
             button { style:"position:absolute; top:{inset + 2.0}px; right:76px; z-index:6; padding:4px 8px; border:0; background:#202024; color:#d4d4d8; font-size:12px;", title:"Stop measuring", onclick:move |_|cancelling.stop_measuring(),"Measuring gain…  Cancel" }
         }

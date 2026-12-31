@@ -14,6 +14,10 @@ use mixer_view_model::{Edit, Refusal, Strip as Track};
 use project::ProjectState;
 use timeline::Timeline;
 
+/// A strip's meter, opened next to it in the mixer that owns the engine.
+#[derive(Clone, Copy)]
+pub struct TrackMeter(pub Signal<Option<(track::TrackId, f64)>>);
+
 /// The mixer: a strip for every track of `project`, drawn from the view
 /// model's rows, every edit handed to `execute`.
 ///
@@ -144,6 +148,7 @@ pub fn MixerPanel(
     let mut choosing_input = use_signal(|| None::<(Track, f64, f64)>);
     // One of a strip's other lists, open: which, whose, and where.
     let mut matrix = use_signal(|| false);
+    let track_meter = try_use_context::<TrackMeter>();
     let mut list_open = use_signal(|| None::<(hit::Menu, StripId, f64, f64)>);
     // The inserts with their controls shown, and a preset being named.
     let own_open = use_signal(Vec::new);
@@ -1060,6 +1065,7 @@ pub fn MixerPanel(
                                     if let Some(project::ProjectAction::Track(track::TrackAction::AddTrack{track}))=actions.first(){reveal.set(Some(track.id));}
                                     super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming);
                                 }
+                                Ask::Meter(id) => if let Some(TrackMeter(mut selected))=track_meter { selected.set(Some((id,left))); },
                                 Ask::GroupMatrix => matrix.set(true),
                                 Ask::Faders(to) => faders.set(to),
                                 ask => super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming),
@@ -1348,7 +1354,13 @@ fn rows_of(
                 StripId::Master(_) => Vec::new(),
             };
             let staging = match strip {
-                StripId::Track(track) => mixer_view_model::staging::menu(track, picked, project.mixer.strip(track).volume_locked),
+                StripId::Track(track) => {
+                    let mut rows = mixer_view_model::staging::menu(track, picked, project.mixer.strip(track).volume_locked);
+                    if try_consume_context::<TrackMeter>().is_none() {
+                        rows.retain(|row| !matches!(row, Row::Pick { edit: Ask::Meter(_), .. }));
+                    }
+                    rows
+                }
                 StripId::Master(_) => mixer_view_model::staging::report(
                     project.mixer.strips().filter_map(|(id, strip)| strip.volume_locked.then_some(id)),
                     "Check locked faders…",

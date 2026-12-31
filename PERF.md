@@ -1848,6 +1848,23 @@ saves, while the late-block count continued to rise. This run used a
 generated stereo source on a memory filesystem. Neither run establishes
 the load limit on a physical device.
 
+## One active strip meter (2026-12-30, #854)
+
+```sh
+cargo test --release --locked -p strip-meter --lib active_strip_cost -- --ignored --nocapture --test-threads=1
+```
+
+At 48 kHz with 480-frame stereo blocks, a strip took **0.912 µs** per
+block for the ordinary meter and **14.121 µs** with loudness and true peak
+enabled, an additional 13.209 µs per 10 ms of audio. These are medians
+of nine batches of 2,000 blocks after 500 warm-up blocks. Each iteration
+runs the processor and reads the controller. Input generation and setup
+are excluded. Another build was active during the reserved measurement.
+
+This measures the processor. The optional mixer panel uses the existing
+live tap and analyses up to three seconds on a separate thread. Its
+analysis and drawing costs are outside the figures above.
+
 ## Arrangement with 500 tracks and two open effects (2026-12-30, #1102)
 
 ```sh

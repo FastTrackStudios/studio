@@ -58,7 +58,11 @@ pub fn menu(track: TrackId, picked: &[TrackId], locked: bool) -> Vec<Row<Ask>> {
                 })
             })
     };
-    let mut list = Vec::new();
+    let mut list = vec![Row::Pick {
+        label: "Live meter…".into(),
+        checked: false,
+        edit: Ask::Meter(track),
+    }];
     if tracks.len() > 1 {
         list.extend(report(tracks.iter().copied(), "Analyse selected levels…"));
         list.push(Row::Heading(format!("Each of {} tracks", tracks.len())));
@@ -171,4 +175,16 @@ fn the_selection_has_a_read_only_level_report() {
     let ids = [TrackId(1), TrackId(2)];
     let rows = menu(ids[0], &ids, false);
     assert!(rows.iter().any(|row|matches!(row,Row::Pick{edit:Ask::Stage(wanted),..} if wanted.dry_run && wanted.control==Where::Fader && wanted.tracks.len()==2)));
+}
+
+#[test]
+fn the_meter_stays_on_the_clicked_strip_even_in_a_selection() {
+    let ids = [TrackId(1), TrackId(2)];
+    for locked in [false, true] {
+        assert!(
+            menu(ids[1], &ids, locked)
+                .iter()
+                .any(|row| matches!(row,Row::Pick{edit:Ask::Meter(track),..} if *track==ids[1]))
+        );
+    }
 }
