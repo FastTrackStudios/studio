@@ -54,6 +54,7 @@ extern crate alloc;
 
 mod chase;
 pub mod filter;
+mod gone;
 mod notation;
 mod rule;
 pub mod together;

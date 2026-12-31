@@ -873,6 +873,9 @@ impl MidiItem {
         {
             return Err(Refused::BadAmount);
         }
+        // Someone took a note of it away meanwhile: the rest of them.
+        let still = self.still(action);
+        let action = still.as_ref().unwrap_or(action);
         let mut next = self.clone();
         match action {
             A::AddNotes { notes, .. } => {

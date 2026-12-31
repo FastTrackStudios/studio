@@ -49,10 +49,12 @@ impl Pace {
             midi,
             chart,
             looking,
+            in_midi,
             open,
             seat,
         } = ours;
-        let has_moved = (&said.pointer, &said.gesture, &said.mixer, &said.looking) != (pointer, gesture, mixer, looking);
+        let has_moved =
+            (&said.pointer, &said.gesture, &said.mixer, &said.looking, &said.in_midi) != (pointer, gesture, mixer, looking, in_midi);
         let has_changed = (&said.timeline, &said.midi, &said.chart, &said.open, &said.seat) != (timeline, midi, chart, open, seat);
         let moves = has_moved && now_ms - self.moved_ms >= moves_every_ms(people);
         let stands = has_changed && now_ms - self.stood_ms >= STANDS_EVERY_MS;
@@ -68,6 +70,7 @@ impl Pace {
             next.gesture = gesture.clone();
             next.mixer = mixer.clone();
             next.looking = *looking;
+            next.in_midi = in_midi.clone();
         }
         if stands {
             self.stood_ms = now_ms;

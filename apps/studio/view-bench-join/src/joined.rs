@@ -97,6 +97,7 @@ impl Joined {
             mixer: Vec::new(),
             midi: Default::default(),
             looking: None,
+            in_midi: None,
             open: Vec::new(),
             seat: None,
         }

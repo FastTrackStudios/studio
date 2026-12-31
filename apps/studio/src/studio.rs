@@ -441,6 +441,8 @@ pub struct Studio {
     /// sent to everyone with the pointer.
     midi_selection: midi_selection::MidiSelection,
     pointer: Option<Pointer>,
+    /// What this person is doing in the MIDI editor, while one is open.
+    in_midi: Option<session::in_midi::InMidi>,
     /// The tool our pointer would take up, and what we're in the middle of
     /// in the arrangement.
     tool: timeline::Tool,
@@ -996,6 +998,7 @@ impl Studio {
             recorder: None,
             timeline: Timeline::default(),
             pointer: None,
+            in_midi: None,
             tool: timeline::Tool::Pointer,
             gesture: None,
             song: Arc::default(),
@@ -1233,7 +1236,7 @@ impl Studio {
     }
 
     /// Who is here and what each is doing, now.
-    /// Frames taken in and joins seen so far (more since: someone's
+    /// Frames taken in, joins seen and session actions of our own so far (more since: someone's
     /// presence may have changed).
     pub fn heard(&self) -> u64 {
         self.heard
@@ -1485,6 +1488,7 @@ impl Studio {
             // Studio has no chart page of its own: Keyflow's are theirs.
             chart: session::chart_presence::ChartPresence::default(),
             looking: session::follow::Looking::at(&self.timeline.view, self.drawn),
+            in_midi: self.in_midi.clone(),
             open: self.open.clone(),
             // Given by its own action, and kept by the session.
             seat: None,
@@ -1608,6 +1612,10 @@ impl Studio {
             // to the engine would give the undo step to another author.
             Action::AudioItem(_) | Action::VideoItem(_) | Action::MidiItem(_) | Action::LightingItem(_) => {
                 let state = self.project.state();
+                let gone = match &action {
+                    Action::MidiItem(edit) => edit.gone(&state.items, &state.tempo),
+                    _ => Vec::new(),
+                };
                 let edits = match action {
                     Action::AudioItem(edit) => edit.to_item_actions(&state.items)?,
                     Action::VideoItem(edit) => edit.to_item_actions(&state.items)?,
@@ -1620,7 +1628,7 @@ impl Studio {
                 self.project.execute_all(studio_engine::with_following_edits(&state, changes))?;
                 self.named = self.named.joined(now);
                 self.stepped(before);
-                Ok(None)
+                Ok(studio_engine::notes_gone(&gone))
             }
             // What an agent says about the mix: said on this copy, under
             // its own name, and no step of this person's undo.
@@ -1783,6 +1791,15 @@ impl Studio {
             }
             Action::MidiEditor(action) => {
                 self.midi_view = self.midi_view.apply(&action)?;
+                // The roll moved by our own hand: it follows no longer.
+                if let midi_editor::MidiEditorAction::SetMidiCamera { camera } = action
+                    && camera.map_or_else(
+                        || self.host.followed_in_midi(by.person).is_some(),
+                        |camera| self.followed_in_midi(camera.item).is_some(),
+                    )
+                {
+                    self.does_here(by, session::SessionAction::Follow { whom: None })?;
+                }
                 Ok(None)
             }
             // A selection is made against the item it names, as the
@@ -1794,7 +1811,7 @@ impl Studio {
             }
             Action::Session(action) => {
                 let _ = now_ms;
-                Ok(self.host.act(by, action).map(|()| None)?)
+                Ok(self.does_here(by, action).map(|()| None)?)
             }
             Action::Sync(action) => Ok(self.host.sync(action).map(|()| None)?),
             Action::Connection(action) => {
@@ -1942,6 +1959,23 @@ impl Studio {
             self.pointer = pointer;
             self.presence_changed = true;
         }
+    }
+
+    /// What this person is doing in the MIDI editor: sent with the pointer,
+    /// at its rate; none while no editor is open.
+    pub fn is_in_midi(&mut self, doing: Option<session::in_midi::InMidi>) {
+        if self.in_midi != doing {
+            self.in_midi = doing;
+            self.presence_changed = true;
+        }
+    }
+
+    /// The part of MIDI item `item` that whoever this person follows sees:
+    /// what our roll shows too. None when they've another item open.
+    #[must_use]
+    pub fn followed_in_midi(&self, item: item::ItemId) -> Option<session::in_midi::Looks> {
+        let theirs = self.host.followed_in_midi(self.who.author.person)?;
+        theirs.looks.filter(|looks| theirs.item == item && looks.is_somewhere())
     }
 
     /// Whether a hand is dragging in the arrangement.
@@ -2237,6 +2271,14 @@ impl Studio {
         }
     }
 
+    /// Our own part in the session, which the window looks at again at once,
+    /// as it does what others say.
+    fn does_here(&mut self, by: Author, action: session::SessionAction) -> Result<(), SessionError> {
+        self.host.act(by, action)?;
+        self.heard += 1;
+        Ok(())
+    }
+
     /// The view kept to whoever this person follows, until they move it.
     fn keep_up(&mut self) {
         use session::follow::Next;
@@ -2247,7 +2289,7 @@ impl Studio {
             Next::Go(actions) => actions,
             Next::LetGo(actions) => {
                 // They're here, and following nobody goes round in no circle.
-                let _: Result<(), _> = self.host.act(by, session::SessionAction::Follow { whom: None });
+                let _: Result<(), _> = self.does_here(by, session::SessionAction::Follow { whom: None });
                 actions
             }
         };

@@ -38,6 +38,7 @@ mod long;
 mod macros;
 mod midi_editor;
 mod midi_point;
+mod midi_together;
 mod missing_media;
 mod mixer_point;
 mod moved_song;

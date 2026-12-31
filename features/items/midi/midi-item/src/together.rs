@@ -237,6 +237,8 @@ impl Together {
         if matches!(edit, A::JoinItems { .. } | A::EditItems { .. } | A::MoveNotesToItem { .. }) {
             return Err(MidiItemError::NotTogether);
         }
+        let still = self.content.still(edit);
+        let edit = still.as_ref().unwrap_or(edit);
         let content = self.content.apply(edit)?;
         let copied: BTreeMap<NoteId, NoteId> = match edit {
             A::CopyNotes { notes, first, .. } => copies(*first, self.content.resolve(notes)),
@@ -449,7 +451,11 @@ pub(crate) fn move_notes(
     let carry = Carry::new(source, target, tempo)?;
     let (mut left, mut into) = (read(source)?, read(target)?);
     let mut made = BTreeMap::new();
-    for (new, id) in copies(first, left.resolve(notes)) {
+    let mut ids = left.resolve(notes);
+    if ids.iter().any(|id| left.notes.contains_key(id)) {
+        ids.retain(|id| left.notes.contains_key(id));
+    }
+    for (new, id) in copies(first, ids) {
         let note = left.notes.get(&id).ok_or(MidiItemError::NoSuchNote { note: id })?;
         if into.notes.contains_key(&new) {
             return Err(MidiItemError::NoteExists { note: new });

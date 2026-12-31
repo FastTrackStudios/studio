@@ -413,6 +413,9 @@ pub struct Screen {
     /// What the MIDI editor last published of what it draws (its notes,
     /// keys, rows and the lane's points).
     pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
+    /// What this person is doing in the MIDI editor, as it last said: on
+    /// its way to their presence.
+    midi_doing: Rc<RefCell<Option<session::in_midi::InMidi>>>,
     /// Every strip's levels as the meters show them (the mixer's, the
     /// track panel's): the engine's meters read at [`Self::meter_hz`],
     /// falling between readings (none without an engine in this process).
@@ -882,6 +885,7 @@ impl Screen {
             tuning_hearing: Signal::new(0),
             tuning_remote: tuning_editor_view::TuningRemote::default(),
             midi_geometry: Rc::default(),
+            midi_doing: Rc::default(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
@@ -3967,9 +3971,17 @@ impl Screen {
         );
         let mut refused = self.refused;
         let done = match done {
-            Ok(_) => {
-                if refused.peek().is_some() {
-                    refused.set(None);
+            Ok(answer) => {
+                let gone = answer.and_then(|answer| answer["gone"].as_array().map(Vec::len)).unwrap_or(0);
+                let said = match gone {
+                    0 => None,
+                    1 => Some("One of those notes is gone: someone else deleted it. The rest are done.".to_owned()),
+                    n => Some(format!(
+                        "{n} of those notes are gone: someone else deleted them. The rest are done."
+                    )),
+                };
+                if *refused.peek() != said {
+                    refused.set(said);
                 }
                 Ok(())
             }
@@ -3987,6 +3999,9 @@ impl Screen {
     /// (a tick of the item), or none when it left: our presence, in the
     /// project's seconds and the item's track, as the arrangement's is.
     pub fn midi_pointer(&self, item: &item::Item, at: Option<midi_editor_view::Pointing>) {
+        if let Some(doing) = self.midi_doing.borrow_mut().as_mut() {
+            doing.pitch = at.and_then(|at| at.pitch);
+        }
         let project = self.project.peek().clone();
         let timebase = project.timebases.resolve(item.timebase, item.track);
         let seconds = at.and_then(|at| midi_editor_view::model::measure::seconds_of(item, &project.tempo, timebase, at.ticks));
@@ -3996,6 +4011,33 @@ impl Screen {
             tool: Tool::Pointer,
             down: 0.5,
         }));
+    }
+
+    /// The MIDI editor open on `item` says what this person is doing in it;
+    /// none: it's gone.
+    fn midi_does(&self, item: item::ItemId, doing: Option<midi_editor_view::Doing>) {
+        let mut held = self.midi_doing.borrow_mut();
+        let pitch = held.as_ref().filter(|was| was.item == item).and_then(|was| was.pitch);
+        *held = doing.map(|doing| session::in_midi::InMidi {
+            item,
+            tool: doing.tool.name().to_owned(),
+            pitch,
+            looks: doing.shows.map(|shows| session::in_midi::Looks {
+                from: shows.from,
+                to: shows.to,
+                top: shows.top,
+                rows: shows.rows,
+            }),
+            drafts: doing
+                .drafts
+                .iter()
+                .map(|draft| session::in_midi::Draft {
+                    start: draft.start,
+                    length: draft.length,
+                    pitch: draft.pitch,
+                })
+                .collect(),
+        });
     }
 
     /// The session's `media/*.wav`, each with its length from the engine's
@@ -5224,6 +5266,7 @@ impl Screen {
                 .as_deref()
                 .and_then(|geometry| crate::keys::zoom::Lanes::of(geometry, rows));
             studio.is_drawn(lanes.map_or(0.0, |lanes| lanes.width));
+            studio.is_in_midi(self.midi_doing.borrow().clone());
             studio.send_presence(now);
         }
         let beat = self.heartbeat_at.get().unwrap_or(now);
@@ -10644,7 +10687,9 @@ fn MidiEditorPanel() -> Element {
                 } else {
                     std::collections::BTreeSet::new()
                 };
-                if ticks.is_none() && notes.is_empty() {
+                let doing = presence.in_midi.as_ref().filter(|midi| midi.item == item.id);
+                let drafts: Vec<_> = doing.into_iter().flat_map(|midi| midi.drafts.iter().map(drafted)).collect();
+                if ticks.is_none() && notes.is_empty() && drafts.is_empty() {
                     return None;
                 }
                 let person = session.person(author.person);
@@ -10655,12 +10700,36 @@ fn MidiEditorPanel() -> Element {
                     hue: session.hue_of(author.person),
                     active: true,
                     ticks,
-                    pitch: None,
+                    pitch: doing.and_then(|midi| midi.pitch),
                     notes,
+                    tool: doing
+                        .map(|midi| midi.tool.clone())
+                        .filter(|tool| tool != midi_editor::MidiTool::Pointer.name()),
+                    drafts,
                 })
             })
             .collect::<Vec<_>>()
     })();
+    // The part of the item whoever this person follows sees: read again as
+    // anyone does something, and as following begins or ends.
+    let watching = screen.clone();
+    let follows = use_memo(move || {
+        let _ = (watching.others.read(), watching.people.read(), watching.me.read());
+        let project = watching.project.read();
+        let timeline = watching.timeline.read();
+        let open = midi_editor_view::opened_all(project.items.all(), &timeline.presence.items);
+        let shown = watching.midi_shown.read();
+        let item = midi_editor_view::in_front(&open, &shown.1)?.id;
+        let looks = watching.studio().borrow().followed_in_midi(item)?;
+        Some(midi_editor_view::Shows {
+            from: looks.from,
+            to: looks.to,
+            top: looks.top,
+            rows: looks.rows,
+        })
+    })();
+    let leaving = screen.midi_doing.clone();
+    use_drop(move || *leaving.borrow_mut() = None);
     let running = screen.clone();
     let execute = use_callback(move |edit: midi_editor_view::Edit| running.run_midi_edit(edit));
     // The song's chords and markers: the chart read once a change of the song.
@@ -10675,6 +10744,7 @@ fn MidiEditorPanel() -> Element {
     });
     let items: Vec<&item::Item> = open.iter().map(|open| &open.item).collect();
     let Some(item) = midi_editor_view::in_front(&items, &view).cloned() else {
+        *screen.midi_doing.borrow_mut() = None;
         return rsx! { NoEditor {} };
     };
     let ids = screen.midi_ids();
@@ -10686,6 +10756,7 @@ fn MidiEditorPanel() -> Element {
     let track = project.tracks.get(item.track).map(|track| track.name.clone()).unwrap_or_default();
     let selection = midi_editor_view::Selected::of(&selection, item.id);
     let (pointing, placed) = (screen.clone(), item.clone());
+    let (doing, front) = (screen.clone(), item.id);
     let keyed = screen.clone();
     let published = screen.midi_geometry.clone();
     rsx! {
@@ -10707,11 +10778,22 @@ fn MidiEditorPanel() -> Element {
                 bands,
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
                 on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
+                on_doing: move |what| doing.midi_does(front, Some(what)),
+                follows,
                 meter: Some(screen.midi.clone()),
                 remote: Some(screen.midi_remote.clone()),
                 multi_tool: (screen.multi_tool)(),
             }
         }
+    }
+}
+
+/// A note in someone else's hand, as the editor draws it.
+fn drafted(draft: &session::in_midi::Draft) -> midi_editor_view::Draft {
+    midi_editor_view::Draft {
+        start: draft.start,
+        length: draft.length,
+        pitch: draft.pitch,
     }
 }
 
@@ -10729,6 +10811,8 @@ fn MidiInline(at: timeline_view::InItem) -> Element {
     let screen: Screen = use_context();
     let running = screen.clone();
     let execute = use_callback(move |edit: midi_editor_view::Edit| running.run_midi_edit(edit));
+    let leaving = screen.midi_doing.clone();
+    use_drop(move || *leaving.borrow_mut() = None);
     let project = screen.project.read().clone();
     let (selection, view) = (screen.midi_shown)();
     let Some(item) = view.inlined().and_then(|id| project.items.get(id).cloned()) else {
@@ -10748,6 +10832,7 @@ fn MidiInline(at: timeline_view::InItem) -> Element {
         .map(|(owner, map)| (owner, map.clone()));
     let (keyed, picking, id) = (screen.clone(), screen.clone(), item.id);
     let (pointing, placed) = (screen.clone(), item.clone());
+    let doing = screen.clone();
     rsx! {
         div { style: "position:relative; width:100%; height:100%; display:flex;",
             onkeydown: move |_| keyed.key_in(key_bindings::Context::Midi),
@@ -10769,6 +10854,7 @@ fn MidiInline(at: timeline_view::InItem) -> Element {
                 named,
                 inline: Some(inline),
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
+                on_doing: move |what| doing.midi_does(id, Some(what)),
                 meter: Some(screen.midi.clone()),
             }
         }
