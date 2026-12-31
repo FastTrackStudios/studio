@@ -114,7 +114,7 @@ fn a_track_deleted_under_someone_working_on_it_comes_back() {
             let refused = people[other].execute_all(&[ProjectAction::History(HistoryAction::Undo)]);
             assert!(
                 matches!(refused, Err(ProjectError::Project(ProjectRefusal::Overwritten { .. }))),
-                "{refused:?}"
+                "{one} {work:?} {refused:?}"
             );
             assert_eq!(meet(people), had);
             // The work is still a step of whoever did it.

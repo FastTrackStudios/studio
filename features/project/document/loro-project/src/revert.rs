@@ -276,6 +276,11 @@ impl LoroProject {
         let shown = self.state();
         for (map, key, was, by) in kept {
             if map.is_deleted() {
+                // One put back since, which the undo made anew over: it's
+                // copied whole where it was.
+                if self.is_put_back(&map.id()) {
+                    continue;
+                }
                 // A point of a pass somebody has moved since stays theirs.
                 let Some(is_new) = self.point_kept(&fork, &map.id()).map_err(cannot)? else {
                     return Err(ProjectRefusal::StepInUse { by }.into());
@@ -376,6 +381,16 @@ impl LoroProject {
         };
         rescue::copy_record(&here, &points.insert_container(key, LoroMap::new())?);
         Ok(Some(true))
+    }
+
+    /// Whether `id` is, or is in, a record put back after a delete.
+    fn is_put_back(&self, id: &ContainerID) -> bool {
+        let path = self.doc.get_path_to_container(id).unwrap_or_default();
+        let (Some((ContainerID::Root { name, .. }, _)), Some((_, loro::Index::Key(key)))) = (path.first(), path.get(1)) else {
+            return false;
+        };
+        let record = self.doc.get_map(name.as_str()).get(key);
+        record.is_some_and(|record| together::is_kept(&self.doc, &record))
     }
 
     /// Whether somebody else has written since in a record that `span`, a
