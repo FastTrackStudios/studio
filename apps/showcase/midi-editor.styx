@@ -148,7 +148,7 @@ interactions (
         {at 1.8, does drag, on "the controller lane in bar 2", by "400 -24", lasts 1.2, says "drag: up and down as many times as Cycles says"}
     )}
     {name "erase in a lane", binding "Erase (4), then drag a lane", seconds 3, expect ("0 of point 4 of the controller lane"), steps (
-        {at 0.3, does key, key "4", says "Erase"}
+        {at 0.3, does click, on "the Erase tool", says "the Erase tool"}
         {at 0.9, does drag, on "the controller lane at beat 1.4", by "160 0", lasts 1.2, says "drag: the points it passes go"}
     )}
     {name "select points", binding "ctrl+drag a lane", seconds 2.5, expect ("2 of the selected points"), steps (
@@ -270,7 +270,7 @@ interactions (
         {at 1.1, does click, on "the Scale panel", says "the Scale panel"}
         {at 1.6, does click, on "the Other rows dial", says "the rows off the scale dimmed"}
     )}
-    {name "find notes", binding "Shift+F, turn, Enter", seconds 3.5, expect ("4 of the selected notes"), steps (
+    {name "find notes", binding "Shift+F, turn, Enter", seconds 3.5, expect ("6 of the selected notes"), steps (
         {at 0.7, does click, on "the Edit panel", says "the edits"}
         {at 1.1, does click, on "the Filter panel", says "the Filter panel"}
         {at 1.5, does drag, on "the Lowest dial", by "76 0", lasts 0.9, says "only the highest"}

@@ -21,9 +21,9 @@
                   anchor [data-anchor=grid data-anchor-id=grid:160 data-grid=1/16T data-selected=false data-enabled=true] @717,4 45x20
                   anchor [data-anchor=control data-anchor-id=control:snap data-control=snap data-on=true data-enabled=true] @766,4 39x20
                   anchor [data-anchor=panel data-anchor-id=panel:Lanes:18 data-midi-panel=Lanes data-on=false data-enabled=true] @809,4 45x20
-                  anchor [data-anchor=panel data-anchor-id=panel:Edit:19 data-midi-panel=Edit data-on=false data-enabled=true] @864,4 51x20
-                  anchor [data-anchor=readout data-anchor-id=readout:20 data-says=26 notes, 0 selected data-enabled=true] @925,4 138x20
-                  anchor [data-anchor=readout data-anchor-id=readout:21 data-says=Key: Eb data-enabled=true] @1067,4 57x20
+                  anchor [data-anchor=panel data-anchor-id=panel:Edit:19 data-midi-panel=Edit data-on=false data-enabled=true] @864,4 45x20
+                  anchor [data-anchor=readout data-anchor-id=readout:20 data-says=26 notes, 0 selected data-enabled=true] @919,4 138x20
+                  anchor [data-anchor=readout data-anchor-id=readout:21 data-says=Key: Eb data-enabled=true] @1061,4 57x20
                   anchor [data-anchor=ruler data-anchor-id=ruler data-roll-ruler=true] @56,28 1224x24
                     anchor [data-anchor=beat data-anchor-id=beat:1.1 data-roll-beat=1.1 data-roll-bar=1] @56,28 1x24
                     anchor [data-anchor=beat data-anchor-id=beat:1.2 data-roll-beat=1.2] @128,28 1x24
