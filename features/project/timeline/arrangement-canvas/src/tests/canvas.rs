@@ -1445,3 +1445,40 @@ fn fifty_thousand_items_visit_only_visible_runs_at_each_zoom() {
         }
     }
 }
+
+#[test]
+fn a_marker_on_a_short_section_keeps_its_flag_and_never_borrows_the_track_below() {
+    for phone in [false, true] {
+        let mut lanes = narrow();
+        lanes.narrow = phone;
+        lanes.ruler = 20.;
+        lanes.top = 40.;
+        lanes.bands[0].top = 20.;
+        lanes.bands[0].height = 20.;
+        lanes.marks[0].values = Values::new().text("marker.label", "Verse").num("tag.width", 42.);
+        lanes.marks.push(crate::BandMark {
+            band: 0,
+            start: 0.,
+            nudge: 0.,
+            end: None,
+            width: 160.,
+            page: "band.marker",
+            values: Values::new()
+                .text("marker.label", "SONGSTART")
+                .flag("marker.hangs", true)
+                .num("tag.width", 75.),
+            key: 90,
+            yields: false,
+        });
+        let placed = |lanes: &Lanes, zoom| {
+            let mut view = camera(0., zoom);
+            view.width = if phone { 402. } else { 1280. };
+            Painter::new().paint_lanes(lanes, &view, 1., &mut anyrender::Scene::new()).placed
+        };
+        let flag_and_name = placed(&lanes, 20.);
+        let flag = placed(&lanes, 5.);
+        lanes.marks.pop();
+        assert_eq!(flag, placed(&lanes, 5.) + 1);
+        assert_eq!(flag_and_name, placed(&lanes, 20.) + 2);
+    }
+}

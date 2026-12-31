@@ -21772,6 +21772,7 @@ name = "session"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "automation-writing",
  "carrier",
  "midi-selection",
  "schemars",

@@ -83,6 +83,21 @@ pub fn convert_to_rpp_with_fx(path: &str, convert_fx: ConvertFx<'_>) -> Result<S
     Err(format!("Unsupported input format: {path}").into())
 }
 
+/// What converting `path` only follows and doesn't carry as it is, a line
+/// for each; none when all of it comes over, or its format doesn't say.
+///
+/// # Errors
+///
+/// The project can't be read.
+pub fn conversion_notes(path: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    #[cfg(feature = "ableton")]
+    if path.to_lowercase().ends_with(".als") {
+        return daw_convert_ableton::ableton_notes(path);
+    }
+    let _ = path;
+    Ok(Vec::new())
+}
+
 /// Convert a Pro Tools session at `path` to a REAPER `.rpp` string.
 ///
 /// Public so that command-line tools and tests can run the conversion without

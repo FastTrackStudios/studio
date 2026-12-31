@@ -1239,9 +1239,23 @@ pub fn every_action_does_what_the_rule_says<P: Project>(new: impl Fn() -> P) {
     project.execute_all(song().building_actions()).expect("a valid project builds");
     assert_eq!(project.state(), song());
     for action in actions() {
-        let expected = project.state().apply(&action).expect("each action in the list is allowed");
+        let before = project.state();
+        let mut expected = before.apply(&action).expect("each action in the list is allowed");
         assert_eq!(project.execute(action.clone()), Ok(()), "{action:?}");
-        assert_eq!(project.state(), expected, "after {action:?}");
+        let actual = project.state();
+        if let ProjectAction::Automation(AutomationAction::WritePoints { id, points }) = &action {
+            // This pass fills an empty lane. The rule has no writer id,
+            // but a document must give each writer distinct point ids.
+            assert!(before.automation.get(*id).unwrap().points.is_empty());
+            let ids = &actual.automation.get(*id).expect("the written lane").point_ids;
+            assert_eq!(ids.len(), points.len());
+            assert!(ids.iter().all(|id| id.0 != 0));
+            assert!(ids.windows(2).all(|pair| pair[0] < pair[1]), "distinct ids in write order: {ids:?}");
+            let mut lane = expected.automation.get(*id).unwrap().clone();
+            lane.point_ids.clone_from(ids);
+            expected.automation.put(lane);
+        }
+        assert_eq!(actual, expected, "after {action:?}");
     }
 }
 

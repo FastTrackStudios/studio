@@ -98,7 +98,13 @@ pub fn run(command: &Command) -> Result<String, CliError> {
     }
     let text = rpp_text(input, audio_base)?;
     std::fs::write(output, text).map_err(|e| CliError::Convert(format!("cannot write {}: {e}", output.display())))?;
-    Ok(format!("{} -> {}", input.display(), output.display()))
+    let mut said = format!("{} -> {}", input.display(), output.display());
+    // Written already: what can't be told isn't a failure.
+    for note in daw_convert::conversion_notes(&input.to_string_lossy()).unwrap_or_default() {
+        said.push_str("\nnote: ");
+        said.push_str(&note);
+    }
+    Ok(said)
 }
 
 /// The `.rpp` text of `input`.

@@ -1786,6 +1786,7 @@ actions! {
         ShowLanes "show_lanes" Changes,
         CycleRipple "cycle_ripple" Changes,
         SetSnap "set_snap" Changes,
+        SetGroupFollow "set_group_follow" Changes,
         SetGrid "set_grid" Changes,
         SetRulers "set_rulers" Changes,
         SetSnapRelative "set_snap_relative" Changes,

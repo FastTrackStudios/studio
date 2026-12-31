@@ -4459,6 +4459,29 @@ mod old_targets {
         }
 
         #[test]
+        fn a_pass_keeps_old_point_ids_and_its_own_through_undo_redo_and_reopen() {
+            let (mut one, mut two) = shared();
+            let old = points(&one.state());
+            for copy in [&mut one, &mut two] {
+                copy.execute_all(&[pass(0.5, 0.2)]).unwrap();
+                let written = points(&copy.state());
+                assert_eq!(written.len(), 7);
+                assert_eq!(written.first(), old.first());
+                assert_eq!(written.last(), old.last());
+                copy.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+                assert_eq!(points(&copy.state()), old);
+                copy.execute_all(&[ProjectAction::History(HistoryAction::Redo)]).unwrap();
+                assert_eq!(points(&copy.state()), written);
+                let mut reopened = LoroProject::new(3);
+                reopened.import_all(&[copy.snapshot()]).unwrap();
+                assert_eq!(points(&reopened.state()), written);
+            }
+            let first = points(&one.state());
+            let second = points(&two.state());
+            assert!(first[1..6].iter().all(|point| second.iter().all(|other| point.0 != other.0)));
+        }
+
+        #[test]
         fn overlapping_passes_keep_the_outside_and_one_writer_inside() {
             let (mut one, mut two) = shared();
             one.execute_all(&[pass(0.5, 0.2)]).unwrap();

@@ -74,6 +74,7 @@ pub(crate) fn FollowButton(follow: bool, continuous: bool, paused: bool, choose:
 #[component]
 pub fn SnapControls(
     ripple: timeline::Ripple,
+    #[props(default)] independent: bool,
     snap: bool,
     grid: Grid,
     #[props(default)] rulers: timeline::Rulers,
@@ -96,6 +97,15 @@ pub fn SnapControls(
     });
     rsx! {
         div { "data-snap-controls": "", style: "position:relative; flex:none; display:flex; align-items:center; gap:4px;",
+            button {
+                "data-group-follow": "{!independent}",
+                title: if independent {"Edit selected clips alone. Press to follow groups"} else {"Edit linked clips together. Press to suspend group follow in this window"},
+                aria_pressed: "{!independent}",
+                style: "{bar_switch(!independent)}",
+                onpointerdown:move |event|event.prevent_default(),
+                onclick:move |_|on_action.call(TimelineAction::SetGroupFollow {on:independent}),
+                "Groups"
+            }
             button {
                 "data-ripple": "{mode}",
                 title: "Cycle ripple editing (Alt+P)",
@@ -277,7 +287,8 @@ mod tests {
             dom.rebuild_in_place();
             let html = dioxus_ssr::render(&dom);
             assert!(html.contains(">Rel<"), "{relative}: {html}");
-            assert_eq!(html.contains(LIT), relative, "{html}");
+            let button = html.split("<div").find(|part| part.contains("data-snap-relative")).unwrap();
+            assert_eq!(button.split("</div>").next().unwrap().contains(LIT), relative, "{html}");
         }
     }
 

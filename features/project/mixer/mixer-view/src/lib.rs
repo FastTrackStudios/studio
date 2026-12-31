@@ -30,7 +30,7 @@ pub use components::loudness::MasterLoudness;
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
 pub use components::overview::{ClearSolo, MasterSwitch, use_bank, use_master_switch};
 pub use components::rack::{FadersShown, InsertsHost, InsertsShown};
-pub use components::touch::{RidesHost, TouchHost, Touching};
+pub use components::touch::{Hands, PeerHand, RidesHost, TouchHost, Touching};
 pub use remote::MixerRemote;
 
 /// What the mixer draws with: the pages it asks a pack for and the fields
@@ -87,6 +87,16 @@ const FIELDS: &[&str] = &[
     "meter.hold_left",
     "meter.hold_right",
     "meter.peak",
+    "track.held_by",
+    "track.held_color",
+    "track.pan_holder",
+    "track.pan_color",
+    "track.trim_holder",
+    "track.width_holder",
+    "track.trim_color",
+    "track.width_color",
+    "track.send_holder",
+    "track.send_color",
     "meter.correlation",
     "meter.clip",
     "ui.hover",

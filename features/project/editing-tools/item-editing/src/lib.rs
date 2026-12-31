@@ -45,7 +45,7 @@ pub use copied::hangs_on;
 pub use edited::{Edited, Groups, from_db, gain_of};
 pub use kits::{groups_replaced, hits_go_along};
 pub use plan::{CopiedFrom, cut, landing_lane, paste, pieces, plan, plan_scoped, ripple_move};
-pub use reach::{media_pair, plays, reached, with_followers};
+pub use reach::{held_in_group, media_pair, plays, reached, with_followers};
 
 /// The field an item's data carries while it's a found sound turned down:
 /// what it was found to be (`breath`, `click`, `noise`).
@@ -56,6 +56,9 @@ pub const FOUND_GAIN: &str = "found_gain";
 /// What an edit is done to.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct On {
+    /// Edit just the explicitly selected material in this window.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub independent: bool,
     /// These items, and what follows them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<ItemId>,
