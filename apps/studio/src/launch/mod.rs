@@ -450,11 +450,26 @@ pub fn opens_at() -> Option<String> {
     OPENS_AT.get().cloned()
 }
 
-/// This process is `product` from now on, as [`main_as`] makes it: for a
-/// test that runs an app's window in process. Set once: a later call
-/// keeps the first.
-pub fn act_as(product: Product) {
-    let _ = PRODUCT.set(product); // Once: a second asks nothing new.
+thread_local! {
+    // layout:allow(static) the app a test's window is, on the thread that runs it: other tests of the process are others
+    static ACTED: std::cell::Cell<Option<Product>> = const { std::cell::Cell::new(None) };
+}
+
+/// This thread's windows are `product`'s while what's returned is kept:
+/// for a test that runs an app's window in process, beside others that run
+/// another's.
+#[must_use = "the thread is the process's own app again once it's dropped"]
+pub fn act_as(product: Product) -> ActedAs {
+    ActedAs(ACTED.replace(Some(product)))
+}
+
+/// A thread that acts as another app ([`act_as`]), and what it was before.
+pub struct ActedAs(Option<Product>);
+
+impl Drop for ActedAs {
+    fn drop(&mut self) {
+        ACTED.set(self.0);
+    }
 }
 
 /// The process's environment variable naming which app it is: what a
@@ -464,7 +479,11 @@ const PRODUCT_VAR: &str = "FTS_STUDIO_PRODUCT";
 
 /// Which app this process is ([`main_as`]); Studio unless told.
 pub fn product() -> Product {
-    PRODUCT.get().copied().or_else(product_from_env).unwrap_or(Product::Studio)
+    ACTED
+        .get()
+        .or_else(|| PRODUCT.get().copied())
+        .or_else(product_from_env)
+        .unwrap_or(Product::Studio)
 }
 
 /// The app [`PRODUCT_VAR`] names, if it names one.

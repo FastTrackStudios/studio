@@ -432,22 +432,9 @@ fn where_is(window: &mut Headless, screen: &Screen, target: &str) -> (f32, f32) 
     (x, y)
 }
 
-/// A double click as a hand makes one: press, let go, press, let go, the
-/// pointer a pixel on by the second. The window counts it by the clock on
-/// the wall (500 ms), so on a computer too busy for that it's pressed again.
-pub(super) fn double_click(window: &mut Headless, (x, y): (f32, f32), at_ms: f64) {
-    for _ in 0..5 {
-        let began = std::time::Instant::now();
-        for on in [0.0, 1.0] {
-            window.move_to((x + on, y), false, at_ms);
-            window.down((x + on, y), at_ms);
-            window.move_to((x + on, y + on), true, at_ms);
-            window.up((x + on, y + on), at_ms);
-        }
-        if began.elapsed().as_millis() < 450 {
-            break;
-        }
-    }
+/// A double click as a hand makes one, and what it did drawn.
+pub(super) fn double_click(window: &mut Headless, at: (f32, f32), at_ms: f64) {
+    window.double_click(at, at_ms);
     settle(window, at_ms + 20.0);
 }
 
@@ -1352,7 +1339,7 @@ fn a_fader_is_learned_from_its_own_list() {
             action: control_surface::SurfaceAction::AddSurface { surface }.into(),
         })
         .expect("added");
-    let mut right = |window: &mut Headless, target: &str, at_ms: f64| {
+    let right = |window: &mut Headless, target: &str, at_ms: f64| {
         let input = PointerInput::Press {
             at: Target::parse(target).expect("a target"),
             held: Held::NONE,

@@ -123,7 +123,7 @@ fn transport(screen: &Screen, states: States) {
 pub fn use_follow(screen: &Screen) {
     let mounting = screen.clone();
     use_hook(move || {
-        let Some(file) = std::env::var_os("STUDIO_LAUNCHER_FOLLOW") else {
+        let Some(file) = crate::launcher::Start::on(&mounting).follow else {
             return;
         };
         if let Ok(asked) = std::fs::read_to_string(file) {
@@ -134,7 +134,7 @@ pub fn use_follow(screen: &Screen) {
     use_future(move || {
         let screen = following.clone();
         async move {
-            let Some(file) = std::env::var_os("STUDIO_LAUNCHER_FOLLOW") else {
+            let Some(file) = crate::launcher::Start::on(&screen).follow else {
                 return;
             };
             // A drawn window (no control slot) runs nothing and lives a moment.

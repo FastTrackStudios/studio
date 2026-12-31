@@ -81,6 +81,7 @@ pub(crate) fn GroupMatrix(project: project::ProjectState, edit: EventHandler<mix
         div { "data-group-matrix":"",style:"position:absolute;inset:0;z-index:50;background:#111216e8;display:flex;align-items:center;justify-content:center;color:#e4e4e7;font-size:12px;",
             onmousedown:move |e|e.stop_propagation(),
             onclick:move |_|close.call(()),
+            ::components::OnTop {on_close:move |()|close.call(())}
             div { style:"max-width:100%;max-height:100%;min-width:0;display:flex;flex-direction:column;background:#1a1b20;border:1px solid #404248;border-radius:8px;overflow:hidden;",
                 onclick:move |e|e.stop_propagation(),
                 div {style:"display:flex;align-items:center;justify-content:space-between;padding:5px 12px;",

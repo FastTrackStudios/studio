@@ -13,10 +13,20 @@ pub fn library() -> Library {
     face_library::standard_unread(effect_schemas::all())
 }
 
-/// [`library`], read.
+/// [`library`], read: once for all of the program's windows, which share
+/// what was read (150 MB, and seconds of it). Each of them watches the
+/// folders, so one opened after a file changed reads that again itself.
 #[must_use]
 pub fn library_read() -> Library {
-    let mut library = library();
-    library.read();
-    library
+    // layout:allow(static) read once: the same files for every window
+    static READ: std::sync::OnceLock<Library> = std::sync::OnceLock::new();
+    if crate::launch::product() == crate::launch::Product::Ignition {
+        return library();
+    }
+    READ.get_or_init(|| {
+        let mut library = library();
+        library.read();
+        library
+    })
+    .clone()
 }

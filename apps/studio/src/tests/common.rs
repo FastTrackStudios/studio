@@ -383,3 +383,26 @@ impl Window {
             .collect()
     }
 }
+
+/// `run`, in a process of its own: for a test of what is the process's (a
+/// panic on any of its threads, its environment), which the tests beside it
+/// change too. `test` is its name under `tests::`; what it said is said
+/// here when it fails.
+pub fn by_itself(test: &str, run: impl FnOnce()) {
+    const ALONE: &str = "STUDIO_TEST_BY_ITSELF";
+    if std::env::var(ALONE).is_ok_and(|alone| alone == test) {
+        return run();
+    }
+    let ran = std::process::Command::new(std::env::current_exe().expect("this test program"))
+        .args(["--exact", &format!("tests::{test}"), "--include-ignored", "--nocapture"])
+        .env(ALONE, test)
+        .output()
+        .expect("it starts");
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(
+        ran.status.success() && said.contains("1 passed"),
+        "{test}, by itself: {}\n{said}\n{}",
+        ran.status,
+        String::from_utf8_lossy(&ran.stderr)
+    );
+}

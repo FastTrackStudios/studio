@@ -91,6 +91,15 @@ fn chip(harness: &Harness) -> String {
 
 #[test]
 fn the_window_hosts_the_lights_link_with_no_lights_panel_across_song_changes_and_the_setting_turns_it_off() {
+    // A program has one link, served by whichever window asks first: the
+    // windows of the tests beside this one ask too.
+    super::common::by_itself(
+        "lights_link::the_window_hosts_the_lights_link_with_no_lights_panel_across_song_changes_and_the_setting_turns_it_off",
+        hosts_the_link,
+    );
+}
+
+fn hosts_the_link() {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/harness-test/lights-link");
     let (songs, setlists) = two_songs(&base);
     let settings = lights_link::LinkSettings {

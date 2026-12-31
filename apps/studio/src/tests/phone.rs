@@ -14,8 +14,9 @@
 //! `STUDIO_IOS_RECITAL_SET` (else "JT's Senior Recital").
 //!
 //! Home goes where `STUDIO_LAUNCHER_FOLLOW`'s file says, as the gallery
-//! walks it: the pill's way, the same `Where`. One test a process: the
-//! variable is the process's.
+//! walks it: the pill's way, the same `Where`. A panic on any thread is
+//! looked for, and where the window keeps its bars is the process's: one
+//! test a process (`common::by_itself`).
 
 mod arrange;
 mod effects;
@@ -119,12 +120,10 @@ impl Run {
         PANICS.lock().unwrap_or_else(PoisonError::into_inner).clear();
         let follow = root.join("home-at");
         std::fs::write(&follow, format!("setlist={setlist},tab=chart,song=0")).expect("the place to start");
-        // SAFETY of the call: one test in this process, set before any
-        // thread that reads it is started.
-        unsafe { std::env::set_var("STUDIO_LAUNCHER_FOLLOW", &follow) };
         // What the window remembers for the next time (the frame's mode) is
         // this test's, never the person's whose machine it runs on.
-        // SAFETY of the call: as above.
+        // SAFETY of the call: one test in this process, set before any
+        // thread that reads it is started.
         unsafe { std::env::set_var("XDG_CONFIG_HOME", root.join("config")) };
         let env = |name: &str| match name {
             studio_config::ENV_SONGS => Some(folders.songs.display().to_string()),
@@ -137,7 +136,9 @@ impl Run {
             home_dir: None,
         };
         let config = studio_config::load(&env, &platform, &|_| Ok(None)).expect("the configuration");
-        let places = Rc::new(crate::launcher::Places::of(&config, Some(root), &|_| None));
+        let places = Rc::new(crate::launcher::Places::of(&config, Some(root), &|name| {
+            (name == "STUDIO_LAUNCHER_FOLLOW").then(|| follow.display().to_string())
+        }));
         let first = std::fs::read_dir(&folders.songs)
             .expect("the songs")
             .flatten()
@@ -210,6 +211,13 @@ impl Run {
 
     /// A tap on what `selector` finds.
     fn tap(&mut self, selector: &str) {
+        // On a page with tools of its own these are under "•••".
+        let tucked = matches!(selector, "[data-touch=mode]" | "[data-touch=songs]" | "[data-touch=leave]");
+        if tucked && !self.has(selector) && self.has("[data-touch=more]") {
+            self.tap("[data-touch=more]");
+            let what = selector.to_owned();
+            self.until("the page's menu", Duration::from_secs(5), |run| run.has(&what));
+        }
         let at = self
             .window()
             .middle(selector)
@@ -253,8 +261,8 @@ impl Run {
 /// put away and brought back.
 fn over_the_foot(run: &mut Run) {
     for (mode, pages) in [
-        ("Live", ["Songs", "Chart", "Lyrics", "Mix", "FX", "Play"]),
-        ("Mix", ["TCP", "Arrange", "Mix", "FX", "Mix", "Play"]),
+        ("Live", ["Songs", "Chart", "Lyrics", "Mix", "FX", "Listen"]),
+        ("Mix", ["TCP", "Arrange", "Mix", "FX", "Mix", "Listen"]),
     ] {
         run.tap("[data-touch=mode]");
         run.until("the modes", Duration::from_secs(5), |run| run.has("[data-touch-mode]"));
@@ -267,6 +275,7 @@ fn over_the_foot(run: &mut Run) {
             let shown = match page {
                 "TCP" => "Tracks",
                 "FX" => "Fx",
+                "Listen" => "Play",
                 page => page,
             };
             assert!(run.has(&format!("[data-session-touch={shown}]")), "{mode}: {page}");
@@ -356,10 +365,11 @@ fn another_song(run: &mut Run) {
     run.until("the song picked", Duration::from_secs(20), |run| run.song() != was);
     run.run_for(Duration::from_millis(500));
     let picked = run.song();
-    for page in ["Mix", "Play"] {
+    for page in ["Mix", "Listen"] {
         run.tap(&format!("[data-touch-tab={page}]"));
         run.run_for(Duration::from_millis(1_000));
-        assert!(run.has(&format!("[data-session-touch={page}]")), "{page}");
+        let shown = if page == "Listen" { "Play" } else { page };
+        assert!(run.has(&format!("[data-session-touch={shown}]")), "{page}");
         assert_eq!(run.song(), picked, "{page} is the picked song's");
     }
 }
@@ -511,14 +521,16 @@ fn drive(root: &Path, folders: &library_bundle::Folders, setlist: &str) {
 
 #[test]
 fn the_phones_recital_never_panics_on_the_made_up_set() {
-    let root = tempfile::tempdir().expect("a folder");
-    let (folders, setlist) = library(root.path(), None);
-    drive(root.path(), &folders, &setlist);
-    if let Some(recital) = std::env::var_os("STUDIO_IOS_RECITAL") {
+    super::common::by_itself("phone::the_phones_recital_never_panics_on_the_made_up_set", || {
         let root = tempfile::tempdir().expect("a folder");
-        let (folders, setlist) = library(root.path(), Some(Path::new(&recital)));
+        let (folders, setlist) = library(root.path(), None);
         drive(root.path(), &folders, &setlist);
-    }
+        if let Some(recital) = std::env::var_os("STUDIO_IOS_RECITAL") {
+            let root = tempfile::tempdir().expect("a folder");
+            let (folders, setlist) = library(root.path(), Some(Path::new(&recital)));
+            drive(root.path(), &folders, &setlist);
+        }
+    });
 }
 
 /// This process's resident memory, MB (Linux; 0 elsewhere).

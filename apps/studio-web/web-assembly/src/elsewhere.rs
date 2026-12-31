@@ -561,8 +561,9 @@ impl Loudspeaker {
 struct Room(Rc<Loudspeaker>);
 struct Player(Rc<Loudspeaker>);
 
-fn held(buffer: Buffer) -> [JsValue; 3] {
-    [(buffer.least as u32).into(), (buffer.most as u32).into(), buffer.catches_up.into()]
+fn held(buffer: Buffer) -> [JsValue; 4] {
+    let [least, most, begins] = [buffer.least, buffer.most, buffer.begins].map(|frames| (frames as u32).into());
+    [least, most, buffer.catches_up.into(), begins]
 }
 
 impl listening::Room for Room {
@@ -570,8 +571,8 @@ impl listening::Room for Room {
 
     fn player(&self, rate: u32, buffer: Buffer) -> Option<Player> {
         self.0.open(rate).then(|| {
-            let [least, most, catches_up] = held(buffer);
-            self.0.ask("player", &[&rate.into(), &least, &most, &catches_up]);
+            let [least, most, catches_up, begins] = held(buffer);
+            self.0.ask("player", &[&rate.into(), &least, &most, &catches_up, &begins]);
             Player(Rc::clone(&self.0))
         })
     }
@@ -584,8 +585,8 @@ impl listening::Player for Player {
     }
 
     fn set_buffer(&mut self, buffer: Buffer) {
-        let [least, most, catches_up] = held(buffer);
-        self.0.ask("buffer", &[&least, &most, &catches_up]);
+        let [least, most, catches_up, begins] = held(buffer);
+        self.0.ask("buffer", &[&least, &most, &catches_up, &begins]);
     }
 
     fn heard(&self) -> (Option<Moment>, Counts) {

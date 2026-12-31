@@ -104,6 +104,7 @@ fn the_example_song_is_a_song_of_its_own_in_the_songs_folder() {
         },
         locks: FolderLocks::default(),
         asks: RefCell::default(),
+        start: crate::launcher::Start::default(),
     };
     let mut hub = hub();
     for name in ["Example song", "Example song 2"] {

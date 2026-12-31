@@ -86,12 +86,16 @@ fn a_setlist_opened_shows_in_the_shells_title_bar() {
     let window = &harness.people[0].window;
     let tab = window.find("[data-setlist-song]").expect("a song's tab is drawn");
     let bar = window.find("[data-setlist-bar]").expect("the setlist's part of the bar");
-    assert!(
-        tab.1 + tab.3 <= app_shell::ui::TOP_BAR_H as f32 + 0.5,
-        "the tabs in the shell's title bar (its top {} px): {tab:?}",
-        app_shell::ui::TOP_BAR_H
+    // Under the strip of the window's own tabs: the control bar (Logic's).
+    let (from, to) = (
+        app_frame::look::STRIP_H as f32,
+        (app_frame::look::STRIP_H + app_frame::look::CONTROL_BAR_H) as f32,
     );
-    assert!(bar.1 < 1.0, "from the window's top: {bar:?}");
+    assert!(
+        tab.1 >= from - 0.5 && tab.1 + tab.3 <= to + 0.5,
+        "the tabs in the shell's control bar ({from} to {to} px): {tab:?}"
+    );
+    assert!(bar.1 >= from - 0.5 && bar.1 + bar.3 <= to + 0.5, "the bar too: {bar:?}");
     assert_eq!(
         harness.people[0].screen.setlist_bar_height(),
         0.0,
@@ -166,7 +170,14 @@ fn the_stage_desks_chart_window_is_the_chart_over_the_lyrics() {
         "the page fitted by height, wider than at 100%, a margin either side: its bars {across} px across of {width}"
     );
     assert!(window.find("[data-input-sidebar]").is_none(), "no sidebar while reading");
-    // Note input (N): the sidebar opens in the margin; the page keeps its size.
+    // Reading, N is the window's (the magnet); with a bar picked the keys are
+    // the chart's. Note input: the sidebar opens in the margin; the page
+    // keeps its size.
+    let bar = window.middle("[data-kind=bar][data-bar=6]").expect("a bar to pick");
+    harness.point_at("Cody", bar).expect("over the bar");
+    harness.press("Cody").expect("pressed");
+    harness.release("Cody").expect("let go");
+    harness.frames(10);
     harness.key("Cody", "n", blitz_traits::events::Modifiers::empty()).expect("a key");
     harness.frames(10);
     harness.shot("Cody", &base.join("chart-editing.png")).expect("pictured");

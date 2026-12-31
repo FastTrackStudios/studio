@@ -124,6 +124,7 @@ fn silence_takes_the_delay_back_and_nothing_else_does() {
 fn a_long_break_is_caught_up_with() {
     let buffer = Buffer {
         least: 480,
+        begins: 480,
         most: 24_000,
         catches_up: false,
     };
@@ -143,6 +144,7 @@ fn clocks_that_dont_run_alike_meet_in_the_silence() {
             RATE,
             Buffer {
                 least: 2_400,
+                begins: 2_400,
                 most: 48_000,
                 catches_up: false,
             },
@@ -230,8 +232,39 @@ fn a_moment_is_played_twice_rather_than_none() {
 #[test]
 fn a_long_line_is_given_more_to_start_with() {
     let least = |ms| Buffer::mixing(RATE, Duration::from_millis(ms)).least;
-    assert_eq!((least(0), least(1), least(180)), (480, 492, 2_640));
-    assert_eq!(least(60_000), 5_280, "never more than a tenth of a second of it");
+    assert_eq!((least(0), least(1), least(140)), (480, 492, 2_160));
+    // 10 ms, a quarter of it, and all that's past 150 ms.
+    assert_eq!((least(240), least(300)), (7_680, 11_280));
+    assert_eq!(least(60_000), 14_400, "never more than three tenths of a second");
+}
+
+/// The next player on the same line begins with what the last one needed, and
+/// goes back to what the route itself asks for once the line has been steady.
+#[test]
+fn what_was_learned_of_a_line_is_begun_with_and_given_back() {
+    let route = Buffer::mixing(RATE, Duration::from_millis(100));
+    assert_eq!(route.beginning_with(0), route);
+    assert_eq!(route.beginning_with(usize::MAX).begins, 14_400);
+    let mut play = Playout::new(RATE, route.beginning_with(9_600));
+    let mut out = [0.0; PACKET * 2];
+    for n in 0..39 {
+        play.arrive(packet(n));
+        assert_eq!(play.fill(&mut out).clock, None, "{n}: it waits for as much as was needed");
+        drop(play.spent());
+    }
+    for n in 39..80_000 {
+        play.arrive(packet(n));
+        assert!(play.fill(&mut out).clock.is_some());
+        drop(play.spent());
+    }
+    assert_eq!((play.counts().buffer, play.counts().breaks), (route.least as u64, 0));
+}
+
+/// Twice what a slow line begins with, when that's more than 300 ms.
+#[test]
+fn a_very_slow_line_may_grow_further() {
+    let slow = Buffer::mixing(RATE, Duration::from_millis(300));
+    assert_eq!(slow.beginning_with(usize::MAX).begins, 22_560);
 }
 
 #[test]
