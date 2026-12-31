@@ -312,3 +312,30 @@ mod tests {
         assert_eq!(labels(SNARE, Some(VERB)), ["Track levels"], "the way back");
     }
 }
+
+/// Input trim is a dB control with no writer. Its presence must stay
+/// distinct from the trim-volume envelope, which uses linear gain.
+pub(crate) const INPUT_TRIM: &str = "input_trim_db";
+
+pub fn held_address(project: &ProjectState, to: Option<TrackId>, id: StripId, drag: Drag) -> Option<Address> {
+    if let (StripId::Track(track), Drag::Trim) = (id, drag) {
+        return Some(Address::new(Holder::Track(track.0), INPUT_TRIM));
+    }
+    address(project, to, id, drag)
+}
+
+#[test]
+fn input_trim_is_visible_to_peers_without_starting_a_write() {
+    let song = ProjectState::default();
+    let id = StripId::Track(TrackId(1));
+    assert!(address(&song, None, id, Drag::Trim).is_none());
+    let hand = automation_writing::UnderWay {
+        address: held_address(&song, None, id, Drag::Trim).unwrap(),
+        pass: None,
+        held: Some(-4.),
+        values: Vec::new(),
+    };
+    let shown = crate::rides::held(vec![], &song, None, &[hand]);
+    assert_eq!(shown[0].on, (id, Drag::Trim));
+    assert_eq!(shown[0].value, -4.);
+}

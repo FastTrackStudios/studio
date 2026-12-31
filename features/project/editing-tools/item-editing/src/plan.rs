@@ -357,10 +357,23 @@ fn has_lane(project: &ProjectState, item: &Item) -> bool {
 #[must_use]
 pub fn landing_lane(project: &ProjectState, item: &Item, track: TrackId, at: f64) -> Option<LaneId> {
     if track == item.track && has_lane(project, item) {
-        item.lane
-    } else {
-        playing_lane(project, track, at)
+        return item.lane;
     }
+    let named = || {
+        let from = project.compings.get(Owner::Track(item.track))?.lane(item.lane?)?;
+        if from.name.is_empty() {
+            return None;
+        }
+        let mut matching = project
+            .compings
+            .get(Owner::Track(track))?
+            .lanes()
+            .iter()
+            .filter(|lane| lane.name == from.name);
+        let lane = matching.next()?.id;
+        matching.next().is_none().then_some(lane)
+    };
+    named().or_else(|| playing_lane(project, track, at))
 }
 
 /// The lane that plays on a track at `at`, for what's put there: a comp's
@@ -1013,7 +1026,7 @@ pub fn ripple_move(project: &ProjectState, on: &On, by: f64, tracks: &[TrackId],
         if !selected.contains(&item.id) && item.position < kits::place(&seams, item, at) - SHORTEST {
             continue;
         }
-        if item.locked || item.position + by < 0.0 {
+        if item.locked || project.tracks.get(item.track).is_some_and(|t| t.edit_locked) || item.position + by < 0.0 {
             return Err(nothing("a later item cannot move"));
         }
         to.make(ItemAction::MoveItem {

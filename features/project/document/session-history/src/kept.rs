@@ -681,8 +681,8 @@ impl HistoryStore for SessionHistory {
             let mut next = inner.kept.history.apply(&action, by, when)?;
             let mut restored = false;
             match &action {
-                HistoryAction::BeginHistoryStep { .. } => {
-                    inner.doc.begin_group();
+                HistoryAction::BeginHistoryStep { name, .. } => {
+                    inner.doc.begin_named_group(name);
                     self.hold();
                 }
                 HistoryAction::EndHistoryStep { .. } => inner.doc.end_group(),

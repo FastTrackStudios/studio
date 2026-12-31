@@ -221,7 +221,8 @@ pub fn TouchSession(
     stack::use_rack(rack_settings, on_rack_settings);
     let mut pin = use_context::<stack::Rack>().pin;
     use_context_provider(|| Fx(frame.fx));
-    let mut bus = use_signal(|| None);
+    let own_bus = use_signal(|| None);
+    let mut bus = try_use_context::<mixer_view::FadersShown>().map_or(own_bus, |host| host.0);
     use_context_provider(|| mix::Into(bus));
     let scroll = mix::use_scroll();
     use_context_provider(|| scroll);

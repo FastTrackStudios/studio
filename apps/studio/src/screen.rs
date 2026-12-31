@@ -7415,6 +7415,7 @@ pub(crate) mod long;
 #[cfg(feature = "window")]
 mod looks;
 pub(crate) mod pending;
+pub(crate) mod strip_meter;
 
 /// A keyboard reversal of one validated pair. The writer and the next
 /// key race to claim the queued request. A started write always finishes.
@@ -9174,7 +9175,9 @@ pub fn ArrangementHere(
     let tracks_alone = use_memo(|| None);
     let rides = use_rides(&screen, tracks_alone);
     use_context_provider(|| timeline_view::arrangement_view::PanelRides(rides.into()));
-    use_context_provider(|| timeline_view::arrangement_view::RidingHost(screen.riding.into()));
+    let (writer, peers, song) = (screen.riding, screen.others, screen.project);
+    let drawing = use_memo(move || with_peer_lines(writer.read().clone(), &peers.read(), &song.peek()));
+    use_context_provider(|| timeline_view::arrangement_view::RidingHost(drawing.into()));
     // The arrangement always controls the tracks, even while the mixer
     // controls a return's sends. Keep the same writer and release rules.
     let panel = screen.clone();
@@ -9513,6 +9516,8 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     // Gain staging measures: asked of the engine apart, off this thread.
     let staging = screen.clone();
     let stage = use_callback(move |wanted| staging.stage_gains(wanted));
+    let mut meter_at = use_signal(|| None);
+    use_context_provider(|| mixer_view::components::mixer::TrackMeter(meter_at));
     let mut replacing = use_signal(|| None::<crate::replace::Choice>);
     let replace_screen = screen.clone();
     let replace = use_callback(move |id: Option<effect_chains::BlockId>| {
@@ -9588,6 +9593,7 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     let faders = screen.send_faders;
     use_context_provider(|| mixer_view::FadersShown(faders));
     let sends_to = use_memo(move || faders().filter(|to| project_now.read().tracks.get(*to).is_some()));
+    use_mixer_hands(&screen, sends_to);
     let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, *sends_to.peek(), what));
     use_context_provider(|| mixer_view::TouchHost(touch));
     // Every fader an envelope moves, where it is now.
@@ -9644,6 +9650,9 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
         }
         }
         div {style:"height:100%;flex:none;box-sizing:border-box;padding-top:{corner}px;display:flex;",crate::reference::LoudnessHere { length, folded, on_fold }}
+        if let Some((track,x))=meter_at() {
+            strip_meter::StripMeter { key:"meter-{track.0}",track,left:x+f64::from(width),close:move |()|meter_at.set(None) }
+        }
         if measuring {
             button { style:"position:absolute; top:{inset + 2.0}px; right:76px; z-index:6; padding:4px 8px; border:0; background:#202024; color:#d4d4d8; font-size:12px;", title:"Stop measuring", onclick:move |_|cancelling.stop_measuring(),"Measuring gain…  Cancel" }
         }
@@ -9859,16 +9868,119 @@ fn AudioEditorPanel() -> Element {
 /// (a latch let go of) where it's held: the tracks' own, or the sends to
 /// one track.
 fn use_rides(screen: &Screen, sends_to: Memo<Option<track::TrackId>>) -> Memo<Vec<mixer_view_model::rides::Ride>> {
+    let others = screen.others;
     let (project, playhead, riding) = (screen.project, screen.playhead, screen.riding);
     let moves = use_memo(move || mixer_view_model::rides::Rides::on(&project.read(), sends_to()));
     use_memo(move || {
         let rides = moves.read().at(f64::from(playhead()));
         let riding = riding.read();
-        if riding.under_way.is_empty() {
-            return rides;
-        }
-        mixer_view_model::rides::held(rides, &project.peek(), sends_to(), &riding.under_way)
+        let local = mixer_view_model::rides::held(rides, &project.peek(), sends_to(), &riding.under_way);
+        others.read().iter().fold(local, |rides, (_, p)| {
+            mixer_view_model::rides::held(rides, &project.peek(), sends_to(), &p.mixer)
+        })
     })
+}
+
+/// Project other hands onto this window's own bank, including sends on faders.
+pub(crate) fn use_mixer_hands(screen: &Screen, sends_to: Memo<Option<track::TrackId>>) {
+    let watching = screen.clone();
+    let hands = use_memo(move || {
+        let mut hands = Vec::new();
+        let others = watching.others.read();
+        if !others.iter().any(|(_, presence)| !presence.mixer.is_empty()) {
+            return hands;
+        }
+        let session = watching.studio().borrow().session();
+        for (author, presence) in others.iter() {
+            let Some(person) = session.person(author.person) else { continue };
+            for ride in mixer_view_model::rides::held(Vec::new(), &watching.project.read(), sends_to(), &presence.mixer) {
+                hands.push(mixer_view::PeerHand {
+                    ride,
+                    name: person.name.clone(),
+                    hue: session.hue_of(author.person),
+                });
+            }
+        }
+        hands
+    });
+    let mut refused = screen.refused;
+    let warn = use_callback(move |name: String| refused.set(Some(format!("{name} is holding this control."))));
+    use_context_provider(|| mixer_view::Hands {
+        others: hands.into(),
+        warn,
+    });
+}
+
+/// The phone already sends audible edits within a single history drag.
+pub(crate) fn use_phone_hands(screen: &Screen) {
+    let bus = use_signal(|| None);
+    use_context_provider(|| mixer_view::FadersShown(bus));
+    use_mixer_hands(screen, use_memo(move || bus()));
+    let showing = screen.clone();
+    let notify = use_callback(move |what| {
+        let values = match what {
+            mixer_view::Touching::Held(held) => held,
+            mixer_view::Touching::LetGo => Vec::new(),
+        };
+        publish_hand(&showing, *bus.peek(), &values);
+        Vec::new()
+    });
+    use_context_provider(|| mixer_view::TouchHost(notify));
+}
+
+/// Only the tail of a pass travels. The whole pass stays with the writer.
+fn publish_hand(screen: &Screen, to: Option<track::TrackId>, held: &[(mixer::StripId, mixer_view_model::hit::Drag, f64)]) {
+    let riding = screen.riding.peek();
+    let project = screen.project.peek();
+    let controls = held
+        .iter()
+        .filter_map(|&(id, drag, value)| {
+            let address = mixer_view_model::faders::held_address(&project, to, id, drag)?;
+            let live = riding.under_way.iter().find(|one| one.address == address && one.pass.is_some());
+            let mut values = Vec::new();
+            let pass = live.and_then(|one| {
+                let start = one.values.len().saturating_sub(96);
+                values.extend_from_slice(&one.values[start..]);
+                // A rolling tail replaces the old line even when their sizes agree.
+                one.pass.map(|n| n.wrapping_add(start as u64))
+            });
+            Some(automation_writing::UnderWay {
+                address,
+                held: Some(value),
+                pass,
+                values,
+            })
+        })
+        .collect();
+    screen.studio().borrow_mut().hold_mixer(controls);
+}
+
+fn with_peer_lines(
+    mut riding: timeline_view_model::riding::Riding,
+    others: &[(Author, Presence)],
+    song: &project::ProjectState,
+) -> timeline_view_model::riding::Riding {
+    for (_, presence) in others {
+        for hand in &presence.mixer {
+            if hand.pass.is_none() || hand.values.is_empty() || riding.under_way.iter().any(|one| one.address == hand.address) {
+                continue;
+            }
+            if song.automation.on(&hand.address).is_none() {
+                let id = automation::EnvelopeId(
+                    song.automation
+                        .envelopes()
+                        .iter()
+                        .map(|e| e.id.0)
+                        .max()
+                        .unwrap_or(0)
+                        .saturating_add(1 + riding.made.len() as u64),
+                );
+                riding.made.push(automation::Envelope::new(id, hand.address.clone()));
+            }
+            riding.under_way.push(hand.clone());
+        }
+    }
+    riding
 }
 
 /// The faders and pans this window's hand holds while the song plays, each
@@ -9888,6 +10000,31 @@ impl FaderTouches {
     ///
     /// `sends_to`: the faders are the sends to that track.
     fn run(&mut self, screen: &Screen, sends_to: Option<track::TrackId>, what: mixer_view::Touching) -> Vec<mixer::StripId> {
+        match &what {
+            mixer_view::Touching::Held(held) => {
+                for &(id, drag, _) in held {
+                    let Some(address) = mixer_view_model::faders::held_address(&screen.project.peek(), sends_to, id, drag) else {
+                        continue;
+                    };
+                    if let Some((author, _)) = screen
+                        .others
+                        .peek()
+                        .iter()
+                        .find(|(_, p)| p.mixer.iter().any(|h| h.address == address))
+                    {
+                        if let Some(person) = screen.studio().borrow().session().person(author.person) {
+                            screen
+                                .refused
+                                .clone()
+                                .set(Some(format!("{} is holding this control.", person.name)));
+                        }
+                        return held.iter().map(|h| h.0).collect();
+                    }
+                }
+                publish_hand(screen, sends_to, held);
+            }
+            mixer_view::Touching::LetGo => publish_hand(screen, sends_to, &[]),
+        }
         if let mixer_view::Touching::Held(held) = &what
             && let Some(&(id, drag, _)) = held.first()
             && let Some(address) = mixer_view_model::faders::address(&screen.project.peek(), sends_to, id, drag)
@@ -10904,4 +11041,26 @@ impl Auditions {
         *self.next.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((apart, state));
         let _ = self.wake.try_send(());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn peer_pass_is_an_overlay_until_release() {
+    let address = parameters::Address::new(parameters::Holder::Track(1), parameters::strip::PAN);
+    let mut presence = Presence::default();
+    presence.mixer.push(automation_writing::UnderWay {
+        address: address.clone(),
+        pass: Some(8),
+        held: Some(-0.25),
+        values: vec![(0., 0.), (1., -0.25)],
+    });
+    let song = project::ProjectState::from_parts([track::Track::new(track::TrackId(1), "Keys")], []);
+    let local = timeline_view_model::riding::Riding::default();
+    let mut line = timeline_view_model::riding::Line::default();
+    let overlay = with_peer_lines(local.clone(), &[(Author::LOCAL, presence)], &song);
+    assert!(overlay.lanes().shown(&song).on(&address).is_some());
+    assert!(overlay.line(&address, &mut line).is_some());
+    assert_eq!(line.points.len(), 2);
+    assert!(with_peer_lines(local, &[], &song).line(&address, &mut line).is_none());
+    assert!(song.automation.on(&address).is_none());
 }

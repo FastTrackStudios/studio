@@ -8,6 +8,7 @@ use std::collections::BinaryHeap;
 pub(super) struct Past {
     owner: u64,
     group: Option<i32>,
+    name: Option<String>,
     replaying: bool,
     limit: usize,
     undone: usize,
@@ -78,6 +79,7 @@ impl Past {
         Self {
             owner,
             group: None,
+            name: None,
             replaying: false,
             limit: 200,
             undone: 0,
@@ -88,6 +90,7 @@ impl Past {
     }
     pub(super) fn end(&mut self) {
         self.group = None;
+        self.name = None;
     }
 
     pub(super) fn mark(
@@ -104,13 +107,94 @@ impl Past {
             label.push('/');
             label.push_str(&pair);
         }
+        // The first line remains the undo marker, including any JSON pair.
+        // JSON escapes embedded newlines. A title can contain any punctuation.
+        let title = edit
+            .2
+            .iter()
+            .find_map(|action| match action.undo() {
+                Undo::Step(name) => Some(name),
+                _ => None,
+            })
+            .unwrap_or("Edit song");
+        label.push('\n');
+        if grouping {
+            label.push_str(self.name.get_or_insert_with(|| title.to_owned()));
+        } else {
+            label.push_str(title);
+        }
         doc.set_next_commit_message(&label);
         self.replaying = false;
         self.undone = 0;
     }
 }
 
+/// A step in the shared document log. Its id is the writing peer and
+/// the first counter of the step, independent of who reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentStep {
+    pub author: u64,
+    pub first: i32,
+    pub when: i64,
+    pub label: String,
+}
+
 impl LoroProject {
+    /// Name a batch before its first edit. Nested batches join the outer one.
+    pub fn begin_named_group(&mut self, name: &str) {
+        if !self.grouping && !name.trim().is_empty() {
+            self.past.name = Some(name.to_owned());
+        }
+        self.begin_group();
+    }
+
+    /// Steps gained since a sync version, oldest first. Count only the
+    /// starting change, even if the rest of a group came in another packet.
+    /// Untagged changes (including maintenance writes) have no known step.
+    pub fn steps_since(&self, since: &[u8]) -> Result<Vec<DocumentStep>, NotAVersion> {
+        let seen = VersionVector::decode(since).map_err(|_| NotAVersion)?;
+        let mut rows = Vec::new();
+        for (&author, &end) in self.doc.oplog_vv().iter() {
+            let mut cursor = end;
+            let from = seen.get(&author).copied().unwrap_or_default();
+            while cursor > from {
+                let Some(change) = self.doc.get_change(ID::new(author, cursor - 1)) else {
+                    break;
+                };
+                cursor = change.id.counter;
+                if cursor < from {
+                    break;
+                }
+                let (marker, title) = change.message().split_once('\n').unwrap_or((change.message(), ""));
+                let mut parts = marker.split('/');
+                let Some(kind) = parts.next() else { continue };
+                if parts.next().and_then(|s| s.parse::<u64>().ok()).is_none()
+                    || parts.next().and_then(|s| s.parse::<i32>().ok()) != Some(cursor)
+                {
+                    continue;
+                }
+                let label = match kind {
+                    "step" if !title.is_empty() => title,
+                    "step" => "Edit song",
+                    "undo" => "Undo",
+                    "redo" => "Redo",
+                    _ => continue,
+                };
+                rows.push((
+                    change.lamport,
+                    DocumentStep {
+                        author,
+                        first: cursor,
+                        when: change.timestamp,
+                        label: label.to_owned(),
+                    },
+                ));
+            }
+        }
+        rows.sort_unstable_by_key(|(clock, row)| (*clock, row.author, row.first));
+        Ok(rows.into_iter().map(|(_, row)| row).collect())
+    }
+
     /// The same local window across launches. Its sync peer stays fresh.
     pub fn remember_as(&mut self, owner: u64) {
         self.past.owner = owner;
@@ -168,7 +252,7 @@ impl LoroProject {
 
     fn reverse_field(&mut self, span: loro::IdSpan, kind: &str) -> Option<()> {
         let change = self.doc.get_change(ID::new(span.peer, span.counter.start))?;
-        let data = change.message().splitn(4, '/').nth(3)?;
+        let data = change.message().lines().next()?.splitn(4, '/').nth(3)?;
         if data.len() > 1024 {
             return None;
         }

@@ -29,7 +29,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -203,6 +203,8 @@ struct Arriving {
     engine: Arc<Engine>,
     inside: AtomicBool,
     was_up: AtomicBool,
+    /// Steps made here that wait for the line.
+    waiting: AtomicU32,
     /// Whether it was said that this Session is older than the one there.
     is_behind: AtomicBool,
     open: Mutex<Open>,
@@ -316,6 +318,13 @@ pub(crate) fn machines() -> Option<&'static Arc<Machines>> {
 /// What the song in this window is called, while it's another computer's.
 pub(crate) fn song_there() -> Option<String> {
     machines()?.visit()?.arrives.song()
+}
+
+/// So many steps made in this window wait for the line to that computer.
+pub(crate) fn waits(steps: u32) {
+    if let Some(visit) = machines().and_then(|machines| machines.visit()) {
+        visit.arrives.waiting.store(steps, Ordering::Relaxed);
+    }
 }
 
 /// Session runs: other computers can be paired with and gone to, and come
@@ -673,6 +682,7 @@ impl Machines {
                     engine: Arc::clone(&self.engine),
                     inside: AtomicBool::new(false),
                     was_up: AtomicBool::new(false),
+                    waiting: AtomicU32::new(0),
                     is_behind: AtomicBool::new(false),
                     open: Mutex::default(),
                     kits: Default::default(),
@@ -916,6 +926,7 @@ impl Visit {
             round_trip_ms: ms(sound.round_trip),
             breaks: sound.counts.breaks,
             rates_differ: sound.cannot.then_some((sound.rate, self.rate)),
+            waiting: self.arrives.waiting.load(Ordering::Relaxed),
             converted: (sound.rate != 0 && sound.rate != self.rate).then_some((sound.rate, self.rate)),
         }
     }

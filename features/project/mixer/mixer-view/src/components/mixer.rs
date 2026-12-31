@@ -14,6 +14,10 @@ use mixer_view_model::{Edit, Refusal, Strip as Track};
 use project::ProjectState;
 use timeline::Timeline;
 
+/// A strip's meter, opened next to it in the mixer that owns the engine.
+#[derive(Clone, Copy)]
+pub struct TrackMeter(pub Signal<Option<(track::TrackId, f64)>>);
+
 /// The mixer: a strip for every track of `project`, drawn from the view
 /// model's rows, every edit handed to `execute`.
 ///
@@ -145,6 +149,7 @@ pub fn MixerPanel(
     let mut choosing_input = use_signal(|| None::<(Track, f64, f64)>);
     // One of a strip's other lists, open: which, whose, and where.
     let mut matrix = use_signal(|| false);
+    let track_meter = try_use_context::<TrackMeter>();
     let mut list_open = use_signal(|| None::<(hit::Menu, StripId, f64, f64)>);
     // The inserts with their controls shown, and a preset being named.
     let own_open = use_signal(Vec::new);
@@ -158,6 +163,8 @@ pub fn MixerPanel(
     let store = use_track_store();
     let drafts = store.drafts();
     let touches = try_use_context::<TouchHost>();
+    let hands = try_use_context::<crate::Hands>();
+    let peers = hands.map(|h| (h.others)()).unwrap_or_default();
     let rides = try_use_context::<super::touch::RidesHost>();
     let blocked = move || {
         if let Some(mut host) = inserts_host {
@@ -212,6 +219,11 @@ pub fn MixerPanel(
             // store follows it a render later, through an effect).
             let mut live = track.clone();
             super::strip::held_drafts(&mut live, drafts);
+            for peer in &peers {
+                if peer.ride.on.0 == live.id {
+                    peer.show(&mut live);
+                }
+            }
             let stepped = only.is_none() && !compact && (live.is_folder || depths[i] > 0);
             let collapsed = folded.iter().any(|folder| StripId::Track(*folder) == live.id);
             (live, stepped, collapsed)
@@ -247,6 +259,10 @@ pub fn MixerPanel(
                     .flag("ui.mixing", fingers.is_some() || layout.hide_channel)
                     .flag("track.collapsed", *collapsed)
                     .text("ui.pressed", super::strip::pressed(&track.guid, drafts));
+                let values = peers
+                    .iter()
+                    .filter(|p| p.ride.on.0 == track.id)
+                    .fold(values, |values, p| p.badge(values));
                 let step = stepped.then(|| {
                     let own = track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
                     let values = ::theme::pages::Values::new()
@@ -524,6 +540,9 @@ pub fn MixerPanel(
                     return (Vec::new(), Vec::new());
                 }
                 let moved = gang::held_selection(from(drag), &gripped.rides, id, drag, value, alone, &picked);
+                if hands.is_some_and(|hands| moved.iter().any(|m| hands.busy(m.id, drag))) {
+                    return (Vec::new(), Vec::new());
+                }
                 let written = touch(
                     touches,
                     Touching::Held(moved.iter().filter_map(|moved| Some((moved.id, drag, moved.told?))).collect()),
@@ -1069,6 +1088,7 @@ pub fn MixerPanel(
                                     if let Some(project::ProjectAction::Track(track::TrackAction::AddTrack{track}))=actions.first(){reveal.set(Some(track.id));}
                                     super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming);
                                 }
+                                Ask::Meter(id) => if let Some(TrackMeter(mut selected))=track_meter { selected.set(Some((id,left))); },
                                 Ask::GroupMatrix => matrix.set(true),
                                 Ask::Faders(to) => faders.set(to),
                                 ask => super::rack::done(&project, ask, owner_of(strip), execute, inserts_host, inserts_open, naming),
@@ -1357,7 +1377,13 @@ fn rows_of(
                 StripId::Master(_) => Vec::new(),
             };
             let staging = match strip {
-                StripId::Track(track) => mixer_view_model::staging::menu(track, picked, project.mixer.strip(track).volume_locked),
+                StripId::Track(track) => {
+                    let mut rows = mixer_view_model::staging::menu(track, picked, project.mixer.strip(track).volume_locked);
+                    if try_consume_context::<TrackMeter>().is_none() {
+                        rows.retain(|row| !matches!(row, Row::Pick { edit: Ask::Meter(_), .. }));
+                    }
+                    rows
+                }
                 StripId::Master(_) => mixer_view_model::staging::report(
                     project.mixer.strips().filter_map(|(id, strip)| strip.volume_locked.then_some(id)),
                     "Check locked faders…",

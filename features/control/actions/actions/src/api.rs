@@ -75,6 +75,7 @@ pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("timeline.set_follow_mode", ApiVersion::new(1, 28)),
     ("command.step_region", ApiVersion::new(1, 28)),
     ("timeline.cycle_ripple", ApiVersion::new(1, 19)),
+    ("timeline.set_group_follow", ApiVersion::new(1, 30)),
     ("arrange.glue_items", ApiVersion::new(1, 19)),
     ("command.glue_items", ApiVersion::new(1, 19)),
     ("command.insert_time", ApiVersion::new(1, 19)),

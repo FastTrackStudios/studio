@@ -81,7 +81,7 @@ impl Engine {
             .as_deref()
             .and_then(Path::parent)
             .ok_or(project_export::ExportError::NoFile)?;
-        let state = self.project.state();
+        let state = self.as_exported();
         let written = importing.write_reaper(&state);
         let unwritable = |why: std::io::Error| project_export::ExportError::Unwritable { why: why.to_string() };
         let again = request.name.is_none();
@@ -111,6 +111,82 @@ impl Engine {
             chained: Vec::new(),
             not_written: written.not_written,
         })
+    }
+
+    /// The project as an export writes it. A hosted plug-in's parameters
+    /// turned here are in the state its instance gives now, which is all
+    /// another program can load; one with no instance keeps them apart, and
+    /// is listed. A script's slider automated here gets the slider's own
+    /// range, which only the script knows.
+    fn as_exported(&self) -> project::ProjectState {
+        use automation::{ParameterRange, Target};
+        use base64::Engine as _;
+        let mut state = self.project.state();
+        let turned = |block: &signal::Block| {
+            matches!(block.kind, signal::BlockKind::Plugin(_))
+                && block.params.keys().any(|key| project_graph::effects::numbered(key).is_some())
+        };
+        let any_turned = |owned: &effect_chains::OwnedChain| owned.chain.lanes.iter().flat_map(|lane| &lane.blocks).any(turned);
+        if state.effects.chains().iter().any(any_turned) {
+            let states: BTreeMap<String, plugin_host::State> = {
+                let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+                let blocks = mix.plugin_states().into_iter().filter_map(|(effect, state)| match effect {
+                    Effect::Block(id) => Some((id.to_string(), state)),
+                    Effect::Chain(_) => None,
+                });
+                blocks.collect()
+            };
+            let mut chains = state.effects.chains().to_vec();
+            for block in chains
+                .iter_mut()
+                .flat_map(|owned| &mut owned.chain.lanes)
+                .flat_map(|lane| &mut lane.blocks)
+            {
+                if let Some(now) = states.get(&block.id).filter(|_| turned(block)) {
+                    block.state = Some(base64::engine::general_purpose::STANDARD.encode(&now.0));
+                    block.params.retain(|key, _| project_graph::effects::numbered(key).is_none());
+                }
+            }
+            state.effects = effect_chains::EffectChains::from_parts(chains, |_| true);
+        }
+        let unranged = state.automation.envelopes().iter().filter(|envelope| envelope.range.is_none());
+        let sliders: Vec<_> = unranged
+            .filter_map(|envelope| {
+                let Target::Parameter { slot, index } = Target::from_address(&envelope.target)? else {
+                    return None;
+                };
+                let (.., block) = state.effects.block(slot.0)?;
+                if block.kind.processor().format != plugin_host::Format::Js {
+                    return None;
+                }
+                let slider = self
+                    .hosted_parameters(slot.0)?
+                    .into_iter()
+                    .find(|slider| slider.id == parameters::ParameterId::Number(index))?;
+                Some(automation::Envelope {
+                    range: Some(ParameterRange {
+                        minimum: slider.min,
+                        maximum: slider.max,
+                        default: slider.default,
+                    }),
+                    ..envelope.clone()
+                })
+            })
+            .collect();
+        for envelope in sliders {
+            state.automation.put(envelope);
+        }
+        state
+    }
+
+    /// What the plug-in running as block `block` says its parameters are.
+    fn hosted_parameters(&self, block: u64) -> Option<Vec<parameters::Parameter>> {
+        let (host, instance) = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let instance = mix.effects.get(&Effect::Block(block))?.instance?;
+            (Arc::clone(&mix.hosting.as_ref()?.host), instance)
+        };
+        host.parameters(instance).ok()
     }
 
     /// The song's title, by its session folder ([`crate::song_name`]; empty

@@ -26,6 +26,7 @@ use crate::list::{MOST, Row, folded};
 /// What a choice in an insert's list asks of the screen.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
+    Meter(TrackId),
     MixVersions,
     PunchPreview(Address),
     PrintPath(TrackId),

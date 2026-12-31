@@ -15,6 +15,7 @@ mod drawn_copy;
 mod drum_edit;
 mod effects_not_running;
 mod gestures;
+mod grouped_move;
 #[cfg(feature = "showcase")]
 mod harness;
 #[cfg(feature = "showcase")]

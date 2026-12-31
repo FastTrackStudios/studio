@@ -26,7 +26,7 @@
 //!   what it protected.
 //!
 //! Not built (ignored, each says what): reading old Studio's schema-4 `ext`
-//! written whole, the names of the steps a copy gained from another, and
+//! written whole and
 //! crop (a song cut out of a show): nothing in the rewrite cuts a project
 //! between two moments.
 
@@ -199,24 +199,51 @@ fn an_edit_to_a_take_marker_whose_key_has_a_slash_is_read_back() {
     assert_eq!(state, theirs.state());
 }
 
-/// Old: another device writes three named steps ("Agent: tighten snare"
-/// twice, then "Set volume"); a replica that imports them reads the names
-/// of the steps it gained, each once, oldest first: `["Agent: tighten
-/// snare", "Set volume"]`, and nothing before it gained any. Today a step
-/// has a name on the copy that made it (`ProjectAction::undo`), but none
-/// travels with the change.
+/// A grouped edit and a separate removal, sent through overlapping updates.
 #[test]
-#[ignore = "not built: the names of the steps a copy gained from another (old `messages_since`, Loro commit messages)"]
 fn a_replica_reads_the_names_of_the_steps_it_gained() {
     let mut theirs = copy_of(&with_items(1), 1);
     let mut ours = LoroProject::new(2);
     ours.import_all(&[theirs.snapshot()]).expect("imported");
     let since = ours.version();
+    assert!(ours.steps_since(&since).unwrap().is_empty());
+    theirs.begin_named_group("Place / trim");
     let two = theirs.execute_all(&add([item(2)])).expect("a step");
+    let halfway = theirs.version();
     let three = theirs.execute_all(&add([item(3)])).expect("a step");
+    theirs.end_group();
     remove_items(&mut theirs, [2, 3]);
-    ours.import_all(&[two, three, theirs.missing_from(&since)]).expect("imported");
-    unimplemented!("the names of the steps gained since {since:?}: [\"Add item\", \"Remove item\"]");
+    let batch = theirs.missing_from(&since);
+    ours.import_all(&[two, three, batch.clone()]).expect("imported");
+    let rows = ours.steps_since(&since).unwrap();
+    assert_eq!(rows, theirs.steps_since(&since).unwrap());
+    assert_eq!(
+        rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(),
+        ["Place / trim", "Remove item"]
+    );
+    assert!(rows.iter().all(|r| r.author == 1 && r.when > 0));
+    assert_eq!(ours.steps_since(&halfway).unwrap(), rows[1..]);
+    let connected = ours.version();
+    ours.import_all(&[batch]).unwrap();
+    assert!(ours.steps_since(&connected).unwrap().is_empty());
+}
+
+#[test]
+fn older_markers_never_display_the_undo_payload() {
+    let theirs = LoroProject::new(1);
+    let since = theirs.version();
+    let map = theirs.doc.get_map("old");
+    map.insert("a", 1).unwrap();
+    theirs.doc.commit();
+    let start = theirs.doc.oplog_vv().get(&1).copied().unwrap();
+    map.insert("a", 2).unwrap();
+    theirs.doc.set_next_commit_message(&format!("step/42/{start}/[1,2]"));
+    theirs.doc.commit();
+    let ours = LoroProject::restore(2, &[theirs.snapshot()]).unwrap();
+    let rows = ours.steps_since(&since).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "Edit song");
+    assert_eq!(rows[0].author, 1);
 }
 
 // ── crop: a song cut out of a show ──────────────────────────────────────

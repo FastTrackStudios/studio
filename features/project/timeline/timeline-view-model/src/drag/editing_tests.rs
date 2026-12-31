@@ -185,7 +185,11 @@ fn a_kits_slice_takes_the_other_mics_along() {
         track,
         range: Range { start, end },
     };
-    let mut over = over_kits(&song, &[area(VOX, 1.0, 2.0), area(GTR, 1.5, 2.5), area(BASS, 0.0, 9.0)]);
+    let mut over = over_groups(
+        &song,
+        &Timeline::default(),
+        &[area(VOX, 1.0, 2.0), area(GTR, 1.5, 2.5), area(BASS, 0.0, 9.0)],
+    );
     over.sort_by_key(|one| one.track);
     let mut expected = [area(VOX, 1.0, 2.5), area(GTR, 1.0, 2.5), area(BASS, 0.0, 9.0)];
     expected.sort_by_key(|one| one.track);
@@ -1037,4 +1041,56 @@ fn a_marquee_keeps_long_overlaps_and_forgets_deleted_rows() {
     assert_eq!(index.crossed(GTR, range).count(), 0);
     index.update(&project.items);
     assert_eq!(index.crossed(GTR, range).collect::<Vec<_>>(), [C]);
+}
+
+#[test]
+fn grouped_move_draws_ripple_and_razor_followers_and_honours_local_and_locked_edits() {
+    let linked = |item| Item { group: Some(8), ..item };
+    let song = song([linked(audio(A, VOX, 1., 2.)), linked(audio(B, GTR, 1., 2.)), audio(C, GTR, 2., 3.)]);
+    let mut view = selecting(&[A]);
+    let motion = (at(1.5, VOX), at(6.5, VOX));
+    let grab = Grab::Move {
+        item: A,
+        track: VOX,
+        position: 1.,
+        offset: 0.5,
+        copy: false,
+    };
+    let draw = |song: &ProjectState, view: &Timeline| {
+        land::Motion::default().preview(song, view, grab, motion.1, Held::NONE, &Bindings::default())
+    };
+    view.view.ripple = timeline::Ripple::Track;
+    let mut places = draw(&song, &view).into_iter().map(|l| (l.item, l.start)).collect::<Vec<_>>();
+    places.sort_by_key(|p| p.0);
+    assert_eq!(places, [(A, 6.), (B, 6.), (C, 7.)]);
+    let alone = view.apply(&TimelineAction::SetGroupFollow { on: false }).unwrap();
+    assert_eq!(draw(&song, &alone).len(), 1);
+    assert!(!view.view.independent);
+    let locked = song.apply(&ItemAction::SetItemLock { id: B, locked: true }.into()).unwrap();
+    assert!(draw(&locked, &view).is_empty());
+    view.view.ripple = timeline::Ripple::Off;
+    assert_eq!(after(&locked, &view, motion, Held::NONE), locked);
+    let stretch = Grab::Stretch {
+        item: A,
+        edge: ItemEdge::End,
+    };
+    assert!(release(&locked, &view, stretch, motion.1, Held::NONE, &Bindings::default()).is_empty());
+    view.presence.razor = vec![RazorArea {
+        track: VOX,
+        range: Range { start: 1.5, end: 2.5 },
+    }];
+    assert!(move_razor(&locked, &view, 5., false).is_empty());
+    let edits = move_razor(&song, &view, 5., false);
+    let moved = edits
+        .iter()
+        .find_map(|edit| match edit {
+            Edit::Timeline(TimelineAction::SetRazor { areas, .. }) => Some(areas),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(moved.len(), 2);
+    assert!(moved.iter().all(|area| area.range.start == 6.5));
+    let Edit::Together(actions) = &edits[0] else { panic!("one step") };
+    let done = song.apply_all(actions).unwrap();
+    assert_eq!(done.items.on(GTR).filter(|i| i.position >= 6.5).count(), 2);
 }
