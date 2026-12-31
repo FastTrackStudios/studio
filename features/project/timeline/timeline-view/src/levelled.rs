@@ -1,7 +1,8 @@
 //! An item's waveform at the level it plays at: its own gain and its fades,
 //! with their shapes and curves; and where its sound is pinned.
 
-use std::sync::Arc;
+use std::any::Any;
+use std::sync::{Arc, Weak};
 
 use arrangement_canvas::Wave;
 use audio_item::warp::Warp;
@@ -45,6 +46,10 @@ impl Wave for Levelled {
         hasher.finish()
     }
 
+    fn known_by_address(&self, hold: &mut dyn FnMut(Weak<dyn Any + Send + Sync>)) {
+        self.wave.known_by_address(hold);
+    }
+
     fn length(&self) -> f64 {
         self.wave.length()
     }
@@ -80,6 +85,7 @@ mod tests {
         fn key(&self) -> u64 {
             1
         }
+        fn known_by_address(&self, _: &mut dyn FnMut(Weak<dyn Any + Send + Sync>)) {}
         fn length(&self) -> f64 {
             2.0
         }

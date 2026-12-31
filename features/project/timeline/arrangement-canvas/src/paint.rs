@@ -32,6 +32,10 @@ type AtSize = ((f64, f64), Recorded);
 /// worth (a zoom records every visible item at each new width).
 const KEPT: usize = 16_384;
 
+/// How many waveforms are known before they start again: more than a song
+/// has items, few enough that hours of recording don't add up.
+const KNOWN: usize = 65_536;
+
 /// How far outside the view an item cut to the view reaches, pixels: its
 /// edge never shows.
 const MARGIN: f64 = 64.0;
@@ -70,6 +74,9 @@ pub struct Painter {
     meters: HashMap<(u64, u32), MeterAt>,
     /// Every item's waveform, kept by level and chunk ([`crate::Waves`]).
     waves: Rc<RefCell<crate::Waves>>,
+    /// What each waveform's key knows by its address, for as long as anything
+    /// here is kept by that key ([`crate::Wave::known_by_address`]).
+    known: HashMap<u64, Vec<Weak<dyn std::any::Any + Send + Sync>>>,
     /// Each item page's drawing as a function of its size, by what it shows:
     /// one for each span of sizes it's been drawn in ([`Fitted`]).
     scaled: HashMap<(u64, &'static str), Vec<Rc<Fitted>>>,
@@ -558,6 +565,21 @@ impl Painter {
             self.moving.clear();
             self.meters.clear();
             self.pages = Some(lanes.pages.clone());
+        }
+        if self.known.len() > KNOWN {
+            // Everything kept by a waveform's key goes with what it's known by.
+            self.kept.clear();
+            self.latest.clear();
+            self.scaled.clear();
+            self.unfitted.clear();
+            self.asked_fits.clear();
+            self.looks += 1;
+            self.waves.borrow_mut().forget();
+            if let Some(instanced) = &self.instanced {
+                instanced.borrow_mut().forget_waves();
+                self.instanced_for = None;
+            }
+            self.known.clear();
         }
         if self.kept.len() > KEPT {
             self.kept.clear();
@@ -2220,7 +2242,15 @@ impl Painter {
             item.key ^ (((from - x0).round() as u64) << 32) ^ ((x1 - to).round() as u64)
         };
         // What its waveform is drawn from: recorded again when its peaks arrive.
-        let key = item.wave.as_ref().map_or(key, |wave| key ^ wave.key().rotate_left(17));
+        let key = item.wave.as_ref().map_or(key, |wave| {
+            let drawn_from = wave.key();
+            self.known.entry(drawn_from).or_insert_with(|| {
+                let mut known = Vec::new();
+                wave.known_by_address(&mut |peaks| known.push(peaks));
+                known
+            });
+            key ^ drawn_from.rotate_left(17)
+        });
         // What its detail draws now: recorded again once it's ready.
         let key = item.detail.as_ref().map_or(key, |detail| key ^ detail.key().rotate_left(29));
         let at = device * Affine::translate((from.round(), y0 + row_top + top));

@@ -627,6 +627,7 @@ impl crate::Wave for Counted {
     fn key(&self) -> u64 {
         u64::from(self.here.load(std::sync::atomic::Ordering::Relaxed))
     }
+    fn known_by_address(&self, _: &mut dyn FnMut(std::sync::Weak<dyn std::any::Any + Send + Sync>)) {}
     fn length(&self) -> f64 {
         self.length
     }
@@ -794,6 +795,7 @@ fn a_runs_waveform_is_its_items_where_each_is() {
         fn key(&self) -> u64 {
             self.0.to_bits().into()
         }
+        fn known_by_address(&self, _: &mut dyn FnMut(std::sync::Weak<dyn std::any::Any + Send + Sync>)) {}
         fn length(&self) -> f64 {
             self.1
         }

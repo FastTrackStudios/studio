@@ -69,3 +69,28 @@ fn a_bar_added_early_paints_what_moved() {
     // Every bar after it is numbered one more: each page says so.
     assert!(kept(&first, &after).iter().all(|kept| !kept));
 }
+
+/// A chart engraved where a dropped one was: its selections are drawn on it,
+/// not the overlays from before.
+#[test]
+fn selections_are_drawn_again_on_a_chart_where_a_dropped_one_was() {
+    let mut highlights = crate::Highlights::default();
+    let mut drawn = 0;
+    let mut show = |engraved: &Arc<crate::engraving::Engraved>| {
+        highlights.of(engraved, Default::default(), |_| {
+            drawn += 1;
+            Vec::new()
+        });
+        drawn
+    };
+    let first = Arc::new(crate::engraving::engrave("One\n120bpm 4/4 #G\n\nVS 1\nG\n", 1, Room::FULL).expect("engraves"));
+    // Ready beforehand: nothing else takes the freed place.
+    let others = vec![(*first).clone(); 4_096];
+    let mut placed = Vec::with_capacity(others.len());
+    assert_eq!((show(&first), show(&first)), (1, 1));
+    let gone = Arc::as_ptr(&first);
+    drop(first);
+    placed.extend(others.into_iter().map(Arc::new));
+    let second = placed.iter().find(|engraved| Arc::as_ptr(engraved) == gone).unwrap_or(&placed[0]);
+    assert_eq!(show(second), 2, "the overlays from before stayed");
+}

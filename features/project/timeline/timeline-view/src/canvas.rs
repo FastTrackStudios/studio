@@ -632,8 +632,8 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 Some(missing && peaks_for(waves, media).is_none())
             })
             .unwrap_or(false);
-        // Its own file's peaks, by which they are (a waveform kept keeps
-        // them, so another's never have their address): one file's landing
+        // Its own file's peaks, by which they are (the item kept holds its
+        // waveform, which holds them, so another's never have their address): one file's landing
         // draws that file's items again, not every item in the song.
         let own_peaks = waves
             .zip(item.media.as_ref())

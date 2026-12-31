@@ -16,7 +16,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use anyrender::PaintScene as _;
@@ -414,7 +414,8 @@ pub struct Painter {
     /// were painted from (its other fields, their readings, its size): painted
     /// again only when that changes. For one set of strips ([`Self::live_of`]).
     live: HashMap<usize, (u64, Live)>,
-    live_of: usize,
+    /// (Held, so strips made where dropped ones were aren't taken for them.)
+    live_of: Weak<Strips>,
     /// What draws them, where there is a graphics card.
     card: Option<Rc<RefCell<Card>>>,
 }
@@ -503,7 +504,7 @@ impl Painter {
     pub fn paint(
         &mut self,
         parts: Parts,
-        strips: &Strips,
+        strips: &Rc<Strips>,
         camera: &Camera,
         (meters, hover): (Option<&Meters>, Option<&Hover>),
         scale: f64,
@@ -521,8 +522,8 @@ impl Painter {
         self.frames += 1;
         // Other strips (a render: their values may have changed): every
         // strip's live parts are painted again.
-        let of = std::ptr::from_ref(strips) as usize;
-        if self.live_of != of {
+        let of = Rc::downgrade(strips);
+        if !self.live_of.ptr_eq(&of) {
             self.live.clear();
             self.live_of = of;
         }
@@ -957,6 +958,7 @@ mod tests {
         for strip in &mut shown.strips {
             strip.values = strip.values.clone().num("track.fader", 0.7).num("track.number", 1.);
         }
+        let shown = Rc::new(shown);
         let camera = Camera {
             scroll: 0.,
             width: 5160.,
@@ -1045,9 +1047,35 @@ mod tests {
         }
     }
 
+    /// Strips made where dropped ones were: their moving parts are painted,
+    /// not the ones from before.
+    #[test]
+    fn strips_where_dropped_ones_were_are_painted_again() {
+        let camera = Camera {
+            scroll: 0.0,
+            width: 860.0,
+            height: 600.0,
+        };
+        let mut painter = Painter::new();
+        let mut live = |strips: &Rc<Strips>| {
+            let scene = &mut anyrender::Scene::new();
+            painter.paint(Parts::Live, strips, &camera, (None, None), 1.0, scene).live
+        };
+        let first = Rc::new(strips(1));
+        // Ready beforehand: nothing else takes the freed place.
+        let others: Vec<_> = (0..4_096).map(|_| strips(1)).collect();
+        let mut placed = Vec::with_capacity(others.len());
+        assert_eq!((live(&first), live(&first)), (1, 0));
+        let gone = Rc::as_ptr(&first);
+        drop(first);
+        placed.extend(others.into_iter().map(Rc::new));
+        let second = placed.iter().find(|strips| Rc::as_ptr(strips) == gone).unwrap_or(&placed[0]);
+        assert_eq!(live(second), 1, "the parts from before stayed");
+    }
+
     #[test]
     fn only_the_strips_on_screen_are_drawn_and_each_is_recorded_once() {
-        let strips = strips(100);
+        let strips = Rc::new(strips(100));
         let mut painter = Painter::new();
         let camera = Camera {
             scroll: 0.0,
@@ -1106,7 +1134,7 @@ mod tests {
     /// them vello's; without one, or once it's gone, vello draws them.
     #[test]
     fn a_card_draws_the_moving_parts_of_the_strips_on_screen() {
-        let strips = strips(100);
+        let strips = Rc::new(strips(100));
         let card = Rc::new(RefCell::new(Card::default()));
         let mut painter = Painter::new().draw_on(card.clone());
         let meters = Meters::new();
@@ -1238,7 +1266,7 @@ mod tests {
 
     #[test]
     fn a_meter_is_painted_without_the_controls_beside_it() {
-        let strips = strips(1);
+        let strips = Rc::new(strips(1));
         let camera = Camera {
             scroll: 0.0,
             width: 86.0,
@@ -1246,7 +1274,7 @@ mod tests {
         };
         let meters = Meters::new();
         let mut painter = Painter::new();
-        let mut paint = |parts, strips: &Strips, meters: &Meters| {
+        let mut paint = |parts, strips: &Rc<Strips>, meters: &Meters| {
             let mut scene = anyrender::Scene::new();
             let painted = painter.paint(parts, strips, &camera, (Some(meters), None), 1.0, &mut scene);
             (painted, scene.flattened().len())
