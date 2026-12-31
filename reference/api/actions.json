@@ -1,5 +1,5 @@
 {
-"version": "1.70",
+"version": "1.71",
 "contracts": {
 "account": {
  "actions": {
@@ -638,6 +638,7 @@
   "toggle_follow": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_fx_bay": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_inspector": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_keyboard": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.71"},
   "toggle_lights_manual": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_mark_manager": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.37"},
   "toggle_master_track": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -1691,6 +1692,8 @@
   "set_input_sync": {"effect":"changes","input":{"properties":{"clock":{"type":"boolean"},"port":{"$ref":"#/$defs/PortId"},"transport":{"type":"boolean"}},"required":["port","clock","transport"],"type":"object"},"since":"1.0"},
   "set_output_sync": {"effect":"changes","input":{"properties":{"clock":{"type":"boolean"},"port":{"$ref":"#/$defs/PortId"},"transport":{"type":"boolean"}},"required":["port","clock","transport"],"type":"object"},"since":"1.0"},
   "set_patch_lead": {"effect":"changes","input":{"properties":{"ms":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"},"port":{"$ref":"#/$defs/PortId"}},"required":["port","ms"],"type":"object"},"since":"1.57"},
+  "virtual_bend": {"effect":"changes","input":{"properties":{"channel":{"default":1,"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"value":{"format":"int16","maximum":32767,"minimum":-32768,"type":"integer"}},"required":["value"],"type":"object"},"since":"1.71"},
+  "virtual_control": {"effect":"changes","input":{"properties":{"channel":{"default":1,"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"controller":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"value":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["controller","value"],"type":"object"},"since":"1.71"},
   "virtual_note": {"effect":"changes","input":{"properties":{"channel":{"default":1,"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"note":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"on":{"type":"boolean"},"velocity":{"default":100,"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["note","on"],"type":"object"},"since":"1.0"}
  },
  "definitions": {

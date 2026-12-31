@@ -1,4 +1,4 @@
-# Every action, version 1.70
+# Every action, version 1.71
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -154,6 +154,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_performer` | The performer's page: the set's sections, what's queued, how it stops, the song after and tonight's stems. | changes |  | 1.48 |
 | `toggle_collect` | Collect: what the song needs and whether it's here, and copying the song or the set with its recordings for another computer. | changes |  | 1.59 |
 | `toggle_players` | Who sits where tonight, and how finely each player's click goes. | changes |  | 1.60 |
+| `toggle_keyboard` | The keyboard: keys, chords or a kit's pads, played on the selected track from the screen or the computer's own keys. | changes |  | 1.71 |
 | `toggle_show_buttons` | The buttons a show is run from: learned from any controller or pedal, and how each is pressed. | changes |  | 1.61 |
 | `toggle_show` | The Show page: the set checked and locked for its show, the show recorded, and how the last one went. | changes |  | 1.56 |
 | `toggle_takes_panel` | The takes: each pass recorded, to hear, keep or take away. | changes |  | 1.55 |
@@ -629,7 +630,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `stop_recording` | Stop: each armed track's recording becomes a take. | changes |  | 1.0 |
 | `restart_recording` | Throw away what's being recorded and record again from where it began: a false start leaves nothing in the song. | destroys |  | 1.55 |
 | `toggle_recording` | Start when idle, stop when recording: the record button (old `TRANSPORT_RECORD` with `on` left out). | changes |  | 1.0 |
-| `capture_recent` | What was just played on a MIDI keyboard, though nothing recorded it, as an item: where it was played when the transport ran, else at the playhead's bar with its beats on the project's. | changes | `track`? | 1.63 |
+| `capture_recent` | What was just played, though nothing recorded it, as items: where it was played when the transport ran. | changes | `track`? | 1.63 |
 
 ## grouped
 
@@ -1204,6 +1205,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_output_sync` | Send an output clock and transport, or not. | changes | `clock`, `port`, `transport` | 1.0 |
 | `set_patch_lead` | Send an output a set's next song's patches `ms` before the song (at most [`MOST_PATCH_LEAD_MS`]). | changes | `ms`, `port` | 1.57 |
 | `virtual_note` | Play a note into the virtual keyboard ([`VIRTUAL_KEYBOARD`]): on with its velocity (1 to 127), or off; `channel` 1 to 16. | changes | `channel`?, `note`, `on`, `velocity`? | 1.0 |
+| `virtual_control` | Move a controller of the virtual keyboard's, as [`VirtualNote`](Self::VirtualNote) plays a note of it: `controller` and `value` 0 to 127 (64 the sustain pedal, 1 the modulation wheel). | changes | `channel`?, `controller`, `value` | 1.71 |
+| `virtual_bend` | Bend the virtual keyboard's notes: -8192 to 8191, 0 the middle. | changes | `channel`?, `value` | 1.71 |
 
 ## midi_audition
 

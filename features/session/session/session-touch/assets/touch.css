@@ -117,7 +117,7 @@
 .st .st-cut button { height: 48px; text-align: center; margin-top: 9px; border-radius: 24px; background: #fff; color: var(--bg); font-weight: 600; }
 .st .st-cut button:disabled { opacity: .5; }
 .st.cut > .st-bars, .st.cut:not(.listed) > .st-page { opacity: .35; }
-.st-under { flex: none; }
+.st-under, .st-keyboard { flex: none; }
 /* The finished mix or the tracks: the one heard is white. */
 .st-heard { flex: none; display: flex; height: 44px; }
 .st .st-heard button { flex: 1 1 auto; height: 44px; padding: 0 11px; font-size: var(--s-side); font-weight: 500; color: var(--t3); }

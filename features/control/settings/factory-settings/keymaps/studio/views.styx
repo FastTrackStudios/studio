@@ -38,6 +38,8 @@ bindings (
     {keys "<A-S-down>", action "command.step_browser by=1", desc "The browser's next sound, heard in place"}
     {keys "<A-S-up>", action "command.step_browser by=-1", desc "The browser's last sound, heard in place"}
     {keys "i", action "command.toggle_inspector", desc "Toggle the inspector (Logic's I)"}
+    {keys "<D-k>", action "command.toggle_keyboard", desc "Keyboard and pads to play (Logic's Musical Typing)"}
+    {keys "<C-k>", action "command.toggle_keyboard", desc "Keyboard and pads to play (Logic's Musical Typing)"}
 )
 
 which_key (
@@ -48,6 +50,7 @@ which_key (
             {key "x", label "Mixer", action "command.toggle_mixer"}
             {key "i", label "Inspector", action "command.toggle_inspector"}
             {key "k", label "Browser", action "command.toggle_browser"}
+            {key "p", label "Keyboard and pads", action "command.toggle_keyboard"}
         )
     }
 )

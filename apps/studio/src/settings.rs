@@ -1421,7 +1421,7 @@ fn matches_for(query: &str) -> Vec<Section> {
     Section::ALL.into_iter().filter(|section|{
         let terms=match section {
             Section::Audio=>"output input format sample rate buffer size latency buffer guard render ahead guard block seek pre-roll while playing back with live input wait glitches dropouts",
-            Section::Recording=>"wav depth format 24-bit pcm 32-bit float takes take name recording folder warn when less than low space timing count-in pre-roll post-roll input names monitor new tracks",
+            Section::Recording=>"wav depth format 24-bit pcm 32-bit float takes take name recording folder warn when less than low space keep what you play before capture just played timing count-in pre-roll post-roll input names monitor new tracks",
             Section::Midi=>"inputs outputs port device channels clock transport sync",
             Section::Plugins=>"plugins standard folders additional folder add folder catalog rescan plug-ins failed blocked clap vst3",
             Section::Appearance=>"meter update rate line at pointer look for effects all effects skin interface factory",
@@ -1436,12 +1436,14 @@ fn matches_for(query: &str) -> Vec<Section> {
     }).collect()
 }
 
-fn default_pick(mark: &str) -> u32 {
+/// What a double-click puts `mark`'s setting back to.
+pub(crate) fn default_pick(mark: &str) -> u32 {
     match mark {
         "rate" => 48000,
         "sample" | "snap" | "auto_crossfade" | "warn_minutes" => 1,
         "copies" | "crossfade_ms" => 10,
         "undo" => 100,
+        "depth" => 32,
         "pre-bars" | "post-bars" => 2,
         "meter-hz" => mixer_view_model::meters::DEFAULT_HZ,
         "guard-depth" => render_ahead::RenderAhead::default().depth_ms,

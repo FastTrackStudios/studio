@@ -309,6 +309,7 @@ impl Engine {
         let settings = store.change(action).map_err(actions::Refusal::KeyBindings)?;
         if monitoring {
             self.set_low_latency(LowLatency::from_setting(settings.recording.low_latency));
+            self.keep_before(settings.recording.keep_before);
         }
         self.monitor_pair.set(settings.output.monitor);
         *self.mixdown.alerts.policy.lock().unwrap_or_else(PoisonError::into_inner) = settings.plugin_failure;
@@ -316,6 +317,11 @@ impl Engine {
             tracing::warn!(%trouble, "device settings not kept in their file");
         }
         Ok(settings)
+    }
+
+    /// Keep the last `seconds` of the armed inputs, for a capture.
+    pub(crate) fn keep_before(&self, seconds: u32) {
+        self.recorder.keep_before(u16::try_from(seconds).unwrap_or(recorder::MOST_BEFORE));
     }
 
     /// Available hardware channels, zero while waiting for the card.

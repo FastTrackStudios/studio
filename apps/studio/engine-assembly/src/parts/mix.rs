@@ -116,6 +116,8 @@ impl Mix {
 
 /// The graph, and the processors in it by what each is for.
 pub(crate) struct Mix {
+    /// Told which inputs are armed.
+    pub(crate) recorder: Arc<recorder::Recorder>,
     pub(crate) resident: Option<realtime_thread::resident::Budget>,
     /// The song is on another machine, whose mix it is: none here.
     pub(crate) elsewhere: bool,
@@ -1230,6 +1232,10 @@ impl Mix {
         for (track, controller) in &self.inputs {
             controller.follow(input_hearing(&project.mixer.strip(*track), self.live.recording));
         }
+        let armed = project.mixer.strips().filter(|(_, strip)| strip.records());
+        // One with no input chosen records the first.
+        self.recorder
+            .listen_to(armed.map(|(_, strip)| strip.input.unwrap_or(mixer::Input::Audio { channel: 0 })));
     }
 
     /// Each hosted effect's state as its host saves it now, by node: what

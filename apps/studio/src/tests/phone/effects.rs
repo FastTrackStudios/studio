@@ -132,12 +132,21 @@ fn the_browser_comes_up_for_a_strips_effects() {
     run.shot("a63-910-phone-effects");
     run.tap("[data-touch=add-effect]");
     run.until("the browser", Duration::from_secs(5), |run| {
-        run.has("[data-browser-sheet] [data-browser-item=EQ]") && run.has("[data-browser-sources=rail]")
+        run.has("[data-browser-sheet] [data-browser-item=EQ]") && run.has("[data-browser-choice=effects]")
     });
     let row = run.window().find("[data-browser-item=EQ]").expect("a row");
-    run.shot("a63-910-phone");
-    assert!(row.3 >= 44.0, "as tall as a finger needs: {row:?}");
-    run.tap("[data-browser-add=EQ]");
+    run.shot("a63-calm-phone");
+    assert!(row.3 >= 44.0 && row.2 > 400.0, "a finger's, from edge to edge: {row:?}");
+    assert!(!run.has("[data-browser-add]") && !run.has("[data-browser-heading]"));
+    let close = run.window().find("[data-browser-target-leave]").expect("a way out");
+    assert!(close.2 >= 44.0 && close.3 >= 44.0, "{close:?}");
+    // What else there is, by name.
+    run.tap("[data-browser-choice=effects]");
+    run.until("the kinds", Duration::from_secs(5), |run| run.has("[data-browser-sources=choice]"));
+    run.shot("a63-calm-phone-kinds");
+    run.tap("[data-browser-source=effects]");
+    run.until("the effects again", Duration::from_secs(5), |run| run.has("[data-browser-item=EQ]"));
+    run.tap("[data-browser-item=EQ]");
     run.until("it's added, the sheet gone", Duration::from_secs(5), |run| {
         run.has("[data-touch-effect=EQ]") && !run.has("[data-browser-sheet]")
     });
@@ -145,12 +154,16 @@ fn the_browser_comes_up_for_a_strips_effects() {
     run.until("a way to change it", Duration::from_secs(5), |run| {
         run.has("[data-touch=change-effect]")
     });
-    run.shot("a63-910-phone-change");
     run.tap("[data-touch=change-effect]");
     run.until("the browser for its place", Duration::from_secs(5), |run| {
         run.has("[data-browser-target=In\u{a0}place\u{a0}of\u{a0}EQ\u{a0}on\u{a0}the\u{a0}master]")
     });
+    assert!(run.has("[data-browser-heading=Recently\u{a0}used]"), "the one added is first now");
     run.tap("[data-browser-item=Compressor]");
+    run.until("a button that keeps it", Duration::from_secs(5), |run| {
+        run.has("[data-browser-use]")
+    });
+    run.shot("a63-calm-phone-change");
     run.tap("[data-browser-use]");
     run.until("the compressor there", Duration::from_secs(5), |run| {
         run.has("[data-browser-target=In\u{a0}place\u{a0}of\u{a0}Compressor\u{a0}on\u{a0}the\u{a0}master]")

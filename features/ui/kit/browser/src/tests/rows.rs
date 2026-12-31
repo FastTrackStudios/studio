@@ -82,3 +82,87 @@ fn the_link_is_drawn_only_beside_what_it_follows() {
     assert!(html(None, true).contains("data-browser-link"));
     assert!(!html(None, false).contains("data-browser-link"));
 }
+
+/// A sheet under a finger, up to add an effect; one was used lately.
+struct Sheet;
+
+impl Library for Sheet {
+    fn sources(&self) -> Vec<Source> {
+        ["Effects", "Samples"]
+            .map(|name| Source {
+                id: name.to_lowercase(),
+                name: name.into(),
+                kind: Kind::Block,
+                group: 0,
+            })
+            .into()
+    }
+
+    fn items(&self, _: &str, _: &[String]) -> Vec<Item> {
+        let effect = |name: &str, symbol, recent| Item {
+            id: name.into(),
+            name: name.into(),
+            kind: Kind::Plugin,
+            adds: true,
+            colour: Some("#e0b23a".into()),
+            symbol: Some(symbol),
+            recent,
+            ..Item::default()
+        };
+        vec![
+            effect("Gate", "M1 1h1", true),
+            effect("EQ", "M2 2h2", false),
+            effect("Delay", "M3 3h3", false),
+        ]
+    }
+
+    fn load(&self, _: &str, _: &[String], _: &Item) {}
+
+    fn target(&self) -> Option<String> {
+        Some("Add to the master".into())
+    }
+}
+
+#[component]
+fn SheetWindow() -> Element {
+    use_context_provider(|| Libraries(Rc::new(Sheet)));
+    rsx! { Browser { touch: true } }
+}
+
+#[test]
+fn under_a_finger_it_is_a_title_one_choice_and_whole_rows() {
+    let mut dom = VirtualDom::new(SheetWindow);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(html.contains(r#"data-browser-target="Add to the master""#), "{html}");
+    assert!(html.contains(r#"data-browser-choice="effects""#), "what's listed, by name");
+    for gone in [
+        "data-browser-sources",
+        "data-browser-add",
+        "data-browser-footer",
+        "data-browser-path",
+    ] {
+        assert!(!html.contains(gone), "{gone}: {html}");
+    }
+    assert!(
+        html.contains(r#"d="M1 1h1""#) && html.contains("#e0b23a"),
+        "its own sign, in its colour"
+    );
+}
+
+#[test]
+fn what_was_used_lately_is_said_over_the_rest() {
+    let mut dom = VirtualDom::new(SheetWindow);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    let at = |what: &str| html.find(what).unwrap_or_else(|| panic!("no {what}: {html}"));
+    let order = [
+        r#"data-browser-heading="Recently used""#,
+        r#"data-browser-item="Gate""#,
+        r#"data-browser-heading="All""#,
+        r#"data-browser-item="EQ""#,
+    ]
+    .map(at);
+    assert!(order.is_sorted(), "{order:?}");
+    assert_eq!(html.matches("data-browser-heading").count(), 2);
+}

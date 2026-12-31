@@ -118,6 +118,8 @@ pub struct Slots {
     pub perform: Option<Element>,
     /// The recording gone through: its inputs and its passes.
     pub takes: Option<Element>,
+    /// Under every page, over the bars: something to play from.
+    pub keyboard: Option<Element>,
 }
 
 impl Slots {

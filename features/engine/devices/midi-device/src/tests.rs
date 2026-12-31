@@ -320,6 +320,33 @@ fn a_virtual_note_is_checked_and_changes_no_setting() {
 }
 
 #[test]
+fn a_virtual_controller_and_bend_are_checked_and_change_no_setting() {
+    let state = plugged();
+    let control = |controller: u8, value: u8, channel: u8| MidiDeviceAction::VirtualControl {
+        controller,
+        value,
+        channel,
+    };
+    let bend = |value: i16| MidiDeviceAction::VirtualBend { value, channel: 2 };
+    assert_eq!(state.apply(&control(64, 127, 1)), Ok(state.clone()));
+    assert_eq!(state.apply(&bend(-8192)), Ok(state.clone()));
+    assert_eq!(state.apply(&control(64, 127, 0)), Err(MidiDeviceError::BadChannel { channel: 0 }));
+    assert_eq!(state.apply(&control(128, 0, 1)), Err(MidiDeviceError::BadControl { value: 128 }));
+    assert_eq!(state.apply(&control(64, 200, 1)), Err(MidiDeviceError::BadControl { value: 200 }));
+    assert_eq!(state.apply(&bend(8192)), Err(MidiDeviceError::BadBend { value: 8192 }));
+
+    assert_eq!(control(64, 127, 3).played(), Some([0xb2, 64, 127]));
+    assert_eq!(bend(0).played(), Some([0xe1, 0, 64]), "the middle");
+    assert_eq!(bend(8191).played(), Some([0xe1, 127, 127]));
+    assert_eq!(bend(-8192).played(), Some([0xe1, 0, 0]));
+    let off = MidiDeviceAction::EnableInput {
+        port: VIRTUAL_KEYBOARD.into(),
+        enabled: false,
+    };
+    assert_eq!(off.played(), None, "a setting plays nothing");
+}
+
+#[test]
 fn a_virtual_note_reads_with_its_defaults() {
     let read: MidiDeviceAction = serde_json::from_str(r#"{"action": "virtual_note", "note": 60, "on": true}"#).unwrap();
     assert_eq!(

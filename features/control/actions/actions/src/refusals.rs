@@ -296,7 +296,7 @@ reasons! {
     recording::RecordingError {
         Conflict: AlreadyRecording NotRecording;
         Refused: BadRange PreRollOutOfRange PostRollOutOfRange OffsetOutOfRange LowSpace NoSpace NothingArmed PunchPassed Backwards NoSuchInput
-            QuantizeOutOfRange NothingCaptured NoMidiTrack;
+            QuantizeOutOfRange NothingCaptured NothingKept NoMidiTrack;
         Failed: Write NoRecorder;
     }
     group::GroupError {
@@ -472,7 +472,7 @@ reasons! {
     midi_device::MidiDeviceError {
         NotFound: NoSuchPort;
         Conflict: Disabled;
-        Refused: WrongDirection BadChannel BadNote NotAMessage;
+        Refused: WrongDirection BadChannel BadNote BadControl BadBend NotAMessage;
         Failed: Driver;
     }
     plugin_host::PluginError {

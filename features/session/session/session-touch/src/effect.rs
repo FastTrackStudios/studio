@@ -118,6 +118,8 @@ const COLOURS: &[(&str, &str)] = &[
     ("fts:comp", "#e0b23a"),
     ("fts:gate", "#e0b23a"),
     ("fts:limiter", "#e0b23a"),
+    ("fts:master-limiter", "#e0b23a"),
+    ("fts:transient", "#e0b23a"),
     ("fts:de-esser", "#e0b23a"),
     ("fts:saturation", "#dc4338"),
     ("fts:delay", "#3f8cf0"),

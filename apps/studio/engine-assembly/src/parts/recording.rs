@@ -147,13 +147,15 @@ impl Engine {
         }
     }
 
-    /// What was just played on a track's MIDI input, put in the song though
-    /// nothing recorded it (`recorder::Recorder::capture_recent`): in a
+    /// What was just played on a track's MIDI input and on the armed audio
+    /// ones, put in the song though nothing recorded it
+    /// (`recorder::Recorder::capture_recent`, `capture_audio`): in a
     /// window's copy of it by `make`, as [`finish_recording`]'s takes, else
     /// here.
     ///
     /// # Errors
-    /// Nothing was played, no track takes MIDI, or the project's refusal.
+    /// Nothing was played, or none of it is kept; no track takes MIDI and
+    /// none is armed; a file that can't be written; the project's refusal.
     ///
     /// [`finish_recording`]: Self::finish_recording
     pub fn capture_recent(
@@ -180,33 +182,87 @@ impl Engine {
         make: &mut dyn FnMut(Vec<ProjectAction>) -> Option<sync::Version>,
     ) -> Result<serde_json::Value, recording::RecordingError> {
         let takes_midi = |strip: &mixer::Strip| matches!(strip.input, Some(mixer::Input::Midi { .. }));
-        let track = track
-            .filter(|track| state.tracks.get(*track).is_some())
-            .or_else(|| {
-                let listening = |armed: bool| {
-                    state
-                        .mixer
-                        .strips()
-                        .find(|(_, strip)| takes_midi(strip) && (!armed || strip.records()))
+        let ports = self.midi_ports();
+        let armed = |track| armed_as(state, track, state.mixer.strip(track).input, ports.as_deref());
+        let audio: Vec<recorder::Armed> = state
+            .mixer
+            .strips()
+            .filter(|(id, strip)| strip.records() && !takes_midi(strip) && track.is_none_or(|track| track == *id))
+            .map(|(id, _)| armed(id))
+            .collect();
+        let keys = match track {
+            Some(track) => Some(track).filter(|track| audio.is_empty() && state.tracks.get(*track).is_some()),
+            None => {
+                let listening = |only_armed: bool| {
+                    let mut strips = state.mixer.strips();
+                    strips.find(|(_, strip)| takes_midi(strip) && (!only_armed || strip.records()))
                 };
-                listening(true)
-                    .or_else(|| listening(false))
-                    .map(|(track, _)| track)
-                    .filter(|_| track.is_none())
-            })
-            .ok_or(recording::RecordingError::NoMidiTrack)?;
-        let armed = armed_as(state, track, state.mixer.strip(track).input, self.midi_ports().as_deref());
+                listening(true).or_else(|| listening(false)).map(|(track, _)| track)
+            }
+        };
+        let Some(track) = keys.or(audio.first().map(|armed| armed.track)) else {
+            return Err(recording::RecordingError::NoMidiTrack);
+        };
+
         let folder = self.media_folder_now();
-        let captured = self
-            .placing(state, (&folder, self.compensation(state.recording.offset_frames)), |context| {
-                self.recorder.capture_recent(armed, self.playhead(), context)
+        let compensation = self.compensation(state.recording.offset_frames);
+        let played = keys.map(|track| {
+            self.placing(state, (&folder, compensation), |context| {
+                self.recorder.capture_recent(armed(track), self.playhead(), context)
             })
-            .map_err(recording::RecordingError::from)?;
-        // Nothing of it is on disk to let go of: the window's step is all of it.
-        if make(takes_of(&captured.done, state)?).is_none() {
-            self.put_in(&captured.done, &self.project.state(), None, by, CAPTURE)?;
+        });
+        let (mut done, tempo, missed) = match played {
+            Some(Ok(played)) => (Some(played.done), played.tempo, None),
+            Some(Err(why)) => (None, None, Some(recording::RecordingError::from(why))),
+            None => (None, None, None),
+        };
+        if !audio.is_empty() {
+            // Beside the MIDI's, whose lanes and items are there by then.
+            let with_keys = match &done {
+                Some(done) => state.apply_all(&takes_of(done, state)?).ok(),
+                None => None,
+            };
+            match self.audio_just_played(with_keys.as_ref().unwrap_or(state), audio, (&folder, compensation)) {
+                Ok(heard) => {
+                    done = Some(match done {
+                        Some(done) => done.with(heard),
+                        None => heard,
+                    });
+                }
+                Err(why) if done.is_none() => return Err(why),
+                Err(recording::RecordingError::NothingCaptured | recording::RecordingError::NothingKept) => {}
+                Err(why) => self.tell(format!("The MIDI just played is in the song, the audio isn't: {why}")),
+            }
         }
-        Ok(serde_json::json!({ "track": track, "tempo": captured.tempo }))
+        let Some(done) = done else {
+            return Err(missed.unwrap_or(recording::RecordingError::NothingCaptured));
+        };
+        // No log of it to let go of: the window's step is all of it.
+        if make(takes_of(&done, state)?).is_none() {
+            self.put_in(&done, &self.project.state(), None, by, CAPTURE)?;
+        }
+        Ok(serde_json::json!({ "track": track, "tempo": tempo, "media": done.media }))
+    }
+
+    /// What the armed `audio` tracks just heard, as takes in `into`.
+    fn audio_just_played(
+        &self,
+        into: &ProjectState,
+        audio: Vec<recorder::Armed>,
+        (folder, compensation): (&Path, recording::Compensation),
+    ) -> Result<recorder::Done, recording::RecordingError> {
+        let (prefs, song) = (self.device_settings().recording, self.session.folder());
+        let audio = called(audio, &prefs, song.as_deref());
+        let with = recorder::CaptureContext {
+            playhead: self.playhead(),
+            depth: depth_of(&prefs),
+            folder: self.take_folder(),
+            named: &self.names_taken(into, song.as_deref()),
+        };
+        self.placing(into, (folder, compensation), |context| {
+            self.recorder.capture_audio(&audio, &with, context)
+        })
+        .map_err(recording::RecordingError::from)
     }
 
     /// What was played on the MIDI inputs since it was last asked
@@ -305,6 +361,14 @@ impl Engine {
         self.start_step(self.project.state(), (mode, None), by, true, confirmed)
     }
 
+    /// The media the song names, or named: no take is given one's name.
+    fn names_taken(&self, state: &ProjectState, song: Option<&Path>) -> Vec<String> {
+        let mut named: Vec<String> = audio_item::sources(state.items.all()).map(str::to_owned).collect();
+        named.extend(self.names_brought());
+        named.extend(song.iter().flat_map(|song| names_in(&song.join(media::ASIDE))));
+        named
+    }
+
     /// Recording started from `at` seconds (none: where the playhead is),
     /// [`recording_step`](Self::recording_step) held.
     fn start_step(
@@ -339,24 +403,7 @@ impl Engine {
                 why: "Recording folder is unavailable".into(),
             });
         }
-        let title = song
-            .as_deref()
-            .and_then(std::path::Path::file_name)
-            .map(|name| name.to_string_lossy().into_owned());
-        let now = jiff::Zoned::now();
-        let (date, time) = (now.strftime("%Y-%m-%d").to_string(), now.strftime("%H-%M").to_string());
-        let armed = armed
-            .into_iter()
-            .map(|mut input| {
-                input.name = prefs.take_name(device_settings::TakeNamed {
-                    track: &input.name,
-                    song: title.as_deref().unwrap_or("Untitled"),
-                    date: &date,
-                    time: &time,
-                });
-                input
-            })
-            .collect();
+        let armed = called(armed, &prefs, song.as_deref());
         if let Some(path) = song.as_deref() {
             self.session
                 .check_media_folder(path)
@@ -365,9 +412,7 @@ impl Engine {
                     why: why.to_string(),
                 })?;
         }
-        let mut named: Vec<String> = audio_item::sources(state.items.all()).map(str::to_owned).collect();
-        named.extend(self.names_brought());
-        named.extend(song.iter().flat_map(|song| names_in(&song.join(media::ASIDE))));
+        let named = self.names_taken(&state, song.as_deref());
         let start = self
             .recorder
             .start_take(
@@ -885,6 +930,24 @@ fn armed_as(state: &ProjectState, track: TrackId, input: Option<mixer::Input>, p
         },
         port,
     }
+}
+
+/// `armed` with what each one's file is called before its number, as `prefs`
+/// has it.
+fn called(armed: Vec<recorder::Armed>, prefs: &device_settings::RecordingDefaults, song: Option<&Path>) -> Vec<recorder::Armed> {
+    let title = song.and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
+    let now = jiff::Zoned::now();
+    let (date, time) = (now.strftime("%Y-%m-%d").to_string(), now.strftime("%H-%M").to_string());
+    let call = |mut armed: recorder::Armed| {
+        armed.name = prefs.take_name(device_settings::TakeNamed {
+            track: &armed.name,
+            song: title.as_deref().unwrap_or("Untitled"),
+            date: &date,
+            time: &time,
+        });
+        armed
+    };
+    armed.into_iter().map(call).collect()
 }
 
 /// What `done`'s takes come to in the project `into`. A track taken away

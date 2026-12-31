@@ -293,6 +293,7 @@ impl Engine {
         // Honour a saved off. Block and window were set at startup.
         self.set_buffer_guard(self.device_settings().render_ahead.on);
         self.set_low_latency(LowLatency::from_setting(self.device_settings().recording.low_latency));
+        self.keep_before(self.device_settings().recording.keep_before);
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());
         self.open_rooms(&config.rooms);

@@ -16,6 +16,8 @@ the same item.
 | `click-instrument` | impl | the click's sound for the click as MIDI, until a track can hold an instrument |
 | `note-map` | contract | what notes are called: a track's or an item's named rows (name, colour, group, shape, what a drawn note starts as), notes rewritten from one map to another by what each row plays, and other editors' plain text name files |
 | `note-map-library` | library | the maps that come with the app, as data files: kits, a key switch layout, the click and the guide |
+| `play-surface` | library | a keyboard to play from the screen or the computer's keys: which note is where, chords, a kit's pads, and what is held and sent |
+| `play-surface-view` | ui | that keyboard drawn: the same on a desktop and a phone |
 | `midi-editor-view` | ui | the MIDI editor, made new: the piano roll of the item in front, the others selected behind it (keys and notes named by the spelling rule, a bar and beat ruler on the item's ruler), its velocity and controller lanes; every gesture one action here, from a pure function in its `model` (bindings in its `GESTURES`, names for scripts in its `POINTING`) |
 
 The player is at the end of this page.

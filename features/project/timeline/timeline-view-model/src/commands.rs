@@ -516,6 +516,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleCollect
         | Command::TogglePlayers
         | Command::ToggleClips
+        | Command::ToggleKeyboard
         | Command::ToggleShowButtons
         | Command::ToggleShow
         | Command::ToggleTakesPanel

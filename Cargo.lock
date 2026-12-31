@@ -18967,6 +18967,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "play-surface"
+version = "26.12.3"
+dependencies = [
+ "note-map",
+]
+
+[[package]]
+name = "play-surface-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "headless-window",
+ "play-surface",
+ "window-parts",
+]
+
+[[package]]
 name = "playback"
 version = "26.12.3"
 dependencies = [
@@ -24925,6 +24942,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "chart-reader",
  "clean-up-view",
  "comment",
  "comping",
@@ -25046,6 +25064,7 @@ dependencies = [
  "no-hit-view",
  "notation-view",
  "note-map",
+ "note-map-library",
  "notes-view",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -25055,6 +25074,8 @@ dependencies = [
  "parameters",
  "patch",
  "peniko 0.6.1",
+ "play-surface",
+ "play-surface-view",
  "playback",
  "player-click",
  "plugin-host",

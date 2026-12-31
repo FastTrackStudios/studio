@@ -1447,6 +1447,7 @@ actions! {
         ToggleCollect "toggle_collect" Changes,
         TogglePlayers "toggle_players" Changes,
         ToggleClips "toggle_clips" Changes,
+        ToggleKeyboard "toggle_keyboard" Changes,
         ToggleShowButtons "toggle_show_buttons" Changes,
         ToggleShow "toggle_show" Changes,
         ToggleTakesPanel "toggle_takes_panel" Changes,
@@ -2361,6 +2362,8 @@ actions! {
         SetOutputSync "set_output_sync" Changes,
         SetPatchLead "set_patch_lead" Changes,
         VirtualNote "virtual_note" Changes,
+        VirtualControl "virtual_control" Changes,
+        VirtualBend "virtual_bend" Changes,
     }
     // Heard while editing: live, never in the project.
     MidiAudition("midi_audition", midi_audition::MidiAuditionAction, midi_audition::MidiAuditionAction) {

@@ -94,6 +94,9 @@ pub struct RecordingDefaults {
     pub monitor: u32,
     /// 0 Automatic, 1 Always, 2 Off.
     pub low_latency: u32,
+    /// How much of the armed inputs is kept with nothing recording, seconds,
+    /// for what was just played to be a take: none, up to 300.
+    pub keep_before: u32,
     /// Target round trip including the interface and processing, milliseconds.
     pub monitor_ms: u32,
 }
@@ -109,6 +112,7 @@ impl Default for RecordingDefaults {
             warn_minutes: 1,
             monitor: 0,
             low_latency: 0,
+            keep_before: 0,
             monitor_ms: 10,
         }
     }
@@ -342,6 +346,9 @@ impl DeviceSettings {
         }
         if !(1..=50).contains(&record.monitor_ms) {
             return Err("Choose a monitoring budget from 1 to 50 ms");
+        }
+        if record.keep_before > 300 {
+            return Err("Keep up to 300 seconds of what's played");
         }
         if record.warn_minutes > 1440
             || record.monitor > 2

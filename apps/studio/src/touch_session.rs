@@ -71,6 +71,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let width = drawn().unwrap_or(width);
     let screen: Screen = use_context();
     crate::screen::use_phone_hands(&screen);
+    crate::keyboard::use_page(&screen);
     let folders = use_folders(&screen);
     let launcher: InLauncher = use_context();
     let playhead = use_memo({
@@ -258,6 +259,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         move |()| screen.run_action(project_file::ProjectFileAction::SaveSession { to: None }.into())
     });
     let open_settings = use_callback(move |()| settings.call(None));
+    let mut keyboard = screen.keyboard.under;
     let steps = screen.status.steps.read();
     let options = session_touch::Options {
         history: [
@@ -270,6 +272,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         master: Some(master),
         settings: Some(open_settings),
         save: Some(save),
+        keyboard: Some(use_callback(move |()| keyboard.toggle())),
     };
     drop(steps);
     let beside = launcher.at.read().beside_session();
@@ -317,6 +320,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 }
             }
         }),
+        keyboard: Some(rsx! { crate::keyboard::KeyboardUnder {} }),
         takes: Some(rsx! {
             div { "data-home-takes": "live", style: "position:absolute; inset:0;", crate::takes::TakesHere { width } }
         }),
