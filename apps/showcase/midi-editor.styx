@@ -413,4 +413,29 @@ interactions (
         {at 0.3, does key, key "Tab", says "Tab: the first note"}
         {at 1.2, does key, key "ctrl+ArrowUp", says "ctrl+↑: louder"}
     )}
+    // What's edited is heard (#850).
+    {name "hear a note", binding "click it, draw it, move it", seconds 3.5, expect ("the hear button"), steps (
+        {at 0.3, does click, on "the note Eb3 of bar 1", says "a click: it sounds while it's held"}
+        {at 1.2, does drag, on "the note Eb3 of bar 1", to "the row of C3 at beat 1.1", lasts 1.2, says "moved: every key it passes"}
+    )}
+    {name "play a key", binding "press it (harder to its right), and drag", seconds 3, expect ("the key C4"), steps (
+        {at 0.3, does click, on "the key C4", says "a key: heard on the track's instrument"}
+        {at 1.1, does drag, on "the key C4", to "the key G4", lasts 1.0, says "dragged: every key it passes"}
+    )}
+    {name "scrub", binding "alt+drag the ruler", seconds 3, expect ("the ruler"), steps (
+        {at 0.3, does drag, on "the ruler … at beat 1.1", to "the ruler … at beat 2.1", hold alt, lasts 1.8, says "alt and drag: what's under the pointer sounds"}
+    )}
+    {name "hear a chord", binding "H: the selected notes, or those under the cursor", seconds 3, expect ("the selected note Bb5 of bar 1"), steps (
+        {at 0.3, does key, key "]", says "]: everything that starts together"}
+        {at 1.0, does key, key "]", says "]: the next"}
+        {at 1.8, does key, key "h", says "H: heard as one"}
+    )}
+    {name "hear the open items alone", binding "Solo", fixture midi-items, seconds 2.5, expect ("the solo button"), steps (
+        {at 0.3, does click, on "the Items panel", says "the items open"}
+        {at 1.2, does click, on "the solo button", says "Solo: the rest of the song is silent"}
+    )}
+    {name "edit in silence", binding "Hear", seconds 2.5, expect ("the hear button"), steps (
+        {at 0.3, does click, on "the Items panel", says "the items panel"}
+        {at 1.2, does click, on "the hear button", says "Hear off: nothing sounds while editing"}
+    )}
 )

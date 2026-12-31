@@ -534,6 +534,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::MidiSpellByRule
         | Command::MidiMoveCursor { .. }
         | Command::MidiInsertNote
+        | Command::MidiHearNotes
         | Command::MidiLengthenNotes { .. }
         | Command::MidiChangeVelocity { .. }
         | Command::MidiApplyPanel => Vec::new(),

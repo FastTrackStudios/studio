@@ -398,6 +398,7 @@ impl Action {
             Action::LightSafety(action) => P::Safety(action.clone()),
             Action::LightingDeclared(action) => P::Declared(action.clone()),
             Action::SeekPreroll(action) => P::SeekPreroll(*action),
+            Action::MidiChase(action) => P::MidiChase(*action),
             Action::Palette(action) => P::Palette(action.clone()),
             Action::Desk(action) => P::Desk(action.clone()),
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
@@ -480,6 +481,7 @@ impl Action {
             | Action::Macros(_)
             | Action::ControlSurface(_)
             | Action::MidiDevice(_)
+            | Action::MidiAudition(_)
             | Action::PluginHost(_)
             | Action::SetPlayback(_)
             // Songs, setlists and who one is: files and an account, not the document.
@@ -724,6 +726,8 @@ pub enum Refusal {
     #[error(transparent)]
     ControlSurface(control_surface::SurfaceError),
     #[error(transparent)]
+    MidiAudition(midi_audition::MidiAuditionError),
+    #[error(transparent)]
     MidiDevice(midi_device::MidiDeviceError),
     #[error(transparent)]
     PluginHost(plugin_host::PluginError),
@@ -936,6 +940,7 @@ from_errors!(
     KeyBindings(key_bindings::KeyError),
     Macros(macros::MacroError),
     ControlSurface(control_surface::SurfaceError),
+    MidiAudition(midi_audition::MidiAuditionError),
     MidiDevice(midi_device::MidiDeviceError),
     PluginHost(plugin_host::PluginError),
     SetPlayback(set_playback::SetError),
@@ -1105,6 +1110,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "effect_library",
         "lighting_declared",
         "seek_preroll",
+        "midi_chase",
         "palette",
         "desk",
         "vocal_leveling",
@@ -1333,6 +1339,7 @@ actions! {
         MidiApplyPanel "midi_apply_panel" Changes,
         MidiMoveCursor "midi_move_cursor" Changes,
         MidiInsertNote "midi_insert_note" Changes,
+        MidiHearNotes "midi_hear_notes" Changes,
         MidiLengthenNotes "midi_lengthen_notes" Changes,
         MidiChangeVelocity "midi_change_velocity" Changes,
     }
@@ -2170,6 +2177,11 @@ actions! {
         SetOutputSync "set_output_sync" Changes,
         VirtualNote "virtual_note" Changes,
     }
+    // Heard while editing: live, never in the project.
+    MidiAudition("midi_audition", midi_audition::MidiAuditionAction, midi_audition::MidiAuditionAction) {
+        HearNotes "hear_notes" Changes,
+        SoloItems "solo_items" Changes,
+    }
     PluginHost("plugin_host", plugin_host::InstanceAction, plugin_host::InstanceAction) {
         Activate "activate" Changes,
         Deactivate "deactivate" Changes,
@@ -2331,6 +2343,9 @@ actions! {
         SetForPlayback "set_for_playback" Changes,
         SetForLiveInput "set_for_live_input" Changes,
         SetLength "set_length" Changes,
+    }
+    MidiChase("midi_chase", midi_item::ChaseAction, midi_item::ChaseAction) {
+        SetMidiChase "set_midi_chase" Changes,
     }
     Palette("palette", palette::PaletteAction, palette::PaletteAction) {
         AddPalette "add_palette" Changes,
@@ -2691,6 +2706,8 @@ actions! {
         ShowMidiItem "show_midi_item" Changes,
         LockMidiItem "lock_midi_item" Changes,
         SetMidiCursor "set_midi_cursor" Changes,
+        HearMidiEdits "hear_midi_edits" Changes,
+        SoloMidiItems "solo_midi_items" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,

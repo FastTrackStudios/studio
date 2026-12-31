@@ -214,7 +214,11 @@ mod tests {
         assert_eq!(run("<tab>"), moved(CursorStep::Note, 1, false), "not the arrangement's next attack");
         assert_eq!(run("["), moved(CursorStep::Chord, -1, false));
         assert_eq!(run("<S-pagedown>"), moved(CursorStep::Bar, 1, true));
-        assert_eq!(run("<A-left>"), Some(Command::MidiLengthenNotes { cells: -1 }), "not the song before");
+        assert_eq!(
+            run("<A-left>"),
+            Some(Command::MidiLengthenNotes { cells: -1 }),
+            "not the song before"
+        );
         assert_eq!(run("<C-up>"), Some(Command::MidiChangeVelocity { by: 8 }));
         assert_eq!(run("i"), Some(Command::MidiInsertNote));
     }

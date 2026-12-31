@@ -173,6 +173,10 @@ pub(crate) struct Mix {
     /// The piano the song's chart is played on, if it is: a track of its
     /// own in what's heard, never in the project.
     pub(crate) chart_piano: Option<chart_playback::ChartPiano>,
+    /// The items an editor has heard alone; none: all.
+    pub(crate) alone: Vec<item::ItemId>,
+    /// The notes held by hand while they're edited.
+    pub(crate) held: super::audition::Held,
     /// On while the transport follows an outside player (any source): its
     /// play rate is a correction, so the audio players keep pitch at it.
     /// A person's varispeed, not following, moves pitch with speed.
@@ -922,9 +926,13 @@ fn pieces<'a>(
         audio_item::KIND => audio_item::comp::pieces(on_track, lanes, takes),
         midi_item::KIND => {
             let song = item::Song::new(&project.tempo, &project.timebases);
+            let chase = project.midi_chase;
             on_track
                 .flat_map(|whole| {
-                    let whole = as_named(project, whole);
+                    let mut whole = as_named(project, whole);
+                    if chase != midi_item::Chase::default() {
+                        chase.write_into(&mut whole.to_mut().data);
+                    }
                     let cut = audio_item::comp::pieces_uncrossed([&*whole], lanes, takes).into_iter();
                     cut.map(|piece| midi_item_player::piece_of(&whole, piece, &song))
                         .collect::<Vec<_>>()
@@ -1197,7 +1205,8 @@ impl Mix {
 
     /// What's heard of `project`: in reference mode a playback session, its
     /// references alone and no effect anywhere; with its chart played
-    /// ([`Mix::chart_piano`]), the piano's track beside its own (each kept
+    /// ([`Mix::chart_piano`]), the piano's track beside its own; with an
+    /// editor's items soloed, every other muted (each kept
     /// while the project is the same); nothing that sounds while another app
     /// plays it ([`Mix::heard_beside`]); `None` when it's heard as it is.
     fn as_heard(&mut self, project: &ProjectState) -> Option<Arc<ProjectState>> {
@@ -1213,7 +1222,7 @@ impl Mix {
             self.set_compared(compared);
         }
         let against = self.hearing.is_reference() || self.compared.on;
-        if !against && self.chart_piano.is_none() {
+        if !against && self.chart_piano.is_none() && !self.hears_alone(project) {
             self.heard = None;
             return None;
         }
@@ -1223,7 +1232,7 @@ impl Mix {
             return heard.clone();
         }
         if !against {
-            let heard = self.with_chart(project).map(Arc::new);
+            let heard = self.with_additions(project).map(Arc::new);
             self.heard = Some((project.clone(), heard.clone()));
             return heard;
         }
@@ -1236,7 +1245,7 @@ impl Mix {
                     ..self.compared
                 });
             }
-            let heard = heard.or_else(|| self.with_chart(project).map(Arc::new));
+            let heard = heard.or_else(|| self.with_additions(project).map(Arc::new));
             self.heard = Some((project.clone(), heard.clone()));
             return heard;
         }
@@ -1255,6 +1264,15 @@ impl Mix {
         let heard = Some(Arc::new(playback));
         self.heard = Some((project.clone(), heard.clone()));
         heard
+    }
+
+    /// `project` with its chart played, and an editor's items heard alone.
+    fn with_additions(&self, project: &ProjectState) -> Option<ProjectState> {
+        let charted = self.with_chart(project);
+        if !self.hears_alone(project) {
+            return charted;
+        }
+        Some(self.with_alone(charted.unwrap_or_else(|| project.clone())))
     }
 
     /// `project` with its chart's piano beside its own tracks, when it's

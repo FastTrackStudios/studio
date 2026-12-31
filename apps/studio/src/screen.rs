@@ -588,6 +588,8 @@ pub struct Screen {
     /// The search for missing files walks whole drives: nothing waits for it
     /// either, nor it for what's worked out.
     searches: Rc<RefCell<Option<EngineAsks>>>,
+    /// The notes a MIDI editor has sounding: never behind an edit.
+    auditions: Rc<RefCell<Option<EngineAsks>>>,
     long: Signal<Vec<long::UnderWay>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
@@ -935,6 +937,7 @@ impl Screen {
             long: Signal::new(Vec::new()),
             measurements: Rc::default(),
             searches: Rc::default(),
+            auditions: Rc::default(),
             engine_asks: Rc::default(),
             saves: Rc::default(),
             saving_since: Rc::default(),
@@ -3124,6 +3127,10 @@ impl Screen {
             midi_editor_view::Edit::Select(action) => Action::MidiSelection(action),
             midi_editor_view::Edit::View(action) => Action::MidiEditor(action),
             midi_editor_view::Edit::Names(action) => Action::NoteMap(action),
+            midi_editor_view::Edit::Hear(action) => {
+                self.audition(action);
+                return Ok(());
+            }
         };
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
@@ -3138,6 +3145,20 @@ impl Screen {
         };
         self.redraw();
         done
+    }
+
+    /// Notes heard while they're edited, on a thread of their own. Nothing
+    /// is drawn or said for it: with no engine, or on another song by now,
+    /// it's simply not heard.
+    fn audition(&self, action: midi_audition::MidiAuditionAction) {
+        let Some(apart) = self.platform.studio.borrow().apart() else {
+            return;
+        };
+        let mut held = self.auditions.borrow_mut();
+        let hearing = held.get_or_insert_with(EngineAsks::start);
+        hearing.answers();
+        let source = self.platform.studio.borrow().source.get();
+        hearing.ask(apart, vec![Action::MidiAudition(action)], AskedFor::Done, source);
     }
 
     /// What the audio editor asks for, as the actions it is.

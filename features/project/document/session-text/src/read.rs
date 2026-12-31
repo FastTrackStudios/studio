@@ -2124,6 +2124,9 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     if let Some(line) = root.take("seek-preroll") {
         out.parts.seek_preroll = reader.mirrored::<project::SeekPreroll>(line, "seek pre-roll", &[])?.0;
     }
+    if let Some(line) = root.take("midi-chase") {
+        out.parts.midi_chase = reader.mirrored::<midi_item::Chase>(line, "MIDI chase", &[])?.0;
+    }
     let mut levelers = serde_json::Map::new();
     for line in list(reader, root, "levelers")? {
         let track = hangs_on(reader, &line, "track", "a leveler ({track 1, …})")?;

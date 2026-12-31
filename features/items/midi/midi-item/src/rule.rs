@@ -290,12 +290,7 @@ pub enum MidiItemAction {
     SetNoteLength { id: ItemId, notes: Target, length: i64 },
     /// Add `by` ticks to notes' lengths; shortened, none goes under `least`
     /// (a shorter one stays as it is).
-    NudgeNoteLength {
-        id: ItemId,
-        notes: Target,
-        by: i64,
-        least: i64,
-    },
+    NudgeNoteLength { id: ItemId, notes: Target, by: i64, least: i64 },
     /// Scale notes' lengths by `factor` (above 0), starts kept.
     ScaleNoteLength { id: ItemId, notes: Target, factor: f64 },
     /// End each note where the next note on its pitch and channel starts, if it overlaps it.

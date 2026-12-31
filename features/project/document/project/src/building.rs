@@ -306,6 +306,7 @@ impl ProjectState {
                 .into_iter()
                 .map(ProjectAction::from),
         );
+        actions.extend(midi_item::Chase::default().actions_to(&self.midi_chase).map(ProjectAction::from));
         actions.extend(Comments::default().actions_to(&self.comments).into_iter().map(ProjectAction::from));
         actions.extend(self.show.palettes.actions().into_iter().map(ProjectAction::from));
         actions.extend(self.show.desk.actions().into_iter().map(ProjectAction::from));
@@ -429,6 +430,7 @@ impl ProjectState {
                 .into_iter()
                 .map(ProjectAction::from),
         );
+        actions.extend(self.midi_chase.actions_to(&midi_item::Chase::default()).map(ProjectAction::from));
         actions.extend(self.comments.actions_to(&Comments::default()).into_iter().map(ProjectAction::from));
         actions.extend(
             self.show

@@ -32,6 +32,7 @@
 pub mod model;
 mod open_items;
 pub mod remote;
+mod sounding;
 pub mod view;
 
 pub use model::beside::{Opened, in_front, key_edits, opened_all, opened_named, rgb_of};
@@ -87,6 +88,8 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the {lane} lane", "[data-cc-lane={lane}]"),
     ("the grid {division}", "[data-grid={division}]"),
     ("the snap button", "[data-control=snap]"),
+    ("the hear button", "[data-control=hear]"),
+    ("the solo button", "[data-control=solo]"),
     ("the {tool} tool", "[data-midi-tool={tool}]"),
     ("the {panel} panel", "[data-midi-panel={panel}]"),
     ("the {dial} dial", "[data-dial={dial}]"),
@@ -203,13 +206,22 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("edit several items together", "Items, All together, then as one"),
     ("hide an item", "its eye"),
     ("lock an item", "its lock"),
-    ("move the edit cursor", "← → ↑ ↓ with nothing selected (ctrl: a beat; page up, page down: a bar)"),
+    (
+        "move the edit cursor",
+        "← → ↑ ↓ with nothing selected (ctrl: a beat; page up, page down: a bar)",
+    ),
     ("write a note at the cursor", "I"),
     ("go from note to note", "Tab, shift+Tab"),
     ("go from chord to chord", "] ["),
     ("select from the cursor", "shift+← →"),
     ("change notes' length by key", "alt+← →"),
     ("change notes' velocity by key", "ctrl+↑ ↓"),
+    ("hear a note", "click it, draw it, move it"),
+    ("play a key", "press it (harder to its right), and drag"),
+    ("scrub", "alt+drag the ruler"),
+    ("hear a chord", "H: the selected notes, or those under the cursor"),
+    ("hear the open items alone", "Solo"),
+    ("edit in silence", "Hear"),
 ];
 
 #[cfg(test)]

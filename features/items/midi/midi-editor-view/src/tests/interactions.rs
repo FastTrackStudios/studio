@@ -226,13 +226,13 @@ impl Window for Editor {
         [r, g, b]
     }
 
-    /// The document, the presence, and what the editor draws (its view
+    /// The document, the presence with what's heard, and what the editor draws (its view
     /// state is its own: the camera, the selection, the grid).
     fn state(&self) -> [String; 3] {
         let desk = self.desk.borrow();
         [
             format!("{:?}", desk.project()),
-            format!("{:?}", desk.timeline().presence),
+            format!("{:?} {:?}", desk.timeline().presence, self.bench.midi_heard.borrow()),
             self.shown().snapshot(),
         ]
     }

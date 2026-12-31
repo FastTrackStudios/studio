@@ -141,6 +141,12 @@ pub struct MidiView {
     /// Where the keys write and select from; none: the item's start.
     #[serde(default)]
     pub cursor: Option<EditCursor>,
+    /// Whether what's edited is heard as it is.
+    #[serde(default = "on")]
+    pub hears: bool,
+    /// Whether the items open are heard without the rest of the song.
+    #[serde(default)]
+    pub solo: bool,
 }
 
 fn grid() -> i64 {
@@ -168,6 +174,8 @@ impl Default for MidiView {
             named: NamedRows::default(),
             items: ItemSet::default(),
             cursor: None,
+            hears: true,
+            solo: false,
         }
     }
 }
@@ -300,6 +308,18 @@ pub enum MidiEditorAction {
         item: ItemId,
         #[serde(default)]
         locked: Option<bool>,
+    },
+    /// Notes heard as they're pressed, drawn, moved and stepped, or not;
+    /// not said: the other way.
+    HearMidiEdits {
+        #[serde(default)]
+        on: Option<bool>,
+    },
+    /// The items open in the editor heard alone, or with the song; not
+    /// said: the other way.
+    SoloMidiItems {
+        #[serde(default)]
+        on: Option<bool>,
     },
 }
 
@@ -448,6 +468,8 @@ impl MidiView {
                 let locks = locked.unwrap_or_else(|| !self.items.locked.contains(item));
                 put(&mut next.items.locked, *item, locks);
             }
+            MidiEditorAction::HearMidiEdits { on } => next.hears = on.unwrap_or(!self.hears),
+            MidiEditorAction::SoloMidiItems { on } => next.solo = on.unwrap_or(!self.solo),
         }
         Ok(next)
     }

@@ -48,6 +48,7 @@ deterministic::test! {
         let format = Format { max_frames: 256, channels: 0, events: 64 };
         let mut rig = Rig::new(&processor, &format);
         let mut rng = seed.rng();
+        let mut asked = crate::by_hand::Asked::default();
         let (mut block, mut heard, mut edits) = (Block::new(0, 256, RATE), 0_usize, 0_u64);
         for n in 0..4_000_i64 {
             // Before this block the editor publishes nothing, one schedule or
@@ -57,6 +58,11 @@ deterministic::test! {
                 let items: Vec<Item> = (0..1 + edits % 4).map(|i| sixteenths(i, (edits % 100) as u8 + i as u8 * 7, 8)).collect();
                 controller.play(song_schedule(&items));
                 edits += 1;
+            }
+            if rng.index(8) == 0 {
+                let notes: Vec<[u8; 3]> = (0..rng.index(5)).map(|note| [60 + note as u8, 100, 0]).collect();
+                asked.hear(&notes, 2_000, rng.index(2) == 0);
+                controller.set_asked(asked);
             }
             rig.clear_inputs(256);
             if let Some(input) = rig.input::<Timeline>(0) {

@@ -217,6 +217,7 @@ impl ProjectAction {
             },
             ProjectAction::Declared(_) => "Declared findings",
             ProjectAction::SeekPreroll(_) => "Seek pre-roll",
+            ProjectAction::MidiChase(_) => "MIDI chase",
             // An agent writes in the window of the person it works for:
             // their undo is for what they did.
             ProjectAction::Comments(action) if action.is_an_agents() => return Undo::Unstepped,

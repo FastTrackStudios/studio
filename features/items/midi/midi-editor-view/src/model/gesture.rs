@@ -23,10 +23,10 @@ use midi_item::{EventId, MidiItem, MidiItemAction, NewNote, Note, NoteId, TICKS_
 use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
 
 use super::camera::Camera;
-use super::{cursor, grid};
 use super::mouse::{Does, MidiBindings, Place};
 use super::rows::Folded;
 use super::stroke::{self, Dot};
+use super::{cursor, grid};
 use super::{lane_draw, lanes};
 
 /// The velocity a drawn note gets.
@@ -261,6 +261,8 @@ pub enum Grab {
     Stroke { tool: MidiTool, path: Vec<Dot>, add: bool },
     /// The ruler: the notes starting between here and where it's let go.
     Time { from: i64, add: bool },
+    /// The ruler: what's under the pointer is heard; nothing changes.
+    Scrub,
     /// The keys: every row from this one to where it's let go.
     Rows { from: u8, add: bool },
     /// A row's name, to put another's place.
@@ -496,6 +498,8 @@ fn let_go(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) -> Do
             selection.extend(inside);
             Done::selects(selection)
         }
+        // Heard while it lasted ([`super::heard`]).
+        Grab::Scrub => Done::default(),
         Grab::Stroke { tool, path, add } => stroke::release(ed, *tool, path, (*add, snapping)),
         Grab::Time { from, add } => {
             let ends = [*from, at.ticks].map(|ticks| grid::snap(ticks, ed.view.grid, snapping));
@@ -704,11 +708,13 @@ pub fn press_key(ed: &Editing<'_>, pitch: u8, mods: Mods) -> Option<Grab> {
     }
 }
 
-/// A press on the ruler: the time it's dragged over, selected or added.
+/// A press on the ruler: the time it's dragged over, selected or added, or
+/// heard.
 pub fn press_ruler(ed: &Editing<'_>, ticks: i64, mods: Mods) -> Option<Grab> {
     match ed.does(Place::Ruler, mods)? {
         Does::AddTime => Some(Grab::Time { from: ticks, add: true }),
         Does::SelectTime => Some(Grab::Time { from: ticks, add: false }),
+        Does::Scrub => Some(Grab::Scrub),
         _ => None,
     }
 }
@@ -749,6 +755,8 @@ pub enum Key {
     Lengthen(i32),
     /// The selected notes this much louder (softer below zero).
     Louder(i32),
+    /// The selected notes heard, or those under the cursor.
+    Hear,
 }
 
 /// How [`Key::Spell`] writes the notes.
@@ -775,6 +783,8 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
         Key::ApplyPanel => return apply_panel(ed),
         Key::MoveCursor { to, by, extend } => return cursor::moved(ed, to, by, extend),
         Key::Insert => return cursor::written(ed),
+        // Heard, not done ([`super::heard`]).
+        Key::Hear => return Done::default(),
         // Escape: the panel's preview first, the selection next.
         Key::SelectNone if ed.view.panel.is_some() => return Done::shows(MidiEditorAction::SetMidiPanel { panel: None }),
         Key::SelectNone => return Done::selects(BTreeSet::new()),
@@ -873,12 +883,9 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
             notes: notes.into(),
             by,
         },
-        Key::SelectAll
-        | Key::SelectNone
-        | Key::InvertSelection
-        | Key::ApplyPanel
-        | Key::MoveCursor { .. }
-        | Key::Insert => return Done::default(),
+        Key::SelectAll | Key::SelectNone | Key::InvertSelection | Key::ApplyPanel | Key::MoveCursor { .. } | Key::Insert | Key::Hear => {
+            return Done::default();
+        }
     };
     ed.settled(Done::sends(action, None))
 }
@@ -935,6 +942,7 @@ pub fn key_of(command: key_bindings::Command) -> Option<Key> {
         C::MidiSpellByRule => Key::Spell(Spell::ByRule),
         C::MidiMoveCursor { to, by, extend } => Key::MoveCursor { to, by, extend },
         C::MidiInsertNote => Key::Insert,
+        C::MidiHearNotes => Key::Hear,
         C::MidiLengthenNotes { cells } => Key::Lengthen(cells),
         C::MidiChangeVelocity { by } => Key::Louder(by),
         _ => return None,

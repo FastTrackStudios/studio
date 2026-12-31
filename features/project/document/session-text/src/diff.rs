@@ -2520,6 +2520,10 @@ impl Plan {
         for action in self.state.seek_preroll.actions_to(&to.seek_preroll) {
             self.push(action);
         }
+        let chase = self.state.midi_chase;
+        for action in chase.actions_to(&to.midi_chase) {
+            self.push(action);
+        }
         // The show's palettes, by their own steps.
         for action in self.state.show.palettes.actions_to(&to.show.palettes) {
             self.push(action);

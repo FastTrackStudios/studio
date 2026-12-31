@@ -61,6 +61,7 @@ impl Engine {
             | Action::LightSafety(_)
             | Action::LightingDeclared(_)
             | Action::SeekPreroll(_)
+            | Action::MidiChase(_)
             | Action::Palette(_)
             | Action::Desk(_)
             | Action::VocalLeveling(_)

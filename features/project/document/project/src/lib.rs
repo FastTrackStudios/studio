@@ -170,6 +170,8 @@ pub struct ProjectState {
     /// Whether a seek while playing waits for the sampler to rebuild
     /// before sound resumes, and for how long.
     pub seek_preroll: crate::SeekPreroll,
+    /// What a track's MIDI sends where playing starts in the middle.
+    pub midi_chase: midi_item::Chase,
     /// What was said about the mix, where in the song, and the replies.
     pub comments: Comments,
 }
@@ -244,6 +246,7 @@ impl ProjectState {
             safety,
             declared,
             seek_preroll,
+            midi_chase,
             comments,
         } = self;
         items.shares(&other.items)
@@ -276,6 +279,7 @@ impl ProjectState {
             && *safety == other.safety
             && *declared == other.declared
             && *seek_preroll == other.seek_preroll
+            && *midi_chase == other.midi_chase
             && *comments == other.comments
     }
 }
@@ -621,6 +625,8 @@ pub enum ProjectAction {
     Declared(DeclaredAction),
     /// The seek pre-roll (`seek_preroll.*`).
     SeekPreroll(crate::SeekPrerollAction),
+    /// What MIDI sends where playing starts in the middle (`midi_chase.*`).
+    MidiChase(midi_item::ChaseAction),
     /// Comments on the mix (`comments.*`).
     Comments(CommentAction),
     History(HistoryAction),
@@ -707,6 +713,7 @@ from_actions!(
     NoteMap(NoteMapAction),
     Declared(DeclaredAction),
     SeekPreroll(crate::SeekPrerollAction),
+    MidiChase(midi_item::ChaseAction),
     Comments(CommentAction),
     Revert(RevertAction)
 );
