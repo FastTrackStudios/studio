@@ -1501,7 +1501,11 @@ impl Followed {
             // Fitted to the notes each time: from there, always.
             Some(_) if kept.is_none() => showing(cam),
             Some(was) => {
-                let (left, top) = if was.kept == kept { (was.cam.left, was.cam.top) } else { (cam.left, cam.top) };
+                let (left, top) = if was.kept == kept {
+                    (was.cam.left, was.cam.top)
+                } else {
+                    (cam.left, cam.top)
+                };
                 let from = Camera { left, top, ..cam };
                 if was.cursor == cursor { from } else { showing(from) }
             }

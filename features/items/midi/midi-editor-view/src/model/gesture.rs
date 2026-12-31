@@ -23,10 +23,10 @@ use midi_item::{EventId, MidiItem, MidiItemAction, NewNote, Note, NoteId, TICKS_
 use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
 
 use super::camera::Camera;
-use super::{cursor, grid};
 use super::mouse::{Does, MidiBindings, Place};
 use super::rows::Folded;
 use super::stroke::{self, Dot};
+use super::{cursor, grid};
 use super::{lane_draw, lanes};
 
 /// The velocity a drawn note gets.
@@ -873,12 +873,9 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
             notes: notes.into(),
             by,
         },
-        Key::SelectAll
-        | Key::SelectNone
-        | Key::InvertSelection
-        | Key::ApplyPanel
-        | Key::MoveCursor { .. }
-        | Key::Insert => return Done::default(),
+        Key::SelectAll | Key::SelectNone | Key::InvertSelection | Key::ApplyPanel | Key::MoveCursor { .. } | Key::Insert => {
+            return Done::default();
+        }
     };
     ed.settled(Done::sends(action, None))
 }

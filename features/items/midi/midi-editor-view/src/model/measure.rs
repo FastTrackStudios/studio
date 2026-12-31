@@ -90,7 +90,11 @@ impl Measure {
         }
         // No bar is longer than 64 quarter notes.
         let far = ticks + f64::from(by) * 64.0 * TPQ * self.rate.max(1.0);
-        self.marks(ticks + 0.5, far).into_iter().filter(wanted).nth(nth).map(|mark| mark.ticks)
+        self.marks(ticks + 0.5, far)
+            .into_iter()
+            .filter(wanted)
+            .nth(nth)
+            .map(|mark| mark.ticks)
     }
 
     /// How many ticks later than the item's own these ticks are.

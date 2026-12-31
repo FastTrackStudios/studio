@@ -50,7 +50,11 @@ pub fn here(ed: &Editing<'_>) -> Here {
 /// The row a note of `pitch` is on, or the nearest that has notes.
 fn row_near(ed: &Editing<'_>, pitch: u8) -> u8 {
     let Some(rows) = ed.rows else { return pitch };
-    let far = |line: &u8| rows.lines.pitch(*line).map_or(i32::MAX, |of| (i32::from(of) - i32::from(pitch)).abs());
+    let far = |line: &u8| {
+        rows.lines
+            .pitch(*line)
+            .map_or(i32::MAX, |of| (i32::from(of) - i32::from(pitch)).abs())
+    };
     (0..rows.lines.len() as u8).min_by_key(far).unwrap_or(0)
 }
 
@@ -82,7 +86,11 @@ fn rows_on(ed: &Editing<'_>, from: u8, by: i32) -> u8 {
 /// `by` grid lines from `at`: the first is the next one on that side.
 fn cells_on(at: i64, by: i32, cell: i64) -> i64 {
     let cell = cell.max(1);
-    let line = if by < 0 { -(-at).div_euclid(cell) * cell } else { grid::floor(at, cell) };
+    let line = if by < 0 {
+        -(-at).div_euclid(cell) * cell
+    } else {
+        grid::floor(at, cell)
+    };
     line + i64::from(by) * cell
 }
 
@@ -155,7 +163,9 @@ fn to_notes(ed: &Editing<'_>, from: Here, chord: bool, by: i32, extend: bool) ->
     let steps = by.unsigned_abs() as usize - 1;
     let next = if by > 0 {
         let first = places.partition_point(|at| if on { *at <= start } else { *at < start });
-        places.get((first + steps).min(places.len().saturating_sub(1))).filter(|_| first < places.len())
+        places
+            .get((first + steps).min(places.len().saturating_sub(1)))
+            .filter(|_| first < places.len())
     } else {
         let after = places.partition_point(|at| if on { *at < start } else { *at <= start });
         places[..after].iter().rev().nth(steps).or(places[..after].first())

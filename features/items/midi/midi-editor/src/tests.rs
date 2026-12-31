@@ -8,7 +8,8 @@ use midi_item::{MidiItem, MidiItemAction, Note, NoteId};
 
 use crate::panel::{DIALS, MODES, THEN};
 use crate::{
-    Asks, Camera, Dial, EditCursor, GRID, LaneDraw, MidiEditorAction as A, MidiEditorError, MidiLane, MidiTool, MidiView, Panel, ShownLane, lanes,
+    Asks, Camera, Dial, EditCursor, GRID, LaneDraw, MidiEditorAction as A, MidiEditorError, MidiLane, MidiTool, MidiView, Panel, ShownLane,
+    lanes,
 };
 
 fn camera(item: u64) -> Camera {

@@ -203,7 +203,10 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("edit several items together", "Items, All together, then as one"),
     ("hide an item", "its eye"),
     ("lock an item", "its lock"),
-    ("move the edit cursor", "← → ↑ ↓ with nothing selected (ctrl: a beat; page up, page down: a bar)"),
+    (
+        "move the edit cursor",
+        "← → ↑ ↓ with nothing selected (ctrl: a beat; page up, page down: a bar)",
+    ),
     ("write a note at the cursor", "I"),
     ("go from note to note", "Tab, shift+Tab"),
     ("go from chord to chord", "] ["),

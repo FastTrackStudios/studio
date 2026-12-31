@@ -88,7 +88,7 @@ fn the_cursor_is_drawn_and_kept_in_sight() {
     editor.settle();
     editor.key("PageDown").key("PageDown");
     let (x, y, _, _) = editor.find("data-edit-cursor", "4.1").expect("bar 4");
-    let (roll_x, roll_y, roll_w, roll_h) = editor.find("data-roll", "true").expect("the roll");
+    let (roll_x, roll_y, roll_w, roll_h) = editor.find("data-roll", &ids::ITEM.0.to_string()).expect("the roll");
     assert!((roll_x..roll_x + roll_w).contains(&x), "{x} is over the roll");
     assert!((roll_y..roll_y + roll_h).contains(&y), "{y} is over the roll");
 }
@@ -112,7 +112,10 @@ fn tab_goes_from_note_to_note_and_a_bracket_from_chord_to_chord() {
 fn four() -> MidiItem {
     let notes = [(0, 60), (0, 64), (2 * Q, 67), (4 * Q + 100, 60)];
     MidiItem {
-        notes: (1..).map(NoteId).zip(notes.map(|(at, pitch)| Note::new(at, 240, pitch, 100))).collect(),
+        notes: (1..)
+            .map(NoteId)
+            .zip(notes.map(|(at, pitch)| Note::new(at, 240, pitch, 100)))
+            .collect(),
         length: 8 * Q,
         ..MidiItem::new()
     }
@@ -193,7 +196,11 @@ fn extending_selects_what_the_cursor_passes_and_gives_it_back() {
 fn from_note_to_note_is_in_the_order_they_play() {
     let go = |from: i64, chosen: &[u64], to, by, extend| gone(&asked(&at(from, 60), chosen, |ed| moved(ed, to, by, extend)));
     let note = CursorStep::Note;
-    assert_eq!(go(0, &[], note, 1, false), (Some((0, 60)), Some(vec![1])), "the one under the cursor first");
+    assert_eq!(
+        go(0, &[], note, 1, false),
+        (Some((0, 60)), Some(vec![1])),
+        "the one under the cursor first"
+    );
     assert_eq!(go(0, &[1], note, 1, false), (Some((0, 64)), Some(vec![2])));
     assert_eq!(go(0, &[1], note, 1, true), (Some((0, 64)), Some(vec![1, 2])));
     assert_eq!(go(0, &[3], note, 1, false).1, Some(vec![4]), "from what the pointer selected");
@@ -204,7 +211,11 @@ fn from_note_to_note_is_in_the_order_they_play() {
 
 #[test]
 fn length_and_velocity_go_by_a_step_and_stop_where_they_must() {
-    let key = |key| asked(&MidiView::default(), &[1, 3], |ed| gesture::key(ed, key)).action.expect("an edit");
+    let key = |key| {
+        asked(&MidiView::default(), &[1, 3], |ed| gesture::key(ed, key))
+            .action
+            .expect("an edit")
+    };
     let lengths = |action: &MidiItemAction| four().apply(action).expect("taken").notes[&NoteId(1)].length;
     assert_eq!(lengths(&key(Key::Lengthen(1))), 480);
     assert_eq!(lengths(&key(Key::Lengthen(-1))), 240, "a grid cell is the shortest");
