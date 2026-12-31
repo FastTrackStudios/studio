@@ -140,10 +140,12 @@ impl Engine {
             Action::TuningRead(query) => Ok(answer(serde_json::to_value(
                 self.tuner.answer(played(&self.project.state()), query.clone())?,
             ))),
-            Action::MidiItem(action) => self
-                .execute(EngineAction::MidiItem(action.clone()))
-                .map(|()| None)
-                .map_err(Refusal::from),
+            Action::MidiItem(action) => {
+                let state = self.project.state();
+                let gone = action.gone(&state.items, &state.tempo);
+                self.execute(EngineAction::MidiItem(action.clone()))?;
+                Ok(notes_gone(&gone))
+            }
             Action::Chart(action) => self
                 .execute(EngineAction::Chart(action.clone()))
                 .map(|()| None)
@@ -770,6 +772,13 @@ pub(crate) fn drop_changed(actions: &mut Vec<TuningAction>, before: &ProjectStat
         same
     });
     changed
+}
+
+/// What whoever edited notes is told when some of them had been deleted by
+/// someone else meanwhile (`MidiItemAction::gone`): which; nothing else.
+#[must_use]
+pub fn notes_gone(gone: &[midi_item::NoteId]) -> Option<serde_json::Value> {
+    (!gone.is_empty()).then(|| serde_json::json!({ "gone": gone }))
 }
 
 /// Refused when one of `actions` would change a recording that is on only to

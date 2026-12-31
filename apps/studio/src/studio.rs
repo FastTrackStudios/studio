@@ -1514,6 +1514,10 @@ impl Studio {
             // to the engine would give the undo step to another author.
             Action::AudioItem(_) | Action::VideoItem(_) | Action::MidiItem(_) | Action::LightingItem(_) => {
                 let state = self.project.state();
+                let gone = match &action {
+                    Action::MidiItem(edit) => edit.gone(&state.items, &state.tempo),
+                    _ => Vec::new(),
+                };
                 let edits = match action {
                     Action::AudioItem(edit) => edit.to_item_actions(&state.items)?,
                     Action::VideoItem(edit) => edit.to_item_actions(&state.items)?,
@@ -1526,7 +1530,7 @@ impl Studio {
                 self.project.execute_all(studio_engine::with_following_edits(&state, changes))?;
                 self.named = self.named.joined(now);
                 self.stepped(before);
-                Ok(None)
+                Ok(studio_engine::notes_gone(&gone))
             }
             // What an agent says about the mix: said on this copy, under
             // its own name, and no step of this person's undo.
