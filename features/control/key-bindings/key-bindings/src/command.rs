@@ -48,6 +48,8 @@ pub const MEDIA_BAY: &str = "media bay";
 pub const FX_BAY: &str = "fx bay";
 pub const TRACK_MANAGER: &str = "track manager";
 pub const MARK_MANAGER: &str = "mark manager";
+pub const TRACK_ORGANIZER: &str = "track organizer";
+pub const BIG_CLOCK: &str = "big clock";
 pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
@@ -381,6 +383,13 @@ pub enum Command {
     /// The Marker Manager: every marker, region and section as a row of a
     /// table (REAPER's Region/Marker Manager).
     ToggleMarkManager,
+    /// Organize Tracks: what the song's track template would change on the
+    /// selected tracks, each change ticked before it's made.
+    ToggleTrackOrganizer,
+    /// The big clock: where the song is, readable from across a room.
+    ToggleBigClock,
+    /// The whole song as a strip over the lanes.
+    ToggleOverview,
     /// The envelope manager: everything the song can automate, by track, send
     /// and effect (REAPER's).
     ToggleEnvelopeManager,
@@ -459,6 +468,50 @@ pub enum Command {
     /// The MIDI editor's open panel does what it shows: its edit made, or
     /// its filter's notes selected.
     MidiApplyPanel,
+    /// The MIDI editor's edit cursor `by` steps on (back below zero):
+    /// where the next note is written, and with `extend` what it passes
+    /// selected. By a note or a chord, that's selected.
+    MidiMoveCursor { to: CursorStep, by: i32, extend: bool },
+    /// A note at the edit cursor, a grid cell long, and the cursor after it.
+    MidiInsertNote,
+    /// The selected notes `cells` grid cells longer (shorter below zero).
+    MidiLengthenNotes { cells: i32 },
+    /// Hear the notes selected in the MIDI editor, or those under its
+    /// cursor.
+    MidiHearNotes,
+    /// The selected notes `by` louder (softer below zero), kept inside 1 to 127.
+    MidiChangeVelocity { by: i32 },
+}
+
+/// What a step of [`Command::MidiMoveCursor`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorStep {
+    /// The editor's grid.
+    Grid,
+    Beat,
+    Bar,
+    /// The next note in time, the lowest first of those that start together.
+    Note,
+    /// The next notes that start together.
+    Chord,
+    /// A row up: a key, or a name.
+    Row,
+}
+
+impl CursorStep {
+    /// Its name as JSON says it.
+    #[must_use]
+    pub fn slug(self) -> &'static str {
+        match self {
+            CursorStep::Grid => "grid",
+            CursorStep::Beat => "beat",
+            CursorStep::Bar => "bar",
+            CursorStep::Note => "note",
+            CursorStep::Chord => "chord",
+            CursorStep::Row => "row",
+        }
+    }
 }
 
 /// How far one step of a nudge is.
@@ -746,6 +799,9 @@ impl Command {
             Command::ToggleReview => "command.toggle_review",
             Command::ToggleTrackManager => "command.toggle_track_manager",
             Command::ToggleMarkManager => "command.toggle_mark_manager",
+            Command::ToggleTrackOrganizer => "command.toggle_track_organizer",
+            Command::ToggleBigClock => "command.toggle_big_clock",
+            Command::ToggleOverview => "command.toggle_overview",
             Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
             Command::ToggleNoHitMarkers => "command.toggle_no_hit_markers",
@@ -778,6 +834,11 @@ impl Command {
             Command::MidiSpellFlats => "command.midi_spell_flats",
             Command::MidiSpellByRule => "command.midi_spell_by_rule",
             Command::MidiApplyPanel => "command.midi_apply_panel",
+            Command::MidiMoveCursor { .. } => "command.midi_move_cursor",
+            Command::MidiInsertNote => "command.midi_insert_note",
+            Command::MidiHearNotes => "command.midi_hear_notes",
+            Command::MidiLengthenNotes { .. } => "command.midi_lengthen_notes",
+            Command::MidiChangeVelocity { .. } => "command.midi_change_velocity",
         }
     }
 
@@ -808,7 +869,12 @@ impl Command {
             Command::RecallTrackView { slot } | Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
             Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
             Command::MidiTransposeNotes { semitones } => call.with("semitones", int(semitones)),
-            Command::MidiNudgeNotes { cells } => call.with("cells", int(cells)),
+            Command::MidiNudgeNotes { cells } | Command::MidiLengthenNotes { cells } => call.with("cells", int(cells)),
+            Command::MidiChangeVelocity { by } => call.with("by", int(by)),
+            Command::MidiMoveCursor { to, by, extend } => call
+                .with("to", Value::Text(String::from(to.slug())))
+                .with("by", int(by))
+                .with("extend", Value::Bool(extend)),
             Command::PlayStop
             | Command::Play
             | Command::Stop
@@ -933,6 +999,9 @@ impl Command {
             | Command::ToggleReview
             | Command::ToggleTrackManager
             | Command::ToggleMarkManager
+            | Command::ToggleTrackOrganizer
+            | Command::ToggleBigClock
+            | Command::ToggleOverview
             | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
             | Command::ToggleNoHitMarkers
@@ -962,6 +1031,8 @@ impl Command {
             | Command::MidiSpellSharps
             | Command::MidiSpellFlats
             | Command::MidiSpellByRule
+            | Command::MidiInsertNote
+            | Command::MidiHearNotes
             | Command::MidiApplyPanel => call,
         }
     }
@@ -1003,6 +1074,8 @@ impl Command {
             Command::ToggleReview => Some(REVIEW),
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
             Command::ToggleMarkManager => Some(MARK_MANAGER),
+            Command::ToggleTrackOrganizer => Some(TRACK_ORGANIZER),
+            Command::ToggleBigClock => Some(BIG_CLOCK),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
             Command::ToggleNoHitMarkers => Some(NO_HIT_MARKERS),

@@ -510,6 +510,10 @@ pub fn ArrangementView(
     /// media browser, dragged onto a lane.
     #[props(default)]
     media: Vec<(String, f64)>,
+    /// What the pointer drags in from outside this view (a browser's files,
+    /// the desktop's), where it is in the window: drawn where it would land.
+    #[props(default)]
+    dropping: Option<ReadSignal<Option<timeline_view_model::dropping::Dropping>>>,
     /// How long the view must rest after a scroll or a zoom before the
     /// document is told, milliseconds: while it moves, only the canvas
     /// paints (nothing renders again). 0: told at once, as each move is
@@ -537,7 +541,9 @@ pub fn ArrangementView(
     only_tracks: bool,
 ) -> Element {
     // The tool bar's row, when the view draws one.
-    let header_h = if toolbar || top_bar.is_some() { HEADER_H } else { 0.0 };
+    let overview = timeline.view.overview && !only_tracks;
+    let header_h =
+        if toolbar || top_bar.is_some() { HEADER_H } else { 0.0 } + if overview { arrangement_overview::TALL as f32 } else { 0.0 };
     Renders::count(|renders| &renders.arrangement);
     let _rendering = meter.as_ref().map(crate::ArrangementMeter::rendering);
     let _span = tracing::info_span!("arrangement.render").entered();
@@ -565,6 +571,8 @@ pub fn ArrangementView(
     let mut template_held = use_signal(|| None::<(&'static str, f64, f64)>);
     // A media file picked up from the browser: its id and length.
     let mut media_held = use_signal(|| None::<(String, f64)>);
+    // Either of them, once it's on its way: drawn where it would land.
+    let mut held_here = use_signal(|| None::<timeline_view_model::dropping::Dropping>);
     // Every edit goes one way: to `execute`, a refusal reported.
     let run = move |edit: Option<Edit>| {
         if let Some(edit) = edit
@@ -1485,15 +1493,20 @@ pub fn ArrangementView(
             Some((at, lane))
         })
     };
-    if let Some(driver) = &driver {
+    // Where something let go there starts: on the grid, on this view alone.
+    let locate_for_drop: Locate = {
         let (origin, locate) = (origin.clone(), locate.clone());
-        *driver.1.borrow_mut() = Some(Rc::new(move |x, y| {
+        let (project, view) = (project.clone(), view.clone());
+        Rc::new(move |x, y| {
             let (left, top) = origin.get();
-            if x >= left + f64::from(w) || y >= top + f64::from(h) {
+            if x >= left + f64::from(w) || y >= top + f64::from(h - header_h) {
                 return None;
             }
-            locate(x, y)
-        }));
+            locate(x, y).map(|(at, lane)| (timeline_view_model::dropping::snapped(&project, &view, at), lane))
+        })
+    };
+    if let Some(driver) = &driver {
+        *driver.1.borrow_mut() = Some(locate_for_drop.clone());
     }
     // Where a window point is in the geometry's coordinates (the lanes':
     // time 0 at x 0, the first lane's top at y 0): over the sticky ruler
@@ -1531,7 +1544,7 @@ pub fn ArrangementView(
         })
     };
     let project_for_drop = project.clone();
-    let locate_for_drop = locate.clone();
+    let project_for_drag = project.clone();
 
     // TCP and the arrange lanes are ONE scroll surface below (see the
     // module doc) — no separate scroll container to keep in sync, so
@@ -3356,14 +3369,46 @@ pub fn ArrangementView(
             // without it the arrange area stayed pinned to whatever size
             // it happened to be when this component first mounted, never
             // following the window/dock afterwards.
+            onmousemove: move |evt: MouseEvent| {
+                if media_held.peek().is_none() && template_held.peek().is_none() {
+                    return;
+                }
+                use timeline_view_model::dropping::{Dropping, Held, Offered};
+                let at = evt.client_coordinates();
+                let at = (at.x, at.y);
+                // Let go of outside the window.
+                if evt.held_buttons().is_empty() {
+                    media_held.set(None);
+                    template_held.set(None);
+                    held_here.set(None);
+                    return;
+                }
+                let on_its_way = held_here.peek().as_ref().map(|now| now.held.clone());
+                let held = on_its_way.or_else(|| {
+                    if let Some((file, seconds)) = &*media_held.peek() {
+                        let name = file.rsplit('/').next().unwrap_or(file).to_owned();
+                        return Some(Held::Files { files: vec![Offered { name, seconds: Some(*seconds), plays: true }], apart: false });
+                    }
+                    let (name, x, y) = (*template_held.peek())?;
+                    let template = timeline_view_model::templates::group(name)?;
+                    ((at.0 - x).hypot(at.1 - y) > 10.0).then(|| Held::Template {
+                        name: name.to_owned(),
+                        refused: timeline_view_model::templates::insert(&project_for_drag, &template).err(),
+                    })
+                });
+                held_here.set(held.map(|held| Dropping { held, at }));
+            },
             onmouseup: move |evt: MouseEvent| {
+                if held_here.peek().is_some() {
+                    held_here.set(None);
+                }
                 // A template let go over the arrangement (not where it was picked
                 // up): inserted at the bottom, one step.
                 if let Some((file, seconds)) = media_held() {
                     media_held.set(None);
                     let at = evt.client_coordinates();
                     if let Some((at, _)) = locate_for_drop(at.x, at.y) {
-                        run(gesture::media_drop(&project_for_drop, &file, seconds, at));
+                        run(Some(gesture::media_drop(&project_for_drop, &file, seconds, at)));
                     }
                 }
                 if let Some((name, x, y)) = template_held() {
@@ -3520,6 +3565,23 @@ pub fn ArrangementView(
                 }
                 // (The keybind profile picker: not on rewrite, with the keymap.)
             } }
+            if overview {
+                OverviewHere {
+                    project: ProjectProp(project.clone()),
+                    aim: aim.clone(),
+                    moved,
+                    at: (view.scroll, view.zoom, f64::from(arrange_w)),
+                    playhead: play_position,
+                    onask: move |ask| match ask {
+                        arrangement_overview::Ask::Seek(seconds) => run(Some(gesture::play_from(seconds))),
+                        arrangement_overview::Ask::Look(stretch) => {
+                            let zoom = (f64::from(arrange_w) / stretch.length().max(f64::EPSILON)).clamp(timeline::MIN_ZOOM, timeline::MAX_ZOOM);
+                            move_view.call(timeline::TimelineAction::SetZoom { zoom });
+                            move_view.call(timeline::TimelineAction::ScrollTo { at: stretch.from });
+                        }
+                    },
+                }
+            }
             div {
                 style: "flex:1 1 0; min-height:0; display:flex; position:relative; background:{lanes_ground};",
                 // The track toolbar, over the track panel as tall as the ruler
@@ -3904,6 +3966,21 @@ pub fn ArrangementView(
                             button { "data-quantise-close":"", onclick:move |_| settings.write().open=false, "×" }
                         }
                     }
+                    crate::drop_preview::DropPreview {
+                        dropping: held_here,
+                        outside: dropping,
+                        moved,
+                        place: crate::drop_preview::Place {
+                            project: ProjectProp(project.clone()),
+                            locate: crate::drop_preview::Locates(locate_for_drop.clone()),
+                            rows: presence_lanes.rows.clone(),
+                            scrolled: scrolled.clone(),
+                            pixels_per_second: f64::from(pixels_per_second),
+                            left: f64::from(row_w),
+                            top: f64::from(header_tall),
+                            new_row: f64::from(row_h),
+                        },
+                    }
                     if let Some(rows) = drop_rows.clone() {
                         DropLine {
                             mine,
@@ -4083,7 +4160,7 @@ type ShownLanes = (track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64, (
 
 /// Where a point of the canvas is: the time and track under it, and the
 /// take lane, if one.
-type Locate = std::rc::Rc<dyn Fn(f64, f64) -> Option<(gesture::PointerAt, Option<comping::LaneId>)>>;
+pub(crate) type Locate = std::rc::Rc<dyn Fn(f64, f64) -> Option<(gesture::PointerAt, Option<comping::LaneId>)>>;
 
 /// The view's box until it's measured: large, so the ruler, its bars and
 /// the lanes reach past any window and the surface clips them. (A measure
@@ -4471,6 +4548,31 @@ pub fn lanes_for(
 /// now. Set once the view has rendered.
 #[derive(Clone, Default)]
 pub struct Driver(Rc<std::cell::RefCell<Option<DriverHands>>>, Rc<std::cell::RefCell<Option<Locate>>>);
+
+/// The overview strip on this view: a leaf of its own, so the view moving
+/// renders only its stretch.
+#[component]
+fn OverviewHere(
+    project: ProjectProp,
+    aim: arrangement_canvas::Aim,
+    moved: ReadSignal<u64>,
+    at: (f64, f64, f64),
+    playhead: ReadSignal<f32>,
+    onask: EventHandler<arrangement_overview::Ask>,
+) -> Element {
+    // Where the canvas looks: moved with every scroll, before the document
+    // hears; `at` is the view as last rendered (scroll, zoom, width).
+    let shown = use_memo(use_reactive!(|at| {
+        let _ = moved();
+        let (scroll, zoom) = aim.get().map_or((at.0, at.1), |camera| (camera.scroll, camera.zoom));
+        arrangement_overview::Stretch {
+            from: scroll,
+            to: scroll + at.2 / zoom.max(f64::EPSILON),
+        }
+    }));
+    let drawn = use_memo(use_reactive!(|project| arrangement_overview::Drawn::of(&project.0)));
+    rsx! { arrangement_overview::Overview { drawn, shown, playhead, onask } }
+}
 
 /// What a [`Driver`] moves the view with, and reads it from.
 type DriverHands = (Rc<dyn Fn(timeline::TimelineAction)>, Rc<dyn Fn() -> timeline::View>);

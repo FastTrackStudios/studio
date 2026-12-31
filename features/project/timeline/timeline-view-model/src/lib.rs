@@ -43,6 +43,7 @@ pub mod clip_menu;
 pub mod commands;
 pub mod cover;
 pub mod drag;
+pub mod dropping;
 pub mod edge;
 pub mod editing_ui;
 pub mod envelope;
@@ -539,6 +540,19 @@ pub fn regions(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Regio
         .collect()
 }
 
+/// The macro knob `address` is of a track's or the master's chain, by its
+/// name; none for anything else.
+fn macro_name(project: &ProjectState, address: &Address) -> Option<String> {
+    let owner = match address.holder {
+        parameters::Holder::Track(track) => effect_chains::Owner::Track(TrackId(track)),
+        parameters::Holder::Master => effect_chains::Owner::Master,
+        _ => return None,
+    };
+    let number = parameters::names::macro_number(&address.parameter)?;
+    let knob = project.effects.chain(owner)?.macros.get(usize::from(number) - 1)?;
+    Some(knob.name.clone())
+}
+
 /// What an envelope is called on its lane.
 pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
     if let (parameters::Holder::Slot(id), parameters::ParameterId::Name(key)) = (address.holder, &address.parameter)
@@ -548,6 +562,9 @@ pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
     }
     if address.holder == parameters::Holder::Master && is_mute(address) {
         return "Mute".into();
+    }
+    if let Some(knob) = macro_name(project, address) {
+        return knob;
     }
     let Some(target) = Target::from_address(address) else {
         return alloc_name(address);

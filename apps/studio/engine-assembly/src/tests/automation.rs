@@ -1702,6 +1702,170 @@ fn a_mode_changed_while_a_ride_is_written_ends_it() {
     assert!(written(&engine), "the pass ended and is in the song");
 }
 
+/// [`steady`] through an equaliser (block 10) in `mode`, and its output gain.
+fn through_an_equaliser(dir: &Path, mode: Mode) -> (Engine, parameters::Parameter) {
+    let elsewhere = Envelope::new(EnvelopeId(9), Target::Width(TrackId(1)));
+    let engine = steady(dir, 256, elsewhere, mode);
+    let eq = plugin_host::PluginId::parse("fts:eq").expect("an id");
+    let block = signal::Block::new("10", signal::BlockKind::from_processor(&eq, String::new()));
+    let listed = crate::effects::parameters_of(&block, &engine.built_ins()).expect("the equaliser's");
+    on_track_1(
+        &engine,
+        signal::ChainAction::AddBlock {
+            layer: signal::MAIN.into(),
+            block,
+            at: None,
+        },
+    );
+    let id = parameters::ParameterId::name("output_gain");
+    let gain = listed.into_iter().find(|each| each.id == id).expect("its output gain");
+    (engine, gain)
+}
+
+fn on_track_1(engine: &Engine, action: signal::ChainAction) {
+    let owner = effect_chains::Owner::Track(TrackId(1));
+    super_run(engine, ProjectAction::Effects(effect_chains::EffectsAction { owner, action }));
+}
+
+/// What [`steady`] is heard at `frames` on, dB from its own level.
+fn heard_after(engine: &Engine, frames: u64) -> f64 {
+    20.0 * f64::from(*left_of(engine, frames).last().expect("samples") / LEVEL).log10()
+}
+
+/// The equaliser's output gain swung by a square, a second up and a second
+/// down, `depth` each way.
+fn swung(depth: f64) -> signal::ChainAction {
+    signal::ChainAction::SetModulation {
+        layer: signal::MAIN.into(),
+        block: "10".into(),
+        route: parameter_modulation::Route {
+            id: 1,
+            source: parameter_modulation::Source::Wave {
+                wave: curve::Wave::Square,
+                rate: parameter_modulation::Rate::Hertz(1.0),
+                phase: 0.0,
+            },
+            parameter: "output_gain".into(),
+            depth,
+            bipolar: true,
+            enabled: true,
+        },
+    }
+}
+
+/// A route on a block swings its parameter around what it's set to, from
+/// where the song is; taken off, the parameter is where it was set.
+#[test]
+fn a_wave_swings_a_knob_around_where_it_is_set() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, gain) = through_an_equaliser(dir.path(), Mode::Read);
+    let six = gain.normalize(0.0).get() - gain.normalize(-6.0).get();
+    on_track_1(&engine, swung(six));
+    engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).expect("back");
+    let up = heard_after(&engine, 19_200);
+    let down = heard_after(&engine, 24_000);
+    assert!((up - 6.0).abs() < 0.1 && (down + 6.0).abs() < 0.1, "{up} dB, then {down} dB");
+    let rings = engine.rings_on(10);
+    let [(id, ring)] = &rings[..] else { panic!("one: {rings:?}") };
+    assert_eq!(*id, gain.id);
+    assert!(
+        (f64::from(ring.base) - gain.normalize(0.0).get()).abs() < 1e-6,
+        "around 0 dB: {ring:?}"
+    );
+    let block = |engine: &Engine| engine.project.state().effects.block(10).expect("the equaliser").2.clone();
+    assert!(block(&engine).params.is_empty(), "nothing is written in it");
+    on_track_1(
+        &engine,
+        signal::ChainAction::RemoveModulation {
+            layer: signal::MAIN.into(),
+            block: "10".into(),
+            id: 1,
+        },
+    );
+    let still = heard_after(&engine, 9_600);
+    assert!(still.abs() < 0.1, "back where it was set: {still} dB");
+}
+
+/// A hand on a swung knob sets what it swings around: that is what is
+/// written, never the swing.
+#[test]
+fn modulation_is_never_written_by_a_touch_pass() {
+    use automation_writing::WritingAction;
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, gain) = through_an_equaliser(dir.path(), Mode::Touch);
+    on_track_1(&engine, swung(0.05));
+    let address = parameters::Address::new(parameters::Holder::Slot(10), gain.id.clone());
+    let run = |action: WritingAction| {
+        let action = actions::Action::AutomationWriting(action);
+        let by = session::Author::LOCAL;
+        engine.run(actions::Request { by, action }).expect("writes")
+    };
+    left_of(&engine, 4_800);
+    let begun = run(WritingAction::BeginTouch {
+        address: address.clone(),
+        at: None,
+    });
+    let touch: automation_writing::Touch = serde_json::from_value(begun.expect("a touch")).expect("a touch");
+    let value = gain.normalize(-12.0).get();
+    run(WritingAction::TouchValue { touch, value, at: None });
+    left_of(&engine, 24_000);
+    run(WritingAction::EndTouch { touch, at: None });
+    left_of(&engine, 9_600);
+    let state = engine.project.state();
+    let written = state.automation.on(&address).expect("written");
+    let set = gain.normalize(0.0).get();
+    for point in &written.points {
+        let is = |wanted: f64| (point.value - wanted).abs() < 1e-9;
+        assert!(is(value) || is(set), "{point:?}: neither the hand's {value} nor the knob's {set}");
+    }
+}
+
+/// An envelope on a macro knob plays what turning the knob would set, on
+/// everything it moves; the knob and what it moves stay as they were set.
+#[test]
+fn a_macro_knob_can_be_automated_and_still_drives_its_targets() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, _) = through_an_equaliser(dir.path(), Mode::Read);
+    let full = parameters::Normalized::new(1.0);
+    let target = signal::MacroTarget {
+        lane: signal::MAIN.into(),
+        block: "10".into(),
+        param: "output_gain".into(),
+        min: -12.0,
+        max: 0.0,
+        middle: Some(signal::Middle { knob: full, value: 0.0 }),
+        ..Default::default()
+    };
+    let knob = signal::Macro {
+        name: "Down".into(),
+        targets: vec![target],
+        value: full,
+        ..Default::default()
+    };
+    on_track_1(&engine, signal::ChainAction::PutMacro { knob, at: None });
+    let address = parameters::Address::new(parameters::Holder::Track(1), parameters::names::macro_knob(1));
+    let points = vec![Point::new(0.0, 1.0), Point::new(1.0, 0.0)];
+    let envelope = Envelope {
+        points,
+        ..Envelope::new(EnvelopeId(20), address)
+    };
+    run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
+    engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).expect("back");
+    let half = heard_after(&engine, 24_000);
+    assert!((half + 6.0).abs() < 0.3, "half way down: {half} dB");
+    let end = heard_after(&engine, 36_000);
+    assert!((end + 12.0).abs() < 0.1, "all the way: {end} dB");
+    // Turned by hand, the knob is still what drives it.
+    let turn = signal::ChainAction::SetMacro {
+        name: "Down".into(),
+        value: parameters::Normalized::new(0.5),
+    };
+    on_track_1(&engine, turn);
+    let state = engine.project.state();
+    let (_, _, block) = state.effects.block(10).expect("the equaliser");
+    assert!((block.params["output_gain"] + 6.0).abs() < 1e-3, "{:?}", block.params);
+}
+
 /// A knob of one of our own effects turned while the song plays, its track
 /// in touch: heard under the hand, back at its own value once let go, and
 /// played back where it was written, with the block's own value as it was.

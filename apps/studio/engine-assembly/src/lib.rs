@@ -1126,6 +1126,8 @@ fn start_output(
         heard_beside: config.heard_beside,
         heard: None,
         chart_piano: None,
+        alone: Vec::new(),
+        held: BTreeMap::new(),
         checked: std::collections::HashMap::new(),
         anticipated: None,
         previous: None,
@@ -1625,6 +1627,8 @@ impl Engine {
             | Action::LightSafety(_)
             | Action::LightingDeclared(_)
             | Action::SeekPreroll(_)
+            | Action::MidiChase(_)
+            | Action::SongTracks(_)
             | Action::Palette(_)
             | Action::Desk(_)
             | Action::VocalLeveling(_)
@@ -1674,6 +1678,7 @@ impl Engine {
             Action::Streaming(_) => self.run_media(&action, asked),
             Action::MediaFinding(_) => self.run_media_finding(&action),
             Action::Read(ReadAction::GetPerformance { .. } | ReadAction::GetAudioHealth) => self.run_health(&action, asked),
+            Action::MidiAudition(heard) => self.audition(heard).map(|()| None).map_err(actions::Refusal::MidiAudition),
             Action::MidiDevice(_) | Action::ControlSurface(_) => self.run_midi(&action, asked),
             Action::KeyBindings(_)
             | Action::Macros(_)

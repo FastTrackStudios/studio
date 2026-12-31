@@ -7,6 +7,7 @@ mod old_support;
 mod studio_parts;
 // Shared with the `ignition` bench, which includes it by path as an outside user of this crate.
 mod arranging;
+mod audition;
 mod automation;
 mod automation_timing;
 mod chains;

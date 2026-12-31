@@ -2517,7 +2517,14 @@ impl Plan {
         for action in self.state.declared.actions_to(&to.declared) {
             self.push(action);
         }
+        if let Some(action) = self.state.song_tracks.action_to(&to.song_tracks) {
+            self.push(action);
+        }
         for action in self.state.seek_preroll.actions_to(&to.seek_preroll) {
+            self.push(action);
+        }
+        let chase = self.state.midi_chase;
+        for action in chase.actions_to(&to.midi_chase) {
             self.push(action);
         }
         // The show's palettes, by their own steps.

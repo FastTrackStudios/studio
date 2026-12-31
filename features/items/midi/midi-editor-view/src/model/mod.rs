@@ -5,8 +5,10 @@
 pub mod bar;
 pub mod beside;
 pub mod camera;
+pub mod cursor;
 pub mod gesture;
 pub mod grid;
+pub mod heard;
 pub mod index;
 pub mod lane_draw;
 pub mod lanes;

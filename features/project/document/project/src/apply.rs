@@ -629,6 +629,7 @@ impl ProjectState {
                 ) {
                     next.let_go_of_replaced(&self.effects);
                 }
+                next.follow_macros(&self.effects, action.owner);
                 next = next.settle(&self.tracks);
             }
             ProjectAction::EffectsMove(action) => {
@@ -660,6 +661,11 @@ impl ProjectState {
                     AutomationAction::AutomateBySection { by_section } => {
                         let (automation, items) = self.by_section(by_section)?;
                         next.automation_items = items;
+                        automation
+                    }
+                    AutomationAction::BakeModulation { address, from, to, around } => {
+                        let (automation, effects) = self.bake_modulation(address, (*from, *to), *around)?;
+                        next.effects = effects;
                         automation
                     }
                     AutomationAction::SetOver { rides } => self.set_over(rides)?,
@@ -763,6 +769,8 @@ impl ProjectState {
             ProjectAction::Safety(action) => next.safety = self.safety.apply(action)?,
             ProjectAction::Declared(action) => next.declared = self.declared.apply(action)?,
             ProjectAction::SeekPreroll(action) => next.seek_preroll = self.seek_preroll.apply(action)?,
+            ProjectAction::MidiChase(action) => next.midi_chase = self.midi_chase.apply(action),
+            ProjectAction::SongTracks(action) => next.song_tracks = self.song_tracks.apply(action)?,
             ProjectAction::Comments(action) => {
                 if let CommentAction::AddComment { comment } = action
                     && let Some(track) = comment.track
@@ -844,6 +852,8 @@ impl ProjectState {
             | ProjectAction::Safety(_)
             | ProjectAction::Declared(_)
             | ProjectAction::SeekPreroll(_)
+            | ProjectAction::MidiChase(_)
+            | ProjectAction::SongTracks(_)
             | ProjectAction::Comments(_)
             | ProjectAction::Palette(_)
             | ProjectAction::Desk(_)

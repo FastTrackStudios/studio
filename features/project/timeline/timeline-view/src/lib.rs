@@ -42,6 +42,7 @@ pub mod builder;
 mod canvas;
 mod clip_menu;
 mod cut_name;
+mod drop_preview;
 mod fingers;
 mod found;
 mod geometry;

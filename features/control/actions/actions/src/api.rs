@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 37);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 42);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,29 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("command.midi_hear_notes", ApiVersion::new(1, 42)),
+    ("midi_audition.hear_notes", ApiVersion::new(1, 42)),
+    ("midi_audition.solo_items", ApiVersion::new(1, 42)),
+    ("midi_chase.set_midi_chase", ApiVersion::new(1, 42)),
+    ("midi_editor.hear_midi_edits", ApiVersion::new(1, 42)),
+    ("midi_editor.solo_midi_items", ApiVersion::new(1, 42)),
+    ("effects.set_modulation", ApiVersion::new(1, 41)),
+    ("effects.remove_modulation", ApiVersion::new(1, 41)),
+    ("automation.bake_modulation", ApiVersion::new(1, 41)),
+    ("command.midi_change_velocity", ApiVersion::new(1, 40)),
+    ("command.midi_insert_note", ApiVersion::new(1, 40)),
+    ("command.midi_lengthen_notes", ApiVersion::new(1, 40)),
+    ("command.midi_move_cursor", ApiVersion::new(1, 40)),
+    ("midi_editor.set_midi_cursor", ApiVersion::new(1, 40)),
+    ("midi_item.nudge_note_length", ApiVersion::new(1, 40)),
+    ("command.toggle_big_clock", ApiVersion::new(1, 39)),
+    ("command.toggle_overview", ApiVersion::new(1, 39)),
+    ("timeline.set_clock", ApiVersion::new(1, 39)),
+    ("timeline.show_overview", ApiVersion::new(1, 39)),
+    ("command.toggle_track_organizer", ApiVersion::new(1, 38)),
+    ("song_tracks.use_golden_template", ApiVersion::new(1, 38)),
+    ("song_tracks.use_no_template", ApiVersion::new(1, 38)),
+    ("song_tracks.use_template", ApiVersion::new(1, 38)),
     ("command.insert_section", ApiVersion::new(1, 37)),
     ("command.toggle_mark_manager", ApiVersion::new(1, 37)),
     ("timeline.show_mark_lane", ApiVersion::new(1, 37)),

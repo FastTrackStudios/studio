@@ -1,0 +1,18 @@
+/* The big clock: every size a part of the main line's, which the panel sets. */
+.fts-bc {
+  width: 100%; height: 100%; box-sizing: border-box; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: #f2f3f5; background: #101114; font-weight: 600; line-height: 1.05;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.fts-bc button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.fts-bc .main { font-size: 1em; }
+.fts-bc .second { font-size: 0.42em; color: #a7adb8; margin-top: 0.1em; }
+.fts-bc .tempo { font-size: 0.24em; color: #a7adb8; display: flex; gap: 0.9em; margin-top: 0.4em; }
+.fts-bc .sections { font-size: 0.3em; display: flex; align-items: center; gap: 1.2em; margin-top: 0.5em; max-width: 96%; }
+.fts-bc .now, .fts-bc .next { display: flex; align-items: center; gap: 0.4em; min-width: 0; overflow: hidden; }
+.fts-bc .now i { flex: none; width: 0.32em; height: 1em; border-radius: 0.16em; }
+.fts-bc .next { color: #a7adb8; }
+.fts-bc .next b { color: #f2f3f5; font-weight: 700; }
+.fts-bc.strip { flex-direction: row; gap: 0.5em; }
+.fts-bc.strip .second, .fts-bc.strip .tempo, .fts-bc.strip .sections { margin-top: 0; }

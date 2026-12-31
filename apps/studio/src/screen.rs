@@ -343,6 +343,9 @@ pub struct Screen {
     /// The multi-tool's zones, off until asked for.
     pub multi_tool: Signal<bool>,
     pub held_files: Rc<RefCell<Vec<std::path::PathBuf>>>,
+    /// What the pointer drags into the window, for the arrangement to draw
+    /// where it would land.
+    pub(crate) dropping: Signal<Option<timeline_view_model::dropping::Dropping>>,
     pub insert_media: Signal<bool>,
     pub(crate) versions: Signal<bool>,
     pub(crate) matched: Signal<crate::versions::Preview>,
@@ -509,6 +512,8 @@ pub struct Screen {
     pinned_effects: Signal<Vec<u64>>,
     /// The effects' windows that are open, by their panels.
     effect_windows: Rc<RefCell<std::collections::HashMap<InstanceId, EffectWindow>>>,
+    /// The clip picked in the cue editor, while the editor is up.
+    picked_clip: Rc<Cell<Option<(item::ItemId, u32)>>>,
     /// The body's size, px: what a layout put back fits in (`looks`), and
     /// an effect's window opens over.
     size: Rc<Cell<(f32, f32)>>,
@@ -590,6 +595,8 @@ pub struct Screen {
     /// The search for missing files walks whole drives: nothing waits for it
     /// either, nor it for what's worked out.
     searches: Rc<RefCell<Option<EngineAsks>>>,
+    /// The notes a MIDI editor has sounding: never behind an edit.
+    auditions: Rc<RefCell<Option<EngineAsks>>>,
     long: Signal<Vec<long::UnderWay>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
@@ -811,6 +818,7 @@ impl Screen {
             title_prefs: Signal::new(crate::title_bar::Prefs::default()),
             multi_tool: Signal::new(false),
             held_files: Default::default(),
+            dropping: Signal::new(None),
             insert_media: Signal::new(false),
             versions: Signal::new(false),
             matched: Signal::new(Default::default()),
@@ -899,6 +907,7 @@ impl Screen {
             stage_keyed: Rc::new(Cell::new(crate::stage_pane::KEY)),
             effect_places: Rc::default(),
             effect_windows: Rc::default(),
+            picked_clip: Rc::default(),
             size: Rc::default(),
             #[cfg(feature = "window")]
             fitted: Rc::default(),
@@ -938,6 +947,7 @@ impl Screen {
             long: Signal::new(Vec::new()),
             measurements: Rc::default(),
             searches: Rc::default(),
+            auditions: Rc::default(),
             engine_asks: Rc::default(),
             saves: Rc::default(),
             saving_since: Rc::default(),
@@ -2278,6 +2288,49 @@ impl Screen {
         }
     }
 
+    /// What this person has open beside the arrangement, for the others: the
+    /// effects whose windows are up, and the clip picked in the cue editor.
+    pub(crate) fn say_open(&self) {
+        let mut open: Vec<session::Open> = self.dock.get().map_or_else(Vec::new, |dock| {
+            dock.space()
+                .of_kind(EFFECT)
+                .filter_map(|panel| panel.state.parse().ok())
+                .map(|block| session::Open::Effect { block })
+                .collect()
+        });
+        open.extend(self.picked_clip.get().map(|(item, clip)| session::Open::Clip { item, clip }));
+        self.platform.studio.borrow_mut().show_open(open);
+    }
+
+    /// Everyone else's `what` they have open, each with who.
+    pub(crate) fn opened_by_others<T: PartialEq + 'static>(
+        &self,
+        what: impl Fn(session::Open) -> Option<T> + 'static,
+    ) -> Memo<Vec<(T, theme_widget::Here)>> {
+        let screen = self.clone();
+        use_memo(move || {
+            let others = screen.others.read();
+            if others.iter().all(|(_, presence)| presence.open.is_empty()) {
+                return Vec::new();
+            }
+            let studio = screen.studio().borrow();
+            let session = studio.session();
+            let mut found = Vec::new();
+            for (author, presence) in others.iter() {
+                let Some(person) = session.person(author.person) else { continue };
+                found.extend(presence.open.iter().filter_map(|open| what(*open)).map(|open| {
+                    let here = theme_widget::Here {
+                        name: person.name.clone(),
+                        initials: timeline_view_model::people::initials(&person.name),
+                        hue: session.hue_of(author.person),
+                    };
+                    (open, here)
+                }));
+            }
+            found
+        })
+    }
+
     /// Where `owner`'s strip is among the panels; none when it's not in
     /// sight.
     fn strip_across(&self, owner: effect_chains::Owner) -> Option<StripAcross> {
@@ -3127,6 +3180,10 @@ impl Screen {
             midi_editor_view::Edit::Select(action) => Action::MidiSelection(action),
             midi_editor_view::Edit::View(action) => Action::MidiEditor(action),
             midi_editor_view::Edit::Names(action) => Action::NoteMap(action),
+            midi_editor_view::Edit::Hear(action) => {
+                self.audition(action);
+                return Ok(());
+            }
         };
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
@@ -3141,6 +3198,20 @@ impl Screen {
         };
         self.redraw();
         done
+    }
+
+    /// Notes heard while they're edited, on a thread of their own. Nothing
+    /// is drawn or said for it: with no engine, or on another song by now,
+    /// it's simply not heard.
+    fn audition(&self, action: midi_audition::MidiAuditionAction) {
+        let Some(apart) = self.platform.studio.borrow().apart() else {
+            return;
+        };
+        let mut held = self.auditions.borrow_mut();
+        let hearing = held.get_or_insert_with(EngineAsks::start);
+        hearing.answers();
+        let source = self.platform.studio.borrow().source.get();
+        hearing.ask(apart, vec![Action::MidiAudition(action)], AskedFor::Done, source);
     }
 
     /// What the audio editor asks for, as the actions it is.
@@ -4916,6 +4987,7 @@ impl Screen {
         self.meter.borrow_mut().took_in(arrived.frames);
         if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
             let _span = tracing::info_span!("ui.presence").entered();
+            self.say_open();
             self.platform.studio.borrow_mut().send_presence(now);
         }
         if frame.is_multiple_of(HEARTBEAT_FRAMES) {
@@ -6626,6 +6698,22 @@ fn catalog() -> Catalog {
             floating(180.0, 110.0, 760.0, 520.0),
             Chrome::Bare,
             |_| rsx! { crate::dialogs::Floats { crate::bays::MarkManagerHere {} } },
+        ),
+        kind(
+            key_bindings::command::TRACK_ORGANIZER,
+            "Organize Tracks",
+            "ORG",
+            floating(180.0, 100.0, 560.0, 480.0),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::bays::TrackOrganizerHere {} } },
+        ),
+        kind(
+            key_bindings::command::BIG_CLOCK,
+            "Clock",
+            "CLOCK",
+            floating(220.0, 120.0, 520.0, 280.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::BigClockHere {} },
         ),
         kind(
             key_bindings::command::ENVELOPE_MANAGER,
@@ -9419,6 +9507,7 @@ pub fn ArrangementHere(
             key_and_chords: key_and_chords && desk,
             me: screen.me.read().clone(),
             media: screen.media.read().clone(),
+            dropping: Some(screen.dropping.into()),
             on_pointer: move |at| pointing.pointer_at(at),
             on_removed: {
                 let mut refused=screen.refused;
@@ -9680,6 +9769,11 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     use_context_provider(|| mixer_view::FadersShown(faders));
     let sends_to = use_memo(move || faders().filter(|to| project_now.read().tracks.get(*to).is_some()));
     use_mixer_hands(&screen, sends_to);
+    let effects_open = screen.opened_by_others(|open| match open {
+        session::Open::Effect { block } => Some(effect_chains::BlockId(block)),
+        session::Open::Clip { .. } => None,
+    });
+    use_context_provider(|| mixer_view::EffectsOpen(effects_open.into()));
     let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, *sends_to.peek(), what));
     use_context_provider(|| mixer_view::TouchHost(touch));
     // Every fader an envelope moves, where it is now.
@@ -10172,8 +10266,9 @@ fn tell(screen: &Screen, action: WritingAction) -> Option<serde_json::Value> {
 }
 
 /// The MIDI editor on the first MIDI item this person has selected: its
-/// actions through the one `execute`, its pointer our presence, and the
-/// pointers of everyone else over the same track drawn in it.
+/// actions through the one `execute`, its pointer our presence, and
+/// everyone else's pointers over the same track and selected notes drawn in
+/// it.
 #[component]
 fn MidiEditorPanel() -> Element {
     let screen: Screen = use_context();
@@ -10194,8 +10289,18 @@ fn MidiEditorPanel() -> Element {
         (watching.others)()
             .iter()
             .filter_map(|(author, presence)| {
-                let pointer = presence.pointer.filter(|pointer| pointer.track == Some(item.track))?;
-                let ticks = midi_editor_view::model::measure::ticks_at(item, &project.tempo, timebase, pointer.seconds)?;
+                let ticks = presence
+                    .pointer
+                    .filter(|pointer| pointer.track == Some(item.track))
+                    .and_then(|pointer| midi_editor_view::model::measure::ticks_at(item, &project.tempo, timebase, pointer.seconds));
+                let notes = if presence.midi.item == Some(item.id) {
+                    presence.midi.notes.clone()
+                } else {
+                    std::collections::BTreeSet::new()
+                };
+                if ticks.is_none() && notes.is_empty() {
+                    return None;
+                }
                 let person = session.person(author.person);
                 let name = person.map_or_else(String::new, |person| person.name.clone());
                 Some(midi_editor_view::Other {
@@ -10205,6 +10310,7 @@ fn MidiEditorPanel() -> Element {
                     active: true,
                     ticks,
                     pitch: None,
+                    notes,
                 })
             })
             .collect::<Vec<_>>()
@@ -10792,7 +10898,27 @@ fn CueEditorPanel() -> Element {
     };
     let running = screen.clone();
     let execute = use_callback(move |change: lighting_item_view::model::Change| running.run_lighting(change));
-    rsx! { lighting_item_view::CueEditor { editor, look, execute } }
+    let clips = screen.opened_by_others(|open| match open {
+        session::Open::Clip { item, clip } => Some((item, clip)),
+        session::Open::Effect { .. } => None,
+    });
+    let here = editor.as_ref().map(|editor| editor.item);
+    let others: Vec<_> = clips()
+        .into_iter()
+        .filter(|((item, _), _)| Some(*item) == here)
+        .map(|((_, clip), who)| (lighting_item::ClipId(clip), who))
+        .collect();
+    let picked = screen.picked_clip.clone();
+    // Another item's clips, or the editor put away: nothing picked.
+    if picked.get().is_some_and(|(item, _)| Some(item) != here) {
+        picked.set(None);
+    }
+    use_drop({
+        let picked = picked.clone();
+        move || picked.set(None)
+    });
+    let on_picked = move |clip: lighting_item::ClipId| picked.set(here.map(|item| (item, clip.0)));
+    rsx! { lighting_item_view::CueEditor { editor, look, execute, others, on_picked } }
 }
 
 /// The show's desk, live (#1149): each column's entries, what's selected

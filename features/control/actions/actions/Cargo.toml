@@ -44,6 +44,7 @@ timeline.workspace = true
 audio-item.workspace = true
 midi-item.workspace = true
 midi-selection.workspace = true
+midi-audition.workspace = true
 midi-editor.workspace = true
 audio-editor.workspace = true
 chart.workspace = true

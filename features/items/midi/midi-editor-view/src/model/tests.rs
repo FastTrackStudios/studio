@@ -89,6 +89,7 @@ fn ed<'a>(content: &'a MidiItem, selection: &'a BTreeSet<NoteId>) -> Editing<'a>
         ids: 0,
         index: None,
         mouse: factory(),
+        measure: None,
     }
 }
 
@@ -825,8 +826,8 @@ fn a_key_with_nothing_selected_asks_for_nothing() {
     let c = content();
     for key in [
         Key::Delete,
-        Key::Transpose(1),
-        Key::Nudge(1),
+        Key::Lengthen(1),
+        Key::Louder(1),
         Key::Duplicate,
         Key::Quantize,
         Key::ToggleMute,

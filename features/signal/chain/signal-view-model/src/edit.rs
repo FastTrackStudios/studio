@@ -391,5 +391,27 @@ pub fn restore(owner: Owner, layer: &str, now: &Block, then: &Block) -> Option<S
             wet: then.wet,
         }));
     }
+    if now.modulation != then.modulation {
+        // Taken away and put on again, as one route may lead to another.
+        let gone = now
+            .modulation
+            .iter()
+            .rev()
+            .filter(|route| parameter_modulation::depth_of(&route.parameter).is_none());
+        actions.extend(gone.map(|route| {
+            action(ChainAction::RemoveModulation {
+                layer: layer(),
+                block: block(),
+                id: route.id,
+            })
+        }));
+        actions.extend(parameter_modulation::in_order(&then.modulation).map(|route| {
+            action(ChainAction::SetModulation {
+                layer: layer(),
+                block: block(),
+                route: route.clone(),
+            })
+        }));
+    }
     (!actions.is_empty()).then_some(SignalEdit::Together(actions))
 }

@@ -22,8 +22,9 @@ use crate::model::{
     bar::{self, Button, Placed},
     beside::{self, Beside, Ghost, Opened},
     camera::Camera,
+    cursor,
     gesture::{self, At, Editing, Grab},
-    grid,
+    grid, heard,
     index::NoteIndex,
     lanes,
     layout::{BAND_H, KEYS_W, Layout, NAMES_W, RULER_H, Spot, UNMEASURED, VELOCITY_H},
@@ -35,6 +36,7 @@ use crate::model::{
 };
 
 use crate::open_items::{self, Behind};
+use crate::sounding::Sounding;
 
 /// Where this person's pointer is over the roll, in the item's units: what
 /// the host turns into presence (`model::measure::seconds_of`).
@@ -44,7 +46,8 @@ pub struct Pointing {
     pub pitch: Option<u8>,
 }
 
-/// Someone else's pointer over this item: who, their hue, and where.
+/// Someone else in this item: who, their hue, where they point and which
+/// notes they have selected.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Other {
     pub name: String,
@@ -54,8 +57,11 @@ pub struct Other {
     pub hue: u16,
     /// Whether they've done anything lately.
     pub active: bool,
-    pub ticks: f64,
+    /// Their pointer, a tick of the item; none: it's elsewhere.
+    pub ticks: Option<f64>,
     pub pitch: Option<u8>,
+    /// The notes of this item they have selected.
+    pub notes: std::collections::BTreeSet<midi_item::NoteId>,
 }
 
 /// What an item's fields were read as: its content, how each note is
@@ -267,6 +273,12 @@ pub fn MidiEditor(
             }
         });
     }
+    // What it has sounding, silenced when the editor goes.
+    let sounding = use_hook(|| Rc::new(RefCell::new(Sounding::default())));
+    {
+        let sounding = sounding.clone();
+        use_drop(move || sounding.borrow_mut().now(Default::default(), Vec::new(), &execute));
+    }
     // What the item's fields were read as, kept while they're shared (#899).
     let read_cache = use_hook(|| Rc::new(RefCell::new(None::<Read>)));
     let rows_cache = use_hook(|| Rc::new(RefCell::new(None::<OnRows>)));
@@ -274,6 +286,7 @@ pub fn MidiEditor(
     let beside_cache = use_hook(|| Rc::new(RefCell::new(None::<Beside>)));
     let together_cache = use_hook(|| Rc::new(RefCell::new(None::<ReadTogether>)));
     let behind_cache = use_hook(|| Rc::new(RefCell::new(None::<Behind>)));
+    let followed = use_hook(|| Rc::new(RefCell::new(None::<Followed>)));
     let library = use_hook(|| Rc::new(note_map_library::all()));
 
     let Some(read) = Read::of(&item, &read_cache) else {
@@ -429,6 +442,29 @@ pub fn MidiEditor(
             lines.map_or(cam, |lines| cam.over(lines.len(), roll_h))
         }
     };
+    let cam = {
+        let cursor = view.cursor_on(item.id);
+        let mut kept = followed.borrow_mut();
+        let shown = Followed::now(kept.as_ref(), cam, (cursor, view.camera), |cam| {
+            let here = cursor::here(&Editing {
+                item: item.id,
+                content: &lined,
+                rows: on_rows.laid.as_ref().map(|laid| laid.beside(&content)),
+                selection: &chosen,
+                points: &points_chosen,
+                lanes: &shown_lanes,
+                view: &view,
+                ids,
+                index: None,
+                mouse: &crate::model::mouse::MidiBindings::default(),
+                measure: Some(&measure),
+            });
+            cam.showing((here.at as f64, here.row), (roll_w, roll_h))
+        });
+        let cam = shown.cam;
+        *kept = Some(shown);
+        cam
+    };
     let mouse_now = mouse_map.0.borrow().1.clone();
     let ed = Editing {
         item: item.id,
@@ -441,7 +477,10 @@ pub fn MidiEditor(
         ids,
         index: Some(&on_rows.index),
         mouse: &mouse_now,
+        measure: Some(&measure),
     };
+    // Where a key would write next, once the keys have been used for it.
+    let cursor_at = view.cursor_on(item.id).map(|_| cursor::here(&ed));
 
     // While a drag moves: what letting go would leave, drawn instead.
     let drag_now = dragging();
@@ -450,6 +489,16 @@ pub fn MidiEditor(
         .and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap))
         .or_else(|| content.apply(shaping.read().as_ref()?).ok())
         .or_else(|| asked.and_then(Result::ok));
+    // It's heard as it's drawn, and the items open alone if they're soloed.
+    let hears = drag_now
+        .as_ref()
+        .filter(|drag| view.hears || matches!(drag.grab, Grab::Scrub))
+        .map(|drag| heard::dragged(&ed, &beside, drag, previewed.as_ref()));
+    let alone = view
+        .solo
+        .then(|| open.iter().map(|open| open.item.id).collect())
+        .unwrap_or_default();
+    sounding.borrow_mut().now(hears.unwrap_or_default(), alone, &execute);
     let drawn: &MidiItem = previewed.as_ref().unwrap_or(&content);
     let drawn_end = if previewed.is_some() { drawn.end() } else { read.end };
     // A drag's preview is a new content: spelt and indexed afresh (a batch
@@ -626,18 +675,35 @@ pub fn MidiEditor(
         });
         // The others' first, under the front one's.
         let notes = ghosts.into_iter().chain(own_notes).collect();
+        let person = |other: &Other| {
+            ::theme::pages::Values::new()
+                .text("person.name", &other.name)
+                .color("person.color", ::theme::pages::person_color(other.hue))
+                .text("person.initials", &other.initials)
+                .flag("person.is_me", false)
+                .flag("person.active", other.active)
+        };
         let pointers = others
             .iter()
-            .map(|other| {
+            .filter_map(|other| {
                 let row = other.pitch.map_or(-1.0, |pitch| cam.y_of(pitch));
-                let values = ::theme::pages::Values::new()
-                    .text("person.name", &other.name)
-                    .color("person.color", ::theme::pages::person_color(other.hue))
-                    .text("person.initials", &other.initials)
-                    .flag("person.is_me", false)
-                    .flag("person.active", other.active)
-                    .num("pointer.row", row);
-                (other.ticks + ahead as f64, values)
+                Some((other.ticks? + ahead as f64, person(other).num("pointer.row", row)))
+            })
+            .collect();
+        let held = others
+            .iter()
+            .flat_map(|other| {
+                let values = person(other);
+                other.notes.iter().filter_map(move |id| {
+                    let note = on_lines.notes.get(id)?;
+                    Some(midi_editor_canvas::Held {
+                        start: note.start as f64,
+                        end: note.end() as f64,
+                        pitch: note.pitch,
+                        hit: lines.is_some_and(|lines| lines.hits(note.pitch)),
+                        values: values.clone(),
+                    })
+                })
             })
             .collect();
         std::rc::Rc::new(midi_editor_canvas::Sheet {
@@ -699,7 +765,9 @@ pub fn MidiEditor(
                     from.pitch.min(to.pitch),
                 )
             }),
+            held,
             pointers,
+            cursor: cursor_at.map(|here| (here.at as f64, here.row)),
             empty: None,
         })
     };
@@ -747,6 +815,9 @@ pub fn MidiEditor(
             (&others, ahead as f64),
         );
         drawn.anchors.extend(parts);
+        if let Some(here) = cursor_at {
+            drawn.anchors.push(cursor_anchor(here, &cam, &measure, (body.keys, at.roll_y)));
+        }
         std::sync::Arc::new(drawn)
     };
     aimed.borrow_mut().clone_from(&drawn_geometry);
@@ -1464,6 +1535,60 @@ fn painted(placed: &Placed, open: &[Opened], view: &MidiView, own: ::theme::Colo
     }
 }
 
+/// Where the roll looks for the edit cursor's sake: the camera kept is each
+/// person's choice, and this one is only moved from it when the cursor goes
+/// out of sight.
+#[derive(Clone, Copy)]
+struct Followed {
+    cursor: Option<midi_editor::EditCursor>,
+    kept: Option<midi_editor::Camera>,
+    cam: Camera,
+}
+
+impl Followed {
+    /// What's shown now that `cam` is asked for, `was` last time: the cursor
+    /// brought in sight by `showing` when it moved, else as it was left.
+    fn now(
+        was: Option<&Followed>,
+        cam: Camera,
+        (cursor, kept): (Option<midi_editor::EditCursor>, Option<midi_editor::Camera>),
+        showing: impl Fn(Camera) -> Camera,
+    ) -> Followed {
+        let cam = match was {
+            None => cam,
+            Some(_) if cursor.is_none() => cam,
+            // Fitted to the notes each time: from there, always.
+            Some(_) if kept.is_none() => showing(cam),
+            Some(was) => {
+                let (left, top) = if was.kept == kept {
+                    (was.cam.left, was.cam.top)
+                } else {
+                    (cam.left, cam.top)
+                };
+                let from = Camera { left, top, ..cam };
+                if was.cursor == cursor { from } else { showing(from) }
+            }
+        };
+        Followed { cursor, kept, cam }
+    }
+}
+
+/// The edit cursor, on its row: by its bar and beat.
+fn cursor_anchor(here: cursor::Here, cam: &Camera, measure: &Measure, (keys, roll_y): (f64, f64)) -> tool::Anchor {
+    let at = measure.bar_at(here.at as f64);
+    let rect = tool::Rect {
+        x: keys + cam.x_of(here.at as f64),
+        y: roll_y + cam.y_of(here.row),
+        w: 2.0,
+        h: cam.row,
+    };
+    let text = |text: String| tool::Value::Text(text.into());
+    tool::Anchor::new("edit-cursor", "edit-cursor", rect)
+        .with("edit_cursor", text(format!("{}.{}", at.bar, at.beat)))
+        .with("cursor_tick", tool::Value::Num(here.at as f64))
+        .with("cursor_row", tool::Value::Num(f64::from(here.row)))
+}
+
 /// Where a tool bar button is, under the name a script or a test finds it by.
 fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
     use tool::{Anchor, Value};
@@ -1480,6 +1605,8 @@ fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
             .with("grid", text(&grid::name(*ticks)))
             .with("selected", Value::Flag(placed.on)),
         Button::Snap => control("control:snap".into(), "snap").with("on", Value::Flag(placed.on)),
+        Button::Hear => control("control:hear".into(), "hear").with("on", Value::Flag(placed.on)),
+        Button::Solo => control("control:solo".into(), "solo").with("on", Value::Flag(placed.on)),
         Button::Lane(lane) => Anchor::new(format!("lane:{}", lanes::lane_name(*lane)), "lane", place)
             .with("midi_lane", text(&lanes::lane_name(*lane)))
             .with("on", Value::Flag(placed.on)),
@@ -1791,7 +1918,17 @@ fn geometry(
         anchors.push(Anchor::new("marquee", "marquee", rect(roll_x + x0, roll_y + y0, x1 - x0, y1 - y0)).with("marquee", text("true")));
     }
     for other in others {
-        let x = roll_x + cam.x_of(other.ticks + ahead);
+        for note in notes.iter().map(|note| note.id).filter(|id| other.notes.contains(id)) {
+            let Some(at) = anchors.iter().find(|anchor| anchor.id == format!("note:{}", note.0)) else {
+                continue;
+            };
+            let held = Anchor::new(format!("held:{}:{}", other.name, note.0), "held", at.rect)
+                .with("presence", text("note"))
+                .with("person", text(&other.name));
+            anchors.push(held);
+        }
+        let Some(ticks) = other.ticks else { continue };
+        let x = roll_x + cam.x_of(ticks + ahead);
         anchors.push(
             Anchor::new(format!("pointer:{}", other.name), "pointer", rect(x, roll_y, 1.0, roll_h))
                 .with("pointer", text(&other.name))

@@ -529,6 +529,36 @@ fn ruler_rates_and_stacking() {
 }
 
 #[test]
+fn the_big_clock_never_counts_the_same_way_twice() {
+    use RulerMode::*;
+    let clock = Clock::default();
+    assert_eq!((clock.main, clock.second), (Bars, Time));
+    // Round each line's three, the other line's passed over.
+    let mains = [
+        clock.next_main(),
+        clock.next_main().next_main(),
+        clock.next_main().next_main().next_main(),
+    ];
+    assert_eq!(mains.map(|clock| clock.main), [Frames, Samples, Bars]);
+    let seconds = [
+        clock.next_second(),
+        clock.next_second().next_second(),
+        clock.next_second().next_second().next_second(),
+    ];
+    assert_eq!(seconds.map(|clock| clock.second), [Frames, Samples, Time]);
+    assert_eq!(apply(SetClock { clock: mains[1] }).unwrap().view.clock, mains[1]);
+    let twice = Clock { main: Time, second: Time };
+    assert_eq!(apply(SetClock { clock: twice }), Err(TimelineError::SameModeTwice { mode: Time }));
+}
+
+#[test]
+fn the_overview_is_this_windows_to_show() {
+    let shown = ShowOverview { on: true };
+    assert!(!shown.is_presence());
+    assert!(!Timeline::default().view.overview && apply(shown).unwrap().view.overview);
+}
+
+#[test]
 fn a_ruler_lane_is_hidden_and_shown_in_this_window_alone() {
     let hide = |lane, shown| TimelineAction::ShowMarkLane { lane, shown };
     let hidden = Timeline::default().apply(&hide(0, false)).unwrap().apply(&hide(0, false)).unwrap();

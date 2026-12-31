@@ -96,6 +96,8 @@ pub const WINDOWS_OWN: &[&str] = &[
     "timeline.split_kinds",
     "timeline.show_all_automation",
     "timeline.show_master",
+    "timeline.set_clock",
+    "timeline.show_overview",
     "timeline.show_last_touched",
     "timeline.edit_automation_item",
     "timeline.copy_envelope_points",
