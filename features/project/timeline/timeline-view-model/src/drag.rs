@@ -33,6 +33,8 @@ pub mod land;
 pub mod lanes;
 pub mod neighbours;
 mod pull;
+mod ranges;
+pub(crate) use ranges::Ranges;
 
 use joins::{Join, Part};
 pub(crate) use lanes::TakeLanes;
@@ -1057,6 +1059,18 @@ pub(crate) fn comped_across_group(project: &ProjectState, track: TrackId, action
 /// when nothing changed (a click, which the view's click handlers answer);
 /// a gesture that touches several items is one [`Edit::Together`].
 pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: PointerAt, held: Held, bindings: &Bindings) -> Vec<Edit> {
+    release_indexed(project, timeline, grab, at, held, bindings, &mut Ranges::default())
+}
+
+pub(crate) fn release_indexed(
+    project: &ProjectState,
+    timeline: &Timeline,
+    grab: Grab,
+    at: PointerAt,
+    held: Held,
+    bindings: &Bindings,
+    ranges: &mut Ranges,
+) -> Vec<Edit> {
     if timeline.view.ripple != timeline::Ripple::Off {
         let on = |item| item_editing::On::items(along::along(project, timeline, item).iter().map(|i| i.id).collect());
         match grab {
@@ -1168,7 +1182,7 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             let Some(range) = stretch(from.seconds, at.seconds) else {
                 return Vec::new();
             };
-            let items = marqueed(project, timeline, from, at, range);
+            let items = marqueed(project, timeline, from, at, range, ranges);
             let select = TimelineAction::SelectItems {
                 items,
                 how: if add { Pick::Add } else { Pick::Only },
@@ -1232,7 +1246,7 @@ pub fn razor_gone(timeline: &Timeline, add: bool) -> Option<Edit> {
 
 /// The items a marquee from `from` to `at`, across `range`, takes: those on
 /// the tracks and the lanes it crosses, and the rest of their groups.
-fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: PointerAt, range: Range) -> Vec<ItemId> {
+fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: PointerAt, range: Range, ranges: &mut Ranges) -> Vec<ItemId> {
     let tracks = tracks_between(project, from.track, at.track.or(from.track));
     // How far down each track's row it reaches: the first from its corner,
     // the last to its own, those between whole.
@@ -1249,18 +1263,29 @@ fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: Po
         (false, false) => (0.0, 1.0),
     };
     let lanes = TakeLanes::of(project, timeline);
-    let crossed = |item: &&Item| {
-        let Some(n) = tracks.iter().position(|track| *track == item.track) else {
-            return false;
-        };
-        item.position < range.end && item.end() > range.start && lanes.crossed(item, rows(n), range)
-    };
-    let mut items: Vec<ItemId> = project.items.all().iter().filter(crossed).map(|item| item.id).collect();
+    ranges.update(&project.items);
+    let mut items = Vec::new();
+    let mut grouped = false;
+    for (n, &track) in tracks.iter().enumerate() {
+        for id in ranges.crossed(track, range) {
+            if let Some(item) = project.items.get(id)
+                && lanes.crossed(item, rows(n), range)
+            {
+                grouped |= item.group.is_some();
+                items.push(id);
+            }
+        }
+    }
+    // Preserve document order across tracks and overlapping takes.
+    items.sort_unstable();
     let shut: Vec<_> = tracks.iter().copied().filter(|id| timeline.view.folded.contains(id)).collect();
     for span in crate::folds::spans(project, &shut) {
         if span.start < range.end && span.end > range.start {
             items.extend(span.items);
         }
+    }
+    if shut.is_empty() && !grouped && project.editing.groups().is_empty() && (!project.groups.ganging || project.groups.is_empty()) {
+        return items;
     }
     along::with_groups(project, &items)
 }

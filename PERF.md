@@ -1847,3 +1847,37 @@ dropouts. The counter stayed at three during the subsequent edits and
 saves, while the late-block count continued to rise. This run used a
 generated stereo source on a memory filesystem. Neither run establishes
 the load limit on a physical device.
+
+## Arrangement with 500 tracks and two open effects (2026-12-30, #1102)
+
+```sh
+cargo test --release --locked -p timeline-view-model -p arrangement-canvas --lib fifty_thousand
+cargo build --release --locked -p session-app
+target/release/session --null --null-block 256 /path/to/Scroll.session
+```
+
+The count tests put 100 five-second items six seconds apart on each track.
+At 19 visible rows the painter examines 1,900, 190 and 19 runs for 600,
+59 and 1 second views, respectively. The first marquee builds the index.
+A repeat over three ungrouped items examines three intervals (previously
+50,000). Moving one item between tracks changes one ID and rebuilds 200
+intervals on two rows. Group expansion and folded folders can cost more.
+
+For the desktop run generate 500 numbered tracks with 100 four-second
+items each, starting at 64 × item number + 4 × (track number modulo 16)
+seconds, both numbers zero-based. Share one stereo wave. Put an EQ on
+the first track and a compressor on the second. Pin the EQ, open both
+windows, hide the mixer and play. On an isolated 5120 × 1440 Linux desktop
+at 240 Hz, scroll ten wheel steps down then ten up four times over the
+track list at 50 ms spacing. Repeat over the lanes holding Ctrl for zoom.
+Measure intervals between consecutive Vulkan submissions during each pass.
+
+| Playback | Intervals | Median | p95 | Max |
+| --- | ---: | ---: | ---: | ---: |
+| Still | 1,287 | 2.02 ms | 5.02 ms | 10.8 ms |
+| Scroll | 1,281 | 4.05 ms | 8.19 ms | 12.6 ms |
+| Zoom | 2,122 | 2.10 ms | 5.97 ms | 12.9 ms |
+
+Both effects stayed open. The 48 kHz null device reported zero late
+blocks and zero dropouts. Submission intervals do not measure display
+scanout. First project frame took 5.980 s, above the one-second goal (#994).

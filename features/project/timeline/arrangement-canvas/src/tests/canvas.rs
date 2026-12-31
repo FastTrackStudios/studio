@@ -1429,3 +1429,19 @@ fn huge_arrangement_scroll_and_zoom() {
         );
     }
 }
+
+#[test]
+fn fifty_thousand_items_visit_only_visible_runs_at_each_zoom() {
+    let mut lanes = fixture(500, 100, 6.0);
+    lanes.join_runs();
+    assert_eq!(lanes.runs.len(), 50_000);
+    let mut painter = Painter::new();
+    for (left, seconds, count) in [(0.0, 600.0, 100), (300.0, 59.0, 10), (300.0, 1.0, 1)] {
+        let mut view = camera(left, 4840.0 / seconds);
+        for first in [0, 249, 250, 481] {
+            view.top = f64::from(first) * 71.0;
+            let painted = painter.paint(&lanes, &view, None, 1.0, &mut anyrender::Scene::new());
+            assert_eq!(painted.visited, 19 * count, "{seconds}s from row {first}");
+        }
+    }
+}

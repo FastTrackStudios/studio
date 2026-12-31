@@ -752,6 +752,7 @@ fn folded_grab(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Opt
 /// The lanes' drag: what [`taken`] takes hold of, previewed as it
 /// goes ([`drag::progress`], [`drag::release`]) and let go as one step.
 pub struct Drag {
+    ranges: drag::Ranges,
     hits: Vec<f64>,
     motion: drag::land::Motion,
     scene: SceneRef,
@@ -771,6 +772,7 @@ impl Drag {
     #[must_use]
     pub fn new(scene: SceneRef) -> Drag {
         Drag {
+            ranges: Default::default(),
             hits: Vec::new(),
             motion: Default::default(),
             scene,
@@ -782,18 +784,19 @@ impl Drag {
         }
     }
 
-    fn release_at(&self, at: PointerAt, held: Held) -> Vec<Edit> {
+    fn release_at(&mut self, at: PointerAt, held: Held) -> Vec<Edit> {
+        let Some(grab) = self.grab else { return Vec::new() };
+        let snapped = self.snapped(grab, at, held);
         let scene = self.scene.borrow();
-        self.grab.map_or_else(Vec::new, |grab| {
-            drag::release(
-                &scene.project,
-                self.folded.as_ref().unwrap_or(&scene.timeline),
-                grab,
-                self.snapped(grab, at, held),
-                held,
-                &scene.bindings,
-            )
-        })
+        drag::release_indexed(
+            &scene.project,
+            self.folded.as_ref().unwrap_or(&scene.timeline),
+            grab,
+            snapped,
+            held,
+            &scene.bindings,
+            &mut self.ranges,
+        )
     }
 
     /// The pointer for `grab` on the grid or a neighbour's edge, as the view
