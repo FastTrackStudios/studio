@@ -19,6 +19,8 @@ audio-item.workspace = true
 vocal-tuning.workspace = true
 marker.workspace = true
 mixer.workspace = true
+# What a track's notes are called, written as `<MIDINOTENAMES`.
+note-map.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 # Timebases, written as `BEAT` and `TIMELOCKMODE`.

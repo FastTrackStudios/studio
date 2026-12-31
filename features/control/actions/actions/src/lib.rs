@@ -406,6 +406,7 @@ impl Action {
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
             Action::AutomationItems(action) => P::AutomationItems(action.clone()),
             Action::LiveTracks(action) => P::LiveTracks(action.clone()),
+            Action::NoteMap(action) => P::NoteMap(action.clone()),
             Action::History(action) => P::History(*action),
             Action::Revert(action) => P::Revert(*action),
             Action::Command(_)
@@ -479,6 +480,7 @@ impl Action {
             | Action::Connection(_)
             | Action::TransportLink(_)
             | Action::KeyBindings(_)
+            | Action::Macros(_)
             | Action::ControlSurface(_)
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
@@ -721,6 +723,8 @@ pub enum Refusal {
     #[error(transparent)]
     KeyBindings(key_bindings::KeyError),
     #[error(transparent)]
+    Macros(macros::MacroError),
+    #[error(transparent)]
     ControlSurface(control_surface::SurfaceError),
     #[error(transparent)]
     MidiDevice(midi_device::MidiDeviceError),
@@ -738,6 +742,8 @@ pub enum Refusal {
     Comments(comment::CommentError),
     #[error(transparent)]
     MixVariants(mix_variants::MixVariantError),
+    #[error(transparent)]
+    NoteMap(note_map::NoteMapError),
     #[error(transparent)]
     CompHolds(comping::CompHoldError),
     #[error(transparent)]
@@ -879,6 +885,7 @@ impl From<project::ProjectError> for Refusal {
             E::PointsOfInterest(why) => Refusal::PointsOfInterest(why),
             E::Comments(why) => Refusal::Comments(why),
             E::MixVariants(why) => Refusal::MixVariants(why),
+            E::NoteMap(why) => Refusal::NoteMap(why),
             E::CompHolds(why) => Refusal::CompHolds(why),
             E::SongKey(why) => Refusal::SongKey(why),
             E::SongChart(why) => Refusal::SongChart(why),
@@ -930,6 +937,7 @@ from_errors!(
     Connection(carrier::CarrierError),
     TransportLink(transport_link::LinkError),
     KeyBindings(key_bindings::KeyError),
+    Macros(macros::MacroError),
     ControlSurface(control_surface::SurfaceError),
     MidiDevice(midi_device::MidiDeviceError),
     PluginHost(plugin_host::PluginError),
@@ -1105,6 +1113,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "vocal_leveling",
         "automation_items",
         "live_tracks",
+        "note_map",
         // A recording leaves takes in the document.
         "recorder",
         // A reload swaps what everyone hears.
@@ -1324,6 +1333,7 @@ actions! {
         MidiSpellSharps "midi_spell_sharps" Changes,
         MidiSpellFlats "midi_spell_flats" Changes,
         MidiSpellByRule "midi_spell_by_rule" Changes,
+        MidiApplyPanel "midi_apply_panel" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
@@ -1747,6 +1757,7 @@ actions! {
     ArrangeRead("arrange_read", item_editing::ArrangeQuery, item_editing::ArrangeQuery) {
         PreviewEdit "preview_edit" Reads,
         ZeroCrossing "zero_crossing" Reads,
+        ItemLevels "item_levels" Reads,
         NextAttack "next_attack" Reads,
     }
     EditRead("edit_read", editing::EditQuery, editing::EditQuery) {
@@ -1964,6 +1975,8 @@ actions! {
         RemoveEvents "remove_events" Destroys,
         SetEvent "set_event" Changes,
         MoveEvents "move_events" Changes,
+        DrawExpression "draw_expression" Changes,
+        PlaceNotes "place_notes" Changes,
         DrawLane "draw_lane" Changes,
         RampLane "ramp_lane" Changes,
         ScaleLane "scale_lane" Changes,
@@ -2000,6 +2013,8 @@ actions! {
         GlueNotes "glue_notes" Changes,
         RemoveDuplicateNotes "remove_duplicate_notes" Destroys,
         Transform "transform" Changes,
+        EditItems "edit_items" Changes,
+        MoveNotesToItem "move_notes_to_item" Changes,
     }
     VideoItem("video_item", video_item::VideoItemAction, video_item::VideoItemAction) {
         SetVideoSource "set_video_source" Changes,
@@ -2069,6 +2084,7 @@ actions! {
         SelectWhere "select_where" Changes,
         SelectSimilar "select_similar" Changes,
         InvertSelection "invert_selection" Changes,
+        SelectBeside "select_beside" Changes,
         SelectEvents "select_events" Changes,
         SelectEventsWhere "select_events_where" Changes,
         SelectNone "select_none" Changes,
@@ -2125,6 +2141,13 @@ actions! {
         UnbindMouse "unbind_mouse" Changes,
         ResetMouse "reset_mouse" Changes,
         ListMouse "list_mouse" Reads,
+    }
+    Macros("macros", macros::MacroAction, macros::MacroAction) {
+        ListMacros "list_macros" Reads,
+        SaveMacro "save_macro" Changes,
+        DeleteMacro "delete_macro" Destroys,
+        RunMacro "run_macro" Changes,
+        RecordMacro "record_macro" Changes,
     }
     ControlSurface("control_surface", control_surface::SurfaceAction, control_surface::SurfaceAction) {
         AddSurface "add_surface" Changes,
@@ -2386,6 +2409,14 @@ actions! {
     LiveTracks("live_tracks", render_ahead::LiveTrackAction, render_ahead::LiveTrackAction) {
         SetTrackRenderLive "set_track_render_live" Changes,
     }
+    NoteMap("note_map", note_map::NoteMapAction, note_map::NoteMapAction) {
+        SetNoteNames "set_note_names" Changes,
+        ClearNoteNames "clear_note_names" Destroys,
+        AddNoteName "add_note_name" Changes,
+        SetNoteName "set_note_name" Changes,
+        MoveNoteName "move_note_name" Changes,
+        RemoveNoteName "remove_note_name" Destroys,
+    }
     Effects("effects", effect_chains::EffectsAction => action, signal::ChainAction) {
         AddBlock "add_block" Changes,
         RemoveBlock "remove_block" Destroys,
@@ -2638,6 +2669,8 @@ actions! {
     // What it shows: its tool, its folder, its quantise bar's settings.
     AudioEditorView("audio_editor_view", audio_editor::AudioEditorAction, audio_editor::AudioEditorAction) {
         SetEditTool "set_edit_tool" Changes,
+        SetItemLine "set_item_line" Changes,
+        ShowTakes "show_takes" Changes,
         OpenFolder "open_folder" Changes,
         SetTrackAlone "set_track_alone" Changes,
         SetQuantise "set_quantise" Changes,
@@ -2646,14 +2679,30 @@ actions! {
         SetAuditionLoop "set_audition_loop" Changes,
         SetViewFollow "set_view_follow" Changes,
     }
-    // What a window's MIDI editor shows: its grid, snap, lane and camera.
+    // What a window's MIDI editor shows: its grid, snap, tool, panel, lane
+    // and camera.
     MidiEditor("midi_editor", midi_editor::MidiEditorAction, midi_editor::MidiEditorAction) {
         SetMidiGrid "set_midi_grid" Changes,
         SetMidiSnap "set_midi_snap" Changes,
         ToggleMidiSnap "toggle_midi_snap" Changes,
         ShowMidiLane "show_midi_lane" Changes,
         NextMidiLane "next_midi_lane" Changes,
+        SetMidiLanes "set_midi_lanes" Changes,
         SetMidiCamera "set_midi_camera" Changes,
+        SetMidiTool "set_midi_tool" Changes,
+        HoldMidiTool "hold_midi_tool" Changes,
+        SetMidiPanel "set_midi_panel" Changes,
+        SetMidiDial "set_midi_dial" Changes,
+        SetMidiGroove "set_midi_groove" Changes,
+        KeepMidiPreset "keep_midi_preset" Changes,
+        RecallMidiPreset "recall_midi_preset" Changes,
+        ForgetMidiPreset "forget_midi_preset" Changes,
+        FoldMidiRows "fold_midi_rows" Changes,
+        ChooseMidiRow "choose_midi_row" Changes,
+        TypeMidiRow "type_midi_row" Changes,
+        FocusMidiItem "focus_midi_item" Changes,
+        ShowMidiItem "show_midi_item" Changes,
+        LockMidiItem "lock_midi_item" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,

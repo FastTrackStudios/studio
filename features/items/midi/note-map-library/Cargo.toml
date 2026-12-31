@@ -1,0 +1,21 @@
+[package]
+name = "note-map-library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The note maps that come with the apps, as data files: percussion layouts, a pedal's openness, key switches, the click's and the guide's notes; and the parts they're written in"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+note-map.workspace = true
+facet.workspace = true
+facet-styx.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+midi-conventions.workspace = true
+midi-item.workspace = true
+item.workspace = true

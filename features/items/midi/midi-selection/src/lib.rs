@@ -14,14 +14,17 @@
 
 extern crate alloc;
 
-use alloc::{collections::BTreeSet, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    vec::Vec,
+};
 
 use item::ItemId;
 use midi_item::{EventFilter, EventId, MidiItem, NoteFilter, NoteId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// What one person has selected in one MIDI item.
+/// What one person has selected in one MIDI item, and in those shown with it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MidiSelection {
     /// The item it's in (none: nothing selected).
@@ -31,6 +34,9 @@ pub struct MidiSelection {
     pub notes: BTreeSet<NoteId>,
     #[serde(default)]
     pub events: BTreeSet<EventId>,
+    /// The notes selected in other items edited together with it (#842).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub more: BTreeMap<ItemId, BTreeSet<NoteId>>,
 }
 
 /// How what's picked joins what was selected.
@@ -93,6 +99,13 @@ pub enum SelectionAction {
     },
     /// Every note that wasn't selected, and none that was.
     InvertSelection { item: ItemId },
+    /// These notes of another item too, instead of what was selected in it;
+    /// what's selected elsewhere stays. None: that item's let go.
+    SelectBeside {
+        item: ItemId,
+        #[serde(default)]
+        notes: Vec<NoteId>,
+    },
     /// Controller points.
     SelectEvents {
         item: ItemId,
@@ -109,6 +122,24 @@ pub enum SelectionAction {
     },
     /// Nothing.
     SelectNone,
+}
+
+impl SelectionAction {
+    /// The item whose content it's made against, if it names one.
+    #[must_use]
+    pub const fn item(&self) -> Option<ItemId> {
+        use SelectionAction as A;
+        match self {
+            A::SelectNotes { item, .. }
+            | A::SelectWhere { item, .. }
+            | A::SelectSimilar { item, .. }
+            | A::InvertSelection { item }
+            | A::SelectBeside { item, .. }
+            | A::SelectEvents { item, .. }
+            | A::SelectEventsWhere { item, .. } => Some(*item),
+            A::SelectNone => None,
+        }
+    }
 }
 
 fn bar() -> i64 {
@@ -158,6 +189,8 @@ impl MidiSelection {
             let was = here(item);
             MidiSelection {
                 notes: picked(&was.notes, ids, how),
+                // Only these: not those of the items beside it.
+                more: if how == Pick::Only { BTreeMap::new() } else { was.more },
                 ..was
             }
         };
@@ -202,6 +235,21 @@ impl MidiSelection {
                     ..was
                 }
             }
+            A::SelectBeside { item, notes } => {
+                if let Some(missing) = notes.iter().find(|id| !content.notes.contains_key(id)) {
+                    return Err(SelectionError::NoSuchNote { note: *missing });
+                }
+                let these: BTreeSet<NoteId> = notes.iter().copied().collect();
+                let mut next = self.clone();
+                if next.item.is_none_or(|main| main == *item) {
+                    (next.item, next.notes) = (Some(*item), these);
+                } else if these.is_empty() {
+                    next.more.remove(item);
+                } else {
+                    next.more.insert(*item, these);
+                }
+                next
+            }
             A::SelectEvents { item, events, how } => {
                 if let Some(missing) = events.iter().find(|id| !content.events.contains_key(id)) {
                     return Err(SelectionError::NoSuchEvent { event: *missing });
@@ -231,6 +279,7 @@ impl MidiSelection {
             item: self.item,
             notes: self.notes.iter().copied().filter(|id| content.notes.contains_key(id)).collect(),
             events: self.events.iter().copied().filter(|id| content.events.contains_key(id)).collect(),
+            more: self.more.clone(),
         }
     }
 }

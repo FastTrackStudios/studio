@@ -886,6 +886,11 @@ pub fn starting_workspace() -> workspace::Workspace {
 }
 
 impl Studio {
+    /// The MIDI editor's kept panels, as this device has them.
+    pub(crate) fn take_midi_presets(&mut self, presets: Vec<midi_editor::MidiPreset>) {
+        self.midi_view.presets = presets;
+    }
+
     pub(crate) fn edit_defaults(&mut self, prefs: &device_settings::EditingDefaults, previous: Option<&device_settings::EditingDefaults>) {
         let view = &mut self.timeline.view;
         if previous.is_none_or(|old| old.snap != prefs.snap) {
@@ -2129,18 +2134,12 @@ fn select_midi(
     items: &item::Items,
     action: &midi_selection::SelectionAction,
 ) -> Result<midi_selection::MidiSelection, Refusal> {
-    use midi_selection::SelectionAction as S;
-    let content = match action {
-        S::SelectNotes { item, .. }
-        | S::SelectWhere { item, .. }
-        | S::SelectSimilar { item, .. }
-        | S::InvertSelection { item }
-        | S::SelectEvents { item, .. }
-        | S::SelectEventsWhere { item, .. } => {
-            let found = items.get(*item).ok_or(midi_item::MidiItemError::NoSuchItem { id: *item })?;
-            midi_item::MidiItem::of(found).ok_or(midi_item::MidiItemError::NotMidi { id: *item })?
+    let content = match action.item() {
+        Some(id) => {
+            let found = items.get(id).ok_or(midi_item::MidiItemError::NoSuchItem { id })?;
+            midi_item::MidiItem::of(found).ok_or(midi_item::MidiItemError::NotMidi { id })?
         }
-        S::SelectNone => midi_item::MidiItem::new(),
+        None => midi_item::MidiItem::new(),
     };
     Ok(selection.apply(&content, action)?)
 }
@@ -2187,6 +2186,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Levelers(action) => action.into(),
         ProjectAction::AutomationItems(action) => action.into(),
         ProjectAction::LiveTracks(action) => action.into(),
+        ProjectAction::NoteMap(action) => action.into(),
         ProjectAction::Grouped { grouped } => Action::Grouped(project::Gesture::Gang { grouped }),
     })
 }
