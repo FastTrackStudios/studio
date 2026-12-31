@@ -182,6 +182,9 @@ impl Default for FadeDefaults {
 pub struct View {
     #[serde(skip)]
     pub ripple: Ripple,
+    /// Suspend automatic group expansion in this window only.
+    #[serde(skip)]
+    pub independent: bool,
     #[serde(skip)]
     pub fades: FadeDefaults,
     /// Pixels a second.
@@ -328,6 +331,7 @@ impl Default for View {
             heights: Vec::new(),
             lanes_shown: Vec::new(),
             ripple: Ripple::Off,
+            independent: false,
             fades: FadeDefaults::default(),
             snap: true,
             grid: Grid::Smart,
@@ -567,6 +571,7 @@ impl Timeline {
                     view.lanes_shown.push(*track);
                 }
             }
+            TimelineAction::SetGroupFollow { on } => view.independent = !*on,
             TimelineAction::CycleRipple => {
                 view.ripple = match view.ripple {
                     Ripple::Off => Ripple::Track,
@@ -729,6 +734,8 @@ pub enum TimelineAction {
     ShowLanes { track: TrackId, shown: bool },
     /// Snapping on or off.
     SetSnap { on: bool },
+    /// Keep linked edits together in this window.
+    SetGroupFollow { on: bool },
     /// Cycle off, per track, all tracks.
     CycleRipple,
     /// What snapping snaps to.
@@ -788,6 +795,7 @@ impl TimelineAction {
             | TimelineAction::FoldTrack { .. }
             | TimelineAction::SetTrackHeight { .. }
             | TimelineAction::ShowLanes { .. }
+            | TimelineAction::SetGroupFollow { .. }
             | TimelineAction::CycleRipple
             | TimelineAction::SetSnap { .. }
             | TimelineAction::SetGrid { .. }

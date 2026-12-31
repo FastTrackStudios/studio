@@ -3367,6 +3367,7 @@ pub fn ArrangementView(
                     }
                     crate::snap_controls::SnapControls {
                         ripple: view.ripple,
+                        independent: view.independent,
                         snap: view.snap,
                         grid: view.grid,
                         label: timeline_view_model::snapping::label(view.grid, ruler, view.zoom),

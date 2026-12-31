@@ -463,6 +463,16 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
                 span { class: "st-toggle" }
             }
             if let Some(timeline) = timeline.filter(|_| matches!(frame.page(),Page::Arrange|Page::Tracks)) {
+                if frame.page() == Page::Arrange {
+                    button { "data-touch": "group-follow", role: "switch", aria_checked: !timeline.read().view.independent,
+                        onclick: move |_| {
+                            let on = timeline.peek().view.independent;
+                            touch.run.call(timeline::TimelineAction::SetGroupFollow { on }.into());
+                        },
+                        "Follow groups"
+                        span { class: "st-toggle" }
+                    }
+                }
                 button { onclick:move |_| { shows.set(None); add_track(touch,timeline); }, "Add track" }
             }
             if !matches!(frame.page(), Page::Play | Page::Songs) {

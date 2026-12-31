@@ -230,3 +230,26 @@ fn the_sliding_panel_edits_the_songs_tempo() {
         drawn(run, "band@tempo").is_none()
     });
 }
+
+#[test]
+#[ignore = "sets the phone window's process environment, run alone"]
+fn group_follow_switch() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (folders, setlist) = library(root.path(), None);
+    let mut run = Run::open(root.path(), &folders, &setlist);
+    run.go(&format!("setlist={setlist},set=session,tab=editor,song=0"));
+    run.until("the arrangement", Duration::from_secs(20), |run| drawn_across(run) > 401.);
+    run.shot("858-phone");
+    assert!(!view(&run).independent);
+    run.tap("[data-touch=more]");
+    run.until("the group switch", Duration::from_secs(5), |run| {
+        run.has("[data-touch=group-follow]")
+    });
+    run.shot("858-menu");
+    for independent in [true, false] {
+        run.tap("[data-touch=group-follow]");
+        run.until("group follow changed", Duration::from_secs(3), |run| {
+            view(run).independent == independent
+        });
+    }
+}

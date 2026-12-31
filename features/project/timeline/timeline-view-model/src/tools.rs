@@ -1189,6 +1189,7 @@ fn clicked(scene: &Scene, guid: Option<&str>, add: bool) -> Edit {
     let item = guid.and_then(crate::item_of);
     // The rest of its group with it: all in, or all out.
     let items = item
+        .filter(|_| !scene.timeline.view.independent)
         .map(|item| drag::along::with_groups(&scene.project, &[item]))
         .unwrap_or_default();
     if let (Some(item), true) = (item, items.len() > 1) {

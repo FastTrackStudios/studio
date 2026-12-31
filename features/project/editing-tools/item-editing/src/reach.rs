@@ -83,11 +83,22 @@ fn collect(project: &ProjectState, on: &On, cuts: Option<&[f64]>) -> Result<Vec<
             .filter(|item| on.tracks.contains(&item.track) && inside(item) && plays_in(project, item, (from, to)))
             .map(|item| item.id),
     );
-    ids.extend(followers(project, &ids, cuts));
+    if !on.independent {
+        ids.extend(followers(project, &ids, cuts));
+    }
+    let affected = |item: &&Item| inside(item) && cuts.is_none_or(|at| crosses(at, item, 0.));
+    if !on.independent
+        && let Some(id) = held_in_group(project, ids.iter().filter_map(|id| project.items.get(*id)).filter(affected))
+    {
+        return Err(ArrangeError::NothingToDo {
+            why: alloc::format!("item {} or its track is locked. Unlock it or turn off group follow", id.0),
+        });
+    }
     let mut items: Vec<Item> = ids
         .iter()
         .filter_map(|id| project.items.get(*id))
-        .filter(|item| !item.locked && inside(item) && cuts.is_none_or(|at| crosses(at, item, 0.)))
+        .filter(affected)
+        .filter(|item| !item.locked && !project.tracks.get(item.track).is_some_and(|t| t.edit_locked))
         .cloned()
         .collect();
     if items.is_empty() {
@@ -101,6 +112,26 @@ fn collect(project: &ProjectState, on: &On, cuts: Option<&[f64]>) -> Result<Vec<
     }
     items.sort_by(|a, b| a.position.total_cmp(&b.position).then(a.id.cmp(&b.id)));
     Ok(items)
+}
+
+/// Which locked item would be left behind by an edit of its group.
+/// Unrelated locked items in a mixed selection remain untouched.
+pub fn held_in_group<'a>(project: &ProjectState, items: impl Iterator<Item = &'a Item> + Clone) -> Option<ItemId> {
+    for held in items
+        .clone()
+        .filter(|i| i.locked || project.tracks.get(i.track).is_some_and(|t| t.edit_locked))
+    {
+        let kit = project.editing.group_of(held.track);
+        if items.clone().any(|other| {
+            other.id != held.id
+                && (held.group.is_some() && held.group == other.group
+                    || other.track != held.track && kit.is_some_and(|k| k.has(other.track))
+                    || media_pair(project, held, other))
+        }) {
+            return Some(held.id);
+        }
+    }
+    None
 }
 
 /// `ids`, and what is edited along with them: the rest of their item
