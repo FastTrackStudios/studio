@@ -386,6 +386,9 @@ pub fn master_lanes(project: &ProjectState) -> Lanes {
         None,
     );
     result.mute = lane_on(project, &parameters::Address::new(Holder::Master, parameters::strip::MUTE)).map(|(lane, _)| lane);
+    if let Some((lane, replaces)) = lane_on(project, &parameters::Address::new(Holder::Master, parameters::strip::WIDTH)) {
+        (result.width, result.width_replaces) = (Some(lane), replaces);
+    }
     result
 }
 

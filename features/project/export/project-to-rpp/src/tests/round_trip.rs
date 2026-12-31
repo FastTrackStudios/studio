@@ -568,20 +568,125 @@ fn a_beat_timed_envelope_follows_the_tempo_map_to_its_seconds() {
     );
 }
 
-/// Its items and their pool count beats with it, and another envelope may
-/// play the pool in seconds: listed, not written in the wrong place.
+/// The curve each envelope of `project` plays, sampled in seconds.
+fn heard(project: &ProjectState) -> Vec<Vec<f64>> {
+    let play = |envelope| automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
+    let curves = project.automation.envelopes().iter().map(play);
+    curves
+        .map(|points| {
+            let at = |n: u32| curve::value_at(&points, f64::from(n) * 0.013).expect("a point");
+            (0..1_000).map(at).collect()
+        })
+        .collect()
+}
+
+/// Its items and their pool count beats with it: written with them, each
+/// where it plays, at another tempo than the usual 120 too.
 #[test]
-fn a_beat_timed_envelope_playing_automation_items_is_listed() {
-    let written = write(&in_beats(&read(ENVELOPES)));
-    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(
-        said.iter().any(|what| matches!(what, What::Envelopes { count: 1 })),
-        "the one with an item: {said:?}"
-    );
-    assert!(!written.text.contains("<VOLENV2"), "{}", written.text);
-    for chunk in ["<PANENV2", "<MUTEENV", "<WIDTHENV", "<VOLENV3"] {
-        assert!(written.text.contains(chunk), "{chunk} in:\n{}", written.text);
+fn a_beat_timed_envelopes_automation_items_are_written_where_they_play() {
+    for bpm in ["120", "90"] {
+        let project = in_beats(&read(&ENVELOPES.replace("TEMPO 120 ", &format!("TEMPO {bpm} "))));
+        let written = write(&project);
+        assert_eq!(written.not_written, [], "{}", written.text);
+        assert!(written.text.contains("POOLEDENVINST 3 "), "{}", written.text);
+        let back = read(&written.text);
+        assert_eq!(back.automation_items.items().len(), 1);
+        for (n, (was, is)) in heard(&project).iter().zip(heard(&back)).enumerate() {
+            for (k, (was, is)) in was.iter().zip(is).enumerate() {
+                assert!(
+                    (was - is).abs() < 1e-4,
+                    "at {bpm}, envelope {n}, sample {k}: {was} against {is}\n{}",
+                    written.text
+                );
+            }
+        }
     }
+}
+
+/// One pool can't count both beats and seconds: the envelope timed in beats
+/// is listed, the one in seconds written.
+#[test]
+fn a_pool_played_in_beats_and_in_seconds_is_listed() {
+    use automation::{AutomationItem, AutomationItemAction, AutomationItemId, PoolId};
+    let mut project = in_beats(&read(ENVELOPES));
+    let mut pan = project.automation.envelopes()[1].clone();
+    assert_eq!(project.automation_items.on(pan.id).count(), 0);
+    pan.time = automation::EnvelopeTime::Seconds;
+    let item = AutomationItem::new(AutomationItemId(99), pan.id, PoolId(3), 0.0, 1.0);
+    project.automation.put(pan);
+    project = project
+        .apply_all(&[AutomationItemAction::AddAutomationItem { item }.into()])
+        .expect("placed");
+    let written = write(&project);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(said.iter().any(|what| matches!(what, What::Envelopes { count: 1 })), "{said:?}");
+    assert!(!written.text.contains("<VOLENV2"), "{}", written.text);
+    assert!(written.text.contains("<PANENV2"), "{}", written.text);
+}
+
+/// The master's envelopes under the names REAPER 7.86 saves them by (a
+/// project it was given each in, saved by it): its trim and width beside
+/// its volume and pan. The one before its effects has no place here while
+/// the one after them is there: noted, and the rest still opens.
+#[test]
+fn the_masters_trim_and_width_envelopes_are_written_and_read_back() {
+    use parameters::{Address, Holder, strip};
+    let envelope = |name: &str, value: f64| {
+        format!(
+            "  <{name}\n    ACT 1 -1\n    VIS 1 1 1\n    LANEHEIGHT 0 0\n    ARM 0\n    DEFSHAPE 0 -1 -1\n    PT 0 {value} 0\n    PT 2 0.5 0\n  >\n"
+        )
+    };
+    let named = [
+        ("MASTERVOLENV", 0.1),
+        ("MASTERVOLENV2", 0.2),
+        ("MASTERPANENV2", 0.3),
+        ("MASTERWIDTHENV2", 0.4),
+        ("MASTERVOLENV3", 0.6),
+    ];
+    let blocks: String = named.iter().map(|(name, value)| envelope(name, *value)).collect();
+    let first = read(&format!("<REAPER_PROJECT 0.1 \"7.86\" 0\n  TEMPO 120 4 4 0\n{blocks}>\n"));
+    let start = |parameter: &str| {
+        let envelope = first.automation.on(&Address::new(Holder::Master, parameter));
+        envelope.map(|envelope| envelope.points[0].value)
+    };
+    assert_eq!(start(strip::VOLUME), Some(0.2), "the one after the effects");
+    assert_eq!(start(strip::PAN), Some(-0.3), "REAPER's pan turned over");
+    assert_eq!(start(strip::WIDTH), Some(0.4));
+    assert_eq!(start(strip::TRIM_VOLUME), Some(0.6));
+    let written = write(&first);
+    assert_eq!(written.not_written, []);
+    for name in ["<MASTERVOLENV2", "<MASTERPANENV2", "<MASTERWIDTHENV2", "<MASTERVOLENV3"] {
+        assert!(written.text.contains(name), "{name} in:\n{}", written.text);
+    }
+    let second = read(&written.text);
+    assert_eq!(second.automation, first.automation);
+}
+
+/// A project REAPER saved with an LFO, a parameter link and audio control
+/// on ReaEQ: Studio plays the gains unmodulated and says so, and gives
+/// REAPER back every `<PROGRAMENV>` as it wrote it.
+#[test]
+fn a_parameters_modulation_goes_back_as_reaper_wrote_it() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-parameter-modulation.RPP");
+    let original = std::fs::read_to_string(path).expect("the fixture");
+    let modulation = |text: &str| -> Vec<String> {
+        let mut inside = false;
+        let lines = text.lines().map(str::trim).filter(|line| {
+            inside |= line.starts_with("<PROGRAMENV");
+            let is = inside;
+            inside &= *line != ">";
+            is
+        });
+        lines.map(str::to_owned).collect()
+    };
+    let first = read(&original);
+    let written = write(&first);
+    assert_eq!(modulation(&written.text), modulation(&original), "{}", written.text);
+    assert_eq!(modulation(&original).len(), 10 + 8 + 14, "all three");
+    let second = read(&written.text);
+    assert_eq!(second.effects, first.effects);
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
 
 /// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): a track's
