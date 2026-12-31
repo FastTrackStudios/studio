@@ -139,6 +139,9 @@ async function browser() {
     "--no-first-run", "--enable-unsafe-webgpu", "--use-angle=swiftshader",
     // WebGPU on SwiftShader's Vulkan, for Ignition's stage (docs/web.md).
     "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--enable-unsafe-swiftshader", "--hide-scrollbars",
+    // The pages paint their 2D canvases on the CPU. Kept on a GPU that is
+    // software too, the first ones hold every frame back for seconds.
+    "--disable-accelerated-2d-canvas",
     "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required",
   ], { stdio: ["ignore", "ignore", "pipe"] });
   const url = await new Promise((ok, fail) => {
@@ -287,9 +290,8 @@ async function run() {
   // A small fixture can fit a desktop. Narrow the bank for this gesture
   // without changing the device or switching to the phone layout.
   const mixerBank = async (tag, phone) => {
-    // A fresh headless browser draws its first canvases in software, and
-    // that one frame can take seconds. What the bank shows follows from its
-    // measured size, which a page only gets with a frame: time it from there.
+    // The bank's width, and so whether it needs an overview, comes with a
+    // frame: what follows is timed from when the page has drawn one.
     const opened = Date.now();
     const drawn = await Promise.race([
       js(`new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))`),
