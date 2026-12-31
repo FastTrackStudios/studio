@@ -54,6 +54,11 @@ people change one thing at the same moment is in
 Undo in the middle of a drag takes back what the drag has done so far. What
 the hand does after that is another step.
 
+Undo in the middle of an automation ride drops the ride: nothing of it is
+written, the control goes back to its envelope, and the next Undo is the
+history's. A hand still on the control is heard till it lets go, and writes
+nothing more.
+
 ## Where it's tested
 
 - `apps/studio/src/tests/keys.rs`: `held_nudges_coalesce`,
@@ -64,7 +69,10 @@ the hand does after that is another step.
   `an_undo_says_what_it_left_and_whose_it_is`.
 - `apps/studio/engine-assembly/src/tests/engine.rs`:
   `a_stale_outcome_is_refused_only_when_its_scope_changed`.
+- `apps/studio/engine-assembly/src/tests/taken_back.rs`: Undo during a ride.
 - `features/project/document/loro-project/src/tests/undo_together.rs`: two
   people's edits, undos and redos at random, in and out of touch, against
   what each step still in force says the song should be (`SEED=` runs one
   again).
+  Also `undoing_a_pass_keeps_the_points_somebody_moved_since` and
+  `automation_edits_are_named_steps`.

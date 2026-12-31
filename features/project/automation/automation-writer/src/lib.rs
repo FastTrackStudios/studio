@@ -227,6 +227,19 @@ impl AutomationWriter {
         inner.untouched.clear();
     }
 
+    /// The pass being written at `address` is dropped, not written: the
+    /// control goes back to its envelope. A hand still on it is heard till it
+    /// lets go, and writes nothing more. Whether there was one.
+    pub fn abandon(&self, address: &Address) -> bool {
+        let mut inner = self.lock();
+        let Some(open) = inner.open.get_mut(address).filter(|open| open.pass.is_some()) else {
+            return false;
+        };
+        (open.pass, open.before) = (None, None);
+        inner.step(address, Event::Stop, f64::NAN);
+        true
+    }
+
     /// The override in force, if there is one.
     pub fn overriding(&self) -> Option<Mode> {
         self.lock().override_mode

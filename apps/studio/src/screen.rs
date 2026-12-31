@@ -1762,6 +1762,9 @@ impl Screen {
         self.hear(|| serde_json::to_value(&action).unwrap_or_else(|_| serde_json::json!(action.name().to_string())));
         if matches!(action, Action::History(project::HistoryAction::Undo)) {
             self.follow_open_song();
+            if self.undo_takes_back_a_ride() {
+                return Ok(None);
+            }
             if self.working.get() == 0 && self.undo_stops_the_last() {
                 return Ok(None);
             }
@@ -4057,6 +4060,21 @@ impl Screen {
             let step = timeline_view_model::riding::seen(&self.project.peek(), step);
             self.run_actions(step.into_iter().filter_map(named).collect());
         }
+    }
+
+    /// Undo in the middle of a ride takes back the ride. One let go of just
+    /// now becomes a step first, the one this undo takes back.
+    fn undo_takes_back_a_ride(&self) -> bool {
+        let Some(hub) = &self.platform.hub else { return false };
+        self.write_passes();
+        let by = self.platform.studio.borrow().who().author;
+        let taken = hub.borrow().engine().take_back_rides(by);
+        if taken {
+            self.follow_rides();
+            let mut line = self.told;
+            line.set(Some("Took back the automation being written.".into()));
+        }
+        taken
     }
 
     /// What's being ridden, for the lanes and the faders that show it. Where

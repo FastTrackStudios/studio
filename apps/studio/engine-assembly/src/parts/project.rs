@@ -72,6 +72,10 @@ impl Engine {
             | Action::LiveTracks(_)
             | Action::Revert(_)
             | Action::History(_) => {
+                // A ride going on is what was done last: it's taken back first.
+                if matches!(action, Action::History(project::HistoryAction::Undo)) && self.take_back_rides(request.by) {
+                    return Ok(None);
+                }
                 let project = action.project().expect("each of these is a project action");
                 // Through `execute`, so an item linked to another takes it along.
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)

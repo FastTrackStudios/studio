@@ -7,7 +7,9 @@
 
 use std::collections::BTreeMap;
 
+use automation::edits::PointSet;
 use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+use curve::Point;
 use item::{Item, ItemAction, ItemId};
 use mixer::MixerAction;
 use project::{HistoryAction, ProjectAction, ProjectError, ProjectRefusal, ProjectState, Skipped};
@@ -355,4 +357,109 @@ fn an_effect_somebody_else_has_set_is_not_undone_away() {
         Err(ProjectError::Project(ProjectRefusal::StepInUse { by: 2 }))
     );
     assert_eq!(meet(&mut copies), before);
+}
+
+/// Track 1's volume with a point a second, flat, written by the first.
+fn ridden() -> [LoroProject; 2] {
+    let mut copies = pair(1);
+    let envelope = Envelope {
+        points: (0..=6).map(|at| Point::new(f64::from(at), 1.0)).collect(),
+        ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
+    };
+    let item = Item::new(ItemId(1), TrackId(1), "audio", 0.0, 2.0);
+    copies[0]
+        .execute_all(&[
+            AutomationAction::AddEnvelope { envelope }.into(),
+            ItemAction::AddItem { item }.into(),
+        ])
+        .unwrap();
+    meet(&mut copies);
+    copies
+}
+
+fn lane(state: &ProjectState) -> &Envelope {
+    state.automation.get(EnvelopeId(1)).expect("the lane")
+}
+
+/// A pass somebody else has corrected a point of: Undo puts back what the
+/// pass wrote over, keeps the point as they made it, and says whose it is.
+#[test]
+fn undoing_a_pass_keeps_the_points_somebody_moved_since() {
+    let mut copies = ridden();
+    let points: Vec<Point> = [(2.0, 0.5), (2.5, 0.4), (3.0, 0.3), (4.0, 0.5)]
+        .map(|(at, value)| Point::new(at, value))
+        .into();
+    let pass = AutomationAction::WritePoints { id: EnvelopeId(1), points };
+    copies[0].execute_all(&[pass.into()]).unwrap();
+    let state = meet(&mut copies);
+    let (point, _) = lane(&state)
+        .identified()
+        .find(|(_, point)| point.at == 2.5)
+        .expect("a point of the pass");
+    let to = Point::new(2.6, 0.9);
+    let theirs = AutomationAction::MovePoint {
+        id: EnvelopeId(1),
+        point,
+        to,
+    };
+    copies[1].execute_all(&[theirs.into()]).unwrap();
+    meet(&mut copies);
+    copies[0].execute_all(&[UNDO]).unwrap();
+    let skipped = copies[0].skipped().expect("said");
+    assert_eq!((skipped.by, skipped.what.len()), (2, 1), "{skipped:?}");
+    let state = meet(&mut copies);
+    let left: Vec<(f64, f64)> = lane(&state).points.iter().map(|point| (point.at, point.value)).collect();
+    let flat = |at: i32| (f64::from(at), 1.0);
+    assert_eq!(left, [flat(0), flat(1), flat(2), (2.6, 0.9), flat(3), flat(4), flat(5), flat(6)]);
+}
+
+/// A pass, a drag of points, one edit of many, and an item moved with its
+/// points: each one step with its name, and one undo.
+#[test]
+fn automation_edits_are_named_steps() {
+    let mut copies = ridden();
+    let copy = &mut copies[0];
+    let ids: Vec<_> = lane(&copy.state()).identified().map(|(id, _)| id).collect();
+    let some = |from: usize, to: usize| PointSet {
+        envelope: EnvelopeId(1),
+        ids: ids[from..to].to_vec(),
+    };
+    let moved = |by_time| -> ProjectAction {
+        AutomationAction::MovePoints {
+            set: some(0, 2),
+            by_time,
+            by_value: 0.0,
+        }
+        .into()
+    };
+    let points = vec![Point::new(4.2, 0.5), Point::new(4.4, 0.4)];
+    let pass: ProjectAction = AutomationAction::WritePoints { id: EnvelopeId(1), points }.into();
+    let offset: ProjectAction = AutomationAction::OffsetPoints { set: some(0, 4), by: -6.0 }.into();
+    let item: ProjectAction = ItemAction::MoveItem {
+        id: ItemId(1),
+        track: TrackId(1),
+        position: 0.5,
+    }
+    .into();
+    for (name, dragged, edits) in [
+        ("Write automation", false, vec![pass]),
+        ("Move automation", true, vec![moved(0.1), moved(0.1), moved(0.1)]),
+        ("Scale automation", false, vec![offset]),
+        ("Move item", false, vec![item, moved(0.5)]),
+    ] {
+        let (before, steps) = (copy.state(), copy.steps(0, 100).steps.len());
+        if dragged {
+            copy.begin_group();
+            for edit in edits {
+                copy.execute_all(&[edit]).unwrap();
+            }
+            copy.end_group();
+        } else {
+            copy.execute_all(&edits).unwrap();
+        }
+        let after = copy.steps(0, 100).steps;
+        assert_eq!((after.len(), after[0].label.as_str()), (steps + 1, name));
+        copy.execute_all(&[UNDO]).unwrap();
+        assert_eq!(copy.state(), before, "{name}: one undo takes it all back");
+    }
 }
