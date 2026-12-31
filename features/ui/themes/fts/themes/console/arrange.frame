@@ -195,6 +195,14 @@
     </Frame>
   </Page>
 
+  <!-- One of the multi-tool's zones, over the points selected. -->
+  <Page name="tool.multi.zone">
+    <Frame name="Zone" w=80 h=22 bind:w="w" bind:h="h" clip=true>
+      <Rectangle name="Surface" x=0.5 y=0.5 w=79 h=21 radius=2 bind:w="w - 1" bind:h="h - 1" bind:fill="alpha($editor.zone, 0.14)" bind:stroke="alpha($editor.zone, 0.55)" stroke-weight=1 />
+      <Text name="Label" y=6 w=80 h=10 size=9 weight=600 text-align="center" bind:w="w" bind:y="h / 2 - 5" bind:text="zone.label" bind:fill="$ruler.ink">Scale</Text>
+    </Frame>
+  </Page>
+
   <!-- ── the ruler and its bands ───────────────────────────────────── -->
   <Page name="ruler">
     <Frame name="Ruler" w=800 h=27 bind:w="w" bind:h="h">

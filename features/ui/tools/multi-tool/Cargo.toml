@@ -1,0 +1,13 @@
+[package]
+name = "multi-tool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The multi-tool: handles over a selection, each its own transform (scale, compress, tilt, stretch, warp, move), as tool marks, a gesture and the maths, for any editor of points in time"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+tool.workspace = true

@@ -7,6 +7,5 @@ pub mod memagic;
 pub mod menu;
 pub mod mode;
 pub mod mouse;
-pub mod multitool;
 pub mod razor;
 pub mod tools;

@@ -52,6 +52,7 @@ pub mod gesture;
 pub mod hits;
 pub mod kits;
 pub mod level;
+mod multi;
 pub mod people;
 pub mod pointing;
 pub mod riding;

@@ -210,6 +210,8 @@ pub struct Host {
     /// The arrangement is its track panel alone, its rows for fingers, as a
     /// phone's page of tracks.
     pub tracks_alone: bool,
+    /// The multi-tool's zones are over what's selected.
+    pub multi_tool: bool,
 }
 
 /// What the video panel shows at a playhead, in seconds.
@@ -234,6 +236,7 @@ impl Host {
             on_effect: None,
             master: false,
             tracks_alone: false,
+            multi_tool: false,
         }
     }
 
@@ -266,6 +269,11 @@ impl Host {
             tracks_alone: true,
             ..self
         }
+    }
+
+    /// The same host, the multi-tool on.
+    pub fn with_multi_tool(self) -> Host {
+        Host { multi_tool: true, ..self }
     }
 
     /// The same host, the video panel showing what `pictures` says.
@@ -913,6 +921,7 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
                     false => timeline_view::tcp::RowsFor::Mouse,
                 },
                 only_tracks: bench.host.tracks_alone,
+                multi_tool: bench.host.multi_tool,
                 toolbar: !bench.host.tracks_alone,
                 top_bar: barred.then(|| rsx! {}),
                 below_tracks: barred.then(|| rsx! { timeline_view::NewTrackBelow { on_press: add_track } }),
@@ -1006,6 +1015,7 @@ fn MidiEditorPanel() -> Element {
                 selection,
                 view,
                 execute,
+                multi_tool: bench.host.multi_tool,
                 on_geometry: {
                     let published = bench.midi_geometry.clone();
                     move |geometry| *published.borrow_mut() = Some(geometry)

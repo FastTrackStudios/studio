@@ -364,3 +364,47 @@ fn ctrl_i_inverts_the_selection() {
     let total = content(&view).notes.len();
     assert_eq!(selected(&view).len(), total - 1);
 }
+
+/// The multi-tool over the velocity lane: the zone second from the top
+/// scales the velocities of the notes selected, one step in the song.
+#[test]
+fn a_multi_tool_zone_scales_the_selected_notes_velocities() {
+    let mut view = Mounted::multi_tool(View::MidiEditor, view_fixtures::midi::midi(), (1280, 720));
+    let chosen: Vec<NoteId> = (101..=106).map(NoteId).collect();
+    view.with_bench(|bench| {
+        let mut selection = bench.midi_selection;
+        selection.set(midi_selection::MidiSelection {
+            item: Some(ids::ITEM),
+            notes: chosen.iter().copied().collect(),
+            events: Default::default(),
+        });
+    });
+    view.settle();
+    let before = content(&view);
+    let (_, y, _, height) = view.find("data-velocity-lane", "true").expect("the velocity lane");
+    let (left, right) = (note(&view, 101).0, note(&view, 106).0);
+    let from = ((left + right) / 2.0, y + height * 0.255);
+    let to = (from.0, from.1 + height * 0.2);
+    view.move_to(from, false).down(from).move_to(to, true);
+    view.settle();
+    assert_eq!(content(&view), before, "nothing written on the way");
+    if let Some(dir) = std::env::var_os("PHONE_PICTURES") {
+        let (width, height, rgba) = view.pixels();
+        let to = std::path::Path::new(&dir).join("a69-1138-midi.png");
+        headless_window::write_png(&to, &headless_window::Picture { width, height, rgba }).expect("written");
+    }
+    view.sent();
+    view.up(to);
+    view.settle();
+    assert_eq!(view.sent().len(), 1, "one undo step");
+    let after = content(&view);
+    for (id, was) in &before.notes {
+        let is = after.notes[id];
+        assert_eq!((is.start, is.length, is.pitch), (was.start, was.length, was.pitch));
+        if chosen.contains(id) {
+            assert!(is.velocity < was.velocity, "{id:?}: {} from {}", is.velocity, was.velocity);
+        } else {
+            assert_eq!(is.velocity, was.velocity);
+        }
+    }
+}

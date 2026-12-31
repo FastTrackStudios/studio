@@ -34,7 +34,7 @@
 //! - [`harmony`] — chords and the ChordGun degree model: `chord`, plus
 //!   the chord-firing panel in `harmony::chords` (feature `chords`).
 //! - [`interact`] — the interaction model: `camera`, `memagic`,
-//!   `cursor`, `mouse`, `handles`, `tools`, `multitool`, `razor`,
+//!   `cursor`, `mouse`, `handles`, `tools`, `razor`,
 //!   `menu`, `mode`, `actions`.
 //!
 //! Feature-gated surfaces: `ops` (document operations), `audio`
@@ -71,7 +71,7 @@ pub mod pitch;
 
 pub use drums::{drum, fills, flam, kit};
 pub use harmony::chord;
-pub use interact::{camera, cursor, handles, memagic, menu, mode, mouse, multitool, razor, tools};
+pub use interact::{camera, cursor, handles, memagic, menu, mode, mouse, razor, tools};
 pub use model::{cc, clipboard, doc, edit, rows, timing, tracks};
 pub use pitch::{blob, draft, modulation, reference, shape, tuning};
 
@@ -84,7 +84,6 @@ pub use edit::{Edit, History};
 pub use handles::Scope;
 pub use mode::{Mode, ModeFamily};
 pub use mouse::{Action, MouseMap};
-pub use multitool::{Bend, Steepness, Zone};
 pub use reference::{MidiReference, RefNote, SnapSource};
 pub use rows::{Articulation, DrumMap, NoteShape, RowSpace, StringTuning};
 pub use shape::Shape;
