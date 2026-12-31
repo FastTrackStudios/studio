@@ -688,7 +688,10 @@ mod tests {
         assert_eq!(going.position_at(SECOND + 10), Samples(3 * 48_000 + 10));
         // To the very start, there's nothing before it to come in on.
         let home = playing().apply(LocateAt { seconds: 0.0, at: SECOND }, 100).unwrap();
-        assert_eq!((home.locate_in(0, 2 * SECOND), home.position_at(SECOND)), (Some(SECOND), Samples(0)));
+        assert_eq!(
+            (home.locate_in(0, 2 * SECOND), home.position_at(SECOND)),
+            (Some(SECOND), Samples(0))
+        );
         // Asked too late, it lands when it can, in time.
         let late = playing().apply(LocateAt { seconds: 3.0, at: SECOND }, SECOND - 10).unwrap();
         assert_eq!(late.position_at(SECOND + 500), Samples(3 * 48_000 + 500));
@@ -702,7 +705,10 @@ mod tests {
         assert!(ending.plays_at(SECOND - 1) && !ending.plays_at(SECOND));
         assert!(ending.on_block(SECOND - 256, SECOND).playing);
         let stopped = ending.on_block(SECOND, SECOND + 256);
-        assert_eq!((stopped.playing, stopped.anchor, stopped.locating), (false, Samples(SECOND as i64), None));
+        assert_eq!(
+            (stopped.playing, stopped.anchor, stopped.locating),
+            (false, Samples(SECOND as i64), None)
+        );
         for put in [StopAt { at: SECOND }, LocateAt { seconds: 3.0, at: SECOND }] {
             let stopped = playing().apply(put, 100).unwrap().apply(Stop, 5_000).unwrap();
             assert_eq!((stopped.position_at(SECOND), stopped.locating), (Samples(5_000), None), "{put:?}");
@@ -711,7 +717,11 @@ mod tests {
         // It has stopped for the next action too.
         assert_eq!(ending.apply(Stop, 2 * SECOND), Err(TransportError::NotPlaying));
         let again = ending.apply(Play, 2 * SECOND).unwrap();
-        assert_eq!(again.position_at(3 * SECOND), Samples(2 * SECOND as i64), "on from where it stopped");
+        assert_eq!(
+            again.position_at(3 * SECOND),
+            Samples(2 * SECOND as i64),
+            "on from where it stopped"
+        );
     }
 
     #[test]
@@ -722,7 +732,15 @@ mod tests {
             .and_then(|state| state.apply(Play, 0))
             .unwrap();
         // Its third time round ends on frame 96,000.
-        let out = round.apply(LocateAt { seconds: 4.0, at: 2 * SECOND }, 60_000).unwrap();
+        let out = round
+            .apply(
+                LocateAt {
+                    seconds: 4.0,
+                    at: 2 * SECOND,
+                },
+                60_000,
+            )
+            .unwrap();
         assert_eq!(out.loop_jump_in(60_000, 73_000), Some(72_000), "round once more before");
         assert_eq!(out.position_at(2 * SECOND), Samples(4 * 48_000));
         assert_eq!(out.loop_jump_in(2 * SECOND - DECLICK_FRAMES, 4 * SECOND), None);

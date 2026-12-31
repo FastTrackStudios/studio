@@ -230,7 +230,11 @@ fn a_song_vamped_or_with_a_move_to_come_does_not_hand_over() {
 
 #[test]
 fn a_set_stops_on_the_frame_and_is_faded_up_to_it() {
-    for (when, at) in [(StopWhen::EndOfBar, 12.0), (StopWhen::EndOfSection, 12.0), (StopWhen::EndOfSong, 24.0)] {
+    for (when, at) in [
+        (StopWhen::EndOfBar, 12.0),
+        (StopWhen::EndOfSection, 12.0),
+        (StopWhen::EndOfSong, 24.0),
+    ] {
         let mut band = Band::playing_at(10.5);
         band.perform(Act::StopSetAt { when, fade_ms: 1_000 });
         band.roll(at - 10.5 + 1.0);
@@ -254,7 +258,10 @@ fn bars_are_counted_in_before_a_move_and_before_a_start() {
     let mut band = Band::playing_at(5.0);
     band.perform(Act::NextSection { when: When::EndOfSection });
     band.perform(Act::CountIn { bars: 2 });
-    assert_eq!((band.engine.room().counted, band.queued().unwrap().count_in), (Some((8.0, 12.0)), 2));
+    assert_eq!(
+        (band.engine.room().counted, band.queued().unwrap().count_in),
+        (Some((8.0, 12.0)), 2)
+    );
     band.roll(8.0);
     assert_eq!(band.engine.room().counted, None, "not again");
     // Stopped, from as many bars before here.
@@ -318,7 +325,10 @@ fn what_cannot_be_done_says_why() {
         PerformError::NoSuchSection { section: None }
     );
     let playing = Band::playing_at(21.0);
-    assert_eq!(playing.refused(Act::NextSection { when }), PerformError::NoSuchSection { section: None });
+    assert_eq!(
+        playing.refused(Act::NextSection { when }),
+        PerformError::NoSuchSection { section: None }
+    );
     assert_eq!(playing.refused(Act::CountIn { bars: 1 }), PerformError::NothingQueued);
     assert_eq!(
         playing.refused(Act::StopSetAt {

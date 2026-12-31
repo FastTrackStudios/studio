@@ -42,7 +42,9 @@ pub enum Prepared {
     /// Let go by name (`release_song`): held again once it's asked for.
     Released,
     /// It couldn't be made ready.
-    Failed { why: String },
+    Failed {
+        why: String,
+    },
 }
 
 impl Prepared {

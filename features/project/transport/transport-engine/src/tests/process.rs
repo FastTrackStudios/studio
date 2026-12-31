@@ -274,7 +274,12 @@ fn a_jump_put_for_a_frame_tells_the_master_a_fade_ahead_and_is_there_on_it() {
                 .filter(|(_, playing)| *playing)
                 .map(|(offset, _)| n * 512 + u64::from(offset)),
         );
-        jumped.extend(timeline(&rig).into_iter().skip(1).map(|(offset, to, _)| (n * 512 + u64::from(offset), to)));
+        jumped.extend(
+            timeline(&rig)
+                .into_iter()
+                .skip(1)
+                .map(|(offset, to, _)| (n * 512 + u64::from(offset), to)),
+        );
     }
     // On frame 2,000 it's at 96,000: jumped to 256 before it, 256 ahead,
     // and faded for 256 before that.

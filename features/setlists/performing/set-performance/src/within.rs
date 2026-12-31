@@ -239,13 +239,7 @@ impl<E: Engine> Performer<E> {
     }
 
     /// Queue a move, in place of the one queued.
-    fn queue(
-        &self,
-        inner: &mut Inner,
-        performance: &mut Performance,
-        to: MoveTo,
-        landing: moves::Landing,
-    ) -> Result<(), PerformError> {
+    fn queue(&self, inner: &mut Inner, performance: &mut Performance, to: MoveTo, landing: moves::Landing) -> Result<(), PerformError> {
         self.call_off(inner);
         performance.queued = Some(QueuedMove {
             to,
@@ -389,7 +383,9 @@ impl<E: Engine> Performer<E> {
         if performance.queued.is_none() && performance.vamping.is_none() && inner.moving.counted_to.is_none() {
             return Ok(Kept::Nothing);
         }
-        let Some(head) = self.engine.playhead() else { return Ok(Kept::Nothing) };
+        let Some(head) = self.engine.playhead() else {
+            return Ok(Kept::Nothing);
+        };
         let made = inner.moving.frame.is_some_and(|frame| head.clock >= frame);
         let playing = self.engine.playing();
         let stops = performance
@@ -433,7 +429,9 @@ impl<E: Engine> Performer<E> {
             inner.moving.counted_to = None;
             self.engine.count(None);
         }
-        let Some(queued) = &performance.queued else { return Ok(Kept::Nothing) };
+        let Some(queued) = &performance.queued else {
+            return Ok(Kept::Nothing);
+        };
         // On its way, or another move is: seen once it has landed.
         let landing = inner.moving.frame.is_some_and(|frame| head.clock + head.margin >= frame);
         if inner.moving.fixed || landing || head.moving && inner.moving.frame.is_none() {

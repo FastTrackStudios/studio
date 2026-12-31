@@ -667,7 +667,9 @@ impl StripFaderProcessor {
     /// Faded out for a stop, over the rest; playing again ends it.
     fn fade(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let fade = *self.fade_out.read();
-        let Some(out_by) = fade.filter(|_| fade != self.faded) else { return };
+        let Some(out_by) = fade.filter(|_| fade != self.faded) else {
+            return;
+        };
         let plays = inputs
             .get::<Timeline>(2)
             .is_some_and(|events| events.iter().any(|event| !event.playing));

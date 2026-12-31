@@ -1096,7 +1096,10 @@ impl<E: Engine> SetPlayback for Performer<E> {
     fn prepared(&self) -> SetPrepared {
         let Holding { budget, used, songs } = self.engine.holding();
         let inner = self.lock();
-        let entries = inner.resolved.iter().flat_map(|resolved| resolved.setlist.entries.iter().zip(&resolved.availability));
+        let entries = inner
+            .resolved
+            .iter()
+            .flat_map(|resolved| resolved.setlist.entries.iter().zip(&resolved.availability));
         let songs = entries
             .filter_map(|(entry, found)| {
                 let folder = Self::folder_of(found)?;

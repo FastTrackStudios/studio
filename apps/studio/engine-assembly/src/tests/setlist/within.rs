@@ -11,7 +11,12 @@ const BEAT: usize = RATE as usize / 4;
 fn sectioned(engine: &Engine, songs: &Path, name: &str, tone: Option<f32>) {
     use project::Project as _;
     let folder = make_song_at(engine, songs, name, 240.0);
-    for (id, name, start, end) in [(1, "Intro", 0.0, 2.0), (2, "Verse", 2.0, 4.0), (3, "Chorus", 4.0, 6.0), (4, "Outro", 6.0, 7.0)] {
+    for (id, name, start, end) in [
+        (1, "Intro", 0.0, 2.0),
+        (2, "Verse", 2.0, 4.0),
+        (3, "Chorus", 4.0, 6.0),
+        (4, "Outro", 6.0, 7.0),
+    ] {
         engine
             .project
             .execute(

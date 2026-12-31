@@ -222,7 +222,10 @@ mod tests {
         assert_eq!(until(19.99, now.round, 4.0), None, "the verse isn't come to again");
         assert_eq!(until(19.99, now.round, 22.0), None, "nor the outro");
         assert_eq!(until(5.0, None, 4.0), None);
-        assert!((round(29.0, 19.0, now.round) - 13.0).abs() < 1e-9, "a second round it, and one more");
+        assert!(
+            (round(29.0, 19.0, now.round) - 13.0).abs() < 1e-9,
+            "a second round it, and one more"
+        );
     }
 
     #[test]
