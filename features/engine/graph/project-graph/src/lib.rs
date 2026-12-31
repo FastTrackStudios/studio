@@ -26,6 +26,10 @@
 //!   sound in) heads what follows it: the effects after it take its sound
 //!   and what came before it, summed. A track's MIDI goes into the first
 //!   effect that takes MIDI.
+//! - **A track's MIDI effects** ([`Takes::Notes`]) come first, in chain
+//!   order and wherever they sit in it: what its players, its live input and
+//!   its received MIDI sends play goes through them, and what they put out
+//!   is the track's MIDI (its instrument's, its outlet's, its sends').
 //! - **A track's MIDI input** ([`Role::MidiInput`]), while the track's
 //!   input is MIDI and it's monitored: the transport's timeline in, its
 //!   MIDI out routed as a player's MIDI is. What it hears (which device,
@@ -313,6 +317,10 @@ pub enum Takes {
     AudioAndMidi,
     /// An audio effect listening to a copy of MIDI for controller mappings.
     AudioWithMidiTap,
+    /// MIDI on `midi` and MIDI out on `midi`, no sound: a MIDI effect. The
+    /// track's MIDI goes through all of its chain's, in order, on its way
+    /// to anything that hears it.
+    Notes,
 }
 
 impl Takes {
@@ -360,6 +368,14 @@ impl<'a> Makes<'a> {
     }
 }
 
+/// The MIDI effects of `chain`, in order. Bypassed ones are here: a bypass is
+/// their slot's to play.
+fn notes_in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> Vec<Placed<'s>> {
+    let mut placed = placed(project, makes, chain);
+    placed.retain(|placed| placed.takes == Takes::Notes);
+    placed
+}
+
 /// An effect node in the graph: which, what it runs, and what it takes in.
 struct Placed<'s> {
     id: Effect,
@@ -371,8 +387,15 @@ struct Placed<'s> {
 /// the engine puts in the graph, in chain order, with what each takes in.
 /// A bypassed effect stays in the graph (its node fades to its dry sound,
 /// so bypassing never clicks and never changes the chain's latency); an
-/// unloaded one is left out.
+/// unloaded one is left out. The MIDI effects aren't among them
+/// ([`notes_in_graph`]): no sound goes through them.
 fn in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> Vec<Placed<'s>> {
+    let mut placed = placed(project, makes, chain);
+    placed.retain(|placed| placed.takes != Takes::Notes);
+    placed
+}
+
+fn placed<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> Vec<Placed<'s>> {
     let Some(of) = project.effects.chain(chain) else {
         return Vec::new();
     };
@@ -723,9 +746,22 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool, items: &ItemPl
         let live_port = instrument_placed.is_some_and(|placed| (makes.live_in)(&placed.block));
         let click = (instrument.is_none() && holds_the_click(project, track.id)).then_some(Role::Click(track.id));
         let mut sources = Vec::new();
+        let shaped = shaped(&mut description, &notes_in_graph(project, makes, Chain::Track(track.id)));
         // A track's MIDI from wherever it comes: its outlet, its first
         // instrument, else its click; and through its MIDI sends.
+        // Through its MIDI effects first, if it has any.
         let mut route_midi = |description: &mut Description<Role>, from: Role, output: &'static str| {
+            let (from, output) = match shaped {
+                Some((first, last)) => {
+                    description.connect_ordered(from, output, first, "midi");
+                    (last, "midi")
+                }
+                None => (from, output),
+            };
+            // Several go through the same effects: those are one source.
+            if sources.contains(&(from, output)) {
+                return;
+            }
             sources.push((from, output));
             description.connect_ordered(from, output, Role::MidiOutlet(track.id), "in");
             for tap in taps.clone() {
@@ -782,7 +818,8 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool, items: &ItemPl
             description
                 .node_ordered(live)
                 .connect_ordered(Role::Transport, "timeline", live, "timeline");
-            match instrument.filter(|_| live_port) {
+            // Through MIDI effects, live notes are the track's like any other.
+            match instrument.filter(|_| live_port && shaped.is_none()) {
                 // Its own input: the instrument tells it from the track's.
                 Some(instrument) => {
                     sources.push((live, "out"));
@@ -819,9 +856,20 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool, items: &ItemPl
         // MIDI sent here plays what this track's own MIDI would: its first
         // instrument (else the click, when it holds the click), and its outlet.
         let mut received = vec![(Role::MidiOutlet(track.id), "in")];
-        received.extend(taps.map(|tap| (tap, "midi")));
+        received.extend(taps.clone().map(|tap| (tap, "midi")));
         received.extend(instrument.map(|instrument| (instrument, "midi")));
         received.extend(click.map(|click| (click, "midi")));
+        if let Some((first, last)) = shaped {
+            // What they put out goes on from them, even with no MIDI of the
+            // track's own to go through them.
+            for (to, input) in received.drain(..) {
+                description.connect_ordered(last, "midi", to, input);
+            }
+            if let Some(click) = click {
+                description.connect_ordered(click, "out", into, "in");
+            }
+            received.push((first, "midi"));
+        }
         receivers.push((track.id, received));
     }
 
@@ -1099,6 +1147,21 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
             description.connect_ordered(node, output, Role::Send(id), "in");
         }
     }
+}
+
+/// A track's MIDI effects put in, each into the next, following the
+/// transport: the first and the last, if there are any.
+fn shaped(description: &mut Description<Role>, notes: &[Placed<'_>]) -> Option<(Role, Role)> {
+    let nodes: Vec<Role> = notes.iter().map(|placed| Role::Effect(placed.id)).collect();
+    for node in &nodes {
+        description
+            .node_ordered(*node)
+            .connect_ordered(Role::Transport, "timeline", *node, "timeline");
+    }
+    for pair in nodes.windows(2) {
+        description.connect_ordered(pair[0], "midi", pair[1], "midi");
+    }
+    Some((*nodes.first()?, *nodes.last()?))
 }
 
 struct PhaseInput {

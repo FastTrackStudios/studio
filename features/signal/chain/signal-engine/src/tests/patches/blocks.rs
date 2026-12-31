@@ -2,8 +2,9 @@
 //! them: `gain` (its `gain` value, linear), `mute` (silence), `meter`
 //! (takes no sound), `piano` and `keyboard` (every note sounding, summed;
 //! `keyboard` takes no sound, only MIDI), `keyed` (sounds only while a note is held), `echo` (its
-//! input, and once more [`ECHO`] frames later) and `drone` (a steady sound
-//! for ever). Anything else isn't made.
+//! input, and once more [`ECHO`] frames later), `drone` (a steady sound
+//! for ever), and `octave` and `fifth` (MIDI effects: every note higher by
+//! that). Anything else isn't made.
 
 use std::sync::{
     Arc,
@@ -250,6 +251,55 @@ impl Processor for Drone {
     }
 }
 
+/// Notes in, notes out, `by` semitones higher; off, it ends those it played
+/// and passes the next ones through.
+struct Raised {
+    by: u8,
+    off: bool,
+    down: [bool; 128],
+}
+
+const NOTES: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Midi>("midi")];
+
+impl Processor for Raised {
+    fn name(&self) -> &'static str {
+        "raised"
+    }
+    fn ports(&self) -> &[Port] {
+        NOTES
+    }
+    fn automate(&mut self, _: u64, lane: u32, value: f64) {
+        if lane == u32::MAX {
+            self.off = value >= 0.5;
+        }
+    }
+    fn process(&mut self, _: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(input), Some(out)) = (inputs.get::<Midi>(0), outputs.get_mut::<Midi>(0)) else {
+            return;
+        };
+        let end = |key: usize| midi::MidiEvent::note_off(0, 0, key as u8);
+        if self.off {
+            for (key, down) in self.down.iter_mut().enumerate().filter(|(_, down)| **down) {
+                *down = false;
+                out.push(end(key));
+            }
+        }
+        for event in input.iter() {
+            let [status, key, value] = event.bytes;
+            if self.off || !matches!(status & 0xf0, 0x80 | 0x90) {
+                out.push(*event);
+                continue;
+            }
+            let key = key + self.by;
+            self.down[usize::from(key)] = event.started_note().is_some();
+            out.push(midi::MidiEvent {
+                bytes: [status, key, value],
+                ..*event
+            });
+        }
+    }
+}
+
 /// `processor`, with no values.
 fn plain(processor: Box<dyn Processor>) -> MadeBlock {
     MadeBlock {
@@ -278,6 +328,13 @@ pub fn make() -> MakeBlock {
                     held: [0; 128],
                     pedalled: [0; 128],
                     pedal: false,
+                })));
+            }
+            kind @ ("octave" | "fifth") => {
+                return Ok(plain(Box::new(Raised {
+                    by: if kind == "octave" { 12 } else { 7 },
+                    off: false,
+                    down: [false; 128],
                 })));
             }
             "turned" => return Ok(turned()),

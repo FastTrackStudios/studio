@@ -132,7 +132,7 @@ impl Lens {
         let track =
             json!({ "description": "The track holding the rig (signal.rigs lists them); none when there's one.", "type": "integer" });
         let change = json!({ "type": "object", "properties": { "track": track, "at": at_schema(), "sound": { "type": "string", "description": "The patch to play from there, by its name (or `stack/patch` id): signal.rigs lists them." } }, "required": ["at", "sound"], "additionalProperties": false });
-        let block = json!({ "type": "object", "properties": { "kind": { "type": "string", "description": "One of Signal's own: reverb, delay, eq, comp, gate, limiter, saturation, modulation, pitch, unison, transient, mic-modeling, drum-trigger, nam, amp-sim, synth, sampler." }, "name": { "type": "string" }, "params": { "type": "object", "additionalProperties": { "type": "number" } } }, "required": ["kind"], "additionalProperties": false });
+        let block = json!({ "type": "object", "properties": { "kind": { "type": "string", "description": "One of Signal's own: reverb, delay, eq, comp, gate, limiter, saturation, modulation, pitch, unison, transient, mic-modeling, drum-trigger, nam, amp-sim, synth, sampler; or, for the notes on their way to an instrument, note-transpose, note-velocity, note-scale, note-chord, note-length, arpeggiator, note-repeat, note-echo, note-random, note-filter." }, "name": { "type": "string" }, "params": { "type": "object", "additionalProperties": { "type": "number" } } }, "required": ["kind"], "additionalProperties": false });
         let ops = vec![
             Op::new(
                 "signal.song",

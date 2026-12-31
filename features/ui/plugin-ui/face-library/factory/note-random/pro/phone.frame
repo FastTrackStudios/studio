@@ -1,0 +1,29 @@
+<Document id="c055ddac-f4d5-5d6d-8fca-55adaa5af9f9">
+  <Page name="Surface" id="0b798bea-badb-5bd0-bc3c-32211374e977">
+    <Frame name="Note random on a phone" id="0a853e24-3c02-582e-9b99-d55ba8a5a190" w=402 h=240 clip=true>
+      <Frame name="picture" id="3180039e-d299-5ce2-895c-7673c8634285" w=402 h=240 clip=true>
+        <Rectangle name="beat" id="4fef45fb-fc98-5dab-a9bd-f98e70a551b3" x=100.5 w=1 h=240 fill="#c2c2c21a" />
+        <Rectangle name="beat" id="c5caa08e-bd11-5515-9ee3-76098d350d9e" x=201 w=1 h=240 fill="#c2c2c21a" />
+        <Rectangle name="beat" id="dc188572-4548-5504-a02f-9e99828faebd" x=301.5 w=1 h=240 fill="#c2c2c21a" />
+        <Frame name="in" id="c5a9d7e7-252d-5b94-a1f9-cae9a5e62622" w=402 h=240 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/late"}}},{"name":"p1","source":{"Param":{"addr":"notes/velocity"}}},{"name":"p2","source":{"Param":{"addr":"notes/chance"}}},{"name":"p3","source":{"Param":{"addr":"notes/seed"}}},{"name":"effect","source":{"Const":{"value":8.0}}}],"provider":"notes.heard","series":"in","style":"Line","x":{"Linear":{"max":4.0,"min":0.0}},"y":{"curve":"Linear","max":86.0,"min":50.0}}},"slots":[{"node":"cd61969a-d862-5d5b-b381-5af49831d74b","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="line" id="cd61969a-d862-5d5b-b381-5af49831d74b" w=402 h=240 stroke="#c2c2c247" stroke-weight=4.666666666666667 stroke-cap="round" stroke-join="round" />
+        </Frame>
+        <Frame name="out" id="f2578115-8442-594f-9e3a-dd66c066f320" w=402 h=240 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/late"}}},{"name":"p1","source":{"Param":{"addr":"notes/velocity"}}},{"name":"p2","source":{"Param":{"addr":"notes/chance"}}},{"name":"p3","source":{"Param":{"addr":"notes/seed"}}},{"name":"effect","source":{"Const":{"value":8.0}}}],"provider":"notes.heard","series":"out","style":"Line","x":{"Linear":{"max":4.0,"min":0.0}},"y":{"curve":"Linear","max":86.0,"min":50.0}}},"slots":[{"node":"195a1e8c-4f37-57c2-896b-1e181e1ca115","role":"Trace"},{"node":"198bb07c-81bc-5c64-877b-8100cc3ce977","role":"Trace"},{"node":"96de69f1-7575-5a59-9dec-d434b8ecd341","role":"Trace"},{"node":"ed0a4527-ff4a-5141-bc15-12584590ed47","role":"Trace"},{"node":"e2ae60e1-c9a7-5840-84c5-f1dacc2f4a74","role":"Trace"},{"node":"d352a45f-0a19-5383-92c3-9427318f006b","role":"Trace"},{"node":"b8d5264a-e20f-5ce0-a116-ba74d253eee6","role":"Trace"},{"node":"3f36bc30-70b1-54fe-a394-df11b3048ce4","role":"Trace"},{"node":"3efc68c9-f116-583f-baf6-7983987d2852","role":"Trace"},{"node":"070eab25-81fd-531f-88ee-b0899a80b235","role":"Trace"},{"node":"66f35b20-a33e-51c2-b032-36edd887f7c2","role":"Trace"},{"node":"a78cfc2e-8498-5d27-91ed-eaa15199bdf4","role":"Trace"},{"node":"0f850a60-569b-565f-81be-b843f4f67240","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="line" id="195a1e8c-4f37-57c2-896b-1e181e1ca115" w=402 h=240 stroke="#2fdcec05" stroke-weight=29.866666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="198bb07c-81bc-5c64-877b-8100cc3ce977" w=402 h=240 stroke="#2fdcec04" stroke-weight=27.366666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="96de69f1-7575-5a59-9dec-d434b8ecd341" w=402 h=240 stroke="#2fdcec07" stroke-weight=24.866666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="ed0a4527-ff4a-5141-bc15-12584590ed47" w=402 h=240 stroke="#2fdcec0b" stroke-weight=22.366666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="e2ae60e1-c9a7-5840-84c5-f1dacc2f4a74" w=402 h=240 stroke="#2fdcec10" stroke-weight=19.866666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="d352a45f-0a19-5383-92c3-9427318f006b" w=402 h=240 stroke="#2fdcec16" stroke-weight=17.366666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="b8d5264a-e20f-5ce0-a116-ba74d253eee6" w=402 h=240 stroke="#2fdcec1c" stroke-weight=14.866666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="3f36bc30-70b1-54fe-a394-df11b3048ce4" w=402 h=240 stroke="#2fdcec23" stroke-weight=12.366666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="3efc68c9-f116-583f-baf6-7983987d2852" w=402 h=240 stroke="#2fdcec28" stroke-weight=9.866666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="070eab25-81fd-531f-88ee-b0899a80b235" w=402 h=240 stroke="#2fdcec2a" stroke-weight=7.366666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="66f35b20-a33e-51c2-b032-36edd887f7c2" w=402 h=240 stroke="#2fdcec26" stroke-weight=4.866666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="a78cfc2e-8498-5d27-91ed-eaa15199bdf4" w=402 h=240 stroke="#2fdcec17" stroke-weight=2.366666666666667 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="0f850a60-569b-565f-81be-b843f4f67240" w=402 h=240 stroke="#aaf4fa" stroke-weight=4.666666666666667 stroke-cap="round" stroke-join="round" />
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

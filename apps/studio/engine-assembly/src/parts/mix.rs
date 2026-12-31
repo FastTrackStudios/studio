@@ -2794,6 +2794,15 @@ impl Mix {
         let ends = match role {
             Role::Player { track, kind } => self.players.get(&(track, kind)).and_then(|player| player.let_go()),
             Role::MidiInput(track) => self.live.let_go(track),
+            // A MIDI effect: what it started, its own to end.
+            Role::Effect(slot) => self
+                .effects
+                .get(&slot)
+                .and_then(|node| node.controller.as_ref()?.holds())
+                .map(|held| {
+                    let (node, done) = held_notes::LetGo::new(held);
+                    (Box::new(node) as Box<dyn processor::Processor>, done)
+                }),
             _ => None,
         };
         let Some((node, done)) = ends else { return };
@@ -3296,7 +3305,9 @@ impl Mix {
                             let keyed = effects::key_in(&block, &self.built_ins, hosting);
                             if why.is_scanning() {
                                 let enabled = Arc::new(std::sync::atomic::AtomicBool::new(run.on));
-                                let stand_in = if keyed {
+                                let stand_in = if takes == project_graph::Takes::Notes {
+                                    effect_slot::Unavailable::notes()
+                                } else if keyed {
                                     effect_slot::Unavailable::keyed(takes.midi())
                                 } else {
                                     effect_slot::Unavailable::new(takes.audio(), takes.midi())
@@ -3470,9 +3481,10 @@ fn loaded_as(
 ) -> (loading::Stage, String) {
     let stage = match effects::takes(block, built_ins, hosting) {
         project_graph::Takes::Midi => loading::Stage::Instruments,
-        project_graph::Takes::Audio | project_graph::Takes::AudioAndMidi | project_graph::Takes::AudioWithMidiTap => {
-            loading::Stage::Effects
-        }
+        project_graph::Takes::Audio
+        | project_graph::Takes::AudioAndMidi
+        | project_graph::Takes::AudioWithMidiTap
+        | project_graph::Takes::Notes => loading::Stage::Effects,
     };
     let name = if block.name.is_empty() {
         block.kind.processor().id.clone()

@@ -21,6 +21,7 @@ eq.workspace = true
 eq-regions.workspace = true
 limiter.workspace = true
 transient.workspace = true
+note-effects.workspace = true
 bass-enhancer.workspace = true
 saturation.workspace = true
 delay.workspace = true

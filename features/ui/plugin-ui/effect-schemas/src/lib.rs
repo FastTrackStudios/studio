@@ -558,10 +558,25 @@ pub fn pitch_correction() -> Schema {
     }
 }
 
+/// The MIDI effects' schema version.
+pub const NOTES_VERSION: u32 = 1;
+
+/// A MIDI effect's: it makes no sound, so it measures none.
+#[must_use]
+pub fn notes(effect: note_effects::NoteEffect) -> Schema {
+    Schema {
+        effect: effect.name().into(),
+        version: NOTES_VERSION,
+        parameters: effect.parameters(),
+        algorithm: None,
+        feeds: Vec::new(),
+    }
+}
+
 /// Every built-in effect's schema.
 #[must_use]
 pub fn all() -> Vec<Schema> {
-    vec![
+    let sounds = vec![
         comp(),
         gate(),
         deesser(),
@@ -582,7 +597,9 @@ pub fn all() -> Vec<Schema> {
         cab(),
         mic_modeling(),
         drum_trigger(),
-    ]
+    ];
+    let notes = note_effects::NoteEffect::ALL.map(notes);
+    sounds.into_iter().chain(notes).collect()
 }
 
 pub const BASS_ENHANCER_VERSION: u32 = 1;

@@ -125,7 +125,7 @@ pub fn builtin_parameters(block: &Block) -> Option<Vec<parameters::Parameter>> {
         "nam" => nam::parameters(),
         "amp-sim" => amp_sim::parameters(),
         "synth" => synth::parameters(),
-        _ => return None,
+        name => note_effects::NoteEffect::named(name)?.parameters(),
     })
 }
 

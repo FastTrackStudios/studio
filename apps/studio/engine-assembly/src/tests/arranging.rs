@@ -127,7 +127,7 @@ pub(super) fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Value
         .map(Option::unwrap_or_default)
 }
 
-fn undone(engine: &Engine, before: &ProjectState) {
+pub(super) fn undone(engine: &Engine, before: &ProjectState) {
     engine
         .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
         .unwrap();

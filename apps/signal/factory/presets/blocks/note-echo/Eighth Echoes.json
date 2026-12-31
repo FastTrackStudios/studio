@@ -1,0 +1,8 @@
+{
+  "params": {
+    "fade": 0.3,
+    "rate": 7.0,
+    "repeats": 3.0
+  },
+  "bypass": false
+}

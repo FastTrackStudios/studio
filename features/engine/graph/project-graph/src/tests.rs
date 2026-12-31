@@ -136,6 +136,8 @@ fn takes(slot: &Block) -> Option<Takes> {
         Some(Takes::AudioWithMidiTap)
     } else if id.starts_with("clap:rig") {
         Some(Takes::AudioAndMidi)
+    } else if id.starts_with("clap:notes") {
+        Some(Takes::Notes)
     } else {
         Some(Takes::Audio)
     }
@@ -1100,6 +1102,88 @@ fn triggered(sends: Vec<Send>) -> Description<Role> {
         ..Parts::default()
     });
     describe(&project, &Makes { players: EVERY, ..makes() })
+}
+
+/// Tracks 1 (MIDI) and 2, with `chain` on 1, a synth on 2, and `sends`.
+fn shaped_track(chain: Vec<Block>, sends: Vec<Send>) -> Description<Role> {
+    let project = ProjectState::from(Parts {
+        tracks: vec![track(1, None), track(2, None)],
+        items: vec![midi_item(1, 1, None)],
+        effects: vec![
+            owned(Chain::Track(TrackId(1)), chain),
+            owned(Chain::Track(TrackId(2)), vec![slot(20, "clap:synth")]),
+        ],
+        sends,
+        ..Parts::default()
+    });
+    describe(&project, &Makes { players: EVERY, ..makes() })
+}
+
+#[test]
+fn a_tracks_midi_goes_through_its_midi_effects_in_order_on_its_way_to_the_instrument() {
+    let notes = Role::Player {
+        track: TrackId(1),
+        kind: "midi",
+    };
+    let described = shaped_track(
+        // Wherever they sit in the chain: the second is after the synth.
+        vec![
+            slot(10, "clap:notes one"),
+            slot(11, "clap:synth"),
+            slot(12, "clap:notes two"),
+            slot(13, "clap:eq"),
+        ],
+        vec![midi_send(1)],
+    );
+    let midi = |from: Role, output, to: Role, input| described.connections().contains(&Connection::new(from, output, to, input));
+    assert!(midi(notes, "out", effect(10), "midi"));
+    assert!(midi(effect(10), "midi", effect(12), "midi"));
+    assert!(midi(effect(12), "midi", effect(11), "midi"));
+    assert!(midi(effect(12), "midi", Role::MidiOutlet(TrackId(1)), "in"));
+    assert!(midi(Role::Transport, "timeline", effect(10), "timeline"));
+    // What it sends is what they made of it.
+    assert!(midi(effect(12), "midi", effect(20), "midi"));
+    // Nothing goes round them.
+    for to in [effect(11), effect(20), Role::MidiOutlet(TrackId(1))] {
+        assert!(!midi(notes, "out", to, "midi") && !midi(notes, "out", to, "in"), "{to:?}");
+    }
+    // No sound goes through them.
+    assert!(midi(effect(11), "out", effect(13), "in"));
+}
+
+#[test]
+fn midi_sent_to_a_track_goes_through_its_midi_effects_too() {
+    let project = ProjectState::from(Parts {
+        tracks: vec![track(1, None), track(2, None)],
+        items: vec![midi_item(1, 1, None)],
+        effects: vec![owned(
+            Chain::Track(TrackId(2)),
+            vec![slot(20, "clap:notes"), slot(21, "clap:synth")],
+        )],
+        sends: vec![midi_send(1)],
+        ..Parts::default()
+    });
+    let described = describe(&project, &Makes { players: EVERY, ..makes() });
+    let notes = Role::Player {
+        track: TrackId(1),
+        kind: "midi",
+    };
+    assert_eq!(into(&described, effect(21)), [effect(20)]);
+    assert!(into(&described, effect(20)).contains(&notes));
+}
+
+#[test]
+fn a_midi_effect_on_the_master_is_left_out() {
+    let described = describe(
+        &project(Parts {
+            tracks: vec![track(1, None)],
+            effects: vec![owned(Chain::Master, vec![slot(30, "clap:notes"), slot(31, "clap:eq")])],
+            ..Parts::default()
+        }),
+        &makes(),
+    );
+    assert!(!described.has_node(&effect(30)));
+    assert!(described.has_node(&effect(31)));
 }
 
 fn midi_send(id: u64) -> Send {
