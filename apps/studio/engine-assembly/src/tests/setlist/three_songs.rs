@@ -200,8 +200,9 @@ fn played(songs: &Path, setlists: &Path, click: bool) -> (Vec<Vec<f32>>, std::ti
     }
     let prepared = engine.set_playback().unwrap().prepared();
     eprintln!("held with three songs prepared: {} bytes", prepared.used);
-    // Three files a song, of a mono float each.
-    assert_eq!(prepared.used, 3 * 3 * 4 * u64::from(SECONDS * RATE));
+    // Three files a song, of a mono float each: streamed, all but their starts.
+    let whole = 3 * 3 * 4 * u64::from(SECONDS * RATE);
+    assert!((1..whole / 10).contains(&prepared.used), "{} of {whole}", prepared.used);
     run(serde_json::json!({"action": "set_metronome", "on": click}));
     run(serde_json::json!({"action": "play_setlist"}));
     let mut samples = Vec::with_capacity(80 * FRAMES * WIDTH);
