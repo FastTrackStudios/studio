@@ -447,6 +447,14 @@ impl Host {
         (whom.is_some(), whom.and_then(|whom| session.looks(whom)))
     }
 
+    /// What whoever `person` follows does in the MIDI editor; none when they
+    /// follow nobody, or that one has none open.
+    #[must_use]
+    pub fn followed_in_midi(&self, person: session::PersonId) -> Option<session::in_midi::InMidi> {
+        let session = &self.inner().session;
+        session.follows(person).and_then(|whom| session.in_midi(whom)).cloned()
+    }
+
     /// Our person's presence, now, to everyone.
     pub fn set_presence(&self, presence: Presence, now_ms: f64) {
         let mut inner = self.inner();

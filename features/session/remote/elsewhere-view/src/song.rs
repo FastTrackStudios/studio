@@ -329,6 +329,7 @@ impl Song {
             mixer: Vec::new(),
             midi: Default::default(),
             looking: Looking::at(&self.timeline.view, self.width),
+            in_midi: None,
             open: Vec::new(),
         }
     }

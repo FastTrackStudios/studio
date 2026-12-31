@@ -435,5 +435,6 @@ fn an_action_reads_as_json() {
     assert_eq!(refused, serde_json::json!({"error": "following_themselves"}));
 }
 
+mod in_midi;
 mod looking;
 mod old_live_doc;

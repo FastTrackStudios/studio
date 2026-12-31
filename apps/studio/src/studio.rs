@@ -438,6 +438,8 @@ pub struct Studio {
     /// sent to everyone with the pointer.
     midi_selection: midi_selection::MidiSelection,
     pointer: Option<Pointer>,
+    /// What this person is doing in the MIDI editor, while one is open.
+    in_midi: Option<session::in_midi::InMidi>,
     /// The tool our pointer would take up, and what we're in the middle of
     /// in the arrangement.
     tool: timeline::Tool,
@@ -968,6 +970,7 @@ impl Studio {
             recorder: None,
             timeline: Timeline::default(),
             pointer: None,
+            in_midi: None,
             tool: timeline::Tool::Pointer,
             gesture: None,
             song: Arc::default(),
@@ -1413,6 +1416,7 @@ impl Studio {
             // Studio has no chart page of its own: Keyflow's are theirs.
             chart: session::chart_presence::ChartPresence::default(),
             looking: session::follow::Looking::at(&self.timeline.view, self.drawn),
+            in_midi: self.in_midi.clone(),
             open: self.open.clone(),
         }
     }
@@ -1703,6 +1707,15 @@ impl Studio {
             }
             Action::MidiEditor(action) => {
                 self.midi_view = self.midi_view.apply(&action)?;
+                // The roll moved by our own hand: it follows no longer.
+                if let midi_editor::MidiEditorAction::SetMidiCamera { camera } = action
+                    && camera.map_or_else(
+                        || self.host.followed_in_midi(by.person).is_some(),
+                        |camera| self.followed_in_midi(camera.item).is_some(),
+                    )
+                {
+                    self.host.act(by, session::SessionAction::Follow { whom: None })?;
+                }
                 Ok(None)
             }
             // A selection is made against the item it names, as the
@@ -1857,6 +1870,23 @@ impl Studio {
             self.pointer = pointer;
             self.presence_changed = true;
         }
+    }
+
+    /// What this person is doing in the MIDI editor: sent with the pointer,
+    /// at its rate; none while no editor is open.
+    pub fn is_in_midi(&mut self, doing: Option<session::in_midi::InMidi>) {
+        if self.in_midi != doing {
+            self.in_midi = doing;
+            self.presence_changed = true;
+        }
+    }
+
+    /// The part of MIDI item `item` that whoever this person follows sees:
+    /// what our roll shows too. None when they've another item open.
+    #[must_use]
+    pub fn followed_in_midi(&self, item: item::ItemId) -> Option<session::in_midi::Looks> {
+        let theirs = self.host.followed_in_midi(self.who.author.person)?;
+        theirs.looks.filter(|looks| theirs.item == item && looks.is_somewhere())
     }
 
     /// Whether a hand is dragging in the arrangement.

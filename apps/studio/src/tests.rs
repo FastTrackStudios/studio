@@ -37,6 +37,7 @@ mod lights_link;
 mod long;
 mod macros;
 mod midi_editor;
+mod midi_together;
 mod midi_point;
 mod missing_media;
 mod mixer_point;

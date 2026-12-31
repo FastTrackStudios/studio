@@ -31,6 +31,7 @@ use crate::model::{
     layout::{BAND_H, KEYS_W, Layout, NAMES_W, RULER_H, Spot, UNMEASURED, VELOCITY_H},
     measure::Measure,
     mouse::MidiMap,
+    others::{self, Doing, Draft, Shows},
     pointer::{self, Act, Dragging, Edit, Selected},
     roll,
     rows::{Laid, Line, Lines, Names},
@@ -64,7 +65,14 @@ pub struct Other {
     pub pitch: Option<u8>,
     /// The notes of this item they have selected.
     pub notes: std::collections::BTreeSet<midi_item::NoteId>,
+    /// The tool in their hand, said by their name; none: the pointer.
+    pub tool: Option<String>,
+    /// The notes they're drawing or moving, not written yet.
+    pub drafts: Vec<Draft>,
 }
+
+/// As many of a gesture's notes as the others are shown.
+const DRAFTS: usize = 64;
 
 /// A note being recorded, project seconds: held, it ends where playback is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -84,12 +92,17 @@ impl Incoming {
             let beats = placed.content_beats_at(tempo, time::Seconds(seconds))?;
             Some(beats.0 * crate::model::TPQ)
         };
-        let row = match lines {
-            Some(lines) => (0..lines.len() as u8).find(|line| lines.pitch(*line) == Some(self.pitch))?,
-            None => self.pitch,
-        };
+        let row = line_of(lines, self.pitch)?;
         let start = tick(self.start)?;
         Some((start, tick(self.end)?.max(start + 1.0), row))
+    }
+}
+
+/// The row a pitch is on: a note map's line, if it has one for it.
+fn line_of(lines: Option<&Lines>, pitch: u8) -> Option<u8> {
+    match lines {
+        Some(lines) => (0..lines.len() as u8).find(|line| lines.pitch(*line) == Some(pitch)),
+        None => Some(pitch),
     }
 }
 
@@ -222,6 +235,14 @@ pub fn MidiEditor(
     execute: Callback<Edit, Result<(), String>>,
     #[props(default)] on_pointer: Option<EventHandler<Option<Pointing>>>,
     #[props(default)] others: Vec<Other>,
+    /// Told each render what this person is doing: their tool, the notes in
+    /// their hand and what the roll shows, for the others.
+    #[props(default)]
+    on_doing: Option<EventHandler<Doing>>,
+    /// What the roll of whoever this person follows shows: this one shows
+    /// the same.
+    #[props(default)]
+    follows: Option<Shows>,
     /// Notes being recorded on the item's track, drawn as they're played.
     #[props(default)]
     incoming: Vec<Incoming>,
@@ -514,8 +535,11 @@ pub fn MidiEditor(
             lines.map_or(cam, |lines| cam.over(lines.len(), roll_h))
         }
     };
-    // (In an item it looks where the arrangement does, whatever the cursor.)
-    let cam = if inline.is_some() {
+    let follows = follows.filter(|_| inline.is_none());
+    let cam = follows.map_or(cam, |shows| shows.on(cam, (roll_w, roll_h), ahead as f64));
+    // (In an item it looks where the arrangement does, whatever the cursor;
+    // following someone, where they do.)
+    let cam = if inline.is_some() || follows.is_some() {
         cam
     } else {
         let cursor = view.cursor_on(item.id);
@@ -573,8 +597,18 @@ pub fn MidiEditor(
     let previewed = drag_now
         .as_ref()
         .and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap, &near_now))
-        .or_else(|| gesture::shown(&content, shaping.read().as_ref()?, &near_now))
-        .or_else(|| asked.and_then(Result::ok));
+        .or_else(|| gesture::shown(&content, shaping.read().as_ref()?, &near_now));
+    if let Some(on_doing) = on_doing {
+        on_doing.call(Doing {
+            tool: view.tool_now(),
+            shows: inline.is_none().then(|| Shows::of(&cam, (roll_w, roll_h), ahead as f64)),
+            drafts: previewed
+                .as_ref()
+                .map(|preview| others::drafts(preview, &content, ahead, DRAFTS))
+                .unwrap_or_default(),
+        });
+    }
+    let previewed = previewed.or_else(|| asked.and_then(Result::ok));
     // It's heard as it's drawn, and the items open alone if they're soloed.
     let hears = drag_now
         .as_ref()
@@ -863,7 +897,9 @@ pub fn MidiEditor(
             .iter()
             .filter_map(|other| {
                 let row = other.pitch.map_or(-1.0, |pitch| cam.y_of(pitch));
-                Some((other.ticks? + ahead as f64, person(other).num("pointer.row", row)))
+                let called = other.tool.as_ref().map(|tool| format!("{} · {tool}", other.name));
+                let values = person(other).text("person.name", called.as_deref().unwrap_or(&other.name));
+                Some((other.ticks? + ahead as f64, values.num("pointer.row", row)))
             })
             .collect();
         let held = others
@@ -881,6 +917,20 @@ pub fn MidiEditor(
                     })
                 })
             })
+            .chain(others.iter().flat_map(|other| {
+                let values = person(other);
+                other.drafts.iter().filter_map(move |draft| {
+                    let line = line_of(lines, draft.pitch)?;
+                    let start = (draft.start + ahead) as f64;
+                    Some(midi_editor_canvas::Held {
+                        start,
+                        end: start + draft.length as f64,
+                        pitch: line,
+                        hit: lines.is_some_and(|lines| lines.hits(line)),
+                        values: values.clone(),
+                    })
+                })
+            }))
             .collect();
         std::rc::Rc::new(midi_editor_canvas::Sheet {
             pages: look.pages.clone(),
@@ -990,7 +1040,7 @@ pub fn MidiEditor(
             (item.id, &rows_are, &shown_points),
             &bar,
             marquee,
-            (&others, ahead as f64),
+            (&others, ahead as f64, lines),
         );
         drawn.anchors.extend(parts);
         if let Some(strip) = &strip {
@@ -2001,7 +2051,7 @@ fn geometry(
     (item, rows, points_chosen): (ItemId, &RowsAre<'_>, &BTreeSet<midi_item::EventId>),
     bar: &bar::Bar,
     marquee: Option<(At, At)>,
-    (others, ahead): (&[Other], f64),
+    (others, ahead, lines): (&[Other], f64, Option<&Lines>),
 ) -> tool::Geometry {
     use tool::{Anchor, Rect, Value};
     let rect = |x: f64, y: f64, w: f64, h: f64| Rect { x, y, w, h };
@@ -2192,11 +2242,29 @@ fn geometry(
                 .with("person", text(&other.name));
             anchors.push(held);
         }
+        for (n, draft) in other.drafts.iter().enumerate() {
+            let Some(line) = line_of(lines, draft.pitch) else { continue };
+            let start = draft.start as f64 + ahead;
+            let (x0, x1) = (cam.x_of(start), cam.x_of(start + draft.length as f64));
+            if x1 < 0.0 || x0 > roll_w {
+                continue;
+            }
+            let on = rect(roll_x + x0, roll_y + cam.y_of(line), x1 - x0, cam.row);
+            anchors.push(
+                Anchor::new(format!("draft:{}:{n}", other.name), "draft", on)
+                    .with("presence", text("draft"))
+                    .with("person", text(&other.name))
+                    .with("draft_pitch", num(f64::from(draft.pitch)))
+                    .with("draft_start", num(draft.start as f64))
+                    .with("draft_length", num(draft.length as f64)),
+            );
+        }
         let Some(ticks) = other.ticks else { continue };
         let x = roll_x + cam.x_of(ticks + ahead);
         anchors.push(
             Anchor::new(format!("pointer:{}", other.name), "pointer", rect(x, roll_y, 1.0, roll_h))
                 .with("pointer", text(&other.name))
+                .with("in_hand", text(other.tool.as_deref().unwrap_or("Point")))
                 .with("presence", text("pointer"))
                 .with("person", text(&other.name)),
         );

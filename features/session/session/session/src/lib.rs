@@ -47,6 +47,7 @@ extern crate alloc;
 
 pub mod chart_presence;
 pub mod follow;
+pub mod in_midi;
 pub mod pace;
 
 use alloc::{string::String, vec::Vec};
@@ -278,6 +279,10 @@ pub struct Presence {
     /// them sees too. None from a window that shows no arrangement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looking: Option<follow::Looking>,
+    /// What they're doing in a MIDI item's editor: their tool, the notes in
+    /// their hand and what their roll shows. None while none is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_midi: Option<in_midi::InMidi>,
     /// What they have open outside the views above: drawn as their tag on
     /// its row on everyone else's screen, never saved. Old peers ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -378,6 +383,15 @@ impl Session {
             .filter(|device| device.presence.looking.is_some())
             .max_by(|one, other| one.heard_ms.total_cmp(&other.heard_ms))
             .and_then(|device| device.presence.looking)
+    }
+
+    /// What `person` does in the MIDI editor: on the device heard from last,
+    /// of those that have one open.
+    pub fn in_midi(&self, person: PersonId) -> Option<&in_midi::InMidi> {
+        self.devices_of(person)
+            .filter(|device| device.presence.in_midi.is_some())
+            .max_by(|one, other| one.heard_ms.total_cmp(&other.heard_ms))
+            .and_then(|device| device.presence.in_midi.as_ref())
     }
 
     /// Everyone following `person`, directly.
@@ -653,6 +667,13 @@ fn check_presence(presence: &Presence) -> Result<(), SessionError> {
         return Err(SessionError::EmptyRange {
             start: looking.from,
             end: looking.to,
+        });
+    }
+    let looks = presence.in_midi.as_ref().and_then(|midi| midi.looks);
+    if let Some(looks) = looks.filter(|looks| !looks.is_somewhere()) {
+        return Err(SessionError::EmptyRange {
+            start: looks.from,
+            end: looks.to,
         });
     }
     Ok(())
