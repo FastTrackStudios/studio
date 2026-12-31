@@ -93,7 +93,7 @@ fn song() -> ProjectState {
         color: Some(colour),
         ..Region::new(MarkId(id), start, end, name)
     };
-    let item = |id, at, length| Item::new(ItemId(id), TrackId(1), at, length);
+    let item = |id, at, length| Item::new(ItemId(id), TrackId(1), "audio", at, length);
     let mut song = ProjectState::from_parts(
         [track::Track::new(TrackId(1), "Bass")],
         (0..8).map(|n| item(n + 1, 0.0, 50.0)).chain([item(9, 0.0, 100.0)]),

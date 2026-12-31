@@ -1068,7 +1068,8 @@ fn ruler_rates_four_rows_in_the_arrangement() {
 mod around_the_lanes {
     use super::*;
     use timeline_view_model::dropping::{Dropping, Held, Offered};
-    use view_test::{Mounted, View};
+    use view_shell::View;
+    use view_test::Mounted;
 
     fn mounted(size: (u32, u32)) -> Mounted {
         Mounted::sized(View::Arrangement, view_fixtures::song(), size)
@@ -1077,7 +1078,8 @@ mod around_the_lanes {
     fn picture(view: &mut Mounted, name: &str) {
         if let Some(folder) = std::env::var_os("PHONE_PICTURES") {
             let to = std::path::Path::new(&folder).join(format!("a69-1096-{name}.png"));
-            headless_window::write_png(&to, &view.pixels()).expect("written");
+            let (width, height, rgba) = view.pixels();
+            headless_window::write_png(&to, &headless_window::Picture { width, height, rgba }).expect("written");
         }
     }
 
