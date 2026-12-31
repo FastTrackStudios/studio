@@ -42,6 +42,8 @@ use transport::{TransportAction, TransportError, TransportState};
 
 use crate::meters::MixLevels;
 
+mod strips;
+
 /// The way home, as the engine needs it.
 pub trait Away: Send + Sync {
     /// Say it to home, in its turn; false when it can't be reached.

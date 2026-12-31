@@ -1,0 +1,25 @@
+[package]
+name = "arrangement-overview"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The whole song as one strip: its sections, where it's busiest, the playhead and the stretch the arrangement shows, dragged to look elsewhere"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The song's sections.
+progress-view-model.workspace = true
+project.workspace = true
+dioxus.workspace = true
+# When a press was, for the second of two.
+web-time.workspace = true
+
+[dev-dependencies]
+item.workspace = true
+track.workspace = true
+marker.workspace = true
+# The strip drawn and pressed with no screen.
+headless-window.workspace = true

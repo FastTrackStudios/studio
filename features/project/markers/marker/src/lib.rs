@@ -22,9 +22,11 @@
 //! Each is document state of its own with its own action enum, so the
 //! ruler's [`MarkerAction`] is unchanged.
 //!
-//! **Not here** (the old engine has them; each has a home): section kinds
-//! and the song markers `MARKER_INSERT` makes (`=START`, `SONGSTART`…:
-//! names here, their meaning the arranger's).
+//! - [`roles`]: what a mark is to the song (its start, its end, a section)
+//!   and what no edit may break.
+//!
+//! **Not here** (the old engine has them): the kinds of section, which are
+//! the chart's.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -36,11 +38,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod points;
+pub mod roles;
 mod track_marks;
 
 pub use self::points::{
     PointOfInterest, PointOfInterestAction, PointOfInterestError, PointsOfInterest, SAME_PLACE, point_of_interest_action_schema,
 };
+pub use self::roles::Role;
 pub use self::track_marks::{
     Division, EditKind, OneTrack, Origin, TrackMarkAction, TrackMarkError, TrackMarker, TrackMarks, TrackRegion, track_mark_action_schema,
 };
@@ -410,6 +414,10 @@ pub enum MarkerError {
     EmptyRegion { start: f64, end: f64 },
     #[error("there's no ruler lane {lane}")]
     NoSuchLane { lane: u32 },
+    #[error("the song has a {} already (marker {})", role.label(), id.0)]
+    RoleTaken { role: Role, id: MarkId },
+    #[error("sections {} and {} would overlap", first.0, second.0)]
+    SectionsOverlap { first: MarkId, second: MarkId },
 }
 
 /// The JSON Schema of [`MarkerAction`], for the command line's and MCP's lists.

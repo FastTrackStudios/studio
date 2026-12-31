@@ -107,6 +107,7 @@ struct Insert {
     node: NodeId,
     dry: bool,
     lanes: Vec<(u32, Vec<curve::Point>)>,
+    routes: Vec<effect_slot::Routed>,
     control: effect_slot::EffectSlotController,
     parameters: effect_making::Parameters,
     collect: effect_making::Collect,
@@ -177,6 +178,7 @@ impl Path {
             node,
             dry,
             lanes: Vec::new(),
+            routes: Vec::new(),
             control,
             parameters: made.parameters,
             collect: made.collect,
@@ -367,9 +369,12 @@ impl Mix {
                 if insert.dry {
                     path.frames = path.frames.saturating_add(latency);
                 }
-                if insert.lanes != source.lanes {
+                if insert.lanes != source.lanes || insert.routes != source.routes {
                     insert.lanes.clone_from(&source.lanes);
-                    insert.control.play(effect_slot::Lanes::new(insert.lanes.clone()));
+                    insert.routes.clone_from(&source.routes);
+                    insert
+                        .control
+                        .play(effect_slot::Lanes::new(insert.lanes.clone()).swung(insert.routes.clone()));
                 }
             }
         }

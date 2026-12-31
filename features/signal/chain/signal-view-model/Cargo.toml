@@ -13,6 +13,7 @@ kind = "library"
 signal.workspace = true
 effect-chains.workspace = true
 face-form.workspace = true
+parameter-modulation.workspace = true
 parameters.workspace = true
 # A processor's id, as a block is made from it.
 plugin-host.workspace = true

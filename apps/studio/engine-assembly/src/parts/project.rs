@@ -65,6 +65,8 @@ impl Engine {
             | Action::LightSafety(_)
             | Action::LightingDeclared(_)
             | Action::SeekPreroll(_)
+            | Action::MidiChase(_)
+            | Action::SongTracks(_)
             | Action::Palette(_)
             | Action::Desk(_)
             | Action::VocalLeveling(_)
@@ -227,7 +229,7 @@ impl Engine {
                     |song| self.work_out(song, action, &Stop::default()),
                 )?;
                 if !worked.actions.is_empty() {
-                    unless_compared(&self.project.state(), &worked.actions)?;
+                    allowed(&self.project.state(), &worked.actions)?;
                     self.project.execute_all(worked.actions).map_err(Refusal::from)?;
                     self.record(request.by, vec![action.name().to_string()], None);
                 }
@@ -282,7 +284,7 @@ impl Engine {
         }
         let state = self.project.state();
         let mut actions = document_actions(&self.parts(), &state, &action)?;
-        unless_compared(&state, &actions).map_err(|why| EngineError::Refused(Box::new(why)))?;
+        allowed(&state, &actions).map_err(|why| EngineError::Refused(Box::new(why)))?;
         actions = with_following_edits(&state, actions);
         match actions.len() {
             1 => Ok(self.project.execute(actions.remove(0))?),
@@ -320,6 +322,7 @@ impl Engine {
             self.unless_changed_since(expected, now, &before, &state)?;
         }
         let last = batch.actions.len() - 1;
+        marks_kept(&before, &all).map_err(|why| refused(last, why))?;
         // Once, over the whole: a step that moves the notes themselves is one of them.
         let all = with_following_edits(&before, all);
         self.project.execute_all(all).map_err(|why| refused(last, why.into()))?;
@@ -835,6 +838,27 @@ pub fn unless_compared(state: &ProjectState, actions: &[ProjectAction]) -> Resul
     Ok(())
 }
 
+/// What an edit by anyone, from anywhere, may not do to the song it's made
+/// in: change a compared take ([`unless_compared`]), or leave the song two
+/// starts or sections over each other. `actions` are one step, judged
+/// together.
+///
+/// # Errors
+/// The first of those it does.
+pub fn allowed(state: &ProjectState, actions: &[ProjectAction]) -> Result<(), actions::Refusal> {
+    unless_compared(state, actions)?;
+    marks_kept(state, actions)
+}
+
+/// [`marker::Marks::kept_by`], over the mark edits among `actions`.
+fn marks_kept(state: &ProjectState, actions: &[ProjectAction]) -> Result<(), actions::Refusal> {
+    let marks = actions.iter().filter_map(|action| match action {
+        ProjectAction::Marker(action) => Some(action),
+        _ => None,
+    });
+    state.marks.kept_by(marks).map_err(actions::Refusal::Marker)
+}
+
 /// Whether `action` may change where a kit's hits are heard: it adds,
 /// removes, moves or trims what one of its mics plays, or changes its hits.
 fn changes_places(state: &ProjectState, action: &ProjectAction) -> bool {
@@ -871,13 +895,14 @@ fn changes_places(state: &ProjectState, action: &ProjectAction) -> bool {
 }
 
 /// Changes that must follow the edit in the same undo step on any copy.
-/// Track colours follow names and written notes follow the kit's hits, and a
+/// Track and section colours follow names and written notes follow the kit's hits, and a
 /// track added beside one of the same name is numbered.
 #[must_use]
 pub fn with_following_edits(state: &ProjectState, mut actions: Vec<ProjectAction>) -> Vec<ProjectAction> {
     state.number_new_tracks(&mut actions);
     item_editing::carry_plain_moves(state, &mut actions);
     track_colours::follow_renames(state, &mut actions);
+    chart_apply::colours::follow_renames(state, &mut actions);
     let moves_hits = |action: &ProjectAction| changes_places(state, action);
     if !actions.iter().any(moves_hits) || !editing_engine::follow::any_written(&state.items) {
         return actions;

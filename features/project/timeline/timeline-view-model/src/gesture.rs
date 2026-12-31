@@ -545,14 +545,33 @@ fn remove_exact(project: &project::ProjectState, going: Vec<TrackId>) -> Vec<pro
     actions
 }
 
+/// Play from `seconds`: the transport alone, the edit cursor left where it is.
+pub fn play_from(seconds: f64) -> Edit {
+    TransportAction::Seek { seconds }.into()
+}
+
+/// The number the next item gets.
+pub(crate) fn next_item(project: &project::ProjectState) -> ItemId {
+    ItemId(project.items.all().iter().map(|item| item.id.0).max().unwrap_or(0) + 1)
+}
+
 /// A media file (`media/Bass loop.wav`, `seconds` long) dragged from the
 /// media browser and let go `at` a track's lane: an audio item of it there,
-/// with the next item id. None over no track.
-pub fn media_drop(project: &project::ProjectState, file: &str, seconds: f64, at: PointerAt) -> Option<Edit> {
-    let track = at.track?;
-    let id = ItemId(project.items.all().iter().map(|item| item.id.0).max().unwrap_or(0) + 1);
-    let item = audio_item::AudioItem::new(file).item(id, track, at.seconds.max(0.0), seconds.max(0.01));
-    Some(Edit::Project(project::ProjectAction::Item(item::ItemAction::AddItem { item })))
+/// with the next item id; under the last track, on a new track named for it.
+pub fn media_drop(project: &project::ProjectState, file: &str, seconds: f64, at: PointerAt) -> Edit {
+    let track = at.track.unwrap_or_else(|| project.next_track());
+    let item = audio_item::AudioItem::new(file).item(next_item(project), track, at.seconds.max(0.0), seconds.max(0.01));
+    let add = project::ProjectAction::Item(item::ItemAction::AddItem { item });
+    if at.track.is_some() {
+        return Edit::Project(add);
+    }
+    let name = std::path::Path::new(file)
+        .file_stem()
+        .map_or_else(|| "Media".into(), |stem| stem.to_string_lossy());
+    let made = track::TrackAction::AddTrack {
+        track: track::Track::new(track, &*name),
+    };
+    Edit::Together(vec![made.into(), add])
 }
 
 /// Where tracks dragged in the track panel would land: after `after`'s

@@ -39,6 +39,8 @@ marker.workspace = true
 chart-document.workspace = true
 # A chart's text, kept word by word.
 midi-conventions.workspace = true
+# What MIDI chases (`midi_chase.*`).
+midi-item.workspace = true
 session-chart.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
@@ -54,3 +56,6 @@ curve.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 
+[dev-dependencies]
+# A song's own track template, kept.
+track-template.workspace = true

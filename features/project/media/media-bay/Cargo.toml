@@ -24,6 +24,8 @@ thiserror.workspace = true
 # What a gesture sends: the named actions, one `execute` each.
 actions.workspace = true
 timeline.workspace = true
+# Its head, filter and rows, as every manager's.
+window-parts.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]

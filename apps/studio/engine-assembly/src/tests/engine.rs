@@ -310,6 +310,50 @@ fn a_batch_is_all_or_nothing_one_undo_step_and_guarded_by_its_revision() {
     assert_eq!(names, ["track.add_track", "track.add_track", "mixer.set_volume", "history.undo"]);
 }
 
+/// The rule holds for whoever asks: one action or a batch, judged by where
+/// the batch leaves the song.
+#[test]
+fn nobody_gives_a_song_two_starts_or_lays_sections_over_each_other() {
+    use project::Project;
+    let engine = offline();
+    let section = |id: u64, start: f64, end: f64, name: &str| serde_json::json!({"action": "add_region", "region": {"id": id, "start": start, "end": end, "name": name, "lane": 1}});
+    let bounds = |id: u64, start: f64, end: f64| serde_json::json!({"action": "set_region_bounds", "id": id, "start": start, "end": end});
+    engine
+        .run_batch(batch(serde_json::json!({"actions": [
+            {"action": "add_marker", "marker": {"id": 1, "at": 0.0, "name": "SONGSTART"}},
+            {"action": "add_marker", "marker": {"id": 2, "at": 4.0, "name": "Lead"}},
+            section(3, 0.0, 8.0, "VS 1"),
+            section(4, 8.0, 16.0, "CH 1"),
+        ]})))
+        .expect("a song");
+    let marks = |engine: &crate::Engine| engine.project.state().marks.clone();
+    let before = marks(&engine);
+    let two = engine.run(request(
+        serde_json::json!({"action": "rename_marker", "id": 2, "name": "SONGSTART"}),
+    ));
+    assert!(two.is_err(), "a second start: {two:?}");
+    assert!(engine.run(request(bounds(3, 0.0, 9.0))).is_err(), "over the chorus");
+    let late = engine.run_batch(batch(serde_json::json!({"actions": [bounds(4, 9.0, 16.0), bounds(3, 0.0, 10.0)]})));
+    assert!(late.is_err(), "a batch that leaves them over each other: {late:?}");
+    assert_eq!(marks(&engine), before, "none of it was done");
+    engine
+        .run_batch(batch(serde_json::json!({"actions": [bounds(3, 0.0, 10.0), bounds(4, 10.0, 16.0)]})))
+        .expect("the edge they share");
+
+    let colour = |engine: &crate::Engine| marks(engine).region(marker::MarkId(3)).expect("there").color;
+    let verse = colour(&engine);
+    assert!(verse.is_some(), "a verse has its kind's colour");
+    let rename = |name: &str| request(serde_json::json!({"action": "rename_region", "id": 3, "name": name}));
+    engine.run(rename("BR")).expect("renamed");
+    assert_ne!(colour(&engine), verse, "a bridge has another");
+    engine.run(request(serde_json::json!({"action": "undo"}))).expect("undo");
+    assert_eq!(
+        (colour(&engine), marks(&engine).region(marker::MarkId(3)).unwrap().name.as_str()),
+        (verse, "VS 1"),
+        "one step"
+    );
+}
+
 struct Following {
     engine: crate::Engine,
     tracks: u64,

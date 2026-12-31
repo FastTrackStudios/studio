@@ -76,7 +76,7 @@ pub fn keymap(folder: Option<&Path>) -> (key_bindings::Profile, Vec<(String, Str
 
 #[cfg(test)]
 mod tests {
-    use key_bindings::{Command, Context, Keys};
+    use key_bindings::{Command, Context, CursorStep, Keys};
 
     use super::*;
 
@@ -210,6 +210,39 @@ mod tests {
         assert_eq!(run("b"), Some(Command::MidiSpellFlats), "the editor's b, not the browser");
         assert_eq!(run("#"), Some(Command::MidiSpellSharps));
         assert_eq!(run("<escape>"), Some(Command::MidiSelectNone));
+        let moved = |to, by, extend| Some(Command::MidiMoveCursor { to, by, extend });
+        assert_eq!(run("<tab>"), moved(CursorStep::Note, 1, false), "not the arrangement's next attack");
+        assert_eq!(run("["), moved(CursorStep::Chord, -1, false));
+        assert_eq!(run("<S-pagedown>"), moved(CursorStep::Bar, 1, true));
+        assert_eq!(
+            run("<A-left>"),
+            Some(Command::MidiLengthenNotes { cells: -1 }),
+            "not the song before"
+        );
+        assert_eq!(run("<C-up>"), Some(Command::MidiChangeVelocity { by: 8 }));
+        assert_eq!(run("i"), Some(Command::MidiInsertNote));
+    }
+
+    /// Another set of keys is a file like the factory's: the same commands
+    /// under other keys, the editor none the wiser.
+    #[test]
+    fn a_persons_own_keys_for_the_midi_editor_go_over_the_factorys() {
+        let theirs = r#"bindings (
+            {keys "<left>", action "command.midi_move_cursor to=beat by=-1 extend=false", context @Midi, desc "A beat back"}
+            {keys "z c", action "command.midi_move_cursor to=chord by=1 extend=true", context @Midi, desc "The next chord too"}
+            {keys "+", action "command.midi_change_velocity by=1", context @Midi, desc "A step louder"}
+        )"#;
+        let theirs = Definitions::of_section(theirs).expect("a keymap");
+        let keys = key_bindings::KeyBindings::from_profiles(vec![factory().then(theirs).profile("Mine")], Some("Mine".into()));
+        let run = |keys_: &str| match keys.lookup(&Context::Midi, &Keys::parse(keys_).expect("keys")) {
+            key_bindings::Lookup::Run(binding) => Command::of_call(&binding.run),
+            _ => None,
+        };
+        let moved = |to, by, extend| Some(Command::MidiMoveCursor { to, by, extend });
+        assert_eq!(run("<left>"), moved(CursorStep::Beat, -1, false));
+        assert_eq!(run("z c"), moved(CursorStep::Chord, 1, true));
+        assert_eq!(run("+"), Some(Command::MidiChangeVelocity { by: 1 }));
+        assert_eq!(run("<tab>"), moved(CursorStep::Note, 1, false), "the rest is the factory's");
     }
 
     #[test]
@@ -305,6 +338,21 @@ mod tests {
     }
 
     #[test]
+    fn a_midi_tools_letter_is_held_and_its_plain_binding_keeps_the_arrangements_off() {
+        let keys = key_bindings::KeyBindings::from_profiles(vec![factory().profile(NAME)], Some(NAME.into()));
+        for letter in ["d", "p", "e", "x", "g", "k", "v", "a"] {
+            let pressed = Keys::parse(letter).expect("a letter");
+            let held = keys.held(&Context::Midi, &pressed.0[0]).expect(letter);
+            let release = held.release.as_ref().map(key_profiles::bridge::said);
+            assert_eq!(release.as_deref(), Some("midi_editor.hold_midi_tool"), "{letter} let go");
+            let key_bindings::Lookup::Run(plain) = keys.lookup(&Context::Midi, &pressed) else {
+                panic!("{letter} runs nothing of the arrangement's");
+            };
+            assert_eq!(plain.run, held.run, "{letter}");
+        }
+    }
+
+    #[test]
     fn a_persons_own_key_wins_over_the_factorys() {
         let theirs = Definitions::of_section(r#"bindings ({keys "b", action "command.toggle_mixer", desc "Mine"})"#).expect("reads");
         let profile = factory().then(theirs).profile(NAME);
@@ -314,5 +362,29 @@ mod tests {
             Some("command.toggle_inspector"),
             "the rest stay the factory's"
         );
+    }
+
+    /// Nothing else is on the multi-tool's keys or starts with them, in
+    /// either map, and it's an ordinary binding: a map of yours can move it.
+    #[test]
+    fn the_multi_tool_has_one_key_of_its_own_in_both_maps() {
+        use key_bindings::{Context, KeyBindings, Keys, Lookup};
+        let keys = Keys::parse("<C-A-S-m>").unwrap();
+        let ours = factory().profile(NAME);
+        for profile in [ours.clone(), crate::reaper::layer(ours, &Default::default(), &Default::default())] {
+            let on_it = profile
+                .bindings
+                .iter()
+                .filter(|b| keys == b.keys || keys.starts(&b.keys) || b.keys.starts(&keys));
+            assert_eq!(on_it.count(), 1, "{}", profile.name);
+            let active = Some(profile.name.clone());
+            let map = KeyBindings::from_profiles(vec![profile], active);
+            for context in [Context::Main, Context::Midi] {
+                let Lookup::Run(row) = map.lookup(&context, &keys) else {
+                    panic!("on {context:?}")
+                };
+                assert_eq!(row.run.name, "command.toggle_multi_tool");
+            }
+        }
     }
 }

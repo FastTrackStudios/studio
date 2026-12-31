@@ -20,6 +20,7 @@ use dioxus::prelude::*;
 use plugin_host::Descriptor;
 use project::ProjectState;
 use track::TrackId;
+use window_parts::{Choices, ListHead, ListRow, Parts, counted};
 
 const STYLE: &str = include_str!("fx_bay.css");
 
@@ -48,49 +49,37 @@ pub fn FxBay(
     let count = if shown.len() == all.len() {
         format!("{} effects · {} plug-ins", all.len(), groups.len())
     } else {
-        format!("{} of {} effects", shown.len(), all.len())
+        counted(shown.len(), all.len(), "effects")
     };
 
     rsx! {
+        Parts {}
         style { {STYLE} }
-        div { class: "fts-fx", "data-fx-bay": "",
-            div { class: "fts-fx-head",
-                span { class: "fts-fx-title", "FX Bay" }
-                input {
-                    class: "fts-fx-filter",
-                    "data-fx-filter": "",
-                    placeholder: "Filter by name or track",
-                    value: "{text}",
-                    oninput: move |event| text.set(event.value()),
-                }
-                div { class: "fts-fx-kinds",
-                    button {
-                        class: if kind().is_none() { "chip lit" } else { "chip" },
-                        "data-fx-kind": "all",
-                        onclick: move |_| kind.set(None),
-                        "All"
-                    }
-                    for each in kinds {
-                        button {
-                            class: if kind() == Some(each) { "chip lit" } else { "chip" },
-                            "data-fx-kind": "{each.label()}",
-                            onclick: move |_| kind.set(if kind() == Some(each) { None } else { Some(each) }),
-                            "{each.label()}"
+        div { class: "fts-w-panel fts-fx", "data-fx-bay": "",
+            ListHead { title: "FX Bay", mark: "effects", hint: "Filter by name or track", words: text(), onwords: move |words| text.set(words), count,
+                Choices {
+                    mark: "fx",
+                    names: core::iter::once("All").chain(kinds.iter().map(|kind| kind.label())).map(str::to_owned).collect::<Vec<_>>(),
+                    lit: vec![kind().and_then(|on| kinds.iter().position(|each| *each == on)).map_or(0, |n| n + 1)],
+                    onpick: {
+                        let kinds = kinds.clone();
+                        move |n: usize| {
+                            let picked = n.checked_sub(1).and_then(|n| kinds.get(n).copied());
+                            kind.set(picked.filter(|picked| kind() != Some(*picked)));
                         }
-                    }
+                    },
                 }
-                span { class: "fts-fx-count", "{count}" }
             }
-            div { class: "fts-fx-columns",
+            div { class: "fts-w-columns",
                 span { class: "c-place", "Where" }
                 span { class: "c-slot", "Slot" }
                 span { class: "c-name", "Name" }
                 span { class: "c-state", "State" }
                 span { class: "c-act" }
             }
-            div { class: "fts-fx-list",
+            div { class: "fts-w-lines",
                 if groups.is_empty() {
-                    div { class: "fts-fx-empty", if all.is_empty() { "No effects in this session" } else { "No effect matches" } }
+                    div { class: "fts-w-none", if all.is_empty() { "No effects in this session" } else { "No effect matches" } }
                 }
                 for group in groups {
                     GroupRows {
@@ -188,7 +177,7 @@ fn GroupRows(
                     oninput: move |event| search.set(event.value()),
                 }
                 if offered.is_empty() {
-                    div { class: "fts-fx-empty", if installed.is_empty() { "No plug-ins found on this computer" } else { "No plug-in matches" } }
+                    div { class: "fts-w-none", if installed.is_empty() { "No plug-ins found on this computer" } else { "No plug-in matches" } }
                 }
                 for plugin in offered {
                     div {
@@ -236,10 +225,10 @@ fn RowLine(row: FxRow, execute: EventHandler<Vec<Action>>, on_open: EventHandler
     };
     let (pressed, switched, removed) = (row.clone(), row.clone(), row.clone());
     rsx! {
-        div {
-            class: if row.bypassed || row.offline { "fts-fx-row off" } else { "fts-fx-row" },
+        ListRow {
+            look: if row.bypassed || row.offline { "off" } else { "" },
             "data-fx-row": "{row.block}",
-            onclick: move |_| {
+            onpress: move |_| {
                 if let Some(action) = focus(&pressed) {
                     execute.call(vec![action]);
                 }

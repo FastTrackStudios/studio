@@ -17,6 +17,8 @@ fake = ["architect/fake"]
 # The preset library's service.
 architect.workspace = true
 note-range.workspace = true
+# The routes on a block: what swings which of its parameters.
+parameter-modulation.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
 serde.workspace = true
@@ -24,6 +26,7 @@ schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+curve.workspace = true
 architect = { workspace = true, features = ["fake"] }
 serde_json.workspace = true
 proptest = "1"

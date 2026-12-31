@@ -566,7 +566,14 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, LANES, AUTOMATION, &["surface.sunken", "tcp.column"]],
-        parts: &[&["tcp.row", "tcp.envelope", "lane.envelope", "envelope.point", "automation.item"]],
+        parts: &[&[
+            "tcp.row",
+            "tcp.envelope",
+            "lane.envelope",
+            "envelope.point",
+            "automation.item",
+            "tool.multi.zone",
+        ]],
     },
     Shot {
         name: "arrangement.comping",
@@ -903,12 +910,24 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ),
     ("arrange.toms", "a shut drum folder's item: no gallery fixture has a kit folder yet"),
     (
+        "editor.note.other",
+        "another person's: the gallery's shots have one person in them; midi-editor-view's `anothers_selected_notes_wear_their_colour` draws it (#1137)",
+    ),
+    (
+        "presence.tag",
+        "another person's: the gallery's shots have one person in them; mixer-view and lighting-item-view draw it in their tests (#1137)",
+    ),
+    (
         "editor.pointer",
         "another person's: the gallery's shots have one person in them, until its people shot (#1137)",
     ),
     (
         "editor.dial",
         "a panel's, open under the tool bar: every gallery shot has none open; drawn in the showcase's clips of the panels (#840)",
+    ),
+    (
+        "editor.cursor.edit",
+        "there once a key has moved it: no gallery shot has; drawn in the showcase's clips of the keys (#848)",
     ),
     ("editor.swatch", NAMED),
     ("editor.row.named", NAMED),
@@ -1076,7 +1095,7 @@ mod tests {
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(all.len(), 31, "the spec's editor pages");
+        assert_eq!(all.len(), 32, "the spec's editor pages");
         let unshown = |name: &&str| UNSHOWN.iter().any(|(page, _)| page == name);
         let pages: Vec<&str> = all.into_iter().filter(|name| !unshown(name)).collect();
         for name in tokens.chain(pages) {
