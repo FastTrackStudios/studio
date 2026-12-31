@@ -214,6 +214,11 @@ fn reference_edits(song: &project::ProjectState, file: &str, length: f64) -> Res
     ])
 }
 
+/// A row that's a file, not somewhere to go.
+fn is_file(kind: browser::Kind) -> bool {
+    matches!(kind, browser::Kind::Audio | browser::Kind::File)
+}
+
 #[component]
 pub(crate) fn WavePicker(
     mut open: Signal<bool>,
@@ -247,7 +252,7 @@ pub(crate) fn WavePicker(
     let listed = use_memo(move || {
         crate::browse::folder_items(&at())
             .into_iter()
-            .filter(move |i| media || i.kind != browser::Kind::Audio || i.detail == "WAV")
+            .filter(move |i| media || !is_file(i.kind) || i.detail == "WAV")
             .collect::<Vec<_>>()
     });
     let up = at().parent().map(std::path::Path::to_path_buf);
@@ -303,11 +308,11 @@ pub(crate) fn WavePicker(
             // Another folder's list begins at its top.
             for folder in [at()] {
                 div { key: "{folder.display()}", class: "fts-w-list well", style: "height:46vh;",
-                    if listed.read().is_empty() { div { class: "fts-w-note", style: "padding:8px;", "No sound files here" } }
+                    if listed.read().is_empty() { div { class: "fts-w-note", style: "padding:8px;", if media { "No sound or image files here" } else { "No sound files here" } } }
                     for entry in listed.read().iter() {
                         {
                             let path = at().join(&entry.name);
-                            let folder = entry.kind != browser::Kind::Audio;
+                            let folder = !is_file(entry.kind);
                             rsx! {
                                 Item { key: "{entry.name}", lit: selected.read().contains(&path), "data-pick": "{entry.name}",
                                     onpress: move |()| press(path.clone(), folder),

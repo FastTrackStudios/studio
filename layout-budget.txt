@@ -44,7 +44,7 @@
    7 audio-session-none
  109 automation
    2 automation-conformance
-   0 automation-lane
+  35 automation-lane
    7 automation-writer
   25 automation-writing
    1 automation-writing-conformance
@@ -202,6 +202,7 @@
    2 ignition-engine
   23 ignition-library
    6 ignition-link
+  10 image-item
   18 input-select
    3 interchange
    9 iroh-carrier
@@ -248,10 +249,10 @@
   32 light-show
    0 light-show-authoring
   44 lighting-data
-  61 lighting-item
+  91 lighting-item
    7 lighting-item-document
    7 lighting-item-player
-  24 lighting-item-preview
+  33 lighting-item-preview
   15 lighting-item-view
   17 lighting-lane
    7 lighting-lens
@@ -279,6 +280,7 @@
    4 media-bay
    3 media-conformance
   24 media-finding
+   9 media-pictures
    7 media-store
   27 media-streaming
    2 media-streaming-conformance
@@ -345,7 +347,7 @@
    0 parameters-fake
    6 part-charts
  137 patch
-  29 patch-change
+  42 patch-change
    2 patch-change-conformance
    0 patch-change-fake
    7 patch-change-local
@@ -486,7 +488,7 @@
    9 signal-live-view
   23 signal-model
    2 signal-pages
-  44 signal-performance
+  56 signal-performance
    6 signal-performance-conformance
    4 signal-performance-fake
    9 signal-performance-store
@@ -603,7 +605,7 @@
   56 video
   31 video-decoder
    3 video-decoder-conformance
-   3 video-decoder-fake
+   4 video-decoder-fake
   42 video-device
    0 video-device-conformance
    7 video-edit-list

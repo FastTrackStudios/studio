@@ -28,6 +28,7 @@ enum Content {
         info: loop_info::LoopInfo,
     },
     Midi(midi_item::MidiItem),
+    Image(image_item::ImageInfo),
 }
 struct Prepared {
     file: String,
@@ -81,6 +82,16 @@ fn edits(project: &project::ProjectState, files: Vec<Prepared>, mut target: Targ
                     ))
                     .0;
                 content.item(id, track, start, end - start)
+            }
+            Content::Image(info) => {
+                if target.recorded {
+                    return Err("An image has no BWF time reference".into());
+                }
+                let image = image_item::ImageItem {
+                    info: Some(info),
+                    ..image_item::ImageItem::new(&file.file)
+                };
+                image.item(id, track, start, info.length())
             }
         };
         clip.lane = target.lane;
@@ -224,6 +235,8 @@ fn prepare(engine: &studio_engine::Engine, root: &Path, path: &Path) -> Result<P
     tmp.as_file().sync_all().map_err(|e| e.to_string())?;
     let content = if midi_file::is_midi(path) {
         Content::Midi(midi_file::read(&std::fs::read(tmp.path()).map_err(|e| e.to_string())?)?)
+    } else if image_item::is_image(name) {
+        Content::Image(studio_assembly::image_info(tmp.path())?)
     } else {
         let frames = engine
             .media
@@ -324,7 +337,7 @@ pub(crate) fn Picker() -> Element {
     if !open() {
         return rsx! {};
     }
-    rsx! {crate::reference::WavePicker{open,title:"Audio or MIDI file",media:true}}
+    rsx! {crate::reference::WavePicker{open,title:"Audio, MIDI or image file",media:true}}
 }
 
 #[cfg(feature = "window")]
@@ -358,6 +371,15 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
                 dropping.set(next);
             }
         };
+        let show_effect = |name: Option<String>, point: dioxus_native::winit::dpi::PhysicalPosition<f64>| {
+            use timeline_view_model::dropping::{Dropping, Held};
+            let at = point.to_logical::<f64>(window.scale_factor());
+            let mut dropping = screen.dropping;
+            dropping.set(name.map(|name| Dropping {
+                held: Held::Effect { name },
+                at: (at.x, at.y),
+            }));
+        };
         let release = |files: Vec<PathBuf>, point: dioxus_native::winit::dpi::PhysicalPosition<f64>, separate| {
             let p = point.to_logical::<f64>(window.scale_factor());
             if !files.is_empty()
@@ -384,6 +406,7 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
                     hub.borrow().engine().audition.stop();
                 }
                 screen.held_files.borrow_mut().clear();
+                screen.held_effect.take();
                 coming = None;
                 show(&coming, None, separate);
                 screen.held_row.take();
@@ -393,6 +416,10 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
                 let files = coming.get_or_insert_with(|| offered(&screen.held_files.borrow())).clone();
                 show(&Some(files), Some(*at), separate);
             }
+            E::PointerMoved { position: at, .. } if screen.held_effect.borrow().is_some() => {
+                let name = screen.held_effect.borrow().clone();
+                show_effect(name, *at);
+            }
             E::PointerButton {
                 position,
                 state: ElementState::Released,
@@ -400,6 +427,10 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
             } => {
                 coming = None;
                 show(&coming, None, separate);
+                if let Some(name) = screen.held_effect.take() {
+                    let p = position.to_logical::<f64>(window.scale_factor());
+                    drop_effect(&screen, &name, (p.x, p.y));
+                }
                 release(screen.held_files.take(), *position, separate);
                 // A row let go over nothing that takes it: the lanes and the
                 // strips hear of it after this.
@@ -412,6 +443,7 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
             E::Focused(false) => {
                 screen.held_row.take();
                 screen.held_files.borrow_mut().clear();
+                screen.held_effect.take();
                 coming = None;
                 show(&coming, None, separate);
             }
@@ -459,6 +491,21 @@ pub(crate) fn use_drops(current: std::rc::Rc<std::cell::RefCell<Option<Screen>>>
             release(files.take().unwrap(), point, separate);
         }
     });
+}
+
+#[cfg(any(feature = "window", test))]
+/// Lighting effect `name` let go at a window point: a layer of the lighting
+/// item under it, or why not said. Nothing off the arrangement.
+pub(crate) fn drop_effect(screen: &Screen, name: &str, (x, y): (f64, f64)) {
+    let Some((at, _)) = screen.driver.media_at(x, y) else { return };
+    let layer = timeline_view_model::dropping::effect_layer(&screen.project.peek(), name, at);
+    match layer {
+        Ok(edit) => screen.run(timeline_view_model::Edit::Together(vec![edit])),
+        Err(why) => {
+            let mut refused = screen.refused;
+            refused.set(Some(why.to_string()));
+        }
+    }
 }
 
 #[cfg(test)]

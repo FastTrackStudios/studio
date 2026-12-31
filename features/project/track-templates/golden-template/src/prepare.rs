@@ -40,6 +40,7 @@
 
 mod drums;
 mod parts;
+pub mod utility;
 use audio_item::AudioItemAction;
 use effect_chains::BlockId;
 use effect_chains::{EffectsAction, Owner};
@@ -243,6 +244,13 @@ impl Work<'_> {
 
     fn muted(&self, id: TrackId) -> bool {
         self.state.mixer.strip(id).muted
+    }
+
+    /// The top-level track `id` is, or is in.
+    fn top_of(&self, id: TrackId) -> Option<TrackId> {
+        self.children(None)
+            .into_iter()
+            .find(|top| *top == id || self.state.tracks.is_within(id, *top))
     }
 
     /// A new track called `name`, last in `parent`.
@@ -649,7 +657,11 @@ fn is_separated_record(work: &Work) -> bool {
     stems >= rule.at_least as usize
         && leaves.iter().all(|t| {
             let top = work.path(t.id).first().cloned().unwrap_or_default();
-            stem(&t.name) || top.eq_ignore_ascii_case("Guide") || top.eq_ignore_ascii_case("Reference") || is_chart_folder(&top)
+            stem(&t.name)
+                || top.eq_ignore_ascii_case("Guide")
+                || top.eq_ignore_ascii_case("Reference")
+                || is_chart_folder(&top)
+                || work.top_of(t.id).is_some_and(|id| utility::is_folder(&work.state, id) || utility::is_information(&work.state, id))
         })
 }
 
@@ -675,6 +687,7 @@ pub(crate) fn file(work: &mut Work) -> Result<(), PrepareError> {
         .children(None)
         .into_iter()
         .filter(|id| !is_chart_folder(&work.track(*id).name) && !work.track(*id).name.eq_ignore_ascii_case("references"))
+        .filter(|id| !utility::is_folder(&work.state, *id) && !utility::is_information(&work.state, *id))
         .collect();
     let state = work.state.clone();
     let song = Song {
@@ -694,6 +707,9 @@ pub(crate) fn file(work: &mut Work) -> Result<(), PrepareError> {
     }
     for change in organized.changes {
         work.run(project_action(change))?;
+    }
+    for action in utility::gather(&work.state, work.fresh) {
+        work.run(action)?;
     }
     Ok(())
 }

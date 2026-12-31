@@ -620,6 +620,43 @@ fn keys_played_along_with_the_timeline_play_live_while_the_timeline_stays_on_its
 /// plays the new patch from its first frame.
 #[test]
 fn a_program_change_on_the_timeline_switches_signals_patch_from_its_frame() {
+    switches_at_the_third_quarter(|engine| phrase_track_with(engine, &[(3.0, 1)]));
+}
+
+/// The same asked for by name (#1145): a patch change item at the third
+/// quarter, the plug-in's program named on its track.
+#[test]
+fn a_patch_change_switches_signal_the_plug_in_to_the_program_its_track_names() {
+    switches_at_the_third_quarter(|engine| {
+        phrase_track(engine);
+        let map = note_map::NoteMap {
+            programs: vec![note_map::ProgramName {
+                name: "Verse quiet".into(),
+                program: 1,
+                ..note_map::ProgramName::default()
+            }],
+            ..note_map::NoteMap::default()
+        };
+        let named = note_map::NoteMapAction::SetNoteNames {
+            owner: note_map::MapOwner::Track(TrackId(1)),
+            map,
+        };
+        let change = |id, sound: &str, qn: f64| ItemAction::AddItem {
+            item: patch_change::PatchChange::of(sound).item(ItemId(id), TrackId(1), qn * 0.5, 0.5),
+        };
+        engine
+            .project
+            .execute_all(vec![
+                named.into(),
+                change(900, "Verse quiet", 3.0).into(),
+                // Not a sound this rig has: nothing plays, nothing moves.
+                change(901, "No Such Sound", 3.5).into(),
+            ])
+            .unwrap();
+    });
+}
+
+fn switches_at_the_third_quarter(switch: impl Fn(&Engine)) {
     let patch = patch();
     let folder = patch.spec.parent().expect("the patch's folder").to_path_buf();
     let quiet = |name: &str, db: f32| {
@@ -640,7 +677,7 @@ fn a_program_change_on_the_timeline_switches_signals_patch_from_its_frame() {
     )
     .unwrap();
     let engine = engine();
-    phrase_track_with(&engine, &[(3.0, 1)]);
+    switch(&engine);
     signal_on(
         &engine,
         1,

@@ -47,7 +47,7 @@ impl Kind {
     /// goes.
     #[must_use]
     pub fn drags(self) -> bool {
-        matches!(self, Kind::Plugin | Kind::Preset | Kind::Template)
+        matches!(self, Kind::Plugin | Kind::Preset | Kind::Template | Kind::File)
     }
 }
 

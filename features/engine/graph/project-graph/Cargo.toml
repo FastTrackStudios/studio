@@ -28,6 +28,8 @@ video.workspace = true
 # Which track holds the click as MIDI: a MIDI item whose role is the click.
 midi-item.workspace = true
 midi-conventions.workspace = true
+# A patch change a track names a program for is MIDI there.
+patch-change.workspace = true
 # Sends: what each taps and where it goes.
 routing.workspace = true
 

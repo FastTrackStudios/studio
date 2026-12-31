@@ -29,6 +29,7 @@ pub const RIG: &str = "rig";
 pub const PLUGINS: &str = "plugins";
 pub const FILES: &str = "files";
 pub const SESSIONS: &str = "sessions";
+pub const LIGHTING: &str = "lighting";
 pub const TEMPLATES: &str = "templates";
 pub const PRESETS: &str = "presets";
 pub const SNAPSHOTS: &str = "snapshots";
@@ -443,6 +444,47 @@ fn template_items() -> Vec<Item> {
         .collect()
 }
 
+/// The lighting effects the source lists: their kinds (chase, hit, move;
+/// each effect's first word), then a kind's effects.
+fn effect_items(effects: &[(String, Vec<String>)], path: &[String]) -> Vec<Item> {
+    let kind_of = |tags: &[String]| tags.first().cloned().unwrap_or_else(|| "other".to_owned());
+    match path {
+        [] => {
+            let kinds: std::collections::BTreeSet<String> = effects.iter().map(|(_, tags)| kind_of(tags)).collect();
+            let folder = |kind: String| Item {
+                id: kind.clone(),
+                name: capital(&kind),
+                kind: Kind::Folder,
+                opens: true,
+                ..Item::default()
+            };
+            kinds.into_iter().map(folder).collect()
+        }
+        [kind] => effects
+            .iter()
+            .filter(|(_, tags)| kind_of(tags) == *kind)
+            .map(|(name, tags)| Item {
+                id: name.clone(),
+                name: name.clone(),
+                kind: Kind::Preset,
+                detail: tags.iter().skip(1).cloned().collect::<Vec<_>>().join(", "),
+                tags: tags.clone(),
+                ..Item::default()
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `word` with a capital.
+fn capital(word: &str) -> String {
+    let mut letters = word.chars();
+    letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default()
+}
+
 /// The audio files the Files source lists.
 const AUDIO: &[&str] = &[
     "wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "oga", "m4a", "mid", "midi", "rf64", "w64",
@@ -454,6 +496,7 @@ pub(crate) fn plays(path: &std::path::Path) -> bool {
     path.extension()
         .and_then(|kind| kind.to_str())
         .is_some_and(|kind| AUDIO.iter().any(|known| known.eq_ignore_ascii_case(kind)))
+        || path.to_str().is_some_and(image_item::is_image)
 }
 
 /// Studio's library, read from the window's screen as it is when asked.
@@ -741,6 +784,24 @@ impl StudioLibrary {
                 }
             }
         });
+    }
+
+    /// Lighting effect `name` as a layer of the lighting item selected.
+    fn add_effect(&self, name: &str) {
+        let project = self.screen.project.peek().clone();
+        let picked = self.screen.timeline.peek().presence.items.clone();
+        let item = picked
+            .iter()
+            .filter_map(|id| project.items.get(*id))
+            .find(|item| item.kind == lighting_item::KIND);
+        let mut refused = self.screen.refused;
+        let Some(item) = item else {
+            return refused.set(Some("Select a lighting item to add it to".into()));
+        };
+        match timeline_view_model::dropping::layered(&project, item, name, 0.0) {
+            Ok(edit) => self.screen.run(timeline_view_model::Edit::Together(vec![edit])),
+            Err(why) => refused.set(Some(why.to_string())),
+        }
     }
 
     /// Resolve browser rows against the Songs folder.
@@ -1220,7 +1281,7 @@ fn playing_blocks(profile: &Profile) -> Vec<String> {
 }
 
 /// What's in `dir`, as the Files source shows it: its folders (a session's
-/// folder is a session), then its audio files.
+/// folder is a session), then its audio and image files.
 pub(crate) fn folder_items(dir: &Path) -> Vec<Item> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut entries: Vec<(String, PathBuf)> = read
@@ -1251,6 +1312,15 @@ pub(crate) fn folder_items(dir: &Path) -> Vec<Item> {
                 kind: if midi_file::is_midi(&path) { Kind::Midi } else { Kind::Audio },
                 detail: ext.to_uppercase(),
                 tags: vec![if midi_file::is_midi(&path) { "MIDI" } else { "Audio" }.to_owned()],
+                ..Item::default()
+            });
+        } else if image_item::is_image(&name) {
+            files.push(Item {
+                id: name.clone(),
+                detail: name.rsplit('.').next().unwrap_or_default().to_uppercase(),
+                name,
+                kind: Kind::File,
+                tags: vec!["Image".to_owned()],
                 ..Item::default()
             });
         }
@@ -1287,6 +1357,7 @@ impl Library for StudioLibrary {
             (EFFECTS, "Effects", Kind::Block, 0),
             (PLUGINS, "Plug-ins", Kind::Plugin, 0),
             (PRESETS, "Presets", Kind::Preset, 0),
+            (LIGHTING, "Lighting effects", Kind::Folder, 1),
             (TEMPLATES, "Templates", Kind::Template, 1),
             (SNAPSHOTS, "Mixes", Kind::Snapshot, 1),
             (FILES, "Songs", Kind::Session, 2),
@@ -1296,7 +1367,12 @@ impl Library for StudioLibrary {
             (MIDI, "MIDI", Kind::Midi, 3),
             (LOCATIONS, "Locations", Kind::Folder, 3),
         ];
-        let rows = rows.into_iter().filter(|row| keeps_folders || row.3 != 3);
+        // Lighting effects have somewhere to go in a song with lighting in it.
+        let project = self.screen.project.peek();
+        let lit = project.items.all().iter().any(|item| item.kind == lighting_item::KIND);
+        let rows = rows
+            .into_iter()
+            .filter(|row| (keeps_folders || row.3 != 3) && (lit || row.0 != LIGHTING));
         out.extend(rows.map(|(id, name, kind, group)| Source {
             id: id.to_owned(),
             name: name.to_owned(),
@@ -1337,6 +1413,7 @@ impl Library for StudioLibrary {
                 };
                 self.screen.setlists.peek().iter().map(row).collect()
             }
+            LIGHTING => effect_items(&crate::lights_busk::library(&self.screen), path),
             FILES => self
                 .songs()
                 .map(|songs| folder_items(&path.iter().fold(songs, |dir, step| dir.join(step))))
@@ -1420,7 +1497,14 @@ impl Library for StudioLibrary {
         *self.screen.held_files.borrow_mut() = self.media_paths(source, files);
     }
     fn press_row(&self, source: &str, path: &[String], item: &Item) {
-        *self.screen.held_row.borrow_mut() = Some((source.to_owned(), path.to_vec(), item.clone()));
+        match (source, item.kind) {
+            // An effect goes to the lighting item it's let go on, not to the
+            // track under it as well.
+            (LIGHTING, Kind::Preset) => *self.screen.held_effect.borrow_mut() = Some(item.id.clone()),
+            // A picture goes on the timeline, as a recording does.
+            (_, Kind::File) => self.press_files(source, &[(path.to_vec(), item.clone())]),
+            _ => *self.screen.held_row.borrow_mut() = Some((source.to_owned(), path.to_vec(), item.clone())),
+        }
     }
     fn let_go_row(&self) {
         self.screen.held_row.take();
@@ -1442,6 +1526,7 @@ impl Library for StudioLibrary {
                 }
             }
             (PLUGINS | PRESETS | TEMPLATES, _) => self.put_row(source, path, item, None),
+            (FILES | LOCATIONS, Kind::File) => self.load_files(source, &[(path.to_vec(), item.clone())], false),
             (_, kind) if kind.media() => self.load_files(source, &[(path.to_vec(), item.clone())], false),
             (FILES | LOCATIONS, Kind::Session) => {
                 if let Some(at) = self.media_paths(source, &[(path.to_vec(), item.clone())]).first() {
@@ -1464,6 +1549,7 @@ impl Library for StudioLibrary {
                     self.screen.perform(open);
                 }
             }
+            (LIGHTING, Kind::Preset) => self.add_effect(&item.id),
             (SESSIONS, Kind::Session) => crate::launcher::press_open(&self.screen, &item.id),
             _ => tracing::info!(item = %item.name, "browser: loading this kind isn't in yet"),
         }
@@ -1791,6 +1877,24 @@ mod tests {
     }
 
     #[test]
+    fn lighting_effects_are_listed_by_what_they_are() {
+        let effect = |name: &str, tags: &[&str]| (name.to_owned(), tags.iter().map(|tag| (*tag).to_owned()).collect());
+        let effects = [
+            effect("circle", &["move", "light"]),
+            effect("kick floor", &["hit"]),
+            effect("sway", &["move"]),
+            effect("odd", &[]),
+        ];
+        let said = |path: &[&str]| {
+            let path: Vec<String> = path.iter().map(|step| (*step).to_owned()).collect();
+            names(&effect_items(&effects, &path)).join(" ")
+        };
+        assert_eq!(said(&[]), "Hit Move Other");
+        assert_eq!(said(&["move"]), "circle sway");
+        assert_eq!(effect_items(&effects, &["move".to_owned()])[0].detail, "light");
+    }
+
+    #[test]
     fn a_folder_lists_its_folders_and_sessions_then_its_audio() {
         // Under the build's own target folder (never the system's temp).
         let target = std::env::var_os("CARGO_TARGET_DIR")
@@ -1801,6 +1905,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("Song A")).unwrap();
         std::fs::write(dir.join("Song A").join("Song A.session"), "").unwrap();
         std::fs::write(dir.join("take.wav"), "").unwrap();
+        std::fs::write(dir.join("Cover.PNG"), "").unwrap();
         std::fs::write(dir.join("notes.txt"), "").unwrap();
         let items = folder_items(&dir);
         let seen: Vec<(&str, Kind, bool)> = items.iter().map(|item| (item.name.as_str(), item.kind, item.opens)).collect();
@@ -1809,9 +1914,10 @@ mod tests {
             [
                 ("Demos", Kind::Folder, true),
                 ("Song A", Kind::Session, false),
+                ("Cover.PNG", Kind::File, false),
                 ("take.wav", Kind::Audio, false)
             ],
-            "folders and sessions, then audio; nothing else"
+            "folders and sessions, then audio and images; nothing else"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

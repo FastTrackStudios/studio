@@ -578,6 +578,9 @@ pub struct Names {
     pub track: TrackId,
     pub owner: Option<MapOwner>,
     pub map: Option<Rc<NoteMap>>,
+    /// What the track's programs are called: kept when its rows are changed
+    /// for another map's.
+    pub programs: Vec<note_map::ProgramName>,
     pub library: Rc<Vec<NoteMap>>,
 }
 
@@ -588,12 +591,23 @@ impl Default for Names {
             track: TrackId(0),
             owner: None,
             map: None,
+            programs: Vec::new(),
             library: Rc::default(),
         }
     }
 }
 
 impl Names {
+    /// `map` as `owner` takes it: a track's programs are still called what
+    /// they were, unless the map names its own.
+    fn taken_by(&self, owner: MapOwner, map: &NoteMap) -> NoteMapAction {
+        let mut map = map.clone();
+        if owner == MapOwner::Track(self.track) && map.programs.is_empty() {
+            map.programs.clone_from(&self.programs);
+        }
+        NoteMapAction::SetNoteNames { owner, map }
+    }
+
     /// `action` on the map shown; on the instrument's own it's a copy the
     /// track then has.
     fn on(&self, action: impl FnOnce(MapOwner) -> NoteMapAction) -> Option<NoteMapAction> {
@@ -605,10 +619,7 @@ impl Names {
         };
         let maps = NoteMaps::from_maps([(track, NoteMap::clone(offered))]);
         let next = maps.apply(&action(track), |_| true).ok()?;
-        Some(NoteMapAction::SetNoteNames {
-            owner: track,
-            map: next.get(track)?.clone(),
-        })
+        Some(self.taken_by(track, next.get(track)?))
     }
 
     /// The map's row `key` is, or the one naming it would add.
@@ -668,7 +679,7 @@ impl Names {
         let from = self.map.as_ref().filter(|_| notes);
         let Some(from) = from else {
             let owner = self.owner.unwrap_or(MapOwner::Track(self.track));
-            return (None, Some(NoteMapAction::SetNoteNames { owner, map: map.clone() }));
+            return (None, Some(self.taken_by(owner, map)));
         };
         let parts = note_map_library::parts();
         let to = note_map::convert::converted(content, &BTreeSet::new(), (from, map), &parts, fresh_event(content, ids));
@@ -682,6 +693,6 @@ impl Names {
             add_events: to.controls.add,
         });
         let owner = MapOwner::Item(self.item);
-        (rewritten, Some(NoteMapAction::SetNoteNames { owner, map: map.clone() }))
+        (rewritten, Some(self.taken_by(owner, map)))
     }
 }

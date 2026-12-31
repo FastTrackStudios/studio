@@ -4,8 +4,12 @@
 //! `lighting_item`'s, a cue's colour is the show's (`show::ShowAction`),
 //! a cue placed on the timeline is a clip added to the item.
 
+pub mod envelopes;
+
+use std::collections::BTreeMap;
+
 use item::ItemId;
-use lighting_item::{Clip, ClipContent, ClipId, Edit, LaneId, LightingItem, LightingItemAction};
+use lighting_item::{Clip, ClipContent, ClipId, ClipParam, Edit, LaneId, LightingItem, LightingItemAction};
 use project::ProjectState;
 use show::{Appearance, CueId, CueListId, CueValue, ShowAction};
 
@@ -51,6 +55,10 @@ pub struct ClipRow {
     /// The library effects its cue runs (a chase), each its part's index in
     /// the cue and its loop length in bars (its rate).
     pub effects: Vec<(usize, String, f32)>,
+    /// It plays an effect: one whose size an envelope can move.
+    pub is_effect: bool,
+    /// Its envelopes' points, in beats from its start.
+    pub envelopes: BTreeMap<ClipParam, Vec<curve::Point>>,
     /// The playhead is inside it.
     pub playing: bool,
 }
@@ -188,6 +196,8 @@ pub fn editor(project: &ProjectState, item: ItemId, now: f64) -> Option<Editor> 
                 cue,
                 palette,
                 effects,
+                is_effect: matches!(clip.content, ClipContent::Effect { .. }),
+                envelopes: clip.envelopes.clone(),
                 playing: clip.start <= at && at < clip.start + clip.length,
             }
         })
@@ -235,6 +245,7 @@ fn named(project: &ProjectState, content: &ClipContent) -> (String, Option<Strin
         ClipContent::Preset { name, .. } => (name.clone(), None, None),
         ClipContent::Item { item } => (format!("item {}", item.0), None, None),
         ClipContent::Press { entry } => (entry.clone(), None, None),
+        ClipContent::Step { list, step } => (lighting_item_preview::step_name(&project.show, *list, *step), None, None),
     }
 }
 

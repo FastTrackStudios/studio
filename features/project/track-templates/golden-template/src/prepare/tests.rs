@@ -780,3 +780,68 @@ fn a_layered_piece_keeps_its_recorded_layers_in_one_sample_folder() {
     }
     assert!(s.prepare().actions.is_empty());
 }
+
+/// The lighting's and the patch changes' tracks go in one Utility folder,
+/// below the music and the chart (#668); preparing again changes nothing,
+/// and a song with no such track gets no such folder.
+#[test]
+fn the_tracks_that_carry_information_go_in_one_utility_folder() {
+    let mut song = Session::of(&[
+        ("Ignition", None, None),
+        ("Looks", Some(0), None),
+        ("Kick In", None, Some(0.5)),
+        ("Program changes", None, None),
+        ("Chart", None, None),
+        ("Lead Vocal", None, Some(0.3)),
+    ]);
+    let mut items = song.state.items.all().to_vec();
+    items.push(Item::new(ItemId(1), TrackId(2), "lighting", 0.0, 4.0));
+    items.push(Item::new(ItemId(2), TrackId(4), "patch-change", 0.0, 4.0));
+    song.state = ProjectState::from_parts(song.state.tracks.all().to_vec(), items);
+    let prepared = song.prepare();
+    assert!(!prepared.notes.iter().any(|note| note.contains("UNSORTED")), "{:?}", prepared.notes);
+    let outline = song.outline();
+    let at = |path: &str| outline.iter().position(|p| p == path).unwrap_or_else(|| panic!("no {path}: {outline:#?}"));
+    assert_eq!(at("Utility/Ignition"), at("Utility") + 1);
+    assert_eq!(at("Utility/Ignition/Looks"), at("Utility") + 2);
+    assert_eq!(at("Utility/Program changes"), at("Utility") + 3);
+    assert!(at("Chart") < at("Utility") && at("Drums") < at("Utility"), "{outline:#?}");
+    for path in ["Utility", "Utility/Ignition", "Utility/Ignition/Looks", "Utility/Program changes"] {
+        let id = song.named(path);
+        assert!(!song.state.mixer.look(id).hidden_in_arrangement, "{path} is seen");
+        assert!(song.fx(path).is_empty(), "{path} has no sound to mix");
+    }
+    assert_eq!(song.prepare().actions, Vec::new());
+
+    let mut plain = Session::of(&[("Kick In", None, Some(0.5))]);
+    plain.prepare();
+    assert!(!plain.outline().iter().any(|path| path.starts_with("Utility") && !path.starts_with("UTILITY")));
+}
+
+/// One made by hand later is put in the folder that's there, after what's
+/// in it; a track with anything else on it stays.
+#[test]
+fn a_later_information_track_joins_the_utility_folder_there_is() {
+    let state = ProjectState::from_parts(
+        [
+            Track::new(TrackId(1), "Utility"),
+            Track {
+                parent: Some(TrackId(1)),
+                ..Track::new(TrackId(2), "Lights")
+            },
+            Track::new(TrackId(3), "Patches"),
+            Track::new(TrackId(4), "Keys"),
+        ],
+        [
+            Item::new(ItemId(1), TrackId(2), "lighting", 0.0, 1.0),
+            Item::new(ItemId(2), TrackId(3), "patch-change", 0.0, 1.0),
+            Item::new(ItemId(3), TrackId(4), "patch-change", 0.0, 1.0),
+            Item::new(ItemId(4), TrackId(4), "midi", 0.0, 1.0),
+        ],
+    );
+    let actions = utility::gather(&state, &mut || panic!("no new track"));
+    let state = state.apply_all(&actions).unwrap();
+    let list: Vec<(u64, Option<u64>)> = state.tracks.all().iter().map(|t| (t.id.0, t.parent.map(|p| p.0))).collect();
+    assert_eq!(list, [(1, None), (2, Some(1)), (3, Some(1)), (4, None)]);
+    assert!(utility::gather(&state, &mut || panic!("no new track")).is_empty());
+}

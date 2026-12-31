@@ -18,6 +18,7 @@ pub enum Kind {
     Audio,
     Video,
     Midi,
+    Image,
     Other,
 }
 
@@ -29,6 +30,7 @@ impl Kind {
             Kind::Audio => "Audio",
             Kind::Video => "Video",
             Kind::Midi => "MIDI",
+            Kind::Image => "Image",
             Kind::Other => "Other",
         }
     }
@@ -44,6 +46,7 @@ impl Kind {
             "wav" | "wave" | "aif" | "aiff" | "flac" | "mp3" | "m4a" | "ogg" | "opus" | "caf" | "w64" | "rf64" => Kind::Audio,
             "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "mxf" => Kind::Video,
             "mid" | "midi" => Kind::Midi,
+            "png" | "apng" | "jpg" | "jpeg" | "gif" => Kind::Image,
             _ => Kind::Other,
         }
     }
@@ -54,6 +57,7 @@ impl Kind {
             "audio" => Kind::Audio,
             "video" => Kind::Video,
             "midi" => Kind::Midi,
+            "image" => Kind::Image,
             _ => Kind::of_path(path),
         }
     }

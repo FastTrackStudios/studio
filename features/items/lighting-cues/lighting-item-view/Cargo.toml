@@ -15,6 +15,12 @@ dioxus.workspace = true
 theme-widget.workspace = true
 # What it edits: a lighting item, the show's cues, the project they're in.
 lighting-item.workspace = true
+# A cue list's step, named as its box names it.
+lighting-item-preview.workspace = true
+# A clip's envelopes, drawn and drawn on as an automation lane is.
+automation.workspace = true
+automation-lane.workspace = true
+curve.workspace = true
 show.workspace = true
 # The show's typed palettes: a colour drawn and recoloured.
 palette.workspace = true

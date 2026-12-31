@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Patch changes mapped to the track's own Signal fx: its loaded profile's patches"
+description = "Patch changes mapped to what is on the track: its Signal fx, a plug-in's or hardware's programs by name, its macro knobs"
 
 [package.metadata.style]
 kind = "impl"
@@ -17,6 +17,10 @@ signal.workspace = true
 signal-performance.workspace = true
 parameters.workspace = true
 track.workspace = true
+item.workspace = true
+midi-item.workspace = true
+note-map.workspace = true
+curve.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

@@ -167,3 +167,36 @@ fn a_loop_lands_at_the_songs_tempo_and_key_and_stays_on_its_beats() {
         clip.rate
     );
 }
+
+#[test]
+fn an_image_is_an_item_as_long_as_it_goes_round_or_four_seconds() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Cover.png");
+    std::fs::write(&file, ONE_PIXEL).unwrap();
+    let still = studio_assembly::image_info(&file).unwrap();
+    assert_eq!((still.width, still.height, still.seconds), (1, 1, 0.));
+    assert!(offered(&[file])[0].plays);
+    let round = image_item::ImageInfo { seconds: 1.5, ..still };
+    let prepared = |info| Prepared {
+        file: "Media/Cover.png".into(),
+        content: Content::Image(info),
+    };
+    let state = project::ProjectState::default();
+    let next = state
+        .apply_all(&edits(&state, vec![prepared(still), prepared(round)], target()).unwrap())
+        .unwrap();
+    let placed: Vec<_> = next.items.all().iter().map(|item| (item.position, item.length)).collect();
+    assert_eq!(placed, [(2., image_item::STILL_SECONDS), (6., 1.5)]);
+    let image = image_item::ImageItem::of(&next.items.all()[1]).unwrap();
+    assert_eq!((image.source.0.as_str(), image.info), ("Media/Cover.png", Some(round)));
+    let recorded = Target {
+        recorded: true,
+        ..target()
+    };
+    assert!(edits(&state, vec![prepared(still)], recorded).is_err());
+    std::fs::write(folder.path().join("Broken.png"), &ONE_PIXEL[..20]).unwrap();
+    assert!(studio_assembly::image_info(&folder.path().join("Broken.png")).is_err());
+}
+
+/// A red pixel, as a PNG.
+const ONE_PIXEL: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90\x77\x53\xde\x00\x00\x00\x0c\x49\x44\x41\x54\x78\x9c\x63\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
