@@ -50,6 +50,7 @@ mod keying;
 pub use keying::key_title;
 pub mod spill;
 pub use keying::{loaded, sources_gone};
+pub mod learn;
 pub mod list;
 pub mod loudness;
 pub mod meters;

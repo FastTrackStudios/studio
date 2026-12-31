@@ -1099,6 +1099,10 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `unmap_control` | Take a control's mapping out of a zone. | changes | `control`, `modifiers`?, `surface`, `zone`? | 1.0 |
 | `bank_surface` | Move the bank by this many strips (mackie's bank and channel buttons). | changes | `by`, `surface` | 1.0 |
 | `go_to_zone` | Show another zone's mappings. | changes | `surface`, `zone` | 1.0 |
+| `set_flip` | Swap what each strip's fader and knob do, or put them back. | changes | `on`, `surface` | 1.0 |
+| `learn_control` | Map `target` to the next control moved: on `surface`, or on any. | changes | `surface`?, `target` | 1.0 |
+| `cancel_learn` | Wait for no control any more. | changes |  | 1.0 |
+| `hear_control` | The control waited for was moved: it does what was being learned. | changes | `control`, `surface` | 1.0 |
 
 ## midi_device
 

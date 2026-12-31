@@ -53,6 +53,12 @@ fn sample(name: &str) -> Option<Value> {
         "control_surface.unmap_control" => json!({"surface": "desk", "control": "fader1"}),
         "control_surface.bank_surface" => json!({"surface": "desk", "by": 8}),
         "control_surface.go_to_zone" => json!({"surface": "desk", "zone": "home"}),
+        "control_surface.set_flip" => json!({"surface": "desk", "on": true}),
+        "control_surface.learn_control" => {
+            json!({"target": {"does": "move", "call": {"action": "mixer.set_volume", "id": 1}, "argument": "gain"}})
+        }
+        "control_surface.cancel_learn" => json!({}),
+        "control_surface.hear_control" => json!({"surface": "desk", "control": {"id": "cc1.7", "kind": "knob"}}),
         "transport_link.follow_clock" => json!({"source": {"kind": "midi_clock", "port": "in:Clock"}}),
         "transport_link.lead_clock" => json!({"outputs": [{"kind": "midi_clock", "port": "out:Synth"}]}),
         "transport_link.free_clock" => json!({}),
@@ -80,7 +86,7 @@ fn every_device_host_name_is_served() {
         .filter(|e| matches!(e.name.contract, "midi_device" | "control_surface" | "transport_link"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 27, "{names:?}");
+    assert_eq!(names.len(), 31, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let engine = offline();
@@ -96,6 +102,15 @@ fn every_device_host_name_is_served() {
             problems.push(format!("{name}: no sample: serve it and give it one"));
             continue;
         };
+        // A control is heard only while something waits for one.
+        if name == "control_surface.hear_control" {
+            run(
+                &engine,
+                "control_surface.learn_control",
+                sample("control_surface.learn_control").unwrap(),
+            )
+            .unwrap();
+        }
         match run(&engine, name, value) {
             Ok(Some(_)) => {}
             // Refused by its own rule: it reached the link, so it's served.
