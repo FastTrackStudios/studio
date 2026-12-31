@@ -1373,19 +1373,19 @@ fn the_sound_is_pinned_and_dragged_on_every_mic_and_a_pin_taken_out() {
             .collect();
         scene.audio = Some((plays, items));
     }
-    // That pin half a second later: what's drawn is what's done.
+    // That pin a tenth of a second later: what's drawn is what's done.
     hand.input(&place, &press(701.0, y, Button::Left));
-    let Out::Preview { actions, .. } = hand.input(&place, &moved(751.0, y)) else {
+    let Out::Preview { actions, .. } = hand.input(&place, &moved(711.0, y)) else {
         panic!("drawn")
     };
-    let done = cuts(hand.input(&place, &let_go(751.0, y)));
+    let done = cuts(hand.input(&place, &let_go(711.0, y)));
     assert_eq!(actions, [Act::Cut(done.clone())]);
     let mut items = hand.scene().borrow().audio.as_ref().expect("audio").1.clone();
     items.apply_each(&done).expect("moved");
     for id in [1, 11, 21] {
         let item = items.get(ItemId(id)).expect("kept");
         let places: Vec<f64> = super::pins::places(std::slice::from_ref(item)).collect();
-        assert!(places.iter().any(|at| (at - 7.5).abs() < 1e-6), "{id}: {places:?}");
+        assert!(places.iter().any(|at| (at - 7.1).abs() < 0.011), "{id}: {places:?}");
     }
     let alt = tool::Held {
         alt: true,

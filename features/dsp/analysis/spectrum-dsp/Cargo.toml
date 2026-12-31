@@ -11,5 +11,5 @@ kind = "library"
 
 [dependencies]
 # How many samples a spectrum is measured over, as the analysers do.
-dsp-core.workspace = true
+dsp-core = { workspace = true, features = ["audio"] }
 realfft = "3.0"
