@@ -54,6 +54,10 @@ pub enum Button {
     NoMap,
     /// An open item: its name, and its eye and its lock in it.
     Item(ItemId),
+    /// The item edited in the arrangement, in the full editor instead.
+    Full(ItemId),
+    /// Done editing in the arrangement.
+    Leave,
     /// Says something; pressed, does nothing.
     Readout,
 }
@@ -258,6 +262,30 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
         height: rows.at.1 + BAR_H,
         buttons: rows.buttons,
     }
+}
+
+/// What's over the roll of `item` in the arrangement, `width` pixels wide:
+/// the full editor and leaving it, at the right, as far as there's room.
+#[must_use]
+pub fn inline(item: ItemId, width: f64, refused: Option<&str>) -> Bar {
+    let mut rows = Rows {
+        width: f64::INFINITY,
+        at: (0.0, 0.0),
+        buttons: Vec::new(),
+    };
+    if let Some(why) = refused {
+        rows.button(Button::Readout, &format!("Refused: {why}"), false);
+    }
+    rows.button(Button::Full(item), "Editor", false);
+    rows.button(Button::Leave, "×", false);
+    let left = width - rows.at.0;
+    let mut buttons = rows.buttons;
+    for placed in &mut buttons {
+        placed.x += left;
+    }
+    // Half the roll at most.
+    buttons.retain(|placed| placed.x >= width / 2.0);
+    Bar { buttons, height: 0.0 }
 }
 
 /// The tools, the divisions or the panels, a button each.
