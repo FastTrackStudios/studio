@@ -798,6 +798,10 @@ pub(crate) fn midi_action(edit: midi_editor_view::Edit) -> actions::Action {
         midi_editor_view::Edit::View(action) => actions::Action::MidiEditor(action),
         midi_editor_view::Edit::Names(action) => actions::Action::NoteMap(action),
         midi_editor_view::Edit::Hear(action) => actions::Action::MidiAudition(action),
+        // As the title bar's button for it.
+        midi_editor_view::Edit::Open(_) => actions::Action::Dock(workspace::DockAction::TogglePanelKind {
+            kind: crate::screen::EDITOR.to_owned(),
+        }),
     }
 }
 

@@ -108,6 +108,37 @@ pub fn midi() -> Fixture {
     built("midi", &actions, timeline)
 }
 
+/// `midi`'s item from bar 2, its track tall enough to edit it where it lies
+/// in the arrangement, over an empty one.
+pub fn midi_inline() -> Fixture {
+    let tracks = [(ids::TRACK, "Keys"), (beside::BASS, "Bass")];
+    let tracks = tracks.map(|(id, name)| {
+        TrackAction::AddTrack {
+            track: Track::new(id, name),
+        }
+        .into()
+    });
+    let mut item = content().item(ids::ITEM, ids::TRACK, 2.0, 8.0);
+    item.name = "Small Room".into();
+    let actions: Vec<ProjectAction> = [TempoAction::SetSongTempo { bpm: 120.0 }.into()]
+        .into_iter()
+        .chain(tracks)
+        .chain([ItemAction::AddItem { item }.into()])
+        .collect();
+    let seen = [
+        TimelineAction::SetZoom { zoom: 90.0 },
+        TimelineAction::SetRows { rows: 4.0 },
+        TimelineAction::SelectItems {
+            items: vec![ids::ITEM],
+            how: Pick::Only,
+        },
+    ];
+    let timeline = seen.iter().fold(Timeline::default(), |timeline, action| {
+        timeline.apply(action).expect("a view is plain values")
+    });
+    built("midi-inline", &actions, timeline)
+}
+
 /// "Small Room", made up: the four chords of `midi`, two a section.
 const SMALL_ROOM: &str = "\
 Small Room - Studio
