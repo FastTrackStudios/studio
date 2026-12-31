@@ -74,6 +74,17 @@ fn actions() -> Vec<ProjectAction> {
             on: false,
         }
         .into(),
+        // What a track is for, and one left to what it holds.
+        TrackAction::SetTrackType {
+            id: TrackId(2),
+            kind: Some(track::TrackKind::Midi),
+        }
+        .into(),
+        TrackAction::SetTrackType {
+            id: TrackId(1),
+            kind: None,
+        }
+        .into(),
         // A height saved with the song, and one set back to the look's.
         TrackAction::SetHeight {
             id: TrackId(2),

@@ -509,7 +509,8 @@ fn volume_lock_is_a_named_mcp_action() {
         lock,
         Action::Mixer(MixerAction::SetVolumeLocked {
             id: TrackId(2).into(),
-            locked: true
+            locked: true,
+            level: None,
         })
     );
     assert_eq!(lock.name().to_string(), "mixer.set_volume_locked");

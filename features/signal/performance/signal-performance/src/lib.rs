@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod blocks;
 pub mod edit;
+pub mod groups;
 mod guitar;
 pub mod layout;
 pub mod macros;
@@ -29,6 +30,7 @@ mod starter;
 mod template;
 pub use blocks::{BlockEdit, BlockError};
 pub use edit::{EditError, Edited, PatchFrom, ProfileEdit, free_name, slug};
+pub use groups::{GroupEdit, SlotAt};
 pub use guitar::worship_guitar;
 pub use rig::{
     DeviceHealth, FootController, KeyboardsHeard, LiveRig, PresetError, ProfileDocument, RigError, RigFiles, TUNER_WINDOW, patch_id,

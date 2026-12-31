@@ -1599,6 +1599,54 @@ mod authored {
         assert!(written.get(e(1)).unwrap().authors.is_empty());
     }
 
+    fn drawn(points: &[(f64, f64, Author)]) -> Envelope {
+        let mut envelope = Envelope::new(e(1), Target::Volume(TrackId(1)));
+        for (n, (at, value, author)) in points.iter().enumerate() {
+            let id = PointId(n as u64 + 1);
+            envelope.insert(id, pt(*at, *value));
+            if *author != Author::User {
+                envelope.authors.insert(id, author.clone());
+            }
+        }
+        envelope
+    }
+
+    // The next two came with the CLAP extension's own copy of the rule.
+    #[test]
+    fn a_write_over_a_span_replaces_it_and_keeps_what_is_outside() {
+        let plugin = Author::Plugin(7);
+        let lane = drawn(&[(0.0, 0.5, plugin.clone()), (1.0, 0.6, plugin.clone()), (5.0, 0.7, plugin.clone())]);
+        let out = plan_authored_over(&lane, &plugin, 0.5..4.0, &[pt(2.0, 0.1), pt(4.5, 0.9)], true).unwrap();
+        let times: Vec<f64> = out.points.iter().map(|point| point.at).collect();
+        assert_eq!(times, [0.0, 2.0, 5.0], "4.5 is outside the span");
+        assert_eq!(out.author_of(out.point_ids[1]), plugin);
+        let emptied = plan_authored_over(&lane, &plugin, 1.0..5.0, &[], true).unwrap();
+        assert_eq!(emptied.points.len(), 2, "a span is written with nothing, up to its end");
+    }
+
+    #[test]
+    fn keeping_user_edits_keeps_the_stretch_they_shape() {
+        let plugin = Author::Plugin(7);
+        let lane = drawn(&[
+            (0.0, 0.5, plugin.clone()),
+            (1.0, 0.5, plugin.clone()),
+            (2.0, 0.9, Author::User),
+            (3.0, 0.5, plugin.clone()),
+            (4.0, 0.5, plugin.clone()),
+        ]);
+        let new: Vec<Point> = (0..=8).map(|i| pt(f64::from(i) * 0.5, 0.2)).collect();
+        let whole = f64::NEG_INFINITY..f64::INFINITY;
+        let out = plan_authored_over(&lane, &plugin, whole.clone(), &new, true).unwrap();
+        let times: Vec<f64> = out.points.iter().map(|point| point.at).collect();
+        assert_eq!(times, [0.0, 0.5, 1.0, 2.0, 3.0, 3.5, 4.0]);
+        assert_eq!((out.points[3].value, out.author_of(out.point_ids[3])), (0.9, Author::User));
+        let out = plan_authored_over(&lane, &plugin, whole, &new, false).unwrap();
+        assert!(
+            out.point_ids.iter().all(|id| out.author_of(*id) == plugin),
+            "without the flag, the redraw goes"
+        );
+    }
+
     #[test]
     fn a_re_level_replaces_only_the_levelers_points() {
         let once = automation().apply(&leveled(&[(5.0, 0.5), (6.0, 0.5)], true)).unwrap();

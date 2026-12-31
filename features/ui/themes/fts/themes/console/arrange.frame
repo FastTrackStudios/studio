@@ -183,6 +183,7 @@
   <Page name="envelope.point">
     <Frame name="Point" w=7 h=7>
       <Rectangle name="Dot" x=0.5 y=0.5 w=6 h=6 radius=3 bind:fill="point.selected ? $selected : $lane.point" />
+      <Rectangle name="Authored" x=2 y=2 w=3 h=3 radius=1.5 bind:fill="$lane.ground" bind:visible="point.authored" />
     </Frame>
   </Page>
   <Page name="automation.item">

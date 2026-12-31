@@ -564,6 +564,91 @@ fn a_press_on_another_panel_shuts_a_strips_list() {
     assert!(window.find("[data-menu]").is_none(), "shut");
 }
 
+/// A theme file saved with the mixer open: the inserts' rows are drawn and
+/// pressed as it now says, and every fader stays where it was.
+#[test]
+fn a_saved_rack_page_moves_what_is_pressed_and_no_fader() {
+    let (_room, cody, mut window, screen) = mixing();
+    for effect in ["fts:eq", "fts:comp"] {
+        let song = cody.borrow().project();
+        let Some((_, mixer_view_model::Edit::Project(add))) =
+            mixer_view_model::inserts::add(&song, effect_chains::Owner::Track(KICK), effect)
+        else {
+            panic!("added")
+        };
+        window.in_runtime(|| screen.run_action(crate::studio::named(add).expect("an action")));
+    }
+    for (id, gain) in [(KICK, 0.5), (SNARE, 1.4), (VERB, 0.1)] {
+        window.in_runtime(|| screen.run_action(actions::Action::Mixer(mixer::MixerAction::SetVolume { id: id.into(), gain })));
+    }
+    // FTS's own files, in a folder that may be written to.
+    let folder = tempfile::tempdir().expect("a folder");
+    for (path, text) in fts_theme::FILES {
+        let at = folder.path().join(path);
+        std::fs::create_dir_all(at.parent().expect("a folder of it")).expect("made");
+        std::fs::write(at, text).expect("written");
+    }
+    std::fs::write(folder.path().join("pack.styx"), fts_theme::MANIFEST).expect("its manifest");
+    let look = theme::Look::open(folder.path(), None, None).expect("it reads");
+    window.in_runtime(|| {
+        use dioxus::prelude::WritableExt as _;
+        let mut shown = screen.look;
+        shown.set(std::sync::Arc::new(look));
+        screen.follow_theme_files();
+    });
+    settle(&mut window, 300.0);
+    let faders = |window: &mut Headless| {
+        let places = ["Kick", "Snare", "Verb"].map(|track| place(window, &screen, &format!("mixer.fader[track={track}]")));
+        let gains = [KICK, SNARE, VERB].map(|id| cody.borrow().project().mixer.strip(id).gain);
+        (places, gains)
+    };
+    // The strips' lower part, under the inserts, as it's painted.
+    let strips = |window: &mut Headless| {
+        let picture = window.pixels();
+        let (width, height) = (picture.width as usize, picture.height as usize);
+        picture.rgba[width * 4 * (height / 2)..width * 4 * (height - 60)].to_vec()
+    };
+    let (before, seen) = (faders(&mut window), strips(&mut window));
+    let row = window.find("[data-fx-slot-named=EQ]").expect("its row");
+    let button = window.find("[data-fx-slot-list=EQ]").expect("its list's button");
+    assert!(button.0 > row.0 + row.2 / 2.0, "FTS has it on the right: {button:?} in {row:?}");
+    picture(&mut window, "rack-as-shipped.png");
+
+    let page = folder.path().join("themes/console/rack.frame");
+    let text = std::fs::read_to_string(&page).expect("the page");
+    let saved = text
+        .replace(
+            r#"<Frame name="@more" x=68 w=18 h=20 bind:x="w - 18""#,
+            r#"<Frame name="@more" x=0 w=18 h=20 bind:x="0""#,
+        )
+        .replace(
+            r#"<Frame name="@lamp" w=18 h=20"#,
+            r#"<Frame name="@lamp" w=18 h=20 bind:x="w - 18""#,
+        )
+        .replace(r#"x=79 y=5.5 w=2 h=9"#, r#"x=6 y=5.5 w=2 h=9"#)
+        .replace(r#"bind:x="w - 7" bind:stroke"#, "bind:stroke")
+        .replace(r#"<Ellipse name="On" x=4"#, r#"<Ellipse name="On" bind:x="w - 12" x=4"#);
+    assert_ne!(saved, text);
+    std::fs::write(&page, saved).expect("saved");
+    window.in_runtime(|| screen.follow_theme_files());
+    settle(&mut window, 500.0);
+    assert_eq!(window.in_runtime(|| (screen.refused)()), None);
+    picture(&mut window, "rack-saved.png");
+    assert_eq!(faders(&mut window), before, "every fader where it was");
+    assert!(strips(&mut window) == seen, "and painted there");
+    let row = window.find("[data-fx-slot-named=EQ]").expect("its row");
+    let button = window.find("[data-fx-slot-list=EQ]").expect("its list's button");
+    assert!(button.0 < row.0 + 1.0, "now on the left: {button:?} in {row:?}");
+    let enabled = || mixer_view_model::fx_rows(&cody.borrow().project(), effect_chains::Owner::Track(KICK))[0].enabled;
+    window.down((row.0 + row.2 - 6.0, row.1 + 8.0), 600.0);
+    window.up((row.0 + row.2 - 6.0, row.1 + 8.0), 620.0);
+    settle(&mut window, 700.0);
+    assert!(!enabled(), "the lamp is on the right");
+    click(&mut window, "[data-fx-slot-list=EQ]", 900.0);
+    settle(&mut window, 950.0);
+    assert!(window.find("[data-menu]").is_some(), "its list, from the left");
+}
+
 /// An effect added from a strip opens in a window of its own; `×` puts it
 /// away, its row opens it again and Escape does the same as the `×`.
 #[test]
@@ -627,7 +712,9 @@ fn a_strip_counts_its_effects_and_its_plus_adds_one() {
         let doc = window.document();
         let doc = doc.borrow();
         let node = doc.query_selector("[data-fx-all]").expect("a selector").expect("a count");
-        doc.get_node(node).expect("there").text_content()
+        let button = doc.get_node(node).and_then(|node| node.element_data()).expect("there");
+        let label = button.attrs().iter().find(|attr| &*attr.name.local == "aria-label");
+        label.expect("a label").value.to_string()
     };
     assert_eq!(count_says, "12 FX ▾");
     let (plus, count) = (window.find(&add).expect("a plus"), window.find(&all).expect("a count"));
@@ -1237,6 +1324,86 @@ fn a_strips_own_list_offers_its_track_as_the_reference() {
     settle(&mut window, 200.0);
     picture(&mut window, "reference.png");
     assert!(window.find("[data-menu-item=Reference]").is_some());
+}
+
+/// A right press on a fader offers it to a controller: the next knob moved
+/// is its own from then on, and its list says so and takes it away again.
+#[test]
+fn a_fader_is_learned_from_its_own_list() {
+    let (room, cody, window, _screen) = mixing();
+    drop(window);
+    let (mut window, screen) = super::window_point::draw_with_hub(cody.clone(), "Mix", Some(room.hub.clone()));
+    let unfold = timeline::TimelineAction::FoldTrack {
+        track: DRUMS,
+        folded: false,
+    };
+    window.in_runtime(|| screen.run_action(unfold.into()));
+    settle(&mut window, 100.0);
+    let engine = room.engine.clone();
+    let knobs = serde_json::from_value(serde_json::json!({
+        "id": "knobs", "name": "Knobs", "wire": "midi", "controls": [], "bank_size": 8
+    }));
+    let surface = knobs.expect("a surface");
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: control_surface::SurfaceAction::AddSurface { surface }.into(),
+        })
+        .expect("added");
+    let mut right = |window: &mut Headless, target: &str, at_ms: f64| {
+        let input = PointerInput::Press {
+            at: Target::parse(target).expect("a target"),
+            held: Held::NONE,
+            button: Button::Right,
+            clicks: 1,
+        };
+        window
+            .in_runtime(|| crate::control::point_in(&screen, input))
+            .expect("the mixer took it");
+        settle(window, at_ms);
+    };
+    let row = |label: &str| format!("[data-menu-item={}]", value(label));
+    right(&mut window, "mixer.fader[track=Kick]", 200.0);
+    picture(&mut window, "learn-list.png");
+    click(&mut window, &row("Learn a knob or fader…"), 300.0);
+    settle(&mut window, 400.0);
+    picture(&mut window, "learn-waiting.png");
+    let waits = |window: &mut Headless| window.find("[data-learn-waiting]").is_some();
+    let said = window
+        .tree()
+        .elements
+        .iter()
+        .filter(|e| e.attr("data-learn-waiting").is_some())
+        .count();
+    assert_eq!(said, 1, "it says so, once");
+
+    let knob = |value| engine.surface_bytes("knobs", &[0xb0, 21, value]);
+    assert!(knob(100).is_empty());
+    let gone = (0..300).any(|look| {
+        settle(&mut window, 500.0 + 100.0 * f64::from(look));
+        !waits(&mut window)
+    });
+    assert!(gone, "heard");
+    for value in [127, 20] {
+        assert!(knob(value).is_empty());
+    }
+    let gain = |track| engine.project.state().mixer.strip(track).gain;
+    assert!(gain(KICK) < 0.5, "it's the knob's: {}", gain(KICK));
+    assert_eq!(gain(SNARE), 1.0);
+
+    right(&mut window, "mixer.fader[track=Kick]", 40_000.0);
+    picture(&mut window, "learned.png");
+    click(&mut window, &row("Knobs, CC 21"), 40_100.0);
+    assert!(knob(60).is_empty());
+    assert!(
+        gain(KICK) < 0.5 && engine.control_surfaces().all()[0].mappings.is_empty(),
+        "nobody's"
+    );
+    // The strip's own list has every control a knob can work.
+    right(&mut window, "mixer.name[track=Kick]", 40_300.0);
+    hover(&mut window, "Controller", 40_400.0);
+    picture(&mut window, "learn-strip.png");
+    drop(cody);
 }
 
 /// A menu takes the keys as it opens and gives them back as it goes: after

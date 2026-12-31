@@ -51,29 +51,71 @@ impl Slots {
     }
 }
 
-/// What a page widget draws, set by its component each render.
+/// One page among those a [`Stack`] draws, and where.
 #[derive(Clone, PartialEq)]
-pub struct PageState {
-    pub pages: Pages,
+pub struct Placed {
     pub role: String,
+    /// Its top left in the widget, logical px.
+    pub at: (f64, f64),
+    pub size: (f64, f64),
     pub values: Values,
-    /// A slot's ink when it names none.
-    pub ink: peniko::Color,
     pub slots: Slots,
+}
+
+/// What a widget draws, set by its component each render.
+#[derive(Clone, PartialEq)]
+struct Drawing {
+    pages: Pages,
+    /// A slot's ink when it names none.
+    ink: peniko::Color,
+    what: What,
+}
+
+#[derive(Clone, PartialEq)]
+enum What {
+    /// One page, as large as the widget.
+    Whole { role: String, values: Values, slots: Slots },
+    /// Pages in their places, the first under the rest.
+    Stack(Vec<Placed>),
+}
+
+impl Drawing {
+    fn paint(&self, scene: &mut anyrender::Scene, room: (f64, f64), scale: f64) {
+        let mut one = |role: &str, size: (f64, f64), at: Affine, values: &Values, slots: &Slots| {
+            self.pages.paint(
+                role,
+                size,
+                values,
+                &mut frame::theme::runtime::AnyRender(&mut *scene),
+                at,
+                self.ink,
+                &mut |canvas, slot| (slots.paint)(canvas, slot),
+            );
+        };
+        match &self.what {
+            What::Whole { role, values, slots } => one(role, room, Affine::scale(scale), values, slots),
+            What::Stack(placed) => {
+                for page in placed {
+                    let at = Affine::scale(scale) * Affine::translate(page.at);
+                    one(&page.role, page.size, at, &page.values, &page.slots);
+                }
+            }
+        }
+    }
 }
 
 /// Told when the page's size changes, once something asks to be.
 type Resized = Rc<RefCell<Option<Rc<dyn Fn((f64, f64))>>>>;
 
-/// The widget: Frame paints the page into the scene Blitz asks for.
+/// The widget: Frame paints its pages into the scene Blitz asks for.
 struct PageWidget {
-    state: Rc<RefCell<Option<PageState>>>,
+    state: Rc<RefCell<Option<Drawing>>>,
     /// The size it last painted at, logical px.
     size: Rc<Cell<(f64, f64)>>,
     /// Told when that size changes.
     resized: Resized,
     /// The last drawing: what it was drawn from, at what size.
-    kept: Option<(PageState, (u32, u32), anyrender::Scene)>,
+    kept: Option<(Drawing, (u32, u32), anyrender::Scene)>,
 }
 
 impl blitz_dom::Widget for PageWidget {
@@ -96,16 +138,7 @@ impl blitz_dom::Widget for PageWidget {
         }
         let logical = (f64::from(width) / scale, f64::from(height) / scale);
         let mut scene = anyrender::Scene::new();
-        let paint = state.slots.paint.clone();
-        state.pages.paint(
-            &state.role,
-            logical,
-            &state.values,
-            &mut frame::theme::runtime::AnyRender(&mut scene),
-            Affine::scale(scale),
-            state.ink,
-            &mut |canvas, slot| paint(canvas, slot),
-        );
+        state.paint(&mut scene, logical, scale);
         if self.size.replace(logical) != logical
             && let Some(told) = self.resized.borrow().clone()
         {
@@ -133,19 +166,32 @@ pub fn Page(
     #[props(default)] onsize: Option<EventHandler<(f64, f64)>>,
     #[props(default)] children: Element,
 ) -> Element {
-    let shared = use_hook(|| Rc::new(RefCell::new(None::<PageState>)));
+    let what = What::Whole { role, values, slots };
+    use_drawn(Drawing { pages, ink, what }, &style, onsize, children)
+}
+
+/// Several pages of the pack in one widget, each where `placed` puts it: a
+/// list whose rows are pages, which would otherwise be a widget a row.
+#[component]
+pub fn Stack(
+    pages: Pages,
+    placed: Vec<Placed>,
+    #[props(default = peniko::Color::WHITE)] ink: peniko::Color,
+    #[props(default)] style: String,
+    #[props(default)] children: Element,
+) -> Element {
+    let what = What::Stack(placed);
+    use_drawn(Drawing { pages, ink, what }, &style, None, children)
+}
+
+/// The element that draws `state`, `children` over it.
+fn use_drawn(state: Drawing, style: &str, onsize: Option<EventHandler<(f64, f64)>>, children: Element) -> Element {
+    let shared = use_hook(|| Rc::new(RefCell::new(None::<Drawing>)));
     let size = use_hook(|| Rc::new(Cell::new((0.0, 0.0))));
     let resized: Resized = use_hook(|| Rc::new(RefCell::new(None::<Rc<dyn Fn((f64, f64))>>)));
     // How many times what it draws has changed: the attribute that tells
     // Blitz to paint it again.
     let drawn = use_hook(|| Rc::new(Cell::new(0u64)));
-    let state = PageState {
-        pages,
-        role,
-        values,
-        ink,
-        slots,
-    };
     if shared.borrow().as_ref() != Some(&state) {
         *shared.borrow_mut() = Some(state);
         drawn.set(drawn.get() + 1);

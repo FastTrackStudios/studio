@@ -156,6 +156,7 @@ pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<V
                 || x.width != y.width
                 || a.routing.parent_send(id) != b.routing.parent_send(id)
                 || Some(t.parent) != b.tracks.get(id).map(|u| u.parent)
+                || placed(a, id).ne(placed(b, id))
             {
                 faders.insert(id);
             }
@@ -208,6 +209,14 @@ pub fn mark_changes(before: &ProjectState, after: &mut ProjectState) -> Result<V
         ids.dedup();
     }
     Ok(ids)
+}
+
+/// What the mix snapshots placed in the song do to `track`'s fader.
+fn placed(song: &ProjectState, track: track::TrackId) -> impl Iterator<Item = Option<Vec<curve::Point>>> + '_ {
+    use automation::Target;
+    [Target::Volume(track), Target::Pan(track), Target::Width(track)]
+        .into_iter()
+        .map(|target| song.placed_ride(&target.address()))
 }
 
 #[test]

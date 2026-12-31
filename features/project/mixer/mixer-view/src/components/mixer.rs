@@ -1060,6 +1060,10 @@ pub fn MixerPanel(
                 }
                 mixer_store::UnlockVolume { notice: hand.notice }
                 components::Told { words: tip }
+                // Said once: the master's and a pinned strip stand beside the others.
+                if !master && !pinned {
+                    super::learn::Waiting {}
+                }
                 // Where the strips' box is, unmoved by the scroll: what the
                 // published geometry is placed against.
                 div { "data-strips": "origin", "data-geometry": "mixer", style: "position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none;" }
@@ -1285,15 +1289,11 @@ fn rows_of(
     use mixer_view_model::{groups, inserts, modes, output, rides, sends};
     let edits = |rows: Vec<Row>| rows.into_iter().map(|row| row.map(&Ask::Edit)).collect();
     let lock = || {
-        let locked = match strip {
-            StripId::Track(id) => project.mixer.strip(id).volume_locked,
-            StripId::Master(_) => project.mixer.master.volume_locked,
+        let of = match strip {
+            StripId::Track(id) => project.mixer.strip(id),
+            StripId::Master(_) => project.mixer.master,
         };
-        Row::Pick {
-            label: "Lock volume".into(),
-            checked: locked,
-            edit: Ask::Edit(mixer_view_model::gesture::toggle_volume_lock(strip, locked)),
-        }
+        mixer_view_model::staging::lock(strip, of.volume_locked, of.locked_level)
     };
     match (which, strip) {
         (hit::Menu::Envelope(control), _) => {
@@ -1301,6 +1301,9 @@ fn rows_of(
             let mut entries: Vec<_> = edits(host.map_or_else(|| rows(project), |host| rows(&host.song.read())));
             if control == hit::Control::Fader && sends_to.is_none() {
                 entries.insert(0, lock());
+            }
+            if sends_to.is_none() {
+                entries.extend(super::learn::rows(strip, control));
             }
             entries
         }
@@ -1378,7 +1381,8 @@ fn rows_of(
             };
             let staging = match strip {
                 StripId::Track(track) => {
-                    let mut rows = mixer_view_model::staging::menu(track, picked, project.mixer.strip(track).volume_locked);
+                    let of = project.mixer.strip(track);
+                    let mut rows = mixer_view_model::staging::menu(track, picked, of.volume_locked, of.locked_level);
                     if try_consume_context::<TrackMeter>().is_none() {
                         rows.retain(|row| !matches!(row, Row::Pick { edit: Ask::Meter(_), .. }));
                     }
@@ -1421,7 +1425,12 @@ fn rows_of(
                 }
             };
             lists
-                .chain([("Gain stage", staging), ("Mixes", mixes), ("Colour", colours)])
+                .chain([
+                    ("Gain stage", staging),
+                    ("Mixes", mixes),
+                    ("Controller", super::learn::all(strip)),
+                    ("Colour", colours),
+                ])
                 .filter(|(_, rows)| !rows.is_empty())
                 .map(|(label, rows)| Row::Sub(label.into(), rows))
                 .chain([lock()])

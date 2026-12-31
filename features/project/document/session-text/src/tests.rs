@@ -2110,6 +2110,7 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
                 (width, pan_mode, pan_law, dual, solo_safe, parent_offset, midi_output, record, trim),
             )| Strip {
                 volume_locked: false,
+                locked_level: None,
                 gain,
                 pan,
                 muted,
@@ -2383,6 +2384,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                         parent,
                         // Some tracks at a height of their own, read back.
                         edit_locked: false,
+                        kind: track::TrackKind::ALL.get(n % 8).copied(),
                         height: (n % 3 == 1).then_some(20 + n as u32),
                     },
                     strip: *strip,
@@ -4483,6 +4485,38 @@ fn snapshot_rides_survive_reopening_and_restore_a_removed_envelope() {
 }
 
 #[test]
+fn the_level_a_fader_is_locked_at_reopens_with_it() {
+    let track = TrackId(1);
+    let original = ProjectState::from_parts([Track::new(track, "Drums")], []);
+    for tolerance_lu in [mixer::LEVEL_TOLERANCE, 0.5] {
+        let level = mixer::LockedLevel {
+            target_lufs: -20.0,
+            measured_lufs: -19.94,
+            tolerance_lu,
+        };
+        let lock = |level| MixerAction::SetVolumeLocked {
+            id: track.into(),
+            locked: true,
+            level,
+        };
+        let locked = original.apply(&lock(Some(level)).into()).unwrap();
+        let text = to_text(&locked);
+        assert_eq!(from_text(&text).unwrap(), locked, "{text}");
+        // And from one level to another, or none, as an edit of the file.
+        for to in [
+            None,
+            Some(mixer::LockedLevel {
+                target_lufs: -18.0,
+                ..level
+            }),
+        ] {
+            let next = locked.apply(&lock(to).into()).unwrap();
+            assert_eq!(locked.apply_all(&crate::changes(&locked, &next)).unwrap(), next);
+        }
+    }
+}
+
+#[test]
 fn volume_lock_reopens_with_existing_automation_and_refuses_new_writes() {
     let track = TrackId(1);
     let id = EnvelopeId(1);
@@ -4494,6 +4528,7 @@ fn volume_lock_reopens_with_existing_automation_and_refuses_new_writes() {
             MixerAction::SetVolumeLocked {
                 id: track.into(),
                 locked: true,
+                level: None,
             }
             .into(),
         ])
