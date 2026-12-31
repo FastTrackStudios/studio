@@ -568,6 +568,8 @@ pub(crate) fn chain(
     let mut keyed: Vec<(BlockId, Option<(u32, u32)>)> = Vec::new();
     // On a track wider than a pair, each plug-in's pins as REAPER named them.
     let mut pinned: Vec<(BlockId, signal::Pins)> = Vec::new();
+    // Each block's parameter modulation, as REAPER wrote it: kept to write back.
+    let mut modulated: Vec<(BlockId, String)> = Vec::new();
     // Whether the track's channels 3 and up carry anything here: an effect
     // before can write them too.
     let mut fed = inputs.fed;
@@ -748,6 +750,10 @@ pub(crate) fn chain(
                 );
             }
         }
+        if !plugin.modulations.is_empty() {
+            let lines = plugin.modulations.iter().flat_map(|modulation| &modulation.lines);
+            modulated.push((id, lines.map(String::as_str).collect::<Vec<_>>().join("\n")));
+        }
         for modulation in &plugin.modulations {
             if let Some(kind) = modulation.kind() {
                 let parameter = modulation.param.name.as_deref().map_or_else(
@@ -810,6 +816,9 @@ pub(crate) fn chain(
     for block in owned.chain.lanes.iter_mut().flat_map(|layer| &mut layer.blocks) {
         if let Some((_, pins)) = pinned.iter().find(|(id, _)| block.id == id.0.to_string()) {
             block.pins = Some(pins.clone());
+        }
+        if let Some((_, lines)) = modulated.iter().find(|(id, _)| block.id == id.0.to_string()) {
+            block.texts.insert(rpp::original::MODULATION.into(), lines.clone());
         }
         if let Some((_, channels)) = keyed.iter().find(|(id, _)| block.id == id.0.to_string()) {
             block.key = Some(match channels {
@@ -1052,7 +1061,20 @@ pub(crate) fn envelopes(
             (Some(track), "VOLENV3" | "TRIMVOLENV", _) => {
                 parameters::Address::new(parameters::Holder::Track(track.0), parameters::strip::TRIM_VOLUME)
             }
-            (None, "VOLENV3" | "TRIMVOLENV", _) => parameters::Address::new(parameters::Holder::Master, parameters::strip::TRIM_VOLUME),
+            (None, "MASTERVOLENV3" | "VOLENV3" | "TRIMVOLENV", _) => {
+                parameters::Address::new(parameters::Holder::Master, parameters::strip::TRIM_VOLUME)
+            }
+            (None, "MASTERWIDTHENV2" | "WIDTHENV2", _) => parameters::Address::new(parameters::Holder::Master, parameters::strip::WIDTH),
+            // The master has no envelopes before its effects here: REAPER's
+            // stands in for the one after them only when it's alone.
+            (None, "MASTERVOLENV" | "VOLENV", _) if from.iter().any(|other| is_after(other, "VOLENV2")) => {
+                notes.add(place, What::Envelopes { count: 1 });
+                continue;
+            }
+            (None, "MASTERPANENV" | "PANENV", _) if from.iter().any(|other| is_after(other, "PANENV2")) => {
+                notes.add(place, What::Envelopes { count: 1 });
+                continue;
+            }
             _ => match legacy_target(owner, name) {
                 Some(target) => target.address(),
                 None => {
@@ -1088,6 +1110,11 @@ pub(crate) fn envelopes(
         });
     }
     envelopes
+}
+
+/// Whether `envelope` is the master's `name` (`MASTERVOLENV2` for `VOLENV2`).
+fn is_after(envelope: &rpp::Envelope, name: &str) -> bool {
+    envelope.envelope_type.strip_prefix("MASTER").unwrap_or(&envelope.envelope_type) == name
 }
 
 /// The automation items an envelope's `POOLEDENVINST` lines place, on

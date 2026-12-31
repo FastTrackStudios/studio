@@ -8,6 +8,7 @@
 //! silence on one is a stroke on another.
 
 pub(crate) mod analysis;
+mod conform;
 pub(crate) mod prepare;
 use std::collections::BTreeMap;
 
@@ -250,6 +251,13 @@ impl EditingEngine {
         }
         let on = match request {
             ArrangeRequest::GlueItems { on } => return self.glue(project, on),
+            ArrangeRequest::ConformToTempo { on, near, strength } => {
+                let mut work = crate::Work::start(self.jobs.as_ref(), "Finding the beats".into(), 0);
+                let mut edited = Edited::new(project);
+                self.conform(project, &mut edited, on, *near, *strength)?;
+                work.step().map_err(|_| ArrangeError::Stopped)?;
+                return Ok(edited.outcome());
+            }
             ArrangeRequest::NormalizeItems { on, .. }
             | ArrangeRequest::SplitAtAttacks { on, .. }
             | ArrangeRequest::StripSilence { on, .. }

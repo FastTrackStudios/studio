@@ -17,21 +17,24 @@
 //!   tempo, so an item where the tempo is another plays it at that one; a fader-scaled volume pool's gains as fader positions,
 //!   the baseline as REAPER's centre).
 //!
-//! - **The master's** volume and pan (`MASTERVOLENV2`, `MASTERPANENV2`,
-//!   in the project, as REAPER saves them) and **an item's** volume, pan and
+//! - **The master's** volume, pan, width and trim volume (`MASTERVOLENV2`,
+//!   `MASTERPANENV2`, `MASTERWIDTHENV2`, `MASTERVOLENV3`, in the project,
+//!   as REAPER saves them) and **an item's** volume, pan and
 //!   mute (`VOLENV`, `PANENV`, `MUTEENV` in the item, timed from its start).
 //!
 //! - **One timed in beats** is written in seconds ([`in_seconds`]), as
 //!   REAPER keeps every envelope: where its points play now. It reads back
 //!   as one timed in seconds, so a later tempo change no longer moves it.
+//!   Its automation items go with it, their pools' curves in quarter notes
+//!   as REAPER keeps them. A pool that an envelope timed in seconds plays
+//!   too can only be written one way: then it's listed.
 //!
 //! A send's envelopes are written with its send (`sends`), an effect
-//! parameter's with its effect (`effects`). Not yet: one timed in beats
-//! that plays automation items; it is listed.
+//! parameter's with its effect (`effects`).
 
 use std::{borrow::Cow, collections::BTreeMap};
 
-use automation::{AutomationAction, Envelope, EnvelopeTime, Target};
+use automation::{AutomationAction, AutomationItems, Envelope, EnvelopeId, EnvelopeTime, Target};
 use parameters::{Address, Holder, strip};
 use project::ProjectState;
 use rpp::types::RppSerialize;
@@ -40,13 +43,14 @@ use track::TrackId;
 
 /// `project` with its envelopes timed in beats timed in seconds, each point
 /// where the engine plays it (through the tempo map, by the contract's own
-/// conversion). One that plays automation items stays in beats, and so is
-/// listed: its items and their pool's curve count beats with it, and an
-/// envelope timed in seconds may play the same pool.
+/// conversion), and the automation items on them with their pools. One whose
+/// pool an envelope timed in seconds plays too stays in beats, and so is
+/// listed: the pool's curve can't count both.
 pub(crate) fn in_seconds(project: &ProjectState) -> Cow<'_, ProjectState> {
     let mut timed = Cow::Borrowed(project);
+    let mut moved = Vec::new();
     for envelope in project.automation.envelopes() {
-        if envelope.time == EnvelopeTime::Seconds || project.automation_items.on(envelope.id).next().is_some() {
+        if envelope.time == EnvelopeTime::Seconds || !plays_only_beats(project, envelope) {
             continue;
         }
         let action = AutomationAction::SetEnvelopeTime {
@@ -57,9 +61,78 @@ pub(crate) fn in_seconds(project: &ProjectState) -> Cow<'_, ProjectState> {
         // Refused, it stays in beats: listed, never written wrong.
         if let Ok(automation) = timed.automation.apply(&action) {
             timed.to_mut().automation = automation;
+            moved.push(envelope.id);
         }
     }
+    if project.automation_items.items().iter().any(|item| moved.contains(&item.envelope)) {
+        timed.to_mut().automation_items = items_in_seconds(project, &moved);
+    }
     timed
+}
+
+/// Whether every pool `envelope`'s items play is played on beats alone.
+fn plays_only_beats(project: &ProjectState, envelope: &Envelope) -> bool {
+    let items = &project.automation_items;
+    items.on(envelope.id).all(|item| {
+        items
+            .items()
+            .iter()
+            .filter(|other| other.pool == item.pool)
+            .filter_map(|other| project.automation.get(other.envelope))
+            .all(|on| on.time == EnvelopeTime::Beats)
+    })
+}
+
+/// The project's automation items with those on `envelopes` (timed in
+/// beats) in seconds: an item where it plays, and its pool's curve at the
+/// first tempo, which is how [`pools`] turns every pool into REAPER's
+/// quarter notes: a beat stays that beat.
+fn items_in_seconds(project: &ProjectState, envelopes: &[EnvelopeId]) -> AutomationItems {
+    let items = &project.automation_items;
+    let seconds = |beats: f64| project.tempo.seconds_at(time::Beats(beats)).0;
+    let bpm = project.tempo.tempo_at(time::Seconds(0.0));
+    let at_first_tempo = |beats: f64| beats * 60.0 / bpm;
+    let placed: Vec<_> = items
+        .items()
+        .iter()
+        .map(|item| {
+            if !envelopes.contains(&item.envelope) {
+                return item.clone();
+            }
+            let at = seconds(item.at);
+            automation::AutomationItem {
+                at,
+                length: seconds(item.at + item.length) - at,
+                offset: at_first_tempo(item.offset),
+                transition: seconds(item.at + item.transition) - at,
+                ..item.clone()
+            }
+        })
+        .collect();
+    let on_beats = |pool: &automation::Pool| {
+        items
+            .items()
+            .iter()
+            .any(|item| item.pool == pool.id && envelopes.contains(&item.envelope))
+    };
+    let pools = items.pools().iter().map(|pool| {
+        if !on_beats(pool) {
+            return pool.clone();
+        }
+        automation::Pool {
+            length: at_first_tempo(pool.length),
+            points: pool
+                .points
+                .iter()
+                .map(|point| curve::Point {
+                    at: at_first_tempo(point.at),
+                    ..*point
+                })
+                .collect(),
+            ..pool.clone()
+        }
+    });
+    AutomationItems::from_parts(pools, placed)
 }
 
 /// The chunk `envelope` is written as on track `track`, if it's one of the
@@ -95,6 +168,14 @@ pub(crate) fn chunk_of(track: TrackId, envelope: &Envelope) -> Option<String> {
 pub(crate) fn master_chunk_of(envelope: &Envelope) -> Option<&'static str> {
     if envelope.time != EnvelopeTime::Seconds {
         return None;
+    }
+    if envelope.target.holder == Holder::Master {
+        if envelope.target == Address::new(Holder::Master, strip::TRIM_VOLUME) {
+            return Some("MASTERVOLENV3");
+        }
+        if envelope.target == Address::new(Holder::Master, strip::WIDTH) {
+            return Some("MASTERWIDTHENV2");
+        }
     }
     match Target::from_address(&envelope.target)? {
         Target::MasterVolume => Some("MASTERVOLENV2"),
