@@ -109,6 +109,16 @@ pub struct Missing {
 }
 
 impl Missing {
+    /// [`says`](Self::says), short enough for a tile.
+    #[must_use]
+    pub fn says_short(&self) -> &'static str {
+        if in_the_desktop_app(&self.path) {
+            "Not on the web"
+        } else {
+            self.says()
+        }
+    }
+
     /// Why the block plays without it, as the screens say it.
     #[must_use]
     pub fn says(&self) -> &'static str {
@@ -179,6 +189,7 @@ mod tests {
         let gone = missing(&profile, |_| false);
         assert!(!gone.is_empty());
         assert!(gone.iter().all(|each| each.says() == "Not available on the web"), "{gone:?}");
+        assert!(gone.iter().all(|each| each.says_short() == "Not on the web"));
         let elsewhere = missing(&signal_performance::worship_guitar("/home/me/factory/captures"), |_| false);
         assert!(elsewhere.iter().all(|each| each.says() == "File missing"), "{elsewhere:?}");
         assert!(!in_the_desktop_app("factory/captures-of-mine/a.nam"));

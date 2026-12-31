@@ -580,6 +580,13 @@ async function run() {
     await wait(600);
     await shot(`${app.name}-${label}-rig`);
     if (label === "phone") {
+      // Loaded, it says which of the rig isn't on the web: no picture of the chain does here.
+      await press("[data-signal-load]");
+      const without = await until(`document.querySelector("[data-signal-desktop-only]")?.innerText`, 30000);
+      check(`${tag}: a loaded rig says what isn't available on the web`, /aren't available on the web/.test(without ?? ""), without ? "" : "nothing said");
+      await shot(`${app.name}-${label}-loaded`);
+      await press("[data-signal-unload]");
+      await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000);
       // Its pages, by the tabs at the foot; back on the first at the end.
       for (const tab of ["Switches", "Macros", "Browser", "Signal"]) {
         const pressed = await press(`[data-signal-to=${tab}]`);

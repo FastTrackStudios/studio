@@ -430,6 +430,7 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
         Some(AudioPanel {
             mode: mode(),
             practice: practice(),
+            desktop_only: started().is_some_and(|now| now.missing.iter().any(|path| signal_live_view::in_the_desktop_app(path))),
             live: live(),
             on_mode,
             on_input,

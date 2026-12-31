@@ -63,7 +63,7 @@ pub fn Routing() -> Element {
             .read()
             .iter()
             .find(|each| each.block == cell.id)
-            .map(crate::rig::Missing::says);
+            .map(crate::rig::Missing::says_short);
     }
     let modules = canvas_modules(placed, &faces);
     let grid: Vec<(String, Vec<String>)> = modules.iter().map(|module| (module.name.clone(), module.ids())).collect();

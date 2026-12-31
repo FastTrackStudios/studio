@@ -852,7 +852,7 @@ the Launcher as before. The factory profile is served beside the rig
 captures it names come with the desktop app alone: the web bundle has none
 (`scripts/web-no-captures.sh` fails one that does), the page asks nobody for
 them, and their blocks say "Not available on the web" and pass the sound
-through. Any other path is read from Drive (`Studio/Signal/<path>`) when
+through (on a phone, the loaded rig's panel says it once). Any other path is read from Drive (`Studio/Signal/<path>`) when
 signed in; a block whose file isn't there says "File missing". Both have
 Choose file… for one of the player's own, kept in that browser and read
 first.
