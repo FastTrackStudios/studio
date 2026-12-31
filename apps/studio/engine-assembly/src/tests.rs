@@ -86,6 +86,7 @@ mod resting;
 mod review;
 mod rooms;
 mod same_recording_name;
+mod score;
 mod seek_preroll;
 mod sends;
 mod served;

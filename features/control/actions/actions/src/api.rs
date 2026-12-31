@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 62);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 63);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,19 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("midi_item.set_notes_voice", ApiVersion::new(1, 63)),
+    ("midi_item.set_notes_staff", ApiVersion::new(1, 63)),
+    ("midi_item.set_notes_written", ApiVersion::new(1, 63)),
+    ("midi_item.mark_notes", ApiVersion::new(1, 63)),
+    ("midi_editor.set_midi_staff", ApiVersion::new(1, 63)),
+    ("read.get_score", ApiVersion::new(1, 63)),
+    ("recorder.capture_recent", ApiVersion::new(1, 63)),
+    ("recording.set_midi_merge", ApiVersion::new(1, 63)),
+    ("recording.set_input_quantize", ApiVersion::new(1, 63)),
+    ("midi_item.restore_played", ApiVersion::new(1, 63)),
+    ("midi_item.forget_played", ApiVersion::new(1, 63)),
+    ("midi_editor.set_midi_step", ApiVersion::new(1, 63)),
+    ("command.midi_tie_notes", ApiVersion::new(1, 63)),
     ("standby.stand_by", ApiVersion::new(1, 62)),
     ("standby.stand_alone", ApiVersion::new(1, 62)),
     ("standby.take_over", ApiVersion::new(1, 62)),

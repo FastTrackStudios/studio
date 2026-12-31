@@ -56,7 +56,8 @@ impl Engine {
         action: recording::RecorderAction,
         by: session::Author,
     ) -> Result<Option<serde_json::Value>, recording::RecordingError> {
-        if !self.recorder.state().recording() && !matches!(action, recording::RecorderAction::StopRecording) {
+        use recording::RecorderAction as A;
+        if !self.recorder.state().recording() && !matches!(action, A::StopRecording | A::CaptureRecent { .. }) {
             self.home_before_recording();
         }
         let _step = self.recording_step();
@@ -100,6 +101,7 @@ impl Engine {
                     action == A::RecordAnyway,
                 )?)))
             }
+            A::CaptureRecent { track } => self.just_played(&state, track, by, &mut |_| None).map(Some),
             A::StopRecording => {
                 // The song it was recorded in, when another is open by now
                 // (the setlist went on): the takes are that one's.
@@ -143,6 +145,79 @@ impl Engine {
                 Ok(Some(answer_of(&done)))
             }
         }
+    }
+
+    /// What was just played on a track's MIDI input, put in the song though
+    /// nothing recorded it (`recorder::Recorder::capture_recent`): in a
+    /// window's copy of it by `make`, as [`finish_recording`]'s takes, else
+    /// here.
+    ///
+    /// # Errors
+    /// Nothing was played, no track takes MIDI, or the project's refusal.
+    ///
+    /// [`finish_recording`]: Self::finish_recording
+    pub fn capture_recent(
+        &self,
+        (project, document): (&ProjectState, Option<u64>),
+        track: Option<TrackId>,
+        by: session::Author,
+        make: &mut dyn FnMut(Vec<ProjectAction>) -> Option<sync::Version>,
+    ) -> Result<serde_json::Value, recording::RecordingError> {
+        let _step = self.recording_step();
+        if self.is_copy_of_open(project, document) {
+            self.just_played(project, track, by, make)
+        } else {
+            self.just_played(&self.project.state(), track, by, &mut |_| None)
+        }
+    }
+
+    /// [`capture_recent`](Self::capture_recent), the recording step held.
+    fn just_played(
+        &self,
+        state: &ProjectState,
+        track: Option<TrackId>,
+        by: session::Author,
+        make: &mut dyn FnMut(Vec<ProjectAction>) -> Option<sync::Version>,
+    ) -> Result<serde_json::Value, recording::RecordingError> {
+        let takes_midi = |strip: &mixer::Strip| matches!(strip.input, Some(mixer::Input::Midi { .. }));
+        let track = track
+            .filter(|track| state.tracks.get(*track).is_some())
+            .or_else(|| {
+                let listening = |armed: bool| {
+                    state
+                        .mixer
+                        .strips()
+                        .find(|(_, strip)| takes_midi(strip) && (!armed || strip.records()))
+                };
+                listening(true)
+                    .or_else(|| listening(false))
+                    .map(|(track, _)| track)
+                    .filter(|_| track.is_none())
+            })
+            .ok_or(recording::RecordingError::NoMidiTrack)?;
+        let armed = armed_as(state, track, state.mixer.strip(track).input, self.midi_ports().as_deref());
+        let folder = self.media_folder_now();
+        let captured = self
+            .placing(state, (&folder, self.compensation(state.recording.offset_frames)), |context| {
+                self.recorder.capture_recent(armed, self.playhead(), context)
+            })
+            .map_err(recording::RecordingError::from)?;
+        // Nothing of it is on disk to let go of: the window's step is all of it.
+        if make(takes_of(&captured.done, state)?).is_none() {
+            self.put_in(&captured.done, &self.project.state(), None, by, CAPTURE)?;
+        }
+        Ok(serde_json::json!({ "track": track, "tempo": captured.tempo }))
+    }
+
+    /// What was played on the MIDI inputs since it was last asked
+    /// (`recorder::Recorder::played`): what step input writes.
+    pub fn midi_played(&self, after: Option<u64>) -> (Vec<[u8; 3]>, u64) {
+        self.recorder.played(after)
+    }
+
+    /// The notes being recorded now, for a window to draw as they're played.
+    pub fn live_notes(&self) -> Vec<recording::LiveNote> {
+        self.recorder.live_notes()
     }
 
     fn count_in(&self, span: Option<(time::Seconds, time::Seconds)>) {
@@ -250,21 +325,7 @@ impl Engine {
             // Armed, and recording its input: monitor-only tracks
             // play through and write nothing.
             .filter(|(_, strip)| strip.records())
-            .map(|(track, strip)| recorder::Armed {
-                track,
-                name: state.tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
-                // An armed track with no input chosen records the
-                // sound card's first input (REAPER's default for a
-                // new track): arming is enough to record.
-                input: strip.input.unwrap_or(mixer::Input::Audio { channel: 0 }),
-                port: state.mixer.ports(track).input.clone(),
-                midi_slot: match strip.input {
-                    Some(mixer::Input::Midi { device: Some(device), .. }) => {
-                        midi_slot(ports.as_deref(), device, state.mixer.ports(track).input.as_ref())
-                    }
-                    _ => None,
-                },
-            })
+            .map(|(track, strip)| armed_as(&state, track, strip.input, ports.as_deref()))
             .collect();
         inputs_there(&armed, self.input_names().len())?;
         let prefs = self.device_settings().recording;
@@ -388,7 +449,7 @@ impl Engine {
         if let Some(failed) = &done.failed {
             self.tell(format!("Recording stopped: {failed}. What was recorded until then is in its song."));
         }
-        let (actions, answer) = (takes_of(&done, project), answer_of(&done));
+        let (actions, answer) = (takes_of(&done, project)?, answer_of(&done));
         // The recording before this one: its step is here, or on its way.
         self.settle_handed(true);
         if actions.is_empty() {
@@ -569,7 +630,9 @@ impl Engine {
                 next_comp += 1;
                 comping::CompId(next_comp)
             },
-            ticks: &|seconds| (into.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64,
+            tempo: &into.tempo,
+            midi_merge: into.recording.midi_merge,
+            input_quantize: into.recording.input_quantize,
             midi_slot: &|device, port| midi_slot(ports.as_deref(), device, port),
         })
     }
@@ -600,7 +663,7 @@ impl Engine {
         by: session::Author,
         called: &str,
     ) -> Result<(), recording::RecordingError> {
-        let actions = takes_of(done, into);
+        let actions = takes_of(done, into)?;
         if !actions.is_empty() {
             let refused = |why: ProjectError| recording::RecordingError::Write {
                 path: done.media.join(", "),
@@ -612,7 +675,11 @@ impl Engine {
                 }
                 None => {
                     self.project.execute_all(actions).map_err(refused)?;
-                    self.record(by, vec!["recorder.stop_recording".into()], Some(called.into()));
+                    let step = match called {
+                        CAPTURE => "recorder.capture_recent",
+                        _ => "recorder.stop_recording",
+                    };
+                    self.record(by, vec![step.into()], Some(called.into()));
                 }
             }
         }
@@ -632,7 +699,13 @@ impl Engine {
             let state = self.project.state();
             let folder = self.media_folder_now();
             // Its own compensation, from its log.
-            let Some(done) = self.placing(&state, (&folder, recording::Compensation::default()), |context| left.place(context)) else {
+            let Some(done) = self.placing(&state, (&folder, recording::Compensation::default()), |context| {
+                // Never into what's there: it may be there already.
+                left.place(recorder::StopContext {
+                    midi_merge: recording::MidiMerge::NewTake,
+                    ..context
+                })
+            }) else {
                 continue;
             };
             // The app ended between putting them in and letting the log go.
@@ -673,6 +746,7 @@ impl Engine {
     /// song is open. Asked on every tick ([`link_tick`](Self::link_tick));
     /// nothing while it goes on.
     pub(crate) fn recording_over(&self) {
+        self.recorder.follow_heard();
         // Another song taking this one's place sees to them itself.
         if let Ok(_step) = self.recording_step.try_lock() {
             self.settle_handed(false);
@@ -789,28 +863,67 @@ pub(crate) type SongOf = (Option<PathBuf>, u64);
 /// played: one that is closed or stuck must not leave it running.
 const WINDOW_ENDS: f64 = 0.5;
 
+/// What a capture is called in the history.
+const CAPTURE: &str = "Capture";
+
+/// `track` as the recorder takes it, listening to `input`. One with none
+/// chosen records the sound card's first (REAPER's default for a new
+/// track): arming is enough to record.
+fn armed_as(state: &ProjectState, track: TrackId, input: Option<mixer::Input>, ports: Option<&midi_ports::MidiPorts>) -> recorder::Armed {
+    let port = state.mixer.ports(track).input.clone();
+    recorder::Armed {
+        track,
+        name: state.tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
+        input: input.unwrap_or(mixer::Input::Audio { channel: 0 }),
+        midi_slot: match input {
+            Some(mixer::Input::Midi { device: Some(device), .. }) => midi_slot(ports, device, port.as_ref()),
+            _ => None,
+        },
+        port,
+    }
+}
+
 /// What `done`'s takes come to in the project `into`. A track taken away
-/// while it recorded comes back for its take.
-fn takes_of(done: &recorder::Done, into: &ProjectState) -> Vec<ProjectAction> {
-    let of_take = |action: &recorder::TakeAction| match action {
-        recorder::TakeAction::Lanes { track, action } => ProjectAction::Lanes(project::lanes::LaneAction {
-            owner: Owner::Track(*track),
-            action: action.clone(),
-        }),
-        recorder::TakeAction::Item(action) => ProjectAction::Item(action.clone()),
+/// while it recorded comes back for its take. `into` is what `done` was
+/// placed in.
+///
+/// # Errors
+/// An edit of a MIDI item that isn't there as it was.
+fn takes_of(done: &recorder::Done, into: &ProjectState) -> Result<Vec<ProjectAction>, recording::RecordingError> {
+    // Each edit of a MIDI item is made of what the one before it left.
+    let mut items = into.items.clone();
+    let mut edited = |action: &midi_item::MidiItemAction| -> Result<Vec<ProjectAction>, String> {
+        let edits = action.to_item_actions(&items, &into.tempo).map_err(|why| why.to_string())?;
+        items.apply_each(&edits).map_err(|why| why.to_string())?;
+        Ok(edits.into_iter().map(ProjectAction::Item).collect())
     };
+    let mut made = Vec::new();
+    for action in &done.actions {
+        match action {
+            recorder::TakeAction::Lanes { track, action } => made.push(ProjectAction::Lanes(project::lanes::LaneAction {
+                owner: Owner::Track(*track),
+                action: action.clone(),
+            })),
+            recorder::TakeAction::Item(action) => made.push(ProjectAction::Item(action.clone())),
+            recorder::TakeAction::Midi(action) => made.extend(edited(action).map_err(|why| recording::RecordingError::Write {
+                path: "the MIDI item recorded into".into(),
+                why,
+            })?),
+        }
+    }
     let taken: std::collections::BTreeSet<TrackId> = done.takes.iter().map(|take| take.track).collect();
     let gone = done
         .tracks
         .iter()
         .filter(|(track, _)| taken.contains(track) && into.tracks.get(*track).is_none());
-    gone.map(|(track, name)| {
-        ProjectAction::Track(track::TrackAction::AddTrack {
-            track: track::Track::new(*track, name.clone()),
+    Ok(gone
+        .map(|(track, name)| {
+            ProjectAction::Track(track::TrackAction::AddTrack {
+                track: track::Track::new(*track, name.clone()),
+            })
         })
-    })
-    .chain(done.actions.iter().map(of_take))
-    .collect()
+        .chain(made)
+        .collect())
 }
 
 /// How takes are kept, as this computer is set.

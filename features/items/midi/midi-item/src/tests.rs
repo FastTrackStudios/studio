@@ -950,8 +950,8 @@ fn actions_read_as_json_and_the_schema_lists_them() {
     );
     assert_eq!(
         serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(),
-        65,
-        "the 36 edits, the 23 tools (#835), transform (#836), a note's drawn expression (#841), notes placed on rows (#843), an edit over several items and notes sent to another (#842), and lengths nudged (#848)"
+        71,
+        "the 36 edits, the 23 tools (#835), transform (#836), a note's drawn expression (#841), notes placed on rows (#843), an edit over several items and notes sent to another (#842), lengths nudged (#848), played put back or let go of (#849), and voice, staff, written length and marks (#851)"
     );
 }
 
@@ -1184,4 +1184,41 @@ fn a_chase_is_all_of_it_until_one_is_turned_off_and_an_item_carries_it_to_its_pl
     some.write_into(&mut data);
     assert_eq!(Chase::of(&data), some);
     assert_eq!(serde_json::from_str::<Chase>("{}").unwrap(), all, "a project from before it");
+}
+
+#[test]
+fn a_note_recorded_to_the_grid_goes_back_where_it_was_played() {
+    // The second was played 30 early and let go 50 late; the rest on the grid.
+    let mut recorded = content();
+    recorded.mark_played(n(2), Some((-30, 50)));
+    let read = MidiItem::from_data(&recorded.write_into(&KindData::new())).unwrap();
+    assert_eq!(read.played(n(2)), Some((-30, 50)), "it's in the item");
+    let every = || Target::from(all());
+    let restore = MidiItemAction::RestorePlayed { id: ID, notes: every() };
+
+    let back = read.apply(&restore).unwrap();
+    assert_eq!((back.notes[&n(2)].start, back.notes[&n(2)].end()), (930, 1970));
+    assert_eq!(back.notes[&n(1)], read.notes[&n(1)]);
+    assert_eq!(back.played(n(2)), None, "it's where it was played");
+    assert_eq!(back.apply(&restore), Err(MidiItemError::NothingPlayed));
+
+    // To another grid and back: still where it was played.
+    let coarser = read
+        .apply(&MidiItemAction::Quantize {
+            id: ID,
+            notes: every(),
+            grid: 1920,
+            offset: 0,
+            strength: 1.0,
+            ends: false,
+        })
+        .unwrap();
+    assert_ne!(coarser.notes[&n(2)].start, 960);
+    let back = coarser.apply(&restore).unwrap();
+    assert_eq!((back.notes[&n(2)].start, back.notes[&n(2)].end()), (930, 1970));
+
+    // Forgetting leaves it where it's written, for good.
+    let forget = MidiItemAction::ForgetPlayed { id: ID, notes: every() };
+    let kept = read.apply(&forget).unwrap();
+    assert_eq!((kept.notes[&n(2)], kept.played(n(2))), (read.notes[&n(2)], None));
 }

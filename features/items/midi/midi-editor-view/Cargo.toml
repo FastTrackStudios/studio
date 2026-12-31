@@ -31,6 +31,9 @@ item.workspace = true
 tempo-map.workspace = true
 timebase.workspace = true
 time.workspace = true
+# The notes engraved on the staff over the roll.
+score-items.workspace = true
+tracing.workspace = true
 # How each note and key is written.
 spelling.workspace = true
 # The look: every page the editor is drawn by (`editor.*`), and where a

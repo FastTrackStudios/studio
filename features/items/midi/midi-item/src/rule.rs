@@ -11,6 +11,7 @@ use timebase::{Ruler, Timebase};
 
 use spelling::{Interval, Spelling};
 
+use super::written::{Mark, VOICES};
 use super::{Body, CurveShape, Dimension, Event, EventId, Lane, MidiItem, Notation, Note, NoteId, TICKS_PER_QUARTER};
 use crate::filter::Target;
 use crate::together;
@@ -384,6 +385,44 @@ pub enum MidiItemAction {
     /// Remove notes on the pitch and channel of an earlier one starting
     /// within `tolerance` ticks of it (de-flam, doubled notes).
     RemoveDuplicateNotes { id: ItemId, notes: Target, tolerance: i64 },
+    /// Put notes that were moved to the grid as they were recorded back
+    /// where they were played ([`MidiItem::played`]); those of `notes`
+    /// that weren't are left as they are.
+    RestorePlayed { id: ItemId, notes: Target },
+    /// Let go of when notes were played: where they are now is where they
+    /// stay ([`MidiItemAction::RestorePlayed`] has nothing to go back to).
+    ForgetPlayed { id: ItemId, notes: Target },
+    /// Put notes in one of a staff's voices, 1 to 4: how they're written,
+    /// never how they sound.
+    SetNotesVoice { id: ItemId, notes: Target, voice: u8 },
+    /// Put notes on a grand staff's upper (1) or lower (2) staff; none: by
+    /// their pitch.
+    SetNotesStaff {
+        id: ItemId,
+        notes: Target,
+        #[serde(default)]
+        staff: Option<u8>,
+    },
+    /// Write notes at a length and place other than what's played, ticks:
+    /// `length` long (none: as played), `later` than they're played (less
+    /// than 0: before). They sound as they did.
+    SetNotesWritten {
+        id: ItemId,
+        notes: Target,
+        #[serde(default)]
+        length: Option<i64>,
+        #[serde(default)]
+        later: i64,
+    },
+    /// Put an articulation or a dynamic on notes, or take it off; with no
+    /// `on`, off when all of them have it.
+    MarkNotes {
+        id: ItemId,
+        notes: Target,
+        mark: Mark,
+        #[serde(default)]
+        on: Option<bool>,
+    },
     /// The logical editor's "do" (#836): `steps` run in order on the notes
     /// `target` names (resolved once, before the first; a note a step
     /// removed is left out of the steps after), as one edit and one undo
@@ -483,6 +522,12 @@ pub enum MidiItemError {
     NoBeats { id: ItemId },
     #[error("that can't be done between these items")]
     NotTogether,
+    #[error("none of these notes was moved to the grid as it was recorded")]
+    NothingPlayed,
+    #[error("a staff has voices 1 to 4")]
+    NoSuchVoice,
+    #[error("a grand staff has staves 1 and 2")]
+    NoSuchStaff,
 }
 
 type Refused = MidiItemError;
@@ -717,6 +762,28 @@ impl MidiItem {
             next += 1;
         }
         Ok(next)
+    }
+
+    /// Those of `notes` that say when they were played, and by how much.
+    fn marked(&self, notes: &[NoteId]) -> Result<Vec<(NoteId, (i64, i64))>, Refused> {
+        let marked: Vec<_> = notes.iter().filter_map(|id| Some((*id, self.played(*id)?))).collect();
+        if marked.is_empty() {
+            Err(Refused::NothingPlayed)
+        } else {
+            Ok(marked)
+        }
+    }
+
+    /// Every note that says when it was played says the same time as in
+    /// `was`, wherever its start and end have gone since.
+    fn keep_played(&mut self, was: &MidiItem) {
+        let marked: Vec<_> = self.notation.keys().filter_map(|id| Some((*id, self.played(*id)?))).collect();
+        for (id, (start, end)) in marked {
+            if let (Some(before), Some(now)) = (was.notes.get(&id), self.notes.get(&id)) {
+                let moved = (start + before.start - now.start, end + before.end() - now.end());
+                self.mark_played(id, Some(moved));
+            }
+        }
     }
 
     fn note_mut(&mut self, id: NoteId) -> Result<&mut Note, Refused> {
@@ -1538,6 +1605,62 @@ impl MidiItem {
                     }
                 }
             }
+            A::RestorePlayed { notes, .. } => {
+                let marked = next.marked(&self.resolve(notes))?;
+                for (id, (start, end)) in marked {
+                    let note = next.note_mut(id)?;
+                    let end = note.end() + end;
+                    note.start = (note.start + start).max(0);
+                    note.length = (end - note.start).max(1);
+                    next.mark_played(id, None);
+                }
+            }
+            A::ForgetPlayed { notes, .. } => {
+                for (id, _) in next.marked(&self.resolve(notes))? {
+                    next.mark_played(id, None);
+                }
+            }
+            A::SetNotesVoice { notes, voice, .. } => {
+                if !VOICES.contains(voice) {
+                    return Err(Refused::NoSuchVoice);
+                }
+                for id in self.resolve(notes) {
+                    next.note_mut(id)?;
+                    next.set_voice(id, *voice);
+                }
+            }
+            A::SetNotesStaff { notes, staff, .. } => {
+                if !matches!(staff, None | Some(1 | 2)) {
+                    return Err(Refused::NoSuchStaff);
+                }
+                for id in self.resolve(notes) {
+                    next.note_mut(id)?;
+                    next.set_staff(id, *staff);
+                }
+            }
+            A::SetNotesWritten { notes, length, later, .. } => {
+                if length.is_some_and(|length| length < 1) {
+                    return Err(Refused::TooShort);
+                }
+                for id in self.resolve(notes) {
+                    if next.note_mut(id)?.start.saturating_add(*later) < 0 {
+                        return Err(Refused::BeforeTheContent);
+                    }
+                    next.set_written(id, (*later, *length));
+                }
+            }
+            A::MarkNotes { notes, mark, on, .. } => {
+                let ids = self.resolve(notes);
+                let on = on.unwrap_or_else(|| !self.all_marked(&ids, *mark));
+                for id in ids {
+                    next.note_mut(id)?;
+                    next.mark(id, *mark, on);
+                }
+            }
+        }
+        // Moved to a grid again: played is still when it was.
+        if matches!(action, A::Quantize { .. } | A::QuantizeTo { .. } | A::QuantizeToGroove { .. }) {
+            next.keep_played(self);
         }
         next.check()?;
         Ok(next)
@@ -1590,6 +1713,12 @@ impl MidiItemAction {
             | A::SplitNotesAtGrid { notes, .. }
             | A::GlueNotes { notes, .. }
             | A::RemoveDuplicateNotes { notes, .. }
+            | A::RestorePlayed { notes, .. }
+            | A::ForgetPlayed { notes, .. }
+            | A::SetNotesVoice { notes, .. }
+            | A::SetNotesStaff { notes, .. }
+            | A::SetNotesWritten { notes, .. }
+            | A::MarkNotes { notes, .. }
             | A::MoveNotesToItem { notes, .. } => Some(notes),
             A::AddNotes { .. }
             | A::SetNote { .. }
@@ -1662,6 +1791,12 @@ impl MidiItemAction {
             | A::SplitNotesAtGrid { notes, .. }
             | A::GlueNotes { notes, .. }
             | A::RemoveDuplicateNotes { notes, .. }
+            | A::RestorePlayed { notes, .. }
+            | A::ForgetPlayed { notes, .. }
+            | A::SetNotesVoice { notes, .. }
+            | A::SetNotesStaff { notes, .. }
+            | A::SetNotesWritten { notes, .. }
+            | A::MarkNotes { notes, .. }
             | A::MoveNotesToItem { notes, .. } => Some(notes),
             A::AddNotes { .. }
             | A::SetNote { .. }
@@ -1754,7 +1889,10 @@ impl MidiItemAction {
             A::SplitNotesAt { id, .. } => *id = item,
             A::SplitNotesAtGrid { id, .. } => *id = item,
             A::GlueNotes { id, .. } => *id = item,
-            A::RemoveDuplicateNotes { id, .. } => *id = item,
+            A::RemoveDuplicateNotes { id, .. } | A::RestorePlayed { id, .. } | A::ForgetPlayed { id, .. } => *id = item,
+            A::SetNotesVoice { id, .. } | A::SetNotesStaff { id, .. } | A::SetNotesWritten { id, .. } | A::MarkNotes { id, .. } => {
+                *id = item
+            }
             A::Transform { id, .. } => *id = item,
         }
     }
@@ -1824,6 +1962,12 @@ impl MidiItemAction {
             | A::SplitNotesAtGrid { id, .. }
             | A::GlueNotes { id, .. }
             | A::RemoveDuplicateNotes { id, .. }
+            | A::RestorePlayed { id, .. }
+            | A::ForgetPlayed { id, .. }
+            | A::SetNotesVoice { id, .. }
+            | A::SetNotesStaff { id, .. }
+            | A::SetNotesWritten { id, .. }
+            | A::MarkNotes { id, .. }
             | A::MoveNotesToItem { id, .. }
             | A::Transform { id, .. } => *id,
             A::JoinItems { first, .. } | A::EditItems { first, .. } => *first,

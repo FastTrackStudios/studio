@@ -4,21 +4,38 @@
 //! map's, so the engraving's barlines fall on the arrangement's grid
 //! through every tempo and meter change).
 
-use midi_item::{Body, MidiItem, Notation, TICKS_PER_QUARTER};
+use midi_item::{Body, MidiItem, Notation, Note, NoteId, TICKS_PER_QUARTER, Written};
 use spelling::Spelling;
 use tempo_map::{BarPosition, TempoMap};
 use time::{Beats, Seconds};
 
 use crate::instrument::Instrument;
 
-/// A note as it sounds, in ticks from the item's start.
+/// A note where it's written (as it sounds, unless its notation says
+/// otherwise), in ticks from the item's start.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StaffNote {
+    pub id: NoteId,
     pub start: i64,
     pub length: i64,
     pub pitch: u8,
     pub spelling: Option<Spelling>,
     pub notation: Vec<Notation>,
+}
+
+impl StaffNote {
+    /// `note` as `notation` says it's written.
+    pub fn of(id: NoteId, note: &Note, notation: &[Notation]) -> StaffNote {
+        let written = Written::of(note, notation);
+        StaffNote {
+            id,
+            start: written.start,
+            length: written.length,
+            pitch: note.pitch,
+            spelling: note.spelling,
+            notation: notation.to_vec(),
+        }
+    }
 }
 
 /// One bar the item spans.
@@ -122,14 +139,20 @@ impl Staff {
             .notes
             .iter()
             .filter(|(_, note)| !note.muted)
-            .map(|(id, note)| StaffNote {
-                start: note.start,
-                length: note.length,
-                pitch: note.pitch,
-                spelling: note.spelling,
-                notation: midi.notation.get(id).cloned().unwrap_or_default(),
-            })
+            .map(|(id, note)| StaffNote::of(*id, note, midi.notation.get(id).map_or(&[][..], Vec::as_slice)))
             .collect();
+        let pitches: Vec<u8> = notes.iter().map(|note| note.pitch).collect();
+        Staff {
+            bars,
+            notes,
+            seconds: length,
+            ..Staff::blank(midi, Instrument::for_track(track, &pitches), track)
+        }
+    }
+
+    /// `midi`'s keys and its notation on no note, for `instrument` on a
+    /// track named `track`: a staff with no bars and no notes yet.
+    pub fn blank(midi: &MidiItem, instrument: Instrument, track: &str) -> Staff {
         let mut keys = Vec::new();
         let mut places = Vec::new();
         for event in midi.events.values() {
@@ -141,15 +164,14 @@ impl Staff {
         }
         keys.sort_by_key(|(at, _, _)| *at);
         places.sort_by_key(|(at, _)| *at);
-        let pitches: Vec<u8> = notes.iter().map(|note| note.pitch).collect();
         Staff {
             name: track.to_owned(),
-            instrument: Instrument::for_track(track, &pitches),
-            bars,
-            notes,
+            instrument,
+            bars: Vec::new(),
+            notes: Vec::new(),
             keys,
             places,
-            seconds: length,
+            seconds: 0.0,
             chart: Vec::new(),
             chart_text: None,
         }

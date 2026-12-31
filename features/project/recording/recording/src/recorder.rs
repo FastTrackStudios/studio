@@ -82,6 +82,8 @@ impl Recorder {
         };
         match (action, self) {
             (RecorderAction::RecordAnyway | RecorderAction::ToggleRecording, _) => unreachable!("a toggle is a start or a stop by now"),
+            // The recorder's own to do: whether anything was played isn't known here.
+            (RecorderAction::CaptureRecent { .. }, _) => Err(RecordingError::NothingCaptured),
             (RecorderAction::StartRecording, Recorder::Recording { .. }) => Err(RecordingError::AlreadyRecording),
             (RecorderAction::StartRecording, Recorder::Idle) => {
                 InProgress::start(context.settings, context.armed, context.at, context.measure_seconds).map(RecorderStep::Started)
@@ -131,6 +133,14 @@ pub enum RecorderAction {
     /// Start when idle, stop when recording: the record button (old
     /// `TRANSPORT_RECORD` with `on` left out).
     ToggleRecording,
+    /// What was just played on a MIDI keyboard, though nothing recorded it,
+    /// as an item: where it was played when the transport ran, else at the
+    /// playhead's bar with its beats on the project's. On `track`, or on the
+    /// first armed one with a MIDI input (else the first with one).
+    CaptureRecent {
+        #[serde(default)]
+        track: Option<TrackId>,
+    },
 }
 
 /// The JSON Schema of [`RecorderAction`].

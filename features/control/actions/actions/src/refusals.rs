@@ -293,7 +293,8 @@ reasons! {
     }
     recording::RecordingError {
         Conflict: AlreadyRecording NotRecording;
-        Refused: BadRange PreRollOutOfRange PostRollOutOfRange OffsetOutOfRange LowSpace NoSpace NothingArmed PunchPassed Backwards NoSuchInput;
+        Refused: BadRange PreRollOutOfRange PostRollOutOfRange OffsetOutOfRange LowSpace NoSpace NothingArmed PunchPassed Backwards NoSuchInput
+            QuantizeOutOfRange NothingCaptured NoMidiTrack;
         Failed: Write NoRecorder;
     }
     group::GroupError {
@@ -392,7 +393,8 @@ reasons! {
         Conflict: NoteExists EventExists;
         Refused: NotMidi BeforeTheContent TooShort PitchOutOfRange VelocityOutOfRange ChannelOutOfRange ValueOutOfRange
             BadExpression BadSysex BadKey BadAmount NotInsideNote CantJoinNotes CantJoinItems WrongSpelling EmptyNotation
-            EmptyScale EmptyGroove OffScale EmptyTransform NoBeats NotTogether;
+            EmptyScale EmptyGroove OffScale EmptyTransform NoBeats NotTogether NothingPlayed
+            NoSuchVoice NoSuchStaff;
     }
     midi_selection::SelectionError {
         NotFound: NoSuchNote NoSuchEvent;

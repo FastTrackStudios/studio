@@ -228,6 +228,7 @@ midi-editor.workspace = true
 midi-selection.workspace = true
 midi-audition.workspace = true
 midi-item.workspace = true
+note-map.workspace = true
 midi-file.workspace = true
 loop-info.workspace = true
 song-key.workspace = true

@@ -26,7 +26,7 @@ use super::camera::Camera;
 use super::mouse::{Does, MidiBindings, Place};
 use super::rows::Folded;
 use super::stroke::{self, Dot};
-use super::{cursor, grid};
+use super::{cursor, grid, step};
 use super::{lane_draw, lanes};
 
 /// The velocity a drawn note gets.
@@ -751,6 +751,15 @@ pub enum Key {
     MoveCursor { to: CursorStep, by: i32, extend: bool },
     /// A note at the cursor, a grid cell long, and the cursor after it.
     Insert,
+    /// The cursor a grid cell on, nothing written.
+    Rest,
+    /// The notes that end at the cursor a grid cell longer.
+    Tie,
+    /// The last step input wrote taken back.
+    StepBack,
+    /// The selected notes (every note with none) back where they were
+    /// played, when they were recorded to the grid.
+    AsPlayed,
     /// The selected notes this many grid cells longer (shorter below zero).
     Lengthen(i32),
     /// The selected notes this much louder (softer below zero).
@@ -785,6 +794,20 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
         Key::ApplyPanel => return apply_panel(ed),
         Key::MoveCursor { to, by, extend } => return cursor::moved(ed, to, by, extend),
         Key::Insert => return cursor::written(ed),
+        Key::Rest => return step::rested(ed),
+        Key::Tie => return step::tied(ed),
+        Key::StepBack => return step::back(ed),
+        Key::Delete if ed.view.step && notes.is_empty() && ed.points.is_empty() => return step::back(ed),
+        Key::AsPlayed => {
+            let all = || ed.content.notes.keys().copied().collect();
+            return Done::sends(
+                MidiItemAction::RestorePlayed {
+                    id: item,
+                    notes: Target::Notes(if notes.is_empty() { all() } else { notes }),
+                },
+                None,
+            );
+        }
         // Heard, not done ([`super::heard`]).
         Key::Hear => return Done::default(),
         Key::Inline => {
@@ -899,6 +922,10 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
         | Key::ApplyPanel
         | Key::MoveCursor { .. }
         | Key::Insert
+        | Key::Rest
+        | Key::Tie
+        | Key::StepBack
+        | Key::AsPlayed
         | Key::Hear
         | Key::Inline => return Done::default(),
     };
@@ -957,6 +984,7 @@ pub fn key_of(command: key_bindings::Command) -> Option<Key> {
         C::MidiSpellByRule => Key::Spell(Spell::ByRule),
         C::MidiMoveCursor { to, by, extend } => Key::MoveCursor { to, by, extend },
         C::MidiInsertNote => Key::Insert,
+        C::MidiTieNotes => Key::Tie,
         C::MidiHearNotes => Key::Hear,
         C::MidiEditInline => Key::Inline,
         C::MidiLengthenNotes { cells } => Key::Lengthen(cells),

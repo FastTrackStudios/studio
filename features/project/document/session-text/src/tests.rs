@@ -4732,3 +4732,28 @@ fn edit_lock_round_trips_and_blocks_changes_to_track_items() {
     assert!(locked.apply(&ItemAction::RemoveItem { id: ItemId(1) }.into()).is_err());
     assert_eq!(base.apply_all(&import(&text, &base).unwrap()).unwrap(), locked);
 }
+
+#[test]
+fn how_midi_is_recorded_is_written_when_it_isnt_the_default_and_read_back() {
+    let plain = song();
+    assert!(!to_text(&plain).contains("quantize"), "the default isn't written");
+    let song = plain
+        .apply_all(&[
+            recording::RecordingAction::SetMidiMerge {
+                merge: recording::MidiMerge::TouchReplace,
+            }
+            .into(),
+            recording::RecordingAction::SetInputQuantize {
+                quantize: Some(recording::InputQuantize {
+                    grid: 320,
+                    swing: 0.0,
+                    strength: 0.75,
+                }),
+            }
+            .into(),
+        ])
+        .unwrap();
+    let text = to_text(&song);
+    assert!(text.contains("midi touch-replace, quantize 320, quantize-strength 0.75}"), "{text}");
+    assert_eq!(from_text(&text).unwrap().recording, song.recording);
+}

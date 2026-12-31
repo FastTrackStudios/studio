@@ -505,6 +505,9 @@ pub enum Command {
     MidiMoveCursor { to: CursorStep, by: i32, extend: bool },
     /// A note at the edit cursor, a grid cell long, and the cursor after it.
     MidiInsertNote,
+    /// The notes that end at the edit cursor a grid cell longer, and the
+    /// cursor after them: step input's tie.
+    MidiTieNotes,
     /// The selected notes `cells` grid cells longer (shorter below zero).
     MidiLengthenNotes { cells: i32 },
     /// Hear the notes selected in the MIDI editor, or those under its
@@ -876,6 +879,7 @@ impl Command {
             Command::MidiApplyPanel => "command.midi_apply_panel",
             Command::MidiMoveCursor { .. } => "command.midi_move_cursor",
             Command::MidiInsertNote => "command.midi_insert_note",
+            Command::MidiTieNotes => "command.midi_tie_notes",
             Command::MidiHearNotes => "command.midi_hear_notes",
             Command::MidiEditInline => "command.midi_edit_inline",
             Command::MidiLengthenNotes { .. } => "command.midi_lengthen_notes",
@@ -1079,6 +1083,7 @@ impl Command {
             | Command::MidiSpellFlats
             | Command::MidiSpellByRule
             | Command::MidiInsertNote
+            | Command::MidiTieNotes
             | Command::MidiHearNotes
             | Command::MidiEditInline
             | Command::MidiApplyPanel => call,

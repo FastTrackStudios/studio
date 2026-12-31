@@ -7,13 +7,13 @@
 //! their written key; the item's notation as articulations, slurs,
 //! dynamics, words and hairpins.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use finale_import::score::model::{
     AttrChange, BarStyle, Chord, Direction, DirectionKind, Event, Measure, Note, NoteTypeValue, Part, Rest, Score, Step, WrittenDuration,
     WrittenPitch,
 };
-use midi_item::{Notation, NotationKind, TICKS_PER_QUARTER};
+use midi_item::{Notation, NotationKind, NoteId, TICKS_PER_QUARTER};
 use spelling::{KeySignature, Letter, Spelling};
 
 use crate::staff::{Staff, StaffNote};
@@ -244,7 +244,147 @@ struct Building {
     measures: Vec<Measure>,
 }
 
-/// The score the engraver lays out: one part, a measure a bar of `staff`.
+/// The score the engraver lays out: [`score`] with each staff's voices on
+/// one rhythm, since a staff is drawn with one. Where two voices differ, a
+/// note held through another's start is written as notes tied together.
+pub fn drawn(staff: &Staff) -> Score {
+    let mut score = score(staff);
+    let staves = staff.instrument.staves();
+    for measure in score.parts.iter_mut().flat_map(|part| &mut part.measures) {
+        for on in 1..=staves {
+            on_one_rhythm(measure, on);
+        }
+    }
+    score
+}
+
+/// The voices of `measure` on staff `on` made one, if they differ.
+fn on_one_rhythm(measure: &mut Measure, on: u8) {
+    let chords: Vec<Chord> = measure
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Chord(chord) if chord.staff == on => Some(chord.clone()),
+            _ => None,
+        })
+        .collect();
+    let rhythm = |voice: u32| -> Vec<(u32, u32)> {
+        let own = chords.iter().filter(|chord| chord.voice == voice);
+        own.map(|chord| (chord.tick, chord.duration)).collect()
+    };
+    let voices: BTreeSet<u32> = chords.iter().map(|chord| chord.voice).collect();
+    let Some(first) = voices.first().copied() else { return };
+    if voices.iter().all(|voice| rhythm(*voice) == rhythm(first)) {
+        return;
+    }
+    let mut times: Vec<u32> = chords.iter().flat_map(|chord| [chord.tick, chord.tick + chord.duration]).collect();
+    times.sort_unstable();
+    times.dedup();
+    let mut events: Vec<Event> = Vec::new();
+    let mut silent = 0;
+    for span in times.windows(2) {
+        let (from, to) = (span[0], span[1]);
+        let sounding: Vec<&Chord> = chords
+            .iter()
+            .filter(|chord| chord.tick <= from && chord.tick + chord.duration >= to)
+            .collect();
+        if sounding.is_empty() {
+            continue;
+        }
+        if from > silent {
+            rest_events(&mut events, (i64::from(silent), i64::from(from - silent)), (on, first));
+        }
+        silent = to;
+        // Written in the tuplet of one that starts or is held here.
+        let tuplet = sounding.iter().find_map(|chord| chord.written.tuplet);
+        for piece in pieces_of((i64::from(from), i64::from(to - from)), tuplet) {
+            let mut chord = Chord {
+                notes: Vec::new(),
+                slur_start: false,
+                slur_stop: false,
+                articulations: Default::default(),
+                ..sounding[0].clone()
+            };
+            (chord.tick, chord.duration, chord.voice, chord.written) = (piece.tick as u32, piece.sounding as u32, first, piece.written);
+            for source in &sounding {
+                let (starts, ends) = (
+                    source.tick == chord.tick,
+                    source.tick + source.duration == chord.tick + chord.duration,
+                );
+                chord.notes.extend(source.notes.iter().map(|note| Note {
+                    tie_stop: note.tie_stop || !starts,
+                    tie_start: note.tie_start || !ends,
+                    ..note.clone()
+                }));
+                if starts {
+                    chord.slur_start |= source.slur_start;
+                    chord.articulations.extend(source.articulations.iter().cloned());
+                }
+                chord.slur_stop |= ends && source.slur_stop;
+            }
+            chord.notes.sort_by_key(|note| note.pitch.midi());
+            events.push(Event::Chord(chord));
+        }
+    }
+    if silent < measure.len_ticks {
+        rest_events(&mut events, (i64::from(silent), i64::from(measure.len_ticks - silent)), (on, first));
+    }
+    measure.events.retain(|event| match event {
+        Event::Chord(chord) => chord.staff != on,
+        Event::Rest(rest) => rest.staff != on,
+    });
+    measure.events.extend(events);
+    measure.events.sort_by_key(|event| (event.voice(), event.tick()));
+}
+
+/// The notes written at `tick` of bar `bar` on staff `on`, lowest first:
+/// what a notehead the engraver drew there is.
+pub fn notes_at(staff: &Staff, (bar, tick): (usize, u32), on: u8) -> Vec<NoteId> {
+    let Some(bar) = staff.bars.get(bar) else { return Vec::new() };
+    let at = bar.start + i64::from(tick);
+    let mut notes: Vec<(i32, NoteId)> = groups(staff)
+        .iter()
+        .filter(|group| group.staff == on && group.start.max(bar.start) <= at && at < group.end)
+        .flat_map(|group| &group.notes)
+        .map(|note| (height_of(&written_pitch(staff, note)), note.id))
+        .collect();
+    notes.sort_unstable();
+    notes.into_iter().map(|(_, id)| id).collect()
+}
+
+/// How high a written note is, in letters from C of octave 0.
+fn height_of(pitch: &WrittenPitch) -> i32 {
+    let letter = match pitch.step {
+        Step::C => 0,
+        Step::D => 1,
+        Step::E => 2,
+        Step::F => 3,
+        Step::G => 4,
+        Step::A => 5,
+        Step::B => 6,
+    };
+    i32::from(pitch.octave) * 7 + letter
+}
+
+/// How high `note` of `staff` is written, in letters from C of octave 0.
+pub fn height(staff: &Staff, note: &StaffNote) -> i32 {
+    height_of(&written_pitch(staff, note))
+}
+
+/// The pitch that sounds for a note written `height` letters above C of
+/// octave 0 at `tick`, with the accidental its key gives that letter.
+/// None past the ends of the keyboard.
+pub fn pitch_at(staff: &Staff, height: i32, tick: i64) -> Option<u8> {
+    let letter = Letter::at(height);
+    let accidental = written_key_at(staff, tick).accidental_on(letter);
+    let written = (height.div_euclid(7) + 1) * 12 + letter.natural() + i32::from(accidental);
+    u8::try_from(written - staff.instrument.written.semitones)
+        .ok()
+        .filter(|pitch| *pitch < 128)
+}
+
+/// The part as it's written: a measure a bar of `staff`, each voice on its
+/// own rhythm.
 pub fn score(staff: &Staff) -> Score {
     let staves = staff.instrument.staves();
     let mut building = Building {
@@ -373,10 +513,14 @@ pub fn score(staff: &Staff) -> Score {
 }
 
 /// Rests filling `length` ticks from `at` into the bar.
-fn rests(measure: &mut Measure, (at, length): (i64, i64), (staff, voice): (u8, u32)) {
+fn rests(measure: &mut Measure, span: (i64, i64), on: (u8, u32)) {
+    rest_events(&mut measure.events, span, on);
+}
+
+fn rest_events(events: &mut Vec<Event>, (at, length): (i64, i64), (staff, voice): (u8, u32)) {
     let mut tick = at;
     for (len, note_type, dots) in values_of(length, at) {
-        measure.events.push(Event::Rest(Rest {
+        events.push(Event::Rest(Rest {
             tick: tick as u32,
             duration: len as u32,
             voice,
@@ -398,30 +542,18 @@ fn rests(measure: &mut Measure, (at, length): (i64, i64), (staff, voice): (u8, u
 /// ending slur on its last).
 fn chord_pieces(staff: &Staff, measure: &mut Measure, group: &Group<'_>, (at, length): (i64, i64), (tied_in, tied_on): (bool, bool)) {
     let pitches: Vec<WrittenPitch> = group.notes.iter().map(|note| written_pitch(staff, note)).collect();
-    // A tuplet's notes are written at their nominal value.
-    let (actual, normal) = group.tuplet.map_or((1, 1), |(a, n)| (i64::from(a), i64::from(n)));
-    let nominal = length * actual / normal.max(1);
-    let mut pieces = values_of(nominal, at * actual / normal.max(1));
-    if pieces.is_empty() {
-        pieces.push((GRID, NoteTypeValue::SixtyFourth, 0));
-    }
+    let pieces = pieces_of((at, length), group.tuplet);
     let count = pieces.len();
-    let mut tick = at;
-    for (n, (len, note_type, dots)) in pieces.into_iter().enumerate() {
-        let sounding = len * normal / actual.max(1);
+    for (n, Value { tick, sounding, written }) in pieces.into_iter().enumerate() {
         let (first, last) = (n == 0, n + 1 == count);
         let tie_stop = !first || tied_in;
         let tie_start = !last || tied_on;
         let mut chord = Chord {
             tick: tick as u32,
-            duration: sounding.max(1) as u32,
+            duration: sounding as u32,
             voice: group.voice,
             staff: group.staff,
-            written: WrittenDuration {
-                note_type: Some(note_type),
-                dots,
-                tuplet: group.tuplet.filter(|(a, n)| a != n),
-            },
+            written,
             grace: false,
             notes: pitches
                 .iter()
@@ -453,8 +585,41 @@ fn chord_pieces(staff: &Staff, measure: &mut Measure, group: &Group<'_>, (at, le
             }
         }
         measure.events.push(Event::Chord(chord));
-        tick += sounding;
     }
+}
+
+/// One of the note values a length is written as: where it starts in its
+/// bar and how long it sounds, ticks.
+struct Value {
+    tick: i64,
+    sounding: i64,
+    written: WrittenDuration,
+}
+
+/// `length` ticks from `at` into a bar as note values, at least one; in a
+/// tuplet, at their nominal values.
+fn pieces_of((at, length): (i64, i64), tuplet: Option<(u8, u8)>) -> Vec<Value> {
+    let (actual, normal) = tuplet.map_or((1, 1), |(a, n)| (i64::from(a).max(1), i64::from(n).max(1)));
+    let mut values = values_of(length * actual / normal, at * actual / normal);
+    if values.is_empty() {
+        values.push((GRID, NoteTypeValue::SixtyFourth, 0));
+    }
+    let mut tick = at;
+    let value = |(len, note_type, dots): (i64, NoteTypeValue, u8)| {
+        let sounding = (len * normal / actual).max(1);
+        let value = Value {
+            tick,
+            sounding,
+            written: WrittenDuration {
+                note_type: Some(note_type),
+                dots,
+                tuplet: tuplet.filter(|(a, n)| a != n),
+            },
+        };
+        tick += sounding;
+        value
+    };
+    values.into_iter().map(value).collect()
 }
 
 #[cfg(test)]

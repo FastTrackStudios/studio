@@ -30,6 +30,9 @@
 //!   among the track's take lanes (comping's), or a new lane made by
 //!   comping's own `add_lane`, and the item's `lane` set.
 //!
+//! - MIDI into what's there: [`MidiMerge`] is where a MIDI track's notes
+//!   go, [`InputQuantize`] the grid they're recorded to (each keeps when it
+//!   was played), [`LiveNote`] one as it's played.
 //! - [`Recorder`] and [`RecorderAction`]: starting and stopping a
 //!   recording (old `TRANSPORT_RECORD`), the engine's state, not the
 //!   document's.
@@ -181,6 +184,61 @@ pub enum LanePolicy {
     AlwaysNew,
 }
 
+/// Where a MIDI track's notes go as they're recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MidiMerge {
+    /// Each pass its own take, as audio's.
+    #[default]
+    NewTake,
+    /// Into the item playing there, beside the notes it has.
+    Overdub,
+    /// Into the item playing there, in place of what it has where it was
+    /// recorded.
+    Replace,
+    /// As `Replace`, but only where something was played: the bars left
+    /// alone keep their notes.
+    TouchReplace,
+}
+
+/// How notes are moved to the grid as they're recorded. Each keeps when it
+/// was played, so it can be put back there.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct InputQuantize {
+    /// Ticks between grid points (960 a quarter note, 240 a sixteenth).
+    pub grid: i64,
+    /// 0 (straight) to 1 (a shuffle): how late every second point is.
+    #[serde(default)]
+    pub swing: f64,
+    /// 0 (as played) to 1 (on the grid).
+    #[serde(default = "whole")]
+    pub strength: f64,
+}
+
+fn whole() -> f64 {
+    1.0
+}
+
+impl InputQuantize {
+    fn is_valid(&self) -> bool {
+        let share = |value: f64| (0.0..=1.0).contains(&value);
+        self.grid >= 1 && share(self.swing) && share(self.strength)
+    }
+}
+
+/// A note being recorded now, for a screen to draw as it's played; the
+/// document gets it when the recording stops.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LiveNote {
+    pub track: TrackId,
+    /// Project seconds.
+    pub start: f64,
+    /// Where it was let go; none while it's held.
+    pub end: Option<f64>,
+    pub pitch: u8,
+    pub velocity: u8,
+}
+
 /// How long playback runs before recording starts, in measures, whether
 /// it runs at all, and whether the click counts it in. Old `pre_roll_*`
 /// actions: half a measure, one, two, doubled, halved.
@@ -296,6 +354,12 @@ pub struct RecordingSettings {
     /// The correction set by hand, in frames ([`Compensation::manual_frames`]).
     #[serde(default)]
     pub offset_frames: i32,
+    /// Where a MIDI track's notes go.
+    #[serde(default)]
+    pub midi_merge: MidiMerge,
+    /// The grid MIDI is recorded to; none: as it's played.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_quantize: Option<InputQuantize>,
     /// When the metronome clicks round a recording.
     #[serde(default, skip_serializing_if = "is_always")]
     pub click: ClickWhen,
@@ -339,6 +403,15 @@ pub enum RecordingAction {
     SetPostRollOn { on: bool },
     /// The correction set by hand, in frames.
     SetRecordOffset { frames: i32 },
+    /// Where MIDI goes as it's recorded: a new take, or into the item
+    /// playing there.
+    SetMidiMerge { merge: MidiMerge },
+    /// The grid MIDI is recorded to, each note keeping when it was played
+    /// (`midi_item.restore_played` puts it back); none: as it's played.
+    SetInputQuantize {
+        #[serde(default)]
+        quantize: Option<InputQuantize>,
+    },
     /// When the metronome clicks round a recording: always, only the bar
     /// counted in, only the pre-roll, or only while recording.
     SetClickWhen { when: ClickWhen },
@@ -361,6 +434,12 @@ pub enum RecordingError {
     PostRollOutOfRange { measures: f64 },
     #[error("a hand offset is at most {MAX_OFFSET} frames either way, not {frames}")]
     OffsetOutOfRange { frames: i32 },
+    #[error("a grid is a tick or more, its swing and strength 0 to 1")]
+    QuantizeOutOfRange,
+    #[error("nothing was played to capture")]
+    NothingCaptured,
+    #[error("no track here takes MIDI: give one a MIDI input, or say which track")]
+    NoMidiTrack,
     #[error("no track is armed to record")]
     NothingArmed,
     #[error("it's already recording")]
@@ -467,6 +546,13 @@ impl RecordingSettings {
                 }
                 next.offset_frames = *frames;
             }
+            RecordingAction::SetMidiMerge { merge } => next.midi_merge = *merge,
+            RecordingAction::SetInputQuantize { quantize } => {
+                if quantize.is_some_and(|quantize| !quantize.is_valid()) {
+                    return Err(RecordingError::QuantizeOutOfRange);
+                }
+                next.input_quantize = *quantize;
+            }
             RecordingAction::SetClickWhen { when } => next.click = *when,
         }
         Ok(next)
@@ -505,6 +591,14 @@ impl RecordingSettings {
         }
         if self.offset_frames != to.offset_frames {
             actions.push(RecordingAction::SetRecordOffset { frames: to.offset_frames });
+        }
+        if self.midi_merge != to.midi_merge {
+            actions.push(RecordingAction::SetMidiMerge { merge: to.midi_merge });
+        }
+        if self.input_quantize != to.input_quantize {
+            actions.push(RecordingAction::SetInputQuantize {
+                quantize: to.input_quantize,
+            });
         }
         if self.click != to.click {
             actions.push(RecordingAction::SetClickWhen { when: to.click });

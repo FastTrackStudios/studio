@@ -115,9 +115,54 @@ that a MIDI effect can call too. Every one takes the notes it edits by id.
   interval it moved it, as a transposition does; in a seven-note scale it
   is written on the scale degree's letter instead (a spelt B two steps up
   C major is D). A note the rule spells stays the rule's.
-- **Not actions**: unquantise is undo; compressing and expanding velocity
+- **Not actions**: unquantise is undo (notes recorded to a grid keep when
+  they were played: below); compressing and expanding velocity
   is `scale_velocity` (about a pivot); random velocity is `humanize` with
   no timing; "fit to next" is `legato`.
+
+## Recording into an item
+
+`recording.midi_merge` (the Record toolbar's MIDI menu) says where a
+recorded pass goes: its own take, or the unlocked item playing there, which
+keeps its notes (`overdub`), loses those in the span recorded (`replace`) or
+only those where something was played (`touch_replace`). A pass is one edit
+of the item, so one undo.
+
+- **Input quantise** (`recording.input_quantize`: grid, swing, strength)
+  moves notes as they're recorded. Each keeps when it was played as a
+  `session.played` event of its notation, in ticks from where it's written:
+  `midi_item.restore_played` ("As played" in the quantise panel) puts it
+  back, also after another quantise; `forget_played` lets go of it.
+- **Capture** (`recorder.capture_recent`): the last five minutes heard on
+  the MIDI inputs are kept whether or not anything records. The last phrase
+  goes on its track where it was played; with the transport stopped, at the
+  playhead's bar, its beats guessed and put on the project's.
+- **As it's played**: `recording::LiveNote` is what the recorder has so far.
+  The editor draws it; the item has it when the recording stops.
+- **Step input** (`midi_editor.set_midi_step`, Shift+I): a chord played is
+  written at the edit cursor, a grid cell long, once its last key is let go.
+  Rest, Tie (`t`) and Back are the editor's buttons; Delete with nothing
+  selected is Back.
+
+## Written notes
+
+How a note is written is its notation (`midi_item::Written`), apart from
+when and how long it plays; a note with none is written as it's played.
+
+- **Voice, staff, written length, marks**: `set_notes_voice` (1 to 4),
+  `set_notes_staff` (a grand staff's upper or lower), `set_notes_written`
+  (a length and a place other than what's played) and `mark_notes` (an
+  articulation or a dynamic). None changes what's heard. They're kept as
+  `score.voice`, `score.staff`, `score.length` and `score.start` events of
+  the note's notation, so they go wherever its notation goes.
+- **The staff over the roll** (`midi_editor.set_midi_staff`, Shift+W): the
+  same notes, engraved for the instrument the track is named for. Its
+  presses are the roll's gestures, on the same notes and selection. A drag
+  up or down goes by lines and spaces, in the key written there. The Marks
+  panel writes what's selected.
+- **As a file**: `read.get_score` answers an item's MusicXML.
+- A staff is engraved on one rhythm: voices that differ are drawn as chords
+  tied together. The MusicXML has each voice on its own.
 
 ## Several items at once
 

@@ -590,3 +590,110 @@ fn respell_notes_is_refused_for_a_missing_note() {
         MidiItemError::NoSuchNote { note: n(7) }
     );
 }
+
+#[test]
+fn how_a_note_is_written_is_kept_apart_from_how_it_sounds() {
+    let plain = content().written(n(2)).unwrap();
+    assert_eq!((plain.start, plain.length, plain.voice, plain.staff), (960, 960, 1, None));
+    let both = || Target::from(vec![n(1), n(2)]);
+    let voiced = after(MidiItemAction::SetNotesVoice {
+        id: ID,
+        notes: both(),
+        voice: 2,
+    });
+    let written = voiced
+        .apply(&MidiItemAction::SetNotesWritten {
+            id: ID,
+            notes: both(),
+            length: Some(1920),
+            later: 0,
+        })
+        .unwrap();
+    let written = written
+        .apply(&MidiItemAction::SetNotesStaff {
+            id: ID,
+            notes: both(),
+            staff: Some(2),
+        })
+        .unwrap();
+    assert_eq!(written.notes, content().notes, "what's played is as it was");
+    let read = MidiItem::from_data(&written.write_into(&KindData::new())).unwrap();
+    let one = read.written(n(1)).unwrap();
+    assert_eq!((one.start, one.length, one.voice, one.staff), (0, 1920, 2, Some(2)));
+    assert_eq!(one.marks, [Mark::Articulation(Articulation::Staccato)]);
+    assert!(
+        read.notation[&n(1)].contains(&Notation::custom("keyflow.push", ["8"])),
+        "a tool's own word is kept"
+    );
+
+    // Back to as it's played: nothing left over on a note that had nothing.
+    let mut back = read;
+    for action in [
+        MidiItemAction::SetNotesVoice {
+            id: ID,
+            notes: both(),
+            voice: 1,
+        },
+        MidiItemAction::SetNotesStaff {
+            id: ID,
+            notes: both(),
+            staff: None,
+        },
+        MidiItemAction::SetNotesWritten {
+            id: ID,
+            notes: both(),
+            length: None,
+            later: 0,
+        },
+    ] {
+        back = back.apply(&action).unwrap();
+    }
+    assert_eq!(back.notation, content().notation);
+}
+
+#[test]
+fn a_mark_goes_on_every_note_or_off_every_one_and_a_dynamic_replaces_the_last() {
+    let mark = |mark: Mark, on: Option<bool>| MidiItemAction::MarkNotes {
+        id: ID,
+        notes: vec![n(1), n(2)].into(),
+        mark,
+        on,
+    };
+    let staccato = Mark::Articulation(Articulation::Staccato);
+    let marks = |content: &MidiItem, note: u64| content.written(n(note)).unwrap().marks;
+    // One of the two has it: both get it, once.
+    let on = after(mark(staccato, None));
+    assert_eq!((marks(&on, 1), marks(&on, 2)), (vec![staccato], vec![staccato]));
+    let off = on.apply(&mark(staccato, None)).unwrap();
+    assert!(marks(&off, 1).is_empty() && marks(&off, 2).is_empty());
+    let soft = on.apply(&mark(Mark::Dynamic(Dynamic::Pp), None)).unwrap();
+    let loud = soft.apply(&mark(Mark::Dynamic(Dynamic::Ff), None)).unwrap();
+    assert_eq!(marks(&loud, 2), [staccato, Mark::Dynamic(Dynamic::Ff)]);
+}
+
+#[test]
+fn a_voice_a_staff_or_a_length_there_isnt_is_refused() {
+    let notes = || Target::from(vec![n(2)]);
+    for voice in [0, 5] {
+        let action = MidiItemAction::SetNotesVoice {
+            id: ID,
+            notes: notes(),
+            voice,
+        };
+        assert_eq!(refused(action), MidiItemError::NoSuchVoice);
+    }
+    let staff = MidiItemAction::SetNotesStaff {
+        id: ID,
+        notes: notes(),
+        staff: Some(3),
+    };
+    assert_eq!(refused(staff), MidiItemError::NoSuchStaff);
+    let written = |length, later| MidiItemAction::SetNotesWritten {
+        id: ID,
+        notes: notes(),
+        length,
+        later,
+    };
+    assert_eq!(refused(written(Some(0), 0)), MidiItemError::TooShort);
+    assert_eq!(refused(written(None, -961)), MidiItemError::BeforeTheContent);
+}

@@ -30,6 +30,9 @@ pub struct Geometry {
     pub chart: bool,
 }
 
+/// How far a grand staff's lower staff is under its upper, staff spaces.
+const GRAND_APART: f64 = 10.0;
+
 impl Geometry {
     /// The top staff's top line, from the slot's top: the staves in the
     /// middle, a little high, so dynamics and hairpins have the room below.
@@ -39,6 +42,22 @@ impl Geometry {
         }
         let tall = if self.staves > 1 { 14.0 } else { 4.0 } * self.spatium;
         ((self.height - tall) / 2.0 - 0.5 * self.spatium).max(self.spatium)
+    }
+
+    /// Where a note at `y` in the slot is written: which staff (1, or a
+    /// grand staff's lower 2) and how many lines and spaces above its
+    /// bottom line.
+    pub fn position_at(&self, y: f64) -> (u8, i32) {
+        let top = self.staff_top();
+        let lower = top + GRAND_APART * self.spatium;
+        // Between the two, the nearer.
+        let on = if self.staves > 1 && y > (top + 4.0 * self.spatium + lower) / 2.0 {
+            2
+        } else {
+            1
+        };
+        let bottom = if on == 2 { lower } else { top } + 4.0 * self.spatium;
+        (on, ((bottom - y) / (0.5 * self.spatium)).round() as i32)
     }
 
     /// The whole width.
@@ -245,6 +264,9 @@ pub struct Head {
     pub duration: u32,
     /// The staff (1, or 2 on a grand staff's lower).
     pub staff: u8,
+    /// The item's note each box is, in the boxes' order; empty when they
+    /// can't be told ([`engrave_staff`] says; [`engrave`] has no item).
+    pub notes: Vec<midi_item::NoteId>,
 }
 
 /// SMuFL's noteheads (U+E0A0 to U+E0FF).
@@ -346,6 +368,7 @@ fn heads(root: &SceneNode, score: &Score, geometry: &Geometry) -> Vec<Head> {
             tick,
             duration,
             staff,
+            notes: Vec::new(),
         }));
     }
     out
@@ -418,6 +441,25 @@ fn lay(score: &Score, geometry: &Geometry, widths: &[f64]) -> (SceneNode, Vec<f6
     let laid = layout_part(score, 0, &options(geometry, widths, geometry.widths.len()));
     let found = barlines(&laid.scene, geometry.spatium);
     (laid.scene, found)
+}
+
+/// `staff`'s notes engraved at `geometry` in `inks` ([`engrave`]), each
+/// notehead knowing which note of the item it is.
+///
+/// # Errors
+/// The engraver's fonts didn't load.
+pub fn engrave_staff(staff: &crate::Staff, geometry: &Geometry, inks: Option<Inks>) -> Result<Engraved, String> {
+    let mut engraved = engrave(&crate::written::drawn(staff), geometry, inks)?;
+    for head in &mut engraved.heads {
+        let notes = crate::written::notes_at(staff, (head.bar, head.tick), head.staff);
+        if notes.len() != head.boxes.len() {
+            continue;
+        }
+        // The lowest first, as the notes are.
+        head.boxes.sort_by(|a, b| b.y0.total_cmp(&a.y0));
+        head.notes = notes;
+    }
+    Ok(engraved)
 }
 
 /// `score` engraved at `geometry` in `inks` (none: black on white).

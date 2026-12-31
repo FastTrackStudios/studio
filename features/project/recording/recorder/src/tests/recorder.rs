@@ -21,11 +21,13 @@ use comping::{Comping, CompingAction, LaneId};
 use item::{Item, ItemAction, ItemId};
 use mixer::{Input, Monitoring};
 use processor::{Format, Rig};
-use recording::{Compensation, LanePolicy, RecordMode, RecordingError, RecordingSettings};
+use recording::{Compensation, InputQuantize, LanePolicy, MidiMerge, RecordMode, RecordingError, RecordingSettings};
 use time::{Block, SampleRate, Samples};
 use track::TrackId;
 use transport::{Timeline, TimelineEvent};
 
+/// 120 in 4/4: 25 frames a tick.
+static TEMPO: std::sync::LazyLock<tempo_map::TempoMap> = std::sync::LazyLock::new(tempo_map::TempoMap::default);
 const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;
 const FORMAT: Format = Format {
@@ -157,7 +159,9 @@ impl Bench {
                 LaneId(lanes)
             },
             next_comp: &mut || comping::CompId(1),
-            ticks: &|seconds| (seconds * 2.0 * 960.0).round() as i64,
+            tempo: &TEMPO,
+            midi_merge: MidiMerge::NewTake,
+            input_quantize: None,
             midi_slot: &|device, _| Some(u16::from(device)),
         })
     }
@@ -441,7 +445,9 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
                 LaneId(lanes + 500)
             },
             next_comp: &mut || comping::CompId(1),
-            ticks: &|_| 0,
+            tempo: &TEMPO,
+            midi_merge: MidiMerge::NewTake,
+            input_quantize: None,
             midi_slot: &|_, _| None,
         })
         .unwrap();
@@ -496,7 +502,9 @@ fn a_pass_is_called_the_same_on_every_mic_however_many_takes_each_had() {
                 LaneId(lanes)
             },
             next_comp: &mut || comping::CompId(1),
-            ticks: &|_| 0,
+            tempo: &TEMPO,
+            midi_merge: MidiMerge::NewTake,
+            input_quantize: None,
             midi_slot: &|_, _| None,
         })
         .unwrap();
@@ -542,13 +550,15 @@ fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
                 LaneId(lanes)
             },
             next_comp: &mut || comping::CompId(1),
-            ticks: &|_| 0,
+            tempo: &TEMPO,
+            midi_merge: MidiMerge::NewTake,
+            input_quantize: None,
             midi_slot: &|_, _| None,
         })
         .unwrap();
     let after = done.actions.iter().fold(Comping::default(), |lanes, action| match action {
         TakeAction::Lanes { action, .. } => lanes.apply(action).expect("every action is taken"),
-        TakeAction::Item(_) => lanes,
+        TakeAction::Item(_) | TakeAction::Midi(_) => lanes,
     });
     let heard: Vec<LaneId> = after.segments().iter().map(|part| part.lane).collect();
     assert_eq!(heard, [LaneId(501), LaneId(502), LaneId(501)]);
@@ -571,7 +581,7 @@ fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
 fn lanes_after(done: &Done) -> Comping {
     done.actions.iter().fold(Comping::default(), |lanes, action| match action {
         TakeAction::Lanes { action, .. } => lanes.apply(action).expect("every action is taken"),
-        TakeAction::Item(_) => lanes,
+        TakeAction::Item(_) | TakeAction::Midi(_) => lanes,
     })
 }
 
@@ -800,7 +810,9 @@ pub(crate) fn placed(left: crate::LeftOver, folder: &Path) -> Option<Done> {
         next_item: &mut || ItemId(1),
         next_lane: &mut || LaneId(1),
         next_comp: &mut || comping::CompId(1),
-        ticks: &|seconds| (seconds * 960.0) as i64,
+        tempo: &TEMPO,
+        midi_merge: MidiMerge::NewTake,
+        input_quantize: None,
         midi_slot: &|_, _| None,
     })
 }
@@ -1363,4 +1375,360 @@ fn two_seconds_of_one_kilohertz_on_two_tracks_is_96000_frames() {
         let sign = if take.track == TrackId(1) { 1. } else { -1. };
         assert!(samples.iter().enumerate().all(|(i, s)| *s == sign * (bench.source)(i as u64)));
     }
+}
+
+/// A MIDI item 10 on track 2 from `start` to `end` seconds, holding
+/// `notes` (pitch, start, length).
+fn there(start: f64, end: f64, notes: &[(u8, i64, i64)]) -> Item {
+    let mut content = midi_item::MidiItem::new();
+    for (n, (pitch, start, length)) in notes.iter().enumerate() {
+        let note = midi_item::Note::new(*start, *length, *pitch, 100);
+        content.notes.insert(midi_item::NoteId(n as u64), note);
+    }
+    content.item(ItemId(10), TrackId(2), start, end - start)
+}
+
+impl Bench {
+    /// Stopped with `on_track` on track 2, MIDI going where `merge` says.
+    fn stop_into(&self, on_track: &[Item], merge: MidiMerge, quantize: Option<InputQuantize>) -> Done {
+        self.with_context(on_track, merge, quantize, |context| self.recorder.stop(context).unwrap())
+    }
+
+    fn with_context<T>(
+        &self,
+        on_track: &[Item],
+        midi_merge: MidiMerge,
+        input_quantize: Option<InputQuantize>,
+        act: impl FnOnce(StopContext<'_>) -> T,
+    ) -> T {
+        let (mut items, mut lanes) = (100, 500);
+        act(StopContext {
+            folder: self.folder.path(),
+            compensation: Compensation::default(),
+            policy: LanePolicy::LowestFree,
+            lanes: &|_| Comping::default(),
+            items: &|_| on_track.to_vec(),
+            next_item: &mut || {
+                items += 1;
+                ItemId(items)
+            },
+            next_lane: &mut || {
+                lanes += 1;
+                LaneId(lanes)
+            },
+            next_comp: &mut || comping::CompId(1),
+            tempo: &TEMPO,
+            midi_merge,
+            input_quantize,
+            midi_slot: &|device, _| Some(u16::from(device)),
+        })
+    }
+
+    /// Key `pitch` held from tick `from` to `to` of the timeline, which is
+    /// the clock here (25 frames a tick), through one input.
+    fn key(&mut self, pitch: u8, from: u64, to: u64) {
+        assert!(self.midi.push(from * 25, 0, [0x90, pitch, 90]));
+        assert!(self.midi.push(to * 25, 0, [0x80, pitch, 0]));
+    }
+}
+
+/// `on_track` after `done`: pitch, start, length by start, and where each ends.
+fn after(on_track: &[Item], done: &Done) -> Vec<(Vec<(u8, i64, i64)>, f64)> {
+    let mut all = item::Items::default();
+    for item in on_track {
+        all = all.apply(&ItemAction::AddItem { item: item.clone() }).unwrap();
+    }
+    for action in &done.actions {
+        let actions = match action {
+            TakeAction::Item(action) => vec![action.clone()],
+            TakeAction::Midi(action) => action.to_item_actions(&all, &TEMPO).unwrap(),
+            TakeAction::Lanes { .. } => Vec::new(),
+        };
+        for action in actions {
+            all = all.apply(&action).unwrap();
+        }
+    }
+    all.all()
+        .iter()
+        .map(|item| {
+            let content = midi_item::MidiItem::of(item).unwrap();
+            let mut notes: Vec<_> = content.notes.values().map(|note| (note.pitch, note.start, note.length)).collect();
+            notes.sort_by_key(|note| (note.1, note.0));
+            (notes, item.end())
+        })
+        .collect()
+}
+
+/// Punched from tick 960 to 1920 over an item with a note before, one
+/// ringing into it, one in it and one after, a key played in its middle.
+fn punched(merge: MidiMerge) -> Vec<(u8, i64, i64)> {
+    let mut bench = Bench::new();
+    let there = [there(
+        0.0,
+        2.0,
+        &[(40, 0, 400), (41, 480, 960), (42, 1000, 100), (43, 1600, 100), (44, 2000, 100)],
+    )];
+    let settings = RecordingSettings {
+        mode: RecordMode::Punch { start: 0.5, end: 1.0 },
+        ..RecordingSettings::default()
+    };
+    bench.start(&settings, vec![midi_keys(2)], 0.0).unwrap();
+    bench.key(60, 1200, 1500);
+    bench.play(0, 200);
+    let done = bench.stop_into(&there, merge, None);
+    assert!(done.takes.is_empty(), "no take of its own");
+    let [(notes, end)] = &after(&there, &done)[..] else {
+        panic!("one item")
+    };
+    assert_eq!(*end, 2.0);
+    notes.clone()
+}
+
+#[test]
+fn overdubbed_notes_go_beside_those_there() {
+    let all = [
+        (40, 0, 400),
+        (41, 480, 960),
+        (42, 1000, 100),
+        (60, 1200, 300),
+        (43, 1600, 100),
+        (44, 2000, 100),
+    ];
+    assert_eq!(punched(MidiMerge::Overdub), all);
+}
+
+#[test]
+fn replace_clears_only_the_punched_range() {
+    assert_eq!(
+        punched(MidiMerge::Replace),
+        [(40, 0, 400), (41, 480, 480), (60, 1200, 300), (44, 2000, 100)]
+    );
+}
+
+/// The held note is cut where the key went down, not where the punch did,
+/// and what was there before and after the key stays.
+#[test]
+fn touch_replace_clears_only_under_the_keys() {
+    let left = [
+        (40, 0, 400),
+        (41, 480, 720),
+        (42, 1000, 100),
+        (60, 1200, 300),
+        (43, 1600, 100),
+        (44, 2000, 100),
+    ];
+    assert_eq!(punched(MidiMerge::TouchReplace), left);
+}
+
+/// The span a key clears is from its strike up to its release: a note
+/// struck as it's let go stays, one struck with it goes.
+#[test]
+fn a_touched_span_holds_its_first_tick_and_not_its_last() {
+    let mut bench = Bench::new();
+    let there = [there(0.0, 2.0, &[(50, 1199, 1), (51, 1200, 10), (52, 1499, 10), (53, 1500, 10)])];
+    bench.start(&RecordingSettings::default(), vec![midi_keys(2)], 0.0).unwrap();
+    bench.key(60, 1200, 1500);
+    bench.play(0, 200);
+    let done = bench.stop_into(&there, MidiMerge::TouchReplace, None);
+    assert_eq!(after(&there, &done)[0].0, [(50, 1199, 1), (60, 1200, 300), (53, 1500, 10)]);
+}
+
+#[test]
+fn an_overdub_past_the_items_end_makes_it_longer_and_a_locked_one_is_left() {
+    let played = |item: Item| {
+        let mut bench = Bench::new();
+        bench.start(&RecordingSettings::default(), vec![midi_keys(2)], 0.0).unwrap();
+        bench.key(60, 1200, 2400);
+        bench.play(0, 300);
+        let done = bench.stop_into(std::slice::from_ref(&item), MidiMerge::Overdub, None);
+        after(&[item], &done)
+    };
+    assert_eq!(played(there(0.0, 1.0, &[])), [(vec![(60, 1200, 1200)], 1.25)]);
+    let mut locked = there(0.0, 1.0, &[]);
+    locked.locked = true;
+    assert_eq!(played(locked).len(), 2, "a take of its own");
+}
+
+/// Building a beat up over a loop: each time round goes into the take the
+/// first made.
+#[test]
+fn a_loop_overdubbed_with_nothing_there_is_one_take() {
+    let mut bench = Bench::new();
+    let settings = RecordingSettings {
+        mode: RecordMode::Loop {
+            start: 0.0,
+            end: seconds(512),
+        },
+        ..RecordingSettings::default()
+    };
+    bench.start(&settings, vec![midi_keys(2)], 0.0).unwrap();
+    for (at, pitch) in [(100, 36), (612, 38)] {
+        bench.midi.push(at, 0, [0x90, pitch, 100]);
+        bench.midi.push(at + 100, 0, [0x80, pitch, 0]);
+    }
+    for _ in 0..2 {
+        bench.play(0, 2);
+    }
+    let done = bench.stop_into(&[], MidiMerge::Overdub, None);
+    assert_eq!(notes(&done), [[(36, 4, 4), (38, 4, 4)]]);
+}
+
+#[test]
+fn input_quantize_is_kept_as_data_and_restore_played_gives_the_exact_performance() {
+    let sixteenths = InputQuantize {
+        grid: 240,
+        swing: 0.0,
+        strength: 1.0,
+    };
+    let mut bench = Bench::new();
+    let there = [there(0.0, 2.0, &[(40, 0, 100)])];
+    bench.start(&RecordingSettings::default(), vec![midi_keys(2)], 0.0).unwrap();
+    bench.key(60, 470, 700);
+    bench.key(62, 733, 900);
+    bench.key(64, 960, 1000);
+    bench.play(0, 200);
+    let done = bench.stop_into(&there, MidiMerge::Overdub, Some(sixteenths));
+    let mut items = item::Items::default();
+    items = items.apply(&ItemAction::AddItem { item: there[0].clone() }).unwrap();
+    let mut act = |edit: &midi_item::MidiItemAction| {
+        for action in edit.to_item_actions(&items, &TEMPO).unwrap() {
+            items = items.apply(&action).unwrap();
+        }
+        // As the song keeps it: through its data and back.
+        let content = midi_item::MidiItem::of(items.get(ItemId(10)).unwrap()).unwrap();
+        let mut notes: Vec<_> = content.notes.values().map(|note| (note.pitch, note.start, note.length)).collect();
+        notes.sort_by_key(|note| note.1);
+        notes
+    };
+    let mut written = Vec::new();
+    for action in &done.actions {
+        if let TakeAction::Midi(edit) = action {
+            written = act(edit);
+        }
+    }
+    assert_eq!(written, [(40, 0, 100), (60, 480, 230), (62, 720, 167), (64, 960, 40)]);
+    let all = midi_item::Target::Notes((0..4).map(midi_item::NoteId).collect());
+    // To the grid again, a coarser one with their ends: played is still when it was.
+    act(&midi_item::MidiItemAction::Quantize {
+        id: ItemId(10),
+        notes: all.clone(),
+        grid: 960,
+        offset: 0,
+        strength: 1.0,
+        ends: true,
+    });
+    let restore = midi_item::MidiItemAction::RestorePlayed {
+        id: ItemId(10),
+        notes: all,
+    };
+    let restored = act(&restore);
+    assert_eq!(restored[1..], [(60, 470, 230), (62, 733, 167), (64, 960, 40)]);
+}
+
+/// Pedal, bend and pressure are part of a performance.
+#[test]
+fn controllers_are_recorded_with_the_notes() {
+    let mut bench = Bench::new();
+    bench.start(&RecordingSettings::default(), vec![midi_keys(2)], 0.0).unwrap();
+    bench.midi.push(250, 0, [0xb0, 64, 127]);
+    bench.midi.push(500, 0, [0xe0, 0, 0x60]);
+    bench.midi.push(600, 0, [0xb0, 123, 0]);
+    bench.play(0, 8);
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    let content = midi_item::MidiItem::of(items(&done)[0]).unwrap();
+    let events: Vec<_> = content.events.values().map(|event| (event.at, event.body.clone())).collect();
+    let channel = |message| midi_item::Body::Channel {
+        channel: 0,
+        message,
+        shape: midi_item::CurveShape::Square,
+    };
+    let (pedal, bend) = (
+        midi_item::Message::Controller {
+            controller: 64,
+            value: 127,
+        },
+        midi_item::Message::PitchBend { value: 4096 },
+    );
+    assert_eq!(events, [(10, channel(pedal)), (20, channel(bend))]);
+}
+
+/// Nothing armed the recorder; what was played while the song ran is put
+/// where it was played, on whole bars.
+#[test]
+fn what_was_just_played_is_captured_where_it_was_played() {
+    let mut bench = Bench::new();
+    assert_eq!(
+        bench.with_context(&[], MidiMerge::NewTake, None, |context| bench.recorder.capture_recent(
+            midi_keys(2),
+            0.0,
+            context
+        )),
+        Err(RecordingError::NothingCaptured.into())
+    );
+    // Struck in the second bar of 4/4 at 120 (3,840 ticks).
+    bench.key(60, 4_800, 5_280);
+    bench.play(0, 1_000);
+    let captured = bench
+        .with_context(&[], MidiMerge::NewTake, None, |context| {
+            bench.recorder.capture_recent(midi_keys(2), 9.0, context)
+        })
+        .unwrap();
+    assert_eq!(captured.tempo, None);
+    let [item] = items(&captured.done)[..] else { panic!("one take") };
+    assert_eq!((item.position, item.end()), (2.0, 4.0));
+    assert_eq!(notes(&captured.done), [[(60, 960, 480)]]);
+}
+
+/// Stopped, there's no place it was played at: it starts at the playhead's
+/// bar, its beats the song's though it was played at 90.
+#[test]
+fn captured_with_the_transport_stopped_its_beats_are_the_songs() {
+    let mut bench = Bench::new();
+    for beat in 0..8u64 {
+        let at = 5_000 + beat * 32_000;
+        bench.midi.push(at, 0, [0x90, 60 + beat as u8, 100]);
+        bench.midi.push(at + 16_000, 0, [0x80, 60 + beat as u8, 0]);
+    }
+    for _ in 0..1_100 {
+        bench.block(0, false, None);
+    }
+    let captured = bench
+        .with_context(&[], MidiMerge::NewTake, None, |context| {
+            bench.recorder.capture_recent(midi_keys(2), 3.0, context)
+        })
+        .unwrap();
+    assert!((captured.tempo.unwrap() - 90.0).abs() < 0.3, "{:?}", captured.tempo);
+    let [item] = items(&captured.done)[..] else { panic!("one take") };
+    assert_eq!((item.position, item.end()), (2.0, 6.0), "the playhead's bar, and whole ones");
+    for (n, (_, start, length)) in notes(&captured.done)[0].iter().enumerate() {
+        assert!(
+            (start - n as i64 * 960).abs() <= 10 && (length - 480).abs() <= 5,
+            "{n}: {start} {length}"
+        );
+    }
+}
+
+#[test]
+fn notes_are_seen_as_they_are_recorded() {
+    let mut bench = Bench::new();
+    bench.midi.push(10, 0, [0x90, 50, 100]);
+    bench.play(0, 4);
+    assert_eq!(bench.recorder.live_notes(), [], "nothing records");
+    bench.start(&RecordingSettings::default(), vec![midi_keys(2)], 0.0).unwrap();
+    let from = bench.clock;
+    bench.midi.push(from + 480, 0, [0x90, 60, 100]);
+    bench.midi.push(from + 960, 0, [0x90, 62, 80]);
+    bench.midi.push(from + 1_440, 0, [0x80, 60, 0]);
+    bench.play(i64::from(4 * BLOCK), 8);
+    let base = seconds(i64::from(4 * BLOCK));
+    let live = bench.recorder.live_notes();
+    let seen: Vec<_> = live
+        .iter()
+        .map(|note| (note.pitch, note.start - base, note.end.map(|end| end - base)))
+        .collect();
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    assert_eq!((seen[0].0, seen[1].0, seen.len()), (60, 62, 2));
+    assert!(near(seen[0].1, 0.01) && near(seen[0].2.unwrap(), 0.03) && near(seen[1].1, 0.02) && seen[1].2.is_none());
+    bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    assert_eq!(bench.recorder.live_notes(), []);
 }

@@ -180,6 +180,7 @@ impl Engine {
                 *limit,
                 *every_lane,
             )))),
+            Action::Read(ReadAction::GetScore { item }) => crate::parts::score::score_of(&self.project.state(), *item).map(Some),
             Action::Read(ReadAction::ListSteps { offset, limit }) => Ok(answer(serde_json::to_value(
                 self.project.steps(*offset, limit.unwrap_or(project::STEPS_PAGE)),
             ))),

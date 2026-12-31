@@ -421,6 +421,10 @@ pub struct Screen {
     /// When the meters are next read, and when they last were (ms).
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
+    /// The notes being recorded now, on their tracks.
+    pub incoming: Signal<Vec<(track::TrackId, midi_editor_view::Incoming)>>,
+    /// Step input's chord, and how much of what was played it has heard.
+    stepping: Rc<RefCell<(midi_editor_view::model::step::Keys, Option<u64>)>>,
     /// What the last undo or redo left as somebody else had made it since,
     /// or what of ours somebody else's change replaced, until the next action.
     pub kept: Signal<Option<String>>,
@@ -882,6 +886,8 @@ impl Screen {
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
+            incoming: Signal::new(Vec::new()),
+            stepping: Rc::default(),
             kept: Signal::new(None),
             kept_said: Rc::default(),
             level_preview: Signal::new(None),
@@ -3265,13 +3271,28 @@ impl Screen {
     /// editor's grid: its action, then the selection after, as the editor
     /// sends a gesture's.
     fn run_midi_key(&self, key: midi_editor_view::model::gesture::Key) {
+        self.midi_edits(|open, project, (selection, view), named| {
+            midi_editor_view::key_edits(open, &project.tempo, selection, view, named, (self.midi_ids(), key))
+        });
+    }
+
+    /// What `makes` says of the MIDI items this person has open, sent as
+    /// the editor sends a gesture's; said to be none when none is open.
+    fn midi_edits(
+        &self,
+        makes: impl FnOnce(
+            &[&item::Item],
+            &ProjectState,
+            (&midi_selection::MidiSelection, &midi_editor::MidiView),
+            &dyn Fn(&item::Item) -> Option<note_map::NoteMap>,
+        ) -> Option<Vec<midi_editor_view::Edit>>,
+    ) {
         let edits = {
             let studio = self.platform.studio.borrow();
             let project = studio.project();
             let open = midi_editor_view::opened_all(project.items.all(), &studio.timeline().presence.items);
             let named = |item: &item::Item| project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map.clone());
-            let (selection, view) = (studio.midi_selection(), studio.midi_view());
-            midi_editor_view::key_edits(&open, &project.tempo, selection, view, named, (self.midi_ids(), key))
+            makes(&open, &project, (studio.midi_selection(), studio.midi_view()), &named)
         };
         let Some(edits) = edits else {
             let mut refused = self.refused;
@@ -3279,6 +3300,59 @@ impl Screen {
             return;
         };
         midi_editor_view::send_edits(edits, |edit| self.run_midi_edit(edit).is_ok());
+    }
+
+    /// What's played on the MIDI inputs, for the editor: while recording,
+    /// the notes as they come; with step input on, a chord written at its
+    /// cursor once its keys are let go.
+    fn follow_keyboard(&self) {
+        let Some(hub) = self.platform.hub.as_ref() else { return };
+        let playing = |seconds: f64| {
+            // A held note grows in steps: the editor is drawn for each.
+            (seconds / HELD_GROWS).ceil() * HELD_GROWS
+        };
+        let recording = self.transport.peek().recording;
+        let mut incoming = self.incoming;
+        if recording || !incoming.peek().is_empty() {
+            let now = playing(f64::from(*self.playhead.peek()));
+            let live = if recording {
+                hub.borrow().engine().live_notes()
+            } else {
+                Vec::new()
+            };
+            let notes: Vec<_> = live
+                .iter()
+                .map(|note| {
+                    let shown = midi_editor_view::Incoming {
+                        start: note.start,
+                        end: note.end.unwrap_or(now).max(note.start),
+                        pitch: note.pitch,
+                        velocity: note.velocity,
+                    };
+                    (note.track, shown)
+                })
+                .collect();
+            if *incoming.peek() != notes {
+                incoming.set(notes);
+            }
+        }
+        let on = self.midi_shown.peek().1.step && !recording;
+        let mut stepping = self.stepping.borrow_mut();
+        if !on {
+            *stepping = Default::default();
+            return;
+        }
+        let (keys, heard) = &mut *stepping;
+        // Only what's played from now on.
+        let (messages, last) = hub.borrow().engine().midi_played(*heard);
+        *heard = Some(last);
+        let chords: Vec<_> = messages.iter().filter_map(|message| keys.hear(message)).collect();
+        drop(stepping);
+        for chord in chords {
+            self.midi_edits(|open, project, (selection, view), named| {
+                midi_editor_view::step_edits(open, &project.tempo, selection, view, named, (self.midi_ids(), &chord))
+            });
+        }
     }
 
     /// This person's base for new note ids: each person's count up in
@@ -5185,6 +5259,7 @@ impl Screen {
             }
         }
         self.follow_transport();
+        self.follow_keyboard();
         self.follow_link();
         self.follow_levels(now);
         if frame.is_multiple_of(LIVE_EVERY_FRAMES) {
@@ -5748,6 +5823,9 @@ impl Screen {
         }
     }
 }
+
+/// How far a note being recorded grows at a time while it's held, seconds.
+const HELD_GROWS: f64 = 0.05;
 
 /// What's drawn of everyone else: who, and what they're doing.
 fn drawn(others: &[Device]) -> Vec<(Author, Presence)> {
@@ -10600,10 +10678,12 @@ fn MidiEditorPanel() -> Element {
         return rsx! { NoEditor {} };
     };
     let ids = screen.midi_ids();
+    let incoming = coming_onto(item.track);
     let named = project
         .note_maps
         .resolve(item.id, item.track, None)
         .map(|(owner, map)| (owner, map.clone()));
+    let track = project.tracks.get(item.track).map(|track| track.name.clone()).unwrap_or_default();
     let selection = midi_editor_view::Selected::of(&selection, item.id);
     let (pointing, placed) = (screen.clone(), item.clone());
     let keyed = screen.clone();
@@ -10619,8 +10699,10 @@ fn MidiEditorPanel() -> Element {
                 view,
                 execute,
                 others,
+                incoming,
                 ids,
                 named,
+                track,
                 open,
                 bands,
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
@@ -10631,6 +10713,13 @@ fn MidiEditorPanel() -> Element {
             }
         }
     }
+}
+
+/// The notes being recorded on `track`.
+fn coming_onto(track: track::TrackId) -> Vec<midi_editor_view::Incoming> {
+    let screen: Screen = use_context();
+    let incoming = screen.incoming.read();
+    incoming.iter().filter(|(on, _)| *on == track).map(|(_, note)| *note).collect()
 }
 
 /// The MIDI item edited where it lies in the arrangement: the MIDI
@@ -10651,6 +10740,7 @@ fn MidiInline(at: timeline_view::InItem) -> Element {
         return rsx! {};
     };
     let ids = screen.midi_ids();
+    let incoming = coming_onto(item.track);
     let selection = midi_editor_view::Selected::of(&selection, item.id);
     let named = project
         .note_maps
@@ -10674,6 +10764,7 @@ fn MidiInline(at: timeline_view::InItem) -> Element {
                 selection,
                 view,
                 execute,
+                incoming,
                 ids,
                 named,
                 inline: Some(inline),

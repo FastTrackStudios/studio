@@ -108,6 +108,45 @@ impl Measure {
         self.map.bar_at_beats(Beats(self.beats_of(ticks).max(0.0)))
     }
 
+    /// The bars from bar `first` to the one that ends past tick `to`, as a
+    /// staff takes them; one too short to read ([`score_items::staff::SLIVER`])
+    /// is left out.
+    #[must_use]
+    pub fn bars(&self, first: i32, to: f64) -> Vec<score_items::Bar> {
+        let beats = |bar: i32| {
+            self.map
+                .beats_at_bar(BarPosition {
+                    bar,
+                    beat: 1,
+                    fraction: 0.0,
+                })
+                .0
+        };
+        // Bounded, as `marks` is.
+        (first..first + 20_000)
+            .map(|number| {
+                (
+                    number,
+                    self.ticks_of(beats(number)).round(),
+                    self.ticks_of(beats(number + 1)).round(),
+                )
+            })
+            .take_while(|(number, start, _)| *number == first || *start <= to)
+            .filter(|(_, start, end)| (end - start) as i64 >= score_items::staff::SLIVER)
+            .map(|(number, start, end)| {
+                let at = self.map.seconds_at(Beats(beats(number))).0;
+                let signature = self.map.signature_at(Seconds(at + 1e-6));
+                score_items::Bar {
+                    number,
+                    start: start as i64,
+                    length: (end - start) as i64,
+                    meter: (signature.numerator, signature.denominator),
+                    seconds: (start / TPQ, end / TPQ),
+                }
+            })
+            .collect()
+    }
+
     /// Every bar line and beat line from tick `from` to `to`, in order.
     pub fn marks(&self, from: f64, to: f64) -> Vec<Mark> {
         let mut marks = Vec::new();

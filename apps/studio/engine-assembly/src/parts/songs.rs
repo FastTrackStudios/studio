@@ -299,6 +299,7 @@ fn run_document(
             *limit,
             *every_lane,
         ))),
+        Action::Read(ReadAction::GetScore { item }) => crate::parts::score::score_of(&doc.state(), *item).map(Some),
         Action::Read(ReadAction::ListActions) => answer(Ok(catalog())),
         Action::MixRead(query) => {
             let state = doc.state();

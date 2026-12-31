@@ -150,6 +150,8 @@ timebase.workspace = true
 chart-editing.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
+# A MIDI item's score as a file.
+score-items.workspace = true
 chart-reader.workspace = true
 pitch-correction.workspace = true
 # What lighting items play against, made from the project; the DMX rate.
