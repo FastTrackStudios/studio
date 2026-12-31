@@ -278,6 +278,8 @@ pub enum Command {
 
     /// Render selected audio items into a float WAV per track, before track effects.
     GlueItems,
+    /// Print what the tracks' MIDI effects play into their MIDI items, and turn the effects off.
+    PrintEffects,
     /// Open a gap the length of the time selection.
     InsertTime,
     /// Cycle ripple editing through off, per track and all tracks.
@@ -738,6 +740,7 @@ impl Command {
             Command::FadeOutFromCursor => "command.fade_out_from_cursor",
             Command::CrossfadeItems => "command.crossfade_items",
             Command::GlueItems => "command.glue_items",
+            Command::PrintEffects => "command.print_effects",
             Command::InsertTime => "command.insert_time",
             Command::CycleRipple => "command.cycle_ripple",
             Command::ToggleAutomationFollowsItems => "command.toggle_automation_follows_items",
@@ -955,6 +958,7 @@ impl Command {
             | Command::FadeOutFromCursor
             | Command::CrossfadeItems
             | Command::GlueItems
+            | Command::PrintEffects
             | Command::InsertTime
             | Command::CycleRipple
             | Command::ToggleAutomationFollowsItems

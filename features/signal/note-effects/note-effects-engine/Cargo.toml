@@ -1,0 +1,25 @@
+[package]
+name = "note-effects-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The MIDI effects on the engine: note-effects-dsp's cores as one processor, notes in and notes out, following the transport, with no latency"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+note-effects.workspace = true
+note-effects-dsp.workspace = true
+parameters.workspace = true
+processor.workspace = true
+midi.workspace = true
+time.workspace = true
+transport.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+# The processor contract's promises.
+processor-conformance.workspace = true
+held-notes.workspace = true

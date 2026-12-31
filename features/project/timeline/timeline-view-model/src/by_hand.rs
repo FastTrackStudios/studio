@@ -768,6 +768,11 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Option<Vec<Asked>> {
                 ArrangeRequest::GlueItems { on: whole(now) },
             )]))]);
         }
+        Command::PrintEffects => {
+            return Some(vec![Asked::Edit(Edit::Engine(vec![EngineAsk::Arrange(
+                ArrangeRequest::PrintEffects { on: whole(now) },
+            )]))]);
+        }
         Command::InsertTime => {
             let p = &now.timeline.presence;
             let Some(range) = p.time_selection else { return Some(Vec::new()) };

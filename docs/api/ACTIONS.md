@@ -1,4 +1,4 @@
-# Every action, version 1.63
+# Every action, version 1.64
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -50,6 +50,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `fade_out_from_cursor` | The selected items fade out from the edit cursor (40510). | changes |  | 1.0 |
 | `crossfade_items` | A crossfade wherever two of the selected items meet (40916). | changes |  | 1.0 |
 | `glue_items` | Render selected audio items into a float WAV per track, before track effects. | changes |  | 1.19 |
+| `print_effects` | Print what the tracks' MIDI effects play into their MIDI items, and turn the effects off. | changes |  | 1.64 |
 | `insert_time` | Open a gap the length of the time selection. | changes |  | 1.19 |
 | `cycle_ripple` | Cycle ripple editing through off, per track and all tracks. | changes |  | 1.19 |
 | `toggle_automation_follows_items` | Carry track automation with arrangement edits. | changes |  | 1.22 |
@@ -679,6 +680,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `crossfade_items` | Crossfades of `seconds` where one item meets the next; a gap no longer than that is closed by it. | changes | `on`, `seconds`?, `shape`? | 1.0 |
 | `fade_items` | Set fades: how long, what shape, how bent (−1 to 1). | changes | `curve`?, `fade_in`?, `fade_out`?, `on`, `shape`? | 1.0 |
 | `glue_items` | Print selected audio before track effects, one file per track. | changes | `on` | 1.19 |
+| `print_effects` | Print what the tracks' MIDI effects play into their MIDI items, and turn the effects off. | changes | `on` | 1.64 |
 | `join_pieces` | Pieces of one recording that still line up made one item again; a gap of up to `across` seconds between them comes back too. | changes | `across`?, `on` | 1.0 |
 | `close_gaps` | On each track, each item moved up to the end of the one before it, `gap` seconds between. | changes | `gap`?, `on` | 1.0 |
 | `change_gain` | Turn items up or down by `by_db` from where they are. | changes | `by_db`, `on` | 1.0 |

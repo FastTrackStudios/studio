@@ -56,6 +56,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.crossfade_items", "Crossfade"),
                     action("command.join_items", "Join"),
                     action("command.reverse_items", "Reverse"),
+                    action("command.print_effects", "Print MIDI Effects"),
                     action("command.delete_selected_items", "Delete"),
                     action("command.ripple_delete", "Delete and Close Up"),
                     action("command.toggle_clean_up", "Clean Up…"),

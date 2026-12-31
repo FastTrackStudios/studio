@@ -77,6 +77,7 @@ pub fn plan_scoped(project: &ProjectState, request: &ArrangeRequest, carry_song:
         R::PinSound { on, at } => crate::pins::pin(project, to, on, at)?,
         R::UnpinSound { on, at } => crate::pins::unpin(project, to, on, *at)?,
         R::GlueItems { .. }
+        | R::PrintEffects { .. }
         | R::NormalizeItems { .. }
         | R::SplitAtAttacks { .. }
         | R::StripSilence { .. }

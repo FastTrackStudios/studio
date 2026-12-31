@@ -23,6 +23,8 @@ rtrb.workspace = true
 # Its effect's levels in and out, read by a window.
 dsp-core = { workspace = true, features = ["std"] }
 audio.workspace = true
+# What a MIDI effect has sounding, ended once it's gone.
+held-notes.workspace = true
 midi.workspace = true
 time.workspace = true
 

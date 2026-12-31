@@ -1,0 +1,8 @@
+{
+  "params": {
+    "octaves": 2.0,
+    "pattern": 2.0,
+    "rate": 7.0
+  },
+  "bypass": false
+}

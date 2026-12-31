@@ -1,0 +1,62 @@
+<Document id="141d0af0-f777-5121-a698-06c9c643eb30">
+  <Page name="Surface" id="42de47b6-c3cb-5125-a477-b2209c7ec5e2">
+    <Frame name="Chord in a strip" id="0502ab09-0c50-516f-bdd1-47fc11c2f1d8" w=94 h=96>
+      <Frame name="picture" id="4cbf63c9-79b2-575b-b2a8-fe5fff2d8687" x=6 y=4 w=81 h=84 radius=9 clip=true fill="#111111">
+        <Frame name="picture" id="2ebf4e73-47a8-5aa8-ad63-3ce2ca6ec5f4" w=81 h=84 clip=true>
+          <Rectangle name="key" id="6ba5039d-1a78-502b-ba47-91d07462c0c5" x=0.25 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="f70e0357-7e4c-57df-8fbc-f89c088223bf" x=1.903061224489796 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="ef7a6590-2f87-51ce-8626-f6c1c6f173a5" x=3.556122448979592 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="ee559201-52a8-5e32-b505-d5e71df7022c" x=5.209183673469388 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="74a22a9c-bf48-528b-b8c3-3ba8727a22d5" x=6.862244897959184 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="19ff97ff-0aed-58d0-a161-8db3c8b470cc" x=8.51530612244898 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="a44bbad2-2ccb-5451-9861-f76fe3889b44" x=10.168367346938776 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="25739df5-2a7f-53f6-835c-8e79257d1a07" x=11.821428571428571 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="06acef9a-2c71-5714-9ad4-e4ec73a655d1" x=13.474489795918368 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="dd38dfd0-de47-5b12-a955-9ef1b2bda033" x=15.127551020408164 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="2d8c23bd-5188-578b-bdc9-cca58bd62da3" x=16.78061224489796 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="6aa38ce3-2a3d-5210-a7a3-8d6aba3cad93" x=18.433673469387756 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="234aea4f-f7b9-5174-b9f3-9080d4b85bfd" x=20.086734693877553 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="33931e6e-edac-581e-8489-9d5b8933c769" x=21.73979591836735 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="20f8fca8-2492-58e7-8744-e8006e553655" x=23.392857142857142 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="35936a41-9308-5b12-afc5-5a54825d019f" x=25.04591836734694 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="2dd3d446-74f8-5882-a854-990db6f9ea04" x=26.698979591836736 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="0f2bc4c2-69ee-5199-b476-b87e824fd8c3" x=28.352040816326532 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="cab7a711-c22b-53af-aead-3dfa4925dada" x=30.00510204081633 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="21bfc798-c804-5fca-ba0e-5418ab00f200" x=31.658163265306122 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="b38bde22-c145-5d81-a36a-2ebd766067a2" x=33.31122448979592 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="a9a55929-3acb-5d97-905d-6817c3dad96c" x=34.964285714285715 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="4e54f4ff-2d2d-53f4-ac32-4bc12fdd4e86" x=36.61734693877551 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="0e014cfe-9b38-5078-bc58-998d2c536e46" x=38.27040816326531 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="c314c273-789b-5f46-abf3-34a3c44feaf1" x=39.923469387755105 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="863c299e-e2ad-50ba-9e80-d91db730aa76" x=41.5765306122449 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="bb16933a-91ef-537f-b3b6-246b9a01c0d5" x=43.2295918367347 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="faeb4851-ff44-59b2-b7ca-89735af044ba" x=44.88265306122449 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="27e5a279-2a19-5388-bbc0-167f5f59d63d" x=46.535714285714285 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="7c89822c-e290-582d-87ce-2c0668c8eb9c" x=48.18877551020408 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="bb592545-dbb7-543a-993f-831764c5c5c9" x=49.84183673469388 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="031488e7-9738-5df0-88f8-842503e31a29" x=51.494897959183675 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="b0bb1fce-8b81-5207-bb1c-048add747912" x=53.14795918367347 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="9c93518f-db0b-5626-a625-52033b6cf583" x=54.80102040816327 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="88d31bcf-e404-5fb9-ad84-3ce790b9a04b" x=56.454081632653065 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="50c5c360-5b20-5009-a716-cafaace4c02d" x=58.10714285714286 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="bf7c57b2-7901-532a-8d1a-088abd6c090a" x=59.76020408163266 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="ce55ce20-0fa1-53c5-8977-0e2648e5c525" x=61.413265306122454 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="47c8c2d5-69bb-5182-85b1-acfd8ab34a5e" x=63.066326530612244 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="6c619648-e80a-596c-a6a4-b139c83615f1" x=64.71938775510205 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="26cc0f9f-1205-5af8-bdc5-6d341cb22a18" x=66.37244897959184 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="9bed9e92-cbd1-509a-bef6-0dcef3895f06" x=68.02551020408164 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="043ac6f7-22f9-5b0a-b88d-9fbee70e02a4" x=69.67857142857143 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="1a2af3ae-fb1f-59ae-94d5-1828aa559cfb" x=71.33163265306122 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="0262fc0d-2bda-53cd-ba9f-87f947395af3" x=72.98469387755102 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="a4d90b64-7614-54da-9bd9-2cec5783c4cc" x=74.63775510204081 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="9fb46a00-d700-5e01-8243-e89c886171b5" x=76.29081632653062 w=1.153061224489796 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="f4d13c48-5046-5db4-8358-691304c8a836" x=77.9438775510204 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="724ed18b-cd95-5c9d-93ab-6a3582a2ddab" x=79.59693877551021 w=1.153061224489796 h=84 fill="#c2c2c226" />
+          <Frame name="lit" id="9355b726-8d60-5795-a144-ad4cf4ac80fc" w=81 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/voice_1"}}},{"name":"p1","source":{"Param":{"addr":"notes/voice_2"}}},{"name":"p2","source":{"Param":{"addr":"notes/voice_3"}}},{"name":"p3","source":{"Param":{"addr":"notes/voice_4"}}},{"name":"p4","source":{"Param":{"addr":"notes/voice_5"}}},{"name":"p5","source":{"Param":{"addr":"notes/strum"}}},{"name":"p6","source":{"Param":{"addr":"notes/softer"}}}],"provider":"notes.chord","series":"lit","style":{"Area":{"baseline":0.0}},"x":{"Linear":{"max":25.0,"min":-24.0}},"y":{"curve":"Linear","max":1.0,"min":0.0}}},"slots":[{"node":"0a203bf3-a81f-526b-8ce6-c3e999b5df79","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="area" id="0a203bf3-a81f-526b-8ce6-c3e999b5df79" w=81 h=84 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#2fdcecb3","position":0.0},{"color":"#2fdcec47","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} />
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

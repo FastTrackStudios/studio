@@ -49,6 +49,7 @@ pub mod lines;
 mod no_hit;
 mod passes;
 pub mod pattern;
+mod printed_notes;
 pub mod quantize;
 pub mod reinforcement;
 mod taken_in;

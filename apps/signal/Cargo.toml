@@ -113,6 +113,8 @@ objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+# The factory's presets of the MIDI effects set parameters they have.
+note-effects.workspace = true
 # tests/integration/mcp.rs, ipad.rs and window_mcp.rs: the client of `signal mcp`.
 mcp-client.workspace = true
 # tests/integration.rs: the first-run journey (docs/onboarding/), timed on a ManualClock.

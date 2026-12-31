@@ -1,0 +1,10 @@
+{
+  "params": {
+    "softer": 0.15,
+    "strum": 35.0,
+    "voice_1": 4.0,
+    "voice_2": 7.0,
+    "voice_3": 12.0
+  },
+  "bypass": false
+}

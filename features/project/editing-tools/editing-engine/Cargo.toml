@@ -52,6 +52,11 @@ midi-item.workspace = true
 midi-conventions.workspace = true
 # Where a MIDI item's notes play.
 timebase.workspace = true
+# A track's MIDI effects, printed into its items.
+note-effects.workspace = true
+note-effects-dsp.workspace = true
+parameters.workspace = true
+signal.workspace = true
 # The planner, the written part's note map.
 edit-plan-dsp.workspace = true
 serde_json.workspace = true
