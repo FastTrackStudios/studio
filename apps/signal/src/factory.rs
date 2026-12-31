@@ -265,8 +265,7 @@ mod tests {
             missing.extend(named(&serde_json::to_string(&rig).unwrap()).difference(&ships).cloned());
         }
         assert_eq!(missing.into_iter().collect::<Vec<_>>(), NOT_SHIPPED);
-        // The rig a web page falls back on is served the Worship rig's files
-        // (`apps/signal/web-assembly/scripts/factory-into.sh`).
+        // The rig a web page falls back on names only the Worship rig's files.
         let worship = named(&read(&"profiles/Worship.json".to_owned()));
         let guitar = signal_performance::worship_guitar(crate::import_old::CAPTURES_TOKEN);
         let guitar = named(&serde_json::to_string(&guitar).unwrap());

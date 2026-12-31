@@ -83,6 +83,9 @@ pub struct Live {
 /// state, and the presses.
 #[derive(Clone, PartialEq)]
 pub struct AudioPanel {
+    /// The rig loaded names amps, pedals or cabinets that come with the
+    /// desktop app alone.
+    pub desktop_only: bool,
     pub mode: RigMode,
     pub practice: Practice,
     pub live: Live,
@@ -222,6 +225,10 @@ fn PracticeRow(panel: AudioPanel) -> Element {
             span { "data-signal-latency": practice.measured_ms.map(|value| format!("{value:.2}")).unwrap_or_default(), style: "font-size: 20px; font-weight: 800; color: {colour};", "{headline}" }
         }
         span { "data-signal-verdict": "{verdict:?}", style: "font-size: 12px; line-height: 1.35; color: {colour};", "{verdict.words()}" }
+        // First of what's said: a rig heard without its amp otherwise sounds broken.
+        if panel.desktop_only {
+            span { "data-signal-desktop-only": "", style: "font-size: 12px; line-height: 1.35; color: {MODIFIED};", "The amps, pedals and cabinets that come with the desktop app aren't available on the web: your sound passes through them." }
+        }
         if let Some(said) = practice.browser.clone() {
             span { style: "font-size: 12px; line-height: 1.35; color: {INK_3};", "{said}" }
         }
