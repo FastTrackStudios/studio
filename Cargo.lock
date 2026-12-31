@@ -5121,7 +5121,9 @@ dependencies = [
 name = "clap-extensions"
 version = "26.12.3"
 dependencies = [
+ "automation",
  "clap-sys",
+ "curve",
  "serde",
  "serde_json",
 ]
@@ -5204,6 +5206,7 @@ dependencies = [
  "audio-editor-view",
  "audio-item",
  "dioxus",
+ "headless-window",
  "item",
  "item-editing",
  "project",
@@ -8265,6 +8268,7 @@ dependencies = [
  "slicing-dsp",
  "slip-dsp",
  "tempfile",
+ "tempo-detect",
  "tempo-map",
  "time 26.12.3",
  "timebase",
@@ -14947,6 +14951,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "media-link"
+version = "26.12.3"
+dependencies = [
+ "iroh",
+ "media",
+ "media-streaming",
+ "media-transfer",
+ "n0-future",
+ "postcard",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "media-pieces"
 version = "26.12.3"
 dependencies = [
@@ -14998,6 +15019,16 @@ version = "26.12.3"
 dependencies = [
  "media-streaming",
  "media-streaming-conformance",
+]
+
+[[package]]
+name = "media-transfer"
+version = "26.12.3"
+dependencies = [
+ "media",
+ "serde",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -15439,6 +15470,7 @@ name = "mix-snapshot"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "curve",
  "effect-chains",
  "item",
  "mixer",
@@ -15552,7 +15584,6 @@ dependencies = [
  "project",
  "routing",
  "signal",
- "strip-art",
  "theme",
  "theme-widget",
  "timeline",
@@ -24214,17 +24245,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "strip-art"
-version = "26.12.3"
-dependencies = [
- "dioxus",
- "facet",
- "facet-styx",
- "level-scale",
- "theme",
-]
-
-[[package]]
 name = "strip-fader"
 version = "26.12.3"
 dependencies = [
@@ -24233,6 +24253,7 @@ dependencies = [
  "automation",
  "curve",
  "item",
+ "mix-snapshot",
  "mixer",
  "parameters",
  "processor",
@@ -24369,6 +24390,7 @@ dependencies = [
  "comment",
  "comping",
  "components",
+ "control-surface",
  "crash-report",
  "curve",
  "desk-items",
@@ -24652,6 +24674,7 @@ dependencies = [
  "live-tap",
  "loopback-carrier",
  "media",
+ "media-link",
  "mic-modeling",
  "mic-modeling-engine",
  "midi",
@@ -25591,6 +25614,7 @@ dependencies = [
  "mixer",
  "project",
  "serde_json",
+ "tracing",
  "track",
 ]
 
@@ -26563,13 +26587,6 @@ dependencies = [
  "time 26.12.3",
  "timeline",
  "track",
-]
-
-[[package]]
-name = "timeline-state"
-version = "26.12.3"
-dependencies = [
- "web-time",
 ]
 
 [[package]]

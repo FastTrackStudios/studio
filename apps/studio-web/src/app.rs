@@ -1129,6 +1129,7 @@ pub fn Studio(ready: Ready) -> Element {
                 library: Some(library.clone()),
                 door: Some(crate::players::Door(players.clone())),
                 whole: false,
+                of_song: None,
             };
             rsx! { crate::split::Split { chunk: crate::split::Chunk::Signal(props) } }
         }
@@ -1313,6 +1314,7 @@ fn RigAndSets(opening: Opening) -> Element {
         library: None,
         door: None,
         whole: true,
+        of_song: None,
     };
     let theme = crate::product::get().theme_css();
     rsx! {

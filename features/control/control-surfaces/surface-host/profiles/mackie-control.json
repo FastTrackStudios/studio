@@ -417,6 +417,38 @@
   {
    "id": "alt",
    "kind": "button"
+  },
+  {
+   "id": "flip",
+   "kind": "button"
+  },
+  {
+   "id": "undo",
+   "kind": "button"
+  },
+  {
+   "id": "solo_global",
+   "kind": "button"
+  },
+  {
+   "id": "auto_trim",
+   "kind": "button"
+  },
+  {
+   "id": "auto_read",
+   "kind": "button"
+  },
+  {
+   "id": "auto_touch",
+   "kind": "button"
+  },
+  {
+   "id": "auto_latch",
+   "kind": "button"
+  },
+  {
+   "id": "auto_write",
+   "kind": "button"
   }
  ],
  "bank_size": 8,
@@ -1165,7 +1197,10 @@
      "action": "mixer.set_volume",
      "id": "master"
     },
-    "argument": "gain"
+    "argument": "gain",
+    "shows": {
+     "shows": "volume"
+    }
    }
   },
   {
@@ -1223,6 +1258,291 @@
     "does": "bank",
     "by": 1
    }
+  },
+  {
+   "control": "flip",
+   "target": {
+    "does": "flip"
+   }
+  },
+  {
+   "control": "undo",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "history.undo"
+    }
+   }
+  },
+  {
+   "control": "undo",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "history.redo"
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "solo_global",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.clear_solo"
+    }
+   }
+  },
+  {
+   "control": "auto_trim",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "automation_writing.set_mode_override"
+    }
+   }
+  },
+  {
+   "control": "auto_read",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "automation_writing.set_mode_override",
+     "mode": "read"
+    }
+   }
+  },
+  {
+   "control": "auto_touch",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "automation_writing.set_mode_override",
+     "mode": "touch"
+    }
+   }
+  },
+  {
+   "control": "auto_latch",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "automation_writing.set_mode_override",
+     "mode": "latch"
+    }
+   }
+  },
+  {
+   "control": "auto_write",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "automation_writing.set_mode_override",
+     "mode": "write"
+    }
+   }
+  },
+  {
+   "control": "solo1",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.clear_solo"
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "mute1",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.mute_all",
+     "muted": false
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "solo2",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.clear_solo"
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "mute2",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.mute_all",
+     "muted": false
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "solo3",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.clear_solo"
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "mute3",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.mute_all",
+     "muted": false
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "solo4",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.clear_solo"
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "mute4",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.mute_all",
+     "muted": false
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "solo5",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.clear_solo"
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "mute5",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.mute_all",
+     "muted": false
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "solo6",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.clear_solo"
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "mute6",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.mute_all",
+     "muted": false
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "solo7",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.clear_solo"
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "mute7",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.mute_all",
+     "muted": false
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "solo8",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.clear_solo"
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
+  },
+  {
+   "control": "mute8",
+   "target": {
+    "does": "run",
+    "call": {
+     "action": "mixer.mute_all",
+     "muted": false
+    }
+   },
+   "modifiers": [
+    "shift"
+   ]
   }
  ]
 }

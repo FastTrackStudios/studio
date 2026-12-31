@@ -7,8 +7,10 @@
 
 use alloc::{vec, vec::Vec};
 
+use automation::by_section::{self, SectionFacts, SectionSet};
 use automation::{
-    Automation, AutomationAction, AutomationError, Carried, Envelope, EnvelopeTime, Held, LEAD, Mode, Over, Part, Parts, Span,
+    Author, Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItems, BySection, Carried, Envelope, EnvelopeId,
+    EnvelopeTime, Held, LEAD, Mode, Over, Part, Parts, Span,
 };
 use marker::{MarkerAction, Region};
 use mixer::{MixerError, StripId};
@@ -196,15 +198,7 @@ impl ProjectState {
     pub(crate) fn set_over(&self, rides: &[Over]) -> Result<Automation, ProjectError> {
         rides.iter().try_fold(self.automation.clone(), |automation, over| {
             let address = &over.address;
-            if !self.has_target(address) {
-                return Err(ProjectRefusal::NoSuchTarget { target: address.clone() }.into());
-            }
-            if self.volume_locked(address) {
-                return Err(MixerError::Locked.into());
-            }
-            if self.mode_for(address) == Mode::Off {
-                return Err(ProjectRefusal::AutomationOff.into());
-            }
+            self.can_ride(address)?;
             let ride = automation.on(address);
             // One played from pooled pieces was made by hand, too.
             if let Some(ride) = ride.filter(|ride| self.automation_items.on(ride.id).next().is_some()) {
@@ -223,6 +217,116 @@ impl ProjectState {
             let set = counted(automation, EnvelopeTime::Seconds)?.apply(&set)?;
             Ok(counted(set, EnvelopeTime::Beats)?)
         })
+    }
+}
+
+impl ProjectState {
+    /// The song's sections as they stand, in time order, each with its
+    /// region's number. How they sound isn't known here.
+    #[must_use]
+    pub fn sections(&self) -> Vec<(u64, SectionFacts)> {
+        let regions = self.marks.regions();
+        let on = sections_lane(regions);
+        let there = regions
+            .iter()
+            .filter(|region| region.lane.unwrap_or(0) == on && region.end - region.start > NEAR);
+        let mut sections: Vec<(u64, SectionFacts)> = there
+            .map(|region| {
+                let facts = SectionFacts {
+                    name: region.name.clone(),
+                    start: region.start,
+                    end: region.end,
+                    level_db: 0.0,
+                    sung: 0.0,
+                };
+                (region.id.0, facts)
+            })
+            .collect();
+        sections.sort_by(|a, b| a.1.start.total_cmp(&b.1.start));
+        sections
+    }
+
+    /// `by` over the song's sections: a ride written part by part, as
+    /// [`AutomationAction::SetOver`] writes one, or pooled items.
+    pub(crate) fn by_section(&self, by: &BySection) -> Result<(Automation, AutomationItems), ProjectError> {
+        let plan = by.plan(&self.sections())?;
+        if !by.as_items {
+            let part = |set: SectionSet| Part {
+                from: set.start,
+                to: set.end,
+                value: (!set.picked_by.is_empty()).then_some(set.value),
+            };
+            let over = Over {
+                address: by.address.clone(),
+                rest: by.rest,
+                step: false,
+                parts: plan.into_iter().map(part).collect(),
+            };
+            return Ok((self.set_over(&[over])?, self.automation_items.clone()));
+        }
+        self.can_ride(&by.address)?;
+        let was = self.automation.on(&by.address);
+        if let Some(ride) = was.filter(|ride| !ride.points.is_empty() || self.automation_items.on(ride.id).next().is_some()) {
+            return Err(AutomationError::RiddenByHand { id: ride.id }.into());
+        }
+        let last = |numbers: &mut dyn Iterator<Item = u64>| numbers.max().unwrap_or(0);
+        let mut automation = self.automation.clone();
+        let envelope = match was {
+            Some(ride) => ride.id,
+            None => {
+                let new_id = EnvelopeId(last(&mut automation.envelopes().iter().map(|ride| ride.id.0)) + 1);
+                let address = by.address.clone();
+                automation = automation.apply(&AutomationAction::Automate { address, new_id })?;
+                new_id
+            }
+        };
+        let items = &self.automation_items;
+        let taken = items
+            .pools()
+            .iter()
+            .map(|pool| pool.id.0)
+            .chain(items.items().iter().map(|item| item.id.0));
+        let mut next_id = last(&mut { taken });
+        let pooled = by_section::pooled(&plan, envelope, by.rest, || {
+            next_id += 1;
+            next_id
+        });
+        automation = automation.apply(&AutomationAction::SetEnvelopeTime {
+            id: envelope,
+            time: EnvelopeTime::Seconds,
+            tempo: self.tempo.clone(),
+        })?;
+        automation = automation.apply(&AutomationAction::WriteAuthored {
+            id: envelope,
+            author: Author::Sections,
+            points: pooled.points,
+            keep_user_edits: false,
+        })?;
+        let mut items = items.clone();
+        let pools = pooled.pools.into_iter().map(|pool| AutomationItemAction::AddPool { pool });
+        let placed = pooled
+            .items
+            .into_iter()
+            .map(|item| AutomationItemAction::AddAutomationItem { item });
+        for action in pools.chain(placed) {
+            items = items.apply(&automation, &action)?;
+        }
+        Ok((automation, items))
+    }
+
+    /// Whether a ride written on `address` would be there, may change it
+    /// and would be heard.
+    fn can_ride(&self, address: &Address) -> Result<(), ProjectError> {
+        if !self.has_target(address) {
+            return Err(ProjectRefusal::NoSuchTarget { target: address.clone() }.into());
+        }
+        if self.volume_locked(address) {
+            return Err(MixerError::Locked.into());
+        }
+        if self.mode_for(address) == Mode::Off {
+            return Err(ProjectRefusal::AutomationOff.into());
+        }
+        Ok(())
     }
 }
 

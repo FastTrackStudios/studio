@@ -43,7 +43,7 @@ use project::ProjectState;
 use timeline_view_model::Edit;
 
 pub use bars::Options;
-pub use effect::Effects;
+pub use effect::{Effects, RigEditor};
 pub use far::{Closed, Far};
 use frame::Left;
 pub use frame::{Frame, FxDepth, FxPlace, Kept, Mode, Page, Slots, Stay};

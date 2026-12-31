@@ -206,6 +206,15 @@ pub fn CleanUp(
 /// What the report comes to, in a line.
 fn summed(report: &Report, page: Page, doing: usize) -> String {
     match (&report.tightness, page) {
+        (Some(tight), Page::Tempo) => {
+            let played = report.tempo.map_or_else(String::new, |played| {
+                format!("{:.1} BPM ({:.0}–{:.0}) · ", played.bpm, played.slowest, played.fastest)
+            });
+            format!(
+                "{played}{} beats · {:.0} ms off now, {:.0} ms after",
+                tight.notes, tight.before_ms, tight.after_ms
+            )
+        }
         (Some(tight), _) => format!(
             "{doing} of {} notes move · {:.1} ms off now, {:.1} ms after",
             tight.notes, tight.before_ms, tight.after_ms
@@ -328,6 +337,21 @@ fn PageSettings(page: Page, mut settings: Signal<Settings>, project: ProjectStat
                 settings.window_ms = (to != settings.window_home()).then_some(to);
             })}
             {number("Sensitivity", now.sensitivity, home.sensitivity, (0.0, 100.0), 1.0, " %", |settings, to| settings.sensitivity = to)}
+        },
+        Page::Tempo => rsx! {
+            {number("Played near", now.near.unwrap_or(project.tempo.bpm), project.tempo.bpm, (30.0, 300.0), 0.5, " BPM", |settings, to| settings.near = Some(to))}
+            Row { name: "",
+                Press { name: "As the song", word: "As the song", on: now.near.is_none(), onpress: move |()| settings.write().near = None }
+                Press { name: "Half", word: "Half", onpress: { let bpm = project.tempo.bpm; move |()| {
+                    let near = settings.peek().near.unwrap_or(bpm) / 2.0;
+                    settings.write().near = Some(near.max(30.0));
+                } } }
+                Press { name: "Double", word: "Double", onpress: { let bpm = project.tempo.bpm; move |()| {
+                    let near = settings.peek().near.unwrap_or(bpm) * 2.0;
+                    settings.write().near = Some(near.min(300.0));
+                } } }
+            }
+            {number("Strength", now.conform, home.conform, (0.0, 100.0), 1.0, " %", |settings, to| settings.conform = to)}
         },
         Page::Level => rsx! {
             {number("Level", now.level_db, home.level_db, (-60.0, 0.0), 0.5, if now.by == Measure::Lufs { " LUFS" } else { " dB" }, |settings, to| settings.level_db = to)}
@@ -471,5 +495,90 @@ mod tests {
         assert_eq!(kick_and_snare(&project), [TrackId(3), TrackId(5)]);
         assert_eq!(parts(&project)[1].1, "Kick / In");
         assert_eq!(parts(&project)[3].1, "In · 6");
+    }
+
+    thread_local! {
+        static APPLIED: std::cell::RefCell<Vec<ArrangeRequest>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Clean Up on its Tempo page, a drifting take's beats found.
+    fn tempo_page() -> Element {
+        let mut kept = use_hook(Kept::default);
+        use_hook(|| kept.page.set(Page::Tempo));
+        let mut said = use_signal(Said::default);
+        let project = ProjectState::from_parts(
+            [Track::new(TrackId(1), "Close")],
+            [audio_item::AudioItem::new("a.wav").item(item::ItemId(1), TrackId(1), 0.0, 12.0)],
+        );
+        let on = On {
+            tracks: vec![TrackId(1)],
+            ..On::default()
+        };
+        let beats = (0..16_u32).map(|n| (f64::from(n) * 0.62 + 0.5, f64::from(n) * 0.5 + 0.5));
+        let report = Rc::new(Report {
+            tempo: Some(item_editing::Played {
+                bpm: 97.4,
+                slowest: 95.8,
+                fastest: 103.6,
+            }),
+            tightness: Some(item_editing::Tight {
+                notes: 16,
+                moved: 15,
+                before_ms: 212.0,
+                after_ms: 0.4,
+                worst_ms: 1.0,
+                unsure: 1,
+            }),
+            spots: beats
+                .map(|(at, to)| Spot {
+                    track: TrackId(1),
+                    what: "beat".into(),
+                    start: at,
+                    end: at,
+                    to: Some(to),
+                    db: None,
+                    sure: if at > 9.0 { 0.3 } else { 1.0 },
+                })
+                .collect(),
+            ..Report::default()
+        });
+        rsx! {
+            style { "body {{ margin:0; font-family:sans-serif; }}" }
+            div { style: "position:absolute; inset:0;",
+                CleanUp {
+                    project,
+                    on,
+                    said: said(),
+                    kept,
+                    ask: move |(number, _)| said.set(Said { number, report: Some(Ok(report.clone())) }),
+                    apply: move |request| APPLIED.with_borrow_mut(|applied| applied.push(request)),
+                    show: |_| {},
+                    go: |_| {},
+                    restore: |_| {},
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_tempo_page_says_how_fast_it_was_played_and_conforms_from_half_of_it() {
+        let mut window = headless_window::Headless::new(VirtualDom::new(tempo_page), (402, 874), 0.0);
+        window.settle(1.0);
+        assert!(window.find("[data-found=\"16\"]").is_some() && window.find("[data-found-row=beat]").is_some());
+        if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
+            headless_window::write_png(&std::path::PathBuf::from(dir).join("863-tempo.png"), &window.pixels()).unwrap();
+        }
+        for (n, name) in ["Half", "Conform"].into_iter().enumerate() {
+            let at = window.middle(&format!(r#"[data-press="{name}"]"#)).unwrap();
+            let now = 10.0 * (n + 1) as f64;
+            window.down(at, now);
+            window.up(at, now + 1.0);
+            window.settle(now + 2.0);
+        }
+        let applied = APPLIED.take();
+        assert!(
+            matches!(applied.as_slice(), [ArrangeRequest::ConformToTempo { near: Some(near), strength, .. }] if *near == 60.0 && *strength == 1.0),
+            "{applied:?}"
+        );
     }
 }

@@ -2716,7 +2716,7 @@ impl Panel {
             let lanes = if view.lanes_shown.contains(&track) {
                 crate::folds::stack(&scene.project, &view.folded, track).lanes().len()
             } else {
-                0
+                crate::kind_lanes::on(&scene.project, view, track).map_or(0, |kinds| kinds.len())
             };
             let selected = &scene.timeline.presence.tracks;
             let resize = RowHeight {

@@ -12,6 +12,7 @@ use alloc::{format, string::String, vec::Vec};
 use serde::{Deserialize, Serialize};
 
 use crate::blocks::{BlockEdit, BlockError, VariationEdit, edit_blocks, edit_variations};
+use crate::groups::GroupEdit;
 use crate::{Patch, PatchId, Playing, Profile, Stack, StackId, Switch};
 
 /// One change to a profile's stacks, patches and blocks.
@@ -92,6 +93,8 @@ pub enum ProfileEdit {
         patch: PatchId,
         change: VariationEdit,
     },
+    /// A change to the rig's groups ([`GroupEdit`]), in every patch.
+    Groups(GroupEdit),
 }
 
 /// Where a new patch comes from.
@@ -127,6 +130,10 @@ pub enum EditError {
     NoPatch { stack: StackId, patch: PatchId },
     #[error("a name can't be empty")]
     NoName,
+    #[error("no group {0:?}")]
+    NoGroup(String),
+    #[error("no slot {slot:?} in group {group:?}")]
+    NoSlot { group: String, slot: String },
     #[error("{0:?} is taken")]
     Taken(String),
     #[error("a profile keeps one stack at least")]
@@ -222,6 +229,14 @@ impl Profile {
                 let at = self.stack_at(&stack)?;
                 self.stacks[at].playing_patch = self.patch_at(at, &patch)?;
                 Ok(about(stack, Some(patch)))
+            }
+            ProfileEdit::Groups(change) => {
+                self.edit_groups(change)?;
+                Ok(Edited {
+                    stack: None,
+                    patch: None,
+                    block: None,
+                })
             }
             ProfileEdit::Blocks { stack, patch, change } => {
                 let at = self.stack_at(&stack)?;

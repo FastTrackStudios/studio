@@ -1000,7 +1000,7 @@ impl Writing {
     }
 
     /// Seconds on a clock that always runs.
-    fn clock(&self) -> f64 {
+    pub(crate) fn clock(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
     }
 
@@ -1288,15 +1288,16 @@ fn neutral(address: &Address) -> Option<project::ProjectAction> {
 }
 
 impl Engine {
+    /// Whether a strip's control at `address`, moved now, is written on its
+    /// envelope: while the song plays, in a mode that writes, its envelope
+    /// armed or with nothing on it yet.
+    pub(super) fn is_written(&self, state: &project::ProjectState, address: &Address) -> bool {
+        let ready = |lane: &automation::Envelope| lane.armed || nothing_on(state, lane);
+        self.transport.sent().playing && self.writing.mode_writes(state, address) && state.automation.on(address).is_none_or(ready)
+    }
+
     pub(super) fn begin_surface_ride(&self, address: Address) -> Result<Option<automation_writing::Touch>, actions::Refusal> {
-        let state = self.project.state();
-        if !self.transport.sent().playing
-            || !self.writing.mode_writes(&state, &address)
-            || state
-                .automation
-                .on(&address)
-                .is_some_and(|lane| !lane.armed && !nothing_on(&state, lane))
-        {
+        if !self.is_written(&self.project.state(), &address) {
             return Ok(None);
         }
         let at = self.hear_transport();

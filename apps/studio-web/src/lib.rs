@@ -54,6 +54,8 @@ mod sheet;
 mod show;
 #[cfg(feature = "signal-pages")]
 mod signal;
+#[cfg(feature = "signal-pages")]
+mod song_rig_page;
 mod split;
 #[cfg(feature = "lights-pages")]
 mod stage_link;

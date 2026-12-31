@@ -444,6 +444,9 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::RippleDelete
         | Command::ChangeItemGain { .. }
         | Command::ReverseItems
+        | Command::AddStretchMarker
+        | Command::RemoveStretchMarker
+        | Command::ClearStretchMarkers
         | Command::SplitAtAttacks
         | Command::NextAttack { .. } => Vec::new(),
         Command::SwapCompArea { back } => together(swap_comp_areas(now.project, &presence.tracks, cursor, back)),

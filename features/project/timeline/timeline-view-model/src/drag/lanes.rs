@@ -52,6 +52,7 @@ pub struct TakeLanes<'a> {
     project: &'a ProjectState,
     timeline: &'a Timeline,
     read: RefCell<HashMap<TrackId, Comping>>,
+    kinds: RefCell<HashMap<TrackId, Option<Vec<String>>>>,
 }
 
 impl<'a> TakeLanes<'a> {
@@ -61,6 +62,7 @@ impl<'a> TakeLanes<'a> {
             project,
             timeline,
             read: RefCell::default(),
+            kinds: RefCell::default(),
         }
     }
 
@@ -109,6 +111,17 @@ impl<'a> TakeLanes<'a> {
     /// they show, or what plays (drawn at the top, or when they don't).
     #[must_use]
     pub fn crossed(&self, item: &Item, rows: (f64, f64), range: Range) -> bool {
+        // On its kind's lane, where the track has one for each.
+        let band = self
+            .kinds
+            .borrow_mut()
+            .entry(item.track)
+            .or_insert_with(|| crate::kind_lanes::on(self.project, &self.timeline.view, item.track))
+            .as_ref()
+            .and_then(|kinds| crate::kind_lanes::place(kinds, item));
+        if band.is_some_and(|(top, height)| rows.0 >= top + height || rows.1 <= top) {
+            return false;
+        }
         let Some(lane) = item.lane else { return true };
         let heard = || {
             self.plays(

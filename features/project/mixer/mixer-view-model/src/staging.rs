@@ -3,7 +3,7 @@
 //! moves them, as one step.
 
 use gain_staging::{MatchLoudness, Target, Where};
-use mixer::MixerAction;
+use mixer::{LockedLevel, MixerAction, StripId};
 use track::TrackId;
 
 use crate::Edit;
@@ -31,9 +31,42 @@ pub fn report(tracks: impl IntoIterator<Item = TrackId>, label: &str) -> Option<
     })
 }
 
+/// The fader lock's row: ticked while it's locked, with the level it was
+/// locked at and how far from it that came.
+#[must_use]
+pub fn lock(strip: StripId, locked: bool, level: Option<LockedLevel>) -> Row<Ask> {
+    let kept = level.filter(|_| locked).map(|level| {
+        let drift = level.drift(level.measured_lufs);
+        let off = if level.holds(level.measured_lufs) {
+            String::new()
+        } else {
+            format!(" ({drift:+.1} LU)")
+        };
+        format!(" · {:.1} LUFS{off}", level.target_lufs)
+    });
+    Row::Pick {
+        label: format!("Lock volume{}", kept.unwrap_or_default()),
+        checked: locked,
+        edit: Ask::Edit(crate::gesture::toggle_volume_lock(strip, locked)),
+    }
+}
+
+/// How a strip stands against the level it's locked at, or `asked` when it
+/// isn't locked at one: the target, how far `lufs` is from it, and whether
+/// that is on it.
+#[must_use]
+pub fn against(strip: &mixer::Strip, asked: f64, lufs: f64) -> (f64, f64, bool) {
+    let level = strip.locked_level.filter(|_| strip.volume_locked).unwrap_or(LockedLevel {
+        target_lufs: asked,
+        measured_lufs: asked,
+        tolerance_lu: mixer::LEVEL_TOLERANCE,
+    });
+    (level.target_lufs, level.drift(lufs), level.holds(lufs))
+}
+
 /// What `track`'s strip offers, with these tracks `picked`.
 #[must_use]
-pub fn menu(track: TrackId, picked: &[TrackId], locked: bool) -> Vec<Row<Ask>> {
+pub fn menu(track: TrackId, picked: &[TrackId], locked: bool, level: Option<LockedLevel>) -> Vec<Row<Ask>> {
     let tracks: std::collections::BTreeSet<TrackId> = crate::output::chosen(track, picked).into_iter().collect();
     let rows = |together: bool| {
         let tracks = tracks.clone();
@@ -81,7 +114,10 @@ pub fn menu(track: TrackId, picked: &[TrackId], locked: bool) -> Vec<Row<Ask>> {
             edit: Ask::Stage(MatchLoudness {
                 tracks: tracks.clone(),
                 control: Where::LockShortTerm,
-                target: Target::default(),
+                target: level.map_or_else(Target::default, |level| Target {
+                    lufs: level.target_lufs,
+                    ..Target::default()
+                }),
                 together: false,
                 dry_run: true,
                 span: None,
@@ -95,6 +131,7 @@ pub fn menu(track: TrackId, picked: &[TrackId], locked: bool) -> Vec<Row<Ask>> {
                     MixerAction::SetVolumeLocked {
                         id: mixer::StripId::Track(track),
                         locked: false,
+                        level: None,
                     }
                     .into(),
                 )),
@@ -142,7 +179,7 @@ mod tests {
 
     #[test]
     fn a_strip_is_staged_alone_or_with_those_selected_with_it() {
-        let alone = asked(menu(TrackId(1), &[TrackId(2), TrackId(3)], false));
+        let alone = asked(menu(TrackId(1), &[TrackId(2), TrackId(3)], false, None));
         assert!(
             alone
                 .iter()
@@ -152,10 +189,45 @@ mod tests {
         assert_eq!(alone.len(), 5);
         assert_eq!(alone[0].control, Where::LockShortTerm);
         assert_eq!(alone[0].target.lufs, -23.);
-        assert!(asked(menu(TrackId(1), &[], true)).iter().all(|w| w.control != Where::Fader));
-        let picked = asked(menu(TrackId(2), &[TrackId(2), TrackId(3)], false));
+        assert!(asked(menu(TrackId(1), &[], true, None)).iter().all(|w| w.control != Where::Fader));
+        let picked = asked(menu(TrackId(2), &[TrackId(2), TrackId(3)], false, None));
         assert!(picked.iter().all(|wanted| wanted.tracks.len() == 2 && wanted.check().is_ok()));
         assert_eq!(picked.iter().filter(|wanted| wanted.together).count(), 4);
+    }
+
+    #[test]
+    fn a_lock_says_its_level_and_is_checked_against_it() {
+        let level = LockedLevel {
+            target_lufs: -20.0,
+            measured_lufs: -19.5,
+            tolerance_lu: 0.3,
+        };
+        let id = StripId::Track(TrackId(1));
+        let label = |row| match row {
+            Row::Pick { label, checked, .. } => (label, checked),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            label(lock(id, true, Some(level))),
+            ("Lock volume · -20.0 LUFS (+0.5 LU)".to_owned(), true)
+        );
+        assert_eq!(label(lock(id, false, None)), ("Lock volume".to_owned(), false));
+        let check = &asked(menu(TrackId(1), &[], true, Some(level)))[0];
+        assert_eq!((check.control, check.target.lufs), (Where::LockShortTerm, -20.0));
+
+        let mut strip = mixer::Strip {
+            volume_locked: true,
+            locked_level: Some(level),
+            ..mixer::Strip::default()
+        };
+        assert_eq!(
+            against(&strip, -23.0, -20.2),
+            (-20.0, -20.2 + 20.0, true),
+            "within its own tolerance"
+        );
+        assert!(!against(&strip, -23.0, -23.0).2, "the target asked for isn't its own");
+        strip.locked_level = None;
+        assert_eq!(against(&strip, -23.0, -23.0), (-23.0, 0.0, true), "locked by hand, at no level");
     }
 
     #[test]
@@ -173,7 +245,7 @@ mod tests {
 #[test]
 fn the_selection_has_a_read_only_level_report() {
     let ids = [TrackId(1), TrackId(2)];
-    let rows = menu(ids[0], &ids, false);
+    let rows = menu(ids[0], &ids, false, None);
     assert!(rows.iter().any(|row|matches!(row,Row::Pick{edit:Ask::Stage(wanted),..} if wanted.dry_run && wanted.control==Where::Fader && wanted.tracks.len()==2)));
 }
 
@@ -182,7 +254,7 @@ fn the_meter_stays_on_the_clicked_strip_even_in_a_selection() {
     let ids = [TrackId(1), TrackId(2)];
     for locked in [false, true] {
         assert!(
-            menu(ids[1], &ids, locked)
+            menu(ids[1], &ids, locked, None)
                 .iter()
                 .any(|row| matches!(row,Row::Pick{edit:Ask::Meter(track),..} if *track==ids[1]))
         );
