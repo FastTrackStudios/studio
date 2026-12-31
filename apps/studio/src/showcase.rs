@@ -309,6 +309,7 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
             },
             locks: crate::launcher::FolderLocks::default(),
             asks: std::cell::RefCell::default(),
+            start: crate::launcher::Start::default(),
         });
     }
     let root = session_folder()?;
@@ -392,6 +393,7 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
         },
         locks: crate::launcher::FolderLocks::default(),
         asks: std::cell::RefCell::default(),
+        start: crate::launcher::Start::default(),
     })
 }
 

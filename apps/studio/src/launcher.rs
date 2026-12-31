@@ -48,6 +48,38 @@ pub struct Places {
     /// The song file Studio was started on that's in another song's folder,
     /// for the first window to ask about (`own_song`).
     pub asks: std::cell::RefCell<Option<PathBuf>>,
+    /// Where Home opens.
+    pub start: Start,
+}
+
+/// Where Home opens, as whoever starts it asks.
+#[derive(Debug, Clone, Default)]
+pub struct Start {
+    /// `STUDIO_LAUNCHER_AT`: a page, for a look at it with no one at the
+    /// window (`setlist=<id>[,tab=chart|lyrics|setlist][,song=N]`).
+    pub at: Option<String>,
+    /// `STUDIO_LAUNCHER_FOLLOW`: a file Home goes where it says, each time
+    /// it changes (`studio gallery` walks the pages this way): the same
+    /// words.
+    pub follow: Option<PathBuf>,
+}
+
+impl Start {
+    pub fn of(env: &dyn Fn(&str) -> Option<String>) -> Start {
+        Start {
+            at: env("STUDIO_LAUNCHER_AT"),
+            follow: env("STUDIO_LAUNCHER_FOLLOW").map(PathBuf::from),
+        }
+    }
+
+    /// `screen`'s: its Home's, or the program's in a window that has none.
+    pub(crate) fn on(screen: &Screen) -> Start {
+        screen
+            .platform
+            .home
+            .as_ref()
+            .map_or_else(|| Start::of(&|name| std::env::var(name).ok()), |home| home.start.clone())
+    }
 }
 
 impl Places {
@@ -57,6 +89,7 @@ impl Places {
             home: launcher_home::Places::of(config, data_dir, env),
             locks: FolderLocks::default(),
             asks: std::cell::RefCell::default(),
+            start: Start::of(env),
         }
     }
 }
@@ -1394,16 +1427,18 @@ pub fn LauncherPanel() -> Element {
         });
         use_context_provider(|| crate::lights_busk::OpenTab(open));
     }
-    // `STUDIO_LAUNCHER_AT`: where Home opens, for a look at a page with no
-    // one at the window (`setlist=<id>[,tab=chart|lyrics|setlist][,song=N]`).
+    let start = use_hook(|| Start::on(&screen));
+    // Where Home opens.
     {
         let mut go = go.clone();
+        let start = start.clone();
         #[cfg(feature = "phone")]
         let listening = screen.clone();
         use_hook(move || {
-            // The file followed, as it says now, else STUDIO_LAUNCHER_AT: a
+            // The file followed, as it says now, else the page asked for: a
             // window drawn anew (a headless look) opens where it was asked.
-            let followed = std::env::var_os("STUDIO_LAUNCHER_FOLLOW")
+            let followed = start
+                .follow
                 .and_then(|file| std::fs::read_to_string(file).ok())
                 .filter(|asked| !asked.trim().is_empty());
             // A phone's launch (`--setlist <name> --tab …`, `phone::opening`).
@@ -1420,7 +1455,7 @@ pub fn LauncherPanel() -> Element {
                 return;
             }
             if let Some(asked) = followed
-                .or_else(|| std::env::var("STUDIO_LAUNCHER_AT").ok())
+                .or(start.at)
                 .or_else(crate::launch::opens_at)
             {
                 let asked = asked.trim().to_owned();
@@ -1433,15 +1468,14 @@ pub fn LauncherPanel() -> Element {
             }
         });
     }
-    // `STUDIO_LAUNCHER_FOLLOW`: a file Home goes where it says, each time
-    // it changes (`studio gallery` walks the pages this way): the same
-    // words as `STUDIO_LAUNCHER_AT`.
+    // Then where the file it follows says.
     {
         let go = go.clone();
         use_future(move || {
             let mut go = go.clone();
+            let follow = start.follow.clone();
             async move {
-                let Some(file) = std::env::var_os("STUDIO_LAUNCHER_FOLLOW").map(PathBuf::from) else {
+                let Some(file) = follow else {
                     return;
                 };
                 let mut seen = String::new();

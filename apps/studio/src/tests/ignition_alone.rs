@@ -19,10 +19,6 @@ use crate::launch::Product;
 
 /// Ignition's window, on Home's folders in `root`.
 fn options(root: &Path) -> Options {
-    // SAFETY of the call: nextest gives each test a process of its own, and
-    // this is before any thread that reads it is started.
-    unsafe { std::env::set_var("STUDIO_LAUNCHER_AT", "realtime") };
-    crate::launch::act_as(Product::Ignition);
     let folders = library_bundle::Folders::in_root(root);
     let env = |name: &str| match name {
         studio_config::ENV_SONGS => Some(folders.songs.display().to_string()),
@@ -42,7 +38,9 @@ fn options(root: &Path) -> Options {
         screenset: crate::launcher::LAUNCHER.to_owned(),
         #[cfg(feature = "window")]
         shell: true,
-        home: Some(Rc::new(crate::launcher::Places::of(&config, Some(root), &|_| None))),
+        home: Some(Rc::new(crate::launcher::Places::of(&config, Some(root), &|name| {
+            (name == "STUDIO_LAUNCHER_AT").then(|| "realtime".to_owned())
+        }))),
         ..Options::default()
     }
 }
@@ -112,6 +110,7 @@ fn a_song_opened_in_ignition_is_shown_neither_played_nor_changed() {
     let root = tempfile::tempdir().expect("a folder");
     let folder = root.path().join("Songs").join("Steady Ground");
     song(&folder, |_| Vec::new());
+    let _ignition = crate::launch::act_as(Product::Ignition);
     let mut harness = Harness::open(&folder, options(root.path())).expect("the song opens");
     let (before, files) = (harness.engine.project.state(), on_disk(&folder));
     assert_eq!(harness.engine.song_saved(), Some(true), "as its file says");
@@ -140,6 +139,7 @@ fn a_song_opened_in_ignition_is_shown_neither_played_nor_changed() {
 fn with_no_song_realtime_makes_its_own_show_and_runs_it() {
     let root = tempfile::tempdir().expect("a folder");
     std::fs::create_dir_all(root.path().join("Songs")).expect("made");
+    let _ignition = crate::launch::act_as(Product::Ignition);
     let mut harness = Harness::with_none(options(root.path())).expect("the engine starts");
     harness.join("Desk").expect("the window");
     until(&mut harness, "its clock running", |harness| {
@@ -223,6 +223,7 @@ fn a_songs_own_lights_play_to_its_rig() {
     let root = tempfile::tempdir().expect("a folder");
     let folder = root.path().join("Songs").join("Lit Ground");
     song(&folder, lit);
+    let _ignition = crate::launch::act_as(Product::Ignition);
     let mut harness = Harness::open(&folder, options(root.path())).expect("the song opens");
     let before = harness.engine.project.state();
     harness.join("Desk").expect("the window");
@@ -250,6 +251,7 @@ fn a_song_with_lights_and_no_venue_is_given_one_when_asked() {
             }),
         ]
     });
+    let _ignition = crate::launch::act_as(Product::Ignition);
     let mut harness = Harness::open(&folder, options(root.path())).expect("the song opens");
     let before = harness.engine.project.state();
     harness.join("Desk").expect("the window");
@@ -269,6 +271,7 @@ fn a_songs_first_lights_are_one_edit_that_undo_takes_back() {
     let root = tempfile::tempdir().expect("a folder");
     let folder = root.path().join("Songs").join("Dark Ground");
     song(&folder, |_| Vec::new());
+    let _ignition = crate::launch::act_as(Product::Ignition);
     let mut harness = Harness::open(&folder, options(root.path())).expect("the song opens");
     let before = harness.engine.project.state();
     harness.join("Desk").expect("the window");
