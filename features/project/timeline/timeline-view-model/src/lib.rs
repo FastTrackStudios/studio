@@ -53,6 +53,7 @@ pub mod hits;
 pub mod kind_lanes;
 pub mod kits;
 pub mod level;
+mod multi;
 pub mod people;
 pub mod pointing;
 pub mod riding;
@@ -506,6 +507,7 @@ pub fn markers(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Marke
         .marks
         .markers()
         .iter()
+        .filter(|marker| timeline.is_none_or(|timeline| timeline.view.shows_mark_on(marker.lane)))
         .map(|marker| MarkerRow {
             id: marker.id,
             position: Seconds(marker.at),
@@ -523,6 +525,7 @@ pub fn regions(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Regio
         .marks
         .regions()
         .iter()
+        .filter(|region| timeline.is_none_or(|timeline| timeline.view.shows_mark_on(region.lane)))
         .map(|region| RegionRow {
             id: region.id,
             time_range: TimeRange {

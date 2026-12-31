@@ -20,6 +20,8 @@ actions.workspace = true
 timeline.workspace = true
 # A row picked as the arrangement's track panel picks one (click, Shift, Cmd).
 timeline-view-model.workspace = true
+# Its head, filter and rows, as every manager's.
+window-parts.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]

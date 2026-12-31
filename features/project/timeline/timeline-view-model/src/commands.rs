@@ -367,6 +367,15 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
                 .into(),
             ))
         }
+        Command::InsertSection => {
+            let Some(range) = presence.time_selection else { return Vec::new() };
+            // One it can't be (over another section) says so where it's refused.
+            let (id, made) = crate::song_lanes::kinds::section(&now.project.marks, range);
+            let mut asked = edit(made);
+            // Selected, so the inspector has its name to type.
+            asked.extend(edit(TimelineAction::SelectMarks { marks: vec![id], how: Pick::Only }.into()));
+            asked
+        }
         Command::InsertMarker => {
             let marks = &now.project.marks;
             let id = marks.markers().iter().map(|marker| marker.id.0).chain(marks.regions().iter().map(|region| region.id.0)).max().unwrap_or(0) + 1;
@@ -498,6 +507,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleEffectChain
         | Command::ToggleReview
         | Command::ToggleTrackManager
+        | Command::ToggleMarkManager
         | Command::ToggleEnvelopeManager
         | Command::ToggleCleanUp
         | Command::ToggleNoHitMarkers
@@ -507,6 +517,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::InsertMedia
         | Command::PrintPath
             | Command::ToggleProgressBar
+            | Command::ToggleMultiTool
             | Command::ToggleMixerMaster
             | Command::MixVersions
             | Command::OpenSteps
@@ -1096,6 +1107,7 @@ mod tests {
             Command::ShiftRangeLeft,
             Command::ShiftRangeRight,
             Command::InsertRegion,
+            Command::InsertSection,
             Command::InsertTrack,
             Command::InsertEq,
             Command::InsertCompressor,
