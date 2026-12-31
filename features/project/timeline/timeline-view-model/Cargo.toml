@@ -46,6 +46,9 @@ midi-conventions.workspace = true
 # A MIDI item's staff, what its notation is engraved from (#1139).
 score-items.workspace = true
 chart.workspace = true
+# A chord's notes, and what the MIDI editor shows of the song over its roll.
+chart-reader.workspace = true
+midi-editor.workspace = true
 chart-editing.workspace = true
 # The chord chart's bars as played, for its Master Rhythm row (#1139).
 chart-apply.workspace = true

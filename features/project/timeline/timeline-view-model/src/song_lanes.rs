@@ -350,6 +350,41 @@ pub fn chord_marks(project: &ProjectState) -> Vec<ChordMark> {
     marks
 }
 
+/// The song's chords, and its markers and regions, for the MIDI editor's
+/// bands over the roll.
+#[must_use]
+pub fn roll_bands(project: &ProjectState) -> midi_editor::Bands {
+    use midi_editor::BandMark;
+    let rgb = |colour: u32| [16, 8, 0].map(|by| (colour >> by) as u8);
+    let chords = chord_marks(project).into_iter().map(|mark| BandMark {
+        from: mark.start,
+        to: Some(mark.end),
+        tones: chart_reader::chord_pitches(&mark.name, None).map_or(0, |(_, tones)| tones),
+        name: mark.name,
+        colour: None,
+    });
+    let markers = project.marks.markers().iter().map(|marker| BandMark {
+        from: marker.at,
+        to: None,
+        name: marker.name.clone(),
+        colour: marker.color.map(rgb),
+        tones: 0,
+    });
+    let regions = project.marks.regions().iter().map(|region| BandMark {
+        from: region.start,
+        to: Some(region.end),
+        name: region.name.clone(),
+        colour: region.color.map(rgb),
+        tones: 0,
+    });
+    let mut named: Vec<BandMark> = markers.chain(regions).collect();
+    named.sort_by(|a, b| a.from.total_cmp(&b.from));
+    midi_editor::Bands {
+        chords: chords.collect(),
+        markers: named,
+    }
+}
+
 /// Where in the song's chart `at` seconds is: the bar playing then and its
 /// beat. None when the song has no chart or `at` is outside it.
 pub fn chart_place(project: &ProjectState, at: f64) -> Option<(u32, u32)> {

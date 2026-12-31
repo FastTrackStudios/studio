@@ -556,8 +556,7 @@ impl Bench {
     }
 
     /// A MIDI editor's action: what it comes to on the project's items
-    /// (`midi_item::MidiItemAction::to_item_actions`), each run as any edit
-    /// is. A refusal is shown on the window's line.
+    /// (`midi_item::MidiItemAction::to_item_actions`), run as one step. A refusal is shown on the window's line.
     pub fn run_midi(&self, action: midi_item::MidiItemAction) -> Result<(), String> {
         let actions = {
             let source = self.host.source.borrow();
@@ -565,9 +564,14 @@ impl Bench {
             action.to_item_actions(&project.items, &project.tempo)
         };
         match actions {
-            Ok(actions) => actions
-                .into_iter()
-                .try_for_each(|action| self.run(Edit::Project(action.into())).map_err(|why| why.to_string())),
+            Ok(mut actions) => {
+                let edit = match actions.pop() {
+                    None => return Ok(()),
+                    Some(only) if actions.is_empty() => Edit::Project(only.into()),
+                    Some(last) => Edit::Together(actions.into_iter().chain([last]).map(Into::into).collect()),
+                };
+                self.run(edit).map_err(|why| why.to_string())
+            }
             Err(why) => {
                 let mut refused = self.refused;
                 refused.set(Some(why.to_string()));
@@ -582,7 +586,8 @@ impl Bench {
         match edit {
             midi_editor_view::Edit::Item(action) => self.run_midi(action),
             midi_editor_view::Edit::Select(action) => {
-                let content = selection_item(&action)
+                let content = action
+                    .item()
                     .and_then(|id| self.project.peek().items.get(id).and_then(midi_item::MidiItem::of))
                     .unwrap_or_default();
                 let next = self.midi_selection.peek().apply(&content, &action).map_err(|why| why.to_string())?;
@@ -604,36 +609,22 @@ impl Bench {
 
     /// A key gone down in the MIDI editor, as the window runs it: the
     /// factory keymap's binding in the `Midi` context (a MIDI command
-    /// resolved against the editor on `item`, or a `midi_editor` action).
+    /// resolved against the items open, or a `midi_editor` action).
     /// True when the keymap took it.
-    pub fn midi_key(&self, chord: key_bindings::Chord, item: &item::Item) -> bool {
+    pub fn midi_key(&self, chord: key_bindings::Chord) -> bool {
         let found = match self.keys.lookup(&key_bindings::Context::Midi, &key_bindings::Keys(vec![chord])) {
             key_bindings::Lookup::Run(binding) => binding.run.clone(),
             _ => return false,
         };
         if let Some(key) = key_bindings::Command::of_call(&found).and_then(midi_editor_view::model::gesture::key_of) {
-            let Some(content) = midi_item::MidiItem::of(item) else {
+            let project = self.project.peek().clone();
+            let open = midi_editor_view::opened_all(project.items.all(), &self.timeline.peek().presence.items);
+            let named = |item: &item::Item| project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map.clone());
+            let (selection, view) = (self.midi_selection.peek().clone(), self.midi_view.peek().clone());
+            let Some(edits) = midi_editor_view::key_edits(&open, &project.tempo, &selection, &view, named, (0, key)) else {
                 return false;
             };
-            let shown = self.selected_in(item.id).kept(&content);
-            let view = self.midi_view.peek().clone();
-            let project = self.project.peek().clone();
-            let named = project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map);
-            let laid = midi_editor_view::model::rows::Laid::of(&view, &content, named, None);
-            let ed = midi_editor_view::model::gesture::Editing {
-                item: item.id,
-                content: laid.as_ref().map_or(&content, |laid| &laid.content),
-                rows: laid.as_ref().map(|laid| laid.beside(&content)),
-                selection: &shown.notes,
-                points: &shown.points,
-                lanes: &view.shown_lanes(&midi_editor_view::model::lanes::lanes(&content)),
-                view: &view,
-                ids: 0,
-                index: None,
-                mouse: &midi_editor_view::model::mouse::MidiBindings::default(),
-            };
-            let done = midi_editor_view::model::gesture::key(&ed, key);
-            midi_editor_view::send_done(item.id, &shown, done, |edit| self.run_midi_edit(edit).is_ok());
+            midi_editor_view::send_edits(edits, |edit| self.run_midi_edit(edit).is_ok());
             return true;
         }
         match view_action_of(&found) {
@@ -956,20 +947,6 @@ fn factory_keys() -> key_bindings::KeyBindings {
     key_bindings::KeyBindings::from_profiles(vec![profile], name)
 }
 
-/// The item a selection action names, if it names one.
-fn selection_item(action: &midi_selection::SelectionAction) -> Option<item::ItemId> {
-    use midi_selection::SelectionAction as S;
-    match action {
-        S::SelectNotes { item, .. }
-        | S::SelectWhere { item, .. }
-        | S::SelectSimilar { item, .. }
-        | S::InvertSelection { item }
-        | S::SelectEvents { item, .. }
-        | S::SelectEventsWhere { item, .. } => Some(*item),
-        S::SelectNone => None,
-    }
-}
-
 /// The `midi_editor` action a binding names (`midi_editor.toggle_midi_snap`).
 fn view_action_of(call: &action_call::Call) -> Option<midi_editor::MidiEditorAction> {
     use serde::Deserialize as _;
@@ -979,7 +956,7 @@ fn view_action_of(call: &action_call::Call) -> Option<midi_editor::MidiEditorAct
     midi_editor::MidiEditorAction::deserialize(action_call::Value::Map(fields)).ok()
 }
 
-/// The MIDI editor on the first MIDI item selected. Its pointer is the
+/// The MIDI editor on the MIDI items selected. Its pointer is the
 /// person's presence, in the project's seconds; its keys the factory
 /// keymap's, in the `Midi` context.
 #[component]
@@ -988,7 +965,14 @@ fn MidiEditorPanel() -> Element {
     Renders::count(&bench.renders.view);
     let project = bench.project.read().clone();
     let timeline = bench.timeline.read().clone();
-    let opened = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned();
+    let view = (bench.midi_view)();
+    let open = midi_editor_view::opened_named(project.items.all(), &timeline.presence.items, |id| {
+        let colour = project.mixer.look(id).color;
+        Some((project.tracks.get(id)?.name.clone(), colour.map(midi_editor_view::rgb_of)))
+    });
+    let items: Vec<&item::Item> = open.iter().map(|open| &open.item).collect();
+    let opened = midi_editor_view::in_front(&items, &view).cloned();
+    let bands = timeline_view_model::song_lanes::roll_bands(&project);
     let running = bench.clone();
     let execute = use_callback(move |edit: midi_editor_view::Edit| running.run_midi_edit(edit));
     let Some(item) = opened else {
@@ -996,9 +980,8 @@ fn MidiEditorPanel() -> Element {
     };
     let (pointing, placed, tempo) = (bench.clone(), item.clone(), project.tempo.clone());
     let timebase = project.timebases.resolve(item.timebase, item.track);
-    let (keyed, keyed_item) = (bench.clone(), item.clone());
+    let keyed = bench.clone();
     let selection = bench.selected_in(item.id);
-    let view = (bench.midi_view)();
     let named = project
         .note_maps
         .resolve(item.id, item.track, None)
@@ -1009,7 +992,7 @@ fn MidiEditorPanel() -> Element {
                 let held = evt.modifiers();
                 let modifiers = key_bindings::Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };
                 let Some(chord) = key_bindings::Chord::from_key(&evt.key().to_string(), modifiers) else { return };
-                if keyed.midi_key(chord, &keyed_item) {
+                if keyed.midi_key(chord) {
                     evt.prevent_default();
                     evt.stop_propagation();
                 }
@@ -1022,6 +1005,8 @@ fn MidiEditorPanel() -> Element {
                 execute,
                 multi_tool: bench.host.multi_tool,
                 named,
+                open,
+                bands,
                 on_geometry: {
                     let published = bench.midi_geometry.clone();
                     move |geometry| *published.borrow_mut() = Some(geometry)
