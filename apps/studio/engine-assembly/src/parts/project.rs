@@ -67,6 +67,7 @@ impl Engine {
             | Action::VocalLeveling(_)
             | Action::AutomationItems(_)
             | Action::LiveTracks(_)
+            | Action::Revert(_)
             | Action::History(_) => {
                 let project = action.project().expect("each of these is a project action");
                 // Through `execute`, so an item linked to another takes it along.
@@ -168,6 +169,9 @@ impl Engine {
                 *limit,
                 *every_lane,
             )))),
+            Action::Read(ReadAction::ListSteps { offset, limit }) => Ok(answer(serde_json::to_value(
+                self.project.steps(*offset, limit.unwrap_or(project::STEPS_PAGE)),
+            ))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
             // Two mixes compared: a variant's, a snapshot's, or the mix as it stands.

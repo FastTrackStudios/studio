@@ -38,7 +38,7 @@ claude mcp add session -- session mcp
 
 | Set | Holds | Offered at the start |
 |---|---|---|
-| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the comments on the mix (`review_*`, `review_read_*`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_compare`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (54 tools, about 32,000 characters) |
+| `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the comments on the mix (`review_*`, `review_read_*`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_compare`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (56 tools, about 32,000 characters) |
 | `drums` | a kit, or any parts edited together: set up, hits found, a preview, quantise, what is left to judge, settle or accept it, listen, export a copy (the `edit-drums` prompt; about 60,000 characters, where `edit` is 370,000) | no |
 | `songs` | the library, a setlist's order, keys, arrangements, tempos, notes and transitions, performing it, a song's key change | no |
 | `mix` | sends, routing, plug-ins and Signal chains on tracks (`effects_*`), presets, snapshots, variants, groups, vocal leveling | no |
@@ -356,6 +356,25 @@ song is open, and nothing of it is in the song yet: `differences` lists what it
 has otherwise, `file_kept_as` is the version it was kept as. In the window,
 saving asks the person first. A save from a script takes both together, and
 says so in `came_back` afterwards.
+
+## One step taken back, the rest kept
+
+`history.undo` steps back through one person's own edits. To take back one
+step from further down, by anyone, read the song's steps and revert it:
+
+1. `read.list_steps {"limit": 20}`: newest first, each with its `step` (its
+   identity, as text), `label`, `when` and whether it's `yours`.
+2. `revert.revert_step {"step": "…"}`: everything done since stays. It is a new
+   step for everybody in the song, and undo takes it back.
+
+It is refused as `ChangedSince` when part of the step was changed again later.
+Nothing is changed by the refusal. `"keep_later": true` reverts the rest and
+leaves what was changed again as it is now. A step that made something later
+work stands on (a track with a take on it since) is refused as `StepInUse`.
+
+Members can do it, guests can't. In the window: **Steps**, then **Everyone**,
+then **Revert** on the line. Its command is **Open steps**, which is how a phone
+gets to the same list.
 
 ## Made, not yet on the disk
 

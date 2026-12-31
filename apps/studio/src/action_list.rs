@@ -27,7 +27,8 @@ pub(crate) fn ActionListHere() -> Element {
     // The catalog as the list takes it, worked out once: whether each is
     // bindable reads its schema.
     let catalog = use_hook(|| std::rc::Rc::new(catalog()));
-    let rows = rows(&catalog, &screen.keymap(), &yours);
+    let mut rows = rows(&catalog, &screen.keymap(), &yours);
+    crate::macros::add_rows(&screen, &mut rows);
     let mouse = mouse(&screen.mouse_rows(), &yours, &screen.your_tool_ids.borrow());
     let running = screen.clone();
     let ask = move |asked: Ask| run(&running, asked);
@@ -37,7 +38,7 @@ pub(crate) fn ActionListHere() -> Element {
     // Escape closes the list where it floats; docked, it stays.
     let onclose = try_use_context::<dock::host::Floating>().map(|floating| floating.0);
     rsx! {
-        action_list::ActionList { rows, mouse, ask, typing, onclose, KeySet {} }
+        action_list::ActionList { rows, mouse, ask, typing, onclose, macros: rsx! { crate::macros::MacrosHere {} }, KeySet {} }
     }
 }
 

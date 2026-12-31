@@ -177,6 +177,7 @@ contracts! {
     Connection: "read.get_session";
     TransportLink: "read.get_following";
     KeyBindings: "key_bindings.list";
+    Macros: "macros.list_macros";
     ControlSurface: ;
     MidiDevice: ;
     PluginHost: "plugin_query.list_effects";
@@ -348,9 +349,9 @@ reasons! {
         => inside: Item;
     }
     project::ProjectRefusal {
-        NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane;
-        Conflict: LaneInUse TrackInUse;
-        Refused: Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo AutomationOff;
+        NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane NoSuchStep;
+        Conflict: LaneInUse TrackInUse ChangedSince Overwritten StepInUse;
+        Refused: NothingToRevert RevertAlone Paired NoTakes WrongIdCount CantImplode NothingToUndo NothingToRedo AutomationOff;
         Failed: Unreadable;
     }
     timeline::TimelineError {
@@ -434,6 +435,11 @@ reasons! {
         NotFound: NoSuchProfile UnknownAction NotBound;
         Conflict: ProfileExists Conflict;
         Refused: NoName NoKeys HeldIsOneKey NoMouse;
+    }
+    macros::MacroError {
+        NotFound: NoSuchMacro;
+        Conflict: Shipped Running;
+        Refused: NoName NoSteps TooManySteps BadStep;
     }
     control_surface::SurfaceError {
         NotFound: NoSuchSurface NoSuchControl UnknownAction NotMapped NoSuchZone;
@@ -648,7 +654,8 @@ reasons! {
         Unavailable: NotShown;
     }
     midi_editor::MidiEditorError {
-        Refused: NoGrid NoSuchCamera;
+        NotFound: NoSuchPreset;
+        Refused: NoGrid NoSuchCamera OutOfRange EmptyGroove BadLanes;
     }
     comping::CompAnalysisError {
         Refused: NotATime EmptyStretch NoStretch PhraseTooShort;

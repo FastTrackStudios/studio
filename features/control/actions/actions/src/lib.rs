@@ -100,6 +100,15 @@ pub mod read {
             #[serde(default)]
             every_lane: bool,
         },
+        /// Everyone's steps in the song's shared history, newest first
+        /// (`project::SharedSteps`), at most `limit` (50 when none). `revert.revert_step`
+        /// takes one back by its `step`.
+        ListSteps {
+            #[serde(default)]
+            offset: usize,
+            #[serde(default)]
+            limit: Option<usize>,
+        },
         /// The transport: playing or not, where, the tempo, the loop, the
         /// metronome (`transport::TransportState`).
         GetTransport,
@@ -396,6 +405,7 @@ impl Action {
             Action::AutomationItems(action) => P::AutomationItems(action.clone()),
             Action::LiveTracks(action) => P::LiveTracks(action.clone()),
             Action::History(action) => P::History(*action),
+            Action::Revert(action) => P::Revert(*action),
             Action::Command(_)
             | Action::Transport(_)
             | Action::Timeline(_)
@@ -467,6 +477,7 @@ impl Action {
             | Action::Connection(_)
             | Action::TransportLink(_)
             | Action::KeyBindings(_)
+            | Action::Macros(_)
             | Action::ControlSurface(_)
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
@@ -556,11 +567,11 @@ pub enum BatchError {
 
 impl Action {
     /// Whether it edits the document (and so can be one step of a batch):
-    /// a project action other than undo and redo, or an item kind's edit.
+    /// a project action other than undo, redo and a revert, or an item kind's edit.
     #[must_use]
     pub fn is_document_edit(&self) -> bool {
         match self {
-            Action::History(_) => false,
+            Action::History(_) | Action::Revert(_) => false,
             Action::AudioItem(_)
             | Action::Tuning(_)
             | Action::MidiItem(_)
@@ -708,6 +719,8 @@ pub enum Refusal {
     TransportLink(transport_link::LinkError),
     #[error(transparent)]
     KeyBindings(key_bindings::KeyError),
+    #[error(transparent)]
+    Macros(macros::MacroError),
     #[error(transparent)]
     ControlSurface(control_surface::SurfaceError),
     #[error(transparent)]
@@ -921,6 +934,7 @@ from_errors!(
     Connection(carrier::CarrierError),
     TransportLink(transport_link::LinkError),
     KeyBindings(key_bindings::KeyError),
+    Macros(macros::MacroError),
     ControlSurface(control_surface::SurfaceError),
     MidiDevice(midi_device::MidiDeviceError),
     PluginHost(plugin_host::PluginError),
@@ -1103,6 +1117,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "plugin_query",
         "project_history",
         "history",
+        "revert",
         "audio_item",
         "tuning",
         "tuner",
@@ -1295,6 +1310,7 @@ actions! {
         InsertMedia "insert_media" Changes,
         PrintPath "print_path" Changes,
         MixVersions "mix_versions" Changes,
+        OpenSteps "open_steps" Changes,
         CompareInserts "compare_inserts" Changes,
         SpillMixer "spill_mixer" Changes,
         MasterHistory "master_history" Changes,
@@ -1315,6 +1331,7 @@ actions! {
         MidiSpellSharps "midi_spell_sharps" Changes,
         MidiSpellFlats "midi_spell_flats" Changes,
         MidiSpellByRule "midi_spell_by_rule" Changes,
+        MidiApplyPanel "midi_apply_panel" Changes,
     }
     Transport("transport", transport::TransportAction, transport::TransportAction) {
         Play "play" Changes,
@@ -1764,6 +1781,9 @@ actions! {
         Undo "undo" Changes,
         Redo "redo" Changes,
     }
+    Revert("revert", project::RevertAction, project::RevertAction) {
+        RevertStep "revert_step" Changes,
+    }
     Timeline("timeline", timeline::TimelineAction, timeline::TimelineAction) {
         SetEditCursor "set_edit_cursor" Changes,
         SetTimeSelection "set_time_selection" Changes,
@@ -1950,6 +1970,7 @@ actions! {
         RemoveEvents "remove_events" Destroys,
         SetEvent "set_event" Changes,
         MoveEvents "move_events" Changes,
+        DrawExpression "draw_expression" Changes,
         DrawLane "draw_lane" Changes,
         RampLane "ramp_lane" Changes,
         ScaleLane "scale_lane" Changes,
@@ -2111,6 +2132,13 @@ actions! {
         UnbindMouse "unbind_mouse" Changes,
         ResetMouse "reset_mouse" Changes,
         ListMouse "list_mouse" Reads,
+    }
+    Macros("macros", macros::MacroAction, macros::MacroAction) {
+        ListMacros "list_macros" Reads,
+        SaveMacro "save_macro" Changes,
+        DeleteMacro "delete_macro" Destroys,
+        RunMacro "run_macro" Changes,
+        RecordMacro "record_macro" Changes,
     }
     ControlSurface("control_surface", control_surface::SurfaceAction, control_surface::SurfaceAction) {
         AddSurface "add_surface" Changes,
@@ -2624,14 +2652,24 @@ actions! {
         SetAuditionLoop "set_audition_loop" Changes,
         SetViewFollow "set_view_follow" Changes,
     }
-    // What a window's MIDI editor shows: its grid, snap, lane and camera.
+    // What a window's MIDI editor shows: its grid, snap, tool, panel, lane
+    // and camera.
     MidiEditor("midi_editor", midi_editor::MidiEditorAction, midi_editor::MidiEditorAction) {
         SetMidiGrid "set_midi_grid" Changes,
         SetMidiSnap "set_midi_snap" Changes,
         ToggleMidiSnap "toggle_midi_snap" Changes,
         ShowMidiLane "show_midi_lane" Changes,
         NextMidiLane "next_midi_lane" Changes,
+        SetMidiLanes "set_midi_lanes" Changes,
         SetMidiCamera "set_midi_camera" Changes,
+        SetMidiTool "set_midi_tool" Changes,
+        HoldMidiTool "hold_midi_tool" Changes,
+        SetMidiPanel "set_midi_panel" Changes,
+        SetMidiDial "set_midi_dial" Changes,
+        SetMidiGroove "set_midi_groove" Changes,
+        KeepMidiPreset "keep_midi_preset" Changes,
+        RecallMidiPreset "recall_midi_preset" Changes,
+        ForgetMidiPreset "forget_midi_preset" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,
@@ -2794,6 +2832,7 @@ actions! {
         GetProject "get_project" Reads,
         GetTracks "get_tracks" Reads,
         GetItems "get_items" Reads,
+        ListSteps "list_steps" Reads,
         GetTransport "get_transport" Reads,
         GetSession "get_session" Reads,
         ListActions "list_actions" Reads,
