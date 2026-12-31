@@ -2,6 +2,8 @@
 //! and on a desktop, the map laid from it and undone in one step, and the
 //! same for an agent.
 
+mod set;
+
 use audio_item::AudioItem;
 use item::ItemId;
 use project::{HistoryAction, Project as _, ProjectAction, ProjectState};
