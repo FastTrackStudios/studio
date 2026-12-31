@@ -2,8 +2,8 @@
 //! `AudioWorklet` (`web/engine/js/far-sound-processor.js`): the same buffer
 //! an installed Session has in its device's callback (`sound-stream`).
 //!
-//! - `player(rate, least, most, catches_up)`: a new one, in place of any
-//!   before; `buffer(least, most, catches_up)`: longer or shorter;
+//! - `player(rate, least, most, catches_up, begins)`: a new one, in place of any
+//!   before; `buffer(least, most, catches_up, begins)`: longer or shorter;
 //! - `inbox(len)`: where to write a packet (`sound_stream::bare`), and
 //!   `give()` once it's there;
 //! - `fill(here, frames)`: where the next frames are, interleaved, the first
@@ -29,24 +29,26 @@ thread_local! {
     static ROOM: RefCell<Room> = RefCell::default();
 }
 
-fn held(least: u32, most: u32, catches_up: u32) -> Buffer {
+fn held(least: u32, most: u32, catches_up: u32, begins: u32) -> Buffer {
     Buffer {
         least: least as usize,
+        // A page's script from before this was said says 0.
+        begins: begins.max(least) as usize,
         most: most as usize,
         catches_up: catches_up != 0,
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn player(rate: u32, least: u32, most: u32, catches_up: u32) {
-    ROOM.with_borrow_mut(|room| room.playing = Some(speaker(rate, held(least, most, catches_up))));
+pub extern "C" fn player(rate: u32, least: u32, most: u32, catches_up: u32, begins: u32) {
+    ROOM.with_borrow_mut(|room| room.playing = Some(speaker(rate, held(least, most, catches_up, begins))));
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn buffer(least: u32, most: u32, catches_up: u32) {
+pub extern "C" fn buffer(least: u32, most: u32, catches_up: u32, begins: u32) {
     ROOM.with_borrow_mut(|room| {
         if let Some((feed, ..)) = &mut room.playing {
-            feed.set_buffer(held(least, most, catches_up));
+            feed.set_buffer(held(least, most, catches_up, begins));
         }
     });
 }

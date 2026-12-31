@@ -515,6 +515,7 @@ mod tests {
         assert_eq!(heard(&mut ears, 64), [0.0; 3], "nothing from home yet");
         let least = Buffer {
             least: 64,
+            begins: 64,
             most: 4_800,
             catches_up: false,
         };
@@ -596,6 +597,7 @@ mod tests {
             48_000,
             Buffer {
                 least: 64,
+                begins: 64,
                 most: 4_800,
                 catches_up: false,
             },
@@ -604,6 +606,7 @@ mod tests {
             48_000,
             Buffer {
                 least: 64,
+                begins: 64,
                 most: 4_800,
                 catches_up: false,
             },

@@ -1688,6 +1688,26 @@ nothing lost at home in any of them. In an hour, once the first minute is over:
 | Relay | mixing | 792 ms | 17 |
 | Relay | listening | 1,595 ms | 0 |
 
+### A phone on a relay's slow line (31 December, made-up time)
+
+A device far away hears the mix while it fetches the song's recordings. Its
+line takes 4 Mbit/s with 235 ms there and back, everything for it goes through
+the relay in turn, and every few seconds the relay stands still for 75 to 150 ms.
+The buffer and the pace are the real ones; the line and the clock are played by
+hand, so it's the same every run.
+
+```sh
+cargo test -p sound-link --lib slow -- --nocapture
+```
+
+| Two minutes | Breaks | Silence | Delay at the end | Longest queue | Recordings |
+|---|---:|---:|---:|---:|---:|
+| Recordings at 1 MiB/s, a buffer that starts at 69 ms | 4 | 2,155 ms | 2,510 ms | 2,104 ms | 35 MB |
+| Recordings that give way, a buffer that starts at 154 ms | 0 | 0 | 270 ms | 100 ms | 27 MB |
+
+One minute with no recordings: 1 break and 290 ms before, none and 270 ms now.
+A round trip of up to 150 ms begins with the same buffer as before.
+
 ## Layered instruments: a whole kit (28 December, battleship at a load of 30)
 
 Twelve drums of four layers each, two mics a layer: 48 samplers, all twelve

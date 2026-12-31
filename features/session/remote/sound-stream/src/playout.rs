@@ -29,8 +29,12 @@ use crate::{Packet, Place};
 /// How long the delay may be, in frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Buffer {
-    /// Held before the first sound, and what trimming leaves in hand.
+    /// What trimming leaves in hand, and what it goes back to on a line that
+    /// has long been steady.
     pub least: usize,
+    /// Held before the first sound: `least`, or what the same line needed a
+    /// moment ago ([`Buffer::beginning_with`]).
+    pub begins: usize,
     /// Past this it catches up with home.
     pub most: usize,
     /// It jumps ahead when the delay has long been longer than it need be,
@@ -41,12 +45,17 @@ pub struct Buffer {
 impl Buffer {
     /// For mixing over a line that takes `round_trip`: 10 ms to start with
     /// and a quarter of that, for the longer the line the more it wavers;
-    /// longer only as the line proves it needs to be.
+    /// longer only as the line proves it needs to be. One that takes more
+    /// than [`SLOW`] goes a long way round, or is full: it begins with all of
+    /// what's past that as well, up to 300 ms.
     #[must_use]
     pub fn mixing(rate: u32, round_trip: Duration) -> Buffer {
-        let wavers = (round_trip / 4).min(Duration::from_millis(100)).as_secs_f64() * f64::from(rate);
+        let wavers = (round_trip / 4).min(Duration::from_millis(100)) + round_trip.saturating_sub(SLOW);
+        let reserve = (Duration::from_millis(10) + wavers).min(Duration::from_millis(300));
+        let least = (reserve.as_secs_f64() * f64::from(rate)) as usize;
         Buffer {
-            least: rate as usize / 100 + wavers as usize,
+            least,
+            begins: least,
             most: rate as usize,
             catches_up: true,
         }
@@ -57,11 +66,34 @@ impl Buffer {
     pub fn listening(rate: u32) -> Buffer {
         Buffer {
             least: rate as usize * 3 / 2,
+            begins: rate as usize * 3 / 2,
             most: rate as usize * 10,
             catches_up: false,
         }
     }
+
+    /// The same, holding `needed` frames before the first sound: what the
+    /// player before this one had learned of the line. It's given back as
+    /// any reserve is, once the line has been steady.
+    #[must_use]
+    pub fn beginning_with(self, needed: usize) -> Buffer {
+        Buffer {
+            begins: needed.clamp(self.least, self.ceiling().max(self.least)),
+            ..self
+        }
+    }
+
+    /// The most it grows to by itself: 300 ms, or twice what so slow a line
+    /// begins with.
+    fn ceiling(self) -> usize {
+        // `most` is a second where it grows at all.
+        (self.most * 3 / 10).max(self.least * 2).min(self.most)
+    }
 }
+
+/// A round trip longer than any between two places joined directly, but for
+/// the far side of the world.
+const SLOW: Duration = Duration::from_millis(150);
 
 /// A jump ahead is faded over this many frames.
 pub const FADE: usize = 240;
@@ -107,9 +139,12 @@ struct Held {
 }
 
 pub struct Playout {
+    /// Its `least` is the reserve now: a dry queue adds 105 ms, up to the
+    /// ceiling.
     buffer: Buffer,
-    /// The route's starting reserve. A dry queue adds 105 ms, up to 300 ms.
+    /// The route's own reserve, and the most it grows to.
     initial: usize,
+    ceiling: usize,
     /// Frames since a significant dip and the high water mark for that dip.
     steady: usize,
     highest: usize,
@@ -241,8 +276,12 @@ impl Playout {
     pub fn new(rate: u32, buffer: Buffer) -> Playout {
         let window = rate as usize * 5;
         Playout {
-            buffer,
             initial: buffer.least,
+            ceiling: buffer.ceiling(),
+            buffer: Buffer {
+                least: buffer.begins,
+                ..buffer
+            },
             steady: 0,
             highest: 0,
             queue: VecDeque::with_capacity(MOST_PACKETS),
@@ -282,7 +321,11 @@ impl Playout {
     /// Longer or shorter from now on.
     pub fn set_buffer(&mut self, buffer: Buffer) {
         self.initial = buffer.least;
-        self.buffer = buffer;
+        self.ceiling = buffer.ceiling();
+        self.buffer = Buffer {
+            least: buffer.begins,
+            ..buffer
+        };
         self.spare = 0;
         self.owed = 0;
         self.steady = 0;
@@ -360,8 +403,8 @@ impl Playout {
                 self.counts.breaks += 1;
                 if self.buffer.catches_up {
                     // Add enough for a second burst even on a short route.
-                    let ceiling = (self.window * 3 / 50).min(self.buffer.most);
-                    self.buffer.least = self.buffer.least.max((self.buffer.least + self.growth()).min(ceiling));
+                    let grown = (self.buffer.least + self.growth()).min(self.ceiling);
+                    self.buffer.least = self.buffer.least.max(grown);
                     self.steady = 0;
                     self.spare = 0;
                     self.owed = 0;

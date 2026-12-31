@@ -69,13 +69,13 @@ export class FarSound {
     else if (this.said.length < 2000) this.said.push([message, moved]);
   }
 
-  player(rate, least, most, catchesUp) {
+  player(rate, least, most, catchesUp, begins) {
     this.heard = null;
-    this.say({ type: 'player', rate, least, most, catchesUp });
+    this.say({ type: 'player', rate, least, most, catchesUp, begins });
   }
 
-  buffer(least, most, catchesUp) {
-    this.say({ type: 'buffer', least, most, catchesUp });
+  buffer(least, most, catchesUp, begins) {
+    this.say({ type: 'buffer', least, most, catchesUp, begins });
   }
 
   packet(bytes) {

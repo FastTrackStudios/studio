@@ -24,6 +24,7 @@ fn packets(count: u64) -> impl Iterator<Item = Packet> {
 fn whole() -> Buffer {
     Buffer {
         least: 480,
+        begins: 480,
         most: 1 << 20,
         catches_up: false,
     }

@@ -400,6 +400,8 @@ struct Interrupted {
     first: Arc<AtomicU64>,
     latest: Arc<AtomicU64>,
     breaks: Arc<AtomicU64>,
+    /// What the last player was made to begin with.
+    begins: Arc<AtomicU64>,
 }
 
 struct Output {
@@ -411,7 +413,8 @@ struct Output {
 impl Room for Interrupted {
     type Player = Output;
 
-    fn player(&self, _: u32, _: Buffer) -> Option<Output> {
+    fn player(&self, _: u32, buffer: Buffer) -> Option<Output> {
+        self.begins.store(buffer.begins as u64, Ordering::Relaxed);
         Some(Output {
             room: self.clone(),
             frozen: self.opens.fetch_add(1, Ordering::Relaxed) == 0,
@@ -484,6 +487,11 @@ async fn frozen_playout_reports_and_restarts_at_the_live_frame() {
             println!("recovered after {elapsed:?}, {} frames behind", made.saturating_sub(first));
             assert!(elapsed < Duration::from_millis(2100));
             assert!(made.saturating_sub(first) < 4800);
+            assert_eq!(
+                room.begins.load(Ordering::Relaxed),
+                960,
+                "with the reserve the first one had learned"
+            );
             assert!(reported);
             break;
         }

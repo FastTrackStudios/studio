@@ -9,6 +9,7 @@
 //!   gone costs the others and the engine nothing.
 //! - [`away`]: the listener's end; [`listening`]: for as long as it's wanted,
 //!   whatever the line does.
+//! - [`beside`]: how much else may share the line with the sound.
 //!
 //! What a connection may do is settled by the name it asks for
 //! ([`SOUND`]): one that came for sound has no way to say anything else.
@@ -18,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 pub mod away;
+pub mod beside;
 pub mod device;
 pub mod home;
 pub mod listening;
