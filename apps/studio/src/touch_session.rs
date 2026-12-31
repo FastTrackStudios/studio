@@ -70,6 +70,7 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let mut drawn = use_signal(|| None::<f64>);
     let width = drawn().unwrap_or(width);
     let screen: Screen = use_context();
+    crate::screen::use_phone_hands(&screen);
     let folders = use_folders(&screen);
     let launcher: InLauncher = use_context();
     let playhead = use_memo({

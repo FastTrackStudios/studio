@@ -246,6 +246,10 @@ impl Playhead {
 /// saved, gone when they leave.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Presence {
+    /// Held controls live only as long as this device's presence. Old peers
+    /// ignore them. A new presence without them releases every control.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mixer: Vec<automation_writing::UnderWay>,
     /// Their edit cursor, time selection, loop range and selection:
     /// `timeline`'s, as their arrangement has them.
     #[serde(default)]
