@@ -74,12 +74,15 @@ pub fn plan_scoped(project: &ProjectState, request: &ArrangeRequest, carry_song:
         }
         R::ReverseItems { on } => reverse(project, to, on)?,
         R::RestoreItems { on, across } => restore(project, to, on, *across)?,
+        R::PinSound { on, at } => crate::pins::pin(project, to, on, at)?,
+        R::UnpinSound { on, at } => crate::pins::unpin(project, to, on, *at)?,
         R::GlueItems { .. }
         | R::NormalizeItems { .. }
         | R::SplitAtAttacks { .. }
         | R::StripSilence { .. }
         | R::CleanUp { .. }
-        | R::Tighten { .. } => {
+        | R::Tighten { .. }
+        | R::ConformToTempo { .. } => {
             return Err(ArrangeError::Listens);
         }
     }
@@ -937,7 +940,7 @@ fn close_gaps(project: &ProjectState, to: &mut Edited, on: &On, gap: f64) -> Don
     }
 }
 
-fn is_audio(item: &Item) -> bool {
+pub(crate) fn is_audio(item: &Item) -> bool {
     matches!(item.data.get("source"), Some(KindValue::Text(_)))
 }
 
