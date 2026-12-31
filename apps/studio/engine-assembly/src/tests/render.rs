@@ -415,6 +415,7 @@ fn sample(name: &str) -> Option<serde_json::Value> {
         "listen.listen" => json!({"points": [{"track": 1}, {"track": 2, "at": "pre_fx"}], "span": span}),
         "listen.listen_hits" => json!({"sum": 1, "mics": [1, 2], "hits": [0.3, 0.6]}),
         "listen.align_mics" => json!({"sum": 1, "mics": [1, 2], "hits": [0.3, 0.6]}),
+        "listen.compare" => json!({"span":span}),
         "listen.measure_mix" => json!({"tracks": [1], "span": span}),
         "listen.render_points" => json!({"points": [{"track": 2}], "span": span}),
         "listen.render_mix" => json!({"request": {}}),
@@ -448,7 +449,7 @@ fn every_listening_name_is_answered_or_waits_with_its_reason() {
         .filter(|e| e.name.contract == "listen")
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 26);
+    assert_eq!(names.len(), 27);
     let dir = tempfile::tempdir().unwrap();
     let engine = session(dir.path());
     // A report kept beside the song's files, for `listen.open_render` to
@@ -1093,4 +1094,50 @@ fn selected_bus_stems_sum_to_the_linear_mix_sample_for_sample() {
     for (i, ((a, b), mix)) in a.iter().zip(b).zip(whole).enumerate() {
         assert_eq!(a + b, mix, "sample {i}");
     }
+}
+
+#[test]
+fn compare_mix_is_an_exact_read_with_matched_audio_and_no_history() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use changes::Changes as _;
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    let call = |body| {
+        engine
+            .run(actions::Request::from_value(serde_json::from_value(body).unwrap()).unwrap())
+            .map(|v| v.unwrap_or_default())
+    };
+    let history = || call(json!({"action":"project_history_read.list_history"})).unwrap();
+    let before = engine.project.state();
+    let revision = engine.since(None).next;
+    let kept = history();
+    let edit = json!({"action":"mixer.set_volume","id":"master","gain":10_f64.powf(-3./20.)});
+    let request = json!({"action":"listen.compare","span":{"from":{"bar":1},"to":{"marker":"Out"}},"change":[edit],"inline":true});
+    let result = call(request.clone()).unwrap();
+    assert!((result["delta"]["rms_dbfs"].as_f64().unwrap() + 3.).abs() < 0.001);
+    assert_eq!(result["audible"], true);
+    assert!((result["match_db"]["before"].as_f64().unwrap() + 3.).abs() < 0.05);
+    let png = STANDARD.decode(result["waveform_png_base64"].as_str().unwrap()).unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
+        std::fs::write(Path::new(&dir).join("1049.png"), png).unwrap();
+    }
+    let wav = STANDARD.decode(result["wav_base64"]["after"].as_str().unwrap()).unwrap();
+    assert!(wav.len() <= 320044);
+    let read = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap();
+    assert_eq!((read.spec().channels, read.spec().sample_rate, read.duration()), (1, 16000, 32000));
+    let mut unchanged = request.clone();
+    unchanged["change"][0]["gain"] = json!(1.);
+    let same = call(unchanged).unwrap();
+    assert_eq!(same["audible"], false);
+    assert!(same["null_db"].as_f64().unwrap() < -90.);
+    let mut refused = request;
+    refused["change"] = json!([edit,{"action":"transport.play"}]);
+    assert!(call(refused).is_err());
+    assert_eq!(engine.project.state(), before);
+    assert_eq!((engine.since(None).next, history()), (revision, kept));
+    call(edit).unwrap();
+    let applied = call(json!({"action":"listen.compare","span":{"from":0.,"to":2.}})).unwrap();
+    assert_eq!(result["after"], applied["before"]);
 }

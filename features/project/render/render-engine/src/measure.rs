@@ -147,8 +147,25 @@ fn band_power(mono: &[f64], rate: u32, centre: f64, q: f64) -> f64 {
 #[must_use]
 pub fn figures(samples: &[f32], rate: u32, bands: Bands) -> Figures {
     let frames = samples.len() / 2;
+    let mut silence = Vec::new();
+    let hz = f64::from(rate);
+    let mut start = 0;
+    for (i, pair) in samples.chunks_exact(2).enumerate() {
+        if pair.iter().any(|s| s.abs() >= 0.000031622776) {
+            if i - start >= (rate as usize).div_ceil(20) {
+                silence.push(render::Span::new(start as f64 / hz, i as f64 / hz));
+            }
+            start = i + 1;
+        }
+    }
+    if frames - start >= (rate as usize).div_ceil(20) {
+        silence.push(render::Span::new(start as f64 / hz, frames as f64 / hz));
+    }
     if frames == 0 || samples.iter().all(|s| *s == 0.0) {
-        return Figures::silent(bands);
+        return Figures {
+            silence,
+            ..Figures::silent(bands)
+        };
     }
     let (loudness, short_term_lufs) = loudness_and_short_term(samples, rate);
     let (left, right) = planar(samples);
@@ -168,6 +185,9 @@ pub fn figures(samples: &[f32], rate: u32, bands: Bands) -> Figures {
         Bands::Third => 4.318,
     };
     Figures {
+        dc: [left.iter().sum::<f64>() / n, right.iter().sum::<f64>() / n],
+        clipped_samples: samples.iter().filter(|s| s.abs() >= 1.).count() as i64,
+        silence,
         crest_db: loudness.peak_dbfs - rms_dbfs,
         loudness,
         short_term_lufs,

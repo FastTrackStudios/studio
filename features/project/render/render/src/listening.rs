@@ -13,14 +13,8 @@
 //! [`TrackId`]s and times: turning words into those is the front end's,
 //! from the tempo map and the marks.
 //!
-//! **Differences from old Studio, on purpose:** `LISTEN_AB` and `apply` on
-//! `LISTEN_ALIGN` are not requests here. An A/B is a [`ListenAction::Listen`],
-//! ordinary actions (one batch), another listen, and the mix put back with a
-//! mix snapshot; [`Figures::minus`] is its `difference`. An alignment's
-//! fixes are ordinary actions (`mixer.set_polarity`; the delay and all-pass
-//! sections through the Signal `align` block). `LISTEN_BLOCK` is a listen
-//! of two points (`block_pre`, `block_post`) and their difference. PNGs and
-//! `/tmp/listen/` are a front end's.
+//! A comparison applies its batch only to a frozen song. The existing
+//! alignment reads leave the actual edits to mixer and insert actions.
 use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
 
 use marker::MarkId;
@@ -175,6 +169,16 @@ pub struct Figures {
     pub width: f64,
     /// Left over right, dB.
     pub balance_db: f64,
+    /// Mean sample value on the left and right.
+    #[serde(default)]
+    pub dc: [f64; 2],
+    /// Samples at or over full scale, counting each channel separately.
+    #[serde(default)]
+    pub clipped_samples: i64,
+    /// Quiet stretches relative to the start, at least 50 ms below -90 dBFS.
+    /// A difference omits intervals.
+    #[serde(default)]
+    pub silence: Vec<Span>,
 }
 
 impl Figures {
@@ -196,6 +200,9 @@ impl Figures {
             correlation: 0.0,
             width: 0.0,
             balance_db: 0.0,
+            dc: [0.; 2],
+            clipped_samples: 0,
+            silence: Vec::new(),
         }
     }
 
@@ -219,6 +226,9 @@ impl Figures {
             correlation: self.correlation - before.correlation,
             width: self.width - before.width,
             balance_db: self.balance_db - before.balance_db,
+            dc: [self.dc[0] - before.dc[0], self.dc[1] - before.dc[1]],
+            clipped_samples: self.clipped_samples - before.clipped_samples,
+            silence: Vec::new(),
         }
     }
 }
@@ -1033,6 +1043,41 @@ pub fn peaks_of(samples: &[f32], points: u32) -> Vec<f32> {
         .collect()
 }
 
+/// A boundary resolved on the unchanged song. Bars start at one. A section
+/// used as the right boundary includes that whole section.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ListenPlace {
+    Seconds(f64),
+    Bar { bar: i32 },
+    Marker { marker: String },
+    Section { section: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ListenRange {
+    pub from: ListenPlace,
+    pub to: ListenPlace,
+}
+
+/// Compare a proposed batch on a private copy. With no edits, inspect the
+/// original alone. The PNG is always supplied. Audio is opt-in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Compare {
+    pub span: ListenRange,
+    #[serde(default)]
+    pub change: Vec<action_call::Call>,
+    #[serde(default)]
+    pub source: Option<crate::Hears>,
+    /// Return both level-matched excerpts as mono 16 kHz WAVs (up to 10 s).
+    #[serde(default)]
+    pub inline: bool,
+    /// Both passes always render from the start, even when false.
+    #[serde(default)]
+    pub exact: bool,
+}
+
 /// Everything anyone can ask of listening. As JSON a request is
 /// `{"action": "listen", "points": [...], "span": {...}}`. None of them
 /// changes the song or playback.
@@ -1041,6 +1086,8 @@ pub fn peaks_of(samples: &[f32], points: u32) -> Vec<f32> {
 pub enum ListenAction {
     /// LISTEN (and LISTEN_BLOCK: a block's two points).
     Listen(Listen),
+    /// Compare a proposed mix on an offline copy.
+    Compare(Compare),
     /// LISTEN_HITS.
     ListenHits(ListenHits),
     /// LISTEN_ALIGN, without `apply`.
@@ -1163,6 +1210,11 @@ impl ListenAction {
     /// Why it would be refused before anything is rendered, if it would.
     pub fn check(&self) -> Result<(), ListenError> {
         match self {
+            ListenAction::Compare(compare) => match &compare.source {
+                Some(crate::Hears::Point { point }) => point.at.check(),
+                Some(crate::Hears::Solo { tracks }) if tracks.is_empty() => Err(ListenError::NothingToMeasure),
+                _ => Ok(()),
+            },
             ListenAction::Listen(listen) => listen.check(),
             ListenAction::ListenHits(hits) => hits.check(),
             ListenAction::AlignMics(align) => align.check(),

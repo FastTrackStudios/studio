@@ -14,6 +14,7 @@ kind = "contract"
 fake = ["architect/fake"]
 
 [dependencies]
+action-call.workspace = true
 architect.workspace = true
 track.workspace = true
 marker.workspace = true

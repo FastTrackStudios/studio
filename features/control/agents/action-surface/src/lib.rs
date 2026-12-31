@@ -474,7 +474,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         let actions_only: Vec<&Op> = self
             .ops
             .iter()
-            .filter(|op| op.short() == name && !op.name.starts_with("command."))
+            .filter(|op| op.short() == name && !op.name.starts_with("command.") && op.name != "listen.compare")
             .collect();
         match actions_only.as_slice() {
             [op] if !name.contains('.') => Ok(op),

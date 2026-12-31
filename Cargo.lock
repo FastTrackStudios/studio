@@ -20308,6 +20308,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 name = "render"
 version = "26.12.3"
 dependencies = [
+ "action-call",
  "architect",
  "marker",
  "schemars",
@@ -20350,6 +20351,7 @@ dependencies = [
  "architect",
  "audio",
  "audio-files",
+ "base64 0.22.1",
  "blake3",
  "connected-drives",
  "dsp-core",
@@ -20358,6 +20360,7 @@ dependencies = [
  "jobs-fake",
  "libc",
  "marker",
+ "png 0.17.16",
  "render",
  "render-conformance",
  "render-page",

@@ -49,7 +49,7 @@ impl Engine {
         let touched = diff::touched(&before, &now);
         Preview {
             would: match refused {
-                Ok(()) => Would::Apply,
+                Ok(_) => Would::Apply,
                 Err(why) => Would::Refuse(why.into()),
             },
             summary: diff::summary(&touched),
@@ -61,14 +61,14 @@ impl Engine {
 
     /// Each of `actions` tried on `state`, what each leaves told to `did`
     /// (`None`: it isn't an edit of the document), until one is refused.
-    fn try_each(
+    pub(super) fn try_each(
         &self,
         mut state: ProjectState,
         revision: Option<u64>,
         actions: &[actions::Action],
         if_revision: Option<u64>,
         mut did: impl FnMut(&actions::Action, Option<&ProjectState>),
-    ) -> Result<(), BatchError> {
+    ) -> Result<ProjectState, BatchError> {
         if actions.is_empty() {
             return Err(BatchError::Empty);
         }
@@ -95,7 +95,7 @@ impl Engine {
             state = state.apply_all(&mine).map_err(|why| refused(why.into()))?;
             did(action, Some(&state));
         }
-        Ok(())
+        Ok(state)
     }
 }
 
