@@ -50,6 +50,10 @@ pub fn use_master_switch() -> MasterSwitch {
 /// Reserve the row only when scrolling is possible. Both panels share
 /// its inset, so the two sets of faders stay lined up.
 pub fn use_bank(fingers: bool) -> (bool, f64, f64, Element) {
+    use_bank_menu(fingers, None)
+}
+
+pub fn use_bank_menu(fingers: bool, menu: Option<Element>) -> (bool, f64, f64, Element) {
     let switch = use_master_switch();
     let shown = (switch.shown)();
     let look = theme::current::use_look();
@@ -70,12 +74,12 @@ pub fn use_bank(fingers: bool) -> (bool, f64, f64, Element) {
         .map_or([16, 16, 19, 255], |c| c.to_rgba8());
     let layout = Bank {
         overflow,
-        button,
+        button: button + if menu.is_some() { 66. } else { 0. },
         height,
         ground,
     };
     let mut bank = use_context_provider(|| Signal::new(layout));
-    if bank.peek().height != height || bank.peek().button != button || bank.peek().ground != ground {
+    if bank.peek().height != height || bank.peek().button != layout.button || bank.peek().ground != ground {
         bank.set(layout);
     }
     let ink = |name: &str| {
@@ -90,6 +94,9 @@ pub fn use_bank(fingers: bool) -> (bool, f64, f64, Element) {
     let face = ink(if shown { "active" } else { "ground" });
     let text = ink("focus");
     let control = rsx! {
+        if let Some(menu)=menu {
+            div{style:"position:absolute;right:{button}px;top:0;height:{height}px;z-index:7;",{menu}}
+        }
         button{"data-mixer-master":"",aria_pressed:"{shown}",title:"Show or hide the master strip",
             style:"position:absolute;right:0;top:0;width:{button}px;height:{height}px;z-index:5;background:{face};color:{text};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;border:1px solid #ffffff20;border-radius:7px;padding:0;",
             onclick:move |_| switch.toggle.call(()),"Master"}

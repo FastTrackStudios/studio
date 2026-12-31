@@ -1155,7 +1155,8 @@ mod tests {
         };
         assert_eq!(reading.in_steps(742.0).left, 0.5);
         assert_eq!(reading.in_steps(742.0).peak.to_bits(), peak.to_bits());
-        let (pages, mut card) = (Pages::fts(), Card::default());
+        // Use the same live layer as Painter when no automation is playing.
+        let (pages, mut card) = (Pages::fts().moving(Moving::Meters), Card::default());
         let mut drawn = |at, refused| {
             let values = reading.told(Values::new());
             Live::drawn(&pages, (86.0, 371.0), &values, Some((&mut card, at)), refused)
@@ -1279,6 +1280,24 @@ mod tests {
         ride(0.5);
         assert_eq!(paint(Parts::Still, &strips, &meters).0.recorded, 0, "it moves over the strip");
         assert_eq!(paint(Parts::Live, &strips, &meters).0.live, 1);
+    }
+
+    #[test]
+    fn viewport_binding_depends_on_width_not_song_size() {
+        let camera = Camera {
+            scroll: 43.,
+            width: 860.,
+            height: 600.,
+        };
+        for count in [128, 256] {
+            let tracks = strips(count);
+            let start = std::time::Instant::now();
+            let visible = accessible(&tracks, &camera);
+            let elapsed = start.elapsed();
+            let bound = visible.iter().filter(|c| c.role == "group").count();
+            eprintln!("{count} strips: {bound} bound in {elapsed:?}");
+            assert_eq!(bound, 11);
+        }
     }
 
     #[test]

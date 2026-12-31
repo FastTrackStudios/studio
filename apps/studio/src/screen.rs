@@ -346,6 +346,7 @@ pub struct Screen {
     pub(crate) matched: Signal<crate::versions::Preview>,
     pub insert_panel: Signal<Option<effect_chains::Owner>>,
     pub alternates: Signal<std::collections::BTreeMap<effect_chains::Owner, signal::Chain>>,
+    pub mixer_layouts: Signal<crate::mixer_layout::Layouts>,
     pub mixer_scope: Signal<Option<(track::TrackId, bool)>>,
     pub print_path: Signal<Option<track::TrackId>>,
     pub master_history: Signal<bool>,
@@ -808,6 +809,7 @@ impl Screen {
             matched: Signal::new(Default::default()),
             insert_panel: Signal::new(None),
             alternates: Signal::new(Default::default()),
+            mixer_layouts: Signal::new(Default::default()),
             mixer_scope: Signal::new(None),
             print_path: Signal::new(None),
             master_history: Signal::new(false),
@@ -1532,6 +1534,7 @@ impl Screen {
             queue.lag = None;
         }
         self.mixer_scope.clone().set(None);
+        self.mixer_layouts.clone().write().clear();
         self.send_faders.clone().set(None);
         self.insert_panel.clone().set(None);
         self.print_path.clone().set(None);
@@ -9589,7 +9592,19 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
     let length = use_memo(move || project_now.read().end());
     let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
     // "Show all" is left of the master and of its loudness.
-    let (master_visible, inset, corner, switch) = mixer_view::use_bank(false);
+    let mut layouts = screen.mixer_layouts;
+    let key = screen.dock.get().and_then(|dock| dock.sets.read().active_set().map(|set| set.id));
+    let layout = layouts.read().get(&key).cloned().unwrap_or_default();
+    let change = use_callback(move |next| {
+        layouts.write().insert(key, next);
+    });
+    let menu = rsx! {crate::mixer_layout::LayoutMenu{
+        layout:layout.clone(), change,
+        tracks:project.tracks.all().iter().map(|t|(t.id,t.name.clone())).collect::<Vec<_>>(),
+        views:project.mixer.track_views.iter().map(|v|v.name.clone()).collect::<Vec<_>>(),
+    }};
+    let pins: Vec<_> = layout.pins.iter().copied().filter(|id| project.tracks.get(*id).is_some()).collect();
+    let (master_visible, inset, corner, switch) = mixer_view::components::overview::use_bank_menu(false, Some(menu));
     let master_top = if folded { corner } else { 0. };
     let all_at = (if master_visible { width } else { 0. }) + if folded { 24.0 } else { 142.0 };
     let measuring = screen.long.read().iter().any(long::UnderWay::measures);
@@ -9603,13 +9618,19 @@ pub fn MixerPanelHere(#[props(default)] folded: bool, #[props(default)] on_fold:
             timeline: Some(timeline.clone()),
             levels: None,
             execute,
+            layout:layout.clone(),
             on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
             meter: Some(screen.mixer.clone()),
             remote: Some(screen.mixer_remote.clone()),
             on_scroll: move |action: mixer::MixerViewAction| scrolling.run_action(action.into()),
         } }
+        for id in pins {
+            div {key:"pin-{id.0}", "data-pinned":"{id.0}",style:"flex:0 0 {width}px;width:{width}px;height:100%;box-sizing:border-box;border-left:1px solid #ffffff24;",
+                MixerPanel {project:project.clone(), timeline:Some(timeline.clone()), only:Some(mixer::StripId::Track(id)), layout:layout.clone(), execute, meter:Some(screen.mixer.clone())}
+            }
+        }
         if master_visible { div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; box-sizing:border-box; padding-top:{master_top}px; border-left:1px solid rgba(255,255,255,0.12);",
-            MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
+            MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true, layout }
         }
         }
         div {style:"height:100%;flex:none;box-sizing:border-box;padding-top:{corner}px;display:flex;",crate::reference::LoudnessHere { length, folded, on_fold }}
