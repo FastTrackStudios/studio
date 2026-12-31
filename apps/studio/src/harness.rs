@@ -432,11 +432,16 @@ impl Harness {
         self.settle_on_the_engines()
     }
 
-    /// Frames until every window holds what the engine does (a song
-    /// switched to has arrived), at most a few thousand.
+    /// Frames until nothing is opening and every window holds what the
+    /// engine does (a song switched to has arrived), at most a few thousand.
     pub fn settle_on_the_engines(&mut self) -> Result<(), String> {
-        for _ in 0..5_000 {
+        for _ in 0..20_000 {
             self.frames(1);
+            // Until it's in, the song before it is still what both hold.
+            if self.hub.borrow().opening_in_window() {
+                std::thread::park_timeout(std::time::Duration::from_millis(1));
+                continue;
+            }
             let engine = self.engine.project.state();
             let all = self.people.iter().all(|person| {
                 let latest = person.studio.borrow().latest();

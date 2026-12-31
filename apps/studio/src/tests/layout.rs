@@ -775,8 +775,12 @@ mod drawn {
         let mut window = headless_window::Headless::new(vdom, size, 0.0);
         window.settle(16.0);
         let lanes = window.find("[data-lanes]").expect("the lanes are drawn");
-        let mixer = window.find("[data-mixer]").expect("the mixer is drawn");
-        (lanes, mixer)
+        // The tracks' strips and the master's, which stands beside them.
+        let mixers = window.tree().elements.iter().filter(|each| each.attr("data-mixer").is_some()).map(|each| each.rect).collect::<Vec<_>>();
+        let edge = |of: &dyn Fn(&(f32, f32, f32, f32)) -> f32| mixers.iter().map(of).fold(f32::NEG_INFINITY, f32::max);
+        let (left, top) = (-edge(&|each| -each.0), -edge(&|each| -each.1));
+        assert!(!mixers.is_empty(), "the mixer is drawn");
+        (lanes, (left, top, edge(&|each| each.0 + each.2) - left, edge(&|each| each.1 + each.3) - top))
     }
 
     // The lanes' box is as tall as every track (it scrolls in its panel),
