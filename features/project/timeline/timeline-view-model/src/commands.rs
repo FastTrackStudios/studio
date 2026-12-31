@@ -508,6 +508,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleReview
         | Command::ToggleTrackManager
         | Command::ToggleMarkManager
+        | Command::ToggleTrackOrganizer
         | Command::ToggleEnvelopeManager
         | Command::ToggleCleanUp
         | Command::ToggleNoHitMarkers

@@ -6628,6 +6628,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::dialogs::Floats { crate::bays::MarkManagerHere {} } },
         ),
         kind(
+            key_bindings::command::TRACK_ORGANIZER,
+            "Organize Tracks",
+            "ORG",
+            floating(180.0, 100.0, 560.0, 480.0),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::bays::TrackOrganizerHere {} } },
+        ),
+        kind(
             key_bindings::command::ENVELOPE_MANAGER,
             "Envelope Manager",
             "ENVS",

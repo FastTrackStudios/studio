@@ -358,6 +358,37 @@ pub(crate) fn MarkManagerHere() -> Element {
     }
 }
 
+/// Organize Tracks, on this window's project and track selection, with the
+/// track templates kept on this computer.
+#[component]
+pub(crate) fn TrackOrganizerHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let selected = screen.timeline.read().presence.tracks.clone();
+    let folder = use_hook(|| screen.platform.keymaps.as_deref().map(crate::track_templates::folder));
+    let mut own = {
+        let folder = folder.clone();
+        use_signal(move || folder.as_deref().map(crate::track_templates::read).unwrap_or_default())
+    };
+    let running = screen.clone();
+    rsx! {
+        track_organizer::TrackOrganizer {
+            project,
+            selected,
+            own: own(),
+            execute: move |actions: Vec<project::ProjectAction>| {
+                running.run_actions(actions.into_iter().filter_map(crate::studio::named).collect());
+            },
+            on_save: move |template: track_template::TrackTemplate| {
+                let folder = folder.as_deref().ok_or("There's no folder here to keep a template in.")?;
+                crate::track_templates::save(folder, &template)?;
+                own.set(crate::track_templates::read(folder));
+                Ok(())
+            },
+        }
+    }
+}
+
 /// Clean Up, on this window's selection.
 #[component]
 pub(crate) fn CleanUpHere() -> Element {

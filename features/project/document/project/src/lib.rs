@@ -65,10 +65,12 @@ pub mod prints;
 mod rides;
 mod seek_preroll;
 mod snapshot_rides;
+mod song_tracks;
 mod undo;
 mod vca;
 
 pub use self::seek_preroll::{MAX_SEEK_PREROLL_MS, SeekPreroll, SeekPrerollAction, SeekPrerollError};
+pub use self::song_tracks::{SongTracks, SongTracksAction, SongTracksError};
 
 pub use building::{list_building_actions, strip_actions};
 pub use in_beats::InBeats;
@@ -170,6 +172,8 @@ pub struct ProjectState {
     /// Whether a seek while playing waits for the sampler to rebuild
     /// before sound resumes, and for how long.
     pub seek_preroll: crate::SeekPreroll,
+    /// The track template the song goes by.
+    pub song_tracks: SongTracks,
     /// What was said about the mix, where in the song, and the replies.
     pub comments: Comments,
 }
@@ -244,6 +248,7 @@ impl ProjectState {
             safety,
             declared,
             seek_preroll,
+            song_tracks,
             comments,
         } = self;
         items.shares(&other.items)
@@ -276,6 +281,7 @@ impl ProjectState {
             && *safety == other.safety
             && *declared == other.declared
             && *seek_preroll == other.seek_preroll
+            && *song_tracks == other.song_tracks
             && *comments == other.comments
     }
 }
@@ -621,6 +627,8 @@ pub enum ProjectAction {
     Declared(DeclaredAction),
     /// The seek pre-roll (`seek_preroll.*`).
     SeekPreroll(crate::SeekPrerollAction),
+    /// The track template the song goes by (`song_tracks.*`).
+    SongTracks(SongTracksAction),
     /// Comments on the mix (`comments.*`).
     Comments(CommentAction),
     History(HistoryAction),
@@ -707,6 +715,7 @@ from_actions!(
     NoteMap(NoteMapAction),
     Declared(DeclaredAction),
     SeekPreroll(crate::SeekPrerollAction),
+    SongTracks(SongTracksAction),
     Comments(CommentAction),
     Revert(RevertAction)
 );
@@ -816,6 +825,8 @@ pub enum ProjectError {
     Declared(#[from] DeclaredError),
     #[error(transparent)]
     SeekPreroll(#[from] crate::SeekPrerollError),
+    #[error(transparent)]
+    SongTracks(#[from] SongTracksError),
     #[error(transparent)]
     Comments(#[from] CommentError),
     #[error(transparent)]

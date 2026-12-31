@@ -1156,6 +1156,7 @@ pub fn to_text(project: &ProjectState) -> String {
         note_maps,
         declared,
         seek_preroll,
+        song_tracks,
         comments,
     } = Parts::from(project.in_place().into_owned());
     let mut out = String::new();
@@ -1318,6 +1319,9 @@ pub fn to_text(project: &ProjectState) -> String {
     // The seek pre-roll, when it isn't the default.
     if leave_points {
         let _ = writeln!(out, "leave-points true");
+    }
+    if song_tracks != project::SongTracks::default() {
+        let _ = writeln!(out, "song-tracks {}", mirror::json(&mirror::exact_form(&song_tracks)));
     }
     if seek_preroll != project::SeekPreroll::default() {
         let _ = writeln!(out, "seek-preroll {}", mirror::json(&mirror::exact_form(&seek_preroll)));
