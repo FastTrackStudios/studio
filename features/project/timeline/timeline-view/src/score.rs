@@ -158,9 +158,7 @@ impl Engravings {
         state
             .done
             .iter()
-            .filter(|((c, b, h, p), _)| {
-                c.music == content.music && *p == piece && (h - height).abs() <= 1 && (b - bucket).abs() <= 1
-            })
+            .filter(|((c, b, h, p), _)| c.music == content.music && *p == piece && (h - height).abs() <= 1 && (b - bucket).abs() <= 1)
             .min_by_key(|((_, b, h, _), _)| ((b - bucket).abs(), (h - height).abs()))
             .map(|(_, engraved)| engraved.clone())
     }
@@ -350,7 +348,9 @@ impl ScoreDetail {
             for head in &engraving.heads {
                 let at = piece.engraved.0 + head.bar;
                 // (The bar before its own is the piece before's.)
-                let Some(bar) = staff.bars.get(at).filter(|_| at >= piece.drawn.0) else { continue };
+                let Some(bar) = staff.bars.get(at).filter(|_| at >= piece.drawn.0) else {
+                    continue;
+                };
                 let seconds = |ticks: u32| f64::from(ticks) / bar.length.max(1) as f64 * (bar.seconds.1 - bar.seconds.0);
                 let start = bar.seconds.0 + seconds(head.tick);
                 for (note, area) in head.notes.iter().zip(&head.boxes) {
@@ -702,10 +702,16 @@ mod tests {
             assert_eq!(notes.len(), 12, "every note");
             for note in &notes {
                 let bar = parts.iter().find(|part| Some(&part.id) == note.inside.as_ref()).expect("its bar");
-                assert!(note.rect.x0 >= bar.rect.x0 - 1.0 && note.rect.x1 <= bar.rect.x1 + 1.0, "{note:?} in {bar:?}");
+                assert!(
+                    note.rect.x0 >= bar.rect.x0 - 1.0 && note.rect.x1 <= bar.rect.x1 + 1.0,
+                    "{note:?} in {bar:?}"
+                );
                 assert_eq!(bar.inside.as_deref(), Some("staff"));
             }
-            let starts: Vec<f64> = notes.iter().map(|note| note.fields.iter().find(|(name, _)| *name == "start").expect("when").1).collect();
+            let starts: Vec<f64> = notes
+                .iter()
+                .map(|note| note.fields.iter().find(|(name, _)| *name == "start").expect("when").1)
+                .collect();
             assert_eq!(starts[..4], [0.0, 0.5, 1.0, 1.5]);
             assert_eq!(starts[8..], [4.0, 5.0, 6.0, 7.0], "a second apart once it's slow");
             assert!(notes[1].rect.y0 < notes[0].rect.y0, "D over C");

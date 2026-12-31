@@ -16,8 +16,8 @@
 //! An accidental lasts for its note, not to the end of the bar, and a letter
 //! is the pitch that sounds, whatever the instrument transposes.
 
-use keyflow_lang::edit::{Duration, Mode, Op, Pitch, TICKS_PER_WHOLE, Value};
 use key_bindings::CursorStep;
+use keyflow_lang::edit::{Duration, Mode, Op, Pitch, TICKS_PER_WHOLE, Value};
 use midi_editor::MidiView;
 use midi_item::{Body, MidiItem, MidiItemAction, NewNote, Note, NoteId, TICKS_PER_QUARTER};
 
@@ -130,10 +130,12 @@ impl Entry {
             Op::Delete => return Some(step::back(ed)),
             Op::Semitone(up) => return Some(self.shifted(ed, if up { 1 } else { -1 })),
             Op::Octave(up) => return Some(self.shifted(ed, if up { 12 } else { -12 })),
-            Op::AddToChord(letter) => return self.above(ed, |key, top| {
-                let near = Pitch::nearest(letter, altered(key, letter), top);
-                if near.step() > top.step() { near } else { near.octave_shift(true) }
-            }),
+            Op::AddToChord(letter) => {
+                return self.above(ed, |key, top| {
+                    let near = Pitch::nearest(letter, altered(key, letter), top);
+                    if near.step() > top.step() { near } else { near.octave_shift(true) }
+                });
+            }
             Op::Interval(by) if by.unsigned_abs() >= 2 => return self.interval(ed, i32::from(by)),
             Op::Repeat => return Some(self.again(ed)),
             Op::Next | Op::Prev => return Some(moved(ed, CursorStep::Grid, if op == Op::Next { 1 } else { -1 }, false)),
@@ -306,7 +308,12 @@ mod tests {
 
         /// (start, length, pitch), in time and up.
         fn notes(&self) -> Vec<(i64, i64, u8)> {
-            let mut notes: Vec<_> = self.content.notes.values().map(|note| (note.start, note.length, note.pitch)).collect();
+            let mut notes: Vec<_> = self
+                .content
+                .notes
+                .values()
+                .map(|note| (note.start, note.length, note.pitch))
+                .collect();
             notes.sort_unstable();
             notes
         }
@@ -315,10 +322,19 @@ mod tests {
     #[test]
     fn by_note_name_a_letter_enters_at_the_duration_near_the_last_and_moves_on() {
         let mut desk = Desk::new(0);
-        desk.enters(&[Op::Letter('G'), Op::Letter('C'), Op::Duration(Value::Eighth), Op::Dot, Op::Letter('B')]);
+        desk.enters(&[
+            Op::Letter('G'),
+            Op::Letter('C'),
+            Op::Duration(Value::Eighth),
+            Op::Dot,
+            Op::Letter('B'),
+        ]);
         // From middle C the G under it, a fourth away, then back up to it.
         let notes = desk.notes();
-        assert_eq!(notes.iter().map(|note| (note.0, note.1)).collect::<Vec<_>>(), [(0, 960), (960, 960), (1920, 720)]);
+        assert_eq!(
+            notes.iter().map(|note| (note.0, note.1)).collect::<Vec<_>>(),
+            [(0, 960), (960, 960), (1920, 720)]
+        );
         assert_eq!(notes[2].2 + 1, notes[1].2, "the B under the C: {notes:?}");
     }
 
@@ -326,7 +342,11 @@ mod tests {
     fn a_letter_has_the_keys_accidental_unless_one_is_armed() {
         let mut desk = Desk::new(1);
         desk.enters(&[Op::Letter('F'), Op::Accidental(0), Op::Letter('F'), Op::Letter('F')]);
-        assert_eq!(desk.notes().iter().map(|note| note.2 % 12).collect::<Vec<_>>(), [6, 5, 6], "F♯, F♮ once, F♯");
+        assert_eq!(
+            desk.notes().iter().map(|note| note.2 % 12).collect::<Vec<_>>(),
+            [6, 5, 6],
+            "F♯, F♮ once, F♯"
+        );
         let mut flats = Desk::new(-2);
         flats.enters(&[Op::Letter('B'), Op::Letter('E'), Op::Letter('A')]);
         assert_eq!(flats.notes().iter().map(|note| note.2 % 12).collect::<Vec<_>>(), [10, 3, 9]);
@@ -339,7 +359,11 @@ mod tests {
         assert_eq!(desk.notes(), [], "only chosen");
         desk.enters(&[Op::Duration(Value::Half), Op::Rest, Op::Duration(Value::Quarter), Op::Rest]);
         desk.enters(&[Op::Duration(Value::Eighth)]);
-        assert_eq!(desk.notes(), [(0, 1920, 65), (2880, 480, 65)], "a half, a quarter's rest, an eighth");
+        assert_eq!(
+            desk.notes(),
+            [(0, 1920, 65), (2880, 480, 65)],
+            "a half, a quarter's rest, an eighth"
+        );
     }
 
     #[test]

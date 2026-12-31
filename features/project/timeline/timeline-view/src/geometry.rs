@@ -935,7 +935,9 @@ fn staff_anchors(
         let at = rect(left + part.rect.x0, top + part.rect.y0, part.rect.width(), part.rect.height());
         let inside = part.inside.map_or_else(|| item.clone(), |inside| format!("{item}/{inside}"));
         let anchor = Anchor::new(format!("{item}/{}", part.id), format!("score-{}", part.kind), at).inside(inside);
-        part.fields.into_iter().fold(anchor, |anchor, (name, value)| anchor.with(name, Value::Num(value)))
+        part.fields
+            .into_iter()
+            .fold(anchor, |anchor, (name, value)| anchor.with(name, Value::Num(value)))
     });
     (anchors.collect(), ready)
 }

@@ -40,7 +40,11 @@ pub(crate) fn charts(chord: &Chord) -> (String, notation_view::keys::Held) {
     let Modifiers { ctrl, alt, shift, meta } = chord.modifiers;
     // With Ctrl or Alt a letter is its small one, its Shift held.
     let letter = shift && name.len() == 1 && name.is_ascii();
-    let held = notation_view::keys::Held { shift, ctrl: ctrl || meta, alt };
+    let held = notation_view::keys::Held {
+        shift,
+        ctrl: ctrl || meta,
+        alt,
+    };
     (if letter { name.to_ascii_uppercase() } else { name.to_owned() }, held)
 }
 
