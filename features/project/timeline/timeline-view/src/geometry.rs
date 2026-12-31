@@ -543,7 +543,7 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             let values = crate::arrangement_view::item_values(look, item, colour, offline, laid.pixels_per_second);
             let near = (visible.x - visible.w / 2.0, visible.x + 1.5 * visible.w);
             let on_screen = x + w > visible.x && x < visible.x + visible.w && y + h > visible.y && y < visible.y + visible.h;
-            let (staff, ready) = staff_anchors(look, &score, (&item.guid, &values), (x, y, w, h), pps, near);
+            let (staff, ready) = staff_anchors(look, &score, (&*item.guid, &values), (x, y, w, h), pps, near);
             if on_screen && !ready {
                 laid.waits.set(true);
             }
