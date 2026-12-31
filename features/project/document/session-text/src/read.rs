@@ -1733,7 +1733,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 52] = [
+const SECTIONS: [&str; 53] = [
     "version",
     "tempo",
     "tempo-changes",

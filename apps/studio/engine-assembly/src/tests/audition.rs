@@ -8,6 +8,7 @@ use midi_audition::{HeardNote, MidiAuditionAction, MidiAuditionError};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use project::Project as _;
 use track::TrackId;
+use transport::Transport as _;
 
 const ITEM: ItemId = ItemId(1);
 
