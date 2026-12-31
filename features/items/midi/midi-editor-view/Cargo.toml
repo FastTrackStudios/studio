@@ -18,6 +18,10 @@ midi-selection.workspace = true
 # What it shows (grid, snap, lane, camera), each change one action: the
 # window's own view state.
 midi-editor.workspace = true
+# The names its rows can have, and the maps there are to take.
+note-map.workspace = true
+note-map-library.workspace = true
+track.workspace = true
 # The keymap's MIDI commands, as the keys the editor's actions are.
 key-bindings.workspace = true
 item.workspace = true
@@ -44,7 +48,6 @@ dioxus.workspace = true
 # The pointer's tool, held to the tool contract's promises.
 tool-conformance.workspace = true
 proptest = "1"
-track.workspace = true
 # The gesture tests: the editor mounted headless on the `midi` fixture (src/tests/gestures.rs).
 view-test.workspace = true
 view-fixtures.workspace = true

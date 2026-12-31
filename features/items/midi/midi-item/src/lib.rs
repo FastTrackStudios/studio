@@ -71,7 +71,7 @@ use track::TrackId;
 
 pub use filter::{EventFilter, NoteFilter, Target};
 pub use notation::{Notation, NotationKind, decode_list as decode_notation, encode_list as encode_notation};
-pub use rule::{ExpressionPoint, LanePoint, MOST_RAMP_POINTS, MidiItemAction, MidiItemError, NewEvent, NewNote, action_schema};
+pub use rule::{ExpressionPoint, LanePoint, MOST_RAMP_POINTS, MidiItemAction, MidiItemError, NewEvent, NewNote, NotePitch, action_schema};
 
 /// What the MIDI kind's items say they are.
 pub const KIND: &str = "midi";

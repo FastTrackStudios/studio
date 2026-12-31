@@ -4,8 +4,7 @@
 //! what a gesture there with which keys held does ([`Does`]:
 //! `midi.move_note`, `midi.draw_note`, `midi.marquee`,
 //! `midi.paint_velocity`…). The vocabulary is REAPER's MIDI editor's mouse
-//! modifiers (`midi-editor-view-model`'s `interact::mouse`), the part this
-//! editor does.
+//! modifiers, the part this editor does.
 //!
 //! The factory's bindings ([`MidiBindings::default`]) are what the editor
 //! always did; a person's changes (`key_bindings.bind_mouse` on a `midi.`

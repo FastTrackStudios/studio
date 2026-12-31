@@ -7,7 +7,9 @@ use super::TPQ;
 pub const ZOOM: (f64, f64) = (4.0, 2000.0);
 /// The shortest and tallest a key's row is drawn, pixels.
 pub const ROW: (f64, f64) = (4.0, 40.0);
-/// MIDI's pitches: 0 to 127.
+/// The shortest and tallest a named row opens, pixels.
+const NAMED: (f64, f64) = (18.0, 28.0);
+/// MIDI's pitches: 0 to 127, a row each.
 pub const PITCHES: f64 = 128.0;
 
 /// The roll's view: view state, this window's only.
@@ -21,6 +23,8 @@ pub struct Camera {
     pub left: f64,
     /// The pitch line at the roll's top edge: 128 puts 127's row first.
     pub top: f64,
+    /// How many rows there are: [`PITCHES`], or a note map's lines.
+    pub lines: f64,
 }
 
 impl Default for Camera {
@@ -30,6 +34,7 @@ impl Default for Camera {
             row: 12.0,
             left: 0.0,
             top: 96.0,
+            lines: PITCHES,
         }
     }
 }
@@ -53,7 +58,7 @@ impl Camera {
     /// The pitch whose row is at `y` pixels down, if it's one (0 to 127).
     pub fn pitch_at(&self, y: f64) -> Option<u8> {
         let pitch = (self.top - y / self.row).ceil() - 1.0;
-        (0.0..PITCHES).contains(&pitch).then_some(pitch as u8)
+        (0.0..self.lines).contains(&pitch).then_some(pitch as u8)
     }
 
     /// Zoomed across by `factor`, the tick under `x` staying there; the zoom
@@ -92,13 +97,19 @@ impl Camera {
         .held(height)
     }
 
-    /// Kept so the rows fill `height`: never above 127's row, never below 0's.
+    /// The pitch or line whose row is nearest `y` pixels down.
+    pub fn row_near(&self, y: f64) -> u8 {
+        let last = (self.lines - 1.0).max(0.0);
+        self.pitch_at(y).unwrap_or(if y < 0.0 { last as u8 } else { 0 })
+    }
+
+    /// Kept so the rows fill `height`: never above the first, never below the last.
     pub fn held(self, height: f64) -> Camera {
         let shown = height / self.row;
-        let top = if shown >= PITCHES {
-            PITCHES
+        let top = if shown >= self.lines {
+            self.lines
         } else {
-            self.top.clamp(shown, PITCHES)
+            self.top.clamp(shown, self.lines)
         };
         Camera { top, ..self }
     }
@@ -117,7 +128,20 @@ impl Camera {
             row,
             left,
             top: middle + height / row / 2.0,
+            lines: PITCHES,
         }
         .held(height)
+    }
+
+    /// This one over `lines` rows of names, all in `height` pixels when
+    /// they can be read there.
+    pub fn over(self, lines: usize, height: f64) -> Camera {
+        let lines = lines as f64;
+        Camera {
+            row: (height / lines.max(1.0)).floor().clamp(NAMED.0, NAMED.1),
+            top: lines,
+            lines,
+            ..self
+        }
     }
 }

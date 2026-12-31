@@ -4,11 +4,13 @@
 //! opens its choices in the row under it.
 
 use midi_editor::panel::DialSpec;
-use midi_editor::{Asks, Dial, MidiLane, MidiTool, MidiView, Panel, ShownLane};
+use midi_editor::{Asks, Dial, MidiLane, MidiTool, MidiView, Panel, RowText, ShownLane};
+use note_map::Shape;
 
 use super::grid;
 use super::lanes::offer_name;
 use super::layout::BAR_H;
+use super::rows::Names;
 
 /// What a press on the bar does.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +31,21 @@ pub enum Button {
     Keep,
     Recall(String),
     Forget(String),
+    /// One of the chosen row's names, typed.
+    Text(RowText),
+    /// The chosen row's colour; none: the pitch's.
+    Colour(Option<[u8; 3]>),
+    /// The chosen row's notes drawn as marks, or as bars.
+    Hit,
+    /// A note drawn on the chosen row starts as the selected one is, or as
+    /// any.
+    Starts,
+    /// The chosen row out of the map.
+    RemoveRow,
+    /// This note map taken.
+    Map(String),
+    /// No note map.
+    NoMap,
     /// Says something; pressed, does nothing.
     Readout,
 }
@@ -77,7 +94,21 @@ pub struct Says<'a> {
     /// The lanes shown, and those there are to show.
     pub lanes: &'a [ShownLane],
     pub offers: &'a [MidiLane],
+    /// What the rows are called.
+    pub names: Option<&'a Names>,
 }
+
+/// The colours a row is offered, beside its pitch's.
+pub const COLOURS: [[u8; 3]; 8] = [
+    [0xE0, 0x6C, 0x5B],
+    [0xE0, 0x9F, 0x4F],
+    [0xD8, 0xC4, 0x5A],
+    [0x7F, 0xB8, 0x6A],
+    [0x4F, 0xB3, 0xBF],
+    [0x5F, 0x8F, 0xDA],
+    [0x9A, 0x7F, 0xD6],
+    [0xCF, 0x74, 0xB0],
+];
 
 const EDGE: f64 = 8.0;
 const GAP: f64 = 4.0;
@@ -159,7 +190,7 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
     );
     let panels = across(Panel::EDITS.into_iter().map(Panel::name));
     // Room for snap, the lanes, the button of what's folded and a count.
-    let left = width - 2.0 * EDGE - 270.0;
+    let left = width - 2.0 * EDGE - 320.0;
     let (wide_tools, wide_grids, wide_panels) = (tools <= left, tools + grids <= left, tools + grids + panels <= left);
     let tool = view.tool_now();
     let grid_name = grid::name(view.grid);
@@ -178,6 +209,8 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
     }
     rows.button(Button::Snap, "Snap", view.snap);
     rows.button(Button::Open(Panel::Lanes), "Lanes", view.panel == Some(Panel::Lanes));
+    let naming = matches!(view.panel, Some(Panel::Rows | Panel::Maps));
+    rows.button(Button::Open(Panel::Rows), "Rows", naming);
     rows.gap(6.0);
     if wide_panels {
         choices(&mut rows, view, Panel::Edits);
@@ -238,6 +271,9 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
             rows.button(Button::Lane(*lane), &offer_name(*lane), on);
         }
     }
+    if panel == Panel::Maps {
+        maps(rows, says);
+    }
     for spec in panel.dials() {
         // The feel is a groove's, the swing the grid's.
         let idle = matches!(
@@ -262,7 +298,10 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
         let enabled = view.groove.is_some() || says.selected > 0;
         rows.put(Button::Groove, label.to_owned(), width_of(label), (view.groove.is_some(), enabled));
     }
-    if !matches!(panel, Panel::Scale | Panel::Lanes) {
+    if panel == Panel::Rows {
+        named(rows, view, says);
+    }
+    if !matches!(panel, Panel::Scale | Panel::Lanes | Panel::Rows | Panel::Maps) {
         let label = match (asks, says.found) {
             (Asks::Select(_), Some(found)) => format!("Select {found}"),
             (Asks::Edit(_), Some(found)) => format!("Apply to {found}"),
@@ -270,6 +309,9 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
         };
         let width = width_of(&label);
         rows.put(Button::Apply, label, width, (false, *asks != Asks::Nothing));
+    }
+    if matches!(panel, Panel::Rows | Panel::Maps) {
+        return;
     }
     let set = view.set_dials(panel);
     let kept = || view.presets.iter().filter(move |kept| kept.panel == panel);
@@ -282,5 +324,50 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
     }
     if let Some(name) = same {
         rows.button(Button::Forget(name), "Forget", false);
+    }
+}
+
+/// The note maps there are to take, and letting go of the one there is.
+fn maps(rows: &mut Rows, says: &Says<'_>) {
+    let Some(names) = says.names else { return };
+    let now = names.map.as_ref().map(|map| map.name.as_str());
+    for map in names.library.iter() {
+        rows.button(Button::Map(map.name.clone()), &map.name, now == Some(map.name.as_str()));
+    }
+    if names.owner.is_some() {
+        rows.button(Button::NoMap, "No names", false);
+    }
+}
+
+/// Which names there are, and the chosen row's: its words, its colour, how
+/// its notes are drawn and what one starts as.
+fn named(rows: &mut Rows, view: &MidiView, says: &Says<'_>) {
+    let Some(names) = says.names else { return };
+    let map = names.map.as_ref().map_or("none", |map| map.name.as_str());
+    rows.button(Button::Open(Panel::Maps), &format!("Names: {map}…"), false);
+    let Some(key) = view.named.chosen else {
+        rows.say("Press a row to name it".to_owned());
+        return;
+    };
+    let row = names.row(key);
+    for text in RowText::ALL {
+        let now = text.of(&row);
+        let now = if now.is_empty() { "–" } else { now };
+        rows.button(
+            Button::Text(text),
+            &format!("{}: {now}", text.name()),
+            view.named.typing == Some(text),
+        );
+    }
+    for colour in std::iter::once(None).chain(COLOURS.into_iter().map(Some)) {
+        rows.put(Button::Colour(colour), String::new(), 20.0, (row.colour == colour, true));
+    }
+    rows.button(Button::Hit, "Mark", row.shape == Shape::Hit);
+    let set = row.length.is_some() || row.velocity.is_some();
+    let starts = if says.selected > 0 { "Starts as the note" } else { "Starts as any" };
+    let width = width_of(starts);
+    rows.put(Button::Starts, starts.to_owned(), width, (set, set || says.selected > 0));
+    if names.map.as_ref().is_some_and(|map| map.row(key).is_some()) {
+        rows.button(Button::RemoveRow, "Remove", false);
     }
 }

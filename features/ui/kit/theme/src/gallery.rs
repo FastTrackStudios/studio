@@ -917,6 +917,10 @@ pub const UNSHOWN: &[(&str, &str)] = &[
         "editor.dial",
         "a panel's, open under the tool bar: every gallery shot has none open; drawn in the showcase's clips of the panels (#840)",
     ),
+    ("editor.swatch", NAMED),
+    ("editor.row.named", NAMED),
+    ("editor.row.group", NAMED),
+    ("editor.note.hit", NAMED),
     (
         "editor.trail",
         "where a tool is being dragged: a gallery shot is still; drawn in the showcase's clips of the tools (#840)",
@@ -972,6 +976,9 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("home.sheet", HOME),
     ("home.scrim", HOME),
 ];
+
+/// Why the MIDI editor's named rows aren't in a gallery shot.
+const NAMED: &str = "a track whose notes have names: no gallery fixture has any; drawn in the showcase's clips of the rows (#843)";
 
 /// Why Home's pages aren't in this gallery.
 const HOME: &str = "Home is its own place, not a view of the golden session: `home-view`'s own tests draw every page, and the showcase's Home shots show it";
@@ -1071,11 +1078,9 @@ mod tests {
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(all.len(), 23, "the spec's editor pages");
-        let pages: Vec<&str> = all
-            .into_iter()
-            .filter(|name| !["editor.empty", "editor.dial", "editor.trail"].contains(name))
-            .collect();
+        assert_eq!(all.len(), 27, "the spec's editor pages");
+        let unshown = |name: &&str| UNSHOWN.iter().any(|(page, _)| page == name);
+        let pages: Vec<&str> = all.into_iter().filter(|name| !unshown(name)).collect();
         for name in tokens.chain(pages) {
             assert!(SHOTS.iter().any(|s| s.shows(name)), "`{name}` is in no shot");
         }
