@@ -11,7 +11,7 @@ use launcher_model::device_mode::{DeviceMode, Mode};
 use launcher_model::navigation::Tab;
 use launcher_model::{Press, RowKind, RunningOrder};
 use launcher_view::InLauncher;
-use project::ProjectState;
+use project::{ProjectAction, ProjectState};
 use session_touch::undo::History;
 use session_touch::{Kept, Page, SetSong, Slots, Touch, TouchSession};
 use show_position::SongOf;
@@ -189,7 +189,14 @@ pub const BESIDE_PX: u32 = 400;
 /// An effect opened in a wide page's mixer, at the page's right: the touch
 /// pages' own, over the wide page's `bench`.
 #[component]
-pub fn EffectBeside(opened: Opened, bench: Benched, there: Option<SongThere>, on_close: Callback<()>) -> Element {
+pub fn EffectBeside(
+    opened: Opened,
+    bench: Benched,
+    there: Option<SongThere>,
+    /// Where another of the strip's effects goes, when that is a rig.
+    on_rig: Callback<effect_chains::BlockId>,
+    on_close: Callback<()>,
+) -> Element {
     use_phone_faces();
     let Benched(bench) = bench;
     let mut beat = use_signal(|| 0_u64);
@@ -242,6 +249,10 @@ pub fn EffectBeside(opened: Opened, bench: Benched, there: Option<SongThere>, on
         effects: EFFECTS,
         live,
         now_ms,
+    });
+    use_context_provider(|| session_touch::RigEditor {
+        opens: crate::song_rig_page::is_rig,
+        open: on_rig,
     });
     rsx! {
         div { "data-effect-beside": "", style: "position:absolute; inset:0 0 96px auto; width:{BESIDE_PX}px; box-sizing:border-box; border-left:1px solid var(--rule-soft);",
@@ -573,6 +584,22 @@ pub fn TouchedSession(
         settings: None,
         save: Some(save_now),
     };
+    // A rig among a strip's effects: over the pages, which are there as they were left.
+    let mut rig = use_signal(|| None::<effect_chains::BlockId>);
+    let edited = use_callback(move |action: ProjectAction| execute.call(Edit::Project(action)).map_err(|why| why.to_string()));
+    let shut = use_callback(move |()| rig.set(None));
+    let open_rig = use_callback(move |block| rig.set(Some(block)));
+    use_context_provider(|| session_touch::RigEditor {
+        opens: crate::song_rig_page::is_rig,
+        open: open_rig,
+    });
+    let of_song = rig().map(|block| crate::song_rig_page::SongRig {
+        project: shown.into(),
+        run: edited,
+        block,
+        phone: width <= launcher_view::PHONE_WIDTH,
+        on_close: shut,
+    });
     let also: Vec<String> = beside.iter().map(|(name, _)| (*name).to_owned()).collect();
     rsx! {
         TouchSession {
@@ -586,6 +613,11 @@ pub fn TouchedSession(
             on_page: move |page| if let Some(tab) = tab_of(page) { press.call(Press::Tab(tab)) },
             on_back: move |()| press.call(Press::Back),
             on_also: move |n: usize| if let Some((_, to)) = beside.get(n) { press.call(to.clone()) },
+        }
+        for of in of_song {
+            div { key: "{of.block.0}", style: "position:absolute; inset:0; z-index:60;",
+                crate::split::Split { chunk: crate::song_rig_page::chunk(of) }
+            }
         }
     }
 }
