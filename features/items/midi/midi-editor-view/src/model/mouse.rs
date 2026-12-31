@@ -4,8 +4,7 @@
 //! what a gesture there with which keys held does ([`Does`]:
 //! `midi.move_note`, `midi.draw_note`, `midi.marquee`,
 //! `midi.paint_velocity`…). The vocabulary is REAPER's MIDI editor's mouse
-//! modifiers (`midi-editor-view-model`'s `interact::mouse`), the part this
-//! editor does.
+//! modifiers, the part this editor does.
 //!
 //! The factory's bindings ([`MidiBindings::default`]) are what the editor
 //! always did; a person's changes (`key_bindings.bind_mouse` on a `midi.`
@@ -37,8 +36,10 @@ pub enum Place {
     Controller,
     /// A controller point, double-clicked.
     ControllerDoubleClick,
-    /// A key of the keyboard, clicked.
+    /// A key of the keyboard, clicked (dragged: every key it goes to).
     Keys,
+    /// The ruler, dragged.
+    Ruler,
     /// The wheel over the roll.
     Wheel,
 }
@@ -80,12 +81,19 @@ pub enum Does {
     /// A point moved, or one added where it's let go.
     EditController,
     EditControllerNoSnap,
+    /// A box selects the points in it; a point goes in or out of the selection.
+    SelectController,
+    /// What the pointer draws, over what was there.
+    DrawController,
     /// The point gone.
     EraseController,
     /// Every note on that row selected.
     SelectRow,
     /// Every note on that row added to the selection.
     AddRow,
+    /// The notes starting in the time dragged over selected, or added.
+    SelectTime,
+    AddTime,
     /// The rows scrolled, moved across, zoomed across, made taller.
     ScrollRows,
     ScrollTime,
@@ -95,7 +103,7 @@ pub enum Does {
 
 impl Place {
     /// Every place, in the order the Action List shows them.
-    pub const ALL: [Place; 11] = [
+    pub const ALL: [Place; 12] = [
         Place::Note,
         Place::NoteClick,
         Place::NoteDoubleClick,
@@ -106,6 +114,7 @@ impl Place {
         Place::Controller,
         Place::ControllerDoubleClick,
         Place::Keys,
+        Place::Ruler,
         Place::Wheel,
     ];
 
@@ -123,6 +132,7 @@ impl Place {
             Place::Controller => "midi.cc",
             Place::ControllerDoubleClick => "midi.cc.double_click",
             Place::Keys => "midi.keys",
+            Place::Ruler => "midi.ruler",
             Place::Wheel => "midi.wheel",
         }
     }
@@ -145,9 +155,10 @@ impl Place {
             Place::Empty => &[Marquee, MarqueeAdd, DrawNote, DrawNoteNoSnap],
             Place::EmptyDoubleClick => &[InsertNote, InsertNoteNoSnap],
             Place::Velocity => &[PaintVelocity],
-            Place::Controller => &[EditController, EditControllerNoSnap],
+            Place::Controller => &[EditController, EditControllerNoSnap, SelectController, DrawController],
             Place::ControllerDoubleClick => &[EraseController],
             Place::Keys => &[SelectRow, AddRow],
+            Place::Ruler => &[SelectTime, AddTime],
             Place::Wheel => &[ScrollRows, ScrollTime, ZoomTime, ZoomRows],
         }
     }
@@ -155,7 +166,7 @@ impl Place {
 
 impl Does {
     /// Every behaviour.
-    pub const ALL: [Does; 27] = [
+    pub const ALL: [Does; 31] = [
         Does::MoveNote,
         Does::MoveNoteNoSnap,
         Does::CopyNote,
@@ -176,9 +187,13 @@ impl Does {
         Does::PaintVelocity,
         Does::EditController,
         Does::EditControllerNoSnap,
+        Does::SelectController,
+        Does::DrawController,
         Does::EraseController,
         Does::SelectRow,
         Does::AddRow,
+        Does::SelectTime,
+        Does::AddTime,
         Does::ScrollRows,
         Does::ScrollTime,
         Does::ZoomTime,
@@ -209,9 +224,13 @@ impl Does {
             Does::PaintVelocity => "midi.paint_velocity",
             Does::EditController => "midi.edit_cc",
             Does::EditControllerNoSnap => "midi.edit_cc_no_snap",
+            Does::SelectController => "midi.select_cc",
+            Does::DrawController => "midi.draw_cc",
             Does::EraseController => "midi.erase_cc",
             Does::SelectRow => "midi.select_row",
             Does::AddRow => "midi.add_row",
+            Does::SelectTime => "midi.select_time",
+            Does::AddTime => "midi.add_time",
             Does::ScrollRows => "midi.scroll_rows",
             Does::ScrollTime => "midi.scroll_time",
             Does::ZoomTime => "midi.zoom_time",
@@ -315,9 +334,10 @@ impl Default for MidiBindings {
     /// | `midi.empty` | marquee | marquee, added | marquee | draw a note |
     /// | `midi.empty.double_click` | insert a note | no snap | insert | insert |
     /// | `midi.velocity` | paint velocity (any keys) | | | |
-    /// | `midi.cc` | edit a point | no snap | edit | edit |
+    /// | `midi.cc` | edit a point | no snap | select points | draw |
     /// | `midi.cc.double_click` | erase the point (any keys) | | | |
     /// | `midi.keys` | select the row | add the row | select | select |
+    /// | `midi.ruler` | select a time | add a time | select | select |
     /// | `midi.wheel` | scroll the rows | scroll across | zoom across | zoom the rows |
     ///
     /// And Ctrl+Shift on a note copies without snapping (a click toggles),
@@ -335,7 +355,7 @@ impl Default for MidiBindings {
             alt: true,
         };
         let every = |does: Does| [(NONE, does), (SHIFT, does), (CTRL, does), (ALT, does)];
-        let table: [(Place, &[(Mods, Does)]); 11] = [
+        let table: [(Place, &[(Mods, Does)]); 12] = [
             (
                 Place::Note,
                 &[
@@ -384,14 +404,18 @@ impl Default for MidiBindings {
                 &[
                     (NONE, EditController),
                     (SHIFT, EditControllerNoSnap),
-                    (CTRL, EditController),
-                    (ALT, EditController),
+                    (CTRL, SelectController),
+                    (ALT, DrawController),
                 ],
             ),
             (Place::ControllerDoubleClick, &every(EraseController)),
             (
                 Place::Keys,
                 &[(NONE, SelectRow), (SHIFT, AddRow), (CTRL, SelectRow), (ALT, SelectRow)],
+            ),
+            (
+                Place::Ruler,
+                &[(NONE, SelectTime), (SHIFT, AddTime), (CTRL, SelectTime), (ALT, SelectTime)],
             ),
             (
                 Place::Wheel,

@@ -87,6 +87,9 @@ pub struct Parts {
     pub automation_items: AutomationItems,
     #[serde(default)]
     pub live_tracks: LiveTracks,
+    /// Each kept while its track or item is there.
+    #[serde(default, skip_serializing_if = "NoteMaps::is_empty")]
+    pub note_maps: NoteMaps,
     #[serde(default)]
     pub declared: show::Declarations,
     #[serde(default)]
@@ -218,6 +221,7 @@ impl ProjectState {
             levelers: parts.levelers,
             automation_items: AutomationItems::from_parts(parts.automation_items.pools().to_vec(), parts.automation_items.items().to_vec()),
             live_tracks: LiveTracks::from_tracks(parts.live_tracks.tracks()),
+            note_maps: NoteMaps::from_maps(parts.note_maps.all().map(|(owner, map)| (owner, map.clone()))),
             declared: parts.declared,
             seek_preroll: parts.seek_preroll,
             comments: Comments::from_parts(parts.comments.all().iter().cloned()),
@@ -332,6 +336,7 @@ impl From<ProjectState> for Parts {
             levelers: project.levelers,
             automation_items: project.automation_items,
             live_tracks: project.live_tracks,
+            note_maps: project.note_maps,
             declared: project.declared,
             seek_preroll: project.seek_preroll,
             comments: project.comments,

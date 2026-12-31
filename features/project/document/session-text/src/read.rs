@@ -1783,6 +1783,7 @@ const SECTIONS: [&str; 52] = [
     "automation-pools",
     "automation-items",
     "live-tracks",
+    "note-names",
     "leave-points",
     "ears",
     "seek-preroll",
@@ -2176,6 +2177,33 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
             .collect::<Result<Vec<_>>>()?;
         out.parts.live_tracks = render_ahead::LiveTracks::from_tracks(tracks);
     }
+    let mut maps = Vec::new();
+    for line in list(reader, root, "note-names")? {
+        let what = "note names ({track 1, …} or {item 1, …})";
+        let owner = match hangs_on(reader, &line, "item", what) {
+            Ok(item) => note_map::MapOwner::Item(item::ItemId(item)),
+            Err(_) => note_map::MapOwner::Track(track::TrackId(hangs_on(reader, &line, "track", what)?)),
+        };
+        let (map, _) = reader.mirrored::<note_map::NoteMap>(&line, "note names", &["track", "item"])?;
+        reader.place_lighting(out, &line, format!("note names {}", owner.key()), "note names")?;
+        maps.push((owner, map));
+    }
+    let kept = note_map::NoteMaps::from_maps(maps.clone());
+    if let Some((owner, _)) = maps.iter().find(|(owner, map)| kept.get(*owner) != Some(map)) {
+        let place = out
+            .lighting
+            .get(&format!("note names {}", owner.key()))
+            .copied()
+            .unwrap_or_default();
+        return Err(reader.at(
+            place,
+            Problem::NotKept {
+                what: "note names",
+                why: "a row's value is out of its range, two rows have the same notes, or its owner has two maps",
+            },
+        ));
+    }
+    out.parts.note_maps = kept;
     Ok(())
 }
 

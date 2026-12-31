@@ -32,8 +32,8 @@ pub mod joins;
 pub mod land;
 pub mod lanes;
 pub mod neighbours;
-mod pull;
 mod ranges;
+use item_editing::pull;
 pub(crate) use ranges::Ranges;
 
 use joins::{Join, Part};
@@ -1576,6 +1576,14 @@ fn copy_inside(project: &ProjectState, to: &mut Edited, items: &[Item], range: R
         to.make(ItemAction::AddItem { item: copy })?;
     }
     Ok(())
+}
+
+/// A stretch of take lane `lane` swiped into `track`'s comp from outside the
+/// arrangement (the audio editor): what the same swipe there does, on every
+/// track edited with it.
+#[must_use]
+pub fn swiped(project: &ProjectState, timeline: &Timeline, track: TrackId, lane: LaneId, from: f64, to: f64) -> Option<Edit> {
+    swipe_edit(project, timeline, track, swipe_comp(project, track), lane, from, to)
 }
 
 pub(crate) fn swipe_edit(

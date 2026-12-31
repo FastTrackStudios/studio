@@ -160,6 +160,28 @@ Tighten follows the kick and snare's close mics, one lead part, or the grid. *Sl
 
 Tempo puts a recording that drifts on the song's beats. It lists the beats it hears in the selection and says how fast they were played, with the slowest and fastest stretch. **Conform** then stretches every selected track by the same amounts, so mics stay in phase, and the whole of it is one undo. If the beats come out at half or twice the speed, press **Half** or **Double**. At 50 % strength each beat goes half the way.
 
+## The audio editor
+
+Double-click a recorded item to open it, or a folder to open all its mics. What's done to one mic of a kit is done to every mic edited with it.
+
+**Level** and **Draw** work on a line over the waveform: choose **Volume**, **Pan**, **Mute** or **Pitch** beside them. A volume with no points is the item's gain: drag it up or down, double-click it to put it back.
+
+| With Level | Does |
+|---|---|
+| Double-click the lane | adds a point |
+| Drag the line | adds a point and moves it |
+| Drag a point | moves it, and the points picked with it |
+| Drag across the lane | picks the points inside |
+| Double-click a point | puts it back to nothing |
+| Alt-click a point | takes it out |
+| Shift-drag, on Volume | the gain, whatever points there are |
+
+**Draw** writes the path you draw, with only the points it needs. **Stretch markers** pins the sound where you click and drags it into time; Alt-click takes a pin out.
+
+**Takes** shows a track's take lanes under what it plays. Drag across one and the comp plays it there.
+
+**Item** opens the selected item's settings. A new gain or loudness is drawn first, with the true peak and loudness it would have. If it would go over −1 dBTP, what's offered is the most gain that stays under it. Nothing changes until you press **Set**. Below it are the length, shape and curve of each fade, how the item plays, and the file it plays.
+
 ## Stretch markers
 
 Right-click an item and choose **Stretch marker here** to pin the sound at the cursor. Nothing moves until you drag it. The marker goes on every item of the group. **Remove nearest stretch marker** and **Remove all stretch markers** are in the same menu.
@@ -174,6 +196,18 @@ An item stretches in one of four ways, chosen in the audio editor's **Item** pan
 | Tape | pitch goes with speed, and nothing else changes in the sound |
 
 No stretch comes back exactly. Stretched by 4 to 10 % and back again, a test of plucked notes differs from the original by this much: Tape −50 dB (sample by sample), Attacks −33 dB, Balanced −21 dB, Sustained −17 dB (those three as loudness per frequency, since keeping the pitch moves the phase). With Attacks, the first 8 ms after each marker are the recording itself to −75 dB. An item that isn't stretched is untouched in every mode.
+
+## Macros
+
+A macro is several actions under one name. It runs from the Action List, from a key of your own, or from an agent, and it's one undo.
+
+- **Record:** open the Action List, choose **Macros**, then **Record**. Do the work as you always would, by key, menu or drag, then **Stop**, give it a name and **Save**. Moving the view, playing and undo aren't steps, and an edit you undo while recording is no longer one. Take a step out with its ×.
+- **Run it on something else:** what you did to the selection is done to whatever is selected when it runs. A step that named one selected item or track runs on each one selected. A step that named something you hadn't selected keeps to that one. The list says which, beside each step.
+- **A step that's refused** stops the macro and puts the song back as it was, and the bottom line says which step and why. An agent can save one that skips such a step instead (`"on_refusal": "skip"`).
+- **Keys:** every macro is a row of the Action List, as `Macro: <name>`. Give it a key as any action.
+- **With the app:** *Quantize the kit*, *Tighten the kit halfway* and *Strip silence and level*. They can't be changed or deleted. Yours are kept with this device's settings.
+
+An agent uses `macros.list_macros`, `macros.save_macro`, `macros.delete_macro`, `macros.record_macro` and `macros.run_macro`; from a shell, `session do macros.run_macro name="Quantize the kit"`.
 
 ## For an agent
 

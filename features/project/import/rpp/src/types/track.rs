@@ -730,7 +730,7 @@ pub struct Track {
     pub custom_note_order: Option<Vec<i32>>, // CUSTOM_NOTE_ORDER - Custom note order
 
     // MIDI note names
-    pub midi_note_names: Vec<MidiNoteName>, // MIDINOTENAMES - Custom MIDI note names
+    pub midi_note_names: Vec<MidiNoteName>, // <MIDINOTENAMES - Custom MIDI note names, a line each
 
     // Master send
     pub master_send: Option<MasterSendSettings>, // MAINSEND - Master/parent send
@@ -941,6 +941,36 @@ impl Track {
         }
 
         Token::Identifier(raw.to_string())
+    }
+
+    /// A line of `<MIDINOTENAMES`: its channel (-1: any), its note (128 and
+    /// up: a controller) and the name; what follows them is kept as it is.
+    fn midi_note_name(line: &crate::primitives::RppBlockContent) -> Option<MidiNoteName> {
+        use crate::primitives::RppBlockContent as Line;
+        let read;
+        let tokens = match line {
+            Line::Content(tokens) => match tokens.as_slice() {
+                [Token::Identifier(raw)] => {
+                    read = Self::parse_track_token_line(raw).ok()?;
+                    &read
+                }
+                _ => tokens,
+            },
+            Line::RawLine(raw) => {
+                read = Self::parse_track_token_line(raw.trim()).ok()?;
+                &read
+            }
+            Line::Block(_) => return None,
+        };
+        let number = |n: usize| Self::parse_int(tokens.get(n)?).ok();
+        let note = number(1)?;
+        Some(MidiNoteName {
+            channel: number(0)?,
+            note_number: note,
+            note_name: Self::parse_string(tokens.get(2)?).ok()?,
+            unknown_field_4: number(3).unwrap_or(0),
+            note_number_2: number(4).unwrap_or(note),
+        })
     }
 
     fn parse_track_token_line(line: &str) -> Result<Vec<Token>, String> {
@@ -1452,6 +1482,10 @@ impl Track {
                             track.envelopes.push(envelope);
                         }
                         continue;
+                    }
+
+                    if nested_block.name == "MIDINOTENAMES" {
+                        track.midi_note_names = nested_block.children.iter().filter_map(Self::midi_note_name).collect();
                     }
 
                     if options.parse_fx_chain && (nested_block.name == "FXCHAIN" || nested_block.name == "FXCHAIN_REC") {

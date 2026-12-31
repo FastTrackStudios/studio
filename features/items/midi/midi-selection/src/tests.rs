@@ -221,3 +221,34 @@ fn a_selection_is_never_document_state_it_reads_as_json() {
     let action: SelectionAction = serde_json::from_str(r#"{"action": "select_where", "item": 1, "filter": {"pitches": [42]}}"#).unwrap();
     assert!(matches!(action, SelectionAction::SelectWhere { how: Pick::Only, .. }));
 }
+
+#[test]
+fn notes_are_selected_in_the_items_beside_until_only_some_are() {
+    let beside = |was: &MidiSelection, item, notes: Vec<NoteId>| select(was, SelectionAction::SelectBeside { item, notes });
+    let one = beside(&MidiSelection::default(), ITEM, vec![n(1)]);
+    assert_eq!(
+        (one.item, one.notes.len(), one.more.len()),
+        (Some(ITEM), 1, 0),
+        "the first is the main one"
+    );
+    let two = beside(&one, ItemId(2), vec![n(2), n(3)]);
+    assert_eq!((two.notes.len(), two.more[&ItemId(2)].len()), (1, 2));
+    let more = SelectionAction::SelectNotes {
+        item: ITEM,
+        notes: vec![n(4)],
+        how: Pick::Add,
+    };
+    assert_eq!(select(&two, more).more, two.more, "one more here leaves those there");
+    assert_eq!(beside(&two, ItemId(2), Vec::new()).more.len(), 0);
+    let only = SelectionAction::SelectNotes {
+        item: ITEM,
+        notes: vec![n(4)],
+        how: Pick::Only,
+    };
+    assert_eq!(select(&two, only).more.len(), 0);
+    let gone = SelectionAction::SelectBeside {
+        item: ItemId(2),
+        notes: vec![n(99)],
+    };
+    assert_eq!(two.apply(&content(), &gone), Err(SelectionError::NoSuchNote { note: n(99) }));
+}

@@ -6,15 +6,20 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use audio_editor::{Camera, EditTool, Extent};
+use audio_editor::{Camera, EditTool, Extent, Line};
 use audio_editor_canvas::{Aim, HIT_ROW, Marquee, RULER};
+use automation::{Automation, AutomationAction, PointSet};
+use comping::LaneId;
 use editing::{ClassLabel, EditGroupId, EventId};
 use item::{Item, ItemAction, ItemId, Items};
+use tempo_map::TempoMap;
 use tool::{Anchor, Button, Geometry, Input, Out, Pick, Profile, Rect, Tool, Trigger};
 use track::TrackId;
 
 use super::cuts::{self, Ids};
 use super::hits::{Mark, Picked, within};
+use super::lines::{self, Comes};
+use super::pins;
 use crate::Edit;
 use slicing_dsp::seams::{self, Edge};
 
@@ -46,6 +51,9 @@ pub struct Row {
     pub class: Option<ClassLabel>,
     /// The kit it's of: what's edited together with it.
     pub kit: Option<EditGroupId>,
+    /// A take lane of the track, shown under what it plays: a drag over it
+    /// swipes the take into the comp.
+    pub take: Option<LaneId>,
     /// In time order.
     pub slices: Vec<Slice>,
 }
@@ -69,6 +77,11 @@ pub struct Scene {
     /// What there is to cut: what plays on each row, and every item (for
     /// ids nobody has). None, the recording's on show: it's never cut.
     pub audio: Option<(Vec<Rc<Vec<Item>>>, Items)>,
+    /// The items' envelopes, which of them is shaped, and its points picked.
+    pub automation: Automation,
+    pub tempo: Rc<TempoMap>,
+    pub line: Line,
+    pub points: Option<PointSet>,
     /// What each row's edit was cut from; nothing on one that has none.
     pub recorded: Vec<Rc<Vec<Item>>>,
     /// Where every hit was recorded, s, in order.
@@ -109,6 +122,14 @@ pub enum Act {
     /// A hit of this drum, here.
     Add(ClassLabel, f64),
     Remove(Picked),
+    /// An item's line drawn as this would leave it.
+    Ride(AutomationAction),
+    /// The points of a line picked now: the window's own, at once.
+    Points(Option<PointSet>),
+    /// A stretch of a take lane, being swiped into the comp.
+    Swipe(usize, f64, f64),
+    /// What the drag comes to, in words, here.
+    Said(f64, f64, String),
     /// The menu asked for here, over a hit or not.
     Menu(tool::Point),
     Edit(Edit),
@@ -348,6 +369,55 @@ impl Scene {
         cuts::on_whole(&mics, items, actions)
     }
 
+    /// What the lines of the items are read from.
+    fn song<'a>(&'a self, items: &'a Items) -> lines::Song<'a> {
+        lines::Song {
+            items,
+            automation: &self.automation,
+            tempo: &self.tempo,
+        }
+    }
+
+    /// The items playing at `at` on the rows edited with `row`, whole.
+    fn items_at(&self, row: usize, at: f64) -> Vec<&Item> {
+        let Some((_, items)) = &self.audio else { return Vec::new() };
+        self.picked(row, at).into_iter().filter_map(|id| items.get(id)).collect()
+    }
+
+    /// What `held`, dragged to `at`, does to the line it's on.
+    fn riding(&self, held: &lines::Grab, row: usize, at: tool::Point, camera: &Camera) -> Comes {
+        let Some((_, items)) = &self.audio else { return Comes::Nothing };
+        let to = (camera.time_at(at.x), lines::height(at.y, self.head + camera.y_of(row), camera));
+        let together = self.items_at(row, held.at.0);
+        lines::dragged(self.song(items), self.line, held, &together, self.points.as_ref(), to)
+    }
+
+    /// What `comes` is drawn as, and what it says at `at`.
+    fn drawn(&self, comes: Comes, at: tool::Point, camera: &Camera) -> Vec<Act> {
+        let Some((_, items)) = &self.audio else { return Vec::new() };
+        let said = lines::said(self.song(items), self.line, &comes).map(|said| Act::Said(camera.time_at(at.x), at.y, said));
+        let act = match comes {
+            Comes::Ride(action) => Act::Ride(action),
+            Comes::Gain(actions) => Act::Cut(actions),
+            Comes::Pick(points) => Act::Points(points),
+            Comes::Nothing => return Vec::new(),
+        };
+        [act].into_iter().chain(said).collect()
+    }
+
+    /// The sound of the mics edited with `row` pinned, or taken from `note`
+    /// to `to`.
+    fn pulling(&self, row: usize, note: f64, to: f64, moved: bool) -> Vec<ItemAction> {
+        let Some((_, items)) = &self.audio else { return Vec::new() };
+        let mics = self.mics(row);
+        let actions = if moved {
+            pins::pulled(&mics, note, to)
+        } else {
+            pins::pinned(&mics, note)
+        };
+        cuts::on_whole(&mics, items, actions)
+    }
+
     /// The hits in a band from `a` to `b`: those of the drums it goes over,
     /// or of every one, over mics that hear them all.
     #[must_use]
@@ -417,6 +487,28 @@ enum Holding {
         moved: bool,
     },
     Cut(Cutting),
+    /// An item's line on `row`.
+    Ride {
+        row: usize,
+        from: tool::Point,
+        grab: lines::Grab,
+        moved: bool,
+    },
+    /// The sound at `note` on `row`, pinned already or about to be.
+    Pull {
+        row: usize,
+        from: f64,
+        note: f64,
+        pinned: bool,
+        moved: bool,
+    },
+    /// A take lane, from this second of it.
+    Swipe {
+        row: usize,
+        from: tool::Point,
+        at: f64,
+        moved: bool,
+    },
     /// A rubber band from here, adding to `kept`; let go where it was
     /// pressed, a click.
     Band {
@@ -443,6 +535,8 @@ impl Holding {
             Holding::Seek => {}
             Holding::Carry { from, .. } => from.x = across(from.x),
             Holding::Cut(cutting) => cutting.from = across(cutting.from),
+            Holding::Pull { from, .. } => *from = across(*from),
+            Holding::Ride { from, .. } | Holding::Swipe { from, .. } => (from.x, from.y) = (across(from.x), down(from.y)),
             Holding::Band { from, .. } => (from.x, from.y) = (across(from.x), down(from.y)),
         }
     }
@@ -480,6 +574,7 @@ impl Hand {
             .with(|camera| *camera)
             .and_then(|camera| camera.lane_at(at.y - scene.head))
             .filter(|row| on && *row < scene.rows.len());
+        let row = row.filter(|row| scene.rows[*row].take.is_none());
         let line = match (scene.tool, row) {
             (EditTool::Slice, Some(row)) => scene
                 .cut_at(at.x, false)
@@ -511,6 +606,89 @@ impl Hand {
             && (y..bottom).contains(&(at.y - scene.head - camera.y_of(row)))
         {
             return Out::Commit(vec![Act::Edit(Edit::ItemEffects(slice.item))]);
+        }
+        let row = camera
+            .lane_at(at.y - scene.head)
+            .filter(|row| at.y >= scene.head && *row < scene.rows.len());
+        let time = camera.time_at(at.x);
+        if let Some(row) = row.filter(|row| scene.rows[*row].take.is_some()) {
+            // The second press of two: the first chose the take.
+            if clicks == 1 {
+                self.holding = Some(Holding::Swipe {
+                    row,
+                    from: at,
+                    at: time,
+                    moved: false,
+                });
+            }
+            return Out::Nothing;
+        }
+        if let Some(row) = row.filter(|_| scene.tool.is_on_the_line())
+            && let Some((_, items)) = &scene.audio
+        {
+            let Some(item) = scene.slice_at(row, time).and_then(|slice| items.get(slice.item)) else {
+                return Out::Commit(vec![Act::Points(None)]);
+            };
+            let place = (time, lines::height(at.y, scene.head + camera.y_of(row), &camera));
+            let took = if scene.tool == EditTool::Draw {
+                if clicks > 1 {
+                    return Out::Nothing;
+                }
+                Ok(lines::Grab {
+                    item: item.id,
+                    at: place,
+                    does: lines::Does::Path(vec![place]),
+                })
+            } else {
+                lines::pressed(scene.song(items), scene.line, item, place, &camera, held, clicks)
+            };
+            return match took {
+                Ok(grab) => {
+                    // A press on a point that isn't picked lets the others go.
+                    let lets_go = match (&grab.does, &scene.points) {
+                        (lines::Does::Point(point), Some(set)) => !set.ids.contains(point),
+                        (_, points) => points.is_some(),
+                    };
+                    self.holding = Some(Holding::Ride {
+                        row,
+                        from: at,
+                        grab,
+                        moved: false,
+                    });
+                    Out::Preview {
+                        actions: if lets_go { vec![Act::Points(None)] } else { Vec::new() },
+                        readout: None,
+                    }
+                }
+                Err(Comes::Ride(action)) => Out::Commit(vec![Act::Edit(Edit::Envelope(action))]),
+                Err(Comes::Gain(_)) => {
+                    let together = scene.items_at(row, time);
+                    let actions = lines::gain_reset(&together);
+                    if actions.is_empty() {
+                        Out::Nothing
+                    } else {
+                        Out::Commit(vec![Act::Edit(Edit::Items(actions))])
+                    }
+                }
+                Err(_) => Out::Nothing,
+            };
+        }
+        if let Some(row) = row.filter(|_| scene.tool == EditTool::Stretch && scene.audio.is_some()) {
+            let mics = scene.mics(row);
+            let marker = pins::near(&mics, time, lines::NEAR / camera.zoom);
+            if let (Some(marker), true) = (marker, held.alt) {
+                return Out::Commit(vec![Act::Edit(Edit::Items(pins::taken_out(&mics, marker)))]);
+            }
+            if clicks == 1 && scene.slice_at(row, time).is_some() {
+                self.holding = Some(Holding::Pull {
+                    row,
+                    from: at.x,
+                    note: marker.unwrap_or(time),
+                    pinned: marker.is_some(),
+                    moved: false,
+                });
+            }
+            return Out::Nothing;
         }
         let adds = held.shift || held.ctrl || held.meta;
         let taken = || self.taken(&scene, &camera, at, held).filter(|_| clicks == 1);
@@ -595,6 +773,8 @@ impl Hand {
             EditTool::Slip => scene.slice_at(row, time).map(|_| hold(row, Does::Slip)),
             EditTool::Trim => scene.edge_of(row, time).map(|edge| hold(row, Does::Trim(edge))),
             EditTool::Fade => scene.edge_of(row, time).map(|edge| hold(row, Does::Fade(edge))),
+            // Taken before this: they have the lanes to themselves.
+            EditTool::Level | EditTool::Draw | EditTool::Stretch => None,
         }
     }
 
@@ -624,6 +804,54 @@ impl Hand {
                     }
                 } else {
                     Out::Nothing
+                }
+            }
+            Some(Holding::Ride { row, from, grab, moved }) => {
+                *moved |= (at.x - from.x).hypot(at.y - from.y) >= DRAG;
+                let place = (camera.time_at(at.x), lines::height(at.y, scene.head + camera.y_of(*row), camera));
+                if let lines::Does::Path(path) = &mut grab.does {
+                    lines::drawn_on(path, place);
+                }
+                if !*moved {
+                    return Out::Nothing;
+                }
+                let mut actions = scene.drawn(scene.riding(grab, *row, at, camera), at, camera);
+                if grab.does == lines::Does::Band {
+                    actions.push(Act::Band(Marquee {
+                        from: grab.at.0,
+                        to: camera.time_at(at.x),
+                        top: from.y,
+                        bottom: at.y,
+                    }));
+                }
+                Out::Preview { actions, readout: None }
+            }
+            Some(Holding::Pull {
+                row, from, note, moved, ..
+            }) => {
+                *moved |= (at.x - *from).abs() >= DRAG;
+                if !*moved {
+                    return Out::Nothing;
+                }
+                let to = *note + (at.x - *from) / camera.zoom;
+                Out::Preview {
+                    actions: vec![Act::Cut(scene.pulling(*row, *note, to, true))],
+                    readout: None,
+                }
+            }
+            Some(Holding::Swipe {
+                row,
+                from,
+                at: began,
+                moved,
+            }) => {
+                *moved |= (at.x - from.x).abs() >= DRAG;
+                if !*moved {
+                    return Out::Nothing;
+                }
+                Out::Preview {
+                    actions: vec![Act::Swipe(*row, *began, camera.time_at(at.x))],
+                    readout: None,
                 }
             }
             Some(Holding::Band { from, kept, moved }) => {
@@ -725,7 +953,7 @@ impl Hand {
                     readout: None,
                 },
                 Some(Holding::Seek) => line(at.x),
-                Some(Holding::Carry { .. } | Holding::Band { .. } | Holding::Cut(_)) => self.dragged(*at, &camera),
+                Some(_) => self.dragged(*at, &camera),
                 None => Out::Nothing,
             },
             Input::Release { at, .. } => {
@@ -750,6 +978,49 @@ impl Hand {
                                 Edit::Items(actions)
                             })]
                         }
+                    }
+                    Some(Holding::Ride {
+                        row, grab, moved: true, ..
+                    }) => match scene.riding(&grab, row, *at, &camera) {
+                        Comes::Ride(action) => vec![Act::Edit(Edit::Envelope(action))],
+                        Comes::Gain(actions) => vec![Act::Edit(Edit::Items(actions))],
+                        Comes::Pick(points) => vec![Act::Points(points)],
+                        Comes::Nothing => Vec::new(),
+                    },
+                    Some(Holding::Ride { grab, .. }) => vec![Act::Edit(Edit::Select(vec![grab.item]))],
+                    Some(Holding::Pull {
+                        row,
+                        from,
+                        note,
+                        pinned,
+                        moved,
+                    }) => {
+                        let to = note + (at.x - from) / camera.zoom;
+                        let actions = if moved || !pinned {
+                            scene.pulling(row, note, to, moved)
+                        } else {
+                            Vec::new()
+                        };
+                        if actions.is_empty() {
+                            Vec::new()
+                        } else {
+                            vec![Act::Edit(Edit::Items(actions))]
+                        }
+                    }
+                    Some(Holding::Swipe { row, at: began, moved, .. }) => {
+                        let row = &scene.rows[row];
+                        let to = if moved { camera.time_at(at.x) } else { began };
+                        row.take
+                            .map(|lane| {
+                                Act::Edit(Edit::Swipe {
+                                    track: row.track,
+                                    lane,
+                                    from: began.max(0.0),
+                                    to: to.max(0.0),
+                                })
+                            })
+                            .into_iter()
+                            .collect()
                     }
                     Some(Holding::Cut(_)) => clicked(&scene, &camera, *at, Picked::new()),
                     Some(Holding::Band { kept, .. }) => clicked(&scene, &camera, *at, kept),

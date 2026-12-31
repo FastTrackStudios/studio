@@ -171,6 +171,10 @@ impl Schedule {
     }
 }
 
+/// How close together a controller's curve sends its values, ticks: about
+/// 5 ms at 120 bpm.
+const CURVE_STEP: i64 = 10;
+
 /// No value: a message's are 0 to 127.
 const UNSAID: u8 = 0xff;
 
@@ -484,6 +488,18 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
                 let pedal = &mut pedals[usize::from(channel & 0x0f)];
                 if bytes[..2] == [0xb0 | (channel & 0x0f), SUSTAIN] && frame >= pedal.0 {
                     *pedal = (frame, bytes[2]);
+                }
+            }
+        }
+        // What its curves pass through: a sustain pedal is only ever moved.
+        for (tick, channel, message) in content.curved(CURVE_STEP) {
+            if lapping && tick >= lap {
+                continue;
+            }
+            if let Some(frame) = at(base + tick as f64).filter(|frame| (first..end).contains(frame)) {
+                let bytes = message_bytes(channel, message);
+                if bytes[..2] != [0xb0 | (channel & 0x0f), SUSTAIN] {
+                    schedule.events.push(Timed { frame, bytes, turn: None });
                 }
             }
         }

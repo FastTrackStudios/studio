@@ -42,4 +42,7 @@ styx-tree = "5.0.0-rc.5"
 realfft = "3.0"
 
 [dev-dependencies]
+# The track views a prepared song offers.
+mixer-view-model.workspace = true
+timeline.workspace = true
 marker.workspace = true
