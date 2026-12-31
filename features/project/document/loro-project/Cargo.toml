@@ -54,3 +54,6 @@ curve.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 
+[dev-dependencies]
+# A song's own track template, kept.
+track-template.workspace = true

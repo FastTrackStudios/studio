@@ -1,0 +1,28 @@
+[package]
+name = "mark-manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The Marker Manager: every marker, region and section as a row of a table (number, name, what it is to the song, where, how long, its lane), found, gone to and edited many at a time; the ruler's lanes named, added and shown; and the editor of the marks selected, for the inspector"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a row shows and what a gesture sends.
+project.workspace = true
+marker.workspace = true
+tempo-map.workspace = true
+actions.workspace = true
+timeline.workspace = true
+transport.workspace = true
+# What a mark is to the song, and places in bars.
+timeline-view-model.workspace = true
+# The list's head and rows, the fields and choices.
+window-parts.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# The view drawn and pressed with no screen.
+headless-window.workspace = true

@@ -22,6 +22,19 @@ pub fn names(state: &ProjectState) -> Vec<(TrackId, String)> {
     state.tracks.all().iter().map(|track| (track.id, track.name.clone())).collect()
 }
 
+/// The golden template, read once.
+static GOLDEN: std::sync::LazyLock<Option<TrackTemplate>> = std::sync::LazyLock::new(|| golden_template::golden().template().ok());
+
+/// The template a song goes by: what colours a renamed track. None: it
+/// goes by none.
+pub fn template_of(song: &ProjectState) -> Option<TrackTemplate> {
+    match &song.song_tracks {
+        project::SongTracks::Golden => GOLDEN.clone(),
+        project::SongTracks::Plain => None,
+        project::SongTracks::Own(template) => Some((**template).clone()),
+    }
+}
+
 /// Append automatic colours before committing a rename or batch. A peer
 /// receiving it cannot tell a rename from an undo to an uncoloured track.
 pub fn follow_renames(state: &ProjectState, actions: &mut Vec<ProjectAction>) {
@@ -29,7 +42,7 @@ pub fn follow_renames(state: &ProjectState, actions: &mut Vec<ProjectAction>) {
         .iter()
         .any(|action| matches!(action, ProjectAction::Track(track::TrackAction::RenameTrack { .. })))
         && let Ok(after) = state.apply_all(actions)
-        && let Ok(template) = golden_template::golden().template()
+        && let Some(template) = template_of(state)
     {
         actions.extend(recolour(&names(state), &after, &template, false));
     }
@@ -192,5 +205,38 @@ mod tests {
             .unwrap();
         assert!(recolour(&before, &renamed, &template, false).is_empty());
         let _ = renamed.building_actions();
+    }
+
+    #[test]
+    fn a_rename_is_coloured_by_the_template_the_song_goes_by() {
+        let own = {
+            let mut track = track_template::TemplateTrack::new("Kick");
+            track.look.color = Some(0x00_11_22);
+            TrackTemplate {
+                name: "Mine".into(),
+                tracks: vec![track],
+                metadata: Vec::new(),
+            }
+        };
+        let renamed = |song: &ProjectState| {
+            let mut actions = vec![ProjectAction::Track(TrackAction::RenameTrack {
+                id: TrackId(1),
+                name: "Kick".into(),
+            })];
+            follow_renames(song, &mut actions);
+            song.apply_all(&actions).unwrap().mixer.look(TrackId(1)).color
+        };
+        let song = ProjectState::from_parts([Track::new(TrackId(1), "Track 1")], []);
+        assert_eq!(
+            renamed(&song),
+            colour_of(&template(), "Kick"),
+            "the golden template's until one is chosen"
+        );
+        let choose = |action: project::SongTracksAction| song.apply(&action.into()).unwrap();
+        assert_eq!(
+            renamed(&choose(project::SongTracksAction::UseTemplate { template: Box::new(own) })),
+            Some(0x00_11_22)
+        );
+        assert_eq!(renamed(&choose(project::SongTracksAction::UseNoTemplate)), None);
     }
 }

@@ -1,4 +1,4 @@
-# Every action, version 1.35
+# Every action, version 1.39
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -56,6 +56,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_piano_roll` | Show or hide the MIDI editor. | changes |  | 1.20 |
 | `insert_track` | Add an empty track. | changes |  | 1.20 |
 | `insert_region` | Make a region from the time selection. | changes |  | 1.20 |
+| `insert_section` | A section of the song (a region on the sections' lane) over the time selection. | changes |  | 1.37 |
 | `next_take` | Play the next take of the selected items. | changes |  | 1.20 |
 | `keep_folder_take` | Keep the playing take of the selected folder item. | changes |  | 1.0 |
 | `rank_folder_take` | Raise or lower the rating of the playing folder take. | changes | `up` | 1.0 |
@@ -133,6 +134,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `recall_track_view` | Recall a track layout in this window. | changes | `slot` | 1.0 |
 | `toggle_mixer_master` | Pin or hide the master strip in the mixer. | changes |  | 1.0 |
 | `toggle_progress_bar` | Show or hide the window’s song progress bar. | changes |  | 1.0 |
+| `toggle_multi_tool` | The multi-tool's zones on or off: over the points selected on an envelope, and the velocities of the notes selected. | changes |  | 1.36 |
 | `toggle_snap` | Snapping on or off (1157). | changes |  | 1.0 |
 | `recall_screenset` | The workspace's screenset in slot `slot` (40454 to 40463). | changes | `slot` | 1.0 |
 | `toggle_mixer` | The mixer shown in the window it was pressed in, or hidden: the arrangement takes its room (40078). | changes |  | 1.0 |
@@ -144,6 +146,10 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_effect_chain` | The picked track's whole effect chain: its layers, macros and modules. | changes |  | 1.0 |
 | `toggle_review` | What everyone says about the mix, each at its moment in the song. | changes |  | 1.26 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
+| `toggle_big_clock` | The big clock: where the song is, readable from across a room. | changes |  | 1.39 |
+| `toggle_overview` | The whole song as a strip over the lanes. | changes |  | 1.39 |
+| `toggle_track_organizer` | Organize Tracks: what the song's track template would change on the selected tracks, each change ticked before it's made. | changes |  | 1.38 |
+| `toggle_mark_manager` | The Marker Manager: every marker, region and section as a row of a table (REAPER's Region/Marker Manager). | changes |  | 1.37 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
 | `toggle_no_hit_markers` | The drum markers with no hit under them, listed: each put on its hit, taken out or kept. | changes |  | 1.0 |
@@ -738,6 +744,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_group_follow` | Keep linked edits together in this window. | changes | `on` | 1.30 |
 | `set_grid` | What snapping snaps to. | changes | `grid` | 1.0 |
 | `set_rulers` | Change the primary ruler, companion rulers or timecode rate in this window. | changes | `rulers` | 1.0 |
+| `set_clock` | How the big clock counts: its main line and the one under it. | changes | `clock` | 1.39 |
+| `show_overview` | Show or hide the overview strip over the lanes. | changes | `on` | 1.39 |
+| `show_mark_lane` | Show the markers and regions on a ruler lane in this window, or not. | changes | `lane`, `shown` | 1.37 |
 | `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |
 | `set_snap_targets` | Choose the extra points that attract items and edges during a drag. | changes | `targets` | 1.27 |
 | `set_follow` | The arrangement following the playhead, or not. | changes | `on` | 1.0 |
@@ -1360,6 +1369,14 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_for_playback` | Pre-roll a seek while only playback is heard, or not. | changes | `on` | 1.0 |
 | `set_for_live_input` | Pre-roll a seek while live input is heard too, or not. | changes | `on` | 1.0 |
 | `set_length` | How long, in milliseconds (0 to [`MAX_SEEK_PREROLL_MS`]). | changes | `ms` | 1.0 |
+
+## song_tracks
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `use_golden_template` | Go by the golden template: a renamed track takes its colours. | changes |  | 1.38 |
+| `use_no_template` | Go by no template: a renamed track keeps its colour. | changes |  | 1.38 |
+| `use_template` | Go by this template, kept whole in the song. | changes | `template` | 1.38 |
 
 ## palette
 

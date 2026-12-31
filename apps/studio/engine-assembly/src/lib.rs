@@ -79,7 +79,7 @@ pub use parts::mix::SilentPlugin;
 pub use parts::mix::monitor::{LowLatency, MonitorRoute, PartLate};
 pub(crate) use parts::mix::{Live, Mix, wire};
 pub use parts::playing::NotPlayed;
-pub use parts::project::{WorkedOut, edit_report, unless_compared, with_following_edits, worked_out};
+pub use parts::project::{WorkedOut, allowed, edit_report, unless_compared, with_following_edits, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
 pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, refuse_in_another_songs_folder, song_it_is_beside, window_host};
@@ -1631,6 +1631,7 @@ impl Engine {
             | Action::LightSafety(_)
             | Action::LightingDeclared(_)
             | Action::SeekPreroll(_)
+            | Action::SongTracks(_)
             | Action::Palette(_)
             | Action::Desk(_)
             | Action::VocalLeveling(_)

@@ -48,6 +48,7 @@
 
 extern crate alloc;
 
+mod selection;
 mod words;
 
 use alloc::{
@@ -67,6 +68,7 @@ use serde::{Deserialize, Serialize};
 use signal::{Chain, ChainAction, MAIN};
 use track::{Track, TrackAction, TrackId, Tracks};
 
+pub use selection::{file, look_of};
 pub use words::contains_word;
 
 /// A track in a template: its place in [`TrackTemplate::tracks`].
