@@ -2003,6 +2003,8 @@ actions! {
         GlueNotes "glue_notes" Changes,
         RemoveDuplicateNotes "remove_duplicate_notes" Destroys,
         Transform "transform" Changes,
+        EditItems "edit_items" Changes,
+        MoveNotesToItem "move_notes_to_item" Changes,
     }
     VideoItem("video_item", video_item::VideoItemAction, video_item::VideoItemAction) {
         SetVideoSource "set_video_source" Changes,
@@ -2072,6 +2074,7 @@ actions! {
         SelectWhere "select_where" Changes,
         SelectSimilar "select_similar" Changes,
         InvertSelection "invert_selection" Changes,
+        SelectBeside "select_beside" Changes,
         SelectEvents "select_events" Changes,
         SelectEventsWhere "select_events_where" Changes,
         SelectNone "select_none" Changes,
@@ -2665,6 +2668,9 @@ actions! {
         FoldMidiRows "fold_midi_rows" Changes,
         ChooseMidiRow "choose_midi_row" Changes,
         TypeMidiRow "type_midi_row" Changes,
+        FocusMidiItem "focus_midi_item" Changes,
+        ShowMidiItem "show_midi_item" Changes,
+        LockMidiItem "lock_midi_item" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,

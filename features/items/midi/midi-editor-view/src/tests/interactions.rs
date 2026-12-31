@@ -38,6 +38,8 @@ struct Clips {
 struct Interaction {
     name: String,
     binding: String,
+    /// Its own fixture, when not the file's.
+    fixture: Option<String>,
     seconds: f64,
     steps: Vec<Step>,
     expect: Option<Vec<String>>,
@@ -134,8 +136,29 @@ impl Editor {
     /// What the gestures left: every note and controller point, and which
     /// notes are drawn selected.
     fn outcome(&self) -> String {
+        let mut out = String::new();
         let desk = self.desk.borrow();
-        let item = desk.project().items.get(view_fixtures::midi::ids::ITEM).cloned().expect("the item");
+        for item in &desk.timeline().presence.items {
+            if *item != view_fixtures::midi::ids::ITEM {
+                out.push_str(&format!("item {}\n", item.0));
+            }
+            out.push_str(&self.item_outcome(*item));
+        }
+        let tree = self.shown();
+        let selected: Vec<&str> = tree
+            .elements
+            .iter()
+            .filter(|e| e.attr("data-note").is_some() && e.attr("data-selected") == Some("true"))
+            .filter_map(|e| e.attr("data-note"))
+            .collect();
+        out.push_str(&format!("selected: {selected:?}\n"));
+        out
+    }
+
+    /// Every note and controller point `item` has.
+    fn item_outcome(&self, item: item::ItemId) -> String {
+        let desk = self.desk.borrow();
+        let item = desk.project().items.get(item).cloned().expect("the item");
         let content = midi_item::MidiItem::of(&item).expect("a MIDI item");
         let mut out = String::new();
         for (id, note) in &content.notes {
@@ -149,14 +172,6 @@ impl Editor {
         for (id, event) in &content.events {
             out.push_str(&format!("event {}: {}\n", id.0, event.encode()));
         }
-        let tree = self.shown();
-        let selected: Vec<&str> = tree
-            .elements
-            .iter()
-            .filter(|e| e.attr("data-note").is_some() && e.attr("data-selected") == Some("true"))
-            .filter_map(|e| e.attr("data-note"))
-            .collect();
-        out.push_str(&format!("selected: {selected:?}\n"));
         out
     }
 }
@@ -238,14 +253,15 @@ impl Window for Editor {
 /// `interaction` filmed in `theme`: the run, what it left, and what it
 /// expected on screen that isn't there.
 fn film_one(clips: &Clips, interaction: &Interaction, theme: &str, filming: &Filming) -> (Run, String, Vec<String>) {
+    let fixture = interaction.fixture.as_ref().unwrap_or(&clips.fixture);
     let script = Script {
         name: interaction.name.clone(),
         seconds: interaction.seconds,
-        opens: Some(clips.fixture.clone()),
+        opens: Some(fixture.clone()),
         clients: vec![Client::new("You", theme, "MIDI editor")],
         steps: interaction.steps.clone(),
     };
-    let mut room = Editor::open(&clips.fixture, theme);
+    let mut room = Editor::open(fixture, theme);
     let run = runner::run(&script, &mut room, filming).expect("the clip runs");
     let tree = room.shown();
     let mut unmet = Vec::new();

@@ -23,6 +23,8 @@ pub struct Measure {
     /// The content quarter note at the item's start.
     offset: f64,
     rate: f64,
+    /// How many ticks later than the item's own the ticks asked about are.
+    ahead: f64,
 }
 
 /// A line on the ruler: a bar's (beat 1) or a beat's.
@@ -42,6 +44,7 @@ impl Measure {
                 start: 0.0,
                 offset: 0.0,
                 rate: 1.0,
+                ahead: 0.0,
             },
             None => {
                 let at = Seconds(item.position);
@@ -50,19 +53,29 @@ impl Measure {
                     start: tempo.beats_at(at).0,
                     offset: item.offset * tempo.tempo_at(at) / 60.0,
                     rate: if item.rate > 0.0 { item.rate } else { 1.0 },
+                    ahead: 0.0,
                 }
             }
         }
     }
 
+    /// The same, for ticks `ahead` later than the item's own.
+    #[must_use]
+    pub fn ahead(self, ahead: i64) -> Measure {
+        Measure {
+            ahead: ahead as f64,
+            ..self
+        }
+    }
+
     /// The ruler's quarter note at content tick `ticks`.
     pub fn beats_of(&self, ticks: f64) -> f64 {
-        self.start + (ticks / TPQ - self.offset) / self.rate
+        self.start + ((ticks - self.ahead) / TPQ - self.offset) / self.rate
     }
 
     /// The content tick at the ruler's quarter note `beats`.
     pub fn ticks_of(&self, beats: f64) -> f64 {
-        (self.offset + (beats - self.start) * self.rate) * TPQ
+        (self.offset + (beats - self.start) * self.rate) * TPQ + self.ahead
     }
 
     /// The bar and beat at content tick `ticks`.
@@ -73,7 +86,7 @@ impl Measure {
     /// Every bar line and beat line from tick `from` to `to`, in order.
     pub fn marks(&self, from: f64, to: f64) -> Vec<Mark> {
         let mut marks = Vec::new();
-        let first = self.bar_at(from.max(0.0)).bar;
+        let first = self.bar_at(from).bar;
         let at = |bar: i32, beat: i32| self.ticks_of(self.map.beats_at_bar(BarPosition { bar, beat, fraction: 0.0 }).0);
         // Bounded: a bar is at least a 64th note of beats.
         for bar in first..first + 20_000 {

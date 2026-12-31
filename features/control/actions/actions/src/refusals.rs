@@ -380,7 +380,7 @@ reasons! {
         Conflict: NoteExists EventExists;
         Refused: NotMidi BeforeTheContent TooShort PitchOutOfRange VelocityOutOfRange ChannelOutOfRange ValueOutOfRange
             BadExpression BadSysex BadKey BadAmount NotInsideNote CantJoinNotes CantJoinItems WrongSpelling EmptyNotation
-            EmptyScale EmptyGroove OffScale EmptyTransform;
+            EmptyScale EmptyGroove OffScale EmptyTransform NoBeats NotTogether;
     }
     midi_selection::SelectionError {
         NotFound: NoSuchNote NoSuchEvent;

@@ -3075,40 +3075,20 @@ impl Screen {
     /// editor's grid: its action, then the selection after, as the editor
     /// sends a gesture's.
     fn run_midi_key(&self, key: midi_editor_view::model::gesture::Key) {
-        let opened = {
+        let edits = {
             let studio = self.platform.studio.borrow();
             let project = studio.project();
-            midi_editor_view::model::opened(project.items.all(), &studio.timeline().presence.items).cloned()
+            let open = midi_editor_view::opened_all(project.items.all(), &studio.timeline().presence.items);
+            let named = |item: &item::Item| project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map.clone());
+            let (selection, view) = (studio.midi_selection(), studio.midi_view());
+            midi_editor_view::key_edits(&open, &project.tempo, selection, view, named, (self.midi_ids(), key))
         };
-        let Some((item, content)) = opened.and_then(|item| midi_item::MidiItem::of(&item).map(|content| (item, content))) else {
+        let Some(edits) = edits else {
             let mut refused = self.refused;
             refused.set(Some("select a MIDI item to edit its notes".into()));
             return;
         };
-        let (selection, view) = {
-            let studio = self.platform.studio.borrow();
-            (studio.midi_selection().clone(), studio.midi_view().clone())
-        };
-        let picked = midi_editor_view::Selected::of(&selection, item.id).kept(&content);
-        let named = {
-            let project = self.platform.studio.borrow().project();
-            project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map.clone())
-        };
-        let laid = midi_editor_view::model::rows::Laid::of(&view, &content, named.as_ref(), None);
-        let ed = midi_editor_view::model::gesture::Editing {
-            item: item.id,
-            content: laid.as_ref().map_or(&content, |laid| &laid.content),
-            rows: laid.as_ref().map(|laid| laid.beside(&content)),
-            selection: &picked.notes,
-            points: &picked.points,
-            lanes: &view.shown_lanes(&midi_editor_view::model::lanes::lanes(&content)),
-            view: &view,
-            ids: self.midi_ids(),
-            index: None,
-            mouse: &midi_editor_view::model::mouse::MidiBindings::default(),
-        };
-        let done = midi_editor_view::model::gesture::key(&ed, key);
-        midi_editor_view::send_done(item.id, &picked, done, |edit| self.run_midi_edit(edit).is_ok());
+        midi_editor_view::send_edits(edits, |edit| self.run_midi_edit(edit).is_ok());
     }
 
     /// This person's base for new note ids: each person's count up in
@@ -9761,7 +9741,7 @@ pub(crate) fn EditorPanel() -> Element {
         }
     });
     let nothing = use_memo(move || {
-        !audio() && midi_editor_view::model::opened(screen.project.read().items.all(), &screen.timeline.read().presence.items).is_none()
+        !audio() && midi_editor_view::opened_all(screen.project.read().items.all(), &screen.timeline.read().presence.items).is_empty()
     });
     // Not small again as the selection comes and goes: the arrangement above
     // it would jump at every click beside a clip.
@@ -10119,7 +10099,9 @@ fn MidiEditorPanel() -> Element {
     let others = use_memo(move || {
         let project = watching.project.read();
         let timeline = watching.timeline.read();
-        let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items) else {
+        let open = midi_editor_view::opened_all(project.items.all(), &timeline.presence.items);
+        let shown = watching.midi_shown.read();
+        let Some(item) = midi_editor_view::in_front(&open, &shown.1) else {
             return Vec::new();
         };
         let timebase = project.timebases.resolve(item.timebase, item.track);
@@ -10144,9 +10126,18 @@ fn MidiEditorPanel() -> Element {
     })();
     let running = screen.clone();
     let execute = use_callback(move |edit: midi_editor_view::Edit| running.run_midi_edit(edit));
+    // The song's chords and markers: the chart read once a change of the song.
+    let song = screen.project;
+    let bands = use_memo(move || timeline_view_model::song_lanes::roll_bands(&song.read()))();
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
-    let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned() else {
+    let (selection, view) = (screen.midi_shown)();
+    let open = midi_editor_view::opened_named(project.items.all(), &timeline.presence.items, |id| {
+        let colour = project.mixer.look(id).color;
+        Some((project.tracks.get(id)?.name.clone(), colour.map(midi_editor_view::rgb_of)))
+    });
+    let items: Vec<&item::Item> = open.iter().map(|open| &open.item).collect();
+    let Some(item) = midi_editor_view::in_front(&items, &view).cloned() else {
         return rsx! { NoEditor {} };
     };
     let ids = screen.midi_ids();
@@ -10154,7 +10145,6 @@ fn MidiEditorPanel() -> Element {
         .note_maps
         .resolve(item.id, item.track, None)
         .map(|(owner, map)| (owner, map.clone()));
-    let (selection, view) = (screen.midi_shown)();
     let selection = midi_editor_view::Selected::of(&selection, item.id);
     let (pointing, placed) = (screen.clone(), item.clone());
     let keyed = screen.clone();
@@ -10172,6 +10162,8 @@ fn MidiEditorPanel() -> Element {
                 others,
                 ids,
                 named,
+                open,
+                bands,
                 on_pointer: move |at| pointing.midi_pointer(&placed, at),
                 on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
                 meter: Some(screen.midi.clone()),
