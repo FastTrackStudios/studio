@@ -143,7 +143,7 @@ pub(crate) fn DropPreview(
                         if index == 0 && let Some(why) = &refused {
                             span { "data-drop-refused": "", style: "color:{colour};", "{why}" }
                         } else {
-                            if ghost.new_track { b { style: "color:{colour}; font-weight:600; margin-right:6px;", "New track" } }
+                            if ghost.new_track { b { style: "color:{colour}; font-weight:600;", "New track\u{a0}· " } }
                             "{ghost.words}"
                         }
                     }
