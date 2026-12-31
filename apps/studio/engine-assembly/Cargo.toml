@@ -453,6 +453,9 @@ flate2 = "1"
 launcher-model.workspace = true
 light-safety.workspace = true
 effect-library-show.workspace = true
+# Two phones joined to an engine over a real line (tests/strips_there.rs).
+home-link.workspace = true
+iroh.workspace = true
 
 [[bench]]
 name = "overhead"

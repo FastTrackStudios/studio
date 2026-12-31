@@ -1781,7 +1781,7 @@ fn the_floating_meter_follows_the_effect_shown_without_a_chain_panel() {
     let read = |slot| crate::live::effect(&room.engine, slot).unwrap().compressors;
     assert!(read(1).is_empty(), "the EQ has no compressor meter");
     let comp = read(2);
-    assert!(crate::screen::strip_meter::reduction(&room.engine, &room.engine.project.state(), KICK).is_some());
+    assert!(room.engine.strip_reduction(KICK).is_some());
     assert_eq!(comp.len(), 1);
     assert_eq!(comp[0].0, "2");
     assert!(read(1).is_empty(), "back to the EQ");
