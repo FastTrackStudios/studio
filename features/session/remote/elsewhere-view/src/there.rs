@@ -144,8 +144,8 @@ pub fn line(there: &There) -> String {
         Line::Dropped => match &there.opening {
             Some(name) => format!("Opening {name}…"),
             None if there.waiting == 0 => "Connection lost · Joining again…".into(),
-            None if there.waiting == 1 => "Connection lost · 1 change waits · Joining again…".into(),
-            None => format!("Connection lost · {} changes wait · Joining again…", there.waiting),
+            None if there.waiting == 1 => "1 change waits · Joining again…".into(),
+            None => format!("{} changes wait · Joining again…", there.waiting),
         },
         Line::NotLetIn => "Not let in there".into(),
         Line::Up if there.closed.is_some() => match (&there.opening, &there.closed) {
@@ -298,8 +298,8 @@ pub(crate) mod tests {
         };
         assert_eq!(line(&dropped), "Connection lost · Joining again…");
         for (waiting, says) in [
-            (1, "Connection lost · 1 change waits · Joining again…"),
-            (12, "Connection lost · 12 changes wait · Joining again…"),
+            (1, "1 change waits · Joining again…"),
+            (12, "12 changes wait · Joining again…"),
         ] {
             assert_eq!(line(&There { waiting, ..dropped.clone() }), says);
         }

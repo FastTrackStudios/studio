@@ -8529,6 +8529,7 @@ dependencies = [
  "carrier",
  "comment",
  "dioxus",
+ "headless-window",
  "home-machine",
  "launcher-model",
  "launcher-view",

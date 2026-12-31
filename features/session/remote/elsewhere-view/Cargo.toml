@@ -39,3 +39,7 @@ base64.workspace = true
 
 launcher-model.workspace = true
 launcher-view.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+# The line and the people drawn as a phone has them.
+headless-window.workspace = true

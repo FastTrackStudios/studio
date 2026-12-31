@@ -14,6 +14,8 @@
 #![forbid(unsafe_code)]
 
 mod computers;
+#[cfg(all(test, not(target_family = "wasm")))]
+mod drawn;
 mod library;
 pub use library::Library;
 mod shapes;

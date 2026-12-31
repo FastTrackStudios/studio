@@ -300,7 +300,6 @@ impl Host {
     /// be there again.
     pub fn waiting(&self) -> u32 {
         let inner = self.inner();
-        // The last may have been on its way as they went.
         if inner.lost { inner.waits.0.max(1) } else { 0 }
     }
 
@@ -729,7 +728,7 @@ impl Inner {
     fn made(&mut self, document: Option<u64>, update: Update) {
         self.unheard |= self.sharing.is_none();
         self.lost |= self.unheard && self.is_gone;
-        if self.lost {
+        if self.unheard {
             let (steps, last_ms) = self.waits;
             let goes_on = steps != 0 && self.now_ms - last_ms < A_DRAG_GOES_ON_MS;
             self.waits = (steps + u32::from(!goes_on), self.now_ms);
@@ -855,7 +854,7 @@ impl Inner {
     /// what's held here).
     fn receive(&mut self, now_ms: f64) -> Arrived {
         self.now_ms = now_ms;
-        if !self.lost {
+        if !self.unheard {
             self.waits.0 = 0;
         }
         let mut arrived = Arrived::default();
