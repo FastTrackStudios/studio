@@ -57,6 +57,11 @@ pub type May = Arc<dyn Fn(EndpointId) -> bool + Send + Sync>;
 /// the same line aren't held up: none for as fast as it goes.
 pub type AtMost = Arc<dyn Fn(EndpointId) -> Option<u64> + Send + Sync>;
 
+/// How many times a second a file that's held back goes on, and the least that
+/// goes at once.
+const TIMES: u64 = 20;
+const LEAST_PIECE: u64 = 1_024;
+
 /// How long the other end has to say what it asks.
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -176,15 +181,19 @@ impl Home {
         let mut piece = vec![0; PIECE];
         while left > 0 {
             let began = time::Instant::now();
-            let some = usize::try_from(left).unwrap_or(PIECE).min(PIECE);
+            let most = (self.at_most)(who).map(|most| most.max(1));
+            // Little and often: a whole piece at once would itself hold up a
+            // slow line for as long as it takes to go.
+            let at_once = most.map_or(PIECE, |most| (most / TIMES).clamp(LEAST_PIECE, PIECE as u64) as usize);
+            let some = usize::try_from(left).unwrap_or(at_once).min(at_once);
             // Read whole or not at all: a file cut short meanwhile ends here,
             // and the other end asks again.
             if file.read_exact(&mut piece[..some]).is_err() || sending.write_all(&piece[..some]).await.is_err() {
                 return;
             }
             left -= some as u64;
-            if let Some(most) = (self.at_most)(who) {
-                time::sleep_until(began + Duration::from_secs_f64(some as f64 / most.max(1) as f64)).await;
+            if let Some(most) = most {
+                time::sleep_until(began + Duration::from_secs_f64(some as f64 / most as f64)).await;
             }
         }
     }

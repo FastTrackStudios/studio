@@ -351,7 +351,7 @@ async fn main() {
         }
     };
     let from = |round_trip| From {
-        back_ms: (buffer(round_trip).least * 1_000 / RATE as usize) as u32,
+        back_ms: (buffer(round_trip).begins * 1_000 / RATE as usize) as u32,
         since: 0,
     };
     let here = |ear: &Ear| buffer(ear.line().map_or(Duration::ZERO, |line| line.round_trip));

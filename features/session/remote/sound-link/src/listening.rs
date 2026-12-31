@@ -110,6 +110,7 @@ impl Listening {
 struct Playing<P> {
     player: P,
     rate: u32,
+    listens: Listens,
     /// Home's frame that comes next.
     next: u64,
 }
@@ -127,26 +128,44 @@ const TELLS: Duration = Duration::from_millis(500);
 /// none for seconds and answers all the same.
 const QUIET: Duration = Duration::from_millis(1_500);
 
+/// A phone that was away for longer than this may be on another line.
+const REMEMBERS: Duration = Duration::from_secs(60);
+
 /// Listen to the machine at `home` in `room`, for as long as this is kept
 /// going.
 pub async fn keep<R: Room>(endpoint: Endpoint, home: EndpointAddr, room: R, listening: Arc<Listening>) {
     let mut playing: Option<Playing<R::Player>> = None;
+    // What the line had needed when its player was given up, and for how long
+    // that says anything of it.
+    let mut needed: Option<(Listens, Duration, Instant)> = None;
     let mut wait = AT_FIRST;
     loop {
         let since = playing.as_ref().map_or(0, |playing| playing.next);
         let listens = listening.listens();
+        let learned = needed
+            .filter(|(before, _, at)| *before == listens && at.elapsed() < REMEMBERS)
+            .map_or(Duration::ZERO, |(_, needed, _)| needed);
+        let buffer = |rate: u32, round_trip| {
+            let frames = learned.as_secs_f64() * f64::from(rate);
+            listens.buffer(rate, round_trip).beginning_with(frames as usize)
+        };
         let from = |round_trip| From {
             // Of a thousand frames a second.
-            back_ms: listens.buffer(1_000, round_trip).least as u32,
+            back_ms: buffer(1_000, round_trip).begins as u32,
             since,
         };
         match listen(&endpoint, home.clone(), Depth::default(), from).await {
             Ok((ear, mouth)) => {
                 let rate = ear.rate();
                 playing = playing.filter(|playing| playing.rate == rate).or_else(|| {
-                    let buffer = listens.buffer(rate, ear.line().map_or(Duration::ZERO, |line| line.round_trip));
+                    let buffer = buffer(rate, ear.line().map_or(Duration::ZERO, |line| line.round_trip));
                     let player = room.player(rate, buffer)?;
-                    Some(Playing { player, rate, next: 0 })
+                    Some(Playing {
+                        player,
+                        rate,
+                        listens,
+                        next: 0,
+                    })
                 });
                 let cannot = playing.is_none();
                 listening.tell(|told| (told.rate, told.cannot, told.sounds) = (rate, cannot, !cannot));
@@ -156,6 +175,10 @@ pub async fn keep<R: Room>(endpoint: Endpoint, home: EndpointAddr, room: R, list
                         listening.tell(|told| (told.sounds, told.direct, told.round_trip, told.delay) = (false, None, None, None));
                         wait = AT_FIRST;
                         if fresh {
+                            // What it learned of the line is all that's kept: the next
+                            // one would only learn it again, by breaking.
+                            let reserve = current.player.heard().1.buffer as f64 / f64::from(current.rate);
+                            needed = Some((current.listens, Duration::from_secs_f64(reserve), Instant::now()));
                             // Discard the stream, sorter, device queue and resume cursor together.
                             playing = None;
                             continue;
@@ -272,6 +295,7 @@ async fn hear<P: Player>(mut ear: Ear, mut mouth: Mouth, playing: &mut Playing<P
                 });
                 // The buffer is as long as was chosen, if that has changed.
                 if buffer.replace(chosen).is_some_and(|before| before != chosen) {
+                    playing.listens = chosen;
                     let round_trip = line.map_or(Duration::ZERO, |line| line.round_trip);
                     playing.player.set_buffer(chosen.buffer(ear.rate(), round_trip));
                 }

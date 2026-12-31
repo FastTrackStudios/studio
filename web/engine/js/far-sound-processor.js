@@ -4,8 +4,8 @@
 // runs at the song's own rate.
 //
 // The page (`far-sound.js`) hands it the compiled module, then says:
-//   {type: 'player', rate, least, most, catchesUp}  a new one from now on
-//   {type: 'buffer', least, most, catchesUp}        longer or shorter
+//   {type: 'player', rate, least, most, catchesUp, begins}  a new one from now on
+//   {type: 'buffer', least, most, catchesUp, begins}        longer or shorter
 //   {type: 'packet', bytes}                         some of the sound
 //   {type: 'tap', ref, frames}                      send back the next frames played
 // and hears back {type: 'heard', heard} (Float64Array: `sound_stream::bare`)
@@ -26,10 +26,10 @@ class FarSound extends AudioWorkletProcessor {
   message(m) {
     switch (m.type) {
       case 'player':
-        this.wasm.player(m.rate, m.least, m.most, m.catchesUp ? 1 : 0);
+        this.wasm.player(m.rate, m.least, m.most, m.catchesUp ? 1 : 0, m.begins);
         break;
       case 'buffer':
-        this.wasm.buffer(m.least, m.most, m.catchesUp ? 1 : 0);
+        this.wasm.buffer(m.least, m.most, m.catchesUp ? 1 : 0, m.begins);
         break;
       case 'packet': {
         const at = this.wasm.inbox(m.bytes.length);
