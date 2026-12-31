@@ -357,6 +357,25 @@ has otherwise, `file_kept_as` is the version it was kept as. In the window,
 saving asks the person first. A save from a script takes both together, and
 says so in `came_back` afterwards.
 
+## One step taken back, the rest kept
+
+`history.undo` steps back through one person's own edits. To take back one
+step from further down, by anyone, read the song's steps and revert it:
+
+1. `read.list_steps {"limit": 20}`: newest first, each with its `step` (its
+   identity, as text), `label`, `when` and whether it's `yours`.
+2. `revert.revert_step {"step": "…"}`: everything done since stays. It is a new
+   step for everybody in the song, and undo takes it back.
+
+It is refused as `ChangedSince` when part of the step was changed again later.
+Nothing is changed by the refusal. `"keep_later": true` reverts the rest and
+leaves what was changed again as it is now. A step that made something later
+work stands on (a track with a take on it since) is refused as `StepInUse`.
+
+Members can do it, guests can't. In the window: **Steps**, then **Everyone**,
+then **Revert** on the line. Its command is **Open steps**, which is how a phone
+gets to the same list.
+
 ## Made, not yet on the disk
 
 An edit is answered once it's in the song's history file, which takes a few

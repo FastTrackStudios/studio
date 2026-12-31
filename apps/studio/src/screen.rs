@@ -3379,6 +3379,10 @@ impl Screen {
                 }
                 .into(),
             ),
+            Command::OpenSteps => {
+                let mut steps = self.status.steps_open;
+                steps.set(true);
+            }
             Command::CompareInserts => {
                 let track = self.timeline.peek().presence.tracks.first().copied();
                 self.run_action(

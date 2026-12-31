@@ -139,6 +139,10 @@ fn example(schema: &Value, root: &Value, want: &str, depth: usize) -> Value {
     if depth > 24 {
         return Value::Null;
     }
+    // Text with a shape of its own says so (a step's identity).
+    if let Some(given) = schema.get("examples").and_then(|given| given.get(0)) {
+        return given.clone();
+    }
     let recurse = |schema: &Value| example(schema, root, want, depth + 1);
     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
         let name = reference.rsplit('/').next().unwrap_or_default();
