@@ -44,6 +44,11 @@ struct Shell {
     desktop: Desktop,
 }
 
+/// What places windows here.
+fn desktop() -> Desktop {
+    Desktop::of(&|name| std::env::var(name).ok())
+}
+
 /// A panel's window's id.
 fn window_for(kind: &str) -> WindowId {
     WindowId::new(format!("{PANEL}{kind}"))
@@ -91,7 +96,10 @@ fn global(place: &WindowPlace) -> Option<(f32, f32)> {
     let (x, y) = place.at?;
     let (left, top) = DISPLAYS.with(|displays| {
         let displays = displays.borrow();
-        displays.iter().find(|display| display.name == place.display).map(|display| display.corner)
+        displays
+            .iter()
+            .find(|display| display.name == place.display)
+            .map(|display| display.corner)
     })?;
     Some((left + x, top + y))
 }
@@ -136,11 +144,18 @@ fn stands(window: &dyn winit::window::Window) -> Option<WindowPlace> {
 #[component]
 fn PanelWindow(kind: String) -> Element {
     let made = use_hook(|| {
-        let made = PANELS.with(|panels| panels.borrow().clone()).zip(platform(0)).ok_or_else(|| "The main window is gone.".to_owned());
+        let made = PANELS
+            .with(|panels| panels.borrow().clone())
+            .zip(platform(0))
+            .ok_or_else(|| "The main window is gone.".to_owned());
         made.and_then(|(panels, main)| {
             let platform = panels.platform(&main, &kind)?;
             let window: Option<std::sync::Arc<dyn winit::window::Window>> = try_use_context();
-            let place = Box::new(move || window.as_deref().and_then(stands));
+            let watched = desktop().watch(crate::own_windows::title(&kind));
+            let place = Box::new(move || match &watched {
+                Some(watched) => watched.place(),
+                None => window.as_deref().and_then(stands),
+            });
             *Screen::of(&platform).own_windows.borrow_mut() = Some(Own::panel(panels, &kind, place));
             Ok(platform)
         })
@@ -311,8 +326,10 @@ fn main_window() -> Element {
             // Panels in windows of their own: Session's, on a computer, with
             // the window to itself (the stage desk has its own windows).
             if others == 1 && cfg!(not(feature = "phone")) && super::product() == super::Product::Session {
-                let desktop = Desktop::of(&|name| std::env::var(name).ok());
-                let host = Box::new(Shell { windows: windows.clone(), desktop });
+                let host = Box::new(Shell {
+                    windows: windows.clone(),
+                    desktop: desktop(),
+                });
                 let panels = OwnPanels::new(host, crate::own_windows::file());
                 PANELS.with(|all| *all.borrow_mut() = Some(panels.clone()));
                 *own.borrow_mut() = Some(Own::main(panels));

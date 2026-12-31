@@ -251,7 +251,11 @@ mod tests {
             "the right one is gone"
         );
         let laptop = [display("BUILT-IN", 1280.0, 800.0)];
-        assert_eq!(windows.opens(SET, "mixer", &laptop), Opens::Sized(900.0, 600.0), "never been on this one");
+        assert_eq!(
+            windows.opens(SET, "mixer", &laptop),
+            Opens::Sized(900.0, 600.0),
+            "never been on this one"
+        );
         assert_eq!(
             windows.opens(SET, "mixer", &[left, right]),
             Opens::At(at("RIGHT", "music", 20.0)),

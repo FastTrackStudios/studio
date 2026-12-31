@@ -6,6 +6,7 @@
 //! [`Desktop::place`], on a thread of its own: a window opens meanwhile.
 
 use std::process::Command;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use dock_model::own_window::WindowPlace;
@@ -13,6 +14,9 @@ use serde_json::Value;
 
 /// How often, and how many times, a window that's opening is looked for.
 const LOOKS: (Duration, usize) = (Duration::from_millis(100), 50);
+
+/// How often niri is asked where a window is.
+const WATCHED_EVERY: Duration = Duration::from_secs(5);
 
 /// What places windows here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +50,11 @@ impl Desktop {
                 Desktop::Niri => place_on_niri(&title, &place),
                 Desktop::Kde => {
                     let dir = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, Into::into);
-                    crate::stage::run_once(&format!("studio-window-{}", title.to_lowercase()), &kwin(&title, std::process::id(), &place), &dir)
+                    crate::stage::run_once(
+                        &format!("studio-window-{}", title.to_lowercase()),
+                        &kwin(&title, std::process::id(), &place),
+                        &dir,
+                    )
                 }
                 Desktop::Itself => Ok(()),
             };
@@ -59,16 +67,47 @@ impl Desktop {
         }
     }
 
-    /// Where niri has this process's window titled `title`; none elsewhere
-    /// (the window knows as much itself), or while it isn't there.
+    /// Where this process's window titled `title` stands, kept up to date by
+    /// asking niri on a thread of its own; none where the window knows as
+    /// much itself.
     #[must_use]
-    pub fn found(self, title: &str) -> Option<WindowPlace> {
+    pub fn watch(self, title: String) -> Option<Watched> {
         if self != Desktop::Niri {
             return None;
         }
-        let window = window_of(&niri_says("windows").ok()?, title, std::process::id())?.clone();
-        place_of(&window, &niri_says("workspaces").ok()?)
+        let place = Arc::new(Mutex::new(None));
+        let told = Arc::downgrade(&place);
+        let run = move || {
+            // Until the window that asked is gone.
+            while let Some(place) = told.upgrade() {
+                if let Some(found) = found(&title) {
+                    *place.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+                }
+                drop(place);
+                std::thread::sleep(WATCHED_EVERY);
+            }
+        };
+        if let Err(why) = std::thread::Builder::new().name("window-watch".into()).spawn(run) {
+            tracing::warn!(%why, "where a panel's window is isn't followed");
+        }
+        Some(Watched(place))
     }
+}
+
+/// Where a window stands, as niri last said ([`Desktop::watch`]).
+pub struct Watched(Arc<Mutex<Option<WindowPlace>>>);
+
+impl Watched {
+    /// None until it was asked and had the window.
+    #[must_use]
+    pub fn place(&self) -> Option<WindowPlace> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+fn found(title: &str) -> Option<WindowPlace> {
+    let windows = niri_says("windows").ok()?;
+    place_of(window_of(&windows, title, std::process::id())?, &niri_says("workspaces").ok()?)
 }
 
 fn place_on_niri(title: &str, place: &WindowPlace) -> Result<(), String> {
@@ -84,7 +123,11 @@ fn place_on_niri(title: &str, place: &WindowPlace) -> Result<(), String> {
         })
         .ok_or("niri never had the window")?;
     for asked in niri(id, place) {
-        let done = Command::new("niri").args(["msg", "action"]).args(&asked).output().map_err(|why| why.to_string())?;
+        let done = Command::new("niri")
+            .args(["msg", "action"])
+            .args(&asked)
+            .output()
+            .map_err(|why| why.to_string())?;
         if !done.status.success() {
             return Err(format!("niri's {}: {}", asked[0], String::from_utf8_lossy(&done.stderr).trim()));
         }
@@ -93,7 +136,10 @@ fn place_on_niri(title: &str, place: &WindowPlace) -> Result<(), String> {
 }
 
 fn niri_says(what: &str) -> Result<Value, String> {
-    let said = Command::new("niri").args(["msg", "-j", what]).output().map_err(|why| why.to_string())?;
+    let said = Command::new("niri")
+        .args(["msg", "-j", what])
+        .output()
+        .map_err(|why| why.to_string())?;
     serde_json::from_slice(&said.stdout).map_err(|why| why.to_string())
 }
 
@@ -130,7 +176,14 @@ fn niri(id: u64, place: &WindowPlace) -> Vec<Vec<String>> {
     let words = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>();
     let mut asked = vec![words(&["move-window-to-monitor", "--id", &id, &place.display])];
     if let Some(desktop) = &place.desktop {
-        asked.push(words(&["move-window-to-workspace", "--window-id", &id, "--focus", "false", desktop]));
+        asked.push(words(&[
+            "move-window-to-workspace",
+            "--window-id",
+            &id,
+            "--focus",
+            "false",
+            desktop,
+        ]));
     }
     let (width, height) = (place.size.0.round().to_string(), place.size.1.round().to_string());
     if place.tiled {
@@ -211,7 +264,11 @@ mod tests {
         let of = |set: &[(&str, &str)]| Desktop::of(&|name| set.iter().find(|(each, _)| *each == name).map(|(_, to)| (*to).to_owned()));
         assert_eq!(of(&[("NIRI_SOCKET", "/run/niri"), ("WAYLAND_DISPLAY", "w")]), Desktop::Niri);
         assert_eq!(of(&[("WAYLAND_DISPLAY", "w"), ("XDG_CURRENT_DESKTOP", "KDE")]), Desktop::Kde);
-        assert_eq!(of(&[("XDG_CURRENT_DESKTOP", "KDE")]), Desktop::Itself, "on X11 a window says where it goes");
+        assert_eq!(
+            of(&[("XDG_CURRENT_DESKTOP", "KDE")]),
+            Desktop::Itself,
+            "on X11 a window says where it goes"
+        );
         assert_eq!(of(&[]), Desktop::Itself);
     }
 
@@ -262,6 +319,17 @@ mod tests {
         let script = kwin("Mixer \"loud\"", 5, &right());
         assert!(script.contains(r#"TITLE = "Mixer \"loud\"", PID = 5, OUTPUT = "DP-3""#), "{script}");
         assert!(script.contains("AT = [-20.4, 40], SIZE = [900, 600]"), "{script}");
-        assert!(kwin("Mixer", 5, &WindowPlace { at: None, desktop: None, ..right() }).contains("DESKTOP = null, AT = null"));
+        assert!(
+            kwin(
+                "Mixer",
+                5,
+                &WindowPlace {
+                    at: None,
+                    desktop: None,
+                    ..right()
+                }
+            )
+            .contains("DESKTOP = null, AT = null")
+        );
     }
 }

@@ -34,11 +34,20 @@ use crate::studio::Studio;
 pub const PERFORMANCE: &str = key_bindings::command::PERFORMANCE;
 
 /// The panels that can have a window of their own, and what it's titled.
-const PANELS: [(&str, &str); 4] = [("mixer", "Mixer"), (EDITOR, "Editor"), ("fx-row", "FX"), (PERFORMANCE, "Performance")];
+const PANELS: [(&str, &str); 4] = [
+    ("mixer", "Mixer"),
+    (EDITOR, "Editor"),
+    ("fx-row", "FX"),
+    (PERFORMANCE, "Performance"),
+];
 
 /// What `kind`'s window is titled.
 pub(crate) fn title(kind: &str) -> String {
-    PANELS.iter().find(|(each, _)| *each == kind).map_or(kind, |(_, title)| title).to_owned()
+    PANELS
+        .iter()
+        .find(|(each, _)| *each == kind)
+        .map_or(kind, |(_, title)| title)
+        .to_owned()
 }
 
 /// Where this computer keeps them, if it names a folder.

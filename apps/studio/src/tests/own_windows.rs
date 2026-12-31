@@ -93,7 +93,9 @@ fn main_on(desk: &Rc<RefCell<Desk>>, folder: &std::path::Path, screenset: &str) 
 
 impl Main {
     fn press(&mut self, kind: &str) {
-        self.window.does(|screen| screen.toggle_panel(kind)).expect("the panel is this window's");
+        self.window
+            .does(|screen| screen.toggle_panel(kind))
+            .expect("the panel is this window's");
         self.window.tick();
     }
 
@@ -220,7 +222,11 @@ fn a_panels_window_holds_it_alone_says_where_it_is_and_selects_with_the_main_one
     let selected = |window: &Window| window.screen.platform.studio.borrow().timeline().presence.tracks.clone();
     select(&mut main.window, vec![track::TrackId(1)]);
     mixer.tick();
-    assert_eq!(selected(&mixer), [track::TrackId(1)], "selected in the arrangement, so in the mixer");
+    assert_eq!(
+        selected(&mixer),
+        [track::TrackId(1)],
+        "selected in the arrangement, so in the mixer"
+    );
     select(&mut mixer, vec![]);
     main.window.tick();
     assert!(selected(&main.window).is_empty(), "and back");
