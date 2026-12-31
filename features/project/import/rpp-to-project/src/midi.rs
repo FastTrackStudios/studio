@@ -202,11 +202,7 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
 
 /// The item's notation as REAPER's type-15 texts, `(tick, text)` in time
 /// order: what writing it back into a REAPER file puts there.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "what writing it back into a REAPER file puts there: the tests check it")
-)]
-pub(crate) fn reaper_notation(content: &MidiItem) -> Vec<(i64, String)> {
+pub fn reaper_notation(content: &MidiItem) -> Vec<(i64, String)> {
     let mut out: Vec<(i64, String)> = Vec::new();
     for event in content.events.values() {
         if let Body::Notation { notation } = &event.body {

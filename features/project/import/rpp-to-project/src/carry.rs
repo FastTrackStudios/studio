@@ -1140,16 +1140,21 @@ fn is_after(envelope: &rpp::Envelope, name: &str) -> bool {
 /// An item's playing take's envelopes (REAPER keeps them in the take,
 /// timed from the item's start, as an item's are here): volume, pan and
 /// mute on the item's own targets. One of another kind (pitch, a plug-in's)
-/// is noted; so is any of an item with several takes, whose envelopes
-/// would play over every take here.
+/// is noted. Of an item with several takes the volume is the playing take's
+/// own ride; its pan and mute, which would play over every take here, are
+/// noted.
 pub(crate) fn item_envelopes(
     item: item::ItemId,
     blocks: &[String],
-    takes: usize,
+    takes: Option<&comping::Comping>,
     numbers: &mut Numbers,
     place: &Place,
     notes: &mut Notes,
 ) -> Vec<Envelope> {
+    let playing = takes.and_then(|takes| match takes.active() {
+        Some(comping::Choice::Lane(lane)) => Some(lane),
+        _ => None,
+    });
     let mut envelopes = Vec::new();
     for block in blocks {
         let Some(name) = block.trim_start().strip_prefix('<').and_then(|rest| rest.split_whitespace().next()) else {
@@ -1159,7 +1164,8 @@ pub(crate) fn item_envelopes(
             continue;
         }
         let target = match name {
-            _ if takes > 1 => None,
+            "VOLENV" if takes.is_some() => playing.map(|lane| Target::TakeVolume { item, lane }),
+            _ if takes.is_some() => None,
             "VOLENV" => Some(Target::ItemVolume(item)),
             "PANENV" => Some(Target::ItemPan(item)),
             "MUTEENV" => Some(Target::ItemMute(item)),

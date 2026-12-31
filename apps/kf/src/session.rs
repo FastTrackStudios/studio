@@ -100,8 +100,8 @@ fn timeline(spec: &Spec) -> Result<Timeline, String> {
 
 #[cfg(feature = "reaper")]
 fn build_rpp(spec: &Spec, tl: &Timeline) -> String {
-    use dawfile_reaper::RppSerialize;
-    use dawfile_reaper::builder::ReaperProjectBuilder;
+    use rpp::RppSerialize;
+    use rpp::builder::ReaperProjectBuilder;
 
     const TPQN: u32 = 960;
     let first = &spec.bars[0];
@@ -371,6 +371,34 @@ mod tests {
         assert_eq!(tl.count_in_bars, 1);
         assert!((tl.bar_times[0] - 2.0).abs() < 1e-9);
         assert!((tl.audio_pos - 1.5).abs() < 1e-9);
+    }
+
+    /// The project REAPER opens: the audio where the grid is, a tempo point
+    /// a bar, the sections as regions, a lyric on its beat.
+    #[cfg(feature = "reaper")]
+    #[test]
+    fn the_project_reads_back_with_its_grid_its_sections_and_its_words() {
+        let spec = Spec {
+            lyrics: vec![Lyric {
+                text: "Now".into(),
+                bar: 1,
+                beat: 2.0,
+            }],
+            ..spec()
+        };
+        let text = build_rpp(&spec, &timeline(&spec).unwrap());
+        let project = rpp::parse_project_text(&text).expect("it parses");
+        let names: Vec<&str> = project.tracks.iter().map(|track| track.name.as_str()).collect();
+        assert_eq!(names, ["Reference", "Lyrics"]);
+        assert!((project.tracks[0].items[0].position - 1.5).abs() < 1e-9);
+        assert!(
+            text.contains("Media/t.wav") && text.contains("Chorus 1") && text.contains("SONGSTART"),
+            "{text}"
+        );
+        // The word as REAPER keeps a lyric, FF 05 "Now": the first bar's four
+        // quarters and two more in.
+        assert!(text.contains("X 5760 0"), "{text}");
+        assert!(text.contains("/wVOb3c="), "{text}");
     }
 
     #[test]

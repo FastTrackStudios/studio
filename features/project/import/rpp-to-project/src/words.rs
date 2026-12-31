@@ -56,7 +56,6 @@ impl fmt::Display for What {
             What::Feedback { count } => write!(f, "{count} sends that would feed back or are out of range: left out"),
             What::Frozen => write!(f, "frozen: its items play, not the freeze"),
             What::GainClamped { gain } => write!(f, "gain {gain}: held at {}", audio_item::MAX_GAIN),
-            What::TakePolarity => write!(f, "a take's flipped polarity: left out (flip its track's instead)"),
             What::ItemsOutsideTracks { count } => write!(f, "{count} items outside any track: left out"),
             What::TakeEffects { names } => write!(f, "effects on a take ({}): it plays without them", names.join(", ")),
             What::RecoveredLength { length } => write!(

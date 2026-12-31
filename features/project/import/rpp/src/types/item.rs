@@ -720,6 +720,7 @@ impl Item {
             first,
             "POSITION"
                 | "SNAPOFFS"
+                | "GROUP"
                 | "LENGTH"
                 | "LOOP"
                 | "ALLTAKES"
@@ -1035,24 +1036,24 @@ impl Item {
                     take.take_color = Some(Self::parse_int(&tokens[1])?);
                 }
             }
+            // One marker, or several joined by `+`.
             "SM" if tokens.len() >= 3 => {
-                let sm = StretchMarker {
-                    position: Self::parse_float(&tokens[1])?,
-                    source_position: Self::parse_float(&tokens[2])?,
-                    rate: if tokens.len() > 3 {
-                        Some(Self::parse_float(&tokens[3])?)
-                    } else {
-                        None
-                    },
-                };
-                // Markers belong to the take they were read under. Before
-                // the first `TAKE` line that is the implicit first take,
-                // whose markers are mirrored on the item for compatibility.
-                if !*in_take_context {
-                    item.stretch_markers.push(sm.clone());
-                }
-                if let Some(take) = current_take {
-                    take.stretch_markers.push(sm);
+                let joined = |token: &Token| matches!(token, Token::Identifier(plus) if plus == "+");
+                for marker in tokens[1..].split(joined).filter(|marker| marker.len() >= 2) {
+                    let sm = StretchMarker {
+                        position: Self::parse_float(&marker[0])?,
+                        source_position: Self::parse_float(&marker[1])?,
+                        rate: marker.get(2).map(Self::parse_float).transpose()?,
+                    };
+                    // Markers belong to the take they were read under. Before
+                    // the first `TAKE` line that is the implicit first take,
+                    // whose markers are mirrored on the item for compatibility.
+                    if !*in_take_context {
+                        item.stretch_markers.push(sm.clone());
+                    }
+                    if let Some(take) = current_take {
+                        take.stretch_markers.push(sm);
+                    }
                 }
             }
             // One that can't be read costs the item nothing.

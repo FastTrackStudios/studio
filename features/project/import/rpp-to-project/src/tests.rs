@@ -1141,13 +1141,14 @@ fn a_takes_rating_comes_with_it() {
     assert_eq!(whats(&notes), [&left]);
 }
 
-/// REAPER keeps a flipped polarity as a volume below 0: heard, and said.
+/// REAPER keeps a flipped polarity as a volume below 0: the item's own, flipped.
 #[test]
-fn a_take_with_its_polarity_flipped_is_not_silent() {
+fn a_take_with_its_polarity_flipped_is_flipped_not_silent() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"Snare Bottom\"\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      VOLPAN 1 0 -0.5 -1\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/a.wav\"\n      >\n    >\n  >\n>\n";
     let (state, notes) = opened(file);
     assert_eq!(AudioItem::from_data(&state.items.all()[0].data).map(|audio| audio.gain), Some(0.5));
-    assert_eq!(whats(&notes), [&What::TakePolarity]);
+    assert!(audio_item::inverted(&state.items.all()[0].data));
+    assert!(notes.is_empty(), "{notes:?}");
 }
 
 /// REAPER's "record: disable (input monitoring only)" (`REC`'s fourth

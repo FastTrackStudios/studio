@@ -60,8 +60,25 @@ impl Importing for ReaperImport {
     fn write_reaper(&self, state: &ProjectState) -> Written {
         let written = project_to_rpp::write(state);
         Written {
-            text: written.text,
+            bytes: written.text.into_bytes(),
             not_written: written.not_written.iter().map(ToString::to_string).collect(),
         }
+    }
+
+    fn write_dawproject(&self, state: &ProjectState, folder: &Path) -> Result<Written, String> {
+        // One that isn't a WAV file, or isn't there, is written by name only.
+        let media = |path: &str| {
+            let info = audio_files::probe::probe(&folder.join(path)).ok()?;
+            Some(project_to_dawproject::Media {
+                seconds: info.duration_secs(),
+                sample_rate: info.sample_rate,
+                channels: u32::from(info.channels),
+            })
+        };
+        let written = project_to_dawproject::write(state, &media);
+        Ok(Written {
+            bytes: written.bytes().map_err(|why| why.to_string())?,
+            not_written: written.not_written.iter().map(ToString::to_string).collect(),
+        })
     }
 }

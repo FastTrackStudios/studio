@@ -45,6 +45,9 @@ project-import.workspace = true
 rpp.workspace = true
 rpp-to-project.workspace = true
 project-to-rpp.workspace = true
+project-to-dawproject.workspace = true
+# How long the media a DAWproject names is.
+audio-files = { path = "../../../features/project/media/audio-files", default-features = false }
 old-session.workspace = true
 project-graph.workspace = true
 signal.workspace = true

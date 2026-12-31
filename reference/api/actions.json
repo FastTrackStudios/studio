@@ -2368,7 +2368,7 @@
   "export_project": {"effect":"reads","input":{"properties":{"format":{"$ref":"#/$defs/ExportFormat","default":"reaper"},"name":{"default":null,"type":["string","null"]}},"required":[],"type":"object"},"since":"1.0"}
  },
  "definitions": {
-  "ExportFormat": {"oneOf":[{"const":"reaper","type":"string"}]}
+  "ExportFormat": {"oneOf":[{"const":"reaper","type":"string"},{"const":"dawproject","type":"string"}]}
  }
 },
 "project_file": {

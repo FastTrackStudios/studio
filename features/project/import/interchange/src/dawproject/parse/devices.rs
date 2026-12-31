@@ -48,7 +48,7 @@ fn parse_device(node: Node<'_, '_>) -> Option<Device> {
     let builtin_content = parse_builtin_content(node, &format);
 
     let state = child(node, "State").and_then(|s| {
-        if let Some(file) = attr(s, "file") {
+        if let Some(file) = attr(s, "path").or_else(|| attr(s, "file")) {
             Some(DeviceState::File(file.to_string()))
         } else if let Some(text) = s.text() {
             let trimmed = text.trim();

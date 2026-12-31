@@ -79,11 +79,11 @@ pub struct OldImported {
     pub not_carried: Vec<NotCarried>,
 }
 
-/// The song written as a REAPER project.
+/// The song written as another program's project.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
-    pub text: String,
-    /// What the project holds that the text doesn't, in words.
+    pub bytes: Vec<u8>,
+    /// What the project holds that the file doesn't, in words.
     pub not_written: Vec<String>,
 }
 
@@ -107,6 +107,12 @@ pub trait Importing: Send + Sync {
 
     /// The song written as a REAPER project.
     fn write_reaper(&self, state: &ProjectState) -> Written;
+
+    /// The song written as a DAWproject, its media looked at in `folder`.
+    ///
+    /// # Errors
+    /// The file couldn't be made: why, in words.
+    fn write_dawproject(&self, state: &ProjectState, folder: &Path) -> Result<Written, String>;
 }
 
 #[cfg(test)]

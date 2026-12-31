@@ -4,6 +4,7 @@
 |---|---|---|
 | `rpp` | library | REAPER's `.rpp`, read into types and written back |
 | `rpp-to-project` | library | a `.rpp` opened as Studio's project: the actions that make it, and what isn't carried, said |
+| `dawproject-to-project` | library | a `.dawproject` opened as Studio's project, and what isn't carried, said |
 | `daw-convert` and its crates, in [`../convert`](../convert/README.md) | library | Pro Tools, Ableton, AAF and DAWproject written out as `.rpp` |
 | `pro-tools`, `ableton`, `logic`, `interchange` (AAF, DAWproject) | library | those formats' readers |
 
@@ -57,14 +58,9 @@ field as a whole number; `MASTERTRACKVIEW` and others likewise), and the
 writer writes what was kept; the chunk tree (`read_rpp_chunk`,
 `stringify_rpp_node`) is the byte-faithful copy.
 
-Not yet: writing Studio's own project out as an `.rpp` (`project_export`,
-served "not served: an .RPP writer"). That's the other half of
-`rpp-to-project`: tracks with their strips, folders, sends and colours;
-items with their sources, fades, rates, takes and comp lanes; MIDI
-content as events; markers, regions and the tempo map; envelopes by
-address; each signal chain as REAPER plugins (`rpp`'s `stock_fx`
-mapping for the blocks it has, the rest noted). The writer underneath is
-done; the mapping isn't small.
+Studio's own project is written out by `project-to-rpp` and, for every
+other DAW, `project-to-dawproject` ([`../export`](../export)), each the
+other half of its reader here.
 
 ## What still isn't carried
 
