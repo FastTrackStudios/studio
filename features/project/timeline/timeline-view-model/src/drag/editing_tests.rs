@@ -980,3 +980,61 @@ fn ripple_drag_moves_the_tail_and_respects_the_destination_track() {
     assert_eq!(span(&shorter, B), (6.5, 7.5));
     assert_eq!(span(&shorter, C), (7.5, 8.5));
 }
+
+#[test]
+fn a_marquee_in_fifty_thousand_items_visits_only_its_slice() {
+    let tracks = (1..=500).map(|n| Track::new(TrackId(n), "Track"));
+    let items = (0..50_000).map(|i| audio(ItemId(i + 1), TrackId(i / 100 + 1), (i % 100) as f64 * 6.0, 5.0));
+    let project = ProjectState::from_parts(tracks, items);
+    let timeline = Timeline::default();
+    let select = |project: &ProjectState, index: &mut Ranges| {
+        marqueed(
+            project,
+            &timeline,
+            at(300.0, TrackId(250)),
+            at(302.0, TrackId(252)),
+            Range { start: 300.0, end: 302.0 },
+            index,
+        )
+    };
+    let mut index = Ranges::default();
+    let expected = [ItemId(24951), ItemId(25051), ItemId(25151)];
+    assert_eq!(select(&project, &mut index), expected);
+    assert_eq!(index.updated, 50_000);
+    assert_eq!(select(&project, &mut index), expected);
+    assert_eq!((index.updated, index.visited), (0, 3));
+
+    let id = expected[1];
+    let mut moved = project
+        .apply(
+            &ItemAction::MoveItem {
+                id,
+                track: TrackId(1),
+                position: 1.0,
+            }
+            .into(),
+        )
+        .unwrap();
+    moved.items.publish_changes(&project.items, vec![id]);
+    assert_eq!(select(&moved, &mut index), [expected[0], expected[2]]);
+    assert_eq!((index.updated, index.visited), (1, 2));
+    assert_eq!(index.crossed(TrackId(1), Range { start: 5.0, end: 6.0 }).collect::<Vec<_>>(), [id]);
+    assert_eq!(index.reindexed, 200, "only the two affected rows");
+    // Undo uses the page diff, without a published change.
+    assert_eq!(select(&project, &mut index), expected);
+    assert_eq!((index.updated, index.visited), (1, 3));
+}
+
+#[test]
+fn a_marquee_keeps_long_overlaps_and_forgets_deleted_rows() {
+    let project = song([audio(A, VOX, 0.0, 40.0), audio(B, VOX, 2.0, 1.0), audio(C, GTR, 5.0, 2.0)]);
+    let mut index = Ranges::default();
+    let range = Range { start: 5.0, end: 7.0 };
+    index.update(&project.items);
+    assert_eq!(index.crossed(VOX, range).collect::<Vec<_>>(), [A]);
+    let removed = project.items.apply(&ItemAction::RemoveItem { id: C }).expect("delete");
+    index.update(&removed);
+    assert_eq!(index.crossed(GTR, range).count(), 0);
+    index.update(&project.items);
+    assert_eq!(index.crossed(GTR, range).collect::<Vec<_>>(), [C]);
+}
