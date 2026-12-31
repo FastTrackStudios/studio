@@ -78,3 +78,31 @@ fn the_sheet_and_the_named_colours_are_one_set() {
     }
     assert!(!sheet.contains("sans-serif"), "the window's own font");
 }
+
+#[test]
+fn a_filter_keeps_what_has_every_word_somewhere() {
+    let said = ["Kick In", "Drums"];
+    assert!(matches("", &said) && matches("  ", &said));
+    assert!(matches("kick drum", &said), "words in different columns");
+    assert!(!matches("kick bass", &said));
+    assert_eq!(counted(12, 12, "tracks"), "12 tracks");
+    assert_eq!(counted(3, 12, "tracks"), "3 of 12 tracks");
+}
+
+#[test]
+fn a_lists_head_and_rows_say_what_they_hold() {
+    let html = drawn(|| {
+        rsx! {
+            ListHead { title: "Markers", mark: "marks", hint: "Find", words: "ver", onwords: |_| {}, count: counted(1, 4, "marks"), "Which" }
+            ListRow { picked: true, look: "mark", "data-mark-row": "3", onpress: |_| {}, "Verse" }
+        }
+    });
+    assert!(
+        html.contains("data-list-filter=\"marks\"") && html.contains("1 of 4 marks"),
+        "{html}"
+    );
+    assert!(
+        html.contains("fts-w-line mark picked") && html.contains("data-mark-row=\"3\""),
+        "{html}"
+    );
+}

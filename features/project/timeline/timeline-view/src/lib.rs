@@ -63,8 +63,9 @@ mod prelude {
 }
 
 pub use agent_pointer::{AgentPointer, Pointed, PointerInput};
-pub use arrangement_view::{AddEffect, ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
+pub use arrangement_view::{AddEffect, ArrangementView, ItemPictures, LookProfile, PictureMaker, ProjectProp, Renders, Waves};
 pub use arrangement_view::{Driver, lanes_for};
+pub use clip_menu::Inspector as ItemProperties;
 pub use found::Found;
 pub use meter::{ArrangementMeter, ArrangementReport};
 pub use new_track::NewTrackBelow;

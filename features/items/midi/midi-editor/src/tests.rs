@@ -83,7 +83,10 @@ fn a_camera_that_cannot_be_looked_through_is_refused() {
     for bad in [
         Camera { zoom: 0.0, ..camera(1) },
         Camera { row: -1.0, ..camera(1) },
-        Camera { left: -10.0, ..camera(1) },
+        Camera {
+            left: f64::INFINITY,
+            ..camera(1)
+        },
         Camera {
             top: f64::NAN,
             ..camera(1)
@@ -95,6 +98,75 @@ fn a_camera_that_cannot_be_looked_through_is_refused() {
             "{bad:?}"
         );
     }
+}
+
+#[test]
+fn an_item_in_front_the_others_behind_shown_and_locked() {
+    let open = [1, 2, 3].map(ItemId);
+    let view = MidiView::default();
+    assert_eq!(view.items.front(&open), Some(ItemId(1)), "the first, until one is asked for");
+    assert_eq!(view.items.front(&[]), None);
+    let after = |view: &MidiView, action| view.apply(&action).expect("always allowed");
+    let second = after(&view, A::FocusMidiItem { item: Some(ItemId(2)) });
+    assert_eq!(
+        (second.items.front(&open), second.behind(&open)),
+        (Some(ItemId(2)), vec![ItemId(1), ItemId(3)])
+    );
+    assert_eq!(
+        second.items.front(&[ItemId(3)]),
+        Some(ItemId(3)),
+        "one no longer open isn't in front"
+    );
+    let hidden = after(
+        &second,
+        A::ShowMidiItem {
+            item: ItemId(1),
+            shown: None,
+        },
+    );
+    assert_eq!(hidden.behind(&open), [ItemId(3)]);
+    let again = after(
+        &hidden,
+        A::ShowMidiItem {
+            item: ItemId(1),
+            shown: None,
+        },
+    );
+    assert_eq!(again.items, second.items, "asked again, the other way");
+    assert_eq!(hidden.with_front(&open), [], "only the front one is edited, until all are");
+    let every = |value| A::SetMidiDial {
+        dial: Dial::ItemsEdit,
+        value: Some(value),
+    };
+    let all = after(&second, every(1.0));
+    assert_eq!(all.with_front(&open), [ItemId(1), ItemId(3)]);
+    let locked = after(
+        &all,
+        A::LockMidiItem {
+            item: ItemId(3),
+            locked: Some(true),
+        },
+    );
+    assert_eq!(
+        (locked.with_front(&open), locked.behind(&open).len()),
+        (vec![ItemId(1)], 2),
+        "drawn, not edited"
+    );
+}
+
+#[test]
+fn what_of_the_song_is_over_the_roll_is_chosen() {
+    let shown = |value| {
+        let dial = A::SetMidiDial {
+            dial: Dial::Bands,
+            value: Some(value),
+        };
+        MidiView::default().apply(&dial).expect("a word of it").bands()
+    };
+    assert_eq!(
+        [0.0, 1.0, 2.0, 3.0].map(shown),
+        [(true, true), (true, false), (false, true), (false, false)]
+    );
 }
 
 #[test]

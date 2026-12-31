@@ -458,6 +458,9 @@ pub fn ArrangementView(
     /// them (its pointer's hairline) to line up.
     #[props(default)]
     on_scroll: Option<EventHandler<(f64, f64)>>,
+    /// The multi-tool on: its zones over the points selected on an envelope.
+    #[props(default)]
+    multi_tool: bool,
     /// Places a window found in the recordings: drawn on their tracks.
     #[props(default)]
     found: Option<ReadSignal<Vec<crate::Found>>>,
@@ -2231,6 +2234,7 @@ pub fn ArrangementView(
         held.page_px = f64::from(h);
         held.pixels_per_second = f64::from(pixels_per_second);
         held.rows = view.rows as f32;
+        held.multi_tool = multi_tool;
     }
     // A press in the lanes while `z` held the zoom tool: `z` let go then
     // was the tool's, not the zoom group's first key.
@@ -2273,12 +2277,24 @@ pub fn ArrangementView(
             tools.0.borrow_mut().set_added(make());
         }
     }
-    if let Some(map) = try_consume_context::<timeline_view_model::bindings::MouseMap>() {
-        let (version, bindings) = map.0.borrow().clone();
-        if mouse_seen.replace(version) != version {
-            tools.0.borrow_mut().set_profile(timeline_view_model::tools::profile(&bindings));
-            scene.borrow_mut().bindings = bindings;
+    // The look's own tool profile, once this person has said yes to it,
+    // over the bindings'.
+    let look_profile = try_use_context::<LookProfile>().and_then(|profile| profile.0.read().clone());
+    let look_seen = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<::tool::Profile>)));
+    let look_changed = *look_seen.borrow() != look_profile;
+    let map = try_consume_context::<timeline_view_model::bindings::MouseMap>();
+    let map_changed = map.as_ref().is_some_and(|map| {
+        let version = map.0.borrow().0;
+        mouse_seen.replace(version) != version
+    });
+    if map_changed || look_changed {
+        if let Some(map) = map.filter(|_| map_changed) {
+            scene.borrow_mut().bindings = map.0.borrow().1.clone();
         }
+        let base = timeline_view_model::tools::profile(&scene.borrow().bindings);
+        let profile = look_profile.as_ref().map_or_else(|| base.clone(), |theirs| theirs.over(&base));
+        tools.0.borrow_mut().set_profile(profile);
+        *look_seen.borrow_mut() = look_profile;
     }
     let bars = (content_w / bar_px).ceil() as usize + 1;
 
@@ -3565,6 +3581,16 @@ pub fn ArrangementView(
                 // The lanes painted by themselves (grid, grounds, items),
                 // under the scroll surface where the lanes show: it stays
                 // put, and paints what the surface's scroll shows.
+                if multi_tool {
+                    ZoneMarks {
+                        moved,
+                        live: LiveView { scrolled: scrolled.clone(), rows_laid: rows_laid.clone(), rows_moved: rows_moved.clone() },
+                        tools: tools.clone(),
+                        geometry: Drawn(drawn_geometry.clone()),
+                        left: row_w,
+                        top: header_tall,
+                    }
+                }
                 mixer_store::UnlockVolume { notice }
                 PlayFeed { position: play_position, playing, play: play.clone(), jumps: play_jumps }
                 crate::fingers::Following {
@@ -4815,6 +4841,49 @@ fn BelowTracks(moved: ReadSignal<u64>, live: LiveView, header: f32, rows_end: f3
             style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{BELOW_TRACKS_H}px; z-index:5; box-sizing:border-box; \
                     display:{display}; align-items:center; justify-content:center; gap:6px; padding:0 8px;",
             {children}
+        }
+    }
+}
+
+/// The look's tool profile over the window's own bindings: what the theme
+/// ships, once its owner has said yes to it. A context the app provides.
+#[derive(Clone, Copy, PartialEq)]
+pub struct LookProfile(pub Signal<Option<::tool::Profile>>);
+
+/// The geometry as drawn, made again each render, so never the same: what
+/// it's drawn from is the scene's as much as its own.
+#[derive(Clone)]
+struct Drawn(DrawnGeometry);
+
+impl PartialEq for Drawn {
+    fn eq(&self, _: &Self) -> bool {
+        false
+    }
+}
+
+/// The multi-tool's zones over the envelope lanes, clipped to them: a leaf
+/// of its own, moving with the lanes on the same frame (`moved`). Drawn
+/// only: the lanes' surface takes every press.
+#[component]
+fn ZoneMarks(
+    moved: ReadSignal<u64>,
+    live: LiveView,
+    tools: tool_host::Shared<timeline_view_model::tools::Act>,
+    geometry: Drawn,
+    left: f32,
+    top: f32,
+) -> Element {
+    let _ = moved();
+    let (across, down) = live.scrolled.get();
+    let mut marks = geometry.0().map_or_else(Vec::new, |geometry| tools.0.borrow().marks(&geometry));
+    for (_, mark) in &mut marks {
+        mark.hit = None;
+        (mark.rect.x, mark.rect.y) = (mark.rect.x - across, mark.rect.y - down);
+    }
+    rsx! {
+        div {
+            style: "position:absolute; left:{left}px; top:{top}px; right:0; bottom:0; overflow:hidden; pointer-events:none; z-index:5;",
+            tool_host::Marks { marks }
         }
     }
 }

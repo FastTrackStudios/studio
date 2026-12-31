@@ -10,20 +10,25 @@
 //! and the arrangement's tools share theirs. Points are the editor's own
 //! pixels: (0, 0) its top left, the tool bar on top.
 
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 use item::ItemId;
 use midi_editor::{Dial, MidiEditorAction, MidiTool as Drawn, MidiView, Panel, RowText, ShownLane};
-use midi_item::{EventId, MidiItem, MidiItemAction, NoteId};
+use midi_item::{EventId, MidiItem, MidiItemAction, Note, NoteId};
 use midi_selection::SelectionAction;
 use note_map::{NoteMapAction, RowKey, Shape};
 use tool::{Geometry, Input, Mark, Out, Tool};
 
 use super::bar::{Button, Placed};
+use super::beside::{Beside, Ghost};
 use super::camera::Camera;
 use super::gesture::{self, At, Done, Editing, Grab, Mods, Snap};
 use super::index::NoteIndex;
-use super::layout::{KEYS_W, Layout, RULER_H, Spot, VELOCITY_H};
+use super::layout::{KEYS_W, Layout, Spot, VELOCITY_H};
 use super::mouse::{Does, MidiMap, Place};
 use super::rows::{self, Laid, Line, Names};
 use super::{lane_draw, lanes};
@@ -47,6 +52,8 @@ pub enum Edit {
 pub struct Selected {
     pub notes: BTreeSet<NoteId>,
     pub points: BTreeSet<EventId>,
+    /// The notes selected in the other items open, by their own ids.
+    pub more: BTreeMap<ItemId, BTreeSet<NoteId>>,
 }
 
 impl Selected {
@@ -60,6 +67,7 @@ impl Selected {
         Selected {
             notes: selection.notes.clone(),
             points: selection.events.clone(),
+            more: selection.more.clone(),
         }
     }
 
@@ -70,6 +78,7 @@ impl Selected {
         Selected {
             notes: self.notes.iter().copied().filter(|id| content.notes.contains_key(id)).collect(),
             points: self.points.iter().copied().filter(|id| content.events.contains_key(id)).collect(),
+            more: self.more.clone(),
         }
     }
 }
@@ -105,14 +114,10 @@ pub fn done_edits(item: ItemId, shown: &Selected, done: Done) -> Vec<Edit> {
     action.into_iter().chain(notes).chain(points).chain(view).collect()
 }
 
-/// [`done_edits`] sent one by one through `send`, which says whether each
-/// was taken: what the window does with a key's outcome.
-pub fn send_done(item: ItemId, shown: &Selected, done: Done, send: impl FnMut(Edit) -> bool) {
-    let _taken = done_edits(item, shown, done)
-        .into_iter()
-        .map(send)
-        .take_while(|taken| *taken)
-        .count();
+/// `edits` sent one by one through `send`, which says whether each was
+/// taken: what the window does with a key's outcome.
+pub fn send_edits(edits: Vec<Edit>, send: impl FnMut(Edit) -> bool) {
+    let _taken = edits.into_iter().map(send).take_while(|taken| *taken).count();
 }
 
 /// How wide a note's start and end are taken hold of, for a note drawn
@@ -122,6 +127,10 @@ pub type Edges = Rc<dyn Fn(f64, f64) -> (f64, f64)>;
 /// Where across a named row `h` tall its mute and its solo are, from and to
 /// (the look's `editor.row.named` page's `@mute` and `@solo`).
 pub type RowParts = Rc<dyn Fn(f64) -> [(f64, f64); 2]>;
+
+/// Where across an open item's button `w` wide its eye and its lock are
+/// (the look's `editor.itemlist` page's `@eye` and `@lock`).
+pub type ItemParts = Rc<dyn Fn(f64) -> [(f64, f64); 2]>;
 
 /// What the tool reads: the item and what's selected in it, what the
 /// editor shows, the mouse map, where the parts are and where the roll looks.
@@ -147,12 +156,19 @@ pub struct Scene {
     /// The editor under its tool bar.
     pub body: Layout,
     pub cam: Camera,
+    /// Whether the multi-tool's zones are on: over the velocity lane, for
+    /// the notes selected.
+    pub multi_tool: bool,
     /// The lanes shown, top first.
     pub lanes: Vec<ShownLane>,
     /// The tool bar's buttons, where each is.
     pub bar: Vec<Placed>,
     pub edges: Edges,
     pub row_parts: RowParts,
+    pub item_parts: ItemParts,
+    /// The other items open, and which of their notes can be pressed.
+    pub beside: Beside,
+    pub ghosts: Rc<[Ghost]>,
 }
 
 impl Default for Scene {
@@ -173,16 +189,21 @@ impl Default for Scene {
                 height: 0.0,
                 keys: KEYS_W,
                 bar: super::layout::BAR_H,
+                bands: 0.0,
                 lanes: Vec::new(),
             },
             cam: Camera::default(),
             lanes: Vec::new(),
+            multi_tool: false,
             bar: Vec::new(),
             edges: Rc::new(|w, _| {
                 let edge = gesture::EDGE_PX.min(w / 3.0);
                 (edge, edge)
             }),
             row_parts: Rc::new(|_| [(0.0, 0.0); 2]),
+            item_parts: Rc::new(|_| [(0.0, 0.0); 2]),
+            beside: Beside::default(),
+            ghosts: Rc::new([]),
         }
     }
 }
@@ -212,6 +233,8 @@ pub enum Act {
     Edit(Edit),
     /// A drag, drawn as letting go would leave it (a preview).
     Drag(Dragging),
+    /// The notes as the multi-tool would leave them (a preview).
+    Shape(MidiItemAction),
     /// A dial turned this far (a preview: set when it's let go).
     Turn(Dial, f64),
 }
@@ -357,7 +380,7 @@ impl Scene {
         };
         let origin = (x - local.0, y - local.1);
         let hold = |grab: Option<(Grab, Snap)>| (grab.map(|(grab, snap)| Holding { grab, snap, origin }), Vec::new());
-        let done = |done: Done| (None, done_edits(self.item, &self.selection, done));
+        let done = |done: Done| (None, self.sent(done_edits(self.item, &self.selection, done)));
         let cam = self.cam;
         match spot {
             Spot::Roll { x, y } => {
@@ -386,6 +409,13 @@ impl Scene {
                             snap,
                         )));
                     }
+                }
+                // A note behind, pressed with no key held: its item in front.
+                if hit == gesture::Hit::Empty
+                    && mods == Mods::default()
+                    && let Some(ghost) = self.ghost_at(&cam, (x, y))
+                {
+                    return (None, self.beside.focus(ghost.item, &cam));
                 }
                 if clicks >= 2 {
                     return done(gesture::double_click(&ed, hit, roll_at(&cam, (x, y)), mods));
@@ -467,6 +497,22 @@ impl Scene {
         }
     }
 
+    /// `edits` of what's shown, as the project's.
+    fn sent(&self, edits: Vec<Edit>) -> Vec<Edit> {
+        self.beside.sent(edits, &self.view)
+    }
+
+    /// The other item's note at `(x, y)` in the roll, the last drawn; none
+    /// of an item that's locked.
+    fn ghost_at(&self, cam: &Camera, (x, y): (f64, f64)) -> Option<&Ghost> {
+        let (at, line) = (cam.ticks_at(x), cam.pitch_at(y)?);
+        let on = |ghost: &&Ghost| {
+            let note = &ghost.note;
+            note.pitch == line && (note.start as f64..note.end() as f64).contains(&at) && !self.view.items.locked.contains(&ghost.item)
+        };
+        self.ghosts.iter().rev().find(on)
+    }
+
     /// What the row at `line` is called by, or would be.
     fn key_at(&self, line: u8) -> Option<RowKey> {
         match &self.laid {
@@ -533,7 +579,11 @@ impl Scene {
             }),
             Button::Apply => {
                 let mouse = self.mouse.0.borrow();
-                done_edits(self.item, &self.selection, gesture::apply_panel(&self.editing(&mouse.1)))
+                self.sent(done_edits(
+                    self.item,
+                    &self.selection,
+                    gesture::apply_panel(&self.editing(&mouse.1)),
+                ))
             }
             Button::Groove => shows(A::SetMidiGroove {
                 groove: self.view.groove.is_none().then(|| self.groove()),
@@ -565,7 +615,7 @@ impl Scene {
             Button::Map(name) => {
                 let notes = self.view.dial(Dial::MapsThen) > 0.0;
                 let (rewritten, names) = self.names.taken(name, &self.real, self.ids, notes);
-                names.map(Edit::Names).into_iter().chain(rewritten.map(Edit::Item)).collect()
+                self.sent(names.map(Edit::Names).into_iter().chain(rewritten.map(Edit::Item)).collect())
             }
             Button::NoMap => {
                 let owner = self.names.owner;
@@ -573,6 +623,19 @@ impl Scene {
                     .map(|owner| Edit::Names(NoteMapAction::ClearNoteNames { owner }))
                     .into_iter()
                     .collect()
+            }
+            Button::Item(item) => {
+                let item = *item;
+                let [eye, lock] = (self.item_parts)(placed.w).map(|(from, to)| (from..to).contains(&(at.0 - placed.x)));
+                if eye {
+                    return shows(A::ShowMidiItem { item, shown: None });
+                }
+                if lock {
+                    return shows(A::LockMidiItem { item, locked: None });
+                }
+                let notes: Vec<NoteId> = self.selection.notes.iter().copied().collect();
+                let first = gesture::fresh_notes(&self.real, self.ids);
+                self.beside.pressed(item, &notes, first, &self.view, &self.cam)
             }
             Button::Dial(_) | Button::Readout => Vec::new(),
         }
@@ -633,11 +696,11 @@ impl Scene {
         }
         let mouse = self.mouse.0.borrow();
         let ed = self.editing(&mouse.1);
-        done_edits(
+        self.sent(done_edits(
             self.item,
             &self.selection,
             gesture::release(&ed, &drag.grab, drag.at, drag.value, drag.snap),
-        )
+        ))
     }
 
     /// The camera the wheel turned `lines` (down is positive) at `(x, y)`
@@ -645,7 +708,7 @@ impl Scene {
     fn wheel(&self, (x, y): (f64, f64), lines: f64, mods: Mods) -> Option<Camera> {
         let does = self.mouse.0.borrow().1.find(Place::Wheel, mods)?;
         let (_, _, roll_w, roll_h) = self.body.roll();
-        let (x, y) = (x - self.body.keys, y - self.body.bar - RULER_H);
+        let (x, y) = (x - self.body.keys, y - self.body.bar - self.body.over_roll());
         let step = if lines < 0.0 { 1.25 } else { 0.8 };
         let cam = self.cam;
         Some(match does {
@@ -657,10 +720,116 @@ impl Scene {
     }
 }
 
+/// The multi-tool over the velocity lane: a note's start is the point's
+/// time, its velocity the value.
+impl Scene {
+    /// The notes selected in time order: the points the zones work on.
+    fn chosen(&self) -> Vec<(NoteId, Note)> {
+        let mut notes: Vec<_> = self
+            .selection
+            .notes
+            .iter()
+            .filter_map(|id| Some((*id, *self.content.notes.get(id)?)))
+            .collect();
+        notes.sort_by_key(|(id, note)| (note.start, *id));
+        notes
+    }
+
+    /// The zones' box: from the first note's stem to the last one's, the
+    /// velocity lane's height. Off, or under two starts: none.
+    fn zones(&self) -> Option<tool::Rect> {
+        if !self.multi_tool {
+            return None;
+        }
+        let starts = || {
+            self.selection
+                .notes
+                .iter()
+                .filter_map(|id| self.content.notes.get(id))
+                .map(|note| note.start)
+        };
+        let (first, last) = (starts().min()?, starts().max()?);
+        let (left, top, _, height) = self.body.velocity();
+        let x = |ticks: i64| self.cam.x_of(ticks as f64);
+        (last > first).then(|| tool::Rect {
+            x: left + x(first),
+            y: self.body.bar + top,
+            w: x(last) - x(first),
+            h: height,
+        })
+    }
+
+    /// The zones where the lane shows them, so a selection longer than the
+    /// screen still has its handles.
+    fn zone_marks(&self) -> Vec<Mark> {
+        let (left, _, width, _) = self.body.velocity();
+        self.zones()
+            .map(|zones| {
+                let x = zones.x.max(left);
+                let right = (zones.x + zones.w).min(left + width);
+                multi_tool::marks(self.item.0, tool::Rect { x, w: right - x, ..zones })
+            })
+            .unwrap_or_default()
+    }
+
+    fn multi_selection(&self) -> Option<(multi_tool::Selection, tool::Rect)> {
+        let points = self
+            .chosen()
+            .iter()
+            .map(|(_, note)| multi_tool::Pt {
+                t: note.start as f64,
+                value: f64::from(note.velocity),
+            })
+            .collect();
+        let (low, high) = lanes::range(None);
+        Some((
+            multi_tool::Selection {
+                owner: self.item.0,
+                values: multi_tool::Capture::new(points, (low, high))?,
+            },
+            self.zones()?,
+        ))
+    }
+
+    /// The notes chosen as `zone` left their points: one edit. A stretch
+    /// takes the notes' lengths along.
+    fn shaped(&self, zone: multi_tool::Zone, points: &[multi_tool::Pt]) -> Option<MidiItemAction> {
+        use multi_tool::Zone;
+        let chosen = self.chosen();
+        let longer = match zone {
+            Zone::StretchLeft | Zone::StretchRight => {
+                let was = chosen.last()?.1.start - chosen.first()?.1.start;
+                (points.last()?.t - points.first()?.t) / was as f64
+            }
+            _ => 1.0,
+        };
+        let steps = chosen
+            .iter()
+            .zip(points)
+            .map(|((id, note), point)| MidiItemAction::SetNote {
+                id: self.item,
+                note: *id,
+                value: Note {
+                    start: point.t.round() as i64,
+                    length: ((note.length as f64 * longer).round() as i64).max(1),
+                    velocity: point.value.round() as u8,
+                    ..*note
+                },
+            })
+            .collect();
+        Some(MidiItemAction::Transform {
+            id: self.item,
+            target: chosen.iter().map(|(id, _)| *id).collect::<Vec<_>>().into(),
+            steps,
+        })
+    }
+}
+
 /// The MIDI editor's tool.
 pub struct MidiTool {
     scene: SceneRef,
     holding: Option<Holding>,
+    multi: multi_tool::Gesture,
     turning: Option<Turning>,
 }
 
@@ -671,7 +840,13 @@ impl MidiTool {
             scene,
             holding: None,
             turning: None,
+            multi: multi_tool::Gesture::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scene(&self) -> &SceneRef {
+        &self.scene
     }
 }
 
@@ -699,10 +874,37 @@ impl Tool for MidiTool {
     }
 
     fn marks(&self, _: &Geometry) -> Vec<Mark> {
-        Vec::new()
+        self.scene.borrow().zone_marks()
     }
 
     fn input(&mut self, _: &Geometry, input: &Input) -> Out<Act> {
+        let multi = self.multi.input(input, |_| self.scene.borrow().multi_selection());
+        match multi {
+            Some(multi_tool::Step::Held) => {
+                return Out::Preview {
+                    actions: Vec::new(),
+                    readout: None,
+                };
+            }
+            Some(multi_tool::Step::Cancel) => return Out::Cancel,
+            Some(multi_tool::Step::Shape {
+                zone,
+                points,
+                readout,
+                done,
+            }) => {
+                let shape = self.scene.borrow().shaped(zone, &points).into_iter();
+                return if done {
+                    Out::Commit(shape.map(|action| Act::Edit(Edit::Item(action))).collect())
+                } else {
+                    Out::Preview {
+                        actions: shape.map(Act::Shape).collect(),
+                        readout: Some(readout),
+                    }
+                };
+            }
+            None => {}
+        }
         match input {
             Input::Press {
                 at,
@@ -755,9 +957,10 @@ impl Tool for MidiTool {
             Input::Wheel { at, lines, held, .. } => {
                 let scene = self.scene.borrow();
                 match scene.wheel((at.x, at.y), *lines, mods_of(*held)) {
-                    Some(cam) => Out::Commit(vec![Act::Edit(Edit::View(MidiEditorAction::SetMidiCamera {
-                        camera: Some(kept_camera(scene.item, &cam)),
-                    }))]),
+                    Some(cam) => {
+                        let camera = Some(kept_camera(scene.item, &cam));
+                        edits(scene.sent(vec![Edit::View(MidiEditorAction::SetMidiCamera { camera })]))
+                    }
                     None => Out::Nothing,
                 }
             }

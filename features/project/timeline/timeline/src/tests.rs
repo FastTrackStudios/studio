@@ -557,3 +557,15 @@ fn the_overview_is_this_windows_to_show() {
     assert!(!shown.is_presence());
     assert!(!Timeline::default().view.overview && apply(shown).unwrap().view.overview);
 }
+
+#[test]
+fn a_ruler_lane_is_hidden_and_shown_in_this_window_alone() {
+    let hide = |lane, shown| TimelineAction::ShowMarkLane { lane, shown };
+    let hidden = Timeline::default().apply(&hide(0, false)).unwrap().apply(&hide(0, false)).unwrap();
+    assert_eq!(hidden.view.mark_lanes_hidden, [0], "once");
+    assert!(!hidden.view.shows_mark_on(None), "a mark with no lane is on the first");
+    assert!(hidden.view.shows_mark_on(Some(1)));
+    assert!(!hide(0, false).is_presence(), "the others see theirs");
+    let shown = hidden.apply(&hide(0, true)).unwrap();
+    assert_eq!(shown, Timeline::default());
+}

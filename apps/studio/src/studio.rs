@@ -181,7 +181,7 @@ impl Apart {
                 && let Some(actions) = edits.iter().map(Action::project).collect::<Option<Vec<_>>>()
             {
                 let state = self.project.state();
-                studio_engine::unless_compared(&state, &actions)?;
+                studio_engine::allowed(&state, &actions)?;
                 let actions = studio_engine::with_following_edits(&state, actions);
                 self.still_open()?;
                 let before = self.shared.version();
@@ -374,7 +374,7 @@ impl Apart {
         if worked.actions.is_empty() {
             return Ok((Some(worked.answer), None));
         }
-        studio_engine::unless_compared(&self.project.state(), &worked.actions)?;
+        studio_engine::allowed(&self.project.state(), &worked.actions)?;
         if self.long.as_ref().is_some_and(|long| !long.lands()) {
             return Err(refused("It was stopped"));
         }
@@ -1441,7 +1441,7 @@ impl Studio {
         let action = self.name_ports(action);
         if let Some(project) = action.project() {
             let state = self.project.state();
-            studio_engine::unless_compared(&state, std::slice::from_ref(&project))?;
+            studio_engine::allowed(&state, std::slice::from_ref(&project))?;
             let is_said = matches!(&project, ProjectAction::Comments(said) if said.is_an_agents());
             // The window owns this undo step. Give its caller the same
             // report as a standalone engine.
@@ -1771,7 +1771,7 @@ impl Studio {
         }
         self.keep_apart(|| true);
         let state = self.project.state();
-        studio_engine::unless_compared(&state, &project)?;
+        studio_engine::allowed(&state, &project)?;
         let project = studio_engine::with_following_edits(&state, project);
         let before = self.shared.version();
         self.project.execute_all(project)?;
@@ -2134,18 +2134,12 @@ fn select_midi(
     items: &item::Items,
     action: &midi_selection::SelectionAction,
 ) -> Result<midi_selection::MidiSelection, Refusal> {
-    use midi_selection::SelectionAction as S;
-    let content = match action {
-        S::SelectNotes { item, .. }
-        | S::SelectWhere { item, .. }
-        | S::SelectSimilar { item, .. }
-        | S::InvertSelection { item }
-        | S::SelectEvents { item, .. }
-        | S::SelectEventsWhere { item, .. } => {
-            let found = items.get(*item).ok_or(midi_item::MidiItemError::NoSuchItem { id: *item })?;
-            midi_item::MidiItem::of(found).ok_or(midi_item::MidiItemError::NotMidi { id: *item })?
+    let content = match action.item() {
+        Some(id) => {
+            let found = items.get(id).ok_or(midi_item::MidiItemError::NoSuchItem { id })?;
+            midi_item::MidiItem::of(found).ok_or(midi_item::MidiItemError::NotMidi { id })?
         }
-        S::SelectNone => midi_item::MidiItem::new(),
+        None => midi_item::MidiItem::new(),
     };
     Ok(selection.apply(&content, action)?)
 }
@@ -2187,6 +2181,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Safety(action) => action.into(),
         ProjectAction::Declared(action) => action.into(),
         ProjectAction::SeekPreroll(action) => action.into(),
+        ProjectAction::SongTracks(action) => action.into(),
         ProjectAction::Palette(action) => action.into(),
         ProjectAction::Desk(action) => action.into(),
         ProjectAction::Levelers(action) => action.into(),

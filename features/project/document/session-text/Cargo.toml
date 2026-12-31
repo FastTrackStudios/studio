@@ -54,6 +54,8 @@ thiserror = { workspace = true, features = ["std"] }
 styx-tree = "5.0.0-rc.5"
 
 [dev-dependencies]
+# A song's own track template, kept.
+track-template.workspace = true
 # A hosted block, built by its processor id (the old-file test).
 plugin-host.workspace = true
 # Every project the contract's own suite passes through, each kept by the text.

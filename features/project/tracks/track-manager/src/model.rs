@@ -163,13 +163,12 @@ pub fn input_words(input: Option<Input>, port: Option<&mixer::MidiPort>) -> Stri
     }
 }
 
-/// The rows whose name holds `filter`, ignoring case; every row for an
-/// empty one.
+/// The rows whose name has every word of `filter`; every row for an empty
+/// one.
 #[must_use]
 pub fn filtered(rows: &[TrackRow], filter: &str) -> Vec<TrackRow> {
-    let filter = filter.trim().to_lowercase();
     rows.iter()
-        .filter(|row| filter.is_empty() || row.name.to_lowercase().contains(&filter))
+        .filter(|row| window_parts::matches(filter, &[&row.name]))
         .cloned()
         .collect()
 }
