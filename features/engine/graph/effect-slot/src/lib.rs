@@ -71,8 +71,9 @@ use dsp_core::levels::{Levels, Reader, Side};
 use midi::Midi;
 use modulation::{Rings, Swing};
 use parameter_modulation::{Listen, Place};
+use parts::{Due, Parts};
 use processor::sleep::{Heard, SILENCE, SleepState};
-use processor::{Direction, Inputs, Outputs, Port, Processor};
+use processor::{Automation, Direction, Inputs, Outputs, PART_STEP, Port, Processor};
 use time::{Block, SampleRate};
 
 /// How long bypassing (and a wet change) takes, in seconds.
@@ -111,6 +112,16 @@ pub struct EffectSlotController {
     rings: Arc<Rings>,
     /// Envelopes on their way to the slot, and those coming back.
     lanes: Arc<Mutex<LanesOut>>,
+    /// What the slot plays a block in parts with, until the first envelope
+    /// goes: most slots never have one.
+    parts: Arc<Mutex<Option<PartsOut>>>,
+}
+
+/// Where a slot's parts go to it, and what they're made for.
+struct PartsOut {
+    sender: rtrb::Producer<Box<Parts>>,
+    ports: Vec<Port>,
+    channels: u16,
 }
 
 /// Where envelopes go to the slot, where the ones it's done with come back,
@@ -189,18 +200,8 @@ impl Lane {
     }
 }
 
-/// The step a hosted plug-in's envelopes are told in ([`Lanes::stepped`]):
-/// REAPER's, one value every 512 frames on the frame grid, the envelope's
-/// at the step's first frame, and one more on each envelope point's frame
-/// (the first at or after it), valued there. Measured on the null test's
-/// Pro-Q 4 band gain envelope (linear, slow start/end, bezier and square
-/// segments): −95 dBFS from REAPER's render with the steps alone, −79
-/// with an event every 32 frames valued at its middle, −36 with an event
-/// every frame. On its Output Level ramped between points off the grid:
-/// −87.5 with the steps alone, −125.4 with the points too (steps of 256,
-/// 1,024 or on each step's last frame, or a point's frame rounded down or
-/// to nearest, all worse).
-pub const HOSTED_STEP: u32 = 512;
+/// The step a hosted plug-in's envelopes are told in ([`Lanes::stepped`]).
+pub const HOSTED_STEP: u32 = processor::HOSTED_STEP;
 
 impl Lanes {
     /// Envelopes on parameters by number (normalized values, the effect's
@@ -298,6 +299,13 @@ impl EffectSlotController {
     /// rest takes none), these wait for [`collect`](Self::collect), in place
     /// of any that waited.
     pub fn play(&self, lanes: Lanes) {
+        if !lanes.is_empty()
+            && let Some(mut out) = self.parts.lock().unwrap_or_else(PoisonError::into_inner).take()
+            && let Some(parts) = Parts::new(&out.ports, out.channels)
+        {
+            // Its first and only one: there's room.
+            let _ = out.sender.push(Box::new(parts));
+        }
         let mut held = self.lanes.lock().unwrap_or_else(PoisonError::into_inner);
         held.waiting = Some(Box::new(lanes));
         held.send();
@@ -442,6 +450,9 @@ pub struct EffectSlot {
     playing: Box<Lanes>,
     arriving: rtrb::Consumer<Box<Lanes>>,
     returns: GiveBack<Box<Lanes>>,
+    /// What a block is played in parts with, once an envelope has come.
+    parts: Option<Box<Parts>>,
+    parts_arriving: rtrb::Consumer<Box<Parts>>,
     follow: Follow,
     runs: Vec<Run>,
     rate: f64,
@@ -502,6 +513,7 @@ impl EffectSlot {
     ) -> (EffectSlotController, EffectSlot) {
         let (sender, arriving) = rtrb::RingBuffer::new(IN_FLIGHT);
         let (collector, returns) = rt::give_back(IN_FLIGHT);
+        let (parts_sender, parts_arriving) = rtrb::RingBuffer::new(1);
         let levels = Arc::new(Levels::default());
         let controller = EffectSlotController {
             playback: Arc::new(AtomicBool::new(false)),
@@ -518,6 +530,11 @@ impl EffectSlot {
                 collector,
                 waiting: None,
             })),
+            parts: Arc::new(Mutex::new(Some(PartsOut {
+                sender: parts_sender,
+                ports: effect.ports().to_vec(),
+                channels,
+            }))),
         };
         controller.follow(enabled, wet);
         let latency = (most as usize).max(effect.latency() as usize);
@@ -579,6 +596,8 @@ impl EffectSlot {
             arriving,
             returns,
             follow: Follow::default(),
+            parts: None,
+            parts_arriving,
             runs: Vec::with_capacity(RUNS),
             rate: f64::from(rate.hz()),
             effect,
@@ -810,6 +829,7 @@ impl EffectSlot {
             && self.effect.skip_bypassed(!self.resting);
         if idle {
             self.automate(block, inputs);
+            self.tell();
         } else if skip {
             self.resting = true;
             self.slept.fetch_add(1, Ordering::Relaxed);
@@ -1028,7 +1048,7 @@ impl EffectSlot {
     fn run_effect(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if !self.sleeps {
             self.automate(block, inputs);
-            self.effect.process(block, inputs, outputs);
+            self.process_effect(block, inputs, outputs);
             return;
         }
         let frames = block.frames as usize;
@@ -1059,7 +1079,7 @@ impl EffectSlot {
             return;
         }
         self.automate(block, inputs);
-        self.effect.process(block, inputs, outputs);
+        self.process_effect(block, inputs, outputs);
         // SleepState clears both counters on any event or non-silent
         // input. In those blocks it never needs to read the output.
         let mut output_quiet = !automated && input_silent && !events;
@@ -1092,6 +1112,21 @@ impl EffectSlot {
         self.sleep.ran(self.effect.status(), heard, self.effect.latency(), key);
     }
 
+    /// Tell the effect what's due.
+    fn tell(&mut self) {
+        if let Some(parts) = &mut self.parts {
+            parts.tell(&mut *self.effect);
+        }
+    }
+
+    /// The effect run on `block`, each value that's due heard on its frame.
+    fn process_effect(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        match &mut self.parts {
+            Some(parts) => parts.process(&mut *self.effect, block, inputs, outputs),
+            None => self.effect.process(block, inputs, outputs),
+        }
+    }
+
     /// Play the envelopes and routes that have come, if any have.
     fn take_arrivals(&mut self) {
         while let Ok(mut lanes) = self.arriving.pop() {
@@ -1107,13 +1142,17 @@ impl EffectSlot {
         }
     }
 
-    /// Tell the effect, before it runs `block`, each envelope's value on
+    /// What the effect is to be told in `block`: each envelope's value on
     /// each frame it changes (at the transport's place on that frame;
-    /// stopped, at the playhead), swung by its routes.
+    /// stopped, at the playhead), swung by its routes, as often as the
+    /// effect takes it ([`Automation`]), in time order.
     fn automate(&mut self, block: &Block, inputs: &Inputs<'_>) {
         self.take_arrivals();
         if self.playing.is_empty() {
             return;
+        }
+        if let Ok(parts) = self.parts_arriving.pop() {
+            self.parts = Some(parts);
         }
         self.runs.clear();
         let Some(timeline) = inputs.get::<Timeline>(self.timeline) else {
@@ -1128,13 +1167,22 @@ impl EffectSlot {
         if self.runs.is_empty() {
             return;
         }
-        let (rate, effect, runs, step) = (self.rate, &mut self.effect, &self.runs, u64::from(self.playing.step));
+        let (rate, effect, runs) = (self.rate, &mut self.effect, &self.runs);
+        // One that takes every value on its frame is told at once.
+        let at_a_start = |lane: &Lane| effect.automation(lane.index) == Automation::BlockStart;
+        let mut parts = self.parts.as_deref_mut().filter(|_| self.playing.lanes.iter().any(at_a_start));
         let mut bypass_lane = self.bypass_lane;
         let sound = |port: Option<usize>| port.and_then(|port| inputs.get::<Audio>(port));
         let (own, key) = (sound(self.sound_in), sound(self.key_in));
-        let Lanes { lanes, swings, .. } = &mut *self.playing;
+        let Lanes { lanes, swings, step, .. } = &mut *self.playing;
         let mut rings = 0;
         for lane in lanes {
+            let takes = effect.automation(lane.index);
+            let step = u64::from((*step).max(match takes {
+                Automation::EveryFrame => 1,
+                Automation::Steps(frames) => frames,
+                Automation::BlockStart => PART_STEP,
+            }));
             let mut ring = None::<Ring>;
             let mut run = 0;
             for k in 0..block.frames as usize {
@@ -1214,6 +1262,14 @@ impl EffectSlot {
                 if lane.index == BYPASS_LANE {
                     // The slot's own: bypassed from the block it changes in.
                     bypass_lane = Some(value >= 0.5);
+                } else if let Some(parts) = &mut parts {
+                    let starts = takes == Automation::BlockStart;
+                    let (at, index) = (frame, lane.index);
+                    if !parts.is_due(Due { at, index, value, starts }) {
+                        // No room: told on the next frame there is. Its
+                        // routes go on.
+                        continue;
+                    }
                 } else {
                     effect.automate(frame, lane.index, value);
                 }
@@ -1225,6 +1281,9 @@ impl EffectSlot {
             }
         }
         self.bypass_lane = bypass_lane;
+        if let Some(parts) = parts {
+            parts.in_order();
+        }
     }
 }
 
@@ -1376,6 +1435,7 @@ impl Processor for Unavailable {
 }
 
 mod modulation;
+mod parts;
 pub mod phase;
 mod wide;
 pub use modulation::{DEPTH_LANES, Ring, Routed, depth_lane};

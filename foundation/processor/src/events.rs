@@ -71,6 +71,27 @@ impl<E: Event> Events<E> {
         self.merge(source);
     }
 
+    /// Add the events of `source` on the `frames` that start at frame `at`,
+    /// as events of a block that begins there. The clock stamp goes with the
+    /// block's own start. Real-time safe.
+    pub fn take_part(&mut self, source: &Self, at: u32, frames: u32) {
+        if at == 0 {
+            self.before_delay = source.before_delay;
+        }
+        let within = |event: &&E| (at..at.saturating_add(frames)).contains(&event.offset());
+        for event in source.list.iter().filter(within) {
+            self.push(event.at(event.offset() - at));
+        }
+    }
+
+    /// Add the events of `part`, a block that begins at frame `at` of this
+    /// one. Real-time safe.
+    pub fn put_part(&mut self, part: &Self, at: u32) {
+        for event in &part.list {
+            self.push(event.at(event.offset().saturating_add(at)));
+        }
+    }
+
     /// Keep the block's original first event beside the delayed list.
     /// This does not add an event or consume event capacity.
     pub fn remember_start(&mut self) {
@@ -261,6 +282,19 @@ mod tests {
         let mut block = events(&[Tick(u32::MAX - 1, 'a')]);
         delay.apply(&mut block, 16);
         assert!(block.is_empty());
+    }
+
+    #[test]
+    fn a_block_in_parts_put_together_is_the_block() {
+        let whole = events(&[Tick(0, 'a'), Tick(4, 'b'), Tick(5, 'c'), Tick(15, 'd')]);
+        let mut again = events(&[]);
+        for (at, frames, wanted) in [(0, 5, &[Tick(0, 'a'), Tick(4, 'b')][..]), (5, 11, &[Tick(0, 'c'), Tick(10, 'd')])] {
+            let mut part = events(&[]);
+            part.take_part(&whole, at, frames);
+            assert_eq!(part.as_slice(), wanted);
+            again.put_part(&part, at);
+        }
+        assert_eq!(again, whole);
     }
 
     #[test]

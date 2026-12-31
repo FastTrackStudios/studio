@@ -252,6 +252,10 @@ impl Processor for WideSlot {
         self.delay = (frames as usize).min(self.lines.first().map_or(0, Vec::len));
     }
 
+    fn automation(&self, index: u32) -> processor::Automation {
+        self.effect.automation(index)
+    }
+
     fn automate(&mut self, at: u64, index: u32, value: f64) {
         self.effect.automate(at, index, value);
     }

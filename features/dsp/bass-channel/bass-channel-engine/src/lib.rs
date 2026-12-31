@@ -137,6 +137,10 @@ impl Processor for BassChannelProcessor {
     fn compensate(&mut self, frames: u32) {
         self.granted = Some(frames);
     }
+    fn automation(&self, _: u32) -> processor::Automation {
+        processor::Automation::BlockStart
+    }
+
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
         self.automated.hold(index, value);
     }

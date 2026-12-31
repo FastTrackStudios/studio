@@ -579,6 +579,10 @@ impl Processor for HostedProcessor {
         self.granted = Some(frames);
     }
 
+    fn automation(&self, _: u32) -> processor::Automation {
+        processor::Automation::Steps(processor::HOSTED_STEP)
+    }
+
     /// Automation: the value on its frame, as `set_value_at` lands one
     /// (in time order among the values waiting; past ones on the next
     /// block's first frame). A full list drops it, counted.

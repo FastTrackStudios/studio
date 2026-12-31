@@ -77,6 +77,8 @@ struct Playing {
 impl Playing {
     fn new(listens: bool) -> Playing {
         let (gain, told) = gain();
+        // On a Mac a mutex allocates the first time it's locked.
+        drop(told.lock().unwrap());
         let (controller, slot) = EffectSlot::new(Box::new(gain), RATE, 2, true, 1.0);
         let slot = if listens { slot.with_a_key() } else { slot };
         Playing {
