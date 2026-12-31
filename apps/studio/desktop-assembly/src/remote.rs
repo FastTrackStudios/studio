@@ -58,10 +58,6 @@ pub struct Offer {
     pub song: media_home::Shelf,
 }
 
-/// The most of a recording a second to a device that's listening meanwhile:
-/// what it hears and changes goes first.
-const BESIDE_THE_SOUND: u64 = 1 << 20;
-
 /// This device among the others. Clone it to share it.
 #[derive(Clone)]
 pub struct Remote(Arc<Inner>);
@@ -541,14 +537,6 @@ impl Remote {
             move |who: EndpointId| remote.now().machines.may(&who.to_string())
         };
         let (listens, edits, takes) = (may.clone(), may.clone(), may.clone());
-        let beside = {
-            let remote = self.clone();
-            move |who: EndpointId| {
-                let now = remote.now();
-                let listens = now.lines.values().any(|(one, what, _)| *one == who && *what == "sound");
-                listens.then_some(BESIDE_THE_SOUND)
-            }
-        };
         let called = {
             let remote = self.clone();
             move |who: EndpointId, name: &str| remote.called(&who.to_string(), name)
@@ -560,6 +548,8 @@ impl Remote {
             }),
             Arc::new(move |who| listens(who).listen),
         );
+        // What a device hears goes before the recordings it fetches meanwhile.
+        let beside = sound_link::beside::Beside::new(sound.clone());
         let desk = home_link::home::Home::new(Arc::clone(&offer.house), Arc::new(may), Arc::new(called));
         let answers = Answers {
             sound: sound.clone(),
@@ -569,7 +559,11 @@ impl Remote {
                 iroh_carrier::Traffic::default(),
             ),
             desk: desk.clone(),
-            recordings: media_home::Home::new(Arc::clone(&offer.song), Arc::new(move |who| takes(who).edit), Arc::new(beside)),
+            recordings: media_home::Home::new(
+                Arc::clone(&offer.song),
+                Arc::new(move |who| takes(who).edit),
+                Arc::new(move |who| beside.at_most(who)),
+            ),
         };
         endpoint.set_alpns([SOUND, SESSION, MEDIA, DESK, HELLO].map(<[u8]>::to_vec).into());
         let task = runtime.spawn(answer_all(self.clone(), endpoint, answers));
