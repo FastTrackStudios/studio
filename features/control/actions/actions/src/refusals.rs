@@ -353,7 +353,7 @@ reasons! {
         Failed: Unreadable;
     }
     timeline::TimelineError {
-        Refused: NoItemCurve NoEnvelopePoints NoTouchedControl NotATime EmptyRange ZoomOutOfRange BadScroll RowsOutOfRange BadHeight NoSuchNote ZeroGridRate;
+        Refused: NoItemCurve NoEnvelopePoints NoTouchedControl NotATime EmptyRange ZoomOutOfRange BadScroll RowsOutOfRange BadHeight NoSuchNote ZeroGridRate SameModeTwice;
     }
     audio_item::AudioItemError {
         NotFound: NoSuchItem;

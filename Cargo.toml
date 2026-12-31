@@ -463,6 +463,8 @@ preset-library = { path = "features/signal/chain/preset-library" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }
+big-clock = { path = "features/project/transport/big-clock" }
+arrangement-overview = { path = "features/project/timeline/arrangement-overview" }
 progress-view = { path = "features/project/transport/progress-view" }
 progress-view-model = { path = "features/project/transport/progress-view-model" }
 project = { path = "features/project/document/project" }

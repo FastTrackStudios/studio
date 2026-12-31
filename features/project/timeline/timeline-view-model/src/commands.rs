@@ -482,6 +482,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::ToggleAutomationFollowsItems => edit(ProjectAction::from(automation::AutomationAction::SetAutomationFollowsItems { on: now.project.automation.leave_points }).into()),
         Command::ToggleMasterTrack => edit(TimelineAction::ShowMaster {on:!crate::envelope::master_shown(&now.project,&now.timeline.view)}.into()),
         Command::RecallTrackView { slot } => mixer_view_model::views::slot(now.project, slot).map_or_else(Vec::new, |layout| edit(TimelineAction::ApplyTrackView { layout: Some(layout) }.into())),
+        Command::ToggleOverview => edit(TimelineAction::ShowOverview { on: !now.timeline.view.overview }.into()),
         Command::ToggleSnap => edit(TimelineAction::SetSnap { on: !now.timeline.view.snap }.into()),
         Command::RecallScreenset { slot } => vec![Asked::Screenset(slot)],
         // The window's layout is the window's: it shows or hides the panel
@@ -495,6 +496,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleEffectChain
         | Command::ToggleReview
         | Command::ToggleTrackManager
+        | Command::ToggleBigClock
         | Command::ToggleEnvelopeManager
         | Command::ToggleCleanUp
         | Command::ToggleNoHitMarkers

@@ -103,3 +103,27 @@ fn drops_keep_the_selected_lane_and_track() {
     assert_eq!(next.items.all().len(), 2);
     assert!(next.items.all().iter().all(|clip| clip.track == id && clip.lane == Some(lane)));
 }
+
+#[test]
+fn a_file_on_its_way_in_says_how_long_it_plays_and_whether_it_can() {
+    // Mono, 16 bits at 48 kHz: 96,000 bytes a second.
+    let mut wave = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    wave.extend(48_000_u32.to_le_bytes());
+    wave.extend(96_000_u32.to_le_bytes());
+    wave.extend(b"\x02\0\x10\0data");
+    wave.extend(144_000_u32.to_le_bytes());
+    assert_eq!(wave_seconds(&mut std::io::Cursor::new(&wave)), Some(1.5));
+    assert_eq!(wave_seconds(&mut std::io::Cursor::new(&wave[..30])), None);
+    let folder = tempfile::tempdir().unwrap();
+    let (loops, notes) = (folder.path().join("Loop.WAV"), folder.path().join("Notes.txt"));
+    std::fs::write(&loops, &wave).unwrap();
+    std::fs::write(&notes, "hello").unwrap();
+    let told: Vec<_> = offered(&[loops, notes])
+        .into_iter()
+        .map(|file| (file.name, file.seconds, file.plays))
+        .collect();
+    assert_eq!(
+        told,
+        [("Loop.WAV".to_owned(), Some(1.5), true), ("Notes.txt".to_owned(), None, false)]
+    );
+}

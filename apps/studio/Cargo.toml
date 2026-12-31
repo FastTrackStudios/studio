@@ -280,6 +280,7 @@ browser.workspace = true
 media-bay.workspace = true
 fx-bay.workspace = true
 track-manager.workspace = true
+big-clock.workspace = true
 routing.workspace = true
 sampler-bank.workspace = true
 facet-styx = "5.0.0-rc.7"

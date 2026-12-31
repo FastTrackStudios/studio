@@ -337,6 +337,31 @@ pub(crate) fn TrackManagerHere() -> Element {
     }
 }
 
+/// The big clock: this window's song and playhead, counted as this window
+/// counts.
+#[component]
+pub(crate) fn BigClockHere() -> Element {
+    let screen: Screen = use_context();
+    let (timeline, transport) = (screen.timeline, screen.transport);
+    let counting = use_memo(move || {
+        let timeline = timeline.read();
+        big_clock::Counting {
+            clock: timeline.view.clock,
+            sample_rate: transport.read().rate,
+            frames: timeline.view.rulers.rate,
+        }
+    });
+    let running = screen.clone();
+    rsx! {
+        big_clock::BigClock {
+            project: screen.project,
+            playhead: screen.playhead,
+            counting: counting(),
+            onclock: move |clock| running.run_action(timeline::TimelineAction::SetClock { clock }.into()),
+        }
+    }
+}
+
 /// Clean Up, on this window's selection.
 #[component]
 pub(crate) fn CleanUpHere() -> Element {
