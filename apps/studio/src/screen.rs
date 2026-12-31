@@ -428,6 +428,9 @@ pub struct Screen {
     pub incoming: Signal<Vec<(track::TrackId, midi_editor_view::Incoming)>>,
     /// Step input's chord, and how much of what was played it has heard.
     stepping: Rc<RefCell<(midi_editor_view::model::step::Keys, Option<u64>)>>,
+    /// The chart's note input on a MIDI item's staff: the way in, and what
+    /// the next note takes.
+    entering: Rc<RefCell<midi_editor_view::model::entry::Entry>>,
     /// What the last undo or redo left as somebody else had made it since,
     /// or what of ours somebody else's change replaced, until the next action.
     pub kept: Signal<Option<String>>,
@@ -892,6 +895,7 @@ impl Screen {
             refused: Signal::new(None),
             incoming: Signal::new(Vec::new()),
             stepping: Rc::default(),
+            entering: Rc::default(),
             kept: Signal::new(None),
             kept_said: Rc::default(),
             level_preview: Signal::new(None),
@@ -2825,6 +2829,13 @@ impl Screen {
             let mut selected = self.hit_selection;
             selected.write().cleared_auto = false;
         }
+        if covers.is_none()
+            && context == key_bindings::Context::Midi
+            && self.sequence.borrow().pending().0.is_empty()
+            && self.enters_by(&chord)
+        {
+            return true;
+        }
         // Escape puts what lies over the panels away first, then the
         // effect's window on top, once no sequence is waiting for it.
         if escape && (self.close_top_list() || self.close_top_effect()) {
@@ -3280,6 +3291,39 @@ impl Screen {
         });
     }
 
+    /// With step input on and the staff shown, a key is the chart's: its
+    /// note input done to the item in front. False when it means nothing
+    /// there, and is the keymap's.
+    fn enters_by(&self, chord: &key_bindings::Chord) -> bool {
+        {
+            let shown = self.midi_shown.peek();
+            if !(shown.1.step && shown.1.staff) || self.transport.peek().recording {
+                return false;
+            }
+        }
+        let (name, held) = crate::keys::charts(chord);
+        let mut entry = self.entering.borrow().clone();
+        let was = entry.mode;
+        let op = notation_view::keys::action_for(&name, held).and_then(|action| notation_view::keys::op_for(action, was));
+        let Some(op) = op else { return false };
+        let edits = {
+            let studio = self.platform.studio.borrow();
+            let project = studio.project();
+            let open = midi_editor_view::opened_all(project.items.all(), &studio.timeline().presence.items);
+            let named = |item: &item::Item| project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map.clone());
+            let to = (self.midi_ids(), &mut entry, op);
+            midi_editor_view::entry_edits(&open, &project.tempo, studio.midi_selection(), studio.midi_view(), named, to)
+        };
+        let Some(edits) = edits else { return false };
+        if entry.mode != was {
+            let mut said = self.refused;
+            said.set(Some(entry.mode.name().to_owned()));
+        }
+        *self.entering.borrow_mut() = entry;
+        midi_editor_view::send_edits(edits, |edit| self.run_midi_edit(edit).is_ok());
+        true
+    }
+
     /// What `makes` says of the MIDI items this person has open, sent as
     /// the editor sends a gesture's; said to be none when none is open.
     fn midi_edits(
@@ -3344,6 +3388,9 @@ impl Screen {
         let mut stepping = self.stepping.borrow_mut();
         if !on {
             *stepping = Default::default();
+            if !self.midi_shown.peek().1.step {
+                *self.entering.borrow_mut() = Default::default();
+            }
             return;
         }
         let (keys, heard) = &mut *stepping;

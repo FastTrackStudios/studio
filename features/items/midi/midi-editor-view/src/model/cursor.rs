@@ -59,13 +59,13 @@ pub(super) fn row_near(ed: &Editing<'_>, pitch: u8) -> u8 {
 }
 
 /// The pitch of `row`.
-fn pitch_of(ed: &Editing<'_>, row: u8) -> u8 {
+pub(super) fn pitch_of(ed: &Editing<'_>, row: u8) -> u8 {
     ed.rows.map_or(Some(row), |rows| rows.lines.pitch(row)).unwrap_or(MIDDLE)
 }
 
 /// `by` rows up (down below zero): on named rows past the headers, and past
 /// a row of the same pitch, which the cursor couldn't tell apart.
-fn rows_on(ed: &Editing<'_>, from: u8, by: i32) -> u8 {
+pub(super) fn rows_on(ed: &Editing<'_>, from: u8, by: i32) -> u8 {
     let Some(rows) = ed.rows else {
         return (i32::from(from) + by).clamp(0, 127) as u8;
     };

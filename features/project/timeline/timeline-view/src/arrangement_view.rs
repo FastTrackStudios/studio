@@ -2005,6 +2005,10 @@ pub fn ArrangementView(
         key_and_chords,
         std::sync::Arc::as_ptr(&look) as usize,
     ));
+    // And once more of a staff on screen is engraved, while one was missing.
+    let staves_made = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0_u64)));
+    let staves_watched = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    let publish_from = publish_from ^ staves_made.get().rotate_left(17);
     // While the view moves (a zoom or a scroll in the last
     // `PUBLISH_REST_MS`), published once it rests: until then the tools read
     // the last geometry at the zoom drawn (`as_drawn`). A publish for every
@@ -2204,6 +2208,7 @@ pub fn ArrangementView(
             pointer_rows.clone(),
             item_list.clone(),
         );
+        let (previews, concert) = (derived.previews.clone(), timeline.view.concert);
         let waves = waves.as_ref().map(|w| (w.store.clone(), w.media.clone()));
         let last = published.borrow().clone();
         let make: crate::builder::Publish = Box::new(move |cache| {
@@ -2236,8 +2241,24 @@ pub fn ArrangementView(
                     waveform,
                 }
             };
+            let scores = |item: &Item| match previews.get(&*item.guid) {
+                Some(ItemPreview::Score(score)) => {
+                    // Where it's drawn is the same in any ink.
+                    let ink = ::theme::pages::paint_of(look.items.score_ink);
+                    let inks = score_items::Inks { notes: ink, staff: ink };
+                    Some(crate::score::ScoreDetail::new(
+                        score.clone(),
+                        (inks, ink),
+                        (item.length.as_seconds(), concert),
+                    ))
+                }
+                _ => None,
+            };
+            let waits = crate::geometry::Waits::default();
             let laid = crate::geometry::Laid {
                 kept: &cache.kept,
+                scores: &scores,
+                waits: &waits,
                 regions: &region_marks,
                 markers: &marker_marks,
                 bands: &band_rows,
@@ -2272,6 +2293,7 @@ pub fn ArrangementView(
                 key: publish_from,
                 geometry: (!same).then(|| std::sync::Arc::new(now)),
                 elapsed: publishing.elapsed(),
+                waits: waits.get(),
             }
         });
         if let Some(builder) = &builder {
@@ -2286,6 +2308,23 @@ pub fn ArrangementView(
     if let Some(result) = result {
         if let Some(meter) = &meter {
             meter.published(result.elapsed);
+        }
+        if on_display && result.waits && !staves_watched.replace(true) {
+            // A staff's notes are told once it's engraved: published again
+            // when one is, looked for a few seconds at most.
+            let (staves_made, staves_watched, mut rested) = (staves_made.clone(), staves_watched.clone(), rested);
+            spawn(async move {
+                for _ in 0..STAVES_LOOKS {
+                    futures_timer::Delay::new(std::time::Duration::from_millis(STAVES_LOOK_MS)).await;
+                    if crate::score::made() != staves_made.get() {
+                        break;
+                    }
+                }
+                staves_watched.set(false);
+                if staves_made.replace(crate::score::made()) != crate::score::made() {
+                    *rested.write() += 1;
+                }
+            });
         }
         if result.key == published_from.get()
             && let Some(now) = result.geometry
@@ -4489,6 +4528,11 @@ fn as_drawn(
 /// How long the view rests before what's drawn is published again, ms
 /// (a wheel's notches come a tenth of a second or so apart).
 const PUBLISH_REST_MS: u64 = 300;
+
+/// How often, and how many times, it's looked whether a staff on screen
+/// has been engraved, to publish its notes.
+const STAVES_LOOK_MS: u64 = 250;
+const STAVES_LOOKS: u32 = 20;
 
 /// A panel row's hit areas, with what they were laid out from: its strip,
 /// index, whose rows they are with its width and height, depth, whether it's

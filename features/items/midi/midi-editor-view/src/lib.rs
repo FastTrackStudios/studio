@@ -35,11 +35,11 @@ pub mod remote;
 mod sounding;
 pub mod view;
 
-pub use model::beside::{Opened, in_front, key_edits, opened_all, opened_named, rgb_of, step_edits};
+pub use model::beside::{Opened, entry_edits, in_front, key_edits, opened_all, opened_named, rgb_of, step_edits};
 pub use model::inline::Inline;
+pub use model::others::{Doing, Draft, Shows};
 pub use model::pointer::{Edit, Selected, send_edits};
 pub use remote::MidiRemote;
-pub use model::others::{Doing, Draft, Shows};
 pub use view::{Incoming, MidiEditor, Other, Pointing};
 
 /// What can be pointed at in the MIDI editor, by name: `(phrase, find)`,

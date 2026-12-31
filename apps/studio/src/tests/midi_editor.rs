@@ -327,3 +327,39 @@ fn a_panel_kept_in_one_window_is_there_in_the_next() {
     next.tick();
     assert_eq!(ana.borrow().midi_view().presets, kept);
 }
+
+/// The chart's keys write on an item's staff: with step input on and the
+/// staff shown, `6` then `g` is a half-note G at the cursor, in this
+/// window's own notes; Escape gives the keys back to the keymap.
+#[test]
+fn the_charts_note_input_writes_on_a_midi_items_staff() {
+    use midi_editor::MidiEditorAction as A;
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    select_the_item(&cody);
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+    let notes = || {
+        MidiItem::of(cody.borrow().project().items.get(item::ItemId(10)).expect("the item"))
+            .expect("MIDI")
+            .notes
+    };
+    let on = |window: &mut Window, action: A| {
+        window
+            .does(|screen| screen.run_midi_edit(midi_editor_view::Edit::View(action)))
+            .expect("shown");
+    };
+    on(&mut window, A::SetMidiStep { on: Some(true) });
+    on(&mut window, A::SetMidiStaff { on: Some(true) });
+    assert!(key_in_midi(&mut window, "<right>"), "past the C4: a quarter on");
+    assert!(key_in_midi(&mut window, "6"), "a half note");
+    assert!(key_in_midi(&mut window, "g"));
+    let written: Vec<_> = notes().values().map(|note| (note.start, note.length, note.pitch)).collect();
+    assert_eq!(written, [(0, 960, 60), (960, 1920, 55)], "the G under middle C, the nearest");
+    assert!(key_in_midi(&mut window, "B"), "a capital: on its chord");
+    assert_eq!(notes().len(), 3);
+
+    assert!(key_in_midi(&mut window, "<escape>"), "out of note input");
+    key_in_midi(&mut window, "g");
+    assert_eq!(notes().len(), 3, "the keymap's again");
+}

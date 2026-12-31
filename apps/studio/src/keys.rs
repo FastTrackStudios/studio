@@ -20,6 +20,34 @@ use timeline_view_model::editing_ui::EngineAsk;
 
 use crate::studio::named;
 
+/// `chord` as the chart's own table names its keys
+/// (`notation_view::keys::action_for`): what the window reported it as.
+pub(crate) fn charts(chord: &Chord) -> (String, notation_view::keys::Held) {
+    let name = match chord.key.as_str() {
+        "plus" => "+",
+        "minus" => "-",
+        "escape" => "Escape",
+        "delete" => "Delete",
+        "backspace" => "Backspace",
+        "left" => "ArrowLeft",
+        "right" => "ArrowRight",
+        "up" => "ArrowUp",
+        "down" => "ArrowDown",
+        "home" => "Home",
+        "end" => "End",
+        other => other,
+    };
+    let Modifiers { ctrl, alt, shift, meta } = chord.modifiers;
+    // With Ctrl or Alt a letter is its small one, its Shift held.
+    let letter = shift && name.len() == 1 && name.is_ascii();
+    let held = notation_view::keys::Held {
+        shift,
+        ctrl: ctrl || meta,
+        alt,
+    };
+    (if letter { name.to_ascii_uppercase() } else { name.to_owned() }, held)
+}
+
 /// The keymap a window uses: the factory's, with the person's own files in
 /// `folder` (their Keymaps folder) over it, then the changes they made by
 /// action on this device (`changes`, [`key_bindings::YOURS`]) over both. A

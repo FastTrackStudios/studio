@@ -127,6 +127,8 @@ pub(crate) struct Published {
     pub key: u64,
     pub geometry: Option<Arc<tool::Geometry>>,
     pub elapsed: std::time::Duration,
+    /// Whether a staff on screen wasn't engraved yet, its notes left out.
+    pub waits: bool,
 }
 
 pub(crate) type Publish = Box<dyn FnOnce(&Layout) -> Published + Send>;
