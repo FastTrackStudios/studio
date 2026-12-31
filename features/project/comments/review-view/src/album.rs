@@ -86,6 +86,27 @@ impl Screen {
     }
 }
 
+fn subtitle_with_artist(artist: &str, subtitle: String) -> String {
+    if artist.trim().is_empty() {
+        subtitle
+    } else {
+        format!("{artist} · {subtitle}")
+    }
+}
+
+fn guest_label(by: &str, member: bool) -> bool {
+    !member && !by.trim().eq_ignore_ascii_case("Guest")
+}
+
+#[test]
+fn review_labels_omit_missing_and_repeated_names() {
+    assert_eq!(subtitle_with_artist("  ", "Mix".into()), "Mix");
+    assert_eq!(subtitle_with_artist("Artist", "Mix".into()), "Artist · Mix");
+    assert!(!guest_label("Guest", false));
+    assert!(guest_label("Sam", false));
+    assert!(!guest_label("Sam", true));
+}
+
 #[component]
 pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> Element {
     let state = screen.read();
@@ -105,6 +126,7 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
     } else {
         state.data.title.clone()
     };
+    let subtitle = subtitle_with_artist(&state.artist, subtitle);
     let playing = p.playing;
     let online = if p.lossless {
         v.lossless.as_ref().is_some_and(|m| m.online)
@@ -159,7 +181,7 @@ pub fn AlbumReview(mut screen: Signal<Screen>, send: EventHandler<Action>) -> El
                     aside {
                         div {class:if album {"summary"}else{"summary compact"},
                             img {class:"art",src:"{state.cover}",alt:""}
-                            div { h1 {"{title}"} p {"{state.artist} · {subtitle}"} }
+                            div { h1 {"{title}"} p {"{subtitle}"} }
                         }
                         if album {
                             div {class:"actions",button {class:"primary",onclick:move |_|move_to(0),svg{class:"i",view_box:"0 0 24 24",path{d:"M7 4.5v15l12.5-7.5z"}} " Play album"}}
@@ -371,7 +393,7 @@ fn Conversation(
                         let end=note.post.until;
                         rsx!{div{class:if top{"note"}else{"note answer"},key:"{id}",
                             div{class:"row",
-                                b{"{note.post.by}" if !note.member {span{class:"mut"," · Guest"}}}
+                                b{"{note.post.by}" if guest_label(&note.post.by, note.member) {span{class:"mut"," · Guest"}}}
                                 button{class:"stamp",onclick:move |_|{
                                     let mut next=screen.peek().player.clone();next.seconds=t as f64/rate;
                                     anchor.set(None);selection.set(end.map(|e|(next.seconds,e as f64/rate)));send.call(Action::Play(next));
