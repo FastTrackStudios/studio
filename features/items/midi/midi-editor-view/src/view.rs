@@ -400,7 +400,11 @@ pub fn MidiEditor(
             value,
             ..
         }) => {
-            let top: f64 = shown_lanes.iter().take_while(|lane| lane.lane != shown.lane).map(|lane| lane.height).sum();
+            let top: f64 = shown_lanes
+                .iter()
+                .take_while(|lane| lane.lane != shown.lane)
+                .map(|lane| lane.height)
+                .sum();
             let y = |value: f64| top + lanes::y_of(Some(shown.lane), value, shown.height);
             Some(((from.0 as f64, y(from.1)), (at.ticks as f64, y(*value))))
         }
@@ -444,7 +448,15 @@ pub fn MidiEditor(
                     start: note.start as f64,
                     end: note.end() as f64,
                     pitch: note.pitch,
-                    key: hash_of((id.0, note.pitch, note.velocity, *selected, (note.muted, dimmed), name, look_id(&look))),
+                    key: hash_of((
+                        id.0,
+                        note.pitch,
+                        note.velocity,
+                        *selected,
+                        (note.muted, dimmed),
+                        name,
+                        look_id(&look),
+                    )),
                     values,
                     stem: lanes::y_of(None, f64::from(note.velocity), VELOCITY_H) / VELOCITY_H,
                 })
@@ -1164,9 +1176,13 @@ fn geometry(
     anchors.push(Anchor::new("ruler", "ruler", rect(roll_x, bar.height, roll_w, RULER_H)).with("roll_ruler", text("true")));
     for mark in marks {
         let x = roll_x + cam.x_of(mark.ticks);
-        let mut anchor = Anchor::new(format!("beat:{}.{}", mark.bar, mark.beat), "beat", rect(x, bar.height, 1.0, RULER_H))
-            .inside("ruler")
-            .with("roll_beat", text(&format!("{}.{}", mark.bar, mark.beat)));
+        let mut anchor = Anchor::new(
+            format!("beat:{}.{}", mark.bar, mark.beat),
+            "beat",
+            rect(x, bar.height, 1.0, RULER_H),
+        )
+        .inside("ruler")
+        .with("roll_beat", text(&format!("{}.{}", mark.bar, mark.beat)));
         if mark.beat == 1 {
             anchor = anchor.with("roll_bar", text(&mark.bar.to_string()));
         }
@@ -1258,7 +1274,8 @@ fn geometry(
         anchors.push(
             Anchor::new(format!("control:lane:{n}"), "control", rect(0.0, lane_y, KEYS_W, shown.height)).with("control", text("lane")),
         );
-        anchors.push(Anchor::new(format!("lane-top:{n}"), "lane-top", rect(roll_x, lane_y - 2.0, roll_w, 4.0)).with("lane_top", text(&name)));
+        anchors
+            .push(Anchor::new(format!("lane-top:{n}"), "lane-top", rect(roll_x, lane_y - 2.0, roll_w, 4.0)).with("lane_top", text(&name)));
         for (n, point) in points.iter().enumerate() {
             let (x, y) = (
                 roll_x + cam.x_of(point.at as f64),

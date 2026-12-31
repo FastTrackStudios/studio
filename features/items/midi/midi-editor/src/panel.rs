@@ -246,7 +246,13 @@ pub const DIALS: [DialSpec; 40] = {
     [
         number(D::QuantizeStrength, P::Quantize, "Strength", PERCENT, 100.0, "%"),
         number(D::QuantizeSwing, P::Quantize, "Swing", PERCENT, 0.0, "%"),
-        choice(D::QuantizeWhat, P::Quantize, "Move", &["Starts", "Starts, ends", "Starts, lengths"], 0.0),
+        choice(
+            D::QuantizeWhat,
+            P::Quantize,
+            "Move",
+            &["Starts", "Starts, ends", "Starts, lengths"],
+            0.0,
+        ),
         number(D::QuantizeFeel, P::Quantize, "Feel", PERCENT, 100.0, "%"),
         number(D::HumanizeTiming, P::Humanize, "Timing", (0.0, 120.0), 20.0, ""),
         number(D::HumanizeVelocity, P::Humanize, "Velocity", (0.0, 64.0), 8.0, ""),
@@ -256,7 +262,13 @@ pub const DIALS: [DialSpec; 40] = {
         number(D::StrumCurve, P::Strum, "Curve", (25.0, 400.0), 100.0, "%"),
         number(D::StrumTilt, P::Strum, "Tilt", (-64.0, 64.0), 0.0, ""),
         number(D::LengthScale, P::Length, "Scale", (5.0, 400.0), 100.0, "%"),
-        choice(D::LengthFit, P::Length, "Fit", &["Off", "To the next", "Whole cells", "No overlap"], 0.0),
+        choice(
+            D::LengthFit,
+            P::Length,
+            "Fit",
+            &["Off", "To the next", "Whole cells", "No overlap"],
+            0.0,
+        ),
         number(D::VelocityScale, P::Velocity, "Spread", (0.0, 200.0), 100.0, "%"),
         number(D::VelocityAdd, P::Velocity, "Add", (-127.0, 127.0), 0.0, ""),
         number(D::VelocityLow, P::Velocity, "Least", VELOCITY, 1.0, ""),
@@ -274,7 +286,13 @@ pub const DIALS: [DialSpec; 40] = {
         number(D::FilterPitchHigh, P::Filter, "Highest", PITCH, 127.0, ""),
         number(D::FilterVelocityLow, P::Filter, "Softest", VELOCITY, 1.0, ""),
         number(D::FilterVelocityHigh, P::Filter, "Loudest", VELOCITY, 127.0, ""),
-        choice(D::FilterPlace, P::Filter, "Where", &["Anywhere", "On beats", "Off beats", "On the grid", "Every 2nd cell"], 0.0),
+        choice(
+            D::FilterPlace,
+            P::Filter,
+            "Where",
+            &["Anywhere", "On beats", "Off beats", "On the grid", "Every 2nd cell"],
+            0.0,
+        ),
         choice(D::FilterScale, P::Filter, "Scale", &["Any", "In it", "Off it"], 0.0),
         number(D::FilterChannel, P::Filter, "Channel", (0.0, 16.0), 0.0, ""),
         choice(D::FilterMuted, P::Filter, "Muted", &["Any", "Playing", "Muted"], 0.0),
@@ -356,7 +374,9 @@ impl MidiView {
     #[must_use]
     pub fn scale(&self, content: &MidiItem) -> Scale {
         let root = self.whole(Dial::ScaleRoot);
-        let steps = MODES[self.whole(Dial::ScaleMode).clamp(0, MODES.len() as i64 - 1) as usize].1.to_vec();
+        let steps = MODES[self.whole(Dial::ScaleMode).clamp(0, MODES.len() as i64 - 1) as usize]
+            .1
+            .to_vec();
         if root > 0 {
             let minor = steps.contains(&3) && !steps.contains(&4);
             let key = KeySignature::fewest((root - 1) as u8, minor);
@@ -663,10 +683,6 @@ impl MidiView {
                 }
             })
             .collect();
-        if says.is_empty() {
-            panel.name().into()
-        } else {
-            says.join(", ")
-        }
+        if says.is_empty() { panel.name().into() } else { says.join(", ") }
     }
 }

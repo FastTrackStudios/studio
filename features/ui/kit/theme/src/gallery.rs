@@ -1065,7 +1065,10 @@ mod tests {
             .map(|p| p.name)
             .collect();
         assert_eq!(all.len(), 23, "the spec's editor pages");
-        let pages: Vec<&str> = all.into_iter().filter(|name| !["editor.empty", "editor.dial", "editor.trail"].contains(name)).collect();
+        let pages: Vec<&str> = all
+            .into_iter()
+            .filter(|name| !["editor.empty", "editor.dial", "editor.trail"].contains(name))
+            .collect();
         for name in tokens.chain(pages) {
             assert!(SHOTS.iter().any(|s| s.shows(name)), "`{name}` is in no shot");
         }

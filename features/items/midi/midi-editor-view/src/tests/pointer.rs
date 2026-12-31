@@ -329,7 +329,13 @@ fn a_tool_drawn_over_the_roll_is_one_edit_of_every_note_it_went_over() {
     use midi_editor::MidiTool as T;
     let (from, to) = (on_c4(20.0), on_c4(120.0));
     let both: midi_item::filter::Target = vec![NoteId(1), NoteId(2)].into();
-    assert_eq!(edit(&stroked(T::Erase, from, to)), MidiItemAction::RemoveNotes { id: ITEM, notes: both.clone() });
+    assert_eq!(
+        edit(&stroked(T::Erase, from, to)),
+        MidiItemAction::RemoveNotes {
+            id: ITEM,
+            notes: both.clone()
+        }
+    );
     assert_eq!(
         edit(&stroked(T::Mute, from, to)),
         MidiItemAction::SetNotesMuted {
@@ -353,7 +359,9 @@ fn a_tool_drawn_over_the_roll_is_one_edit_of_every_note_it_went_over() {
 fn the_knife_cuts_every_row_it_goes_down_at_one_time() {
     use midi_editor::MidiTool as T;
     let cut = edit(&stroked(T::Split, on_c4(41.0), up(on_c4(41.0), 2.0)));
-    let MidiItemAction::SplitNotesAt { notes, at, .. } = cut else { panic!("{cut:?}") };
+    let MidiItemAction::SplitNotesAt { notes, at, .. } = cut else {
+        panic!("{cut:?}")
+    };
     assert_eq!((notes, at), (vec![NoteId(1), NoteId(3)].into(), vec![480]), "on the grid");
 }
 
@@ -361,7 +369,9 @@ fn the_knife_cuts_every_row_it_goes_down_at_one_time() {
 fn paint_fills_each_cell_once_and_keeps_to_the_scale() {
     use midi_editor::{Dial, MidiTool as T};
     let painted = edit(&stroked(T::Paint, up(on_c4(5.0), 5.0), up(on_c4(75.0), 5.0)));
-    let MidiItemAction::AddNotes { notes, .. } = painted else { panic!("{painted:?}") };
+    let MidiItemAction::AddNotes { notes, .. } = painted else {
+        panic!("{painted:?}")
+    };
     let starts: Vec<i64> = notes.iter().map(|new| new.note.start).collect();
     assert_eq!(starts, vec![0, 240, 480, 720], "a sixteenth a cell");
     assert!(notes.iter().all(|new| new.note.pitch == 65));
@@ -374,7 +384,9 @@ fn paint_fills_each_cell_once_and_keeps_to_the_scale() {
     let Out::Commit(acts) = drag(&mut tool, on_c_sharp, on_c_sharp, Held::NONE) else {
         panic!("painted")
     };
-    let MidiItemAction::AddNotes { notes, .. } = edit(&acts) else { panic!("{acts:?}") };
+    let MidiItemAction::AddNotes { notes, .. } = edit(&acts) else {
+        panic!("{acts:?}")
+    };
     assert_eq!(notes[0].note.pitch, 60, "the nearest in the scale");
 }
 
@@ -400,7 +412,10 @@ fn the_loudness_tool_dragged_up_is_louder_and_the_lasso_holds_what_it_goes_round
             held: Held::NONE,
         },
     );
-    assert_eq!(done, Out::Commit(vec![Act::Edit(Edit::Select(selection_action(ITEM, &[NoteId(1)].into())))]));
+    assert_eq!(
+        done,
+        Out::Commit(vec![Act::Edit(Edit::Select(selection_action(ITEM, &[NoteId(1)].into())))])
+    );
 }
 
 #[test]
@@ -421,7 +436,10 @@ fn the_ruler_dragged_selects_what_starts_there() {
         y: BAR_H + RULER_H / 2.0,
     };
     let done = drag(&mut tool, on_ruler(80.0), on_ruler(160.0), Held::NONE);
-    assert_eq!(done, Out::Commit(vec![Act::Edit(Edit::Select(selection_action(ITEM, &[NoteId(2)].into())))]));
+    assert_eq!(
+        done,
+        Out::Commit(vec![Act::Edit(Edit::Select(selection_action(ITEM, &[NoteId(2)].into())))])
+    );
 }
 
 #[test]
@@ -464,7 +482,10 @@ fn a_dial_dragged_turns_and_twice_pressed_goes_back() {
 #[test]
 fn the_bar_fits_a_phone_as_it_does_a_window() {
     use midi_editor::Panel;
-    for panel in [None].into_iter().chain([Panel::Tools, Panel::Grids, Panel::Edits].into_iter().chain(Panel::EDITS).map(Some)) {
+    for panel in [None]
+        .into_iter()
+        .chain([Panel::Tools, Panel::Grids, Panel::Edits].into_iter().chain(Panel::EDITS).map(Some))
+    {
         for width in [402.0, 700.0, 1280.0] {
             let view = midi_editor::MidiView {
                 panel,

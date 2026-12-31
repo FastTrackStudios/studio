@@ -477,14 +477,8 @@ impl Scene {
                 groove: self.view.groove.is_none().then(|| self.groove()),
             }),
             Button::Keep => shows(A::KeepMidiPreset { panel, name: None }),
-            Button::Recall(name) => shows(A::RecallMidiPreset {
-                panel,
-                name: name.clone(),
-            }),
-            Button::Forget(name) => shows(A::ForgetMidiPreset {
-                panel,
-                name: name.clone(),
-            }),
+            Button::Recall(name) => shows(A::RecallMidiPreset { panel, name: name.clone() }),
+            Button::Forget(name) => shows(A::ForgetMidiPreset { panel, name: name.clone() }),
             Button::Dial(_) | Button::Readout => Vec::new(),
         }
     }
@@ -641,7 +635,9 @@ impl Tool for MidiTool {
                     let (dial, value) = (turning.dial, Some(turning.done()));
                     return Out::Commit(vec![Act::Edit(Edit::View(MidiEditorAction::SetMidiDial { dial, value }))]);
                 }
-                let Some(mut holding) = self.holding.take() else { return Out::Nothing };
+                let Some(mut holding) = self.holding.take() else {
+                    return Out::Nothing;
+                };
                 let scene = self.scene.borrow();
                 let done = scene.release(&scene.dragging(&mut holding, (at.x, at.y)));
                 Out::Commit(done.into_iter().map(Act::Edit).collect())

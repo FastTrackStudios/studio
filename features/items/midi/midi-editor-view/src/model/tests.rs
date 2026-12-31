@@ -613,7 +613,10 @@ fn a_selected_stem_dragged_moves_every_selected_velocity_by_as_much() {
 fn a_stem_let_go_where_it_was_sends_nothing() {
     let c = content();
     let grab = lanes::press_stem(&c, n(4), &none()).expect("a note");
-    assert_eq!(gesture::release(&ed(&c, &none()), &grab, at(0, 0), 64.0, Snap::Grid), Done::default());
+    assert_eq!(
+        gesture::release(&ed(&c, &none()), &grab, at(0, 0), 64.0, Snap::Grid),
+        Done::default()
+    );
 }
 
 #[test]
@@ -697,7 +700,10 @@ fn a_point_dragged_moves_in_time_and_value() {
     let e = ed(&c, &nothing);
     let y = lanes::y_of(Some(MODULATION.lane), 90.0, 72.0);
     let grab = lane_draw::press(&e, MODULATION, &camera, (camera.x_of(1920.0), y), PLAIN).expect("a point");
-    let Grab::Points { events, at: 1920, value, .. } = &grab else {
+    let Grab::Points {
+        events, at: 1920, value, ..
+    } = &grab
+    else {
         panic!("the point there: {grab:?}")
     };
     assert_eq!((events, *value), (&BTreeSet::from([EventId(2)]), 90.0));
@@ -705,7 +711,13 @@ fn a_point_dragged_moves_in_time_and_value() {
     let moved = &applied(&c, &done).expect("taken").events[&EventId(2)];
     assert_eq!(moved.at, 2880, "to the grid");
     assert!(
-        matches!(&moved.body, Body::Channel { message: Message::Controller { value: 40, .. }, .. }),
+        matches!(
+            &moved.body,
+            Body::Channel {
+                message: Message::Controller { value: 40, .. },
+                ..
+            }
+        ),
         "{moved:?}"
     );
 }
@@ -1024,7 +1036,10 @@ fn a_point_is_in_the_part_it_looks_in() {
     assert_eq!(layout.locate(100.0, 500.0 - 72.0 + 2.0), Some(Spot::LaneTop { lane: 0 }));
     assert_eq!(layout.locate(10.0, 10.0), Some(Spot::Gutter));
     assert_eq!(layout.locate(900.0, 10.0), None);
-    let no_lane = Layout { lanes: Vec::new(), ..layout };
+    let no_lane = Layout {
+        lanes: Vec::new(),
+        ..layout
+    };
     assert_eq!(no_lane.locate(100.0, 490.0), Some(Spot::Velocity { x: 44.0, y: 54.0 }));
 }
 

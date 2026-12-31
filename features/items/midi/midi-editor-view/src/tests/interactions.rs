@@ -306,7 +306,9 @@ fn every_clip_leaves_what_its_snapshot_says() {
     let not_yet: Vec<&str> = std::thread::scope(|scope| {
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).min(8);
         let workers: Vec<_> = (0..cores).map(|_| scope.spawn(film)).collect();
-        let done = workers.into_iter().flat_map(|worker| worker.join().unwrap_or_else(|why| std::panic::resume_unwind(why)));
+        let done = workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap_or_else(|why| std::panic::resume_unwind(why)));
         done.collect()
     });
     assert_eq!(

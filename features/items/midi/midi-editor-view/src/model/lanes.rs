@@ -122,7 +122,9 @@ pub fn offered(content: &MidiItem, selection: &BTreeSet<NoteId>, shown: &[ShownL
     let key = first.map(|note| Lane::PolyPressure(note.pitch));
     let mut offers: Vec<MidiLane> = usual.chain(rest).chain(key).chain([Lane::Program]).map(on).collect();
     offers.extend(Dimension::ALL.map(|dimension| MidiLane::Notes { dimension }));
-    let there = lanes(content).into_iter().map(|(channel, what)| MidiLane::Channel { channel, what });
+    let there = lanes(content)
+        .into_iter()
+        .map(|(channel, what)| MidiLane::Channel { channel, what });
     for lane in there.chain(shown.iter().map(|shown| shown.lane)) {
         if !offers.contains(&lane) {
             offers.push(lane);

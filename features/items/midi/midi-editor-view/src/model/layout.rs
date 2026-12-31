@@ -134,9 +134,17 @@ impl Layout {
         } else if inside(self.velocity()) {
             let (x, y) = within(self.velocity());
             Spot::Velocity { x, y }
-        } else if let Some((lane, area)) = self.lane_areas().enumerate().find(|(_, (_, top, _, h))| (*top..top + h).contains(&y)) {
+        } else if let Some((lane, area)) = self
+            .lane_areas()
+            .enumerate()
+            .find(|(_, (_, top, _, h))| (*top..top + h).contains(&y))
+        {
             let (x, y) = within(area);
-            if x < 0.0 { Spot::LaneName { lane } } else { Spot::Lane { lane, x, y } }
+            if x < 0.0 {
+                Spot::LaneName { lane }
+            } else {
+                Spot::Lane { lane, x, y }
+            }
         } else {
             Spot::Gutter
         })
