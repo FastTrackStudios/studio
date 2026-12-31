@@ -179,6 +179,8 @@ pub struct Shown {
     pub rate: u32,
     /// How fast it plays, 1 its own speed.
     pub play_rate: f64,
+    /// Whether recordings keep their pitch at it.
+    pub preserve_pitch: bool,
     /// The loop range, seconds: here so that a new one is drawn at once
     /// (the ruler's band followed `looping` alone, so a range dragged while
     /// looping was drawn only on the next redraw, a range behind).
@@ -200,6 +202,7 @@ impl Default for Shown {
             denominator: 4,
             rate: 48_000,
             play_rate: 1.0,
+            preserve_pitch: false,
             loop_range: None,
         }
     }
@@ -5574,6 +5577,7 @@ impl Screen {
             denominator: state.meter.denominator,
             rate: state.rate.hz(),
             play_rate: state.play_rate,
+            preserve_pitch: state.preserve_pitch,
             loop_range: self.platform.studio.borrow().loop_range(),
         };
         let mut transport = self.transport;
