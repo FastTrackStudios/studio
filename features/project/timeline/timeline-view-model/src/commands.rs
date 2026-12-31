@@ -509,6 +509,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
             | Command::ToggleProgressBar
             | Command::ToggleMixerMaster
             | Command::MixVersions
+            | Command::OpenSteps
             | Command::CompareInserts
             | Command::SpillMixer
             | Command::MasterHistory

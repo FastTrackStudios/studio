@@ -52,6 +52,7 @@ mod progress;
 mod recording_together;
 mod render_window;
 mod rerenders;
+mod reverted_step;
 mod review;
 mod seeing;
 #[cfg(feature = "showcase")]
