@@ -1156,6 +1156,13 @@ pub const PARTS: &[Part] = &[
     ),
     drawn("selection.item", "over an item someone has selected", SELECTED_ITEM, &[], &[]),
     drawn(
+        "selection.along",
+        "over an item an edit of your selection takes along (its group, a kit's other mics)",
+        SELECTED_ITEM,
+        &[],
+        &[],
+    ),
+    drawn(
         "selection.track",
         "along the lane of a track someone has selected",
         SELECTED_TRACK,
@@ -1523,6 +1530,20 @@ pub const PARTS: &[Part] = &[
         &[],
     ),
     drawn(
+        "editor.note.density",
+        "far out, neighbours on a row too narrow to tell apart: note.density how much of it they fill, note.velocity the loudest's",
+        &[
+            "note.color",
+            "note.velocity",
+            "note.density",
+            "note.selected",
+            "note.muted",
+            "note.dimmed",
+        ],
+        &[],
+        &[],
+    ),
+    drawn(
         "editor.note.hit",
         "a note on a row whose notes are marks: as wide as it's tall, round where it starts",
         &[
@@ -1800,6 +1821,7 @@ pub const FIELDS: &[Field] = &[
     field("point.authored"),
     field("note.color"),
     field("note.velocity"),
+    field("note.density"),
     field("note.selected"),
     field("note.muted"),
     field("note.dimmed"),

@@ -88,6 +88,29 @@ pub fn spellings(content: &MidiItem) -> BTreeMap<NoteId, Spelling> {
         .collect()
 }
 
+/// [`spellings`] of a drag's `preview` of `content`, whose notes `spelt` is
+/// for: a note on the pitch it had is written as it was, one on another by
+/// the key it's in (what a person chose near it is read again once it's let
+/// go). It costs the preview's notes.
+pub fn respelt(preview: &MidiItem, content: &MidiItem, spelt: &BTreeMap<NoteId, Spelling>) -> BTreeMap<NoteId, Spelling> {
+    let as_it_was = |id: &NoteId, note: &midi_item::Note| {
+        let was = content.notes.get(id)?;
+        let same = was.pitch == note.pitch && was.spelling == note.spelling;
+        same.then(|| spelt.get(id).copied()).flatten()
+    };
+    let mut keys: BTreeMap<i64, KeySignature> = BTreeMap::new();
+    let mut key_of = |at: i64| {
+        *keys
+            .entry(at)
+            .or_insert_with(|| key_at(content, at).unwrap_or(KeySignature::C_MAJOR))
+    };
+    let by_key = |note: &midi_item::Note, key: &mut dyn FnMut(i64) -> KeySignature| {
+        note.spelling.unwrap_or_else(|| key(note.start).spell(note.pitch))
+    };
+    let write = |(id, note): (&NoteId, &midi_item::Note)| (*id, as_it_was(id, note).unwrap_or_else(|| by_key(note, &mut key_of)));
+    preview.notes.iter().map(write).collect()
+}
+
 /// Every note of `content`, wherever the view is: its name in its spelling,
 /// whether it's selected, and the bar it starts in (what a painted roll
 /// places for itself as its camera moves).

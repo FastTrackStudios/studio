@@ -5,7 +5,7 @@
 
 use blitz_dom::{AccessibleBounds, AccessibleChild};
 
-use crate::{ButtonKind, Camera, Note, Sheet};
+use crate::{ButtonKind, Camera, Note, NoteKind, Sheet};
 
 /// The buttons and the notes `camera` shows of `sheet` in a widget of
 /// `size` CSS pixels. Each note is cut to the roll, so its middle is where
@@ -50,7 +50,7 @@ fn note_child(sheet: &Sheet, note: &Note, camera: &Camera, roll: Edges) -> Optio
     let (x0, x1) = (camera.x_of(note.start, sheet.tpq), camera.x_of(note.end, sheet.tpq));
     let y = camera.y_of(note.pitch);
     let half = (camera.row - 1.0).max(1.0) / 2.0;
-    let (from, to) = if note.hit {
+    let (from, to) = if note.kind == NoteKind::Mark {
         (x0 - half, x0 + half)
     } else {
         (x0, x0 + (x1 - x0).max(2.0))
@@ -62,12 +62,14 @@ fn note_child(sheet: &Sheet, note: &Note, camera: &Camera, roll: Edges) -> Optio
         bottom: roll.top + y + (camera.row - 1.0).max(1.0),
     };
     let bounds = drawn.within(roll)?;
+    // A run of notes too narrow to tell apart is one cell.
+    let several = if note.kind == NoteKind::Run { "Notes on " } else { "" };
     let velocity = note.values.num_of("note.velocity").map(|v| (v * 127.0).round());
     Some(AccessibleChild {
         key: note_key(note),
         role: "gridcell",
         label: format!(
-            "{}, {}",
+            "{several}{}, {}",
             note.name.clone().unwrap_or_else(|| pitch_name(note.pitch)),
             place(sheet, note.start)
         ),

@@ -56,6 +56,7 @@ mod old_render;
 mod old_render_graph;
 mod old_sessions;
 mod old_sleep;
+mod on_its_frame;
 mod other_song;
 mod outside;
 mod passages;

@@ -12,12 +12,12 @@
 //! content, no pitch past 0 or 127), as the contract asks of a view that
 //! wants a clamp; a key that would go past them is sent, and refused.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use item::ItemId;
 use key_bindings::CursorStep;
 use midi_editor::{Asks, Dial, LANE_HEIGHTS, LaneDraw, MidiEditorAction, MidiTool, MidiView, ShownLane};
-use midi_item::filter::{NoteFilter, Span};
+use midi_item::filter::{NoteFilter, Span, Target};
 use midi_item::tools::Scale;
 use midi_item::{EventId, MidiItem, MidiItemAction, NewNote, Note, NoteId, TICKS_PER_QUARTER};
 use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
@@ -980,8 +980,79 @@ pub fn selection_action(item: ItemId, notes: &BTreeSet<NoteId>) -> SelectionActi
 
 /// What [`release`] would leave if let go now: the content with its action
 /// applied by the contract's rule, for drawing while the pointer moves.
-/// `None` when it changes nothing or would be refused.
-pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) -> Option<MidiItem> {
-    let action = release(ed, grab, at, y_value, snap).action?;
-    ed.real().apply(&action).ok()
+/// `None` when it changes nothing or would be refused. Only what's [`shown`]
+/// is in it.
+pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap, near: &[NoteId]) -> Option<MidiItem> {
+    shown(ed.real(), &release(ed, grab, at, y_value, snap).action?, near)
+}
+
+/// What `action` would leave of `real`, for drawing; `None` when it would be
+/// refused.
+///
+/// Only the notes `near` the screen and those the edit names are in it, for
+/// the edits that read no others: a drag in an item of 100,000 notes costs
+/// what's seen and held, not what's there (#899).
+pub fn shown(real: &MidiItem, action: &MidiItemAction, near: &[NoteId]) -> Option<MidiItem> {
+    let Some(named) = reads_only(action) else {
+        return real.apply(action).ok();
+    };
+    let some = MidiItem {
+        length: real.length,
+        notes: near
+            .iter()
+            .copied()
+            .chain(named)
+            .filter_map(|id| Some((id, *real.notes.get(&id)?)))
+            .collect(),
+        events: real.events.clone(),
+        notation: BTreeMap::new(),
+    };
+    some.apply(action).ok()
+}
+
+/// The notes `action` reads, when it reads those it names and no others;
+/// none when it may read any.
+fn reads_only(action: &MidiItemAction) -> Option<Vec<NoteId>> {
+    use MidiItemAction as A;
+    match action {
+        A::MoveNotes {
+            notes: Target::Notes(notes),
+            ..
+        }
+        | A::CopyNotes {
+            notes: Target::Notes(notes),
+            ..
+        }
+        | A::RemoveNotes {
+            notes: Target::Notes(notes),
+            ..
+        }
+        | A::SetVelocity {
+            notes: Target::Notes(notes),
+            ..
+        }
+        | A::NudgeVelocity {
+            notes: Target::Notes(notes),
+            ..
+        }
+        | A::SetNotesMuted {
+            notes: Target::Notes(notes),
+            ..
+        } => Some(notes.clone()),
+        A::ResizeNote { note, .. } | A::SetNote { note, .. } => Some(vec![*note]),
+        A::AddNotes { .. } => Some(Vec::new()),
+        // The multi-tool's shape: each note given its own value.
+        A::Transform {
+            target: Target::Notes(notes),
+            steps,
+            ..
+        } => {
+            let set = steps.iter().map(|step| match step {
+                A::SetNote { note, .. } => Some(*note),
+                _ => None,
+            });
+            notes.iter().copied().map(Some).chain(set).collect()
+        }
+        _ => None,
+    }
 }

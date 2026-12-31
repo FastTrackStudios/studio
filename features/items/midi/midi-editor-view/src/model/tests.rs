@@ -948,9 +948,77 @@ fn a_preview_is_the_contracts_own_result_and_none_when_refused() {
     let (c, nothing) = (content(), none());
     let e = ed(&c, &nothing);
     let (grab, snap) = gesture::press(&e, Hit::Body(n(4)), at(4900, 62), PLAIN).expect("grabs");
-    let preview = gesture::preview(&e, &grab, at(5900, 62), 0.0, snap).expect("a change");
+    let near = [n(1), n(2)];
+    let preview = gesture::preview(&e, &grab, at(5900, 62), 0.0, snap, &near).expect("a change");
     assert_eq!(preview.notes[&n(4)].start, BAR + 1920);
-    assert_eq!(gesture::preview(&e, &grab, at(4900, 62), 0.0, snap), None, "nothing moved");
+    assert_eq!(
+        preview.notes.keys().copied().collect::<Vec<_>>(),
+        [n(1), n(2), n(4)],
+        "what's near, and what's held"
+    );
+    assert_eq!(gesture::preview(&e, &grab, at(4900, 62), 0.0, snap, &near), None, "nothing moved");
+}
+
+/// A drag in 100,000 notes, ten of them held: what's drawn is what the
+/// whole item's edit would show there, spelt and all, and costs the few.
+#[test]
+fn a_drag_in_100k_notes_reads_what_is_near_and_what_is_held() {
+    let notes = (0..100_000u64).map(|k| {
+        let pitch = 36 + ((k * 7) % 60) as u8;
+        (n(k), Note::new((k / 8) as i64 * 240, 240, pitch, 100))
+    });
+    let c = MidiItem {
+        notes: notes.collect(),
+        ..MidiItem::new()
+    };
+    let held: std::collections::BTreeSet<NoteId> = (50_000..50_010).map(n).collect();
+    let e = ed(&c, &held);
+    let first = c.notes[&n(50_000)];
+    let from = at(first.start + 10, first.pitch);
+    let (grab, snap) = gesture::press(&e, Hit::Body(n(50_000)), from, PLAIN).expect("grabs");
+    let to = at(first.start + 10 + 960, first.pitch + 1);
+    let index = crate::model::index::NoteIndex::of(&c);
+    let near = index.within((first.start - 3840, first.start + 3840), (0, 127)).0;
+    let preview = gesture::preview(&e, &grab, to, 0.0, snap, &near).expect("a change");
+    assert!(preview.notes.len() <= near.len() + held.len(), "{} notes", preview.notes.len());
+    let whole = c
+        .apply(&gesture::release(&e, &grab, to, 0.0, snap).action.expect("an edit"))
+        .expect("taken");
+    assert!(preview.notes.iter().all(|(id, note)| whole.notes[id] == *note));
+    let (spelt, all) = (roll::spellings(&c), roll::spellings(&whole));
+    let written = roll::respelt(&preview, &c, &spelt);
+    assert!(written.iter().all(|(id, spelling)| all[id] == *spelling));
+}
+
+/// The multi-tool's shape names each note it sets, so it reads those; a
+/// transform with any other step may read them all.
+#[test]
+fn a_shape_reads_what_is_near_and_what_it_sets() {
+    let c = content();
+    let later = Note {
+        start: c.notes[&n(4)].start + 240,
+        ..c.notes[&n(4)]
+    };
+    let shape = |steps| MidiItemAction::Transform {
+        id: ITEM,
+        target: [n(4)].into(),
+        steps,
+    };
+    let set = MidiItemAction::SetNote {
+        id: ITEM,
+        note: n(4),
+        value: later,
+    };
+    let drawn = gesture::shown(&c, &shape(vec![set.clone()]), &[n(1)]).expect("taken");
+    assert_eq!(drawn.notes.keys().copied().collect::<Vec<_>>(), [n(1), n(4)]);
+    assert_eq!(drawn.notes[&n(4)], later);
+    let nudge = MidiItemAction::NudgeVelocity {
+        id: ITEM,
+        notes: [n(4)].into(),
+        by: 1,
+    };
+    let both = shape(vec![set, nudge]);
+    assert_eq!(gesture::shown(&c, &both, &[n(1)]), c.apply(&both).ok(), "the whole item");
 }
 
 #[test]
