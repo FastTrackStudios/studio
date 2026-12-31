@@ -136,6 +136,15 @@ with its last note.
 - **`move_notes_to_item`** takes notes to another item, or copies them,
   to when they played. `NoBeats` refuses an item with no beats to be on.
 
+## Long items
+
+100,000 notes in an item stay quick to edit (#899; numbers in `PERF.md`).
+The view asks an index for the notes near the screen and draws those. A
+drag applies its edit to those and to the notes held, when the edit reads
+no others (`model/gesture.rs`, `reads_only`). Far out, notes under 3 px that
+are neighbours on a row are drawn as one (`model/dense.rs`), on the pack's
+`editor.note.density` page.
+
 ## Edited where it lies
 
 One MIDI item at a time can be edited in the arrangement itself: Shift+E with

@@ -93,6 +93,7 @@ pub fn named(name: &str) -> Option<Fixture> {
         "midi" => midi::midi(),
         "midi-items" => midi::midi_items(),
         "midi-inline" => midi::midi_inline(),
+        "midi-dense" => midi::midi_dense(),
         "lantern" => charts::lantern(),
         "harbor-lights" => charts::harbor_lights(),
         "paper-boats" => charts::paper_boats(),
