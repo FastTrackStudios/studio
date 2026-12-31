@@ -1,5 +1,6 @@
 //! What a press on the page asks for: one plain function a control.
 
+use call::{CallAction, CallKind};
 use setlist::{EntryId, MOST_NUDGE_PERCENT, PerformAction, StopWhen, When};
 
 use crate::model::{Cue, Section, Shown, Stem, Where};
@@ -10,6 +11,8 @@ pub enum Ask {
     Perform(PerformAction),
     /// The transport's metronome, for a song without a click of its own.
     Metronome(bool),
+    /// A call to the band, on every screen.
+    Call(CallAction),
     /// The Show page: the set checked, locked and recorded.
     Show,
 }
@@ -61,6 +64,15 @@ pub fn stop(when: StopWhen, held: bool) -> Option<PerformAction> {
 pub fn song(shown: &Shown, entry: EntryId, held: bool) -> Option<PerformAction> {
     let current = shown.songs.iter().any(|song| song.current && song.entry == entry);
     (!current && (held || !shown.playing)).then_some(PerformAction::GoToSong { entry })
+}
+
+/// A call in its kind's own words, where it's due by itself.
+pub fn call(kind: CallKind) -> Ask {
+    Ask::Call(CallAction::Say {
+        kind,
+        text: None,
+        lands_at: None,
+    })
 }
 
 /// None where the song itself has it muted.

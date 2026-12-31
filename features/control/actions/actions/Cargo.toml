@@ -36,6 +36,7 @@ mix-snapshot.workspace = true
 midi-device.workspace = true
 plugin-host.workspace = true
 set-playback.workspace = true
+call.workspace = true
 show-log.workspace = true
 show-mode.workspace = true
 show-recording.workspace = true

@@ -759,3 +759,82 @@ fn a_join_during_reversals_gets_one_update_after_the_last_answer() {
         assert_eq!(peer.document.state(), devices[0].document.state());
     }
 }
+
+fn called(text: &str) -> impl FnOnce(&call::Calls) -> Result<call::Calls, std::convert::Infallible> {
+    let call = call::Call {
+        text: text.into(),
+        kind: call::CallKind::Custom,
+        lands_at: Some(6.0),
+        over_at: Some(6.0),
+        entry: None,
+        by: "Mina".into(),
+        at: 1,
+        queued: false,
+    };
+    move |calls| Ok(calls.with(call, 1))
+}
+
+fn standing(host: &Host) -> Option<String> {
+    host.calls().standing.map(|call| call.text)
+}
+
+#[test]
+fn a_call_is_on_every_computer_and_whoever_joins_late_has_it_too() {
+    let network = FakeNetwork::new();
+    let mut devices = vec![on(&network, 1), on(&network, 2)];
+    pump(&devices, 0.0);
+    let Ok(()) = devices[0].host.call(called("Chorus again"));
+    pump(&devices, 0.0);
+    assert_eq!(standing(&devices[1].host).as_deref(), Some("Chorus again"));
+    devices.push(on(&network, 3));
+    pump(&devices, 0.0);
+    assert_eq!(
+        standing(&devices[2].host).as_deref(),
+        Some("Chorus again"),
+        "with no heartbeat waited for"
+    );
+    // Taken off from another computer than the one it was said on.
+    let Ok(()) = devices[2].host.call(|calls| Ok::<_, std::convert::Infallible>(calls.cleared(3)));
+    pump(&devices, 0.0);
+    assert!(devices.iter().all(|device| standing(&device.host).is_none()));
+}
+
+#[test]
+fn calls_come_to_the_same_over_a_network_that_loses_a_fifth() {
+    let network = FakeNetwork::losing(5, 0xCA11);
+    let devices: Vec<Device> = (1..=4).map(|person| on(&network, person)).collect();
+    for said in 0..12 {
+        let Ok(()) = devices[said % 4].host.call(called(&format!("Call {said}")));
+        pump(&devices, 0.0);
+    }
+    for round in 1..=8 {
+        let now_ms = f64::from(round) * 2_000.0;
+        for device in &devices {
+            device.host.heartbeat(now_ms);
+        }
+        pump(&devices, now_ms);
+    }
+    assert!(network.lost() > 0, "the network lost something");
+    let first = devices[0].host.calls();
+    assert!(first.standing.is_some());
+    for device in &devices {
+        assert_eq!(device.host.calls(), first);
+    }
+}
+
+#[test]
+fn a_guest_hears_the_call_and_cant_say_one() {
+    let network = FakeNetwork::new();
+    let devices = [on(&network, 1), on(&network, 2)];
+    devices[0].host.hold_to(
+        Arc::new(|peer| if peer == PeerId(2) { Standing::Looks } else { Standing::Member }),
+        Arc::new(|_, _| false),
+    );
+    pump(&devices, 0.0);
+    let Ok(()) = devices[0].host.call(called("Out"));
+    pump(&devices, 0.0);
+    assert_eq!(standing(&devices[1].host).as_deref(), Some("Out"));
+    let Ok(()) = devices[1].host.call(called("Mine"));
+    pump(&devices, 0.0);
+    assert_eq!(standing(&devices[0].host).as_deref(), Some("Out"));
+}

@@ -41,6 +41,8 @@
 //! the folder lacks is synthesized, as old Studio did.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use audio::Audio;
 use midi::{Midi, MidiEvent};
@@ -197,6 +199,18 @@ fn slot_of(note: u8) -> Option<usize> {
     Cue::from_note(note).map(|cue| CLICKS + 8 + usize::from(cue.note() - 84))
 }
 
+/// Strikes a sound of the instrument from any thread: the last one struck
+/// starts with its next block.
+#[derive(Debug, Clone, Default)]
+pub struct Hand(Arc<AtomicU8>);
+
+impl Hand {
+    /// `note`'s sound, if the instrument has one.
+    pub fn strike(&self, note: u8) {
+        self.0.store(note, Ordering::Release);
+    }
+}
+
 /// The instrument's processor.
 pub struct GuideInstrument {
     /// Every sound, in slot order: the click's five, the eight counts, the
@@ -206,6 +220,7 @@ pub struct GuideInstrument {
     playing: Box<[Option<usize>]>,
     /// The cue sounding, if one is: one voice for every cue.
     cue: Option<usize>,
+    hand: Hand,
 }
 
 impl GuideInstrument {
@@ -216,7 +231,13 @@ impl GuideInstrument {
             playing: vec![None; sounds.len()].into(),
             sounds,
             cue: None,
+            hand: Hand::default(),
         }
+    }
+
+    /// What strikes its sounds by hand.
+    pub fn hand(&self) -> Hand {
+        self.hand.clone()
     }
 
     fn start(&mut self, event: &MidiEvent) {
@@ -275,6 +296,11 @@ impl Processor for GuideInstrument {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let Some(out) = outputs.get_mut::<Audio>(0) else { return };
         let events = inputs.get::<Midi>(0);
+        // No sound is note 0's, so it says there's nothing struck.
+        let struck = self.hand.0.swap(0, Ordering::AcqRel);
+        if struck != 0 {
+            self.start(&MidiEvent::note_on(0, 0, struck, 127));
+        }
         let mut next = 0;
         for frame in 0..block.frames {
             if let Some(events) = events {

@@ -15,6 +15,7 @@ sync.workspace = true
 carrier.workspace = true
 # The frames a session's copies send each other, and the version exchange.
 session-link.workspace = true
+call.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

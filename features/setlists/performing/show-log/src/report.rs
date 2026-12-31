@@ -103,6 +103,7 @@ pub fn report(lines: &[Line]) -> ShowReport {
             | Kind::Tempo(_)
             | Kind::Device { .. }
             | Kind::Marker { .. }
+            | Kind::Call { .. }
             | Kind::ShowMode { .. }
             | Kind::Other { .. } => {}
         }

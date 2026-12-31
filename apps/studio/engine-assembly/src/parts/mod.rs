@@ -5,6 +5,7 @@
 pub(crate) mod audition;
 pub(crate) mod bounce;
 pub(crate) mod by_hand;
+pub(crate) mod calls;
 pub(crate) mod chart_piano;
 pub(crate) mod devices;
 pub(crate) mod footswitch;

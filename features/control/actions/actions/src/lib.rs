@@ -203,6 +203,9 @@ pub mod read {
         /// What recording the whole show takes, the one going on, and how
         /// long the disk lasts (`show_recording::ShowRecordingNow`).
         GetShowRecording,
+        /// What's called on every screen, and the bars left until it happens
+        /// (`call::CallNow`).
+        GetCall,
         /// The song the set follows now (`Option<setlist::Followed>`).
         GetFollowedSong,
         /// Following an outside clock now (`transport_link::Following`):
@@ -510,6 +513,7 @@ impl Action {
             | Action::ShowLog(_)
             | Action::ShowMode(_)
             | Action::ShowRecording(_)
+            | Action::Call(_)
             // Songs, setlists and who one is: files and an account, not the document.
             | Action::Setlist(_)
             | Action::SetlistLighting(_)
@@ -782,6 +786,8 @@ pub enum Refusal {
     #[error(transparent)]
     ShowRecording(show_recording::ShowRecordingError),
     #[error(transparent)]
+    Call(call::CallError),
+    #[error(transparent)]
     TrackMarks(marker::TrackMarkError),
     #[error(transparent)]
     PointsOfInterest(marker::PointOfInterestError),
@@ -1001,6 +1007,7 @@ from_errors!(
     ShowLog(show_log::ShowLogError),
     ShowMode(show_mode::ShowModeError),
     ShowRecording(show_recording::ShowRecordingError),
+    Call(call::CallError),
     Effects(effect_chains::EffectsError),
     DmxOutput(dmx_out::OutputError),
     Palette(palette::PaletteError),
@@ -1212,6 +1219,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         || is(contract, "show_log")
         || is(contract, "show_mode")
         || is(contract, "show_recording")
+        || is(contract, "call")
         || is(contract, "perform")
         || is(contract, "video_capture")
         || is(contract, "hand")
@@ -2308,6 +2316,12 @@ actions! {
         SetWithShow "set_with_show" Changes,
         DropMarker "drop_marker" Changes,
     }
+    // The music director's cue line, on every screen.
+    Call("call", call::CallAction, call::CallAction) {
+        Say "say" Changes,
+        Clear "clear" Changes,
+        SetSpoken "set_spoken" Changes,
+    }
     SetlistLighting("setlist_lighting", setlist::SetlistLighting, setlist::SetlistLighting) {
         CopyToSet "copy_to_set" Changes,
     }
@@ -3046,6 +3060,7 @@ actions! {
         GetShowReport "get_show_report" Reads,
         GetShowMode "get_show_mode" Reads,
         GetShowRecording "get_show_recording" Reads,
+        GetCall "get_call" Reads,
         GetFollowedSong "get_followed_song" Reads,
         GetFollowing "get_following" Reads,
         GetAccount "get_account" Reads,

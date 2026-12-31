@@ -1,0 +1,18 @@
+[package]
+name = "call"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The music director's cue line: one short call on every screen on stage, with the bars left until it happens"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+# The bars to go.
+tempo-map.workspace = true
+thiserror.workspace = true
+time.workspace = true

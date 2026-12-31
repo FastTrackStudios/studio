@@ -11,6 +11,8 @@ kind = "impl"
 
 [dependencies]
 setlist.workspace = true
+# What a queued move is called on the cue line.
+call.workspace = true
 set-playback.workspace = true
 project.workspace = true
 reference-playback.workspace = true
