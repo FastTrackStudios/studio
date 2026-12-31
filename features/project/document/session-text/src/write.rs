@@ -261,7 +261,13 @@ fn port(line: &mut Line, port: Option<&MidiPort>) {
 
 fn track(entry: &TrackEntry, parent_send: bool) -> String {
     let TrackEntry {
-        track: Track { id, name, parent, height },
+        track: Track {
+            id,
+            name,
+            parent,
+            height,
+            edit_locked,
+        },
         strip: track_strip,
         look:
             Look {
@@ -289,6 +295,7 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
         .unless("timebase", *timebase, None, |timebase| {
             timebase.map_or_else(String::new, |timebase| timebase.word().into())
         })
+        .unless("edit-lock", *edit_locked, false, flag)
         .unless("height", *height, None, |height| height.map_or_else(String::new, |h| h.to_string()));
     line.done()
 }
@@ -598,6 +605,7 @@ fn item(item: &Item) -> String {
         preserve_pitch,
         stretch_markers,
         color: shade,
+        name,
         notes,
     } = item;
     let mut line = Line::new();
@@ -637,6 +645,7 @@ fn item(item: &Item) -> String {
         );
     }
     line.unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
+        .unless("name", name.as_str(), "", quoted)
         .unless("notes", notes.as_str(), "", quoted);
     if !values.is_empty() {
         line.field("data", data(values));

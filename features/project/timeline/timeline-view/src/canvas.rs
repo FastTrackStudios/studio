@@ -122,6 +122,7 @@ pub(crate) fn lanes(
             .pages
             .places(heads.rows.page(), (f64::from(heads.width), f64::from(*height)), &head_values);
         if renaming.is_none()
+            && !track.edit_locked
             && heads.width > 0.0
             && let Some(room) = places.target("name").map(|name| heads.rows.name_room(name.width()))
             && let Some(cut) = crate::cut_name::cut(&track.name, shared[i], room)
@@ -552,7 +553,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                 let start = item.position.as_seconds();
                 heard.over_name(start, start + item.length.as_seconds())
             });
-        let colour = index.get(&*item.track_guid).and_then(|i| tracks[*i].color);
+        let colour = item.color.or_else(|| index.get(&*item.track_guid).and_then(|i| tracks[*i].color));
         // Offline: its media isn't here and there's nothing of it to draw.
         // Peaks the session carries draw as a waveform (the golden session
         // with no audio on the machine).

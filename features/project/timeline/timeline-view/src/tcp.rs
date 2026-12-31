@@ -250,6 +250,11 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
         None if track.vca_control => format!("VCA · {}", track.name),
         None => track.name.clone(),
     };
+    let name = if track.edit_locked && at.renaming.is_none() {
+        format!("Locked · {name}")
+    } else {
+        name
+    };
     let values = Values::new()
         .text("track.name", &track.name)
         .num("track.number", f64::from(track.index + 1))
@@ -531,6 +536,7 @@ pub fn TrackRow(
             class: "relative shrink-0",
             "data-testid": "tcp-{track.guid}",
             "data-tcp-track": "{track.guid}",
+            "data-edit-locked": "{track.edit_locked}",
             "data-track-name": "{track.name}",
             "data-selected": "{selected}",
             onclick: move |evt: MouseEvent| {

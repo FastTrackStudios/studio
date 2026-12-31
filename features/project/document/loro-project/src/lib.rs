@@ -1678,6 +1678,8 @@ struct TrackRecord {
     /// How tall it's drawn, when not the look's height.
     #[serde(default)]
     height: Option<u32>,
+    #[serde(default)]
+    edit_locked: bool,
 }
 
 fn yes() -> bool {
@@ -1796,6 +1798,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
                 id,
                 name: record.name,
                 parent: record.parent,
+                edit_locked: record.edit_locked,
                 height: record.height,
             },
             strip: record.strip,
@@ -3151,6 +3154,7 @@ fn item_header(key: &str, fields: &loro::LoroMapValue) -> Option<Item> {
         preserve_pitch: !matches!(fields.get("preserve_pitch"), Some(LoroValue::Bool(false))),
         stretch_markers: field(fields, "stretch_markers").unwrap_or_default(),
         color: number(fields, "color").map(|color| color as u32),
+        name: text(fields, "name").unwrap_or_default(),
         notes: text(fields, "notes").unwrap_or_default(),
     })
 }
@@ -3407,6 +3411,7 @@ fn track_records(project: &ProjectState, other: &ProjectState) -> BTreeMap<Strin
                 look: project.mixer.look(track.id),
                 parent_send: project.routing.parent_send(track.id),
                 timebase: project.timebases.track(track.id),
+                edit_locked: track.edit_locked,
                 height: track.height,
             };
             let ports = project.mixer.ports(track.id);
@@ -3455,6 +3460,7 @@ fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
             "color",
             item.color.map_or(LoroValue::Null, |color| LoroValue::I64(i64::from(color))),
         ),
+        ("name", LoroValue::from(item.name.as_str())),
         ("notes", LoroValue::from(item.notes.as_str())),
     ]
 }
@@ -5093,6 +5099,36 @@ mod items_read_again {
             name: "Drums".into(),
         }
         .into()
+    }
+
+    #[test]
+    fn edit_lock_name_and_notes_survive_snapshot_and_undo() {
+        let mut doc = imported_song();
+        let id = ItemId(1);
+        let track = TrackId(1);
+        doc.execute_all(&[
+            ItemAction::RenameItem { id, name: "Quiet".into() }.into(),
+            ItemAction::SetItemNotes {
+                id,
+                notes: "Keep this take".into(),
+            }
+            .into(),
+            ItemAction::SetItemLock { id, locked: true }.into(),
+            track::TrackAction::SetTrackEditLock { id: track, locked: true }.into(),
+        ])
+        .unwrap();
+        let saved = LoroProject::restore(3, &[doc.snapshot()]).unwrap().state();
+        assert!(saved.tracks.get(track).unwrap().edit_locked);
+        let clip = saved.items.get(id).unwrap();
+        assert_eq!(clip.name, "Quiet");
+        assert_eq!(clip.notes, "Keep this take");
+        assert!(clip.locked);
+        assert!(doc.execute_all(&[ItemAction::RemoveItem { id }.into()]).is_err());
+        doc.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
+        assert!(!doc.state().tracks.get(track).unwrap().edit_locked);
+        assert!(doc.state().items.get(id).unwrap().name.is_empty());
+        doc.execute_all(&[ProjectAction::History(HistoryAction::Redo)]).unwrap();
+        assert_eq!(doc.state(), saved);
     }
 
     #[test]

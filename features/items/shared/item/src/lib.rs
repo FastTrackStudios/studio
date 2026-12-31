@@ -482,6 +482,9 @@ pub struct Item {
     /// `0xRRGGBB`, or `None` for its track's.
     #[serde(default)]
     pub color: Option<u32>,
+    /// A display name independent of the source file. Empty uses the source or kind.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// What a person wrote on it.
     #[serde(default)]
     pub notes: String,
@@ -627,6 +630,7 @@ impl Item {
             preserve_pitch: true,
             stretch_markers: Vec::new(),
             color: None,
+            name: String::new(),
             notes: String::new(),
         }
     }
@@ -1475,6 +1479,7 @@ impl Items {
                 }
                 next.item_mut(*id)?.color = *color;
             }
+            ItemAction::RenameItem { id, name } => next.item_mut(*id)?.name.clone_from(name),
             ItemAction::SetItemNotes { id, notes } => next.item_mut(*id)?.notes.clone_from(notes),
         }
         Ok(())
@@ -1530,6 +1535,7 @@ impl ItemAction {
             | ItemAction::SetPitch { .. }
             | ItemAction::SetPreservePitch { .. }
             | ItemAction::SetItemColor { .. }
+            | ItemAction::RenameItem{..}
             | ItemAction::SetItemNotes { .. }
             // A take's rating and marks say what it is, not where or how it plays.
             | ItemAction::RateTake { .. }
@@ -1659,6 +1665,8 @@ pub enum ItemAction {
     SetItemColor { id: ItemId, color: Option<u32> },
     /// Write notes on an item.
     SetItemNotes { id: ItemId, notes: String },
+    /// Give this item a display name. Empty restores the automatic name.
+    RenameItem { id: ItemId, name: String },
 }
 
 /// Why an item action was refused.

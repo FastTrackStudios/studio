@@ -101,6 +101,7 @@ pub struct Strip {
     pub selected: bool,
     /// Volume as a gain: 1 is unity.
     pub volume: f64,
+    pub edit_locked: bool,
     pub volume_locked: bool,
     /// −1 hard left, 0 centre, 1 hard right.
     pub pan: f64,
@@ -194,6 +195,7 @@ impl Strip {
             armed: defaults.armed,
             selected: false,
             volume: defaults.gain,
+            edit_locked: false,
             volume_locked: false,
             pan: defaults.pan,
             phase_inverted: defaults.inverted,
@@ -303,6 +305,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 soloed: strip.soloed,
                 armed: strip.armed,
                 selected: timeline.is_some_and(|timeline| timeline.presence.tracks.contains(&track.id)),
+                edit_locked: track.edit_locked,
                 volume_locked: strip.volume_locked,
                 volume: strip.gain,
                 pan: strip.pan,
@@ -362,6 +365,7 @@ pub fn master(project: &ProjectState) -> Strip {
         soloed: false,
         armed: false,
         selected: false,
+        edit_locked: false,
         volume_locked: strip.volume_locked,
         volume: strip.gain,
         pan: strip.pan,

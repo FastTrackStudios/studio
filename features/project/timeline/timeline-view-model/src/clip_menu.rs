@@ -443,3 +443,132 @@ mod tests {
         assert_eq!(marked.marks.markers()[0].at, 20.0);
     }
 }
+
+/// None means the selection has different values. A blank field is a real value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Properties {
+    pub ids: Vec<ItemId>,
+    pub name: Option<String>,
+    pub notes: Option<String>,
+    pub locked: Option<bool>,
+    pub colour: Option<Option<u32>>,
+    pub blocked: bool,
+}
+
+impl Properties {
+    #[must_use]
+    pub fn read(project: &ProjectState, ids: &[ItemId]) -> Option<Self> {
+        let mut clips = ids.iter().filter_map(|id| project.items.get(*id));
+        let first = clips.next()?;
+        let mut result = Self {
+            ids: vec![first.id],
+            name: Some(first.name.clone()),
+            notes: Some(first.notes.clone()),
+            locked: Some(first.locked),
+            colour: Some(first.color),
+            blocked: false,
+        };
+        for item in clips {
+            result.ids.push(item.id);
+            if item.name != first.name {
+                result.name = None;
+            }
+            if item.notes != first.notes {
+                result.notes = None;
+            }
+            if item.locked != first.locked {
+                result.locked = None;
+            }
+            if item.color != first.color {
+                result.colour = None;
+            }
+        }
+        result.blocked = result
+            .ids
+            .iter()
+            .filter_map(|id| project.items.get(*id))
+            .any(|item| project.tracks.get(item.track).is_some_and(|t| t.edit_locked));
+        Some(result)
+    }
+
+    /// Fields left untouched keep each item's own value.
+    #[must_use]
+    pub fn change(&self, name: Option<String>, notes: Option<String>, locked: Option<bool>) -> Option<Edit> {
+        if self.blocked {
+            return None;
+        }
+        let mut actions = Vec::new();
+        for &id in &self.ids {
+            if let Some(name) = name.as_ref().filter(|_| name != self.name) {
+                actions.push(ItemAction::RenameItem { id, name: name.clone() }.into());
+            }
+            if let Some(notes) = notes.as_ref().filter(|_| notes != self.notes) {
+                actions.push(ItemAction::SetItemNotes { id, notes: notes.clone() }.into());
+            }
+            if let Some(locked) = locked.filter(|_| locked != self.locked) {
+                actions.push(ItemAction::SetItemLock { id, locked }.into());
+            }
+        }
+        (!actions.is_empty()).then_some(Edit::Together(actions))
+    }
+}
+
+#[cfg(test)]
+mod properties_tests {
+    use super::*;
+    use track::{Track, TrackAction};
+
+    #[test]
+    fn edit_lock_notes_and_colour_survive_mixed_inspector_edits() {
+        let track = TrackId(1);
+        let ids = [ItemId(1), ItemId(2)];
+        let mut first = Item::new(ids[0], track, "audio", 0., 2.);
+        first.name = "Lead".into();
+        first.notes = "Double".into();
+        first.color = Some(COLOURS[0]);
+        first.locked = true;
+        let project = ProjectState::from_parts([Track::new(track, "Voice")], [first, Item::new(ids[1], track, "audio", 3., 2.)]);
+        let properties = Properties::read(&project, &ids).unwrap();
+        assert_eq!(
+            (
+                properties.name.as_ref(),
+                properties.notes.as_ref(),
+                properties.locked,
+                properties.colour
+            ),
+            (None, None, None, None)
+        );
+        let mut memo = crate::ItemsMemo::default();
+        let rows = memo.items(&project, None);
+        assert_eq!(rows[0].label.as_deref(), Some("Locked · Note · Lead"));
+        assert_eq!(rows[0].color, Some(COLOURS[0]));
+        let Some(Edit::Together(actions)) = properties.change(Some("Vocal".into()), None, Some(false)) else {
+            panic!()
+        };
+        let after = project.apply_all(&actions).unwrap();
+        let rows = memo.items(&after, None);
+        assert_eq!(rows, crate::items(&after, None));
+        assert_eq!(rows[0].label.as_deref(), Some("Note · Vocal"));
+        assert_eq!(rows[1].label.as_deref(), Some("Vocal"));
+        let Some(Edit::Together(actions)) = Properties::read(&after, &ids)
+            .unwrap()
+            .change(None, Some("Final".into()), Some(true))
+        else {
+            panic!()
+        };
+        let after = after.apply_all(&actions).unwrap();
+        assert!(
+            after
+                .items
+                .all()
+                .iter()
+                .all(|i| i.name == "Vocal" && i.notes == "Final" && i.locked)
+        );
+        let locked = after
+            .apply(&TrackAction::SetTrackEditLock { id: track, locked: true }.into())
+            .unwrap();
+        let props = Properties::read(&locked, &ids).unwrap();
+        assert!(props.blocked);
+        assert!(props.change(None, None, Some(false)).is_none());
+    }
+}

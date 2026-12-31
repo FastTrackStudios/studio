@@ -24,7 +24,7 @@ pub fn of(target: Target, song: &ProjectState, presence: &timeline::Presence) ->
 /// its colours.
 pub fn height(menu: &clip_menu::ClipMenu) -> f32 {
     let rows = menu.groups.iter().map(Vec::len).sum::<usize>() + 1;
-    let colours = if menu.coloured.is_empty() { 0. } else { 44. };
+    let colours = if menu.coloured.is_empty() { 0. } else { 44. + ROW };
     rows as f32 * ROW + menu.groups.len() as f32 * 9. + colours + 20.
 }
 
@@ -94,6 +94,67 @@ pub fn show(
                     onclick:{let items=coloured.clone();move |_|paint(&items,None)},
                     "Track's"
                 }
+            }
+        }
+    }
+}
+
+/// Keep untouched mixed fields distinct from an intentional empty string.
+#[component]
+pub(crate) fn Inspector(values: clip_menu::Properties, done: EventHandler<Option<Edit>>) -> Element {
+    let mut name = use_signal(|| None::<String>);
+    let mut notes = use_signal(|| None::<String>);
+    let mut locked = use_signal(|| None::<bool>);
+    let count = values.ids.len();
+    let title = if count == 1 {
+        "Item properties".to_owned()
+    } else {
+        format!("{count} items")
+    };
+    let current = locked().or(values.locked);
+    let status = match current {
+        None => "Mixed",
+        Some(true) => "Locked",
+        Some(false) => "Unlocked",
+    };
+    let colour = match values.colour {
+        Some(Some(rgb)) => format!("#{rgb:06X}"),
+        Some(None) => "Track".into(),
+        None => "Mixed".into(),
+    };
+    let blocked = values.blocked;
+    let typed = name().or_else(|| values.name.clone()).unwrap_or_default();
+    let text = notes().or_else(|| values.notes.clone()).unwrap_or_default();
+    let hint = if values.name.is_none() { "Mixed" } else { "Automatic" };
+    let placeholder = if values.notes.is_none() { "Mixed" } else { "Add a note" };
+    let field = "box-sizing:border-box;width:100%;padding:5px 7px;background:#141519;border:1px solid #44464f;border-radius:4px;color:inherit;font:inherit;";
+    let apply = move || done.call(values.change(name(), notes(), locked()));
+    let enter = apply.clone();
+    rsx! {
+        div {style:"display:flex;flex-direction:column;gap:6px;padding:6px 9px;",
+            onkeydown:move |event|{
+                event.stop_propagation();
+                if event.key().to_string()=="Escape"{done.call(None)}
+            },
+            strong {"{title}"}
+            if blocked{div {"This selection includes a locked track. Choose Unlock track edits in its menu first."}}
+            label {"Name"
+                input {"data-item-field":"name",style:field,disabled:blocked,placeholder:hint,value:typed,
+                    oninput:move |e|name.set(Some(e.value())),
+                    onkeydown:move |e|if e.key().to_string()=="Enter" && !blocked {enter()}}
+            }
+            label {"Notes"
+                textarea {"data-item-field":"notes",style:field,rows:"2",disabled:blocked,placeholder,value:text,oninput:move |e|notes.set(Some(e.value()))}
+            }
+            div {"Colour · {colour}"}
+            div {style:"display:flex;align-items:center;gap:4px;",
+                span {style:"flex:1;","Lock · {status}"}
+                if current!=Some(true){button {"data-item-lock":"lock",class:"fts-track-menu-item",style:BUTTON,disabled:blocked,onclick:move |_|locked.set(Some(true)),"Lock"}}
+                if current!=Some(false){button {"data-item-lock":"unlock",class:"fts-track-menu-item",style:BUTTON,disabled:blocked,onclick:move |_|locked.set(Some(false)),"Unlock"}}
+            }
+            div {style:"display:flex;justify-content:flex-end;gap:6px;",
+                button {class:"fts-track-menu-item",style:BUTTON,onclick:move |_|done.call(None),"Cancel"}
+                button {"data-item-field":"apply",class:"fts-track-menu-item",style:BUTTON,disabled:blocked,onclick:move |_|apply(),"Apply"}
             }
         }
     }

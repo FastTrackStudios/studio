@@ -23,6 +23,7 @@ impl ProjectState {
         actions.extend(tracks.iter().map(|track| {
             TrackAction::AddTrack {
                 track: Track {
+                    edit_locked: false,
                     parent: None,
                     ..track.clone()
                 },
@@ -229,6 +230,12 @@ impl ProjectState {
                 .into(),
             );
         }
+        actions.extend(
+            tracks
+                .iter()
+                .filter(|t| t.edit_locked)
+                .map(|t| ProjectAction::from(TrackAction::SetTrackEditLock { id: t.id, locked: true })),
+        );
         actions
     }
 
@@ -578,7 +585,14 @@ impl ProjectState {
                 return core::iter::once(end).chain(ended.clearing_actions()).collect();
             }
         }
-        let mut actions: Vec<ProjectAction> = self.extras_clearing_actions();
+        let mut actions: Vec<ProjectAction> = self
+            .tracks
+            .all()
+            .iter()
+            .filter(|t| t.edit_locked)
+            .map(|t| TrackAction::SetTrackEditLock { id: t.id, locked: false }.into())
+            .collect();
+        actions.extend(self.extras_clearing_actions());
         actions.extend(self.snapshots.all().map(|(id, _)| SnapshotAction::DeleteSnapshot { id }.into()));
         actions.extend(self.show.lists.iter().map(|list| ShowAction::RemoveList { list: list.id }.into()));
         if !self.show.library.is_empty() {

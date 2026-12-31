@@ -1321,6 +1321,7 @@ actions! {
         RemoveTrack "remove_track" Destroys,
         RenameTrack "rename_track" Changes,
         MoveTrack "move_track" Changes,
+        SetTrackEditLock "set_track_edit_lock" Changes,
         SetHeight "set_height" Changes,
     }
     Item("item", item::ItemAction, item::ItemAction) {
@@ -1350,6 +1351,7 @@ actions! {
         SetStretchMarker "set_stretch_marker" Changes,
         RemoveStretchMarker "remove_stretch_marker" Changes,
         SetItemColor "set_item_color" Changes,
+        RenameItem "rename_item" Changes,
         SetItemNotes "set_item_notes" Changes,
         SetItemLane "set_item_lane" Changes,
         SetTake "set_take" Changes,

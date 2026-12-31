@@ -2382,6 +2382,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                         name: name.clone(),
                         parent,
                         // Some tracks at a height of their own, read back.
+                        edit_locked: false,
                         height: (n % 3 == 1).then_some(20 + n as u32),
                     },
                     strip: *strip,
@@ -4509,4 +4510,15 @@ fn track_views_survive_text_and_import_without_changing_the_mix() {
     assert_eq!(from_text(&text).unwrap(), saved);
     let changes = import(&text, &before).unwrap();
     assert_eq!(before.apply_all(&changes).unwrap(), saved);
+}
+
+#[test]
+fn edit_lock_round_trips_and_blocks_changes_to_track_items() {
+    let track = TrackId(1);
+    let base = ProjectState::from_parts([Track::new(track, "One")], [Item::new(ItemId(1), track, "audio", 0., 2.)]);
+    let text = to_text(&base).replace("{id 1, name One}", "{id 1, name One, edit-lock true}");
+    let locked = from_text(&text).unwrap();
+    assert!(to_text(&locked).contains("edit-lock true"));
+    assert!(locked.apply(&ItemAction::RemoveItem { id: ItemId(1) }.into()).is_err());
+    assert_eq!(base.apply_all(&import(&text, &base).unwrap()).unwrap(), locked);
 }

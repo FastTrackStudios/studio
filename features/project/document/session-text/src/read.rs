@@ -437,13 +437,20 @@ impl<'t> Reader<'t> {
             hidden_in_mixer: fields.take("hidden-in-mixer").map(|v| self.flag(v)).transpose()?.unwrap_or(false),
         };
         let timebase = fields.take("timebase").map(|v| self.word(v)).transpose()?;
+        let edit_locked = fields.take("edit-lock").map(|v| self.flag(v)).transpose()?.unwrap_or(false);
         let height = fields
             .take("height")
             .map(|v| self.whole::<u32>(v, "a track's height in pixels"))
             .transpose()?;
         self.finish_strip(fields)?;
         parts.tracks.push(TrackEntry {
-            track: Track { id, name, parent, height },
+            track: Track {
+                id,
+                name,
+                parent,
+                height,
+                edit_locked,
+            },
             strip,
             look,
             ports,
@@ -528,6 +535,9 @@ impl<'t> Reader<'t> {
         }
         if let Some(v) = fields.take("color") {
             item.color = Some(self.color(v)?);
+        }
+        if let Some(v) = fields.take("name") {
+            item.name = self.text(v)?;
         }
         if let Some(v) = fields.take("notes") {
             item.notes = self.text(v)?;
