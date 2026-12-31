@@ -22,6 +22,9 @@ pub struct Parts {
     /// Tracks whose parent send is off.
     #[serde(default)]
     pub parent_send_off: Vec<TrackId>,
+    /// What only the players may hear, and where.
+    #[serde(default)]
+    pub ears: routing::Ears,
     #[serde(default)]
     pub master: Strip,
     /// Every owner's effects as a signal chain.
@@ -126,7 +129,7 @@ impl ProjectState {
             .collect();
         let tracks = Tracks::from_tracks(parts.tracks.into_iter().map(|entry| entry.track));
         let timebases = Timebases::from_parts(parts.timebase, overrides, &tracks);
-        let routing = Routing::from_parts(parts.sends, parts.parent_send_off, &tracks);
+        let routing = Routing::from_parts(parts.sends, parts.parent_send_off, &tracks).with_ears(parts.ears, &tracks);
         let mixer = Mixer::from_parts(parts.master, strips, &tracks)
             .with_looks(looks, &tracks)
             .with_ports(ports, &tracks)
@@ -302,6 +305,7 @@ impl From<ProjectState> for Parts {
             marks: project.marks,
             sends: project.routing.sends().to_vec(),
             parent_send_off: project.routing.parent_send_off().to_vec(),
+            ears: project.routing.ears().clone(),
             master: project.mixer.master,
             effects: project.effects.chains().to_vec(),
             fx: Vec::new(),

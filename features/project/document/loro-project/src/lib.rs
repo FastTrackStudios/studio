@@ -1891,6 +1891,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
         effects: tracing::info_span!("project.parts.effects").in_scope(|| read_owned_chains(doc)),
         fx: Vec::new(),
         envelopes: read_envelopes(doc),
+        ears: song_value(doc, "ears").unwrap_or_default(),
         leave_points: song_value(doc, "leave-points").unwrap_or_default(),
         automation_modes: read_records::<automation::OwnedMode>(doc, AUTOMATION_MODES)
             .into_iter()
@@ -2505,6 +2506,7 @@ fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
     write_records(&doc.get_map(AUTOMATION_ITEMS), &items(before), &items(after))?;
     write_song_value(doc, LIVE_TRACKS, &before.live_tracks, &after.live_tracks)?;
     write_song_value(doc, DECLARED, &before.declared, &after.declared)?;
+    write_song_value(doc, "ears", before.routing.ears(), after.routing.ears())?;
     write_song_value(doc, "leave-points", &before.automation.leave_points, &after.automation.leave_points)?;
     write_song_value(doc, SEEK_PREROLL, &before.seek_preroll, &after.seek_preroll)
 }

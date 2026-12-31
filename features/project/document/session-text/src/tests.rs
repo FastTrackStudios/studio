@@ -1532,6 +1532,28 @@ fn a_pre_roll_written_before_the_switch_reads_as_on_and_a_post_roll_reads_back()
 }
 
 #[test]
+fn what_only_the_players_hear_is_written_read_back_and_diffed() {
+    use routing::Audience;
+    let plain = song();
+    assert!(!to_text(&plain).contains("\nears "), "nobody declared, nothing written");
+    let outputs = Channels { start: 6, count: 2 };
+    let heard = plain
+        .apply_all(&[RoutingAction::SetOutputAudience {
+            outputs,
+            audience: Audience::Ears,
+        }
+        .into()])
+        .unwrap();
+    let text = to_text(&heard);
+    assert_eq!(from_text(&text).unwrap().routing.ears(), heard.routing.ears(), "{text}");
+    for (from, to) in [(&plain, &heard), (&heard, &plain)] {
+        let steps = crate::diff::changes(from, to);
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        assert_eq!(from.apply_all(&steps).unwrap().routing, to.routing);
+    }
+}
+
+#[test]
 fn a_seek_preroll_is_written_when_it_isnt_the_default_and_read_back() {
     let plain = song();
     assert!(!to_text(&plain).contains("seek-preroll"), "the default isn't written");

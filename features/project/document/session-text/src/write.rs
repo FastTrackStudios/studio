@@ -1133,6 +1133,7 @@ pub fn to_text(project: &ProjectState) -> String {
         envelopes,
         automation_modes,
         leave_points,
+        ears,
         compings,
         recording,
         mixing,
@@ -1315,6 +1316,9 @@ pub fn to_text(project: &ProjectState) -> String {
         let _ = writeln!(out, "lighting-declared {}", mirror::json(&mirror::exact_form(&declared)));
     }
     // The seek pre-roll, when it isn't the default.
+    if !ears.is_empty() {
+        let _ = writeln!(out, "ears {}", mirror::json(&mirror::exact_form(&ears)));
+    }
     if leave_points {
         let _ = writeln!(out, "leave-points true");
     }

@@ -85,6 +85,8 @@
 use audio::Audio;
 use dmx::Dmx;
 pub mod effects;
+pub use house::leak;
+mod house;
 mod item_players;
 pub use item_players::ItemPlayers;
 
@@ -915,7 +917,7 @@ fn build(project: &ProjectState, makes: &Makes<'_>, device: bool, items: &ItemPl
             }
         }
     }
-    description
+    house::keep(project, description, device)
 }
 
 /// Where a send's sound goes: its destination track's entry (its first
