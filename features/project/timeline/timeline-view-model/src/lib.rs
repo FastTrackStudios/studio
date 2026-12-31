@@ -50,6 +50,7 @@ pub mod fingers;
 pub mod folds;
 pub mod gesture;
 pub mod hits;
+pub mod kind_lanes;
 pub mod kits;
 pub mod level;
 pub mod people;

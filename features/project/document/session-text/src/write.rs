@@ -265,13 +265,15 @@ fn port(line: &mut Line, port: Option<&MidiPort>) {
 
 fn track(entry: &TrackEntry, parent_send: bool) -> String {
     let TrackEntry {
-        track: Track {
-            id,
-            name,
-            parent,
-            height,
-            edit_locked,
-        },
+        track:
+            Track {
+                id,
+                name,
+                parent,
+                height,
+                edit_locked,
+                kind,
+            },
         strip: track_strip,
         look:
             Look {
@@ -300,6 +302,9 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
             timebase.map_or_else(String::new, |timebase| timebase.word().into())
         })
         .unless("edit-lock", *edit_locked, false, flag)
+        .unless("track-kind", *kind, None, |kind| {
+            kind.map_or_else(String::new, |kind| kind.word().into())
+        })
         .unless("height", *height, None, |height| height.map_or_else(String::new, |h| h.to_string()));
     line.done()
 }

@@ -2754,6 +2754,7 @@
   "show_lanes": {"effect":"changes","input":{"properties":{"shown":{"type":"boolean"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","shown"],"type":"object"},"since":"1.0"},
   "show_last_touched": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "show_master": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.0"},
+  "split_kinds": {"effect":"changes","input":{"properties":{"split":{"type":"boolean"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","split"],"type":"object"},"since":"1.0"},
   "zoom_around": {"effect":"changes","input":{"properties":{"at":{"format":"double","type":"number"},"factor":{"format":"double","type":"number"}},"required":["factor","at"],"type":"object"},"since":"1.0"}
  },
  "definitions": {
@@ -2784,11 +2785,13 @@
   "remove_track": {"effect":"destroys","input":{"properties":{"id":{"$ref":"#/$defs/TrackId"}},"required":["id"],"type":"object"},"needs":"edit","since":"1.0"},
   "rename_track": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/TrackId"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"needs":"edit","since":"1.0"},
   "set_height": {"effect":"changes","input":{"properties":{"height":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"id":{"$ref":"#/$defs/TrackId"}},"required":["id"],"type":"object"},"needs":"edit","since":"1.0"},
-  "set_track_edit_lock": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/TrackId"},"locked":{"type":"boolean"}},"required":["id","locked"],"type":"object"},"needs":"edit","since":"1.0"}
+  "set_track_edit_lock": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/TrackId"},"locked":{"type":"boolean"}},"required":["id","locked"],"type":"object"},"needs":"edit","since":"1.0"},
+  "set_track_type": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/TrackId"},"kind":{"anyOf":[{"$ref":"#/$defs/TrackKind"},{"type":"null"}],"default":null}},"required":["id"],"type":"object"},"needs":"edit","since":"1.0"}
  },
  "definitions": {
-  "Track": {"properties":{"edit_locked":{"type":"boolean"},"height":{"format":"uint32","minimum":0,"type":["integer","null"]},"id":{"$ref":"#/$defs/TrackId"},"name":{"type":"string"},"parent":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}],"default":null}},"required":["id","name"],"type":"object"},
-  "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
+  "Track": {"properties":{"edit_locked":{"type":"boolean"},"height":{"format":"uint32","minimum":0,"type":["integer","null"]},"id":{"$ref":"#/$defs/TrackId"},"kind":{"anyOf":[{"$ref":"#/$defs/TrackKind"},{"type":"null"}]},"name":{"type":"string"},"parent":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}],"default":null}},"required":["id","name"],"type":"object"},
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"},
+  "TrackKind": {"oneOf":[{"enum":["audio","midi","lighting","video","folder","bus"],"type":"string"},{"const":"mixed","type":"string"}]}
  }
 },
 "track_marks": {

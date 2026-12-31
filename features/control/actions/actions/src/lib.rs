@@ -1330,6 +1330,7 @@ actions! {
         RenameTrack "rename_track" Changes,
         MoveTrack "move_track" Changes,
         SetTrackEditLock "set_track_edit_lock" Changes,
+        SetTrackType "set_track_type" Changes,
         SetHeight "set_height" Changes,
     }
     Item("item", item::ItemAction, item::ItemAction) {
@@ -1775,6 +1776,7 @@ actions! {
         FoldTrack "fold_track" Changes,
         SetTrackHeight "set_track_height" Changes,
         ShowLanes "show_lanes" Changes,
+        SplitKinds "split_kinds" Changes,
         CycleRipple "cycle_ripple" Changes,
         SetSnap "set_snap" Changes,
         SetGroupFollow "set_group_follow" Changes,

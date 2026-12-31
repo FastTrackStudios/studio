@@ -15,7 +15,7 @@ use arrangement_canvas::{Dot, Fill, Follow, Lanes, Layer, Row, Shown};
 mod kit_gate;
 use midi_editor_view_model::drum_families::{LaneRole, is_kit_folder, is_trigger_name, kit_role};
 use mixer_view_model::Strip as Track;
-use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item, drag::lanes::Depth};
+use timeline_view_model::{EnvelopeLaneView, ItemPreview, ItemRow as Item, drag::lanes::Depth, kind_lanes};
 
 use crate::arrangement_view::{ArrangeRowKind, LaneBand, Renders, envelope_colour, item_page, item_values};
 use timeline_lanes::painted::rgb;
@@ -92,6 +92,7 @@ pub(crate) fn lanes(
             .iter()
             .find(|(guid, _, _)| *guid == track.guid)
             .map(|(_, lanes, areas)| (lanes, areas));
+        let kinds = below.kinds.get(&track.guid);
         let values = Values::new()
             .color("track.color", look.track(own))
             .flag("track.has_color", own.is_some())
@@ -156,6 +157,25 @@ pub(crate) fn lanes(
         // plays, at the track's own height: old Studio's lane stack), and
         // its comp's areas on the lanes they take from.
         let mut layers = Vec::new();
+        // Or a lane for each kind of item, sharing the row.
+        for (n, kind) in kinds.into_iter().flatten().enumerate() {
+            let count = kinds.map_or(0, Vec::len);
+            let (top, height) = kind_lanes::band(f64::from(*height), count, n);
+            let values = Values::new()
+                .num("take.index", n as f64)
+                .num("take.count", count as f64)
+                .flag("take.active", false)
+                .color("track.color", look.track(own))
+                .flag("track.has_color", own.is_some());
+            layers.push(Layer {
+                label: kind_lanes::said(kind).to_owned(),
+                top,
+                height,
+                page: "lane.take",
+                key: key_of(values.key()),
+                values,
+            });
+        }
         if let Some((order, areas)) = takes {
             let count = order.len();
             let (head, each) = timeline_view_model::drag::lane_stack(f64::from(*height), count);
@@ -327,6 +347,7 @@ pub(crate) fn lanes(
     // here the rows they're on, the tracks' colours, the peaks): a track
     // soloed builds its rows again, never 25,000 items.
     let version = waves.map_or(0, |(_, version)| version);
+    let row_heights = row_heights(tracks.len(), plan);
     let drawn_from = {
         let mut heights: Vec<(usize, u64, u64)> = lane_height
             .iter()
@@ -334,7 +355,14 @@ pub(crate) fn lanes(
             .collect();
         heights.sort_unstable();
         let colours: Vec<(&str, Option<u32>)> = tracks.iter().map(|track| (track.guid.as_str(), track.color)).collect();
-        key_of((items_from, &row_of, heights, colours, version))
+        // A row with a lane for each kind splits its own height.
+        let split: Vec<u32> = tracks
+            .iter()
+            .zip(&row_heights)
+            .filter(|(track, _)| below.kinds.contains_key(&track.guid))
+            .map(|(_, height)| height.to_bits())
+            .collect();
+        key_of((items_from, &row_of, heights, split, colours, version))
     };
     if let Some((was, items, runs)) = kept.borrow().as_ref()
         && *was == drawn_from
@@ -350,6 +378,7 @@ pub(crate) fn lanes(
                 tracks,
                 row_of: &row_of,
                 lane_height: &lane_height,
+                heights: &row_heights,
                 items,
                 spans,
                 previews,
@@ -400,6 +429,17 @@ pub(crate) fn row_index(
     (row_of, lane_height)
 }
 
+/// Each track's row's height in `plan`, by its index among the `count` tracks.
+pub(crate) fn row_heights(count: usize, plan: &[(ArrangeRowKind, f32, f32)]) -> Vec<f32> {
+    let mut heights = vec![0.0; count];
+    for (kind, _, height) in plan {
+        if let ArrangeRowKind::Track(i) = *kind {
+            heights[i] = *height;
+        }
+    }
+    heights
+}
+
 /// What items are drawn from: the look, the tracks and the rows they're
 /// on, the items, the folders' spans, the previews, what's drawn below
 /// them, where waveforms come from. All of it `Send`: a build can be made
@@ -409,6 +449,8 @@ pub(crate) struct ItemsFrom<'a> {
     pub tracks: &'a [Track],
     pub row_of: &'a [Option<usize>],
     pub lane_height: &'a HashMap<usize, (f64, f64)>,
+    /// Each track's row's height, by its index among the tracks.
+    pub heights: &'a [f32],
     pub items: &'a [Item],
     pub spans: &'a [timeline_view_model::folds::Span],
     pub previews: &'a HashMap<std::sync::Arc<str>, ItemPreview>,
@@ -426,6 +468,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         tracks,
         row_of,
         lane_height,
+        heights,
         items,
         spans,
         previews,
@@ -549,7 +592,17 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         {
             band = Some((1.0, (head - 3.0).max(1.0)));
         }
-        let covered = item.muted
+        let kinds = index
+            .get(&*item.track_guid)
+            .and_then(|i| Some((*i, below.kinds.get(&*item.track_guid)?)));
+        if let Some((i, kinds)) = kinds
+            && let Some(n) = kinds.iter().position(|kind| **kind == *item.kind)
+        {
+            let (top, each) = kind_lanes::band(f64::from(heights[i]), kinds.len(), n);
+            band = Some((top + 1.0, (each - 2.0).max(1.0)));
+        }
+        let covered = kinds.is_none()
+            && item.muted
             && heard.get(&*item.track_guid).is_some_and(|heard| {
                 let start = item.position.as_seconds();
                 heard.over_name(start, start + item.length.as_seconds())
@@ -1006,6 +1059,8 @@ pub(crate) struct Below<'a> {
     pub envelopes: &'a HashMap<String, Vec<EnvelopeLaneView>>,
     /// Each track's take lanes, by its guid: which an item is drawn on.
     pub lanes: &'a HashMap<String, TrackLanes>,
+    /// Each track with a lane for each kind of item, by its guid.
+    pub kinds: &'a HashMap<String, Vec<String>>,
     /// Each track's drum, by its guid ([`roles`]).
     pub roles: &'a HashMap<String, FolderRole>,
     /// The hits, on their tracks (and the folders over them).
