@@ -93,6 +93,22 @@ impl Media for Audio {
         }
     }
 
+    const PARTS: bool = true;
+
+    fn part(into: &mut AudioBuffer, from: &AudioBuffer, at: u32, frames: u32) {
+        for (into, from) in into.channels_mut().zip(from.iter_channels()) {
+            let from = from.iter().skip(at as usize).take(frames as usize);
+            into.iter_mut().zip(from).for_each(|(into, from)| *into = *from);
+        }
+    }
+
+    fn join(into: &mut AudioBuffer, from: &AudioBuffer, at: u32, frames: u32) {
+        for (into, from) in into.channels_mut().zip(from.iter_channels()) {
+            let into = into.iter_mut().skip(at as usize).take(frames as usize);
+            into.zip(from).for_each(|(into, from)| *into = *from);
+        }
+    }
+
     fn delay_line(frames: u32, format: &Format) -> AudioDelay {
         AudioDelay {
             frames: frames as usize,
