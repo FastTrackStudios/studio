@@ -928,9 +928,12 @@ impl RppSerialize for Track {
         }
 
         // MIDI note names
+        if !self.midi_note_names.is_empty() {
+            out.push_str(&format!("{inner}<MIDINOTENAMES\n"));
+        }
         for nn in &self.midi_note_names {
             out.push_str(&format!(
-                "{}MIDINOTENAMES {} {} \"{}\" {} {}\n",
+                "{}  {} {} \"{}\" {} {}\n",
                 inner,
                 nn.channel,
                 nn.note_number,
@@ -938,6 +941,9 @@ impl RppSerialize for Track {
                 nn.unknown_field_4,
                 nn.note_number_2
             ));
+        }
+        if !self.midi_note_names.is_empty() {
+            out.push_str(&format!("{inner}>\n"));
         }
 
         // Extension data

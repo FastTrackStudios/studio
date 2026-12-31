@@ -104,7 +104,7 @@ A mouse binding is **context × trigger × held → behaviour**:
 
 The pieces are there: `tool::Profile`/`Pick` (serde already), the tool host
 with an unused `set_profile`, `bindings.rs`'s `Place × Held → Does`, and a
-REAPER-style `MouseMap` in `midi-editor-view-model` that nothing uses. The
+REAPER-style `MouseMap` in `midi-editor-view-model` that nothing used (deleted with it, #843). The
 work is to make `Bindings`/`Does` serde, give every `Does` a behaviour name,
 load the profile from the `.styx` (the factory's `mouse-profile.styx`
 becomes real), and take the modifier decisions out of tools' code (the

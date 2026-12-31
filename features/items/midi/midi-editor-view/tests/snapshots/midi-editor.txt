@@ -21,9 +21,10 @@
                   anchor [data-anchor=grid data-anchor-id=grid:160 data-grid=1/16T data-selected=false data-enabled=true] @717,4 45x20
                   anchor [data-anchor=control data-anchor-id=control:snap data-control=snap data-on=true data-enabled=true] @766,4 39x20
                   anchor [data-anchor=panel data-anchor-id=panel:Lanes:18 data-midi-panel=Lanes data-on=false data-enabled=true] @809,4 45x20
-                  anchor [data-anchor=panel data-anchor-id=panel:Edit:19 data-midi-panel=Edit data-on=false data-enabled=true] @864,4 45x20
-                  anchor [data-anchor=readout data-anchor-id=readout:20 data-says=26 notes, 0 selected data-enabled=true] @919,4 138x20
-                  anchor [data-anchor=readout data-anchor-id=readout:21 data-says=Key: Eb data-enabled=true] @1061,4 57x20
+                  anchor [data-anchor=panel data-anchor-id=panel:Rows:19 data-midi-panel=Rows data-on=false data-enabled=true] @858,4 39x20
+                  anchor [data-anchor=panel data-anchor-id=panel:Edit:20 data-midi-panel=Edit data-on=false data-enabled=true] @907,4 45x20
+                  anchor [data-anchor=readout data-anchor-id=readout:21 data-says=26 notes, 0 selected data-enabled=true] @962,4 138x20
+                  anchor [data-anchor=readout data-anchor-id=readout:22 data-says=Key: Eb data-enabled=true] @1104,4 57x20
                   anchor [data-anchor=ruler data-anchor-id=ruler data-roll-ruler=true] @56,28 1224x24
                     anchor [data-anchor=beat data-anchor-id=beat:1.1 data-roll-beat=1.1 data-roll-bar=1] @56,28 1x24
                     anchor [data-anchor=beat data-anchor-id=beat:1.2 data-roll-beat=1.2] @128,28 1x24
@@ -44,57 +45,57 @@
                     anchor [data-anchor=beat data-anchor-id=beat:5.1 data-roll-beat=5.1 data-roll-bar=5] @1207,28 1x24
                     anchor [data-anchor=beat data-anchor-id=beat:5.2 data-roll-beat=5.2] @1278,28 1x24
                   anchor [data-anchor=keys data-anchor-id=keys data-keys=true] @0,52 56x591
-                    anchor [data-anchor=key data-anchor-id=key:90 data-key=90 data-key-name=Gb6] @0,40 56x12
-                    anchor [data-anchor=key data-anchor-id=key:89 data-key=89 data-key-name=F6] @0,52 56x12
-                    anchor [data-anchor=key data-anchor-id=key:88 data-key=88 data-key-name=E6] @0,64 56x12
-                    anchor [data-anchor=key data-anchor-id=key:87 data-key=87 data-key-name=Eb6] @0,76 56x12
-                    anchor [data-anchor=key data-anchor-id=key:86 data-key=86 data-key-name=D6] @0,88 56x12
-                    anchor [data-anchor=key data-anchor-id=key:85 data-key=85 data-key-name=Db6] @0,100 56x12
-                    anchor [data-anchor=key data-anchor-id=key:84 data-key=84 data-key-name=C6] @0,112 56x12
-                    anchor [data-anchor=key data-anchor-id=key:83 data-key=83 data-key-name=B5] @0,124 56x12
-                    anchor [data-anchor=key data-anchor-id=key:82 data-key=82 data-key-name=Bb5] @0,136 56x12
-                    anchor [data-anchor=key data-anchor-id=key:81 data-key=81 data-key-name=A5] @0,148 56x12
-                    anchor [data-anchor=key data-anchor-id=key:80 data-key=80 data-key-name=Ab5] @0,160 56x12
-                    anchor [data-anchor=key data-anchor-id=key:79 data-key=79 data-key-name=G5] @0,172 56x12
-                    anchor [data-anchor=key data-anchor-id=key:78 data-key=78 data-key-name=Gb5] @0,184 56x12
-                    anchor [data-anchor=key data-anchor-id=key:77 data-key=77 data-key-name=F5] @0,196 56x12
-                    anchor [data-anchor=key data-anchor-id=key:76 data-key=76 data-key-name=E5] @0,208 56x12
-                    anchor [data-anchor=key data-anchor-id=key:75 data-key=75 data-key-name=Eb5] @0,220 56x12
-                    anchor [data-anchor=key data-anchor-id=key:74 data-key=74 data-key-name=D5] @0,232 56x12
-                    anchor [data-anchor=key data-anchor-id=key:73 data-key=73 data-key-name=Db5] @0,244 56x12
-                    anchor [data-anchor=key data-anchor-id=key:72 data-key=72 data-key-name=C5] @0,256 56x12
-                    anchor [data-anchor=key data-anchor-id=key:71 data-key=71 data-key-name=B4] @0,268 56x12
-                    anchor [data-anchor=key data-anchor-id=key:70 data-key=70 data-key-name=Bb4] @0,280 56x12
-                    anchor [data-anchor=key data-anchor-id=key:69 data-key=69 data-key-name=A4] @0,292 56x12
-                    anchor [data-anchor=key data-anchor-id=key:68 data-key=68 data-key-name=Ab4] @0,304 56x12
-                    anchor [data-anchor=key data-anchor-id=key:67 data-key=67 data-key-name=G4] @0,316 56x12
-                    anchor [data-anchor=key data-anchor-id=key:66 data-key=66 data-key-name=Gb4] @0,328 56x12
-                    anchor [data-anchor=key data-anchor-id=key:65 data-key=65 data-key-name=F4] @0,340 56x12
-                    anchor [data-anchor=key data-anchor-id=key:64 data-key=64 data-key-name=E4] @0,352 56x12
-                    anchor [data-anchor=key data-anchor-id=key:63 data-key=63 data-key-name=Eb4] @0,364 56x12
-                    anchor [data-anchor=key data-anchor-id=key:62 data-key=62 data-key-name=D4] @0,376 56x12
-                    anchor [data-anchor=key data-anchor-id=key:61 data-key=61 data-key-name=Db4] @0,388 56x12
-                    anchor [data-anchor=key data-anchor-id=key:60 data-key=60 data-key-name=C4] @0,400 56x12
-                    anchor [data-anchor=key data-anchor-id=key:59 data-key=59 data-key-name=B3] @0,412 56x12
-                    anchor [data-anchor=key data-anchor-id=key:58 data-key=58 data-key-name=Bb3] @0,424 56x12
-                    anchor [data-anchor=key data-anchor-id=key:57 data-key=57 data-key-name=A3] @0,436 56x12
-                    anchor [data-anchor=key data-anchor-id=key:56 data-key=56 data-key-name=Ab3] @0,448 56x12
-                    anchor [data-anchor=key data-anchor-id=key:55 data-key=55 data-key-name=G3] @0,460 56x12
-                    anchor [data-anchor=key data-anchor-id=key:54 data-key=54 data-key-name=Gb3] @0,472 56x12
-                    anchor [data-anchor=key data-anchor-id=key:53 data-key=53 data-key-name=F3] @0,484 56x12
-                    anchor [data-anchor=key data-anchor-id=key:52 data-key=52 data-key-name=E3] @0,496 56x12
-                    anchor [data-anchor=key data-anchor-id=key:51 data-key=51 data-key-name=Eb3] @0,508 56x12
-                    anchor [data-anchor=key data-anchor-id=key:50 data-key=50 data-key-name=D3] @0,520 56x12
-                    anchor [data-anchor=key data-anchor-id=key:49 data-key=49 data-key-name=Db3] @0,532 56x12
-                    anchor [data-anchor=key data-anchor-id=key:48 data-key=48 data-key-name=C3] @0,544 56x12
-                    anchor [data-anchor=key data-anchor-id=key:47 data-key=47 data-key-name=B2] @0,556 56x12
-                    anchor [data-anchor=key data-anchor-id=key:46 data-key=46 data-key-name=Bb2] @0,568 56x12
-                    anchor [data-anchor=key data-anchor-id=key:45 data-key=45 data-key-name=A2] @0,580 56x12
-                    anchor [data-anchor=key data-anchor-id=key:44 data-key=44 data-key-name=Ab2] @0,592 56x12
-                    anchor [data-anchor=key data-anchor-id=key:43 data-key=43 data-key-name=G2] @0,604 56x12
-                    anchor [data-anchor=key data-anchor-id=key:42 data-key=42 data-key-name=Gb2] @0,616 56x12
-                    anchor [data-anchor=key data-anchor-id=key:41 data-key=41 data-key-name=F2] @0,628 56x12
-                    anchor [data-anchor=key data-anchor-id=key:40 data-key=40 data-key-name=E2] @0,640 56x12
+                    anchor [data-anchor=key data-anchor-id=key:90 data-key=90 data-chosen=false data-key-name=Gb6] @0,40 56x12
+                    anchor [data-anchor=key data-anchor-id=key:89 data-key=89 data-chosen=false data-key-name=F6] @0,52 56x12
+                    anchor [data-anchor=key data-anchor-id=key:88 data-key=88 data-chosen=false data-key-name=E6] @0,64 56x12
+                    anchor [data-anchor=key data-anchor-id=key:87 data-key=87 data-chosen=false data-key-name=Eb6] @0,76 56x12
+                    anchor [data-anchor=key data-anchor-id=key:86 data-key=86 data-chosen=false data-key-name=D6] @0,88 56x12
+                    anchor [data-anchor=key data-anchor-id=key:85 data-key=85 data-chosen=false data-key-name=Db6] @0,100 56x12
+                    anchor [data-anchor=key data-anchor-id=key:84 data-key=84 data-chosen=false data-key-name=C6] @0,112 56x12
+                    anchor [data-anchor=key data-anchor-id=key:83 data-key=83 data-chosen=false data-key-name=B5] @0,124 56x12
+                    anchor [data-anchor=key data-anchor-id=key:82 data-key=82 data-chosen=false data-key-name=Bb5] @0,136 56x12
+                    anchor [data-anchor=key data-anchor-id=key:81 data-key=81 data-chosen=false data-key-name=A5] @0,148 56x12
+                    anchor [data-anchor=key data-anchor-id=key:80 data-key=80 data-chosen=false data-key-name=Ab5] @0,160 56x12
+                    anchor [data-anchor=key data-anchor-id=key:79 data-key=79 data-chosen=false data-key-name=G5] @0,172 56x12
+                    anchor [data-anchor=key data-anchor-id=key:78 data-key=78 data-chosen=false data-key-name=Gb5] @0,184 56x12
+                    anchor [data-anchor=key data-anchor-id=key:77 data-key=77 data-chosen=false data-key-name=F5] @0,196 56x12
+                    anchor [data-anchor=key data-anchor-id=key:76 data-key=76 data-chosen=false data-key-name=E5] @0,208 56x12
+                    anchor [data-anchor=key data-anchor-id=key:75 data-key=75 data-chosen=false data-key-name=Eb5] @0,220 56x12
+                    anchor [data-anchor=key data-anchor-id=key:74 data-key=74 data-chosen=false data-key-name=D5] @0,232 56x12
+                    anchor [data-anchor=key data-anchor-id=key:73 data-key=73 data-chosen=false data-key-name=Db5] @0,244 56x12
+                    anchor [data-anchor=key data-anchor-id=key:72 data-key=72 data-chosen=false data-key-name=C5] @0,256 56x12
+                    anchor [data-anchor=key data-anchor-id=key:71 data-key=71 data-chosen=false data-key-name=B4] @0,268 56x12
+                    anchor [data-anchor=key data-anchor-id=key:70 data-key=70 data-chosen=false data-key-name=Bb4] @0,280 56x12
+                    anchor [data-anchor=key data-anchor-id=key:69 data-key=69 data-chosen=false data-key-name=A4] @0,292 56x12
+                    anchor [data-anchor=key data-anchor-id=key:68 data-key=68 data-chosen=false data-key-name=Ab4] @0,304 56x12
+                    anchor [data-anchor=key data-anchor-id=key:67 data-key=67 data-chosen=false data-key-name=G4] @0,316 56x12
+                    anchor [data-anchor=key data-anchor-id=key:66 data-key=66 data-chosen=false data-key-name=Gb4] @0,328 56x12
+                    anchor [data-anchor=key data-anchor-id=key:65 data-key=65 data-chosen=false data-key-name=F4] @0,340 56x12
+                    anchor [data-anchor=key data-anchor-id=key:64 data-key=64 data-chosen=false data-key-name=E4] @0,352 56x12
+                    anchor [data-anchor=key data-anchor-id=key:63 data-key=63 data-chosen=false data-key-name=Eb4] @0,364 56x12
+                    anchor [data-anchor=key data-anchor-id=key:62 data-key=62 data-chosen=false data-key-name=D4] @0,376 56x12
+                    anchor [data-anchor=key data-anchor-id=key:61 data-key=61 data-chosen=false data-key-name=Db4] @0,388 56x12
+                    anchor [data-anchor=key data-anchor-id=key:60 data-key=60 data-chosen=false data-key-name=C4] @0,400 56x12
+                    anchor [data-anchor=key data-anchor-id=key:59 data-key=59 data-chosen=false data-key-name=B3] @0,412 56x12
+                    anchor [data-anchor=key data-anchor-id=key:58 data-key=58 data-chosen=false data-key-name=Bb3] @0,424 56x12
+                    anchor [data-anchor=key data-anchor-id=key:57 data-key=57 data-chosen=false data-key-name=A3] @0,436 56x12
+                    anchor [data-anchor=key data-anchor-id=key:56 data-key=56 data-chosen=false data-key-name=Ab3] @0,448 56x12
+                    anchor [data-anchor=key data-anchor-id=key:55 data-key=55 data-chosen=false data-key-name=G3] @0,460 56x12
+                    anchor [data-anchor=key data-anchor-id=key:54 data-key=54 data-chosen=false data-key-name=Gb3] @0,472 56x12
+                    anchor [data-anchor=key data-anchor-id=key:53 data-key=53 data-chosen=false data-key-name=F3] @0,484 56x12
+                    anchor [data-anchor=key data-anchor-id=key:52 data-key=52 data-chosen=false data-key-name=E3] @0,496 56x12
+                    anchor [data-anchor=key data-anchor-id=key:51 data-key=51 data-chosen=false data-key-name=Eb3] @0,508 56x12
+                    anchor [data-anchor=key data-anchor-id=key:50 data-key=50 data-chosen=false data-key-name=D3] @0,520 56x12
+                    anchor [data-anchor=key data-anchor-id=key:49 data-key=49 data-chosen=false data-key-name=Db3] @0,532 56x12
+                    anchor [data-anchor=key data-anchor-id=key:48 data-key=48 data-chosen=false data-key-name=C3] @0,544 56x12
+                    anchor [data-anchor=key data-anchor-id=key:47 data-key=47 data-chosen=false data-key-name=B2] @0,556 56x12
+                    anchor [data-anchor=key data-anchor-id=key:46 data-key=46 data-chosen=false data-key-name=Bb2] @0,568 56x12
+                    anchor [data-anchor=key data-anchor-id=key:45 data-key=45 data-chosen=false data-key-name=A2] @0,580 56x12
+                    anchor [data-anchor=key data-anchor-id=key:44 data-key=44 data-chosen=false data-key-name=Ab2] @0,592 56x12
+                    anchor [data-anchor=key data-anchor-id=key:43 data-key=43 data-chosen=false data-key-name=G2] @0,604 56x12
+                    anchor [data-anchor=key data-anchor-id=key:42 data-key=42 data-chosen=false data-key-name=Gb2] @0,616 56x12
+                    anchor [data-anchor=key data-anchor-id=key:41 data-key=41 data-chosen=false data-key-name=F2] @0,628 56x12
+                    anchor [data-anchor=key data-anchor-id=key:40 data-key=40 data-chosen=false data-key-name=E2] @0,640 56x12
                   anchor [data-anchor=roll data-anchor-id=roll data-roll=1] @56,52 1224x591
                     anchor [data-anchor=roll-row data-anchor-id=row:90 data-roll-row=90 data-key-name=Gb6] @56,40 1224x12
                     anchor [data-anchor=roll-row data-anchor-id=row:89 data-roll-row=89 data-key-name=F6] @56,52 1224x12
