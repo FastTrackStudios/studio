@@ -14420,6 +14420,7 @@ dependencies = [
  "timebase",
  "tracing",
  "track",
+ "track-template",
  "word-merge",
 ]
 
@@ -19386,6 +19387,7 @@ dependencies = [
  "time 26.12.3",
  "timebase",
  "track",
+ "track-template",
  "vocal-leveling",
 ]
 
@@ -21967,6 +21969,7 @@ dependencies = [
  "thiserror 2.0.21",
  "timebase",
  "track",
+ "track-template",
  "vocal-leveling",
 ]
 
@@ -24570,6 +24573,8 @@ dependencies = [
  "track",
  "track-colours",
  "track-manager",
+ "track-organizer",
+ "track-template",
  "transport",
  "transport-bar",
  "transport-link",
@@ -27408,6 +27413,21 @@ dependencies = [
  "timeline",
  "timeline-view-model",
  "track",
+]
+
+[[package]]
+name = "track-organizer"
+version = "26.12.3"
+dependencies = [
+ "components",
+ "dioxus",
+ "headless-window",
+ "mixer",
+ "project",
+ "timeline-view-model",
+ "track",
+ "track-colours",
+ "track-template",
 ]
 
 [[package]]

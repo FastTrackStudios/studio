@@ -192,7 +192,7 @@ pub fn TrackOrganizer(
                     oninput: move |event| name.set(event.value()),
                     onkeydown: move |event: KeyboardEvent| {
                         event.stop_propagation();
-                        if event.key() == Key::Enter {
+                        if event.key() == Key::Named(NamedKey::Enter) {
                             save_key();
                         }
                     },
