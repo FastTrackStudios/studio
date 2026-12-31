@@ -187,7 +187,7 @@ pub fn Tick(
             attributes,
             span { class: "fts-w-tick-box",
                 if on {
-                    svg { width: "10", height: "10", view_box: "0 0 10 10", style: "width:10px;height:10px;",
+                    svg { width: "10", height: "10", view_box: "0 0 10 10", style: "width:10px;height:10px;pointer-events:none;",
                         path { d: "M2 5.2l2.1 2.1L8 3.2", fill: "none", stroke: "#ffffff", stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
                     }
                 }
