@@ -43,10 +43,26 @@ pub enum EditTool {
     /// Draws a fade in or out from a slice's nearest end, or a crossfade
     /// over a seam.
     Fade,
+    /// Shapes an item's line ([`Line`]): its points moved, added and picked,
+    /// or, on a volume with none, its gain.
+    Level,
+    /// Draws that line by hand.
+    Draw,
+    /// Pins the sound of an item and drags it into time.
+    Stretch,
 }
 
 impl EditTool {
-    pub const ALL: [EditTool; 5] = [EditTool::Pointer, EditTool::Slice, EditTool::Slip, EditTool::Trim, EditTool::Fade];
+    pub const ALL: [EditTool; 8] = [
+        EditTool::Pointer,
+        EditTool::Slice,
+        EditTool::Slip,
+        EditTool::Trim,
+        EditTool::Fade,
+        EditTool::Level,
+        EditTool::Draw,
+        EditTool::Stretch,
+    ];
 
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -56,6 +72,41 @@ impl EditTool {
             EditTool::Slip => "Slip",
             EditTool::Trim => "Trim",
             EditTool::Fade => "Fade",
+            EditTool::Level => "Level",
+            EditTool::Draw => "Draw",
+            EditTool::Stretch => "Stretch markers",
+        }
+    }
+
+    /// Whether it's the item's line it works on.
+    #[must_use]
+    pub const fn is_on_the_line(self) -> bool {
+        matches!(self, EditTool::Level | EditTool::Draw)
+    }
+}
+
+/// Which of an item's own envelopes the level and draw tools work on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Line {
+    /// Its gain where it has no volume envelope.
+    #[default]
+    Volume,
+    Pan,
+    Mute,
+    Pitch,
+}
+
+impl Line {
+    pub const ALL: [Line; 4] = [Line::Volume, Line::Pan, Line::Mute, Line::Pitch];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Line::Volume => "Volume",
+            Line::Pan => "Pan",
+            Line::Mute => "Mute",
+            Line::Pitch => "Pitch",
         }
     }
 }
@@ -148,6 +199,10 @@ impl Quantise {
 #[serde(default)]
 pub struct AudioView {
     pub tool: EditTool,
+    /// Which line of the items the level and draw tools shape.
+    pub line: Line,
+    /// A track's take lanes shown under what it plays.
+    pub takes: bool,
     /// The folder opened, when one was: every audio track in it.
     pub folder: Option<TrackId>,
     /// Tracks edited on their own; every other is edited with its group.
@@ -169,6 +224,11 @@ pub struct AudioView {
 pub enum AudioEditorAction {
     /// The tool in hand.
     SetEditTool { tool: EditTool },
+    /// Which of the items' envelopes the level and draw tools shape.
+    SetItemLine { line: Line },
+    /// A track's take lanes shown under what it plays, to swipe takes into
+    /// its comp, or put away.
+    ShowTakes { on: bool },
     /// A folder's tracks shown together; none: the selected item's.
     OpenFolder {
         #[serde(default)]
@@ -210,6 +270,8 @@ impl AudioView {
         let mut next = self.clone();
         match *action {
             AudioEditorAction::SetEditTool { tool } => next.tool = tool,
+            AudioEditorAction::SetItemLine { line } => next.line = line,
+            AudioEditorAction::ShowTakes { on } => next.takes = on,
             AudioEditorAction::OpenFolder { folder } => next.folder = folder,
             AudioEditorAction::SetTrackAlone { track, alone: true } => {
                 next.alone.insert(track);
