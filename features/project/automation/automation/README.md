@@ -57,21 +57,50 @@ older build knows it; nothing new is in the file.
 
 ## Where automation is heard (#1125)
 
-The engine's timeline is an event medium delayed like audio: every fader
-and slot evaluates its envelopes at the place of the audio arriving at it.
-So automation follows latency compensation with no offset of its own.
+Each fader and insert reads the timeline that arrives with its audio.
+A downstream fader sees the position delayed by upstream processors.
+A hosted insert receives values at its input position and decides how
+to apply them internally. The test insert applies its gain after its
+own 64-frame delay.
 
-| Rule | Status | Test |
-|---|---|---|
-| 1. A point at T acts on the audio drawn at T, through any latency up or downstream (it comes out as late as that audio does) | holds | `studio-engine` `plugins::a_ramp_after_a_latent_plug_in_is_heard_on_its_frames` (64 frames late); `automation::every_shape_over_a_sine_nulls_against_the_curve_at_every_block_size` |
-| 1b. A latent plug-in's own parameter gets the value for the audio it consumes (its input time); its inner delay is its own | holds | `plugins::automating_a_hosted_plug_ins_gain_is_heard_within_a_hundredth_of_a_db` |
-| 2. A live (unpadded) path evaluates at the playhead | by construction (no lookahead exists) | not yet |
-| 3. Tracking constraint changes latencies, not lanes | by construction | not yet (needs #991's toggle in the engine) |
-| 4. Render-ahead: an ahead chain reads lanes at its own early place; an envelope edit is an edition from its first changed time; a touch is a hold edition | not built | waits on #941 wiring render-ahead into the engine |
-| 5. Written points are stamped where they were heard | partly: the writer takes the time it's given (the playhead, or `at`) | audio-side capture not yet |
-| 6. Offline equals live equals ahead | not tested | the engine has no stepped-clock real-time driver; the null device runs on the wall clock |
-| 7. Values shown at heard time | not built | the lane (#1105) and rings (#878) |
-| 8. A loop wrap jumps on its frame; a locate plays the new place's value at once | holds | `automation::a_loop_wrap_jumps_on_the_frame` (blocks of 64 and 333) |
+| Path | Timing | Evidence in `studio-engine` |
+| --- | --- | --- |
+| Fader after a delayed insert | The gain for frame T scales its audio at output frame T + 64. | `plugins::a_ramp_after_a_latent_plug_in_is_heard_on_its_frames` |
+| Insert's own gain | Each hosted step starts with the value for that step's first input frame. | `plugins::automating_a_hosted_plug_ins_gain_is_heard_in_reapers_steps_from_the_first_frame` |
+| Loop | The wrap frame takes the value at the loop start. | `automation::a_loop_wrap_jumps_on_the_frame` |
+| Direct monitoring | Direct inputs can bypass unrelated lookahead. Automatic bypass of latent inserts on the monitored track remains a separate tracking question (#991). | `old_ahead::four_direct_inputs_arrive_once_before_the_unrelated_lookahead` |
+| Meter | A track rendered ahead reports levels as its audio reaches the output. | `old_ahead::a_meter_ahead_moves_with_what_is_heard` |
+
+The master file, whole graph, force-live track and render-ahead track
+agree sample by sample in `automation_timing::offline_live_and_ahead_null`.
+These tests step a 48 kHz engine in 128-frame device blocks with 512-frame
+render-ahead blocks. The direct monitor test switches the route while
+stopped and compares the ramp once the input fade has settled.
+
+Buffer Guard renders the track's timeline early. A project envelope
+change starts a new edition. The player can discard cached audio from
+one device block plus its guard beyond the playhead, even when the
+edited curve diverges later. The first changed sample and the first
+discarded sample can therefore differ. Moving the endpoint at frame 16,000
+after a point at 12,000 first changes sample 12,001 in both paths
+(`automation_timing::a_point_edit_first_changes_the_same_sample_ahead_and_live`).
+
+A hand on an ahead fader or insert starts a new edition on contact and
+release. Each move updates the controller. During a drag, moves refresh
+the short editing window at most every 100 ms on either clock. This keeps
+the 25 ms editing depth active through a continuous ride. The held fader
+first changed the output after 272 frames with these settings. The test
+allows 25 ms plus one device block. A generated 100-track, three-second
+ride checks print changes and underruns without a physical device.
+The release null-device run recorded 29 print changes for 375 moves,
+zero additional xruns, zero missed block deadlines and zero underruns.
+Run on a quiet machine with
+`cargo test --release -p studio-engine --lib a_ride_on_the_null_device -- --ignored --nocapture`.
+
+For writing, an explicit `at` supplies the position. Otherwise the
+control side samples the audio clock, subtracts the current mix delay
+and resolves the loop position. This uses one mix delay for the song.
+Per-path callback timestamps and queue drop accounting remain unverified.
 
 ## Two people on one envelope (#1126)
 
