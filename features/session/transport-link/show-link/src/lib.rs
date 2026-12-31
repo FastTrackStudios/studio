@@ -32,7 +32,7 @@
 
 use carrier::{Carrier as _, CarrierRef, Event, PeerId, To};
 use serde::Serialize;
-use show_follow::{Ask, Cue, SEEK_AFTER, ToFollower, ToHost, Wanted};
+use show_follow::{Ask, Cue, SEEK_AFTER, SetFiles, ToFollower, ToHost, Wanted};
 
 /// The coordinator's own peer on its relay.
 pub const HOST: PeerId = PeerId(1);
@@ -63,6 +63,7 @@ pub struct ShowHost {
     sent_at: f64,
     /// A follower came since the cue was last sent.
     fresh: bool,
+    files_asked: bool,
 }
 
 impl ShowHost {
@@ -76,6 +77,7 @@ impl ShowHost {
             last: None,
             sent_at: f64::NEG_INFINITY,
             fresh: followers > 0,
+            files_asked: false,
         }
     }
 
@@ -102,12 +104,24 @@ impl ShowHost {
                         let _ = self.carrier.send(To::Peer(from), encode(&ToFollower::Pong { sent, host: now }));
                     }
                     Ok(ToHost::Ask(ask)) => asked.push(ask),
+                    Ok(ToHost::AskFiles) => self.files_asked = true,
                     // Another version's message: not ours to guess at.
                     Err(_) => {}
                 },
             }
         }
         asked
+    }
+
+    /// Whether anyone asked what the set's songs are made of since this was
+    /// last asked: [`say_files`](Self::say_files) once it's worked out.
+    pub fn files_asked(&mut self) -> bool {
+        std::mem::take(&mut self.files_asked)
+    }
+
+    pub fn say_files(&self, files: SetFiles) {
+        // Nobody left to hear it: whoever comes asks again.
+        let _ = self.carrier.send(To::Everyone, encode(&ToFollower::Files(files)));
     }
 
     /// Send `cue` (its position stamped `now`, the host's clock) if it
@@ -142,6 +156,7 @@ fn moved(last: &Cue, next: &Cue, now: f64) -> bool {
         || last.section != next.section
         || last.looping != next.looping
         || last.nth != next.nth
+        || last.queued != next.queued
         || a.song != b.song
         || a.playing != b.playing
         || (a.rate - b.rate).abs() > 1e-6
@@ -172,6 +187,7 @@ pub struct ShowLink {
     rejoined: bool,
     /// A cue in that clock, taken once it's measured.
     held: Option<Cue>,
+    files: Option<SetFiles>,
 }
 
 impl ShowLink {
@@ -186,6 +202,7 @@ impl ShowLink {
             pinged_at: f64::NEG_INFINITY,
             rejoined: false,
             held: None,
+            files: None,
         }
     }
 
@@ -227,6 +244,7 @@ impl ShowLink {
                                 self.samples.remove(0);
                             }
                         }
+                        Ok(ToFollower::Files(files)) => self.files = Some(files),
                         Ok(ToFollower::Pong { .. }) | Err(_) => {}
                     }
                 }
@@ -248,6 +266,23 @@ impl ShowLink {
     /// while the host isn't joined: the press is then nobody's).
     pub fn ask(&mut self, ask: Ask) -> bool {
         self.there() && self.carrier.send(To::Peer(HOST), encode(&ToHost::Ask(ask))).is_ok()
+    }
+
+    /// What the coordinator's songs are made of, asked; whether it went.
+    pub fn ask_files(&mut self) -> bool {
+        self.there() && self.carrier.send(To::Peer(HOST), encode(&ToHost::AskFiles)).is_ok()
+    }
+
+    /// Its answer, once.
+    pub fn take_files(&mut self) -> Option<SetFiles> {
+        self.files.take()
+    }
+
+    /// How long nothing has been heard of the coordinator at `now`, ms; none
+    /// until something is.
+    #[must_use]
+    pub fn quiet(&self, now: f64) -> Option<f64> {
+        self.heard_at.map(|heard| (now - heard).max(0.0))
     }
 
     /// The host's clock minus this device's, ms: from the quickest recent

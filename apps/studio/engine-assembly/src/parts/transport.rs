@@ -1332,6 +1332,14 @@ impl Lead {
         self.lead(leading);
     }
 
+    /// What's led has heard nothing from here yet: the clock starts again,
+    /// from where the song is.
+    pub(crate) fn start_again(&mut self) {
+        let plugging = self.leading.plugging.wrapping_add(1);
+        // The offset is worked out from the link's again.
+        self.lead(midi_ports::lead::Leading { plugging, ..self.leading });
+    }
+
     fn lead(&mut self, leading: midi_ports::lead::Leading) {
         let start = self.timecode.map_or(0.0, |at| {
             midi_sync::seconds_at([at.hours, at.minutes, at.seconds, at.frames], leading.frame_rate)

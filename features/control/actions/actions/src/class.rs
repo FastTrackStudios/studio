@@ -18,6 +18,7 @@ const LIVE: &[&str] = &[
     "show_mode",
     "show_log",
     "show_recording",
+    "standby",
     "call",
     "recorder",
     "video_capture",

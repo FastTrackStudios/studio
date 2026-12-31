@@ -468,6 +468,15 @@ pub fn check_lights_pass(typed: &str) -> Result<(), String> {
     lan_carrier::Pass::parse(typed).map(drop).map_err(|why| why.to_string())
 }
 
+/// `typed`, another machine's pass, kept at `pass_file` (`0600`).
+///
+/// # Errors
+/// It isn't a pass, or can't be kept (the words).
+pub fn keep_lights_pass(typed: &str, pass_file: &Path) -> Result<(), String> {
+    let pass = lan_carrier::Pass::parse(typed).map_err(|why| why.to_string())?;
+    pass.keep(pass_file).map_err(|why| format!("the pass isn't kept: {why}"))
+}
+
 /// A new pass kept at `pass_file`: every controller that had the old one
 /// is turned away from the next start on.
 ///

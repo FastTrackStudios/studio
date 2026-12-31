@@ -21,6 +21,7 @@ serde.workspace = true
 
 [dev-dependencies]
 show-recording.workspace = true
+standby.workspace = true
 midi-device.workspace = true
 device-settings-conformance.workspace = true
 tempfile = "3.8"

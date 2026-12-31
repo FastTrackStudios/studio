@@ -26,6 +26,7 @@ audio-device.workspace = true
 midi-device.workspace = true
 midi-editor.workspace = true
 show-recording.workspace = true
+standby.workspace = true
 
 [dev-dependencies]
 architect = { workspace = true, features = ["fake"] }

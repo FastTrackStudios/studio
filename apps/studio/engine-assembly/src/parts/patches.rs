@@ -145,10 +145,17 @@ impl Engine {
     /// its patches at once, so what's played by hand before it is right.
     pub(crate) fn patches_of_a_song_come_to(&self) {
         use transport::Transport as _;
+        if !self.transport.sent().playing {
+            self.patches_now();
+        }
+    }
+
+    /// The synths put on the patches of where the song is, playing or not:
+    /// what they were on is another computer's doing.
+    pub(crate) fn patches_now(&self) {
+        use transport::Transport as _;
         let state = self.transport.sent();
-        let Some(ports) = self.midi_ports().filter(|_| !state.playing) else {
-            return;
-        };
+        let Some(ports) = self.midi_ports() else { return };
         let from = state
             .locating
             .map_or_else(|| state.position_at(self.transport.now()), |locate| locate.to);

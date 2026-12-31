@@ -141,7 +141,10 @@ fn rows(song: &Path, to: &Path) -> Result<Vec<Vec<u8>>, SortError> {
         return Err(SortError::NotNew(to.into()));
     }
     let song = fs::canonicalize(song).map_err(file(song))?;
-    if std::path::absolute(to).map_err(file(to))?.starts_with(&song) {
+    // `to` isn't there yet, and what it's in may be reached by a link.
+    let within = std::path::absolute(to).map_err(file(to))?;
+    let there = within.ancestors().find_map(|folder| fs::canonicalize(folder).ok());
+    if there.unwrap_or(within).starts_with(&song) {
         return Err(SortError::Inside(to.into()));
     }
     // First, so a song without a history leaves no folder behind.

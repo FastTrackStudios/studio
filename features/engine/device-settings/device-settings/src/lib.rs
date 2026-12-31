@@ -266,6 +266,9 @@ pub struct DeviceSettings {
     /// What recording a whole show takes.
     #[serde(default)]
     pub show_recording: show_recording::ShowRecordingSettings,
+    /// How this computer stands by for another.
+    #[serde(default)]
+    pub standby: standby::StandbySettings,
 }
 
 /// What a take's name may say of the take, in [`RecordingDefaults::pattern`].
@@ -396,6 +399,7 @@ pub enum DeviceAction {
     DeleteMacro(String),
     MidiPresets(alloc::vec::Vec<midi_editor::MidiPreset>),
     ShowRecording(show_recording::ShowRecordingSettings),
+    Standby(standby::StandbySettings),
     Import(alloc::boxed::Box<DeviceSettings>),
 }
 
@@ -439,6 +443,7 @@ impl DeviceSettings {
             DeviceAction::DeleteMacro(name) => next.macros.retain(|other| other.name != *name),
             DeviceAction::MidiPresets(presets) => next.midi_presets = presets.clone(),
             DeviceAction::ShowRecording(value) => next.show_recording = value.clone(),
+            DeviceAction::Standby(value) => next.standby = value.clone(),
             DeviceAction::Midi(state) => {
                 next.midi = state.clone();
                 next.midi.ports.clear();

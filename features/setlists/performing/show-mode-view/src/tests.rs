@@ -12,6 +12,7 @@ use show_mode::{
     check::{Finding as Found, Report},
 };
 use show_recording::{Rolling, ShowRecordingNow};
+use standby::{Files, Link, Role, Standby, StandbySettings, Why};
 
 use super::*;
 use crate::model::{Given, shown};
@@ -73,6 +74,7 @@ fn rehearsing() -> Given {
         }),
         refused: None,
         now: 100_000,
+        ..Given::default()
     }
 }
 
@@ -233,4 +235,95 @@ fn why_it_didnt_start_is_said_on_the_page() {
     given.refused = Some("the show can't start yet".into());
     let (window, _) = drawn(given, SIZES[1].1);
     assert!(window.find("[data-show-refused]").is_some());
+}
+
+fn standing(role: Role, link: Link) -> Given {
+    let mut given = rehearsing();
+    given.standby = Standby {
+        role,
+        link,
+        settings: StandbySettings {
+            main: "stage-left".into(),
+            ..StandbySettings::default()
+        },
+        ..Standby::default()
+    };
+    given
+}
+
+/// Read across a stage: is the other computer there, are the songs its own,
+/// and whose turn is it.
+#[test]
+fn the_backup_says_how_the_other_computer_is_and_whose_turn_it_is() {
+    let heard = Link::Heard { behind_ms: Some(-0.4) };
+    let mut given = standing(Role::Standby, heard.clone());
+    given.standby.files = Files::Differ {
+        songs: ["One", "Two", "Three", "Four"].map(String::from).to_vec(),
+    };
+    let backup = shown(given).backup;
+    assert_eq!(
+        (backup.says.as_str(), backup.well),
+        ("Playing along with stage-left, 0 ms apart", true)
+    );
+    assert_eq!(
+        backup.differs.as_deref(),
+        Some("Not the same as on stage-left: One, Two and 2 more")
+    );
+    let quiet = shown(standing(Role::Standby, Link::Quiet { ms: 740 })).backup;
+    assert_eq!((quiet.says.as_str(), quiet.well), ("stage-left hasn't been heard for 0.7 s", false));
+    let over = |link| {
+        standing(
+            Role::TookOver {
+                why: Why::Quiet { ms: 1_000 },
+            },
+            link,
+        )
+    };
+    let lost = shown(over(Link::Quiet { ms: 9_000 })).backup;
+    assert_eq!(
+        (lost.turn, lost.stays.as_deref()),
+        (model::Turn::Ours, Some("stage-left isn't heard"))
+    );
+    let mut playing = over(heard.clone());
+    playing.playing = true;
+    assert_eq!(shown(playing).backup.stays.as_deref(), Some("Stop first"));
+    assert_eq!(shown(over(heard)).backup.stays, None);
+}
+
+#[test]
+fn a_show_is_taken_over_by_two_presses_and_given_back_by_one() {
+    let heard = Link::Heard { behind_ms: None };
+    for (_, size) in SIZES {
+        let (mut window, asked) = drawn(standing(Role::Standby, heard.clone()), size);
+        for name in ["take-over", "stand-alone", "automatic"] {
+            let (x, _, width, height) = window.find(&format!("[data-show={name}]")).expect(name);
+            assert!(height >= 48.0 && x + width <= size.0 as f32, "{size:?}: {name}");
+        }
+        if let Some(folder) = std::env::var_os("PHONE_PICTURES") {
+            let to = std::path::Path::new(&folder).join(format!("a59-1050-backup-{}.png", size.0));
+            headless_window::write_png(&to, &window.pixels()).expect("written");
+        }
+        press(&mut window, "take-over");
+        assert_eq!(*asked.0.borrow(), [], "a hand may have slipped");
+        press(&mut window, "take-over");
+        assert_eq!(*asked.0.borrow(), [Ask::Standby(StandbyAction::TakeOver)]);
+    }
+    let over = standing(Role::TookOver { why: Why::Asked }, heard);
+    let (mut window, asked) = drawn(over, SIZES[0].1);
+    press(&mut window, "give-back");
+    assert_eq!(*asked.0.borrow(), [Ask::Standby(StandbyAction::GiveBack)]);
+    // Alone, the one before is offered again.
+    let (mut window, asked) = drawn(standing(Role::Alone, Link::Waiting), SIZES[0].1);
+    press(&mut window, "stand-by");
+    let by = Ask::StandBy {
+        main: "stage-left".into(),
+        pass: String::new(),
+    };
+    press(&mut window, "automatic");
+    let by_itself = Ask::Standby(StandbyAction::SetPolicy {
+        automatic: true,
+        quiet_ms: 1_000,
+        tone: None,
+    });
+    assert_eq!(*asked.0.borrow(), [by, by_itself]);
 }
