@@ -351,6 +351,7 @@ pub struct Screen {
     pub master_history: Signal<bool>,
     pub align: Signal<bool>,
     pub render_takes: Signal<Vec<item::ItemId>>,
+    pub item_effects: Signal<Option<item::ItemId>>,
     /// The ruler's global tracks open, or folded into it (the default).
     pub ruler_open: Signal<bool>,
     /// The workspace's mode (Organize, Record, Edit, Mix…), as drawn: which
@@ -812,6 +813,7 @@ impl Screen {
             master_history: Signal::new(false),
             align: Signal::new(false),
             render_takes: Signal::new(Vec::new()),
+            item_effects: Signal::new(None),
             ruler_open: Signal::new(false),
             mode: Signal::new(mode),
             zooming: timeline_view_model::tools::ZoomingCell(Rc::new(Cell::new(crate::settings::zoom(display)))),
@@ -3141,6 +3143,10 @@ impl Screen {
             Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
             Asked::Envelope(action) => self.run(Edit::Together(vec![project::ProjectAction::Automation(action)])),
+            Asked::ItemEffects(id) => {
+                let mut open = self.item_effects;
+                open.set(Some(id));
+            }
             Asked::RenderTakes(ids) => {
                 let mut open = self.render_takes;
                 open.set(ids);
@@ -5852,6 +5858,7 @@ pub fn App() -> Element {
             crate::master_history::Window {}
             crate::prints::Window {}
             crate::render_takes::Window {}
+            ItemEffectsHere {}
             crate::insert_compare::Window {}
             crate::versions::Window {}
             // The Render window, over everything while it's open.
@@ -8385,19 +8392,13 @@ fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<()
 #[component]
 pub(crate) fn SignalPanelHere() -> Element {
     let screen: Screen = use_context();
-    use_context_provider(|| crate::kit::host(&screen));
-    let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
-    let (registry, catalog) = use_hook(signal_parts);
     let track = timeline
         .presence
         .tracks
         .first()
         .copied()
-        .or_else(|| project.tracks.all().first().map(|track| track.id));
-    let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
-    let (execute, hold) = use_face_hand(&screen);
-    use_context_provider(|| signal_view::Holding(hold));
+        .or_else(|| screen.project.read().tracks.all().first().map(|track| track.id));
     let wanting = screen.clone();
     use_effect(use_reactive!(|track| wanting.show_chain(track)));
     let leaving = screen.clone();
@@ -8415,6 +8416,37 @@ pub(crate) fn SignalPanelHere() -> Element {
         let beat = screen.live_beat;
         use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
     }
+    let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
+    rsx! { ChainHere {whose} }
+}
+
+#[component]
+fn ItemEffectsHere() -> Element {
+    let screen: Screen = use_context();
+    let mut open = screen.item_effects;
+    let Some(id) = open() else { return rsx! {} };
+    if screen.project.read().items.get(id).is_none() {
+        return rsx! {};
+    }
+    rsx! {
+        div { style:"position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#0009;",
+            crate::dialogs::Escape {close:move |()|open.set(None)}
+            div {style:"width:94%;height:82%;display:flex;flex-direction:column;background:#141417;border:1px solid #414651;border-radius:8px;overflow:hidden;",
+                window_parts::Head { title:"Item effects",onclose:move |()|open.set(None) }
+                div {style:"min-height:0;flex:1;", ChainHere {whose:effect_chains::Owner::Item(id)} }
+            }
+        }
+    }
+}
+
+#[component]
+fn ChainHere(whose: effect_chains::Owner) -> Element {
+    let screen: Screen = use_context();
+    use_context_provider(|| crate::kit::host(&screen));
+    let project = screen.project.read().clone();
+    let (registry, catalog) = use_hook(signal_parts);
+    let (execute, hold) = use_face_hand(&screen);
+    use_context_provider(|| signal_view::Holding(hold));
     let presets: Vec<signal_view::PresetEntry> = {
         let kept = screen.presets.read();
         let entry = |id: &signal::PresetId, name: &str, level| signal_view::PresetEntry {

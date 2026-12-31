@@ -205,3 +205,60 @@ fn leaving_for_another_computer_frees_the_song_and_returning_advertises_the_new_
     assert_ne!(first, next);
     let _guest = join(&next);
 }
+
+#[test]
+fn item_insert_starts_without_allocating_on_the_audio_thread() {
+    let engine = crate::start_engine(Config {
+        output: Output::Null,
+        tape_frames: 480000,
+        block_frames: 128,
+        on_audio_thread: Some(watch_this_thread),
+        ..Config::default()
+    })
+    .unwrap();
+    use transport::Transport as _;
+    engine
+        .transport
+        .execute(transport::TransportAction::SetMetronome { on: false })
+        .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("tone.wav");
+    audio_files::write_wav_f32(&path, 48000, &[vec![0.25; 48000]]).unwrap();
+    let id = ItemId(1);
+    let track = TrackId(1);
+    let item = audio_item::AudioItem::new(path.display().to_string()).item(id, track, 0.1, 0.9);
+    let project = project::ProjectState::from_parts([Track::new(track, "Clip")], [item]);
+    engine.project.execute_all(project.building_actions()).unwrap();
+    let owner = effect_chains::Owner::Item(id);
+    let replace = |chain| {
+        project::ProjectAction::Effects(effect_chains::EffectsAction {
+            owner,
+            action: signal::ChainAction::ReplaceChain { chain },
+        })
+    };
+    let mut chain = effect_chains::new_chain(owner);
+    chain.lanes[0].blocks.push(signal::Block::signal("1", "gain").param("gain", -6.));
+
+    engine.project.execute_all(vec![replace(chain.clone())]).unwrap();
+    run(&engine, 0, serde_json::json!({"action":"play"})).unwrap();
+    let heard = engine.device_heard().unwrap();
+    let wait = |frames| assert!(pump_until(&[&engine], Duration::from_secs(10), || heard.frames() > frames));
+    wait(heard.frames() + 12000);
+    let sample = |at: u64| {
+        let (channels, tape) = heard.tape().unwrap();
+        tape[at as usize * channels]
+    };
+    let wet = sample(heard.frames() - 512);
+    assert!(wet.abs() > 0.01, "clip plays");
+    let remove = heard.frames();
+    engine.project.execute_all(vec![replace(effect_chains::new_chain(owner))]).unwrap();
+    wait(remove + 4800);
+    let dry = sample(remove + 2304);
+    assert!(dry.abs() > wet.abs() * 1.9, "gain removed in 48 ms: {dry} vs {wet}");
+    let add = heard.frames();
+    engine.project.execute_all(vec![replace(chain)]).unwrap();
+    wait(add + 4800);
+    assert!((sample(add + 2304) - wet).abs() < 0.001, "gain restored in 48 ms");
+    assert!(MARKED.load(std::sync::atomic::Ordering::Relaxed));
+    assert_eq!(FOUND.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
