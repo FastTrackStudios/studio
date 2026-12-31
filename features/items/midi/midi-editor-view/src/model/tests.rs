@@ -636,7 +636,9 @@ fn a_stem_is_found_by_its_notes_start_a_selected_one_first() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0, first: 0.0 };
+        lines: 128.0,
+        first: 0.0,
+    };
     assert_eq!(
         lanes::stem_at(&c, &camera, 2.0, &some(&[3])),
         Some(n(3)),
@@ -697,7 +699,9 @@ fn a_point_dragged_moves_in_time_and_value() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0, first: 0.0 };
+        lines: 128.0,
+        first: 0.0,
+    };
     let nothing = none();
     let e = ed(&c, &nothing);
     let y = lanes::y_of(Some(MODULATION.lane), 90.0, 72.0);
@@ -732,7 +736,9 @@ fn a_press_away_from_every_point_is_a_new_one() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0, first: 0.0 };
+        lines: 128.0,
+        first: 0.0,
+    };
     assert_eq!(
         lane_draw::press(&ed(&c, &none()), MODULATION, &camera, (300.0, 5.0), PLAIN),
         Some(Grab::NewPoint { shown: MODULATION })
@@ -843,7 +849,9 @@ fn a_note_is_drawn_where_its_ticks_and_pitch_are() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0, first: 0.0 };
+        lines: 128.0,
+        first: 0.0,
+    };
     let measure = Measure::of(&midi(&c), &TempoMap::default());
     let shown = roll::shown(&c, &roll::spellings(&c), &camera, (2000.0, 400.0), &some(&[4]), |at| {
         measure.bar_at(at as f64).bar
@@ -861,7 +869,9 @@ fn a_note_off_screen_isnt_drawn() {
         row: 10.0,
         left: 9000.0,
         top: 80.0,
-        lines: 128.0, first: 0.0 };
+        lines: 128.0,
+        first: 0.0,
+    };
     assert!(roll::shown(&c, &roll::spellings(&c), &camera, (200.0, 400.0), &none(), |_| 1).is_empty());
 }
 
@@ -873,7 +883,9 @@ fn a_hit_is_a_body_an_edge_or_nothing() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0, first: 0.0 };
+        lines: 128.0,
+        first: 0.0,
+    };
     let y = camera.y_of(62) + 5.0;
     assert_eq!(gesture::hit(&c, &camera, 520.0, y), Hit::Body(n(4)));
     assert_eq!(gesture::hit(&c, &camera, 482.0, y), Hit::Edge(n(4), Edge::Start));
@@ -889,7 +901,9 @@ fn a_note_s_edges_are_as_wide_as_the_look_says() {
         row: 10.0,
         left: 0.0,
         top: 80.0,
-        lines: 128.0, first: 0.0 };
+        lines: 128.0,
+        first: 0.0,
+    };
     let y = camera.y_of(62) + 5.0;
     // A look whose start is the left 40% of a note, its end the last 10 px.
     let wide = |w: f64, _: f64| (w * 0.4, 10.0);
@@ -944,7 +958,10 @@ fn the_editor_opens_on_the_first_selected_midi_item() {
     let audio = Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.0);
     let midi = midi(&content());
     let items = [audio, midi];
-    assert_eq!(super::beside::opened_all(&items, &[ItemId(1), ITEM]).first().map(|item| item.id), Some(ITEM));
+    assert_eq!(
+        super::beside::opened_all(&items, &[ItemId(1), ITEM]).first().map(|item| item.id),
+        Some(ITEM)
+    );
     assert_eq!(super::beside::opened_all(&items, &[ItemId(1)]).first(), None);
 }
 
@@ -1031,7 +1048,8 @@ fn a_tick_plays_at_the_seconds_its_ruler_says_and_back() {
 
 #[test]
 fn a_point_is_in_the_part_it_looks_in() {
-    let layout = Layout { bands: 0.0,
+    let layout = Layout {
+        bands: 0.0,
         keys: KEYS_W,
         width: 800.0,
         height: 500.0,
@@ -1075,7 +1093,9 @@ fn camera() -> impl Strategy<Value = Camera> {
         row,
         left,
         top,
-        lines: 128.0, first: 0.0 })
+        lines: 128.0,
+        first: 0.0,
+    })
 }
 
 proptest! {
