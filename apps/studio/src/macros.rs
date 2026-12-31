@@ -194,7 +194,17 @@ fn kept(action: &Action) -> Option<Call> {
         Action::Command(command) => {
             let name = command.name().trim_start_matches("command.");
             let shows = [
-                "play", "stop", "toggle_", "open_", "zoom_", "recall_", "peaks_", "undo", "redo", "new_project", "go_to_",
+                "play",
+                "stop",
+                "toggle_",
+                "open_",
+                "zoom_",
+                "recall_",
+                "peaks_",
+                "undo",
+                "redo",
+                "new_project",
+                "go_to_",
             ];
             let lanes = ["toggle_volume_envelope", "toggle_pan_envelope"];
             command.panel().is_none() && (lanes.contains(&name) || !shows.iter().any(|shows| name.starts_with(shows)))
@@ -397,7 +407,14 @@ async fn one(screen: &Screen, song: u64, step: &Step, made: &mut Vec<ItemId>) ->
     }
     // What's cut out of the selection is still what the macro is about.
     let after = screen.studio().borrow().project();
-    made.extend(after.items.all().iter().map(|item| item.id).filter(|id| before.items.get(*id).is_none()));
+    made.extend(
+        after
+            .items
+            .all()
+            .iter()
+            .map(|item| item.id)
+            .filter(|id| before.items.get(*id).is_none()),
+    );
     Ok(true)
 }
 
@@ -535,7 +552,11 @@ pub(crate) fn MacrosHere() -> Element {
 fn MacroLine(one: Macro, mine: bool, ask: EventHandler<MacroAction>) -> Element {
     let mut open = use_signal(|| false);
     let (runs, goes) = (one.name.clone(), one.name.clone());
-    let says = if one.says.is_empty() { format!("{} steps", one.steps.len()) } else { one.says.clone() };
+    let says = if one.says.is_empty() {
+        format!("{} steps", one.steps.len())
+    } else {
+        one.says.clone()
+    };
     rsx! {
         div { class: "fts-al-row", "data-macro": "{one.name}",
             div { class: "fts-al-name", title: "{says}", onclick: move |_| open.toggle(),

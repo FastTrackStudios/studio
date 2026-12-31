@@ -32,7 +32,9 @@ fn drum(path: &Path, hz: f64, every: usize) {
     for n in 0..192_000 {
         let t = f64::from(n) / 48_000.0;
         let since = STRUCK.iter().step_by(every).map(|at| t - at).rfind(|since| *since >= 0.0);
-        let sounds = since.map_or(0.0, |since| 0.8 * (-18.0 * since).exp() * (since * hz * std::f64::consts::TAU).cos());
+        let sounds = since.map_or(0.0, |since| {
+            0.8 * (-18.0 * since).exp() * (since * hz * std::f64::consts::TAU).cos()
+        });
         writer.write_sample(sounds as f32).unwrap();
     }
     writer.finalize().unwrap();
@@ -147,7 +149,13 @@ fn plays(song: &ProjectState) -> Vec<String> {
 fn the_kit_is_quantized_as_its_steps_by_hand_would_and_one_undo_takes_it_back() {
     let dir = tempfile::tempdir().unwrap();
     let (_room, mut window) = kit(dir.path());
-    ask(&mut window, TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only });
+    ask(
+        &mut window,
+        TimelineAction::SelectTracks {
+            tracks: vec![DRUMS],
+            how: Pick::Only,
+        },
+    );
     let before = song(&mut window);
     assert_eq!(run(&mut window, "Quantize the kit"), None);
     let after = song(&mut window);
@@ -157,7 +165,13 @@ fn the_kit_is_quantized_as_its_steps_by_hand_would_and_one_undo_takes_it_back() 
 
     let other = tempfile::tempdir().unwrap();
     let (_other_room, mut by_hand) = kit(other.path());
-    ask(&mut by_hand, TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only });
+    ask(
+        &mut by_hand,
+        TimelineAction::SelectTracks {
+            tracks: vec![DRUMS],
+            how: Pick::Only,
+        },
+    );
     let find = timeline_view_model::editing_ui::find_hits(&song(&mut by_hand), DRUMS, false);
     by_hand.does(|screen| screen.run(find));
     assert_eq!(done(&mut by_hand), None);
@@ -180,7 +194,13 @@ fn the_kit_is_quantized_as_its_steps_by_hand_would_and_one_undo_takes_it_back() 
 fn half_strength_moves_less_and_silence_is_cut_then_levelled() {
     let dir = tempfile::tempdir().unwrap();
     let (_room, mut window) = kit(dir.path());
-    ask(&mut window, TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only });
+    ask(
+        &mut window,
+        TimelineAction::SelectTracks {
+            tracks: vec![DRUMS],
+            how: Pick::Only,
+        },
+    );
     let before = song(&mut window);
     assert_eq!(run(&mut window, "Tighten the kit halfway"), None);
     assert_ne!(plays(&song(&mut window)), plays(&before));
@@ -193,7 +213,9 @@ fn half_strength_moves_less_and_silence_is_cut_then_levelled() {
     let pieces: Vec<_> = after.items.on(TrackId(3)).collect();
     assert!(pieces.len() > 1, "cut at its silences");
     assert!(
-        pieces.iter().all(|item| (gain(item) - gain(pieces[0])).abs() < 1e-9 && gain(item) != gain(before.items.get(ItemId(3)).unwrap())),
+        pieces
+            .iter()
+            .all(|item| (gain(item) - gain(pieces[0])).abs() < 1e-9 && gain(item) != gain(before.items.get(ItemId(3)).unwrap())),
         "every piece levelled, the ones made on the way too, by one gain"
     );
     assert_eq!(after.items.on(TrackId(2)).count(), 1, "what isn't selected is left");
@@ -230,7 +252,14 @@ fn a_refused_step_takes_back_the_steps_before_it() {
 
     assert!(run(&mut window, "No such").is_some());
     ask(&mut window, TimelineAction::ClearSelection);
-    save(&mut window, "On items", vec![step(Call::new("item.set_pitch").with("semitones", Value::Float(1.0)), Target::EachItem)]);
+    save(
+        &mut window,
+        "On items",
+        vec![step(
+            Call::new("item.set_pitch").with("semitones", Value::Float(1.0)),
+            Target::EachItem,
+        )],
+    );
     assert!(run(&mut window, "On items").unwrap().contains("nothing is selected"));
 }
 
@@ -246,14 +275,23 @@ fn whats_done_to_one_selection_is_recorded_and_done_to_another() {
         ask(&mut window, ItemAction::SetPitch { id: ItemId(2), semitones });
     }
     // Undone, it's no step; refused, it never was; shown, it's nobody's edit.
-    ask(&mut window, ItemAction::SetReverse { id: ItemId(2), reversed: true });
+    ask(
+        &mut window,
+        ItemAction::SetReverse {
+            id: ItemId(2),
+            reversed: true,
+        },
+    );
     ask(&mut window, project::HistoryAction::Undo);
     assert_eq!(done(&mut window), None);
     ask(&mut window, ItemAction::SetRate { id: ItemId(2), rate: -1.0 });
     window.does(|screen| screen.run_command(Command::ZoomIn));
     window.does(|screen| screen.run_command(Command::SplitAtCursor));
     let on = item_editing::On::items(vec![ItemId(2)]);
-    ask(&mut window, Action::Arrange(serde_json::from_value(serde_json::json!({"action": "normalize_items", "on": on, "db": -12.0})).unwrap()));
+    ask(
+        &mut window,
+        Action::Arrange(serde_json::from_value(serde_json::json!({"action": "normalize_items", "on": on, "db": -12.0})).unwrap()),
+    );
     assert_eq!(done(&mut window), None);
     let answer = window.does(|screen| screen.run_request(MacroAction::RecordMacro { on: false }.into()));
     let steps: Vec<Step> = serde_json::from_value(answer.unwrap().unwrap()["steps"].clone()).unwrap();
@@ -276,7 +314,11 @@ fn whats_done_to_one_selection_is_recorded_and_done_to_another() {
     let (was, is) = (before.items.get(ItemId(3)).unwrap(), after.items.get(ItemId(3)).unwrap());
     assert_eq!((was.pitch, is.pitch), (0.0, 3.0));
     assert_ne!(gain(was), gain(is));
-    assert_eq!(before.items.get(ItemId(2)), after.items.get(ItemId(2)), "the one it was recorded on");
+    assert_eq!(
+        before.items.get(ItemId(2)),
+        after.items.get(ItemId(2)),
+        "the one it was recorded on"
+    );
     undo(&mut window);
     assert_eq!(song(&mut window), before);
 }
@@ -293,7 +335,14 @@ fn a_macro_is_kept_listed_with_keys_and_deleted() {
     };
     let refused = window.does(|screen| screen.run_request(MacroAction::SaveMacro { saved: bad }.into()));
     assert!(refused.as_ref().is_err_and(|why| why.to_string().contains("step 1")), "{refused:?}");
-    save(&mut window, "Louder", vec![step(Call::new("command.change_item_gain").with("db", Value::Uint(1)), Target::AsSaid)]);
+    save(
+        &mut window,
+        "Louder",
+        vec![step(
+            Call::new("command.change_item_gain").with("db", Value::Uint(1)),
+            Target::AsSaid,
+        )],
+    );
     window.does(|screen| {
         screen.change_keys(key_bindings::KeyAction::Bind {
             binding: key_bindings::Binding {

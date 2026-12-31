@@ -111,6 +111,7 @@ pub mod live;
 #[cfg(feature = "showcase")]
 pub mod loading_film;
 mod machines;
+mod macros;
 mod master_history;
 /// The Mac's menu bar: File, Edit, View, Transport, Window.
 #[cfg(feature = "window")]
@@ -158,7 +159,6 @@ pub mod surface_pane;
 pub mod sync_check;
 pub mod tab_strip;
 mod this_device;
-mod macros;
 mod tips;
 pub mod title_bar;
 pub mod toolbars;

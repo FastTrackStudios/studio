@@ -30,7 +30,10 @@ fn a_step_is_done_to_whats_selected_as_it_runs() {
         };
         let calls = step.calls(&selected);
         assert!(calls.iter().all(|call| call.args["db"] == Value::Uint(3)));
-        calls.into_iter().map(|mut call| call.args.remove(field).unwrap_or_default()).collect()
+        calls
+            .into_iter()
+            .map(|mut call| call.args.remove(field).unwrap_or_default())
+            .collect()
     };
     assert_eq!(ids(Target::EachItem, "id"), [Value::Uint(4), Value::Uint(5)]);
     assert_eq!(ids(Target::EachTrack, "id"), [Value::Uint(7)]);
@@ -44,14 +47,47 @@ fn what_cant_run_is_refused_when_its_saved() {
     let good = one(Call::new("item.set_pitch"), Target::EachItem);
     assert_eq!(checked(&good, &ok).unwrap().name, "Mine");
     let is = |macro_: Macro| checked(&macro_, &ok).unwrap_err();
-    assert_eq!(is(Macro { name: " ".into(), ..good.clone() }), MacroError::NoName);
-    assert_eq!(is(Macro { steps: vec![], ..good.clone() }), MacroError::NoSteps);
+    assert_eq!(
+        is(Macro {
+            name: " ".into(),
+            ..good.clone()
+        }),
+        MacroError::NoName
+    );
+    assert_eq!(
+        is(Macro {
+            steps: vec![],
+            ..good.clone()
+        }),
+        MacroError::NoSteps
+    );
     let many = vec![good.steps[0].clone(); MOST_STEPS + 1];
-    assert_eq!(is(Macro { steps: many, ..good.clone() }), MacroError::TooManySteps { count: 201 });
+    assert_eq!(
+        is(Macro {
+            steps: many,
+            ..good.clone()
+        }),
+        MacroError::TooManySteps { count: 201 }
+    );
     let theirs = shipped()[0].name.clone();
-    assert_eq!(is(Macro { name: theirs.clone(), ..good.clone() }), MacroError::Shipped { name: theirs });
-    for name in ["macros.run_macro", "run_macro", "history.undo", "command.undo", "project_history.end_history_step"] {
-        assert!(matches!(is(one(Call::new(name), Target::AsSaid)), MacroError::BadStep { step: 1, .. }), "{name}");
+    assert_eq!(
+        is(Macro {
+            name: theirs.clone(),
+            ..good.clone()
+        }),
+        MacroError::Shipped { name: theirs }
+    );
+    for name in [
+        "macros.run_macro",
+        "run_macro",
+        "history.undo",
+        "command.undo",
+        "project_history.end_history_step",
+    ] {
+        assert!(
+            matches!(is(one(Call::new(name), Target::AsSaid)), MacroError::BadStep { step: 1, .. }),
+            "{name}"
+        );
     }
     // The catalog's own word on it, asked with the selection put in.
     let check = |call: Call| if call.args.contains_key("id") { Err("no".into()) } else { Ok(()) };

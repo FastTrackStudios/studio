@@ -141,7 +141,11 @@ pub fn text(settings: &DeviceSettings) -> String {
         session_text::value_text(&settings.recording),
         session_text::value_text(&settings.effect_looks),
         // Only where there are any: a build from before them reads the file whole.
-        if settings.macros.is_empty() { String::new() } else { format!("macros {}\n", session_text::value_text(&settings.macros)) },
+        if settings.macros.is_empty() {
+            String::new()
+        } else {
+            format!("macros {}\n", session_text::value_text(&settings.macros))
+        },
     )
 }
 
