@@ -287,6 +287,15 @@ async function run() {
   // A small fixture can fit a desktop. Narrow the bank for this gesture
   // without changing the device or switching to the phone layout.
   const mixerBank = async (tag, phone) => {
+    // A fresh headless browser draws its first canvases in software, and
+    // that one frame can take seconds. What the bank shows follows from its
+    // measured size, which a page only gets with a frame: time it from there.
+    const opened = Date.now();
+    const drawn = await Promise.race([
+      js(`new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))`),
+      wait(30000),
+    ]);
+    check(`${tag}: the mixer is drawn`, drawn === true, `${Date.now() - opened} ms`);
     const toggle = "[data-mixer-master]";
     const master = phone ? "[data-touch-master]" : "[data-master]";
     const band = 'document.querySelector("[data-mixer-overview]")';
