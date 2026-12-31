@@ -262,7 +262,7 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                                             at.set(0.0);
                                         }
                                     },
-                                    on_remove: move |()| execute.call(removed(&control)),
+                                    on_remove: move |confirmed| execute.call(if confirmed { model::confirmed(&control) } else { removed(&control) }),
                                 }
                             },
                         }
@@ -348,8 +348,10 @@ fn ControlLine(
     on_switch: EventHandler<Switch>,
     on_go: EventHandler<()>,
     on_point: EventHandler<()>,
-    on_remove: EventHandler<()>,
+    on_remove: EventHandler<bool>,
 ) -> Element {
+    let mut pending = use_signal(|| None);
+    let lane = (control.envelope, control.points, control.items);
     let points = match (control.points, control.items) {
         (0, true) => "items".to_owned(),
         (0, false) => String::new(),
@@ -372,8 +374,22 @@ fn ControlLine(
             span { class: "c-points", "{points}" }
             if control.gone {
                 span { class: "c-gone",
-                    Button { bar: true, "data-point": "", title: "Its effect has no such parameter: point it at another, its points as they are", onpress: move |()| on_point.call(()), "Point at…" }
-                    Button { bar: true, tone: Tone::Quiet, "data-remove": "", title: "Remove it with its points", onpress: move |()| on_remove.call(()), "Remove" }
+                    if pending() == Some(lane) {
+                        Button { bar: true, "data-confirm-remove": "", title: "Remove the lane and all its automation", onpress: move |()| {
+                            pending.set(None);
+                            on_remove.call(true);
+                        }, "Delete lane" }
+                        Button { bar: true, "data-cancel-remove": "", onpress: move |()| pending.set(None), "Cancel" }
+                    } else {
+                        Button { bar: true, "data-point": "", title: "Keep the points and choose a different parameter", onpress: move |()| on_point.call(()), "Point at…" }
+                        Button { bar: true, tone: Tone::Quiet, "data-remove": "", title: "Remove this lane", onpress: move |()| {
+                            if control.points != 0 || control.items {
+                                pending.set(Some(lane));
+                            } else {
+                                on_remove.call(false);
+                            }
+                        }, "Remove" }
+                    }
                 }
             }
             for which in Switch::ALL.into_iter().filter(|_| !control.gone) {
