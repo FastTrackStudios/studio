@@ -151,7 +151,7 @@ impl Played {
             made.channel = note.channel;
             content.notes.insert(id, made);
             let by = played - written;
-            content.mark_played(id, (by != 0).then_some((by, by)));
+            content.mark_played(id, quantize.map(|_| (by, by)));
         }
         for (n, (at, channel, message)) in self.messages.iter().enumerate() {
             let body = Body::Channel {
