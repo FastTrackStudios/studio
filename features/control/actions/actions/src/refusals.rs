@@ -296,7 +296,7 @@ reasons! {
     mix_snapshot::SnapshotError {
         NotFound: NoSuchSnapshot NoSuchTrack NothingPlaced;
         Conflict: SnapshotExists NameTaken PlaceTaken;
-        Refused: EmptyName OutOfRange BadPlace;
+        Refused: EmptyName OutOfRange BadPlace BadStretch;
     }
     reference_compare::Refused {
         NotFound: NoReference NoSuchTrack;

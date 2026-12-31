@@ -396,4 +396,20 @@ fn going_back_to_a_mix_says_its_name_and_what_it_left() {
         "Part of \u{201c}Mix 1\u{201d} put back, 2 newer tracks left as they are"
     );
     assert_eq!(went_back(&more, &SnapshotAction::CompareSnapshot { id }), None);
+    // A pan that follows its envelope is heard as it was.
+    let ride = automation::AutomationAction::AddEnvelope {
+        envelope: automation::Envelope {
+            points: vec![curve::Point::new(0.0, 0.5)],
+            ..automation::Envelope::new(automation::EnvelopeId(1), automation::Target::Pan(SNARE))
+        },
+    };
+    let mode = automation::AutomationAction::SetTrackMode {
+        owner: automation::ModeOwner::Track(SNARE),
+        mode: automation::Mode::Read,
+    };
+    let ridden = kept.apply_all(&[ride.into(), mode.into()]).unwrap();
+    assert_eq!(
+        words(&ridden, recall(Some(&[Category::Pan]))).unwrap(),
+        "Part of \u{201c}Mix 1\u{201d} put back, 1 control follows its automation"
+    );
 }

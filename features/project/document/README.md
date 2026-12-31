@@ -115,6 +115,9 @@ edit-zones (
 mix-snapshots (
     {id 1, name Verse, head true, scope (3), only (volume pan), strips ({track 3, mix {gain 0dB, pan 0, width 1, mute false, solo false, invert false}})}
 )
+recall-safes (
+    {only ("volume" "automation"), strip 3}
+)
 fixture-types (
     {name "Par", aliases ("Uking Par"), beam {}, colour {}, confidence "guessed", modes {7ch {channels {channels ((0 "Dimmer") (1 "Strobe")), footprint 7}}}}
 )
@@ -226,6 +229,8 @@ live-tracks (3)
   lay out by hand, and this way no field can be missed. A key the type
   doesn't have is refused, not passed over; numbers are written as their
   own type writes them (a cue's `f32` level 0.8 is `0.8`).
+- **Recall safes** (`recall-safes`): one line per strip with parts no
+  snapshot changes; the master is `strip master`.
 - **Lighting**, in the same serde form: `fixture-types` (one line per
   type, its modes and aliases), `patch` (its venue), `fixtures` (one per
   patched fixture: its `chan`, `fixture_type` and `mode` on the line, its

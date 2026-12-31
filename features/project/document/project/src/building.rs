@@ -636,6 +636,15 @@ impl ProjectState {
         }));
         actions.extend(self.extras_clearing_actions());
         actions.extend(self.snapshots.all().map(|(id, _)| SnapshotAction::DeleteSnapshot { id }.into()));
+        if !self.snapshots.safes().is_empty() {
+            actions.push(
+                SnapshotAction::SetRecallSafe {
+                    strips: self.snapshots.safes().iter().map(|safe| safe.strip).collect(),
+                    only: Default::default(),
+                }
+                .into(),
+            );
+        }
         actions.extend(self.show.lists.iter().map(|list| ShowAction::RemoveList { list: list.id }.into()));
         if !self.show.library.is_empty() {
             actions.push(
