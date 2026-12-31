@@ -576,7 +576,6 @@ stage-web = { path = "features/lighting/stage/stage-web" }
 step-words = { path = "features/project/history/step-words" }
 streaming-store = { path = "features/project/media/streaming-store" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
-strip-art = { path = "features/ui/kit/strip-art" }
 strip-fader = { path = "features/engine/graph/strip-fader" }
 strip-meter = { path = "features/engine/graph/strip-meter" }
 studio-assembly = { path = "apps/studio/desktop-assembly" }

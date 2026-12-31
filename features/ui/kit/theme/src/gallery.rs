@@ -653,7 +653,18 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, RACK, &["meter.safe", "meter.warn", "hardware"]],
-        parts: &[&["mcp.strip", "mcp.rackback", "rack.unit", "rack.rail", "rack.phase"]],
+        parts: &[&[
+            "mcp.strip",
+            "mcp.rackback",
+            "rack.unit",
+            "rack.rail",
+            "rack.phase",
+            "rack.column",
+            "rack.add",
+            "rack.row",
+            "rack.originals",
+            "rack.landing",
+        ]],
     },
     Shot {
         name: "mixer.meters",
