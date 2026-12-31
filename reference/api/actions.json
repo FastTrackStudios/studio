@@ -1,5 +1,5 @@
 {
-"version": "1.51",
+"version": "1.52",
 "contracts": {
 "account": {
  "actions": {
@@ -2521,7 +2521,7 @@
 "session": {
  "actions": {
   "follow": {"effect":"changes","input":{"properties":{"whom":{"anyOf":[{"$ref":"#/$defs/PersonId"},{"type":"null"}],"default":null}},"required":[],"type":"object"},"since":"1.0"},
-  "gather": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.51"},
+  "gather": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.52"},
   "join": {"effect":"changes","input":{"properties":{"at_ms":{"format":"double","type":"number"},"device":{"$ref":"#/$defs/DeviceKind"},"kind":{"$ref":"#/$defs/PersonKind","default":{"kind":"human"}},"name":{"type":"string"},"role":{"$ref":"#/$defs/Role"}},"required":["name","role","device","at_ms"],"type":"object"},"since":"1.0"},
   "leave": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "rename": {"effect":"changes","input":{"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"},"since":"1.0"},

@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 51);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 52);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -69,7 +69,7 @@ pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("mix_snapshot.set_recall_safe", ApiVersion::new(1, 49)),
     ("mix_snapshot.write_snapshot", ApiVersion::new(1, 49)),
     ("command.toggle_performer", ApiVersion::new(1, 48)),
-    ("session.gather", ApiVersion::new(1, 51)),
+    ("session.gather", ApiVersion::new(1, 52)),
     ("perform.set_stem_mute", ApiVersion::new(1, 47)),
     ("perform.set_stem_level", ApiVersion::new(1, 47)),
     ("perform.reset_stems", ApiVersion::new(1, 47)),
