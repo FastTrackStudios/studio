@@ -13,7 +13,7 @@ use tool::{Held, Input, Out, Point, Tool};
 use crate::model::bar::{self, Button, Says};
 use crate::model::camera::Camera;
 use crate::model::gesture::selection_action;
-use crate::model::layout::{BAR_H, KEYS_W, Layout, RULER_H};
+use crate::model::layout::{BAR_H, KEYS_W, Layout, RULER_H, VELOCITY_H};
 use crate::model::mouse::{Does, MidiBindings, MidiMap, Place};
 use crate::model::pointer::{Act, Edit, MidiTool, Scene, SceneRef};
 
@@ -34,6 +34,8 @@ fn scene(mouse: MidiBindings) -> SceneRef {
             height: 600.0 - BAR_H,
             lanes: Vec::new(),
             bar: BAR_H,
+            ruler: RULER_H,
+            velocity: VELOCITY_H,
             bands: 0.0,
         },
         cam: Camera {
@@ -279,8 +281,10 @@ fn every_place_offers_what_the_factory_binds_there_and_every_name_reads_back() {
     }
     for place in Place::ALL {
         assert_eq!(Place::named(place.name()), Some(place));
+        // In an item what isn't bound of its own is as in the editor.
+        let plain = if place == Place::InlineNote { Place::Note } else { place };
         assert!(
-            factory.find(place, Default::default()).is_some(),
+            factory.find(plain, Default::default()).is_some(),
             "{} has a plain gesture",
             place.name()
         );

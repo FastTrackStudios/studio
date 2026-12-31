@@ -16,7 +16,7 @@ use track::TrackId;
 
 use super::camera::Camera;
 use super::gesture::{self, At, Done, Edge, Editing, Grab, Hit, Key, Mods, Snap, Spell};
-use super::layout::{BAR_H, KEYS_W, Layout, Spot};
+use super::layout::{BAR_H, KEYS_W, Layout, RULER_H, Spot, VELOCITY_H};
 use super::measure::Measure;
 use super::mouse::MidiBindings;
 use super::pointer::Selected;
@@ -1050,6 +1050,8 @@ fn a_tick_plays_at_the_seconds_its_ruler_says_and_back() {
 fn a_point_is_in_the_part_it_looks_in() {
     let layout = Layout {
         bands: 0.0,
+        ruler: RULER_H,
+        velocity: VELOCITY_H,
         keys: KEYS_W,
         width: 800.0,
         height: 500.0,
