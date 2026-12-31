@@ -1,32 +1,42 @@
 //! The inserts over the strips: every track's effects in chain order, and an
 //! empty slot to add one. One surface over the rows takes every press, as the
 //! strips' does; which row it lands on, and what it asks for, is
-//! `mixer_view_model::rack`'s.
+//! `mixer_view_model::rack`'s. The rows are the look's pages (`rack.row`,
+//! `rack.add`…): how tall they are and where they're pressed is read from
+//! those, so a theme moves both together.
 
 use super::strip_list::AskList;
 use crate::controls::{EmbeddedFx, run, use_embedded_fx_guis, use_execute};
 use crate::prelude::*;
+use ::theme::pages::{Pages, Places, Values};
 use effect_chains::{BlockId, Owner};
 use mixer_view_model::inserts::{self, Ask};
 use mixer_view_model::list::Row;
-use mixer_view_model::rack::{self, Column, Does, Held, ROW, Rack, Spot};
+use mixer_view_model::rack::{self, Column, Does, Held, Part, Rack, Shape, Spot};
 use project::ProjectState;
+use std::collections::HashMap;
+use std::rc::Rc;
 use track::TrackId;
 
 /// The host supplies the response calculation used by its own effect faces.
 #[derive(Clone, Copy)]
 pub struct Preview(pub fn(&signal::Block) -> Option<String>);
 
-/// One thumbnail shared by the narrow rack and its comparison window.
+/// The box a [`Preview`]'s path is drawn in.
+const CURVE: (f64, f64) = (36.0, 16.0);
+
+/// An insert's curve in a list of the window's (the comparison of two
+/// strips' inserts); the rack's rows draw theirs in their page.
 #[component]
 pub fn Thumbnail(path: String, width: f64, enabled: bool) -> Element {
-    let ink = if enabled { "#75c8fa" } else { "#787982" };
+    let chrome = &::theme::current::use_look().chrome;
+    let ink = if enabled { chrome.accent } else { chrome.text_faint };
     rsx! {svg {
         "data-insert-curve":"",
-        width:"{width}",height:"16",view_box:"0 0 36 16",preserve_aspect_ratio:"none",
+        width:"{width}",height:"16",view_box:"0 0 {CURVE.0} {CURVE.1}",preserve_aspect_ratio:"none",
         style:"flex:none;pointer-events:none;",
-        path{d:"M0 8 H36",stroke:"#ffffff25",stroke_width:"1"}
-        path{d:path,fill:"none",stroke:ink,stroke_width:"1.6",stroke_linejoin:"round"}
+        path{d:"M0 8 H36",stroke:chrome.text.alpha(0.15).css(),stroke_width:"1"}
+        path{d:path,fill:"none",stroke:ink.css(),stroke_width:"1.6",stroke_linejoin:"round"}
     }}
 }
 
@@ -180,27 +190,131 @@ pub struct FadersShown(pub Signal<Option<TrackId>>);
 /// What a strip needs under the rack for a fader a hand can ride.
 const STRIP: f64 = 292.0;
 
-/// An effect row's ends, px: its lamp, and its list's dots. (The press zones
-/// under them are the view model's, a little wider.)
-const LAMP_W: f64 = 15.0;
-const MORE_W: f64 = 12.0;
-/// The "+" over a strip when something stands beside it, px.
-const ADD_W: f64 = 26.0;
+/// The pages the rack is drawn by.
+const COLUMN: &str = "rack.column";
+const ADD: &str = "rack.add";
+const ROW: &str = "rack.row";
+const ORIGINALS: &str = "rack.originals";
+const LANDING: &str = "rack.landing";
 
-/// An effect's name as its row has room for it, and at what size: whole, or
+/// How tall page `role` was drawn: how tall its row is.
+fn tall_of(pages: &Pages, role: &str) -> f64 {
+    pages
+        .theme_of(role)
+        .and_then(|theme| theme.authored_size(role))
+        .map_or(0.0, |(_, tall)| tall)
+}
+
+/// The rack `width` wide as the look draws it: what's pressed, and how much
+/// room an insert's name has, without a curve beside it and with one.
+#[derive(Debug, Clone, PartialEq)]
+struct Drawn {
+    shape: Shape,
+    rooms: [f64; 2],
+}
+
+impl Drawn {
+    fn of(pages: &Pages, width: f64) -> Drawn {
+        let row = tall_of(pages, ROW);
+        let at = |curve: bool| {
+            pages.places(
+                ROW,
+                (width, row),
+                &RowSays {
+                    curve,
+                    ..RowSays::default()
+                }
+                .values(),
+            )
+        };
+        let room = |places: Places| {
+            places
+                .slots
+                .iter()
+                .find(|(name, ..)| name == "label")
+                .map_or(width, |(_, at, _)| at.width())
+        };
+        let parts = at(false).targets;
+        let parts = parts
+            .iter()
+            .filter_map(|(name, at)| Some((Part::named(name)?, [at.x0, at.y0, at.x1, at.y1])));
+        Drawn {
+            shape: Shape {
+                row,
+                originals: tall_of(pages, ORIGINALS),
+                add: tall_of(pages, ADD),
+                parts: parts.collect(),
+            },
+            rooms: [false, true].map(|curve| room(at(curve))),
+        }
+    }
+
+    fn room(&self, curve: bool) -> f64 {
+        self.rooms[usize::from(curve)]
+    }
+}
+
+/// What an insert's row says (`rack.row`'s fields).
+#[derive(Debug, Clone, Default, PartialEq)]
+struct RowSays {
+    name: String,
+    size: f64,
+    bypassed: bool,
+    unloaded: bool,
+    missing: bool,
+    held: bool,
+    curve: bool,
+}
+
+impl RowSays {
+    fn values(&self) -> Values {
+        Values::new()
+            .text("unit.name", &self.name)
+            .num("unit.label_size", self.size)
+            .flag("unit.bypassed", self.bypassed)
+            .flag("unit.unloaded", self.unloaded)
+            .flag("unit.missing", self.missing)
+            .flag("unit.held", self.held)
+            .flag("unit.curve", self.curve)
+    }
+}
+
+/// `path`, a [`Preview`]'s, painted into a row's `%curve`.
+fn curve_slot(path: &str) -> theme_widget::Slots {
+    let Ok(curve) = kurbo::BezPath::from_svg(path) else {
+        return theme_widget::Slots::none();
+    };
+    theme_widget::Slots {
+        name: path.to_owned(),
+        paint: Rc::new(move |canvas, slot| {
+            if slot.name.trim_start_matches('%') == "curve" {
+                let fit = kurbo::Affine::translate(slot.rect.origin().to_vec2())
+                    * kurbo::Affine::scale_non_uniform(slot.rect.width() / CURVE.0, slot.rect.height() / CURVE.1);
+                canvas.stroke(slot.at, &kurbo::Stroke::new(1.6), &slot.ink.into(), &(fit * curve.clone()));
+            }
+        }),
+    }
+}
+
+/// An effect's name as its row has `room` for it, and at what size: whole, or
 /// smaller, or with its middle left out. Never cut through a letter.
-fn row_name(name: &str, width: f64) -> (std::borrow::Cow<'_, str>, f64) {
+fn row_name(name: &str, room: f64) -> (std::borrow::Cow<'_, str>, f64) {
     let name = match name {
         "Microphone" => "Mic",
         "Compressor" => "Comp",
         name => name,
     };
-    ::theme::pages::fit_label(name, width - LAMP_W - MORE_W - 2.0, 11.0, 9.5, 0.0)
+    ::theme::pages::fit_label(name, room, 11.0, 9.5, 0.0)
 }
 
 /// What the pointer resting on `spot` is told: the whole name where the row
 /// had to cut it, why an effect isn't running, and what a sign does.
-fn spot_says(column: &Column, spot: Spot, width: f64, not_running: impl Fn(BlockId) -> Option<String>) -> Option<String> {
+fn spot_says(
+    column: &Column,
+    spot: Spot,
+    room: impl Fn(BlockId) -> f64,
+    not_running: impl Fn(BlockId) -> Option<String>,
+) -> Option<String> {
     let row = |insert: BlockId| column.rows.iter().find(|row| row.slot == insert);
     match spot {
         Spot::Lamp(insert) | Spot::Name(insert) if let Some(why) = not_running(insert) => Some(format!("{}: {why}", row(insert)?.name)),
@@ -210,7 +324,7 @@ fn spot_says(column: &Column, spot: Spot, width: f64, not_running: impl Fn(Block
         }
         Spot::Name(insert) => {
             let name = &row(insert)?.name;
-            (row_name(name, width).0 != name.as_str()).then(|| name.clone())
+            (row_name(name, room(insert)).0 != name.as_str()).then(|| name.clone())
         }
         Spot::More(insert) => Some(format!("{}: presets, replace, delete…", row(insert)?.name)),
         Spot::Originals(_) => Some("The plug-ins ours took the place of: bring them back, or delete them".into()),
@@ -220,9 +334,9 @@ fn spot_says(column: &Column, spot: Spot, width: f64, not_running: impl Fn(Block
 
 /// How tall the rack is in a mixer `room` tall, its rows `height`: under half
 /// of it, and in a low mixer what the strips leave (it scrolls).
-fn rack_height(height: f64, room: f64) -> f64 {
-    let available = (room * 0.45).min(room - STRIP);
-    height.min((available / ROW).floor().max(2.0) * ROW)
+fn rack_height(height: f64, room: f64, shape: &Shape) -> f64 {
+    let available = (room * 0.45).min(room - STRIP) - shape.add;
+    height.min(shape.add + (available / shape.row.max(1.0)).floor().max(1.0) * shape.row)
 }
 
 // A finger can scroll the rack. Only a tap activates a row, never a drag.
@@ -285,6 +399,8 @@ pub(super) fn InsertRack(
     let preview = try_use_context::<Preview>();
     let mastering = try_use_context::<AlbumRack>().is_some();
     let kept = presets();
+    let pages = look.pages.clone();
+    let drawn = use_memo(use_reactive!(|(pages, width)| Drawn::of(&pages, width)));
     let mut copy_on_press = use_signal(|| false);
     let mut held = use_signal(|| None::<Held>);
     let mut list = use_signal(|| None::<(Listed, f64, f64)>);
@@ -300,28 +416,41 @@ pub(super) fn InsertRack(
         columns: owners.into_iter().map(|owner| Column::of(&project, owner)).collect(),
         width,
         open: open(),
+        shape: drawn.read().shape.clone(),
     };
-    let rack = std::rc::Rc::new(of(owners));
+    let rack = Rc::new(of(owners));
+    let (row_tall, add_tall) = (rack.shape.row, rack.shape.add);
     let height = rack.height().max(of(beside).height());
     let total = rack.columns.len() as f64 * width;
     // The add target stays outside the scroll area. Adding a processor
     // cannot put its name under the next press on +.
-    let tall = rack_height(height, room.1);
+    let tall = rack_height(height, room.1, &rack.shape);
     let viewport = use_memo(use_reactive!(|(room, tall)| RackViewport {
         left: scroll(),
         top: down(),
         width: room.0,
-        height: tall - ROW
+        height: tall - add_tall
     }));
     let ground = look.mixer.strip.css();
-    let (ink, faint, accent) = (look.chrome.text.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
-    let rule = "rgba(255,255,255,0.06)";
+    let ink = look.chrome.text.css();
+    let rule = look.chrome.text.alpha(0.06).css();
+    // The inserts whose curve their row has room for.
+    let curves: Rc<HashMap<BlockId, String>> = Rc::new(
+        rack.columns
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| near(*index))
+            .flat_map(|(_, column)| &column.rows)
+            .filter(|row| matches!(row.plugin_name.as_str(), "fts:eq" | "fts:comp"))
+            .filter_map(|row| Some((row.slot, (preview?.0)(project.effects.block(row.slot.0)?.2)?)))
+            .collect(),
+    );
     let missing = host.map(|h| h.unavailable.read().clone()).unwrap_or_default();
     // What the row under the pointer says ([`spot_says`]), and its box;
     // nothing once it's pressed, until the pointer has left it.
     let mut tip = use_signal(|| None::<components::ToldWords>);
     let mut pressed = use_signal(|| None::<Spot>);
-    let rack_tip = rack.clone();
+    let (rack_tip, curves_tip) = (rack.clone(), curves.clone());
     let mut say = move |x: f64, y: f64| {
         let why = |insert: BlockId| {
             let host = host.filter(|host| host.unavailable.peek().contains(&insert.0))?;
@@ -338,7 +467,10 @@ pub(super) fn InsertRack(
         let quiet = pressed.peek().is_some();
         let now = under.filter(|_| !quiet).zip(rack_tip.row_at(x, y)).and_then(|(spot, on)| {
             let column = rack_tip.columns.get((on[0] / rack_tip.width).round() as usize)?;
-            Some((spot_says(column, spot, rack_tip.width, why)?, on))
+            Some((
+                spot_says(column, spot, |insert| drawn.peek().room(curves_tip.contains_key(&insert)), why)?,
+                on,
+            ))
         });
         if *tip.peek() != now {
             tip.set(now);
@@ -365,9 +497,9 @@ pub(super) fn InsertRack(
                         host.open.call(insert);
                     }
                 }
-                Some(Does::List(insert)) => list.set(Some((Listed::Insert(insert), was.at.0 - left, was.at.1 + ROW - down()))),
-                Some(Does::Add(owner)) => list.set(Some((Listed::Add(owner), was.at.0 - left, was.at.1 + ROW - down()))),
-                Some(Does::Originals(owner)) => list.set(Some((Listed::Originals(owner), was.at.0 - left, was.at.1 + ROW - down()))),
+                Some(Does::List(insert)) => list.set(Some((Listed::Insert(insert), was.at.0 - left, was.at.1 + add_tall - down()))),
+                Some(Does::Add(owner)) => list.set(Some((Listed::Add(owner), was.at.0 - left, was.at.1 + add_tall - down()))),
+                Some(Does::Originals(owner)) => list.set(Some((Listed::Originals(owner), was.at.0 - left, was.at.1 + add_tall - down()))),
                 None => {}
             }
         }
@@ -377,13 +509,13 @@ pub(super) fn InsertRack(
 
     rsx! {
         div { "data-inserts": "", style: "position:relative; z-index:4; flex:0 0 {tall}px; height:{tall}px; background:{ground}; border-bottom:1px solid {rule};",
-            div {style:"position:absolute; left:0; right:0; top:0; height:{ROW}px; overflow:hidden;",
+            div {style:"position:absolute; left:0; right:0; top:0; height:{add_tall}px; overflow:hidden;",
                 for (index,column) in rack.columns.iter().enumerate().filter(|(index,_)|near(*index)){
                     {
                         let owner=column.owner;
                         let left=index as f64*width-at;
                         let count=column.rows.len();
-                        let overflow=(count+1) as f64*ROW>tall;
+                        let overflow=count as f64*row_tall+add_tall>tall;
                         let print = inserts::Print::of(&project, owner);
                         // Beside the "+": how many there are when they don't
                         // all show, or that the track plays its print.
@@ -392,17 +524,26 @@ pub(super) fn InsertRack(
                             _ => (overflow && !mastering).then(|| format!("{count} FX ▾")),
                         };
                         let names = column.rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>().join(" · ");
-                        let add = if side.is_some() { ADD_W } else { width };
-                        let button = format!("position:absolute; top:0; height:{ROW}px; background:transparent; border:0; color:{ink}; font-size:12px; white-space:nowrap;");
+                        let values = Values::new().text("rack.side", side.as_deref().unwrap_or(""));
+                        let places = look.pages.places(ADD, (width, add_tall), &values);
+                        let button = |area: &str| {
+                            let at = places.target(area).unwrap_or_default();
+                            format!("position:absolute; left:{}px; top:{}px; width:{}px; height:{}px; padding:0; background:transparent; border:0; color:{ink}; font-size:12px; white-space:nowrap;", at.x0, at.y0, at.width(), at.height())
+                        };
                         rsx! {
-                            button { key: "{owner:?}", "data-fx-add": "{owner:?}", title: "Add an effect", style: "{button} left:{left}px; width:{add}px; border-right:1px solid {rule};",
-                                onclick: move |_| list.set(Some((Listed::Add(owner), left, ROW))),
-                                if mastering { "+  Add effect" } else { "+" }
-                            }
-                            if let Some(side) = side {
-                                button { key: "side{owner:?}", "data-fx-all": "{owner:?}", title: "{names}", style: "{button} left:{left + ADD_W}px; width:{width - ADD_W}px; border-right:1px solid {rule};",
-                                    onclick: move |_| list.set(Some((Listed::Chain(owner), left, ROW))),
-                                    "{side}"
+                            div { key: "{owner:?}", style: "position:absolute; left:{left}px; top:0; width:{width}px; height:{add_tall}px;",
+                                // The album page has a button of its own there.
+                                if !mastering {
+                                    theme_widget::Page { pages: look.pages.clone(), role: ADD, values, style: "position:absolute; inset:0;" }
+                                }
+                                button { "data-fx-add": "{owner:?}", title: "Add an effect", aria_label: "Add an effect", style: button("add"),
+                                    onclick: move |_| list.set(Some((Listed::Add(owner), left, add_tall))),
+                                    if mastering { "+  Add effect" }
+                                }
+                                if let Some(side) = side {
+                                    button { "data-fx-all": "{owner:?}", title: "{names}", aria_label: "{side}", style: button("all"),
+                                        onclick: move |_| list.set(Some((Listed::Chain(owner), left, add_tall))),
+                                    }
                                 }
                             }
                         }
@@ -410,48 +551,69 @@ pub(super) fn InsertRack(
                 }
             }
             div {
-                style: "position:absolute; inset:{ROW}px 0 0; overflow-x:hidden; overflow-y:auto;",
+                style: "position:absolute; inset:{add_tall}px 0 0; overflow-x:hidden; overflow-y:auto;",
                 onscroll: move |evt| down.set(evt.scroll_top()),
-                div { style: "position:relative; width:{total}px; height:{height - ROW}px; margin-left:-{at}px;",
+                div { style: "position:relative; width:{total}px; height:{height - add_tall}px; margin-left:-{at}px;",
                     for (index, column) in rack.columns.iter().enumerate().filter(|(index, _)| near(*index)) {
                         {
                             let tops = rack.tops(column);
                             let left = index as f64 * width;
+                            let all = height - add_tall;
+                            let says = |row: &mixer_view_model::FxRow| {
+                                let curve = curves.contains_key(&row.slot);
+                                let (name, size) = row_name(&row.name, drawn.read().room(curve));
+                                RowSays {
+                                    name: name.into_owned(),
+                                    size,
+                                    bypassed: !row.enabled,
+                                    unloaded: project.effects.block(row.slot.0).is_some_and(|(_, _, block)| block.unloaded),
+                                    missing: missing.contains(&row.slot.0),
+                                    held: dragged == Some(row.slot),
+                                    curve,
+                                }
+                            };
+                            let placed = |role: &str, top: f64, tall: f64, values: Values, slots: theme_widget::Slots| theme_widget::Placed {
+                                role: role.to_owned(),
+                                at: (0.0, top),
+                                size: (width, tall),
+                                values,
+                                slots,
+                            };
+                            let none = theme_widget::Slots::none;
+                            let mut pages = vec![placed(COLUMN, 0.0, all, Values::new(), none())];
+                            pages.extend(column.rows.iter().zip(&tops).map(|(row, top)| {
+                                let curve = curves.get(&row.slot).map_or_else(none, |path| curve_slot(path));
+                                placed(ROW, *top, row_tall, says(row).values(), curve)
+                            }));
+                            let kept = (column.originals > 0).then(|| tops[column.rows.len()]);
+                            if let Some(top) = kept {
+                                let values = Values::new().text("rack.kept", &format!("{} replaced", column.originals));
+                                pages.push(placed(ORIGINALS, top, rack.shape.originals, values, none()));
+                            }
+                            let more = rack.shape.parts.iter().find(|(part, _)| *part == Part::More).map_or([0.0; 4], |(_, at)| *at);
 
                             rsx! {
-                                div { key: "{column.owner:?}", style: "position:absolute; left:{left}px; top:0; width:{width}px; height:{height - ROW}px; box-sizing:border-box; border-right:1px solid {rule}; pointer-events:none;",
-                                    for (row, top, (lamp, fill, text), opacity) in column.rows.iter().zip(&tops).map(|(row, top)| (row, top, if row.enabled { (&accent, accent.as_str(), &ink) } else { (&faint, "transparent", &faint) }, if dragged == Some(row.slot) { 0.4 } else { 1.0 })) {
+                                // The boxes are what scripts and readers find
+                                // the rows by; the pages are what's seen.
+                                div { key: "{column.owner:?}", style: "position:absolute; left:{left}px; top:0; width:{width}px; height:{all}px; pointer-events:none;",
+                                    theme_widget::Stack { pages: look.pages.clone(), placed: pages, style: "width:{width}px; height:{all}px;" }
+                                    for (row, top) in column.rows.iter().zip(&tops) {
                                         div {
                                             key: "{row.guid}",
                                             "data-fx-slot": "{row.guid}",
                                             "data-fx-slot-named": "{row.name}",
                                             "data-bypassed": "{!row.enabled}",
-                                            style: "position:absolute; left:0; right:0; top:{top}px; height:{ROW}px; display:flex; align-items:center; border-bottom:1px solid {rule}; font-size:11px; color:{text}; opacity:{opacity};",
-                                            div { style: "flex:0 0 {LAMP_W}px; display:flex; justify-content:center;",
-                                                if project.effects.block(row.slot.0).is_some_and(|(_,_,block)|block.unloaded){
-                                                    span{style:"color:{faint};","–"}
-                                                }else if missing.contains(&row.slot.0) {
-                                                    span{"data-unavailable":"{row.guid}",style:"color:#ffbc71;font-weight:800;font-size:14px;","!"}
-                                                }else{ div { style: "width:7px; height:7px; border-radius:50%; box-sizing:border-box; border:1px solid {lamp}; background:{fill};" }}
-                                            }
-                                            {
-                                                let path=preview.filter(|_|width>=78. && matches!(row.plugin_name.as_str(),"fts:eq"|"fts:comp"))
-                                                    .and_then(|preview|project.effects.block(row.slot.0).and_then(|(_,_,b)|(preview.0)(b)));
-                                                let wide=if path.is_some(){(width-56.).clamp(20.,42.)}else{0.};
-                                                let (name, size) = row_name(&row.name, width-wide);
-                                                rsx! {
-                                                    div { style: "flex:1 1 0; min-width:0; overflow:hidden; white-space:nowrap; font-size:{size}px;", "{name}" }
-                                                    if let Some(path)=path {Thumbnail {path,width:wide,enabled:row.enabled}}
-                                                }
-                                            }
-                                            div { "data-fx-slot-list": "{row.name}", style: "flex:0 0 {MORE_W}px; text-align:center; color:{faint};", "⋮" }
+                                            "data-unavailable": missing.contains(&row.slot.0).then(|| row.guid.clone()),
+                                            "data-insert-curve": curves.contains_key(&row.slot).then_some(""),
+                                            aria_label: "{row.name}",
+                                            style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{row_tall}px;",
+                                            div { "data-fx-slot-list": "{row.name}", style: "position:absolute; left:{more[0]}px; top:{more[1]}px; width:{more[2] - more[0]}px; height:{more[3] - more[1]}px;" }
                                         }
                                     }
-                                    if column.originals > 0 {
+                                    if let Some(top) = kept {
                                         div {
                                             "data-fx-originals": "{column.originals}",
-                                            style: "position:absolute; left:0; right:0; top:{tops[column.rows.len()]}px; height:{ROW}px; padding-left:18px; box-sizing:border-box; line-height:{ROW}px; border-bottom:1px solid {rule}; font-size:11px; color:{faint}; overflow:hidden; white-space:nowrap;",
-                                            "{column.originals} replaced"
+                                            style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{rack.shape.originals}px;",
                                         }
                                     }
                                 }
@@ -459,7 +621,14 @@ pub(super) fn InsertRack(
                         }
                     }
                     if let Some((left, top)) = landing {
-                        div { "data-landing": "", style: "position:absolute; left:{left}px; top:{top - 1.0}px; width:{width}px; height:2px; background:{accent}; pointer-events:none;" }
+                        {
+                            let thick = tall_of(&look.pages, LANDING);
+                            rsx! {
+                                div { "data-landing": "", style: "position:absolute; left:{left}px; top:{top - thick / 2.0}px; width:{width}px; height:{thick}px; pointer-events:none;",
+                                    theme_widget::Page { pages: look.pages.clone(), role: LANDING, values: Values::new(), style: "width:100%; height:100%;" }
+                                }
+                            }
+                        }
                     }
                     // The surface: every press on a row lands here.
                     div {
@@ -485,9 +654,9 @@ pub(super) fn InsertRack(
                             held.set(None);
                             let on = evt.element_coordinates();
                             match rack_menu.at(on.x, on.y) {
-                                Some(Spot::Lamp(insert) | Spot::Name(insert) | Spot::More(insert)) => list.set(Some((Listed::Insert(insert), on.x - at, on.y + ROW - down()))),
-                                Some(Spot::Add(owner)) => list.set(Some((Listed::Add(owner), on.x - at, on.y + ROW - down()))),
-                                Some(Spot::Originals(owner)) => list.set(Some((Listed::Originals(owner), on.x - at, on.y + ROW - down()))),
+                                Some(Spot::Lamp(insert) | Spot::Name(insert) | Spot::More(insert)) => list.set(Some((Listed::Insert(insert), on.x - at, on.y + add_tall - down()))),
+                                Some(Spot::Add(owner)) => list.set(Some((Listed::Add(owner), on.x - at, on.y + add_tall - down()))),
+                                Some(Spot::Originals(owner)) => list.set(Some((Listed::Originals(owner), on.x - at, on.y + add_tall - down()))),
                                 None => {}
                             }
                         },
@@ -533,8 +702,8 @@ pub(super) fn InsertRack(
                     // surface, since their presses are theirs.
                     for (index, column) in rack.columns.iter().enumerate().filter(|(index, _)| near(*index)) {
                         for (row, top) in column.rows.iter().zip(rack.tops(column)).filter(|(row, _)| rack.open.contains(&row.slot)) {
-                            div { key: "controls{row.guid}", "data-fx-controls": "{row.guid}", style: "position:absolute; left:{index as f64 * width}px; top:{top + ROW}px; width:{width}px; height:{rack.controls_height()}px; overflow:hidden;",
-                                RackFace { viewport, x: index as f64 * width, y: top + ROW,
+                            div { key: "controls{row.guid}", "data-fx-controls": "{row.guid}", style: "position:absolute; left:{index as f64 * width}px; top:{top + row_tall}px; width:{width}px; height:{rack.controls_height()}px; overflow:hidden;",
+                                RackFace { viewport, x: index as f64 * width, y: top + row_tall,
                                     slot: EmbeddedFx { fx: row.clone(), width: width as f32, height: rack.controls_height() as f32 }
                                 }
                             }
@@ -605,13 +774,15 @@ impl Listed {
 fn PresetName(project: ProjectState, now: Naming, naming: Signal<Option<Naming>>) -> Element {
     let execute = use_execute();
     let kept = presets();
+    let chrome = &::theme::current::use_look().chrome;
+    let (ground, ink, edge) = (chrome.field.css(), chrome.text_bright.css(), chrome.accent.css());
     rsx! {
         input {
             "data-preset-name": "",
             r#type: "text",
             value: "{now.text}",
             placeholder: "Preset name",
-            style: "position:absolute; z-index:5; left:8px; top:4px; width:220px; height:28px; box-sizing:border-box; padding:0 8px; font-size:13px; background:#0b0b0d; color:#f4f4f5; border:1px solid #3b82f6; border-radius:6px; outline:none;",
+            style: "position:absolute; z-index:5; left:8px; top:4px; width:220px; height:28px; box-sizing:border-box; padding:0 8px; font-size:13px; background:{ground}; color:{ink}; border:1px solid {edge}; border-radius:6px; outline:none;",
             onmounted: move |evt: MountedEvent| async move {
                 let _ = evt.set_focus(true).await;
             },
@@ -713,10 +884,12 @@ mod tests {
     /// The mixer docked low shows its faders: the rack gives way first.
     #[test]
     fn a_low_mixer_keeps_room_for_its_faders() {
-        assert_eq!(rack_height(180.0, 340.0), 40.0);
-        assert_eq!(rack_height(180.0, 280.0), 2.0 * ROW, "add and one insert at least");
-        assert_eq!(rack_height(180.0, 600.0), 180.0, "all of it where there's room");
-        assert_eq!(rack_height(900.0, 1000.0), 440.0);
+        let shape = Drawn::of(&Pages::fts(), 86.0).shape;
+        let tall = |height, room| rack_height(height, room, &shape);
+        assert_eq!(tall(180.0, 340.0), 40.0);
+        assert_eq!(tall(180.0, 280.0), shape.add + shape.row, "add and one insert at least");
+        assert_eq!(tall(180.0, 600.0), 180.0, "all of it where there's room");
+        assert_eq!(tall(900.0, 1000.0), 440.0);
     }
 
     /// A cut name is said whole, an effect that isn't running says why, and
@@ -733,7 +906,7 @@ mod tests {
         }
         let column = Column::of(&song, on);
         let [eq, limiter] = [0, 1].map(|row| column.rows[row].slot);
-        let says = |spot, why: Option<&str>| spot_says(&column, spot, 86.0, |_| why.map(str::to_owned));
+        let says = |spot, why: Option<&str>| spot_says(&column, spot, |_| ROOM, |_| why.map(str::to_owned));
         assert_eq!(says(Spot::Name(eq), None), None);
         assert_eq!(says(Spot::Name(limiter), None).as_deref(), Some("True peak limiter"));
         assert_eq!(says(Spot::Lamp(eq), None).as_deref(), Some("Turn EQ off"));
@@ -742,15 +915,133 @@ mod tests {
         assert_eq!(says(Spot::Name(eq), Some("not on this computer")).as_deref(), missing);
     }
 
+    /// The room for a name in a strip 86 px wide.
+    const ROOM: f64 = 57.0;
+
+    /// Three rows, the list's button on the left and the lamp on the right.
+    const OTHER: &str = r##"<Document>
+      <Page name="rack.row"><Frame name="Row" w=86 h=30>
+        <Text name="Name" x=30 y=8 w=400 h=14 size=11 bind:text="unit.name" fill="#ffffff">EQ</Text>
+        <Rectangle name="%label" x=30 w=30 h=30 bind:w="w - 56" />
+        <Frame name="@more" w=26 h=30 />
+        <Frame name="@name" x=26 w=34 h=30 bind:w="w - 52" />
+        <Frame name="@lamp" x=60 w=26 h=30 bind:x="w - 26" />
+      </Frame></Page>
+      <Page name="rack.add"><Frame name="Add" w=86 h=24><Frame name="@add" w=86 h=24 bind:w="w" /></Frame></Page>
+    </Document>"##;
+
+    /// The same point of the rack in FTS's look and in another: each presses
+    /// what its own page draws there, at any strip's width.
+    #[test]
+    fn a_theme_swap_moves_what_the_rack_is_pressed_on() {
+        let on = Owner::Track(TrackId(1));
+        let song = ProjectState::from_parts([track::Track::new(TrackId(1), "Bass")], []);
+        let Some((_, mixer_view_model::Edit::Project(add))) = inserts::add(&song, on, "fts:eq") else {
+            panic!("added")
+        };
+        let song = song.apply(&add).expect("allowed");
+        let other = Pages::compile(&[("other.frame", OTHER)], None).expect("it layers over FTS");
+        for width in [86.0, 120.0, 236.0] {
+            let rack = |pages: &Pages| Rack {
+                columns: vec![Column::of(&song, on)],
+                width,
+                open: Vec::new(),
+                shape: Drawn::of(pages, width).shape,
+            };
+            let (fts, other) = (rack(&Pages::fts()), rack(&other));
+            let insert = fts.columns[0].rows[0].slot;
+            let at = |rack: &Rack| [5.0, width / 2.0, width - 5.0].map(|x| rack.at(x, 10.0));
+            assert_eq!(at(&fts), [Spot::Lamp(insert), Spot::Name(insert), Spot::More(insert)].map(Some));
+            assert_eq!(at(&other), [Spot::More(insert), Spot::Name(insert), Spot::Lamp(insert)].map(Some));
+            assert_eq!(
+                (fts.at(5.0, 25.0), other.at(5.0, 25.0)),
+                (Some(Spot::Add(on)), Some(Spot::More(insert)))
+            );
+            assert_eq!((fts.height(), other.height()), (40.0, 54.0));
+        }
+    }
+
+    /// Everything a row is handed is in the spec, and its page draws it.
+    #[test]
+    fn an_inserts_row_is_drawn_by_its_page() {
+        let part = ::theme::spec::part(ROW).expect("in the spec");
+        let says = RowSays {
+            name: "Comp".into(),
+            size: 11.0,
+            curve: true,
+            ..RowSays::default()
+        };
+        let mut handed = says.values().named().iter().map(ToString::to_string).collect::<Vec<_>>();
+        let mut listed = part.fields.iter().map(ToString::to_string).collect::<Vec<_>>();
+        handed.sort();
+        listed.sort();
+        assert_eq!(handed, listed);
+        let slots = curve_slot("M0 8 L36 2");
+        let paint = slots.paint.clone();
+        let ink = ::theme::look::Color::rgb(1, 2, 3);
+        let draw = |says: &RowSays| {
+            Pages::fts()
+                .draw(ROW, (120.0, 20.0), &says.values(), "k", ink, &mut |canvas, slot| {
+                    paint(canvas, slot)
+                })
+                .expect("drawn")
+                .svg
+        };
+        let plain = draw(&says);
+        assert!(plain.contains(">Comp</text>"), "{plain}");
+        for (what, other) in [
+            (
+                "bypassed",
+                RowSays {
+                    bypassed: true,
+                    ..says.clone()
+                },
+            ),
+            (
+                "unloaded",
+                RowSays {
+                    unloaded: true,
+                    ..says.clone()
+                },
+            ),
+            (
+                "missing",
+                RowSays {
+                    missing: true,
+                    ..says.clone()
+                },
+            ),
+            (
+                "held",
+                RowSays {
+                    held: true,
+                    ..says.clone()
+                },
+            ),
+            (
+                "no curve",
+                RowSays {
+                    curve: false,
+                    ..says.clone()
+                },
+            ),
+        ] {
+            assert_ne!(draw(&other), plain, "{what} is seen");
+        }
+        let drawn = Drawn::of(&Pages::fts(), 86.0);
+        assert_eq!(drawn.room(false), ROOM);
+        assert!(drawn.room(true) < ROOM);
+    }
+
     #[test]
     fn an_effects_name_is_whole_or_says_something_is_left_out() {
-        assert_eq!(row_name("Reverb", 86.0), ("Reverb".into(), 11.0));
-        assert_eq!(row_name("Compressor", 86.0).0, "Comp");
-        assert_eq!(row_name("Microphone", 86.0).0, "Mic");
-        let (long, size) = row_name("Hall for the lead vocal", 86.0);
+        assert_eq!(row_name("Reverb", ROOM), ("Reverb".into(), 11.0));
+        assert_eq!(row_name("Compressor", ROOM).0, "Comp");
+        assert_eq!(row_name("Microphone", ROOM).0, "Mic");
+        let (long, size) = row_name("Hall for the lead vocal", ROOM);
         assert!(long.contains('…') && size < 11.0, "{long} at {size}");
         assert_eq!(
-            row_name("Hall for the lead vocal", 236.0).0,
+            row_name("Hall for the lead vocal", 207.0).0,
             "Hall for the lead vocal",
             "the master's wide row"
         );
