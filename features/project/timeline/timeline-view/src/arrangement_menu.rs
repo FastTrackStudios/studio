@@ -260,7 +260,7 @@ pub fn show(
                                 if let Some(heading)=heading {
                                     div {style:"grid-column:1 / -1;padding:5px 7px 2px;color:#969eab;font-size:12px;", "{heading}"}
                                 }
-                                button {style,
+                                button {style, "data-curve-choice":"{choice.0}",
                                     onclick:move |_|{
                                         if let Some(edit)=state.write().choose(index,&choice.1,false){finish(edit)}
                                     },

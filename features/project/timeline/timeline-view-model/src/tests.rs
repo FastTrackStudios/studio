@@ -1074,6 +1074,27 @@ mod item_curves {
     }
 
     #[test]
+    fn converting_to_points_is_unavailable_on_a_muted_or_overlapping_item() {
+        let id = Id(1);
+        for action in [
+            A::SetAutomationItemMuted { id, muted: true },
+            A::DuplicateAutomationItem {
+                id,
+                at: 2.,
+                new_id: Id(2),
+                new_pool: None,
+            },
+        ] {
+            let song = step(&made(), vec![action]);
+            assert!(
+                !items::choices(&song, id, 1.5)
+                    .iter()
+                    .any(|(label, _)| *label == "Convert to points")
+            );
+        }
+    }
+
+    #[test]
     fn capture_keeps_the_source_and_gives_pool_points_local_times() {
         let song = made();
         assert_eq!(song.automation, project().automation);

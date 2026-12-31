@@ -141,6 +141,12 @@ impl Desk {
             }
             // The engine's to do (it listens): a desk has no engine.
             Edit::Engine(_) | Edit::Preset(_) => return Err(Refusal::NoEngine),
+            Edit::Timeline(timeline::TimelineAction::EditAutomationItem { edit }) => {
+                let actions = timeline_view_model::automation_items::plan(&self.project, &self.timeline.presence, *edit)
+                    .ok_or(timeline::TimelineError::NoItemCurve)?;
+                let changes: Vec<_> = actions.into_iter().map(ProjectAction::AutomationItems).collect();
+                self.step(self.project.apply_all(&changes)?);
+            }
             Edit::Timeline(action) => self.timeline = self.timeline.apply(action)?,
             Edit::Transport(action) => self.transport = self.transport.apply(*action, clock)?,
         }

@@ -325,6 +325,71 @@ fn a_themes_own_hit_area_is_published_as_an_anchor() {
     assert!((top.rect.h - bass.rect.h / 2.0).abs() < 0.5, "its top half");
 }
 
+mod automation_items {
+    use super::*;
+    use automation::AutomationItemId as Id;
+    use timeline_view_model::automation_items as items;
+    use view_test::{Modifiers, Mounted};
+
+    fn window() -> Mounted {
+        let mut fixture = view_fixtures::automation();
+        fixture.timeline.view.snap = false;
+        fixture.timeline.presence.tracks = vec![view_fixtures::song::BASS];
+        fixture.timeline.presence.edit_cursor = 2.;
+        fixture.timeline.presence.time_selection = Some(timeline::Range { start: 1., end: 4. });
+        for action in items::plan(
+            &fixture.project,
+            &fixture.timeline.presence,
+            timeline::ItemCurve::Capture {
+                envelope: EnvelopeId(1),
+                points: false,
+            },
+        )
+        .unwrap()
+        {
+            fixture.project = fixture.project.apply(&ProjectAction::AutomationItems(action)).unwrap();
+        }
+        Mounted::sized(view_shell::View::Arrangement, fixture, (1120, 860))
+    }
+
+    fn menu(view: &mut Mounted) {
+        let (x, y, _, _) = view.anchor("envelope:1").unwrap();
+        let pps = view.timeline().view.zoom as f32;
+        view.hold(Modifiers::empty()).click((x + pps * 2., y + 5.));
+        view.settle();
+        view.hold(Modifiers::CONTROL | Modifiers::ALT).key("i");
+        view.settle();
+        view.hold(Modifiers::empty());
+    }
+
+    #[test]
+    fn a_shape_reaches_only_the_pooled_copy() {
+        let mut view = window();
+        for label in ["Pooled copy", "Duplicate", "Triangle"] {
+            menu(&mut view);
+            let button = view.middle("data-curve-choice", label).expect(label);
+            view.click(button);
+            view.settle();
+        }
+        let song = view.project();
+        let all = &song.automation_items;
+        assert_eq!(all.items().len(), 3);
+        let values = |id| all.pool(all.item(Id(id)).unwrap().pool).unwrap().points.clone();
+        assert_eq!(values(1), values(2));
+        assert_ne!(values(1), values(3));
+    }
+
+    #[test]
+    fn an_item_returns_to_points_from_the_menu() {
+        let mut view = window();
+        menu(&mut view);
+        let button = view.middle("data-curve-choice", "Convert to points").expect("convert");
+        view.click(button);
+        view.settle();
+        assert!(view.project().automation_items.items().is_empty());
+    }
+}
+
 #[test]
 fn a_horizontal_slice_selects_the_dip_without_the_media() {
     use view_test::{Modifiers, Mounted};
