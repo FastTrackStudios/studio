@@ -30,6 +30,8 @@
 //!   [`MixSnapshots::apply`] takes the mix as it stands ([`Mix`]) and gives
 //!   the new snapshots and the changes to run.
 //!
+//! - [`Safe`]: the parts of a strip no snapshot changes, kept with the song.
+//!
 //! **Not here:** mix variants (`MIX_VARIANTS_*`: auditions of several
 //! snapshots of one decision, blind labels, votes, loudness matching). They
 //! are built from these pieces (a variant is a scoped snapshot; switching
@@ -42,8 +44,10 @@ extern crate alloc;
 
 mod choices;
 mod placed;
+mod safe;
 pub use choices::Choice;
 pub use placed::Control;
+pub use safe::Safe;
 
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -1403,6 +1407,9 @@ pub struct MixSnapshots {
     /// Their order, as a list shows them.
     #[serde(default)]
     order: Vec<SnapshotId>,
+    /// What no snapshot changes, in strip order.
+    #[serde(default, skip_serializing_if = "no_safes")]
+    safes: Arc<Vec<Safe>>,
     /// The one last taken, put back or updated (`head`).
     #[serde(default)]
     pub head: Option<SnapshotId>,
@@ -1410,6 +1417,11 @@ pub struct MixSnapshots {
     /// before (the B to its A).
     #[serde(default)]
     pub comparing: Option<(SnapshotId, Snapshot)>,
+}
+
+#[expect(clippy::ptr_arg, reason = "serde hands over the field")]
+fn no_safes(safes: &Arc<Vec<Safe>>) -> bool {
+    safes.is_empty()
 }
 
 impl MixSnapshots {
@@ -1444,7 +1456,7 @@ impl MixSnapshots {
             return Recall::default();
         };
         match self.get(*heard) {
-            Some(heard) => unheard(heard, before, mix),
+            Some(heard) => unheard(&self.but_safe(heard, mix), before, mix),
             // Replaced by another of its name meanwhile.
             None => recall(before, None, mix),
         }
@@ -1464,6 +1476,10 @@ impl MixSnapshots {
                 snapshot: snapshot.clone(),
                 head: self.head == Some(id),
             })
+            .chain(self.safes.iter().map(|safe| SnapshotAction::SetRecallSafe {
+                strips: [safe.strip].into(),
+                only: safe.only.clone(),
+            }))
             .collect()
     }
 
@@ -1540,7 +1556,8 @@ impl MixSnapshots {
                 // not the one heard.
                 let ended = self.ending(mix);
                 let own = after(mix, &ended.changes);
-                let back = go_back_past(snapshot, scope.as_ref(), only.as_ref(), past(), mix.with(&own));
+                let own = mix.with(&own);
+                let back = go_back_past(&self.but_safe(snapshot, own), scope.as_ref(), only.as_ref(), past(), own);
                 recalled = ended.then(back);
                 next.head = Some(*id);
                 next.comparing = None;
@@ -1601,6 +1618,14 @@ impl MixSnapshots {
             SnapshotAction::RemovePlacedSnapshot { at } => {
                 next.lift(*at)?;
             }
+            SnapshotAction::SetRecallSafe { strips, only } => next.set_safe(strips, only, mix)?,
+            // What it writes is automation: the project's.
+            SnapshotAction::WriteSnapshot { id, from, to, .. } => {
+                get(*id)?;
+                if !(from.is_finite() && to.is_finite() && *from >= 0.0 && from < to) {
+                    return Err(SnapshotError::BadStretch { from: *from, to: *to });
+                }
+            }
             SnapshotAction::KeepSnapshot { id, snapshot, head } => {
                 if self.snapshots.contains_key(id) {
                     return Err(SnapshotError::SnapshotExists { id: *id });
@@ -1629,7 +1654,7 @@ impl MixSnapshots {
                     let own = after(mix, &ended.changes);
                     let own = mix.with(&own);
                     let before = capture(String::new(), snapshot.scope.as_ref(), Some(&snapshot.only), own);
-                    recalled = ended.then(put_back(snapshot, None, None, past(), own));
+                    recalled = ended.then(put_back(&self.but_safe(snapshot, own), None, None, past(), own));
                     next.comparing = Some((*id, before));
                 }
             }
@@ -1709,6 +1734,26 @@ pub enum SnapshotAction {
     RemovePlacedSnapshot { at: f64 },
     /// Hear a snapshot against the mix as it was; again, back.
     CompareSnapshot { id: SnapshotId },
+    /// Have no snapshot change `only` of these strips, whether it's recalled,
+    /// compared or placed in the song; with none, nothing of them is safe any
+    /// more. All about a strip's effects is safe together.
+    SetRecallSafe {
+        strips: BTreeSet<StripId>,
+        only: BTreeSet<Category>,
+    },
+    /// Write a snapshot's values into the envelopes of the controls that
+    /// follow one, from `from` to `to` seconds: levels, pans, widths and
+    /// sends. The curve outside stays as it is, and so do what's safe, what
+    /// automation items play on and what has no envelope.
+    WriteSnapshot {
+        id: SnapshotId,
+        from: f64,
+        to: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<BTreeSet<TrackId>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        only: Option<BTreeSet<Category>>,
+    },
     /// Keep a snapshot as it is, at the end of the list: what a project
     /// is built or imported with.
     KeepSnapshot {
@@ -1742,6 +1787,8 @@ pub enum SnapshotError {
     NothingPlaced { at: f64 },
     #[error("a snapshot can't be placed at {at} s over {glide} s")]
     BadPlace { at: f64, glide: f64 },
+    #[error("a snapshot can't be written from {from} s to {to} s")]
+    BadStretch { from: f64, to: f64 },
 }
 
 /// The JSON Schema of [`SnapshotAction`], for the command line's and MCP's lists.

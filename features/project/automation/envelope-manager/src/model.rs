@@ -74,6 +74,8 @@ pub struct Control {
     pub bypassed: bool,
     /// It moves nothing: its effect has no such parameter (any more).
     pub gone: bool,
+    /// It plays where a snapshot placed in the song would move the control.
+    pub over_snapshot: bool,
 }
 
 /// What a press in a line does to its envelope.
@@ -378,6 +380,7 @@ impl Found<'_> {
         Control {
             strip: self.strip,
             gone: envelope.is_some_and(|envelope| is_gone(&envelope.target, self.listed)),
+            over_snapshot: envelope.is_some() && self.project.rides_over_a_placed(&address),
             address,
             name,
             envelope: envelope.map(|envelope| envelope.id),
