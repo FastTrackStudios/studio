@@ -15548,7 +15548,6 @@ dependencies = [
  "project",
  "routing",
  "signal",
- "strip-art",
  "theme",
  "theme-widget",
  "timeline",
@@ -24200,17 +24199,6 @@ dependencies = [
  "unicode-bidi",
  "unicode-normalization",
  "unicode-properties",
-]
-
-[[package]]
-name = "strip-art"
-version = "26.12.3"
-dependencies = [
- "dioxus",
- "facet",
- "facet-styx",
- "level-scale",
- "theme",
 ]
 
 [[package]]

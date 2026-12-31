@@ -1,7 +1,8 @@
 //! The rack over the strips, as places: a column a strip, a row an insert,
 //! an empty slot under them to add one. What's under a point ([`Rack::at`]),
 //! where a dragged row would land ([`Rack::gap`]), and what a press let go
-//! there asks for ([`released`]). The view draws the same boxes.
+//! there asks for ([`released`]). How tall a row is and where each part of it
+//! is pressed are the look's ([`Shape`]), so the boxes hit are those drawn.
 
 use effect_chains::{BlockId, Owner};
 use project::ProjectState;
@@ -9,12 +10,6 @@ use project::ProjectState;
 use crate::Edit;
 use crate::{FxRow, inserts};
 
-/// A row's height, pixels: big enough to press.
-pub const ROW: f64 = 20.0;
-/// How much of a row's left is its lamp, and of its right the button that
-/// opens its list.
-pub const LAMP: f64 = 18.0;
-pub const MORE: f64 = 18.0;
 /// How tall an insert's own controls are, shown under its row.
 pub const CONTROLS: f64 = 96.0;
 /// How far the pointer moves before a press is a drag, pixels.
@@ -42,6 +37,57 @@ impl Column {
     }
 }
 
+/// A part of an insert's row that's pressed on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Lamp,
+    Name,
+    More,
+}
+
+impl Part {
+    /// The part a page's hit area `name` is (`@lamp`); `None` for another.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Part> {
+        match name {
+            "lamp" => Some(Part::Lamp),
+            "name" => Some(Part::Name),
+            "more" => Some(Part::More),
+            _ => None,
+        }
+    }
+
+    fn of(self, insert: BlockId) -> Spot {
+        match self {
+            Part::Lamp => Spot::Lamp(insert),
+            Part::Name => Spot::Name(insert),
+            Part::More => Spot::More(insert),
+        }
+    }
+}
+
+/// The rack's rows as the look's pages draw them at the rack's width.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shape {
+    /// How tall an insert's row is, pixels.
+    pub row: f64,
+    /// How tall the originals' row is.
+    pub originals: f64,
+    /// How tall the empty slot is.
+    pub add: f64,
+    /// Where each part of an insert's row is pressed, topmost first: its
+    /// left, top, right and bottom in the row.
+    pub parts: Vec<(Part, [f64; 4])>,
+}
+
+impl Shape {
+    /// The part under a point of a row.
+    fn part(&self, x: f64, y: f64) -> Option<Part> {
+        let under = |[left, top, right, bottom]: [f64; 4]| (left..right).contains(&x) && (top..bottom).contains(&y);
+        self.parts.iter().find(|(_, area)| under(*area)).map(|(part, _)| *part)
+    }
+}
+
 /// The rack: every strip's inserts, each strip `width` wide, the inserts in
 /// `open` with their controls under them.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -49,6 +95,7 @@ pub struct Rack {
     pub columns: Vec<Column>,
     pub width: f64,
     pub open: Vec<BlockId>,
+    pub shape: Shape,
 }
 
 /// What's under a point of the rack.
@@ -75,9 +122,9 @@ impl Rack {
 
     fn height_of(&self, row: &FxRow) -> f64 {
         if self.open.contains(&row.slot) {
-            ROW + self.controls_height()
+            self.shape.row + self.controls_height()
         } else {
-            ROW
+            self.shape.row
         }
     }
 
@@ -86,7 +133,7 @@ impl Rack {
     #[must_use]
     pub fn tops(&self, column: &Column) -> Vec<f64> {
         let mut tops = vec![0.0];
-        let kept = (column.originals > 0).then_some(ROW);
+        let kept = (column.originals > 0).then_some(self.shape.originals);
         tops.extend(
             column
                 .rows
@@ -106,7 +153,23 @@ impl Rack {
     #[must_use]
     pub fn height(&self) -> f64 {
         let ends = self.columns.iter().filter_map(|column| self.tops(column).last().copied());
-        ends.fold(0.0, f64::max) + ROW
+        ends.fold(0.0, f64::max) + self.shape.add
+    }
+
+    /// How tall the `row`th of `column`'s rows is ([`Rack::tops`]' order),
+    /// without the controls under it.
+    fn row_height(&self, column: &Column, row: usize) -> f64 {
+        match row.checked_sub(column.rows.len()) {
+            None => self.shape.row,
+            Some(0) if column.originals > 0 => self.shape.originals,
+            Some(_) => self.shape.add,
+        }
+    }
+
+    /// The row of `column` at `y`, and its top.
+    fn row(&self, column: &Column, y: f64) -> Option<(usize, f64)> {
+        let mut tops = self.tops(column).into_iter().enumerate();
+        tops.find(|(row, top)| (*top..top + self.row_height(column, *row)).contains(&y))
     }
 
     fn column(&self, x: f64) -> Option<(usize, &Column)> {
@@ -118,9 +181,7 @@ impl Rack {
     #[must_use]
     pub fn at(&self, x: f64, y: f64) -> Option<Spot> {
         let (index, column) = self.column(x)?;
-        let tops = self.tops(column);
-        let within = |top: f64| (top..top + ROW).contains(&y);
-        let row = tops.iter().position(|top| within(*top))?;
+        let (row, top) = self.row(column, y)?;
         let Some(insert) = column.rows.get(row) else {
             let is_kept = row == column.rows.len() && column.originals > 0;
             return Some(if is_kept {
@@ -129,12 +190,8 @@ impl Rack {
                 Spot::Add(column.owner)
             });
         };
-        let x = x - index as f64 * self.width;
-        Some(match x {
-            x if x < LAMP => Spot::Lamp(insert.slot),
-            x if x >= self.width - MORE => Spot::More(insert.slot),
-            _ => Spot::Name(insert.slot),
-        })
+        let part = self.shape.part(x - index as f64 * self.width, y - top)?;
+        Some(part.of(insert.slot))
     }
 
     /// The row a point is on, whatever part of it: its left, top, width and
@@ -142,8 +199,8 @@ impl Rack {
     #[must_use]
     pub fn row_at(&self, x: f64, y: f64) -> Option<[f64; 4]> {
         let (index, column) = self.column(x)?;
-        let top = self.tops(column).into_iter().find(|top| (*top..top + ROW).contains(&y))?;
-        Some([index as f64 * self.width, top, self.width, ROW])
+        let (row, top) = self.row(column, y)?;
+        Some([index as f64 * self.width, top, self.width, self.row_height(column, row)])
     }
 
     /// The column at `x` and the gap between its rows nearest `y`: 0 over
@@ -231,6 +288,22 @@ mod tests {
     use super::*;
     use track::{Track, TrackId};
 
+    const ROW: f64 = 20.0;
+    const WIDTH: f64 = 86.0;
+
+    fn shape() -> Shape {
+        Shape {
+            row: ROW,
+            originals: ROW,
+            add: ROW,
+            parts: vec![
+                (Part::More, [WIDTH - 18.0, 0.0, WIDTH, ROW]),
+                (Part::Lamp, [0.0, 0.0, 18.0, ROW]),
+                (Part::Name, [0.0, 0.0, WIDTH, ROW]),
+            ],
+        }
+    }
+
     const KICK: Owner = Owner::Track(TrackId(1));
     const SNARE: Owner = Owner::Track(TrackId(2));
 
@@ -248,8 +321,9 @@ mod tests {
     fn rack(song: &ProjectState, open: Vec<BlockId>) -> Rack {
         Rack {
             columns: [KICK, SNARE].map(|owner| Column::of(song, owner)).to_vec(),
-            width: 86.0,
+            width: WIDTH,
             open,
+            shape: shape(),
         }
     }
 
@@ -296,6 +370,31 @@ mod tests {
             panic!("the lamp")
         };
         assert!(!crate::fx_rows(&song.apply(&bypass).expect("allowed"), KICK)[0].enabled);
+    }
+
+    /// A look with taller rows and the list's button on the left: what's
+    /// pressed is where it draws them.
+    #[test]
+    fn another_looks_rows_are_hit_where_it_draws_them() {
+        let mut rack = rack(&song(), Vec::new());
+        rack.shape = Shape {
+            row: 32.0,
+            originals: 24.0,
+            add: 28.0,
+            parts: vec![
+                (Part::More, [0.0, 0.0, 24.0, 32.0]),
+                (Part::Lamp, [62.0, 4.0, 86.0, 28.0]),
+                (Part::Name, [24.0, 0.0, 62.0, 32.0]),
+            ],
+        };
+        assert_eq!(rack.at(5.0, 40.0), Some(Spot::More(BlockId(2))));
+        assert_eq!(rack.at(70.0, 40.0), Some(Spot::Lamp(BlockId(2))));
+        assert_eq!(rack.at(70.0, 33.0), None, "beside the lamp's own area");
+        assert_eq!(rack.at(40.0, 31.0), Some(Spot::Name(BlockId(1))));
+        assert_eq!(rack.at(40.0, 91.0), Some(Spot::Add(KICK)));
+        assert_eq!(rack.at(40.0, 93.0), None);
+        assert_eq!(rack.height(), 2.0 * 32.0 + 28.0);
+        assert_eq!(rack.row_at(40.0, 91.0), Some([0.0, 64.0, WIDTH, 28.0]));
     }
 
     #[test]
