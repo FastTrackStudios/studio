@@ -66,13 +66,16 @@
 //! outside player): a play rate other than 1 is a correction, never heard
 //! as pitch. The clips are rendered as at rate 1 and played a sample a
 //! frame, spliced to keep up ([`History::play_kept`]); a person's own
-//! varispeed (not following) plays as above, pitch with speed.
+//! varispeed (not following) plays as above, pitch with speed. With the
+//! transport's preserve-pitch switch on ([`KeepPitch::stretch`]) a rate
+//! too far from 1 to splice is stretched ([`paced`]).
 //!
 //! **Not yet:** declicking when the playhead jumps into an item.
 
 mod gap;
 pub mod glue;
 use gap::Scheduled;
+pub mod paced;
 mod shared;
 mod tuned;
 pub mod varispeed;
@@ -747,9 +750,12 @@ pub struct AudioItemPlayer {
     /// between its samples.
     #[init(History::new())]
     history: History,
-    /// Whether a play rate other than 1 keeps its pitch (following).
+    /// Whether a play rate other than 1 keeps its pitch.
     #[init(KeepPitch::default())]
     keep_pitch: KeepPitch,
+    /// What stretches it, once the transport preserves pitch.
+    #[init(paced::Slot::new())]
+    paced: paced::Slot,
     /// How many items sounded in the last block.
     #[measure]
     pub sounding: u32,
@@ -778,6 +784,8 @@ impl Processor for AudioItemPlayerProcessor {
         let passes = &mut self.passes;
         let history = &mut self.history;
         let keep_pitch = self.keep_pitch.get();
+        let stretching = self.keep_pitch.stretches();
+        let paced = &self.paced;
         self.follow.block(timeline, block.frames, |run| {
             cursor.store(if run.playing { run.position.0 } else { i64::MIN }, Ordering::Relaxed);
             *passes = passes.wrapping_add(1);
@@ -790,51 +798,113 @@ impl Processor for AudioItemPlayerProcessor {
             }
             if !run.playing {
                 history.clear();
+                paced.with(paced::Paced::stop);
+                return;
+            }
+            let mut most = 0;
+            let mut render = |ahead: &transport::Run, chunk: &mut audio::AudioBuffer| {
+                most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk, schedule.activation)).count() as u32)
+            };
+            let stretch = stretching && paced::stretched(run.rate);
+            if stretch && paced.with(|paced| paced.play(history, &run, out, &mut render)).is_some() {
+                sounding += most;
                 return;
             }
             // A sample a frame: as it is, its end kept for a varispeed
             // after it. Any other rate, or carrying on from samples
             // rendered ahead: read from the history ([`varispeed`]).
             if keep_pitch && (!run.on_samples() || history.holds(&run) || history.kept_off(&run)) {
-                let mut most = 0;
-                history.play_kept(&run, out, |ahead, chunk| {
-                    most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk, schedule.activation)).count() as u32)
-                });
-                sounding += most;
+                history.play_kept(&run, out, &mut render);
             } else if run.on_samples() && !history.holds(&run) {
                 sounding += clips.iter().filter(|clip| clip.play(&run, out, schedule.activation)).count() as u32;
-                history.keep(&run, out);
+                history.keep(&run, out, stretching);
+                return;
             } else {
-                let mut most = 0;
-                history.play(&run, out, |ahead, chunk| {
-                    most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk, schedule.activation)).count() as u32)
-                });
-                sounding += most;
+                history.play(&run, out, &mut render);
             }
+            // Stretched until now: faded out over this.
+            paced.with(|paced| paced.leave(history, &run, out, &mut render));
+            sounding += most;
         });
         self.sounding.set(sounding);
     }
 }
 
-/// Whether the players' play rate keeps its pitch: on while the
-/// transport follows an outside player (its rate a correction), off for a
-/// person's varispeed. One flag shared by every player of a kind.
-#[derive(Debug, Clone, Default)]
-pub struct KeepPitch(Arc<AtomicBool>);
+/// Whether the players' play rate keeps its pitch, and how: spliced while
+/// the transport follows an outside player (its rate a correction),
+/// stretched while the transport preserves pitch, and neither for a
+/// varispeed. One shared by every player of a kind.
+#[derive(Clone, Default)]
+pub struct KeepPitch(Arc<Keep>);
+
+#[derive(Default)]
+struct Keep {
+    corrections: AtomicBool,
+    any_rate: AtomicBool,
+    /// The players', to be given what stretches them when it's wanted.
+    players: Mutex<Players>,
+}
+
+#[derive(Default)]
+struct Players {
+    slots: Vec<(paced::Empty, f64, usize)>,
+    made: usize,
+}
+
+impl std::fmt::Debug for KeepPitch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeepPitch")
+            .field("corrections", &self.get())
+            .field("any_rate", &self.stretches())
+            .finish()
+    }
+}
 
 impl KeepPitch {
+    /// Keep it through corrections, a percent or two either way.
     pub fn set(&self, on: bool) {
-        self.0.store(on, Ordering::Relaxed);
+        self.0.corrections.store(on, Ordering::Relaxed);
+    }
+
+    /// Keep it at any play rate. On the control side: what stretches the
+    /// players is made here, the first time.
+    pub fn stretch(&self, on: bool) {
+        // Set first: a player made meanwhile gives itself one.
+        self.0.any_rate.store(on, Ordering::SeqCst);
+        if on {
+            let mut players = self.0.players.lock().unwrap_or_else(PoisonError::into_inner);
+            players.slots.retain(|(slot, rate, turn)| slot.fill(*rate, *turn));
+        }
     }
 
     pub fn get(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        self.0.corrections.load(Ordering::Relaxed) || self.stretches()
+    }
+
+    /// Whether it's kept at any play rate.
+    pub fn stretches(&self) -> bool {
+        self.0.any_rate.load(Ordering::Relaxed)
+    }
+
+    fn join(&self, slot: &paced::Slot, frames_per_second: f64) {
+        let mut players = self.0.players.lock().unwrap_or_else(PoisonError::into_inner);
+        players.slots.retain(|(slot, ..)| slot.is_there());
+        let turn = players.made;
+        players.made += 1;
+        if self.0.any_rate.load(Ordering::SeqCst) {
+            slot.empty().fill(frames_per_second, turn);
+        }
+        players.slots.push((slot.empty(), frames_per_second, turn));
     }
 }
 
 impl AudioItemPlayerProcessor {
-    /// Keep pitch when `flag` is on (read every block).
-    pub fn keeping_pitch(mut self, flag: &KeepPitch) -> Self {
+    /// Keep pitch as `flag` says (read every block), at `rate` samples a
+    /// second.
+    pub fn keeping_pitch(mut self, flag: &KeepPitch, rate: SampleRate) -> Self {
+        let rate = f64::from(rate.hz());
+        flag.join(&self.paced, rate);
+        self.history = History::for_stretching(rate);
         self.keep_pitch = flag.clone();
         self
     }
@@ -1077,7 +1147,7 @@ impl KindPlayer for AudioItems {
 
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
         let (controller, processor) = AudioItemPlayer::pair();
-        let processor = processor.keeping_pitch(&self.keep_pitch);
+        let processor = processor.keeping_pitch(&self.keep_pitch, self.rate);
         let follower = Follower::new(
             controller,
             processor.cursor.clone(),

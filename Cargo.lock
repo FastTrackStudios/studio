@@ -314,6 +314,7 @@ dependencies = [
  "room",
  "routing",
  "schemars",
+ "script-state",
  "serde",
  "serde_json",
  "session",
@@ -14267,6 +14268,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "loop-info"
+version = "26.12.3"
+dependencies = [
+ "song-key",
+ "stretch-dsp",
+]
+
+[[package]]
 name = "loopback-carrier"
 version = "26.12.3"
 dependencies = [
@@ -14465,6 +14474,7 @@ dependencies = [
  "playback",
  "project",
  "routing",
+ "script-state",
  "serde",
  "serde_json",
  "session-chart",
@@ -15339,6 +15349,14 @@ dependencies = [
  "view-fixtures",
  "view-shell",
  "view-test",
+]
+
+[[package]]
+name = "midi-file"
+version = "26.12.3"
+dependencies = [
+ "midi-item",
+ "midly",
 ]
 
 [[package]]
@@ -17510,6 +17528,7 @@ dependencies = [
  "rpp",
  "rpp-to-project",
  "ruzstd 0.8.3",
+ "script-state",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -19539,6 +19558,7 @@ dependencies = [
  "render-ahead",
  "routing",
  "schemars",
+ "script-state",
  "serde",
  "serde_json",
  "show",
@@ -19710,6 +19730,7 @@ dependencies = [
  "effect-chains",
  "item",
  "marker",
+ "mix-snapshot",
  "mixer",
  "note-map",
  "parameters",
@@ -21638,6 +21659,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "script-state"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "sctk-adwaita"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -22148,6 +22180,7 @@ dependencies = [
  "recording",
  "render-ahead",
  "routing",
+ "script-state",
  "serde",
  "serde_json",
  "show",
@@ -24316,6 +24349,7 @@ dependencies = [
  "automation",
  "comment",
  "comping",
+ "curve",
  "effect-chains",
  "eq-regions",
  "history",
@@ -24678,11 +24712,11 @@ dependencies = [
  "midi-editor",
  "midi-editor-canvas",
  "midi-editor-view",
+ "midi-file",
  "midi-item",
  "midi-selection",
  "midi-sync",
  "midir",
- "midly",
  "mix-review",
  "mix-snapshot",
  "mix-variants",
@@ -25096,6 +25130,7 @@ dependencies = [
  "limiter-engine",
  "live-tap",
  "loading",
+ "loop-info",
  "mackie-control",
  "macros",
  "marker",
@@ -25111,6 +25146,7 @@ dependencies = [
  "midi-audition",
  "midi-conventions",
  "midi-device",
+ "midi-file",
  "midi-item",
  "midi-item-document",
  "midi-item-player",

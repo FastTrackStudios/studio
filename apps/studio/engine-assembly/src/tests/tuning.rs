@@ -42,6 +42,8 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
 fn song(dir: &Path) -> Engine {
     let engine = offline();
     engine.new_session(&dir.join("Song")).expect("a session");
+    // As in a song opened from its file: the take alone is heard.
+    run(&engine, "transport.set_metronome", json!({ "on": false })).expect("no clicks");
     let path = dir.join("Lead.wav");
     sing(&path, SHARP);
     run(&engine, "track.add_track", json!({ "track": Track::new(TrackId(1), "Lead") })).expect("a track");

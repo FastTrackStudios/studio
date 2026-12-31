@@ -394,6 +394,7 @@ impl Action {
             Action::TrackMarks(action) => P::TrackMarks(action.clone()),
             Action::PointsOfInterest(action) => P::PointsOfInterest(action.clone()),
             Action::Comments(action) => P::Comments(action.clone()),
+            Action::ScriptState(action) => P::ScriptState(action.clone()),
             Action::MixVariants(action) => P::MixVariants(action.clone()),
             Action::CompHolds(action) => P::CompHolds(action.clone()),
             Action::SongKey(action) => P::SongKey(action.clone()),
@@ -762,6 +763,8 @@ pub enum Refusal {
     #[error(transparent)]
     Comments(comment::CommentError),
     #[error(transparent)]
+    ScriptState(script_state::ScriptStateError),
+    #[error(transparent)]
     MixVariants(mix_variants::MixVariantError),
     #[error(transparent)]
     NoteMap(note_map::NoteMapError),
@@ -907,6 +910,7 @@ impl From<project::ProjectError> for Refusal {
             E::TrackMarks(why) => Refusal::TrackMarks(why),
             E::PointsOfInterest(why) => Refusal::PointsOfInterest(why),
             E::Comments(why) => Refusal::Comments(why),
+            E::ScriptState(why) => Refusal::ScriptState(why),
             E::MixVariants(why) => Refusal::MixVariants(why),
             E::NoteMap(why) => Refusal::NoteMap(why),
             E::CompHolds(why) => Refusal::CompHolds(why),
@@ -972,6 +976,7 @@ from_errors!(
     Palette(palette::PaletteError),
     Playback(playback::PlaybackError),
     Comments(comment::CommentError),
+    ScriptState(script_state::ScriptStateError),
     PatchImport(patch::PatchImportError),
     LightsRead(lights::LightsReadError),
     Hand(show::HandError),
@@ -1123,6 +1128,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "track_marks",
         "points_of_interest",
         "comments",
+        "script_state",
         "review",
         "mix_variants",
         "comp_holds",
@@ -1391,6 +1397,7 @@ actions! {
         SetMetronome "set_metronome" Changes,
         SetMeter "set_meter" Changes,
         SetPlayRate "set_play_rate" Changes,
+        SetPlayPreservePitch "set_play_preserve_pitch" Changes,
     }
     Track("track", track::TrackAction, track::TrackAction) {
         AddTrack "add_track" Changes,
@@ -1639,6 +1646,8 @@ actions! {
         MovePlacedSnapshot "move_placed_snapshot" Changes,
         RemovePlacedSnapshot "remove_placed_snapshot" Destroys,
         CompareSnapshot "compare_snapshot" Changes,
+        SetRecallSafe "set_recall_safe" Changes,
+        WriteSnapshot "write_snapshot" Changes,
         KeepSnapshot "keep_snapshot" Changes,
     }
     Editing("editing", editing::EditingAction, editing::EditingAction) {
@@ -2350,6 +2359,10 @@ actions! {
         SetCommentDone "set_comment_done" Changes,
         RemoveComment "remove_comment" Destroys,
     }
+    ScriptState("script_state", script_state::ScriptStateAction, script_state::ScriptStateAction) {
+        SetScriptState "set_script_state" Changes,
+        RemoveScriptState "remove_script_state" Destroys,
+    }
     MixVariants("mix_variants", mix_variants::MixVariantAction, mix_variants::MixVariantAction) {
         CreateMixVariantGroup "create_mix_variant_group" Changes,
         AddMixVariant "add_mix_variant" Changes,
@@ -2643,6 +2656,7 @@ actions! {
         OpenRender "open_render" Reads,
         ExportRenderPage "export_render_page" Reads,
         Album "album" Reads,
+        Audition "audition" Reads,
         StartBounce "start_bounce" Reads,
         ReadBounce "read_bounce" Reads,
     }

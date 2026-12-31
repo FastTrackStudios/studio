@@ -100,6 +100,8 @@ pub struct Parts {
     pub song_tracks: crate::SongTracks,
     #[serde(default)]
     pub comments: Comments,
+    #[serde(default, skip_serializing_if = "script_state::ScriptState::is_empty")]
+    pub script_state: script_state::ScriptState,
     /// The items' timebase where neither they nor their track say.
     #[serde(default)]
     pub timebase: Timebase,
@@ -149,6 +151,17 @@ impl ProjectState {
         let snapshots = MixSnapshots::from_parts(
             parts.snapshots.all().map(|(id, snapshot)| (id, snapshot.clone())),
             parts.snapshots.head,
+        )
+        .with_safes(
+            parts
+                .snapshots
+                .safes()
+                .iter()
+                .filter(|safe| match safe.strip {
+                    mixer::StripId::Track(track) => tracks.get(track).is_some(),
+                    mixer::StripId::Master(_) => true,
+                })
+                .cloned(),
         )
         .comparing(parts.snapshots.comparing);
         let there = |owner| owner_is_there(owner, &tracks, &items);
@@ -231,6 +244,7 @@ impl ProjectState {
             midi_chase: parts.midi_chase,
             song_tracks: parts.song_tracks,
             comments: Comments::from_parts(parts.comments.all().iter().cloned()),
+            script_state: parts.script_state,
         };
         for owned in parts.compings {
             if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
@@ -348,6 +362,7 @@ impl From<ProjectState> for Parts {
             midi_chase: project.midi_chase,
             song_tracks: project.song_tracks,
             comments: project.comments,
+            script_state: project.script_state,
         }
     }
 }

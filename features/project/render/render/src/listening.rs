@@ -1171,6 +1171,9 @@ pub enum ListenAction {
     },
     /// Prepare, measure or audition a set's album, without changing the session.
     Album { command: AlbumCommand },
+    /// Something heard before it's kept: a file, a preset, a plug-in, on
+    /// this machine's own output. The song isn't changed.
+    Audition { command: AuditionCommand },
     /// A bounce started in the background: a song's mix and stems, or a
     /// whole set's songs, each file with its loudness and true peak. Its
     /// report straight away, then [`ListenAction::ReadBounce`] as it goes.
@@ -1247,6 +1250,7 @@ impl ListenAction {
             | ListenAction::OpenRender { .. }
             | ListenAction::ExportRenderPage { .. }
             | ListenAction::Album { .. }
+            | ListenAction::Audition { .. }
             | ListenAction::ReadBounce { .. } => Ok(()),
         }
     }
@@ -1457,4 +1461,58 @@ pub struct AlbumReport {
     pub preparing: bool,
     pub error: Option<String>,
     pub measured: Vec<AlbumMeasurement>,
+}
+
+/// Hearing something before it's kept. One at a time: another `play`, or a
+/// `stop`, ends it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum AuditionCommand {
+    Play {
+        source: AuditionSource,
+        /// Where in the song, in seconds: whose tempo and key it takes, and
+        /// what an effect is heard on.
+        #[serde(default)]
+        at: f64,
+        /// A loop at the song's tempo and in its key, where it says its own.
+        #[serde(default = "matches")]
+        match_song: bool,
+    },
+    Stop,
+}
+
+fn matches() -> bool {
+    true
+}
+
+/// What's heard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AuditionSource {
+    /// An audio or MIDI file, by its whole path.
+    File { path: String },
+    /// A block preset, by its id: an instrument's plays a phrase; an
+    /// effect's is heard on `track`, in its own of that processor.
+    Preset {
+        id: String,
+        #[serde(default)]
+        track: Option<TrackId>,
+    },
+    /// A plug-in or one of our own (`fts:synth`, `clap:org.example.delay`),
+    /// as it opens: heard as a preset is.
+    Plugin {
+        id: String,
+        #[serde(default)]
+        track: Option<TrackId>,
+    },
+}
+
+/// What an audition plays: nothing (0 s) once it's stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Auditioned {
+    pub seconds: f64,
+    /// How much faster than its own tempo a loop plays.
+    pub rate: f64,
+    /// How far it was moved to the song's key.
+    pub semitones: i32,
 }

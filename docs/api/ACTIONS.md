@@ -1,4 +1,4 @@
-# Every action, version 1.49
+# Every action, version 1.53
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -208,7 +208,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_looping` | Turn looping on or off. | changes | `on` | 1.0 |
 | `set_metronome` | Turn the metronome's click on or off. | changes | `on` | 1.0 |
 | `set_meter` | Set the time signature: `numerator` beats (1 to 64) of `1 / denominator` notes (1, 2, 4… 64) to a bar. | changes | `denominator`, `numerator` | 1.0 |
-| `set_play_rate` | Play faster or slower (varispeed), 0.25 to 4 times: 1 is as recorded. | changes | `rate` | 1.0 |
+| `set_play_rate` | Play faster or slower, 0.25 to 4 times: 1 is as recorded. | changes | `rate` | 1.0 |
+| `set_play_preserve_pitch` | Whether recordings keep their pitch when played faster or slower. | changes | `on` | 1.51 |
 
 ## track
 
@@ -493,6 +494,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `move_placed_snapshot` | The snapshot placed at `at`, at `to` instead, over `glide` seconds (none: as long as it took). | changes | `at`, `glide`?, `to` | 1.34 |
 | `remove_placed_snapshot` | Take the place at `at` away; the snapshot stays. | destroys | `at` | 1.34 |
 | `compare_snapshot` | Hear a snapshot against the mix as it was; again, back. | changes | `id` | 1.0 |
+| `set_recall_safe` | Have no snapshot change `only` of these strips, whether it's recalled, compared or placed in the song; with none, nothing of them is safe any more. | changes | `only`, `strips` | 1.49 |
+| `write_snapshot` | Write a snapshot's values into the envelopes of the controls that follow one, from `from` to `to` seconds: levels, pans, widths and sends. | changes | `from`, `id`, `only`?, `scope`?, `to` | 1.49 |
 | `keep_snapshot` | Keep a snapshot as it is, at the end of the list: what a project is built or imported with. | changes | `head`?, `id`, `snapshot` | 1.0 |
 
 ## editing
@@ -746,7 +749,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scroll_tracks` | Scroll the tracks down to `top` pixels. | changes | `top` | 1.0 |
 | `set_rows` | Draw the tracks `rows` times the look's track height. | changes | `rows` | 1.0 |
 | `set_track_filter` | A case-insensitive name or wildcard pattern. | changes | `pattern` | 1.0 |
-| `show_takes_from` | Show only the take lanes with a take of so many stars, 1 to 5. | changes | `stars` | 1.49 |
+| `show_takes_from` | Show only the take lanes with a take of so many stars, 1 to 5. | changes | `stars` | 1.53 |
 | `confirm_track_removal` | Open the track deletion preview. | changes | `tracks` | 1.0 |
 | `apply_track_view` | Recall a layout here only. | changes | `layout`? | 1.0 |
 | `fold_track` | Shut a folder, or open it. | changes | `folded`, `track` | 1.0 |
@@ -1332,6 +1335,13 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_comment_done` | Tick a comment off, or open it again. | changes | `by`, `done`, `id` | 1.26 |
 | `remove_comment` | Remove one's own comment or reply. | destroys | `by`, `id` | 1.26 |
 
+## script_state
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_script_state` | Keep a value with the song, or with one of its tracks, under a section (your script's name) and a key. | changes | `key`, `section`, `track`?, `value` | 1.52 |
+| `remove_script_state` | Forget a value kept with the song or a track. | destroys | `key`, `section`, `track`? | 1.52 |
+
 ## mix_variants
 
 | action | does | effect | takes | since |
@@ -1703,6 +1713,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `open_render` | A render's report as it was kept beside its files (`saved`, from the song's folder): a render from before, opened again. | reads | `path` | 1.0 |
 | `export_render_page` | A render's statistics as a page, written beside its files (from the song's folder): the latest render's, that one's, or a kept one's. | reads | `id`?, `path`? | 1.0 |
 | `album` | Prepare, measure or audition a set's album, without changing the session. | reads | `command` | 1.16 |
+| `audition` | Something heard before it's kept: a file, a preset, a plug-in, on this machine's own output. | reads | `command` | 1.50 |
 | `start_bounce` | A bounce started in the background: a song's mix and stems, or a whole set's songs, each file with its loudness and true peak. | reads |  | 1.15 |
 | `read_bounce` | A bounce's report: the latest, or that one. | reads | `id`? | 1.15 |
 
@@ -1906,7 +1917,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `backup_session` | A consistent copy of the song's file, read back whole: to `to`, else `Backups/` beside it ([`backup_path`]). | changes | `to`? | 1.0 |
 | `prune_checkpoints` | Let go of older automatic checkpoints ([`prune_plan`]): keeping the newest `keep`, or none older than `older_than_days`; at least one of the two. | destroys | `dry_run`?, `keep`?, `older_than_days`? | 1.0 |
 | `check_saved_session` | Reopen a saved file as a second song and set it beside the one open (old `SESSION_CHECK_SAVED`). | reads | `path` | 1.0 |
-| `import_old_session` | Open a song old Studio saved (`from`: its song folder, a file in it, or its Styx folder) as a new session at `to`, built from it as one step and saved there. | changes | `from`, `to` | 1.0 |
+| `import_old_session` | Open a song old Studio saved (`from`: its song folder, a file in it, or its Styx folder) as a new session at `to`, built from it as one step and saved there. | changes | `copy_media`?, `from`, `to` | 1.0 |
 | `open_as_its_own_song` | Leave the song open and open the `.session` at `path` as a song of its own, whichever folder it's in: a copy of it in a new folder beside that one, its media named where it is, never copied. | changes | `path` | 1.0 |
 | `choose_light_show` | Play the light show `name` (its file `Ignition/<name>.ignition` in the song's folder) in place of the one the song plays, as one undo step, and save the song naming it. | changes | `name`? | 1.0 |
 

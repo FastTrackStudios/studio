@@ -17,7 +17,7 @@ use dioxus::prelude::*;
 use signal_performance::{Profile, RigFiles, layout};
 use track::TrackId;
 
-use crate::screen::Screen;
+use crate::{insert_media::preview, screen::Screen};
 
 /// The sources, by id.
 pub const RIG: &str = "rig";
@@ -47,6 +47,7 @@ const PRESET: &str = "preset:";
 const SAVE_PRESET: &str = "save-preset";
 const RENAME_PRESET: &str = "rename-preset";
 const DELETE_PRESET: &str = "delete-preset";
+const HEAR: &str = "hear";
 
 /// One plug-in, in every format it was found in.
 #[derive(Debug, Clone, PartialEq)]
@@ -456,9 +457,14 @@ impl StudioLibrary {
         self.screen.platform.home.as_ref().map(|home| home.songs.clone())
     }
 
-    /// `profile`'s playing patch, changed by `change`, written back as one
-    /// edit of `track`'s rig.
-    pub(crate) fn edit_playing(&self, track: TrackId, mut profile: Profile, change: impl FnOnce(&mut signal::Chain) -> Result<(), String>) {
+    /// `profile`'s playing patch, changed by `change`, as one edit of
+    /// `track`'s rig.
+    pub(crate) fn playing_edit(
+        &self,
+        track: TrackId,
+        mut profile: Profile,
+        change: impl FnOnce(&mut signal::Chain) -> Result<(), String>,
+    ) -> Option<effect_chains::EffectsAction> {
         let playing = profile.playing.clone();
         let Some(patch) = profile
             .stacks
@@ -467,18 +473,62 @@ impl StudioLibrary {
             .and_then(|stack| stack.patches.iter_mut().find(|patch| patch.id == playing.patch))
         else {
             tracing::warn!("browser: the rig has no patch playing");
-            return;
+            return None;
         };
         if let Err(why) = change(&mut patch.chain) {
             tracing::warn!(%why, "browser: the preset didn't load");
-            return;
+            return None;
         }
         // The project let go of before the edit runs, which writes it.
         let edit = studio_engine::rig::profile_edit(&self.screen.project.peek(), track, &profile);
-        match edit {
-            Some(edit) => self.screen.run_action(actions::Action::Effects(edit)),
-            None => tracing::warn!("browser: the track holds no rig"),
+        if edit.is_none() {
+            tracing::warn!("browser: the track holds no rig");
         }
+        edit
+    }
+
+    /// What loading `item`, a preset of the rig's at `path`, does to the
+    /// patch playing.
+    fn rig_edit(&self, path: &[String], item: &Item) -> Option<(TrackId, effect_chains::EffectsAction)> {
+        let (track, profile) = self.rig()?;
+        let files = Self::files(&profile);
+        let edit = if let Some(name) = item.id.strip_prefix(MODULE_PRESET) {
+            let preset = files.load_module_preset(path.first()?, name);
+            let preset = preset
+                .inspect_err(|why| tracing::warn!(?why, "browser: the module preset didn't read"))
+                .ok()?;
+            self.playing_edit(track, profile, |chain| {
+                signal_live_view::library::apply_module(chain, &preset);
+                Ok(())
+            })
+        } else {
+            let (name, kind) = (item.id.strip_prefix(BLOCK_PRESET)?, item.detail.clone());
+            let preset = files.load_preset(&kind, name);
+            let preset = preset
+                .inspect_err(|why| tracing::warn!(?why, "browser: the block preset didn't read"))
+                .ok()?;
+            self.playing_edit(track, profile, |chain| {
+                signal_live_view::library::apply_block(chain, &kind, &preset, None).map(|_| ())
+            })
+        };
+        Some((track, edit?))
+    }
+
+    /// The plug-in a row stands for, by the id its + adds.
+    fn plugin_of(&self, item: &Item) -> Option<Plugin> {
+        self.plugin(item.id.strip_prefix(PLUGIN).or_else(|| item.id.strip_prefix(VERSIONS))?)
+    }
+
+    fn selected(&self) -> Option<TrackId> {
+        self.screen.timeline.peek().presence.tracks.first().copied()
+    }
+
+    fn hear_plugin(&self, item: &Item) {
+        let Some(id) = self.plugin_of(item).and_then(|plugin| plugin.ids.first().cloned()) else {
+            return;
+        };
+        let track = self.selected();
+        preview::hear(&self.screen, preview::Try::Source(render::AuditionSource::Plugin { id, track }));
     }
 }
 
@@ -701,12 +751,29 @@ impl Library for StudioLibrary {
     }
 
     fn audition(&self, source: &str, path: &[String], item: &Item) {
-        if source == FILES
-            && item.kind == Kind::Audio
-            && let Some(root) = self.songs()
-        {
-            crate::insert_media::preview::hear(&self.screen, path.iter().fold(root, |dir, step| dir.join(step)).join(&item.id));
+        let heard = match (source, item.kind) {
+            (FILES, Kind::Audio) => self
+                .media_paths(source, &[(path.to_vec(), item.clone())])
+                .first()
+                .map(|file| preview::Try::file(file)),
+            (PLUGINS, Kind::Preset) => item.id.strip_prefix(PRESET).map(|id| {
+                preview::Try::Source(render::AuditionSource::Preset {
+                    id: id.to_owned(),
+                    track: self.selected(),
+                })
+            }),
+            (RIG, Kind::Preset) => self
+                .rig_edit(path, item)
+                .map(|(track, edit)| preview::Try::On(track, vec![edit.into()])),
+            _ => None,
+        };
+        match heard {
+            Some(heard) => preview::hear(&self.screen, heard),
+            None => self.stop_audition(),
         }
+    }
+    fn stop_audition(&self) {
+        preview::stop(&self.screen);
     }
     fn press_files(&self, source: &str, files: &[(Vec<String>, Item)]) {
         *self.screen.held_files.borrow_mut() = self.media_paths(source, files);
@@ -718,27 +785,11 @@ impl Library for StudioLibrary {
         }
     }
     fn load(&self, source: &str, path: &[String], item: &Item) {
+        self.stop_audition();
         match (source, item.kind) {
             (RIG, Kind::Preset) => {
-                let Some((track, profile)) = self.rig() else { return };
-                let files = Self::files(&profile);
-                if let Some(name) = item.id.strip_prefix(MODULE_PRESET) {
-                    let Some(module) = path.first() else { return };
-                    match files.load_module_preset(module, name) {
-                        Ok(preset) => self.edit_playing(track, profile, |chain| {
-                            signal_live_view::library::apply_module(chain, &preset);
-                            Ok(())
-                        }),
-                        Err(why) => tracing::warn!(?why, "browser: the module preset didn't read"),
-                    }
-                } else if let Some(name) = item.id.strip_prefix(BLOCK_PRESET) {
-                    let kind = item.detail.clone();
-                    match files.load_preset(&kind, name) {
-                        Ok(preset) => self.edit_playing(track, profile, |chain| {
-                            signal_live_view::library::apply_block(chain, &kind, &preset, None).map(|_| ())
-                        }),
-                        Err(why) => tracing::warn!(?why, "browser: the block preset didn't read"),
-                    }
+                if let Some((_, edit)) = self.rig_edit(path, item) {
+                    self.screen.run_action(actions::Action::Effects(edit));
                 }
             }
             (PLUGINS, Kind::Plugin) => {
@@ -746,10 +797,7 @@ impl Library for StudioLibrary {
                     let mut refused = self.screen.refused;
                     return refused.set(Some("Select a track to add it to".into()));
                 };
-                let id = item.id.strip_prefix(PLUGIN).or_else(|| item.id.strip_prefix(VERSIONS));
-                let Some(plugin) = id.and_then(|id| self.plugin(id)) else {
-                    return;
-                };
+                let Some(plugin) = self.plugin_of(item) else { return };
                 let Some(id) = plugin.ids.first().and_then(|id| plugin_id(id)) else {
                     return;
                 };
@@ -811,6 +859,13 @@ impl Library for StudioLibrary {
                     asks: None,
                 },
             ],
+            // Not with the press, as a preset is: a plug-in takes a while to
+            // open, and picking one isn't always to hear it.
+            Some(item) if item.kind == Kind::Plugin => vec![Act {
+                id: HEAR.to_owned(),
+                label: "Hear".to_owned(),
+                asks: None,
+            }],
             Some(_) => Vec::new(),
             // At a plug-in's presets, with it on the selected track: keep
             // what it holds now as a preset.
@@ -842,6 +897,9 @@ impl Library for StudioLibrary {
     fn act(&self, source: &str, path: &[String], picked: Option<&Item>, act: &str, name: Option<String>) {
         if source != PLUGINS {
             return;
+        }
+        if let (HEAR, Some(item)) = (act, picked) {
+            return self.hear_plugin(item);
         }
         let preset = picked.and_then(|item| item.id.strip_prefix(PRESET)).map(signal::PresetId::new);
         let action = match (act, preset, name) {

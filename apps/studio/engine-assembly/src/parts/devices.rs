@@ -74,6 +74,9 @@ impl Engine {
         mix.chasing = on;
         let follows = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.follows();
         mix.keep_pitch.set(on || follows || mix.nudged);
+        // The leader may be playing slower or faster, its pitch kept.
+        mix.keep_pitch
+            .stretch(on || transport::Transport::sent(&*self.transport).preserve_pitch);
     }
 
     /// The reference monitor as `monitor` says: heard or not, and on which

@@ -1160,6 +1160,7 @@ pub fn to_text(project: &ProjectState) -> String {
         midi_chase,
         song_tracks,
         comments,
+        script_state,
     } = Parts::from(project.in_place().into_owned());
     let mut out = String::new();
     let _ = writeln!(
@@ -1222,6 +1223,7 @@ pub fn to_text(project: &ProjectState) -> String {
         "mix-snapshots",
         snapshots.all().map(|(id, kept)| snapshot(id, kept, snapshots.head == Some(id))),
     );
+    list(&mut out, "recall-safes", snapshots.safes().iter().map(crate::value_text));
     list(&mut out, "fixture-types", fixtures.types().map(|t| mirror::json(&mirror::form(t))));
     let _ = writeln!(out, "patch {}", mirrored_without(&patch, &["fixtures", "groups", "focus_points"]));
     list(&mut out, "fixtures", patch.fixtures().map(patched));
@@ -1268,6 +1270,13 @@ pub fn to_text(project: &ProjectState) -> String {
             &mut out,
             "comments",
             comments.all().iter().map(|comment| mirror::json(&mirror::exact_form(comment))),
+        );
+    }
+    if !script_state.is_empty() {
+        list(
+            &mut out,
+            "script-state",
+            script_state.all().map(|entry| mirror::json(&mirror::exact_form(&entry))),
         );
     }
     list(

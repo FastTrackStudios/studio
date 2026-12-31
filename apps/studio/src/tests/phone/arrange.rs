@@ -226,6 +226,14 @@ fn the_sliding_panel_edits_the_songs_tempo() {
     let old = bpm(&run);
     run.harness.swipe("Phone", tempo, (0., -24.), 8).expect("raise the tempo");
     run.until("a faster song", Duration::from_secs(3), |run| bpm(run) > old);
+    // The play rate's beside it: slower, its pitch kept.
+    let shown = |run: &Run| run.harness.people[0].screen.transport.peek().clone();
+    let rate = run.window().middle("[data-title-drag=rate]").expect("the play rate in the panel");
+    run.harness.swipe("Phone", rate, (0., 30.), 8).expect("play slower");
+    run.until("a slower song", Duration::from_secs(3), |run| shown(run).play_rate < 0.95);
+    run.tap("[data-title-preserve-pitch]");
+    run.until("its pitch kept", Duration::from_secs(3), |run| shown(run).preserve_pitch);
+    run.shot("a56-92-phone");
     run.tap("[data-toolbar-widget=GlobalTracks]");
     run.until("fold the tempo band", Duration::from_secs(3), |run| {
         drawn(run, "band@tempo").is_none()

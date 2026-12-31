@@ -370,6 +370,13 @@ fn full() -> ProjectState {
         hidden_in_arrangement: false,
         hidden_in_mixer: true,
     };
+    let kept = |track| script_state::Entry {
+        track,
+        section: "tuner".into(),
+        key: "last".into(),
+        value: "440".into(),
+    };
+    parts.script_state = vec![kept(None), kept(Some(TrackId(3)))].into();
     parts.mixing = mixer::Settings {
         pan_mode: mixer::PanMode::Classic,
         exclusive_solo: true,
@@ -466,10 +473,23 @@ fn removing_a_track_takes_what_hangs_on_it() {
     assert_eq!(without_kick.mixer.strips().count(), 0, "its strip");
     assert!(without_kick.effects.chain(Chain::Track(TrackId(3))).is_none(), "its effects");
     let left: Vec<u64> = without_kick.automation.envelopes().iter().map(|envelope| envelope.id.0).collect();
+    let about: Vec<_> = without_kick.script_state.all().map(|entry| entry.track).collect();
+    assert_eq!(about, [None], "what scripts kept with it");
     assert_eq!(left, [4], "envelopes on it, its send and its effect go; the item's stays");
     let without_item = full().apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).unwrap();
     assert!(without_item.effects.chain(Chain::Item(ItemId(10))).is_none());
     assert!(without_item.automation.get(EnvelopeId(4)).is_none());
+}
+
+#[test]
+fn a_script_keeps_nothing_with_a_track_that_isnt_there() {
+    let keep = script_state::ScriptStateAction::SetScriptState {
+        track: Some(TrackId(9)),
+        section: "tuner".into(),
+        key: "last".into(),
+        value: "440".into(),
+    };
+    assert!(full().apply(&keep.into()).is_err());
 }
 
 #[test]

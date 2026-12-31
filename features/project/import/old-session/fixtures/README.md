@@ -12,7 +12,11 @@ written into it.
 | `one-file/Small Song/` | `Small Song.session`, the song store (SQLite): the project on its `main` branch, the session document in its `session` part | `session_format::store::Store`, `session_sync::SessionDoc::write`, `Store::compact_part` with the session `song_file::convert::session_from_project` seeds |
 | `pair/Small Song/` | the store without the part, beside `Small Song.fts-session`, the session document in a document file (`ARCHDOC`) | the same store; `session::file::SessionFile::import` and `save` |
 | `pair-snapshot/Small Song/` | the store beside a `.fts-session` that is a bare Loro snapshot, from before the document file | the same store; the snapshot, as `SessionFile::open_or_import` read one |
+| `schema-1`, `schema-2`, `schema-3` | the `one-file` store holding the document as those schemas wrote it, for old songs never opened since | each schema's own `doc.rs` and `model.rs`, from the last commit that wrote it: [`older-writer/write.sh`](older-writer/write.sh). Schema 1 was only ever shared between open sessions, never kept in a store: its folder is made to read it through the same door |
 | `styx/Small Song/` | `Small Song.session/`, a Styx manifest and `objects/`, one of them the REAPER project it was made from ([`styx-source.RPP`](styx-source.RPP)) | `session_format::DawProject::import_rpp_file` and `save` |
+
+[OLD-TESTS.md](OLD-TESTS.md): the old format's own tests, and what stands for
+each now.
 
 The song: a Drums folder holding Kick and Snare, with Bass and Vocal
 beside it. It has:

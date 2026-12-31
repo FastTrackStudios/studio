@@ -126,6 +126,12 @@ Choose **Page follow** to turn the page when the playhead reaches 85% of the win
 | Alt+[ or Alt+] | Previous or next region start | No seek requested | Unchanged |
 | Ctrl+[ or Ctrl+] | Previous or next section start | No seek requested | Unchanged |
 
+### Slower or faster, the pitch as it is
+
+The dial at the title bar's right is the play rate: drag it, or double-press it for the song's own speed. On the phone it's in the track panel under Global Tracks. Pitch goes with it, as on tape, until the note beside it is pressed: from then on recordings keep their pitch at any rate, a quarter to four times. The place heard is the playhead's either way. Agents: `transport.set_play_rate`, `transport.set_play_preserve_pitch`.
+
+This is the transport's, not saved in the song. An item's own rate and pitch are its properties, and are saved.
+
 ## Mouse
 
 | On | Do | For |

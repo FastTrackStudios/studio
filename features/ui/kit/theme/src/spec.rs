@@ -647,6 +647,8 @@ const MCP_STRIP: &[&str] = &[
     "track.pan_left",
     "track.pan_right",
     "track.solo_safe",
+    // Something of it no mix snapshot changes.
+    "track.recall_safe",
     "track.volume_locked",
     "track.vca_control",
     "track.vca_muted",
@@ -1990,6 +1992,7 @@ pub const FIELDS: &[Field] = &[
     live("track.pan_left"),
     live("track.pan_right"),
     live("track.solo_safe"),
+    live("track.recall_safe"),
     live("track.volume_locked"),
     live("track.vca_control"),
     live("track.vca_muted"),

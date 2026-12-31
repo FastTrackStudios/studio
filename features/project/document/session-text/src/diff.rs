@@ -73,6 +73,7 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.removals(to);
     plan.tracks(to);
     plan.mixer(to);
+    plan.recall_safes(to);
     // The tempo map and timebases before the items: a tempo edit moves
     // items on beats, which the item edits then put where the text has them.
     plan.tempo(&to.tempo);
@@ -559,6 +560,28 @@ impl Plan {
                 });
                 self.push(SnapshotAction::MoveSnapshot { id, to: at });
             }
+        }
+    }
+
+    /// What no snapshot changes, once the strips it is about are there.
+    fn recall_safes(&mut self, to: &ProjectState) {
+        let will = &to.snapshots;
+        let now = self.state.snapshots.clone();
+        let gone = now
+            .safes()
+            .iter()
+            .filter(|safe| will.safes().iter().all(|other| other.strip != safe.strip));
+        for safe in gone {
+            self.push(SnapshotAction::SetRecallSafe {
+                strips: [safe.strip].into(),
+                only: Default::default(),
+            });
+        }
+        for safe in will.safes().iter().filter(|safe| !now.safes().contains(safe)) {
+            self.push(SnapshotAction::SetRecallSafe {
+                strips: [safe.strip].into(),
+                only: safe.only.clone(),
+            });
         }
     }
 
@@ -2515,6 +2538,9 @@ impl Plan {
         self.track_marks(to);
         self.points(to);
         for action in self.state.comments.actions_to(&to.comments) {
+            self.push(action);
+        }
+        for action in self.state.script_state.actions_to(&to.script_state) {
             self.push(action);
         }
         self.comp_holds(to);

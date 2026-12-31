@@ -101,6 +101,7 @@ use recording::{RecordingAction, RecordingError, RecordingSettings};
 use render_ahead::{LiveTrackAction, LiveTracks};
 use routing::{Routing, RoutingAction, RoutingError, Send};
 use schemars::JsonSchema;
+use script_state::{ScriptState, ScriptStateAction, ScriptStateError};
 use serde::{Deserialize, Serialize};
 use show::{CueList, Declarations, DeclaredAction, DeclaredError, ShowAction, ShowDocument, ShowError};
 use song_chart::{SongChart, SongChartAction, SongChartError};
@@ -179,6 +180,8 @@ pub struct ProjectState {
     pub song_tracks: SongTracks,
     /// What was said about the mix, where in the song, and the replies.
     pub comments: Comments,
+    /// What scripts and agents keep with the song.
+    pub script_state: ScriptState,
 }
 
 /// A track, its channel strip and its look, as a description has them:
@@ -254,6 +257,7 @@ impl ProjectState {
             midi_chase,
             song_tracks,
             comments,
+            script_state,
         } = self;
         items.shares(&other.items)
             && *tracks == other.tracks
@@ -288,6 +292,7 @@ impl ProjectState {
             && *midi_chase == other.midi_chase
             && *song_tracks == other.song_tracks
             && *comments == other.comments
+            && *script_state == other.script_state
     }
 }
 
@@ -660,6 +665,8 @@ pub enum ProjectAction {
     SongTracks(SongTracksAction),
     /// Comments on the mix (`comments.*`).
     Comments(CommentAction),
+    /// What scripts keep with the song (`script_state.*`).
+    ScriptState(ScriptStateAction),
     History(HistoryAction),
     /// One chosen step taken back (`revert.*`).
     Revert(RevertAction),
@@ -747,6 +754,7 @@ from_actions!(
     MidiChase(midi_item::ChaseAction),
     SongTracks(SongTracksAction),
     Comments(CommentAction),
+    ScriptState(ScriptStateAction),
     Revert(RevertAction)
 );
 
@@ -859,6 +867,8 @@ pub enum ProjectError {
     SongTracks(#[from] SongTracksError),
     #[error(transparent)]
     Comments(#[from] CommentError),
+    #[error(transparent)]
+    ScriptState(#[from] ScriptStateError),
     #[error(transparent)]
     Palette(#[from] PaletteError),
     #[error(transparent)]
