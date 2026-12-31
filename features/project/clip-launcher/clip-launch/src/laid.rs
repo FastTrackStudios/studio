@@ -96,7 +96,11 @@ fn between(project: &ProjectState, item: &Item, from: f64, to: f64) -> Option<It
         return Some(item.clone());
     }
     let mut part = InBeats(&project.tempo).part(item, start, end)?;
-    let edge = if item.ruler == Ruler::Project { 0.0 } else { EDGE.min((end - start) / 2.0) };
+    let edge = if item.ruler == Ruler::Project {
+        0.0
+    } else {
+        EDGE.min((end - start) / 2.0)
+    };
     if cut_start {
         part.fade_in = Fade::linear(edge);
     }

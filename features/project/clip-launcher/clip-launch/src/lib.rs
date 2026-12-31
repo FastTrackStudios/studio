@@ -304,7 +304,12 @@ impl Launcher {
                 }
             }
             ClipLaunchAction::BackToArrangement { track } => {
-                let tracks: Vec<TrackId> = self.tracks.keys().copied().filter(|one| track.is_none_or(|track| track == *one)).collect();
+                let tracks: Vec<TrackId> = self
+                    .tracks
+                    .keys()
+                    .copied()
+                    .filter(|one| track.is_none_or(|track| track == *one))
+                    .collect();
                 for track in tracks {
                     self.put(track, at, Voice::Arrangement);
                 }
@@ -415,7 +420,13 @@ impl Launcher {
         {
             return was;
         }
-        let from = half.unwrap_or_else(|| if round.is_some() { here.at.min(start) } else { (here.at - AHEAD).max(0.0) });
+        let from = half.unwrap_or_else(|| {
+            if round.is_some() {
+                here.at.min(start)
+            } else {
+                (here.at - AHEAD).max(0.0)
+            }
+        });
         Window {
             round,
             from,

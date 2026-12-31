@@ -244,7 +244,7 @@ impl ProjectAction {
                 ClipGridAction::RemoveScene { .. } => "Remove scene",
                 ClipGridAction::SetClip { .. } => "Set clip",
                 ClipGridAction::RemoveClip { .. } => "Empty clip slot",
-                ClipGridAction::SetFollow { .. } => "Clip goes on",
+                ClipGridAction::SetClipFollow { .. } => "Clip goes on",
                 ClipGridAction::SetQuantize { .. } => "Clip launch beat",
             },
             ProjectAction::Palette(_) => "Palettes",

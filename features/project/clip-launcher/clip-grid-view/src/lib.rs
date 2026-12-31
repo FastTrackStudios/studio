@@ -136,7 +136,11 @@ pub fn ClipGridView(shown: ReadSignal<Shown>, onask: EventHandler<Ask>, onwish: 
 #[component]
 fn SceneCell(id: SceneId, words: String, chosen: Signal<Option<Chosen>>, onask: EventHandler<Ask>) -> Element {
     let this = Some(Chosen::Scene(id));
-    let class = if chosen() == this { "clip-row clip-scene chosen" } else { "clip-row clip-scene" };
+    let class = if chosen() == this {
+        "clip-row clip-scene chosen"
+    } else {
+        "clip-row clip-scene"
+    };
     rsx! {
         div { class,
             button { class: "clip-go", r#type: "button", "data-scene-go": "{id.0}", aria_label: "Launch {words}",
@@ -159,7 +163,11 @@ fn TrackCell(column: Column, onask: EventHandler<Ask>) -> Element {
     let (sign, action, words) = if column.stops && !column.leaves {
         (Sign::Stop, ClipLaunchAction::StopTrack { track }, "Stop")
     } else {
-        (Sign::Launch, ClipLaunchAction::BackToArrangement { track: Some(track) }, "Back to the arrangement:")
+        (
+            Sign::Launch,
+            ClipLaunchAction::BackToArrangement { track: Some(track) },
+            "Back to the arrangement:",
+        )
     };
     rsx! {
         div { class: "clip-cell",
@@ -234,7 +242,9 @@ fn Foot(shown: ReadSignal<Shown>, chosen: Signal<Option<Chosen>>, onask: EventHa
             }
         }
         Some(Chosen::Slot(track, scene)) => {
-            let Some(slot) = grid.slot(track, scene).cloned() else { return rsx! {} };
+            let Some(slot) = grid.slot(track, scene).cloned() else {
+                return rsx! {};
+            };
             rsx! {
                 div { class: "clip-foot",
                     if let Some(filled) = &slot.filled {

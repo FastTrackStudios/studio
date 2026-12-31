@@ -8535,8 +8535,8 @@ fn show_or_hide_stacked(space: &mut Dockspace, kind: &str) {
     };
     // What shows after the press: the others as they are, this one flipped.
     let showing = |which: &&str| (open && here(space, which).is_some()) != (*which == kind);
-    let [inner, far] = [&RIGHT_GROUP[..INNER], &RIGHT_GROUP[INNER..]]
-        .map(|column| column.iter().copied().filter(showing).collect::<Vec<_>>());
+    let [inner, far] =
+        [&RIGHT_GROUP[..INNER], &RIGHT_GROUP[INNER..]].map(|column| column.iter().copied().filter(showing).collect::<Vec<_>>());
     // Wide enough first, for the two columns (a split the edge has no room
     // for is refused).
     let wide = |column: &[&str], width: f32| if column.is_empty() { 0.0 } else { width };

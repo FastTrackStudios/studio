@@ -486,12 +486,19 @@ fn removing_a_track_takes_what_hangs_on_it() {
     let without_item = full().apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).unwrap();
     assert!(without_item.effects.chain(Chain::Item(ItemId(10))).is_none());
     assert!(without_item.automation.get(EnvelopeId(4)).is_none());
-    assert_eq!((full().clip_grid.clips().count(), without_item.clip_grid.clips().count()), (1, 0), "its clip");
+    assert_eq!(
+        (full().clip_grid.clips().count(), without_item.clip_grid.clips().count()),
+        (1, 0),
+        "its clip"
+    );
 }
 
 #[test]
 fn a_copy_is_played_as_the_item_it_is_of() {
     let mut project = full();
+    let ride = project.automation.get(EnvelopeId(4)).expect("on the item").clone();
+    let points = vec![Point::new(1.0, 0.5)];
+    project.automation.put(automation::Envelope { points, ..ride });
     let was = project.items.get(ItemId(10)).expect("in it").clone();
     let copy = Item {
         id: ItemId(77),
@@ -503,11 +510,21 @@ fn a_copy_is_played_as_the_item_it_is_of() {
     assert!(project.items.get(ItemId(77)).is_some());
     let theirs = |id: u64| {
         let on = |envelope: &&automation::Envelope| envelope.target.holder == parameters::Holder::Item(id);
-        project.automation.envelopes().iter().filter(on).map(|envelope| envelope.points.clone()).collect::<Vec<_>>()
+        project
+            .automation
+            .envelopes()
+            .iter()
+            .filter(on)
+            .map(|envelope| envelope.points.clone())
+            .collect::<Vec<_>>()
     };
     assert!(!theirs(10).is_empty());
     assert_eq!(theirs(77), theirs(10));
-    assert_eq!(project.automation.envelopes().len(), envelopes + theirs(10).len(), "one copy: the others weren't of anything, or there");
+    assert_eq!(
+        project.automation.envelopes().len(),
+        envelopes + theirs(10).len(),
+        "one copy: the others weren't of anything, or there"
+    );
 }
 
 #[test]

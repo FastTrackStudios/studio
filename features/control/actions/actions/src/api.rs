@@ -58,7 +58,7 @@ pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("clip_grid.remove_scene", ApiVersion::new(1, 90)),
     ("clip_grid.set_clip", ApiVersion::new(1, 90)),
     ("clip_grid.remove_clip", ApiVersion::new(1, 90)),
-    ("clip_grid.set_follow", ApiVersion::new(1, 90)),
+    ("clip_grid.set_clip_follow", ApiVersion::new(1, 90)),
     ("clip_grid.set_quantize", ApiVersion::new(1, 90)),
     ("clip_launch.launch_clip", ApiVersion::new(1, 90)),
     ("clip_launch.launch_scene", ApiVersion::new(1, 90)),

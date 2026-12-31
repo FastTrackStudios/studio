@@ -285,19 +285,12 @@ pub enum ClipGridAction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<usize>,
     },
-    RenameScene {
-        id: SceneId,
-        name: String,
-    },
+    /// Give a scene another name.
+    RenameScene { id: SceneId, name: String },
     /// Move a scene to the row `to`, 0 being the top.
-    MoveScene {
-        id: SceneId,
-        to: usize,
-    },
+    MoveScene { id: SceneId, to: usize },
     /// Take a scene away, and its clips with it. The items stay.
-    RemoveScene {
-        id: SceneId,
-    },
+    RemoveScene { id: SceneId },
     /// Fill a slot with one of its track's items: the whole of it, or
     /// `length` quarter notes from `start`. It replaces what was there.
     SetClip {
@@ -305,21 +298,16 @@ pub enum ClipGridAction {
         clip: Clip,
     },
     /// Empty a slot. The item stays.
-    RemoveClip {
-        track: TrackId,
-        scene: SceneId,
-    },
+    RemoveClip { track: TrackId, scene: SceneId },
     /// What a clip does by itself after a while; none goes round for ever.
-    SetFollow {
+    SetClipFollow {
         track: TrackId,
         scene: SceneId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         follow: Option<Follow>,
     },
     /// Which beat launches wait for.
-    SetQuantize {
-        quantize: Quantize,
-    },
+    SetQuantize { quantize: Quantize },
 }
 
 /// Why it was refused.
@@ -387,10 +375,9 @@ impl ClipGrid {
     }
 
     pub fn entries(&self) -> impl Iterator<Item = Entry> {
-        let scenes = (0..).zip(&self.scenes).map(|(row, scene)| Entry::Scene {
-            row,
-            scene: scene.clone(),
-        });
+        let scenes = (0..)
+            .zip(&self.scenes)
+            .map(|(row, scene)| Entry::Scene { row, scene: scene.clone() });
         let clips = self.clips.values().copied().map(Entry::Clip);
         let quantize = (self.quantize != Quantize::default()).then_some(Entry::Quantize { to: self.quantize });
         scenes.chain(clips).chain(quantize)
@@ -461,7 +448,7 @@ impl ClipGrid {
                     scene: *scene,
                 })?;
             }
-            ClipGridAction::SetFollow { track, scene, follow } => {
+            ClipGridAction::SetClipFollow { track, scene, follow } => {
                 followable(*follow)?;
                 let clip = next.clips.get_mut(&(*track, *scene)).ok_or(ClipGridError::EmptySlot {
                     track: *track,

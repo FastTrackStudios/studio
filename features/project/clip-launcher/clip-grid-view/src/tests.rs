@@ -76,13 +76,20 @@ fn a_column_is_a_track_with_something_to_launch_and_a_slot_says_what_it_does() {
     assert!(!grid.is_out());
     let slot = grid.slot(DRUMS, ONE).unwrap();
     assert_eq!(slot.filled.as_ref().map(|filled| filled.name.as_str()), Some("Beat"));
-    assert_eq!((scene_words(0, &grid.rows[0].scene), scene_words(1, &grid.rows[1].scene)), ("Verse".into(), "Scene 2".into()));
+    assert_eq!(
+        (scene_words(0, &grid.rows[0].scene), scene_words(1, &grid.rows[1].scene)),
+        ("Verse".into(), "Scene 2".into())
+    );
 
     let clip = Plays::Clip { scene: ONE };
     let doing = |now| shown(&project, &now).slot(DRUMS, ONE).unwrap().doing;
     assert_eq!(doing(plays(clip, None)), Doing::Playing { percent: 25 });
     assert_eq!(doing(plays(Plays::Arrangement, coming(clip, false))), Doing::Queued);
-    assert_eq!(doing(plays(clip, coming(clip, true))), Doing::Playing { percent: 25 }, "what it does by itself isn't said");
+    assert_eq!(
+        doing(plays(clip, coming(clip, true))),
+        Doing::Playing { percent: 25 },
+        "what it does by itself isn't said"
+    );
     let recording = ClipsNow {
         recording: Some((DRUMS, ONE)),
         ..ClipsNow::default()
@@ -102,13 +109,21 @@ fn a_slot_launches_records_or_stops() {
     let project = song().apply(&armed).unwrap();
     let grid = shown(&project, &ClipsNow::default());
     let ask = |track, scene| pressed(grid.slot(track, scene).unwrap());
-    assert_eq!(ask(DRUMS, ONE), Ask::Launch(ClipLaunchAction::LaunchClip { track: DRUMS, scene: ONE }));
+    assert_eq!(
+        ask(DRUMS, ONE),
+        Ask::Launch(ClipLaunchAction::LaunchClip { track: DRUMS, scene: ONE })
+    );
     assert_eq!(ask(DRUMS, TWO), Ask::Launch(ClipLaunchAction::StopTrack { track: DRUMS }));
-    assert_eq!(ask(BASS, TWO), Ask::Launch(ClipLaunchAction::RecordClip { track: BASS, scene: TWO }));
+    assert_eq!(
+        ask(BASS, TWO),
+        Ask::Launch(ClipLaunchAction::RecordClip { track: BASS, scene: TWO })
+    );
 }
 
 fn edits(ask: Option<Ask>) -> Vec<ClipGridAction> {
-    let Some(Ask::Edit(actions)) = ask else { panic!("no edit: {ask:?}") };
+    let Some(Ask::Edit(actions)) = ask else {
+        panic!("no edit: {ask:?}")
+    };
     actions
 }
 
@@ -116,7 +131,12 @@ fn edits(ask: Option<Ask>) -> Vec<ClipGridAction> {
 fn a_scene_is_made_of_what_plays_at_the_playhead() {
     let project = song();
     let made = edited(&project, &edits(scene_from(&project, 5.0)));
-    let items: Vec<ItemId> = made.clip_grid.clips().filter(|clip| clip.scene == SceneId(3)).map(|clip| clip.item).collect();
+    let items: Vec<ItemId> = made
+        .clip_grid
+        .clips()
+        .filter(|clip| clip.scene == SceneId(3))
+        .map(|clip| clip.item)
+        .collect();
     assert_eq!(items, [ItemId(2), ItemId(3)], "each track's own there");
     assert_eq!(scene_from(&project, 20.0), None, "nothing plays there");
     assert_eq!(edited(&project, &edits(Some(add_scene(&project)))).clip_grid.scenes().len(), 3);

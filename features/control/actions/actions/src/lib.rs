@@ -2545,7 +2545,7 @@ actions! {
         RemoveScene "remove_scene" Destroys,
         SetClip "set_clip" Changes,
         RemoveClip "remove_clip" Destroys,
-        SetFollow "set_follow" Changes,
+        SetClipFollow "set_clip_follow" Changes,
         SetQuantize "set_quantize" Changes,
     }
     // … and launching it.

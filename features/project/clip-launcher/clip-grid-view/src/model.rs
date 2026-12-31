@@ -162,7 +162,11 @@ fn filled(project: &ProjectState, clip: &Clip) -> Option<Filled> {
 
 /// An item in words: its name, or the kind it is.
 fn said(item: &Item) -> String {
-    if item.name.is_empty() { item.kind.clone() } else { item.name.clone() }
+    if item.name.is_empty() {
+        item.kind.clone()
+    } else {
+        item.name.clone()
+    }
 }
 
 fn doing(now: &ClipsNow, track: TrackId, scene: SceneId) -> Doing {
@@ -266,7 +270,7 @@ pub fn empty(slot: &Slot) -> Ask {
 /// What a clip does by itself.
 #[must_use]
 pub fn follow(slot: &Slot, follow: Option<Follow>) -> Ask {
-    Ask::Edit(vec![ClipGridAction::SetFollow {
+    Ask::Edit(vec![ClipGridAction::SetClipFollow {
         track: slot.track,
         scene: slot.scene,
         follow,
@@ -297,5 +301,9 @@ pub fn moved(shown: &Shown, scene: SceneId, down: bool) -> Option<Ask> {
 /// The scene's name, or its row when it has none.
 #[must_use]
 pub fn scene_words(row: usize, scene: &Scene) -> String {
-    if scene.name.is_empty() { format!("Scene {}", row + 1) } else { scene.name.clone() }
+    if scene.name.is_empty() {
+        format!("Scene {}", row + 1)
+    } else {
+        scene.name.clone()
+    }
 }

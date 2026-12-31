@@ -39,16 +39,16 @@ fn song() -> ProjectState {
 }
 
 fn with(project: ProjectState, actions: impl IntoIterator<Item = ClipGridAction>) -> ProjectState {
-    actions
-        .into_iter()
-        .fold(project, |project, action| project.apply(&ProjectAction::ClipGrid(action)).expect("allowed"))
+    actions.into_iter().fold(project, |project, action| {
+        project.apply(&ProjectAction::ClipGrid(action)).expect("allowed")
+    })
 }
 
 fn follow(project: ProjectState, scene: SceneId, after_bars: Option<u32>, to: FollowTo) -> ProjectState {
     let follow = Some(Follow { after_bars, to });
     with(
         project,
-        [ClipGridAction::SetFollow {
+        [ClipGridAction::SetClipFollow {
             track: DRUMS,
             scene,
             follow,
@@ -89,7 +89,9 @@ fn played(launcher: &mut Launcher, project: &ProjectState, mut here: Here, beats
     let mut heard = launcher.heard(project);
     for n in 0..(beats * 8.0) as usize {
         // A sound as it was laid before the launcher is asked again.
-        out.push(sounds(project, heard.as_ref().unwrap_or(project), DRUMS, here.at + 0.01).map(|(at, _)| ((at - 0.01) * 1e6).round() / 1e6));
+        out.push(
+            sounds(project, heard.as_ref().unwrap_or(project), DRUMS, here.at + 0.01).map(|(at, _)| ((at - 0.01) * 1e6).round() / 1e6),
+        );
         here.at += 0.125;
         if let Some((start, end)) = here.round.filter(|(_, end)| here.at >= *end) {
             here.at += start - end;
@@ -108,11 +110,23 @@ fn a_launch_lands_on_the_grids_next_beat() {
     assert_eq!(lands(Quantize::Off, 1.3), 1.3);
     assert_eq!((lands(Quantize::Quarter, 1.3), lands(Quantize::Quarter, 2.0)), (2.0, 2.0));
     assert_eq!((lands(Quantize::Half, 1.3), lands(Quantize::Half, 2.5)), (2.0, 4.0));
-    assert_eq!((lands(Quantize::Bar, 0.0), lands(Quantize::Bar, 0.1), lands(Quantize::Bar, 4.0)), (0.0, 4.0, 4.0));
+    assert_eq!(
+        (lands(Quantize::Bar, 0.0), lands(Quantize::Bar, 0.1), lands(Quantize::Bar, 4.0)),
+        (0.0, 4.0, 4.0)
+    );
     assert_eq!((lands(Quantize::FourBars, 1.0), lands(Quantize::FourBars, 16.1)), (16.0, 32.0));
-    assert_eq!((beat_before(&four, Quantize::FourBars, 17.0), beat_before(&four, Quantize::Quarter, 2.5)), (16.0, 2.0));
+    assert_eq!(
+        (
+            beat_before(&four, Quantize::FourBars, 17.0),
+            beat_before(&four, Quantize::Quarter, 2.5)
+        ),
+        (16.0, 2.0)
+    );
     let waltz = TempoMap::constant(120.0, TimeSignature::new(3, 4));
-    assert_eq!((beat_after(&waltz, Quantize::Bar, 0.5), beat_after(&waltz, Quantize::Half, 2.5)), (3.0, 3.0));
+    assert_eq!(
+        (beat_after(&waltz, Quantize::Bar, 0.5), beat_after(&waltz, Quantize::Half, 2.5)),
+        (3.0, 3.0)
+    );
 }
 
 #[test]
@@ -123,7 +137,11 @@ fn a_clip_comes_in_on_the_bar_goes_round_and_the_rest_plays_on() {
     assert_eq!(launcher.heard(&project), None, "nothing launched changes nothing");
     launcher.launch(&clip(ONE), &project, &at(1.0)).unwrap();
     let heard = launcher.heard(&project).expect("something is launched");
-    assert_eq!(sounds(&project, &heard, DRUMS, 3.99).map(|(at, _)| at), Some(3.99), "the arrangement until then");
+    assert_eq!(
+        sounds(&project, &heard, DRUMS, 3.99).map(|(at, _)| at),
+        Some(3.99),
+        "the arrangement until then"
+    );
     let out = played(&mut launcher, &project, at(1.0), 40.0);
     for (n, content) in out.iter().enumerate() {
         let beat = 1.0 + n as f64 / 8.0;
@@ -157,7 +175,12 @@ fn a_clip_plays_on_through_a_loop_that_isnt_its_length() {
 
 #[test]
 fn a_launch_past_the_loops_end_lands_in_the_next_round() {
-    let project = with(song(), [ClipGridAction::SetQuantize { quantize: Quantize::EightBars }]);
+    let project = with(
+        song(),
+        [ClipGridAction::SetQuantize {
+            quantize: Quantize::EightBars,
+        }],
+    );
     let mut launcher = Launcher::default();
     let here = Here {
         round: Some((4.0, 12.0)),
@@ -198,12 +221,16 @@ fn a_scene_launches_together_and_stopping_is_silence_until_its_back() {
         [DRUMS, BASS].map(|track| now.track(track).map(|now| now.now))
     };
     let mut launcher = Launcher::default();
-    launcher.launch(&ClipLaunchAction::LaunchScene { scene: TWO }, &project, &at(0.0)).unwrap();
+    launcher
+        .launch(&ClipLaunchAction::LaunchScene { scene: TWO }, &project, &at(0.0))
+        .unwrap();
     launcher.advance(&project, &at(4.0));
     let two = Some(Plays::Clip { scene: TWO });
     assert_eq!(plays(&launcher, &at(4.0)), [two, two]);
     // The bass has none in the first: it stops.
-    launcher.launch(&ClipLaunchAction::LaunchScene { scene: ONE }, &project, &at(5.0)).unwrap();
+    launcher
+        .launch(&ClipLaunchAction::LaunchScene { scene: ONE }, &project, &at(5.0))
+        .unwrap();
     launcher.advance(&project, &at(8.0));
     assert_eq!(plays(&launcher, &at(8.0)), [Some(Plays::Clip { scene: ONE }), Some(Plays::Nothing)]);
     let heard = launcher.heard(&project).unwrap();
@@ -236,10 +263,7 @@ fn stopping_takes_back_a_launch_that_waits() {
 fn stopped_a_launch_is_at_once_and_in_time_with_the_bar() {
     let project = song();
     let mut launcher = Launcher::default();
-    let here = Here {
-        playing: false,
-        ..at(5.0)
-    };
+    let here = Here { playing: false, ..at(5.0) };
     launcher.launch(&clip(ONE), &project, &here).unwrap();
     assert_eq!(launcher.now(&project, &here).tracks[0].now, Plays::Clip { scene: ONE });
     let out = played(&mut launcher, &project, at(5.0), 1.0);
@@ -262,9 +286,15 @@ fn a_clip_goes_on_by_itself() {
     let (one, two) = (Some(Plays::Clip { scene: ONE }), Some(Plays::Clip { scene: TWO }));
     // Two bars of the first, once through the second (three beats), round.
     let project = follow(follow(song(), ONE, Some(2), FollowTo::Next), TWO, None, FollowTo::Next);
-    assert_eq!(scenes(&project, ONE, &[4.0, 11.9, 12.0, 14.9, 15.0, 23.0]), [one, one, two, two, one, two]);
+    assert_eq!(
+        scenes(&project, ONE, &[4.0, 11.9, 12.0, 14.9, 15.0, 23.0]),
+        [one, one, two, two, one, two]
+    );
     let project = follow(song(), ONE, Some(1), FollowTo::Stop);
-    assert_eq!(scenes(&project, ONE, &[4.0, 8.0, 40.0]), [one, Some(Plays::Nothing), Some(Plays::Nothing)]);
+    assert_eq!(
+        scenes(&project, ONE, &[4.0, 8.0, 40.0]),
+        [one, Some(Plays::Nothing), Some(Plays::Nothing)]
+    );
     let project = follow(song(), ONE, Some(1), FollowTo::Arrangement);
     assert_eq!(scenes(&project, ONE, &[4.0, 8.0]), [one, None]);
     let project = follow(song(), ONE, Some(1), FollowTo::Other);
@@ -277,13 +307,16 @@ fn a_clip_goes_on_by_itself() {
 fn which_neighbour_is_next() {
     let project = with(
         song(),
-        [ClipGridAction::AddScene {
-            id: SceneId(3),
-            name: String::new(),
-            at: None,
-        }, ClipGridAction::SetClip {
-            clip: Clip::new(DRUMS, SceneId(3), ItemId(1)),
-        }],
+        [
+            ClipGridAction::AddScene {
+                id: SceneId(3),
+                name: String::new(),
+                at: None,
+            },
+            ClipGridAction::SetClip {
+                clip: Clip::new(DRUMS, SceneId(3), ItemId(1)),
+            },
+        ],
     );
     let to = |from, to, seed| neighbour(&project.clip_grid, DRUMS, SceneId(from), to, seed).map(|scene| scene.0);
     assert_eq!((to(3, FollowTo::Next, 0), to(1, FollowTo::Previous, 0)), (Some(1), Some(3)));
@@ -318,19 +351,26 @@ fn a_recording_keeps_the_songs_tempo_and_notes_their_beats() {
     };
     let project = with(project, [scene, set(DRUMS, 2), set(BASS, 9)]);
     let mut launcher = Launcher::default();
-    let here = Here {
-        playing: false,
-        ..at(0.0)
-    };
-    launcher.launch(&ClipLaunchAction::LaunchScene { scene: ONE }, &project, &here).unwrap();
+    let here = Here { playing: false, ..at(0.0) };
+    launcher
+        .launch(&ClipLaunchAction::LaunchScene { scene: ONE }, &project, &here)
+        .unwrap();
     let heard = launcher.heard(&project).unwrap();
     let first = |track| {
         let playing = heard.items.on(track).filter(|item| !item.muted);
         playing.min_by(|a, b| a.position.total_cmp(&b.position)).expect("plays").clone()
     };
     let (drums, bass) = (first(DRUMS), first(BASS));
-    assert_eq!((drums.position, drums.length, drums.rate), (0.0, 8.0, 0.5), "eight beats of it, at 60");
-    assert_eq!((bass.position, bass.length, bass.rate), (0.0, 4.0, 1.0), "the notes go by beats already");
+    assert_eq!(
+        (drums.position, drums.length, drums.rate),
+        (0.0, 8.0, 0.5),
+        "eight beats of it, at 60"
+    );
+    assert_eq!(
+        (bass.position, bass.length, bass.rate),
+        (0.0, 4.0, 1.0),
+        "the notes go by beats already"
+    );
 }
 
 #[test]
@@ -361,9 +401,15 @@ fn a_launch_that_cant_be_is_refused_and_a_clip_whose_item_goes_is_silent() {
     let empty = ClipLaunchAction::LaunchClip { track: BASS, scene: ONE };
     assert_eq!(refused(&mut launcher, empty), ClipLaunchError::NoClip { track: BASS, scene: ONE });
     let none = SceneId(9);
-    assert_eq!(refused(&mut launcher, ClipLaunchAction::LaunchScene { scene: none }), ClipLaunchError::NoScene { id: none });
+    assert_eq!(
+        refused(&mut launcher, ClipLaunchAction::LaunchScene { scene: none }),
+        ClipLaunchError::NoScene { id: none }
+    );
     let filled = ClipLaunchAction::RecordClip { track: DRUMS, scene: ONE };
-    assert_eq!(refused(&mut launcher, filled), ClipLaunchError::SlotFilled { track: DRUMS, scene: ONE });
+    assert_eq!(
+        refused(&mut launcher, filled),
+        ClipLaunchError::SlotFilled { track: DRUMS, scene: ONE }
+    );
     assert!(launcher.is_idle());
 
     launcher.launch(&clip(ONE), &project, &at(0.0)).unwrap();

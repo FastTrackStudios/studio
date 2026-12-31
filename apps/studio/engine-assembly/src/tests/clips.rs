@@ -97,7 +97,10 @@ fn a_clip_starts_goes_round_and_stops_on_the_bar_as_if_it_was_laid_there() {
     out.extend(heard(&engine, 1));
     let now = engine.clips_now();
     let drums = now.track(DRUMS).expect("it waits");
-    assert_eq!((drums.now, drums.next.map(|next| next.to)), (Plays::Arrangement, Some(Plays::Clip { scene: SceneId(1) })));
+    assert_eq!(
+        (drums.now, drums.next.map(|next| next.to)),
+        (Plays::Arrangement, Some(Plays::Clip { scene: SceneId(1) }))
+    );
     // In at beat 4, round and round, out at 16, back at 24.
     out.extend(heard(&engine, 11));
     assert_eq!(engine.clips_now().track(DRUMS).unwrap().now, Plays::Clip { scene: SceneId(1) });
@@ -106,7 +109,11 @@ fn a_clip_starts_goes_round_and_stops_on_the_bar_as_if_it_was_laid_there() {
     assert_eq!(engine.clips_now().track(DRUMS).unwrap().now, Plays::Nothing);
     run(&engine, "clip_launch.back_to_arrangement", json!({})).unwrap();
     out.extend(heard(&engine, 7));
-    assert_eq!(engine.clips_now(), clip_grid::ClipsNow::default(), "all of it is the arrangement again");
+    assert_eq!(
+        engine.clips_now(),
+        clip_grid::ClipsNow::default(),
+        "all of it is the arrangement again"
+    );
     assert_eq!(engine.project.state(), before, "nothing of it is in the song");
 
     let mut laid: Vec<f64> = every_beat(0, 4);
@@ -129,7 +136,10 @@ fn stopped_a_launch_starts_the_song_and_another_song_lets_it_go() {
     engine.render_wav(BEAT).unwrap();
     assert!(engine.transport.state().playing, "it plays");
     let said = run(&engine, "read.get_clips", json!({})).unwrap().unwrap();
-    assert_eq!((&said["tracks"][0]["plays"], &said["tracks"][0]["scene"]), (&json!("clip"), &json!(1)));
+    assert_eq!(
+        (&said["tracks"][0]["plays"], &said["tracks"][0]["scene"]),
+        (&json!("clip"), &json!(1))
+    );
 
     let other = tempfile::tempdir().unwrap();
     engine.new_session(other.path()).unwrap();

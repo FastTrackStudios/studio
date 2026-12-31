@@ -56,7 +56,13 @@ impl ProjectState {
     /// of its own. One that can't be on the timeline is left out.
     pub fn add_copies(&mut self, copies: impl IntoIterator<Item = (ItemId, Item)>) {
         let mut maps = Vec::new();
-        let mut next = self.automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or_default();
+        let mut next = self
+            .automation
+            .envelopes()
+            .iter()
+            .map(|envelope| envelope.id.0)
+            .max()
+            .unwrap_or_default();
         for (of, copy) in copies {
             let Some(was) = self.items.get(of).cloned() else { continue };
             let id = copy.id;
@@ -67,7 +73,11 @@ impl ProjectState {
                 self.compings.set(Owner::Item(id), comping);
             }
             maps.extend(self.note_maps.get(MapOwner::Item(of)).map(|map| (MapOwner::Item(id), map.clone())));
-            let theirs = self.automation.envelopes().iter().filter(|envelope| item_of(envelope.target.holder) == Some(of));
+            let theirs = self
+                .automation
+                .envelopes()
+                .iter()
+                .filter(|envelope| item_of(envelope.target.holder) == Some(of));
             let made: Vec<Envelope> = theirs
                 .map(|envelope| {
                     next += 1;

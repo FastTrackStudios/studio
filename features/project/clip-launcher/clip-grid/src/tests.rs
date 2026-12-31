@@ -31,7 +31,14 @@ fn set(clip: Clip) -> ClipGridAction {
 }
 
 fn grid() -> ClipGrid {
-    made(&[add(1, None), add(2, None), add(3, None), set(clip(1, 1, 11)), set(clip(1, 2, 12)), set(clip(2, 2, 21))])
+    made(&[
+        add(1, None),
+        add(2, None),
+        add(3, None),
+        set(clip(1, 1, 11)),
+        set(clip(1, 2, 12)),
+        set(clip(2, 2, 21)),
+    ])
 }
 
 fn order(grid: &ClipGrid) -> Vec<u64> {
@@ -62,7 +69,7 @@ fn a_slot_is_filled_set_going_on_and_emptied() {
         to: FollowTo::Next,
     });
     let (track, scene) = (TrackId(1), SceneId(1));
-    let grid = grid().apply(&ClipGridAction::SetFollow { track, scene, follow }, on).unwrap();
+    let grid = grid().apply(&ClipGridAction::SetClipFollow { track, scene, follow }, on).unwrap();
     assert_eq!(grid.clip(track, scene).unwrap().follow, follow);
     let empty = grid.apply(&ClipGridAction::RemoveClip { track, scene }, on).unwrap();
     assert_eq!(empty.clip(track, scene), None);
@@ -79,13 +86,7 @@ fn what_cant_be_is_refused() {
     let (track, scene) = (TrackId(1), SceneId(3));
     assert_eq!(refused(add(1, None)), ClipGridError::SceneExists { id: SceneId(1) });
     assert_eq!(refused(set(clip(1, 9, 11))), ClipGridError::NoSuchScene { id: SceneId(9) });
-    assert_eq!(
-        refused(set(clip(1, 1, 21))),
-        ClipGridError::NotOnTrack {
-            item: ItemId(21),
-            track
-        }
-    );
+    assert_eq!(refused(set(clip(1, 1, 21))), ClipGridError::NotOnTrack { item: ItemId(21), track });
     for (start, length) in [(-1.0, None), (f64::NAN, None), (0.0, Some(0.0)), (0.0, Some(f64::INFINITY))] {
         let wrong = Clip {
             start,
@@ -103,7 +104,7 @@ fn what_cant_be_is_refused() {
         })
     };
     assert_eq!(
-        refused(ClipGridAction::SetFollow {
+        refused(ClipGridAction::SetClipFollow {
             track,
             scene,
             follow: follow(1)
@@ -111,7 +112,7 @@ fn what_cant_be_is_refused() {
         empty
     );
     for bars in [0, MOST_BARS + 1] {
-        let action = ClipGridAction::SetFollow {
+        let action = ClipGridAction::SetClipFollow {
             track,
             scene: SceneId(1),
             follow: follow(bars),
@@ -131,7 +132,12 @@ fn neighbours_end_at_an_empty_slot() {
         set(clip(1, 2, 12)),
         set(clip(1, 4, 13)),
     ]);
-    let ids = |scene| grid.neighbours(TrackId(1), SceneId(scene)).iter().map(|id| id.0).collect::<Vec<_>>();
+    let ids = |scene| {
+        grid.neighbours(TrackId(1), SceneId(scene))
+            .iter()
+            .map(|id| id.0)
+            .collect::<Vec<_>>()
+    };
     assert_eq!((ids(2), ids(4), ids(3)), (vec![1, 2], vec![4], vec![]));
 }
 
@@ -163,8 +169,16 @@ fn its_actions_make_one_grid_the_other() {
         set(clip(2, 5, 21)),
         ClipGridAction::SetQuantize { quantize: Quantize::Off },
     ]);
-    for (from, to) in [(grid(), to.clone()), (to.clone(), grid()), (ClipGrid::default(), to.clone()), (to, ClipGrid::default())] {
-        let made = from.actions_to(&to).iter().fold(from, |grid, action| grid.apply(action, on).expect("allowed"));
+    for (from, to) in [
+        (grid(), to.clone()),
+        (to.clone(), grid()),
+        (ClipGrid::default(), to.clone()),
+        (to, ClipGrid::default()),
+    ] {
+        let made = from
+            .actions_to(&to)
+            .iter()
+            .fold(from, |grid, action| grid.apply(action, on).expect("allowed"));
         assert_eq!(made, to);
     }
     assert_eq!(grid().actions_to(&grid()), []);
