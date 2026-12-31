@@ -287,6 +287,7 @@ signal-engine.workspace = true
 vocal-tuning-dsp.workspace = true
 # The cabinet and capture test takes in the desktop's maker, which reads them from disk.
 signal-dsp = { workspace = true, features = ["std"] }
+plugin-processors = { workspace = true, default-features = false }
 signal-performance-store.workspace = true
 # Studio's video, registered in the tests as Studio registers it
 # (tests/studio_parts includes the assembly's video.rs).

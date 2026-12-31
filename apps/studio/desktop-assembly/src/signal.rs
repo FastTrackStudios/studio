@@ -64,6 +64,56 @@ pub fn numbered(preset: &Chain) -> Option<usize> {
         .try_fold(signal_engine::HOST_PARAMETERS, |count, more| Some(count + more?))
 }
 
+/// The parameters of `preset`'s blocks as [`chain`]'s effect numbers them;
+/// `None` when one block's aren't known here.
+pub fn listed(preset: &Chain) -> Option<Vec<effect_making::ChainParameter>> {
+    let mut all = Vec::new();
+    for block in preset.lanes.iter().flat_map(|layer| &layer.blocks) {
+        let signal::BlockKind::Signal(name) = &block.kind else { return None };
+        for spec in signal_dsp::blocks::parameter_specs(name, block.algorithm.as_deref())? {
+            all.push(effect_making::ChainParameter {
+                number: u32::try_from(signal_engine::HOST_PARAMETERS + all.len()).ok()?,
+                block: block.id.clone(),
+                parameter: described(spec),
+            });
+        }
+    }
+    Some(all)
+}
+
+/// A chain's parameter in the contract's words.
+fn described(spec: &plugin_processors::param::ParamSpec) -> parameters::Parameter {
+    use parameters::{Steps, Taper, Unit};
+    use plugin_processors::param::{Taper as ChainTaper, Unit as ChainUnit};
+    parameters::Parameter {
+        id: spec.id.into(),
+        name: spec.name.into(),
+        unit: match spec.unit {
+            ChainUnit::Plain(decimals) => Unit::Number { decimals },
+            ChainUnit::Db => Unit::Decibels,
+            ChainUnit::Hz => Unit::Hertz,
+            ChainUnit::Ms => Unit::Milliseconds,
+            ChainUnit::Percent => Unit::Percent,
+            ChainUnit::Choice(names) => Unit::Choice(names.iter().map(|name| (*name).to_owned()).collect()),
+            ChainUnit::Toggle => Unit::Toggle,
+        },
+        min: spec.min.into(),
+        max: spec.max.into(),
+        default: spec.default.into(),
+        taper: match spec.taper {
+            ChainTaper::Linear => Taper::Linear,
+            ChainTaper::Skewed(factor) => Taper::Skewed { factor: factor.into() },
+            ChainTaper::SymmetricalSkewed { factor, center } => Taper::SymmetricalSkewed {
+                factor: factor.into(),
+                center: center.into(),
+            },
+        },
+        steps: Steps::Continuous,
+        automatable: true,
+        own_text: false,
+    }
+}
+
 /// The levels into and out of each of `graph`'s blocks, what a cabinet does
 /// to every frequency and what else a block shows of itself, as feeds of the
 /// whole chain.

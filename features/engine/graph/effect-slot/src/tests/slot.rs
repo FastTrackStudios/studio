@@ -369,9 +369,12 @@ fn a_slot_never_goes_ahead_when_its_effect_never_may() {
 mod automation {
     use std::sync::{Arc, Mutex};
 
+    use audio::Audio;
+    use midi::Midi;
+
     use crate::{EffectSlot, HOSTED_STEP, Lanes};
     use curve::{Point, Shape};
-    use processor::{Inputs, Outputs, Port, Processor, Rig};
+    use processor::{Automation, Inputs, Outputs, PART_STEP, Port, Processor, Rig};
     use time::{Block, Samples};
     use transport::{Timeline, TimelineEvent};
 
@@ -422,6 +425,112 @@ mod automation {
         controller.play(Lanes::default());
         rig.run(&mut slot, &block.next());
         assert_eq!(held.lock().unwrap().len(), 0);
+    }
+
+    /// An effect that reads its values as a block starts and plays number 0
+    /// as sound, one frame late as every sound through it is, and says each
+    /// note it hears by its frame on the clock.
+    struct AtTheStart {
+        value: f64,
+        last: f32,
+        notes: Arc<Mutex<Vec<u64>>>,
+        blocks: Arc<Mutex<Vec<u32>>>,
+    }
+
+    impl Processor for AtTheStart {
+        fn name(&self) -> &'static str {
+            "at the start"
+        }
+        fn ports(&self) -> &[Port] {
+            const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+            PORTS
+        }
+        fn automation(&self, _: u32) -> Automation {
+            Automation::BlockStart
+        }
+        fn automate(&mut self, _: u64, index: u32, value: f64) {
+            if index == 0 {
+                self.value = value;
+            }
+        }
+        fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+            let input = inputs.get::<Audio>(0).unwrap().channel(0);
+            let notes = inputs.get::<Midi>(1).unwrap().iter().map(|note| block.start + u64::from(note.offset));
+            self.notes.lock().unwrap().extend(notes);
+            self.blocks.lock().unwrap().push(block.frames);
+            let out = outputs.get_mut::<Audio>(0).unwrap();
+            for k in 0..block.frames as usize {
+                let late = core::mem::replace(&mut self.last, input[k]);
+                out.channel_mut(0)[k] = late + self.value as f32;
+                out.channel_mut(1)[k] = late;
+            }
+        }
+    }
+
+    /// Two blocks played with `lanes` through [`AtTheStart`], a note on
+    /// frame 200: its sound, the notes' frames, the blocks it ran.
+    fn at_the_start(lanes: Lanes) -> (Vec<[f32; 2]>, Vec<u64>, Vec<u32>) {
+        let notes = Arc::new(Mutex::new(Vec::with_capacity(8)));
+        let blocks = Arc::new(Mutex::new(Vec::with_capacity(8)));
+        let effect = AtTheStart {
+            value: 0.0,
+            last: 0.0,
+            notes: Arc::clone(&notes),
+            blocks: Arc::clone(&blocks),
+        };
+        let (controller, mut slot) = EffectSlot::new(Box::new(effect), RATE, 2, true, 1.0);
+        controller.play(lanes);
+        let mut rig = Rig::new(&slot, &FORMAT);
+        let mut sound = Vec::new();
+        for n in 0..2_u32 {
+            let block = Block::new(u64::from(n * 256), 256, RATE);
+            rig.clear_inputs(256);
+            for (k, sample) in rig.input::<Audio>(0).unwrap().channel_mut(0).iter_mut().enumerate() {
+                *sample = super::input(n as usize * 256 + k, 0);
+            }
+            if n == 0 {
+                rig.input::<Midi>(1).unwrap().push(midi::MidiEvent::note_on(200, 0, 60, 100));
+            }
+            rig.input::<Timeline>(2).unwrap().push(TimelineEvent {
+                position: Samples(i64::from(n) * 256),
+                playing: true,
+                ..TimelineEvent::default()
+            });
+            architect::rt::assert_no_alloc(|| rig.run(&mut slot, &block));
+            let out = rig.output::<Audio>(0).unwrap();
+            sound.extend((0..256).map(|k| [out.channel(0)[k], out.channel(1)[k]]));
+        }
+        drop(slot);
+        let notes = notes.lock().unwrap().clone();
+        let blocks = blocks.lock().unwrap().clone();
+        (sound, notes, blocks)
+    }
+
+    /// A value an effect only reads at a block's start is heard from its own
+    /// frame, and all that passes through it is as it was.
+    #[test]
+    fn an_effect_that_looks_at_the_start_of_a_block_hears_a_jump_on_its_frame() {
+        let mut jump = Point::new(0.0, 0.25);
+        jump.shape = Shape::Square;
+        let (sound, notes, blocks) = at_the_start(Lanes::new([(0, vec![jump, Point::new(100.0 / 48_000.0, 0.75)])]));
+        assert_eq!(blocks, [100, 156, 256]);
+        assert_eq!(notes, [200]);
+        for (k, [with, through]) in sound.iter().enumerate() {
+            let late = k.checked_sub(1).map_or(0.0, |k| super::input(k, 0));
+            let value = if k < 100 { 0.25 } else { 0.75 };
+            assert_eq!((*with, *through), (late + value, late), "frame {k}");
+        }
+    }
+
+    /// A ramp is told it a step at a time, each on its frame.
+    #[test]
+    fn an_effect_that_looks_at_the_start_of_a_block_hears_a_ramp_in_steps() {
+        let (sound, _, blocks) = at_the_start(Lanes::new([(0, ramp())]));
+        assert_eq!(blocks, [PART_STEP; 4]);
+        for (k, [with, through]) in sound.iter().enumerate() {
+            let step = (k as u32 / PART_STEP * PART_STEP) as f32 / 4_800.0;
+            assert!((with - through - step).abs() < 1e-6, "frame {k}");
+        }
     }
 
     /// `blocks` blocks played from 0 with `lanes`: what the effect was told.

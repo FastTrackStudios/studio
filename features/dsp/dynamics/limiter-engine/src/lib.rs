@@ -276,6 +276,10 @@ impl Processor for LimiterProcessor {
         self.follow();
     }
 
+    fn automation(&self, _: u32) -> processor::Automation {
+        processor::Automation::BlockStart
+    }
+
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
         self.automated.hold(index, value);
     }
