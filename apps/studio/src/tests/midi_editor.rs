@@ -251,6 +251,7 @@ fn another_persons_selected_notes_are_drawn_in_the_editor() {
     };
     let mut seen_after = |edit| {
         anas.does(|screen| screen.run_midi_edit(edit)).expect("selected");
+        room.now_ms += 200.0;
         ana.borrow_mut().send_presence(room.now_ms);
         room.pump();
         codys.tick();
