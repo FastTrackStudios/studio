@@ -16,6 +16,7 @@ fn print() -> Prepared {
         content: Content::Audio {
             seconds: 1.25,
             recorded: Some(48001. / 48000.),
+            info: Default::default(),
         },
     }
 }
@@ -54,6 +55,7 @@ fn recorded_sample_overrides_cursor_and_odd_chunks_are_padded() {
     missing.content = Content::Audio {
         seconds: 1.,
         recorded: None,
+        info: Default::default(),
     };
     assert!(edits(&state, vec![missing], target).is_err());
 }
@@ -125,5 +127,43 @@ fn a_file_on_its_way_in_says_how_long_it_plays_and_whether_it_can() {
     assert_eq!(
         told,
         [("Loop.WAV".to_owned(), Some(1.5), true), ("Notes.txt".to_owned(), None, false)]
+    );
+}
+
+#[test]
+fn a_loop_lands_at_the_songs_tempo_and_key_and_stays_on_its_beats() {
+    let mut state = project::ProjectState::default();
+    state.tempo.bpm = 90.;
+    state = state
+        .apply(
+            &song_key::SongKeyAction::SetKeyChange {
+                change: song_key::KeyChange {
+                    at: 0.,
+                    key: song_key::Key::major(2),
+                },
+            }
+            .into(),
+        )
+        .unwrap();
+    let mut file = print();
+    // A bar at 120, in C.
+    file.content = Content::Audio {
+        seconds: 2.,
+        recorded: None,
+        info: loop_info::LoopInfo::of_name("Pluck 120bpm C.wav", 2.),
+    };
+    let next = state.apply_all(&edits(&state, vec![file], target()).unwrap()).unwrap();
+    let clip = &next.items.all()[0];
+    assert_eq!((clip.rate, clip.pitch, clip.preserve_pitch), (0.75, 2., true));
+    assert!((clip.length - 60. / 90. * 4.).abs() < 1e-9, "a bar of the song: {}", clip.length);
+    let faster = next
+        .apply(&tempo_map::TempoAction::SetTempoAt { at: 0., bpm: 120. }.into())
+        .unwrap();
+    let clip = &faster.items.all()[0];
+    assert!(
+        (clip.length - 2.).abs() < 1e-6 && (clip.rate - 1.).abs() < 1e-6,
+        "still a bar: {} at {}",
+        clip.length,
+        clip.rate
     );
 }
