@@ -332,6 +332,7 @@ jobs-conformance = { path = "features/engine/jobs/jobs-conformance" }
 jobs-fake = { path = "features/engine/jobs/jobs-fake" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
 key-profiles = { path = "features/control/key-bindings/key-profiles" }
+macro-files = { path = "features/control/macros/macro-files" }
 macros = { path = "features/control/macros/macros" }
 key-sequence = { path = "features/control/key-bindings/key-sequence" }
 keyboard-focus = { path = "features/ui/kit/keyboard-focus" }

@@ -450,9 +450,12 @@ reasons! {
         Refused: NoName NoKeys HeldIsOneKey NoMouse;
     }
     macros::MacroError {
-        NotFound: NoSuchMacro;
-        Conflict: Shipped Running;
-        Refused: NoName NoSteps TooManySteps BadStep;
+        NotFound: NoSuchMacro NoSuchParam;
+        Conflict: Shipped Running NameTaken FileTaken;
+        Refused: NoName NoSteps TooManySteps BadStep ParamTwice BadFile;
+        NotAllowed: Unread PersonReviews;
+        Unavailable: NoFolder;
+        Failed: NotWritten;
     }
     control_surface::SurfaceError {
         NotFound: NoSuchSurface NoSuchControl UnknownAction NotMapped NoSuchZone;

@@ -58,6 +58,7 @@ fn made(name: &str, says: &str, steps: Vec<Step>) -> Macro {
     Macro {
         name: name.into(),
         says: says.into(),
+        params: Vec::new(),
         steps,
         on_refusal: OnRefusal::TakeBack,
     }

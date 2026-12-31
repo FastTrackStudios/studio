@@ -117,6 +117,22 @@ fn every_windows_own_name_is_in_the_table_and_unavailable_without_a_window() {
     assert!(windowed.ops().iter().all(|op| op.is_available()));
 }
 
+/// A macro is reached by its own name, as `run` of an MCP client has it.
+#[test]
+fn a_macros_own_name_runs_it_with_what_its_given() {
+    let surface = ActionSurface::new(
+        Fake {
+            window: true,
+            ..Fake::default()
+        },
+        Author::LOCAL,
+    );
+    assert_eq!(surface.op("macro.tighten-the-kit").unwrap().name, "macros.run_macro");
+    let ran = surface.call("macro.tighten-the-kit", json!({ "strength": 0.5 }));
+    assert_eq!(ran.unwrap(), json!({ "ran": "macros.run_macro" }));
+    assert!(surface.op("macro.").is_err());
+}
+
 #[test]
 fn a_call_runs_the_request_and_a_refusal_is_a_typed_fault_naming_its_contract() {
     let surface = ActionSurface::new(Fake::default(), Author::LOCAL);

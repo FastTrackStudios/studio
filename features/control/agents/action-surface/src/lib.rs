@@ -127,6 +127,8 @@ pub const WINDOWS_OWN: &[&str] = &[
     // What's selected there is what a macro is done to.
     "macros.run_macro",
     "macros.record_macro",
+    // A person's, who has its steps before them.
+    "macros.review_macro",
 ];
 
 /// Whether `entry` is a window's own.
@@ -486,6 +488,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
     /// As the table resolves a name: the keymap's commands answer only to
     /// their whole name (`command.play`), so a bare `play` is the transport's.
     fn op(&self, name: &str) -> Result<&Op, Fault> {
+        let name = if macros::called(name).is_some() { "macros.run_macro" } else { name };
         let actions_only: Vec<&Op> = self
             .ops
             .iter()
@@ -500,6 +503,11 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
     }
 
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
+        // A macro by its own name, its parameters as arguments.
+        if let Some(name) = macros::called(op) {
+            let with = if args.is_null() { json!({}) } else { args };
+            return self.call("macros.run_macro", json!({ "name": name, "with": with }));
+        }
         let found = self.op(op)?;
         let name = found.name.clone();
         let mut call = match args {

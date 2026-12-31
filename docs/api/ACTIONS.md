@@ -1,4 +1,4 @@
-# Every action, version 1.64
+# Every action, version 1.65
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1164,9 +1164,12 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `list_macros` | Every macro here, the shipped ones among them. | reads |  | 1.32 |
 | `save_macro` | Keep a macro on this device; one of yours with its name is replaced. | changes | `macro` | 1.32 |
-| `delete_macro` | Delete one of yours. | destroys | `name` | 1.32 |
-| `run_macro` | Run one on what's selected in the window, as one undo step. | changes | `name` | 1.32 |
+| `delete_macro` | Delete one of yours, or one in the song's folder or this device's. | destroys | `name` | 1.32 |
+| `run_macro` | Run one on what's selected in the window, as one undo step. | changes | `name`, `with`? | 1.32 |
 | `record_macro` | Start noting what's done in the window as steps, or stop and answer them. | changes | `on` | 1.32 |
+| `export_macro` | Write a macro as a file others can have: into the song's folder (`song`), this device's folder of macros (`folder`), or any other folder by its path. | changes | `name`, `to` | 1.65 |
+| `import_macro` | Put the macro in a file among this device's. | changes | `file` | 1.65 |
+| `review_macro` | You've read the steps of a macro that came in a file: it may run here, until the file changes. | changes | `macro` | 1.65 |
 
 ## control_surface
 

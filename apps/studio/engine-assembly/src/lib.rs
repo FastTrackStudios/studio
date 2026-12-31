@@ -72,6 +72,7 @@ pub use parts::in_place::OnceInPlace;
 pub(crate) use parts::leaving::Windows;
 pub use parts::leaving::{ANOTHER_SONG_IN_IT, CAME_LATE, NOT_IN_THE_SONG, NOT_OF_THE_SONG, NOT_THERE_IN_TIME, Unkept, UntitledHome};
 pub use parts::lighting::{LightingHold, desk_steps, venue_steps};
+pub use parts::macros::Macros;
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
 pub(crate) use parts::midi::MidiHost;
@@ -537,6 +538,8 @@ pub struct Engine {
     /// the output): in memory until the app says where its config is.
     plugin_roots: Mutex<Vec<std::path::PathBuf>>,
     settings: Mutex<device_settings::DeviceSettingsStoreRef>,
+    /// Where this device's macros in files are.
+    macro_folder: Mutex<Option<std::path::PathBuf>>,
     /// Where play started, for a stop that returns there.
     play_started: Arc<Mutex<Option<f64>>>,
     playback_end: Mutex<Option<parts::transport::PlaybackEnd>>,
@@ -1532,6 +1535,7 @@ fn start_output(
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         plugin_roots: Mutex::default(),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
+        macro_folder: Mutex::default(),
         play_started: Arc::new(Mutex::new(None)),
         playback_end: Mutex::default(),
         roll_refused: Default::default(),

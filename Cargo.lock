@@ -245,6 +245,7 @@ dependencies = [
  "changes",
  "effect-chains",
  "history",
+ "macros",
  "mixer",
  "serde_json",
  "session",
@@ -14765,6 +14766,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "macro-files"
+version = "26.12.3"
+dependencies = [
+ "action-call",
+ "macros",
+ "serde",
+ "session-text",
+ "styx-tree",
+ "tempfile",
+]
+
+[[package]]
 name = "macro-modulation"
 version = "26.12.3"
 dependencies = [
@@ -24955,6 +24968,7 @@ dependencies = [
  "loading-view",
  "loop-info",
  "lyrics-view",
+ "macro-files",
  "macros",
  "mark-manager",
  "marker",
@@ -25405,6 +25419,7 @@ dependencies = [
  "loading",
  "loop-info",
  "mackie-control",
+ "macro-files",
  "macros",
  "marker",
  "media",

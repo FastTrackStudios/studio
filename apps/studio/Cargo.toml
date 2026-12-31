@@ -474,6 +474,8 @@ objc2-foundation = { version = "0.3.2", features = ["NSDictionary", "NSGeometry"
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+# A macro in a file beside a song (tests/macros.rs).
+macro-files.workspace = true
 jobs-fake.workspace = true
 group.workspace = true
 tool-conformance.workspace = true

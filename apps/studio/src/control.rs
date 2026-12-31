@@ -1335,6 +1335,9 @@ impl agent_socket::Host for Host {
                 }
             }
         }
+        if matches!(request.action, actions::Action::Macros(macros::MacroAction::ReviewMacro { .. })) {
+            return Err(Refusal::Macros(macros::MacroError::PersonReviews));
+        }
         if waits_on_the_song(&request.action) {
             return self.engine.run(request);
         }

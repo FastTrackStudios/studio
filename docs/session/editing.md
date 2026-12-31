@@ -246,8 +246,11 @@ A macro is several actions under one name. It runs from the Action List, from a 
 - **A step that's refused** stops the macro and puts the song back as it was, and the bottom line says which step and why. An agent can save one that skips such a step instead (`"on_refusal": "skip"`).
 - **Keys:** every macro is a row of the Action List, as `Macro: <name>`. Give it a key as any action.
 - **With the app:** *Quantize the kit*, *Tighten the kit halfway* and *Strip silence and level*. They can't be changed or deleted. Yours are kept with this device's settings.
+- **Keep in the song** writes the macro into the `macros` folder of the open song, so it goes where the song goes. **Save as a file** writes it to `macros` beside your setlists, and **Import** takes one in, dropped on the list or by its path.
+- **A macro from a file is read first:** it's listed and doesn't run, by key, by an agent or by name, until you've opened **Review** and chosen **Allow**. If the file changes afterwards it asks again. Only a person in a window can allow one.
+- **Parameters:** a macro can name values, each with one of its own. Wherever a step has `{"param": "strength"}`, the run's value takes its place, and a run that gives none uses the macro's own.
 
-An agent uses `macros.list_macros`, `macros.save_macro`, `macros.delete_macro`, `macros.record_macro` and `macros.run_macro`; from a shell, `session do macros.run_macro name="Quantize the kit"`.
+An agent uses `macros.list_macros`, `macros.save_macro`, `macros.delete_macro`, `macros.record_macro`, `macros.export_macro`, `macros.import_macro` and `macros.run_macro`; from a shell, `session do macros.run_macro name="Quantize the kit"`. Every macro that may run is also an action of its own name: `macro.tighten-the-kit`, with its parameters as arguments, wherever an action's name goes (a key, a control surface, a script, `studio.do`).
 
 ## For an agent
 
