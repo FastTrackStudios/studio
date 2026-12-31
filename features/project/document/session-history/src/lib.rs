@@ -2568,6 +2568,10 @@ impl project::Project for SessionHistory {
         self.inner().doc.skipped()
     }
 
+    fn take_replaced(&self) -> Vec<project::Replaced> {
+        self.inner().doc.take_replaced()
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }

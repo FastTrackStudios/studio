@@ -219,6 +219,10 @@ impl Project for Song {
         self.copy().project.skipped()
     }
 
+    fn take_replaced(&self) -> Vec<project::Replaced> {
+        self.copy().project.take_replaced()
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         // A chart with a local spelling needs the translated read.
         if self.form.is_some() {

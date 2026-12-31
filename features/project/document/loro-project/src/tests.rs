@@ -1,3 +1,4 @@
+mod at_once;
 mod chart_document;
 mod judged;
 mod midi_ports;

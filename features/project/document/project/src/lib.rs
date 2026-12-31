@@ -544,6 +544,18 @@ pub struct Skipped {
     pub what: Vec<String>,
 }
 
+/// What somebody did at the same moment as somebody else, whose work took
+/// the place of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Replaced {
+    /// Whose copy did (as [`StepId::author`]).
+    pub by: u64,
+    /// What, in words: `Kick volume`.
+    pub what: Vec<String>,
+    /// It was taken out here, and stays: they were working on it.
+    pub deleted: bool,
+}
+
 /// How many steps a page of the shared history holds, unless asked otherwise.
 pub const STEPS_PAGE: usize = 50;
 
@@ -919,6 +931,11 @@ pub trait Project {
     /// What the last undo or redo made here left alone, if anything.
     #[traced(skip)]
     fn skipped(&self) -> Option<Skipped>;
+
+    /// What of this copy's work somebody else's took the place of since this
+    /// was last asked, oldest first.
+    #[traced(skip)]
+    fn take_replaced(&self) -> Vec<Replaced>;
 
     /// The last independent local step for display only. Never a read for
     /// another edit, a save, a sync version or a history operation.

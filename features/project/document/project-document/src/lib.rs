@@ -657,6 +657,10 @@ impl project::Project for ProjectDocument {
         self.copy().skipped()
     }
 
+    fn take_replaced(&self) -> Vec<project::Replaced> {
+        self.copy().take_replaced()
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         // A reader or the next serial write can own the document for a
         // long time. Its lock says nothing about whether this pair is

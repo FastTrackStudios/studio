@@ -123,7 +123,7 @@ fn left_hanging(fork: &LoroDoc, now: &ProjectState, after: &ProjectState) -> Opt
 }
 
 /// What the field `key` of the record `id` is, for a person: `Kick volume`.
-fn words_of(doc: &LoroDoc, now: &ProjectState, id: &ContainerID, key: &str) -> Option<String> {
+pub(super) fn words_of(doc: &LoroDoc, now: &ProjectState, id: &ContainerID, key: &str) -> Option<String> {
     let path = doc.get_path_to_container(id)?;
     let (ContainerID::Root { name: map, .. }, _) = path.first()? else {
         return None;
@@ -205,7 +205,19 @@ impl LoroProject {
             ProjectError::from(ProjectRefusal::NoSuchStep { step })
         };
         let fork = self.doc.fork();
+        // What the step was given over somebody else's goes back to them.
+        let kept: Vec<_> = self.kept_for(step, changes);
+        for (change, _) in kept.iter().rev() {
+            let span = loro::IdSpan::new(change.id.peer, change.id.counter, change.id.counter + change.len as i32);
+            drop(
+                fork.inner()
+                    .undo_internal(span, &mut Default::default(), None, &mut |_| {})
+                    .map_err(cannot)?,
+            );
+        }
         let now = fork.state_frontiers();
+        let peer = fork.peer_id();
+        let theirs = kept.last().map_or(self.author(), |(_, by)| *by);
         let end_of = |change: &ChangeMeta| ID::new(change.id.peer, change.id.counter + change.len as i32 - 1);
 
         // What was written since, and between the parts of a group, that the
@@ -226,6 +238,7 @@ impl LoroProject {
             .filter_map(|(id, key)| {
                 let map = fork.try_get_map(id).filter(|map| !map.is_deleted())?;
                 let (value, by) = (map.get(&key), map.get_last_editor(&key).unwrap_or_default());
+                let by = if by == peer { theirs } else { by };
                 Some((map, key, value, by))
             })
             .collect();
@@ -250,7 +263,17 @@ impl LoroProject {
                 Some(ValueOrContainer::Value(value)) => map.insert(&key, value).map_err(cannot)?,
                 None => map.delete(&key).map_err(cannot)?,
                 // Another record under the number of one the step took out.
-                Some(ValueOrContainer::Container(_)) => return Err(ProjectRefusal::StepInUse { by }.into()),
+                Some(value @ ValueOrContainer::Container(_)) => {
+                    let record = self.doc.get_map(map.id().name().as_str()).get(&key);
+                    let Some(ValueOrContainer::Container(loro::Container::Map(record))) =
+                        record.filter(|_| together::is_kept(&self.doc, &value))
+                    else {
+                        return Err(ProjectRefusal::StepInUse { by }.into());
+                    };
+                    // The one the step took out, put back since.
+                    let back = map.insert_container(&key, LoroMap::new()).map_err(cannot)?;
+                    rescue::copy_record(&record, &back);
+                }
             }
             changed_since = Some(by);
             what.extend(words_of(&fork, &shown, &map.id(), &key));
@@ -297,11 +320,72 @@ impl LoroProject {
             .into_iter()
             .filter(is_record)
             .collect();
+        if self.is_kept_from(span) {
+            return true;
+        }
         !mine.is_empty()
             && self.others_since(span).any(|change| {
                 written(change.id.peer, change.id.counter, change.id.counter + change.len as i32)
                     .iter()
                     .any(|id| mine.contains(id))
+            })
+    }
+
+    /// The changes that put values of `step`, which is `changes`, back over
+    /// somebody else's, oldest first, and whose.
+    fn kept_for(&self, step: StepId, changes: &[ChangeMeta]) -> Vec<(ChangeMeta, u64)> {
+        let mut parts = changes
+            .first()
+            .map_or("", |change| change.message())
+            .lines()
+            .next()
+            .unwrap_or("")
+            .split('/');
+        let owner = parts.nth(1).and_then(|owner| owner.parse().ok()).unwrap_or(self.past.owner());
+        let mut at = changes.last().map_or(0, |last| last.id.counter + last.len as i32);
+        std::iter::from_fn(|| {
+            let change = self.doc.get_change(ID::new(step.author, at))?;
+            at = change.id.counter + change.len as i32;
+            Some(change)
+        })
+        .filter_map(|change| together::kept_of(change.message(), owner, step.first).map(|by| (change, by)))
+        .collect()
+    }
+
+    /// Whether something `span` took out was put back for somebody who was
+    /// working on it, or it was given values over somebody else's.
+    fn is_kept_from(&self, span: loro::IdSpan) -> bool {
+        let first = ID::new(span.peer, span.counter.start);
+        let step = StepId {
+            author: span.peer,
+            first: span.counter.start,
+        };
+        let changes: Vec<_> = self.doc.get_change(ID::new(span.peer, span.counter.end - 1)).into_iter().collect();
+        if !self.kept_for(step, &changes).is_empty() {
+            return true;
+        }
+        let length = (span.counter.end - span.counter.start) as usize;
+        let written = self.doc.get_changed_containers_in(first, length);
+        let is_making = |id: &ContainerID| matches!(id, ContainerID::Root { name, .. } if [TRACKS, ITEMS].contains(&name.as_str()));
+        if !written.iter().any(is_making) || self.others_since(span).next().is_none() {
+            return false;
+        }
+        self.doc
+            .export_json_in_id_span(span)
+            .iter()
+            .flat_map(|change| &change.ops)
+            .any(|op| {
+                let (ContainerID::Root { name, .. }, loro::JsonOpContent::Map(loro::JsonMapOp::Delete { key })) =
+                    (&op.container, &op.content)
+                else {
+                    return false;
+                };
+                is_making(&op.container)
+                    && self
+                        .doc
+                        .get_map(name.as_str())
+                        .get(key)
+                        .is_some_and(|record| together::is_kept(&self.doc, &record))
             })
     }
 

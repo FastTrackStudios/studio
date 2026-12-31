@@ -409,7 +409,7 @@ pub struct Screen {
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
     /// What the last undo or redo left as somebody else had made it since,
-    /// until the next action.
+    /// or what of ours somebody else's change replaced, until the next action.
     pub kept: Signal<Option<String>>,
     /// The last of those said, and how many steps there were then.
     kept_said: Rc<RefCell<Option<(usize, String)>>>,
@@ -1260,6 +1260,10 @@ impl Screen {
                     let mut kept = self.kept;
                     kept.set(theirs.as_ref().map(|(_, theirs)| theirs.clone()));
                     *self.kept_said.borrow_mut() = theirs;
+                }
+                if let Some(replaced) = studio.take_replaced() {
+                    let mut kept = self.kept;
+                    kept.set(Some(replaced));
                 }
                 self.project_behind.set(!latest.current);
                 // A large import may complete between receive calls. Mark the

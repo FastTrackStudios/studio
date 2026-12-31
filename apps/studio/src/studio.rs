@@ -885,6 +885,14 @@ pub fn starting_workspace() -> workspace::Workspace {
     }
 }
 
+/// The first few of `what`, and how many more.
+fn short(what: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let more = what.len().saturating_sub(SHOWN);
+    let shown = what[..what.len() - more].join(", ");
+    if more == 0 { shown } else { format!("{shown} and {more} more") }
+}
+
 impl Studio {
     pub(crate) fn edit_defaults(&mut self, prefs: &device_settings::EditingDefaults, previous: Option<&device_settings::EditingDefaults>) {
         let view = &mut self.timeline.view;
@@ -1235,15 +1243,31 @@ impl Studio {
     pub fn kept_theirs(&self) -> Option<String> {
         let project::Skipped { by, what } = self.project.skipped()?;
         let whose = self
-            .host
-            .session()
-            .devices()
-            .iter()
-            .find(|device| device.author.peer() == by)
-            .and_then(|device| self.host.session().person(device.author.person))
-            .map_or_else(|| "somebody else's".to_owned(), |person| format!("{}'s", person.name));
-        let what = if what.is_empty() { "newer change".to_owned() } else { what.join(", ") };
+            .name_of(by)
+            .map_or_else(|| "somebody else's".to_owned(), |name| format!("{name}'s"));
+        let what = if what.is_empty() { "newer change".to_owned() } else { short(&what) };
         Some(format!("Kept {whose} {what}"))
+    }
+
+    /// What of this window's work somebody else's took the place of since
+    /// this was last asked, in a line.
+    #[must_use]
+    pub fn take_replaced(&self) -> Option<String> {
+        let project::Replaced { by, what, deleted } = self.project.take_replaced().pop()?;
+        let who = self.name_of(by).unwrap_or_else(|| "Somebody else".to_owned());
+        let what = short(&what);
+        Some(if deleted {
+            format!("{what} is back: {who} was working on it")
+        } else {
+            format!("{who} changed the same: {what}")
+        })
+    }
+
+    /// Whoever is here whose copy writes as `peer`.
+    fn name_of(&self, peer: u64) -> Option<String> {
+        let session = self.host.session();
+        let device = session.devices().iter().find(|device| device.author.peer() == peer)?;
+        Some(session.person(device.author.person)?.name.clone())
     }
 
     /// The time steps are made by, seconds.

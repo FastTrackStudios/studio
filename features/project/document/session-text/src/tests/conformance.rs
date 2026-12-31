@@ -73,6 +73,10 @@ impl Project for Recorder {
         None
     }
 
+    fn take_replaced(&self) -> Vec<project::Replaced> {
+        Vec::new()
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }

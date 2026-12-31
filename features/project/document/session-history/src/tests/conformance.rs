@@ -47,6 +47,10 @@ impl Project for InAFolder {
         self.session.skipped()
     }
 
+    fn take_replaced(&self) -> Vec<project::Replaced> {
+        self.session.take_replaced()
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         None
     }
