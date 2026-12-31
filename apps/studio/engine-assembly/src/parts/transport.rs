@@ -428,7 +428,11 @@ impl Engine {
         self.stop_at_song_end();
         self.keep_set_moves();
         self.roll_on();
+        self.send_patches_ahead();
         self.recording_over();
+        self.log_show();
+        self.follow_calls();
+        self.watch_show_recording();
         self.others_watched();
         self.follow_media_brought();
         let (heard, link) = {
@@ -745,6 +749,7 @@ impl Engine {
             self.song_transport.wait();
             self.mix.lock().unwrap_or_else(PoisonError::into_inner).levels_wait = true;
         }
+        let last = self.synths_until(end);
         let mut rolled = false;
         for _ in 0..songs.max(1) {
             *self.land_on.lock().unwrap_or_else(PoisonError::into_inner) = Some(frame);
@@ -764,6 +769,9 @@ impl Engine {
         }
         let lands = self.transport.sent().locating.filter(|locate| rolled && locate.on_block);
         self.rolls_in_at.store(lands.map_or(0, |locate| locate.at), Ordering::Release);
+        if let Some(locate) = lands.filter(|_| left > 0.0) {
+            self.patches_come(locate.at, end, state.play_rate, &last);
+        }
         self.land_on.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
 
@@ -1304,6 +1312,10 @@ pub(crate) struct Lead {
     pub(crate) clock_port: Option<String>,
     /// The port the clock is led to.
     pub(crate) clock_to: Option<midi_device::PortId>,
+    /// The song's time less the outside clock's as the link has it, before
+    /// the song's own place on the show's timecode.
+    offset: f64,
+    timecode: Option<setlist::SongTimecode>,
 }
 
 impl Lead {
@@ -1315,10 +1327,40 @@ impl Lead {
             leading.plugging = leading.plugging.wrapping_add(1);
             self.clock_port = clock_port;
         }
-        self.leading = leading;
+        leading.song = self.leading.song;
+        self.offset = leading.offset;
+        self.lead(leading);
+    }
+
+    /// What's led has heard nothing from here yet: the clock starts again,
+    /// from where the song is.
+    pub(crate) fn start_again(&mut self) {
+        let plugging = self.leading.plugging.wrapping_add(1);
+        // The offset is worked out from the link's again.
+        self.lead(midi_ports::lead::Leading { plugging, ..self.leading });
+    }
+
+    fn lead(&mut self, leading: midi_ports::lead::Leading) {
+        let start = self.timecode.map_or(0.0, |at| {
+            midi_sync::seconds_at([at.hours, at.minutes, at.seconds, at.frames], leading.frame_rate)
+        });
+        self.leading = midi_ports::lead::Leading {
+            offset: self.offset - start,
+            ..leading
+        };
         if let Some((_, tell)) = &mut self.node {
-            let _ = tell.push(leading);
+            let _ = tell.push(self.leading);
         }
+    }
+
+    /// The open song starts at `timecode`; `comes`: from where it lands on.
+    pub(crate) fn song_at(&mut self, timecode: Option<setlist::SongTimecode>, comes: bool) {
+        if self.timecode == timecode {
+            return;
+        }
+        self.timecode = timecode;
+        let song = self.leading.song.wrapping_add(u32::from(comes));
+        self.lead(midi_ports::lead::Leading { song, ..self.leading });
     }
 }
 

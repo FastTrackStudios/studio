@@ -17,7 +17,7 @@ use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
 };
-use recording::{InputQuantize, RecordMode, RecordingSettings};
+use recording::{ClickWhen, InputQuantize, RecordMode, RecordingSettings};
 use routing::{Channels, Destination, MidiRoute, Send, SendId, Tap};
 use styx_tree::{Payload, ScalarKind, Span, Value};
 use tempo_map::{TempoAction, TempoMap, TempoPoint, TempoShape, TimeSignature};
@@ -1232,6 +1232,13 @@ impl<'t> Reader<'t> {
                 swing: share("quantize-swing", 0.0)?,
                 strength: share("quantize-strength", 1.0)?,
             });
+        }
+        if let Some(v) = fields.take("click") {
+            let word = self.text(v)?;
+            want.click = ClickWhen::ALL
+                .into_iter()
+                .find(|when| when.word() == word)
+                .ok_or_else(|| self.expected(v, "`always`, `count-in`, `pre-roll` or `recording`"))?;
         }
         self.finish(fields)?;
         RecordingSettings::default()

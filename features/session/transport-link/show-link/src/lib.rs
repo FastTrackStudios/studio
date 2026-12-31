@@ -24,10 +24,15 @@
 //! missing on one machine doesn't shift the others. Nothing here sleeps or
 //! spawns; each side is polled by its app's clock. A follower that loses
 //! the host carries on where it was told last (playing on), never stops.
+//!
+//! A cue is of the moment the host stamped it, whenever it comes: one
+//! overtaken by a later one is dropped ([`STALE_MS`]), so a message late on
+//! the network never takes the song back. A host's clock only goes back when
+//! its app is started again, and by more than that.
 
 use carrier::{Carrier as _, CarrierRef, Event, PeerId, To};
 use serde::Serialize;
-use show_follow::{Ask, Cue, SEEK_AFTER, ToFollower, ToHost, Wanted};
+use show_follow::{Ask, Cue, SEEK_AFTER, SetFiles, ToFollower, ToHost, Wanted};
 
 /// The coordinator's own peer on its relay.
 pub const HOST: PeerId = PeerId(1);
@@ -39,6 +44,9 @@ pub const HEARTBEAT_MS: f64 = 250.0;
 pub const PING_MS: f64 = 500.0;
 /// …and reads Lost after hearing nothing this long.
 pub const LOST_MS: f64 = 2_000.0;
+/// A cue this much older than the one had, or less, was overtaken on its way;
+/// older still, it's on another clock.
+pub const STALE_MS: f64 = 5_000.0;
 /// Round trips an offset is chosen from (the quickest's is truest).
 const SAMPLES: usize = 8;
 fn encode<T: Serialize>(message: &T) -> Vec<u8> {
@@ -55,6 +63,7 @@ pub struct ShowHost {
     sent_at: f64,
     /// A follower came since the cue was last sent.
     fresh: bool,
+    files_asked: bool,
 }
 
 impl ShowHost {
@@ -68,6 +77,7 @@ impl ShowHost {
             last: None,
             sent_at: f64::NEG_INFINITY,
             fresh: followers > 0,
+            files_asked: false,
         }
     }
 
@@ -94,12 +104,24 @@ impl ShowHost {
                         let _ = self.carrier.send(To::Peer(from), encode(&ToFollower::Pong { sent, host: now }));
                     }
                     Ok(ToHost::Ask(ask)) => asked.push(ask),
+                    Ok(ToHost::AskFiles) => self.files_asked = true,
                     // Another version's message: not ours to guess at.
                     Err(_) => {}
                 },
             }
         }
         asked
+    }
+
+    /// Whether anyone asked what the set's songs are made of since this was
+    /// last asked: [`say_files`](Self::say_files) once it's worked out.
+    pub fn files_asked(&mut self) -> bool {
+        std::mem::take(&mut self.files_asked)
+    }
+
+    pub fn say_files(&self, files: SetFiles) {
+        // Nobody left to hear it: whoever comes asks again.
+        let _ = self.carrier.send(To::Everyone, encode(&ToFollower::Files(files)));
     }
 
     /// Send `cue` (its position stamped `now`, the host's clock) if it
@@ -134,6 +156,7 @@ fn moved(last: &Cue, next: &Cue, now: f64) -> bool {
         || last.section != next.section
         || last.looping != next.looping
         || last.nth != next.nth
+        || last.queued != next.queued
         || a.song != b.song
         || a.playing != b.playing
         || (a.rate - b.rate).abs() > 1e-6
@@ -164,6 +187,7 @@ pub struct ShowLink {
     rejoined: bool,
     /// A cue in that clock, taken once it's measured.
     held: Option<Cue>,
+    files: Option<SetFiles>,
 }
 
 impl ShowLink {
@@ -178,7 +202,14 @@ impl ShowLink {
             pinged_at: f64::NEG_INFINITY,
             rejoined: false,
             held: None,
+            files: None,
         }
+    }
+
+    /// Whether what `cue` says was said before what's known.
+    fn is_overtaken(&self, cue: &Cue) -> bool {
+        let known = self.cue.as_ref().map(|known| known.position.stamp - cue.position.stamp);
+        known.is_some_and(|older| older > 0.0 && older <= STALE_MS)
     }
 
     fn there(&self) -> bool {
@@ -195,6 +226,7 @@ impl ShowLink {
                     self.heard_at = Some(now);
                     match serde_json::from_slice::<ToFollower>(&bytes) {
                         Ok(ToFollower::Cue(cue)) if self.rejoined => self.held = Some(cue),
+                        Ok(ToFollower::Cue(cue)) if self.is_overtaken(&cue) => {}
                         Ok(ToFollower::Cue(cue)) => {
                             came = true;
                             self.cue = Some(cue);
@@ -212,6 +244,7 @@ impl ShowLink {
                                 self.samples.remove(0);
                             }
                         }
+                        Ok(ToFollower::Files(files)) => self.files = Some(files),
                         Ok(ToFollower::Pong { .. }) | Err(_) => {}
                     }
                 }
@@ -233,6 +266,23 @@ impl ShowLink {
     /// while the host isn't joined: the press is then nobody's).
     pub fn ask(&mut self, ask: Ask) -> bool {
         self.there() && self.carrier.send(To::Peer(HOST), encode(&ToHost::Ask(ask))).is_ok()
+    }
+
+    /// What the coordinator's songs are made of, asked; whether it went.
+    pub fn ask_files(&mut self) -> bool {
+        self.there() && self.carrier.send(To::Peer(HOST), encode(&ToHost::AskFiles)).is_ok()
+    }
+
+    /// Its answer, once.
+    pub fn take_files(&mut self) -> Option<SetFiles> {
+        self.files.take()
+    }
+
+    /// How long nothing has been heard of the coordinator at `now`, ms; none
+    /// until something is.
+    #[must_use]
+    pub fn quiet(&self, now: f64) -> Option<f64> {
+        self.heard_at.map(|heard| (now - heard).max(0.0))
     }
 
     /// The host's clock minus this device's, ms: from the quickest recent

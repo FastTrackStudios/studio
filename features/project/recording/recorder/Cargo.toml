@@ -14,6 +14,7 @@ doctest = false
 
 [dependencies]
 recording.workspace = true
+show-recording.workspace = true
 audio.workspace = true
 midi.workspace = true
 processor.workspace = true

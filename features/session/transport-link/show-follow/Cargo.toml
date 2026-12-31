@@ -11,6 +11,8 @@ kind = "contract"
 
 [dependencies]
 show-position.workspace = true
+# A move queued within the song, as the set has it.
+setlist.workspace = true
 serde.workspace = true
 [dev-dependencies]
 serde_json.workspace = true

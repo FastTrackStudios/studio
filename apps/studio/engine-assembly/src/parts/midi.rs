@@ -60,9 +60,11 @@ impl Engine {
         let (state, moved) = {
             let mut midi = self.midi.lock().unwrap_or_else(PoisonError::into_inner);
             let state = midi.state();
-            let moved = midi.ports.is_some() && midi.routed != state.ports;
+            let opened = midi.ports.as_ref().map_or(0, |ports| ports.openings());
+            let moved = midi.ports.is_some() && (midi.routed != state.ports || midi.opened != opened);
             if moved {
                 midi.routed.clone_from(&state.ports);
+                midi.opened = opened;
             }
             (state, moved)
         };
@@ -115,8 +117,10 @@ impl Engine {
                 let _ = ports.execute(action);
             }
             midi.routed = ports.listed().ports;
+            midi.opened = ports.openings();
             midi.ports = Some(ports.clone());
         }
+        self.hold_midi();
         {
             let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(reader) = ports.take_reader() {
@@ -219,7 +223,12 @@ impl Engine {
             }
             let kept = matches!(
                 change,
-                S::AddSurface { .. } | S::RemoveSurface { .. } | S::MapControl { .. } | S::UnmapControl { .. } | S::HearControl { .. }
+                S::AddSurface { .. }
+                    | S::RemoveSurface { .. }
+                    | S::MapControl { .. }
+                    | S::UnmapControl { .. }
+                    | S::SetGuard { .. }
+                    | S::HearControl { .. }
             );
             if kept && let Some(path) = &hosted.file {
                 // They hold while the engine runs either way.
@@ -468,13 +477,18 @@ impl Engine {
             }
             Gesture::Moved { .. } | Gesture::Turned { .. } | Gesture::Pressed { .. } | Gesture::Switched { .. } => {}
         }
-        let Some(call) = call else { return Vec::new() };
+        call.map_or_else(Vec::new, |call| self.surface_call(&state, call))
+    }
+
+    /// A surface's `call` run.
+    fn surface_call(&self, state: &project::ProjectState, call: action_call::Call) -> Vec<actions::Refusal> {
+        use automation_writing::WritingAction;
         let action = match actions::Action::from_value(call.to_value()) {
             Ok(actions::Action::Mixer(moved)) => {
-                if let Some((address, value)) = self.unheld_ride(&state, &moved) {
+                if let Some((address, value)) = self.unheld_ride(state, &moved) {
                     return self.surface_write(WritingAction::UntouchedValue { address, value, at: None });
                 }
-                let Some(grouped) = self.under_its_envelope(&state, moved) else {
+                let Some(grouped) = self.under_its_envelope(state, moved) else {
                     return Vec::new();
                 };
                 // With its groups, as the same control in the mixer.
@@ -484,11 +498,76 @@ impl Engine {
                     grouped.into()
                 }
             }
+            // The window's own: its keymap's commands, its selection, and a save that may ask where.
+            Ok(
+                action @ (actions::Action::Command(_)
+                | actions::Action::Timeline(_)
+                | actions::Action::ProjectFile(project_file::ProjectFileAction::SaveSession { .. })),
+            ) => {
+                let mut hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
+                hosted.for_window.push((std::time::Instant::now(), action));
+                return Vec::new();
+            }
             Ok(action) => action,
             Err(why) => return vec![actions::Refusal::Action(why)],
         };
         let by = session::Author::LOCAL;
         self.run(actions::Request { by, action }).err().into_iter().collect()
+    }
+
+    /// What the surfaces' buttons asked of the window since it last took
+    /// them: its frame runs them. One it took too long to come for is
+    /// dropped (a recording never starts by itself later).
+    pub fn asked_of_the_window(&self) -> Vec<actions::Action> {
+        let asked = {
+            let mut hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
+            std::mem::take(&mut hosted.for_window)
+        };
+        let fresh = |(at, action): (std::time::Instant, _)| (at.elapsed() < FOR_WINDOW).then_some(action);
+        asked.into_iter().filter_map(fresh).collect()
+    }
+
+    /// The show as its buttons' lights say it.
+    fn show_on_surfaces(&self, state: &project::ProjectState) -> surface_host::lights::Show {
+        use setlist::SetPerformer as _;
+        use transport::Transport as _;
+        let sent = self.transport.sent();
+        let seconds = sent.rate.seconds(sent.position_at(self.transport.now())).0;
+        let set = self.set().and_then(|set| set.performer.performance());
+        surface_host::lights::Show {
+            seconds,
+            playing: sent.playing,
+            recording: self.recorder_state().recording(),
+            looping: sent.looping,
+            metronome: sent.metronome,
+            live: set.as_ref().is_some_and(|set| set.live),
+            vamping: set.as_ref().is_some_and(|set| set.vamping.is_some()),
+            pad: set.as_ref().is_some_and(|set| set.pad.on),
+            queued: set.and_then(|set| set.queued).map(|queued| queued.to),
+            on_the_beat: state.tempo.beats_at(time::Seconds(seconds)).0.rem_euclid(1.0) < 0.5,
+        }
+    }
+
+    /// The surfaces told the time and how the show is, and the buttons held
+    /// long enough done.
+    fn surfaces_told(&self) {
+        let hosted = || self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
+        if hosted().host.surfaces().all().is_empty() {
+            return;
+        }
+        let state = self.project.state();
+        let show = self.show_on_surfaces(&state);
+        let due = {
+            let mut hosted = hosted();
+            hosted.host.sees(show);
+            hosted.for_window.retain(|(at, _)| at.elapsed() < FOR_WINDOW);
+            hosted.host.held_long()
+        };
+        for (id, call) in due {
+            for refused in self.surface_call(&state, call) {
+                tracing::debug!(surface = %id, %refused, "a surface's call was refused");
+            }
+        }
     }
 
     /// What moved a strip's control with nothing saying a hand is on it (a
@@ -645,6 +724,8 @@ impl Engine {
                 .collect()
         };
         self.hear_for_learning();
+        let now_us = u64::try_from(self.surfaces_since.elapsed().as_micros()).unwrap_or(u64::MAX);
+        self.surfaces.lock().unwrap_or_else(PoisonError::into_inner).host.clock(now_us);
         for (id, messages) in heard.iter().chain(&self.network_heard()) {
             for bytes in messages {
                 for refused in self.surface_bytes(id, bytes) {
@@ -652,6 +733,7 @@ impl Engine {
                 }
             }
         }
+        self.surfaces_told();
         self.show_on_the_network();
         let Some(ports) = self.midi_ports() else { return };
         let outputs: Vec<(String, String)> = {
@@ -697,6 +779,9 @@ impl Engine {
         }
     }
 }
+
+/// How long what a surface's button asks of the window waits for it.
+const FOR_WINDOW: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Whose strip `id` is, as its parameters say.
 fn holder(id: mixer::StripId) -> parameters::Holder {
@@ -752,6 +837,9 @@ pub(crate) struct MidiHost {
     pub(crate) pending: midi_device::MidiState,
     /// The ports there were when the tracks were last routed.
     routed: Vec<midi_device::PortInfo>,
+    /// How many times an output had been opened then: one opened since has
+    /// a synth behind it that knows nothing.
+    opened: u32,
 }
 
 impl MidiHost {
@@ -819,6 +907,10 @@ pub(crate) fn settings_of(state: &midi_device::MidiState) -> Vec<midi_device::Mi
             port: port.clone(),
             clock: output.clock,
             transport: output.transport,
+        });
+        actions.push(A::SetPatchLead {
+            port: port.clone(),
+            ms: output.patch_lead_ms,
         });
         actions.push(A::EnableOutput {
             port: port.clone(),

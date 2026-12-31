@@ -1,5 +1,5 @@
 //! Seekable PCM with 64-bit positions. Scalar and block reads share one sample position.
-use crate::{probe, WavFormat};
+use crate::{WavFormat, probe};
 use hound::{Error, Sample, SampleFormat, WavSpec};
 use std::{
     fs::File,
@@ -136,6 +136,8 @@ pub struct Writer<W: Write + Seek> {
     file: W,
     spec: WavSpec,
     bytes: u64,
+    /// The dither's last two numbers: the same take dithers the same.
+    noise: [u32; 2],
 }
 
 impl Writer<BufWriter<File>> {
@@ -167,15 +169,34 @@ impl<W: Write + Seek> Writer<W> {
         file.write_all(&stride.to_le_bytes())?;
         file.write_all(&spec.bits_per_sample.to_le_bytes())?;
         file.write_all(b"data\0\0\0\0")?;
-        Ok(Self { file, spec, bytes: 0 })
+        Ok(Self {
+            file,
+            spec,
+            bytes: 0,
+            noise: [0x9e37_79b9, 0x7f4a_7c15],
+        })
     }
-    /// A recorded sample, saturated only for the integer take format.
+    /// A step of 16 bits' triangular dither: from −1 to 1 of its smallest
+    /// step, the middle likeliest.
+    fn dither(&mut self) -> f64 {
+        self.noise = self.noise.map(|mut n| {
+            n ^= n << 13;
+            n ^= n >> 17;
+            n ^ (n << 5)
+        });
+        let [a, b] = self.noise.map(|n| f64::from(n) / f64::from(u32::MAX));
+        a - b
+    }
+
+    /// A recorded sample, saturated only for the integer take formats, and
+    /// dithered down to 16 bits.
     pub fn write_input(&mut self, sample: f32) -> Result<(), Error> {
         if self.spec.sample_format == SampleFormat::Float {
             self.write_sample(sample)
         } else {
             let full = (1u32 << (self.spec.bits_per_sample - 1)) as f64;
-            self.write_sample((f64::from(sample) * full).round().clamp(-full, full - 1.) as i32)
+            let dither = if self.spec.bits_per_sample == 16 { self.dither() } else { 0.0 };
+            self.write_sample((f64::from(sample) * full + dither).round().clamp(-full, full - 1.) as i32)
         }
     }
 
@@ -247,6 +268,7 @@ pub fn recover_take(path: &Path, frames: u64, rate: u32) -> Result<(), Error> {
     let bytes = match (&head[56..58], &head[70..72]) {
         ([3, 0], [32, 0]) => 4,
         ([1, 0], [24, 0]) => 3,
+        ([1, 0], [16, 0]) => 2,
         _ => return Ok(()),
     };
     if !matches!(channels, 1 | 2)
@@ -411,6 +433,37 @@ mod tests {
         );
         drop(reader);
         std::fs::remove_file(path).unwrap();
+    }
+
+    /// Sixteen bits: a tone under the smallest step is still there on
+    /// average, not rounded away; full scale stays in range; and a take cut
+    /// short is read back.
+    #[test]
+    fn a_sixteen_bit_take_is_dithered_and_recovers() {
+        let format = WavSpec {
+            bits_per_sample: 16,
+            sample_format: SampleFormat::Int,
+            ..spec()
+        };
+        let path = std::env::temp_dir().join(format!("dithered-take-{}.wav", std::process::id()));
+        let quiet = 0.3 / 32_768.0;
+        let mut writer = Writer::create(&path, format).unwrap();
+        for _ in 0..20_000 {
+            writer.write_input(quiet).unwrap();
+        }
+        writer.write_input(2.0).unwrap();
+        writer.write_input(-2.0).unwrap();
+        writer.finalize().unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[76..80].fill(0);
+        std::fs::write(&path, bytes).unwrap();
+        recover_take(&path, 20_002, format.sample_rate).unwrap();
+        let read: Vec<i32> = Reader::open(&path).unwrap().samples::<i32>().map(Result::unwrap).collect();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(read[20_000..], [32_767, -32_768]);
+        let mean = read[..20_000].iter().map(|n| f64::from(*n)).sum::<f64>() / 20_000.0;
+        assert!((mean - 0.3).abs() < 0.03, "{mean} of a step, not 0.3");
+        assert!(read[..20_000].iter().all(|n| n.abs() <= 1));
     }
 
     fn spec() -> WavSpec {

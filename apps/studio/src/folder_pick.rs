@@ -22,6 +22,8 @@ pub enum For {
     Masters(EventHandler<PathBuf>),
     Recovery(EventHandler<PathBuf>),
     BassPresets(EventHandler<PathBuf>),
+    /// A collected song or set: its folder, or its `.zip`.
+    Package(EventHandler<PathBuf>),
     /// The song's missing files are looked for in it.
     MissingMedia,
     /// The song is saved in a new folder of this name, made in it.
@@ -41,7 +43,7 @@ impl For {
     fn name(&self) -> Option<&str> {
         match self {
             For::FirstSave { name } | For::NewSong { name, .. } => Some(name),
-            For::OpenProject | For::Masters(_) | For::Recovery(_) | For::BassPresets(_) | For::MissingMedia => None,
+            For::OpenProject | For::Masters(_) | For::Recovery(_) | For::BassPresets(_) | For::Package(_) | For::MissingMedia => None,
         }
     }
 
@@ -66,6 +68,7 @@ impl Pick {
     pub fn takes(&self) -> Option<PathBuf> {
         match &self.what {
             For::OpenProject => (project_file(&self.at) && self.at.is_file()).then(|| self.at.clone()),
+            For::Package(_) => self.at.join(package::MANIFEST).is_file().then(|| self.at.clone()),
             For::MissingMedia | For::BassPresets(_) | For::Masters(_) | For::Recovery(_) => Some(self.at.clone()),
             For::FirstSave { name } | For::NewSong { name, .. } => {
                 let name = name.trim();
@@ -87,13 +90,20 @@ fn project_file(path: &Path) -> bool {
 }
 
 pub(crate) fn projects_in(dir: &Path) -> Vec<PathBuf> {
+    files_in(dir, project_file)
+}
+
+fn zip_file(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+}
+
+/// The files in `dir` that are `wanted`, by name; hidden ones left out.
+fn files_in(dir: &Path, wanted: fn(&Path) -> bool) -> Vec<PathBuf> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut files: Vec<_> = read
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|path| {
-            project_file(path) && path.is_file() && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.starts_with('.'))
-        })
+        .filter(|path| wanted(path) && path.is_file() && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.starts_with('.')))
         .collect();
     files.sort_by_cached_key(|path| path.to_string_lossy().to_lowercase());
     files
@@ -127,6 +137,7 @@ pub fn FolderPickHere() -> Element {
             what: For::OpenProject,
             at,
         }) => projects_in(&at),
+        Some(Pick { what: For::Package(_), at }) => files_in(&at, zip_file),
         _ => Vec::new(),
     });
     // Its keys back to the window when it goes.
@@ -150,6 +161,7 @@ pub fn FolderPickHere() -> Element {
         For::OpenProject => ("Open Session or REAPER project", "Open"),
         For::BassPresets(_) => ("Bass Channel folder", "Open folder"),
         For::Recovery(_) => ("Save a copy elsewhere", "Save a copy"),
+        For::Package(_) => ("Bring in songs from", "Bring in"),
         For::Masters(_) => ("Output folder", "Use folder"),
         For::MissingMedia => ("Find the missing files in", "Look here"),
         For::FirstSave { .. } => ("Save the song in", "Save"),
@@ -224,6 +236,7 @@ pub fn FolderPickHere() -> Element {
                     {
                         let label = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
                         let screen = chosen.clone();
+                        let what = pick.what.clone();
                         rsx! {
                             Item {
                                 key: "{label}",
@@ -231,7 +244,7 @@ pub fn FolderPickHere() -> Element {
                                 style: TALL,
                                 onpress: move |()| {
                                     close();
-                                    screen.folder_picked(&For::OpenProject, &file);
+                                    screen.folder_picked(&what, &file);
                                 },
                                 svg { width: "16", height: "16", view_box: "0 0 16 16", style: "width:16px; height:16px; flex:none; pointer-events:none;",
                                     path { d: "M2 8h1.5M5 5.5v5M8 3v10M11 5.5v5M12.5 8H14", fill: "none", stroke: look::LIT, stroke_width: "1.5", stroke_linecap: "round" }

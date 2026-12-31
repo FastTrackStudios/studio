@@ -13,6 +13,7 @@ kind = "library"
 carrier.workspace = true
 sync.workspace = true
 session.workspace = true
+call.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 tracing.workspace = true

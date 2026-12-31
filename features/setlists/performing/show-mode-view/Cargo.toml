@@ -1,0 +1,24 @@
+[package]
+name = "show-mode-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The Show page: the set checked and locked for its show, what the check found, the whole show recorded, and how the last one went"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a press does.
+show-mode.workspace = true
+show-recording.workspace = true
+# Standing by for another computer.
+standby.workspace = true
+# How the last show went.
+show-log.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# The page drawn and pressed with no screen.
+headless-window.workspace = true

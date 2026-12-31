@@ -20,4 +20,5 @@ serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 
 [dev-dependencies]
+setlist.workspace = true
 carrier-fake.workspace = true

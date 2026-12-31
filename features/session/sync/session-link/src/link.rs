@@ -144,7 +144,7 @@ impl Link {
     /// setlist's songs) puts it there.
     pub fn accept_or(&mut self, bytes: &[u8], elsewhere: impl FnOnce(u64, Update)) -> Option<Frame> {
         let (theirs, frame) = decode_tagged(bytes)?;
-        if matches!(frame, Frame::Session(_) | Frame::Document(_) | Frame::Refused(_)) {
+        if matches!(frame, Frame::Session(_) | Frame::Document(_) | Frame::Refused(_) | Frame::Call(_)) {
             return Some(frame);
         }
         match (self.document, theirs) {
@@ -201,8 +201,8 @@ impl Link {
                     None => self.document = Some(theirs),
                     Some(ours) => arrived.moved = ours != theirs,
                 },
-                // Whoever shares the session asks for it.
-                Frame::Authors(_) => {}
+                // Whoever shares the session asks for it; and the cue line is a host's.
+                Frame::Authors(_) | Frame::Call(_) => {}
                 Frame::Refused(document) => arrived.refused |= self.document.is_none_or(|ours| ours == document),
             }
         }

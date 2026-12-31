@@ -94,3 +94,17 @@ fn a_song_press_is_read_by_a_host_from_before_it_said_where() {
     let old = serde_json::to_string(&Old::GoToSong { entry: 9 }).unwrap();
     assert_eq!(serde_json::from_str::<Ask>(&old).unwrap(), Ask::GoToSong { entry: 9, beside: None });
 }
+
+/// A song missing on either computer, or another version of it, is unlike;
+/// one only here is nobody's business.
+#[test]
+fn songs_are_the_same_on_two_computers_only_when_made_of_the_same() {
+    let files = |songs: &[(u64, Option<&str>)]| SetFiles {
+        setlist: "gig".into(),
+        songs: songs.iter().map(|(entry, made)| (*entry, made.map(Into::into))).collect(),
+    };
+    let main = files(&[(1, Some("a")), (2, Some("b")), (3, None), (4, Some("d"))]);
+    let here = files(&[(1, Some("a")), (2, Some("other")), (3, None), (9, Some("z"))]);
+    assert_eq!(main.unlike(&here), [2, 3, 4]);
+    assert_eq!(main.unlike(&main), [3]);
+}

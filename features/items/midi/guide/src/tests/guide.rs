@@ -5,7 +5,9 @@
 //! song gives the same items.
 #![allow(clippy::excessive_precision, reason = "The Plague's section starts as the old test wrote them")]
 
-use crate::{GuideNote, MOST_CLICKS, Options, Section, Song, Subdivision, click_notes, click_through, items, notes, segments};
+use player_click::Every;
+
+use crate::{GuideNote, MOST_CLICKS, Options, Section, Song, click_notes, click_through, items, notes, segments};
 use midi_conventions::{Cue, Role, click, count};
 use proptest::prelude::*;
 use tempo_map::{TempoMap, TempoPoint, TimeSignature};
@@ -173,7 +175,7 @@ fn a_count_in_marker_counts_only_its_last_bar_and_announces_from_it() {
 #[test]
 fn six_eight_clicks_every_eighth_and_accents_the_bar() {
     let segment = segments(&TempoMap::constant(120.0, TimeSignature::new(6, 8)), 0.0, 3.0);
-    let clicks = click_notes(&segment, 3.0, Subdivision::Auto);
+    let clicks = click_notes(&segment, 3.0, Every::Auto);
     // An eighth at 120 is 0.25 s: twelve in 3 s, accented every six.
     assert_eq!(clicks.len(), 12);
     let accents: Vec<f64> = clicks.iter().filter(|n| n.pitch == click::ACCENT).map(|n| n.at).collect();
@@ -184,7 +186,7 @@ fn six_eight_clicks_every_eighth_and_accents_the_bar() {
 fn a_song_that_ends_in_a_thousand_years_clicks_as_far_as_the_most() {
     let end = 3e10;
     let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
-    let clicks = click_notes(&segments(&tempo, 0.0, end), end, Subdivision::Auto);
+    let clicks = click_notes(&segments(&tempo, 0.0, end), end, Every::Auto);
     assert_eq!(clicks.len(), MOST_CLICKS);
 }
 
@@ -193,7 +195,7 @@ fn a_slow_song_clicks_eighths_and_a_meter_change_starts_the_bar_again() {
     let mut change = TempoPoint::new(4.0, 120.0);
     change.signature = Some(TimeSignature::new(3, 4));
     let tempo = TempoMap::from_points(60.0, TimeSignature::COMMON, [TempoPoint::new(0.0, 60.0), change]);
-    let clicks = click_through(&tempo, 0.0, 7.0, Subdivision::Auto);
+    let clicks = click_through(&tempo, 0.0, 7.0, Every::Auto);
     let before: Vec<u8> = clicks.iter().filter(|n| n.at < 4.0).map(|n| n.pitch).collect();
     assert_eq!(before, [60, 62, 61, 62, 61, 62, 61, 62], "60 bpm: beats and eighths");
     let after: Vec<(f64, u8)> = clicks.iter().filter(|n| n.at >= 4.0).map(|n| (n.at, n.pitch)).collect();
@@ -222,7 +224,7 @@ fn a_section_after_a_tempo_change_is_counted_at_its_own_tempo() {
     };
     let options = Options {
         count_out: false,
-        subdivision: Subdivision::Beat,
+        every: Every::Beat,
         ..Options::default()
     };
     let notes = notes(&song, &tempo, &options);
@@ -249,7 +251,7 @@ fn a_ramp_is_clicked_on_the_song_s_own_beats() {
     let mut ramp = TempoPoint::new(0.0, 120.0);
     ramp.shape = tempo_map::TempoShape::Linear;
     let tempo = TempoMap::from_points(120.0, TimeSignature::COMMON, [ramp, TempoPoint::new(4.0, 60.0)]);
-    let clicks = click_through(&tempo, 0.0, 6.0, Subdivision::Beat);
+    let clicks = click_through(&tempo, 0.0, 6.0, Every::Beat);
     for (beat, click) in clicks.iter().enumerate() {
         assert!((tempo.beats_at(time::Seconds(click.at)).0 - beat as f64).abs() < 1e-6, "{click:?}");
     }
@@ -321,7 +323,7 @@ prop_compose! {
 proptest! {
     #[test]
     fn every_beat_has_exactly_one_click((song, tempo) in a_song()) {
-        let options = Options { subdivision: Subdivision::Beat, ..Options::default() };
+        let options = Options { every: Every::Beat, ..Options::default() };
         let clicks: Vec<GuideNote> = notes(&song, &tempo, &options).into_iter().filter(|n| n.role == Role::Click).collect();
         let signature = tempo.signature_at(time::Seconds(0.0));
         let beat = 60.0 / tempo.tempo_at(time::Seconds(0.0)) * 4.0 / f64::from(signature.denominator);
@@ -356,4 +358,18 @@ proptest! {
     fn the_same_song_gives_the_same_guide((song, tempo) in a_song()) {
         prop_assert_eq!(items(&song, &tempo, &Options::default()), items(&song, &tempo, &Options::default()));
     }
+}
+
+#[test]
+fn a_click_says_how_finely_it_goes_and_is_written_so_again() {
+    let tempo = TempoMap::default();
+    let beats = crate::click_over(2.0, 6.0, &tempo, Every::Auto).expect("room for one");
+    let sixteenths = crate::click_over(2.0, 6.0, &tempo, Every::Sixteenth).expect("room for one");
+    assert_eq!(sixteenths.content.notes.len(), 4 * beats.content.notes.len());
+    let item = sixteenths.item(item::ItemId(1), track::TrackId(1));
+    assert_eq!((item.position, item.length), (2.0, 4.0));
+    assert_eq!(crate::every_of(&item.data), Every::Sixteenth);
+    assert_eq!(midi_item::MidiItem::of(&item), Some(sixteenths.content));
+    assert_eq!(crate::every_of(&beats.item(item::ItemId(2), track::TrackId(1)).data), Every::Auto);
+    assert!(crate::click_over(6.0, 6.0, &tempo, Every::Beat).is_none());
 }

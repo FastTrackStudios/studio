@@ -20,12 +20,18 @@
 //!   [`METER_EVERY_US`].
 //! - **Touch**: while a motor fader is touched it isn't moved (the hand
 //!   has it); let go, it's sent where its value is, once.
+//! - **Guards** (`Guard`): a button held long enough, or pressed twice,
+//!   does what it does; let go too soon, nothing. [`SurfaceHost::held_long`]
+//!   says which have been.
+//! - **Lights** ([`lights`]): a button that runs a show's action is lit by
+//!   what the show does, and flashes till a queued move lands.
 //! - **Pickup** (`Takeover::Pickup`): a control with no motor does nothing
 //!   until it comes to where its value is, or passes it.
 //!
 //! [`profile`]: each kind of surface as data, `FTS_CSI_ZONES`'s own buttons
 //! on it. A surface added with no controls is given its wire's.
 
+pub mod lights;
 pub mod osc;
 pub mod wire;
 pub mod zones;
@@ -34,14 +40,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use action_call::{Call, Value};
 use control_surface::{
-    Control, ControlKind, Shown, Shows, Surface, SurfaceAction, SurfaceError, Surfaces, Takeover, Target, Wire, shown, strip_of,
+    Control, ControlKind, Guard, Shown, Shows, Surface, SurfaceAction, SurfaceError, Surfaces, Takeover, Target, Wire, shown, strip_of,
 };
+use lights::{Asked, Show};
 use mackie_control::hui;
 use mackie_control::mcu::{self, RingMode};
 use mackie_control::shadow::Shadow;
 use mackie_control::taper;
 use mackie_control::zones::ZoneSet;
-use mixer::StripId;
+use mixer::{Monitoring, StripId};
 use project::ProjectState;
 use track::TrackId;
 
@@ -65,6 +72,8 @@ const VOLUME_STEP_DB: f64 = 0.5;
 /// How near a control with no motor comes to its value to have it, of its
 /// whole travel.
 const NEAR: f64 = 0.02;
+/// A light's half turn while its button's guard waits.
+const WAITS_US: u64 = 80_000;
 
 /// The Mackie Control surface (8 strips and the master, the transport
 /// and bank buttons), as data, called `id`, heard on `input` and sent to
@@ -90,7 +99,7 @@ pub fn profile(wire: Wire, id: &str, input: Option<String>, output: Option<Strin
         // Eight faders and no master, one line on each display.
         Wire::Hui => {
             surface.name = "HUI".into();
-            let has = |control: &Control| !matches!(wire::on_strip(&control.id), Some(("value", _))) && control.id != "master";
+            let has = |control: &Control| !matches!(wire::on_strip(&control.id), Some(("value" | "press", _))) && control.id != "master";
             surface
                 .controls
                 .retain(|control| has(control) && (control.strip.is_some() || hui::switch(&control.id).is_some()));
@@ -101,6 +110,8 @@ pub fn profile(wire: Wire, id: &str, input: Option<String>, output: Option<Strin
             for control in surface.controls.iter_mut().filter(|control| control.kind == ControlKind::Encoder) {
                 control.kind = ControlKind::Knob;
             }
+            // A wheel says how far, never where.
+            surface.controls.retain(|control| control.id != "jog");
         }
         Wire::Midi => {
             surface.name = "MIDI controller".into();
@@ -130,6 +141,17 @@ struct Live {
     at: BTreeMap<String, f64>,
     meters_at: Option<u64>,
     pinged_at: Option<u64>,
+    /// Guarded buttons pressed, by control, until they do what they do.
+    waiting: BTreeMap<String, Waiting>,
+}
+
+/// A guarded button pressed once.
+#[derive(Debug, Clone, PartialEq)]
+enum Waiting {
+    /// Held: `call` made at `due_us` if it's held till then.
+    Held { call: Call, due_us: u64 },
+    /// Does it if it's pressed again by then.
+    Again { until_us: u64 },
 }
 
 /// Whether a control with no motor, moved from `at` (none: not seen yet) to
@@ -145,6 +167,28 @@ pub struct SurfaceHost {
     surfaces: Surfaces,
     live: BTreeMap<String, Live>,
     is_action: fn(&str) -> bool,
+    now_us: u64,
+    /// The show as it is, once it's told.
+    show: Option<Show>,
+    asked: Asked,
+}
+
+/// Whether `gesture` lets go of the button `control`.
+fn lets_go(control: Option<&Control>, gesture: &Gesture) -> bool {
+    match gesture {
+        Gesture::Pressed { pressed, .. } | Gesture::Switched { on: pressed, .. } => !pressed,
+        Gesture::Moved { pos, .. } => *pos <= TOP / 2 && control.is_some_and(|control| control.kind == ControlKind::Button),
+        Gesture::Turned { .. } | Gesture::Touched { .. } => false,
+    }
+}
+
+/// The monitoring after `now`, in the order its button goes round.
+fn next_monitoring(now: Monitoring) -> &'static str {
+    match now {
+        Monitoring::Off => "on",
+        Monitoring::On => "auto",
+        Monitoring::Auto => "off",
+    }
 }
 
 /// Modifier buttons: Mackie's four, and any button a mapping holds.
@@ -191,6 +235,20 @@ pub fn value_at(what: Option<&Shows>, pos: u16) -> f64 {
     }
 }
 
+/// A seek by a `nudge`, `times` over, from where `show` is; any other call
+/// as it is. None where nobody has said where that is.
+fn nudged(mut call: Call, times: i8, show: Option<&Show>) -> Option<Call> {
+    let by = match call.args.remove("nudge") {
+        None => return Some(call),
+        Some(Value::Float(by)) => by,
+        Some(Value::Int(by)) => by as f64,
+        Some(Value::Uint(by)) => by as f64,
+        Some(_) => return None,
+    };
+    let to = (show?.seconds + by * f64::from(times)).max(0.0);
+    Some(call.with("seconds", Value::Float(to)))
+}
+
 /// What a move of `argument` moves: what it shows, else a gain's volume.
 fn moved<'a>(argument: &str, shows: Option<&'a Shows>) -> Option<&'a Shows> {
     shows.or((argument == "gain").then_some(&Shows::Volume))
@@ -203,6 +261,9 @@ impl SurfaceHost {
             surfaces: Surfaces::default(),
             live: BTreeMap::new(),
             is_action,
+            now_us: 0,
+            show: None,
+            asked: Asked::default(),
         }
     }
 
@@ -238,8 +299,10 @@ impl SurfaceHost {
             | SurfaceAction::HearControl { surface, .. } => {
                 if let Some(live) = self.live.get_mut(surface) {
                     live.at.clear();
+                    live.waiting.clear();
                 }
             }
+            SurfaceAction::SetGuard { .. } => self.live.values_mut().for_each(|live| live.waiting.clear()),
             SurfaceAction::LearnControl { .. } | SurfaceAction::CancelLearn {} => {}
         }
         Ok(())
@@ -278,8 +341,95 @@ impl SurfaceHost {
         gestures.iter().filter_map(|gesture| self.call(id, gesture, project)).collect()
     }
 
-    /// The call `gesture` on surface `id` makes, if any.
+    /// It's `now_us` now, by whatever clock the guards are timed.
+    pub fn clock(&mut self, now_us: u64) {
+        self.now_us = now_us;
+    }
+
+    /// The show is `show` now.
+    pub fn sees(&mut self, show: Show) {
+        self.asked.sees(show.queued.as_ref());
+        self.show = Some(show);
+    }
+
+    /// The calls of the buttons held as long as their guard asks, each with
+    /// its surface: once.
+    pub fn held_long(&mut self) -> Vec<(String, Call)> {
+        let now = self.now_us;
+        let mut out = Vec::new();
+        for (id, live) in &mut self.live {
+            live.waiting.retain(|_, waiting| match waiting {
+                Waiting::Held { call, due_us } if *due_us <= now => {
+                    self.asked.note(call);
+                    out.push((id.clone(), call.clone()));
+                    false
+                }
+                Waiting::Held { .. } => true,
+                Waiting::Again { until_us } => now <= *until_us,
+            });
+        }
+        out
+    }
+
+    /// The call `gesture` on surface `id` makes now, if any: a guarded
+    /// button's only as its guard lets it.
     pub fn call(&mut self, id: &str, gesture: &Gesture, project: &ProjectState) -> Option<Call> {
+        let control = gesture.control();
+        let learning = self.surfaces.learning();
+        let learning = learning.is_some_and(|learning| learning.surface.as_ref().is_none_or(|of| of == id));
+        let guard = {
+            let (surface, live) = (self.surfaces.surface(id)?, self.live.get_mut(id)?);
+            let released = lets_go(surface.control(control), gesture);
+            if released && matches!(live.waiting.get(control), Some(Waiting::Held { .. })) {
+                live.waiting.remove(control);
+            }
+            let held: Vec<String> = live.held.iter().cloned().collect();
+            let mapping = surface
+                .mapping(control, &held)
+                .filter(|mapping| mapping.target.fits(ControlKind::Button));
+            let guard = mapping.map_or(Guard::Once, |mapping| mapping.guard);
+            // A button that never says it's let go can't be held.
+            let guard = match (guard, surface.wire, gesture) {
+                (Guard::Hold { .. }, Wire::Osc, Gesture::Pressed { .. }) => None,
+                (Guard::Hold { .. } | Guard::Twice { .. }, ..) if released => None,
+                (guard, ..) => Some(guard),
+            };
+            if learning { Some(Guard::Once) } else { guard }
+        };
+        let call = self.made(id, gesture, project)?;
+        let (now, live) = (self.now_us, self.live.get_mut(id)?);
+        let after = |ms: u32| now.saturating_add(u64::from(ms) * 1_000);
+        let done = match guard? {
+            Guard::Once => true,
+            Guard::Hold { ms } => {
+                let waiting = Waiting::Held {
+                    call: call.clone(),
+                    due_us: after(ms),
+                };
+                live.waiting.insert(control.to_owned(), waiting);
+                false
+            }
+            Guard::Twice { within_ms } => match live.waiting.remove(control) {
+                Some(Waiting::Again { until_us }) if now <= until_us => true,
+                _ => {
+                    live.waiting.insert(
+                        control.to_owned(),
+                        Waiting::Again {
+                            until_us: after(within_ms),
+                        },
+                    );
+                    false
+                }
+            },
+        };
+        if done {
+            self.asked.note(&call);
+        }
+        done.then_some(call)
+    }
+
+    /// The call `gesture` on surface `id` is for, whatever its guard says.
+    fn made(&mut self, id: &str, gesture: &Gesture, project: &ProjectState) -> Option<Call> {
         let (surface, live) = (self.surfaces.surface(id)?, self.live.get_mut(id)?);
         let control = gesture.control();
         // A button that says where it is, as many a controller's do: pressed
@@ -344,7 +494,19 @@ impl SurfaceHost {
                 let now = matches!(shown(shows, on, project), Shown::On(true));
                 call.map(|call| call.with(argument, Value::Bool(!now)))
             }
-            (Target::Run { .. }, _) => call.filter(|_| pressed),
+            (Target::Run { .. }, _) => {
+                let call = call.filter(|_| pressed)?;
+                if call.name == "mixer.set_monitoring" && !call.args.contains_key("monitoring") {
+                    let next = next_monitoring(strip_of(project, on?).monitoring);
+                    return Some(call.with("monitoring", Value::Text(next.to_owned())));
+                }
+                nudged(call, 1, self.show.as_ref())
+            }
+            (Target::Move { argument, shows, .. }, Gesture::Turned { detents, .. })
+                if argument == "seconds" && *shows == Some(Shows::Position) =>
+            {
+                nudged(call?, *detents, self.show.as_ref())
+            }
             (Target::Move { argument, shows, .. }, Gesture::Moved { pos, .. }) => {
                 let what = moved(argument, shows.as_ref());
                 let waits = surface.control(control).is_some_and(|control| control.takeover == Takeover::Pickup);
@@ -403,7 +565,17 @@ impl SurfaceHost {
             let Some(mapping) = surface.mapping(&control.id, &held) else {
                 continue;
             };
-            let Some(shows) = mapping.target.shows() else { continue };
+            let Some(shows) = mapping.target.shows() else {
+                let Some(show) = &self.show else { continue };
+                let waits = live.waiting.contains_key(&control.id);
+                let lit = mapping.target.call().and_then(|call| show.lights(call, &self.asked));
+                // Quick while it waits for the rest of its press.
+                let lit = if waits { Some(self.now_us / WAITS_US % 2 == 0) } else { lit };
+                if let Some(lit) = lit.or_else(|| (mapping.guard != Guard::Once).then_some(false)) {
+                    live.show(&mut out, surface.wire, control, &Shows::Muted, &Shown::On(lit), None);
+                }
+                continue;
+            };
             let on = surface.acts_on(mapping, &control.id, project).ok().flatten();
             let place = matches!(control.kind, ControlKind::Fader | ControlKind::Knob | ControlKind::Encoder)
                 .then(|| place(shows, on, project))

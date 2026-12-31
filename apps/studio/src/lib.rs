@@ -59,6 +59,7 @@ pub mod benchrun;
 pub mod bounce_command;
 /// What Studio's browser shows: the selected track's rig, the Songs folder, recent sessions.
 pub mod browse;
+mod called;
 mod came_back;
 mod closed_there;
 #[cfg(feature = "window")]
@@ -124,11 +125,13 @@ mod mixer_layout;
 mod monitor;
 pub mod opening;
 mod own_song;
+mod packaging;
 mod page_turn;
 mod people_here;
 mod performing;
 #[cfg(feature = "phone")]
 pub mod phone;
+mod players;
 pub mod presses;
 mod prints;
 pub mod record_space;
@@ -145,7 +148,9 @@ mod set_editing;
 pub mod setlist_import;
 pub mod sets;
 pub mod settings;
+mod show_buttons;
 pub mod show_follow;
+mod show_page;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;
@@ -154,6 +159,7 @@ pub mod song_views;
 mod songs_drive;
 pub mod stage;
 pub mod stage_pane;
+pub mod standby;
 mod status;
 pub mod status_icons;
 pub mod steps;
@@ -161,6 +167,7 @@ pub mod studio;
 pub mod surface_pane;
 pub mod sync_check;
 pub mod tab_strip;
+mod takes;
 mod theme_tools;
 mod this_device;
 mod tips;

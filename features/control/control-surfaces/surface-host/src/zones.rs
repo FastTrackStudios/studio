@@ -3,7 +3,7 @@
 //! nothing here does yet is told, not passed over.
 
 use action_call::{Call, Value};
-use control_surface::{HOME, Mapping, Shows, Surface, Target};
+use control_surface::{Guard, HOME, Mapping, Shows, Surface, Target};
 use mackie_control::action::{Action, AutoMode};
 use mackie_control::zones::{ALT, CONTROL, GlobalWidget, Modifiers, OPTION, SHIFT, StripWidget, ZoneSet};
 
@@ -15,8 +15,8 @@ fn held(modifiers: Modifiers) -> Option<Vec<String>> {
     (modifiers & !known == 0).then(|| names.map(|(_, name)| (*name).to_owned()).collect())
 }
 
-fn strip_control(widget: StripWidget) -> Option<&'static str> {
-    Some(match widget {
+fn strip_control(widget: StripWidget) -> &'static str {
+    match widget {
         StripWidget::Fader => "fader",
         StripWidget::VPot => "vpot",
         StripWidget::Rec => "rec",
@@ -25,8 +25,8 @@ fn strip_control(widget: StripWidget) -> Option<&'static str> {
         StripWidget::Select => "select",
         StripWidget::LcdTop => "name",
         StripWidget::LcdBottom => "value",
-        StripWidget::VPotPress => return None,
-    })
+        StripWidget::VPotPress => "press",
+    }
 }
 
 fn moves(name: &str, argument: &str, shows: Shows) -> Target {
@@ -43,6 +43,11 @@ fn swaps(name: &str, argument: &str, shows: Shows) -> Target {
         argument: argument.to_owned(),
         shows,
     }
+}
+
+/// The strip's track picked, as a click on it does.
+fn selects(how: &str) -> Call {
+    Call::new("timeline.select_tracks").with("how", Value::Text(how.to_owned()))
 }
 
 /// What `action` is here, if anything does it.
@@ -66,6 +71,11 @@ fn target(action: &Action) -> Option<Target> {
         Action::TrackMute => swaps("mixer.set_mute", "muted", Shows::Muted),
         Action::TrackSolo => swaps("mixer.set_solo", "soloed", Shows::Soloed),
         Action::TrackRecordArm => swaps("mixer.set_record_arm", "armed", Shows::Armed),
+        Action::TrackTogglePolarity => swaps("mixer.set_polarity", "inverted", Shows::Inverted),
+        // The next of its three, by what it is now.
+        Action::CycleInputMonitor => run(Call::new("mixer.set_monitoring")),
+        Action::TrackSelect => run(selects("only")),
+        Action::TrackSelectAdditive => run(selects("toggle")),
         Action::TrackName => show(Shows::TrackName),
         Action::PanDisplay => show(Shows::Pan),
         Action::VolumeDisplay => show(Shows::Volume),
@@ -73,6 +83,19 @@ fn target(action: &Action) -> Option<Target> {
         Action::Blank => show(Shows::Text { text: String::new() }),
         Action::Play => run(Call::new("transport.play")),
         Action::Stop => run(Call::new("transport.stop")),
+        Action::Record => run(Call::new("command.toggle_recording")),
+        Action::ToggleLoop => run(Call::new("command.toggle_repeat")),
+        Action::ToggleMetronome => run(Call::new("command.toggle_metronome")),
+        Action::AddMarker => run(Call::new("command.insert_marker")),
+        Action::NextMarker => run(Call::new("command.step_marker").with("by", Value::Uint(1))),
+        Action::PrevMarker => run(Call::new("command.step_marker").with("by", Value::Int(-1))),
+        Action::SaveProject => run(Call::new("project_file.save_session")),
+        Action::NudgePosition { seconds } => run(Call::new("transport.seek").with("nudge", Value::Float(*seconds))),
+        Action::JogPosition { seconds_per_tick } => Target::Move {
+            call: Call::new("transport.seek").with("nudge", Value::Float(*seconds_per_tick)),
+            argument: "seconds".to_owned(),
+            shows: Some(Shows::Position),
+        },
         Action::ClearAllSolo => run(Call::new("mixer.clear_solo")),
         Action::UnmuteAll => run(Call::new("mixer.mute_all").with("muted", Value::Bool(false))),
         Action::Undo => run(Call::new("history.undo")),
@@ -114,13 +137,14 @@ pub fn with_zones(surface: Surface, zones: &ZoneSet) -> (Surface, Vec<String>) {
     for (zone, bound) in zones.zones() {
         let mut lines = Vec::new();
         for ((modifiers, widget), action) in &bound.strip {
-            let controls = strip_control(*widget).map(|kind| (1..=out.bank_size).map(|n| format!("{kind}{n}")).collect());
-            lines.push((format!("{widget:?}"), *modifiers, controls, action));
+            let kind = strip_control(*widget);
+            let controls = (1..=out.bank_size).map(|n| format!("{kind}{n}")).collect();
+            lines.push((format!("{widget:?}"), *modifiers, Some(controls), action));
         }
         for ((modifiers, widget), action) in &bound.global {
             let control = match widget {
                 GlobalWidget::MasterFader => Some("master".to_owned()),
-                GlobalWidget::Jog => None,
+                GlobalWidget::Jog => Some("jog".to_owned()),
                 GlobalWidget::Button(button) => crate::wire::button_name(*button),
             };
             lines.push((format!("{widget:?}"), *modifiers, control.map(|control| vec![control]), action));
@@ -142,6 +166,7 @@ pub fn with_zones(surface: Surface, zones: &ZoneSet) -> (Surface, Vec<String>) {
                 modifiers: modifiers.clone(),
                 target: target.clone(),
                 fixed: false,
+                guard: Guard::Once,
             });
             out.mappings.extend(made);
         }

@@ -122,6 +122,20 @@ impl Engine {
                 self.record_change(request.by, vec![action.name().to_string()], None);
                 Ok(answer(serde_json::to_value(project_file::FileDone::Imported(report))))
             }
+            // A show recorded whole, made a song of.
+            Action::ProjectFile(project_file::ProjectFileAction::ImportShow { from, to }) => {
+                if from.trim().is_empty() || to.trim().is_empty() {
+                    return Err(Refusal::ProjectFile(project_file::ProjectFileError::ImportWhere));
+                }
+                let report = self.import_show(Path::new(from), Path::new(to)).map_err(|why| {
+                    Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                        path: from.clone(),
+                        why: why.to_string(),
+                    })
+                })?;
+                self.record_change(request.by, vec![action.name().to_string()], None);
+                Ok(answer(serde_json::to_value(project_file::FileDone::Imported(report))))
+            }
             // The song's light shows are files in its folder (`Ignition/`):
             // chosen here, where the open session is.
             Action::ProjectFile(project_file::ProjectFileAction::ChooseLightShow { name }) => {
@@ -741,6 +755,8 @@ pub enum OpenError {
     OldSession { path: String, format: String },
     #[error("importing {path}: {why}")]
     OldSessionUnread { path: String, why: String },
+    #[error("importing the show recorded in {path}: {why}")]
+    ShowUnread { path: String, why: String },
     /// A REAPER project or an old Studio song, in an app that doesn't
     /// import them (no import part registered: `project-import`).
     #[error("{path} is a REAPER project, and this app doesn't import them")]

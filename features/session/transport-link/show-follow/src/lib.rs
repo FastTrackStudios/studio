@@ -52,6 +52,32 @@ pub struct Cue {
     /// Chorus: 2), when the coordinator says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nth: Option<u32>,
+    /// The move within the song that's coming, on its bar line: what stands
+    /// by for the host makes it itself, on the same one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<setlist::QueuedMove>,
+}
+
+/// What the songs of the host's set are made of, each by its setlist entry:
+/// the same on two machines, the same is played. (A host or a follower from
+/// before it neither asks nor answers.)
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SetFiles {
+    pub setlist: alloc::string::String,
+    /// None: the song isn't there.
+    pub songs: Vec<(u64, Option<alloc::string::String>)>,
+}
+
+impl SetFiles {
+    /// The entries of `self`, the host's, that aren't the same in `here`.
+    #[must_use]
+    pub fn unlike(&self, here: &SetFiles) -> Vec<u64> {
+        let same = |entry: &u64, made: &Option<alloc::string::String>| {
+            made.is_some() && here.songs.iter().any(|(other, there)| other == entry && there == made)
+        };
+        let unlike = self.songs.iter().filter(|(entry, made)| !same(entry, made));
+        unlike.map(|(entry, _)| *entry).collect()
+    }
 }
 
 impl Cue {
@@ -78,13 +104,19 @@ pub enum ToFollower {
         sent: f64,
         host: f64,
     },
+    /// The set open, as [`ToHost::AskFiles`] asked.
+    Files(SetFiles),
 }
 
 /// What a follower sends.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ToHost {
-    Ping { sent: f64 },
+    Ping {
+        sent: f64,
+    },
     Ask(Ask),
+    /// What its songs are made of: working it out takes it a moment.
+    AskFiles,
 }
 
 /// A follower's press, for the coordinator to do: the follower's transport

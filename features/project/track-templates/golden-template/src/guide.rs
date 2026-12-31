@@ -5,9 +5,11 @@
 //! with the guide's instrument (`fts:guide`) and the item `guide` generates
 //! for the song (its sections and tempo map), the file's own click (and
 //! count and guide) kept beside them as "Click Audio" (muted, as filing left
-//! it), and the folder at -6 dB while it's at unity. Done again on a song
-//! that hasn't changed, it does nothing; on one whose sections or tempo
-//! changed, it writes the items again ([`regenerate`]): never by itself.
+//! it), and the folder at -6 dB while it's at unity. In a song that says which
+//! outputs are the players', what's generated is heard there and nowhere
+//! else. Done again on a song that hasn't changed, it does nothing; on one
+//! whose sections or tempo changed, it writes the items again
+//! ([`regenerate`]): never by itself.
 
 use effect_chains::BlockId;
 use effect_chains::old::{EffectId, Slot};
@@ -16,7 +18,9 @@ use guide::{Options, Written};
 use item::{Item, ItemAction, ItemId};
 use midi_conventions::Role;
 use midi_item::MidiItem;
+use player_click::Every;
 use project::{ProjectAction, ProjectState};
+use routing::{Destination, RoutingAction, Send, SendId};
 use signal::{Chain, ChainAction, MAIN};
 use track::{TrackAction, TrackId};
 
@@ -147,6 +151,7 @@ fn write(work: &mut Work, track: TrackId, written: &Written) -> Result<(), Prepa
         (item.position - written.start).abs() < 1e-9
             && (item.length - (written.end - written.start)).abs() < 1e-9
             && MidiItem::of(item).as_ref() == Some(&written.content)
+            && guide::every_of(&item.data) == written.every
     };
     if mine.len() == 1 && same(&mine[0]) {
         return Ok(());
@@ -211,6 +216,30 @@ fn order(work: &mut Work, folder: TrackId) -> Result<(), PrepareError> {
     work.reorder(&wanted)
 }
 
+/// `made`, a generated track that's new, in the players' ears and never in
+/// the house: heard at the folder's level on the first outputs the song says
+/// are theirs. A song that says it of none keeps its guide in the mix.
+fn for_the_players(work: &mut Work, made: TrackId) -> Result<(), PrepareError> {
+    let Some(outputs) = work.state.routing.ears().outputs.first().copied() else {
+        return Ok(());
+    };
+    let heard = Send {
+        gain: 10f64.powf(FOLDER_DB / 20.0),
+        ..Send::new(SendId((work.fresh)()), made, Destination::Hardware { outputs })
+    };
+    // Filing may have sent it on already.
+    let filed: Vec<SendId> = work.state.routing.sends_from(made).map(|send| send.id).collect();
+    let filed = filed.into_iter().map(|id| RoutingAction::RemoveSend { id });
+    for action in filed.chain([
+        RoutingAction::SetParentSend { track: made, on: false },
+        RoutingAction::AddSend { send: heard },
+        RoutingAction::SetEarsOnly { track: made, on: true },
+    ]) {
+        work.run(ProjectAction::Routing(action))?;
+    }
+    Ok(())
+}
+
 /// 6. The guide: the folder, its tracks and instruments, the items for the
 ///    song as it is now. A project with no sections gets none (noted).
 pub(crate) fn add(work: &mut Work) -> Result<(), PrepareError> {
@@ -218,19 +247,45 @@ pub(crate) fn add(work: &mut Work) -> Result<(), PrepareError> {
         work.notes.push("no sections: no guide".into());
         return Ok(());
     };
+    // Filing may make the first of them, so what's new is what wasn't there.
+    let had: Vec<TrackId> = work.tracks().iter().map(|track| track.id).collect();
     let folder = folder(work)?;
     adopt_stems(work, folder)?;
-    let written = guide::items(&song, &work.state.tempo, &work.guide);
+    // A click goes as finely as it was said to, and so does each player's own.
+    let clicks: Vec<(TrackId, Every)> = work
+        .state
+        .items
+        .all()
+        .iter()
+        .filter(|item| Role::of(&item.data) == Some(Role::Click))
+        .map(|item| (item.track, guide::every_of(&item.data)))
+        .collect();
+    let generated = generated(&work.state);
+    let is_the_guides = |track: TrackId| generated.contains(&track) && work.track(track).name.trim().eq_ignore_ascii_case("Click");
+    let every = clicks
+        .iter()
+        .find(|(track, _)| is_the_guides(*track))
+        .map_or(work.guide.every, |(_, every)| *every);
+    let own: Vec<(TrackId, Every)> = clicks.iter().copied().filter(|(track, _)| !is_the_guides(*track)).collect();
+    let written = guide::items(&song, &work.state.tempo, &Options { every, ..work.guide });
     for name in ORDER[..4].iter() {
         let id = generated_track(work, folder, name)?;
         if *name != SHAKER {
             instrument(work, id)?;
+            if !had.contains(&id) {
+                for_the_players(work, id)?;
+            }
         }
     }
     for each in &written {
         let Some(name) = track_name(each.role) else { continue };
         let id = generated_track(work, folder, name)?;
         write(work, id, each)?;
+    }
+    for (track, every) in own {
+        if let Some(click) = guide::click_over(song.start, song.end, &work.state.tempo, every) {
+            write(work, track, &click)?;
+        }
     }
     if work.state.mixer.strip(folder).gain == 1.0 {
         work.set_gain(folder, 10f64.powf(FOLDER_DB / 20.0))?;

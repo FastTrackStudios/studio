@@ -55,7 +55,7 @@ impl ProjectFiles for MemoryFiles {
             ProjectFileAction::CheckSavedSession { .. } => FileDone::Checked(SavedCheck::default()),
             // The shows are files: nothing kept here.
             ProjectFileAction::ChooseLightShow { .. } => FileDone::Done,
-            ProjectFileAction::ImportOldSession { to, .. } => FileDone::Imported(ImportReport {
+            ProjectFileAction::ImportOldSession { to, .. } | ProjectFileAction::ImportShow { to, .. } => FileDone::Imported(ImportReport {
                 folder: to.clone(),
                 ..ImportReport::default()
             }),

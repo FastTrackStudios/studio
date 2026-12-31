@@ -1,0 +1,109 @@
+//! Show mode (#1038): the set checked and locked, by name as anybody asks.
+
+use serde_json::json;
+use show_mode::{Mode, ShowModeError, ShowModeNow, check::Severity};
+
+use super::{within::playing, *};
+
+fn set_ready(engine: &Engine) {
+    while !engine.setlist_ready().unwrap().done {
+        std::thread::yield_now();
+    }
+}
+
+fn now(engine: &Engine) -> ShowModeNow {
+    engine.show_mode()
+}
+
+fn is_locked(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> bool {
+    matches!(answer, Err(actions::Refusal::Action(actions::ActionError::Locked { .. })))
+}
+
+#[test]
+fn a_show_refuses_edits_and_background_work_until_it_is_left() {
+    let (engine, _root) = playing(Some(0.25), false);
+    set_ready(&engine);
+    let run = |json| by_name(&engine, json);
+    let rename = json!({"action": "rename_track", "id": 1, "name": "Other"});
+    let analysis = json!({"action": "analyze_setlist"});
+    let save = json!({"action": "save_session"});
+
+    run(json!({"action": "show_mode.enter_show"})).unwrap();
+    let entered = now(&engine);
+    assert!(entered.mode.is_show() && !entered.checking);
+    let report = entered.report.unwrap();
+    assert_eq!(
+        (report.set.as_str(), report.blocking().count()),
+        ("Gig", 0),
+        "{:?}",
+        report.findings
+    );
+    assert!(report.headroom.is_some(), "each song was played through");
+
+    for json in [&rename, &analysis, &save, &json!({"action": "history.undo"})] {
+        let answer = run(json.clone());
+        assert!(is_locked(answer.clone()), "{json}: {answer:?}");
+    }
+    let batch: action_call::Value = serde_json::from_value(json!({"actions": [rename.clone()]})).unwrap();
+    let batch = actions::Batch::from_value(batch).unwrap();
+    assert!(matches!(engine.run_batch(batch), Err(actions::BatchError::Refused { step: 0, .. })));
+    let song: action_call::Value = serde_json::from_value(rename.clone()).unwrap();
+    assert!(is_locked(engine.run_on("Two", actions::Request::from_value(song).unwrap())));
+
+    run(json!({"action": "set_volume", "id": 1, "gain": 0.5})).unwrap();
+    run(json!({"action": "vamp_section"})).unwrap();
+    assert!(engine.writes_wait());
+    run(json!({"action": "stop_setlist"})).unwrap();
+    assert!(!engine.writes_wait());
+    run(save).unwrap();
+    assert!(is_locked(run(rename.clone())), "stopped, it's still the show");
+
+    let refused = run(json!({"action": "show_mode.enter_show"})).unwrap_err();
+    assert_eq!(refused, actions::Refusal::ShowMode(ShowModeError::AlreadyInShow));
+    run(json!({"action": "show_mode.leave_show"})).unwrap();
+    assert_eq!(now(&engine).mode, Mode::Rehearsal);
+    run(rename).unwrap();
+}
+
+#[test]
+fn a_set_with_a_recording_gone_cannot_start_its_show() {
+    let (engine, root) = playing(Some(0.25), false);
+    set_ready(&engine);
+    std::fs::remove_file(root.path().join("Songs/Two/Media/tone.wav")).unwrap();
+    let refused = by_name(&engine, json!({"action": "show_mode.enter_show"})).unwrap_err();
+    let actions::Refusal::ShowMode(ShowModeError::CheckFailed { blocking }) = refused else {
+        panic!("{refused:?}")
+    };
+    assert_eq!(blocking.len(), 1, "{blocking:?}");
+    assert!(blocking[0].contains("tone.wav"), "{blocking:?}");
+    let left = now(&engine);
+    assert_eq!(left.mode, Mode::Rehearsal);
+    let found = left.report.unwrap().findings;
+    assert_eq!((found[0].severity, found[0].place.to_lowercase()), (Severity::Blocks, "two".into()));
+    by_name(&engine, json!({"action": "rename_track", "id": 1, "name": "Other"})).unwrap();
+}
+
+#[test]
+fn nothing_open_is_no_show() {
+    let engine = engine();
+    let report = engine.check_show().unwrap();
+    assert_eq!(report.findings.len(), 1, "{:?}", report.findings);
+    assert_eq!(report.findings[0].what, "no set is open");
+}
+
+#[test]
+fn jobs_wait_from_when_the_show_starts_to_when_it_is_left() {
+    use jobs::Jobs as _;
+    let (engine, _root) = playing(None, false);
+    set_ready(&engine);
+    let job = engine.jobs.start("Rendering".into(), 2, true);
+    engine.enter_show().unwrap();
+    let noted = now(&engine).report.unwrap().findings;
+    assert!(noted.iter().any(|finding| finding.what.starts_with("Rendering")), "{noted:?}");
+    let jobs = engine.jobs.clone();
+    let work = std::thread::spawn(move || (jobs.is_cancelled(job), std::time::Instant::now()));
+    let left = std::time::Instant::now();
+    engine.leave_show().unwrap();
+    let (cancelled, went_on) = work.join().unwrap();
+    assert!(!cancelled && went_on > left);
+}

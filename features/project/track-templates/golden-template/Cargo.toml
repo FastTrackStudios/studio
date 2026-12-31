@@ -11,6 +11,7 @@ kind = "library"
 
 [dependencies]
 track-template.workspace = true
+player-click.workspace = true
 project.workspace = true
 group.workspace = true
 track.workspace = true

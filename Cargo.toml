@@ -97,6 +97,8 @@ bass-enhancer-engine = { path = "features/dsp/bass-enhancer/bass-enhancer-engine
 bass-enhancer-view = { path = "features/dsp/bass-enhancer/bass-enhancer-view" }
 benchmark-scenarios = { path = "features/engine/benchmark/benchmark-scenarios" }
 block-faces = { path = "features/ui/kit/block-faces" }
+call = { path = "features/setlists/performing/call" }
+call-view = { path = "features/setlists/performing/call-view" }
 card-canvas = { path = "features/ui/kit/card-canvas" }
 carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
@@ -299,6 +301,7 @@ session-chart = { path = "features/music/chord-charts/session-chart" }
 setlist-drive = { path = "features/setlists/setlists/setlist-drive" }
 setlist-planner = { path = "features/setlists/planning/setlist-planner" }
 setlist-send = { path = "features/setlists/sending/setlist-send" }
+seat-screens = { path = "features/setlists/performing/seat-screens" }
 show-follow = { path = "features/session/transport-link/show-follow" }
 show-link = { path = "features/session/transport-link/show-link" }
 signal-arrangement-view = { path = "features/signal/app/signal-arrangement-view" }
@@ -435,6 +438,8 @@ notation-view = { path = "features/music/notation/notation-view" }
 null-device = { path = "features/engine/devices/null-device" }
 offline-device = { path = "features/engine/devices/offline-device" }
 old-session = { path = "features/project/import/old-session" }
+package = { path = "features/project/packaging/package" }
+package-files = { path = "features/project/packaging/package-files" }
 palette = { path = "features/lighting/palettes/palette" }
 parameter-modulation = { path = "features/signal/macros/parameter-modulation" }
 parameters = { path = "foundation/parameters" }
@@ -452,6 +457,8 @@ people-conformance = { path = "features/setlists/people/people-conformance" }
 people-fake = { path = "features/setlists/people/people-fake" }
 people-files = { path = "features/setlists/people/people-files" }
 people-text = { path = "features/setlists/people/people-text" }
+player-click = { path = "features/items/midi/player-click" }
+player-click-tracks = { path = "features/items/midi/player-click-tracks" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
 pitch-correction = { path = "features/dsp/vocal-tuning/pitch-correction" }
@@ -493,6 +500,7 @@ quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
 realtime-thread = { path = "features/engine/devices/realtime-thread" }
 recorder = { path = "features/project/recording/recorder" }
 recording = { path = "features/project/recording/recording" }
+recording-view = { path = "features/project/recording/recording-view" }
 render = { path = "features/project/render/render" }
 render-ahead = { path = "features/engine/render-ahead/render-ahead" }
 render-ahead-player = { path = "features/engine/render-ahead/render-ahead-player" }
@@ -548,8 +556,14 @@ show = { path = "features/lighting/shows/show" }
 show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }
 show-import = { path = "features/lighting/shows/show-import" }
+show-log = { path = "features/setlists/performing/show-log" }
+show-mode = { path = "features/setlists/performing/show-mode" }
+show-mode-view = { path = "features/setlists/performing/show-mode-view" }
+show-log-file = { path = "features/setlists/performing/show-log-file" }
 show-player = { path = "features/lighting/shows/show-player" }
 show-position = { path = "features/session/transport-link/show-position" }
+show-recording = { path = "features/project/recording/show-recording" }
+show-recording-import = { path = "features/project/import/show-recording-import" }
 showcase-kit = { path = "features/ui/bench/showcase-kit" }
 signal = { path = "features/signal/chain/signal" }
 signal-conformance = { path = "features/signal/chain/signal-conformance" }
@@ -581,6 +595,7 @@ sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-stream = { path = "features/session/remote/sound-stream" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
 spelling = { path = "features/music/key/spelling" }
+standby = { path = "features/session/transport-link/standby" }
 stage-3d = { path = "features/lighting/stage/stage-3d" }
 stage-link = { path = "features/lighting/stage/stage-link" }
 stage-picture = { path = "features/lighting/stage/stage-picture" }

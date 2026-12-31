@@ -1,0 +1,12 @@
+/* Read across a dark stage: amber is what's coming, as on the performer's page. */
+.call-band {
+  flex: none; width: 100%; min-height: 64px; box-sizing: border-box; margin: 0; padding: 6px 20px; border: 0;
+  display: flex; align-items: center; gap: 16px; background: #ffd23f; color: #0b0c0f; text-align: left;
+  font-family: inherit; line-height: 1.1; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation;
+  user-select: none; -webkit-user-select: none;
+}
+.call-band:focus-visible { outline: 3px solid #0b0c0f; outline-offset: -5px; }
+.call-band b { flex: 0 1 auto; min-width: 0; font-size: 34px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-band .when { flex: none; font-size: 24px; font-weight: 600; white-space: nowrap; }
+.call-band .by { flex: 1 1 0; min-width: 0; font-size: 14px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-band i { font-style: normal; margin-right: 12px; color: #8c1510; }

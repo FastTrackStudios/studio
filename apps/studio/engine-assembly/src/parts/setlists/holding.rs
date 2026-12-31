@@ -684,7 +684,7 @@ impl Sized {
 /// its items' and their takes', and the guides its stretched ones keep
 /// their phase with. In reference mode, its references alone: nothing else
 /// is ever read. None for a session that doesn't read.
-fn recordings(folder: &Path, reference: setlist::Hearing) -> Vec<media::MediaId> {
+pub(crate) fn recordings(folder: &Path, reference: setlist::Hearing) -> Vec<media::MediaId> {
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let file = folder.join(format!("{name}.{}", session_history::EXTENSION));
     let Some(song) = session_text::light_show::read_whole(&file)

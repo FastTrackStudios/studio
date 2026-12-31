@@ -331,6 +331,7 @@ impl Song {
             looking: Looking::at(&self.timeline.view, self.width),
             in_midi: None,
             open: Vec::new(),
+            seat: None,
         }
     }
 

@@ -15,7 +15,7 @@ mod track_out {
         rtrb::RingBuffer::new(64).0,
         Sending {
             slot: Some(0),
-            channel: None
+            ..Sending::default()
         }
     )
     .0);

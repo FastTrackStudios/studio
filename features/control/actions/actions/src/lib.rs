@@ -59,6 +59,7 @@ use serde::{Deserialize, Serialize};
 use session::{Author, Permission};
 
 mod api;
+mod class;
 pub mod preview;
 mod refusals;
 
@@ -193,6 +194,33 @@ pub mod read {
         /// How ready each song of the set is to be gone to, why one isn't,
         /// and the memory they may take (`set_playback::SetPrepared`).
         GetSetPrepared,
+        /// The show log from line `from_line` on (`show_log::ShowLog`): the
+        /// one being written, or the last.
+        GetShowLog {
+            #[serde(default)]
+            from_line: u32,
+        },
+        /// What the show came to, song by song (`show_log::report::ShowReport`).
+        GetShowReport,
+        /// Whether show mode is on, and what the last check found
+        /// (`show_mode::ShowModeNow`).
+        GetShowMode,
+        /// What recording the whole show takes, the one going on, and how
+        /// long the disk lasts (`show_recording::ShowRecordingNow`).
+        GetShowRecording,
+        /// Whether this computer stands by for another, how that one is
+        /// heard, and whether it has the same songs (`standby::Standby`).
+        GetStandby,
+        /// What's called on every screen, and the bars left until it happens
+        /// (`call::CallNow`).
+        GetCall,
+        /// The click each player hears, by the outputs only they hear, and
+        /// how finely it goes (`[player_click::PlayersClick]`).
+        GetPlayersClicks,
+        /// Everything the song open names and doesn't hold, and where each
+        /// is: its recordings, plug-ins, instruments and models
+        /// (`Vec<package::Found>`).
+        GetNeeds,
         /// The song the set follows now (`Option<setlist::Followed>`).
         GetFollowedSong,
         /// Following an outside clock now (`transport_link::Following`):
@@ -275,6 +303,9 @@ pub enum ActionError {
     /// window, and never sent to anyone, the engine included.
     #[error("{name} is a window's own: run it in the window (it never leaves it)")]
     WindowsOwn { name: String },
+    /// Show mode is on (`show_mode::Mode::lets`).
+    #[error("the show is on, and {name} waits until {until}")]
+    Locked { name: String, until: String },
 }
 
 impl From<CallError> for ActionError {
@@ -459,6 +490,7 @@ impl Action {
             | Action::ProjectHistoryRead(_)
             | Action::ProjectFile(_)
             | Action::ProjectFileRead(_)
+            | Action::Package(_)
             | Action::Jobs(_)
             | Action::RenderAhead(_)
             | Action::AudioOutput(_)
@@ -494,6 +526,12 @@ impl Action {
             | Action::MidiAudition(_)
             | Action::PluginHost(_)
             | Action::SetPlayback(_)
+            | Action::ShowLog(_)
+            | Action::ShowMode(_)
+            | Action::ShowRecording(_)
+            | Action::Standby(_)
+            | Action::Call(_)
+            | Action::PlayerClick(_)
             // Songs, setlists and who one is: files and an account, not the document.
             | Action::Setlist(_)
             | Action::SetlistLighting(_)
@@ -760,6 +798,20 @@ pub enum Refusal {
     #[error(transparent)]
     SetPlayback(set_playback::SetError),
     #[error(transparent)]
+    ShowLog(show_log::ShowLogError),
+    #[error(transparent)]
+    ShowMode(show_mode::ShowModeError),
+    #[error(transparent)]
+    ShowRecording(show_recording::ShowRecordingError),
+    #[error(transparent)]
+    Standby(standby::StandbyError),
+    #[error(transparent)]
+    Call(call::CallError),
+    #[error(transparent)]
+    PlayerClick(player_click::ClickError),
+    #[error(transparent)]
+    Package(package::PackageError),
+    #[error(transparent)]
     TrackMarks(marker::TrackMarkError),
     #[error(transparent)]
     PointsOfInterest(marker::PointOfInterestError),
@@ -976,6 +1028,13 @@ from_errors!(
     MidiDevice(midi_device::MidiDeviceError),
     PluginHost(plugin_host::PluginError),
     SetPlayback(set_playback::SetError),
+    ShowLog(show_log::ShowLogError),
+    ShowMode(show_mode::ShowModeError),
+    ShowRecording(show_recording::ShowRecordingError),
+    Standby(standby::StandbyError),
+    PlayerClick(player_click::ClickError),
+    Call(call::CallError),
+    Package(package::PackageError),
     Effects(effect_chains::EffectsError),
     DmxOutput(dmx_out::OutputError),
     Palette(palette::PaletteError),
@@ -1163,6 +1222,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "tuning",
         "tuner",
         "media_finding",
+        "player_click",
         "midi_item",
         "chart",
         "video_item",
@@ -1184,6 +1244,11 @@ const fn needs_const(contract: &str) -> Option<Permission> {
     if is(contract, "transport")
         || is(contract, "transport_link")
         || is(contract, "set_playback")
+        || is(contract, "show_log")
+        || is(contract, "show_mode")
+        || is(contract, "show_recording")
+        || is(contract, "standby")
+        || is(contract, "call")
         || is(contract, "perform")
         || is(contract, "video_capture")
         || is(contract, "hand")
@@ -1191,7 +1256,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         return Some(Permission::Transport);
     }
     // Opening or making a song replaces what everyone has open.
-    if is(contract, "connection") || is(contract, "project_file") {
+    if is(contract, "connection") || is(contract, "project_file") || is(contract, "package") {
         return Some(Permission::Load);
     }
     None
@@ -1346,6 +1411,11 @@ actions! {
         ToggleTrackOrganizer "toggle_track_organizer" Changes,
         ToggleBigClock "toggle_big_clock" Changes,
         TogglePerformer "toggle_performer" Changes,
+        ToggleCollect "toggle_collect" Changes,
+        TogglePlayers "toggle_players" Changes,
+        ToggleShowButtons "toggle_show_buttons" Changes,
+        ToggleShow "toggle_show" Changes,
+        ToggleTakesPanel "toggle_takes_panel" Changes,
         ToggleOverview "toggle_overview" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
@@ -1508,6 +1578,7 @@ actions! {
         ClearSolo "clear_solo" Changes,
         MuteAll "mute_all" Changes,
         SetRecordArm "set_record_arm" Changes,
+        ArmAll "arm_all" Changes,
         SetMonitoring "set_monitoring" Changes,
         SetRecord "set_record" Changes,
         SetInput "set_input" Changes,
@@ -1627,6 +1698,7 @@ actions! {
         SetRecordOffset "set_record_offset" Changes,
         SetMidiMerge "set_midi_merge" Changes,
         SetInputQuantize "set_input_quantize" Changes,
+        SetClickWhen "set_click_when" Changes,
     }
     Group("group", group::GroupAction, group::GroupAction) {
         CreateGroup "create_group" Changes,
@@ -1756,6 +1828,7 @@ actions! {
         StartRecording "start_recording" Changes,
         RecordAnyway "record_anyway" Changes,
         StopRecording "stop_recording" Changes,
+        RestartRecording "restart_recording" Destroys,
         ToggleRecording "toggle_recording" Changes,
         CaptureRecent "capture_recent" Changes,
     }
@@ -2169,6 +2242,7 @@ actions! {
         Follow "follow" Changes,
         Gather "gather" Changes,
         SetRole "set_role" Changes,
+        Seat "seat" Changes,
         Rename "rename" Changes,
         SetTogether "set_together" Changes,
     }
@@ -2227,6 +2301,7 @@ actions! {
         AddSurface "add_surface" Changes,
         RemoveSurface "remove_surface" Changes,
         MapControl "map_control" Changes,
+        SetGuard "set_guard" Changes,
         UnmapControl "unmap_control" Changes,
         BankSurface "bank_surface" Changes,
         GoToZone "go_to_zone" Changes,
@@ -2242,6 +2317,7 @@ actions! {
         SetInputSync "set_input_sync" Changes,
         EnableOutput "enable_output" Changes,
         SetOutputSync "set_output_sync" Changes,
+        SetPatchLead "set_patch_lead" Changes,
         VirtualNote "virtual_note" Changes,
     }
     // Heard while editing: live, never in the project.
@@ -2263,6 +2339,44 @@ actions! {
         PrepareSong "prepare_song" Changes,
         ReleaseSong "release_song" Changes,
         SetMemoryBudget "set_memory_budget" Changes,
+    }
+    // What happened in the show, written down as it goes.
+    ShowLog("show_log", show_log::ShowLogAction, show_log::ShowLogAction) {
+        StartLog "start_log" Changes,
+        StopLog "stop_log" Changes,
+    }
+    // No edits and no background work while the show is on.
+    ShowMode("show_mode", show_mode::ShowModeAction, show_mode::ShowModeAction) {
+        EnterShow "enter_show" Changes,
+        LeaveShow "leave_show" Changes,
+        CheckShow "check_show" Changes,
+    }
+    // The whole show recorded, whatever song is open.
+    ShowRecording("show_recording", show_recording::ShowRecordingAction, show_recording::ShowRecordingAction) {
+        StartShowRecording "start_show_recording" Changes,
+        StopShowRecording "stop_show_recording" Changes,
+        SetInputs "set_inputs" Changes,
+        SetPrints "set_prints" Changes,
+        SetWithShow "set_with_show" Changes,
+        DropMarker "drop_marker" Changes,
+    }
+    // This computer standing by for the one a show runs on.
+    Standby("standby", standby::StandbyAction, standby::StandbyAction) {
+        StandBy "stand_by" Changes,
+        StandAlone "stand_alone" Changes,
+        TakeOver "take_over" Changes,
+        GiveBack "give_back" Changes,
+        SetPolicy "set_policy" Changes,
+    }
+    // The music director's cue line, on every screen.
+    Call("call", call::CallAction, call::CallAction) {
+        Say "say" Changes,
+        Clear "clear" Changes,
+        SetSpoken "set_spoken" Changes,
+    }
+    // Each player's own click, on the outputs only they hear.
+    PlayerClick("player_click", player_click::ClickAction, player_click::ClickAction) {
+        SetPlayersClick "set_players_click" Changes,
     }
     SetlistLighting("setlist_lighting", setlist::SetlistLighting, setlist::SetlistLighting) {
         CopyToSet "copy_to_set" Changes,
@@ -2288,6 +2402,8 @@ actions! {
         SetEntryCapo "set_entry_capo" Changes,
         SetEntryCountIn "set_entry_count_in" Changes,
         SetEntryStems "set_entry_stems" Changes,
+        SetEntryPatches "set_entry_patches" Changes,
+        SetEntryTimecode "set_entry_timecode" Changes,
         SetEntryPad "set_entry_pad" Changes,
         SetEntryMaster "set_entry_master" Changes,
         SetEntryNotes "set_entry_notes" Changes,
@@ -2843,6 +2959,7 @@ actions! {
         PruneCheckpoints "prune_checkpoints" Destroys,
         CheckSavedSession "check_saved_session" Reads,
         ImportOldSession "import_old_session" Changes,
+        ImportShow "import_show" Changes,
         OpenAsItsOwnSong "open_as_its_own_song" Changes,
         ChooseLightShow "choose_light_show" Changes,
     }
@@ -2851,6 +2968,12 @@ actions! {
         ListRecent "list_recent" Reads,
         GetOpening "get_opening" Reads,
         GetSongFile "get_song_file" Reads,
+    }
+    // A song or a set with all it plays, for another computer.
+    Package("package", package::PackageAction, package::PackageAction) {
+        Collect "collect" Changes,
+        CheckPackage "check_package" Reads,
+        BringIn "bring_in" Changes,
     }
     Jobs("jobs", jobs::JobsAction, jobs::JobsAction) {
         ListJobs "list_jobs" Reads,
@@ -2999,6 +3122,14 @@ actions! {
         GetSetlistProblems "get_setlist_problems" Reads,
         GetSetPerformance "get_set_performance" Reads,
         GetSetPrepared "get_set_prepared" Reads,
+        GetShowLog "get_show_log" Reads,
+        GetShowReport "get_show_report" Reads,
+        GetShowMode "get_show_mode" Reads,
+        GetShowRecording "get_show_recording" Reads,
+        GetStandby "get_standby" Reads,
+        GetCall "get_call" Reads,
+        GetPlayersClicks "get_players_clicks" Reads,
+        GetNeeds "get_needs" Reads,
         GetFollowedSong "get_followed_song" Reads,
         GetFollowing "get_following" Reads,
         GetAccount "get_account" Reads,

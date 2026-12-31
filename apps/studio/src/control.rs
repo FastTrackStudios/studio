@@ -358,7 +358,9 @@ fn is_another_song(action: &actions::Action) -> bool {
     use project_file::ProjectFileAction as File;
     matches!(
         action,
-        actions::Action::ProjectFile(File::NewSession(_) | File::OpenAsItsOwnSong { .. } | File::ImportOldSession { .. })
+        actions::Action::ProjectFile(
+            File::NewSession(_) | File::OpenAsItsOwnSong { .. } | File::ImportOldSession { .. } | File::ImportShow { .. }
+        )
     )
 }
 

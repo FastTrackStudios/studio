@@ -16,6 +16,8 @@ carrier.workspace = true
 show-link.workspace = true
 # What travels, and the rule an engine steers by.
 show-follow.workspace = true
+# A move queued within the song followed.
+setlist.workspace = true
 
 [dev-dependencies]
 carrier-fake.workspace = true
