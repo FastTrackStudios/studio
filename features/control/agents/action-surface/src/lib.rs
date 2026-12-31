@@ -94,6 +94,7 @@ pub const WINDOWS_OWN: &[&str] = &[
     "timeline.set_track_height",
     "timeline.show_lanes",
     "timeline.show_takes_from",
+    "timeline.show_mark_lane",
     "timeline.split_kinds",
     "timeline.show_all_automation",
     "timeline.show_master",

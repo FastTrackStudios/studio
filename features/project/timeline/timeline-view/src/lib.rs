@@ -222,6 +222,10 @@ mod tests;
 #[derive(Clone, Copy)]
 pub struct PrintPath(pub dioxus::prelude::Callback<track::TrackId>);
 
+/// Opens the window that takes the song's tempo from its recording.
+#[derive(Clone, Copy)]
+pub struct RecordedTempo(pub dioxus::prelude::Callback<()>);
+
 /// The window's commands, for the arrangement's menus: run as their keys run
 /// them, or where the menu was asked for.
 #[derive(Clone, Copy)]

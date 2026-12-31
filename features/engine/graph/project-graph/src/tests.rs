@@ -1736,3 +1736,84 @@ fn item_inserts_leave_an_unprocessed_graph_identical() {
     assert_eq!(players.describe(&project, &makes(), false), describe(&project, &makes()));
     assert_eq!(players.describe(&project, &makes(), true), playback(&project, &makes()));
 }
+
+/// The click (track 1) for the players' ears on outputs 3 and 4, a band
+/// (track 2), and the click's send `gain` loud.
+fn with_ears() -> ProjectState {
+    use routing::RoutingAction as R;
+    let mut cue = Send::to_hardware(SendId(1), TrackId(1));
+    let theirs = routing::Channels { start: 2, count: 2 };
+    cue.to = routing::Destination::Hardware { outputs: theirs };
+    project(Parts {
+        tracks: vec![track(1, None), track(2, None)],
+        ..Parts::default()
+    })
+    .apply_all(
+        &[
+            R::SetOutputAudience {
+                outputs: theirs,
+                audience: routing::Audience::Ears,
+            },
+            R::AddSend { send: cue },
+            R::SetParentSend {
+                track: TrackId(1),
+                on: false,
+            },
+            R::SetEarsOnly {
+                track: TrackId(1),
+                on: true,
+            },
+        ]
+        .map(project::ProjectAction::from),
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_players_click_and_the_metronome_are_in_their_outputs_and_never_the_houses() {
+    let song = with_ears();
+    let live = playback(&song, &makes());
+    let theirs = Role::Hardware {
+        start: 2,
+        count: 2,
+        gain_bits: 1f32.to_bits(),
+        assignment: 0,
+    };
+    let mut heard = into(&live, theirs);
+    heard.sort();
+    assert_eq!(heard, [Role::Metronome, Role::Send(SendId(1))]);
+    assert_eq!(into(&live, Role::Outlet), [Role::Master]);
+    assert_eq!(into(&live, Role::Master), [fader(2)]);
+    assert_eq!(leak(&song, &live), None);
+    // Printed, the house's mix has neither.
+    let printed = describe(&song, &makes());
+    assert_eq!((into(&printed, Role::Outlet), leak(&song, &printed)), (vec![Role::Master], None));
+}
+
+#[test]
+fn a_solo_listened_to_in_the_house_leaves_the_players_click_out() {
+    use mixer::{MixerAction as M, SoloMode};
+    for mode in [SoloMode::Pfl, SoloMode::Afl] {
+        let soloed = [1, 2].map(|track| {
+            project::ProjectAction::Mixer(M::SetSolo {
+                id: TrackId(track),
+                soloed: true,
+            })
+        });
+        let song = with_ears()
+            .apply_all(&[&[project::ProjectAction::Mixer(M::SetSoloMode { mode })], &soloed[..]].concat())
+            .unwrap();
+        let live = playback(&song, &makes());
+        assert_eq!(leak(&song, &live), None);
+        let from = if mode == SoloMode::Afl { fader(2) } else { player(2) };
+        assert_eq!(into(&live, Role::Outlet), [from]);
+    }
+}
+
+#[test]
+fn a_way_to_the_house_made_in_the_graph_is_found() {
+    let song = with_ears();
+    let mut live = playback(&song, &makes());
+    live.connect_ordered(fader(1), "out", fader(2), "in");
+    assert_eq!(leak(&song, &live), Some(fader(1)));
+}

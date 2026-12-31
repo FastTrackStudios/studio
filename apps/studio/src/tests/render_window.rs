@@ -436,3 +436,81 @@ fn the_seconds_to_render_are_seen_as_they_are_typed() {
         assert_ne!(window.pixels(), empty, "{field} shows what is typed");
     }
 }
+
+/// The same Render window on the phone and the desktop: two tracks picked are
+/// two versions, a form is saved under a name, and it's there the next time.
+#[test]
+fn a_render_preset_and_a_mix_per_version_on_phone_and_desktop() {
+    use super::{
+        common::{Room, engine},
+        strip_lists::settle,
+        toolbars::drawn::click,
+    };
+    use dioxus::prelude::{ReadableExt as _, WritableExt as _};
+    use headless_window::Headless;
+    use project::{Project as _, ProjectState};
+    use track::{Track, TrackId};
+    const ENGLISH: TrackId = TrackId(1);
+    const GERMAN: TrackId = TrackId(2);
+    for (size, file) in [((402, 874), "a56-render-phone.png"), ((1440, 900), "a56-render.png")] {
+        let song = ProjectState::from_parts([Track::new(ENGLISH, "English"), Track::new(GERMAN, "German")], []);
+        let engine = engine();
+        engine.project.execute_all(song.building_actions()).expect("the song builds");
+        let mut room = Room::new(engine, 0);
+        let studio = room.join(1, "Someone");
+        room.pump();
+        let (mut window, screen) = super::window_point::draw_at(studio, "Mix", Some(room.hub.clone()), None, size);
+        let open = |window: &mut Headless| {
+            window.in_runtime(|| {
+                let tracks = vec![ENGLISH, GERMAN];
+                let how = timeline::Pick::Only;
+                screen.run_action(timeline::TimelineAction::SelectTracks { tracks, how }.into());
+                let mut sheet = screen.render_sheet;
+                let opened = sheet.peek().opened();
+                sheet.set(opened);
+            });
+        };
+        open(&mut window);
+        settle(&mut window, 200.);
+        let out = std::path::Path::new(crate::tests::target_tmpdir()).join("render-window");
+        std::fs::create_dir_all(&out).expect("a folder for the pictures");
+        headless_window::write_png(&out.join(format!("opened-{file}")), &window.pixels()).expect("pictured");
+        let choice = |name: &str| format!("[data-choice={}]", name.replace(' ', "\u{a0}"));
+        click(&mut window, &choice("Source-A mix per version"), 300.);
+        settle(&mut window, 400.);
+        assert!(window.find("[data-render-versions=\"2\"]").is_some(), "English and German");
+        click(&mut window, "[data-render-preset]", 500.);
+        for letter in "Languages".chars() {
+            window.key(&letter.to_string(), 600.);
+        }
+        settle(&mut window, 700.);
+        click(&mut window, "[data-render-button=save-preset]", 800.);
+        settle(&mut window, 900.);
+        headless_window::write_png(&out.join(file), &window.pixels()).expect("pictured");
+        let tree = window.tree();
+        let render = headless_window::find_in(&tree, "[data-render-button=render]", size).expect("Render is drawn");
+        assert!(
+            (render.shown.3 - render.rect.3).abs() < 0.5,
+            "whole, however long the form: {render:?}"
+        );
+        assert!(
+            window.find(&choice("Preset-Languages")).is_some(),
+            "saved: {:?}",
+            window.in_runtime(|| screen.refused.peek().clone())
+        );
+        {
+            window.in_runtime(|| {
+                let mut sheet = screen.render_sheet;
+                let after = sheet.peek().after(&render_view::Ask::Close, None);
+                sheet.set(after);
+            });
+        }
+        settle(&mut window, 1_000.);
+        open(&mut window);
+        settle(&mut window, 1_100.);
+        assert!(window.find("[data-render-versions]").is_none(), "the form starts afresh");
+        click(&mut window, &choice("Preset-Languages"), 1_200.);
+        settle(&mut window, 1_300.);
+        assert!(window.find("[data-render-versions=\"2\"]").is_some(), "as the preset has it");
+    }
+}

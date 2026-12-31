@@ -338,7 +338,7 @@ impl Engine {
         mix.following = following;
         // Following any clock (OSC included), the play rate is drift
         // correction: never heard as pitch.
-        mix.keep_pitch.set(link.follows() || mix.chasing);
+        mix.keep_pitch.set(link.follows() || mix.chasing || mix.nudged);
         mix.follow(&self.project.state());
         drop(mix);
         if detached {
@@ -426,6 +426,7 @@ impl Engine {
         }
         self.levels_land();
         self.stop_at_song_end();
+        self.keep_set_moves();
         self.roll_on();
         self.recording_over();
         self.others_watched();
@@ -663,6 +664,23 @@ impl Engine {
         }
     }
 
+    /// The move queued in the set's song put to the transport as it nears,
+    /// and done with once it's made. A stop so made ends a recording, as
+    /// the transport's own does.
+    fn keep_set_moves(&self) {
+        let Some(set) = self.set() else { return };
+        match set.performer.keep_moves() {
+            Ok(set_performance::Kept::Nothing) => {}
+            Ok(set_performance::Kept::Stopped) => {
+                if let Some(Err(why)) = self.stop_if_recording() {
+                    tracing::warn!(%why, "recording stopped with the set, not as it should");
+                    self.tell(format!("Recording stopped with the set: {why}"));
+                }
+            }
+            Err(why) => tracing::warn!(%why, "the set's queued move couldn't be made"),
+        }
+    }
+
     /// Studio alone, playing a setlist that rolls on: as the playhead nears
     /// the song's end, the next song is gone to, landing on the frame after
     /// the song's last, playing (on a real-time output; an offline render
@@ -870,6 +888,8 @@ impl Engine {
         let stopping = stop.clone();
         let arrived = Arc::new(std::sync::atomic::AtomicU64::new(0));
         host.osc_arrived = arrived.clone();
+        let open = Arc::new(AtomicBool::new(false));
+        host.osc_open = open.clone();
         let spawned = std::thread::Builder::new().name("transport link osc".into()).spawn(move || {
             // The port may still be the last listener's for a moment.
             let socket = (0..50).find_map(|_| {
@@ -884,6 +904,7 @@ impl Engine {
                 stopping.store(true, Ordering::Release);
                 return;
             };
+            open.store(true, Ordering::Release);
             let _ = socket.set_read_timeout(Some(std::time::Duration::from_millis(100)));
             let mut buffer = [0u8; 1_536];
             while !stopping.load(Ordering::Acquire) {
@@ -910,7 +931,9 @@ impl Engine {
         use transport::Transport as _;
         let state = self.transport.sent();
         let now = self.transport.now();
-        match state.locating.filter(|locate| now < locate.at) {
+        // A new play rate on its way moves nothing.
+        let going = |locate: &transport::Locate| now < locate.at && (locate.on_block || locate.rate.is_none());
+        match state.locating.filter(going) {
             Some(locate) => {
                 let early = i64::try_from(locate.at - now).unwrap_or(i64::MAX);
                 state.rate.seconds(time::Samples(locate.to.0 - early)).0
@@ -1059,6 +1082,8 @@ impl Engine {
                 | transport::TransportAction::Seek { .. }
                 | transport::TransportAction::SeekNow { .. }
                 | transport::TransportAction::LocateOnBlock { .. }
+                | transport::TransportAction::LocateAt { .. }
+                | transport::TransportAction::StopAt { .. }
                 | transport::TransportAction::CancelSeek
         );
         let rolling = moves && preroll.cancel();
@@ -1322,6 +1347,10 @@ pub(crate) struct LinkHost {
     /// manual clock on only when the ones it sent are in.
     #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests that send OSC"))]
     pub(crate) osc_arrived: Arc<std::sync::atomic::AtomicU64>,
+    /// Whether that thread has its port: what's sent before is lost. A test
+    /// that tried the port itself could be what kept it from opening.
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by the tests that send OSC"))]
+    pub(crate) osc_open: Arc<std::sync::atomic::AtomicBool>,
     /// What following read at the last tick.
     pub(crate) following: transport_link::Following,
     /// The song of the set last heard: where a place of Studio's is sent

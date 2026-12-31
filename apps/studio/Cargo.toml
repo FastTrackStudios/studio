@@ -131,6 +131,8 @@ carrier.workspace = true
 session-link.workspace = true
 timeline.workspace = true
 tempo-map.workspace = true
+# The answers of a song listened to for its tempo.
+recording-tempo.workspace = true
 transport.workspace = true
 # The sections the transport bar's Back and Forward move between (src/presses.rs).
 marker.workspace = true
@@ -361,6 +363,8 @@ setlist.workspace = true
 setlist-import.workspace = true
 # The setlist bar across the window's top, and the setlists open.
 setlist-bar.workspace = true
+set-performance-view.workspace = true
+set-playback.workspace = true
 # Home: New project, the recent projects, the setlists (#985).
 launcher-model.workspace = true
 launcher-home.workspace = true

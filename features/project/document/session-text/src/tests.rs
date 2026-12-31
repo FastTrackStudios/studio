@@ -1873,6 +1873,28 @@ fn every_kind_of_edit_lands_exactly() {
 /// Each of these text edits was a removal and an addition before its
 /// contract had the action; now it's that one action.
 #[test]
+fn what_only_the_players_hear_is_written_read_back_and_diffed() {
+    use routing::Audience;
+    let plain = song();
+    assert!(!to_text(&plain).contains("\nears "), "nobody declared, nothing written");
+    let outputs = Channels { start: 6, count: 2 };
+    let heard = plain
+        .apply_all(&[RoutingAction::SetOutputAudience {
+            outputs,
+            audience: Audience::Ears,
+        }
+        .into()])
+        .unwrap();
+    let text = to_text(&heard);
+    assert_eq!(from_text(&text).unwrap().routing.ears(), heard.routing.ears(), "{text}");
+    for (from, to) in [(&plain, &heard), (&heard, &plain)] {
+        let steps = crate::diff::changes(from, to);
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        assert_eq!(from.apply_all(&steps).unwrap().routing, to.routing);
+    }
+}
+
+#[test]
 fn a_number_a_parameter_a_target_a_route_and_a_comps_order_are_each_one_action() {
     use comping::{CompId, CompingAction};
     use project::lanes::{LaneAction, Owner};

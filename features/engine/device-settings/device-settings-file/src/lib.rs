@@ -123,8 +123,8 @@ fn claim(path: &Path) -> Option<fs::File> {
 
 /// The settings as a file holds them.
 pub fn text(settings: &DeviceSettings) -> String {
-    format!(
-        "version {VERSION}\nkey_bindings {}\ntransport {}\nrender_ahead {}\noutput {}\nfollowing {}\nplugin_failure {}\ndisplay {}\nmidi {}\nopen_home {}\nplugin_folders {}\nrecovery {}\nediting {}\nexport_defaults {}\nrecording {}\neffect_looks {}\n{}",
+    let mut text = format!(
+        "version {VERSION}\nkey_bindings {}\ntransport {}\nrender_ahead {}\noutput {}\nfollowing {}\nplugin_failure {}\ndisplay {}\nmidi {}\nopen_home {}\nplugin_folders {}\nrecovery {}\nediting {}\nexport_defaults {}\nrecording {}\neffect_looks {}\n",
         session_text::value_text(&settings.key_bindings),
         session_text::value_text(&settings.transport),
         session_text::value_text(&settings.render_ahead),
@@ -140,13 +140,19 @@ pub fn text(settings: &DeviceSettings) -> String {
         session_text::value_text(&settings.export_defaults),
         session_text::value_text(&settings.recording),
         session_text::value_text(&settings.effect_looks),
-        // Only where there are any: a build from before them reads the file whole.
-        if settings.macros.is_empty() {
-            String::new()
-        } else {
-            format!("macros {}\n", session_text::value_text(&settings.macros))
-        },
-    )
+    );
+    // Left out with none: a build from before them reads the file whole.
+    if !settings.macros.is_empty() {
+        text.push_str("macros ");
+        text.push_str(&session_text::value_text(&settings.macros));
+        text.push('\n');
+    }
+    if !settings.export_presets.is_empty() {
+        text.push_str("export_presets ");
+        text.push_str(&session_text::value_text(&settings.export_presets));
+        text.push('\n');
+    }
+    text
 }
 
 fn complete(text: &str) -> bool {
@@ -274,6 +280,7 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
                 of_the_default_input(&mut settings.recording.inputs);
             }),
             "export_defaults" => group(value).map(|v| settings.export_defaults = v),
+            "export_presets" => group(value).map(|v| settings.export_presets = v),
             "editing" => group(value).map(|v| settings.editing = v),
             "recovery" => group(value).map(|v| settings.recovery = v),
             "display" => group(value).map(|v| settings.display = v),
@@ -293,6 +300,7 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
         settings.recovery = before.recovery.clone();
         settings.editing = before.editing.clone();
         settings.export_defaults = before.export_defaults.clone();
+        settings.export_presets = before.export_presets.clone();
     }
     (settings, unread)
 }

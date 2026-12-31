@@ -127,6 +127,21 @@ impl ProjectState {
                 .iter()
                 .map(|send| RoutingAction::AddSend { send: send.clone() }.into()),
         );
+        // The players' tracks once every way out of them is as it is.
+        actions.extend(self.routing.ears().outputs.iter().map(|outputs| {
+            RoutingAction::SetOutputAudience {
+                outputs: *outputs,
+                audience: routing::Audience::Ears,
+            }
+            .into()
+        }));
+        actions.extend(
+            self.routing
+                .ears()
+                .tracks
+                .iter()
+                .map(|track| RoutingAction::SetEarsOnly { track: *track, on: true }.into()),
+        );
         let none = TrackPorts::default();
         actions.extend(strip_actions(
             StripId::MASTER,
@@ -606,6 +621,19 @@ impl ProjectState {
             .filter(|t| t.edit_locked)
             .map(|t| TrackAction::SetTrackEditLock { id: t.id, locked: false }.into())
             .collect();
+        let ears = self.routing.ears();
+        actions.extend(
+            ears.tracks
+                .iter()
+                .map(|track| RoutingAction::SetEarsOnly { track: *track, on: false }.into()),
+        );
+        actions.extend(ears.outputs.iter().map(|outputs| {
+            RoutingAction::SetOutputAudience {
+                outputs: *outputs,
+                audience: routing::Audience::House,
+            }
+            .into()
+        }));
         actions.extend(self.extras_clearing_actions());
         actions.extend(self.snapshots.all().map(|(id, _)| SnapshotAction::DeleteSnapshot { id }.into()));
         actions.extend(self.show.lists.iter().map(|list| ShowAction::RemoveList { list: list.id }.into()));

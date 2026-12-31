@@ -1470,7 +1470,7 @@ fn rows_of(
                 })
                 .chain(match strip {
                     StripId::Track(id) => Some(Row::Pick {
-                        label: "Freeze or unfreeze…".into(),
+                        label: "Freeze or print…".into(),
                         checked: false,
                         edit: Ask::Freeze(id),
                     }),

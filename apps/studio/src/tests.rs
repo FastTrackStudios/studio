@@ -86,7 +86,7 @@ mod your_tools;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.
 #[allow(dead_code, reason = "some of the tests that use it are behind features")]
-fn target_tmpdir() -> &'static str {
+pub(crate) fn target_tmpdir() -> &'static str {
     let exe = std::env::current_exe().expect("the test program's own path");
     let target = exe.ancestors().nth(3).expect("target/<profile>/deps/<test program>");
     Box::leak(target.join("tmp").to_string_lossy().into_owned().into_boxed_str())

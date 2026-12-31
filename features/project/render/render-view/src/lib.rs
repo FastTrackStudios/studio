@@ -43,6 +43,10 @@ pub enum Ask {
     },
     /// Stop the render under way.
     Cancel,
+    /// Keep the form as it is under a name, in place of one already called so.
+    SavePreset(String, Box<Setup>),
+    /// Forget the preset of this name.
+    DeletePreset(String),
     /// Let go of every solo: the master is the whole mix again.
     ClearSolo,
     /// Show file `n`.
@@ -117,6 +121,9 @@ pub fn RenderWindow(
     #[props(default)]
     in_a_set: bool,
     #[props(default)] past: Vec<RenderReport>,
+    /// The forms kept under a name, on this computer.
+    #[props(default)]
+    presets: Vec<(String, Setup)>,
     selected: usize,
     tracks: Vec<TrackId>,
     #[props(default)] soloed: Vec<String>,
@@ -147,7 +154,7 @@ pub fn RenderWindow(
             match (page, report) {
                 (Page::Bounce, _) if bounce.is_some() => rsx! { BounceStatus { report: bounce.unwrap_or_default(), on } },
                 (Page::Status, Some(report)) => rsx! { Status { report, selected, close_when_done, back_when_done, on } },
-                _ => rsx! { SetupPage { masters, setup, tracks, soloed, without, refused, browses, in_a_set, past, on } },
+                _ => rsx! { SetupPage { masters, setup, tracks, soloed, without, refused, browses, in_a_set, past, presets, on } },
             }
         }
     }
@@ -176,11 +183,14 @@ fn choices<T: Copy + PartialEq + 'static>(label: &str, options: &[(T, &str)], no
     let values: Vec<T> = options.iter().map(|(value, _)| *value).collect();
     rsx! {
         Line { label,
-            Choices {
-                names: options.iter().map(|(_, name)| (*name).to_owned()).collect::<Vec<_>>(),
-                lit: values.iter().position(|value| *value == now).into_iter().collect::<Vec<_>>(),
-                mark: label,
-                onpick: move |n: usize| if let Some(value) = values.get(n) { pick(*value) },
+            // As wide as there is room for: on a phone the choices wrap.
+            div { style: "min-width:0;",
+                Choices {
+                    names: options.iter().map(|(_, name)| (*name).to_owned()).collect::<Vec<_>>(),
+                    lit: values.iter().position(|value| *value == now).into_iter().collect::<Vec<_>>(),
+                    mark: label,
+                    onpick: move |n: usize| if let Some(value) = values.get(n) { pick(*value) },
+                }
             }
         }
     }
@@ -198,6 +208,7 @@ fn SetupPage(
     browses: bool,
     in_a_set: bool,
     past: Vec<RenderReport>,
+    presets: Vec<(String, Setup)>,
     on: EventHandler<Ask>,
 ) -> Element {
     let chosen = use_callback(move |folder: PathBuf| setup.write().folder = folder.display().to_string());
@@ -214,6 +225,13 @@ fn SetupPage(
     let request = now.request(&tracks);
     let bounce = now.bounce();
     let bouncing = bounce.is_some();
+    let ready = now.ready();
+    let version_names = now
+        .versions
+        .iter()
+        .map(|version| version.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
     let seconds = !bouncing && now.over == Over::Seconds;
     // A set's songs share no tracks: each its own buses.
     let mut sources = HEARD;
@@ -225,6 +243,7 @@ fn SetupPage(
     let labels = now.buses.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ");
     let without = match now.heard {
         _ if bouncing => &without.whole_mix,
+        Heard::Versions => &without.whole_mix,
         Heard::Stems => &without.stems,
         Heard::Alone => &without.alone,
         Heard::Master | Heard::MixAndBuses => &without.mix,
@@ -238,93 +257,104 @@ fn SetupPage(
             {masters}
             {button("Album…", "album", false, move |()| on.call(Ask::Album))}
         }
-        div { style: "display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid {RIM}; border-radius:8px; background:{PANEL};",
-            if in_a_set {
-                {choices("Songs", &SONGS, now.songs, move |songs| {
-                    let mut setup = setup.write();
-                    setup.songs = songs;
-                    if songs == Songs::Set && matches!(setup.heard, Heard::Stems | Heard::Alone) {
-                        setup.heard = Heard::MixAndBuses;
-                    }
-                })}
-            }
-            {choices("Source", heard, now.heard, move |heard| setup.write().heard = heard)}
-            if picked && now.heard!=Heard::Master {
-                Line {label:"Selected", span {"data-render-picked":"",style:"max-height:64px;overflow:auto", "{labels}"} }
-            }
-            if !bouncing && now.heard == Heard::Master && !soloed.is_empty() {
-                div { "data-render-soloed": "{soloed.len()}", style: "display:flex; align-items:center; gap:8px;",
-                    span { style: "width:96px;" }
-                    span { style: "min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 10px; border-radius:6px; background:{SOLO}; color:{PANEL}; font-weight:600;", {solo_line(&soloed)} }
-                    {button("Whole mix", "clear-solo", false, move |_| on.call(Ask::ClearSolo))}
+        // Taller than the window (a phone's), it scrolls: Render stays in reach.
+        div { style: "flex:0 1 auto; min-height:0; overflow-y:auto; border:1px solid {RIM}; border-radius:8px; background:{PANEL};",
+            div { style: "display:flex; flex-direction:column; gap:8px; padding:12px;",
+                Presets { setup, presets, on }
+                if in_a_set {
+                    {choices("Songs", &SONGS, now.songs, move |songs| {
+                        let mut setup = setup.write();
+                        setup.songs = songs;
+                        if songs == Songs::Set && !matches!(setup.heard, Heard::Master | Heard::MixAndBuses) {
+                            setup.heard = Heard::MixAndBuses;
+                        }
+                    })}
                 }
-            }
-            if !without.is_empty() {
-                div { "data-render-without": "{without.len()}", style: "display:flex; gap:8px; color:{WARNING};",
-                    span { style: "flex:none; width:96px;" }
-                    div { style: "min-width:0; max-height:76px; overflow-y:auto;",
-                        for said in without { div { "{said}" } }
+                {choices("Source", heard, now.heard, move |heard| setup.write().heard = heard)}
+                if picked && now.heard!=Heard::Master {
+                    Line {label:"Selected", span {"data-render-picked":"",style:"max-height:64px;overflow:auto", "{labels}"} }
+                }
+                if !bouncing && now.heard == Heard::Versions {
+                    Line { label: "Versions",
+                        span { "data-render-versions": "{now.versions.len()}", style: "min-width:0;max-height:64px;overflow:auto",
+                            if now.versions.len() > 1 { "{version_names}" } else { "Select the tracks that differ first, such as a vocal per language" }
+                        }
                     }
                 }
-            }
-            if bouncing {
-                Line { label: "Bounds", span { "data-render-bounds": "whole", {ALWAYS_WHOLE} } }
-            } else {
-                {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
-            }
-            if seconds {
-                Line { label: "",
-                    span { class: "fts-w-note", "Start (s)" }
-                    Field { value: now.start.clone(), oninput: move |said| setup.write().start = said, inputmode: "decimal", "data-render-start": "", aria_label: "Start (s)", style: "width:108px;" }
-                    span { class: "fts-w-note", "End (s)" }
-                    Field { value: now.end.clone(), oninput: move |said| setup.write().end = said, inputmode: "decimal", "data-render-end": "", aria_label: "End (s)", style: "width:108px;" }
+                if !bouncing && now.heard == Heard::Master && !soloed.is_empty() {
+                    div { "data-render-soloed": "{soloed.len()}", style: "display:flex; align-items:center; gap:8px;",
+                        span { style: "width:96px;" }
+                        span { style: "min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 10px; border-radius:6px; background:{SOLO}; color:{PANEL}; font-weight:600;", {solo_line(&soloed)} }
+                        {button("Whole mix", "clear-solo", false, move |_| on.call(Ask::ClearSolo))}
+                    }
                 }
-            }
-            if bouncing {
-                {choices("Tail", &TAIL, now.tail, move |tail| setup.write().tail = tail)}
-            }
-            if !bouncing {
-                {choices("Format",&[(false,"WAV"),(true,"AIFF")],now.aiff,move |aiff|{
-                    let mut s=setup.write();
-                    s.aiff=aiff;
-                    if aiff && s.sample==render::Sample::Float32{s.sample=render::Sample::Int24;}
-                })}
-            }
-            {choices("Depth",if !bouncing && now.aiff{&SAMPLES[..3]}else{&SAMPLES},now.sample, move |sample|setup.write().sample=sample)}
-            if bouncing {
-                {choices("Rate", &bounce_rates, now.bounce_rate, move |rate| setup.write().bounce_rate = rate)}
-            } else {
-                {choices("Rate", &rates, now.rate, move |rate| setup.write().rate = rate)}
-                {choices("Channels", &channels, now.mono, move |mono| setup.write().mono = mono)}
-                if now.sample!=render::Sample::Float32 {
-                    {choices("Dither", &[(false,"Off"),(true,"Triangular")], now.dither,move |dither|setup.write().dither=dither)}
+                if !without.is_empty() {
+                    div { "data-render-without": "{without.len()}", style: "display:flex; gap:8px; color:{WARNING};",
+                        span { style: "flex:none; width:96px;" }
+                        div { style: "min-width:0; max-height:76px; overflow-y:auto;",
+                            for said in without { div { "{said}" } }
+                        }
+                    }
                 }
-                {choices("Level", &LEVELS, now.level, move |level| setup.write().level = level)}
-                Line { label: "File name",
+                if bouncing {
+                    Line { label: "Bounds", span { "data-render-bounds": "whole", {ALWAYS_WHOLE} } }
+                } else {
+                    {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
+                }
+                if seconds {
+                    Line { label: "",
+                        span { class: "fts-w-note", "Start (s)" }
+                        Field { value: now.start.clone(), oninput: move |said| setup.write().start = said, inputmode: "decimal", "data-render-start": "", aria_label: "Start (s)", style: "width:108px;" }
+                        span { class: "fts-w-note", "End (s)" }
+                        Field { value: now.end.clone(), oninput: move |said| setup.write().end = said, inputmode: "decimal", "data-render-end": "", aria_label: "End (s)", style: "width:108px;" }
+                    }
+                }
+                if bouncing {
+                    {choices("Tail", &TAIL, now.tail, move |tail| setup.write().tail = tail)}
+                }
+                if !bouncing {
+                    {choices("Format",&[(false,"WAV"),(true,"AIFF")],now.aiff,move |aiff|{
+                        let mut s=setup.write();
+                        s.aiff=aiff;
+                        if aiff && s.sample==render::Sample::Float32{s.sample=render::Sample::Int24;}
+                    })}
+                }
+                {choices("Depth",if !bouncing && now.aiff{&SAMPLES[..3]}else{&SAMPLES},now.sample, move |sample|setup.write().sample=sample)}
+                if bouncing {
+                    {choices("Rate", &bounce_rates, now.bounce_rate, move |rate| setup.write().bounce_rate = rate)}
+                } else {
+                    {choices("Rate", &rates, now.rate, move |rate| setup.write().rate = rate)}
+                    {choices("Channels", &channels, now.mono, move |mono| setup.write().mono = mono)}
+                    if now.sample!=render::Sample::Float32 {
+                        {choices("Dither", &[(false,"Off"),(true,"Triangular")], now.dither,move |dither|setup.write().dither=dither)}
+                    }
+                    {choices("Level", &LEVELS, now.level, move |level| setup.write().level = level)}
+                    Line { label: "File name",
+                        Field {
+                            value: now.pattern.clone(),
+                            oninput: move |said| setup.write().pattern = said,
+                            "data-render-name": "",
+                            aria_label: "File name",
+                            style: "flex:1 1 0;",
+                        }
+                    }
+                }
+                Line { label: "Folder",
                     Field {
-                        value: now.pattern.clone(),
-                        oninput: move |said| setup.write().pattern = said,
-                        "data-render-name": "",
-                        aria_label: "File name",
+                        value: now.folder.clone(),
+                        oninput: move |said| setup.write().folder = said,
+                        "data-render-folder": "{now.folder}",
+                        aria_label: "Folder",
+                        title: "In the song's folder, or a whole path",
                         style: "flex:1 1 0;",
                     }
+                    if browses {
+                        {button("Choose…", "folder", false, move |_| choose_folder())}
+                    }
                 }
-            }
-            Line { label: "Folder",
-                Field {
-                    value: now.folder.clone(),
-                    oninput: move |said| setup.write().folder = said,
-                    "data-render-folder": "{now.folder}",
-                    aria_label: "Folder",
-                    title: "In the song's folder, or a whole path",
-                    style: "flex:1 1 0;",
+                if !bouncing {
+                    div { style: "color:{FAINT};", "{render::format_line(request.format)} · $project, $track, $tracknumber, $region name the files" }
                 }
-                if browses {
-                    {button("Choose…", "folder", false, move |_| choose_folder())}
-                }
-            }
-            if !bouncing {
-                div { style: "color:{FAINT};", "{render::format_line(request.format)} · $project, $track, $tracknumber, $region name the files" }
             }
         }
         if past.iter().any(|report| report.saved.is_some()) {
@@ -348,7 +378,7 @@ fn SetupPage(
             }
         }
         div { style: "flex:1;" }
-        div { style: "display:flex; justify-content:flex-end; align-items:center; gap:8px;",
+        div { style: "flex:none; display:flex; justify-content:flex-end; align-items:center; gap:8px;",
             if let Some(Refused { why, elsewhere }) = refused {
                 {
                     let why = sentence(&why);
@@ -361,10 +391,63 @@ fn SetupPage(
             {button("Close", "close", false, move |_| on.call(Ask::Close))}
             Button {
                 tone: Tone::Main,
-                disabled: seconds && now.span().is_none(),
+                disabled: !ready,
                 onpress: move |()| on.call(go.clone()),
                 "data-render-button": "render",
                 "Render"
+            }
+        }
+    }
+}
+
+/// The forms kept under a name: a press fills the form in, Save keeps it as
+/// it is now, Delete forgets the one named.
+#[component]
+fn Presets(mut setup: Signal<Setup>, presets: Vec<(String, Setup)>, on: EventHandler<Ask>) -> Element {
+    let mut name = use_signal(String::new);
+    let typed = name().trim().to_owned();
+    let (names, forms): (Vec<String>, Vec<Setup>) = presets.into_iter().unzip();
+    let at = names.iter().position(|kept| *kept == typed);
+    // Lit while the form is still as the preset has it.
+    let lit = at.filter(|n| setup.read().with(&forms[*n]) == *setup.read());
+    let (picked, saved, deleted) = (names.clone(), typed.clone(), typed.clone());
+    rsx! {
+        if !names.is_empty() {
+            Line { label: "Preset",
+                div { style: "min-width:0;",
+                    Choices {
+                        names,
+                        lit: lit.into_iter().collect::<Vec<_>>(),
+                        mark: "Preset",
+                        onpick: move |n: usize| {
+                            let next = setup.peek().with(&forms[n]);
+                            setup.set(next);
+                            name.set(picked[n].clone());
+                        },
+                    }
+                }
+            }
+        }
+        Line { label: "Save as",
+            Field {
+                value: name(),
+                oninput: move |said| name.set(said),
+                "data-render-preset": "",
+                aria_label: "Preset name",
+                placeholder: "Preset name",
+                style: "flex:1 1 0; min-width:0;",
+            }
+            Button {
+                disabled: typed.is_empty(),
+                onpress: move |()| on.call(Ask::SavePreset(saved.clone(), Box::new(setup.peek().clone()))),
+                "data-render-button": "save-preset",
+                "Save"
+            }
+            if at.is_some() {
+                {button("Delete", "delete-preset", false, move |()| {
+                    on.call(Ask::DeletePreset(deleted.clone()));
+                    name.set(String::new());
+                })}
             }
         }
     }

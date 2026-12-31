@@ -675,3 +675,55 @@ fn the_mixer_bounces_selected_ids_even_with_duplicate_names_and_forgets_them_for
     setup.songs = Songs::Set;
     assert!(setup.bounce().unwrap().buses.is_empty());
 }
+
+#[test]
+fn a_mix_per_version_needs_two_and_a_preset_keeps_the_song_s_own() {
+    let version = |name: &str, id| render::Version {
+        name: name.into(),
+        tracks: [TrackId(id)].into(),
+    };
+    let one = Setup {
+        heard: Heard::Versions,
+        versions: vec![version("English", 1)],
+        ..Setup::default()
+    };
+    assert!(!one.ready(), "one version is the master mix");
+    let two = Setup {
+        versions: vec![version("English", 1), version("German", 2)],
+        ..one.clone()
+    };
+    assert!(two.ready() && two.bounce().is_none());
+    let request = two.request(&[]);
+    assert_eq!(
+        request.source,
+        Source::Versions {
+            versions: two.versions.clone()
+        }
+    );
+    assert_eq!(request.naming.pattern, "$project $track");
+
+    let kept = Setup { rate: 96_000, ..one };
+    let form = Setup {
+        versions: two.versions.clone(),
+        ..Setup::default()
+    }
+    .with(&kept);
+    assert_eq!((form.heard, form.rate, form.versions), (Heard::Versions, 96_000, two.versions));
+}
+
+#[test]
+fn presets_are_listed_and_saved_by_name() {
+    #[allow(non_snake_case)]
+    fn Host(presets: Vec<(String, Setup)>) -> Element {
+        rsx! { RenderWindow { page: Page::Setup, report: None, selected: 0, tracks: Vec::new(), presets, close_when_done: false, back_when_done: true, on: move |_: Ask| {} } }
+    }
+    let drawn = |presets| {
+        let mut dom = VirtualDom::new_with_props(Host, presets);
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    };
+    let none = drawn(Vec::new());
+    assert!(!none.contains("data-choice=\"Preset-") && none.contains("save-preset"));
+    let one = drawn(vec![("Mastering".into(), Setup::default())]);
+    assert!(one.contains("data-choice=\"Preset-Mastering\""));
+}

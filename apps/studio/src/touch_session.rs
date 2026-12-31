@@ -300,6 +300,11 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         over_mix: meter_at().map(|(track, left): (track::TrackId, f64)| {
             rsx! { crate::screen::strip_meter::StripMeter { key: "meter-{track.0}", track, left, close: move |()| meter_at.set(None) } }
         }),
+        perform: screen.set.read().current.is_some().then(|| {
+            rsx! {
+                div { "data-home-performer": "live", style: "position:absolute; inset:0;", crate::performing::PerformerHere { width } }
+            }
+        }),
         ..Slots::default()
     };
     rsx! {

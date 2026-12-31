@@ -419,6 +419,7 @@ pub struct Engine {
     bounces: render_engine::bounce::Bounces,
     album: render_engine::album::Album,
     pub audition: render_engine::audition::Audition,
+    pads: Arc<parts::setlists::pads::Pads>,
     monitor_pair: monitor::Control,
     /// Renders and listens of songs that aren't open, by folder: each over
     /// that song's document, made when first asked (`parts::songs`).
@@ -847,6 +848,7 @@ fn start_output(
     let live_output = !matches!(config.output, Output::Offline);
     let (album, mut album_monitor) = render_engine::album::album(config.rate.hz());
     let (audition, mut browser_monitor) = render_engine::audition::pair(config.rate.hz());
+    let (pad, mut pad_deck) = render_engine::pad::pad(config.rate.hz());
     let (mut outgoing_tap, outgoing, sound_source, number, choice) = match standby {
         Some(other) => (
             other.outgoing.replacement(),
@@ -927,6 +929,7 @@ fn start_output(
             idle.heard(&player, block, out);
         }
         ears.process(block, out);
+        pad_deck.process(out, block.start, block.frames as usize);
         album_monitor.process(out, block.frames as usize);
         browser_monitor.process(out, block.frames as usize);
         // The finished sound, before this room's own level, dim and mono. No
@@ -1112,6 +1115,8 @@ fn start_output(
         kinds: parts::media::kinds_keeping(&media, config.rate, &lighting, None, &keep_pitch, &tuner).into(),
         tuner: tuner.clone(),
         keep_pitch,
+        nudged: false,
+        stems: Vec::new(),
         monitor: audio_device::ReferenceMonitor::default(),
         chasing: false,
         lighting,
@@ -1452,6 +1457,7 @@ fn start_output(
         files,
         album: album.with_jobs(jobs.clone()),
         audition,
+        pads: parts::setlists::pads::Pads::new(pad, media.clone()),
         monitor_pair,
         bounces: render_engine::bounce::Bounces::new(jobs.clone()),
         jobs,
@@ -1716,6 +1722,7 @@ impl Engine {
                 | ReadAction::GetLibrary { .. }
                 | ReadAction::GetSetlistProblems
                 | ReadAction::GetSetPerformance
+                | ReadAction::GetSetPrepared
                 | ReadAction::GetFollowedSong
                 | ReadAction::GetAccount
                 | ReadAction::GetRooms,

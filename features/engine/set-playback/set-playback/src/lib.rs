@@ -17,6 +17,8 @@
 //!   frame: the next song plays from its start since exactly that frame.
 //! - [`Phase`]: those states, named. [`Queued::offset_in`]: where in a
 //!   block the hand-over falls, for the audio thread.
+//! - [`held`]: which songs of the set are held ready ahead, inside a budget
+//!   of memory, and how ready each is.
 //! - [`SetPlayback`]: the service.
 //!
 //! Old Studio: `daw/standalone/src/audio_engine/set_audio.rs`
@@ -34,6 +36,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use time::Block;
 
+pub mod held;
+
+pub use held::{Need, Prepared, PreparedSong, SetPrepared};
+
 /// How long before the hand-over point it's scheduled, in seconds (old
 /// `live.rs`'s `LEAD`).
 pub const LEAD: f64 = 0.5;
@@ -44,24 +50,31 @@ pub const LEAD: f64 = 0.5;
 pub struct SongId(pub u64);
 
 /// The song playing: from `from` seconds of its timeline, since frame
-/// `since` of the engine's clock, at normal speed.
+/// `since` of the engine's clock, `speed` seconds of it a second.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Playing {
     pub song: SongId,
     pub from: f64,
     pub since: u64,
+    /// 1 is as it was made.
+    #[serde(default = "as_made")]
+    pub speed: f64,
+}
+
+const fn as_made() -> f64 {
+    1.0
 }
 
 impl Playing {
     /// Where its playhead is at frame `now`, in seconds.
     pub fn at(&self, now: u64, rate: u32) -> f64 {
-        self.from + now.saturating_sub(self.since) as f64 / f64::from(rate)
+        self.from + now.saturating_sub(self.since) as f64 / f64::from(rate) * self.speed
     }
 
     /// The frame of the engine's clock its playhead reaches `seconds` on:
     /// the nearest, never before `since`.
     pub fn frame_of(&self, seconds: f64, rate: u32) -> u64 {
-        let frames = (seconds - self.from) * f64::from(rate);
+        let frames = (seconds - self.from) / self.speed.max(f64::EPSILON) * f64::from(rate);
         // `+ 0.5` then truncating rounds a non-negative number to the nearest.
         self.since + (frames.max(0.0) + 0.5) as u64
     }
@@ -124,6 +137,17 @@ pub enum SetAction {
     QueueSong { song: SongId, at: f64 },
     /// Call off what's queued.
     Unqueue,
+    /// Hold `song` ready, wherever the set stands: before those only next
+    /// in line. Refused when the budget hasn't the room.
+    PrepareSong { song: SongId },
+    /// Let go of `song`, made ready: it's loaded again when it's gone to.
+    ReleaseSong { song: SongId },
+    /// The most memory the songs held ready may take, bytes; none is half
+    /// of this machine's.
+    SetMemoryBudget {
+        #[serde(default)]
+        bytes: Option<u64>,
+    },
 }
 
 /// Why a set action was refused.
@@ -146,6 +170,12 @@ pub enum SetError {
     /// it can load here (a section, a song not here, no such entry).
     #[error("song {} can't be loaded here", song.0)]
     NotHere { song: SongId },
+    #[error("that takes {} MB of memory, and the songs may take {} MB", needs.div_ceil(1 << 20), has >> 20)]
+    OverBudget { needs: u64, has: u64 },
+    #[error("song {} isn't made ready", song.0)]
+    NotPrepared { song: SongId },
+    #[error("song {} is the one open: go to another first", song.0)]
+    StillSounding { song: SongId },
 }
 
 fn check_time(seconds: f64) -> Result<f64, SetError> {
@@ -182,6 +212,7 @@ impl SetState {
                         song,
                         from: check_time(from)?,
                         since: now,
+                        speed: 1.0,
                     }),
                     queued: None,
                 })
@@ -210,6 +241,8 @@ impl SetState {
                 self.unscheduled()?;
                 Ok(SetState { queued: None, ..*self })
             }
+            // What's held ready changes nothing that plays ([`held`]).
+            SetAction::PrepareSong { .. } | SetAction::ReleaseSong { .. } | SetAction::SetMemoryBudget { .. } => Ok(*self),
         }
     }
 
@@ -237,6 +270,7 @@ impl SetState {
                     song: queued.song,
                     from: 0.0,
                     since: frame,
+                    speed: 1.0,
                 }),
                 queued: None,
             },
@@ -264,6 +298,11 @@ pub trait SetPlayback {
     /// The engine's clock, in frames.
     #[traced(skip)]
     fn now(&self) -> u64;
+
+    /// How ready each song of the set open is, and the budget they're held
+    /// in; nothing with no set open.
+    #[traced(skip)]
+    fn prepared(&self) -> SetPrepared;
 }
 
 /// The JSON Schema of [`SetAction`].

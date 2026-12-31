@@ -160,7 +160,7 @@ impl Mix {
                 }
                 StripId::Track(id) => {
                     if let Some(fader) = self.faders.get_mut(&id) {
-                        let mut settings = strips::track_settings(project, id);
+                        let mut settings = super::with_stems(&self.stems, project, id, strips::track_settings(project, id));
                         settings.silent |= loading.contains(&id);
                         fader.follow(settings, strips::track_lanes(project, id));
                         return self.followed_part();

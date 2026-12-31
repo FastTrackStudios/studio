@@ -393,6 +393,7 @@
   16 realtime-thread
    7 recorder
  103 recording
+   8 recording-tempo
   23 reference-compare
   12 reference-lane
  107 render

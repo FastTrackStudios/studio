@@ -185,6 +185,9 @@ pub mod read {
         /// (`Option<setlist::Performance>`). `get_performance` is the
         /// engine's load.
         GetSetPerformance,
+        /// How ready each song of the set is to be gone to, why one isn't,
+        /// and the memory they may take (`set_playback::SetPrepared`).
+        GetSetPrepared,
         /// The song the set follows now (`Option<setlist::Followed>`).
         GetFollowedSong,
         /// Following an outside clock now (`transport_link::Following`):
@@ -1331,6 +1334,7 @@ actions! {
         ToggleMarkManager "toggle_mark_manager" Changes,
         ToggleTrackOrganizer "toggle_track_organizer" Changes,
         ToggleBigClock "toggle_big_clock" Changes,
+        TogglePerformer "toggle_performer" Changes,
         ToggleOverview "toggle_overview" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
@@ -1377,6 +1381,9 @@ actions! {
         Seek "seek" Changes,
         SeekNow "seek_now" Changes,
         LocateOnBlock "locate_on_block" Changes,
+        LocateAt "locate_at" Changes,
+        StopAt "stop_at" Changes,
+        SetPlayRateAt "set_play_rate_at" Changes,
         CancelSeek "cancel_seek" Changes,
         SetTempo "set_tempo" Changes,
         SetLoopRange "set_loop_range" Changes,
@@ -1474,6 +1481,8 @@ actions! {
         SetSendChannels "set_send_channels" Changes,
         SetSendMidi "set_send_midi" Changes,
         SetParentSend "set_parent_send" Changes,
+        SetEarsOnly "set_ears_only" Changes,
+        SetOutputAudience "set_output_audience" Changes,
     }
     Mixer("mixer", mixer::MixerAction, mixer::MixerAction) {
         SetVolume "set_volume" Changes,
@@ -2226,6 +2235,9 @@ actions! {
         StopSong "stop_song" Changes,
         QueueSong "queue_song" Changes,
         Unqueue "unqueue" Changes,
+        PrepareSong "prepare_song" Changes,
+        ReleaseSong "release_song" Changes,
+        SetMemoryBudget "set_memory_budget" Changes,
     }
     SetlistLighting("setlist_lighting", setlist::SetlistLighting, setlist::SetlistLighting) {
         CopyToSet "copy_to_set" Changes,
@@ -2250,6 +2262,8 @@ actions! {
         SetEntryWords "set_entry_words" Changes,
         SetEntryCapo "set_entry_capo" Changes,
         SetEntryCountIn "set_entry_count_in" Changes,
+        SetEntryStems "set_entry_stems" Changes,
+        SetEntryPad "set_entry_pad" Changes,
         SetEntryMaster "set_entry_master" Changes,
         SetEntryNotes "set_entry_notes" Changes,
         SetEntryColour "set_entry_colour" Changes,
@@ -2284,6 +2298,24 @@ actions! {
         NextSong "next_song" Changes,
         PreviousSong "previous_song" Changes,
         GoToSong "go_to_song" Changes,
+        VampSection "vamp_section" Changes,
+        ReleaseVamp "release_vamp" Changes,
+        JumpToSection "jump_to_section" Changes,
+        NextSection "next_section" Changes,
+        PreviousSection "previous_section" Changes,
+        RepeatSection "repeat_section" Changes,
+        SkipSection "skip_section" Changes,
+        StopSetAt "stop_set_at" Changes,
+        CountIn "count_in" Changes,
+        CancelQueued "cancel_queued" Changes,
+        SetStemMute "set_stem_mute" Changes,
+        SetStemLevel "set_stem_level" Changes,
+        ResetStems "reset_stems" Changes,
+        StartPad "start_pad" Changes,
+        StopPad "stop_pad" Changes,
+        SetPadLevel "set_pad_level" Changes,
+        NudgeTempo "nudge_tempo" Changes,
+        ResetTempo "reset_tempo" Changes,
         SetLive "set_live" Changes,
         Hear "hear" Changes,
     }
@@ -2933,6 +2965,7 @@ actions! {
         GetLibrary "get_library" Reads,
         GetSetlistProblems "get_setlist_problems" Reads,
         GetSetPerformance "get_set_performance" Reads,
+        GetSetPrepared "get_set_prepared" Reads,
         GetFollowedSong "get_followed_song" Reads,
         GetFollowing "get_following" Reads,
         GetAccount "get_account" Reads,

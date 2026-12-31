@@ -15,7 +15,9 @@ the Render window over the window.
   - what's heard: the master mix, or a file for each selected track (every
     track when none is). A **stem** goes through the track's folders and the
     master, so the stems add up to the mix. A **track alone** is the track as it
-    leaves its own fader, before its folder;
+    leaves its own fader, before its folder. **A mix per version** makes the
+    whole mix once for each selected track, with the other selected ones
+    muted: one song sung in three languages is three mixes from one press;
   - over what (the whole song, the time selection, a file per region, or
     **Start / end** in seconds for a precise excerpt). A whole song follows
     `=START` and `=END` markers where present. Silence is never trimmed automatically;
@@ -25,6 +27,9 @@ the Render window over the window.
   - the name (`$project`, `$track`, `$tracknumber`, `$region`) and folder
     (`Renders`). A file already there is never written over: the next one is
     `Song (2).wav`, and the files of one render all get the same number.
+
+  **Preset** keeps the form under a name (what's heard, over what, the rate
+  and the format) on this computer; choosing one fills the form in.
 
   The renders kept beside the song are listed under **Past renders**; a
   press opens one as it was.
@@ -58,6 +63,25 @@ goes over full scale reads a peak over 0 dBFS and counts its clips, though
 the file itself is clipped at full scale. Checked against EBU Tech 3341
 and 3342 (`render-engine`'s `stats` tests) and against ffmpeg's `ebur128` on a
 rendered song (LUFS-I −13.1 both, LRA 10.5 against 10.3, LRA low −19.1 both).
+
+## A mix per version
+
+Give each version its own track (**English**, **German**, **Instrumental**),
+select them all and choose **A mix per version**. A version may be a folder
+or a VCA: its children, or the tracks it leads, go with it, and tracks of
+the same name are one version. Everything else is in every mix. The files
+are named after the tracks. The song itself is not touched: its mutes are
+as they were, during the render and after it.
+
+## Print a track to a new one
+
+Open a strip's menu and choose **Freeze or print…**, then **To a new
+track**. The print is the track or bus as it leaves its fader, with its
+effects and automation, on a new track beside it named `… print`. It
+takes over the original's place in the mix: with **Mute the original** the
+original is silent and the print is heard, without it the print waits
+muted. One undo takes it all back. A bus whose send level is automated is
+refused, as the print couldn't follow it.
 
 ## Render stems from the mixer
 

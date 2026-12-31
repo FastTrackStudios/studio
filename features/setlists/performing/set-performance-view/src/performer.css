@@ -1,0 +1,69 @@
+/* The performer's page: read at arm's length on a dark stage, pressed
+   without looking. White is what's active, amber what's coming, red what's
+   wrong. Nothing to press is under 48 px. */
+.sp {
+  --sp-ink: #f5f6f8; --sp-dim: #ffffff94; --sp-line: #ffffff1c; --sp-tile: #ffffff14;
+  --sp-coming: #ffd23f; --sp-wrong: #ff7a72; --sp-good: #5fe0a8;
+  width: 100%; height: 100%; box-sizing: border-box; padding: 0 16px 10px; overflow: hidden;
+  display: flex; flex-direction: column; gap: 8px; color: var(--sp-ink);
+  font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums;
+  user-select: none; -webkit-user-select: none;
+}
+.sp.two, .sp.three { background: #0b0c0f; padding: 14px 20px; }
+.sp * { box-sizing: border-box; }
+.sp button { font: inherit; color: inherit; border: 0; margin: 0; background: none; cursor: pointer; touch-action: manipulation; }
+.sp button:focus-visible { outline: 2px solid #7cc0ff; outline-offset: -2px; }
+.sp button[disabled] { opacity: 0.38; cursor: default; }
+.sp-none { margin: auto; color: var(--sp-dim); }
+
+.sp-lost { flex: none; padding: 12px 14px; border-radius: 10px; background: #a3201b; font-weight: 700; }
+.sp-health { flex: none; min-height: 18px; display: flex; gap: 12px; justify-content: flex-end; font-size: 13px; color: var(--sp-dim); }
+.sp-health b { color: var(--sp-wrong); }
+
+.sp-now { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.sp-song { display: flex; gap: 12px; align-items: baseline; color: var(--sp-dim); }
+.sp-song .title { flex: 1 1 0; min-width: 0; color: var(--sp-ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-section { display: flex; gap: 12px; align-items: baseline; color: var(--sp-dim); }
+.sp-section b { flex: 1 1 0; min-width: 0; font-size: 40px; line-height: 1.1; color: var(--sp-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-section i { font-style: normal; color: var(--sp-coming); }
+.sp-section span { white-space: nowrap; }
+.two .sp-section b { font-size: 56px; }
+.three .sp-section b { font-size: 72px; }
+.sp-through { height: 6px; border-radius: 3px; background: var(--sp-tile); overflow: hidden; }
+.sp-through div { height: 100%; background: var(--sp-ink); }
+/* Its room is always there: what's under it doesn't move as a move is queued. */
+.sp-coming { height: 32px; display: flex; gap: 10px; align-items: center; font-size: 22px; color: var(--sp-coming); white-space: nowrap; overflow: hidden; }
+.sp-coming i { font-style: normal; font-size: 15px; }
+.three .sp-coming { height: 40px; font-size: 30px; }
+
+.sp-columns { flex: 1 1 0; min-height: 0; display: flex; gap: 28px; }
+.sp-column { flex: 1 1 0; min-width: 0; overflow-y: auto; scrollbar-width: none; }
+.one .sp-columns { display: block; overflow-y: auto; scrollbar-width: none; }
+.sp-list { display: flex; flex-direction: column; }
+.sp .row { width: 100%; min-height: 50px; padding: 0 4px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--sp-line); text-align: left; }
+.sp .row .n { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp .row .b { min-width: 24px; color: var(--sp-dim); text-align: right; }
+.sp .row small { display: block; font-size: 13px; color: var(--sp-dim); }
+.sp .row.past { color: var(--sp-dim); }
+.sp .row.now { font-weight: 700; }
+.sp .row.now .n { font-size: 20px; }
+.sp .row.queued { color: var(--sp-coming); font-weight: 700; }
+.sp .row.next { min-height: 60px; }
+.sp .ready { flex: none; max-width: 55%; font-size: 13px; color: var(--sp-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp .ready.wrong { color: var(--sp-wrong); }
+.sp-last { color: var(--sp-dim); margin: 14px 4px; }
+.one .tonight { margin-top: 18px; }
+.two .tonight { margin-bottom: 18px; }
+.tonight .step { flex: none; width: 48px; height: 48px; font-size: 24px; }
+.tonight .figure { flex: none; width: 88px; min-height: 48px; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--sp-dim); }
+.sp .switch { flex: 1 1 0; min-width: 0; height: 48px; padding: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp .switch[aria-pressed=false] { color: var(--sp-dim); text-decoration: line-through; }
+.sp .reset { color: var(--sp-dim); justify-content: center; }
+
+.sp-moves { flex: none; display: flex; flex-direction: column; gap: 8px; }
+.sp-keys { display: flex; gap: 8px; }
+.sp-keys .sp-press { flex: 1 1 0; min-width: 0; height: 54px; padding: 0 4px; border-radius: 12px; background: var(--sp-tile); font-size: 15px; font-weight: 600; }
+.sp-keys .sp-press[aria-pressed=true] { background: var(--sp-ink); color: #0b0c0f; }
+.sp-keys .cue[aria-pressed=false] { color: var(--sp-dim); }
+.sp-keys .main { flex: 1.6 1 0; }
+.three .sp-keys .sp-press { height: 60px; font-size: 18px; }

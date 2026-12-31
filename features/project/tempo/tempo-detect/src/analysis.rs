@@ -116,7 +116,7 @@ pub fn analyse(features: &Features, options: &Options) -> Analysis {
     } else {
         phase::repair(features, &hits, &beats, &sources, &layout, &options.track)
     };
-    let candidates = downbeat::candidates(features, &beats, layout.meter);
+    let candidates = downbeat::candidates(features, &beats, &layout);
     let backbeat = phase::backbeat_stem(features, &beats).map(|s| s.name.clone());
     Analysis {
         version: VERSION,
@@ -214,7 +214,7 @@ impl Analysis {
     pub fn set_meter(&mut self, features: &Features, meter: Meter, changes: Vec<MeterChange>) {
         let was = self.layout.meter;
         self.layout = Layout::new(meter, changes);
-        self.candidates = downbeat::candidates(features, &self.beats, meter);
+        self.candidates = downbeat::candidates(features, &self.beats, &self.layout);
         if was != meter {
             self.bar1 = None;
         }
@@ -263,7 +263,7 @@ impl Analysis {
                 self.bar1 = None;
             }
         }
-        self.candidates = downbeat::candidates(features, &self.beats, self.layout.meter);
+        self.candidates = downbeat::candidates(features, &self.beats, &self.layout);
         self.edits.push(format!(
             "beats {from} to {to} ({:.2} s to {:.2} s): {was} intervals made {intervals}",
             self.beats[from],
