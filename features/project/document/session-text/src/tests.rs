@@ -1732,12 +1732,14 @@ fn named_notes_are_kept_and_a_song_without_any_has_no_section_for_them() {
     let song = song();
     assert!(!has(&song), "an older Session refuses a section it doesn't know");
     let owner = note_map::MapOwner::Track(TrackId(1));
-    let map: note_map::NoteMap = serde_json::from_str(r#"{"name": "Kit", "rows": [{"pitch": 38, "name": "Snare"}]}"#).unwrap();
+    let map: note_map::NoteMap = serde_json::from_str(r#"{"name": "Kit", "rows": [{"pitch": 38, "name": "Snare"}], "programs": [{"name": "Warm pad", "program": 4, "bank": 130, "channel": 9}, {"name": "Bell", "program": 0}]}"#).unwrap();
     let named = song
         .apply(&ProjectAction::NoteMap(note_map::NoteMapAction::SetNoteNames { owner, map }))
         .unwrap();
     assert!(has(&named));
-    assert_eq!(from_text(&to_text(&named)).unwrap().note_maps, named.note_maps);
+    let read = from_text(&to_text(&named)).unwrap().note_maps;
+    assert_eq!(read, named.note_maps);
+    assert_eq!(read.programs(TrackId(1)).len(), 2, "its programs' names too");
 }
 
 #[test]
@@ -4235,6 +4237,22 @@ fn a_folder_holding_only_the_shows_tracks_goes_with_them() {
     let (rest, show) = crate::light_show::split(&song);
     assert!(show.tracks.get(TrackId(2)).is_some() && show.tracks.get(TrackId(3)).is_some());
     assert!(rest.tracks.get(TrackId(2)).is_none() && rest.tracks.get(TrackId(1)).is_some());
+    let joined = crate::light_show::join(&to_text(&rest), &to_text(&show)).expect("joins");
+    assert_eq!(from_text(&joined).expect("reads"), song);
+}
+
+/// The show's folder in the song's Utility folder (#668), beside a track
+/// that's the song's: the show still has its own file, and joined it's in
+/// the folder again, which is the song's own.
+#[test]
+fn the_show_in_the_utility_folder_is_still_in_its_own_file() {
+    let text = "version 1\ntempo {bpm 120, signature 4/4}\ntracks (\n    {id 1, name Drums}\n    {id 2, name Utility, mute true}\n    {id 5, name Patches, parent 2}\n    {id 3, name Ignition, parent 2}\n    {id 4, name Looks, parent 3}\n    {id 6, name Keys}\n)\nitems (\n    {id 10, track 1, kind audio, at 0, length 2, data {source \"kick.wav\"}}\n    {id 11, track 4, kind lighting, at 0, length 2}\n    {id 12, track 5, kind patch-change, at 0, length 2}\n)\n";
+    let song = from_text(text).expect("the song reads");
+    let (rest, show) = crate::light_show::split(&song);
+    let ids = |state: &ProjectState| -> Vec<u64> { state.tracks.all().iter().map(|t| t.id.0).collect() };
+    assert_eq!(ids(&rest), [1, 2, 5, 6]);
+    assert_eq!(ids(&show), [2, 3, 4]);
+    assert_eq!(show.items.all().len(), 1);
     let joined = crate::light_show::join(&to_text(&rest), &to_text(&show)).expect("joins");
     assert_eq!(from_text(&joined).expect("reads"), song);
 }

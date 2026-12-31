@@ -30,7 +30,7 @@ pub struct WalkedIn(pub Signal<bool>);
 /// The effect library's effects, by name, with the words a live palette
 /// selects them by (their Ignition tags, else their family): an
 /// `effect_library.list_effect_files` read (none where nothing serves it).
-fn library(screen: &Screen) -> Vec<(String, Vec<String>)> {
+pub(crate) fn library(screen: &Screen) -> Vec<(String, Vec<String>)> {
     let read = screen.read_action(actions::Action::EffectLibrary(effect_library::EffectLibraryAction::ListEffectFiles));
     let Some(value) = read else { return Vec::new() };
     value

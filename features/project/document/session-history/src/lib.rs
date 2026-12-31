@@ -33,6 +33,8 @@
 
 mod batch;
 mod came_back;
+mod copies;
+pub use copies::{AnotherCopy, CopyError, TakenCopy};
 mod disk;
 mod first_snapshot;
 mod kept;

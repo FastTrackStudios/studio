@@ -756,6 +756,106 @@ fn a_setlist_switch_moves_a_songs_drum_markers_and_the_live_action_does_the_same
     assert!(paired["venue"].is_null(), "{paired}");
 }
 
+/// Every file in the song's folder `folder` a person keeps, with its bytes:
+/// the song's text, its light shows, its media. Not what the app keeps for
+/// itself beside them (its history, its caches: hidden, or made by reading).
+fn kept_files(folder: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut dirs = vec![folder.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.file_name().unwrap().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                dirs.push(path);
+            } else if ["session", "ignition", "wav"].iter().any(|ext| path.extension().is_some_and(|e| e == *ext)) {
+                found.insert(path.strip_prefix(folder).unwrap().to_path_buf(), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+/// Following a song reads its light show and writes nothing of it (#679):
+/// a set opened, chased, switched, played and left again has every song's
+/// text, light show and media as they were, byte for byte. Even a song the
+/// app tidies as it opens (drum markers an older import left, moved to the
+/// lighting folder) is tidied in the open song only: its files change when
+/// a person saves.
+#[test]
+fn following_and_playing_a_set_writes_nothing_of_its_songs() {
+    use project::Project as _;
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = engine();
+    let mut songs = Vec::new();
+    for n in 1..=3 {
+        songs.push(make_song(&engine, &folders.songs, n));
+        by_name(
+            &engine,
+            serde_json::json!({"action": "add_track", "track": {"id": 2, "name": "Lights"}}),
+        )
+        .unwrap();
+        let scene = lighting_item::LightingItem::default();
+        engine
+            .project
+            .execute_all(vec![
+                item::ItemAction::AddItem {
+                    item: scene.item(item::ItemId(2), track::TrackId(2), 0.0, 0.5),
+                }
+                .into(),
+            ])
+            .unwrap();
+        if n == 2 {
+            drum_markers(&engine, 11, &[(0.1, "kick"), (0.2, "snare 53%")]);
+        }
+        engine.session.choose_light_show("Main").unwrap();
+        engine.save().unwrap();
+    }
+    let before: Vec<_> = songs.iter().map(|song| kept_files(song)).collect();
+    for files in &before {
+        assert!(files.contains_key(Path::new("Ignition/Main.ignition")), "{:?}", files.keys());
+        assert!(files.keys().any(|file| file.extension().is_some_and(|ext| ext == "session")));
+    }
+
+    engine.open_setlists(folders);
+    by_name(&engine, serde_json::json!({"action": "create_setlist", "id": "gig", "name": "Gig"})).unwrap();
+    for n in 1..=3 {
+        by_name(
+            &engine,
+            serde_json::json!({"action": "add_entry", "setlist": "gig", "piece": {"kind": "song", "song": format!("song-{n}")}}),
+        )
+        .unwrap();
+    }
+    by_name(&engine, serde_json::json!({"action": "open_setlist", "setlist": "gig"})).unwrap();
+    engine.chase(true);
+    let mut samples = Vec::new();
+    for entry in [1, 2, 3, 2, 1] {
+        engine.perform(PerformAction::GoToSong { entry: EntryId(entry) }).unwrap();
+        if entry == 2 {
+            assert_eq!(markers_and_hit_tracks(&engine).1, ["Kick", "Snare"], "tidied where it's open");
+        }
+        assert_ne!(engine.session.is_saved(), Some(false), "nobody changed song {entry}");
+        engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+        engine.render_into(4096, &mut samples).unwrap();
+        engine.execute(EngineAction::Transport(TransportAction::Stop)).unwrap();
+        engine.render_into(256, &mut samples).unwrap();
+    }
+    drop(engine);
+    for (song, was) in songs.iter().zip(before) {
+        let now = kept_files(song);
+        assert!(now.keys().eq(was.keys()), "{:?} was {:?}", now.keys(), was.keys());
+        for (file, bytes) in was {
+            assert!(now[&file] == bytes, "{} of {} was written", file.display(), song.display());
+        }
+    }
+}
+
 /// `Songs/<name>/`: an empty session (no items, so only the click sounds)
 /// at `bpm`, saved.
 fn make_song_at(engine: &Engine, songs: &Path, name: &str, bpm: f64) -> PathBuf {

@@ -57,6 +57,7 @@ fn map() -> NoteMap {
             },
             row(20, "Sweep", ""),
         ],
+        ..NoteMap::default()
     }
 }
 
@@ -289,6 +290,11 @@ fn names(owner: Option<MapOwner>, map: Option<NoteMap>) -> Names {
         track: TrackId(3),
         owner,
         map: map.map(Rc::new),
+        programs: vec![note_map::ProgramName {
+            name: "Warm pad".into(),
+            program: 4,
+            ..note_map::ProgramName::default()
+        }],
         library: Rc::new(note_map_library::all()),
     }
 }
@@ -310,6 +316,7 @@ fn an_instruments_own_names_are_copied_to_the_track_when_one_is_changed() {
         panic!("a copy: {typed:?}")
     };
     assert_eq!((owner, kept.rows.len()), (MapOwner::Track(TrackId(3)), 5));
+    assert_eq!(kept.programs[0].name, "Warm pad", "the track's programs keep their names");
     assert_eq!(kept.row(RowKey::of_pitch(49)).expect("the row").name, "Wash");
 }
 
@@ -363,13 +370,11 @@ fn a_map_taken_with_its_notes_rewrites_them_for_it() {
     // Names only: no note is touched, and the track has it.
     let (rewritten, taken) = names.taken(&to.name, &content, 0, false);
     assert_eq!(rewritten, None);
-    assert!(matches!(
-        taken,
-        Some(NoteMapAction::SetNoteNames {
-            owner: MapOwner::Track(_),
-            ..
-        })
-    ));
+    let Some(NoteMapAction::SetNoteNames { owner, map }) = taken else {
+        panic!("a map: {taken:?}")
+    };
+    assert_eq!(owner, MapOwner::Track(TrackId(3)));
+    assert_eq!((map.rows, map.programs), (to.rows, names.programs.clone()));
 }
 
 /// What a row is for is data: no word of a kit in the editor's own code.

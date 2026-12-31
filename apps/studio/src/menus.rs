@@ -30,6 +30,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.open_project", "Open Session or REAPER project…"),
                     MenuItem::Separator,
                     action("project_file.save_session", "Save"),
+                    action("command.bring_in_copy", "Bring in a Copy of This Song…"),
                     MenuItem::Separator,
                     action("command.toggle_collect", "Collect…"),
                     action("command.open_render", "Render…"),
@@ -66,7 +67,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     action("command.insert_section", "Section from Time Selection"),
                 ],
             ),
-            Menu::new("Insert", vec![action("command.insert_media", "Audio or MIDI file…")]),
+            Menu::new("Insert", vec![action("command.insert_media", "Audio, MIDI or image file…")]),
             Menu::new(
                 "View",
                 vec![
@@ -352,9 +353,11 @@ mod tests {
                 "command.new_project",
                 "command.open_project",
                 "project_file.save_session",
+                "command.bring_in_copy",
+                "command.toggle_collect",
                 "command.open_render"
             ],
-            "New, Open, Save, then Render…"
+            "New, Open, Save, Bring in a Copy, Collect, then Render…"
         );
         for menu in &bar.menus {
             for id in menu.ids() {

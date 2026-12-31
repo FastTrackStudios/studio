@@ -224,6 +224,9 @@ pub struct Rasterized<W> {
     raster: Option<anyrender_vello::Rasterizer>,
     /// The texture as the host knows it, and its size.
     texture: Option<(anyrender::ResourceId, (u32, u32))>,
+    /// The last render failed: its last picture stays up, and it's tried
+    /// again next frame.
+    failed: bool,
     /// What makes the widget's own GPU drawing over its scene, for each
     /// rasteriser it gets ([`Rasterized::with_post_pass`]).
     post_pass: Option<PostPasses>,
@@ -238,6 +241,7 @@ impl<W> Rasterized<W> {
             inner,
             raster: None,
             texture: None,
+            failed: false,
             post_pass: None,
         }
     }
@@ -288,7 +292,7 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
         self.inner.handle_event(event);
     }
     fn needs_redraw(&self) -> bool {
-        self.inner.needs_redraw()
+        self.failed || self.inner.needs_redraw()
     }
     fn requires_redraw(&self) -> bool {
         self.inner.requires_redraw()
@@ -313,7 +317,7 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
         };
         // Nothing new to draw: the texture already shows it.
         let current = self.texture.is_some_and(|(_, size)| size == (width, height));
-        if !(current && !self.inner.needs_redraw()) {
+        if !current || self.failed || self.inner.needs_redraw() {
             let started = std::time::Instant::now();
             let scene = self.inner.paint(raster, styles, width, height, scale);
             let rendered = {
@@ -324,10 +328,9 @@ impl<W: blitz_dom::Widget> blitz_dom::Widget for Rasterized<W> {
                 u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
                 std::sync::atomic::Ordering::Relaxed,
             );
-            let Some((texture, fresh)) = rendered else {
-                return Scene::new();
-            };
-            if fresh || !current {
+            // Failed: the picture it had stays up (never a blank layer).
+            self.failed = rendered.is_none();
+            if let Some((texture, _)) = rendered.filter(|(_, fresh)| *fresh || !current) {
                 if let Some((old, _)) = self.texture.take() {
                     render_ctx.unregister_resource(old);
                 }

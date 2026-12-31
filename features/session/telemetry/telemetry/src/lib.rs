@@ -100,8 +100,19 @@ pub mod metric {
     pub const SONG_PREPARES: &str = "monotonic_counter.song_prepares";
     /// How long preparing a song took, in milliseconds.
     pub const SONG_PREPARE_MS: &str = "histogram.song_prepare_ms";
+    /// Another copy of a song brought into it (`outcome`: `merged`,
+    /// `refused`).
+    pub const SONG_COPIES_MERGED: &str = "monotonic_counter.song_copies_merged";
     /// Tracks recoloured by their names (a rename, or a song built from names).
     pub const TRACKS_RECOLOURED: &str = "monotonic_counter.tracks_recoloured";
+
+    // ── who works on what (`session::claims`) ──
+    /// Claims taken (`strength`: `soft`, `hard`).
+    pub const SESSION_CLAIMS: &str = "monotonic_counter.session_claims";
+    /// Edits refused for somebody else's claim or their hand on the control.
+    pub const SESSION_CLAIMS_REFUSED: &str = "monotonic_counter.session_claims_refused";
+    /// Claims ended by somebody other than their holder.
+    pub const SESSION_CLAIMS_BROKEN: &str = "monotonic_counter.session_claims_broken";
 
     // ── a screen: one event a second from each window (the guide's
     // `observability/screens.md`), histograms because several windows
@@ -198,6 +209,9 @@ pub mod metric {
     pub const ALL: &[&str] = &[
         ENGINE_STARTS,
         ENGINE_START_MS,
+        SESSION_CLAIMS,
+        SESSION_CLAIMS_REFUSED,
+        SESSION_CLAIMS_BROKEN,
         PROCESSOR_BLOCKS,
         PROCESSOR_BLOCKS_OVER_BUDGET,
         PROCESSOR_LOAD_PERCENT,
@@ -220,6 +234,7 @@ pub mod metric {
         LIGHT_HEADS_DARK,
         SONG_PREPARES,
         SONG_PREPARE_MS,
+        SONG_COPIES_MERGED,
         TRACKS_RECOLOURED,
         UI_FRAMES,
         UI_RECOVERY_MS,

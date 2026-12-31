@@ -1,5 +1,6 @@
 mod came_back;
 mod conformance;
+mod copies;
 mod folder;
 mod kept;
 mod leaving;

@@ -26,6 +26,7 @@
 
 mod accessible;
 pub mod cursor;
+mod film;
 mod fits;
 mod instanced;
 mod meter;
@@ -42,6 +43,7 @@ mod widget;
 
 pub use self::accessible::accessible;
 pub use self::cursor::{Edits, Play};
+pub use self::film::{Film, FilmDetail, Still};
 pub use self::fits::Fitters;
 pub use self::instanced::Instanced;
 pub use self::meter::{CanvasReport, Meter};
@@ -52,7 +54,7 @@ pub use self::model::{
 };
 pub use self::overlay::{Over, Overlay, Ride};
 pub use self::paint::{Painted, Painter, Recorded, over_name};
-pub use self::picture::{PictureDetail, Tiles, level_at};
+pub use self::picture::{Chip, Face, Layer as PictureLayer, Picture, PictureDetail, Tiles, face_at, level_at};
 pub use self::record::Recorders;
 pub use self::ruler::{Cycle, PIN, Pin, RulerMarks, Sign};
 pub use self::selected::Selected;

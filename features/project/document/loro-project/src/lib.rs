@@ -1017,6 +1017,27 @@ impl LoroProject {
         VersionVector::decode(version).is_ok_and(|at| self.doc.oplog_vv() == at)
     }
 
+    /// The version this copy and one at `their_version` were last one at:
+    /// all that both have. None when they began apart.
+    #[must_use]
+    pub fn met(&self, their_version: &[u8]) -> Option<Vec<u8>> {
+        let theirs = VersionVector::decode(their_version).ok()?;
+        let mut both = VersionVector::default();
+        for (author, end) in self.doc.oplog_vv().iter() {
+            if let Some(there) = theirs.get(author) {
+                both.set_end(ID::new(*author, *end.min(there)));
+            }
+        }
+        (!both.is_empty()).then(|| both.encode())
+    }
+
+    /// Who began it, of a document only one has written in: the lowest of
+    /// several.
+    #[must_use]
+    pub fn first_author(&self) -> Option<u64> {
+        self.doc.oplog_vv().keys().copied().min()
+    }
+
     /// All that was ever done here, as text that is the same wherever the
     /// same was done. The bytes of a change aren't: a map in it is written in
     /// whatever order it happened to be held.
@@ -1275,16 +1296,36 @@ fn by_name(value: &serde_json::Value, text: &mut String) {
 /// with one number are both there ([`rescue`]).
 #[must_use]
 pub fn merged(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState) -> ProjectState {
+    come_together(base, ours, theirs, false)
+}
+
+/// [`merged`], where `theirs` stands wherever only one of the two can: the
+/// same field changed in both, and a number both gave to something new. So
+/// what `theirs` made is found under its own number afterwards, and what
+/// `ours` made there has another.
+#[must_use]
+pub fn merged_with_theirs_first(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState) -> ProjectState {
+    come_together(base, ours, theirs, true)
+}
+
+fn come_together(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState, theirs_stands: bool) -> ProjectState {
     const OWN: &str = "a document of our own";
     let mut copy = LoroProject::new(1);
     write(&copy.doc, &ProjectState::default(), base).expect(OWN);
     copy.doc.commit();
     let mut other = LoroProject::new(2);
     other.import_all(&[copy.snapshot()]).expect(OWN);
-    for (doc, state) in [(&copy.doc, ours), (&other.doc, theirs)] {
-        write(doc, base, state).expect(OWN);
-        doc.commit();
+    write(&copy.doc, base, ours).expect(OWN);
+    copy.doc.commit();
+    if theirs_stands {
+        // The later of two changes is the one with more before it: as much
+        // as all of `ours`, in a text no song reads.
+        let much: i32 = copy.doc.oplog_vv().values().sum();
+        let room = " ".repeat(usize::try_from(much).unwrap_or_default());
+        other.doc.get_text("before theirs").insert(0, &room).expect(OWN);
     }
+    write(&other.doc, base, theirs).expect(OWN);
+    other.doc.commit();
     // Each puts back what it lost, which the other then has to hear: two
     // at once keep one of the two each round, so it ends. (A version's bytes
     // are in no order of their own: compared as what they say.)

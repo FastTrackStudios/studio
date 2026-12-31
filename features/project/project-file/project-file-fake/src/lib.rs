@@ -53,6 +53,9 @@ impl ProjectFiles for MemoryFiles {
                 FileDone::Pruned(prune_plan(song, *keep, *older_than_days, now))
             }
             ProjectFileAction::CheckSavedSession { .. } => FileDone::Checked(SavedCheck::default()),
+            // Nothing was done anywhere else.
+            ProjectFileAction::CompareCopy { .. } => FileDone::Compared(project_file::CopyCompared::default()),
+            ProjectFileAction::MergeCopy { .. } => FileDone::Merged(project_file::CopyMerged::default()),
             // The shows are files: nothing kept here.
             ProjectFileAction::ChooseLightShow { .. } => FileDone::Done,
             ProjectFileAction::ImportOldSession { to, .. } | ProjectFileAction::ImportShow { to, .. } => FileDone::Imported(ImportReport {

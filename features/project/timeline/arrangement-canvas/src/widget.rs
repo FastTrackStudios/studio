@@ -184,6 +184,7 @@ impl blitz_dom::Widget for Widget {
             recorded = tracing::field::Empty,
             fitted = tracing::field::Empty,
             undrawn = tracing::field::Empty,
+            stood_in = tracing::field::Empty,
             runs = tracing::field::Empty,
             columns = tracing::field::Empty,
         );
@@ -203,6 +204,7 @@ impl blitz_dom::Widget for Widget {
         span.record("recorded", painted.recorded);
         span.record("fitted", painted.fitted);
         span.record("undrawn", painted.pending);
+        span.record("stood_in", painted.stood_in);
         span.record("runs", painted.runs);
         span.record("columns", painted.columns);
         if let Some(meter) = &meter {

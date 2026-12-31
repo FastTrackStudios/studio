@@ -8,6 +8,7 @@ pub(crate) mod by_hand;
 pub(crate) mod calls;
 pub(crate) mod chart_piano;
 pub(crate) mod clips;
+pub(crate) mod copies;
 pub(crate) mod devices;
 pub(crate) mod footswitch;
 pub(crate) mod free_pages;

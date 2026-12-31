@@ -118,7 +118,7 @@ pub fn window_ops() -> Vec<Op> {
             Op::new(
                 "studio.insert_media",
                 Effect::Changes,
-                "Copy local audio or MIDI files into the open song at seconds (default zero). Omit track for a new track. Use separate for one track per file or recorded for BWF timestamps.",
+                "Copy local audio, MIDI or image (PNG, JPEG, GIF) files into the open song at seconds (default zero). Omit track for a new track. Use separate for one track per file or recorded for BWF timestamps.",
                 json!({"type":"object","required":["files"],"additionalProperties":false,"properties":{"files":{"type":"array","minItems":1,"items":{"type":"string"}},"seconds":{"type":"number","minimum":0},"track":{"type":"integer"},"lane":{"type":"integer"},"separate":{"type":"boolean"},"recorded":{"type":"boolean"}}}),
             ),
             Op::new(

@@ -789,14 +789,23 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         };
         // A lighting item's colour strip (#1144), from the host's maker:
         // in its swatches' slot, the swatches drawn until its tiles are made.
-        if let (Some(ItemPreview::Lights(_)), Some((pictures, (show, show_key)))) = (previews.get(&*item.guid), below.pictures) {
+        if let (Some(ItemPreview::Lights(lights)), Some((pictures, (show, show_key)))) = (previews.get(&*item.guid), below.pictures) {
             let item_key = key_of((&item.guid, below.fields.get(&*item.guid), below.faces.get(&*item.guid)));
-            if let Some(tiles) = (pictures.0)(show.clone(), item.id, (*show_key, item_key)) {
-                detail = Some(Arc::new(arrangement_canvas::PictureDetail::new(
-                    "swatches",
-                    tiles,
+            if let Some(arrangement_canvas::Picture::Strip(tiles, apart)) = (pictures.0)(show.clone(), item.id, (*show_key, item_key)) {
+                let picture = arrangement_canvas::PictureDetail::new("swatches", tiles, item.length.as_seconds(), fill.clone());
+                detail = Some(Arc::new(picture.with_layers(lighting_layers(lights, &apart))));
+            }
+        }
+        // A video's or an image's stills, in its frames' slot.
+        if matches!(&*item.kind, "video" | "image")
+            && let Some((pictures, (show, show_key))) = below.pictures
+        {
+            let item_key = key_of((&item.guid, below.fields.get(&*item.guid)));
+            if let Some(arrangement_canvas::Picture::Film(film)) = (pictures.0)(show.clone(), item.id, (*show_key, item_key)) {
+                detail = Some(Arc::new(arrangement_canvas::FilmDetail::new(
+                    "frames",
+                    film,
                     item.length.as_seconds(),
-                    fill.clone(),
                 )));
             }
         }
@@ -1448,6 +1457,29 @@ fn only_kit_folders_have_drum_layers() {
     let role = |id| roles.get(&mixer_view_model::guid_of(TrackId(id).into())).copied();
     assert_eq!(role(2), None);
     assert_eq!(role(5), Some(FolderRole::Drum(LaneRole::Kick)));
+}
+
+/// A lighting item's lanes as its picture's layers: each with its clips'
+/// names, and its own picture (`apart`, a lane each) if there is one.
+fn lighting_layers(
+    lights: &lighting_item_preview::LightPreview,
+    apart: &[Arc<dyn arrangement_canvas::Tiles>],
+) -> Vec<arrangement_canvas::PictureLayer> {
+    let layer = |(n, name): (usize, &String)| arrangement_canvas::PictureLayer {
+        name: name.clone(),
+        chips: lights
+            .clips
+            .iter()
+            .filter(|clip| clip.lane == n && !clip.muted)
+            .map(|clip| arrangement_canvas::Chip {
+                start: f64::from(clip.start),
+                length: f64::from(clip.length),
+                name: clip.name.clone(),
+            })
+            .collect(),
+        tiles: apart.get(n).cloned(),
+    };
+    lights.lanes.iter().enumerate().map(layer).collect()
 }
 
 #[cfg(test)]

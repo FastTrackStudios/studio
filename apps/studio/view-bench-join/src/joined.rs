@@ -100,6 +100,7 @@ impl Joined {
             in_midi: None,
             open: Vec::new(),
             seat: None,
+            claims: Vec::new(),
         }
     }
 

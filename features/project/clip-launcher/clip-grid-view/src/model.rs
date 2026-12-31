@@ -152,7 +152,7 @@ fn column(track: TrackId, name: &str, now: &ClipsNow) -> Column {
 
 fn filled(project: &ProjectState, clip: &Clip) -> Option<Filled> {
     let item = project.items.get(clip.item)?;
-    let colour = item.color.or(project.mixer.strip(clip.track).color).unwrap_or(PLAIN);
+    let colour = item.color.or(project.mixer.look(clip.track).color).unwrap_or(PLAIN);
     Some(Filled {
         name: said(item),
         colour: format!("#{colour:06x}"),

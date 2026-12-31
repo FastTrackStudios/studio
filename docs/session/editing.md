@@ -21,7 +21,7 @@ On a Mac use Command in place of Ctrl and Option for Alt. Each confirmed change 
 
 ## Insert audio and MIDI
 
-Choose **Insert → Audio or MIDI file…** (Insert in the REAPER keymap). Pick files in playback order, then choose **In sequence** or **One track each**. In sequence starts at the edit cursor and places each file after the last. One track each starts them together. The first file uses the selected track, or a new track if none is selected. For timestamped BWF prints, switch **At edit cursor** to **At recorded time**. The timestamp counts samples at the file’s own rate.
+Choose **Insert → Audio, MIDI or image file…** (Insert in the REAPER keymap). Pick files in playback order, then choose **In sequence** or **One track each**. In sequence starts at the edit cursor and places each file after the last. One track each starts them together. The first file uses the selected track, or a new track if none is selected. For timestamped BWF prints, switch **At edit cursor** to **At recorded time**. The timestamp counts samples at the file’s own rate.
 
 In the browser’s **Songs** source, click a file for a preview of up to 30 seconds at the current master level. MIDI notes use a simple tone. Escape stops the preview. Ctrl-click (Cmd-click on Mac) to select more files. Press Enter to insert at the edit cursor or drag to a track or an open lane. Drop below the last track to create a track. Dragging files from the desktop uses the same positions. Hold Shift for one track per file.
 

@@ -84,6 +84,10 @@ pub const MAX_TRIM: f64 = 24.0;
 /// The most characters a track's notes hold.
 pub const MAX_NOTES: usize = 4096;
 
+/// The input trim as a hand on it names it: decibels, with no writer, and not
+/// the trim-volume envelope, which is a gain.
+pub const INPUT_TRIM: &str = "input_trim_db";
+
 /// How an armed track hears its input: REAPER's `I_RECMON`. Monitoring is
 /// an armed track's only (the owner, 2026-12-02: "you shouldn't be able to
 /// monitor something without it being record enabled"): a track not armed

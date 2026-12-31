@@ -40,4 +40,5 @@ thiserror = "2"
 track.workspace = true
 
 [dev-dependencies]
+curve.workspace = true
 lighting-data.workspace = true

@@ -312,8 +312,43 @@ pub(crate) fn StripPage(id: StripId, width: f64, side: Signal<Side>) -> Element 
                             EffectRow { key: "{effect.slot.0}", effect }
                         }
                     }
+                    AddEffect { of: id }
                 }
             }
+        }
+    }
+}
+
+/// The host's browser, as context, asked for something to go there: a strip's
+/// effects end with a way to add one then, and an effect can be changed for
+/// another.
+#[derive(Clone, Copy)]
+pub struct Browsing(pub Callback<mixer_view_model::placement::Place>);
+
+/// At the end of a strip's effects.
+#[component]
+pub(crate) fn AddEffect(of: StripId) -> Element {
+    let Some(browse) = try_use_context::<Browsing>() else {
+        return rsx! {};
+    };
+    rsx! {
+        button { class: "st-add-effect", "data-touch": "add-effect", onclick: move |_| browse.0.call(mixer_view_model::placement::Place::On(owner(of))),
+            Icon { name: I::More, size: 18 }
+            "Add an effect"
+        }
+    }
+}
+
+/// Others in an effect's place.
+#[component]
+pub(crate) fn ChangeEffect(block: effect_chains::BlockId) -> Element {
+    let Some(browse) = try_use_context::<Browsing>() else {
+        return rsx! {};
+    };
+    rsx! {
+        button { class: "st-change-effect", "data-touch": "change-effect", aria_label: "Try others in its place",
+            onclick: move |_| browse.0.call(mixer_view_model::placement::Place::Over(block)),
+            "Browse"
         }
     }
 }

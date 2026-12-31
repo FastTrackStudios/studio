@@ -1,4 +1,4 @@
-//! A track's items on a lane for each kind (audio, MIDI, lighting, video),
+//! A track's items on a lane for each kind (audio, MIDI, lighting, video, images),
 //! for a track that holds several at once: which tracks are laid out so in
 //! a window, and where each kind's lane is down the row.
 
@@ -14,10 +14,10 @@ pub type KindLanes = HashMap<TrackId, Vec<String>>;
 
 /// Where a kind's lane goes: the kinds we draw in this order, any other after.
 fn order(kind: &str) -> usize {
-    ["audio", "midi", "lighting", "video"]
+    ["audio", "midi", "lighting", "video", "image"]
         .iter()
         .position(|known| *known == kind)
-        .unwrap_or(4)
+        .unwrap_or(5)
 }
 
 /// What a kind's lane says it holds.
@@ -28,6 +28,7 @@ pub fn said(kind: &str) -> &str {
         "midi" => "MIDI",
         "lighting" => "Lighting",
         "video" => "Video",
+        "image" => "Image",
         other => other,
     }
 }

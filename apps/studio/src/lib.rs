@@ -67,6 +67,7 @@ mod closed_there;
 #[cfg(feature = "window")]
 mod closing;
 pub mod control;
+mod copy_merge;
 #[cfg(feature = "showcase")]
 pub mod counts;
 pub mod crowd;

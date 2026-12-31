@@ -315,7 +315,7 @@ mod tests {
 
 /// Input trim is a dB control with no writer. Its presence must stay
 /// distinct from the trim-volume envelope, which uses linear gain.
-pub(crate) const INPUT_TRIM: &str = "input_trim_db";
+pub(crate) use mixer::INPUT_TRIM;
 
 pub fn held_address(project: &ProjectState, to: Option<TrackId>, id: StripId, drag: Drag) -> Option<Address> {
     if let (StripId::Track(track), Drag::Trim) = (id, drag) {

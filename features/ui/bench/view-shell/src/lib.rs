@@ -437,6 +437,8 @@ pub struct Bench {
     pub playhead: Signal<f32>,
     pub shown: Signal<Shown>,
     pub people: Signal<Vec<Someone>>,
+    /// What the view last told this person (someone else's item).
+    pub said: Signal<Option<String>>,
     /// What's dragged in from outside the view, as a window tells it.
     pub dropping: Signal<Option<timeline_view_model::dropping::Dropping>>,
     pub me: Signal<Someone>,
@@ -513,6 +515,7 @@ impl Bench {
             playhead: Signal::new(playhead),
             shown: Signal::new(shown),
             people: Signal::new(people),
+            said: Signal::new(None),
             dropping: Signal::new(None),
             me: Signal::new(me),
             refused: Signal::new(None),
@@ -933,7 +936,7 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
     let project = bench.project.read().clone();
     let timeline = bench.timeline.read().clone();
     let me = bench.me.read().clone();
-    let (running, pointing, holding) = (bench.clone(), bench.clone(), bench.clone());
+    let (running, pointing, holding, telling) = (bench.clone(), bench.clone(), bench.clone(), bench.clone());
     let execute = use_callback(move |edit: Edit| running.run(edit));
     let published = bench.geometry.clone();
     let opening = bench.clone();
@@ -974,6 +977,10 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
                 execute,
                 people: Some(bench.people.into()),
                 dropping: Some(bench.dropping.into()),
+                on_removed: move |words| {
+                    let mut said = telling.said;
+                    said.set(Some(words));
+                },
                 me,
                 inside: inlined.map(|item| timeline_view::Inside { item, draw: draw_inside }),
                 on_open: move |what| {
@@ -1298,6 +1305,7 @@ fn use_inserts(bench: &Bench, open: Callback<effect_chains::BlockId>) {
         presets: bench.presets.into(),
         open,
         let_go: None,
+        browse: None,
         stage,
     });
 }

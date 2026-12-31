@@ -460,6 +460,12 @@ struct Found {
     fade: f64,
     blend: Blend,
     priority: u8,
+    /// What its lane sets of the fixtures.
+    attributes: lighting_item::Attributes,
+    /// Its effect's size, and how far its envelopes have its content ahead
+    /// of a steady one, in beats.
+    size: f64,
+    ahead: f64,
 }
 
 impl ItemLights {
@@ -1006,6 +1012,9 @@ impl ItemLights {
                         fade: c.fade,
                         blend: c.blend,
                         priority: c.priority,
+                        attributes: c.attributes,
+                        size: c.size,
+                        ahead: c.ahead,
                     },
                 );
             });
@@ -1026,6 +1035,9 @@ impl ItemLights {
                         fade: c.fade,
                         blend: c.blend,
                         priority: c.priority,
+                        attributes: c.attributes,
+                        size: c.size,
+                        ahead: c.ahead,
                     },
                 );
             });
@@ -1126,14 +1138,19 @@ impl ItemLights {
             // A cue stack runs on the show's own time, a clip at its speed.
             player.set_clock(match found.clip {
                 Source::Stack(_) => clock,
-                Source::Clip(_) => crate::items::running(clock, found.speed),
+                Source::Clip(_) => crate::items::running(clock, found.speed) + crate::items::ahead(found.ahead, seconds_per_beat),
                 Source::Overlay(clip) => crate::items::running(clock, found.speed) + overlay.ahead[clip],
             });
             // An effect plays over what the layers below show: its steps'
             // deltas move their level and colour (#1149: a desk FX column's
             // chase held the wall bars at their level, or dark without one).
+            // One that takes away or scales plays over a ground of its own.
             let mut below = alloc.map();
-            if modulates {
+            let takes_away = crate::items::takes_away(found.blend);
+            if modulates && takes_away {
+                let ground = |(key, rest): (&(ChanId, Attribute), &f32)| (key.clone(), crate::items::ground(found.blend, &key.1, *rest));
+                below.extend(defaults.get().iter().map(ground));
+            } else if modulates {
                 below.extend(defaults.get().iter().map(|(k, v)| (k.clone(), *v)));
                 below.extend(out.iter().map(|(k, v)| (k.clone(), *v)));
             }
@@ -1145,7 +1162,7 @@ impl ItemLights {
             // A per-frame effect's relative values: what's below, moved (a
             // stutter's drop-outs, a hit stop), landed as they are.
             let mut moved_below = alloc.set();
-            let (values, own) = match active_playing.filter(|_| played_per_frame) {
+            let (mut values, own) = match active_playing.filter(|_| played_per_frame) {
                 // A per-frame effect's values; a relative one over what
                 // the layers below show.
                 Some(playing) => {
@@ -1153,9 +1170,11 @@ impl ItemLights {
                     for v in &playing.values {
                         let key = (v.chan, v.attr.clone());
                         let under = || {
-                            out.get(&key)
-                                .copied()
-                                .unwrap_or_else(|| defaults.get().get(&key).copied().unwrap_or(0.0))
+                            let rest = defaults.get().get(&key).copied().unwrap_or(0.0);
+                            if takes_away {
+                                return crate::items::ground(found.blend, &key.1, rest);
+                            }
+                            out.get(&key).copied().unwrap_or(rest)
                         };
                         let value = if v.relative { under() + v.value } else { v.value };
                         if v.relative {
@@ -1168,22 +1187,44 @@ impl ItemLights {
                 None => player.output_in(&show, &none, if modulates { &below } else { &floor }),
             };
             let plays = |chan: &ChanId| on.is_none_or(|on| on.binary_search(chan).is_ok());
+            // A mask is dark where it plays and lights nothing.
+            if found.blend == Blend::Mask {
+                for key in defaults
+                    .get()
+                    .keys()
+                    .filter(|(chan, attr)| *attr == Attribute::Dimmer && plays(chan))
+                {
+                    values.entry(key.clone()).or_insert(0.0);
+                }
+            }
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let level = found.level as f32;
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
             let fade = found.fade as f32;
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            let (size, swing) = (found.size as f32, (found.level * found.size) as f32);
             for (key, value) in values {
-                if !plays(&key.0) {
+                if !plays(&key.0) || !found.attributes.sets(&key.1) {
                     continue;
                 }
                 if relative && matches!(key.1, Attribute::Pan | Attribute::Tilt) {
                     let rest = defaults.get().get(&key).copied().unwrap_or(0.0);
-                    *moved.entry(key).or_insert(0.0) += value - rest;
+                    *moved.entry(key).or_insert(0.0) += (value - rest) * size;
+                    continue;
+                }
+                if takes_away {
+                    let under = out
+                        .get(&key)
+                        .copied()
+                        .unwrap_or_else(|| defaults.get().get(&key).copied().unwrap_or(0.0));
+                    if let Some(value) = crate::items::blended(found.blend, &key.1, under, value, level) {
+                        out.insert(key, value);
+                    }
                     continue;
                 }
                 if modulates {
                     let under = below.get(&key).copied().unwrap_or(0.0);
-                    let moved = crate::items::modulated(under, value, level);
+                    let moved = crate::items::modulated(under, value, swing);
                     // A colour it moves is the triple it made, not the
                     // look's intent beneath (as a hit's, below).
                     if matches!(key.1, Attribute::ColorAdd { .. }) && (moved - under).abs() > f32::EPSILON {
@@ -1200,7 +1241,7 @@ impl ItemLights {
                         .get(&key)
                         .copied()
                         .unwrap_or_else(|| defaults.get().get(&key).copied().unwrap_or(0.0));
-                    out.insert(key, (value - under).mul_add(level, under));
+                    out.insert(key, (value - under).mul_add(swing, under));
                     continue;
                 }
                 let value = if key.1 == Attribute::Dimmer { value * level } else { value };
@@ -1227,9 +1268,11 @@ impl ItemLights {
                         *slot = slot.max(value);
                     }
                     Blend::Add => *out.entry(key).or_insert(0.0) += value,
+                    // Done above.
+                    Blend::Subtract | Blend::Multiply | Blend::Mask => {}
                 }
             }
-            if found.blend == Blend::Ltp {
+            if found.blend == Blend::Ltp && crate::items::sets_colour(found.attributes) {
                 intents.extend(own.into_iter().filter(|(chan, _)| plays(chan)));
             }
             for chan in recoloured.iter() {
@@ -1771,7 +1814,7 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                 _ => None,
             };
             // A clip of the cue stack plays in it.
-            if own.is_some_and(lighting_item::Clip::stacks) {
+            if own.is_some_and(|clip| read.stacks(clip)) {
                 return;
             }
             // A clip of the item itself that follows another plays as the
@@ -1823,7 +1866,12 @@ fn prepare(stage: &Stage, lists: &Lists, items: &[(Item, LightingItem)], tempo: 
                     item: index,
                     path: c.path.to_vec(),
                     player: CuePlayer::new(Vec::new()),
-                    on: None,
+                    on: c.target.map(|_| {
+                        let mut chans = light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles);
+                        chans.sort_unstable();
+                        chans.dedup();
+                        chans
+                    }),
                     taken: taken_time,
                     relative: false,
                     modulates: false,
@@ -2001,7 +2049,8 @@ fn taken(c: &ContributionRef<'_>, lists: &Lists, show: &Show<'_>, stage: &Stage,
             }
         }
         // A press is the desk's to play (`desk-items` resolves it).
-        ClipContent::Item { .. } | ClipContent::Press { .. } => return None,
+        // A cue list's step is a cue by now (`lighting_item::resolved`).
+        ClipContent::Item { .. } | ClipContent::Press { .. } | ClipContent::Step { .. } => return None,
     };
     let mut player = CuePlayer::new(vec![crate::matricks::fanned(cue, c.fan)]);
     player.set_clock(take_at);

@@ -476,7 +476,7 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
                 if !together {
                     AllEffects { of: strip, on: false }
                 }
-                div { class: "st-face", crate::face::BlockFace { id, before: (!framed).then_some(back) } }
+                div { class: "st-face", crate::face::BlockFace { id, before: Some(rsx! { if !framed { {back} } crate::strip::ChangeEffect { block: id } }) } }
             }
         };
     }
@@ -494,6 +494,7 @@ pub(crate) fn EffectPage(strip: StripId, id: BlockId, width: f64) -> Element {
                     span { "{name}" }
                     span { class: "of", "{whose}" }
                 }
+                crate::strip::ChangeEffect { block: id }
                 Switch { on: enabled, name: "On", on_press: move |()| {
                     let edit = inserts::toggle_bypass(&touch.project.peek(), id);
                     if let Some(edit) = edit {

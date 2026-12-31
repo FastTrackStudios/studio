@@ -110,7 +110,7 @@ fn lights() -> LightingItem {
     item
 }
 
-fn project_of(item: &LightingItem) -> ProjectState {
+pub(super) fn project_of(item: &LightingItem) -> ProjectState {
     let (fixtures, refused) = FixtureLibrary::from_types([par()]);
     assert!(refused.is_empty());
     let pars = (1..=4_u16).map(|chan| Patched {
@@ -524,7 +524,7 @@ fn a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes() {
 
 /// The Left pars' bytes (dimmer, red, green, blue of par 1) after `seconds`
 /// more of `engine`.
-fn par_one(engine: &crate::Engine, seconds: f64) -> [u8; 4] {
+pub(super) fn par_one(engine: &crate::Engine, seconds: f64) -> [u8; 4] {
     let mut rendered = Vec::new();
     engine.render_into((f64::from(RATE.hz()) * seconds) as u64, &mut rendered).unwrap();
     let lights = engine.lights().expect("a project with lighting has lights");
@@ -2265,13 +2265,19 @@ fn a_hand_edit_to_an_effect_file_plays_within_a_tenth_of_a_second() {
     let before = universe_one(&engine)[0];
     assert!((95..=110).contains(&before), "par 1 glows at 0.4 ({before})");
 
-    // Edited by hand, no report: rendered on (offline, so faster than
-    // played) until it shows, against the wall clock.
+    // Edited by hand, no report: rendered on until it shows, no faster than
+    // it would play (offline, a fast machine is past the item's end first).
     std::fs::write(folder.path().join("test-glow.luau"), glow("0.85")).unwrap();
     let edited = std::time::Instant::now();
+    let mut played = std::time::Duration::ZERO;
     let mut after = before;
     while edited.elapsed() < std::time::Duration::from_secs(2) && !(210..=225).contains(&after) {
+        if edited.elapsed() < played {
+            std::thread::yield_now();
+            continue;
+        }
         engine.render_into(480, &mut Vec::new()).unwrap();
+        played += std::time::Duration::from_millis(10);
         after = universe_one(&engine)[0];
     }
     let took = edited.elapsed();

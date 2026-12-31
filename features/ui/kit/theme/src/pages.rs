@@ -641,6 +641,23 @@ impl Values {
             })
     }
 
+    /// Colour `name`, when it's set to one: what a canvas reads back to stand
+    /// in for an item it hasn't drawn yet (`item.color`).
+    #[must_use]
+    pub fn color_of(&self, name: &str) -> Option<Color> {
+        SCHEMA
+            .slot(name)
+            .and_then(|s| usize::try_from(s).ok())
+            .and_then(|slot| self.0.get(slot))
+            .and_then(|value| match value {
+                Value::Color(c) => {
+                    let [r, g, b, a] = c.to_rgba8();
+                    Some(Color::rgba(r, g, b, a))
+                }
+                _ => None,
+            })
+    }
+
     #[must_use]
     pub fn text(self, name: &str, value: &str) -> Self {
         self.set(name, Value::text(value))
@@ -654,6 +671,15 @@ impl Values {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_colour_reads_back_as_set() {
+        let own = crate::look::Color::rgba(12, 200, 90, 255);
+        let item = Values::new().color("item.color", own).flag("item.selected", true);
+        assert_eq!(item.color_of("item.color"), Some(own));
+        assert_eq!(item.color_of("item.selected"), None);
+        assert_eq!(Values::new().color_of("item.color"), None);
+    }
 
     #[test]
     fn a_flag_reads_back_as_set() {
