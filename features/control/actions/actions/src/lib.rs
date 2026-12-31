@@ -15,6 +15,7 @@
 //!   identity the document keys undo on. A request that names nobody is
 //!   [`session::Author::LOCAL`]'s.
 //! - [`preview`]: what some actions would do, asked without doing it.
+//! - [`claims`]: what an edit asks of who else is working in the song.
 //! - [`is_action`]: whether a name is an action, which key bindings and
 //!   control surfaces ask before they hold one.
 //! - [`Refusal`]: why any action was refused, as its own contract's error,
@@ -59,6 +60,7 @@ use serde::{Deserialize, Serialize};
 use session::{Author, Permission};
 
 mod api;
+pub mod claims;
 mod class;
 pub mod preview;
 mod refusals;
@@ -1416,6 +1418,7 @@ actions! {
         RecallScreenset "recall_screenset" Changes,
         ToggleMixer "toggle_mixer" Changes,
         ToggleBrowser "toggle_browser" Changes,
+        StepBrowser "step_browser" Changes,
         ToggleInspector "toggle_inspector" Changes,
         CreateNewTracks "create_new_tracks" Changes,
         ToggleMediaBay "toggle_media_bay" Changes,
@@ -1451,6 +1454,7 @@ actions! {
         AlignTracks "align_tracks" Changes,
         NewProject "new_project" Changes,
         OpenProject "open_project" Changes,
+        BringInCopy "bring_in_copy" Changes,
         ToggleLightsManual "toggle_lights_manual" Changes,
         ToggleActionList "toggle_action_list" Changes,
         MidiSelectAll "midi_select_all" Changes,
@@ -2257,6 +2261,9 @@ actions! {
         Join "join" Changes,
         Leave "leave" Changes,
         SetPresence "set_presence" Changes,
+        Claim "claim" Changes,
+        ReleaseClaim "release_claim" Changes,
+        BreakClaim "break_claim" Changes,
         Follow "follow" Changes,
         Gather "gather" Changes,
         SetRole "set_role" Changes,
@@ -2981,6 +2988,8 @@ actions! {
         BackupSession "backup_session" Changes,
         PruneCheckpoints "prune_checkpoints" Destroys,
         CheckSavedSession "check_saved_session" Reads,
+        CompareCopy "compare_copy" Reads,
+        MergeCopy "merge_copy" Changes,
         ImportOldSession "import_old_session" Changes,
         ImportShow "import_show" Changes,
         OpenAsItsOwnSong "open_as_its_own_song" Changes,

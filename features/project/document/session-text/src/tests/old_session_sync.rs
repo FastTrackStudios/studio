@@ -24,13 +24,13 @@
 //!   nothing when they agreed; the bridge ran it after every apply. The
 //!   naming is `changes` now: the contract's own edits, named by action
 //!   (`set_volume` on a strip, `bypass_block` on an effect: the effects
-//!   are signal-chain blocks now). **Not
-//!   built** (parity walk: "the engine drift check: not here yet"): the
-//!   digest and an engine checked against its document. The two tests that
-//!   assert a digest are ignored; their bodies run the naming, then stop
-//!   where the digest would be.
+//!   are signal-chain blocks now). The
+//!   digest is [`digest`]: a fingerprint of each track and of the song's
+//!   own things, so two songs are told apart part by part. An engine
+//!   checked against its document after every apply has no counterpart: it
+//!   plays the document itself.
 
-use crate::{changes, from_text, to_text};
+use crate::{Part, changes, digest, from_text, to_text};
 use effect_chains::old::{EffectId, FxAction, Slot};
 use effect_chains::{BlockId as SlotId, Owner as Chain};
 use item::{Item, ItemAction, ItemId};
@@ -171,18 +171,30 @@ fn kit() -> ProjectState {
     ])
 }
 
+/// A track only one of them has, and what is no track's, are parts too.
+#[test]
+fn a_stray_track_and_the_songs_own_things_are_parts_that_differ() {
+    let doc = kit();
+    let engine = doc
+        .apply_all(&[
+            track(TrackId(3), "Stray"),
+            tempo_map::TempoAction::SetTempoAt { at: 0.0, bpm: 98.0 }.into(),
+        ])
+        .expect("the engine's drift");
+    assert_eq!(digest(&engine).differing(&digest(&doc)), [Part::Track(TrackId(3)), Part::Song]);
+}
+
 /// Old: the same song (only the chart differs, which is the document's,
 /// not the engine's) has the same digest and no drift.
 #[test]
-#[ignore = "not built: a digest of a project (one fingerprint per part) and the engine checked against its document"]
 fn the_same_song_has_the_same_digest_and_no_drift() {
     let (engine, doc) = (kit(), kit());
     assert!(changes(&engine, &doc).is_empty(), "no drift");
-    unimplemented!("digest(engine) == digest(doc)");
+    assert_eq!(digest(&engine), digest(&doc));
+    assert!(digest(&engine).differing(&digest(&doc)).is_empty());
 }
 
 #[test]
-#[ignore = "not built: a digest of a project (one fingerprint per part) and the engine checked against its document"]
 fn a_track_and_an_fx_that_differ_are_named() {
     let doc = kit();
     let engine = doc
@@ -215,7 +227,11 @@ fn a_track_and_an_fx_that_differ_are_named() {
     // Old: `["fx.enabled", "fx.params"]`. The effects are signal-chain
     // blocks now, so the names are the chain's.
     assert_eq!(on_eq, ["bypass_block", "reset_block_parameter"], "the Snare's EQ: {names:#?}");
-    unimplemented!("digest(engine).differing(digest(doc)).len() == 2, both tracks' fingerprints");
+    assert_eq!(
+        digest(&engine).differing(&digest(&doc)),
+        [Part::Track(KICK), Part::Track(SNARE)],
+        "both tracks' fingerprints, and nothing else's"
+    );
 }
 
 #[test]

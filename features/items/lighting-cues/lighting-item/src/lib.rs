@@ -41,7 +41,9 @@ extern crate alloc;
 
 pub mod convert;
 mod data;
+mod envelope;
 mod play;
+mod resolve;
 
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
@@ -50,7 +52,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use show::{CueId, CueListId};
 
+pub use envelope::ClipParam;
 pub use play::{Contribution, ContributionRef, Nested, Take};
+pub use resolve::{Around, ListStep, Pin, copied, goes_with, resolved};
 
 /// What the lighting kind's items say they are.
 pub const KIND: &str = "lighting";
@@ -453,6 +457,11 @@ pub enum ClipContent {
     /// and phase. The desk resolves it (`desk-items`); on a lane that plays
     /// no column, or of an entry its column doesn't have, it plays nothing.
     Press { entry: String },
+    /// A step of cue list `list`: GO, a cue by name or a release, as an
+    /// operator would press it there. The cue it comes to plays until the
+    /// list's next step in the item, or the item's end, whatever the
+    /// clip's own length ([`resolved`]).
+    Step { list: CueListId, step: ListStep },
 }
 
 impl ClipContent {
@@ -501,6 +510,83 @@ pub enum Blend {
     /// Added to what's under it (a relative layer: a tilt wave on a
     /// position).
     Add,
+    /// Taken away from what's under it, never below dark.
+    Subtract,
+    /// The levels under it times its own, on the fixtures it lights: half
+    /// a level halves what's there. Its colours and aims do nothing.
+    Multiply,
+    /// What's under it, seen through its light: the levels under it times
+    /// its own on every fixture it plays on, one it leaves unlit dark. Its
+    /// colours and aims do nothing.
+    Mask,
+}
+
+impl Blend {
+    /// It works on the levels under it alone ([`Blend::Multiply`],
+    /// [`Blend::Mask`]).
+    #[must_use]
+    pub fn scales(self) -> bool {
+        matches!(self, Blend::Multiply | Blend::Mask)
+    }
+}
+
+/// What of a fixture the clips of a lane set.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Attributes {
+    #[default]
+    All,
+    Colour,
+    Position,
+    /// Zoom, focus, iris, gobo, strobe and whatever else shapes the beam.
+    Beam,
+    /// The dimmer.
+    Intensity,
+}
+
+impl Attributes {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
+    fn is_all(&self) -> bool {
+        *self == Attributes::All
+    }
+
+    /// Whether a lane of these sets `attribute`.
+    #[must_use]
+    pub fn sets(self, attribute: &fixture::Attribute) -> bool {
+        use fixture::Attribute as A;
+        let its = match attribute {
+            A::Dimmer => Attributes::Intensity,
+            A::Pan | A::Tilt | A::PanFine | A::TiltFine => Attributes::Position,
+            A::ColorAdd { .. } | A::ColorWheel { .. } => Attributes::Colour,
+            A::GoboWheel { .. } | A::Zoom | A::Focus | A::Iris | A::Strobe | A::Custom(_) => Attributes::Beam,
+        };
+        self == Attributes::All || self == its
+    }
+
+    /// What a lane of `inner` inside a lane of these sets; `None` for
+    /// nothing at all.
+    #[must_use]
+    pub fn and(self, inner: Attributes) -> Option<Attributes> {
+        match (self, inner) {
+            (Attributes::All, one) | (one, Attributes::All) => Some(one),
+            (a, b) => (a == b).then_some(a),
+        }
+    }
+
+    /// Whether `content` can do anything on a lane of these: a colour, a
+    /// position or a beam preset sets that alone.
+    fn takes(self, content: &ClipContent) -> bool {
+        let its = match content {
+            ClipContent::Preset { kind, .. } => match kind {
+                PresetKind::Colour => Attributes::Colour,
+                PresetKind::Position => Attributes::Position,
+                PresetKind::Beam => Attributes::Beam,
+                PresetKind::Set => return true,
+            },
+            _ => return true,
+        };
+        self == Attributes::All || self == its
+    }
 }
 
 /// One lane of an item's timeline.
@@ -519,6 +605,10 @@ pub struct Lane {
     /// timeline plays them the column is the timeline's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<ColumnId>,
+    /// What its clips set of the fixtures: everything, or one family
+    /// alone, so a colour lane and a position lane don't fight.
+    #[serde(default, skip_serializing_if = "Attributes::is_all")]
+    pub attributes: Attributes,
 }
 
 impl Lane {
@@ -530,6 +620,7 @@ impl Lane {
             muted: false,
             locked: false,
             column: None,
+            attributes: Attributes::All,
         }
     }
 }
@@ -585,6 +676,17 @@ pub struct Clip {
     /// units of the fan's own tricks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fan: Option<ClipFan>,
+    /// Its envelopes: points in beats from its start, each `param`'s own
+    /// curve. A point may be before its start or after its end: the curve
+    /// goes on there, for a clip cut or drawn out.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub envelopes: BTreeMap<ClipParam, Vec<curve::Point>>,
+    /// The part of another item it goes with: it plays where that is, and
+    /// moves, stretches and is cut with it ([`resolved`]). Its own start
+    /// and length are where it was pinned, and where it stays when that
+    /// item is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<Pin>,
 }
 
 impl Clip {
@@ -611,6 +713,8 @@ impl Clip {
             target: None,
             tracks: false,
             fan: None,
+            envelopes: BTreeMap::new(),
+            pin: None,
         }
     }
 
@@ -624,7 +728,9 @@ impl Clip {
     /// of palettes or a look, unmuted and played as written (full
     /// intensity, normal speed, the latest-takes-over blend at the normal
     /// priority, from its start, not looped, no fade out). Its fade in is
-    /// then the stack's crossfade, not a rise of its level.
+    /// then the stack's crossfade, not a rise of its level. A clip with an
+    /// envelope isn't played as written; nor does one stack on a lane that
+    /// sets one family of attributes ([`LightingItem::stacks`]).
     #[must_use]
     pub fn stacks(&self) -> bool {
         let one = |x: f64| (x - 1.0).abs() < f64::EPSILON;
@@ -638,6 +744,7 @@ impl Clip {
             && !self.looped
             && self.fade_out == 0.0
             && self.fan.is_none()
+            && self.envelopes.is_empty()
     }
 
     fn check(&self) -> Result<(), LightingItemError> {
@@ -679,6 +786,16 @@ impl Clip {
         if let Some(fan) = &self.fan {
             fan.check()?;
         }
+        if self
+            .envelopes
+            .iter()
+            .any(|(param, points)| points.is_empty() || !param.allows(points))
+        {
+            return Err(LightingItemError::BadEnvelope { clip: id });
+        }
+        if self.pin.is_some_and(|pin| !pin.is_valid()) {
+            return Err(LightingItemError::BadPin { clip: id });
+        }
         check_content(&self.content)
     }
 }
@@ -715,7 +832,7 @@ fn check_content(content: &ClipContent) -> Result<(), LightingItemError> {
             name
         }
         ClipContent::Press { entry } => entry,
-        ClipContent::Cue { .. } | ClipContent::Item { .. } => return Ok(()),
+        ClipContent::Cue { .. } | ClipContent::Item { .. } | ClipContent::Step { .. } => return Ok(()),
     };
     if name.trim().is_empty() {
         Err(LightingItemError::NoName)
@@ -741,6 +858,13 @@ impl LightingItem {
     #[must_use]
     pub fn clip(&self, id: ClipId) -> Option<&Clip> {
         self.clips.get(&id)
+    }
+
+    /// `clip`, one of its own, plays in its cue stack: it
+    /// [stacks](Clip::stacks), on a lane that sets every attribute.
+    #[must_use]
+    pub fn stacks(&self, clip: &Clip) -> bool {
+        clip.stacks() && self.lane(clip.lane).is_some_and(|lane| lane.attributes == Attributes::All)
     }
 
     /// The clips on `lane`, by start.
@@ -832,7 +956,12 @@ impl LightingItem {
     /// are in range and it overlaps nothing on its lane.
     fn put(&mut self, clip: Clip) -> Result<(), LightingItemError> {
         clip.check()?;
-        self.unlocked(clip.lane)?;
+        if !self.unlocked(clip.lane)?.attributes.takes(&clip.content) {
+            return Err(LightingItemError::NotOnThisLane {
+                clip: clip.id,
+                lane: clip.lane,
+            });
+        }
         self.check_overlap(&clip)?;
         self.clips.insert(clip.id, clip);
         Ok(())
@@ -875,6 +1004,16 @@ impl LightingItem {
                 next.lanes.insert((*index).min(next.lanes.len()), moved);
             }
             Edit::SetLaneColumn { lane, column } => next.lanes[self.lane_index(*lane)?].column = *column,
+            Edit::SetLaneAttributes { lane, attributes } => {
+                let at = self.lane_index(*lane)?;
+                if let Some(clip) = self.clips.values().find(|c| c.lane == *lane && !attributes.takes(&c.content)) {
+                    return Err(LightingItemError::NotOnThisLane {
+                        clip: clip.id,
+                        lane: *lane,
+                    });
+                }
+                next.lanes[at].attributes = *attributes;
+            }
             Edit::SetLaneMuted { lane, muted } => next.lanes[self.lane_index(*lane)?].muted = *muted,
             Edit::SetLaneLocked { lane, locked } => next.lanes[self.lane_index(*lane)?].locked = *locked,
             Edit::AddClip { clip } => {
@@ -887,6 +1026,8 @@ impl LightingItem {
                 let moved = Clip {
                     lane: *lane,
                     start: *start,
+                    // Put somewhere by hand, it no longer goes with its item.
+                    pin: None,
                     ..self.editable(*clip)?.clone()
                 };
                 next.put(moved)?;
@@ -898,8 +1039,8 @@ impl LightingItem {
                 let resized = Clip {
                     start: *start,
                     length: end - start,
-                    offset: old.offset + (start - old.start) * old.speed,
-                    ..old.clone()
+                    pin: None,
+                    ..old.started_later(start - old.start)
                 };
                 next.put(resized)?;
             }
@@ -911,18 +1052,32 @@ impl LightingItem {
                 if !(*at > old.start + old.fade_in && *at < old.end() - old.fade_out) {
                     return Err(LightingItemError::NotInsideClip { clip: *clip, at: *at });
                 }
+                // Each half goes with its half of what the clip went with.
+                let into = at - old.start;
+                let halves = old.pin.map(|pin| {
+                    let left = Pin {
+                        length: pin.length * into / old.length,
+                        ..pin
+                    };
+                    let right = Pin {
+                        at: pin.at + left.length,
+                        length: pin.length - left.length,
+                        ..pin
+                    };
+                    (left, right)
+                });
                 let left = Clip {
-                    length: at - old.start,
+                    length: into,
                     fade_out: 0.0,
+                    pin: halves.map(|(left, _)| left),
                     ..old.clone()
                 };
                 let right = Clip {
                     id: *new_id,
                     start: *at,
-                    length: old.end() - at,
-                    offset: old.offset + (at - old.start) * old.speed,
                     fade_in: 0.0,
-                    ..old.clone()
+                    pin: halves.map(|(_, right)| right),
+                    ..old.started_later(into)
                 };
                 next.clips.insert(left.id, left);
                 next.put(right)?;
@@ -936,6 +1091,7 @@ impl LightingItem {
                     id: *new_id,
                     lane: *lane,
                     start: *start,
+                    pin: None,
                     ..old.clone()
                 })?;
             }
@@ -1054,6 +1210,23 @@ impl LightingItem {
                 let mut changed = self.editable(*clip)?.clone();
                 palette_effect(&mut changed, *index)?.timing = *timing;
                 next.put(changed)?;
+            }
+            Edit::SetClipEnvelope { clip, param, points } => {
+                let mut changed = self.editable(*clip)?.clone();
+                if points.is_empty() {
+                    changed.envelopes.remove(param);
+                } else if *param == ClipParam::Size && !matches!(changed.content, ClipContent::Effect { .. }) {
+                    return Err(LightingItemError::NotAnEffect { clip: *clip });
+                } else {
+                    changed.envelopes.insert(*param, points.clone());
+                }
+                next.put(changed)?;
+            }
+            Edit::SetClipPin { clip, pin } => {
+                next.put(Clip {
+                    pin: *pin,
+                    ..self.editable(*clip)?.clone()
+                })?;
             }
             Edit::SetClipFan { clip, fan } => {
                 next.put(Clip {
@@ -1234,6 +1407,24 @@ pub enum Edit {
         index: usize,
         timing: TimingOverride,
     },
+    /// What the lane's clips set: everything, or one family of attributes.
+    SetLaneAttributes {
+        lane: LaneId,
+        attributes: Attributes,
+    },
+    /// The clip's envelope of `param`, whole: its points in time order, in
+    /// beats from the clip's start; none for no envelope.
+    SetClipEnvelope {
+        clip: ClipId,
+        param: ClipParam,
+        points: Vec<curve::Point>,
+    },
+    /// The part of another item the clip goes with ([`Pin::of`] where it is
+    /// now), or none.
+    SetClipPin {
+        clip: ClipId,
+        pin: Option<Pin>,
+    },
     /// The clip's fade and delay fan, or none.
     SetClipFan {
         clip: ClipId,
@@ -1340,6 +1531,12 @@ pub enum LightingItemError {
     BadTiming,
     #[error("a fan's fades and delays are finite beats, 0 or more")]
     BadFan,
+    #[error("clip {} sets what lane {} doesn't", clip.0, lane.0)]
+    NotOnThisLane { clip: ClipId, lane: LaneId },
+    #[error("clip {}'s envelope has a point out of order or out of its range", clip.0)]
+    BadEnvelope { clip: ClipId },
+    #[error("clip {} would go with no part of its item", clip.0)]
+    BadPin { clip: ClipId },
 }
 
 fn lighting(items: &Items, id: ItemId) -> Result<(&Item, LightingItem), LightingItemError> {
@@ -1371,7 +1568,23 @@ impl LightingItemAction {
         match self {
             LightingItemAction::EditLighting { id, edit } => {
                 let (_, lighting_item) = lighting(items, *id)?;
-                let next = lighting_item.apply(edit)?;
+                let mut next = lighting_item.apply(edit)?;
+                // Played backwards, the item's later part is heard first.
+                if let Edit::SplitClip { clip, new_id, .. } = edit
+                    && let Some(whole) = lighting_item.clip(*clip).and_then(|clip| clip.pin)
+                    && items.get(whole.item).is_some_and(Item::backwards)
+                {
+                    for (half, first) in [(clip, true), (new_id, false)] {
+                        if let Some(pin) = next.clips.get_mut(half).and_then(|clip| clip.pin.as_mut()) {
+                            pin.at = if first { whole.at + whole.length - pin.length } else { whole.at };
+                        }
+                    }
+                }
+                if let Edit::SetClipPin { pin: Some(pin), .. } = edit
+                    && items.get(pin.item).is_none()
+                {
+                    return Err(LightingItemError::NoSuchItem { id: pin.item });
+                }
                 // A clip that plays an item must play a lighting one, and
                 // not this one, however deep.
                 for nested in next.nested() {
@@ -1417,6 +1630,8 @@ impl LightingItemAction {
                         clip.id,
                         Clip {
                             start: clip.start - first,
+                            // Times in a nested item are its own.
+                            pin: None,
                             ..(*clip).clone()
                         },
                     );

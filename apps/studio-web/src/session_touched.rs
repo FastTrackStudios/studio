@@ -582,6 +582,7 @@ pub fn TouchedSession(
             let _: Result<(), _> = match go {
                 elsewhere_view::Go::Follow(whom) => song.follow(whom),
                 elsewhere_view::Go::Gather => song.gather(),
+                elsewhere_view::Go::End(person, what) => song.end_claim(person, what),
             };
             people.set(song.here());
         }

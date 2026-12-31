@@ -122,6 +122,7 @@ fn plays(project: &ProjectState, content: &ClipContent) -> Value {
         ClipContent::Press { entry } => json!({ "kind": "press", "name": entry }),
         ClipContent::Item { item } => json!({ "kind": "item", "item": item.0 }),
         ClipContent::Cue { list, cue } => json!({ "kind": "cue", "list": list.0, "cue": cue.0 }),
+        ClipContent::Step { list, step } => json!({ "kind": "step", "list": list.0, "step": step }),
     };
     if let Some((palettes, from)) = resolved(project, content) {
         if from == "own" {

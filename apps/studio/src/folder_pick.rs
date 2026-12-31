@@ -18,12 +18,16 @@ const TALL: &str = "height:36px;";
 pub enum For {
     /// Choose a saved song or import an existing REAPER project.
     OpenProject,
+    /// Another copy of the song open, to bring in what was done in it.
+    Copy,
     /// A render destination, returned to the open export sheet.
     Masters(EventHandler<PathBuf>),
     Recovery(EventHandler<PathBuf>),
     BassPresets(EventHandler<PathBuf>),
     /// A collected song or set: its folder, or its `.zip`.
     Package(EventHandler<PathBuf>),
+    /// Kept among the browser's folders.
+    Browser(EventHandler<PathBuf>),
     /// The song's missing files are looked for in it.
     MissingMedia,
     /// The song is saved in a new folder of this name, made in it.
@@ -43,7 +47,14 @@ impl For {
     fn name(&self) -> Option<&str> {
         match self {
             For::FirstSave { name } | For::NewSong { name, .. } => Some(name),
-            For::OpenProject | For::Masters(_) | For::Recovery(_) | For::BassPresets(_) | For::Package(_) | For::MissingMedia => None,
+            For::OpenProject
+            | For::Copy
+            | For::Masters(_)
+            | For::Recovery(_)
+            | For::BassPresets(_)
+            | For::Package(_)
+            | For::Browser(_)
+            | For::MissingMedia => None,
         }
     }
 
@@ -69,7 +80,8 @@ impl Pick {
         match &self.what {
             For::OpenProject => (project_file(&self.at) && self.at.is_file()).then(|| self.at.clone()),
             For::Package(_) => self.at.join(package::MANIFEST).is_file().then(|| self.at.clone()),
-            For::MissingMedia | For::BassPresets(_) | For::Masters(_) | For::Recovery(_) => Some(self.at.clone()),
+            For::Copy => is_a_song(&self.at).then(|| self.at.clone()),
+            For::MissingMedia | For::Browser(_) | For::BassPresets(_) | For::Masters(_) | For::Recovery(_) => Some(self.at.clone()),
             For::FirstSave { name } | For::NewSong { name, .. } => {
                 let name = name.trim();
                 let sound = !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\']);
@@ -87,6 +99,13 @@ impl Pick {
 fn project_file(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("rpp") || e.eq_ignore_ascii_case("session"))
+}
+
+/// Whether `folder` holds a song.
+fn is_a_song(folder: &Path) -> bool {
+    projects_in(folder)
+        .iter()
+        .any(|file| file.extension().is_some_and(|e| e.eq_ignore_ascii_case("session")))
 }
 
 pub(crate) fn projects_in(dir: &Path) -> Vec<PathBuf> {
@@ -159,7 +178,9 @@ pub fn FolderPickHere() -> Element {
     };
     let (title, button) = match pick.what {
         For::OpenProject => ("Open Session or REAPER project", "Open"),
+        For::Copy => ("The copy of this song to bring in", "Look at it"),
         For::BassPresets(_) => ("Bass Channel folder", "Open folder"),
+        For::Browser(_) => ("A folder for the browser", "Add folder"),
         For::Recovery(_) => ("Save a copy elsewhere", "Save a copy"),
         For::Package(_) => ("Bring in songs from", "Bring in"),
         For::Masters(_) => ("Output folder", "Use folder"),

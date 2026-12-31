@@ -62,6 +62,8 @@ pub enum Ask {
     GroupMatrix,
     /// A name for a preset of the block, or of the whole chain, typed.
     NamePreset(Option<BlockId>),
+    /// The browser, for something to go there.
+    Browse(crate::placement::Place),
 }
 
 /// The effects a strip offers to add, as `(id, name)`: what a mix is made
@@ -227,7 +229,16 @@ pub fn add_menu(project: &ProjectState, owner: Owner, presets: &Presets) -> Vec<
     }
     rows.push(Row::Separator);
     rows.push(Row::Sub("Chain presets".into(), chain_presets(owner, presets)));
+    rows.push(browse("Browse…", crate::placement::Place::On(owner)));
     rows
+}
+
+fn browse(label: &str, place: crate::placement::Place) -> Row<Ask> {
+    Row::Pick {
+        label: label.into(),
+        checked: false,
+        edit: Ask::Browse(place),
+    }
 }
 
 /// What a strip's count of effects opens: every one of `owner`'s chain by
@@ -591,7 +602,8 @@ fn chain_presets(owner: Owner, presets: &Presets) -> Vec<Row<Ask>> {
 }
 
 /// The presets' name for an owner.
-fn preset_owner(owner: Owner) -> signal::Owner {
+#[must_use]
+pub fn preset_owner(owner: Owner) -> signal::Owner {
     match owner {
         Owner::Track(track) => signal::Owner::Track(track.0),
         Owner::Input(track) => signal::Owner::Input(track.0),
@@ -735,6 +747,8 @@ pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId]
             "Replace with".into(),
             folded(OFFERED.iter().filter_map(|(id, name)| named(id, name)).collect(), MOST),
         ),
+        browse("Browse for another…", crate::placement::Place::Over(id)),
+        browse("Browse to add before…", crate::placement::Place::Before(id)),
         Row::Separator,
         Row::Sub("Presets".into(), block_presets(owner, &layer, &block, presets)),
         Row::Pick {

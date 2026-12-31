@@ -108,6 +108,25 @@ Signal's start list is 57,453 (52 tools; `effects_add_block` alone is
 `signal_offers_the_rig_alone_and_its_start_list_fits_a_client` (start list
 under 60,000) and `each_set_signal_offers_on_request_fits_a_client_beside_the_start_list`.
 
+## Patch changes to a plug-in or hardware
+
+A rig that knows program numbers, not names, is told by program change:
+Signal as a plug-in on the track, another plug-in, or hardware on the
+track's MIDI output. The track says which program each sound is:
+
+`note_map_set_note_names {owner: {track: 3}, map: {name: "Pedalboard",
+programs: [{name: "Verse", program: 3}, {name: "Chorus", program: 40, bank:
+261, channel: 9}]}}`
+
+(`set_note_names` replaces the whole map: keep its `rows`.) A patch change
+item asking for "Chorus" then sends the bank and the program at its start,
+and a start further on catches up with it. Another rig needs only its own
+numbers under the same names; the song's items stay. The track's own Signal
+fx answers first for a sound it has.
+
+An item's `value.<name>` (0 to 1) turns the track's macro knob of that name
+from its start until the next item that sets it.
+
 ## The lens: patch changes at sections and bars
 
 A patch change says "from here, play that patch", by its name, and holds

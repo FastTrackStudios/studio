@@ -693,6 +693,8 @@ video-making = { path = "features/items/video/video-making" }
 video-outlet = { path = "features/items/video/video-outlet" }
 video-recorder = { path = "features/items/video/video-recorder" }
 video-view = { path = "features/items/video/video-view" }
+image-item = { path = "features/items/images/image-item" }
+media-pictures = { path = "features/items/images/media-pictures" }
 view-fixtures = { path = "features/ui/bench/view-fixtures" }
 view-shell = { path = "features/ui/bench/view-shell" }
 view-test = { path = "features/ui/bench/view-test" }

@@ -62,19 +62,19 @@ pub struct Waves {
     pub media: Option<media::MediaStoreRef>,
 }
 
-/// Where lighting items' pictures come from (#1144): the host's maker
-/// (Studio's `lighting-pictures`, the engine's evaluator off the window
-/// thread), asked for an item's picture with the show it's drawn from (the
-/// project's lighting parts) and two keys, the show's and the item's.
-/// Provided as context by the host; without it, a lighting item draws its
-/// swatches.
+/// Where lighting, video and image items' pictures come from (#1144): the
+/// host's maker (Studio's `lighting-pictures`, the engine's evaluator off
+/// the window thread, and `media-pictures`), asked for an item's picture
+/// with what it's drawn from (the project's lighting parts, and its video
+/// and image items) and two keys, that show's and the item's. Provided as
+/// context by the host; without it, a lighting item draws its swatches and
+/// the others their page alone.
 #[derive(Clone)]
 pub struct ItemPictures(pub std::sync::Arc<PictureMaker>);
 
 /// An item's picture, made by the host: the show, the item, (the show's key,
 /// the item's key); none for an item that has none.
-pub type PictureMaker =
-    dyn Fn(std::sync::Arc<ProjectState>, item::ItemId, (u64, u64)) -> Option<std::sync::Arc<dyn arrangement_canvas::Tiles>> + Send + Sync;
+pub type PictureMaker = dyn Fn(std::sync::Arc<ProjectState>, item::ItemId, (u64, u64)) -> Option<arrangement_canvas::Picture> + Send + Sync;
 
 /// How often the arrangement's parts rendered, counted by the parts
 /// (provided as context by a host that watches). Not reactive state:
@@ -290,7 +290,7 @@ pub(crate) fn item_page(kind: &str, media: bool) -> &'static str {
         "folder" => "item.audio",
         "midi" => "item.midi",
         "cue" | "lighting" | "light" => "item.lighting",
-        "video" => "item.video",
+        "video" | "image" => "item.video",
         // A patch change: its patch's name in its patch's colour.
         "patch" => "item.empty",
         _ => "item.empty",
@@ -492,7 +492,8 @@ pub fn ArrangementView(
     /// the middle of, as they change: their presence, for the others.
     #[props(default)]
     on_gesture: Option<EventHandler<(timeline::Tool, Option<timeline::Gesture>)>>,
-    /// The target of a local gesture disappeared while it was held.
+    /// What a gesture held here is gone, or in someone else's hand: said to
+    /// this person.
     #[props(default)]
     on_removed: Option<EventHandler<String>>,
     /// What the view draws, as `tool::Geometry` (its lanes, items and
@@ -1451,6 +1452,21 @@ pub fn ArrangementView(
             .collect::<Vec<_>>()
     });
     let everyone = use_memo(move || people.read().clone());
+    // What's in their hands, for a drag here to leave alone.
+    use_effect({
+        let scene = scene.clone();
+        move || scene.borrow_mut().in_hand = timeline_view_model::people::in_hand(&people.read())
+    });
+    scene.borrow_mut().me.clone_from(&me.key);
+    let say_whose = {
+        let scene = scene.clone();
+        use_callback(move |()| {
+            let refused = scene.borrow_mut().refused.take();
+            if let (Some(held), Some(handler)) = (refused, on_removed) {
+                handler.call(format!("{} is moving this item.", held.by));
+            }
+        })
+    };
     // This person, with what they have: their presence is the timeline's.
     let me_now = timeline_view_model::people::Someone {
         presence: timeline.presence.clone(),
@@ -2869,6 +2885,7 @@ pub fn ArrangementView(
                 let _span = tracing::info_span!("gesture", tool = ?holding.unwrap_or(timeline::Tool::Pointer), committed = committed.len())
                     .entered();
                 acted(live(effects));
+                say_whose.call(());
                 committed
             })
         };
@@ -2977,6 +2994,7 @@ pub fn ArrangementView(
                         .input(&geometry, &tool_host::host::Raw::Move { at, held: keys });
                     committed.clone_from(&effects.commit);
                     acted(live(effects));
+                    say_whose.call(());
                 }
                 // The tool held (or a press here would take up), and
                 // what the gesture would do if let go now: presence,
@@ -3656,6 +3674,7 @@ pub fn ArrangementView(
                     aim: aim.clone(),
                     moved,
                     at: (view.scroll, view.zoom, f64::from(arrange_w)),
+                    people,
                     playhead: play_position,
                     onask: move |ask| match ask {
                         arrangement_overview::Ask::Seek(seconds) => run(Some(gesture::play_from(seconds))),
@@ -4712,6 +4731,7 @@ fn OverviewHere(
     aim: arrangement_canvas::Aim,
     moved: ReadSignal<u64>,
     at: (f64, f64, f64),
+    people: ReadSignal<Vec<timeline_view_model::people::Someone>>,
     playhead: ReadSignal<f32>,
     onask: EventHandler<arrangement_overview::Ask>,
 ) -> Element {
@@ -4726,7 +4746,25 @@ fn OverviewHere(
         }
     }));
     let drawn = use_memo(use_reactive!(|project| arrangement_overview::Drawn::of(&project.0)));
-    rsx! { arrangement_overview::Overview { drawn, shown, playhead, onask } }
+    let others = use_memo(move || {
+        let elsewhere = |someone: &timeline_view_model::people::Someone| {
+            let timeline::Range { start: from, end: to } = someone.looking?;
+            Some(arrangement_overview::Elsewhere {
+                key: someone.key.clone(),
+                name: someone.name.clone(),
+                initials: someone.initials.clone(),
+                colour: ::theme::pages::person_color(someone.hue).css(),
+                shown: arrangement_overview::Stretch { from, to },
+            })
+        };
+        people
+            .read()
+            .iter()
+            .filter(|someone| !someone.is_me)
+            .filter_map(elsewhere)
+            .collect::<Vec<_>>()
+    });
+    rsx! { arrangement_overview::Overview { drawn, shown, others, playhead, onask } }
 }
 
 /// What a [`Driver`] moves the view with, and reads it from.
@@ -4917,7 +4955,7 @@ impl Derived {
 /// lighting item's place and fields' serial (`rows`, `fields`), the tempo
 /// map's key, the tracks, and `parts` (the fixtures', patch's and show's
 /// key, [`timeline_view_model::ItemsMemo::lighting_parts`]). None without
-/// lighting items. Tens of microseconds an edit on Out of the Black (its
+/// lighting, video or image items. Tens of microseconds an edit on Out of the Black (its
 /// items printed whole took 2 ms).
 fn lighting_show(
     project: &ProjectState,
@@ -4940,11 +4978,16 @@ fn lighting_show(
             )
         })
         .collect();
-    if lighting.is_empty() {
-        return None;
-    }
-    let order: Vec<_> = project.tracks.all().iter().map(|track| track.id).collect();
-    let key = key_of_parts((lighting, format!("{order:?}"), tempo, parts));
+    let key = if lighting.is_empty() {
+        // A video or an image is drawn from its own fields and its file.
+        if !rows.iter().any(|row| matches!(&*row.kind, "video" | "image")) {
+            return None;
+        }
+        0
+    } else {
+        let order: Vec<_> = project.tracks.all().iter().map(|track| track.id).collect();
+        key_of_parts((lighting, format!("{order:?}"), tempo, parts))
+    };
     let show = ProjectState {
         tracks: project.tracks.clone(),
         items: project.items.clone(),

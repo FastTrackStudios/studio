@@ -9,6 +9,7 @@
 //! Picking a clip is the editor's own (the clip playing is picked until
 //! another is pressed).
 
+mod envelope_lane;
 pub mod model;
 
 use dioxus::prelude::*;
@@ -27,6 +28,10 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a clip's level", "level up or down"),
     ("a clip's fades", "fade in or out, longer or shorter"),
     ("a clip's speed", "slower or faster"),
+    (
+        "a clip's envelopes",
+        "pick Level, Size, Rate or Offset and draw its curve over the clip; shift-drag picks points, dragging one moves them together, alt-click takes one away, a double-click takes the curve off",
+    ),
     ("a cue placed at the playhead", "press a cue under Place"),
     (
         "a chase's rate",
@@ -50,6 +55,8 @@ pub const POINTING: &[(&str, &str)] = &[
         "the {control} button of the cue editor",
         "[data-cue-editor] [data-cue-control={control}]",
     ),
+    ("the {name} envelope button", "[data-cue-editor] [data-envelope-param={name}]"),
+    ("the clip's envelope", "[data-cue-editor] [data-envelope-lane]"),
     ("the {name} swatch", "[data-cue-editor] [data-swatch={name}]"),
     ("the cue {name} to place", "[data-cue-editor] [data-cue-chip={name}]"),
 ];
@@ -176,6 +183,7 @@ pub fn CueEditor(
                     {step("slower", model::speed(&e, &r, 0.5))}
                     {step("faster", model::speed(&e, &r, 2.0))}
                 }
+                envelope_lane::EnvelopeLane { editor: e.clone(), row: r.clone(), look: look.clone(), run: move |change| run(Some(change)) }
                 if let (Some(chase), Some(slower), Some(faster)) = (chase.clone(), model::chase_rate(&r, 0.5), model::chase_rate(&r, 2.0)) {
                     div {
                         span { style: "font-size:11px; margin-right:6px;", "{chase}" }

@@ -334,6 +334,8 @@ fn run_document(
             project_file::ProjectFileAction::OpenSession { path: Some(_), .. }
             | project_file::ProjectFileAction::NewSession(_)
             | project_file::ProjectFileAction::OpenAsItsOwnSong { .. }
+            | project_file::ProjectFileAction::CompareCopy { .. }
+            | project_file::ProjectFileAction::MergeCopy { .. }
             | project_file::ProjectFileAction::ImportOldSession { .. }
             | project_file::ProjectFileAction::ImportShow { .. },
         ) => Err(needs_the_song_open(&action, folder)),

@@ -24,6 +24,8 @@ action-call.workspace = true
 lighting-item.workspace = true
 # Patch change items, named and coloured by their rig's patch (a track's Signal profile).
 patch-change.workspace = true
+# The programs a track names, for a rig that knows only their numbers.
+note-map.workspace = true
 signal-performance.workspace = true
 signal.workspace = true
 show.workspace = true
@@ -91,4 +93,5 @@ recording.workspace = true
 
 [dev-dependencies]
 comment.workspace = true
+palette.workspace = true
 tool-conformance.workspace = true

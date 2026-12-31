@@ -211,6 +211,11 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         move |by| screen.choose_link_mode(crate::link_mode::Choice::Reference(by))
     });
     use_context_provider(|| crate::kit::host(&screen));
+    let browse = use_callback({
+        let screen = screen.clone();
+        move |place| screen.browse(place)
+    });
+    use_context_provider(|| session_touch::Browsing(browse));
     use_context_provider(|| Touch {
         project: screen.project.into(),
         playhead: playhead.into(),
@@ -349,6 +354,28 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 }),
                 under: rsx! { crate::machines::Elsewhere { always: false } },
             }
+            BrowserSheet {}
+        }
+    }
+}
+
+/// The browser over the page, up for the slot it was opened for: all of the
+/// page but its top, away by its cross or once something's added.
+#[component]
+fn BrowserSheet() -> Element {
+    let screen: Screen = use_context();
+    let mut into = screen.browse_into;
+    let touched = screen.touched.clone();
+    use_hook(|| touched.set(true));
+    use_drop(move || touched.set(false));
+    if into.read().is_none() {
+        return rsx! {};
+    }
+    rsx! {
+        div { "data-browser-sheet-away": "", style: "position:absolute; inset:0; z-index:20; background:#0009;", onclick: move |_| into.set(None) }
+        div { role: "dialog", aria_label: "Browser", "data-browser-sheet": "",
+            style: "position:absolute; left:0; right:0; top:max(24px, env(safe-area-inset-top)); bottom:0; z-index:21; overflow:hidden; border-radius:18px 18px 0 0; background:#18191c; padding-bottom:var(--st-home, 0px); box-sizing:border-box;",
+            crate::screen::BrowserHere { touch: true }
         }
     }
 }

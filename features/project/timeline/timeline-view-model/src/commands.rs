@@ -532,6 +532,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
             | Command::ToggleMixerMaster
             | Command::MixVersions
             | Command::OpenSteps
+            | Command::StepBrowser { .. }
             | Command::CompareInserts
             | Command::SpillMixer
             | Command::MasterHistory
@@ -539,6 +540,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
             | Command::OpenRender
         | Command::NewProject
         | Command::OpenProject
+        | Command::BringInCopy
         | Command::ToggleLightsManual
         | Command::ToggleActionList
         // The MIDI editor's: resolved against it, never the arrangement.

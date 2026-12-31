@@ -1,4 +1,4 @@
-# Every action, version 1.65
+# Every action, version 1.70
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -140,6 +140,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `recall_screenset` | The workspace's screenset in slot `slot` (40454 to 40463). | changes | `slot` | 1.0 |
 | `toggle_mixer` | The mixer shown in the window it was pressed in, or hidden: the arrangement takes its room (40078). | changes |  | 1.0 |
 | `toggle_browser` | The browser shown in the window it was pressed in, or hidden (B). | changes |  | 1.0 |
+| `step_browser` | The browser's pick moved `by` rows and heard: the next sound, or the one before. | changes | `by` | 1.68 |
 | `toggle_inspector` | The inspector shown in the window it was pressed in, or hidden (I). | changes |  | 1.0 |
 | `create_new_tracks` | A kind of instrument's tracks added at the selection, its folder and what's in it, as one step: the track templates of the Organize and Record modes' left toolbar (old Studio's `FTS_SESSION_CREATE_NEW_*`, the REAPER configuration's empty-TCP-area toolbar). | changes | `tracks` | 1.0 |
 | `toggle_media_bay` | The Project Media Bay: every media file the session uses (REAPER's Project Bay, media tab). | changes |  | 1.0 |
@@ -174,6 +175,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `align_tracks` | Align the selected microphone tracks by their attacks. | changes |  | 1.0 |
 | `new_project` | A new empty project, in a window with Home (⌘N; 40023). | changes |  | 1.0 |
 | `open_project` | The list of projects to open (⌘O; 40025). | changes |  | 1.0 |
+| `bring_in_copy` | Another copy of the song, chosen from the folders: what it would change here is shown before it's brought in. | changes |  | 1.67 |
 | `toggle_lights_manual` | Ignition: the lights to manual, or back in sync with the show (⌘⇧L). | changes |  | 1.0 |
 | `toggle_action_list` | The Action List: every action and its keys, and the mouse map (`?`; REAPER's Actions window, 40605). | changes |  | 1.0 |
 | `midi_select_all` | The MIDI editor's: every note of the item open in it selected (REAPER's MIDI editor 40003). | changes |  | 1.0 |
@@ -1095,6 +1097,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `join` | Arrive on a device, with a name and a role (the role the carrier's door admitted them as: the room's pass for a member, the guests' pass for a guest). | changes | `at_ms`, `device`, `kind`?, `name`, `role` | 1.0 |
 | `leave` | Leave from this device. | changes |  | 1.0 |
 | `set_presence` | Say what you're doing now. | changes | `at_ms`, `presence` | 1.0 |
+| `claim` | Say that something is yours for now. | changes | `at_ms`, `strength`, `what` | 1.66 |
+| `release_claim` | Say that something is no longer yours. | changes | `what` | 1.66 |
+| `break_claim` | End what someone else holds: the leader does (any member, without one), and a person their own agent's. | changes | `person`, `what` | 1.66 |
 | `follow` | Follow someone (their view and playhead), or no one. | changes | `whom`? | 1.0 |
 | `gather` | Bring everyone here: they all follow whoever says so, until they look elsewhere themselves. | changes |  | 1.53 |
 | `set_role` | Give someone a role. | changes | `person`, `role` | 1.0 |
@@ -1998,6 +2003,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `backup_session` | A consistent copy of the song's file, read back whole: to `to`, else `Backups/` beside it ([`backup_path`]). | changes | `to`? | 1.0 |
 | `prune_checkpoints` | Let go of older automatic checkpoints ([`prune_plan`]): keeping the newest `keep`, or none older than `older_than_days`; at least one of the two. | destroys | `dry_run`?, `keep`?, `older_than_days`? | 1.0 |
 | `check_saved_session` | Reopen a saved file as a second song and set it beside the one open (old `SESSION_CHECK_SAVED`). | reads | `path` | 1.0 |
+| `compare_copy` | What another copy of the song (its folder or its `.session` at `path`), worked on apart, would change here if it were brought in. | reads | `path` | 1.67 |
+| `merge_copy` | Bring in what was done in another copy of the song (its folder or its `.session` at `path`) since the two were one, beside what was done here, as one step; the copy stays as it is. | changes | `path`, `seen`? | 1.67 |
 | `import_old_session` | Open a song old Studio saved (`from`: its song folder, a file in it, or its Styx folder) as a new session at `to`, built from it as one step and saved there. | changes | `copy_media`?, `from`, `to` | 1.0 |
 | `import_show` | Make a new song at `to` of the show recorded in the folder `from`: each input a track, playing the show's own files, with the songs, the sections, the tempo and the markers where they were in the show. | changes | `from`, `to` | 1.56 |
 | `open_as_its_own_song` | Leave the song open and open the `.session` at `path` as a song of its own, whichever folder it's in: a copy of it in a new folder beside that one, its media named where it is, never copied. | changes | `path` | 1.0 |

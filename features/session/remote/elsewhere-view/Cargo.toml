@@ -19,6 +19,8 @@ carrier.workspace = true
 # Who a comment on a song is by, on this device.
 comment.workspace = true
 session.workspace = true
+# What an edit asks of who else is working in the song.
+actions.workspace = true
 session-link.workspace = true
 session-people.workspace = true
 sync.workspace = true

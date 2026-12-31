@@ -14,6 +14,8 @@ kind = "contract"
 palette.workspace = true
 # The desk column a lane plays (`ColumnId`, the playback contract's).
 playback.workspace = true
+# A clip's envelopes' points.
+curve.workspace = true
 item.workspace = true
 track.workspace = true
 fixture.workspace = true

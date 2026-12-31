@@ -101,6 +101,20 @@ const NEAR: f64 = 1e-5;
 /// the knob there would set it. The knob itself, and what it was set to, stay.
 fn macro_lanes(project: &ProjectState, block: u64, parameters: &[Parameter]) -> Vec<(u32, Vec<curve::Point>)> {
     let mut lanes = Vec::new();
+    // What the block's track's patch changes set, by the knob's name: they
+    // say it instead of the knob's own envelope.
+    let mut set = std::collections::BTreeSet::new();
+    if let Some((effect_chains::Owner::Track(track), _, _)) = project.effects.block(block)
+        && let Some(chain) = project.effects.chain(effect_chains::Owner::Track(track))
+    {
+        for (at, knob) in chain.macros.iter().enumerate() {
+            let turned = patch_change_local::knob_points(project.items.on(track), &knob.name, knob.value.get());
+            if !turned.is_empty() {
+                set.insert((track, at));
+                lanes.extend(knob_lanes(project, block, parameters, knob, &turned));
+            }
+        }
+    }
     for envelope in project.automation.envelopes() {
         let Some(number) = names::macro_number(&envelope.target.parameter) else {
             continue;
@@ -114,32 +128,43 @@ fn macro_lanes(project: &ProjectState, block: u64, parameters: &[Parameter]) -> 
         let Some(knob) = chain.and_then(|chain| chain.macros.get(usize::from(number) - 1)) else {
             continue;
         };
-        let here = |target: &&signal::MacroTarget| target.mode == signal::MacroMode::Set && target.block.parse() == Ok(block);
-        if !knob.targets.iter().any(|target| here(&target)) || !project.plays(envelope) {
+        let said = matches!(owner, effect_chains::Owner::Track(track) if set.contains(&(track, usize::from(number) - 1)));
+        let moves = |target: &signal::MacroTarget| target.block.parse() == Ok(block);
+        if said || !knob.targets.iter().any(moves) || !project.plays(envelope) {
             continue;
         }
-        let Some((_, _, held)) = project.effects.block(block) else {
-            continue;
-        };
-        let turned = strips::played(project, envelope);
-        for target in knob.targets.iter().filter(here) {
-            let place = place_of(&signal::parameter_id(&target.param), &ids_of(parameters));
-            let Some((place, parameter)) = place.and_then(|place| Some((place, parameters.get(place as usize)?))) else {
-                continue;
-            };
-            // One that adds its way from its middle to what is there.
-            let shared = target.offset.then(|| {
-                let now = held.held(parameters, place as usize).unwrap_or(parameter.default);
-                now - target.value_at(knob.value)
-            });
-            let value = |turn: f64| {
-                let plain = target.value_at(Normalized::new(turn)) + shared.unwrap_or(0.0);
-                parameter.normalize(plain).get()
-            };
-            lanes.push((place, through(&turned, value)));
-        }
+        lanes.extend(knob_lanes(project, block, parameters, knob, &strips::played(project, envelope)));
     }
     lanes
+}
+
+/// What `knob` `turned` so plays on block `block`'s own `parameters`.
+fn knob_lanes(
+    project: &ProjectState,
+    block: u64,
+    parameters: &[Parameter],
+    knob: &signal::Macro,
+    turned: &[curve::Point],
+) -> Vec<(u32, Vec<curve::Point>)> {
+    let Some((_, _, held)) = project.effects.block(block) else {
+        return Vec::new();
+    };
+    let here = |target: &&signal::MacroTarget| target.mode == signal::MacroMode::Set && target.block.parse() == Ok(block);
+    let lane = |target: &signal::MacroTarget| {
+        let place = place_of(&signal::parameter_id(&target.param), &ids_of(parameters))?;
+        let parameter = parameters.get(place as usize)?;
+        // One that adds its way from its middle to what is there.
+        let shared = target.offset.then(|| {
+            let now = held.held(parameters, place as usize).unwrap_or(parameter.default);
+            now - target.value_at(knob.value)
+        });
+        let value = |turn: f64| {
+            let plain = target.value_at(Normalized::new(turn)) + shared.unwrap_or(0.0);
+            parameter.normalize(plain).get()
+        };
+        Some((place, through(turned, value)))
+    };
+    knob.targets.iter().filter(here).filter_map(lane).collect()
 }
 
 fn ids_of(parameters: &[Parameter]) -> Vec<ParameterId> {

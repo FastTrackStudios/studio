@@ -378,6 +378,7 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
         Command::ToggleMixer,
         Command::ToggleStage3d,
         Command::ToggleBrowser,
+        Command::StepBrowser { by: -1 },
         Command::ToggleInspector,
         Command::PlayPause,
         Command::GoToEnd,

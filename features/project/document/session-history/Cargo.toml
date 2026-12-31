@@ -37,6 +37,7 @@ item.workspace = true
 audio-item.workspace = true
 marker.workspace = true
 tempo-map.workspace = true
+serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 [dev-dependencies]

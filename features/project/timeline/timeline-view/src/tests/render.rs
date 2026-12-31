@@ -1327,7 +1327,11 @@ mod around_the_lanes {
             let mut view = mounted(size);
             assert!(view.find("data-arrangement-overview", "").is_none(), "off until it's asked for");
             view.run(TimelineAction::ShowOverview { on: true }.into()).expect("shown");
+            someone_looks(&mut view);
             view.settle();
+            let theirs = view.find("data-overview-other", "Sam").expect("where Sam looks");
+            assert!(theirs.2 > 3.0, "eight seconds of it: {theirs:?}");
+            assert!(in_their_colour(&mut view, theirs) > 40, "drawn");
             let (x, y, wide, tall) = view.find("data-arrangement-overview", "").expect("over the lanes");
             let before = view.timeline().view;
             // A click near the end looks there; the song's edit cursor and
@@ -1342,8 +1346,42 @@ mod around_the_lanes {
                 (shown.0 + shown.2 / 2.0 - (x + wide * 0.8)).abs() < 3.0,
                 "{shown:?} about the click"
             );
+            // The bench asks who is here after each edit: Sam again.
+            someone_looks(&mut view);
+            view.settle();
+            let theirs = view.find("data-overview-other", "Sam").expect("there again");
+            let seen = in_their_colour(&mut view, theirs);
             picture(&mut view, name);
+            assert!(seen > 40, "drawn: {seen} pixels of {theirs:?}");
         }
+    }
+
+    /// Sam, eight seconds of the song on show.
+    fn someone_looks(view: &mut Mounted) {
+        view.with_bench(|bench| {
+            let mut people = bench.people;
+            people.set(vec![Someone {
+                key: "9-1".into(),
+                name: "Sam".into(),
+                initials: "SA".into(),
+                hue: 200,
+                looking: Some(timeline::Range { start: 4.0, end: 12.0 }),
+                ..Someone::default()
+            }]);
+        });
+    }
+
+    /// How many pixels in `at` are the blue of hue 200.
+    fn in_their_colour(view: &mut Mounted, (x, y, w, h): (f32, f32, f32, f32)) -> usize {
+        let (width, _, rgba) = view.pixels();
+        let blue = |x: usize, y: usize| {
+            let at = (y * width as usize + x) * 4;
+            rgba[at + 2] > rgba[at].saturating_add(60)
+        };
+        (y as usize..(y + h) as usize)
+            .flat_map(|y| (x as usize..(x + w) as usize).map(move |x| (x, y)))
+            .filter(|(x, y)| blue(*x, *y))
+            .count()
     }
 
     #[test]
@@ -1396,6 +1434,51 @@ mod around_the_lanes {
         assert!(view.find("data-drop-landing", "new").is_some());
         view.up(to);
         assert!(view.find("data-drop-preview", "").is_none());
+    }
+}
+
+/// Two people on one item: the second is told whose it is.
+#[test]
+fn an_item_in_someones_hand_stays_and_says_whose_it_is() {
+    use view_shell::View;
+    use view_test::Mounted;
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::song(), (1280, 720));
+    let song = view.project();
+    let bass = view_fixtures::song::BASS;
+    let item = song.items.get(view_fixtures::song::BASS_INTRO).expect("an item").clone();
+    view.with_bench(|bench| {
+        let mut people = bench.people;
+        people.set(vec![Someone {
+            key: "9-1".into(),
+            name: "Sam".into(),
+            initials: "SA".into(),
+            hue: 200,
+            gesture: Some(timeline::Gesture::Item {
+                item: item.id,
+                how: timeline::Reshape::Move,
+                track: bass,
+                start: item.position + 4.0,
+                end: item.end() + 4.0,
+                fade_in: 0.0,
+                fade_out: 0.0,
+            }),
+            ..Someone::default()
+        }]);
+    });
+    let from = view.at(item.position + item.length / 2.0, bass);
+    view.drag(from, (from.0 + 120.0, from.1));
+    assert_eq!(
+        view.project().items.get(item.id).map(|now| now.position),
+        Some(item.position),
+        "theirs"
+    );
+    assert_eq!(view.gesture(), None);
+    let said = view.with_bench(|bench| bench.said.peek().clone());
+    assert_eq!(said.as_deref(), Some("Sam is moving this item."));
+    if let Some(folder) = std::env::var_os("PHONE_PICTURES") {
+        let to = std::path::Path::new(&folder).join("a69-1101-holder.png");
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(&to, &headless_window::Picture { width, height, rgba }).expect("written");
     }
 }
 

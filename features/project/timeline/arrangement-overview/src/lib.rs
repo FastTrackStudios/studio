@@ -46,10 +46,27 @@ impl Drawn {
     }
 }
 
+/// Someone else, and the stretch their arrangement shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Elsewhere {
+    pub key: String,
+    pub name: String,
+    pub initials: String,
+    /// Their colour, as CSS.
+    pub colour: String,
+    pub shown: Stretch,
+}
+
 /// The strip of a song, `shown` on show and the playhead at `playhead`
 /// seconds; each gesture's ask goes to `onask`.
 #[component]
-pub fn Overview(drawn: ReadSignal<Drawn>, shown: ReadSignal<Stretch>, playhead: ReadSignal<f32>, onask: EventHandler<Ask>) -> Element {
+pub fn Overview(
+    drawn: ReadSignal<Drawn>,
+    shown: ReadSignal<Stretch>,
+    others: ReadSignal<Vec<Elsewhere>>,
+    playhead: ReadSignal<f32>,
+    onask: EventHandler<Ask>,
+) -> Element {
     let mut wide = use_signal(|| 0.0_f64);
     let mut grip = use_signal(Grip::default);
     // The pointer that holds it, and where the strip is on the page.
@@ -140,8 +157,26 @@ pub fn Overview(drawn: ReadSignal<Drawn>, shown: ReadSignal<Stretch>, playhead: 
                 style: "position:absolute; left:0; bottom:0; width:100%; height:70%; pointer-events:none;",
                 path { d: "{busy}", fill: "#e8e9ec", fill_opacity: "0.34" }
             }
+            Others { others, length }
             Shown { shown, length }
             Playhead { playhead, length }
+        }
+    }
+}
+
+/// Where everyone else looks, each in their colour with their initials: a
+/// leaf of its own, as they move without this window.
+#[component]
+fn Others(others: ReadSignal<Vec<Elsewhere>>, length: f64) -> Element {
+    let at = |seconds: f64| (seconds / length * 100.0).clamp(0.0, 100.0);
+    rsx! {
+        for Elsewhere { key, name, initials, colour, shown } in others() {
+            div {
+                key: "{key}",
+                "data-overview-other": "{name}",
+                style: "position:absolute; top:2px; bottom:2px; left:{at(shown.from)}%; width:{at(shown.to) - at(shown.from)}%; min-width:3px; box-sizing:border-box; border:1px solid {colour}; border-radius:3px; pointer-events:none;",
+                div { style: "position:absolute; right:1px; bottom:0; font-size:8px; line-height:10px; font-weight:700; color:{colour};", "{initials}" }
+            }
         }
     }
 }

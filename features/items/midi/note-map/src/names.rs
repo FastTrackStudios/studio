@@ -32,6 +32,7 @@ pub fn listed(name: &str, rows: impl IntoIterator<Item = Row>) -> NoteMap {
     NoteMap {
         name: name.into(),
         rows: kept,
+        programs: Vec::new(),
     }
 }
 

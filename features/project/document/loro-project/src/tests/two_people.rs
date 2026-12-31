@@ -637,6 +637,22 @@ fn a_change_of_two_sides_keeps_what_both_made() {
     let ours_alone = empty.apply_all(&[track(1, "Vocal")]).unwrap();
     let theirs_alone = empty.apply_all(&[track(1, "Bass")]).unwrap();
     assert_eq!(names(&crate::merged(&empty, &ours_alone, &theirs_alone)), ["Bass", "Vocal"]);
+    let theirs_first = crate::merged_with_theirs_first(&base, &ours, &theirs);
+    assert_eq!(names(&theirs_first).len(), names(&both).len(), "nothing less of either");
+    let made: Vec<_> = theirs
+        .tracks
+        .all()
+        .iter()
+        .filter(|track| base.tracks.get(track.id).is_none())
+        .collect();
+    assert!(!made.is_empty());
+    for track in made {
+        assert_eq!(
+            theirs_first.tracks.get(track.id).map(|now| &now.name),
+            Some(&track.name),
+            "under its own number"
+        );
+    }
     assert_eq!(crate::merged(&base, &ours, &base), ours);
     assert_eq!(crate::merged(&base, &base, &theirs), theirs);
 }

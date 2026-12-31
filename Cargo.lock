@@ -303,6 +303,7 @@ dependencies = [
  "note-map",
  "package",
  "palette 26.12.3",
+ "parameters",
  "patch",
  "performance-meter",
  "playback",
@@ -8613,6 +8614,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 name = "elsewhere-view"
 version = "26.12.3"
 dependencies = [
+ "actions",
  "base64 0.22.1",
  "carrier",
  "comment",
@@ -12150,6 +12152,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "image-item"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "media",
+ "track",
+]
+
+[[package]]
 name = "image-webp"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12550,8 +12561,10 @@ dependencies = [
  "effect-chains",
  "group",
  "item",
+ "lighting-item",
  "marker",
  "mixer",
+ "palette 26.12.3",
  "parameters",
  "project",
  "schemars",
@@ -13936,6 +13949,7 @@ version = "26.12.3"
 name = "lighting-item"
 version = "26.12.3"
 dependencies = [
+ "curve",
  "fixture",
  "item",
  "palette 26.12.3",
@@ -14007,11 +14021,15 @@ dependencies = [
 name = "lighting-item-view"
 version = "26.12.3"
 dependencies = [
+ "automation",
+ "automation-lane",
+ "curve",
  "dioxus",
  "dioxus-ssr",
  "fixture",
  "item",
  "lighting-item",
+ "lighting-item-preview",
  "palette 26.12.3",
  "project",
  "serde_json",
@@ -15113,6 +15131,25 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "media-pictures"
+version = "26.12.3"
+dependencies = [
+ "image",
+ "image-item",
+ "item",
+ "media",
+ "peniko 0.6.1",
+ "png 0.17.16",
+ "realtime-thread",
+ "tempfile",
+ "track",
+ "video",
+ "video-decoder",
+ "video-decoder-fake",
+ "video-item",
 ]
 
 [[package]]
@@ -18396,7 +18433,11 @@ dependencies = [
 name = "patch-change-local"
 version = "26.12.3"
 dependencies = [
+ "curve",
  "effect-chains",
+ "item",
+ "midi-item",
+ "note-map",
  "parameters",
  "patch-change",
  "patch-change-conformance",
@@ -19866,6 +19907,7 @@ dependencies = [
  "midi-item",
  "mixer",
  "parameters",
+ "patch-change",
  "processor",
  "project",
  "routing",
@@ -22196,6 +22238,7 @@ dependencies = [
  "carrier",
  "item",
  "midi-selection",
+ "parameters",
  "schemars",
  "serde",
  "serde_json",
@@ -22284,6 +22327,7 @@ dependencies = [
  "project-conformance",
  "project-file",
  "project-file-conformance",
+ "serde",
  "serde_json",
  "session-text",
  "sha2 0.10.9",
@@ -22744,6 +22788,7 @@ dependencies = [
 name = "show-cook"
 version = "26.12.3"
 dependencies = [
+ "curve",
  "dmx",
  "dmx-encode",
  "fixture",
@@ -24960,6 +25005,7 @@ dependencies = [
  "ignition-library",
  "ignition-link",
  "ignition-pages",
+ "image-item",
  "input-select",
  "item",
  "item-editing",
@@ -25202,11 +25248,13 @@ dependencies = [
  "guide-instrument",
  "home-link",
  "home-machine",
+ "image-item",
  "iroh",
  "iroh-carrier",
  "item",
  "jsfx-host",
  "lan-carrier",
+ "lighting-item",
  "lighting-pictures",
  "limiter",
  "limiter-engine",
@@ -25214,6 +25262,7 @@ dependencies = [
  "loopback-carrier",
  "media",
  "media-link",
+ "media-pictures",
  "mic-modeling",
  "mic-modeling-engine",
  "midi",
@@ -27257,6 +27306,8 @@ dependencies = [
  "mixer",
  "mixer-view-model",
  "multi-tool",
+ "note-map",
+ "palette 26.12.3",
  "parameters",
  "patch-change",
  "project",

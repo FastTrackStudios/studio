@@ -17,8 +17,8 @@ use crate::live_items::{ItemLights, PlayingItems, prepare_overlay};
 use crate::tick::Evaluate as _;
 use item::{Item, ItemId};
 use lighting_item::{
-    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Lane, LaneId, LightingItem, Palettes, PresetKind,
-    TimingOverride, Trick,
+    Attributes, Blend, Clip, ClipContent, ClipFan, ClipId, ClipParam, Direction, EffectRef, FromTo, Lane, LaneId, LightingItem, Palettes,
+    PresetKind, TimingOverride, Trick,
 };
 use palette::Target;
 use show::CueListId;
@@ -286,12 +286,142 @@ fn items(stage: &Stage, list: &show::CueList) -> Vec<Item> {
     ]
 }
 
+/// The programming of the arrangement: a lane for each family of
+/// attributes, every blend that takes from what's under it (a cue, an
+/// effect, a set), and envelopes on a looping, a moving and a nested clip.
+fn programmed(stage: &Stage, list: &show::CueList) -> Vec<Item> {
+    use curve::{Point, Shape};
+    let of = |name: &str| {
+        assert!(stage.profile.effects.contains_key(name), "{name} is in the library");
+        effect(name, None)
+    };
+    let looks: Vec<&String> = stage.profile.looks.keys().collect();
+    let look = |n: usize| ClipContent::Look { look: looks[n].clone() };
+    let lane = |id, attributes, role: Option<&str>| Lane {
+        attributes,
+        target: role.map(|role| Target::Role(role.into())),
+        ..Lane::new(LaneId(id), "")
+    };
+    let lanes = vec![
+        lane(1, Attributes::All, None),
+        lane(2, Attributes::Colour, None),
+        lane(3, Attributes::Position, None),
+        lane(4, Attributes::Intensity, Some("Wash")),
+        lane(5, Attributes::All, Some("Movers")),
+        lane(6, Attributes::All, None),
+    ];
+    let shaped = |at, value, shape| Point {
+        shape,
+        tension: 0.4,
+        ..Point::new(at, value)
+    };
+    let swell = vec![
+        shaped(-1.0, 0.0, Shape::SlowStartEnd),
+        shaped(6.0, 1.0, Shape::Bezier),
+        shaped(12.0, 0.3, Shape::Linear),
+    ];
+    let rate = vec![
+        shaped(0.0, 0.5, Shape::FastStart),
+        shaped(8.0, 2.0, Shape::Square),
+        shaped(16.0, 0.0, Shape::FastEnd),
+    ];
+    let cue = |n: usize| ClipContent::Cue {
+        list: list.id,
+        cue: list.cues[n].id,
+    };
+    let mut main = LightingItem {
+        lanes: lanes.clone(),
+        clips: BTreeMap::new(),
+    };
+    for clip in [
+        clip(1, 1, 0.0, 60.0, cue(3)),
+        clip(2, 2, 0.0, 20.0, look(0)),
+        clip(3, 3, 4.0, 24.0, look(1)),
+        Clip {
+            envelopes: [
+                (ClipParam::Rate, rate.clone()),
+                (ClipParam::Size, swell.clone()),
+                (ClipParam::Offset, vec![Point::new(0.0, 0.0), Point::new(20.0, 3.0)]),
+            ]
+            .into(),
+            ..clip(4, 4, 2.0, 26.0, of("strobe"))
+        },
+        Clip {
+            envelopes: [(ClipParam::Rate, rate), (ClipParam::Size, swell.clone())].into(),
+            ..clip(5, 5, 0.0, 40.0, of("circle"))
+        },
+        Clip {
+            blend: Blend::Subtract,
+            fade_in: 2.0,
+            ..clip(6, 6, 0.0, 8.0, look(0))
+        },
+        Clip {
+            blend: Blend::Multiply,
+            intensity: 0.6,
+            envelopes: [(ClipParam::Level, swell.clone())].into(),
+            ..clip(7, 6, 8.0, 12.0, look(1))
+        },
+        Clip {
+            blend: Blend::Mask,
+            fade_in: 1.0,
+            fade_out: 3.0,
+            ..clip(8, 6, 20.0, 10.0, cue(3))
+        },
+        Clip {
+            blend: Blend::Mask,
+            ..clip(9, 6, 30.0, 10.0, of("strobe"))
+        },
+        Clip {
+            blend: Blend::Subtract,
+            ..clip(10, 6, 40.0, 6.0, of("strobe"))
+        },
+        Clip {
+            envelopes: [(ClipParam::Level, swell)].into(),
+            ..clip(11, 2, 24.0, 30.0, ClipContent::Item { item: ItemId(2) })
+        },
+    ] {
+        main.clips.insert(clip.id, clip);
+    }
+    let mut nested = LightingItem {
+        lanes,
+        clips: BTreeMap::new(),
+    };
+    for clip in [
+        clip(1, 1, 0.0, 12.0, of("colour cycle")),
+        clip(2, 3, 0.0, 30.0, look(1)),
+        clip(3, 2, 12.0, 18.0, look(0)),
+    ] {
+        nested.clips.insert(clip.id, clip);
+    }
+    for (id, item) in [(1, &main), (2, &nested)] {
+        assert_eq!(
+            LightingItem::from_data(&item.to_data()).as_ref(),
+            Some(item),
+            "item {id} reads back"
+        );
+    }
+    vec![
+        main.item(ItemId(1), TrackId(1), 1.0, 40.0),
+        nested.item(ItemId(2), TrackId(1), 300.0, 8.0),
+    ]
+}
+
+#[test]
+fn every_frame_of_programmed_lanes_blends_and_envelopes_is_the_cooks() {
+    let (stage, list) = (norco(), show_list());
+    let items = programmed(&stage, &list);
+    live_is_the_cooks(&stage, &list, &items);
+}
+
 #[test]
 fn every_frame_of_lighting_items_evaluated_live_is_the_cooks() {
-    let stage = norco();
-    let list = show_list();
-    let lists = lists(std::slice::from_ref(&list));
+    let (stage, list) = (norco(), show_list());
     let items = items(&stage, &list);
+    live_is_the_cooks(&stage, &list, &items);
+}
+
+fn live_is_the_cooks(stage: &Stage, list: &show::CueList, items: &[Item]) {
+    let lists = lists(std::slice::from_ref(list));
     let tempo = TempoMap::constant(128.0, TimeSignature::COMMON);
     let numbers = stage.table.universes();
     let read: Vec<(&Item, LightingItem)> = items
@@ -299,7 +429,7 @@ fn every_frame_of_lighting_items_evaluated_live_is_the_cooks() {
         .map(|item| (item, LightingItem::from_data(&item.data).unwrap()))
         .collect();
     let cook = ItemsCook {
-        stage: &stage,
+        stage,
         lists: &lists,
         tempo: &tempo,
         rate: RATE,
@@ -309,7 +439,7 @@ fn every_frame_of_lighting_items_evaluated_live_is_the_cooks() {
     let mut lights = ItemLights::build(&PlayingItems {
         stage: Arc::new(stage.clone()),
         lists: &lists,
-        items: &items,
+        items,
         tempo: &tempo,
         rate: RATE,
         hz: HZ,
@@ -805,4 +935,67 @@ fn the_same_items_later_on_the_timeline_give_the_same_frames_from_their_start() 
         before = Some(want);
     }
     assert!(changing > 1_000, "the items move ({changing} of {FRAMES})");
+}
+
+/// What a lane, a blend and an envelope do to the light, in values: worked
+/// out by hand.
+#[test]
+fn lanes_and_blends_do_what_they_say() {
+    use crate::items::values_of;
+    use fixture::Attribute;
+    let stage = norco();
+    let speeds = crate::stage::default_speeds();
+    let show = stage.show(&speeds);
+    let looks: Vec<&String> = stage.profile.looks.keys().collect();
+    let chans: Vec<u32> = stage
+        .defaults
+        .keys()
+        .filter(|(_, a)| *a == Attribute::Dimmer)
+        .map(|(c, _)| *c)
+        .collect();
+    let set = |level: f64| ClipContent::Preset {
+        kind: PresetKind::Set,
+        name: "level".into(),
+        palettes: Palettes {
+            level: Some(level),
+            ..Palettes::default()
+        },
+    };
+    let one = *chans.iter().min().unwrap();
+    let on_one = Some(Target::Fixtures(vec![one]));
+    let dimmers = |over: Vec<(Lane, Clip)>| {
+        let mut lights = LightingItem {
+            lanes: vec![Lane::new(LaneId(1), "under")],
+            clips: [(ClipId(1), clip(1, 1, 0.0, 8.0, set(0.8)))].into(),
+        };
+        for (lane, clip) in over {
+            lights.lanes.push(lane);
+            lights.clips.insert(clip.id, clip);
+        }
+        let contributions = lights.contributions_at(2.0, &|_| None);
+        let (values, _) = values_of(&contributions, &lists(&[]), &show, &stage, 0.5, 1.0, &stage.defaults);
+        let of = |chan| (values[&(chan, Attribute::Dimmer)] * 1000.0).round() / 1000.0;
+        (of(one), of(*chans.iter().max().unwrap()))
+    };
+    let over = |blend, target: Option<Target>| {
+        let clip = Clip {
+            blend,
+            intensity: 0.5,
+            target,
+            ..clip(2, 2, 0.0, 8.0, set(0.5))
+        };
+        dimmers(vec![(Lane::new(LaneId(2), "over"), clip)])
+    };
+    assert_eq!(over(Blend::Subtract, on_one.clone()), (0.55, 0.8), "0.8 less a half of a half");
+    // Half the way from as it was to a half of it.
+    assert_eq!(over(Blend::Multiply, on_one.clone()), (0.6, 0.8));
+    assert_eq!(over(Blend::Mask, on_one), (0.6, 0.8), "a mask leaves what it doesn't play on");
+    assert_eq!(over(Blend::Mask, None), (0.6, 0.6));
+    // A look on a lane of colours leaves every level.
+    let colours = Lane {
+        attributes: Attributes::Colour,
+        ..Lane::new(LaneId(2), "colours")
+    };
+    let looked = clip(2, 2, 0.0, 8.0, ClipContent::Look { look: looks[0].clone() });
+    assert_eq!(dimmers(vec![(colours, looked)]), (0.8, 0.8));
 }

@@ -233,6 +233,12 @@ pub struct Scene {
     pub rows: f32,
     /// What a zoom holds still.
     pub zooming: Zooming,
+    /// The items in someone else's hand, and this person's key among them.
+    pub in_hand: Vec<crate::people::InHand>,
+    pub me: String,
+    /// Whose hand the item just dragged was in: not dragged here, and said
+    /// once.
+    pub refused: Option<crate::people::InHand>,
     /// Whether the multi-tool's zones are on ([`crate::multi`]).
     pub multi_tool: bool,
 }
@@ -940,6 +946,32 @@ impl Drag {
         if edits.is_empty() { Out::Nothing } else { Out::Commit(acts(edits)) }
     }
 
+    /// Whose hand what's held here is in too, when it's theirs: they had it
+    /// first (`starting`), or both took hold before hearing of the other,
+    /// where every window gives it to the same one of the two.
+    fn theirs(&self, starting: bool) -> Option<crate::people::InHand> {
+        let grab = self.grab?;
+        let scene = self.scene.borrow();
+        if scene.in_hand.is_empty() {
+            return None;
+        }
+        let selected = &self.folded.as_ref().unwrap_or(&scene.timeline).presence.items;
+        let along = grab.items().any(|item| selected.contains(&item)).then_some(selected);
+        let mine = |item| grab.items().any(|held| held == item) || along.is_some_and(|along| along.contains(&item));
+        scene
+            .in_hand
+            .iter()
+            .find(|held| (starting || held.key < scene.me) && mine(held.item))
+            .cloned()
+    }
+
+    /// Let go of what someone else holds; the window says whose it is.
+    fn give_way(&mut self, to: crate::people::InHand) -> Out<Act> {
+        self.done();
+        self.scene.borrow_mut().refused = Some(to);
+        Out::Cancel
+    }
+
     fn drag_to(&mut self, geometry: &Geometry, at: Point, keys: Held) -> Out<Act> {
         let Some(grab) = self.grab else { return Out::Nothing };
         if self
@@ -947,6 +979,9 @@ impl Drag {
             .is_some_and(|from| (at.x - from.x).abs() <= CLICK_PX && (at.y - from.y).abs() <= CLICK_PX)
         {
             return Out::Nothing;
+        }
+        if let Some(held) = self.theirs(self.still.is_some()) {
+            return self.give_way(held);
         }
         self.still = None;
         let pointer = self.pointer(geometry, at);
@@ -1010,6 +1045,9 @@ impl Drag {
         let clicked_only = self
             .still
             .is_some_and(|from| (at.x - from.x).abs() <= CLICK_PX && (at.y - from.y).abs() <= CLICK_PX);
+        if !clicked_only && let Some(held) = self.theirs(self.still.is_some()) {
+            return self.give_way(held);
+        }
         let mut edits = match self.grab {
             Some(Grab::Range { from }) if !clicked_only && self.drawing_on.is_some() => {
                 let scene = self.scene.borrow();

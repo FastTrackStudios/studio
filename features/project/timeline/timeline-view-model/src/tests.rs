@@ -822,6 +822,26 @@ fn a_patch_change_is_drawn_as_its_patch_and_follows_a_rename() {
     assert_eq!((&*rows[0].name, rows[0].color), ("No Such Sound", None));
 }
 
+/// On a track whose rig knows only program numbers, a patch change is in the
+/// colour the track gives the program of that name.
+#[test]
+fn a_patch_change_is_in_the_colour_of_the_program_its_track_names() {
+    let project = rig_with_a_patch_change(&signal_performance::worship_bass("/made/up/captures"), "Pedalboard Verse");
+    let mut memo = crate::ItemsMemo::default();
+    assert_eq!(memo.items(&project, None)[0].color, None);
+    let map = note_map::NoteMap {
+        programs: vec![note_map::ProgramName {
+            name: "Pedalboard Verse".into(),
+            colour: Some([0x12, 0x34, 0x56]),
+            ..note_map::ProgramName::default()
+        }],
+        ..note_map::NoteMap::default()
+    };
+    let owner = note_map::MapOwner::Track(TrackId(1));
+    let named = project.apply(&note_map::NoteMapAction::SetNoteNames { owner, map }.into()).unwrap();
+    assert_eq!(memo.items(&named, None)[0].color, Some(0x0012_3456));
+}
+
 /// An automation item on a shown envelope reaches its lane (automation 06,
 /// drawn by the lane's existing item art): where it is, whether it's
 /// pooled, and its curve as it plays.

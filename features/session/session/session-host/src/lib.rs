@@ -1210,6 +1210,15 @@ impl SessionHost for Host {
         {
             inner.presence = presence.clone();
         }
+        // Claimed or released: said again with the next heartbeat.
+        if let Some(claims) = inner
+            .me
+            .as_ref()
+            .filter(|me| me.author == by)
+            .and_then(|_| Some(inner.session.device(by)?.presence.claims.clone()))
+        {
+            inner.presence.claims = claims;
+        }
         inner.send(To::Everyone, &Frame::Session(Said { by, actions: vec![action] }));
         Ok(())
     }

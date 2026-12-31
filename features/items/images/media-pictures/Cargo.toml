@@ -1,0 +1,31 @@
+[package]
+name = "media-pictures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Video and image items as pictures for the arrangement: stills of a video (kept on disk beside its media) and an image's frames, read and made small off the window thread (#1144)"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+image-item.workspace = true
+item.workspace = true
+media.workspace = true
+video.workspace = true
+video-decoder.workspace = true
+video-item.workspace = true
+# A still as an image the arrangement draws.
+peniko.workspace = true
+# Its worker runs as a background thread, as the lighting pictures' do.
+realtime-thread.workspace = true
+# PNG and APNG, JPEG (and the stills kept on disk), GIF.
+image = { version = "0.25.6", default-features = false, features = ["png", "jpeg", "gif"] }
+
+[dev-dependencies]
+tempfile = "3"
+track.workspace = true
+video-decoder-fake.workspace = true
+# An animated PNG, drawn by the test.
+png = "0.17"

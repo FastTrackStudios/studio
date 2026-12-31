@@ -417,11 +417,12 @@ reasons! {
         Conflict: ItemTaken LaneTaken LaneLocked ClipTaken ClipsOverlap;
         Refused: NotLighting BeforeTheStart Empty FadesDontFit NotFinite SpeedOutOfRange PhaseOutOfRange IntensityOutOfRange
             NotInsideClip NotAnEffect BadParameter NoName PlaysItself TooDeep NothingToGroup PalettesOnASinglePreset BadTiming
-            BadFan;
+            BadFan NotOnThisLane BadEnvelope BadPin;
     }
     session::SessionError {
-        NotFound: NotHere NoSuchPerson;
-        Conflict: AlreadyHere LeaderAlreadyHere;
+        NotFound: NotHere NoSuchPerson NotClaimed;
+        Conflict: AlreadyHere LeaderAlreadyHere Claimed Held;
+        Limit: TooManyClaims;
         Refused: FollowingThemselves FollowLoop NoName NotATime EmptyRange BadRate;
         NotAllowed: RoleDiffers NotAllowed;
     }
@@ -711,8 +712,8 @@ reasons! {
     }
     note_map::NoteMapError {
         NotFound: NoSuchOwner NoMap NoSuchRow;
-        Conflict: DuplicateRow;
-        Refused: BadRow;
+        Conflict: DuplicateRow DuplicateProgram;
+        Refused: BadRow BadProgram;
     }
     midi_editor::MidiEditorError {
         NotFound: NoSuchPreset;
@@ -728,7 +729,7 @@ reasons! {
     }
     project_file::ProjectFileError {
         NotFound: NoSuchVersion NoSuchTemplate;
-        Conflict: NoSong Untitled VersionExists AlreadyThere InAnotherSongsFolder;
+        Conflict: NoSong Untitled VersionExists AlreadyThere InAnotherSongsFolder CopyRefused;
         Refused: OpenWhat NoName PruneByWhat NotASection TempoOutOfRange FormFromFile OldSession ImportWhere;
         NotServed: NotYet;
         Failed: Disk;

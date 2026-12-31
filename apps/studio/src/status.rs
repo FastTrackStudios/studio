@@ -30,6 +30,8 @@ pub(crate) struct Status {
     pub everyones: Signal<crate::steps::Everyones>,
     pub save_error: Signal<Option<String>>,
     pub came_back: crate::came_back::Shown,
+    /// Another copy of the song, looked at to be brought in.
+    pub copy_merge: crate::copy_merge::Shown,
     /// A song file asked about: it's in another song's folder.
     pub own_song: Signal<Option<crate::own_song::Asked>>,
     /// The song joined from another app was closed there ([`crate::closed_there`]).
@@ -680,6 +682,7 @@ pub(crate) fn Bar() -> Element {
                     if stepped { crate::steps::LastStep {} }
                     if !stage {
                         crate::came_back::InBar {}
+                        crate::copy_merge::InBar {}
                         Readings {}
                         crate::machines::EngineChip {}
                     }

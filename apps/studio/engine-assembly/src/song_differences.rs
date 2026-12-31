@@ -88,6 +88,23 @@ pub(crate) fn differences(mine: &ProjectState, theirs: &ProjectState) -> Vec<Str
     said
 }
 
+/// What was changed both `here` and `there` since `base`: a track by its
+/// name, or one of the song's own things.
+#[must_use]
+pub(crate) fn changed_in_both(base: &ProjectState, here: &ProjectState, there: &ProjectState) -> Vec<String> {
+    let changed = |song: &ProjectState| -> Vec<String> {
+        if song == base {
+            return Vec::new();
+        }
+        let lines = differences(base, song).into_iter();
+        lines
+            .map(|line| line.split_once(": ").map_or(line.clone(), |(whose, _)| whose.to_owned()))
+            .collect()
+    };
+    let there = changed(there);
+    changed(here).into_iter().filter(|whose| there.contains(whose)).collect()
+}
+
 fn strip(mine: &Strip, theirs: &Strip, parts: &mut Vec<String>) {
     if mine == theirs {
         return;

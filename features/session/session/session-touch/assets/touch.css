@@ -238,6 +238,8 @@
 .st-effects { display: flex; flex-direction: column; padding: 6px 0 12px 20px; }
 .st-effect { display: flex; align-items: center; height: 52px; padding-right: 10px; border-bottom: 1px solid var(--hair, var(--rule)); }
 .st .st-effect .go { flex: 1 1 0; min-width: 0; height: 52px; display: flex; align-items: center; gap: 14px; text-align: left; font-size: 17px; font-weight: 400; }
+.st .st-add-effect { height: 52px; display: flex; align-items: center; gap: 12px; color: var(--t2); font-size: 17px; text-align: left; }
+.st .st-change-effect { flex: none; height: 36px; margin: 0 8px; padding: 0 14px; border-radius: 18px; background: var(--glass); color: #fff; font-size: 14px; }
 .st .st-effect .go::before { content: ""; flex: none; width: 3px; height: 20px; border-radius: 2px; background: var(--fx-ink); }
 .st .st-effect .st-power { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: var(--fx-ink); }
 .st .st-effect.off .st-power { color: var(--t3, var(--ink-3)); }

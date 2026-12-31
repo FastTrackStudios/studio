@@ -52,6 +52,7 @@ pub fn name(item: &item::Item, show: &show::ShowDocument) -> String {
                 .map_or_else(|| format!("cue {}", cue.0), |cue| cue.name.clone()),
             ClipContent::Item { item } => format!("item {}", item.0),
             ClipContent::Press { entry } => entry.clone(),
+            ClipContent::Step { list, step } => step_name(show, *list, *step),
         };
         if !names.contains(&name) {
             names.push(name);
@@ -61,6 +62,21 @@ pub fn name(item: &item::Item, show: &show::ShowDocument) -> String {
         [] => "Lighting".to_owned(),
         [one] => one.clone(),
         [first, rest @ ..] => format!("{first} +{}", rest.len()),
+    }
+}
+
+/// A cue list's step as it's called: `GO · Main`.
+#[must_use]
+pub fn step_name(show: &show::ShowDocument, list: show::CueListId, step: lighting_item::ListStep) -> String {
+    use lighting_item::ListStep;
+    let does = match step {
+        ListStep::Go => "GO".to_owned(),
+        ListStep::Release => "Release".to_owned(),
+        ListStep::GoTo { cue } => show.cue(list, cue).map_or_else(|| format!("cue {}", cue.0), |cue| cue.name.clone()),
+    };
+    match show.lists.iter().find(|l| l.id == list).filter(|l| !l.name.is_empty()) {
+        Some(list) => format!("{does} · {}", list.name),
+        None => does,
     }
 }
 
@@ -221,6 +237,7 @@ pub fn preview(item: &item::Item, show: &show::ShowDocument, tempo: &tempo_map::
                 ClipContent::Preset { name, .. } => (name.clone(), None),
                 ClipContent::Item { item } => (format!("item {}", item.0), None),
                 ClipContent::Press { entry } => (entry.clone(), colours.css(entry)),
+                ClipContent::Step { list, step } => (step_name(show, *list, *step), None),
             };
             let start = seconds(clip.start);
             Some(LightClip {

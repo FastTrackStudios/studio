@@ -267,6 +267,7 @@ playback.workspace = true
 # The fixture tester's model (a fixture of the rig read for testing).
 fixture-test.workspace = true
 lighting-item.workspace = true
+image-item.workspace = true
 show.workspace = true
 # The signal chain screen and the mixer strip's faces.
 signal-view.workspace = true

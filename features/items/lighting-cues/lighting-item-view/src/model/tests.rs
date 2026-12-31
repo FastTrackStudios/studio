@@ -291,3 +291,61 @@ fn a_swatch_on_a_typed_palette_or_its_slot_recolours_that_palette() {
     assert_eq!(palette_css(&again, "Primary").as_deref(), Some("#ff1acc"), "and so the slot");
     assert!(after.show.library.colours.is_empty(), "the library untouched");
 }
+
+/// A curve drawn over a clip with the pencil, then two of its points moved
+/// together, through the editor: each one step, taken back as one.
+#[test]
+fn a_pencil_stroke_and_a_grouped_move_on_a_clips_envelope_undo_as_one_step_each() {
+    use envelopes::{band, dots, height_at, moved, point_at, reset, stroke, without};
+    let project = song();
+    let shown = |project: &ProjectState| super::editor(project, ItemId(7), 0.0).unwrap();
+    let (rate, first) = (ClipParam::Rate, shown(&project));
+    assert_eq!(height_at(&row(&first), rate, 4.0), 0.25, "as written: 1 of 4");
+    // Down from beat 1 to 3, then up to beat 6, wobbling less than it shows.
+    let path: Vec<(f64, f64)> = (0..=50)
+        .map(|n| {
+            let beat = 1.0 + f64::from(n) / 10.0;
+            let height = if beat < 3.0 {
+                0.75 - (beat - 1.0) * 0.25
+            } else {
+                0.25 + (beat - 3.0) / 6.0
+            };
+            (beat, height + if n % 2 == 0 { 0.001 } else { 0.0 })
+        })
+        .collect();
+    let drawn_by = stroke(&first, &row(&first), rate, &path).unwrap();
+    let drawn = done(&project, &drawn_by);
+    let after = shown(&drawn);
+    let curve = dots(&row(&after), rate);
+    assert!((3..=5).contains(&curve.len()), "thinned to its corners: {curve:?}");
+    for (beat, height) in &path {
+        assert!((height_at(&row(&after), rate, *beat) - height).abs() < 0.02, "at {beat}");
+    }
+    // The last two points, picked with a band and dragged a beat on and up.
+    let last = curve[curve.len() - 1];
+    assert_eq!(point_at(&row(&after), rate, (last.1 + 0.01, last.2), (320.0, 64.0)), Some(last.0));
+    let picked = band(&row(&after), rate, (2.5, 0.0), (7.0, 1.0));
+    assert!(picked.len() >= 2 && picked.len() < curve.len(), "{picked:?} of {curve:?}");
+    let moved_by = moved(&after, &row(&after), rate, &picked, 1.0, 0.1).unwrap();
+    let grouped = done(&drawn, &moved_by);
+    let now = dots(&row(&shown(&grouped)), rate);
+    for (was, is) in curve.iter().zip(&now) {
+        let (beats, heights) = if picked.contains(&was.0) { (1.0, 0.1) } else { (0.0, 0.0) };
+        assert!(
+            (is.1 - was.1 - beats).abs() < 1e-9 && (is.2 - was.2 - heights).abs() < 1e-9,
+            "{was:?} {is:?}"
+        );
+    }
+    // Each is one item action, and so one undo.
+    for (before, change) in [(&project, &drawn_by), (&drawn, &moved_by)] {
+        let Change::Item(action) = change else { panic!("the item's edit") };
+        let actions = action.to_item_actions(&before.items).unwrap();
+        let [action] = &actions[..] else { panic!("one step: {actions:?}") };
+        assert!(matches!(ProjectAction::from(action.clone()).undo(), project::Undo::Step(_)));
+    }
+    let fewer = done(&drawn, &without(&after, &row(&after), rate, 0).unwrap());
+    assert_eq!(dots(&row(&shown(&fewer)), rate).len(), curve.len() - 1);
+    let none = done(&drawn, &reset(&after, &row(&after), rate).unwrap());
+    assert_eq!(none.items, project.items, "a double-click takes it off");
+    assert_eq!(reset(&first, &row(&first), rate), None);
+}
