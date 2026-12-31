@@ -376,6 +376,8 @@ pub struct Screen {
     pub mixer_layouts: Signal<crate::mixer_layout::Layouts>,
     pub mixer_scope: Signal<Option<(track::TrackId, bool)>>,
     pub print_path: Signal<Option<track::TrackId>>,
+    /// The first run's card ([`crate::start_here`]).
+    pub(crate) start_here: Signal<crate::start_here::Card>,
     pub master_history: Signal<bool>,
     pub align: Signal<bool>,
     pub render_takes: Signal<Vec<item::ItemId>>,
@@ -890,6 +892,7 @@ impl Screen {
             mixer_layouts: Signal::new(Default::default()),
             mixer_scope: Signal::new(None),
             print_path: Signal::new(None),
+            start_here: Signal::new(Default::default()),
             master_history: Signal::new(false),
             align: Signal::new(false),
             render_takes: Signal::new(Vec::new()),
@@ -3920,6 +3923,7 @@ impl Screen {
             }
             Command::MasterHistory => self.master_history.clone().set(true),
             Command::AlignTracks => self.align.clone().set(true),
+            Command::ShowStartHere | Command::OpenExampleSong | Command::BringOldSettings => return self.run_start_here(&command),
             Command::OpenRender => {
                 let mut sheet = self.render_sheet;
                 let opened = sheet.peek().opened();
@@ -5775,7 +5779,7 @@ impl Screen {
     /// changes on this device (`key_bindings.bind` and the rest, kept by the
     /// engine), or a file in your Keymaps folder.
     #[tracing::instrument(skip_all, name = "ui.follow_keymap")]
-    fn follow_keymap(&self) {
+    pub(crate) fn follow_keymap(&self) {
         self.follow_your_tools();
         let device = self
             .platform
@@ -6547,6 +6551,7 @@ pub fn App() -> Element {
             crate::copy_merge::Ask {}
             crate::came_back::RefusedSong {}
             crate::own_song::Ask {}
+            crate::start_here::StartHere {}
             crate::theme_tools::Ask {}
             crate::closed_there::Over {}
             {close_prompt}

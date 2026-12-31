@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 90);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 75);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,22 +52,27 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
-    ("clip_grid.add_scene", ApiVersion::new(1, 90)),
-    ("clip_grid.rename_scene", ApiVersion::new(1, 90)),
-    ("clip_grid.move_scene", ApiVersion::new(1, 90)),
-    ("clip_grid.remove_scene", ApiVersion::new(1, 90)),
-    ("clip_grid.set_clip", ApiVersion::new(1, 90)),
-    ("clip_grid.remove_clip", ApiVersion::new(1, 90)),
-    ("clip_grid.set_clip_follow", ApiVersion::new(1, 90)),
-    ("clip_grid.set_quantize", ApiVersion::new(1, 90)),
-    ("clip_launch.launch_clip", ApiVersion::new(1, 90)),
-    ("clip_launch.launch_scene", ApiVersion::new(1, 90)),
-    ("clip_launch.stop_track", ApiVersion::new(1, 90)),
-    ("clip_launch.stop_clips", ApiVersion::new(1, 90)),
-    ("clip_launch.back_to_arrangement", ApiVersion::new(1, 90)),
-    ("clip_launch.record_clip", ApiVersion::new(1, 90)),
-    ("read.get_clips", ApiVersion::new(1, 90)),
-    ("command.toggle_clips", ApiVersion::new(1, 90)),
+    ("clip_grid.add_scene", ApiVersion::new(1, 75)),
+    ("clip_grid.rename_scene", ApiVersion::new(1, 75)),
+    ("clip_grid.move_scene", ApiVersion::new(1, 75)),
+    ("clip_grid.remove_scene", ApiVersion::new(1, 75)),
+    ("clip_grid.set_clip", ApiVersion::new(1, 75)),
+    ("clip_grid.remove_clip", ApiVersion::new(1, 75)),
+    ("clip_grid.set_clip_follow", ApiVersion::new(1, 75)),
+    ("clip_grid.set_quantize", ApiVersion::new(1, 75)),
+    ("clip_launch.launch_clip", ApiVersion::new(1, 75)),
+    ("clip_launch.launch_scene", ApiVersion::new(1, 75)),
+    ("clip_launch.stop_track", ApiVersion::new(1, 75)),
+    ("clip_launch.stop_clips", ApiVersion::new(1, 75)),
+    ("clip_launch.back_to_arrangement", ApiVersion::new(1, 75)),
+    ("clip_launch.record_clip", ApiVersion::new(1, 75)),
+    ("read.get_clips", ApiVersion::new(1, 75)),
+    ("command.toggle_clips", ApiVersion::new(1, 75)),
+    ("audio_output.play_test_sound", ApiVersion::new(1, 72)),
+    ("audio_output.allow_input", ApiVersion::new(1, 72)),
+    ("command.show_start_here", ApiVersion::new(1, 72)),
+    ("command.open_example_song", ApiVersion::new(1, 72)),
+    ("command.bring_old_settings", ApiVersion::new(1, 72)),
     ("command.toggle_keyboard", ApiVersion::new(1, 71)),
     ("midi_device.virtual_control", ApiVersion::new(1, 71)),
     ("midi_device.virtual_bend", ApiVersion::new(1, 71)),

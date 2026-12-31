@@ -419,3 +419,86 @@ fn fixtures_round_trip_through_serializer() {
         );
     }
 }
+
+// ── What the format's own example files say, read as they mean it ────────────
+
+/// Its first lane's clips.
+fn clips(project: &DawProject) -> &[crate::dawproject::Clip] {
+    match &project.arrangement.as_ref().expect("an arrangement").lanes[0].content {
+        LaneContent::Clips(clips) => clips,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// `name`, read, and what it is written and read again.
+fn twice(name: &str) -> [DawProject; 2] {
+    let project = read_project(fixture(name)).unwrap();
+    let again = parse_project_bytes(&crate::dawproject::serialize_project_bytes(&project).unwrap()).unwrap();
+    [project, again]
+}
+
+/// A centred pan is written 0.5 (0 left, 1 right).
+#[test]
+fn a_centred_pan_is_read_as_centred_and_written_the_same_way() {
+    for project in twice("AudioWARPED.dawproject") {
+        for channel in project.tracks.iter().filter_map(|track| track.channel.as_ref()) {
+            assert_eq!(channel.pan, 0.0);
+        }
+        let ids = &project.tracks[1].channel.as_ref().unwrap().ids;
+        assert_eq!(ids.volume.as_deref(), Some("id6"));
+    }
+}
+
+/// Warped audio is written inside its warps.
+#[test]
+fn warped_audio_keeps_its_file_and_its_warps() {
+    for project in twice("AudioWARPED.dawproject") {
+        let ClipContent::Audio(audio) = &clips(&project)[0].content else {
+            panic!("audio");
+        };
+        assert_eq!(audio.file.as_ref().unwrap().path, "white-glasses.wav");
+        assert_eq!(audio.warps.content_time_unit, Some(TimeUnit::Seconds));
+        let warps: Vec<_> = audio.warps.warps.iter().map(|warp| (warp.time, warp.content_time)).collect();
+        assert_eq!(warps, [(0.0, 0.0), (8.0, 3.097)]);
+    }
+}
+
+/// Each track's lanes are in one of its own: all of them are read, on it;
+/// an alias clip plays the notes it refers to.
+#[test]
+fn every_lane_within_a_tracks_lanes_is_read_on_the_track() {
+    for project in twice("test-complex.dawproject") {
+        let notes: Vec<usize> = clips(&project)
+            .iter()
+            .map(|clip| match &clip.content {
+                ClipContent::Notes(notes) => notes.len(),
+                _ => 0,
+            })
+            .collect();
+        assert_eq!(notes, [8, 8], "the second is an alias of the first");
+        let lanes = &project.arrangement.as_ref().unwrap().lanes;
+        let on = |track: &str| lanes.iter().filter(|lane| lane.track == track).count();
+        assert_eq!((on("id8"), on("id16")), (2, 1), "clips and a volume, clips");
+        let LaneContent::Automation(points) = &lanes[1].content else {
+            panic!("points");
+        };
+        assert_eq!(points.target.parameter.as_deref(), Some("id10"));
+    }
+}
+
+#[test]
+fn seconds_said_by_the_lanes_a_plugins_state_file_and_a_clips_controllers_are_read() {
+    use crate::dawproject::DeviceState;
+
+    for project in twice("AudioRAW_SECONDS.dawproject") {
+        assert_eq!(project.arrangement.unwrap().time_unit, TimeUnit::Seconds);
+    }
+    for project in twice("test-complex.dawproject") {
+        let device = &project.tracks[0].channel.as_ref().unwrap().devices[0];
+        assert!(matches!(&device.state, Some(DeviceState::File(path)) if path == "plugin-states/12323545.vstpreset"));
+    }
+    for project in twice("MIDI-CC1-AutomationInClips.dawproject") {
+        let points = &clips(&project)[0].points[0];
+        assert_eq!((points.target.controller, points.points.len()), (Some(1), 9));
+    }
+}

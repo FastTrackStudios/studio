@@ -17,7 +17,7 @@ pub struct IrMetadata {
 ///
 /// Returns an error if the file cannot be read or parsed as a valid WAV file.
 pub fn parse_wav_header(path: &Path) -> Result<IrMetadata, NamError> {
-    let info = sample_stream::probe(path).map_err(|e| NamError::ParseError(e.to_string()))?;
+    let info = audio_files::probe(path).map_err(|e| NamError::ParseError(e.to_string()))?;
     Ok(IrMetadata {
         channels: info.channels,
         sample_rate: info.sample_rate,

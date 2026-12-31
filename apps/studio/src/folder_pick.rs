@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use dioxus::prelude::*;
+use project_import::ImportSource;
 use window_parts::{Button, Dialog, Field, Item, Tone, look};
 
 use crate::screen::Screen;
@@ -16,7 +17,7 @@ const TALL: &str = "height:36px;";
 /// What the folder is for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum For {
-    /// Choose a saved song or import an existing REAPER project.
+    /// Choose a saved song or import another program's project.
     OpenProject,
     /// Another copy of the song open, to bring in what was done in it.
     Copy,
@@ -78,7 +79,7 @@ impl Pick {
     #[must_use]
     pub fn takes(&self) -> Option<PathBuf> {
         match &self.what {
-            For::OpenProject => (project_file(&self.at) && self.at.is_file()).then(|| self.at.clone()),
+            For::OpenProject => opens(&self.at).then(|| self.at.clone()),
             For::Package(_) => self.at.join(package::MANIFEST).is_file().then(|| self.at.clone()),
             For::Copy => is_a_song(&self.at).then(|| self.at.clone()),
             For::MissingMedia | For::Browser(_) | For::BassPresets(_) | For::Masters(_) | For::Recovery(_) => Some(self.at.clone()),
@@ -96,9 +97,10 @@ impl Pick {
     }
 }
 
-fn project_file(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("rpp") || e.eq_ignore_ascii_case("session"))
+/// Whether `path` is a song Open takes: a `.session`, or another program's
+/// project (one that is a folder, a Logic project, too).
+fn opens(path: &Path) -> bool {
+    ImportSource::at(path).is_some() || path.is_file() && path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("session"))
 }
 
 /// Whether `folder` holds a song.
@@ -109,11 +111,11 @@ fn is_a_song(folder: &Path) -> bool {
 }
 
 pub(crate) fn projects_in(dir: &Path) -> Vec<PathBuf> {
-    files_in(dir, project_file)
+    files_in(dir, opens)
 }
 
 fn zip_file(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+    path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
 }
 
 /// The files in `dir` that are `wanted`, by name; hidden ones left out.
@@ -122,7 +124,7 @@ fn files_in(dir: &Path, wanted: fn(&Path) -> bool) -> Vec<PathBuf> {
     let mut files: Vec<_> = read
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|path| wanted(path) && path.is_file() && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.starts_with('.')))
+        .filter(|path| wanted(path) && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.starts_with('.')))
         .collect();
     files.sort_by_cached_key(|path| path.to_string_lossy().to_lowercase());
     files
@@ -134,7 +136,8 @@ pub fn folders_in(dir: &Path) -> Vec<String> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut names: Vec<String> = read
         .filter_map(Result::ok)
-        .filter(|entry| entry.path().is_dir())
+        // A Logic project is a folder nobody looks in.
+        .filter(|entry| entry.path().is_dir() && ImportSource::at(&entry.path()).is_none())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .filter(|name| !name.starts_with('.'))
         .collect();
@@ -177,7 +180,7 @@ pub fn FolderPickHere() -> Element {
         }
     };
     let (title, button) = match pick.what {
-        For::OpenProject => ("Open Session or REAPER project", "Open"),
+        For::OpenProject => ("Open Session or DAW project", "Open"),
         For::Copy => ("The copy of this song to bring in", "Look at it"),
         For::BassPresets(_) => ("Bass Channel folder", "Open folder"),
         For::Browser(_) => ("A folder for the browser", "Add folder"),
@@ -341,8 +344,8 @@ impl Typed {
         let path = Path::new(words.trim());
         Some(match () {
             () if words.trim().is_empty() => return None,
+            () if opening && opens(path) => Typed::Open(path.to_path_buf()),
             () if path.is_dir() => Typed::Go(path.to_path_buf()),
-            () if opening && project_file(path) && path.is_file() => Typed::Open(path.to_path_buf()),
             () => Typed::Unknown(path.display().to_string()),
         })
     }
@@ -416,5 +419,19 @@ mod tests {
         assert_eq!(typed(&notes, true), unknown(&notes));
         assert_eq!(typed(&song.join("Shor.session"), true), unknown(&song.join("Shor.session")));
         assert_eq!(Typed::of("  ", true), None);
+
+        // Every program's project is there to open, a Logic one as one thing.
+        let logic = song.join("shore.logicx");
+        std::fs::create_dir(&logic).unwrap();
+        for ending in ["RPP", "als", "ptx", "aaf", "dawproject"] {
+            std::fs::write(song.join(format!("shore.{ending}")), "").unwrap();
+        }
+        assert_eq!(typed(&logic, true), Some(Typed::Open(logic.clone())));
+        assert_eq!(folders_in(&song), Vec::<String>::new());
+        let listed: Vec<String> = projects_in(&song)
+            .iter()
+            .map(|path| path.extension().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(listed, ["aaf", "als", "dawproject", "logicx", "ptx", "RPP", "session"]);
     }
 }

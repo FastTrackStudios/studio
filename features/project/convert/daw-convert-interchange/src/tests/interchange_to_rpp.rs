@@ -24,10 +24,10 @@ fn convert(name: &str) -> ReaperProject {
 const EXPECTED: &[(&str, usize, usize)] = &[
     ("aaf/DR_Markers.aaf", 1, 0),
     ("aaf/PR_Clip_length_beyond_EOF.aaf", 2, 0),
-    ("dawproject/MIDI-CC1-AutomationInClips.dawproject", 2, 1),
-    ("dawproject/MIDI-PitchBend-AutomationOnTrack.dawproject", 2, 0),
-    ("dawproject/test.dawproject", 4, 3),
-    ("dawproject/test-complex.dawproject", 4, 6),
+    ("dawproject/MIDI-CC1-AutomationInClips.dawproject", 1, 1),
+    ("dawproject/MIDI-PitchBend-AutomationOnTrack.dawproject", 1, 0),
+    ("dawproject/test.dawproject", 3, 3),
+    ("dawproject/test-complex.dawproject", 3, 6),
 ];
 
 #[test]

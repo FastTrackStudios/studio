@@ -580,6 +580,9 @@ pub(crate) fn chain(
     // Plug-ins whose sidechain hears the track's channels 3 and up.
     // Each keyed block, and the channels (from 3, 1-based) its sidechain reads, when known.
     let mut keyed: Vec<(BlockId, Option<(u32, u32)>)> = Vec::new();
+    // Each amp modeller's model: what Studio's own amp plays where the
+    // plug-in isn't.
+    let mut models: Vec<(BlockId, String)> = Vec::new();
     // On a track wider than a pair, each plug-in's pins as REAPER named them.
     let mut pinned: Vec<(BlockId, signal::Pins)> = Vec::new();
     // Each block's parameter modulation, as REAPER wrote it: kept to write back.
@@ -723,6 +726,18 @@ pub(crate) fn chain(
         if routed {
             keyed.push((id, key_channels(plugin, carried)));
         }
+        if let Some(files) = amp_files(plugin) {
+            notes.add(
+                place,
+                What::AmpModel {
+                    slot: id.0,
+                    name: plugin.name.clone(),
+                    model: files.model.clone(),
+                    impulse_response: files.impulse_response,
+                },
+            );
+            models.push((id, files.model));
+        }
         if carried > 2
             && let Some(maps) = plugin.pin_maps()
         {
@@ -831,6 +846,10 @@ pub(crate) fn chain(
         if let Some((_, pins)) = pinned.iter().find(|(id, _)| block.id == id.0.to_string()) {
             block.pins = Some(pins.clone());
         }
+        if let Some((_, model)) = models.iter().find(|(id, _)| block.id == id.0.to_string()) {
+            let amp = signal::Block::signal(block.id.clone(), "nam").asset(signal::AssetRef::path(model));
+            block.fallback = Some(Box::new(amp));
+        }
         if let Some((_, lines)) = modulated.iter().find(|(id, _)| block.id == id.0.to_string()) {
             block.texts.insert(rpp::original::MODULATION.into(), lines.clone());
         }
@@ -853,6 +872,16 @@ pub(crate) fn chain(
         }
     }
     (owned, envelopes)
+}
+
+/// The model and impulse response `plugin` plays, when it's the NAM
+/// plug-in with a model in it.
+fn amp_files(plugin: &FxPlugin) -> Option<nam_plugin_chunk::NamedFiles> {
+    match plugin.saved_state()? {
+        SavedState::Vst3 { component, .. } => nam_plugin_chunk::named_files(&component),
+        SavedState::Clap(state) | SavedState::Vst2(state) => nam_plugin_chunk::named_files(&state),
+        SavedState::Js { .. } => None,
+    }
 }
 
 /// REAPER's own bypass of an FX, as its envelope names it (`951:bypass`:
@@ -1140,16 +1169,21 @@ fn is_after(envelope: &rpp::Envelope, name: &str) -> bool {
 /// An item's playing take's envelopes (REAPER keeps them in the take,
 /// timed from the item's start, as an item's are here): volume, pan and
 /// mute on the item's own targets. One of another kind (pitch, a plug-in's)
-/// is noted; so is any of an item with several takes, whose envelopes
-/// would play over every take here.
+/// is noted. Of an item with several takes the volume is the playing take's
+/// own ride; its pan and mute, which would play over every take here, are
+/// noted.
 pub(crate) fn item_envelopes(
     item: item::ItemId,
     blocks: &[String],
-    takes: usize,
+    takes: Option<&comping::Comping>,
     numbers: &mut Numbers,
     place: &Place,
     notes: &mut Notes,
 ) -> Vec<Envelope> {
+    let playing = takes.and_then(|takes| match takes.active() {
+        Some(comping::Choice::Lane(lane)) => Some(lane),
+        _ => None,
+    });
     let mut envelopes = Vec::new();
     for block in blocks {
         let Some(name) = block.trim_start().strip_prefix('<').and_then(|rest| rest.split_whitespace().next()) else {
@@ -1159,7 +1193,8 @@ pub(crate) fn item_envelopes(
             continue;
         }
         let target = match name {
-            _ if takes > 1 => None,
+            "VOLENV" if takes.is_some() => playing.map(|lane| Target::TakeVolume { item, lane }),
+            _ if takes.is_some() => None,
             "VOLENV" => Some(Target::ItemVolume(item)),
             "PANENV" => Some(Target::ItemPan(item)),
             "MUTEENV" => Some(Target::ItemMute(item)),
@@ -1368,4 +1403,26 @@ pub(crate) fn lanes(
     let choice = playing.first().and_then(|n| lane(*n as u32)).map(Choice::Lane);
     let record = comping.record_lane.and_then(lane);
     (Some(Comping::from_parts(lanes, record, comps, choice)), ids)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_flagged_colour_field_is_a_colour() {
+        assert_eq!(color(16_576), None);
+        assert_eq!(color(0), None);
+        assert_eq!(color(-12_566_400), Some(0x80_40_40));
+        assert_eq!(color(25_184_576), Some(0x40_49_80));
+    }
+
+    #[test]
+    fn a_receive_lands_on_the_channels_it_names() {
+        let at = |field| channels(field).map(|c| (c.start, c.count));
+        assert_eq!(at(0), Some((0, 2)));
+        assert_eq!(at(2), Some((2, 2)));
+        assert_eq!(at(1024 | 3), Some((3, 1)));
+        assert_eq!(at(-1), None, "no sound sent");
+    }
 }

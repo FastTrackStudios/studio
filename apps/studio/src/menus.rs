@@ -27,7 +27,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                 "File",
                 vec![
                     action("command.new_project", "New Session…"),
-                    action("command.open_project", "Open Session or REAPER project…"),
+                    action("command.open_project", "Open Session or DAW project…"),
                     MenuItem::Separator,
                     action("project_file.save_session", "Save"),
                     action("command.bring_in_copy", "Bring in a Copy of This Song…"),
@@ -126,6 +126,14 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                     MenuItem::Standard(Standard::Fullscreen),
                     MenuItem::Separator,
                     MenuItem::Standard(Standard::BringAllToFront),
+                ],
+            ),
+            Menu::new(
+                "Help",
+                vec![
+                    action("command.show_start_here", "Show Start Here"),
+                    action("command.open_example_song", "Open the Example Song"),
+                    action("command.bring_old_settings", "Bring Old Studio's Settings…"),
                 ],
             ),
         ],

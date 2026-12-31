@@ -1,4 +1,5 @@
-//! Import and export: old Studio sessions and text imported, the song written as a REAPER project.
+//! Import and export: old Studio sessions and text imported, the song written as a REAPER project
+//! or a DAWproject.
 //!
 //! Part of [`Engine`]: moved out of `lib.rs` as it was (see the crate's
 //! README for what goes where).
@@ -35,7 +36,7 @@ impl Engine {
         use actions::{Action, Refusal};
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
-            // The song as a REAPER project, beside its own file.
+            // The song as another program's project, beside its own file.
             Action::ProjectExport(project_export::ExportAction::ExportProject { request }) => {
                 let Some(importing) = self.importing() else {
                     return Err(engine_part::not_in_this_app(action, project_import::IMPORT));
@@ -49,20 +50,18 @@ impl Engine {
     }
 
     /// The song's title: its session folder's name, or none yet.
-    /// Write the song as `request` asks (a REAPER project) beside its
-    /// session's text file, or beside the REAPER project it was opened from
+    /// Write the song as `request` asks (a REAPER project, a DAWproject) beside its
+    /// session's text file, or beside the other program's project it was opened from
     /// while it has none, so its media paths still find the audio; what the
-    /// file can't hold is said in the answer (`project-to-rpp`). Given no
+    /// file can't hold is said in the answer. Given no
     /// name, it goes over the last export while that is as we left it, and
-    /// otherwise (changed in REAPER, somebody else's) by the next free name.
+    /// otherwise (changed in the other program, somebody else's) by the next free name.
     pub(crate) fn export_project(
         &self,
         importing: &dyn project_import::Importing,
         request: &project_export::ExportRequest,
     ) -> Result<project_export::Exported, project_export::ExportError> {
-        let imported = self
-            .imported_from()
-            .filter(|file| file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rpp")));
+        let imported = self.imported_from().filter(|file| project_import::ImportSource::of(file).is_some());
         let opened_from = self.session.text_file().or(imported);
         let name = opened_from
             .as_ref()
@@ -82,8 +81,13 @@ impl Engine {
             .and_then(Path::parent)
             .ok_or(project_export::ExportError::NoFile)?;
         let state = self.as_exported();
-        let written = importing.write_reaper(&state);
         let unwritable = |why: std::io::Error| project_export::ExportError::Unwritable { why: why.to_string() };
+        let written = match request.format {
+            project_export::ExportFormat::Reaper => importing.write_reaper(&state),
+            project_export::ExportFormat::Dawproject => importing
+                .write_dawproject(&state, folder)
+                .map_err(|why| project_export::ExportError::Unwritable { why })?,
+        };
         let again = request.name.is_none();
         let numbered = (2..).take_while(|_| again).filter_map(|n: u32| {
             let request = project_export::ExportRequest {
@@ -93,16 +97,16 @@ impl Engine {
             // The one the song was opened from is refused: passed over.
             project_export::file_name(&request, &title, name.as_deref()).ok()
         });
-        let partial = write_beside(&folder.join(&file), &written.text).map_err(unwritable)?;
+        let partial = write_beside(&folder.join(&file), &written.bytes).map_err(unwritable)?;
         let names = std::iter::once(file.clone()).chain(numbered);
-        let placed = place_export(&partial, &written.text, folder, names, again);
+        let placed = place_export(&partial, &written.bytes, folder, names, again);
         if !matches!(placed, Ok(Some(_))) {
             let _ = std::fs::remove_file(&partial);
         }
         let path = placed
             .map_err(unwritable)?
             .ok_or(project_export::ExportError::FileExists { file })?;
-        if again && let Err(why) = std::fs::write(hidden_beside(&path, EXPORTED), session_history::hash_of(&written.text)) {
+        if again && let Err(why) = std::fs::write(hidden_beside(&path, EXPORTED), said_of(&written.bytes)) {
             tracing::warn!(%why, file = %path.display(), "the export isn't known as ours: the next one goes beside it");
         }
         Ok(project_export::Exported {
@@ -363,19 +367,29 @@ fn copy_beside(file: &Path, folder: &Path, place: &Path) -> std::io::Result<Path
 /// its hash: `.Song (Studio).RPP.exported`.
 const EXPORTED: &str = "exported";
 
+/// What an export is known by: its text's hash, or that of its bytes as
+/// base64 when it isn't text (a DAWproject is an archive).
+fn said_of(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    match std::str::from_utf8(bytes) {
+        Ok(text) => session_history::hash_of(text),
+        Err(_) => session_history::hash_of(&base64::engine::general_purpose::STANDARD.encode(bytes)),
+    }
+}
+
 /// The hidden file beside `path` for our own use, called after it.
 fn hidden_beside(path: &Path, what: &str) -> PathBuf {
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     path.with_file_name(format!(".{name}.{what}"))
 }
 
-/// `text` whole on the disk beside `path`, to be moved there: a full disk
+/// `bytes` whole on the disk beside `path`, to be moved there: a full disk
 /// leaves what's at `path` as it is.
-fn write_beside(path: &Path, text: &str) -> std::io::Result<PathBuf> {
+fn write_beside(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
     let partial = hidden_beside(path, "partial");
     std::fs::File::create(&partial)
         .and_then(|mut to| {
-            std::io::Write::write_all(&mut to, text.as_bytes())?;
+            std::io::Write::write_all(&mut to, bytes)?;
             to.sync_all()
         })
         .inspect_err(|_| {
@@ -389,7 +403,7 @@ fn write_beside(path: &Path, text: &str) -> std::io::Result<PathBuf> {
 /// where it went; `None` when none of them would do.
 fn place_export(
     partial: &Path,
-    text: &str,
+    bytes: &[u8],
     folder: &Path,
     names: impl IntoIterator<Item = String>,
     again: bool,
@@ -402,7 +416,7 @@ fn place_export(
             Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => false,
             Err(why) => return Err(why),
         };
-        let ours = new || (again && is_our_last_export(&path, text));
+        let ours = new || (again && is_our_last_export(&path, bytes));
         if !ours {
             continue;
         }
@@ -418,11 +432,10 @@ fn place_export(
 }
 
 /// Whether the export at `path` is as we last wrote it, or says already what
-/// `text` does. One we have no word on (an older Studio's) isn't.
-fn is_our_last_export(path: &Path, text: &str) -> bool {
-    std::fs::read_to_string(path).is_ok_and(|there| {
-        there == text
-            || std::fs::read_to_string(hidden_beside(path, EXPORTED)).is_ok_and(|ours| ours.trim() == session_history::hash_of(&there))
+/// `bytes` do. One we have no word on (an older Studio's) isn't.
+fn is_our_last_export(path: &Path, bytes: &[u8]) -> bool {
+    std::fs::read(path).is_ok_and(|there| {
+        there == bytes || std::fs::read_to_string(hidden_beside(path, EXPORTED)).is_ok_and(|ours| ours.trim() == said_of(&there))
     })
 }
 

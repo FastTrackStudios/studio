@@ -114,6 +114,7 @@ deesser-view = { path = "features/dsp/dynamics/deesser-view" }
 drive-carrier = { path = "features/session/carriers/drive-carrier" }
 drive-walk = { path = "features/session/drive/drive-walk" }
 elsewhere-view = { path = "features/session/remote/elsewhere-view" }
+example-song = { path = "features/project/document/example-song" }
 home-link = { path = "features/session/remote/home-link" }
 home-machine = { path = "features/session/remote/home-machine" }
 ignition-desk = { path = "features/lighting/ignition/ignition-desk" }
@@ -145,6 +146,7 @@ click-instrument = { path = "features/items/midi/click-instrument" }
 color-palette = { path = "features/music/shared/color-palette" }
 comp = { path = "features/dsp/dynamics/comp" }
 comment = { path = "features/project/comments/comment" }
+old-settings = { path = "features/project/import/old-settings" }
 script-state = { path = "features/project/document/script-state" }
 clip-grid = { path = "features/project/clip-launcher/clip-grid" }
 clip-grid-view = { path = "features/project/clip-launcher/clip-grid-view" }
@@ -165,6 +167,7 @@ daw-convert-interchange = { path = "features/project/convert/daw-convert-interch
 daw-convert-logic = { path = "features/project/convert/daw-convert-logic" }
 daw-convert-protools = { path = "features/project/convert/daw-convert-protools" }
 daw-convert-rpp = { path = "features/project/convert/daw-convert-rpp" }
+dawproject-to-project = { path = "features/project/import/dawproject-to-project" }
 delay = { path = "features/dsp/delay/delay" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 delay-engine = { path = "features/dsp/delay/delay-engine" }
@@ -501,6 +504,7 @@ project-file-conformance = { path = "features/project/project-file/project-file-
 project-file-fake = { path = "features/project/project-file/project-file-fake" }
 project-graph = { path = "features/engine/graph/project-graph" }
 project-import = { path = "features/project/import/project-import" }
+project-to-dawproject = { path = "features/project/export/project-to-dawproject" }
 project-to-rpp = { path = "features/project/export/project-to-rpp" }
 quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
 realtime-thread = { path = "features/engine/devices/realtime-thread" }

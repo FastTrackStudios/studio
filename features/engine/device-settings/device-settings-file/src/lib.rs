@@ -142,6 +142,9 @@ pub fn text(settings: &DeviceSettings) -> String {
         session_text::value_text(&settings.effect_looks),
     );
     // Left out with none: a build from before them reads the file whole.
+    if settings.started {
+        text.push_str("started true\n");
+    }
     if !settings.macros.is_empty() {
         text.push_str("macros ");
         text.push_str(&session_text::value_text(&settings.macros));
@@ -286,6 +289,7 @@ fn read_text(text: &str, before: &DeviceSettings) -> (DeviceSettings, Vec<String
             "following" => group(value).map(|v| settings.following = v),
             "plugin_failure" => group(value).map(|v| settings.plugin_failure = v),
             "open_home" => group(value).map(|v| settings.open_home = v),
+            "started" => group(value).map(|v| settings.started = v),
             "plugin_folders" => group(value).map(|v| settings.plugin_folders = v),
             "effect_looks" => group(value).map(|v| settings.effect_looks = v),
             "macros" => group(value).map(|v| settings.macros = v),

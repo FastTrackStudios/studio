@@ -1141,13 +1141,14 @@ fn a_takes_rating_comes_with_it() {
     assert_eq!(whats(&notes), [&left]);
 }
 
-/// REAPER keeps a flipped polarity as a volume below 0: heard, and said.
+/// REAPER keeps a flipped polarity as a volume below 0: the item's own, flipped.
 #[test]
-fn a_take_with_its_polarity_flipped_is_not_silent() {
+fn a_take_with_its_polarity_flipped_is_flipped_not_silent() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"Snare Bottom\"\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      VOLPAN 1 0 -0.5 -1\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/a.wav\"\n      >\n    >\n  >\n>\n";
     let (state, notes) = opened(file);
     assert_eq!(AudioItem::from_data(&state.items.all()[0].data).map(|audio| audio.gain), Some(0.5));
-    assert_eq!(whats(&notes), [&What::TakePolarity]);
+    assert!(audio_item::inverted(&state.items.all()[0].data));
+    assert!(notes.is_empty(), "{notes:?}");
 }
 
 /// REAPER's "record: disable (input monitoring only)" (`REC`'s fourth
@@ -1718,4 +1719,54 @@ fn linked_cuts_within_one_continuous_take_sum_to_unity() {
     assert_ne!(incoming(&source.replace("SOFFS 1.99", "SOFFS 2")), Fade::linear(0.01));
     assert_ne!(incoming(&source.replace("4.99 1", "4.99 2")), Fade::linear(0.01));
     assert_ne!(incoming(&source.replace(" 1 0 -1", " 0 0 -1")), Fade::linear(0.01));
+}
+
+/// The amp modeller keeps its slot and its state, and Studio's own amp has
+/// its model for a computer without it.
+#[test]
+fn an_amp_modellers_model_is_there_for_studios_own_amp() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+    let part = |text: &str| {
+        let mut out = (text.len() as u32).to_le_bytes().to_vec();
+        out.extend(text.as_bytes());
+        out
+    };
+    let state = ["###NeuralAmpModeler###", "0.7.8", "/amps/clean.nam", "/cabs/one.wav"]
+        .map(part)
+        .concat();
+    let clap = format!(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"Guitar\"\n    <FXCHAIN\n      BYPASS 0 0 0\n      <CLAP \"CLAP: Amp\" com.amp \"\"\n        CFG 4 760 335 \"\"\n        <STATE\n          {}\n        >\n      >\n    >\n  >\n>\n",
+        BASE64.encode(&state)
+    );
+    let (project, notes) = opened(&clap);
+    let chain = project
+        .effects
+        .chains()
+        .iter()
+        .find(|chain| !chain.chain.lanes.is_empty())
+        .expect("its chain");
+    let block = &chain.chain.lanes[0].blocks[0];
+    assert_eq!(
+        block.state.as_deref(),
+        Some(BASE64.encode(&state).as_str()),
+        "its own state as it was"
+    );
+    let amp = block.fallback.as_deref().expect("Studio's amp");
+    assert_eq!(amp.kind, signal::BlockKind::Signal("nam".into()));
+    assert_eq!(amp.asset.as_ref().map(|asset| asset.path.as_str()), Some("/amps/clean.nam"));
+    assert!(matches!(
+        whats(&notes)[..],
+        [What::AmpModel { model, impulse_response: Some(ir), .. }] if model == "/amps/clean.nam" && ir == "/cabs/one.wav"
+    ));
+    assert!(notes[0].to_string().contains("/cabs/one.wav"), "{}", notes[0]);
+    // Another plug-in's state names nothing.
+    let other = clap.replace(&BASE64.encode(&state), &BASE64.encode(b"anything else"));
+    let (project, notes) = opened(&other);
+    let chain = project
+        .effects
+        .chains()
+        .iter()
+        .find(|chain| !chain.chain.lanes.is_empty())
+        .expect("its chain");
+    assert!(chain.chain.lanes[0].blocks[0].fallback.is_none() && notes.is_empty());
 }

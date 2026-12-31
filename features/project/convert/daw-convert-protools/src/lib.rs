@@ -2,12 +2,14 @@
 //! tracks with their mixer state, colours and folders, regions with their
 //! source offsets and fades, every alternate playlist on a fixed lane (the
 //! way REAPER keeps takes), markers, the tempo map, and plug-in state through
-//! the caller's [`ConvertFx`]. Moved unchanged from `project-conversion`.
+//! the caller's [`ConvertFx`] ([`plugin_state::convert`] knows the plug-ins
+//! that write the same patch in every format). Moved unchanged from `project-conversion`.
 
 mod colour;
 mod convert;
 mod demo;
 mod playlists;
+pub mod plugin_state;
 
 #[cfg(test)]
 mod folder_tests;

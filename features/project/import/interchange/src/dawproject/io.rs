@@ -83,6 +83,12 @@ pub fn write_project(project: &DawProject, path: impl AsRef<Path>) -> DawProject
 
 /// Serialize a `DawProject` to raw `.dawproject` ZIP bytes in memory.
 pub fn serialize_project_bytes(project: &DawProject) -> DawProjectResult<Vec<u8>> {
+    serialize_with_files(project, &[])
+}
+
+/// The same with `files` beside it, each by its path in the archive: the
+/// media and plug-in states the project names.
+pub fn serialize_with_files(project: &DawProject, files: &[(String, Vec<u8>)]) -> DawProjectResult<Vec<u8>> {
     let buf = Vec::new();
     let cursor = std::io::Cursor::new(buf);
     let mut zip = zip::ZipWriter::new(cursor);
@@ -101,8 +107,31 @@ pub fn serialize_project_bytes(project: &DawProject) -> DawProjectResult<Vec<u8>
         zip.write_all(meta_xml.as_bytes())?;
     }
 
+    for (path, bytes) in files {
+        zip.start_file(path.as_str(), options)?;
+        zip.write_all(bytes)?;
+    }
+
     let cursor = zip.finish()?;
     Ok(cursor.into_inner())
+}
+
+/// The file at `path` in the `.dawproject` whose bytes are `data`; `None`
+/// when it holds none.
+pub fn embedded_file(data: &[u8], path: &str) -> Option<Vec<u8>> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(data)).ok()?;
+    read_zip_entry(&mut archive, path)
+}
+
+/// The same from the `.dawproject` at `project`, written to `to` without
+/// holding it in memory: media can be long. Gives how many bytes it is.
+///
+/// # Errors
+/// There is none at `path`, or it can't be read or written.
+pub fn read_embedded_file(project: impl AsRef<Path>, path: &str, to: &mut impl Write) -> DawProjectResult<u64> {
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(project)?).map_err(|_| DawProjectError::NotZip)?;
+    let mut entry = archive.by_name(path)?;
+    Ok(std::io::copy(&mut entry, to)?)
 }
 
 /// Read a named entry from a ZIP archive into a `Vec<u8>`.

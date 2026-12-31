@@ -13,9 +13,16 @@ pub fn parse_arrangement(node: Node<'_, '_>) -> Arrangement {
     let name = attr(node, "name").map(str::to_string);
     let color = attr(node, "color").map(str::to_string);
     let comment = attr(node, "comment").map(str::to_string);
-    let time_unit = attr(node, "timeUnit").map(TimeUnit::from_str).unwrap_or(TimeUnit::Beats);
+    // Each timeline in it says its own unit; one that doesn't is in beats.
+    let own = attr(node, "timeUnit").map(TimeUnit::from_str).unwrap_or(TimeUnit::Beats);
+    let unit_of = |name: &str| {
+        child(node, name)
+            .and_then(|timeline| attr(timeline, "timeUnit"))
+            .map_or(own, TimeUnit::from_str)
+    };
+    let time_unit = unit_of("Lanes");
 
-    let lanes = child(node, "Lanes").map(|n| parse_lanes(n, time_unit)).unwrap_or_default();
+    let lanes = child(node, "Lanes").map(|n| parse_lanes(n, "", None)).unwrap_or_default();
 
     let markers = child(node, "Markers")
         .map(|m| children(m, "Marker").map(clips::parse_marker).collect())
@@ -33,6 +40,8 @@ pub fn parse_arrangement(node: Node<'_, '_>) -> Arrangement {
         color,
         comment,
         time_unit,
+        marker_unit: unit_of("Markers"),
+        tempo_unit: unit_of("TempoAutomation"),
         lanes,
         markers,
         tempo_automation,
@@ -100,31 +109,28 @@ fn parse_time_sig_point(node: Node<'_, '_>) -> TimeSignaturePoint {
 
 // ─── Lanes ───────────────────────────────────────────────────────────────────
 
-fn parse_lanes(node: Node<'_, '_>, parent_unit: TimeUnit) -> Vec<Lane> {
-    child_elements(node).filter_map(|child| parse_lane(child, parent_unit)).collect()
+/// Every lane in `node`, those in lanes within it too: each on the track, and
+/// in the unit, of the nearest that says.
+fn parse_lanes(node: Node<'_, '_>, track: &str, unit: Option<TimeUnit>) -> Vec<Lane> {
+    child_elements(node)
+        .flat_map(|child| {
+            let track = attr(child, "track").unwrap_or(track);
+            let unit = attr(child, "timeUnit").map(TimeUnit::from_str).or(unit);
+            if child.tag_name().name() == "Lanes" {
+                parse_lanes(child, track, unit)
+            } else {
+                parse_lane(child, track, unit).into_iter().collect()
+            }
+        })
+        .collect()
 }
 
-fn parse_lane(node: Node<'_, '_>, parent_unit: TimeUnit) -> Option<Lane> {
+fn parse_lane(node: Node<'_, '_>, track: &str, time_unit: Option<TimeUnit>) -> Option<Lane> {
     let tag = node.tag_name().name();
     let id = attr(node, "id").unwrap_or("").to_string();
-    let track = attr(node, "track").unwrap_or("").to_string();
-    let time_unit = attr(node, "timeUnit").map(TimeUnit::from_str);
-    let effective_unit = time_unit.unwrap_or(parent_unit);
+    let track = track.to_string();
 
     let content = match tag {
-        // Nested Lanes — contains per-track lane groups; flatten one level
-        "Lanes" => {
-            let sub_lanes = parse_lanes(node, effective_unit);
-            if let Some(first) = sub_lanes.into_iter().next() {
-                return Some(Lane {
-                    id,
-                    track,
-                    time_unit,
-                    content: first.content,
-                });
-            }
-            return None;
-        }
         "Clips" => LaneContent::Clips(clips::parse_clips(node)),
         "Notes" => LaneContent::Notes(clips::parse_notes(node)),
         // The spec calls automation lanes "<Points>" not "<AutomationLane>"
@@ -146,7 +152,7 @@ fn parse_lane(node: Node<'_, '_>, parent_unit: TimeUnit) -> Option<Lane> {
 
 // ─── Automation Points ────────────────────────────────────────────────────────
 
-fn parse_points(node: Node<'_, '_>) -> AutomationPoints {
+pub(super) fn parse_points(node: Node<'_, '_>) -> AutomationPoints {
     let id = attr(node, "id").unwrap_or("").to_string();
     let unit = attr(node, "unit").and_then(AutomationUnit::from_str);
 

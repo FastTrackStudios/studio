@@ -1462,6 +1462,9 @@ actions! {
         ToggleRoutingMatrix "toggle_routing_matrix" Changes,
         OpenSettings "open_settings" Changes,
         OpenAudioSettings "open_audio_settings" Changes,
+        ShowStartHere "show_start_here" Changes,
+        OpenExampleSong "open_example_song" Changes,
+        BringOldSettings "bring_old_settings" Changes,
         OpenRender "open_render" Changes,
         InsertMedia "insert_media" Changes,
         PrintPath "print_path" Changes,
@@ -3059,6 +3062,8 @@ actions! {
         SetReferenceMonitor "set_reference_monitor" Changes,
         ToggleMonitor "toggle_monitor" Changes,
         SetMonitor "set_monitor" Changes,
+        PlayTestSound "play_test_sound" Changes,
+        AllowInput "allow_input" Changes,
     }
     DmxOutput("dmx_output", dmx_out::OutputAction, dmx_out::OutputAction) {
         AddOutput "add_output" Changes,

@@ -77,6 +77,19 @@ pub fn is_the_systems(name: &str) -> bool {
         .any(|stands| name.eq_ignore_ascii_case(stands))
 }
 
+/// Whether the system lets this app hear an input (the microphone's
+/// permission). Only a system that asks says anything but [`Granted`](InputAccess::Granted).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InputAccess {
+    #[default]
+    Granted,
+    /// Not asked yet: opening an input would bring the system's question up.
+    NotAsked,
+    /// Refused: only the system's own settings change it.
+    Denied,
+}
+
 impl OutputChoice {
     /// Whether this choice is the system's default output, said outright
     /// ([`is_the_systems`]). (An empty choice is none made: what's open
@@ -109,6 +122,8 @@ impl OutputChoice {
     /// `AudioDevice::open`, with `DeviceError::Unsupported`).
     pub fn apply(&self, action: &OutputAction) -> OutputChoice {
         match action {
+            // Done, not chosen: the engine plays or asks, nothing is kept.
+            OutputAction::PlayTestSound | OutputAction::AllowInput => self.clone(),
             OutputAction::ToggleMonitor { control } => OutputChoice {
                 monitor: self.monitor.toggled(*control),
                 ..self.clone()
@@ -202,6 +217,10 @@ pub enum OutputAction {
         #[serde(default)]
         master: bool,
     },
+    /// Play a short tone on the left of the output, then on the right.
+    PlayTestSound,
+    /// Have the system ask whether this app may hear an input, where it hasn't yet, and open the input once it may.
+    AllowInput,
 }
 
 /// The JSON Schema of [`OutputAction`].
@@ -288,6 +307,22 @@ mod tests {
                 master: false
             }
         );
+    }
+
+    #[test]
+    fn a_test_sound_and_asking_for_the_input_choose_nothing() {
+        let choice = OutputChoice {
+            output_device: "Scarlett".to_string(),
+            ..OutputChoice::default()
+        };
+        for (name, action) in [
+            ("play_test_sound", OutputAction::PlayTestSound),
+            ("allow_input", OutputAction::AllowInput),
+        ] {
+            assert_eq!(choice.apply(&action), choice);
+            let read: OutputAction = serde_json::from_value(serde_json::json!({ "action": name })).unwrap();
+            assert_eq!(read, action);
+        }
     }
 
     #[test]

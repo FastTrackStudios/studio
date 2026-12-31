@@ -98,3 +98,46 @@ fn the_output_must_be_an_rpp_and_a_failed_conversion_says_which_input() {
     assert!(err.to_string().contains("missing.logicx"), "{err}");
     assert!(!dir.path().join("song.rpp").exists(), "nothing is written for a failed conversion");
 }
+
+fn song(name: &str) -> String {
+    format!(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n  TEMPO 120 4 4 0\n  MARKER 1 0 \"Top\" 0\n  <TRACK\n    NAME {name}\n    <ITEM\n      POSITION 0\n      LENGTH 4\n      NAME it\n      <SOURCE WAVE\n        FILE \"{name}.wav\"\n      >\n    >\n  >\n>\n"
+    )
+}
+
+#[test]
+fn a_reaper_project_is_summed_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("One.rpp");
+    std::fs::write(&file, song("Bass")).unwrap();
+    let said = crate::run(&crate::parse(["summary".to_owned(), file.display().to_string()]).unwrap()).unwrap();
+    for line in [
+        "tempo 120 4/4",
+        "tracks 1",
+        "  1 Bass (1 items, 0 effects)",
+        "markers 1",
+        "regions 0",
+    ] {
+        assert!(said.lines().any(|it| it == line), "{line}: {said}");
+    }
+}
+
+#[test]
+fn a_list_of_projects_is_made_one() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["One", "Two"] {
+        std::fs::write(dir.path().join(format!("{name}.rpp")), song(name)).unwrap();
+    }
+    let (list, output) = (dir.path().join("Set.rpl"), dir.path().join("Set.rpp"));
+    std::fs::write(&list, "One.rpp\nTwo.rpp\n").unwrap();
+    let args = ["combine", &list.display().to_string(), &output.display().to_string(), "--gap", "1"].map(str::to_owned);
+    let said = crate::run(&crate::parse(args).unwrap()).unwrap();
+    assert!(
+        said.contains("Two from 6.000 s for 4.000 s"),
+        "a measure at 120 after four seconds: {said}"
+    );
+    let made = rpp::parse_project_text(&std::fs::read_to_string(&output).unwrap()).unwrap();
+    assert_eq!(made.tracks.iter().map(|track| track.items.len()).sum::<usize>(), 2);
+    assert!(crate::parse(["combine", "Set.rpl"].map(str::to_owned)).is_err());
+    assert!(crate::parse(["combine", "Set.rpl", "Set.rpp", "--gap", "some"].map(str::to_owned)).is_err());
+}

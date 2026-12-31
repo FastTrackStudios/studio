@@ -203,7 +203,7 @@ pub fn catch_up(platforms: &[Platform], hub: &Rc<RefCell<Hub>>, engine: &Engine,
 /// The load of `name` begun on `engine`, when the app opens one at start.
 pub fn begin(engine: &Engine, name: &str, path: Option<&Path>) {
     let opening = match path {
-        Some(path) if path.is_dir() || path.extension().is_some_and(|e| e == "session") => Opening::Session,
+        Some(path) if studio_engine::is_session_folder(path) || path.extension().is_some_and(|e| e == "session") => Opening::Session,
         Some(_) => Opening::Import,
         None => Opening::SetlistSong,
     };

@@ -149,7 +149,13 @@ fn light_show(data: &Path, set: &str, song: &str) -> Option<(String, show_import
 /// Write a song's session in its folder. One that's there and says anything
 /// else is left as it is unless `replace`: what's been done to it since,
 /// here or on another computer, may be nowhere else.
-fn write_session(songs: &Path, folder: &str, project: &project::ProjectState, replace: bool, report: &mut String) -> Result<(), String> {
+pub(crate) fn write_session(
+    songs: &Path,
+    folder: &str,
+    project: &project::ProjectState,
+    replace: bool,
+    report: &mut String,
+) -> Result<(), String> {
     let named = folder;
     let folder = songs.join(named);
     let file = folder.join(format!("{named}.session"));

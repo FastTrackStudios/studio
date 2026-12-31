@@ -70,6 +70,8 @@ pub struct Reading {
     pub outputs: Vec<(String, bool)>,
     /// The devices tracks can record from, each with whether it's open.
     pub inputs: Vec<(String, bool)>,
+    /// Whether the system lets the input be heard.
+    pub input_access: audio_device::InputAccess,
     /// The MIDI inputs, and messages heard on the ports; none before they open.
     pub midi: Option<(Vec<String>, u64)>,
     /// The others in the session, by name and where they sit.
@@ -115,6 +117,7 @@ pub(crate) fn reading_for(engine: &studio_engine::Engine, others: Vec<(String, S
         // the window every second, even during playback.
         outputs: Vec::new(),
         inputs: Vec::new(),
+        input_access: engine.input_access(),
         midi: engine.midi_inputs(),
         others,
         seek_preroll: project.seek_preroll,
@@ -171,6 +174,8 @@ impl AudioChange {
                 buffer_size: Some(frames),
             }),
             AudioChange::Input(device) => output(OutputAction::ChooseInput { input_device: device }),
+            AudioChange::TestSound => output(OutputAction::PlayTestSound),
+            AudioChange::AllowInput => output(OutputAction::AllowInput),
             AudioChange::Guard(on) => actions::Action::RenderAhead(SetRenderAhead {
                 on: Some(on),
                 depth_ms: None,
@@ -277,6 +282,10 @@ pub enum AudioChange {
     Rate(u32),
     Block(u32),
     Input(String),
+    /// The test sound, played now.
+    TestSound,
+    /// The system asked whether the input may be heard.
+    AllowInput,
     /// Buffer Guard on or off, how far ahead (ms), its block (frames).
     Guard(bool),
     MonitorDim(i16),

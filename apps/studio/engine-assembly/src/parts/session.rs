@@ -8,6 +8,7 @@ use crate::*;
 
 #[allow(unused_imports)]
 use account::Accounts as _;
+use project_import::ImportSource;
 #[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
@@ -357,7 +358,7 @@ impl Engine {
     }
 
     /// Open `path`: a session folder (or the `.session` file in one), by
-    /// the session's rules; or a REAPER project (`.rpp`) or the JSON
+    /// the session's rules; or another program's project ([`ImportSource`]) or the JSON
     /// description of one, imported into the session open now as one step.
     /// Media is found from the folder. Gives back how a session opened, or
     /// what an imported file holds that the project can't yet. A song old
@@ -403,7 +404,7 @@ impl Engine {
         let name = path
             .file_stem()
             .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
-        let opening = if path.is_dir() || path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session_history::EXTENSION)) {
+        let opening = if is_session_folder(path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session_history::EXTENSION)) {
             loading::Opening::Session
         } else {
             loading::Opening::Import
@@ -424,7 +425,7 @@ impl Engine {
     /// [`open`](Self::open)'s work, reported into the load going on.
     fn open_reported(&self, path: &Path, new_document: bool, in_window: Option<OnceInPlace>) -> Result<Open, OpenError> {
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
-        if path.is_dir() || is(session_history::EXTENSION) {
+        if is_session_folder(path) || is(session_history::EXTENSION) {
             let folder = if path.is_dir() {
                 path
             } else {
@@ -462,14 +463,21 @@ impl Engine {
             &crate::load_feed::file_name(&media::MediaId(shown.clone())),
             std::fs::metadata(path).map_or(0, |found| found.len()),
         );
-        let text = std::fs::read_to_string(path).map_err(|why| OpenError::Read { path: shown.clone(), why })?;
-        let (building, not_carried, moved) = if is("rpp") {
-            let importing = self.importing().ok_or_else(|| OpenError::NoImport { path: shown.clone() })?;
+        let read = |why| OpenError::Read { path: shown.clone(), why };
+        let (building, not_carried, moved) = if let Some(source) = ImportSource::of(path) {
+            let called = source.called();
+            let importing = self.importing().ok_or_else(|| OpenError::NoImport {
+                path: shown.clone(),
+                called,
+            })?;
+            // Not there, or not to be read: said as that.
+            std::fs::metadata(path).map_err(read)?;
             let opened = importing
-                .reaper(&text, path.parent().unwrap_or(Path::new("")))
-                .map_err(|why| OpenError::NotAReaperProject { path: shown, why })?;
+                .open(source, path)
+                .map_err(|why| OpenError::NotImported { path: shown, called, why })?;
             (opened.actions, opened.not_carried, opened.moved)
         } else {
+            let text = std::fs::read_to_string(path).map_err(read)?;
             let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
             (opened.building_actions(), Vec::new(), BTreeMap::new())
         };
@@ -762,8 +770,8 @@ pub enum OpenError {
     Read { path: String, why: std::io::Error },
     #[error("{path} isn't a project description: {why}")]
     NotAProject { path: String, why: serde_json::Error },
-    #[error("{path} isn't a REAPER project: {why}")]
-    NotAReaperProject { path: String, why: String },
+    #[error("{path} isn't {called} this reads: {why}")]
+    NotImported { path: String, called: &'static str, why: String },
     #[error(transparent)]
     Refused(#[from] ProjectError),
     /// A song old Studio saved: opened only by importing it, a choice.
@@ -775,10 +783,10 @@ pub enum OpenError {
     OldSessionUnread { path: String, why: String },
     #[error("importing the show recorded in {path}: {why}")]
     ShowUnread { path: String, why: String },
-    /// A REAPER project or an old Studio song, in an app that doesn't
-    /// import them (no import part registered: `project-import`).
-    #[error("{path} is a REAPER project, and this app doesn't import them")]
-    NoImport { path: String },
+    /// Another program's project, in an app that doesn't import them (no
+    /// import part registered: `project-import`).
+    #[error("{path} is {called}, and this app doesn't import them")]
+    NoImport { path: String, called: &'static str },
     /// Importing a song into its own folder moves the old files into its
     /// `Backups/` first; that move failed (or one was there already).
     #[error("keeping the old song's {path} in Backups/: {why}")]
@@ -806,6 +814,12 @@ pub fn song_it_is_beside(path: &Path) -> Option<String> {
         Err(session_history::SessionError::InAnotherSongsFolder { song, .. }) => Some(song),
         Err(_) | Ok(()) => None,
     }
+}
+
+/// Whether `path` is a folder a song is in, not another program's project
+/// that is a folder (a Logic project).
+pub fn is_session_folder(path: &Path) -> bool {
+    path.is_dir() && ImportSource::at(path).is_none()
 }
 
 /// Every action there is, as the command line and MCP list them: its

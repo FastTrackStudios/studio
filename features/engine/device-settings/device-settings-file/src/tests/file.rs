@@ -200,6 +200,8 @@ fn a_port_not_present_and_directories_with_spaces_are_kept() {
         tone: Some(8),
     };
     store.change(DeviceAction::Standby(standby)).unwrap();
+    assert!(!text(&store.settings()).contains("started"), "left out until it's so");
+    store.change(DeviceAction::Started(true)).unwrap();
     let loaded = crate::import(&text(&store.settings())).unwrap();
     assert_eq!(loaded, store.settings());
     assert!(loaded.midi.ports.is_empty());

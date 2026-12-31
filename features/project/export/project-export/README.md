@@ -1,14 +1,15 @@
 # project-export
 
-Exporting the song as another program's project (old `MIX_EXPORT`, a
-REAPER `.RPP` beside the song's file): the request, the file-name rule
-(never over the song's own file, never out of its folder), the answer and
-the refusals. Writing the file is an implementation's: an `.RPP` writer
-beside the reader in `features/project/import/rpp`.
+Exporting the song as another program's project, beside the song's file: a
+REAPER `.RPP`, or a `.dawproject`, which other DAWs open. This is the
+request, the file-name rule (never over the song's own file, never out of
+its folder), the answer and the refusals. Each format's writer is a library
+beside it: [`project-to-rpp`](../project-to-rpp) and
+[`project-to-dawproject`](../project-to-dawproject). Both say in the answer
+what the song holds that the file doesn't.
 
-## Wiring
+The other formats Studio reads (`../../import`) are read only.
 
 - **State**: none: exporting reads the project and writes a file.
-- **Action** (proposed): a request `export_project` (`ExportRequest`,
-  answering `Exported`, effect `Reads`: it changes neither the song nor
-  playback), dispatched by the engine to the writer after `file_name`.
+- **Action**: `project_export.export_project` (`ExportRequest`, answering
+  `Exported`; it changes neither the song nor playback).

@@ -1,0 +1,21 @@
+[package]
+name = "old-settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Old Studio's own settings (its sound card, its keys, its theme) read, never written, as the changes that bring them over and a list of what can't come"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+audio-device.workspace = true
+action-call.workspace = true
+key-bindings.workspace = true
+device-settings.workspace = true
+serde = { workspace = true, features = ["std", "derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

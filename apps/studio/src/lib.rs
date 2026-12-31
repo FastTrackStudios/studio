@@ -157,6 +157,7 @@ pub mod settings;
 mod show_buttons;
 pub mod show_follow;
 mod show_page;
+pub mod show_split;
 #[cfg(feature = "showcase")]
 pub mod showcase;
 pub mod signal_live;
@@ -166,6 +167,7 @@ mod songs_drive;
 pub mod stage;
 pub mod stage_pane;
 pub mod standby;
+mod start_here;
 mod status;
 pub mod status_icons;
 pub mod steps;

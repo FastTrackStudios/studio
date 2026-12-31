@@ -640,6 +640,7 @@ name = "amp-sim-dsp"
 version = "26.12.3"
 dependencies = [
  "architect",
+ "audio-files",
  "dsp-core",
  "facet",
  "facet-styx",
@@ -647,7 +648,6 @@ dependencies = [
  "neural-amp-modeler",
  "plugin-instance",
  "realtime-thread",
- "sample-stream",
  "sha2 0.10.9",
  "signal-support",
  "studio-utils",
@@ -1956,22 +1956,11 @@ dependencies = [
 name = "audio-files"
 version = "26.12.3"
 dependencies = [
- "arc-swap",
- "claxon",
  "crossbeam-channel",
- "flacenc",
  "hound",
- "memmap2",
- "rayon",
- "symphonia",
- "symphonia-bundle-flac",
- "symphonia-codec-vorbis",
- "symphonia-core",
- "symphonia-format-ogg",
  "symphonium",
  "thiserror 2.0.21",
  "tracing",
- "vorbis_rs",
 ]
 
 [[package]]
@@ -6511,6 +6500,7 @@ name = "daw-convert-cli"
 version = "26.12.3"
 dependencies = [
  "daw-convert",
+ "rpp",
  "telemetry",
  "tempfile",
  "thiserror 2.0.21",
@@ -6520,8 +6510,9 @@ dependencies = [
 name = "daw-convert-interchange"
 version = "26.12.3"
 dependencies = [
- "daw-convert-rpp",
+ "dawproject-to-project",
  "interchange",
+ "project-to-rpp",
  "rpp",
  "tracing",
 ]
@@ -6540,6 +6531,7 @@ dependencies = [
 name = "daw-convert-protools"
 version = "26.12.3"
 dependencies = [
+ "base64 0.22.1",
  "daw-convert-rpp",
  "pro-tools",
  "rpp",
@@ -6552,6 +6544,31 @@ name = "daw-convert-rpp"
 version = "26.12.3"
 dependencies = [
  "rpp",
+]
+
+[[package]]
+name = "dawproject-to-project"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "automation",
+ "base64 0.22.1",
+ "curve",
+ "effect-chains",
+ "interchange",
+ "item",
+ "marker",
+ "midi-item",
+ "mixer",
+ "plugin-host",
+ "project",
+ "routing",
+ "serde",
+ "tempfile",
+ "tempo-map",
+ "time 26.12.3",
+ "track",
+ "video-item",
 ]
 
 [[package]]
@@ -9181,6 +9198,21 @@ dependencies = [
  "serde_json",
  "setlist",
  "song",
+]
+
+[[package]]
+name = "example-song"
+version = "26.12.3"
+dependencies = [
+ "audio-files",
+ "audio-item",
+ "item",
+ "marker",
+ "mixer",
+ "project",
+ "tempfile",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]
@@ -13362,6 +13394,7 @@ dependencies = [
  "lyric-alignment",
  "png 0.17.16",
  "resvg",
+ "rpp",
  "serde",
  "serde_json",
  "telemetry",
@@ -16282,9 +16315,9 @@ dependencies = [
 name = "nam-library"
 version = "26.12.3"
 dependencies = [
+ "audio-files",
  "neural-amp-modeler",
  "regex",
- "sample-stream",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -17164,6 +17197,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "478ae33fcac9df0a18db8302387c666b8ef08a3e2d62b510ca4fc278a384b6c0"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-media",
@@ -17715,6 +17749,19 @@ dependencies = [
  "tracing",
  "track",
  "video-item",
+]
+
+[[package]]
+name = "old-settings"
+version = "26.12.3"
+dependencies = [
+ "action-call",
+ "audio-device",
+ "device-settings",
+ "key-bindings",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -19972,6 +20019,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "project-to-dawproject"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "automation",
+ "base64 0.22.1",
+ "comping",
+ "curve",
+ "dawproject-to-project",
+ "effect-chains",
+ "interchange",
+ "item",
+ "midi-item",
+ "mixer",
+ "plugin-host",
+ "project",
+ "project-to-rpp",
+ "routing",
+ "rpp",
+ "rpp-to-project",
+ "serde",
+ "signal",
+ "tempo-map",
+ "time 26.12.3",
+ "timebase",
+ "track",
+ "video-item",
+ "vocal-tuning",
+]
+
+[[package]]
 name = "project-to-rpp"
 version = "26.12.3"
 dependencies = [
@@ -19982,8 +20060,10 @@ dependencies = [
  "curve",
  "editing",
  "effect-chains",
+ "group",
  "item",
  "marker",
+ "midi-item",
  "mix-snapshot",
  "mixer",
  "note-map",
@@ -19999,6 +20079,7 @@ dependencies = [
  "time 26.12.3",
  "timebase",
  "track",
+ "video-item",
  "vocal-tuning",
 ]
 
@@ -21341,6 +21422,7 @@ dependencies = [
  "midi-conventions",
  "midi-item",
  "mixer",
+ "nam-plugin-chunk",
  "note-map",
  "parameters",
  "player-click",
@@ -21683,7 +21765,6 @@ dependencies = [
  "symphonia-codec-vorbis",
  "symphonia-core",
  "symphonia-format-ogg",
- "symphonium",
  "thiserror 2.0.21",
  "tracing",
  "vorbis_rs",
@@ -24340,7 +24421,10 @@ dependencies = [
  "audio",
  "audio-device",
  "audio-device-conformance",
+ "block2 0.6.2",
  "cpal",
+ "objc2 0.6.5",
+ "objc2-av-foundation",
  "rtrb 0.4.1",
  "time 26.12.3",
 ]
@@ -24419,11 +24503,11 @@ dependencies = [
 name = "sound-space"
 version = "26.12.3"
 dependencies = [
+ "audio-files",
  "bhtsne",
  "facet",
  "rayon",
  "realfft",
- "sample-stream",
  "serde",
  "serde_json",
  "tracing",
@@ -24997,6 +25081,7 @@ dependencies = [
  "control-surface",
  "crash-report",
  "curve",
+ "daw-convert",
  "desk-items",
  "desk-view",
  "deterministic",
@@ -25025,6 +25110,7 @@ dependencies = [
  "elsewhere-view",
  "envelope-manager",
  "eq-view",
+ "example-song",
  "face",
  "face-form",
  "face-library",
@@ -25116,6 +25202,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
+ "old-settings",
  "package",
  "palette 26.12.3",
  "parameters",
@@ -25133,6 +25220,7 @@ dependencies = [
  "progress-view-model",
  "project",
  "project-file",
+ "project-import",
  "recording",
  "recording-tempo",
  "recording-view",
@@ -25264,6 +25352,7 @@ dependencies = [
  "arrangement-canvas",
  "au-host",
  "audio",
+ "audio-files",
  "audio-session",
  "audio-session-ios",
  "audio-session-none",
@@ -25276,6 +25365,8 @@ dependencies = [
  "clap-host",
  "comp",
  "comp-engine",
+ "daw-convert",
+ "dawproject-to-project",
  "deesser",
  "deesser-engine",
  "delay",
@@ -25339,6 +25430,7 @@ dependencies = [
  "project-document",
  "project-graph",
  "project-import",
+ "project-to-dawproject",
  "project-to-rpp",
  "reverb",
  "reverb-engine",
@@ -25463,6 +25555,8 @@ dependencies = [
  "comping",
  "control-surface",
  "curve",
+ "daw-convert",
+ "dawproject-to-project",
  "deesser",
  "deesser-engine",
  "delay",
@@ -25514,6 +25608,7 @@ dependencies = [
  "home-link",
  "home-machine",
  "hound",
+ "interchange",
  "iroh",
  "item",
  "item-editing",
@@ -25611,6 +25706,7 @@ dependencies = [
  "project-file",
  "project-graph",
  "project-import",
+ "project-to-dawproject",
  "project-to-rpp",
  "realtime-thread",
  "recorder",

@@ -36,6 +36,9 @@ pub type ConvertFx<'a> = &'a dyn Fn(&()) -> Option<ConvertedFx>;
 /// This is the shared entry point behind both the REAPER import hook and the
 /// public [`file::convert`] file API.
 pub fn convert_to_rpp(path: &str) -> Result<String, Box<dyn std::error::Error>> {
+    #[cfg(feature = "protools")]
+    return convert_to_rpp_with_fx(path, &daw_convert_protools::plugin_state::convert);
+    #[cfg(not(feature = "protools"))]
     convert_to_rpp_with_fx(path, &|_| None)
 }
 
