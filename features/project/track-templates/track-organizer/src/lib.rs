@@ -133,7 +133,7 @@ pub fn TrackOrganizer(
                 Dropdown {
                     shown: names[at].clone(),
                     rows: choices(&names, Some(at)),
-                    style: "flex:1 1 auto;min-width:0;",
+                    style: "flex:1 1 0; height:28px; padding:0 9px; border:1px solid #3a3d44; border-radius:6px; background:#111214; color:#e8e9ec; font-size:12px;",
                     "data-song-template": "{names[at]}",
                     onpick: move |n| {
                         if let Some(action) = chosen(n, &mine) {
@@ -230,7 +230,13 @@ fn PlanRow(row: Row, on: bool, on_turn: EventHandler<()>) -> Element {
             "aria-checked": "{on}",
             "data-change": "{row.track.0}-{row.part.name()}",
             onclick: move |_| on_turn.call(()),
-            span { class: "tick", if on { "✓" } }
+            span { class: "tick",
+                if on {
+                    svg { width: "10", height: "10", view_box: "0 0 10 10", style: "width:10px; height:10px; pointer-events:none;",
+                        path { d: "M2 5.2l2.1 2.1L8 3.2", fill: "none", stroke: "#ffffff", stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" }
+                    }
+                }
+            }
             span { class: "name", "{row.name}" }
             span { class: "part", {row.part.name()} }
             span { class: "change",

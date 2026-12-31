@@ -19,7 +19,7 @@
 .fts-to-row:hover { background: #202126; }
 .fts-to-row.on { color: #e5e7eb; }
 .fts-to-row .tick {
-  flex: none; width: 14px; height: 14px; border-radius: 3px; font-size: 10px;
+  flex: none; width: 14px; height: 14px; border-radius: 3px;
   border: 1px solid #3a3d44; display: flex; align-items: center; justify-content: center;
 }
 .fts-to-row.on .tick { background: #2f6fea; border-color: #2f6fea; color: #fff; }
