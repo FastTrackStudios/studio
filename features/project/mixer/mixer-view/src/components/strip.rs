@@ -32,18 +32,9 @@ const STRIP: &str = "mcp.strip";
 
 /// The strip's fields no mixer value fills yet: handed missing, so a page
 /// hides what binds them. Each goes when the child of #839 that serves it
-/// lands (the loudness meters #854, who holds a control
-/// #930).
+/// lands (the loudness meters #854).
 #[cfg(test)]
-pub(crate) const ABSENT: &[&str] = &[
-    "track.held_by",
-    "track.held_color",
-    "meter.lufs_m",
-    "meter.lufs_s",
-    "meter.lufs_i",
-    "meter.true_peak",
-    "meter.gr",
-];
+pub(crate) const ABSENT: &[&str] = &["meter.lufs_m", "meter.lufs_s", "meter.lufs_i", "meter.true_peak", "meter.gr"];
 
 /// `track` as its held controls show it: each draft over its value.
 pub(crate) fn held_drafts(track: &mut Track, drafts: mixer_store::Drafts) {
@@ -145,6 +136,16 @@ pub(crate) fn strip_values(look: &Look, track: &Track, (width, height): (f32, f3
     // beside its routing.
     let send_room = if height >= 480.0 { f64::from(width) - 50.0 } else { 26.0 };
     let values = Values::new()
+        .text("track.held_by", "")
+        .color("track.held_color", colour)
+        .text("track.pan_holder", "")
+        .color("track.pan_color", colour)
+        .text("track.trim_holder", "")
+        .text("track.width_holder", "")
+        .color("track.trim_color", colour)
+        .color("track.width_color", colour)
+        .text("track.send_holder", "")
+        .color("track.send_color", colour)
         .text("track.name", &track.name)
         .text("track.label", &name)
         .num("track.label_size", size)

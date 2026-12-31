@@ -2222,3 +2222,103 @@ fn mixer_layout_pins_a_bus_outside_the_bank() {
     recall(&mut window, "Mix", 1300.);
     assert!(window.find("[data-pinned=1]").is_some());
 }
+
+fn shared_drag(check_presence: bool) {
+    let (mut room, first, mut window, screen) = mixing();
+    let other = room.join(2, "Desk B");
+    room.pump();
+    let held = Held::NONE;
+    let press = PointerInput::Press {
+        at: Target::parse("mixer.fader[track=Kick]").unwrap(),
+        held,
+        button: Button::Left,
+        clicks: 1,
+    };
+    let start = window.in_runtime(|| crate::control::point_in(&screen, press)).unwrap();
+    let x = start["at"][0].as_f64().unwrap();
+    let y = start["at"][1].as_f64().unwrap();
+    let to = |dy: f64| Target::parse(&format!("{x},{}", y + dy)).unwrap();
+    let gain = || other.borrow().project().mixer.strip(KICK).gain;
+    let previous = gain();
+    let mut values = vec![];
+    for dy in [20., 40.] {
+        window
+            .in_runtime(|| crate::control::point_in(&screen, PointerInput::Move { to: to(dy), held }))
+            .unwrap();
+        first.borrow_mut().send_presence(room.now_ms);
+        room.pump();
+        assert_eq!(gain(), previous);
+        let presence = other.borrow().others()[0].presence.clone();
+        values.push(serde_json::to_value(presence).unwrap()["mixer"].clone());
+    }
+    if check_presence {
+        assert_ne!(values[0], values[1], "the other desk sees the fader move");
+        let author = first.borrow().who().author;
+        let session = other.borrow().session();
+        let hand = &session.device(author).unwrap().presence.mixer[0];
+        assert_eq!(
+            hand.address,
+            parameters::Address::new(parameters::Holder::Track(KICK.0), parameters::strip::VOLUME)
+        );
+        assert!(hand.held.is_some());
+        assert!(
+            session
+                .apply(author, &session::SessionAction::Leave)
+                .unwrap()
+                .device(author)
+                .is_none()
+        );
+        assert!(
+            session
+                .expire(room.now_ms + session::PRESENCE_TIMEOUT_MS + 1.)
+                .device(author)
+                .is_none()
+        );
+        let (mut peer, desk) = drawn((1080, 800), other.clone(), "Mix");
+        peer.in_runtime(|| {
+            desk.run_action(
+                timeline::TimelineAction::FoldTrack {
+                    track: DRUMS,
+                    folded: false,
+                }
+                .into(),
+            );
+            desk.redraw();
+        });
+        settle(&mut peer, 100.);
+        picture(&mut peer, "peer-hand.png");
+        let at = where_is(&mut peer, &desk, "mixer.fader[track=Kick]");
+        peer.down(at, 200.);
+        peer.move_to((at.0, at.1 - 22.), true, 250.);
+        peer.up((at.0, at.1 - 22.), 300.);
+        settle(&mut peer, 350.);
+        assert_eq!(gain(), previous);
+        assert!(peer.in_runtime(|| {
+            (desk.refused)()
+                .as_ref()
+                .is_some_and(|message| message.contains(&first.borrow().who().name))
+        }));
+    }
+    window
+        .in_runtime(|| crate::control::point_in(&screen, PointerInput::Release { at: Some(to(40.)), held }))
+        .unwrap();
+    first.borrow_mut().send_presence(room.now_ms);
+    room.pump();
+    assert!(other.borrow().others()[0].presence.mixer.is_empty());
+    assert_ne!(gain(), previous);
+    assert_eq!(gain(), first.borrow().project().mixer.strip(KICK).gain);
+    super::common::run(&first, project::HistoryAction::Undo).unwrap();
+    room.pump();
+    assert_eq!(gain(), previous);
+    assert!(super::common::run(&first, project::HistoryAction::Undo).is_err());
+}
+
+#[test]
+fn two_desks_see_one_edit_on_release() {
+    shared_drag(false)
+}
+
+#[test]
+fn two_desks_see_the_live_fader() {
+    shared_drag(true)
+}

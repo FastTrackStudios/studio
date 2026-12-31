@@ -147,6 +147,93 @@ fn a_projects_jsfx_plays_with_its_sliders_and_serialized_state_and_keeps_them_th
     heard(&left(&again));
 }
 
+/// A script's slider turned here, another automated here, beside envelopes
+/// of the track and the master (one timed in beats, playing an automation
+/// item): written as a REAPER project and opened again, it sounds the same,
+/// sample for sample, and nothing is left out.
+#[test]
+fn a_song_changed_here_sounds_the_same_after_a_reaper_round_trip() {
+    use automation::{
+        AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, Envelope, EnvelopeId, EnvelopeTime, Pool, PoolId, Target,
+    };
+    use curve::Point;
+    let dir = tempfile::tempdir().unwrap();
+    let effects = dir.path().join("Effects");
+    std::fs::create_dir_all(effects.join("test")).unwrap();
+    std::fs::write(
+        effects.join("test/level.jsfx"),
+        LEVEL
+            .replace("@init", "slider2:0<-24,24,0.1>Trim (dB)\n@init")
+            .replace("slider1 / 20", "(slider1 + slider2) / 20"),
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.path().join("Media")).unwrap();
+    let tone: Vec<f32> = (0..48_000).map(|n| 0.5 * (n as f32 * 0.01).sin()).collect();
+    write_wav(&dir.path().join("Media/tone.wav"), &tone);
+    let js = "      BYPASS 0 0 0\n      <JS test/level \"\"\n        -6 0 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -\n      >\n      <JS_SER\n        AAAAPw==\n      >\n      FXID {1}";
+    std::fs::write(dir.path().join("Level.RPP"), project(js)).unwrap();
+    let first = engine(&effects);
+    first.open(&dir.path().join("Level.RPP")).unwrap();
+    let before = left(&first);
+    let state = first.project.state();
+    let block = state.effects.chain(Owner::Track(TrackId(1))).unwrap().lanes[0].blocks[0].clone();
+    let slot = effect_chains::BlockId(block.id.parse().unwrap());
+    let envelope = |id: u64, target: parameters::Address, points: &[(f64, f64)]| Envelope {
+        points: points.iter().map(|(at, value)| Point::new(*at, *value)).collect(),
+        ..Envelope::new(EnvelopeId(id), target)
+    };
+    let master = |parameter: &str| parameters::Address::new(parameters::Holder::Master, parameter);
+    let volume = Envelope {
+        time: EnvelopeTime::Beats,
+        ..envelope(91, Target::Volume(TrackId(1)).address(), &[(0.0, 0.2), (2.0, 0.9)])
+    };
+    let slider = envelope(92, Target::Parameter { slot, index: 1 }.address(), &[(0.1, 0.4), (0.9, 0.55)]);
+    let trim = envelope(93, master(parameters::strip::TRIM_VOLUME), &[(0.0, 1.0), (1.0, 0.5)]);
+    let pool = Pool {
+        id: PoolId(94),
+        length: 1.0,
+        points: vec![Point::new(0.0, 0.3), Point::new(1.0, 0.6)],
+    };
+    let item = AutomationItem::new(AutomationItemId(95), EnvelopeId(91), PoolId(94), 0.5, 1.0);
+    let turned = effect_chains::EffectsAction {
+        owner: Owner::Track(TrackId(1)),
+        action: signal::ChainAction::SetBlockParameter {
+            layer: signal::MAIN.into(),
+            block: block.id.clone(),
+            parameter: "0".into(),
+            value: 0.8,
+        },
+    };
+    let mut actions: Vec<project::ProjectAction> = vec![turned.into()];
+    actions.extend([volume, slider, trim].map(|envelope| AutomationAction::AddEnvelope { envelope }.into()));
+    actions.push(AutomationItemAction::AddPool { pool }.into());
+    actions.push(AutomationItemAction::AddAutomationItem { item }.into());
+    first.project.execute_all(actions).unwrap();
+    let changed = left(&first);
+    assert!(
+        changed.iter().zip(&before).any(|(a, b)| (a - b).abs() > 0.05),
+        "the changes are heard"
+    );
+
+    let exported = first
+        .run(
+            actions::Request::from_value(serde_json::from_value(serde_json::json!({"action": "project_export.export_project"})).unwrap())
+                .unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(exported["not_written"], serde_json::json!([]));
+    let file = exported["file"].as_str().unwrap();
+    let text = std::fs::read_to_string(file).unwrap();
+    assert!(text.contains("<PARMENV 1 -24 24 0"), "the slider's own range:\n{text}");
+    let again = engine(&effects);
+    again.open(Path::new(file)).unwrap();
+    let heard = left(&again);
+    assert_eq!(heard.len(), changed.len());
+    let worst = heard.iter().zip(&changed).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(worst < 1e-5, "{worst:e} off after the round trip:\n{text}");
+}
+
 /// REAPER's ReaSynth and ReaSamplOmatic5000 (which a project's drum
 /// triggers feed) are silent no-ops in Session, by choice: their track's
 /// sound passes through as it is, and they're made, not reported missing.
