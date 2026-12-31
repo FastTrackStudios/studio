@@ -833,6 +833,20 @@ every note fitted); bulk quantise of 100k under 100 ms (59 ms for the
 rule and its fields, 125 ms with the document and the redraw); open under
 300 ms (94-98 ms).
 
+Dragging (2026-12-31, on airlock, an M4 Mac mini, release, the same command
+and window): a move of the pointer reads the notes near the screen and the
+ones held, not the whole item. A frame's host work, median of 30:
+
+| notes | one note dragged | a tenth of them all dragged |
+|---|---|---|
+| 1,030 | 0.45 ms | 0.44 ms |
+| 10,030 | 0.44 ms | 0.62 ms |
+| 100,030 | 0.43 ms | 3.00 ms (10,000 notes held) |
+
+The same run scrolls 100,030 notes in 1.89 ms with every note fitted and
+0.44 ms zoomed in. Notes too narrow to tell apart are drawn as runs
+(`midi-editor-view`'s README, "Long items").
+
 A one-line edit of the editor (`edit-loop.sh view-bench midi 4`, a tool
 bar button's padding in `view.rs`, now that the notes are the pack's):
 5.97, 8.78, 3.61, 3.31 s, median 4.8 s, 3 crates (`midi-editor-view`,
