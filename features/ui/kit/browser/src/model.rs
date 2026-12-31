@@ -218,6 +218,8 @@ pub trait Library {
     fn audition(&self, source: &str, path: &[String], item: &Item) {
         let _ = (source, path, item);
     }
+    /// What's heard so ends.
+    fn stop_audition(&self) {}
     /// What can be done at `path` of `source` with `picked` (or with the
     /// place itself when nothing is picked): its footer's buttons. None by
     /// default.

@@ -443,6 +443,7 @@ fn sample(name: &str) -> Option<serde_json::Value> {
         "listen.start_render" => json!({"request": {}}),
         "listen.read_render" | "listen.list_renders" | "listen.export_render_page" => json!({}),
         "listen.cancel_render" => json!({"id": 1}),
+        "listen.audition" => json!({"command": {"op": "stop"}}),
         "listen.open_render" => json!({"path": "Renders/Kept.render.json"}),
         "listen.read_live_taps"
         | "listen.read_listen_cache"
@@ -463,7 +464,7 @@ fn every_listening_name_is_answered_or_waits_with_its_reason() {
         .filter(|e| e.name.contract == "listen")
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 27);
+    assert_eq!(names.len(), 28);
     let dir = tempfile::tempdir().unwrap();
     let engine = session(dir.path());
     // A report kept beside the song's files, for `listen.open_render` to

@@ -2628,6 +2628,7 @@ actions! {
         OpenRender "open_render" Reads,
         ExportRenderPage "export_render_page" Reads,
         Album "album" Reads,
+        Audition "audition" Reads,
         StartBounce "start_bounce" Reads,
         ReadBounce "read_bounce" Reads,
     }

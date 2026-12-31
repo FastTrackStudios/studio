@@ -1,4 +1,4 @@
-# Every action, version 1.49
+# Every action, version 1.50
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1704,6 +1704,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `open_render` | A render's report as it was kept beside its files (`saved`, from the song's folder): a render from before, opened again. | reads | `path` | 1.0 |
 | `export_render_page` | A render's statistics as a page, written beside its files (from the song's folder): the latest render's, that one's, or a kept one's. | reads | `id`?, `path`? | 1.0 |
 | `album` | Prepare, measure or audition a set's album, without changing the session. | reads | `command` | 1.16 |
+| `audition` | Something heard before it's kept: a file, a preset, a plug-in, on this machine's own output. | reads | `command` | 1.50 |
 | `start_bounce` | A bounce started in the background: a song's mix and stems, or a whole set's songs, each file with its loudness and true peak. | reads |  | 1.15 |
 | `read_bounce` | A bounce's report: the latest, or that one. | reads | `id`? | 1.15 |
 
