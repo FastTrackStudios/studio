@@ -93,6 +93,10 @@ fn sample(name: &str, dir: &Path) -> Option<Value> {
             "from": dir.join("Old").join("Small Song").display().to_string(),
             "to": dir.join("Imported").display().to_string(),
         }),
+        "project_file.import_show" => json!({
+            "from": dir.join("Show").display().to_string(),
+            "to": dir.join("Imported").display().to_string(),
+        }),
         "project_file.choose_light_show" => json!({"name": "Acoustic"}),
         "project_file_read.list_versions"
         | "project_file_read.list_recent"
@@ -119,7 +123,7 @@ fn every_history_file_and_comp_analysis_name_is_served() {
         })
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 25, "{names:?}");
+    assert_eq!(names.len(), 26, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();
@@ -142,6 +146,12 @@ fn every_history_file_and_comp_analysis_name_is_served() {
             std::fs::create_dir_all(&old).unwrap();
             let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/old-session/Small Song/Small Song.session");
             std::fs::copy(fixture, old.join("Small Song.session")).unwrap();
+        }
+        if name == "project_file.import_show" {
+            let show = dir.path().join("Show");
+            std::fs::create_dir_all(&show).unwrap();
+            let nothing = show_recording::Show::default();
+            std::fs::write(show.join(show_recording::SHOW_FILE), serde_json::to_string(&nothing).unwrap()).unwrap();
         }
         let Some(value) = sample(name, dir.path()) else {
             problems.push(format!("{name}: no sample: serve it and give it one"));

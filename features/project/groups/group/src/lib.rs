@@ -582,6 +582,7 @@ impl Groups {
             | MixerAction::SoloOnly { .. }
             | MixerAction::ClearSolo
             | MixerAction::MuteAll { .. }
+            | MixerAction::ArmAll { .. }
             | MixerAction::SetMonitoring { .. }
             | MixerAction::SetRecord { .. }
             | MixerAction::SetInput { .. }

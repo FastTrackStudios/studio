@@ -2,7 +2,7 @@
 //! engine's surfaces have of each, and one waited for.
 
 use action_call::{Call, Value};
-use control_surface::{Shows, SurfaceAction, Surfaces, Target};
+use control_surface::{Guard, Shows, SurfaceAction, Surfaces, Target};
 use dioxus::prelude::*;
 use mixer::StripId;
 use mixer_view::LearnHost;
@@ -46,31 +46,42 @@ fn learned(surfaces: &Surfaces, id: StripId, control: Control) -> Learned {
     let Some(target) = target(id, control) else {
         return Learned::default();
     };
-    let known = target.call().into_iter().flat_map(|call| surfaces.learned(call));
     Learned {
         waiting: surfaces.learning().is_some_and(|learning| learning.target.call() == target.call()),
-        by: known
-            .map(|(surface, mapping)| format!("{}, {}", surface.name, learn::control_words(&mapping.control)))
-            .collect(),
+        by: target.call().map_or_else(Vec::new, |call| learned_by(surfaces, call)),
     }
+}
+
+/// What was learned for `call` taken off every control.
+pub(crate) fn forgotten(surfaces: &Surfaces, call: &Call) -> Vec<SurfaceAction> {
+    let forget = |(surface, mapping): (&control_surface::Surface, &control_surface::Mapping)| SurfaceAction::UnmapControl {
+        surface: surface.id.clone(),
+        control: mapping.control.clone(),
+        zone: mapping.zone.clone(),
+        modifiers: mapping.modifiers.clone(),
+    };
+    surfaces.learned(call).map(forget).collect()
+}
+
+/// What `surfaces` learned for `call`, each in words: `Pedals, CC 64`.
+pub(crate) fn learned_by(surfaces: &Surfaces, call: &Call) -> Vec<String> {
+    let words = |(surface, mapping): (&control_surface::Surface, &control_surface::Mapping)| {
+        format!("{}, {}", surface.name, learn::control_words(&mapping.control))
+    };
+    surfaces.learned(call).map(words).collect()
 }
 
 /// The actions `what` is for strip `id`'s `control`.
 fn asked(surfaces: &Surfaces, id: StripId, control: Control, what: Learn) -> Vec<SurfaceAction> {
     let Some(target) = target(id, control) else { return Vec::new() };
     match what {
-        Learn::Start => vec![SurfaceAction::LearnControl { surface: None, target }],
+        Learn::Start => vec![SurfaceAction::LearnControl {
+            surface: None,
+            target,
+            guard: Guard::Once,
+        }],
         Learn::Cancel => vec![SurfaceAction::CancelLearn {}],
-        Learn::Forget => {
-            let known = target.call().into_iter().flat_map(|call| surfaces.learned(call));
-            let forget = |(surface, mapping): (&control_surface::Surface, &control_surface::Mapping)| SurfaceAction::UnmapControl {
-                surface: surface.id.clone(),
-                control: mapping.control.clone(),
-                zone: mapping.zone.clone(),
-                modifiers: mapping.modifiers.clone(),
-            };
-            known.map(forget).collect()
-        }
+        Learn::Forget => target.call().map_or_else(Vec::new, |call| forgotten(surfaces, call)),
     }
 }
 

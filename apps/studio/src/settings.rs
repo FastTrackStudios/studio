@@ -1179,18 +1179,18 @@ fn MidiPage(reading: Reading, on_change: EventHandler<AudioChange>) -> Element {
             }
         }
         Group { title: "Outputs",
-            PortHead { columns: &["Device", "On", "", "Clock", "Transport"] }
+            PortHead { columns: &["Device", "On", "Patches", "Clock", "Transport"] }
             if outputs.is_empty() {
                 div { style: "padding:8px 14px; color:{FAINT};", "No MIDI outputs plugged in" }
             }
             for port in outputs {
                 {
                     let settings = state.output(&port.id);
-                    let (a, b, c) = (port.id.clone(), port.id.clone(), port.id.clone());
+                    let (a, b, c, d) = (port.id.clone(), port.id.clone(), port.id.clone(), port.id.clone());
                     rsx! {
                         PortRow { key: "{port.id.0}", name: port.name.clone(), on: settings.enabled, mark: "output",
                             ontoggle: move |on| on_change.call(AudioChange::Midi(A::EnableOutput { port: a.clone(), enabled: on })),
-                            PortCell {}
+                            PortCell { PatchLead { ms: settings.patch_lead_ms, onpick: move |ms| on_change.call(AudioChange::Midi(A::SetPatchLead { port: d.clone(), ms })) } }
                             PortCell { Toggle { on: settings.clock, mark: "output-clock", ontoggle: move |on| on_change.call(AudioChange::Midi(A::SetOutputSync { port: b.clone(), clock: on, transport: settings.transport })) } }
                             PortCell { Toggle { on: settings.transport, mark: "output-transport", ontoggle: move |on| on_change.call(AudioChange::Midi(A::SetOutputSync { port: c.clone(), clock: settings.clock, transport: on })) } }
                         }
@@ -1198,7 +1198,38 @@ fn MidiPage(reading: Reading, on_change: EventHandler<AudioChange>) -> Element {
                 }
             }
         }
+        Note { "Patches: how long before the next song of a set a synth is told its patch, so it has loaded it by then. Click for more, right-click for less, double-click to reset." }
         Note { "Ports that aren't plugged in keep their settings, and take them up when they come back." }
+    }
+}
+
+/// The leads a press goes through, ms.
+const PATCH_LEADS: [u16; 6] = [0, 100, 200, 300, 450, midi_device::MOST_PATCH_LEAD_MS];
+
+/// The lead after `ms`, or before it: round at the ends.
+fn next_lead(ms: u16, back: bool) -> u16 {
+    let [first, .., last] = PATCH_LEADS;
+    if back {
+        PATCH_LEADS.into_iter().rev().find(|lead| *lead < ms).unwrap_or(last)
+    } else {
+        PATCH_LEADS.into_iter().find(|lead| *lead > ms).unwrap_or(first)
+    }
+}
+
+/// How far ahead an output's patches go: a press picks the next, a right
+/// press the one before, a double click puts it back.
+#[component]
+fn PatchLead(ms: u16, onpick: EventHandler<u16>) -> Element {
+    rsx! {
+        div { "data-midi-lead": "{ms}", style: "cursor:pointer; padding:2px 6px; border:1px solid {RULE}; border-radius:4px; color:{TEXT}; white-space:nowrap;",
+            onclick: move |_| onpick.call(next_lead(ms, false)),
+            oncontextmenu: move |event| {
+                event.prevent_default();
+                onpick.call(next_lead(ms, true));
+            },
+            ondoubleclick: move |_| onpick.call(midi_device::OutputSettings::default().patch_lead_ms),
+            "{ms} ms"
+        }
     }
 }
 
@@ -1260,6 +1291,14 @@ mod tests {
         assert_eq!(search_page("Export", &matches_for("export"), Section::General), Section::Export);
         assert!(matches_for("unknown preference").is_empty());
         assert!(!field_matches("Input", ""));
+    }
+
+    #[test]
+    fn a_patch_lead_goes_round_both_ways_from_any() {
+        let most = midi_device::MOST_PATCH_LEAD_MS;
+        for (ms, next, before) in [(0, 100, most), (200, 300, 100), (250, 300, 200), (most, 0, 450)] {
+            assert_eq!((next_lead(ms, false), next_lead(ms, true)), (next, before), "{ms}");
+        }
     }
 
     #[test]
@@ -1470,6 +1509,12 @@ fn reset(page: Section, apply: Callback<serde_json::Value>, audio: EventHandler<
         Section::Midi => {
             for p in &now.ports.ports {
                 let port = p.id.clone();
+                if p.direction == Direction::Output {
+                    audio.call(AudioChange::Midi(A::SetPatchLead {
+                        port: port.clone(),
+                        ms: midi_device::OutputSettings::default().patch_lead_ms,
+                    }));
+                }
                 for action in match p.direction {
                     Direction::Input => [
                         A::EnableInput {

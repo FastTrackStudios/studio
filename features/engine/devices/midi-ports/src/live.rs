@@ -644,7 +644,7 @@ mod tests {
     #[test]
     fn a_node_that_sent_lets_go_of_its_notes_as_it_goes() {
         let (mut audio, mut control) = midi_in();
-        let (writer, mut sent) = crate::queues::writer(Arc::default());
+        let (writer, mut sent) = crate::queues::writer(Arc::default(), Arc::default());
         assert!(control.give_writer(writer));
         let (out, mut to) = control.out().unwrap();
         audio.block(64, 48_000);
@@ -669,11 +669,32 @@ mod tests {
         assert!(heard().is_empty(), "once");
     }
 
+    /// Standing by for another computer: that one's notes and clock are the
+    /// gear's. Let go, what's sent from then on leaves, and nothing from
+    /// before it.
+    #[test]
+    fn nothing_leaves_while_it_is_held() {
+        let (mut audio, mut control) = midi_in();
+        let hold = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let (writer, mut sent) = crate::queues::writer(Arc::default(), hold.clone());
+        assert!(control.give_writer(writer));
+        let (_, mut to) = control.out().unwrap();
+        for key in [60, 62] {
+            audio.block(64, 48_000);
+            let event = MidiEvent::note_on(0, 0, key, 100);
+            to.push(ToPort { slot: 0, event }).unwrap();
+            audio.after(64, 48_000);
+            hold.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        let keys: Vec<_> = std::iter::from_fn(|| sent.pop().ok()).map(|out| out.bytes[1]).collect();
+        assert_eq!(keys, [62]);
+    }
+
     /// A clock beside a track's notes: neither holds the other up.
     #[test]
     fn what_two_nodes_send_leaves_in_the_order_it_sounds() {
         let (mut audio, mut control) = midi_in();
-        let (writer, mut sent) = crate::queues::writer(Arc::default());
+        let (writer, mut sent) = crate::queues::writer(Arc::default(), Arc::default());
         assert!(control.give_writer(writer));
         let (_, mut notes) = control.out().unwrap();
         let (_, mut clock) = control.out().unwrap();

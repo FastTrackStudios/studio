@@ -200,7 +200,7 @@ pub struct InputSettings {
 }
 
 /// How an output is used. New outputs are off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct OutputSettings {
     #[serde(default)]
     pub enabled: bool,
@@ -210,7 +210,30 @@ pub struct OutputSettings {
     /// The engine sends it start, continue, stop and song position.
     #[serde(default)]
     pub transport: bool,
+    /// How long before a set's next song its patches are sent, ms: what
+    /// the synth takes to load one. 0: with the song.
+    #[serde(default = "patch_lead")]
+    pub patch_lead_ms: u16,
 }
+
+impl Default for OutputSettings {
+    fn default() -> OutputSettings {
+        OutputSettings {
+            enabled: false,
+            clock: false,
+            transport: false,
+            patch_lead_ms: patch_lead(),
+        }
+    }
+}
+
+fn patch_lead() -> u16 {
+    200
+}
+
+/// The longest a song's patches go ahead of it, ms: the set opens its next
+/// song little sooner than that.
+pub const MOST_PATCH_LEAD_MS: u16 = 600;
 
 /// What a message is, for the input rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -296,6 +319,9 @@ pub enum MidiDeviceAction {
     EnableOutput { port: PortId, enabled: bool },
     /// Send an output clock and transport, or not.
     SetOutputSync { port: PortId, clock: bool, transport: bool },
+    /// Send an output a set's next song's patches `ms` before the song (at
+    /// most [`MOST_PATCH_LEAD_MS`]).
+    SetPatchLead { port: PortId, ms: u16 },
     /// Play a note into the virtual keyboard ([`VIRTUAL_KEYBOARD`]): on
     /// with its velocity (1 to 127), or off; `channel` 1 to 16. Heard by
     /// every track whose input takes the keyboard, as a device's note is.
@@ -435,6 +461,9 @@ impl MidiState {
                 let output = next.output_mut(port)?;
                 output.clock = *clock;
                 output.transport = *transport;
+            }
+            MidiDeviceAction::SetPatchLead { port, ms } => {
+                next.output_mut(port)?.patch_lead_ms = (*ms).min(MOST_PATCH_LEAD_MS);
             }
             MidiDeviceAction::VirtualNote {
                 note,

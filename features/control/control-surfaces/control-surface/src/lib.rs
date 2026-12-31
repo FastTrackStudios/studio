@@ -86,6 +86,39 @@ pub enum Wire {
     Midi,
 }
 
+/// How a button is pressed to do what it does: a stop isn't hit by accident.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "press", rename_all = "snake_case")]
+pub enum Guard {
+    /// Once.
+    #[default]
+    Once,
+    /// Held this long. Only for a button that says when it's let go.
+    Hold { ms: u32 },
+    /// Twice, the second this soon after the first.
+    Twice { within_ms: u32 },
+}
+
+impl Guard {
+    /// The times a guard has unless it's given another.
+    pub const HOLD: Guard = Guard::Hold { ms: 600 };
+    pub const TWICE: Guard = Guard::Twice { within_ms: 500 };
+    /// The longest a guard waits.
+    pub const MOST_MS: u32 = 5_000;
+
+    fn is_once(&self) -> bool {
+        *self == Guard::Once
+    }
+
+    fn check(self) -> Result<(), SurfaceError> {
+        match self {
+            Guard::Once => Ok(()),
+            Guard::Hold { ms } | Guard::Twice { within_ms: ms } if (1..=Guard::MOST_MS).contains(&ms) => Ok(()),
+            Guard::Hold { ms } | Guard::Twice { within_ms: ms } => Err(SurfaceError::NotAGuard { ms }),
+        }
+    }
+}
+
 /// One control of a surface.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Control {
@@ -112,6 +145,8 @@ pub enum Shows {
     Muted,
     Soloed,
     Armed,
+    /// The strip's polarity turned over.
+    Inverted,
     /// The track's meter: a Measurement, read where it's drawn.
     Level,
     /// Where the transport is, as timecode or bars: read from the transport.
@@ -126,7 +161,8 @@ pub enum Shows {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "does", rename_all = "snake_case")]
 pub enum Target {
-    /// A button runs an action.
+    /// A button runs an action. A `transport.seek` with a `nudge` (seconds)
+    /// goes that far from where the song is.
     Run { call: Call },
     /// A fader, knob or encoder moves `argument` of an action: the call's
     /// other arguments as they are, `argument` the control's value. A
@@ -210,6 +246,9 @@ pub struct Mapping {
     /// and wherever the bank is: a control learned for one track.
     #[serde(default)]
     pub fixed: bool,
+    /// How a button is pressed for it.
+    #[serde(default, skip_serializing_if = "Guard::is_once")]
+    pub guard: Guard,
 }
 
 fn home() -> String {
@@ -286,6 +325,7 @@ impl Surface {
             modifiers: modifiers.to_vec(),
             target: Target::Flip,
             fixed: false,
+            guard: Guard::Once,
         };
         self.mappings.iter().find(|mapping| mapping.same_place(&probe))
     }
@@ -333,6 +373,8 @@ impl Surface {
     pub fn call_for(target: &Target, track: Option<TrackId>) -> Option<Call> {
         let call = target.call()?.clone();
         Some(match track {
+            // The one that takes several.
+            Some(track) if call.name == "timeline.select_tracks" => call.with("tracks", Value::List(alloc::vec![Value::Uint(track.0)])),
             Some(track) => call.with("id", Value::Uint(track.0)),
             None => call,
         })
@@ -389,6 +431,7 @@ pub fn shown(shows: &Shows, id: Option<StripId>, project: &ProjectState) -> Show
         Shows::Muted => Shown::On(strip.muted),
         Shows::Soloed => Shown::On(strip.soloed),
         Shows::Armed => Shown::On(strip.armed),
+        Shows::Inverted => Shown::On(strip.inverted),
         Shows::Level | Shows::Position | Shows::Text { .. } => unreachable!("answered above"),
     }
 }
@@ -421,6 +464,8 @@ pub struct Learning {
     pub surface: Option<String>,
     /// What the control will do: its call names what it acts on.
     pub target: Target,
+    #[serde(default, skip_serializing_if = "Guard::is_once")]
+    pub guard: Guard,
 }
 
 impl Surfaces {
@@ -501,12 +546,27 @@ impl Surfaces {
                     modifiers: modifiers.clone(),
                     target: Target::Flip,
                     fixed: false,
+                    guard: Guard::Once,
                 };
                 let mappings = &mut next.surfaces[at].mappings;
                 let before = mappings.len();
                 mappings.retain(|mapping| !mapping.same_place(&probe));
                 if mappings.len() == before {
                     return Err(SurfaceError::NotMapped { control: control.clone() });
+                }
+            }
+            SurfaceAction::SetGuard { call, guard } => {
+                guard.check()?;
+                let mappings = next.surfaces.iter_mut().flat_map(|surface| surface.mappings.iter_mut());
+                let mut found = false;
+                for mapping in mappings.filter(|mapping| mapping.target.call() == Some(call)) {
+                    mapping.guard = *guard;
+                    found = true;
+                }
+                if !found {
+                    return Err(SurfaceError::NotMapped {
+                        control: call.name.clone(),
+                    });
                 }
             }
             SurfaceAction::BankSurface { surface, by } => {
@@ -527,7 +587,8 @@ impl Surfaces {
                 let at = index(surface)?;
                 next.surfaces[at].flipped = *on;
             }
-            SurfaceAction::LearnControl { surface, target } => {
+            SurfaceAction::LearnControl { surface, target, guard } => {
+                guard.check()?;
                 if let Some(surface) = surface {
                     index(surface)?;
                 }
@@ -540,6 +601,7 @@ impl Surfaces {
                 next.learning = Some(Learning {
                     surface: surface.clone(),
                     target: target.clone(),
+                    guard: *guard,
                 });
             }
             SurfaceAction::CancelLearn {} => next.learning = None,
@@ -565,6 +627,7 @@ impl Surfaces {
                     modifiers: Vec::new(),
                     target: learning.target.clone(),
                     fixed: true,
+                    guard: learning.guard,
                 };
                 check_mapping(on, &mapping, is_action)?;
                 on.mappings.push(mapping);
@@ -578,6 +641,7 @@ impl Surfaces {
 /// A mapping is of a control the surface has, to a target that control can
 /// do, naming an action that exists, in a place no other mapping holds.
 fn check_mapping(surface: &Surface, mapping: &Mapping, is_action: &dyn Fn(&str) -> bool) -> Result<(), SurfaceError> {
+    mapping.guard.check()?;
     let control = surface.control(&mapping.control).ok_or(SurfaceError::NoSuchControl {
         control: mapping.control.clone(),
     })?;
@@ -618,6 +682,8 @@ pub enum SurfaceAction {
     RemoveSurface { id: String },
     /// Map a control.
     MapControl { surface: String, mapping: Mapping },
+    /// How each button that runs exactly `call` is pressed for it.
+    SetGuard { call: Call, guard: Guard },
     /// Take a control's mapping out of a zone.
     UnmapControl {
         surface: String,
@@ -638,6 +704,8 @@ pub enum SurfaceAction {
         #[serde(default)]
         surface: Option<String>,
         target: Target,
+        #[serde(default)]
+        guard: Guard,
     },
     /// Wait for no control any more.
     CancelLearn {},
@@ -677,6 +745,8 @@ pub enum SurfaceError {
     NothingToLearn,
     #[error("no control is being waited for")]
     NotLearning,
+    #[error("a guard waits from 1 to 5000 ms, not {ms}")]
+    NotAGuard { ms: u32 },
     #[error("{address} isn't an address that can be used here")]
     NoAddress { address: String },
 }

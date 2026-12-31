@@ -61,15 +61,80 @@ mod punch;
 mod recorder;
 
 pub use self::punch::{Laned, PUNCH_CROSSFADE, Recorded, laned, new_comp_name, plays_after};
+/// How a take's samples are kept in its file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Depth {
+    /// 16-bit, dithered.
+    Pcm16,
+    Pcm24,
+    #[default]
+    Float32,
+}
+
+impl Depth {
+    pub fn bits(self) -> u16 {
+        match self {
+            Depth::Pcm16 => 16,
+            Depth::Pcm24 => 24,
+            Depth::Float32 => 32,
+        }
+    }
+}
+
 /// Whole seconds of 32-bit float audio at the armed channel count.
 pub fn seconds_left(bytes: u64, rate: u32, channels: u64) -> Option<u64> {
-    take_seconds_left(bytes, rate, channels, false)
+    take_seconds_left(bytes, rate, channels, Depth::Float32)
 }
 
 /// Whole seconds at the number of bytes the writer packs for each sample.
-pub fn take_seconds_left(bytes: u64, rate: u32, channels: u64, pcm24: bool) -> Option<u64> {
-    bytes.checked_div(channels.checked_mul(if pcm24 { 3 } else { 4 })?.checked_mul(u64::from(rate))?)
+pub fn take_seconds_left(bytes: u64, rate: u32, channels: u64, depth: Depth) -> Option<u64> {
+    bytes.checked_div(channels.checked_mul(u64::from(depth.bits() / 8))?.checked_mul(u64::from(rate))?)
 }
+
+/// When the metronome clicks round a recording. A click on a track of the
+/// song's own is that track's, and plays as it's mixed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ClickWhen {
+    /// Whenever it's on.
+    #[default]
+    Always,
+    /// The bar counted in before recording, and nothing after.
+    CountIn,
+    /// The whole pre-roll, and nothing after.
+    PreRoll,
+    /// From where recording starts.
+    Recording,
+}
+
+impl ClickWhen {
+    pub const ALL: [ClickWhen; 4] = [ClickWhen::Always, ClickWhen::CountIn, ClickWhen::PreRoll, ClickWhen::Recording];
+
+    /// The word it's saved as.
+    pub fn word(self) -> &'static str {
+        match self {
+            ClickWhen::Always => "always",
+            ClickWhen::CountIn => "count-in",
+            ClickWhen::PreRoll => "pre-roll",
+            ClickWhen::Recording => "recording",
+        }
+    }
+
+    /// Between which seconds it clicks, for a recording from `record_from`
+    /// played from `play_from`, a measure `measure` long there; none: on
+    /// every beat.
+    pub fn between(self, play_from: f64, record_from: f64, measure: f64) -> Option<(f64, f64)> {
+        match self {
+            ClickWhen::Always => None,
+            ClickWhen::CountIn => Some(((record_from - measure).max(play_from), record_from)),
+            ClickWhen::PreRoll => Some((play_from, record_from)),
+            ClickWhen::Recording => Some((record_from, LAST)),
+        }
+    }
+}
+
+/// Past any song's end, seconds.
+const LAST: f64 = 1e9;
 
 pub use self::recorder::{Recorder, RecorderAction, RecorderContext, RecorderStep, recorder_action_schema};
 
@@ -295,6 +360,13 @@ pub struct RecordingSettings {
     /// The grid MIDI is recorded to; none: as it's played.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_quantize: Option<InputQuantize>,
+    /// When the metronome clicks round a recording.
+    #[serde(default, skip_serializing_if = "is_always")]
+    pub click: ClickWhen,
+}
+
+fn is_always(click: &ClickWhen) -> bool {
+    *click == ClickWhen::Always
 }
 
 /// Everything anyone can change about how the project records. As JSON
@@ -340,6 +412,9 @@ pub enum RecordingAction {
         #[serde(default)]
         quantize: Option<InputQuantize>,
     },
+    /// When the metronome clicks round a recording: always, only the bar
+    /// counted in, only the pre-roll, or only while recording.
+    SetClickWhen { when: ClickWhen },
 }
 
 /// Why a recording action, or a step of a recording, was refused.
@@ -348,6 +423,9 @@ pub enum RecordingAction {
 pub enum RecordingError {
     #[error("Only {seconds} seconds left on the recording drive. Confirm with recorder.record_anyway.")]
     LowSpace { seconds: u64 },
+    /// Under [`Recorder::LEAST_SPACE`]: nobody can say to record anyway.
+    #[error("the recording drive is full: {seconds} seconds are left, and a recording needs {least}", least = Recorder::LEAST_SPACE)]
+    NoSpace { seconds: u64 },
     #[error("a punch or loop range runs forwards from 0: {start} to {end} doesn't")]
     BadRange { start: f64, end: f64 },
     #[error("a pre-roll is 0 to {MAX_PRE_ROLL} measures, not {measures}")]
@@ -475,6 +553,7 @@ impl RecordingSettings {
                 }
                 next.input_quantize = *quantize;
             }
+            RecordingAction::SetClickWhen { when } => next.click = *when,
         }
         Ok(next)
     }
@@ -520,6 +599,9 @@ impl RecordingSettings {
             actions.push(RecordingAction::SetInputQuantize {
                 quantize: to.input_quantize,
             });
+        }
+        if self.click != to.click {
+            actions.push(RecordingAction::SetClickWhen { when: to.click });
         }
         actions
     }
@@ -751,6 +833,39 @@ impl PassId {
         let ItemId(number) = self.0;
         item.data.insert("recording_pass".into(), item::KindValue::Text(number.to_string()));
     }
+}
+
+/// That a take came back by itself: its recording was cut short (the app
+/// ended), and it was put in its song as that opened. It says so till
+/// somebody keeps it, or takes it away.
+const RECOVERED: &str = "recording_recovered";
+
+/// Whether `item` is a take put back that nobody has looked at yet.
+pub fn is_recovered(item: &Item) -> bool {
+    item.data.contains_key(RECOVERED)
+}
+
+/// `item`'s own fields, marked as put back or no longer.
+pub fn recovered(data: &KindData, back: bool) -> KindData {
+    let mut data = data.clone();
+    if back {
+        data.insert(RECOVERED.into(), item::KindValue::Flag(true));
+    } else {
+        data.remove(RECOVERED);
+    }
+    data
+}
+
+/// The runs of silence in place of what a take lost, (frame, count) in it.
+pub fn gaps_of(item: &Item) -> Vec<(u64, u64)> {
+    let Some(item::KindValue::Text(gaps)) = item.data.get("recording_gaps") else {
+        return Vec::new();
+    };
+    // `[[96,480],[9600,64]]`: its numbers, two by two.
+    let mut numbers = gaps
+        .split(|letter: char| !letter.is_ascii_digit())
+        .filter_map(|number| number.parse().ok());
+    core::iter::from_fn(|| Some((numbers.next()?, numbers.next()?))).collect()
 }
 
 /// One take a finished recording leaves: a pass of one track's file.

@@ -264,6 +264,7 @@ dependencies = [
  "audio-item",
  "automation",
  "automation-writing",
+ "call",
  "carrier",
  "changes",
  "chart",
@@ -299,10 +300,12 @@ dependencies = [
  "mix-variants",
  "mixer",
  "note-map",
+ "package",
  "palette 26.12.3",
  "patch",
  "performance-meter",
  "playback",
+ "player-click",
  "plugin-host",
  "project",
  "project-export",
@@ -321,11 +324,15 @@ dependencies = [
  "set-playback",
  "setlist",
  "show",
+ "show-log",
+ "show-mode",
+ "show-recording",
  "signal",
  "signal-live",
  "song",
  "song-chart",
  "song-key",
+ "standby",
  "sync",
  "tempo-map",
  "thiserror 2.0.21",
@@ -4474,6 +4481,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "call"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+]
+
+[[package]]
+name = "call-view"
+version = "26.12.3"
+dependencies = [
+ "call",
+ "dioxus",
+ "headless-window",
+]
+
+[[package]]
 name = "calloop"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6819,6 +6846,8 @@ dependencies = [
  "render-ahead",
  "schemars",
  "serde",
+ "show-recording",
+ "standby",
  "transport",
 ]
 
@@ -6855,6 +6884,8 @@ dependencies = [
  "render-ahead",
  "serde",
  "session-text",
+ "show-recording",
+ "standby",
  "styx-tree",
  "tempfile",
  "transport",
@@ -9616,6 +9647,7 @@ version = "26.12.3"
 dependencies = [
  "carrier",
  "carrier-fake",
+ "setlist",
  "show-follow",
  "show-link",
  "show-position",
@@ -10946,6 +10978,7 @@ dependencies = [
  "mixer-view-model",
  "parameters",
  "pitch",
+ "player-click",
  "project",
  "realfft",
  "reverb",
@@ -11121,6 +11154,7 @@ dependencies = [
  "marker",
  "midi-conventions",
  "midi-item",
+ "player-click",
  "proptest",
  "tempo-map",
  "time 26.12.3",
@@ -17956,6 +17990,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "package"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "effect-chains",
+ "item",
+ "plugin-host",
+ "project",
+ "schemars",
+ "serde",
+ "signal",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "package-files"
+version = "26.12.3"
+dependencies = [
+ "blake3",
+ "package",
+ "serde_json",
+ "tempfile",
+ "zip 2.6.1",
+]
+
+[[package]]
 name = "palette"
 version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -18816,6 +18877,35 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "player-click"
+version = "26.12.3"
+dependencies = [
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "player-click-tracks"
+version = "26.12.3"
+dependencies = [
+ "effect-chains",
+ "guide",
+ "item",
+ "midi-conventions",
+ "midi-item",
+ "mixer",
+ "player-click",
+ "project",
+ "routing",
+ "signal",
+ "track",
 ]
 
 [[package]]
@@ -20324,6 +20414,7 @@ dependencies = [
  "rtrb 0.4.1",
  "serde",
  "serde_json",
+ "show-recording",
  "tempfile",
  "tempo-map",
  "thiserror 2.0.21",
@@ -20364,6 +20455,21 @@ dependencies = [
  "tempo-detect",
  "tempo-map",
  "time 26.12.3",
+]
+
+[[package]]
+name = "recording-view"
+version = "26.12.3"
+dependencies = [
+ "comping",
+ "dioxus",
+ "headless-window",
+ "item",
+ "mixer",
+ "mixer-view-model",
+ "project",
+ "recording",
+ "track",
 ]
 
 [[package]]
@@ -21075,6 +21181,7 @@ dependencies = [
  "mixer",
  "note-map",
  "parameters",
+ "player-click",
  "plugin-host",
  "project",
  "reverb",
@@ -21700,6 +21807,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "seat-screens"
+version = "26.12.3"
+dependencies = [
+ "people",
+ "session",
+ "setlist",
+]
+
+[[package]]
 name = "security-framework"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -22115,6 +22231,7 @@ dependencies = [
 name = "session-host"
 version = "26.12.3"
 dependencies = [
+ "call",
  "carrier",
  "carrier-fake",
  "session",
@@ -22130,6 +22247,7 @@ dependencies = [
 name = "session-link"
 version = "26.12.3"
 dependencies = [
+ "call",
  "carrier",
  "carrier-conformance",
  "carrier-fake",
@@ -22254,6 +22372,7 @@ dependencies = [
 name = "set-performance"
 version = "26.12.3"
 dependencies = [
+ "call",
  "project",
  "reference-playback",
  "render",
@@ -22278,6 +22397,7 @@ dependencies = [
 name = "set-performance-view"
 version = "26.12.3"
 dependencies = [
+ "call",
  "dioxus",
  "headless-window",
  "marker",
@@ -22610,6 +22730,7 @@ version = "26.12.3"
 dependencies = [
  "serde",
  "serde_json",
+ "setlist",
  "show-position",
 ]
 
@@ -22661,8 +22782,49 @@ dependencies = [
  "carrier-fake",
  "serde",
  "serde_json",
+ "setlist",
  "show-follow",
  "show-position",
+]
+
+[[package]]
+name = "show-log"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "show-log-file"
+version = "26.12.3"
+dependencies = [
+ "show-log",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "show-mode"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "show-mode-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "headless-window",
+ "show-log",
+ "show-mode",
+ "show-recording",
+ "standby",
 ]
 
 [[package]]
@@ -22688,6 +22850,32 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "show-recording"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "show-recording-import"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "item",
+ "marker",
+ "mixer",
+ "project",
+ "show-log",
+ "show-recording",
+ "tempo-map",
+ "time 26.12.3",
+ "track",
 ]
 
 [[package]]
@@ -24341,6 +24529,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "standby"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24609,6 +24807,8 @@ dependencies = [
  "blitz-traits",
  "block2 0.6.2",
  "browser",
+ "call",
+ "call-view",
  "carrier",
  "carrier-fake",
  "chart",
@@ -24737,11 +24937,13 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
+ "package",
  "palette 26.12.3",
  "parameters",
  "patch",
  "peniko 0.6.1",
  "playback",
+ "player-click",
  "plugin-host",
  "png 0.17.16",
  "pollster",
@@ -24752,6 +24954,7 @@ dependencies = [
  "project-file",
  "recording",
  "recording-tempo",
+ "recording-view",
  "reference-compare",
  "render",
  "render-ahead",
@@ -24769,6 +24972,7 @@ dependencies = [
  "saturation-view",
  "screen-surface",
  "screen-surface-view",
+ "seat-screens",
  "serde",
  "serde_json",
  "session",
@@ -24781,12 +24985,17 @@ dependencies = [
  "setlist",
  "setlist-bar",
  "setlist-conformance",
+ "setlist-files",
  "setlist-import",
  "show",
  "show-follow",
  "show-import",
  "show-link",
+ "show-log",
+ "show-mode",
+ "show-mode-view",
  "show-position",
+ "show-recording",
  "showcase-kit",
  "signal",
  "signal-lens",
@@ -24809,6 +25018,7 @@ dependencies = [
  "stage-link",
  "stage-picture",
  "stage-view",
+ "standby",
  "step-words",
  "studio-assembly",
  "studio-config",
@@ -25045,6 +25255,7 @@ dependencies = [
  "bass-enhancer",
  "bass-enhancer-engine",
  "benchmark-scenarios",
+ "call",
  "carrier",
  "carrier-fake",
  "changes",
@@ -25107,6 +25318,7 @@ dependencies = [
  "graph",
  "graph-engine",
  "group",
+ "guide",
  "guide-instrument",
  "held-notes",
  "history",
@@ -25116,6 +25328,7 @@ dependencies = [
  "iroh",
  "item",
  "item-editing",
+ "jiff 0.2.46",
  "job-board",
  "jobs",
  "jsfx-host",
@@ -25172,6 +25385,8 @@ dependencies = [
  "null-device",
  "offline-device",
  "old-session",
+ "package",
+ "package-files",
  "palette 26.12.3",
  "parameter-modulation",
  "parameters",
@@ -25185,6 +25400,8 @@ dependencies = [
  "pitch-correction-engine",
  "pitch-engine",
  "playback",
+ "player-click",
+ "player-click-tracks",
  "plugin-audio",
  "plugin-host",
  "plugin-host-fake",
@@ -25245,8 +25462,14 @@ dependencies = [
  "setlist-files",
  "show",
  "show-cook",
+ "show-follow",
  "show-import",
+ "show-log",
+ "show-log-file",
+ "show-mode",
  "show-player",
+ "show-recording",
+ "show-recording-import",
  "signal",
  "signal-dsp",
  "signal-engine",
@@ -25257,6 +25480,7 @@ dependencies = [
  "signal-view-model",
  "silence-watch",
  "song",
+ "song-base",
  "song-chart",
  "song-key",
  "song-place",
@@ -25266,6 +25490,7 @@ dependencies = [
  "sound-layers-engine",
  "sound-stream",
  "stage-picture",
+ "standby",
  "streaming-store",
  "strip-fader",
  "strip-meter",
@@ -25868,6 +26093,7 @@ dependencies = [
  "mixer",
  "project",
  "serde_json",
+ "setlist",
  "tracing",
  "track",
 ]

@@ -37,9 +37,9 @@ impl Slow {
     }
 }
 
-/// `width` px wide till it's drawn.
+/// `width` px wide till it's drawn; `on_show` opens the Show page.
 #[component]
-pub(crate) fn PerformerHere(width: f64) -> Element {
+pub(crate) fn PerformerHere(width: f64, on_show: EventHandler<()>) -> Element {
     let screen: Screen = use_context();
     let watched = screen.clone();
     let mut slow = Slow::default();
@@ -74,6 +74,7 @@ pub(crate) fn PerformerHere(width: f64) -> Element {
             metronome: transport.metronome,
             prepared: &slow.prepared,
             health: &slow.health,
+            calls: &engine.session_host().calls(),
         }))
     });
     let now_ms = screen.platform.now_ms;
@@ -85,8 +86,19 @@ pub(crate) fn PerformerHere(width: f64) -> Element {
             now_ms,
             on_ask: move |ask| match ask {
                 Ask::Perform(action) => screen.perform(action),
+                Ask::Call(action) => screen.run_action(action.into()),
+                Ask::Show => on_show.call(()),
                 Ask::Metronome(on) => screen.run_action(transport::TransportAction::SetMetronome { on }.into()),
             },
         }
+    }
+}
+
+/// The page as a panel on a computer, the Show page a panel beside it.
+#[component]
+pub(crate) fn PerformerPanel() -> Element {
+    let screen: Screen = use_context();
+    rsx! {
+        PerformerHere { width: 1100.0, on_show: move |()| screen.run_command(key_bindings::Command::ToggleShow) }
     }
 }

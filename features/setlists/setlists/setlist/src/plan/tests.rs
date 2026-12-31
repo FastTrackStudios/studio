@@ -170,6 +170,8 @@ fn each_choice_changes_its_own_part_of_one_songs_plan() {
         count_in: Some(1),
         reference: String::new(),
         stems: Vec::new(),
+        patches: Vec::new(),
+        timecode: None,
         pad: None,
     };
     assert_eq!(plan(&state, 2), expected);
@@ -516,5 +518,26 @@ fn a_songs_name_leaves_out_the_folder_its_mix_is_in() {
         ("Shore · Edited drums", "Shore · Edited drums"),
     ] {
         assert_eq!(crate::song_name(title), name);
+    }
+}
+
+#[test]
+fn a_songs_timecode_is_read_as_its_written_and_nothing_else_is() {
+    let at: SongTimecode = "01:02:03;04".parse().expect("drop-frame's too");
+    assert_eq!(String::from(at), "01:02:03:04");
+    let json = serde_json::to_string(&at).expect("plain data");
+    assert_eq!(json, r#""01:02:03:04""#);
+    assert_eq!(serde_json::from_str::<SongTimecode>(&json).expect("read back"), at);
+    for wrong in [
+        "",
+        "1",
+        "01:00:00",
+        "24:00:00:00",
+        "01:60:00:00",
+        "01:00:00:30",
+        "01:00:00:00:00",
+        "an hour",
+    ] {
+        assert_eq!(wrong.parse::<SongTimecode>(), Err(NotATimecode(wrong.into())), "{wrong}");
     }
 }

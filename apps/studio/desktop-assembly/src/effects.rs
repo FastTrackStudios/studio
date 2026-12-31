@@ -971,16 +971,21 @@ fn built_in(
                 Some(folder) => guide_instrument::Kit::from_folder(Path::new(folder), making.rate.hz()),
                 None => guide_instrument::Kit::synthesized(making.rate.hz()),
             };
+            let instrument = guide_instrument::GuideInstrument::new(kit);
+            let hand = instrument.hand();
             Ok(Made {
                 compressor_meters: None,
                 feeds: None,
-                processor: Box::new(guide_instrument::GuideInstrument::new(kit)),
+                processor: Box::new(instrument),
                 parameters: Box::new(|_: &Values| None),
                 most_latency: 0,
                 collect: Box::new(|| {}),
                 chords: None,
                 state: None,
-                strike: None,
+                strike: Some(Box::new(move |key, _, sent| {
+                    hand.strike(key);
+                    sent();
+                })),
                 instance: None,
             })
         }

@@ -116,6 +116,8 @@ pub struct Slots {
     pub over_mix: Option<Element>,
     /// Live's first page while a set is open: what it's run from.
     pub perform: Option<Element>,
+    /// The recording gone through: its inputs and its passes.
+    pub takes: Option<Element>,
 }
 
 impl Slots {
@@ -127,7 +129,8 @@ impl Slots {
             Page::Review => self.review.clone(),
             Page::Chart => self.chart.clone(),
             Page::Lyrics => self.lyrics.clone(),
-            Page::Play | Page::Inspector | Page::Mix | Page::Takes | Page::Songs => None,
+            Page::Takes => self.takes.clone(),
+            Page::Play | Page::Inspector | Page::Mix | Page::Songs => None,
         }
     }
 

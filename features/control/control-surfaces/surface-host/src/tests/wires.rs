@@ -3,7 +3,7 @@
 //! same things back. Flip, pickup and learning, on whichever wire.
 
 use action_call::{Call, Value};
-use control_surface::{Shows, Surface, SurfaceAction, Target, Wire};
+use control_surface::{Guard, Shows, Surface, SurfaceAction, Target, Wire};
 use mackie_control::{hui, mcu, taper, zones::ZoneSet};
 use mixer::MixerAction;
 use project::ProjectState;
@@ -224,6 +224,7 @@ fn learn(track: u64) -> SurfaceAction {
             argument: "gain".into(),
             shows: Some(Shows::Volume),
         },
+        guard: Guard::Once,
     }
 }
 
@@ -284,7 +285,12 @@ fn a_controllers_button_mutes() {
         argument: "muted".into(),
         shows: Shows::Muted,
     };
-    host.apply(&SurfaceAction::LearnControl { surface: None, target }).unwrap();
+    let learn = SurfaceAction::LearnControl {
+        surface: None,
+        target,
+        guard: Guard::Once,
+    };
+    host.apply(&learn).unwrap();
     assert_eq!(hand(&mut host, &mut project, &button(true)), ["control_surface.hear_control"]);
     let muted = |project: &ProjectState| project.mixer.strip(TrackId(2)).muted;
     for (on, expect) in [(false, false), (true, true), (true, true), (false, true), (true, false)] {
@@ -341,7 +347,7 @@ fn the_surface_does_what_the_zones_file_says() {
             same += 1;
         }
     }
-    assert_eq!(same, 96);
+    assert_eq!(same, 122);
     let home: Vec<&str> = without.iter().filter_map(|line| line.strip_prefix("home: ")).collect();
     let listed = home
         .iter()

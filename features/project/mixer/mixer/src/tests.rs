@@ -274,6 +274,56 @@ fn mute_all_and_unmute_all() {
     assert_eq!(apply(&all, MuteAll { muted: false }).unwrap(), Mixer::default());
 }
 
+/// A folder of a kick and a snare, the singer on an input, a guide and a
+/// click: the three that play are armed, one with no input on the first.
+#[test]
+fn arming_all_leaves_out_folders_and_what_the_band_plays_to() {
+    let named = |id, name: &str, parent| track::Track {
+        parent,
+        ..track::Track::new(t(id), name)
+    };
+    let tracks = Tracks::from_tracks([
+        named(1, "Drums", None),
+        named(2, "Kick", Some(t(1))),
+        named(3, "Snare", Some(t(1))),
+        named(4, "Vocal", None),
+        named(5, "Vocal Guide", None),
+        named(6, "Click", None),
+        track::Track {
+            kind: Some(track::TrackKind::Midi),
+            ..track::Track::new(t(7), "Keys")
+        },
+    ]);
+    let sung = Input::Audio { channel: 4 };
+    let mixer = Mixer::default()
+        .apply(
+            &tracks,
+            &SetInput {
+                id: t(4),
+                input: Some(sung),
+                port: None,
+            },
+        )
+        .unwrap();
+    let all = mixer.apply(&tracks, &ArmAll { armed: true }).unwrap();
+    let armed: Vec<u64> = tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|id| all.strip(*id).armed)
+        .map(|id| id.0)
+        .collect();
+    assert_eq!(armed, [2, 3, 4, 7]);
+    let input = |id| all.strip(t(id)).input;
+    assert_eq!(
+        (input(2), input(4), input(7)),
+        (Some(Input::Audio { channel: 0 }), Some(sung), None)
+    );
+    let none = all.apply(&tracks, &ArmAll { armed: false }).unwrap();
+    assert!(tracks.all().iter().all(|track| !none.strip(track.id).armed));
+    assert_eq!(none.strip(t(4)).input, Some(sung), "inputs stay for the next time");
+}
+
 #[test]
 fn record_arm_monitoring_and_input() {
     assert!(after(SetRecordArm { id: t(2), armed: true }).strip(t(2)).armed);

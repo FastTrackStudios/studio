@@ -22,6 +22,7 @@ fn map(control: &str, target: Target) -> Mapping {
         modifiers: Vec::new(),
         target,
         fixed: false,
+        guard: Guard::Once,
     }
 }
 
@@ -465,7 +466,11 @@ fn a_learned_control_is_the_next_one_moved_and_a_taken_one_is_refused() {
     };
     let knob = control("cc1.20", ControlKind::Knob, None);
     assert_eq!(surfaces.apply(&hear(knob.clone()), &known), Err(SurfaceError::NotLearning));
-    let learn = |target| LearnControl { surface: None, target };
+    let learn = |target| LearnControl {
+        surface: None,
+        target,
+        guard: Guard::Once,
+    };
     assert_eq!(
         surfaces.apply(&learn(Target::Show { shows: Shows::Pan }), &known),
         Err(SurfaceError::NothingToLearn)
@@ -492,4 +497,51 @@ fn a_learned_control_is_the_next_one_moved_and_a_taken_one_is_refused() {
             .apply(&learn(volume(Some(1))), &|_| false)
             .is_err_and(|why| matches!(why, SurfaceError::UnknownAction { .. }))
     );
+}
+
+/// A button learned with a guard has it, it's changed by the call it runs,
+/// and a guard that waits for nothing or for ever is refused.
+#[test]
+fn a_guard_is_learned_with_its_button_and_changed_by_what_it_runs() {
+    let play = Call::new("transport.play");
+    let target = Target::Run { call: play.clone() };
+    let learn = |guard| LearnControl {
+        surface: None,
+        target: target.clone(),
+        guard,
+    };
+    for ms in [0, Guard::MOST_MS + 1] {
+        let refused = Err(SurfaceError::NotAGuard { ms });
+        assert_eq!(added().apply(&learn(Guard::Hold { ms }), &known), refused);
+        assert_eq!(added().apply(&learn(Guard::Twice { within_ms: ms }), &known), refused);
+    }
+    let set = |guard| SetGuard { call: play.clone(), guard };
+    assert_eq!(
+        added().apply(&set(Guard::HOLD), &known),
+        Err(SurfaceError::NotMapped {
+            control: "transport.play".into()
+        }),
+        "nothing runs it yet"
+    );
+    let hear = HearControl {
+        surface: "x-touch".into(),
+        control: control("play", ControlKind::Button, None),
+    };
+    let learned = after(&after(&added(), learn(Guard::HOLD)), hear);
+    let guard = |surfaces: &Surfaces| surfaces.learned(&play).next().expect("learned").1.guard;
+    assert_eq!(guard(&learned), Guard::HOLD);
+    assert_eq!(guard(&after(&learned, set(Guard::TWICE))), Guard::TWICE);
+    let kept = serde_json::to_string(&learned).expect("written");
+    assert_eq!(serde_json::from_str::<Surfaces>(&kept).expect("read"), learned);
+}
+
+/// A strip's button that picks tracks names its own in a list.
+#[test]
+fn a_select_button_names_its_track_in_a_list() {
+    let target = Target::Run {
+        call: Call::new("timeline.select_tracks").with("how", Value::Text("only".into())),
+    };
+    let call = Surface::call_for(&target, Some(TrackId(4))).expect("it runs something");
+    assert_eq!(call.args.get("tracks"), Some(&Value::List(vec![Value::Uint(4)])));
+    assert_eq!(call.args.get("id"), None);
 }

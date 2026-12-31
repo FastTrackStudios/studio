@@ -1007,6 +1007,22 @@ impl Mixer {
                     );
                 }
             }
+            MixerAction::ArmAll { armed } => {
+                let all = tracks.all().iter().filter(|track| !armed || is_recorded_with_all(track, tracks));
+                for track in all {
+                    let was = self.strip(track.id);
+                    // A track of notes isn't given the sound card's.
+                    let first = (track.kind != Some(track::TrackKind::Midi)).then_some(Input::Audio { channel: 0 });
+                    put(
+                        track.id.into(),
+                        Strip {
+                            armed: *armed,
+                            input: if *armed { was.input.or(first) } else { was.input },
+                            ..was
+                        },
+                    );
+                }
+            }
             MixerAction::SetRecordArm { id, armed } => put(
                 (*id).into(),
                 Strip {
@@ -1223,6 +1239,20 @@ impl Mixer {
     }
 }
 
+/// Whether `track` is armed with every other: it holds sound or notes of
+/// its own, and isn't what the others play to.
+fn is_recorded_with_all(track: &track::Track, tracks: &Tracks) -> bool {
+    use track::TrackKind as K;
+    let of_its_own = matches!(track.kind, None | Some(K::Audio | K::Midi | K::Mixed));
+    let holds_tracks = tracks.all().iter().any(|other| other.parent == Some(track.id));
+    let played_to = |word: &str| {
+        ["click", "count", "cue", "cues", "guide", "guides", "reference"]
+            .iter()
+            .any(|name| word.eq_ignore_ascii_case(name))
+    };
+    of_its_own && !holds_tracks && !track.name.split(|c: char| !c.is_alphanumeric()).any(played_to)
+}
+
 fn check_pan_law(law: f64) -> Result<(), MixerError> {
     if (MIN_PAN_LAW..=MAX_PAN_LAW).contains(&law) {
         Ok(())
@@ -1317,6 +1347,10 @@ pub enum MixerAction {
     MuteAll { muted: bool },
     /// Arm a track to record, or disarm it.
     SetRecordArm { id: TrackId, armed: bool },
+    /// Arm every track that records, one with no input on the first; or
+    /// disarm every track. Folders, lights, and the tracks named for the
+    /// click, the count, a cue, the guide or the reference aren't armed.
+    ArmAll { armed: bool },
     /// How an armed track hears its input: off, on, or auto (not while
     /// playing). Set unarmed, kept for when it is armed.
     SetMonitoring { id: TrackId, monitoring: Monitoring },

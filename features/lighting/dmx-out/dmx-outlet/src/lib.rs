@@ -393,6 +393,8 @@ pub struct Target(
     Arc<RwLock<Option<DmxOutRef>>>,
     Arc<RwLock<Blinding>>,
     Arc<std::sync::Mutex<heads::Turning>>,
+    /// Nothing is sent while it's set.
+    Arc<AtomicBool>,
 );
 
 /// How long the wire takes back from a blind's parked frame to the live
@@ -481,6 +483,12 @@ impl Target {
             );
         }
         Some(lights)
+    }
+
+    /// Send nothing, wherever it goes, till it's let go: another computer
+    /// has these lights.
+    pub fn hold(&self, held: bool) {
+        self.3.store(held, Ordering::Relaxed);
     }
 
     /// Send to `out` from now on; `None` sends nowhere.
@@ -746,7 +754,9 @@ fn between(from: &Lights, to: &Lights, share: f64) -> Lights {
 /// Offer `source`'s universes to `target` once (parked while blind): what
 /// the forwarding thread does each tick, for a test to call by hand.
 pub fn forward_once(source: &Source, target: &Target, at: f64) {
-    let Some(out) = target.get() else { return };
+    let Some(out) = target.get().filter(|_| !target.3.load(Ordering::Relaxed)) else {
+        return;
+    };
     if let Some(lights) = target.kept(source, source.lights(), at) {
         out.send(lights.frame(at));
     }

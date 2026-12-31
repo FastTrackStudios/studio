@@ -2,12 +2,15 @@
 //! sounding: notes down, pedals and wheels held.
 //!
 //! - [`Held`]: that, as values, and what ends it.
+//! - [`channels::Channels`]: the patch, controllers and wheels each channel is on.
 //! - [`Shared`]: a source's, readable once the source has run its last block.
 //! - [`LetGo`]: a node put where a source was as it leaves the graph (its
 //!   song left, its track disarmed): on its first block it ends what the
 //!   source left sounding, which nobody else would.
 //!
 //! Everything on the audio thread is real-time safe.
+
+pub mod channels;
 
 use std::sync::{
     Arc,

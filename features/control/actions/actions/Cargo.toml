@@ -14,6 +14,8 @@ note-map.workspace = true
 # A video capture's refusals.
 video-decoder.workspace = true
 action-call.workspace = true
+player-click.workspace = true
+package.workspace = true
 # Every contract with actions: the dispatch type gathers them all.
 transport.workspace = true
 track.workspace = true
@@ -36,6 +38,11 @@ mix-snapshot.workspace = true
 midi-device.workspace = true
 plugin-host.workspace = true
 set-playback.workspace = true
+call.workspace = true
+show-log.workspace = true
+show-mode.workspace = true
+show-recording.workspace = true
+standby.workspace = true
 # Songs, setlists, performing one, and who one is.
 song.workspace = true
 setlist.workspace = true

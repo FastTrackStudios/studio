@@ -35,7 +35,7 @@ impl Engine {
     }
 
     /// The sources of the open song that aren't here, nor a proxy of them.
-    fn missing_media(&self) -> BTreeSet<String> {
+    pub(crate) fn missing_media(&self) -> BTreeSet<String> {
         let state = self.project.state();
         let sources: BTreeSet<&str> = audio_item::sources(state.items.all()).filter(|source| !source.is_empty()).collect();
         sources
