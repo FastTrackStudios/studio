@@ -158,6 +158,7 @@ pub mod studio;
 pub mod surface_pane;
 pub mod sync_check;
 pub mod tab_strip;
+mod theme_tools;
 mod this_device;
 mod tips;
 pub mod title_bar;
@@ -166,6 +167,7 @@ mod touch_arrange;
 mod touch_session;
 #[cfg(feature = "showcase")]
 pub mod trace;
+mod track_templates;
 pub mod tune;
 pub mod unwritten;
 pub mod venue_read;

@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 
 /// A line of text. While it's typed in, no key is the window's; Enter is
-/// `onenter`'s, and Escape goes on to what the field is in.
+/// `onenter`'s, the keyboard going elsewhere `onleave`'s, and Escape goes on to what the field is in.
 #[component]
 pub fn Field(
     #[props(into)] value: String,
@@ -13,6 +13,7 @@ pub fn Field(
     first: bool,
     oninput: EventHandler<String>,
     onenter: Option<EventHandler<()>>,
+    onleave: Option<EventHandler<()>>,
     #[props(extends = GlobalAttributes, extends = input)] attributes: Vec<Attribute>,
 ) -> Element {
     let mut typing = use_signal(|| None::<keyboard_focus::Claim>);
@@ -28,7 +29,12 @@ pub fn Field(
                 }
             },
             onfocusin: move |_| typing.set(Some(keyboard_focus::claim())),
-            onfocusout: move |_| typing.set(None),
+            onfocusout: move |_| {
+                typing.set(None);
+                if let Some(onleave) = onleave {
+                    onleave.call(());
+                }
+            },
             onkeydown: move |event| match event.key().to_string().as_str() {
                 "Escape" => {}
                 "Enter" => {

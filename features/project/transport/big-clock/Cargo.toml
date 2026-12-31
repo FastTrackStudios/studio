@@ -1,0 +1,25 @@
+[package]
+name = "big-clock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The big clock, readable from across a room: where the song is counted two ways at once, its tempo and meter, the section now and the next with the bars left before it"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# The song's sections, and which one the playhead is in.
+progress-view-model.workspace = true
+project.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+# How each line counts.
+timeline.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+marker.workspace = true
+# The clock drawn and pressed with no screen.
+headless-window.workspace = true
