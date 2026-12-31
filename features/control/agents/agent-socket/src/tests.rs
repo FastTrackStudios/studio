@@ -8,7 +8,7 @@ use action_surface::Runner;
 use actions::{Action, Refusal, Request};
 use serde_json::{Value, json};
 
-use crate::{ANSWER_WITHIN, Card, Client, Host, Look, PointStep, Pointing, Which, find, running, serve, waits_for};
+use crate::{ANSWER_WITHIN, Agent, Card, Client, Host, Look, Passes, PointStep, Pointing, Which, find, running, serve, waits_for};
 
 /// Keeps what it was asked and answers like a window would.
 #[derive(Default)]
@@ -17,9 +17,43 @@ struct Fake {
     asked: Mutex<Vec<(Option<usize>, String, session::Author)>>,
     /// Every action, a window's or another song's, in order.
     ran: Mutex<Vec<String>>,
+    passes: Arc<Passes>,
+    /// Who acted, each time that changed.
+    acted: Arc<Mutex<Vec<String>>>,
+}
+
+/// A window as one agent reaches it: says who did each action.
+struct Acting {
+    agent: Agent,
+    acted: Arc<Mutex<Vec<String>>>,
+}
+
+impl Host for Acting {
+    fn run(&self, _: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
+        self.acted
+            .lock()
+            .unwrap()
+            .push(format!("{}: {}", self.agent.name, request.action.name()));
+        Ok(None)
+    }
+    fn windows(&self) -> Value {
+        json!([])
+    }
+    fn look(&self, _: Option<usize>, _: Look) -> Result<Value, String> {
+        Ok(json!({ "looked": &*self.agent.name }))
+    }
 }
 
 impl Host for Fake {
+    fn passes(&self) -> Option<Arc<Passes>> {
+        Some(self.passes.clone())
+    }
+    fn acting(&self, agent: &Agent) -> Option<Box<dyn Host>> {
+        Some(Box::new(Acting {
+            agent: agent.clone(),
+            acted: self.acted.clone(),
+        }))
+    }
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
         let name = request.action.name().to_string();
         self.ran.lock().unwrap().push(name.clone());
@@ -224,6 +258,7 @@ fn the_newest_of_one_app_is_found_past_a_newer_app_of_another() {
         folder: None,
         started: u64::MAX,
         pass: "p".into(),
+        agent: None,
     };
     std::fs::write(Card::path_for(&socket), serde_json::to_vec(&card).unwrap()).unwrap();
     std::fs::set_permissions(Card::path_for(&socket), std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -403,4 +438,72 @@ fn an_export_is_waited_for_as_long_as_an_album_and_a_fader_is_not() {
     assert_eq!(run("mixer.set_volume"), Some(ANSWER_WITHIN));
     assert_eq!(waits_for(&json!({ "windows": {} })), Some(ANSWER_WITHIN));
     assert_eq!(run("project_file.save_session"), None, "a save, as long as it takes");
+}
+
+fn run(client: &Client, action: Value) -> Result<Option<Value>, Refusal> {
+    let action = Action::from_value(serde_json::from_value(action).unwrap()).unwrap();
+    client.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    })
+}
+
+/// A client let in with the card of the pass `person` had made.
+fn let_in_with(person: &Client, make: Value) -> Client {
+    let made = person.ask(json!({ "passes": { "make": make } })).unwrap();
+    let card = std::path::PathBuf::from(made["ok"]["card"].as_str().unwrap_or_else(|| panic!("{made}")));
+    let mode = std::fs::metadata(&card).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0, "this user's alone");
+    Client::connect(&Card::read(&card).unwrap()).unwrap()
+}
+
+#[test]
+fn an_agent_let_in_by_a_pass_does_what_the_pass_says_under_its_name() {
+    let (dir, host, _serving) = serving();
+    let person = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
+    let agent = let_in_with(&person, json!({ "agent": "Mix", "scope": "play" }));
+    assert_eq!(running(dir.path()).len(), 1, "its card is nobody's Studio");
+
+    // Whatever it calls itself, it's the one its pass was made for.
+    agent.called(Some("Someone else".into()));
+    run(&agent, json!({ "action": "transport.play" })).expect("it may play");
+    assert_eq!(*host.acted.lock().unwrap(), ["Mix: transport.play"]);
+    let refused = run(&agent, json!({ "action": "mixer.set_volume", "id": 1, "gain": 0.5 })).expect_err("it may not edit");
+    assert_eq!(
+        refused.to_string(),
+        "mixer.set_volume: Mix's pass is to play, and this needs one to edit"
+    );
+    assert_eq!(agent.look(serde_json::from_value(json!({})).unwrap()).unwrap()["looked"], "Mix");
+    let point = agent.ask(json!({ "point": { "steps": [] } })).unwrap();
+    assert_eq!(point["error"], "Mix's pass is to play, and this needs one to edit");
+    let more = agent
+        .ask(json!({ "passes": { "make": { "agent": "Mix", "scope": "all" } } }))
+        .unwrap();
+    assert!(more["error"].is_string(), "{more}");
+    assert_eq!(host.acted.lock().unwrap().len(), 1, "nothing refused was run");
+}
+
+#[test]
+fn a_stopped_agents_next_call_is_refused_and_its_card_is_gone() {
+    let (dir, host, _serving) = serving();
+    let person = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
+    let agent = let_in_with(&person, json!({ "agent": "Mix", "scope": "all", "lasts_s": 3600 }));
+    run(&agent, json!({ "action": "transport.play" })).unwrap();
+    person.ask(json!({ "passes": { "stop": "Mix" } })).unwrap();
+    let refused = run(&agent, json!({ "action": "transport.play" })).expect_err("stopped");
+    assert!(refused.to_string().contains("Mix was stopped"), "{refused}");
+    let cards = std::fs::read_dir(dir.path()).unwrap().filter(|entry| {
+        let name = entry.as_ref().unwrap().file_name();
+        name.to_string_lossy().starts_with("agent-")
+    });
+    assert_eq!(cards.count(), 0);
+
+    // With the app's own card too, by the name it's called; and a person's
+    // command line, which has none, goes on.
+    let named = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
+    named.called(Some("Mix".into()));
+    assert!(run(&named, json!({ "action": "transport.play" })).is_err());
+    run(&person, json!({ "action": "transport.play" })).expect("a person's own");
+    host.passes.let_in("Mix");
+    run(&named, json!({ "action": "transport.play" })).expect("let in again");
 }

@@ -410,6 +410,8 @@ pub struct Studio {
     pub(crate) touched_control: Option<parameters::Address>,
     /// Where the action running now came from (`Screen::from` sets it).
     pub source: std::cell::Cell<Source>,
+    /// The agent asking, by its name, while what it asked is done.
+    pub(crate) agent: Option<std::sync::Arc<str>>,
     who: Who,
     /// Whom a comment written in this window is by, when its account says.
     pub(crate) signed_in: Option<comment::Writer>,
@@ -1035,6 +1037,7 @@ impl Studio {
             named: history::History::default(),
             heard: 0,
             source: std::cell::Cell::default(),
+            agent: None,
             signed_in: None,
             undo_owner: None,
             who,
@@ -2146,6 +2149,12 @@ impl Studio {
         let way = std::mem::take(&mut self.way);
         self.taken_back = way == crate::steps::Way::Undo;
         self.steps.made(by, way, self.clock);
+        self.steps.last_is_agents(self.agent.clone());
+    }
+
+    /// Whose step `way` would go through ([`crate::steps::Steps::ahead`]).
+    pub(crate) fn step_ahead(&self, way: &crate::steps::Way) -> Option<Option<std::sync::Arc<str>>> {
+        self.steps.ahead(way)
     }
 
     /// The steps made since the song was last read, described by what they
@@ -2160,11 +2169,22 @@ impl Studio {
             return;
         };
         let (person, device) = (self.who.author.person.0, self.who.author.device.0);
-        for crate::steps::Told { by, words, kind, track } in told {
+        for crate::steps::Told {
+            by,
+            agent,
+            words,
+            kind,
+            track,
+        } in told
+        {
             let agents = by == crate::steps::By::Agent;
             let step = history::NewStep {
                 by: history::By { person, device },
-                label: if agents { format!("{words} (agent)") } else { words },
+                label: match agent {
+                    Some(name) => format!("{words} ({name})"),
+                    None if agents => format!("{words} (agent)"),
+                    None => words,
+                },
                 kind,
                 track,
                 when: history::When(self.clock),

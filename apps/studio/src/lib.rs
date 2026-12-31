@@ -48,6 +48,7 @@ pub mod action_list;
 pub mod agent;
 /// Devices an agent reaches, and this app linked as one (docs/mcp/devices.md).
 pub mod agent_devices;
+mod agents_here;
 mod align;
 #[cfg(feature = "window")]
 pub mod audio_face;
@@ -74,12 +75,12 @@ mod dialogs;
 pub mod dmx_blind;
 pub mod dock_actions;
 pub mod effects_not_running;
-mod framed;
 pub mod faces;
 pub mod fakes;
 pub mod fixture_test_pane;
 pub mod folder_pick;
 pub mod follow_table;
+mod framed;
 mod freeze;
 pub mod freezes;
 pub mod gallery;

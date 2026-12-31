@@ -20,6 +20,7 @@ serde = { workspace = true, features = ["derive", "std"] }
 serde_json.workspace = true
 getrandom.workspace = true
 libc.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

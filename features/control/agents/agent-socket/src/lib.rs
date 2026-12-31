@@ -96,6 +96,9 @@ pub struct Card {
     pub started: u64,
     /// The pass. Never printed: [`Card`]'s `Debug` leaves it out.
     pass: String,
+    /// The agent it was made for ([`Passes::make`]); none: the app's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 impl std::fmt::Debug for Card {
@@ -106,6 +109,7 @@ impl std::fmt::Debug for Card {
             .field("socket", &self.socket)
             .field("folder", &self.folder)
             .field("started", &self.started)
+            .field("agent", &self.agent)
             .finish_non_exhaustive()
     }
 }
@@ -114,6 +118,28 @@ impl Card {
     /// The card beside `socket` (`control-<pid>.json`).
     pub fn path_for(socket: &Path) -> PathBuf {
         socket.with_extension("json")
+    }
+
+    /// Written at `path`, this user's alone, in one piece.
+    fn write(&self, path: &Path) -> io::Result<()> {
+        let written = path.with_extension("json.new");
+        {
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&written)?;
+            file.write_all(&serde_json::to_vec(self).map_err(io::Error::other)?)?;
+        }
+        fs::rename(&written, path)
+    }
+
+    /// The card of the pass made for `agent`, beside this one. Not named as
+    /// an app's is: nobody looking for one takes it for another Studio.
+    fn path_of_agent(&self, agent: &str) -> PathBuf {
+        let name: String = agent.chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
+        self.socket.with_file_name(format!("agent-{}-{name}.json", self.pid))
     }
 
     /// Read a card, refused if it isn't this user's alone.
@@ -129,8 +155,26 @@ impl Card {
     }
 }
 
+/// Who makes a call, when it says: an agent, by the name on its pass, else
+/// by the one it's called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agent {
+    pub name: std::sync::Arc<str>,
+}
+
 /// What answers requests: the app's windows and engine.
 pub trait Host: Send + Sync {
+    /// The passes made for agents, and who was stopped: the app's, so a
+    /// window can show and change them. None: this socket keeps its own.
+    fn passes(&self) -> Option<Arc<Passes>> {
+        None
+    }
+    /// This host as `agent` reaches it: what it does is that agent's. None:
+    /// it makes no difference here.
+    fn acting(&self, agent: &Agent) -> Option<Box<dyn Host>> {
+        let _ = agent;
+        None
+    }
     /// Run `request` in `window` (or wherever it belongs, when `None`).
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal>;
     /// Run `request` on the song `song` names (a setlist entry's title or
@@ -521,7 +565,6 @@ pub fn serve(host: Arc<dyn Host>, app: &str, folder: &Path, session: Option<&Pat
     }
     let listener = UnixListener::bind(&socket)?;
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
-    let pass = mint()?;
     let card = Card {
         app: app.to_owned(),
         pid,
@@ -530,28 +573,23 @@ pub fn serve(host: Arc<dyn Host>, app: &str, folder: &Path, session: Option<&Pat
         started: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs()),
-        pass: pass.clone(),
+        pass: mint()?,
+        agent: None,
     };
     let card_path = Card::path_for(&socket);
-    let written = card_path.with_extension("json.new");
-    {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&written)?;
-        file.write_all(&serde_json::to_vec(&card).map_err(io::Error::other)?)?;
-    }
-    fs::rename(&written, &card_path)?;
+    card.write(&card_path)?;
+    let gate = Arc::new(Gate {
+        passes: host.passes().unwrap_or_default(),
+        card,
+    });
     let hello = json!({ "app": app, "pid": pid, "folder": session });
     std::thread::Builder::new().name("control socket".into()).spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
-            let (host, pass, hello) = (host.clone(), pass.clone(), hello.clone());
+            let (host, gate, hello) = (host.clone(), gate.clone(), hello.clone());
             let spawned = std::thread::Builder::new().name("control client".into()).spawn(move || {
                 // A client that goes away mid-answer is nothing to report.
-                let _ = answer(stream, &*host, &pass, hello);
+                let _ = answer(stream, &*host, &gate, hello);
             });
             if spawned.is_err() {
                 tracing::warn!("a control client couldn't be given a thread");
@@ -572,7 +610,8 @@ pub fn alive(pid: u32) -> bool {
 
 /// The control sockets and cards in `folder` left by processes that are
 /// gone (a Studio killed before it could take its own away), removed: only
-/// `control-<pid>.sock`, `.json` and `.json.new` whose pid isn't running.
+/// `control-<pid>.sock`, `.json` and `.json.new`, and the passes it made
+/// (`agent-<pid>-<name>.json`), whose pid isn't running.
 /// Answers how many were removed.
 pub fn clear_dead(folder: &Path) -> usize {
     let Ok(entries) = fs::read_dir(folder) else { return 0 };
@@ -581,10 +620,15 @@ pub fn clear_dead(folder: &Path) -> usize {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
-        let Some(rest) = name.strip_prefix("control-") else { continue };
+        let agents = name.starts_with("agent-");
+        let Some(rest) = name.strip_prefix("control-").or_else(|| name.strip_prefix("agent-")) else {
+            continue;
+        };
         let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
         let suffix = &rest[digits.len()..];
-        if !matches!(suffix, ".sock" | ".json" | ".json.new") {
+        let ours = matches!(suffix, ".sock" | ".json" | ".json.new")
+            || (agents && suffix.starts_with('-') && (suffix.ends_with(".json") || suffix.ends_with(".json.new")));
+        if !ours {
             continue;
         }
         let Ok(pid) = digits.parse::<u32>() else { continue };
@@ -612,6 +656,8 @@ fn opens(pass: &str, offered: &str) -> bool {
 /// join it.
 struct OpenSteps<'h> {
     host: &'h dyn Host,
+    /// The host as the agent it's for reaches it ([`Host::acting`]).
+    acting: Option<Box<dyn Host>>,
     /// One for each song or window it has one open in.
     open: Vec<Opened>,
 }
@@ -624,6 +670,10 @@ struct Opened {
 }
 
 impl OpenSteps<'_> {
+    fn host(&self) -> &dyn Host {
+        self.acting.as_deref().unwrap_or(self.host)
+    }
+
     fn run(&mut self, window: Option<usize>, song: Option<&str>, request: Request) -> Result<Option<Value>, Refusal> {
         use history::HistoryAction::{BeginHistoryStep, EndHistoryStep};
         let by = request.by;
@@ -632,8 +682,8 @@ impl OpenSteps<'_> {
             _ => None,
         };
         let ran = match song {
-            Some(song) => self.host.run_on(song, request),
-            None => self.host.run(window, request),
+            Some(song) => self.host().run_on(song, request),
+            None => self.host().run(window, request),
         };
         match step {
             Some(step @ (BeginHistoryStep { .. } | EndHistoryStep { .. })) if ran.is_ok() => {
@@ -669,8 +719,62 @@ impl Drop for OpenSteps<'_> {
     }
 }
 
+/// Who is let in, and to do what.
+struct Gate {
+    passes: Arc<Passes>,
+    card: Card,
+}
+
+impl Gate {
+    /// Who `offered` lets in: with the app's own card, or an agent with the
+    /// pass made for it.
+    fn lets_in(&self, offered: &str) -> Option<Standing> {
+        if opens(&self.card.pass, offered) {
+            return Some(Standing::Card);
+        }
+        self.passes.whose(offered).map(Standing::Agent)
+    }
+
+    /// `asked` of the passes: `{"make": {"agent", "scope", "lasts_s"}}` (the
+    /// file its card is in), `{"stop": name}`, `{"let_in": name}`, or none
+    /// of them: the passes there are.
+    fn of_passes(&self, asked: &Value) -> Result<Value, String> {
+        if let Some(make) = asked.get("make") {
+            let agent = make["agent"]
+                .as_str()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .ok_or("a pass is made for an agent, by its name")?;
+            let scope = match make.get("scope") {
+                None | Some(Value::Null) => Scope::Edit,
+                Some(scope) => serde_json::from_value(scope.clone()).map_err(|_| format!("{scope} isn't look, play, edit or all"))?,
+            };
+            let secret = self
+                .passes
+                .make(agent, scope, make["lasts_s"].as_u64())
+                .map_err(|why| why.to_string())?;
+            let file = self.card.path_of_agent(agent);
+            let card = Card {
+                pass: secret,
+                agent: Some(agent.to_owned()),
+                ..self.card.clone()
+            };
+            card.write(&file).map_err(|why| format!("{}: {why}", file.display()))?;
+            return Ok(json!({ "agent": agent, "scope": scope, "card": file }));
+        }
+        if let Some(agent) = asked["stop"].as_str() {
+            self.passes.stop(agent);
+            // Its card opens nothing now. Gone already: as good.
+            let _ = fs::remove_file(self.card.path_of_agent(agent));
+        } else if let Some(agent) = asked["let_in"].as_str() {
+            self.passes.let_in(agent);
+        }
+        Ok(json!({ "passes": self.passes.all(), "stopped": self.passes.stopped() }))
+    }
+}
+
 /// One client: its hello, then each request answered in turn.
-fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> io::Result<()> {
+fn answer(stream: UnixStream, host: &dyn Host, gate: &Gate, mut hello: Value) -> io::Result<()> {
     let mut out = stream.try_clone()?;
     let mut lines = BufReader::new(stream).lines();
     let first: Value = lines
@@ -678,14 +782,19 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
         .transpose()?
         .and_then(|line| serde_json::from_str(&line).ok())
         .unwrap_or(Value::Null);
-    if !first["hello"]["pass"].as_str().is_some_and(|offered| opens(pass, offered)) {
+    let Some(standing) = first["hello"]["pass"].as_str().and_then(|offered| gate.lets_in(offered)) else {
         writeln!(out, "{}", json!({ "refused": "a control client brings the pass from its card" }))?;
         return Ok(());
-    }
+    };
     hello["windows"] = host.windows();
     writeln!(out, "{}", json!({ "hello": hello }))?;
     // Closed when this client goes, however it goes.
-    let mut steps = OpenSteps { host, open: Vec::new() };
+    let mut steps = OpenSteps {
+        host,
+        acting: None,
+        open: Vec::new(),
+    };
+    let mut agent: Option<Agent> = None;
     for line in lines {
         let line = line?;
         if line.trim().is_empty() {
@@ -701,6 +810,21 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
         let id = request["id"].clone();
         let window = request["window"].as_u64().map(|window| window as usize);
         let song = request["song"].as_str().filter(|song| !song.trim().is_empty());
+        let named = match &standing {
+            Standing::Agent(name) => Some(name.as_str()),
+            Standing::Card => request["as"].as_str().map(str::trim).filter(|name| !name.is_empty()),
+        };
+        if agent.as_ref().map(|agent| &*agent.name) != named {
+            agent = named.map(|name| Agent { name: name.into() });
+            steps.acting = agent.as_ref().and_then(|agent| host.acting(agent));
+        }
+        // An action says what it needs itself, below.
+        if request.get("run").is_none()
+            && let Err(why) = gate.passes.check(&standing, named, Scope::of_request(&request))
+        {
+            writeln!(out, "{}", json!({ "id": id, "error": why.to_string() }))?;
+            continue;
+        }
         let reply = if let Some(run) = request.get("run") {
             // The action alone, its author beside it (an action may have a
             // field called `by` of its own).
@@ -713,24 +837,44 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
                 .and_then(actions::Action::from_value)
                 .map(|action| Request { by, action });
             match parsed {
-                Ok(parsed) => match steps.run(window, song, parsed) {
-                    Ok(answer) => json!({ "id": id, "ok": answer }),
-                    Err(refusal) => json!({ "id": id, "refused": refusal }),
-                },
+                Ok(parsed) => {
+                    let ran = match gate.passes.check(&standing, named, Scope::of(&parsed.action)) {
+                        Ok(()) => steps.run(window, song, parsed),
+                        Err(why) => Err(Refusal::Action(ActionError::NotForThisAgent {
+                            name: parsed.action.name().to_string(),
+                            why: why.to_string(),
+                        })),
+                    };
+                    match ran {
+                        Ok(answer) => json!({ "id": id, "ok": answer }),
+                        Err(refusal) => json!({ "id": id, "refused": refusal }),
+                    }
+                }
                 Err(why) => json!({ "id": id, "refused": Refusal::Action(why) }),
+            }
+        } else if let Some(asked) = request.get("passes") {
+            // A person's to give and take: not an agent's own.
+            let done = if named.is_some() {
+                Err("passes are made by a person".to_owned())
+            } else {
+                gate.of_passes(asked)
+            };
+            match done {
+                Ok(passes) => json!({ "id": id, "ok": passes }),
+                Err(why) => json!({ "id": id, "error": why }),
             }
         } else if request.get("windows").is_some() {
             json!({ "id": id, "ok": host.windows() })
         } else if let Some(look) = request.get("look") {
             match serde_json::from_value::<Look>(look.clone()) {
-                Ok(look) => match host.look(window, look) {
+                Ok(look) => match steps.host().look(window, look) {
                     Ok(seen) => json!({ "id": id, "ok": seen }),
                     Err(why) => json!({ "id": id, "error": why }),
                 },
                 Err(why) => json!({ "id": id, "error": format!("a look: {why}") }),
             }
         } else if request.get("master_history").is_some() {
-            match host.master_history() {
+            match steps.host().master_history() {
                 Ok(value) => json!({"id":id,"ok":value}),
                 Err(why) => json!({"id":id,"error":why}),
             }
@@ -738,7 +882,7 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
             if request.get("song").is_some() {
                 json!({"id":id,"error":"Open the song first"})
             } else {
-                match host.align_tracks(window, args) {
+                match steps.host().align_tracks(window, args) {
                     Ok(answer) => json!({"id":id,"ok":answer}),
                     Err(why) => json!({"id":id,"error":why}),
                 }
@@ -747,14 +891,14 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
             let answer = if request.get("song").is_some() {
                 Err("Open the song first".into())
             } else {
-                host.recorded_tempo(window, args)
+                steps.host().recorded_tempo(window, args)
             };
             match answer {
                 Ok(answer) => json!({"id":id,"ok":answer}),
                 Err(why) => json!({"id":id,"error":why}),
             }
         } else if let Some(args) = request.get("insert_media") {
-            match host.insert_media(window, args) {
+            match steps.host().insert_media(window, args) {
                 Ok(answer) => json!({"id":id,"ok":answer}),
                 Err(why) => json!({"id":id,"error":why}),
             }
@@ -762,7 +906,7 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
             if request.get("song").is_some() {
                 json!({"id":id,"error":"Open the song first"})
             } else {
-                match host.transfer_items(window, args) {
+                match steps.host().transfer_items(window, args) {
                     Ok(answer) => json!({"id":id,"ok":answer}),
                     Err(why) => json!({"id":id,"error":why}),
                 }
@@ -771,18 +915,18 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
             if request.get("song").is_some() {
                 json!({"id":id,"error":"Open the song first"})
             } else {
-                match host.replace_inserts(window, args) {
+                match steps.host().replace_inserts(window, args) {
                     Ok(answer) => json!({"id":id,"ok":answer}),
                     Err(why) => json!({"id":id,"error":why}),
                 }
             }
         } else if let Some(args) = request.get("settings") {
-            match host.settings(args) {
+            match steps.host().settings(args) {
                 Ok(answer) => json!({"id":id,"ok":answer}),
                 Err(why) => json!({"id":id,"error":why}),
             }
         } else if let Some(args) = request.get("deliver_album") {
-            match host.deliver_album(args) {
+            match steps.host().deliver_album(args) {
                 Ok(answer) => json!({"id":id,"ok":answer}),
                 Err(why) => json!({"id":id,"error":why}),
             }
@@ -790,9 +934,9 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
             let result = if request.get("song").is_some() {
                 Err("Freeze operates on the open song".into())
             } else if request["thaw"] == true {
-                host.freeze(window, track, None)
+                steps.host().freeze(window, track, None)
             } else if let Some(tail) = request["tail"].as_f64() {
-                host.freeze(window, track, Some(tail))
+                steps.host().freeze(window, track, Some(tail))
             } else {
                 Err("Expected tail in seconds".into())
             };
@@ -802,7 +946,7 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
             }
         } else if let Some(point) = request.get("point") {
             match serde_json::from_value::<Pointing>(point.clone()) {
-                Ok(pointing) => match host.point(window, pointing) {
+                Ok(pointing) => match steps.host().point(window, pointing) {
                     Ok(done) => json!({ "id": id, "ok": done }),
                     Err(why) => json!({ "id": id, "error": why }),
                 },
@@ -907,6 +1051,8 @@ pub struct Client {
     window: Mutex<Option<usize>>,
     /// The song calls run on (`None`: the open one).
     song: Mutex<Option<String>>,
+    /// What the agent calling is called; none: a person's command line.
+    called: Mutex<Option<String>>,
 }
 
 /// How long a request may take before the client says the app didn't
@@ -952,12 +1098,18 @@ impl Client {
             hello,
             window: Mutex::new(None),
             song: Mutex::new(None),
+            called: Mutex::new(card.agent.clone()),
         })
     }
 
     /// What the app said when it let this client in.
     pub fn hello(&self) -> &Value {
         &self.hello
+    }
+
+    /// Every call from now on is the agent `name`'s (its pass's name stays).
+    pub fn called(&self, name: Option<String>) {
+        *self.called.lock().unwrap_or_else(PoisonError::into_inner) = name;
     }
 
     /// Send calls to `window` from now on (`None`: wherever they belong).
@@ -996,6 +1148,9 @@ impl Client {
         }
         if let Some(song) = song {
             request["song"] = json!(song);
+        }
+        if let Some(called) = &*self.called.lock().unwrap_or_else(PoisonError::into_inner) {
+            request["as"] = json!(called);
         }
         lines.0.get_ref().set_read_timeout(waits_for(&request))?;
         writeln!(lines.1, "{request}")?;
@@ -1086,6 +1241,9 @@ impl Runner for Client {
         self.hello["windows"].as_array().is_some_and(|windows| !windows.is_empty())
     }
 }
+
+mod passes;
+pub use passes::{Held, Pass, Passes, Scope, Standing};
 
 #[cfg(test)]
 mod tests;

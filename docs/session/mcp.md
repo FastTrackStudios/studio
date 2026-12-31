@@ -451,6 +451,39 @@ Only the main window's document is reachable (app-shell hands it over); a
 pop-out answers that it isn't. What a handler runs later (on a timer, or the
 frame after) isn't in that step's `committed`: read the state back.
 
+## Several agents, each seen and stopped by name
+
+An agent says its name with each call: `FTS_AGENT_NAME`, else what its MCP
+client calls itself. Then, in the window it works in and for everyone in the
+session:
+
+- It is there as a person is, with its name, a colour of its own and a cursor
+  on what it last worked on, until a minute after its last call.
+- Its steps are said to be its (`Mix · Snare: volume …`), each with its Revert.
+- It can't undo or redo a step that isn't its own (`undo`, `redo` are
+  refused and say whose it is); `revert.revert_step` takes back one of its own
+  wherever it is.
+- The list of steps has it at the top with **Stop**: every call after that is
+  refused until **Let in**. What it did stays.
+
+A pass keeps an agent to less than everything:
+
+```sh
+session agent-pass --name Mix --may edit --for 240   # look | play | edit | all; minutes
+session mcp --pass <the card it answers>             # the agent, started with it
+session agent-pass --list                            # which hold, and who is stopped
+session agent-pass --stop Mix                        # or --let-in Mix
+```
+
+`look` reads and looks, `play` also plays, `edit` also changes the song, `all`
+also opens another song and changes this device's settings. The scope and the
+time are looked at on each call, not once at the start: `not_for_this_agent`
+says what is missing. Passes last as long as the app runs. They keep an agent to
+its task; they are no wall between programs of one account on one computer.
+
+An agent edits as the person whose window it works in: that person's role in
+the session, their copy of the song and their undo.
+
 ## Looking at one part of the song
 
 `studio.look` draws the window as it is. It also draws a view of your own

@@ -56,6 +56,7 @@ fn last_step(screen: &Screen, by: By, words: &str) {
     let mut steps = screen.status.steps;
     let line = Line {
         by,
+        agent: None,
         words: words.to_owned(),
         at: 0,
         undone: false,

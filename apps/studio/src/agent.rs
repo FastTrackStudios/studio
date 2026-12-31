@@ -58,9 +58,25 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 /// Connect to the running Studio `which` names.
 pub fn connect(which: &Which) -> Result<Arc<Client>, String> {
     let card = agent_socket::find(&agent_socket::runtime_path(), which)?;
+    let client = Client::connect(&card)
+        .map(Arc::new)
+        .map_err(|why| format!("Studio (process {}) refused the connection: {why}", card.pid))?;
+    // So its steps say whose they are, and a person can stop it by name.
+    client.called(crate::signed::Name::of_the_environment().get());
+    Ok(client)
+}
+
+/// Connect with the pass in `file`: as the agent it was made for.
+fn connect_with(file: &std::path::Path) -> Result<Arc<Client>, String> {
+    let card = agent_socket::Card::read(file).map_err(|why| {
+        format!(
+            "the pass {}: {why} (it may have been taken back, or the app closed)",
+            file.display()
+        )
+    })?;
     Client::connect(&card)
         .map(Arc::new)
-        .map_err(|why| format!("Studio (process {}) refused the connection: {why}", card.pid))
+        .map_err(|why| format!("Studio (process {}) refused the pass: {why}", card.pid))
 }
 
 /// The window's own ops beside the table: the windows, which one calls go
@@ -718,6 +734,7 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
     // machine is no failure: the devices are reached through it.
     let relays = crate::agent_devices::Relays::from_args(args);
     let mut started = None;
+    let mut reached: Option<Arc<Client>> = None;
     let local: Option<Arc<dyn Surface>> = if args.iter().any(|arg| arg == "--offline") {
         Some(offline(flag(args, "--session").map(PathBuf::from))?)
     } else {
@@ -726,6 +743,7 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
                 started = child;
                 // Signal's window serves its live tools, a headless Signal a song's session.
                 profile = studio_mcp::attached(profile, client.hello());
+                reached = Some(client.clone());
                 Some(surface(client))
             }
             Err(why) if !relays.is_empty() => {
@@ -768,6 +786,7 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
                 .try_for_each(|line| {
                     server.serve_stdio(line?.as_bytes(), std::io::stdout().lock(), &mut session)?;
                     session.client.iter().for_each(|client| name.or_client(client));
+                    reached.iter().for_each(|app| app.called(name.get()));
                     Ok(())
                 })
                 .map_err(|why: std::io::Error| format!("stdio: {why}"))
@@ -790,7 +809,11 @@ pub fn attach(args: &[String]) -> Result<(Arc<Client>, Option<Started>), String>
         })?;
         return Ok((client, Some(Started(child))));
     }
-    let client = match connect(&which(args)) {
+    let reached = match flag(args, "--pass") {
+        Some(file) => Ok(connect_with(&PathBuf::from(file))?),
+        None => connect(&which(args)),
+    };
+    let client = match reached {
         Ok(client) => client,
         Err(_) if args.iter().any(|arg| arg == "--start") => start(flag(args, "--session").map(PathBuf::from))?,
         Err(why) => return Err(why),
@@ -1093,7 +1116,11 @@ pub fn act(args: &[String]) -> i32 {
         );
         return exit::REFUSED;
     };
-    let client = match connect(&which(args)) {
+    let reached = match flag(args, "--pass") {
+        Some(file) => connect_with(&PathBuf::from(file)),
+        None => connect(&which(args)),
+    };
+    let client = match reached {
         Ok(client) => client,
         Err(why) => {
             eprintln!("studio: {why}");
@@ -1118,7 +1145,7 @@ pub fn act(args: &[String]) -> i32 {
         while let Some(arg) = rest.next() {
             if let Some(named) = arg.strip_prefix("song=").filter(|_| !own_song) {
                 song.get_or_insert_with(|| named.to_owned());
-            } else if matches!(arg.as_str(), "--json" | "--window" | "--socket" | "--session" | "--song") {
+            } else if matches!(arg.as_str(), "--json" | "--window" | "--socket" | "--session" | "--song" | "--pass") {
                 rest.next();
             } else {
                 kept.push(arg.clone());
@@ -1150,6 +1177,62 @@ pub fn act(args: &[String]) -> i32 {
             } else {
                 exit::REFUSED
             }
+        }
+    }
+}
+
+/// `studio agent-pass --name <agent> [--may look|play|edit|all] [--for <minutes>]`:
+/// a pass for one agent, in a file of its own it is started with
+/// (`mcp --pass <file>`); `--list` says which hold and who is stopped;
+/// `--stop <agent>` and `--let-in <agent>`.
+pub fn pass(args: &[String]) -> i32 {
+    let asked = match (flag(args, "--stop"), flag(args, "--let-in"), flag(args, "--name")) {
+        (Some(agent), ..) => json!({"stop": agent}),
+        (_, Some(agent), _) => json!({"let_in": agent}),
+        (.., Some(agent)) => {
+            let minutes = match flag(args, "--for").map(|minutes| minutes.parse::<u64>()) {
+                None => None,
+                Some(Ok(minutes)) if minutes > 0 => Some(minutes),
+                Some(_) => {
+                    eprintln!("studio agent-pass: --for takes minutes, 1 or more");
+                    return exit::REFUSED;
+                }
+            };
+            json!({"make": {
+                "agent": agent,
+                "scope": flag(args, "--may").unwrap_or_else(|| "edit".to_owned()),
+                "lasts_s": minutes.map(|minutes| minutes.saturating_mul(60)),
+            }})
+        }
+        _ if args.iter().any(|arg| arg == "--list") => json!({}),
+        _ => {
+            eprintln!(
+                "studio agent-pass --name <agent> [--may look|play|edit|all] [--for <minutes>] | --list | --stop <agent> | --let-in <agent>"
+            );
+            return exit::REFUSED;
+        }
+    };
+    let client = match connect(&which(args)) {
+        Ok(client) => client,
+        Err(why) => {
+            eprintln!("studio: {why}");
+            return exit::NO_STUDIO;
+        }
+    };
+    // A person's own command: never as an agent.
+    client.called(None);
+    match client.ask(json!({"passes": asked})) {
+        Ok(answer) if answer.get("err").is_none() => {
+            println!("{}", answer.get("ok").unwrap_or(&answer));
+            0
+        }
+        Ok(answer) => {
+            println!("{}", answer["err"]);
+            exit::REFUSED
+        }
+        Err(why) => {
+            eprintln!("studio agent-pass: {why}");
+            exit::NO_STUDIO
         }
     }
 }

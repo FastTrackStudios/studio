@@ -75,6 +75,7 @@ fn a_parameter_that_isnt_there_or_a_value_out_of_range_is_refused_with_what_is()
         windows: 1,
         engine,
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     let mut ask =
@@ -145,6 +146,7 @@ fn a_refused_batch_never_takes_back_what_the_owner_did_meanwhile() {
         windows: 1,
         engine,
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     let surface = action_surface::ActionSurface::new(Attached(host), author(1));
@@ -214,6 +216,7 @@ fn listening_is_apart_from_the_window() {
         windows: 1,
         engine,
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     let measure = render::MeasureMix {
@@ -249,6 +252,7 @@ fn what_waits_on_the_song_never_waits_on_the_window() {
         windows: 1,
         engine: engine(),
         shots: None,
+        who: None,
     };
     let ask = |action| host.run(None, Request { by: author(1), action });
     let matched = ask(Action::Reference(reference_compare::ReferenceAction::Match {
@@ -304,6 +308,7 @@ fn an_acknowledged_edit_is_in_the_reopened_song() {
         windows: 1,
         engine: playing,
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     let track = Track::new(SNARE, "Snare");
@@ -345,6 +350,7 @@ fn a_restore_is_in_the_window_when_the_agent_gets_its_answer() {
         windows: 1,
         engine,
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     let action = Action::ProjectHistory(history::HistoryAction::RestoreHistory {
@@ -390,6 +396,7 @@ fn the_socket_reads_the_windows_unpublished_edit_without_an_engine_round_trip() 
         windows: 1,
         engine,
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     run(
@@ -441,6 +448,7 @@ fn an_edit_made_is_never_called_refused_because_the_disk_is_behind() {
         windows: 1,
         engine: engine.clone(),
         shots: None,
+        who: None,
     };
     let slot = Slot { inbox, window: 0 };
     let mut ask = |action: Action| {
