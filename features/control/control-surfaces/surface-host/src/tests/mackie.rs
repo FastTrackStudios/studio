@@ -228,7 +228,14 @@ fn meters_go_out_at_their_rate_and_only_as_they_rise() {
 #[test]
 fn volume_lock_refuses_a_control_surface_fader() {
     let id = TrackId(1).into();
-    let project = mix(&song(), MixerAction::SetVolumeLocked { id, locked: true });
+    let project = mix(
+        &song(),
+        MixerAction::SetVolumeLocked {
+            id,
+            locked: true,
+            level: None,
+        },
+    );
     let calls = host().input("desk", &mcu::encode_fader(0, 12_000), &project);
     assert_eq!(calls[0].name, "mixer.set_volume");
     let Value::Float(gain) = arg(&calls[0], "gain") else {

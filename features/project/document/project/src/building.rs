@@ -767,11 +767,7 @@ impl ProjectState {
 /// beside.
 pub fn strip_actions(id: StripId, (from, from_ports): (&Strip, &TrackPorts), (to, to_ports): (&Strip, &TrackPorts)) -> Vec<ProjectAction> {
     let mut actions: Vec<MixerAction> = Vec::new();
-    actions.extend(mixer::restore_volume(
-        id,
-        (from.gain, from.volume_locked),
-        (to.gain, to.volume_locked),
-    ));
+    actions.extend(mixer::restore_volume(id, from.fader(), to.fader()));
     if from.pan != to.pan {
         actions.push(MixerAction::SetPan { id, pan: to.pan });
     }

@@ -301,7 +301,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `set_volume` | Set a strip's volume as a gain: 1 unchanged, 0 silent, at most 4. | changes | `gain`, `id` | 1.0 |
-| `set_volume_locked` | Lock or unlock a fader. | changes | `id`, `locked` | 1.0 |
+| `set_volume_locked` | Lock or unlock a fader. | changes | `id`, `level`?, `locked` | 1.0 |
 | `set_pan` | Set a strip's pan: −1 hard left, 0 middle, 1 hard right. | changes | `id`, `pan` | 1.0 |
 | `set_mute` | Mute or unmute a strip. | changes | `id`, `muted` | 1.0 |
 | `set_polarity` | Invert a strip's polarity, or not. | changes | `id`, `inverted` | 1.0 |

@@ -98,7 +98,7 @@ fn volume(gain: f64) -> ProjectAction {
 
 fn locked(locked: bool) -> ProjectAction {
     let id = StripId::from(CRUSH);
-    MixerAction::SetVolumeLocked { id, locked }.into()
+    MixerAction::SetVolumeLocked { id, locked, level: None }.into()
 }
 
 /// The compressor's threshold and Kick Crush's gain.

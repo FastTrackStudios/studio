@@ -192,6 +192,7 @@ fn strip(line: &mut Line, strip: &Strip, ports: &TrackPorts) {
         monitoring,
         input,
         volume_locked,
+        locked_level: at,
         trim,
         width,
         pan_mode,
@@ -225,6 +226,9 @@ fn strip(line: &mut Line, strip: &Strip, ports: &TrackPorts) {
             None => unreachable!("only written when it isn't the default"),
         })
         .unless("volume-locked", volume_locked, false, flag)
+        .unless("locked-level", at, None, |level| {
+            level.map_or_else(String::new, |level| locked_level(&level))
+        })
         .unless("trim", trim, 0.0, number)
         .unless("width", width, 1.0, number)
         .unless("pan-mode", pan_mode, None, |mode| {
@@ -389,6 +393,15 @@ fn group(id: GroupId, group: &Group) -> String {
     line.done()
 }
 
+/// `{target -23, measured -23, tolerance 0.1}`: the level a fader is locked at.
+fn locked_level(level: &mixer::LockedLevel) -> String {
+    let mut line = Line::new();
+    line.field("target", number(level.target_lufs))
+        .field("measured", number(level.measured_lufs))
+        .unless("tolerance", level.tolerance_lu, mixer::LEVEL_TOLERANCE, number);
+    line.done()
+}
+
 fn strip_mix(mix: &StripMix) -> String {
     let StripMix {
         gain: level,
@@ -398,12 +411,16 @@ fn strip_mix(mix: &StripMix) -> String {
         soloed,
         inverted,
         volume_locked,
+        locked_level: at,
         trim,
         panning,
     } = *mix;
     let mut line = Line::new();
     line.field("gain", gain(level))
         .unless("volume-locked", volume_locked, false, flag)
+        .unless("locked-level", at, None, |level| {
+            level.map_or_else(String::new, |level| locked_level(&level))
+        })
         .field("pan", number(pan))
         .field("width", number(width))
         .field("mute", flag(muted))

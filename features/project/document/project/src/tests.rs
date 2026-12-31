@@ -3885,6 +3885,7 @@ fn adding_slice_envelopes_matches_individual_edits_and_the_first_refusal() {
             &MixerAction::SetVolumeLocked {
                 id: TrackId(7).into(),
                 locked: true,
+                level: None,
             }
             .into(),
         )
@@ -3988,6 +3989,7 @@ fn a_hand_is_written_on_faders_pans_and_knobs_only() {
             &MixerAction::SetVolumeLocked {
                 id: mixer::StripId::Track(TrackId(1)),
                 locked: true,
+                level: None,
             }
             .into(),
         )

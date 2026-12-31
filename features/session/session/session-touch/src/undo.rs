@@ -140,6 +140,7 @@ fn of_one(project: &ProjectState, action: &ProjectAction) -> Option<ProjectActio
             MixerAction::SetVolumeLocked { id, .. } => MixerAction::SetVolumeLocked {
                 id,
                 locked: strip(id).volume_locked,
+                level: strip(id).locked_level,
             },
             MixerAction::SetVolume { id, .. } => MixerAction::SetVolume { id, gain: strip(id).gain },
             MixerAction::SetMute { id, .. } => MixerAction::SetMute {
