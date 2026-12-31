@@ -3091,9 +3091,8 @@ impl Screen {
         };
         let picked = midi_editor_view::Selected::of(&selection, item.id).kept(&content);
         let named = {
-            let studio = self.platform.studio.borrow();
-            let names = studio.project().note_maps.resolve(item.id, item.track, None);
-            names.map(|(_, map)| map.clone())
+            let project = self.platform.studio.borrow().project();
+            project.note_maps.resolve(item.id, item.track, None).map(|(_, map)| map.clone())
         };
         let laid = midi_editor_view::model::rows::Laid::of(&view, &content, named.as_ref(), None);
         let ed = midi_editor_view::model::gesture::Editing {

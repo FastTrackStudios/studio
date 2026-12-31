@@ -922,12 +922,11 @@ fn pieces<'a>(
         audio_item::KIND => audio_item::comp::pieces(on_track, lanes, takes),
         midi_item::KIND => {
             let song = item::Song::new(&project.tempo, &project.timebases);
-            let pieces = |whole| audio_item::comp::pieces_uncrossed([whole], lanes, takes);
             on_track
                 .flat_map(|whole| {
-                    let whole = &*as_named(project, whole);
-                    let cut = pieces(whole).into_iter();
-                    cut.map(|piece| midi_item_player::piece_of(whole, piece, &song)).collect::<Vec<_>>()
+                    let whole = as_named(project, whole);
+                    let cut = audio_item::comp::pieces_uncrossed([&*whole], lanes, takes).into_iter();
+                    cut.map(|piece| midi_item_player::piece_of(&whole, piece, &song)).collect::<Vec<_>>()
                 })
                 .collect()
         }

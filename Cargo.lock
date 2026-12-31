@@ -24941,6 +24941,7 @@ dependencies = [
  "modulation-engine",
  "nam",
  "nam-engine",
+ "note-map",
  "null-device",
  "offline-device",
  "old-session",
