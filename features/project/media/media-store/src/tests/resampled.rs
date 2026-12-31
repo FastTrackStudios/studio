@@ -193,3 +193,65 @@ fn good_keeps_the_previous_whole_file_filter() {
     let kept = &expected[old.output_delay()..];
     assert_eq!(kept, &actual[0][..kept.len()]);
 }
+
+/// A steady tone of `step` radians a frame at `from`, read at `to`.
+fn tone(step: f64, quality: crate::Quality, from: u32, to: u32) -> Vec<f32> {
+    let input = (0..from).map(|n| ((f64::from(n) * step).sin() * 0.6) as f32).collect();
+    resample(vec![input], from, to, quality).unwrap().remove(0)
+}
+
+/// The furthest `heard` is from the tone itself, away from its two ends.
+fn off(heard: &[f32], step: f64, from: u32, to: u32) -> f64 {
+    let step = step * f64::from(from) / f64::from(to);
+    (4_000..heard.len() - 4_000)
+        .map(|n| (f64::from(heard[n]) - (n as f64 * step).sin() * 0.6).abs())
+        .fold(0.0, f64::max)
+}
+
+fn decibels(ratio: f64) -> f64 {
+    20.0 * ratio.max(1e-12).log10()
+}
+
+/// Every filter puts a tone where it is, to the sample's fraction: an odd
+/// FFT block heard it half a frame off (-40 dB for this tone).
+#[test]
+fn every_filter_is_in_time_at_every_common_rate() {
+    use crate::Quality::{Best, Fast, Good};
+    let step = 0.031;
+    for (from, to) in [
+        (22_050, 48_000),
+        (32_000, 48_000),
+        (44_100, 48_000),
+        (48_000, 44_100),
+        (88_200, 48_000),
+        (96_000, 44_100),
+        (96_000, 48_000),
+        (192_000, 44_100),
+    ] {
+        for quality in [Fast, Good, Best] {
+            let off = decibels(off(&tone(step, quality, from, to), step, from, to));
+            println!("{from} to {to}, {quality:?}: off by {off:.1} dB");
+            assert!(off < -90.0, "{from} to {to}, {quality:?}: off by {off:.1} dB");
+        }
+    }
+}
+
+/// A render's longer filter (`Best`) keeps more just under the file's top
+/// frequency than playback's (`Good`), and is the same below it.
+#[test]
+fn a_renders_filter_keeps_more_at_the_top_and_is_the_same_below() {
+    use crate::Quality::{Best, Good};
+    let heard = |step, quality| tone(step, quality, 44_100, 48_000);
+    let apart = heard(0.031, Good)[4_000..44_000]
+        .iter()
+        .zip(&heard(0.031, Best)[4_000..44_000])
+        .map(|(a, b)| f64::from((a - b).abs()))
+        .fold(0.0, f64::max);
+    println!("apart {:.1} dB", decibels(apart));
+    assert!(decibels(apart) < -90.0, "apart {:.1} dB", decibels(apart));
+    let top = std::f64::consts::TAU * 21_300.0 / 44_100.0;
+    let loud = |heard: &[f32]| (heard[4_000..44_000].iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / 40_000.0).sqrt();
+    let (good, best) = (loud(&heard(top, Good)), loud(&heard(top, Best)));
+    println!("21.3 kHz: Good {:.2} dB, Best {:.2} dB", decibels(good), decibels(best));
+    assert!(best > good, "Best {best}, Good {good}");
+}
