@@ -8,6 +8,7 @@
 
 use project::Project as _;
 use routing::{Audience, Channels, Destination, RoutingAction, Send, SendId};
+use set_playback::SetPlayback as _;
 use tempo_map::{TempoAction, TimeSignature};
 use track::TrackId;
 
