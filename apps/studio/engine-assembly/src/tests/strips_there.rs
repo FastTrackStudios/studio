@@ -96,6 +96,8 @@ impl Away for Line {
 
 struct Phone {
     engine: Arc<Engine>,
+    /// Open as long as the app is, so what's last said on it gets out.
+    _endpoint: Endpoint,
     /// Each reading that comes, once the engine has it.
     came: mpsc::Receiver<()>,
 }
@@ -120,11 +122,16 @@ impl Phone {
                 _ => {}
             }
         };
+        let own = endpoint().await;
         let there = EndpointAddr::new(home.id()).with_ip_addr(home.bound_sockets()[0]);
-        let desk = Desk::open(endpoint().await, there, "Phone".into(), Arc::new(hear));
+        let desk = Desk::open(own.clone(), there, "Phone".into(), Arc::new(hear));
         tokio::task::block_in_place(|| is_up.recv_timeout(Duration::from_secs(20))).expect("home answers");
         engine.go_elsewhere(Arc::new(Line(desk)));
-        Phone { engine, came }
+        Phone {
+            engine,
+            _endpoint: own,
+            came,
+        }
     }
 
     /// What the card shows once `wanted` is so of it.

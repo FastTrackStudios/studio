@@ -273,6 +273,20 @@ fn a_three_song_set_plays_to_a_clean_stop_with_the_click_in_the_ears_alone() {
         from += seconds * FRAMES;
     }
     let clicks = onsets(&with[2]);
+    let missed = beats.iter().find(|beat| !clicks.iter().any(|click| click.abs_diff(**beat) <= 1));
+    if let Some(at) = missed {
+        let loud = |from: usize| {
+            with.iter()
+                .map(|side| side[from..from + 1_000].iter().fold(0.0_f32, |a, b| a.max(b.abs())))
+                .collect::<Vec<_>>()
+        };
+        panic!(
+            "no click on frame {at}: {:?} on it, {:?} before it; clicks {:?}",
+            loud(*at),
+            loud(at - 6_000),
+            &clicks[clicks.len().saturating_sub(4)..]
+        );
+    }
     assert_eq!(clicks.len(), beats.len());
     for (n, (click, beat)) in clicks.iter().zip(&beats).enumerate() {
         assert!(click.abs_diff(*beat) <= 1, "beat {n} at {click}, not {beat}");
