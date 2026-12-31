@@ -535,7 +535,15 @@ impl Painter {
             let at = |x: f64| x_of(staff.drawn_at.left + x * sheet.tpq / staff.drawn_at.zoom.max(f64::EPSILON));
             for (x, y, w, h) in &staff.heads {
                 let middle = at(x + w / 2.0);
-                place(self, 0, page::HEAD, (*w, *h), &none, (roll_x + middle - w / 2.0, staff_y + y), scene);
+                place(
+                    self,
+                    0,
+                    page::HEAD,
+                    (*w, *h),
+                    &none,
+                    (roll_x + middle - w / 2.0, staff_y + y),
+                    scene,
+                );
             }
             scene.pop_layer();
         }

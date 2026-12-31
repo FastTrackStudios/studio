@@ -97,7 +97,7 @@ impl Engine {
                     action == A::RecordAnyway,
                 )?)))
             }
-            A::CaptureRecent { track } => self.captured(&state, track, by, &mut |_| None).map(Some),
+            A::CaptureRecent { track } => self.just_played(&state, track, by, &mut |_| None).map(Some),
             A::StopRecording => {
                 // The song it was recorded in, when another is open by now
                 // (the setlist went on): the takes are that one's.
@@ -161,14 +161,14 @@ impl Engine {
     ) -> Result<serde_json::Value, recording::RecordingError> {
         let _step = self.recording_step();
         if self.is_copy_of_open(project, document) {
-            self.captured(project, track, by, make)
+            self.just_played(project, track, by, make)
         } else {
-            self.captured(&self.project.state(), track, by, &mut |_| None)
+            self.just_played(&self.project.state(), track, by, &mut |_| None)
         }
     }
 
     /// [`capture_recent`](Self::capture_recent), the recording step held.
-    fn captured(
+    fn just_played(
         &self,
         state: &ProjectState,
         track: Option<TrackId>,
@@ -179,8 +179,16 @@ impl Engine {
         let track = track
             .filter(|track| state.tracks.get(*track).is_some())
             .or_else(|| {
-                let listening = |armed: bool| state.mixer.strips().find(|(_, strip)| takes_midi(strip) && (!armed || strip.records()));
-                listening(true).or_else(|| listening(false)).map(|(track, _)| track).filter(|_| track.is_none())
+                let listening = |armed: bool| {
+                    state
+                        .mixer
+                        .strips()
+                        .find(|(_, strip)| takes_midi(strip) && (!armed || strip.records()))
+                };
+                listening(true)
+                    .or_else(|| listening(false))
+                    .map(|(track, _)| track)
+                    .filter(|_| track.is_none())
             })
             .ok_or(recording::RecordingError::NoMidiTrack)?;
         let armed = armed_as(state, track, state.mixer.strip(track).input, self.midi_ports().as_deref());

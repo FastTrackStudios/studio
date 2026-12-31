@@ -307,7 +307,10 @@ fn on_one_rhythm(measure: &mut Measure, on: u8) {
             };
             (chord.tick, chord.duration, chord.voice, chord.written) = (piece.tick as u32, piece.sounding as u32, first, piece.written);
             for source in &sounding {
-                let (starts, ends) = (source.tick == chord.tick, source.tick + source.duration == chord.tick + chord.duration);
+                let (starts, ends) = (
+                    source.tick == chord.tick,
+                    source.tick + source.duration == chord.tick + chord.duration,
+                );
                 chord.notes.extend(source.notes.iter().map(|note| Note {
                     tie_stop: note.tie_stop || !starts,
                     tie_start: note.tie_start || !ends,
@@ -324,11 +327,7 @@ fn on_one_rhythm(measure: &mut Measure, on: u8) {
         }
     }
     if silent < measure.len_ticks {
-        rest_events(
-            &mut events,
-            (i64::from(silent), i64::from(measure.len_ticks - silent)),
-            (on, first),
-        );
+        rest_events(&mut events, (i64::from(silent), i64::from(measure.len_ticks - silent)), (on, first));
     }
     measure.events.retain(|event| match event {
         Event::Chord(chord) => chord.staff != on,
@@ -379,7 +378,9 @@ pub fn pitch_at(staff: &Staff, height: i32, tick: i64) -> Option<u8> {
     let letter = Letter::at(height);
     let accidental = written_key_at(staff, tick).accidental_on(letter);
     let written = (height.div_euclid(7) + 1) * 12 + letter.natural() + i32::from(accidental);
-    u8::try_from(written - staff.instrument.written.semitones).ok().filter(|pitch| *pitch < 128)
+    u8::try_from(written - staff.instrument.written.semitones)
+        .ok()
+        .filter(|pitch| *pitch < 128)
 }
 
 /// The part as it's written: a measure a bar of `staff`, each voice on its

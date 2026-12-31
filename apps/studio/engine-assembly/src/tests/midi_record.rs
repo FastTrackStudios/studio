@@ -9,7 +9,7 @@
 use super::studio_parts;
 use std::sync::Arc;
 
-use crate::{Config, Engine, Output};
+use crate::{Config, Engine, EngineAction, Output};
 use midi_device::{Direction, MidiDevice, MidiDeviceAction};
 use midi_item::MidiItem;
 use midi_ports::{
@@ -17,7 +17,7 @@ use midi_ports::{
     fake::{Computer, Source},
 };
 use mixer::{Input, MixerAction, Monitoring};
-use project::{Project, ProjectAction};
+use project::{HistoryAction, Project, ProjectAction};
 use recording::RecorderAction;
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
@@ -234,7 +234,7 @@ fn an_overdub_goes_into_the_item_there_as_one_step_and_undoes_as_one() {
     engine.run_recorder(RecorderAction::StopRecording, session::Author::LOCAL).unwrap();
     assert_eq!(pitches(&engine), [[48, 60, 64]]);
     assert!(engine.live_notes().is_empty(), "the item has them now");
-    engine.project.undo().unwrap();
+    undo(&engine);
     assert_eq!(pitches(&engine), [[48]], "one undo takes the recording back");
 }
 
@@ -249,6 +249,12 @@ fn what_was_just_played_is_captured_with_nothing_recording() {
     play(&engine, &clock, &mut keys, now, 67);
     capture().unwrap();
     assert_eq!(pitches(&engine), [[60, 67]]);
-    engine.project.undo().unwrap();
+    undo(&engine);
     assert!(pitches(&engine).is_empty());
+}
+
+fn undo(engine: &Engine) {
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .unwrap();
 }

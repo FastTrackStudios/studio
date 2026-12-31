@@ -450,7 +450,10 @@ fn marks(rows: &mut Rows, says: &Says<'_>) {
     }
     rows.gap(6.0);
     let articulations = midi_item::Articulation::ALL.map(midi_item::Mark::Articulation);
-    for (mark, word) in articulations.into_iter().zip(midi_item::Articulation::ALL.map(midi_item::Articulation::word)) {
+    for (mark, word) in articulations
+        .into_iter()
+        .zip(midi_item::Articulation::ALL.map(midi_item::Articulation::word))
+    {
         rows.button(Button::Mark(mark), word, now.marks.contains(&mark));
     }
     rows.gap(6.0);

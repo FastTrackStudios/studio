@@ -150,7 +150,11 @@ fn undo_is_per_person() {
     run(&cody, HistoryAction::Undo).expect("his own step");
     room.pump();
     let after = notes(&ana);
-    assert_eq!((after.notes[&NoteId(1)].start, after.notes[&NoteId(2)].pitch), (0, 67), "Ana's stays");
+    assert_eq!(
+        (after.notes[&NoteId(1)].start, after.notes[&NoteId(2)].pitch),
+        (0, 67),
+        "Ana's stays"
+    );
     all_equal(&room, &cody, &ana);
 }
 
@@ -218,7 +222,9 @@ fn one_follows_anothers_midi_editor_until_they_move_their_own() {
     codys.tick();
     assert!(near(looks(&cody), looks(&ana)), "{:?} is {:?}", looks(&cody), looks(&ana));
 
-    codys.does(|screen| screen.run_midi_edit(camera(100.0, 0.0, 90.0))).expect("his own");
+    codys
+        .does(|screen| screen.run_midi_edit(camera(100.0, 0.0, 90.0)))
+        .expect("his own");
     codys.settle();
     codys.tick();
     assert_eq!(cody.borrow().session().follows(PersonId(1)), None, "he follows no longer");

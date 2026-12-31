@@ -3247,7 +3247,11 @@ impl Screen {
         let mut incoming = self.incoming;
         if recording || !incoming.peek().is_empty() {
             let now = playing(f64::from(*self.playhead.peek()));
-            let live = if recording { hub.borrow().engine().live_notes() } else { Vec::new() };
+            let live = if recording {
+                hub.borrow().engine().live_notes()
+            } else {
+                Vec::new()
+            };
             let notes: Vec<_> = live
                 .iter()
                 .map(|note| {
@@ -3899,7 +3903,9 @@ impl Screen {
                 let said = match gone {
                     0 => None,
                     1 => Some("One of those notes is gone: someone else deleted it. The rest are done.".to_owned()),
-                    n => Some(format!("{n} of those notes are gone: someone else deleted them. The rest are done.")),
+                    n => Some(format!(
+                        "{n} of those notes are gone: someone else deleted them. The rest are done."
+                    )),
                 };
                 if *refused.peek() != said {
                     refused.set(said);

@@ -51,7 +51,11 @@ impl Geometry {
         let top = self.staff_top();
         let lower = top + GRAND_APART * self.spatium;
         // Between the two, the nearer.
-        let on = if self.staves > 1 && y > (top + 4.0 * self.spatium + lower) / 2.0 { 2 } else { 1 };
+        let on = if self.staves > 1 && y > (top + 4.0 * self.spatium + lower) / 2.0 {
+            2
+        } else {
+            1
+        };
         let bottom = if on == 2 { lower } else { top } + 4.0 * self.spatium;
         (on, ((bottom - y) / (0.5 * self.spatium)).round() as i32)
     }
