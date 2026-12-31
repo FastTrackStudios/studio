@@ -281,6 +281,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     #[expect(clippy::cast_possible_truncation, reason = "a page's width in pixels")]
     let across = width as f32;
     let me = crate::review::use_writer(&screen);
+    let mut meter_at = use_signal(|| None);
+    use_context_provider(|| mixer_view::components::mixer::TrackMeter(meter_at));
     let slots = Slots {
         review: Some(rsx! { session_touch::review::ReviewHere { width, me,send_mix:rsx!{crate::machines::send_mix::SendMix{}} } }),
         arrange: Some(rsx! { crate::touch_arrange::Arrange {} }),
@@ -294,6 +296,9 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
             div { "data-home-lyrics": "live", style: "position:absolute; inset:0;",
                 crate::screen::LyricsSheet { width: across, height: 520.0 }
             }
+        }),
+        over_mix: meter_at().map(|(track, left): (track::TrackId, f64)| {
+            rsx! { crate::screen::strip_meter::StripMeter { key: "meter-{track.0}", track, left, close: move |()| meter_at.set(None) } }
         }),
         ..Slots::default()
     };
