@@ -209,7 +209,7 @@ fn settings_pages_share_the_first_group_and_control_column() {
             (Section::Audio, None),
             (Section::Editing, Some("ripple")),
             (Section::Export, Some("aiff")),
-            (Section::Recording, Some("pcm24")),
+            (Section::Recording, Some("depth")),
             (Section::General, Some("minutes")),
         ] {
             let vdom = VirtualDom::new(Page)
