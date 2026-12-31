@@ -26,6 +26,9 @@ pitch.workspace = true
 # How hard a hit plays, as the trigger maps it.
 drum-trigger.workspace = true
 drum-trigger-dsp.workspace = true
+# What a MIDI effect plays for a bar of notes (`notes`).
+note-effects.workspace = true
+note-effects-dsp.workspace = true
 fts-audio-ui = {workspace = true, optional = true}
 dioxus = { workspace = true, optional = true }
 blitz-dom = { workspace = true, optional = true }

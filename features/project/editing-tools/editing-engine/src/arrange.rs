@@ -277,6 +277,7 @@ impl EditingEngine {
         }
         let on = match request {
             ArrangeRequest::GlueItems { on } => return self.glue(project, on),
+            ArrangeRequest::PrintEffects { on } => return crate::printed_notes::print_effects(project, on),
             ArrangeRequest::ConformToTempo { on, near, strength } => {
                 let mut work = crate::Work::start(self.jobs.as_ref(), "Finding the beats".into(), 0);
                 let mut edited = Edited::new(project);

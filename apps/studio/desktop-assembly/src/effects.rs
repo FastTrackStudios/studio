@@ -21,6 +21,7 @@
 //! | `fts:transient` | `transient-engine` | sound |
 //! | `fts:mic-modeling` | `mic-modeling-engine`; its models from `$FTS_MIC_MODELS` (else `fts/mic-models` under the data folder), unavailable without them | sound |
 //! | `fts:drum-trigger` | `drum-trigger-engine`: its sound through, a note at each hit on its `midi` out (its track's MIDI, sent on by MIDI sends), late by how late it finds a hit | sound |
+//! | `fts:note-transpose`, `fts:note-velocity`, `fts:note-scale`, `fts:note-chord`, `fts:note-length`, `fts:arpeggiator`, `fts:note-repeat`, `fts:note-echo`, `fts:note-random`, `fts:note-filter` | `note-effects-engine`: its track's notes changed on their way to the instrument, no sound | notes |
 //! | `fts:nam` | `nam-engine`; the slot's state is the capture's `.nam` path | sound |
 //! | `fts:amp-sim` | `amp-sim-engine`; the slot's state is its rig (`amp_sim::Rig` as JSON: an amp capture and maybe a cabinet IR) | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
@@ -150,7 +151,7 @@ fn made_list(name: &str) -> Option<Vec<parameters::Parameter>> {
         "sampler" => sampler::parameters(),
         // Everything it can be set to is in its state.
         "layers" => Vec::new(),
-        _ => return None,
+        _ => return note_effects::NoteEffect::named(name).map(note_effects::NoteEffect::parameters),
     })
 }
 
@@ -170,7 +171,13 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
     }
 
     fn names(&self) -> Vec<&'static str> {
-        ENGINES.iter().chain(&["synth", "sampler", "layers"]).copied().collect()
+        let notes = note_effects::NoteEffect::ALL.map(note_effects::NoteEffect::name);
+        ENGINES
+            .iter()
+            .chain(&["synth", "sampler", "layers"])
+            .copied()
+            .chain(notes)
+            .collect()
     }
 
     fn parameters(&self, name: &str) -> Option<Arc<Vec<parameters::Parameter>>> {
@@ -186,7 +193,7 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
         } else if ENGINES.contains(&name) {
             Some(Takes::Audio)
         } else {
-            None
+            note_effects::NoteEffect::named(name).map(|_| Takes::Notes)
         }
     }
 
@@ -788,6 +795,9 @@ fn built_in(
         id: block.kind.processor().to_string(),
         why,
     };
+    if let Some(effect) = note_effects::NoteEffect::named(name) {
+        made!(note_effects_engine::NoteEffects::new(effect, making.rate));
+    }
     match name {
         "reverb" => made!(
             reverb_engine::Reverb::new(making.rate, making.max_frames),

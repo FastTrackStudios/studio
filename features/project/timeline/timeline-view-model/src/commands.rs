@@ -447,6 +447,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::FadeOutFromCursor
         | Command::CrossfadeItems
         | Command::GlueItems
+        | Command::PrintEffects
         | Command::InsertTime
         | Command::JoinItems
         | Command::CloseItemGaps
@@ -1103,6 +1104,11 @@ mod tests {
             panic!("expected audio render")
         };
         assert_eq!(on, &item_editing::On::items(vec![LOOP, RIFF]));
+        let print = item_editing::ArrangeRequest::PrintEffects { on: on.clone() };
+        assert_eq!(
+            asked(Command::PrintEffects, &song, &view),
+            [Asked::Edit(Edit::Engine(vec![crate::editing_ui::EngineAsk::Arrange(print)]))]
+        );
         for key in [
             Command::ToggleVolumeEnvelope,
             Command::TogglePanEnvelope,

@@ -161,6 +161,8 @@ pub enum ArrangeRequest {
     SplitItems { on: On, at: Vec<f64> },
     /// Print selected audio before track effects, one file per track.
     GlueItems { on: On },
+    /// Print what the tracks' MIDI effects play into their MIDI items, and turn the effects off.
+    PrintEffects { on: On },
     /// Move the starts, the ends or both to these times; the sound stays where it is.
     TrimItems {
         on: On,
@@ -535,10 +537,11 @@ impl ArrangeRequest {
     /// Whether it needs the recording heard first.
     #[must_use]
     pub fn listens(&self) -> bool {
-        use ArrangeRequest::{CleanUp, ConformToTempo, GlueItems, NormalizeItems, SplitAtAttacks, StripSilence, Tighten};
+        use ArrangeRequest::{CleanUp, ConformToTempo, GlueItems, NormalizeItems, PrintEffects, SplitAtAttacks, StripSilence, Tighten};
         matches!(
             self,
             GlueItems { .. }
+                | PrintEffects { .. }
                 | NormalizeItems { .. }
                 | SplitAtAttacks { .. }
                 | StripSilence { .. }

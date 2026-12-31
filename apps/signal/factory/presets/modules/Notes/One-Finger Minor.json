@@ -1,0 +1,39 @@
+{
+  "blocks": [
+    {
+      "id": "note-scale",
+      "kind": {
+        "signal": "note-scale"
+      },
+      "name": "Scale",
+      "params": {
+        "root": 0.0,
+        "scale": 1.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "note-chord",
+      "kind": {
+        "signal": "note-chord"
+      },
+      "name": "Chord",
+      "params": {
+        "voice_1": 7.0,
+        "voice_2": 12.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "note-velocity",
+      "kind": {
+        "signal": "note-velocity"
+      },
+      "name": "Velocity",
+      "params": {
+        "bend": -0.2
+      },
+      "bypass": false
+    }
+  ]
+}

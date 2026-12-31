@@ -629,6 +629,9 @@ timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 tool = { path = "features/ui/tools/tool" }
 tool-conformance = { path = "features/ui/tools/tool-conformance" }
 multi-tool = { path = "features/ui/tools/multi-tool" }
+note-effects = { path = "features/signal/note-effects/note-effects" }
+note-effects-dsp = { path = "features/signal/note-effects/note-effects-dsp" }
+note-effects-engine = { path = "features/signal/note-effects/note-effects-engine" }
 tool-host = { path = "features/ui/tools/tool-host" }
 tool-script = { path = "features/ui/tools/tool-script" }
 track = { path = "features/project/tracks/track" }

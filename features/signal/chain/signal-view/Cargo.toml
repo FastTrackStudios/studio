@@ -34,6 +34,7 @@ bass-channel-view.workspace = true
 sound-layers-view.workspace = true
 limiter.workspace = true
 transient.workspace = true
+note-effects.workspace = true
 bass-enhancer.workspace = true
 bass-enhancer-view.workspace = true
 saturation.workspace = true

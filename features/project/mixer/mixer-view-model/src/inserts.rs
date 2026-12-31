@@ -90,6 +90,21 @@ pub const OFFERED: [(&str, &str); 21] = [
     ("fts:layers", "Drum kit"),
 ];
 
+/// The MIDI effects a track offers to add: what changes its notes on their
+/// way to the instrument.
+pub const NOTE_EFFECTS: [(&str, &str); 10] = [
+    ("fts:arpeggiator", "Arpeggiator"),
+    ("fts:note-chord", "Chord"),
+    ("fts:note-scale", "Scale"),
+    ("fts:note-transpose", "Transpose"),
+    ("fts:note-velocity", "Velocity curve"),
+    ("fts:note-length", "Note length"),
+    ("fts:note-repeat", "Note repeat"),
+    ("fts:note-echo", "Note echo"),
+    ("fts:note-random", "Note random"),
+    ("fts:note-filter", "Note filter"),
+];
+
 /// What some of ours were called before: a block that was given its effect's
 /// name then still has it.
 const FORMERLY: [(&str, &str); 4] = [
@@ -102,7 +117,7 @@ const FORMERLY: [(&str, &str); 4] = [
 /// What an effect is called: ours by its name, another's by its own.
 #[must_use]
 pub fn effect_name(processor: &str) -> &str {
-    OFFERED.iter().find(|(id, _)| *id == processor).map_or(processor, |(_, name)| name)
+    OFFERED.iter().chain(&NOTE_EFFECTS).find(|(id, _)| *id == processor).map_or(processor, |(_, name)| name)
 }
 
 /// The name a block's row shows: the one it was given, else its effect's.
@@ -189,18 +204,23 @@ pub fn key_choices(project: &ProjectState, slot: u64) -> Option<(String, Vec<Row
 /// The list the empty slot opens.
 #[must_use]
 pub fn add_menu(project: &ProjectState, owner: Owner, presets: &Presets) -> Vec<Row<Ask>> {
-    let mut rows: Vec<Row<Ask>> = OFFERED
-        .iter()
-        .filter_map(|(id, name)| {
+    let offer = |offered: &[(&str, &str)]| -> Vec<Row<Ask>> {
+        let offer = |(id, name): &(&str, &str)| {
             add(project, owner, id).map(|(block, edit)| Row::Pick {
                 label: (*name).into(),
                 checked: false,
                 edit: Ask::Added(block, edit),
             })
-        })
-        .collect();
+        };
+        offered.iter().filter_map(offer).collect()
+    };
+    let mut rows = offer(&OFFERED);
     let more = rows.split_off(MOST);
     rows.push(Row::Sub("More".into(), more));
+    // Only a track has notes on their way to an instrument.
+    if matches!(owner, Owner::Track(_)) {
+        rows.push(Row::Sub("MIDI effects".into(), offer(&NOTE_EFFECTS)));
+    }
     rows.push(Row::Separator);
     rows.push(Row::Sub("Chain presets".into(), chain_presets(owner, presets)));
     rows
@@ -931,7 +951,7 @@ mod tests {
     #[test]
     fn every_effect_offered_can_be_added_and_reads_by_its_name() {
         let song = ProjectState::from_parts([Track::new(TrackId(1), "Kick")], []);
-        for (id, name) in OFFERED {
+        for (id, name) in OFFERED.into_iter().chain(NOTE_EFFECTS) {
             assert_eq!(
                 on(
                     &done(&song, edit(&song, pick(&add_menu(&song, KICK, &Presets::default()), name))),

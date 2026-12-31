@@ -1,0 +1,13 @@
+[package]
+name = "note-effects"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The MIDI effects a chain can hold ahead of its instrument (transpose, velocity, scale, chord, length, arpeggiator, repeat, echo, random, filter): their names, their parameters, and what those pick between"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true

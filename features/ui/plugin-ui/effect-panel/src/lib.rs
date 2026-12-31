@@ -28,6 +28,7 @@ pub mod modulation;
 #[cfg(any(feature = "window", test))]
 mod motion;
 pub mod names;
+pub mod notes;
 #[cfg(feature = "window")]
 pub mod phone;
 #[cfg(feature = "window")]

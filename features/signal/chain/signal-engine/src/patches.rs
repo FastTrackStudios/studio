@@ -68,6 +68,8 @@ use signal_dsp::layer_notes::LayerNotes;
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
+use shaping::{Shaper, Shaping};
+
 use crate::align::{LONGEST, Wait};
 use crate::ringing::{Lengths, Ringing, equal_power};
 
@@ -103,6 +105,8 @@ pub struct MadeBlock {
     pub most_latency: u32,
     pub collect: Box<dyn Fn() + Send + Sync>,
 }
+
+mod shaping;
 
 /// How the assembly makes a block for a patch (its registry), or why not.
 pub type MakeBlock = Arc<dyn Fn(&signal::Block, Making) -> Result<MadeBlock, String> + Send + Sync>;
@@ -387,6 +391,8 @@ fn line_up<L>(lanes: &mut [L], order: &[usize], route: impl Fn(&mut L) -> &mut R
 
 /// One lane of a patch: its blocks, where its sound comes from and goes.
 struct Lane {
+    /// Its MIDI effects, before its blocks.
+    shaping: Shaping,
     stages: Vec<Stage>,
     /// It hears the patch's input (a layer with input channels).
     takes_input: bool,
@@ -448,6 +454,19 @@ pub(crate) fn hear(notes: &mut LayerNotes, event: MidiEvent, heard: &mut Events<
         let turn = turn.filter(|_| strikes);
         heard.push(MidiEvent { offset, bytes, turn });
     });
+}
+
+/// A block's timeline: playing at `tempo`, bpm, or nothing said of it.
+fn following(timeline: &mut Events<TimelineEvent>, block: &Block, tempo: Option<f64>) {
+    timeline.clear();
+    if let Some(bpm) = tempo {
+        timeline.push(TimelineEvent {
+            position: Samples(i64::try_from(block.start).unwrap_or(0)),
+            playing: true,
+            bpm,
+            ..TimelineEvent::default()
+        });
+    }
 }
 
 /// `work` through every block of `stages` not bypassed (and what the
@@ -513,15 +532,7 @@ fn run_stages(stages: &mut [Stage], block: &Block, told: Told<'_>, run: Run<'_>,
             }
         }
         if let Some(timeline) = stage.timeline.and_then(|port| stage.buffers.input::<Timeline>(port)) {
-            timeline.clear();
-            if let Some(bpm) = told.tempo.or(stage.unled) {
-                timeline.push(TimelineEvent {
-                    position: Samples(i64::try_from(block.start).unwrap_or(0)),
-                    playing: true,
-                    bpm,
-                    ..TimelineEvent::default()
-                });
-            }
+            following(timeline, block, told.tempo.or(stage.unled));
         }
         if let Some(input) = stage.input.and_then(|port| stage.buffers.input::<Audio>(port)) {
             for (n, to) in input.channels_mut().enumerate() {
@@ -671,6 +682,7 @@ impl Patch {
             if !lane.takes_input && lane.stages.iter().any(Stage::is_instrument) {
                 silence(work, block.frames as usize);
             }
+            let told = lane.shaping.run(block, told, &run);
             run_stages(&mut lane.stages, block, told, run, work);
             // The patch's level.
             let gain = if lane.route.mute { 0.0 } else { lane.gain };
@@ -718,6 +730,7 @@ impl Patch {
             }
             send(&mut self.lanes, i, true, frames);
             let lane = &mut self.lanes[i];
+            let told = lane.shaping.run(block, told, &run);
             run_stages(&mut lane.stages, block, told, run, &mut lane.work);
             send(&mut self.lanes, i, false, frames);
             match self.lanes[i].route.to {
@@ -1270,7 +1283,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
     let mut lanes = Vec::with_capacity(chain.lanes.len());
     let met = chain.lanes.len() > 1;
     for (at, layer) in chain.lanes.iter().enumerate() {
-        let stages = build_stages(
+        let (shaping, stages, waits) = build_stages(
             id,
             layer,
             making,
@@ -1278,7 +1291,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
             make,
             (&mut values, &mut bypass, &mut blocks, &mut collects),
         )?;
-        asked.extend(stages.iter().map(|stage| (at, stage.asked.clone())));
+        asked.extend(waits.into_iter().map(|asked| (at, asked)));
         // A send by a block's port has no equivalent here: left out.
         let sends: Vec<SendTo> = layer
             .sends
@@ -1294,6 +1307,7 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
             })
             .collect();
         lanes.push(Lane {
+            shaping,
             stages,
             takes_input: !layer.input.is_empty(),
             gain: 10f32.powf(layer.gain_db / 20.0),
@@ -1351,7 +1365,8 @@ type Kept<'a> = (
     &'a mut Vec<Box<dyn Fn() + Send + Sync>>,
 );
 
-/// Layer `layer`'s blocks of patch `id`, built, ready to run.
+/// Layer `layer`'s blocks of patch `id`, built, ready to run: its MIDI
+/// effects, the rest, and the latency each of them all asks for.
 fn build_stages(
     id: &str,
     layer: &signal::Layer,
@@ -1359,8 +1374,9 @@ fn build_stages(
     format: &Format,
     make: &MakeBlock,
     kept: Kept<'_>,
-) -> Result<Vec<Stage>, PatchesError> {
+) -> Result<(Shaping, Vec<Stage>, Vec<Arc<AtomicU32>>), PatchesError> {
     let (values, bypass, blocks, collects) = kept;
+    let (mut shapers, mut waits) = (Vec::new(), Vec::new());
     let mut stages = Vec::new();
     let lengths = Lengths::at(f64::from(making.rate.hz()));
     for block in &layer.blocks {
@@ -1374,6 +1390,20 @@ fn build_stages(
             block: block.id.clone(),
             why,
         })?;
+        let off = Arc::new(AtomicBool::new(block.bypass));
+        processor = match Shaper::new(processor, &off, format) {
+            Ok(shaper) => {
+                parameters(&block.params);
+                shapers.push(shaper);
+                waits.push(Arc::new(AtomicU32::new(0)));
+                values.push((block.params.clone(), parameters));
+                bypass.push(off);
+                blocks.push(block.id.clone());
+                collects.push(collect);
+                continue;
+            }
+            Err(processor) => processor,
+        };
         let first = |direction, kind| {
             processor
                 .ports()
@@ -1392,13 +1422,13 @@ fn build_stages(
         };
         let block_values: Values = block.params.clone();
         let asks = parameters(&block_values);
-        let off = Arc::new(AtomicBool::new(block.bypass));
         let timeline = first(Direction::Input, Kind::of::<Timeline>());
         let latency = asks.unwrap_or_else(|| processor.latency());
         if most_latency > 0 {
             processor.compensate(latency);
         }
         let asked = Arc::new(AtomicU32::new(latency));
+        waits.push(asked.clone());
         stages.push(Stage {
             midi,
             notes: LayerNotes::new(layer.notes.clone()),
@@ -1425,7 +1455,13 @@ fn build_stages(
         blocks.push(block.id.clone());
         collects.push(collect);
     }
-    Ok(stages)
+    // What they put out is every other block's, whatever its key.
+    if !shapers.is_empty() {
+        for stage in &mut stages {
+            stage.notes = LayerNotes::new(Notes::default());
+        }
+    }
+    Ok((Shaping::new(shapers, layer.notes.clone(), format), stages, waits))
 }
 
 /// Every patch of `patches` built for `making` by `make`: the rig's
@@ -1621,8 +1657,16 @@ impl PatchesProcessor {
             let patch = match change {
                 Change::Patch(patch) => patch,
                 Change::Notes { layer, block, mut notes } => {
-                    if let Some(stage) = slot.lanes.get_mut(layer).and_then(|lane| lane.stages.get_mut(block)) {
-                        stage.change_notes(&mut notes);
+                    if let Some(lane) = slot.lanes.get_mut(layer) {
+                        if !lane.shaping.is_empty() {
+                            // Its blocks hear what its MIDI effects put out:
+                            // those hear the change, once.
+                            if block == 0 {
+                                lane.shaping.change_notes(&mut notes);
+                            }
+                        } else if let Some(stage) = lane.stages.get_mut(block) {
+                            stage.change_notes(&mut notes);
+                        }
                     }
                     self.give_back(Change::Notes { layer, block, notes });
                     continue;

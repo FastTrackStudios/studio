@@ -37,6 +37,7 @@ mod master_limiter;
 mod mic_modeling;
 mod modulation;
 mod nam;
+mod notes;
 mod pitch;
 mod pitch_correction;
 mod reverb;
@@ -60,6 +61,7 @@ pub const FILES: &[Files] = &[
     mic_modeling::FILES,
     modulation::FILES,
     nam::FILES,
+    notes::FILES,
     pitch::FILES,
     pitch_correction::FILES,
     reverb::FILES,

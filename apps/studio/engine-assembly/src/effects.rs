@@ -287,7 +287,9 @@ impl Processor for SilentNoOp {
 /// `keyed`: a send keys its sidechain ([`key_in`]), so it has the `key`
 /// input the send is wired to.
 pub fn unavailable(takes: Takes, keyed: bool) -> Box<dyn Processor> {
-    Box::new(if keyed {
+    Box::new(if takes == Takes::Notes {
+        Unavailable::notes()
+    } else if keyed {
         Unavailable::keyed(takes.midi())
     } else {
         Unavailable::new(takes.audio(), takes.midi())

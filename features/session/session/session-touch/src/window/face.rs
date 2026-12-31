@@ -19,7 +19,8 @@ fn factory() -> PathBuf {
 
 /// Our effects that have a face for a phone: what adds one, and its name.
 fn on_a_phone() -> impl Iterator<Item = (&'static str, &'static str)> {
-    mixer_view_model::inserts::OFFERED.into_iter().filter(|(processor, _)| {
+    use mixer_view_model::inserts::{NOTE_EFFECTS, OFFERED};
+    OFFERED.into_iter().chain(NOTE_EFFECTS).filter(|(processor, _)| {
         let effect = processor.strip_prefix("fts:").unwrap_or(processor);
         factory().join(effect).join("pro/phone.frame").exists()
     })

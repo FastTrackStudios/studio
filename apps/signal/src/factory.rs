@@ -191,6 +191,41 @@ mod tests {
         }
     }
 
+    /// Every value a factory preset gives a MIDI effect, a block's own or in
+    /// a module, is of a parameter it has and in its range; every one of
+    /// them has a preset.
+    #[test]
+    fn the_midi_effects_presets_set_parameters_they_have() {
+        use note_effects::NoteEffect;
+        let presets = Path::new(env!("CARGO_MANIFEST_DIR")).join("factory/presets");
+        let read = |rel: &str| -> serde_json::Value { serde_json::from_slice(&std::fs::read(presets.join(rel)).unwrap()).unwrap() };
+        let mut set = Vec::new();
+        for rel in files(&presets) {
+            let kind = rel.strip_prefix("blocks/").and_then(|rest| rest.split_once('/')).map(|(kind, _)| kind);
+            if let Some(effect) = kind.and_then(NoteEffect::named) {
+                set.push((effect.name().to_owned(), read(&rel)["params"].clone()));
+            } else if rel.starts_with("modules/Notes/") {
+                let module = read(&rel);
+                for block in module["blocks"].as_array().unwrap() {
+                    let block: signal::Block = serde_json::from_value(block.clone()).unwrap();
+                    set.push((block.kind.processor().id, serde_json::to_value(&block.params).unwrap()));
+                }
+            }
+        }
+        for effect in NoteEffect::ALL {
+            assert!(set.iter().any(|(kind, _)| kind == effect.name()), "{effect:?} has a preset");
+        }
+        for (kind, params) in set {
+            let effect = NoteEffect::named(&kind).unwrap_or_else(|| panic!("no MIDI effect {kind}"));
+            let parameters = effect.parameters();
+            for (id, value) in params.as_object().unwrap() {
+                let at = effect.position(id).unwrap_or_else(|| panic!("{kind} has no {id}"));
+                let (value, parameter) = (value.as_f64().unwrap(), &parameters[at]);
+                assert!((parameter.min..=parameter.max).contains(&value), "{kind}'s {id} is {value}");
+            }
+        }
+    }
+
     /// The files `text` (a rig's or a preset's JSON) names in the captures
     /// folder, as `<amp or pedal>/<file>`.
     fn named(text: &str) -> std::collections::BTreeSet<String> {

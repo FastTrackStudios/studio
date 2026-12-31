@@ -150,7 +150,8 @@ fn maker<'a>(vendor: &'a str, format: &str) -> &'a str {
 
 /// Our own effects, as a strip's + lists them. The kit is played by notes.
 fn built_in() -> impl Iterator<Item = Plugin> {
-    mixer_view_model::inserts::OFFERED.into_iter().map(|(id, name)| Plugin {
+    use mixer_view_model::inserts::{NOTE_EFFECTS, OFFERED};
+    OFFERED.into_iter().chain(NOTE_EFFECTS).map(|(id, name)| Plugin {
         name: name.to_owned(),
         vendor: "FastTrackStudio".to_owned(),
         instrument: id == "fts:layers",

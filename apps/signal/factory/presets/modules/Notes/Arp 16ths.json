@@ -1,0 +1,28 @@
+{
+  "blocks": [
+    {
+      "id": "note-chord",
+      "kind": {
+        "signal": "note-chord"
+      },
+      "name": "Chord",
+      "params": {
+        "voice_1": 4.0,
+        "voice_2": 7.0
+      },
+      "bypass": false
+    },
+    {
+      "id": "arpeggiator",
+      "kind": {
+        "signal": "arpeggiator"
+      },
+      "name": "Arpeggiator",
+      "params": {
+        "octaves": 2.0,
+        "rate": 9.0
+      },
+      "bypass": false
+    }
+  ]
+}

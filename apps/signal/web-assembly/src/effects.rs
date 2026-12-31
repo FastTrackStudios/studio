@@ -22,6 +22,7 @@ use std::{
 };
 
 use parameters::Normalized;
+use note_effects::NoteEffect;
 use processor::Processor;
 use signal::Block;
 use signal_engine::patches::{MadeBlock, MakeBlock, Making, Values};
@@ -50,6 +51,13 @@ pub const ENGINES: &[&str] = &[
     "nam",
     "amp-sim",
 ];
+
+/// The MIDI effects a browser makes: all of them. They play no sound, they
+/// change the keys their layer's instruments get.
+#[must_use]
+pub fn note_effects() -> Vec<&'static str> {
+    NoteEffect::ALL.map(NoteEffect::name).to_vec()
+}
 
 /// The instruments a browser makes: each plays its layer's keys, and its
 /// sound joins what comes to it.
@@ -327,6 +335,9 @@ macro_rules! made {
 fn built_in(name: &str, block: &Block, assets: &Assets, making: Making) -> Result<MadeBlock, String> {
     let Making { rate, max_frames } = making;
     let file = |path: &str| assets.get(path).ok_or_else(|| format!("{path} wasn't fetched"));
+    if let Some(effect) = NoteEffect::named(name) {
+        made!(note_effects_engine::NoteEffects::new(effect, rate));
+    }
     match name {
         "reverb" => made!(reverb_engine::Reverb::new(rate, max_frames), collect),
         "delay" => made!(delay_engine::Delay::new(rate, max_frames), collect),
