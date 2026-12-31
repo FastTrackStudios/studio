@@ -10,7 +10,7 @@ use action_call::{Call, Value};
 use actions::Action;
 use common::{Room, Window, engine};
 use item::{ItemAction, ItemId};
-use key_bindings::Command;
+use key_bindings::{Command, CursorStep};
 use macros::{Macro, MacroAction, OnRefusal, Step, Target};
 use project::{Project as _, ProjectState};
 use timeline::{Pick, TimelineAction};
@@ -261,6 +261,43 @@ fn a_refused_step_takes_back_the_steps_before_it() {
         )],
     );
     assert!(run(&mut window, "On items").unwrap().contains("nothing is selected"));
+}
+
+#[test]
+fn midi_keys_in_a_macro_write_a_note_and_shape_it_in_one_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_room, mut window) = kit(dir.path());
+    let mut content = midi_item::MidiItem::new();
+    content.notes.insert(midi_item::NoteId(1), midi_item::Note::new(0, 960, 60, 90));
+    let item = content.item(ItemId(9), DRUMS, 0.0, 2.0);
+    ask(&mut window, ItemAction::AddItem { item });
+    assert_eq!(done(&mut window), None);
+    select(&mut window, 9);
+    let before = song(&mut window);
+    let key = |command: Command| step(command.call(), Target::AsSaid);
+    let steps = vec![
+        key(Command::MidiInsertNote),
+        key(Command::MidiMoveCursor {
+            to: CursorStep::Note,
+            by: -1,
+            extend: false,
+        }),
+        key(Command::MidiLengthenNotes { cells: 1 }),
+        key(Command::MidiChangeVelocity { by: -10 }),
+    ];
+    save(&mut window, "A long soft note", steps);
+    assert_eq!(run(&mut window, "A long soft note"), None);
+    let after = song(&mut window);
+    let of = |song: &ProjectState| midi_item::MidiItem::of(song.items.get(ItemId(9)).unwrap()).unwrap().notes;
+    let (was, is) = (of(&before), of(&after));
+    let written: Vec<_> = is.iter().filter(|(id, _)| !was.contains_key(id)).map(|(_, note)| note).collect();
+    let [note] = written[..] else {
+        panic!("one note written: {written:?}")
+    };
+    let grid = window.does(|screen| screen.studio().borrow().midi_view().grid);
+    assert_eq!((note.length, note.velocity), (2 * grid, 90));
+    undo(&mut window);
+    assert_eq!(song(&mut window), before, "all of it, in one");
 }
 
 #[test]

@@ -379,4 +379,38 @@ interactions (
         {at 1.0, does click, on "the lock of Bass", says "its lock: as it is"}
         {at 2.0, does click, on "the ghosts of Bass", says "a click goes through to the roll"}
     )}
+    // The keys alone: no pointer in any of these (#848).
+    {name "move the edit cursor", binding "← → ↑ ↓ with nothing selected (ctrl: a beat; page up, page down: a bar)", seconds 4, expect ("the edit cursor at 2.2"), steps (
+        {at 0.3, does key, key "ArrowRight", says "→: the cursor, a grid cell on"}
+        {at 0.9, does key, key "ArrowDown", says "↓: a key down"}
+        {at 1.6, does key, key "PageDown", says "page down: a bar on"}
+        {at 2.4, does key, key "ctrl+ArrowRight", says "ctrl+→: a beat on"}
+    )}
+    {name "write a note at the cursor", binding "I", seconds 4.5, expect ("the note Eb2 of bar 1" "the note F2 of bar 1" "the edit cursor at 1.1"), steps (
+        {at 0.3, does key, key "shift+ArrowDown", says "shift+↓: an octave down"}
+        {at 1.0, does key, key "i", says "I: a note, and on to the next"}
+        {at 1.6, does key, key "ArrowUp", says "↑"}
+        {at 2.0, does key, key "ArrowUp", says "↑: two keys up"}
+        {at 2.6, does key, key "i", says "I: another"}
+    )}
+    {name "go from note to note", binding "Tab, shift+Tab", seconds 3, expect ("the selected note G3 of bar 1"), steps (
+        {at 0.3, does key, key "Tab", says "Tab: the first note"}
+        {at 1.1, does key, key "Tab", says "Tab: the next"}
+    )}
+    {name "go from chord to chord", binding "] [", seconds 3, expect ("the selected note Bb5 of bar 1"), steps (
+        {at 0.3, does key, key "]", says "]: everything that starts together"}
+        {at 1.3, does key, key "]", says "]: the next"}
+    )}
+    {name "select from the cursor", binding "shift+← →", seconds 3, expect ("the selected note Eb3 of bar 1" "the selected note G5 of bar 1"), steps (
+        {at 0.3, does key, key "shift+ArrowRight", says "shift+→: selected as it goes"}
+        {at 1.2, does key, key "shift+ArrowRight", says "and on"}
+    )}
+    {name "change notes' length by key", binding "alt+← →", seconds 3, expect ("the selected note Eb3 of bar 1"), steps (
+        {at 0.3, does key, key "Tab", says "Tab: the first note"}
+        {at 1.2, does key, key "alt+ArrowRight", says "alt+→: a grid cell longer"}
+    )}
+    {name "change notes' velocity by key", binding "ctrl+↑ ↓", seconds 3, expect ("the selected note Eb3 of bar 1"), steps (
+        {at 0.3, does key, key "Tab", says "Tab: the first note"}
+        {at 1.2, does key, key "ctrl+ArrowUp", says "ctrl+↑: louder"}
+    )}
 )

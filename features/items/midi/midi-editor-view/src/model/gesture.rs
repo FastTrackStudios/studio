@@ -15,6 +15,7 @@
 use std::collections::BTreeSet;
 
 use item::ItemId;
+use key_bindings::CursorStep;
 use midi_editor::{Asks, Dial, LANE_HEIGHTS, LaneDraw, MidiEditorAction, MidiTool, MidiView, ShownLane};
 use midi_item::filter::{NoteFilter, Span};
 use midi_item::tools::Scale;
@@ -22,10 +23,10 @@ use midi_item::{EventId, MidiItem, MidiItemAction, NewNote, Note, NoteId, TICKS_
 use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
 
 use super::camera::Camera;
-use super::grid;
 use super::mouse::{Does, MidiBindings, Place};
 use super::rows::Folded;
 use super::stroke::{self, Dot};
+use super::{cursor, grid};
 use super::{lane_draw, lanes};
 
 /// The velocity a drawn note gets.
@@ -158,6 +159,8 @@ pub struct Editing<'a> {
     /// What a gesture with which keys held does where: this person's
     /// mouse map.
     pub mouse: &'a MidiBindings,
+    /// The ruler, for a key that goes by its bars and beats.
+    pub measure: Option<&'a super::measure::Measure>,
 }
 
 impl Editing<'_> {
@@ -176,6 +179,11 @@ impl Editing<'_> {
         (self.view.dial(Dial::ScaleLock) > 0.0 && self.rows.is_none()).then(|| self.view.scale(self.content))
     }
 
+    /// How many ticks later than the item's own the content's are.
+    pub(super) fn ahead(&self) -> i64 {
+        self.measure.map_or(0, super::measure::Measure::ticks_ahead)
+    }
+
     fn note(&self, id: NoteId) -> Option<&Note> {
         self.content.notes.get(&id)
     }
@@ -192,7 +200,7 @@ impl Editing<'_> {
     }
 
     /// What a gesture on the rows asks of the item's own notes.
-    fn settled(&self, done: Done) -> Done {
+    pub(super) fn settled(&self, done: Done) -> Done {
         match self.rows {
             Some(rows) => rows.done(self, done),
             None => done,
@@ -369,14 +377,14 @@ impl Done {
         }
     }
 
-    fn selects(selection: BTreeSet<NoteId>) -> Done {
+    pub(super) fn selects(selection: BTreeSet<NoteId>) -> Done {
         Done {
             selection: Some(selection),
             ..Done::default()
         }
     }
 
-    fn shows(view: MidiEditorAction) -> Done {
+    pub(super) fn shows(view: MidiEditorAction) -> Done {
         Done {
             view: Some(view),
             ..Done::default()
@@ -733,6 +741,14 @@ pub enum Key {
     Spell(Spell),
     /// The panel open does what it shows.
     ApplyPanel,
+    /// The edit cursor `by` steps on, selecting what it passes with `extend`.
+    MoveCursor { to: CursorStep, by: i32, extend: bool },
+    /// A note at the cursor, a grid cell long, and the cursor after it.
+    Insert,
+    /// The selected notes this many grid cells longer (shorter below zero).
+    Lengthen(i32),
+    /// The selected notes this much louder (softer below zero).
+    Louder(i32),
 }
 
 /// How [`Key::Spell`] writes the notes.
@@ -757,12 +773,17 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
     match key {
         Key::SelectAll => return Done::selects(ed.content.notes.keys().copied().collect()),
         Key::ApplyPanel => return apply_panel(ed),
+        Key::MoveCursor { to, by, extend } => return cursor::moved(ed, to, by, extend),
+        Key::Insert => return cursor::written(ed),
         // Escape: the panel's preview first, the selection next.
         Key::SelectNone if ed.view.panel.is_some() => return Done::shows(MidiEditorAction::SetMidiPanel { panel: None }),
         Key::SelectNone => return Done::selects(BTreeSet::new()),
         Key::InvertSelection => return selecting(ed, &SelectionAction::InvertSelection { item }),
         // With points selected, a key is theirs.
         Key::Delete | Key::Transpose(_) | Key::Nudge(_) if !ed.points.is_empty() => return key_on_points(ed, key),
+        // With nothing selected, the arrows are the cursor's.
+        Key::Nudge(cells) if notes.is_empty() => return cursor::moved(ed, CursorStep::Grid, cells, false),
+        Key::Transpose(rows) if notes.is_empty() => return cursor::moved(ed, CursorStep::Row, rows, false),
         _ if notes.is_empty() => return Done::default(),
         _ => {}
     }
@@ -841,7 +862,20 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
             id: item,
             notes: notes.into(),
         },
-        Key::SelectAll | Key::SelectNone | Key::InvertSelection | Key::ApplyPanel => return Done::default(),
+        Key::Lengthen(cells) => MidiItemAction::NudgeNoteLength {
+            id: item,
+            notes: notes.into(),
+            by: i64::from(cells) * ed.view.grid,
+            least: ed.view.grid,
+        },
+        Key::Louder(by) => MidiItemAction::NudgeVelocity {
+            id: item,
+            notes: notes.into(),
+            by,
+        },
+        Key::SelectAll | Key::SelectNone | Key::InvertSelection | Key::ApplyPanel | Key::MoveCursor { .. } | Key::Insert => {
+            return Done::default();
+        }
     };
     ed.settled(Done::sends(action, None))
 }
@@ -896,6 +930,10 @@ pub fn key_of(command: key_bindings::Command) -> Option<Key> {
         C::MidiSpellFlats => Key::Spell(Spell::Flats),
         C::MidiApplyPanel => Key::ApplyPanel,
         C::MidiSpellByRule => Key::Spell(Spell::ByRule),
+        C::MidiMoveCursor { to, by, extend } => Key::MoveCursor { to, by, extend },
+        C::MidiInsertNote => Key::Insert,
+        C::MidiLengthenNotes { cells } => Key::Lengthen(cells),
+        C::MidiChangeVelocity { by } => Key::Louder(by),
         _ => return None,
     })
 }

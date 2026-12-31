@@ -468,6 +468,47 @@ pub enum Command {
     /// The MIDI editor's open panel does what it shows: its edit made, or
     /// its filter's notes selected.
     MidiApplyPanel,
+    /// The MIDI editor's edit cursor `by` steps on (back below zero):
+    /// where the next note is written, and with `extend` what it passes
+    /// selected. By a note or a chord, that's selected.
+    MidiMoveCursor { to: CursorStep, by: i32, extend: bool },
+    /// A note at the edit cursor, a grid cell long, and the cursor after it.
+    MidiInsertNote,
+    /// The selected notes `cells` grid cells longer (shorter below zero).
+    MidiLengthenNotes { cells: i32 },
+    /// The selected notes `by` louder (softer below zero), kept inside 1 to 127.
+    MidiChangeVelocity { by: i32 },
+}
+
+/// What a step of [`Command::MidiMoveCursor`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorStep {
+    /// The editor's grid.
+    Grid,
+    Beat,
+    Bar,
+    /// The next note in time, the lowest first of those that start together.
+    Note,
+    /// The next notes that start together.
+    Chord,
+    /// A row up: a key, or a name.
+    Row,
+}
+
+impl CursorStep {
+    /// Its name as JSON says it.
+    #[must_use]
+    pub fn slug(self) -> &'static str {
+        match self {
+            CursorStep::Grid => "grid",
+            CursorStep::Beat => "beat",
+            CursorStep::Bar => "bar",
+            CursorStep::Note => "note",
+            CursorStep::Chord => "chord",
+            CursorStep::Row => "row",
+        }
+    }
 }
 
 /// How far one step of a nudge is.
@@ -790,6 +831,10 @@ impl Command {
             Command::MidiSpellFlats => "command.midi_spell_flats",
             Command::MidiSpellByRule => "command.midi_spell_by_rule",
             Command::MidiApplyPanel => "command.midi_apply_panel",
+            Command::MidiMoveCursor { .. } => "command.midi_move_cursor",
+            Command::MidiInsertNote => "command.midi_insert_note",
+            Command::MidiLengthenNotes { .. } => "command.midi_lengthen_notes",
+            Command::MidiChangeVelocity { .. } => "command.midi_change_velocity",
         }
     }
 
@@ -820,7 +865,12 @@ impl Command {
             Command::RecallTrackView { slot } | Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
             Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
             Command::MidiTransposeNotes { semitones } => call.with("semitones", int(semitones)),
-            Command::MidiNudgeNotes { cells } => call.with("cells", int(cells)),
+            Command::MidiNudgeNotes { cells } | Command::MidiLengthenNotes { cells } => call.with("cells", int(cells)),
+            Command::MidiChangeVelocity { by } => call.with("by", int(by)),
+            Command::MidiMoveCursor { to, by, extend } => call
+                .with("to", Value::Text(String::from(to.slug())))
+                .with("by", int(by))
+                .with("extend", Value::Bool(extend)),
             Command::PlayStop
             | Command::Play
             | Command::Stop
@@ -977,6 +1027,7 @@ impl Command {
             | Command::MidiSpellSharps
             | Command::MidiSpellFlats
             | Command::MidiSpellByRule
+            | Command::MidiInsertNote
             | Command::MidiApplyPanel => call,
         }
     }

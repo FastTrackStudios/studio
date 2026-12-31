@@ -14,6 +14,7 @@
 
 extern crate alloc;
 
+pub mod cursor;
 pub mod items;
 pub mod lanes;
 pub mod panel;
@@ -31,6 +32,7 @@ use note_map::RowKey;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use cursor::EditCursor;
 pub use items::{BandMark, Bands, ItemPress, ItemSet};
 pub use lanes::{LANE_HEIGHT, LANE_HEIGHTS, LaneDraw, MidiLane, ShownLane};
 pub use panel::{Asks, Dial, DialSpec, MidiPreset, Panel};
@@ -136,6 +138,9 @@ pub struct MidiView {
     /// Which of the items open is in front, and those hidden and locked.
     #[serde(default)]
     pub items: ItemSet,
+    /// Where the keys write and select from; none: the item's start.
+    #[serde(default)]
+    pub cursor: Option<EditCursor>,
 }
 
 fn grid() -> i64 {
@@ -162,6 +167,7 @@ impl Default for MidiView {
             presets: Vec::new(),
             named: NamedRows::default(),
             items: ItemSet::default(),
+            cursor: None,
         }
     }
 }
@@ -275,6 +281,12 @@ pub enum MidiEditorAction {
         #[serde(default)]
         item: Option<ItemId>,
     },
+    /// The edit cursor put somewhere: where a key writes, and selects
+    /// from; none: back at the item's start.
+    SetMidiCursor {
+        #[serde(default)]
+        cursor: Option<EditCursor>,
+    },
     /// An open item drawn behind the one in front, or not; neither said:
     /// the other way.
     ShowMidiItem {
@@ -307,6 +319,8 @@ pub enum MidiEditorError {
     BadLanes,
     #[error("nothing is kept under the name {name}")]
     NoSuchPreset { name: String },
+    #[error("a cursor is on a pitch from 0 to 127, at or after the item's first tick")]
+    NoSuchCursor,
     #[error("choose a row before typing its name")]
     NoRowChosen,
 }
@@ -420,6 +434,12 @@ impl MidiView {
                 next.named.typing = *text;
             }
             MidiEditorAction::FocusMidiItem { item } => next.items.focus = *item,
+            MidiEditorAction::SetMidiCursor { cursor } => {
+                if cursor.is_some_and(|cursor| !cursor.is_somewhere()) {
+                    return Err(MidiEditorError::NoSuchCursor);
+                }
+                next.cursor = *cursor;
+            }
             MidiEditorAction::ShowMidiItem { item, shown } => {
                 let hides = !shown.unwrap_or_else(|| self.items.hidden.contains(item));
                 put(&mut next.items.hidden, *item, hides);

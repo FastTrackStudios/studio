@@ -18,7 +18,7 @@ use timebase::Timebase;
 
 use super::camera::Camera;
 use super::gesture::{self, Editing, Key};
-use super::measure;
+use super::measure::{self, Measure};
 use super::pointer::{Edit, Selected, done_edits};
 use super::rows::Laid;
 
@@ -375,6 +375,7 @@ pub fn key_edits(
         ids,
         index: None,
         mouse: &super::mouse::MidiBindings::default(),
+        measure: Some(&Measure::of(item, tempo).ahead(beside.ahead())),
     };
     Some(beside.sent(done_edits(item.id, &picked, gesture::key(&ed, key)), view))
 }

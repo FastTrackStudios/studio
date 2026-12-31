@@ -4,6 +4,7 @@
 mod frames;
 mod gestures;
 mod interactions;
+mod keys;
 mod lanes;
 mod looks;
 mod pointer;

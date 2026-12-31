@@ -112,6 +112,8 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the ruler", "[data-roll-ruler]"),
     ("the lane button", "[data-control=lane]"),
     ("the marquee", "[data-marquee]"),
+    ("the edit cursor", "[data-edit-cursor]"),
+    ("the edit cursor at {beat}", "[data-edit-cursor={beat}]"),
     ("the pointer of {person}", "[data-pointer={person}]"),
     ("… in bar {bar}", "[data-roll-ruler] [data-roll-bar={bar}]"),
     ("… at beat {beat}", "[data-roll-ruler] [data-roll-beat={beat}]"),
@@ -201,6 +203,16 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("edit several items together", "Items, All together, then as one"),
     ("hide an item", "its eye"),
     ("lock an item", "its lock"),
+    (
+        "move the edit cursor",
+        "← → ↑ ↓ with nothing selected (ctrl: a beat; page up, page down: a bar)",
+    ),
+    ("write a note at the cursor", "I"),
+    ("go from note to note", "Tab, shift+Tab"),
+    ("go from chord to chord", "] ["),
+    ("select from the cursor", "shift+← →"),
+    ("change notes' length by key", "alt+← →"),
+    ("change notes' velocity by key", "ctrl+↑ ↓"),
 ];
 
 #[cfg(test)]
