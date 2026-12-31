@@ -47,6 +47,7 @@ mod midi_record;
 mod midi_replug;
 mod missing_media;
 mod no_allocation;
+mod note_effects;
 mod offline;
 mod old_ahead;
 mod old_locate_pdc;

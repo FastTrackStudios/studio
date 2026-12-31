@@ -116,7 +116,7 @@ fn song(dir: &Path) -> Engine {
     engine
 }
 
-fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Value, Refusal> {
+pub(super) fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Value, Refusal> {
     value["action"] = json!(name);
     let action = Action::from_value(serde_json::from_value(value).unwrap()).unwrap();
     engine
@@ -127,7 +127,7 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Value, Refusal> 
         .map(Option::unwrap_or_default)
 }
 
-fn undone(engine: &Engine, before: &ProjectState) {
+pub(super) fn undone(engine: &Engine, before: &ProjectState) {
     engine
         .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
         .unwrap();
