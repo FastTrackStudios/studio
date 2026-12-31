@@ -318,7 +318,9 @@ fn it_is_pointed_at_another_parameter_with_its_points_or_removed() {
     // Or it goes; and what's picked for one that went lists the song again.
     let lines = listed(&song, &Asked::default());
     let gone = controls(&lines).into_iter().find(|control| control.gone).expect("one");
-    let without = song.apply_all(&edits(removed(gone))).expect("removed");
+    assert!(gone.points > 0);
+    assert!(removed(gone).is_empty(), "one click must not discard a populated lane");
+    let without = song.apply_all(&edits(crate::model::confirmed(gone))).expect("removed");
     assert!(without.automation.get(EnvelopeId(1)).is_none());
     asked.words.clear();
     assert!(matches!(listed(&without, &asked)[0], Line::Track(_)));

@@ -252,9 +252,16 @@ pub fn pointed(id: EnvelopeId, to: &Control) -> Vec<Action> {
     ]
 }
 
-/// `control`'s envelope removed, with its points.
+/// Remove an empty lane immediately. A populated lane needs confirmation.
 #[must_use]
 pub fn removed(control: &Control) -> Vec<Action> {
+    if control.points != 0 || control.items {
+        return Vec::new();
+    }
+    confirmed(control)
+}
+
+pub(super) fn confirmed(control: &Control) -> Vec<Action> {
     let envelope = control.envelope.into_iter();
     envelope.map(|id| AutomationAction::RemoveEnvelope { id }.into()).collect()
 }
