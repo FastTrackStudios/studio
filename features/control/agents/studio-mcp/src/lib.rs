@@ -489,6 +489,8 @@ pub const SETS: &[Set] = &[
             "connection",
             "project_file",
             "project_file_read",
+            "package",
+            "read.get_needs",
             "project_history",
             "project_history_read",
             "script_state",

@@ -187,6 +187,7 @@ contracts! {
     ShowMode: "read.get_show_mode";
     ShowRecording: "read.get_show_recording";
     Call: "read.get_call";
+    Package: "read.get_needs";
     TrackMarks: "read.get_project";
     PointsOfInterest: "read.get_project";
     Comments: "review_read.list_comments";
@@ -494,6 +495,12 @@ reasons! {
     call::CallError {
         Conflict: NothingStanding;
         Refused: TextTooLong NoWords GoneBy;
+    }
+    package::PackageError {
+        Conflict: Untitled NothingHere AlreadyThere AmongTheSongs NotWhole SameName;
+        Refused: NotAPackage TooNew;
+        NotServed: NoLibrary;
+        Failed: Disk;
     }
     marker::TrackMarkError {
         NotFound: NoSuchTrackMark;

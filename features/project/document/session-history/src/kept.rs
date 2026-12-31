@@ -850,6 +850,103 @@ pub(crate) fn named_whole(state: ProjectState, own: &Path) -> ProjectState {
     state.apply_all(&named).unwrap_or(state)
 }
 
+/// A song copied into a folder of its own.
+pub struct SongCopied {
+    /// As it's written there: its media named from there.
+    pub state: ProjectState,
+    /// The sound files it plays that weren't there to be copied, as it had
+    /// them.
+    pub missing: Vec<String>,
+    /// How the copy reads back.
+    pub check: IntegrityCheck,
+}
+
+/// The song `state`, kept in `folder` as `text_file`, copied into the new
+/// folder `target` with every sound it plays, and read back.
+fn copied_whole(folder: &Path, text_file: &Path, state: ProjectState, target: &Path) -> Result<SongCopied, ProjectFileError> {
+    if target.exists() {
+        return Err(ProjectFileError::AlreadyThere {
+            path: target.display().to_string(),
+        });
+    }
+    let skip = |path: &Path| {
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        name.starts_with(crate::HISTORY) || name.starts_with('.') || path == text_file || path.starts_with(target) || name == "Backups"
+    };
+    copy_tree(folder, target, &skip).map_err(disk(target))?;
+    // Media from outside the folder, copied in and pointed at.
+    // Each file once, however many items, takes and guides name it.
+    let mut copied: BTreeMap<&str, String> = BTreeMap::new();
+    let mut missing: BTreeSet<&str> = BTreeSet::new();
+    for source in audio_item::sources(state.items.all()).filter(|source| !source.is_empty()) {
+        if copied.contains_key(source) {
+            continue;
+        }
+        // Copied with the song's own folder: played there, by the name
+        // it has from the backup's.
+        let source_path = Path::new(source);
+        let inside = source_path.strip_prefix(folder).unwrap_or(source_path);
+        let is_inside = inside.components().all(|part| matches!(part, std::path::Component::Normal(_)));
+        if is_inside && target.join(inside).is_file() {
+            if source_path.is_absolute() {
+                copied.insert(source, inside.to_string_lossy().into_owned());
+            }
+            continue;
+        }
+        let source_path = folder.join(source_path);
+        if !source_path.is_file() || !is_media(&source_path) {
+            missing.insert(source);
+            continue;
+        }
+        let media = target.join("media");
+        fs::create_dir_all(&media).map_err(disk(&media))?;
+        // Never the name of one copied with the song's own folder.
+        let name = source_path.file_name().unwrap_or_default().to_string_lossy();
+        let file = (copied.len() + 1..)
+            .map(|n| format!("{n}-{name}"))
+            .find(|file| !media.join(file).exists())
+            .expect("a name is free among this many");
+        fs::copy(&source_path, media.join(&file)).map_err(disk(&source_path))?;
+        copied.insert(source, format!("media/{file}"));
+    }
+    let repoint: Vec<ProjectAction> = audio_item::sources_changed(state.items.all(), |source| copied.get(source).cloned())
+        .into_iter()
+        .map(ProjectAction::Item)
+        .collect();
+    let mut state = state.apply_all(&repoint).map_err(|why| ProjectFileError::Disk {
+        path: target.display().to_string(),
+        why: why.to_string(),
+    })?;
+    // A compare in progress isn't the song's text's.
+    state.snapshots.comparing = None;
+    let text = session_text::to_text(&state);
+    let file = target.join(format!("{}.{EXTENSION}", name_of(target)));
+    fs::write(&file, &text).map_err(disk(&file))?;
+    // Read back whole, as opening it would.
+    let read = fs::read_to_string(&file).map_err(disk(&file))?;
+    let check = match rebuilt(&read) {
+        Ok(opened) => IntegrityCheck {
+            ok: opened == state && missing.is_empty(),
+            opened: true,
+            versions: 1,
+            steps: 1,
+            song_loaded: opened == state,
+            why: if opened == state {
+                left_out(&missing)
+            } else {
+                Some("the copy reads back as a different song".into())
+            },
+        },
+        Err(why) => IntegrityCheck {
+            ok: false,
+            why: Some(why),
+            ..IntegrityCheck::default()
+        },
+    };
+    let missing = missing.into_iter().map(str::to_owned).collect();
+    Ok(SongCopied { state, missing, check })
+}
+
 impl SessionHistory {
     /// The song as its text is written in another folder: media beside it is
     /// named by its whole path, or the copy would look for it there and play
@@ -870,94 +967,35 @@ impl SessionHistory {
             (folder.path.clone(), folder.text_file(), inner.doc.state())
         };
         let target = PathBuf::from(without_extension(&backup_path(&text_file.display().to_string(), to, &stamp(now.0))));
-        if target.exists() {
-            return Err(ProjectFileError::AlreadyThere {
-                path: target.display().to_string(),
-            });
-        }
-        let skip = |path: &Path| {
-            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            name.starts_with(crate::HISTORY)
-                || name.starts_with('.')
-                || *path == text_file
-                || path.starts_with(&target)
-                || name == "Backups"
-        };
-        copy_tree(&folder, &target, &skip).map_err(disk(&target))?;
-        // Media from outside the folder, copied in and pointed at.
-        // Each file once, however many items, takes and guides name it.
-        let mut copied: BTreeMap<&str, String> = BTreeMap::new();
-        let mut missing: BTreeSet<&str> = BTreeSet::new();
-        for source in audio_item::sources(state.items.all()).filter(|source| !source.is_empty()) {
-            if copied.contains_key(source) {
-                continue;
-            }
-            // Copied with the song's own folder: played there, by the name
-            // it has from the backup's.
-            let source_path = Path::new(source);
-            let inside = source_path.strip_prefix(&folder).unwrap_or(source_path);
-            let is_inside = inside.components().all(|part| matches!(part, std::path::Component::Normal(_)));
-            if is_inside && target.join(inside).is_file() {
-                if source_path.is_absolute() {
-                    copied.insert(source, inside.to_string_lossy().into_owned());
-                }
-                continue;
-            }
-            let source_path = folder.join(source_path);
-            if !source_path.is_file() || !is_media(&source_path) {
-                missing.insert(source);
-                continue;
-            }
-            let media = target.join("media");
-            fs::create_dir_all(&media).map_err(disk(&media))?;
-            // Never the name of one copied with the song's own folder.
-            let name = source_path.file_name().unwrap_or_default().to_string_lossy();
-            let file = (copied.len() + 1..)
-                .map(|n| format!("{n}-{name}"))
-                .find(|file| !media.join(file).exists())
-                .expect("a name is free among this many");
-            fs::copy(&source_path, media.join(&file)).map_err(disk(&source_path))?;
-            copied.insert(source, format!("media/{file}"));
-        }
-        let repoint: Vec<ProjectAction> = audio_item::sources_changed(state.items.all(), |source| copied.get(source).cloned())
-            .into_iter()
-            .map(ProjectAction::Item)
-            .collect();
-        let mut state = state.apply_all(&repoint).map_err(|why| ProjectFileError::Disk {
-            path: target.display().to_string(),
-            why: why.to_string(),
-        })?;
-        // A compare in progress isn't the song's text's.
-        state.snapshots.comparing = None;
-        let text = session_text::to_text(&state);
-        let file = target.join(format!("{}.{EXTENSION}", name_of(&target)));
-        fs::write(&file, &text).map_err(disk(&file))?;
-        // Read back whole, as opening it would.
-        let read = fs::read_to_string(&file).map_err(disk(&file))?;
-        let check = match rebuilt(&read) {
-            Ok(opened) => IntegrityCheck {
-                ok: opened == state && missing.is_empty(),
-                opened: true,
-                versions: 1,
-                steps: 1,
-                song_loaded: opened == state,
-                why: if opened == state {
-                    left_out(&missing)
-                } else {
-                    Some("the copy reads back as a different song".into())
-                },
-            },
-            Err(why) => IntegrityCheck {
-                ok: false,
-                why: Some(why),
-                ..IntegrityCheck::default()
-            },
-        };
+        let copied = copied_whole(&folder, &text_file, state, &target)?;
         Ok(BackupReport {
             path: target.display().to_string(),
             bytes: size_of(&target),
-            check,
+            check: copied.check,
         })
+    }
+
+    /// The song in `folder`, open here or not, copied into the new folder
+    /// `target` as a [backup](project_file::ProjectFileAction::BackupSession)
+    /// is: its text, its media beside it and whatever it plays from
+    /// elsewhere. The song itself is only read.
+    ///
+    /// # Errors
+    /// It can't be read, or `target` is there or can't be written.
+    pub fn copy_of_song(&self, folder: &Path, target: &Path) -> Result<SongCopied, ProjectFileError> {
+        let read = self.song_state(folder).map_err(|why| ProjectFileError::Disk {
+            path: folder.display().to_string(),
+            why: why.to_string(),
+        })?;
+        let (text_file, state) = match read {
+            Some(state) => (crate::song_file(folder), state),
+            None => {
+                let inner = self.inner();
+                let open = inner.folder.as_ref().ok_or(ProjectFileError::Untitled)?;
+                (open.text_file(), inner.doc.state())
+            }
+        };
+        copied_whole(folder, &text_file, state, target)
     }
 
     /// Lets go of every update before now (a shallow snapshot kept in their

@@ -14,6 +14,7 @@ note-map.workspace = true
 # A video capture's refusals.
 video-decoder.workspace = true
 action-call.workspace = true
+package.workspace = true
 # Every contract with actions: the dispatch type gathers them all.
 transport.workspace = true
 track.workspace = true

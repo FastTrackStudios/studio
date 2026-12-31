@@ -91,6 +91,7 @@ const BACKGROUND: &[&str] = &[
     "comp_analysis",
     "gain_staging",
     "media_finding",
+    "package",
     "project_export",
 ];
 

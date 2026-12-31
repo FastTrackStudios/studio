@@ -56,6 +56,9 @@ pub const PERFORMER: &str = "performer";
 pub const SHOW: &str = "show";
 /// The takes to look through, which [`Command::ToggleTakesPanel`] shows or hides.
 pub const TAKES: &str = "takes";
+/// What the song needs and collecting it, which [`Command::ToggleCollect`]
+/// shows or hides.
+pub const COLLECT: &str = "collect";
 pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
@@ -397,6 +400,9 @@ pub enum Command {
     /// The performer's page: the set's sections, what's queued, how it stops,
     /// the song after and tonight's stems.
     TogglePerformer,
+    /// Collect: what the song needs and whether it's here, and copying the
+    /// song or the set with its recordings for another computer.
+    ToggleCollect,
     /// The Show page: the set checked and locked for its show, the show
     /// recorded, and how the last one went.
     ToggleShow,
@@ -819,6 +825,7 @@ impl Command {
             Command::ToggleTrackOrganizer => "command.toggle_track_organizer",
             Command::ToggleBigClock => "command.toggle_big_clock",
             Command::TogglePerformer => "command.toggle_performer",
+            Command::ToggleCollect => "command.toggle_collect",
             Command::ToggleShow => "command.toggle_show",
             Command::ToggleTakesPanel => "command.toggle_takes_panel",
             Command::ToggleOverview => "command.toggle_overview",
@@ -1023,6 +1030,7 @@ impl Command {
             | Command::ToggleTrackOrganizer
             | Command::ToggleBigClock
             | Command::TogglePerformer
+            | Command::ToggleCollect
             | Command::ToggleShow
             | Command::ToggleTakesPanel
             | Command::ToggleOverview
@@ -1102,6 +1110,7 @@ impl Command {
             Command::ToggleTrackOrganizer => Some(TRACK_ORGANIZER),
             Command::ToggleBigClock => Some(BIG_CLOCK),
             Command::TogglePerformer => Some(PERFORMER),
+            Command::ToggleCollect => Some(COLLECT),
             Command::ToggleShow => Some(SHOW),
             Command::ToggleTakesPanel => Some(TAKES),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
