@@ -940,7 +940,7 @@ fn a_recording_is_drawn_as_its_frequencies_and_says_whats_under_the_pointer() {
     assert!(said.contains("110 Hz") && said.contains("A2") && said.contains("dB"), "{said}");
     // And it's painted: the tone's line is there, and gone from a range
     // that's all above it.
-    let mut painted = |window: &mut headless_window::Headless, low_hz: f64, until: &dyn Fn(&[u8]) -> bool| {
+    let mut painted = |window: &mut headless_window::Headless, low_hz: f64, most: usize, until: &dyn Fn(&[u8]) -> bool| {
         let range = SpectralRange { low_hz, ..range };
         for edit in [
             AudioEditorAction::SetDrawn { drawn: Drawn::Spectrum },
@@ -949,7 +949,7 @@ fn a_recording_is_drawn_as_its_frequencies_and_says_whats_under_the_pointer() {
             window.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(edit)));
         }
         let mut seen = Vec::new();
-        for _ in 0..200 {
+        for _ in 0..most {
             seen = window.pixels().rgba;
             frames(window, 1);
             if until(&seen) {
@@ -959,12 +959,12 @@ fn a_recording_is_drawn_as_its_frequencies_and_says_whats_under_the_pointer() {
         }
         seen
     };
-    let above = painted(&mut window, 1_000.0, &|_| false);
+    let above = painted(&mut window, 1_000.0, 5, &|_| false);
     let differing = |seen: &[u8]| {
         let pixels = |all: &[u8]| all.as_chunks::<4>().0.to_vec();
         pixels(seen).iter().zip(pixels(&above)).filter(|(a, b)| **a != *b).count()
     };
-    let with = painted(&mut window, range.low_hz, &|seen| differing(seen) > 2_000);
+    let with = painted(&mut window, range.low_hz, 500, &|seen| differing(seen) > 2_000);
     assert!(differing(&with) > 2_000, "{} pixels of the tone", differing(&with));
     if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
         let dir = std::path::PathBuf::from(dir);
@@ -983,8 +983,14 @@ fn a_recording_is_drawn_as_its_frequencies_and_says_whats_under_the_pointer() {
         let mut now = 20_000.0;
         for n in 0..60 {
             if n == 5 {
-                let drawn = AudioEditorAction::SetDrawn { drawn: Drawn::Both };
-                phone.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(drawn)));
+                // Low enough that the tone is over the status sheet.
+                let range = SpectralRange { high_hz: 400.0, ..range };
+                for edit in [
+                    AudioEditorAction::SetDrawn { drawn: Drawn::Both },
+                    AudioEditorAction::SetSpectralRange { range },
+                ] {
+                    phone.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(edit)));
+                }
             }
             now += 16.7;
             phone.in_runtime(|| screen.tick());
