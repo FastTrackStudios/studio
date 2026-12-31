@@ -130,11 +130,13 @@ fn Host(asked: Asked) -> Element {
     let mut shown = use_signal(|| SHOWN);
     let playhead = use_signal(|| 65.0_f32);
     let drawn = use_signal(|| Drawn::of(&song()));
+    let others = use_signal(Vec::new);
     rsx! {
         div { style: "position:absolute; inset:0; display:flex; flex-direction:column;",
             Overview {
                 drawn,
                 shown,
+                others,
                 playhead,
                 onask: move |ask| {
                     asked.0.borrow_mut().push(ask);

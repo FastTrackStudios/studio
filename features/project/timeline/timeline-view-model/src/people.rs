@@ -37,6 +37,8 @@ pub struct Someone {
     pub pointer: Option<(Spot, Tool)>,
     /// What they're in the middle of.
     pub gesture: Option<Gesture>,
+    /// The stretch of the song their arrangement shows.
+    pub looking: Option<Range>,
 }
 
 impl Someone {
@@ -46,12 +48,13 @@ impl Someone {
         self.idle_seconds < IDLE_AFTER
     }
 
-    /// Them without their pointer: what the selections layer draws, so a
-    /// pointer moving redraws only the pointers.
+    /// Them without their pointer and view: what the selections layer draws,
+    /// so a pointer moving or a scroll redraws only its own.
     #[must_use]
     pub fn without_pointer(&self) -> Someone {
         Someone {
             pointer: None,
+            looking: None,
             ..self.clone()
         }
     }
@@ -84,6 +87,41 @@ pub fn tool_name(tool: Tool) -> &'static str {
         Tool::Time => "time",
         Tool::Swipe => "swipe",
     }
+}
+
+/// An item someone else is dragging, or that goes along with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InHand {
+    pub item: ItemId,
+    /// Whose hand it's in: their name, and their key.
+    pub by: String,
+    pub key: String,
+}
+
+/// The items in anyone's hand among `others`: the one they drag and, when
+/// it's selected, the rest of their selection with it.
+#[must_use]
+pub fn in_hand(others: &[Someone]) -> Vec<InHand> {
+    others
+        .iter()
+        .filter_map(|one| match one.gesture {
+            Some(Gesture::Item { item, .. }) => Some((one, item)),
+            _ => None,
+        })
+        .flat_map(|(one, item)| {
+            let along: &[ItemId] = if one.presence.items.contains(&item) {
+                &one.presence.items
+            } else {
+                &[]
+            };
+            let rest = along.iter().copied().filter(move |other| *other != item);
+            std::iter::once(item).chain(rest).map(|item| InHand {
+                item,
+                by: one.name.clone(),
+                key: one.key.clone(),
+            })
+        })
+        .collect()
 }
 
 /// A razor area someone has, or is drawing (`drawing`): a stretch of one
@@ -192,6 +230,39 @@ mod tests {
         assert_eq!(initials("cody"), "CO");
         assert_eq!(initials("Ana Maria Ruiz"), "AM");
         assert_eq!(initials(""), "");
+    }
+
+    #[test]
+    fn an_item_dragged_is_in_that_persons_hand_with_what_goes_along() {
+        let gesture = |item| {
+            Some(Gesture::Item {
+                item: ItemId(item),
+                how: timeline::Reshape::Move,
+                track: BASS,
+                start: 1.0,
+                end: 2.0,
+                fade_in: 0.0,
+                fade_out: 0.0,
+            })
+        };
+        let mut sam = Someone {
+            key: "2-1".into(),
+            name: "Sam".into(),
+            gesture: gesture(7),
+            ..Someone::default()
+        };
+        let ids = |one: &Someone| {
+            in_hand(std::slice::from_ref(one))
+                .into_iter()
+                .map(|held| held.item.0)
+                .collect::<Vec<_>>()
+        };
+        sam.presence.items = vec![ItemId(3), ItemId(7)];
+        assert_eq!(ids(&sam), [7, 3]);
+        sam.presence.items = vec![ItemId(3)];
+        assert_eq!(ids(&sam), [7], "dragged without the selection");
+        sam.gesture = None;
+        assert!(ids(&sam).is_empty(), "let go");
     }
 
     #[test]

@@ -2939,6 +2939,70 @@ fn every_factory_binding_reaches_its_tool_with_the_declared_modifiers_and_count(
     }
 }
 
+/// The riff held and moved to `x`: what the drag does.
+fn dragged_against(tool: &mut Drag, x: f64) -> Out<Act> {
+    tool.input(
+        &geometry(),
+        &Input::Move {
+            at: Point { x, y: 30.0 },
+            held: tool::Held::default(),
+        },
+    )
+}
+
+fn in_sams_hand(scene: &SceneRef, key: &str) {
+    scene.borrow_mut().in_hand = vec![crate::people::InHand {
+        item: RIFF,
+        by: "Sam".to_owned(),
+        key: key.to_owned(),
+    }];
+}
+
+#[test]
+fn an_item_someone_else_drags_isnt_dragged_here() {
+    let scene = scene();
+    scene.borrow_mut().me = "1-1".to_owned();
+    in_sams_hand(&scene, "2-1");
+    let mut tool = Drag::new(scene.clone());
+    let at = Point { x: 300.0, y: 30.0 };
+    tool.input(&geometry(), &press(at, tool::Held::default()));
+    assert_eq!(
+        dragged_against(&mut tool, 350.0),
+        Out::Cancel,
+        "they had it first, whoever they are"
+    );
+    assert_eq!(scene.borrow_mut().refused.take().map(|held| held.by).as_deref(), Some("Sam"));
+    assert_eq!(scene.borrow().gesture, None, "nothing of it is told or drawn");
+    assert_eq!(dragged_against(&mut tool, 400.0), Out::Nothing);
+    // A click on it still selects it.
+    tool.input(&geometry(), &press(at, tool::Held::default()));
+    let clicked = tool.input(
+        &geometry(),
+        &Input::Release {
+            at,
+            held: tool::Held::default(),
+        },
+    );
+    assert!(matches!(clicked, Out::Commit(_)), "{clicked:?}");
+}
+
+#[test]
+fn of_two_who_take_an_item_at_once_every_window_leaves_it_to_the_same_one() {
+    let after_both_hear = |me: &str, them: &str| {
+        let scene = scene();
+        scene.borrow_mut().me = me.to_owned();
+        let mut tool = Drag::new(scene.clone());
+        tool.input(&geometry(), &press(Point { x: 300.0, y: 30.0 }, tool::Held::default()));
+        assert!(
+            matches!(dragged_against(&mut tool, 350.0), Out::Preview { .. }),
+            "neither has heard"
+        );
+        in_sams_hand(&scene, them);
+        matches!(dragged_against(&mut tool, 360.0), Out::Preview { .. })
+    };
+    assert_eq!((after_both_hear("1-1", "2-1"), after_both_hear("2-1", "1-1")), (true, false));
+}
+
 /// The pan lane with the multi-tool on, over 1 s to 3 s.
 fn zoned_lane() -> (SceneRef, Geometry, Envelope) {
     let (scene, geometry, tool) = pan_lane();

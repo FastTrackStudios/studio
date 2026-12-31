@@ -90,6 +90,10 @@ pub fn someone(session: &session::Session, device: &session::Device, is_me: bool
             )
         }),
         gesture: presence.gesture.clone(),
+        looking: device.presence.looking.map(|at| timeline::Range {
+            start: at.from,
+            end: at.to,
+        }),
     }
 }
 
@@ -221,5 +225,28 @@ mod tests {
         assert_eq!(seen.idle("1-1", &presence, 32_000.0), 0.0, "a change starts the count again");
         seen.keep(&[]);
         assert_eq!(seen.idle("1-1", &presence, 90_000.0), 0.0, "forgotten when gone");
+    }
+
+    /// The overview strip marks it (`arrangement-overview`).
+    #[test]
+    fn where_someone_looks_is_told_until_they_show_no_arrangement() {
+        let looks = |looking| {
+            let device = session::Device {
+                author: session::Author {
+                    person: session::PersonId(2),
+                    device: session::DeviceId(1),
+                },
+                kind: session::DeviceKind::Desktop,
+                presence: session::Presence {
+                    looking,
+                    ..session::Presence::default()
+                },
+                heard_ms: 0.0,
+            };
+            someone(&session::Session::default(), &device, false, 0.0).looking
+        };
+        let shown = session::follow::Looking { from: 4.0, to: 12.0 };
+        assert_eq!(looks(Some(shown)), Some(timeline::Range { start: 4.0, end: 12.0 }));
+        assert_eq!(looks(None), None);
     }
 }
