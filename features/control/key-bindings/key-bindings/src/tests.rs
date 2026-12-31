@@ -422,6 +422,7 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
         (Command::ToggleMarkManager, "command.toggle_mark_manager", "mark manager"),
         (Command::ToggleTrackOrganizer, "command.toggle_track_organizer", "track organizer"),
         (Command::ToggleBigClock, "command.toggle_big_clock", "big clock"),
+        (Command::TogglePerformer, "command.toggle_performer", "performer"),
         (
             Command::ToggleEnvelopeManager,
             "command.toggle_envelope_manager",

@@ -114,6 +114,8 @@ pub struct Slots {
     pub lyrics: Option<Element>,
     /// Over the mixer page, in its room: a card of the host's.
     pub over_mix: Option<Element>,
+    /// Live's first page while a set is open: what it's run from.
+    pub perform: Option<Element>,
 }
 
 impl Slots {

@@ -71,6 +71,7 @@ pub fn bar(keys: &key_bindings::KeyBindings) -> MenuBar {
                 vec![
                     action("command.toggle_progress_bar", "Progress Bar"),
                     action("command.toggle_big_clock", "Clock"),
+                    action("command.toggle_performer", "Performer"),
                     action("command.toggle_overview", "Overview"),
                     action("command.toggle_mixer", "Mixer"),
                     action("command.toggle_master_track", "Arrangement Master Track"),
