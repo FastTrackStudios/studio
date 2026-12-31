@@ -34,6 +34,13 @@ fn page_of(page: SessionPage) -> Page {
     }
 }
 
+/// What's in place of the performer's page.
+#[derive(Clone, Copy, PartialEq)]
+enum Showing {
+    Page,
+    Buttons,
+}
+
 /// The Launcher's tab for `page`; the frame's other pages have none.
 fn tab_of(page: Page) -> Option<Tab> {
     match page {
@@ -261,6 +268,10 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let open_settings = use_callback(move |()| settings.call(None));
     let mut keyboard = screen.keyboard.under;
     let steps = screen.status.steps.read();
+    // What's in place of the performer's page, opened from it or from More.
+    let mut showing = use_signal(|| None::<Showing>);
+    let has_set = screen.set.read().current.is_some();
+    let opens = |what| has_set.then(|| Callback::new(move |()| showing.set(Some(what))));
     let options = session_touch::Options {
         history: [
             steps.last().map(|line| line.words.clone()),
@@ -273,6 +284,8 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         settings: Some(open_settings),
         save: Some(save),
         keyboard: Some(use_callback(move |()| keyboard.toggle())),
+        show: opens(Showing::Page),
+        show_buttons: opens(Showing::Buttons),
     };
     drop(steps);
     let beside = launcher.at.read().beside_session();
@@ -290,8 +303,6 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let across = width as f32;
     let me = crate::review::use_writer(&screen);
     let mut meter_at = use_signal(|| None);
-    // The Show page in place of the performer's, which opened it.
-    let mut showing = use_signal(|| false);
     use_context_provider(|| mixer_view::components::mixer::TrackMeter(meter_at));
     let slots = Slots {
         review: Some(rsx! { session_touch::review::ReviewHere { width, me,send_mix:rsx!{crate::machines::send_mix::SendMix{}} } }),
@@ -310,12 +321,13 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
         over_mix: meter_at().map(|(track, left): (track::TrackId, f64)| {
             rsx! { crate::screen::strip_meter::StripMeter { key: "meter-{track.0}", track, left, close: move |()| meter_at.set(None) } }
         }),
-        perform: screen.set.read().current.is_some().then(|| {
+        perform: has_set.then(|| {
             rsx! {
-                div { "data-home-performer": "live", style: "position:absolute; inset:0;", if showing() {
-                        crate::show_page::ShowHere { width, on_back: move |()| showing.set(false) }
-                    } else {
-                        crate::performing::PerformerHere { width, on_show: move |()| showing.set(true) }
+                div { "data-home-performer": "live", style: "position:absolute; inset:0;",
+                    match showing() {
+                        Some(Showing::Page) => rsx! { crate::show_page::ShowHere { width, on_back: move |()| showing.set(None) } },
+                        Some(Showing::Buttons) => rsx! { crate::show_buttons::ShowButtonsHere { on_back: move |()| showing.set(None) } },
+                        None => rsx! { crate::performing::PerformerHere { width, on_show: move |()| showing.set(Some(Showing::Page)) } },
                     }
                 }
             }

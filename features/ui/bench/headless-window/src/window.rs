@@ -762,6 +762,29 @@ impl Headless {
         blitz_paint::paint_scene(painter, &mut inner, f64::from(self.scale), w, h, 0, 0);
     }
 
+    /// How far apart the ground and the words of what `selector` finds are in
+    /// brightness, as they're painted: about WCAG's ratio, 1 to 21.
+    ///
+    /// # Panics
+    /// When nothing's there.
+    pub fn contrast(&mut self, selector: &str) -> f64 {
+        let (left, top, width, height) = self.find(selector).unwrap_or_else(|| panic!("nothing at {selector}"));
+        let picture = self.pixels();
+        let scale = self.scale;
+        let light = |x: usize, y: usize| {
+            let at = (y * picture.width as usize + x) * 4;
+            let part = |n: usize| (f64::from(picture.rgba[at + n]) / 255.0).powf(2.2);
+            0.2126 * part(0) + 0.7152 * part(1) + 0.0722 * part(2)
+        };
+        // Inside its edge: a border isn't its words.
+        let inside = |from: f32, long: f32| ((from + 4.0) * scale) as usize..((from + long - 4.0) * scale) as usize;
+        let all = inside(top, height).flat_map(|y| inside(left, width).map(move |x| (x, y)));
+        let (dark, bright) = all
+            .map(|(x, y)| light(x, y))
+            .fold((1.0_f64, 0.0_f64), |(dark, bright), one| (one.min(dark), one.max(bright)));
+        (bright + 0.05) / (dark + 0.05)
+    }
+
     pub fn pixels(&mut self) -> Picture {
         let mut picture = self.paint();
         for _ in 0..4 {

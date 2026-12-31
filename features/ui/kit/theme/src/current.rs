@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 
-use crate::look::Look;
+use crate::look::{Color, Look};
 
 /// The window's look: what [`use_look`] reads.
 #[derive(Clone, Copy)]
@@ -61,4 +61,58 @@ pub fn use_look() -> Arc<Look> {
         reads.0.borrow_mut().push((dioxus::dioxus_vdom::current_scope_id(), at));
     }
     current.map_or_else(Look::fts, |current| current.0.read().clone())
+}
+
+/// The app's own colour for every sheet in the window, as the look has it:
+/// `--accent`, what's written on it (`--accent-ink`) and its other shades.
+/// Mounted once, in the window's root; a page with a palette of its own sets
+/// them again. The grey under what's pointed at is `--hover-fill`.
+#[component]
+pub fn Accent() -> Element {
+    let sheet = accent_sheet(&use_look());
+    rsx! { style { "{sheet}" } }
+}
+
+fn accent_sheet(look: &Look) -> String {
+    let chrome = &look.chrome;
+    let accent = chrome.accent;
+    let (ink, soft) = (
+        accent.ink_on([chrome.surface_deep, chrome.text_bright]).css(),
+        Color { a: 36, ..accent }.css(),
+    );
+    let accent = accent.css();
+    format!(
+        ":root {{ --accent:{accent}; --accent-hover:{accent}; --accent-press:{accent}; --accent-soft:{soft}; \
+         --accent-ink:{ink}; --focus:{accent}; }}"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dark accent is written on in the look's bright, a light one in its dark.
+    #[test]
+    fn what_is_written_on_the_accent_can_be_read_whatever_it_is() {
+        for accent in [
+            Color::rgb(0x12, 0x2a, 0x66),
+            Color::rgb(0xf4, 0xe0, 0x90),
+            Look::fts().chrome.accent,
+        ] {
+            let mut look = (*Look::fts()).clone();
+            look.chrome.accent = accent;
+            let ink = accent.ink_on([look.chrome.surface_deep, look.chrome.text_bright]);
+            assert!(accent.contrast(ink) >= 4.5, "{accent:?} under {ink:?}");
+            let sheet = accent_sheet(&look);
+            assert!(sheet.contains(&format!("--accent:{};", accent.css())), "{sheet}");
+            assert!(sheet.contains(&format!("--accent-ink:{};", ink.css())), "{sheet}");
+        }
+    }
+
+    /// The kit's sheet has a grey of its own under what's pointed at, by a
+    /// name of its own: it once was `--accent`, and buttons went dark on dark.
+    #[test]
+    fn the_kits_sheet_leaves_the_accent_alone() {
+        assert!(!crate::THEME_CSS.contains("--accent:") && crate::THEME_CSS.contains("--hover-fill:"));
+    }
 }

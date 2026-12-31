@@ -1,3 +1,5 @@
+#[cfg(not(feature = "phone"))]
+mod accent;
 mod agent_asks;
 mod agent_do;
 mod another_song;

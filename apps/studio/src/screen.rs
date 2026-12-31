@@ -6467,6 +6467,7 @@ pub fn App() -> Element {
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
         style { {mixer_view::TAILWIND_CSS} }
+        theme::current::Accent {}
         window_parts::Parts {}
         // The meters' one feed, for the whole window: a leaf, so a meter
         // moving renders only what shows that meter.

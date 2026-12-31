@@ -40,8 +40,10 @@
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
   --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  /* The ground under what's pointed at or picked (the `accent` classes).
+     `--accent` is the app's own colour, which each window's look sets. */
+  --hover-fill: oklch(0.97 0 0);
+  --hover-ink: oklch(0.205 0 0);
   --destructive: oklch(0.5757 0.2352 27.92);
   --destructive-foreground: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
@@ -89,8 +91,8 @@
     --secondary-foreground: oklch(0.985 0 0);
     --muted: oklch(0.269 0 0);
     --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
+    --hover-fill: oklch(0.269 0 0);
+    --hover-ink: oklch(0.985 0 0);
     --destructive: oklch(0.5058 0.2066 27.85);
     --border: oklch(0.269 0 0);
     --input: oklch(0.269 0 0);
@@ -137,8 +139,8 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--hover-fill);
+  --color-accent-foreground: var(--hover-ink);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--primary-foreground);
   --color-border: var(--border);

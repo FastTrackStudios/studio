@@ -235,6 +235,7 @@ pub fn SettingsWindow() -> Element {
                 let _ = event.set_focus(true).await;
             },
             onkeydown,
+            theme::current::Accent {}
             window_parts::Parts {}
             TitleStrip { onclose: close }
             div { style: "flex:1 1 0; min-height:0; display:flex;",

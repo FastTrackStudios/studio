@@ -38,13 +38,13 @@ pub fn Select(props: SelectProps) -> Element {
         document::Style {
             r#"
                 .fts-select-item[aria-selected="true"] {{
-                    background: var(--accent);
-                    color: var(--accent-foreground);
+                    background: var(--hover-fill);
+                    color: var(--hover-ink);
                 }}
 
                 .fts-select-item:focus {{
-                    background: var(--accent);
-                    color: var(--accent-foreground);
+                    background: var(--hover-fill);
+                    color: var(--hover-ink);
                 }}
 
                 .fts-select-item[aria-disabled="true"] {{
@@ -246,13 +246,13 @@ pub fn SelectMulti(props: SelectMultiWrapperProps) -> Element {
         document::Style {
             r#"
                 .fts-select-item[aria-selected="true"] {{
-                    background: var(--accent);
-                    color: var(--accent-foreground);
+                    background: var(--hover-fill);
+                    color: var(--hover-ink);
                 }}
 
                 .fts-select-item:focus {{
-                    background: var(--accent);
-                    color: var(--accent-foreground);
+                    background: var(--hover-fill);
+                    color: var(--hover-ink);
                 }}
 
                 .fts-select-item[aria-disabled="true"] {{

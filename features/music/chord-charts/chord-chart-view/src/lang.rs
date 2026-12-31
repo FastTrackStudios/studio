@@ -509,8 +509,8 @@ const OVERLAY_CSS: &str = "\
 .kf-section-inlay {
   font-weight: 600;
   text-transform: none;
-  color: var(--accent-foreground, #7aa2f7);
-  background: color-mix(in srgb, var(--accent-foreground, #7aa2f7) 16%, transparent);
+  color: var(--accent, #7aa2f7);
+  background: color-mix(in srgb, var(--accent, #7aa2f7) 16%, transparent);
 }
 /* A finger doesn't hover: a tap would leave the note lying on the text. */
 @media (hover: none) { .editor-hover-tooltip { display: none !important; } }

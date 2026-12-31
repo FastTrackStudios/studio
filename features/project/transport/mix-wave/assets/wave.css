@@ -3,7 +3,7 @@
 .mw-in { position: relative; overflow: hidden; pointer-events: none; }
 .mw-in * { pointer-events: none; }
 .mw-bars { position: absolute; left: 0; top: 0; display: block; }
-.mw-line { position: absolute; left: 50%; width: 2px; margin-left: -1px; background: var(--acc, var(--accent, #62b8ff)); }
+.mw-line { position: absolute; left: 50%; width: 2px; margin-left: -1px; background: var(--accent, #62b8ff); }
 .mw-line::before, .mw-line::after { content: ""; position: absolute; left: -2.5px; width: 7px; height: 7px; border-radius: 50%; background: inherit; }
 .mw-line::before { top: -3.5px; }
 .mw-line::after { bottom: -3.5px; }

@@ -313,6 +313,33 @@ fn shows_page(run: &mut Run) {
     super::uncovered::all_pressable(run.window(), "data-show", &["back", "enter", "check", "record", "marker"]);
     run.tap("[data-show=back]");
     run.until("the performer's page", Duration::from_secs(5), |run| run.has("[data-perform=vamp]"));
+    // Both are in More too, whatever page it's opened over.
+    run.tap("[data-touch-tab=Mix]");
+    run.tap("[data-touch=more]");
+    run.until("More", Duration::from_secs(5), |run| {
+        run.has("[data-touch-option=Show\u{a0}Buttons]")
+    });
+    run.run_for(Duration::from_millis(300));
+    run.shot("Live-More");
+    run.tap("[data-touch-option=Show\u{a0}Buttons]");
+    run.until("Show Buttons", Duration::from_secs(5), |run| run.has("[data-show-buttons-back]"));
+    run.run_for(Duration::from_millis(300));
+    run.shot("Live-Show-Buttons");
+    super::uncovered::all_pressable(run.window(), "data-show-learn", &["perform.play_setlist"]);
+    super::uncovered::names_are_whole(run.window());
+    run.tap("[data-show-buttons-back]");
+    run.until("the performer's page", Duration::from_secs(5), |run| run.has("[data-perform=vamp]"));
+    // From another mode they're where Live has them.
+    run.tap("[data-touch=mode]");
+    run.until("the modes", Duration::from_secs(5), |run| run.has("[data-touch-mode=Mix]"));
+    run.tap("[data-touch-mode=Mix]");
+    run.run_for(Duration::from_millis(300));
+    run.tap("[data-touch=more]");
+    run.until("More", Duration::from_secs(5), |run| run.has("[data-touch-option=Show]"));
+    run.run_for(Duration::from_millis(300));
+    run.tap("[data-touch-option=Show]");
+    run.until("the Show page", Duration::from_secs(5), |run| run.has("[data-show=back]"));
+    run.tap("[data-show=back]");
 }
 
 /// Settings, from under the mode button: over the whole phone, and shut again.

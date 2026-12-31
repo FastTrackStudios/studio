@@ -965,7 +965,7 @@
     border-left-color: var(--color-yellow-500);
   }
   .bg-accent {
-    background-color: var(--accent);
+    background-color: var(--hover-fill);
   }
   .bg-background {
     background-color: var(--background);
@@ -1320,7 +1320,7 @@
     white-space: nowrap;
   }
   .text-accent-foreground {
-    color: var(--accent-foreground);
+    color: var(--hover-ink);
   }
   .text-card-foreground {
     color: var(--card-foreground);
@@ -1683,16 +1683,16 @@
   .hover\:bg-accent {
     &:hover {
       @media (hover: hover) {
-        background-color: var(--accent);
+        background-color: var(--hover-fill);
       }
     }
   }
   .hover\:bg-accent\/30 {
     &:hover {
       @media (hover: hover) {
-        background-color: var(--accent);
+        background-color: var(--hover-fill);
         @supports (color: color-mix(in lab, red, red)) {
-          background-color: color-mix(in oklab, var(--accent) 30%, transparent);
+          background-color: color-mix(in oklab, var(--hover-fill) 30%, transparent);
         }
       }
     }
@@ -1700,9 +1700,9 @@
   .hover\:bg-accent\/50 {
     &:hover {
       @media (hover: hover) {
-        background-color: var(--accent);
+        background-color: var(--hover-fill);
         @supports (color: color-mix(in lab, red, red)) {
-          background-color: color-mix(in oklab, var(--accent) 50%, transparent);
+          background-color: color-mix(in oklab, var(--hover-fill) 50%, transparent);
         }
       }
     }
@@ -1794,7 +1794,7 @@
   .hover\:text-accent-foreground {
     &:hover {
       @media (hover: hover) {
-        color: var(--accent-foreground);
+        color: var(--hover-ink);
       }
     }
   }
@@ -2162,8 +2162,8 @@
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
   --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  --hover-fill: oklch(0.97 0 0);
+  --hover-ink: oklch(0.205 0 0);
   --destructive: oklch(0.5757 0.2352 27.92);
   --destructive-foreground: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
@@ -2208,8 +2208,8 @@
     --secondary-foreground: oklch(0.985 0 0);
     --muted: oklch(0.269 0 0);
     --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
+    --hover-fill: oklch(0.269 0 0);
+    --hover-ink: oklch(0.985 0 0);
     --destructive: oklch(0.5058 0.2066 27.85);
     --border: oklch(0.269 0 0);
     --input: oklch(0.269 0 0);
