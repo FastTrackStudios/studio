@@ -1,5 +1,5 @@
 {
-"version": "1.47",
+"version": "1.48",
 "contracts": {
 "account": {
  "actions": {
@@ -633,6 +633,7 @@
   "toggle_no_hit_markers": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_overview": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.39"},
   "toggle_pan_envelope": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.21"},
+  "toggle_performer": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.48"},
   "toggle_piano_roll": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "toggle_progress_bar": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_recording": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},

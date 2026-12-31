@@ -6730,6 +6730,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::bays::BigClockHere {} },
         ),
         kind(
+            key_bindings::command::PERFORMER,
+            "Performer",
+            "SET",
+            floating(120.0, 60.0, 1100.0, 720.0),
+            Chrome::Bare,
+            |_| rsx! { crate::performing::PerformerHere { width: 1100.0 } },
+        ),
+        kind(
             key_bindings::command::ENVELOPE_MANAGER,
             "Envelope Manager",
             "ENVS",

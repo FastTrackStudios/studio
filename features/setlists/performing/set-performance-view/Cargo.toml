@@ -1,0 +1,29 @@
+[package]
+name = "set-performance-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The performer's page: where the set is and what's queued, the section to go round, repeat, skip or jump to, how it stops, the click and the stems, what comes next and whether the computer is well"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a press does: the setlist contract's own actions.
+setlist.workspace = true
+# How ready each song of the set is.
+set-playback.workspace = true
+# The song's sections, its bars, its key and its tracks.
+song-base.workspace = true
+project.workspace = true
+marker.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+track.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+mixer.workspace = true
+# The page drawn and pressed with no screen.
+headless-window.workspace = true
