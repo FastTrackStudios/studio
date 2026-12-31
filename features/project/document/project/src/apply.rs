@@ -764,6 +764,7 @@ impl ProjectState {
             ProjectAction::Declared(action) => next.declared = self.declared.apply(action)?,
             ProjectAction::SeekPreroll(action) => next.seek_preroll = self.seek_preroll.apply(action)?,
             ProjectAction::MidiChase(action) => next.midi_chase = self.midi_chase.apply(action),
+            ProjectAction::SongTracks(action) => next.song_tracks = self.song_tracks.apply(action)?,
             ProjectAction::Comments(action) => {
                 if let CommentAction::AddComment { comment } = action
                     && let Some(track) = comment.track
@@ -846,6 +847,7 @@ impl ProjectState {
             | ProjectAction::Declared(_)
             | ProjectAction::SeekPreroll(_)
             | ProjectAction::MidiChase(_)
+            | ProjectAction::SongTracks(_)
             | ProjectAction::Comments(_)
             | ProjectAction::Palette(_)
             | ProjectAction::Desk(_)

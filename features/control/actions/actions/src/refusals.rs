@@ -195,6 +195,7 @@ contracts! {
     EffectLibrary: "effect_library.list_effect_files";
     LightingDeclared: "read.get_project";
     SeekPreroll: "read.get_project";
+    SongTracks: "read.get_project";
     VocalLeveling: "read.get_project";
     AutomationItems: "read.get_project";
     Effects: "effects_read.list_chains";
@@ -257,7 +258,7 @@ reasons! {
     }
     marker::MarkerError {
         NotFound: NoSuchMarker NoSuchRegion NoSuchLane;
-        Conflict: MarkExists;
+        Conflict: MarkExists RoleTaken SectionsOverlap;
         Refused: NotATime EmptyRegion;
     }
     routing::RoutingError {
@@ -356,7 +357,7 @@ reasons! {
         Failed: Unreadable;
     }
     timeline::TimelineError {
-        Refused: NoItemCurve NoEnvelopePoints NoTouchedControl NotATime EmptyRange ZoomOutOfRange BadScroll RowsOutOfRange BadHeight NoSuchNote ZeroGridRate;
+        Refused: NoItemCurve NoEnvelopePoints NoTouchedControl NotATime EmptyRange ZoomOutOfRange BadScroll RowsOutOfRange BadHeight NoSuchNote ZeroGridRate SameModeTwice;
     }
     audio_item::AudioItemError {
         NotFound: NoSuchItem;
@@ -521,6 +522,9 @@ reasons! {
     project::SeekPrerollError {
         Refused: TooLong;
     }
+    project::SongTracksError {
+        Refused: BadTemplate;
+    }
     vocal_leveling::LevelerError {
         NotFound: NotLeveled NoSuchLeveledItem;
         Refused: AmountOutOfRange BadCurve;
@@ -652,7 +656,7 @@ reasons! {
         Refused: NoBars NoTool NoBarZero NotATime EmptySpan;
     }
     audio_editor::AudioEditorError {
-        Refused: NoGrid OutOfRange;
+        Refused: NoGrid OutOfRange NoSpectrum;
         Unavailable: NotShown;
     }
     note_map::NoteMapError {

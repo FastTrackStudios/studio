@@ -74,6 +74,48 @@ impl RulerMode {
     }
 }
 
+/// How a window's big clock counts: its main line and the smaller one under
+/// it, never the same twice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Clock {
+    pub main: RulerMode,
+    pub second: RulerMode,
+}
+impl Default for Clock {
+    fn default() -> Self {
+        Self {
+            main: RulerMode::Bars,
+            second: RulerMode::Time,
+        }
+    }
+}
+impl Clock {
+    /// The main line counting the next way. One the second line has is
+    /// passed over.
+    #[must_use]
+    pub fn next_main(self) -> Self {
+        Self {
+            main: after(self.main, self.second),
+            ..self
+        }
+    }
+    /// The second line counting the next way, past the main one's.
+    #[must_use]
+    pub fn next_second(self) -> Self {
+        Self {
+            second: after(self.second, self.main),
+            ..self
+        }
+    }
+}
+
+fn after(mode: RulerMode, taken: RulerMode) -> RulerMode {
+    let all = RulerMode::ALL;
+    let next = |mode: RulerMode| all[(mode as usize + 1) % all.len()];
+    let one = next(mode);
+    if one == taken { next(one) } else { one }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Rulers {
     pub main: RulerMode,

@@ -31,7 +31,7 @@ use mixer_view_model::{modes, passes};
 use parameters::Parameter;
 use project::{ProjectState, Unwritten};
 use timeline_view_model::envelope_name;
-use window_parts::{Button, Choices, Field, Parts, Tone};
+use window_parts::{Button, Choices, ListHead, Parts, Tone};
 
 /// What the list may hold: only what's automated, or all that can be.
 const WHICH: [&str; 2] = ["With points", "Everything"];
@@ -118,7 +118,7 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
         Parts {}
         style { {STYLE} }
         div {
-            class: "fts-em",
+            class: "fts-w-panel fts-em",
             "data-envelope-manager": "",
             onmounted: move |event| {
                 panel.set(Some(event.data()));
@@ -133,20 +133,16 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
             },
             onmouseup: move |_| sliding.set(None),
             onmouseleave: move |_| sliding.set(None),
-            div { class: "fts-em-head",
-                span { class: "fts-em-title",
-                    if let Some((_, name)) = &pointing { "Point “{name}” at" } else { "Automation" }
-                }
-                Field {
-                    style: "flex:0 1 240px;",
-                    "data-envelope-filter": "",
-                    placeholder: if pointing.is_some() { "Find effect or parameter" } else { "Find track, effect or parameter" },
-                    value: asked.read().words.clone(),
-                    oninput: move |words| {
-                        asked.write().words = words;
-                        at.set(0.0);
-                    },
-                }
+            ListHead {
+                title: pointing.as_ref().map_or_else(|| "Automation".to_owned(), |(_, name)| format!("Point “{name}” at")),
+                mark: "envelopes",
+                hint: if pointing.is_some() { "Find effect or parameter" } else { "Find track, effect or parameter" },
+                words: asked.read().words.clone(),
+                onwords: move |words| {
+                    asked.write().words = words;
+                    at.set(0.0);
+                },
+                count,
                 if pointing.is_some() {
                     Button { "data-point-cancel": "", onpress: move |()| back(), "Cancel" }
                 } else {
@@ -161,9 +157,8 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                         },
                     }
                 }
-                span { class: "fts-em-count", "{count}" }
             }
-            div { class: "fts-em-columns",
+            div { class: "fts-w-columns fts-em-columns",
                 span { class: "c-name", "Name" }
                 span { class: "c-points", "Points" }
                 for (which, on, many) in heads {
@@ -204,7 +199,7 @@ pub fn EnvelopeManager(project: ProjectState, parameters: Parameters, execute: E
                     at.set((top + y).clamp(0.0, end));
                 },
                 if listed.is_empty() {
-                    div { class: "fts-em-empty",
+                    div { class: "fts-w-none",
                         if !asked.read().words.trim().is_empty() { "Nothing here is called that" }
                         else if pointing.is_some() { "Every parameter this track's effects list is automated already" }
                         else { "Nothing is automated yet. Set a track to Touch and move its fader while the song plays, or pick Everything to show a lane." }

@@ -27,6 +27,7 @@ use actions::Action;
 use dioxus::prelude::*;
 use item::Items;
 use project::ProjectState;
+use window_parts::{Choices, ListHead, ListRow, Parts, counted};
 
 const STYLE: &str = include_str!("media_bay.css");
 
@@ -67,40 +68,25 @@ pub fn MediaBay(
     sort(&mut shown, column, rising);
     let unused: Vec<String> = all.iter().filter(|row| !row.used()).map(|row| row.id.clone()).collect();
     let bytes: u64 = all.iter().filter_map(|row| row.size).sum();
-    let count = if shown.len() == all.len() {
-        format!("{} files", all.len())
-    } else {
-        format!("{} of {} files", shown.len(), all.len())
-    };
-    let total = if bytes > 0 { format!(" · {}", size(bytes)) } else { String::new() };
-    let checking = !scan.done;
+    let mut count = counted(shown.len(), all.len(), "files");
+    if bytes > 0 {
+        count.push_str(&format!(" · {}", size(bytes)));
+    }
+    if !scan.done {
+        count.push_str(" · looking at the disk…");
+    }
     let chosen = picked().and_then(|id| all.iter().find(|row| row.id == id).cloned());
 
     rsx! {
+        Parts {}
         style { {STYLE} }
-        div { class: "fts-mb", "data-media-bay": "",
-            div { class: "fts-mb-head",
-                span { class: "fts-mb-title", "Project Media" }
-                input {
-                    class: "fts-mb-filter",
-                    "data-media-filter": "",
-                    placeholder: "Search files",
-                    value: "{text}",
-                    oninput: move |event| text.set(event.value()),
-                }
-                div { class: "fts-mb-chips",
-                    for each in Show::ALL {
-                        button {
-                            class: if show() == each { "chip lit" } else { "chip" },
-                            "data-media-show": "{each.label()}",
-                            onclick: move |_| show.set(each),
-                            "{each.label()}"
-                        }
-                    }
-                }
-                span { class: "fts-mb-count", "{count}{total}" }
-                if checking {
-                    span { class: "fts-mb-count", "· looking at the disk…" }
+        div { class: "fts-w-panel fts-mb", "data-media-bay": "",
+            ListHead { title: "Project Media", mark: "media", hint: "Search files", words: text(), onwords: move |words| text.set(words), count,
+                Choices {
+                    mark: "media",
+                    names: Show::ALL.map(|each| each.label().to_owned()).to_vec(),
+                    lit: Show::ALL.iter().position(|each| *each == show()).into_iter().collect::<Vec<_>>(),
+                    onpick: move |n: usize| show.set(Show::ALL[n]),
                 }
                 if !unused.is_empty() {
                     button {
@@ -121,7 +107,7 @@ pub fn MediaBay(
                     }
                 }
             }
-            div { class: "fts-mb-columns",
+            div { class: "fts-w-columns",
                 for each in Column::ALL {
                     span {
                         class: "col {column_class(each)}",
@@ -137,9 +123,9 @@ pub fn MediaBay(
                     }
                 }
             }
-            div { class: "fts-mb-rows",
+            div { class: "fts-w-lines",
                 if shown.is_empty() {
-                    div { class: "fts-mb-empty",
+                    div { class: "fts-w-none",
                         if all.is_empty() { "This session plays no media" } else { "No file matches" }
                     }
                 }
@@ -188,11 +174,7 @@ fn column_class(column: Column) -> &'static str {
 /// One file's row.
 #[component]
 fn Line(row: MediaRow, picked: bool, on_pick: EventHandler<String>) -> Element {
-    let class = match (picked, row.used()) {
-        (true, _) => "fts-mb-row picked",
-        (false, true) => "fts-mb-row",
-        (false, false) => "fts-mb-row unused",
-    };
+    let look = if row.used() { "" } else { "unused" };
     let length = row.header.map_or_else(|| "—".to_owned(), |header| clock(header.seconds));
     let channels = row.header.map_or_else(|| "—".to_owned(), |header| header.channels.to_string());
     let hz = row.header.map_or_else(|| "—".to_owned(), |header| rate(header.rate));
@@ -210,7 +192,7 @@ fn Line(row: MediaRow, picked: bool, on_pick: EventHandler<String>) -> Element {
     };
     let id = row.id.clone();
     rsx! {
-        div { class, "data-media-row": "{row.id}", onclick: move |_| on_pick.call(id.clone()),
+        ListRow { picked, look, "data-media-row": "{row.id}", onpress: move |_| on_pick.call(id.clone()),
             span { class: "c-name",
                 span { class: "name", "{row.name}" }
                 span { class: "folder", "{row.folder}" }
@@ -263,7 +245,7 @@ fn Tools(
                         oninput: move |event| search.set(event.value()),
                     }
                     if offered.is_empty() {
-                        div { class: "fts-mb-empty", "No other file of this kind" }
+                        div { class: "fts-w-none", "No other file of this kind" }
                     }
                     for other in offered {
                         div {

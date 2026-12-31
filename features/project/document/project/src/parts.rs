@@ -94,6 +94,8 @@ pub struct Parts {
     #[serde(default)]
     pub midi_chase: midi_item::Chase,
     #[serde(default)]
+    pub song_tracks: crate::SongTracks,
+    #[serde(default)]
     pub comments: Comments,
     /// The items' timebase where neither they nor their track say.
     #[serde(default)]
@@ -224,6 +226,7 @@ impl ProjectState {
             declared: parts.declared,
             seek_preroll: parts.seek_preroll,
             midi_chase: parts.midi_chase,
+            song_tracks: parts.song_tracks,
             comments: Comments::from_parts(parts.comments.all().iter().cloned()),
         };
         for owned in parts.compings {
@@ -339,6 +342,7 @@ impl From<ProjectState> for Parts {
             declared: project.declared,
             seek_preroll: project.seek_preroll,
             midi_chase: project.midi_chase,
+            song_tracks: project.song_tracks,
             comments: project.comments,
         }
     }

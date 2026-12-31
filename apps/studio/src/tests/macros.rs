@@ -291,7 +291,9 @@ fn midi_keys_in_a_macro_write_a_note_and_shape_it_in_one_undo_step() {
     let of = |song: &ProjectState| midi_item::MidiItem::of(song.items.get(ItemId(9)).unwrap()).unwrap().notes;
     let (was, is) = (of(&before), of(&after));
     let written: Vec<_> = is.iter().filter(|(id, _)| !was.contains_key(id)).map(|(_, note)| note).collect();
-    let [note] = written[..] else { panic!("one note written: {written:?}") };
+    let [note] = written[..] else {
+        panic!("one note written: {written:?}")
+    };
     let grid = window.does(|screen| screen.studio().borrow().midi_view().grid);
     assert_eq!((note.length, note.velocity), (2 * grid, 90));
     undo(&mut window);

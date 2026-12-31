@@ -1,4 +1,4 @@
-# Every action, version 1.34
+# Every action, version 1.41
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -56,6 +56,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_piano_roll` | Show or hide the MIDI editor. | changes |  | 1.20 |
 | `insert_track` | Add an empty track. | changes |  | 1.20 |
 | `insert_region` | Make a region from the time selection. | changes |  | 1.20 |
+| `insert_section` | A section of the song (a region on the sections' lane) over the time selection. | changes |  | 1.37 |
 | `next_take` | Play the next take of the selected items. | changes |  | 1.20 |
 | `keep_folder_take` | Keep the playing take of the selected folder item. | changes |  | 1.0 |
 | `rank_folder_take` | Raise or lower the rating of the playing folder take. | changes | `up` | 1.0 |
@@ -133,6 +134,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `recall_track_view` | Recall a track layout in this window. | changes | `slot` | 1.0 |
 | `toggle_mixer_master` | Pin or hide the master strip in the mixer. | changes |  | 1.0 |
 | `toggle_progress_bar` | Show or hide the window’s song progress bar. | changes |  | 1.0 |
+| `toggle_multi_tool` | The multi-tool's zones on or off: over the points selected on an envelope, and the velocities of the notes selected. | changes |  | 1.36 |
 | `toggle_snap` | Snapping on or off (1157). | changes |  | 1.0 |
 | `recall_screenset` | The workspace's screenset in slot `slot` (40454 to 40463). | changes | `slot` | 1.0 |
 | `toggle_mixer` | The mixer shown in the window it was pressed in, or hidden: the arrangement takes its room (40078). | changes |  | 1.0 |
@@ -144,6 +146,10 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_effect_chain` | The picked track's whole effect chain: its layers, macros and modules. | changes |  | 1.0 |
 | `toggle_review` | What everyone says about the mix, each at its moment in the song. | changes |  | 1.26 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
+| `toggle_mark_manager` | The Marker Manager: every marker, region and section as a row of a table (REAPER's Region/Marker Manager). | changes |  | 1.37 |
+| `toggle_track_organizer` | Organize Tracks: what the song's track template would change on the selected tracks, each change ticked before it's made. | changes |  | 1.38 |
+| `toggle_big_clock` | The big clock: where the song is, readable from across a room. | changes |  | 1.39 |
+| `toggle_overview` | The whole song as a strip over the lanes. | changes |  | 1.39 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
 | `toggle_no_hit_markers` | The drum markers with no hit under them, listed: each put on its hit, taken out or kept. | changes |  | 1.0 |
@@ -176,6 +182,11 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `midi_spell_flats` | The selected notes written with flats. | changes |  | 1.0 |
 | `midi_spell_by_rule` | The selected notes written as the key's rule writes them. | changes |  | 1.0 |
 | `midi_apply_panel` | The MIDI editor's open panel does what it shows: its edit made, or its filter's notes selected. | changes |  | 1.34 |
+| `midi_move_cursor` | The MIDI editor's edit cursor `by` steps on (back below zero): where the next note is written, and with `extend` what it passes selected. | changes | `by`, `extend`, `to` | 1.40 |
+| `midi_insert_note` | A note at the edit cursor, a grid cell long, and the cursor after it. | changes |  | 1.40 |
+| `midi_hear_notes` | Hear the notes selected in the MIDI editor, or those under its cursor. | changes |  | 1.41 |
+| `midi_lengthen_notes` | The selected notes `cells` grid cells longer (shorter below zero). | changes | `cells` | 1.40 |
+| `midi_change_velocity` | The selected notes `by` louder (softer below zero), kept inside 1 to 127. | changes | `by` | 1.40 |
 
 ## transport
 
@@ -738,6 +749,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_group_follow` | Keep linked edits together in this window. | changes | `on` | 1.30 |
 | `set_grid` | What snapping snaps to. | changes | `grid` | 1.0 |
 | `set_rulers` | Change the primary ruler, companion rulers or timecode rate in this window. | changes | `rulers` | 1.0 |
+| `show_mark_lane` | Show the markers and regions on a ruler lane in this window, or not. | changes | `lane`, `shown` | 1.37 |
+| `set_clock` | How the big clock counts: its main line and the one under it. | changes | `clock` | 1.39 |
+| `show_overview` | Show or hide the overview strip over the lanes. | changes | `on` | 1.39 |
 | `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |
 | `set_snap_targets` | Choose the extra points that attract items and edges during a drag. | changes | `targets` | 1.27 |
 | `set_follow` | The arrangement following the playhead, or not. | changes | `on` | 1.0 |
@@ -923,6 +937,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `quantize_to_groove` | Quantise to a groove: starts toward its nearest step by `timing`, velocity and length scaled as the step says by `velocity` and `length` (each 0 to 1). | changes | `groove`, `id`, `length`, `notes`, `timing`, `velocity` | 1.0 |
 | `stretch_notes` | Time-stretch notes about tick `anchor` by `factor` (above 0): starts and ends both. | changes | `anchor`, `factor`, `id`, `notes` | 1.0 |
 | `set_note_length` | Give notes one length, ticks. | changes | `id`, `length`, `notes` | 1.0 |
+| `nudge_note_length` | Add `by` ticks to notes' lengths; shortened, none goes under `least` (a shorter one stays as it is). | changes | `by`, `id`, `least`, `notes` | 1.40 |
 | `scale_note_length` | Scale notes' lengths by `factor` (above 0), starts kept. | changes | `factor`, `id`, `notes` | 1.0 |
 | `trim_overlaps` | End each note where the next note on its pitch and channel starts, if it overlaps it. | changes | `id`, `notes` | 1.0 |
 | `fix_lengths_to_grid` | Round notes' lengths to whole `grid`s (at least one). | changes | `grid`, `id`, `notes` | 1.0 |
@@ -1146,6 +1161,13 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_output_sync` | Send an output clock and transport, or not. | changes | `clock`, `port`, `transport` | 1.0 |
 | `virtual_note` | Play a note into the virtual keyboard ([`VIRTUAL_KEYBOARD`]): on with its velocity (1 to 127), or off; `channel` 1 to 16. | changes | `channel`?, `note`, `on`, `velocity`? | 1.0 |
 
+## midi_audition
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `hear_notes` | Sound these notes on the instrument of the item's track, and end the ones heard before that aren't among them. | changes | `item`, `ms`?, `notes` | 1.41 |
+| `solo_items` | Hear these items alone, as if every other that sounds were muted. | changes | `items` | 1.41 |
+
 ## plugin_host
 
 | action | does | effect | takes | since |
@@ -1360,6 +1382,20 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_for_playback` | Pre-roll a seek while only playback is heard, or not. | changes | `on` | 1.0 |
 | `set_for_live_input` | Pre-roll a seek while live input is heard too, or not. | changes | `on` | 1.0 |
 | `set_length` | How long, in milliseconds (0 to [`MAX_SEEK_PREROLL_MS`]). | changes | `ms` | 1.0 |
+
+## midi_chase
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_midi_chase` | Send this where playing starts in the middle, or not. | changes | `on`, `what` | 1.41 |
+
+## song_tracks
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `use_golden_template` | Go by the golden template: a renamed track takes its colours. | changes |  | 1.38 |
+| `use_no_template` | Go by no template: a renamed track keeps its colour. | changes |  | 1.38 |
+| `use_template` | Go by this template, kept whole in the song. | changes | `template` | 1.38 |
 
 ## palette
 
@@ -1758,6 +1794,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_edit_tool` | The tool in hand. | changes | `tool` | 1.0 |
 | `set_item_line` | Which of the items' envelopes the level and draw tools shape. | changes | `line` | 1.33 |
 | `show_takes` | A track's take lanes shown under what it plays, to swipe takes into its comp, or put away. | changes | `on` | 1.33 |
+| `set_drawn` | Recordings drawn as waveforms, as their frequencies over time, or both. | changes | `drawn` | 1.35 |
+| `set_spectral_range` | The frequencies drawn, and how quiet the quietest is. | changes | `range` | 1.35 |
 | `open_folder` | A folder's tracks shown together; none: the selected item's. | changes | `folder`? | 1.0 |
 | `set_track_alone` | Edit a track on its own, or with its group again. | changes | `alone`, `track` | 1.0 |
 | `set_quantise` | What the quantise bar is set to; its preview follows. | changes | `quantise` | 1.0 |
@@ -1791,6 +1829,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `focus_midi_item` | The open item in front, the one edited; none: the first open. | changes | `item`? | 1.34 |
 | `show_midi_item` | An open item drawn behind the one in front, or not; neither said: the other way. | changes | `item`, `shown`? | 1.34 |
 | `lock_midi_item` | An open item kept from being edited with the others, or by a press on its notes; neither said: the other way. | changes | `item`, `locked`? | 1.34 |
+| `set_midi_cursor` | The edit cursor put somewhere: where a key writes, and selects from; none: back at the item's start. | changes | `cursor`? | 1.40 |
+| `hear_midi_edits` | Notes heard as they're pressed, drawn, moved and stepped, or not; not said: the other way. | changes | `on`? | 1.41 |
+| `solo_midi_items` | The items open in the editor heard alone, or with the song; not said: the other way. | changes | `on`? | 1.41 |
 
 ## comp_analysis
 

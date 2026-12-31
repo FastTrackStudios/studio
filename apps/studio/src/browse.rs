@@ -299,6 +299,14 @@ const AUDIO: &[&str] = &[
     "wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "oga", "m4a", "mid", "midi", "rf64", "w64",
 ];
 
+/// Whether `path` is a kind of file the song can play.
+#[cfg(any(feature = "window", test))]
+pub(crate) fn plays(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|kind| kind.to_str())
+        .is_some_and(|kind| AUDIO.iter().any(|known| known.eq_ignore_ascii_case(kind)))
+}
+
 /// Studio's library, read from the window's screen as it is when asked.
 pub struct StudioLibrary {
     screen: Screen,

@@ -155,3 +155,24 @@ fn lanes_never_leave_empty_room_under_them() {
     close(shortest.lane, 100.0);
     close(shortest.held(&Extent { height: 800.0, ..few }).lane, 200.0);
 }
+
+#[test]
+fn a_spectrum_is_drawn_over_an_octave_at_least() {
+    let view = AudioView::default()
+        .apply(&AudioEditorAction::SetDrawn { drawn: Drawn::Both })
+        .expect("taken");
+    assert!(view.drawn.waveform() && view.drawn.spectrum());
+    let set = |low_hz, high_hz, floor_db| {
+        let range = SpectralRange { low_hz, high_hz, floor_db };
+        view.apply(&AudioEditorAction::SetSpectralRange { range }).map(|view| view.spectral)
+    };
+    assert_eq!(set(100.0, 5_000.0, -60.0).expect("taken").high_hz, 5_000.0);
+    for (low, high, floor) in [
+        (100.0, 150.0, -60.0),
+        (0.0, 5_000.0, -60.0),
+        (100.0, 5_000.0, 0.0),
+        (f64::NAN, 5_000.0, -60.0),
+    ] {
+        assert_eq!(set(low, high, floor), Err(AudioEditorError::NoSpectrum), "{low} {high} {floor}");
+    }
+}
