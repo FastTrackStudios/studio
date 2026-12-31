@@ -1913,3 +1913,17 @@ Measure intervals between consecutive Vulkan submissions during each pass.
 Both effects stayed open. The 48 kHz null device reported zero late
 blocks and zero dropouts. Submission intervals do not measure display
 scanout. First project frame took 5.980 s, above the one-second goal (#994).
+
+## Sixteen copies of a song over a bad network (2026-12-30, #1055)
+
+Battleship, a debug build at idle priority, with other builds running. The
+network loses one message in ten, repeats one in ten and takes 5 to 400 ms;
+once a minute another copy leaves for half a minute, and works on. An hour of
+the session's own clock.
+
+| What | Number | Command |
+| --- | ---: | --- |
+| Took | 39 min | `just soak-sync` |
+| Edits, all in every copy at the end | 14,400 | the same |
+| Tracks at the end | 2,751 | the same |
+| Messages lost | 89,033 | the same |

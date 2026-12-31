@@ -57,11 +57,12 @@ fn ghosts(editor: &Mounted, of: &str) -> usize {
 #[test]
 fn two_items_on_different_rulers_line_up_in_project_time() {
     let editor = opened(&[]);
-    // The pad's quarter is half as fast: its first note plays from bar 2 to 3.
+    // The pad's quarter is half as fast: its second note, the higher, plays
+    // from bar 3 to 4.
     let (left, _, width, _) = editor.find("data-ghost-of", "Pad").expect("its notes are behind");
     let at = |beat| editor.find("data-roll-beat", beat).expect("on the ruler").0;
-    assert!((left - at("2.1")).abs() <= 1.0, "{left} is where bar 2 is, {}", at("2.1"));
-    assert!((left + width - at("3.1")).abs() <= 1.0, "and lasts until bar 3");
+    assert!((left - at("3.1")).abs() <= 1.0, "{left} is where bar 3 is, {}", at("3.1"));
+    assert!((left + width - at("4.1")).abs() <= 1.0, "and lasts until bar 4");
 }
 
 #[test]
@@ -172,4 +173,29 @@ fn the_songs_chords_and_sections_are_over_the_roll_and_can_be_put_away() {
 fn one_item_open_has_no_list_and_no_ends() {
     let editor = Mounted::new(View::MidiEditor, view_fixtures::midi::midi());
     assert!(!editor.tree().contains("data-midi-panel=Items"));
+}
+
+#[test]
+fn a_song_and_its_first_section_dont_print_over_each_other() {
+    let mark = |name: &str, from: f64, to: Option<f64>| midi_editor::BandMark {
+        from,
+        to,
+        name: name.into(),
+        colour: None,
+        tones: 0,
+    };
+    let bands = midi_editor::Bands {
+        chords: Vec::new(),
+        markers: vec![
+            mark("Small Room", 0.0, Some(8.0)),
+            mark("VS", 0.0, Some(4.0)),
+            mark("Fill", 3.0, None),
+            mark("CH", 4.0, Some(8.0)),
+        ],
+    };
+    let item = MidiItem::new().item(ids::ITEM, ids::TRACK, 0.0, 8.0);
+    let tempo = tempo_map::TempoMap::default();
+    let shown = crate::open_items::song_bands(&bands, &midi_editor::MidiView::default(), (&item, &tempo, 0));
+    let names: Vec<&str> = shown[0].marks.iter().map(|(_, _, mark)| mark.name.as_str()).collect();
+    assert_eq!(names, ["VS", "Fill", "CH"]);
 }

@@ -477,6 +477,7 @@ impl Action {
             | Action::Connection(_)
             | Action::TransportLink(_)
             | Action::KeyBindings(_)
+            | Action::Macros(_)
             | Action::ControlSurface(_)
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
@@ -719,6 +720,8 @@ pub enum Refusal {
     #[error(transparent)]
     KeyBindings(key_bindings::KeyError),
     #[error(transparent)]
+    Macros(macros::MacroError),
+    #[error(transparent)]
     ControlSurface(control_surface::SurfaceError),
     #[error(transparent)]
     MidiDevice(midi_device::MidiDeviceError),
@@ -931,6 +934,7 @@ from_errors!(
     Connection(carrier::CarrierError),
     TransportLink(transport_link::LinkError),
     KeyBindings(key_bindings::KeyError),
+    Macros(macros::MacroError),
     ControlSurface(control_surface::SurfaceError),
     MidiDevice(midi_device::MidiDeviceError),
     PluginHost(plugin_host::PluginError),
@@ -2136,6 +2140,13 @@ actions! {
         UnbindMouse "unbind_mouse" Changes,
         ResetMouse "reset_mouse" Changes,
         ListMouse "list_mouse" Reads,
+    }
+    Macros("macros", macros::MacroAction, macros::MacroAction) {
+        ListMacros "list_macros" Reads,
+        SaveMacro "save_macro" Changes,
+        DeleteMacro "delete_macro" Destroys,
+        RunMacro "run_macro" Changes,
+        RecordMacro "record_macro" Changes,
     }
     ControlSurface("control_surface", control_surface::SurfaceAction, control_surface::SurfaceAction) {
         AddSurface "add_surface" Changes,

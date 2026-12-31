@@ -172,15 +172,23 @@ pub fn song_bands(bands: &midi_editor::Bands, view: &MidiView, (item, tempo, ahe
 /// the next, the last for good.
 fn on_ticks(marks: &[BandMark], item: &Item, tempo: &TempoMap, ahead: i64) -> Vec<(f64, f64, BandMark)> {
     let at = |seconds: f64| measure::ticks_at(item, tempo, Timebase::Time, seconds).map(|at| at + ahead as f64);
-    let nexts = marks.iter().skip(1).map(|next| Some(next.from)).chain([None]);
-    marks
+    let next = |from: f64| marks.iter().map(|mark| mark.from).find(|at| *at > from);
+    let placed: Vec<(f64, f64, BandMark)> = marks
         .iter()
-        .zip(nexts)
-        .filter_map(|(mark, next)| {
-            let to = mark.to.or(next).map_or(Some(f64::INFINITY), at)?;
+        .filter_map(|mark| {
+            let to = mark.to.or_else(|| next(mark.from)).map_or(Some(f64::INFINITY), at)?;
             Some((at(mark.from)?, to, mark.clone()))
         })
-        .collect()
+        .collect();
+    // One name a place: of two that start together (the song and its first
+    // section), the shorter's.
+    let covered = |n: usize| {
+        let (from, to, _) = placed[n];
+        let others = placed.iter().enumerate().filter(|(other, _)| *other != n);
+        let mut together = others.filter(|(_, (start, ..))| (start - from).abs() < 1.0);
+        together.any(|(other, (_, end, _))| *end < to || (*end == to && other > n))
+    };
+    (0..placed.len()).filter(|n| !covered(*n)).map(|n| placed[n].clone()).collect()
 }
 
 /// `bands` as the canvas draws them.

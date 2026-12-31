@@ -20,7 +20,7 @@ use tempo_map::TempoMap;
 
 use crate::model::{
     bar::{self, Button, Placed},
-    beside::{self, Beside, Opened},
+    beside::{self, Beside, Ghost, Opened},
     camera::Camera,
     cursor,
     gesture::{self, At, Editing, Grab},
@@ -169,9 +169,10 @@ fn far_from(fitted: (f64, f64), now: (f64, f64)) -> bool {
     far(fitted.0, now.0) || far(fitted.1, now.1)
 }
 
-/// The camera fitted to an item's notes, and the size it was fitted to:
-/// fitted again for another item or a size far from it.
-type Fitted = (ItemId, Camera, (f64, f64));
+/// The camera fitted to an item's notes and those behind it, how many
+/// were behind, and the size it was fitted to: fitted again for another
+/// item, others behind, or a size far from it.
+type Fitted = ((ItemId, usize), Camera, (f64, f64));
 
 /// The MIDI editor on `item` (a MIDI item; anything else is said so).
 /// `tempo` is the project's tempo map; `selection` what this person has
@@ -409,7 +410,13 @@ pub fn MidiEditor(
         }
         .held(roll_h),
         None => {
-            let cam = fit(&fitted, item.id, &own_content, (width, height), (roll_w, roll_h));
+            let cam = fit(
+                &fitted,
+                (item.id, bounds.len()),
+                (&own_content, &behind.ghosts, ahead),
+                (width, height),
+                (roll_w, roll_h),
+            );
             let cam = Camera {
                 left: cam.left + ahead as f64,
                 first,
@@ -1335,25 +1342,32 @@ impl RowsAre<'_> {
     }
 }
 
-/// The camera fitted to `content`'s notes in a roll `roll` big, in an
-/// editor `size` big: the one kept in `fitted` while it's for this item
-/// and a size near this one, so a frame doesn't read every note.
-fn fit(fitted: &RefCell<Option<Fitted>>, item: ItemId, content: &MidiItem, size: (f64, f64), (roll_w, roll_h): (f64, f64)) -> Camera {
+/// The camera fitted to `content`'s notes, and `ghosts` (`ahead` ticks
+/// later than its own), in a roll `roll` big, in an editor `size` big: the
+/// one kept in `fitted` while it's for this item with as many open beside
+/// it, and a size near this one, so a frame doesn't read every note.
+fn fit(
+    fitted: &RefCell<Option<Fitted>>,
+    item: (ItemId, usize),
+    (content, ghosts, ahead): (&MidiItem, &[Ghost], i64),
+    size: (f64, f64),
+    (roll_w, roll_h): (f64, f64),
+) -> Camera {
     if let Some((_, cam, _)) = fitted.borrow().as_ref().filter(|(id, _, at)| *id == item && !far_from(*at, size)) {
         return cam.held(roll_h);
     }
-    let (start, end) = content
-        .notes
-        .values()
-        .fold((i64::MAX, 0i64), |(s, e), note| (s.min(note.start), e.max(note.end())));
-    let (low, high) = content
-        .notes
-        .values()
-        .fold((127u8, 0u8), |(l, h), note| (l.min(note.pitch), h.max(note.pitch)));
-    let (start, end, low, high) = if content.notes.is_empty() {
+    let own = content.notes.values().map(|note| (note.start, note.end(), note.pitch));
+    let behind = ghosts
+        .iter()
+        .map(|Ghost { note, .. }| (note.start - ahead, note.end() - ahead, note.pitch));
+    let all = own.chain(behind);
+    let (start, end, low, high) = all.fold((i64::MAX, 0, 127, 0), |(start, end, low, high), (from, to, pitch)| {
+        (start.min(from), end.max(to), low.min(pitch), high.max(pitch))
+    });
+    let (start, end, low, high) = if start == i64::MAX {
         (0, content.end().max(4 * 3840), 48, 72)
     } else {
-        (start, end.max(content.end()), low, high)
+        (start.max(0), end.max(content.end()), low, high)
     };
     let cam = Camera::fitting(start, end, low, high, roll_w, roll_h);
     *fitted.borrow_mut() = Some((item, cam, size));
