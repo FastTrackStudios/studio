@@ -140,6 +140,7 @@ pub(super) fn done(
         }
         // The mixer's own (`super::mixer`).
         Ask::Faders(_) | Ask::GroupMatrix | Ask::Meter(_) => {}
+        Ask::Learn(id, control, what) => super::learn::ask(id, control, what),
         Ask::Stage(wanted) => {
             if let Some(host) = host {
                 host.stage.call(wanted);

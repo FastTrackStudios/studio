@@ -26,6 +26,7 @@ mod prelude {
 }
 
 pub use components::fingers::Fingers;
+pub use components::learn::LearnHost;
 pub use components::loudness::MasterLoudness;
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
 pub use components::overview::{ClearSolo, MasterSwitch, use_bank, use_master_switch};

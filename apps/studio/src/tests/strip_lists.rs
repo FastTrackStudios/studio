@@ -1239,6 +1239,80 @@ fn a_strips_own_list_offers_its_track_as_the_reference() {
     assert!(window.find("[data-menu-item=Reference]").is_some());
 }
 
+/// A right press on a fader offers it to a controller: the next knob moved
+/// is its own from then on, and its list says so and takes it away again.
+#[test]
+fn a_fader_is_learned_from_its_own_list() {
+    let (room, cody, window, _screen) = mixing();
+    drop(window);
+    let (mut window, screen) = super::window_point::draw_with_hub(cody.clone(), "Mix", Some(room.hub.clone()));
+    let unfold = timeline::TimelineAction::FoldTrack {
+        track: DRUMS,
+        folded: false,
+    };
+    window.in_runtime(|| screen.run_action(unfold.into()));
+    settle(&mut window, 100.0);
+    let engine = room.engine.clone();
+    let knobs = serde_json::from_value(serde_json::json!({
+        "id": "knobs", "name": "Knobs", "wire": "midi", "controls": [], "bank_size": 8
+    }));
+    let surface = knobs.expect("a surface");
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: control_surface::SurfaceAction::AddSurface { surface }.into(),
+        })
+        .expect("added");
+    let mut right = |window: &mut Headless, target: &str, at_ms: f64| {
+        let input = PointerInput::Press {
+            at: Target::parse(target).expect("a target"),
+            held: Held::NONE,
+            button: Button::Right,
+            clicks: 1,
+        };
+        window
+            .in_runtime(|| crate::control::point_in(&screen, input))
+            .expect("the mixer took it");
+        settle(window, at_ms);
+    };
+    let row = |label: &str| format!("[data-menu-item={}]", value(label));
+    right(&mut window, "mixer.fader[track=Kick]", 200.0);
+    picture(&mut window, "learn-list.png");
+    click(&mut window, &row("Learn a knob or fader…"), 300.0);
+    settle(&mut window, 400.0);
+    picture(&mut window, "learn-waiting.png");
+    let waits = |window: &mut Headless| window.find("[data-learn-waiting]").is_some();
+    assert!(waits(&mut window), "it says so");
+
+    let knob = |value| engine.surface_bytes("knobs", &[0xb0, 21, value]);
+    assert!(knob(100).is_empty());
+    let gone = (0..300).any(|look| {
+        settle(&mut window, 500.0 + 100.0 * f64::from(look));
+        !waits(&mut window)
+    });
+    assert!(gone, "heard");
+    for value in [127, 20] {
+        assert!(knob(value).is_empty());
+    }
+    let gain = |track| engine.project.state().mixer.strip(track).gain;
+    assert!(gain(KICK) < 0.5, "it's the knob's: {}", gain(KICK));
+    assert_eq!(gain(SNARE), 1.0);
+
+    right(&mut window, "mixer.fader[track=Kick]", 40_000.0);
+    picture(&mut window, "learned.png");
+    click(&mut window, &row("Knobs, cc1.21"), 40_100.0);
+    assert!(knob(60).is_empty());
+    assert!(
+        gain(KICK) < 0.5 && engine.control_surfaces().all()[0].mappings.is_empty(),
+        "nobody's"
+    );
+    // The strip's own list has every control a knob can work.
+    right(&mut window, "mixer.name[track=Kick]", 40_300.0);
+    hover(&mut window, "Controller", 40_400.0);
+    picture(&mut window, "learn-strip.png");
+    drop(cody);
+}
+
 /// A menu takes the keys as it opens and gives them back as it goes: after
 /// a pick, with nothing clicked, the keyboard is the window's again.
 #[test]

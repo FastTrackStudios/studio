@@ -436,8 +436,8 @@ reasons! {
     }
     control_surface::SurfaceError {
         NotFound: NoSuchSurface NoSuchControl UnknownAction NotMapped NoSuchZone;
-        Conflict: SurfaceExists ControlTaken;
-        Refused: NoStrips ControlTwice WrongKind;
+        Conflict: SurfaceExists ControlTaken NotLearning;
+        Refused: NoStrips ControlTwice WrongKind NothingToLearn NoAddress;
     }
     midi_device::MidiDeviceError {
         NotFound: NoSuchPort;

@@ -2100,6 +2100,10 @@ actions! {
         UnmapControl "unmap_control" Changes,
         BankSurface "bank_surface" Changes,
         GoToZone "go_to_zone" Changes,
+        SetFlip "set_flip" Changes,
+        LearnControl "learn_control" Changes,
+        CancelLearn "cancel_learn" Changes,
+        HearControl "hear_control" Changes,
     }
     MidiDevice("midi_device", midi_device::MidiDeviceAction, midi_device::MidiDeviceAction) {
         EnableInput "enable_input" Changes,
