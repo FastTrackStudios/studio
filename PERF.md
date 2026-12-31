@@ -1965,7 +1965,7 @@ same time.
 
 | What | Number |
 | --- | ---: |
-| The set made, held ready and rendered once | 0.97 s (0.91 to 1.2) |
+| The set made, held ready and rendered once | 0.97 s (0.87 to 1.2) |
 | The slowest hand-over: 20 ms of sound around it | 0.75 ms (0.69 to 1.4) |
 | Memory the three songs hold | 1,814,400 bytes |
 
