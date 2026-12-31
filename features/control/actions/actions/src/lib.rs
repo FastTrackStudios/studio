@@ -1773,6 +1773,7 @@ actions! {
         SetSnap "set_snap" Changes,
         SetGroupFollow "set_group_follow" Changes,
         SetGrid "set_grid" Changes,
+        SetRulers "set_rulers" Changes,
         SetSnapRelative "set_snap_relative" Changes,
         SetSnapTargets "set_snap_targets" Changes,
         SetFollow "set_follow" Changes,

@@ -1273,6 +1273,15 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 kind: if options.headless { "headless" } else { "desktop" },
                 studio: {
                     let mut studio = Studio::new(who, parts, now_ms());
+                    if product() == Product::Session
+                        && let Some(path) = config.device_settings.as_deref()
+                    {
+                        let account = if n == 0 && me.signed_in { person } else { session::PersonId(0) };
+                        match undo_owner(path, account, n) {
+                            Ok((owner, file)) => studio.keep_undo(owner, file),
+                            Err(why) => tracing::warn!(%why,"undo will last only for this window"),
+                        }
+                    }
                     // The first window is me; the others stand in.
                     studio.signed_in = (n == 0 && me.signed_in).then(|| comment::Writer::person(me.me.person.0, &me.me.name));
                     // The record button records through this process's engine.
@@ -2220,6 +2229,51 @@ fn headless_kept(platforms: &[Platform], for_others: Option<&Engine>) -> Result<
     }
     eprintln!("studio: stopped");
     Ok(())
+}
+
+/// The local slot is stable across process restarts. It never supplies
+/// the peer ID: concurrent copies must keep independent operation counters.
+fn undo_owner(settings: &std::path::Path, person: session::PersonId, window: usize) -> std::io::Result<(u64, std::fs::File)> {
+    use std::io::{Read, Write};
+    let folder = settings.with_file_name("undo");
+    std::fs::create_dir_all(&folder)?;
+    for slot in 0u64.. {
+        let path = folder.join(format!("{}-{window}-{slot}", person.0));
+        let mut file = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => continue,
+            Err(std::fs::TryLockError::Error(why)) => return Err(why),
+        }
+        let mut bytes = [0; 8];
+        if file.metadata()?.len() == 0 {
+            bytes = process_seed().to_le_bytes();
+            file.write_all(&bytes)?;
+            file.sync_data()?;
+        } else {
+            file.read_exact(&mut bytes)?;
+        }
+        return Ok((u64::from_le_bytes(bytes), file));
+    }
+    unreachable!()
+}
+
+#[test]
+fn personal_undo_is_local_to_one_window_and_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("device");
+    let open = |person| undo_owner(&path, session::PersonId(person), 0).unwrap();
+    let (mine, lock) = open(1);
+    assert_ne!(mine, open(2).0);
+    let other = open(1);
+    assert_ne!(mine, other.0);
+    drop(lock);
+    assert_eq!(mine, open(1).0);
 }
 
 /// A number no other studio on this machine has now: the process id and

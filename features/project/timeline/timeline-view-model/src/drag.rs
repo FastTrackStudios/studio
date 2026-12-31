@@ -262,6 +262,8 @@ const GAIN_ACROSS: f64 = 0.05;
 /// How far down a row an item's fade handles reach: its top quarter.
 pub const FADE_HANDLE_ACROSS: f64 = 0.25;
 
+/// The geometry-free planner uses the default reach. The live tool reads
+/// the item page’s edge targets in [`crate::tools::edge_margin`].
 /// What a press at `at` takes hold of, at `pixels_per_second`, with
 /// `held` keys, by `bindings`. `lane` is the lane under the pointer when
 /// its track's lanes are shown. Where it lands decides the [`Place`]: one

@@ -83,13 +83,16 @@ pub struct Reference {
     pub offset: f64,
 }
 
-/// The regions that are a song's sections, in time order: those on the
+/// The named sections lane, in time order. Older songs use the
 /// lane with the most regions, the lowest lane on a tie. One lane of song
 /// parts, as old Studio's chart import stamped them; a song-long region on
 /// another lane isn't taken for a section.
 #[must_use]
 pub fn sections(marks: &Marks) -> Vec<&Region> {
     let lane_of = |region: &Region| region.lane.unwrap_or(0);
+    if let Some(index) = marks.lanes().iter().position(|name| name.eq_ignore_ascii_case("sections")) {
+        return marks.regions().iter().filter(|region| lane_of(region) as usize == index).collect();
+    }
     let mut counts: Vec<(u32, usize)> = Vec::new();
     for region in marks.regions() {
         match counts.iter_mut().find(|(lane, _)| *lane == lane_of(region)) {

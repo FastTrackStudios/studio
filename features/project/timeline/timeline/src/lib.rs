@@ -31,6 +31,8 @@ extern crate alloc;
 
 pub mod arrangement;
 mod gesture;
+mod rulers;
+pub use rulers::{FrameRate, RulerMode, Rulers};
 
 use alloc::collections::BTreeSet;
 use alloc::string::String;
@@ -223,6 +225,8 @@ pub struct View {
     /// What snapping snaps to: Smart (follows the zoom) by default.
     #[serde(default)]
     pub grid: Grid,
+    #[serde(default)]
+    pub rulers: Rulers,
     /// Items dragged move in steps of the grid, keeping their distance
     /// from it (Logic's relative snapping); off, their start lands on a
     /// line (absolute).
@@ -335,6 +339,7 @@ impl Default for View {
             fades: FadeDefaults::default(),
             snap: true,
             grid: Grid::Smart,
+            rulers: Rulers::default(),
             snap_relative: false,
             targets: SnapTargets::default(),
             follow: false,
@@ -580,6 +585,7 @@ impl Timeline {
                 }
             }
             TimelineAction::SetSnap { on } => view.snap = *on,
+            TimelineAction::SetRulers { rulers } => view.rulers = *rulers,
             TimelineAction::SetGrid { grid } => {
                 if matches!(grid, Grid::Frames { fps: 0 } | Grid::Samples { hz: 0 }) {
                     return Err(TimelineError::ZeroGridRate);
@@ -740,6 +746,8 @@ pub enum TimelineAction {
     CycleRipple,
     /// What snapping snaps to.
     SetGrid { grid: Grid },
+    /// Change the primary ruler, companion rulers or timecode rate in this window.
+    SetRulers { rulers: Rulers },
     /// Items dragged snap relative to where they were (in grid steps) or
     /// absolutely (their start on a line).
     SetSnapRelative { on: bool },
@@ -799,6 +807,7 @@ impl TimelineAction {
             | TimelineAction::CycleRipple
             | TimelineAction::SetSnap { .. }
             | TimelineAction::SetGrid { .. }
+            | TimelineAction::SetRulers { .. }
             | TimelineAction::SetSnapTargets { .. }
             | TimelineAction::SetSnapRelative { .. }
             | TimelineAction::SetFollow { .. }

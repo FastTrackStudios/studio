@@ -189,7 +189,7 @@ const CLOCK_SNARE: &str = "old.clock.snare";
 const CLOCK_KICK: &str = "old.clock.kick";
 
 /// A plug-in `delay` frames late, saying so, as `old.late.<delay>`.
-fn late_by(id: &'static str, delay: usize) -> Plug {
+pub(super) fn late_by(id: &'static str, delay: usize) -> Plug {
     Plug::new(id, delay as u32, move |making| Box::new(Late::new(delay, delay as u32, &making)))
 }
 
@@ -263,7 +263,7 @@ fn render(song: &Song, blocks: u64) -> Vec<f32> {
 }
 
 /// The whole song rendered by the render service: its file's left channel.
-fn render_service(song: &Song, source: render::Source) -> Vec<Vec<f32>> {
+pub(super) fn render_service(song: &Song, source: render::Source) -> Vec<Vec<f32>> {
     use render::Listening as _;
     let files = song
         .engine()

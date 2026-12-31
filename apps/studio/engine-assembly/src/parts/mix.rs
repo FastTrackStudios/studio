@@ -529,6 +529,7 @@ impl Mix {
     /// one nothing automates isn't held: letting go couldn't put it back.
     pub(crate) fn hold_parameter(
         &mut self,
+        writing: &super::writing::Writing,
         project: &ProjectState,
         block: u64,
         parameter: &parameters::ParameterId,
@@ -543,6 +544,7 @@ impl Mix {
             return;
         };
         let on_it = self.hands.entry(block).or_default();
+        let previous = on_it.get(&place).copied();
         match held {
             Some(value) => {
                 let automated = node.instance.is_none() || node.lanes.iter().any(|(lane, _)| *lane == place) || on_it.contains_key(&place);
@@ -554,12 +556,16 @@ impl Mix {
                 on_it.remove(&place);
             }
         }
+        let current = on_it.get(&place).copied();
         if on_it.is_empty() {
             self.hands.remove(&block);
         }
         if !self.parked_effects.contains_key(&id) {
             let lanes = lanes_of(project, id, node, &self.hands);
             node.play(lanes);
+            if previous != current {
+                writing.hand_edit(self, Role::Effect(id), previous.is_none() || current.is_none());
+            }
         }
     }
 

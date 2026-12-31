@@ -1808,6 +1808,21 @@ block. The compensated mix with a 64-frame delay insert reported 13.83 ms
 budget. The take still aligned with the original click. This measures
 software timing with a fixed simulated delay. Physical interfaces vary.
 
+## First personal Undo after reopening
+
+Run `cargo test --release -p project-document --lib -- author_undo_after_restart_of_a_large_song --nocapture`.
+The test alternates twenty opens per case from the same generated 25,000-item
+snapshot. Both make a fresh window copy. One also selects the returning
+person's history, undoes a fader move, reads the level and checks Redo.
+Opening ends at the first window document read. This excludes file I/O,
+initial device configuration, drawing and the audio device.
+
+On 30 December, first Undo p95 was 1.18, 1.50, 0.71 and 0.67 ms in four
+release runs. Median open time without and with the returning identity was
+240/244, 228/219, 190/188 and 185/186 ms respectively. Load varied across
+runs. The fader uses the short inverse when its original revision still
+matches. This timing does not cover structural edits or intervening writes.
+
 ## Session with 500 tracks and 2,000 effects (2026-12-30, #993)
 
 Run on an otherwise quiet Linux machine with a release build.

@@ -469,6 +469,9 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
                         let values = crate::arrangement_view::item_values(look, item, colour, offline, laid.pixels_per_second);
                         let page = crate::arrangement_view::item_page(&item.kind, item.media.is_some());
                         let places = look.pages.places(page, (w, h), &values);
+                        for (area, _) in &places.targets {
+                            report_area(page, area);
+                        }
                         let peaks = media
                             .waveform
                             .then(|| places.slots.iter().find(|(name, _, _)| name == "peaks").map(|(_, at, _)| *at))
@@ -491,8 +494,17 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         };
         anchors.extend(made.iter().cloned());
         if w >= TARGETS_MIN_PX {
-            anchors.extend(level_anchors(item, (x, y, w, h), selected, pps));
+            let inset = |kind: &str| {
+                made.iter()
+                    .find(|a| a.kind == kind)
+                    .map_or(timeline_view_model::drag::EDGE_PX, |target| {
+                        timeline_view_model::tools::edge_margin(&made[0], target)
+                    })
+            };
+            let edges = (inset("item@start"), inset("item@end"));
+            anchors.extend(level_anchors(item, (x, y, w, h), selected, pps, edges));
             joints.push(Joint {
+                margin: edges.0,
                 track: id,
                 lane: item.lane,
                 start: item.position.as_seconds(),
@@ -550,6 +562,7 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
 
 /// An item on screen, as it may meet the one beside it.
 struct Joint {
+    margin: f64,
     track: TrackId,
     lane: Option<comping::LaneId>,
     start: f64,
@@ -563,7 +576,7 @@ struct Joint {
 /// of the later one: a crossfade as wide as it is, an edit point as wide as
 /// an item's edge.
 fn joins(mut items: Vec<Joint>, pps: f64) -> Vec<Anchor> {
-    use timeline_view_model::drag::{EDGE_PX, joins::TOUCHING};
+    use timeline_view_model::drag::joins::TOUCHING;
     items.sort_by(|a, b| (a.track, a.lane).cmp(&(b.track, b.lane)).then(a.start.total_cmp(&b.start)));
     let met = |pair: &[Joint]| {
         let [before, after] = pair else { return None };
@@ -574,7 +587,7 @@ fn joins(mut items: Vec<Joint>, pps: f64) -> Vec<Anchor> {
         let (area, x, w) = if overlap > TOUCHING {
             ("crossfade", after.start * pps, overlap * pps)
         } else {
-            ("boundary", after.start * pps - EDGE_PX, 2.0 * EDGE_PX)
+            ("boundary", after.start * pps - after.margin, 2.0 * after.margin)
         };
         Some(
             Anchor::new(
@@ -590,8 +603,8 @@ fn joins(mut items: Vec<Joint>, pps: f64) -> Vec<Anchor> {
 
 /// An item's fades, each as wide as it is, and across a selected audio
 /// item its gain line.
-fn level_anchors(item: &ItemRow, (x, y, w, h): (f64, f64, f64, f64), selected: bool, pps: f64) -> Vec<Anchor> {
-    use timeline_view_model::drag::{EDGE_PX, gain};
+fn level_anchors(item: &ItemRow, (x, y, w, h): (f64, f64, f64, f64), selected: bool, pps: f64, (left, right): (f64, f64)) -> Vec<Anchor> {
+    use timeline_view_model::drag::gain;
     let id = Name::from(format!("item:{}", item.guid));
     let area = |name: &str, at: Rect| Anchor::new(format!("{id}@{name}"), format!("item@{name}"), at).inside(&id);
     let (into, out) = (item.fade_in * pps, item.fade_out * pps);
@@ -603,7 +616,12 @@ fn level_anchors(item: &ItemRow, (x, y, w, h): (f64, f64, f64, f64), selected: b
         line.then(|| {
             area(
                 "gain",
-                rect(x + EDGE_PX, y + h * gain::line(db) - GAIN_PX, w - 2.0 * EDGE_PX, 2.0 * GAIN_PX),
+                rect(
+                    x + left,
+                    y + h * gain::line(db) - GAIN_PX,
+                    (w - left - right).max(0.),
+                    2.0 * GAIN_PX,
+                ),
             )
             .with("db", Value::Num(db))
         }),
@@ -722,6 +740,7 @@ fn panel(laid: &Laid<'_>, name_of: &dyn Fn(TrackId) -> Name) -> Vec<Anchor> {
             _ => anchor.with("master", Value::Flag(true)).with("name", Value::Text("MASTER".into())),
         });
         for (area, at) in targets.iter() {
+            report_area("tcp.row", area);
             anchors.push(
                 Anchor::new(
                     format!("{row}@{area}"),
@@ -774,6 +793,7 @@ fn envelopes(look: &Look, laid: &Laid<'_>, pps: f64, name_of: &dyn Fn(TrackId) -
                 Anchor::new(&head, "envelope-head", rect(-width, top, width, height)).with("envelope", Value::Num(envelope.id.0 as f64)),
             );
             for (area, at) in look.pages.places("tcp.envelope", (width, height + 1.), &values).targets {
+                report_area("tcp.envelope", &area);
                 anchors.push(
                     Anchor::new(
                         format!("{head}@{area}"),
@@ -788,6 +808,7 @@ fn envelopes(look: &Look, laid: &Laid<'_>, pps: f64, name_of: &dyn Fn(TrackId) -
                 .places("lane.envelope", (f64::from(laid.size.0), height + 1.0), &values)
                 .targets
             {
+                report_area("lane.envelope", &area);
                 anchors.push(
                     Anchor::new(
                         format!("{lane}@{area}"),
@@ -911,4 +932,35 @@ fn item_anchors(
         }
     }
     anchors
+}
+
+/// Keep extension targets published. Only the first use of each unknown
+/// page/area pair needs a diagnostic, even for thousands of repeated clips.
+fn unknown_area(page: &str, area: &str) -> Option<String> {
+    let known = match page {
+        "tcp.row" => timeline_view_model::tools::PANEL_CONTROLS.contains(&area) || matches!(area, "number" | "name" | "lanes" | "add"),
+        "tcp.envelope" => matches!(area, "arm" | "bypass" | "hide" | "name"),
+        "lane.envelope" => area == "foot",
+        _ => matches!(area, "start" | "end" | "fade-in" | "fade-out"),
+    };
+    (!known).then(|| format!("{page}@{area}"))
+}
+fn report_area(page: &str, area: &str) {
+    if let Some(target) = unknown_area(page, area) {
+        static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+        if SEEN
+            .get_or_init(Default::default)
+            .lock()
+            .is_ok_and(|mut seen| seen.insert(target.clone()))
+        {
+            tracing::warn!(%target,"No built-in arrangement binding for this theme hit area");
+        }
+    }
+}
+#[test]
+fn theme_edge_margin_reports_unknown_areas_with_the_page() {
+    assert_eq!(unknown_area("item.audio", "strat").as_deref(), Some("item.audio@strat"));
+    assert_eq!(unknown_area("item.audio", "start"), None);
+    assert_eq!(unknown_area("tcp.row", "volume"), None);
+    assert_eq!(unknown_area("lane.envelope", "foot"), None);
 }

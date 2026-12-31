@@ -242,7 +242,7 @@ impl Made {
 }
 
 /// The step that made the record `value` is.
-fn made_by(value: &ValueOrContainer) -> Option<ID> {
+pub(super) fn made_by(value: &ValueOrContainer) -> Option<ID> {
     match value {
         ValueOrContainer::Container(container) => match container.id() {
             ContainerID::Normal { peer, counter, .. } => Some(ID::new(peer, counter)),
@@ -479,25 +479,30 @@ impl LoroProject {
         self.made.lock().unwrap_or_else(PoisonError::into_inner).stepping = None;
         let done = done?;
         if done {
-            let mut changed = false;
-            for (map, key, value) in keep {
-                if map.is_deleted() || map.get(&key).and_then(|v| v.into_value().ok()) == value {
-                    continue;
-                }
-                match value {
-                    Some(value) => map.insert(&key, value)?,
-                    None => map.delete(&key)?,
-                }
-                changed = true;
-            }
-            if changed {
-                self.doc.set_next_commit_origin(UNSTEPPED);
-                self.doc.commit();
-            }
+            self.preserve(keep)?;
             self.spare(theirs, &before);
             self.keep_said(&said);
         }
         Ok(done)
+    }
+
+    pub(super) fn preserve(&self, keep: Vec<(LoroMap, String, Option<LoroValue>)>) -> LoroResult<()> {
+        let mut changed = false;
+        for (map, key, value) in keep {
+            if map.is_deleted() || map.get(&key).and_then(|v| v.into_value().ok()) == value {
+                continue;
+            }
+            match value {
+                Some(value) => map.insert(&key, value)?,
+                None => map.delete(&key)?,
+            }
+            changed = true;
+        }
+        if changed {
+            self.doc.set_next_commit_origin(UNSTEPPED);
+            self.doc.commit();
+        }
+        Ok(())
     }
 
     /// What agents had `said` before a step was undone or redone is still

@@ -2878,3 +2878,63 @@ fn a_control_drag_of_a_row_copies_it_at_the_drop_in_one_step() {
     assert_eq!(song.tracks.all()[2].name, "Guitar 2");
     assert_eq!(song.items.on(song.tracks.all()[2].id).count(), 1);
 }
+
+#[test]
+fn theme_edge_margin_follows_the_declared_reach() {
+    let mut geo = geometry();
+    geo.anchors[3].rect.x = 185.;
+    geo.anchors[3].rect.w = 30.;
+    assert_eq!(edge_margin(&geo.anchors[2], &geo.anchors[3]), 15.);
+    assert_eq!(edge_margin(&geo.anchors[2], &geo.anchors[4]), 6.);
+    geo.anchors[4].rect.x = 598.;
+    geo.anchors[4].rect.w = 4.;
+    assert_eq!(edge_margin(&geo.anchors[2], &geo.anchors[4]), 2.);
+}
+
+#[test]
+fn every_factory_binding_reaches_its_tool_with_the_declared_modifiers_and_count() {
+    let bindings = Bindings::default();
+    let map = profile(&bindings);
+    for row in &bindings.drags {
+        assert_eq!(bindings.does(row.place, row.held), Some(row.does));
+        for kind in kinds(row.place) {
+            let keys = tool::Held {
+                shift: row.held.shift,
+                ctrl: row.held.ctrl,
+                alt: row.held.alt,
+                meta: false,
+            };
+            assert!(
+                map.picks.iter().any(|pick| pick.over == *kind
+                    && pick.held == Some(keys)
+                    && pick.on == tool::Trigger::press(tool::Button::Left, 1)
+                    && pick.tool == DRAG),
+                "{row:?}"
+            );
+        }
+    }
+    let at = Point { x: 2., y: 2. };
+    for row in &map.picks {
+        let geo = Geometry {
+            anchors: vec![Anchor::new(
+                "target",
+                row.over.clone(),
+                Rect {
+                    x: 0.,
+                    y: 0.,
+                    w: 10.,
+                    h: 10.,
+                },
+            )],
+            ..Default::default()
+        };
+        let mut inputs = vec![row.on.clone()];
+        if let tool::Trigger::Press { button, clicks: None } = row.on {
+            inputs = vec![tool::Trigger::press(button, 1), tool::Trigger::press(button, 2)];
+        }
+        for input in inputs {
+            let keys = row.held.unwrap_or_default();
+            assert_eq!(map.pick_on(&geo, at, keys, &input), Some(row.tool.as_str()), "{row:?}");
+        }
+    }
+}

@@ -207,6 +207,10 @@ impl Project for Song {
         }
     }
 
+    fn remember_as(&self, owner: u64) {
+        self.copy().project.remember_as(owner);
+    }
+
     fn step_view(&self) -> Option<project::StepView> {
         // A chart with a local spelling needs the translated read.
         if self.form.is_some() {

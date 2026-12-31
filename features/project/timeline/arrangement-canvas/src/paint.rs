@@ -841,7 +841,21 @@ impl Painter {
             // bars thinned to 16 px apart, beats where they're 12 apart.
             let ground = (plan.height() - camera.top).min(lanes_h);
             if ground > 0.0 {
-                for (at, bar) in grid(&lanes.bars, &lanes.bar_beats, (left_s, right_s), camera.zoom) {
+                let grid_lines = if lanes.rulers.main == timeline::RulerMode::Bars {
+                    grid(&lanes.bars, &lanes.bar_beats, (left_s, right_s), camera.zoom)
+                } else {
+                    crate::ruler::absolute_ticks(
+                        lanes.rulers.main,
+                        lanes.rulers.rate,
+                        lanes.sample_rate,
+                        (left_s, right_s),
+                        camera.zoom,
+                    )
+                    .into_iter()
+                    .map(|tick| (tick.at, true))
+                    .collect()
+                };
+                for (at, bar) in grid_lines {
                     let page = if bar { "grid.bar" } else { "grid.beat" };
                     let values = theme::pages::Values::new().flag("tick.bar", bar);
                     let recorded = self.recorded(lanes, u64::from(bar), page, (1.0, ground), &values, None, &mut painted);
@@ -1534,20 +1548,37 @@ impl Painter {
                 .iter()
                 .map(|sign| (sign.left.round(), sign.left.round() + sign.width))
                 .collect();
-            let bars = crate::ruler::labels(&lanes.bars, &lanes.bar_beats, (left_s - 100. / camera.zoom, right_s), camera.zoom);
-            for (x, tick) in crate::ruler::clear_ticks(bars, |at| camera.x_of(at).floor(), &taken) {
-                let label = tick.label.clone().unwrap_or_default();
-                // A number on the lit loop range: dark ink, to read on it.
-                let on_cycle = lit.is_some_and(|cycle| tick.at >= cycle.start - 1e-9 && tick.at < cycle.end - 1e-9);
-                let key = key_of(&(tick.level, &label, on_cycle));
-                let values = theme::pages::Values::new()
-                    .num("tick.level", f64::from(tick.level))
-                    .text("tick.label", &label)
-                    .flag("tick.labelled", tick.label.is_some())
-                    .flag("tick.on_cycle", on_cycle);
-                let recorded = self.recorded(lanes, key, "ruler.tick", (TICK_W, lanes.ruler), &values, None, &mut painted);
-                scene.append_shared(&recorded, device * Affine::translate((x, 0.0)));
-                painted.placed += 1;
+            let row_h = lanes.ruler / lanes.rulers.rows().count() as f64;
+            for (index, mode) in lanes.rulers.rows().enumerate() {
+                let span = (left_s - 112. / camera.zoom, right_s);
+                let musical = mode == timeline::RulerMode::Bars;
+                let ticks = if musical {
+                    crate::ruler::labels(&lanes.bars, &lanes.bar_beats, span, camera.zoom)
+                } else {
+                    crate::ruler::absolute_ticks(mode, lanes.rulers.rate, lanes.sample_rate, span, camera.zoom)
+                };
+                for (x, tick) in crate::ruler::clear_ticks(ticks, |at| camera.x_of(at).floor(), if musical { &taken } else { &[] }) {
+                    let label = tick.label.clone().unwrap_or_default();
+                    // A number on the lit loop range: dark ink, to read on it.
+                    let on_cycle = lit.is_some_and(|cycle| tick.at >= cycle.start - 1e-9 && tick.at < cycle.end - 1e-9);
+                    let key = key_of(&(tick.level, &label, on_cycle, musical));
+                    let values = theme::pages::Values::new()
+                        .num("tick.level", f64::from(tick.level))
+                        .text("tick.label", &label)
+                        .flag("tick.labelled", tick.label.is_some())
+                        .flag("tick.on_cycle", on_cycle);
+                    let recorded = self.recorded(
+                        lanes,
+                        key,
+                        "ruler.tick",
+                        (if musical { TICK_W } else { 112. }, row_h),
+                        &values,
+                        None,
+                        &mut painted,
+                    );
+                    scene.append_shared(&recorded, device * Affine::translate((x, index as f64 * row_h)));
+                    painted.placed += 1;
+                }
             }
             scene.pop_layer();
         }
@@ -1622,42 +1653,47 @@ impl Painter {
                 &Rect::new(0.0, 0.0, camera.width, lanes.top.max(lanes.ruler)),
             );
             let lit = lanes.ruler_marks.cycle.filter(|cycle| cycle.on);
-            for sign in crate::ruler::sign_labels(&lanes.ruler_marks.signs, |at| camera.x_of(at).floor(), camera.width) {
-                let on_cycle = lit.is_some_and(|cycle| sign.at > cycle.start && sign.at <= cycle.end);
-                let (numerator, denominator) = sign.lines;
-                let values = theme::pages::Values::new()
-                    .text("meter.numerator", numerator)
-                    .text("meter.denominator", denominator)
-                    .flag("tick.on_cycle", on_cycle);
-                let recorded = self.recorded(
-                    lanes,
-                    key_of(&(numerator, denominator, on_cycle)),
-                    RULER_METER_PAGE,
-                    (sign.width, lanes.ruler * 2.0),
-                    &values,
-                    None,
-                    &mut painted,
-                );
-                scene.append_shared(&recorded, device * Affine::translate((sign.left.round(), 0.0)));
-                painted.placed += 1;
+            if let Some(index) = lanes.rulers.rows().position(|mode| mode == timeline::RulerMode::Bars) {
+                let row_h = lanes.ruler / lanes.rulers.rows().count() as f64;
+                for sign in crate::ruler::sign_labels(&lanes.ruler_marks.signs, |at| camera.x_of(at).floor(), camera.width) {
+                    let on_cycle = lit.is_some_and(|cycle| sign.at > cycle.start && sign.at <= cycle.end);
+                    let (numerator, denominator) = sign.lines;
+                    let values = theme::pages::Values::new()
+                        .text("meter.numerator", numerator)
+                        .text("meter.denominator", denominator)
+                        .flag("tick.on_cycle", on_cycle);
+                    let recorded = self.recorded(
+                        lanes,
+                        key_of(&(numerator, denominator, on_cycle)),
+                        RULER_METER_PAGE,
+                        (sign.width, if row_h == lanes.ruler { row_h * 2. } else { row_h }),
+                        &values,
+                        None,
+                        &mut painted,
+                    );
+                    scene.append_shared(&recorded, device * Affine::translate((sign.left.round(), index as f64 * row_h)));
+                    painted.placed += 1;
+                }
             }
-            let foot = lanes.top.max(lanes.ruler);
-            for tick in crate::ruler::ticks(&lanes.bars, &lanes.bar_beats, (left_s - 1.0, right_s), camera.zoom) {
-                let values = theme::pages::Values::new().num("tick.level", f64::from(tick.level));
-                let recorded = self.recorded(
-                    lanes,
-                    u64::from(tick.level),
-                    RULER_NOTCH_PAGE,
-                    (1.0, NOTCH_H),
-                    &values,
-                    None,
-                    &mut painted,
-                );
-                scene.append_shared(
-                    &recorded,
-                    device * Affine::translate((camera.x_of(tick.at).floor(), foot - NOTCH_H)),
-                );
-                painted.placed += 1;
+            if lanes.rulers.main == timeline::RulerMode::Bars {
+                let foot = lanes.top.max(lanes.ruler);
+                for tick in crate::ruler::ticks(&lanes.bars, &lanes.bar_beats, (left_s - 1.0, right_s), camera.zoom) {
+                    let values = theme::pages::Values::new().num("tick.level", f64::from(tick.level));
+                    let recorded = self.recorded(
+                        lanes,
+                        u64::from(tick.level),
+                        RULER_NOTCH_PAGE,
+                        (1.0, NOTCH_H),
+                        &values,
+                        None,
+                        &mut painted,
+                    );
+                    scene.append_shared(
+                        &recorded,
+                        device * Affine::translate((camera.x_of(tick.at).floor(), foot - NOTCH_H)),
+                    );
+                    painted.placed += 1;
+                }
             }
             // The comments on the mix, over all of it.
             let (half, up) = crate::ruler::PIN;

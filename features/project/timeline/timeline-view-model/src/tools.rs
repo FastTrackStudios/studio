@@ -569,6 +569,28 @@ fn item_of_anchor(anchor: &tool::Anchor) -> Option<item::ItemId> {
     id.strip_prefix("item:").and_then(crate::item_of)
 }
 
+/// A target can straddle the edge or lie entirely inside the item.
+pub fn edge_margin(item: &tool::Anchor, target: &tool::Anchor) -> f64 {
+    let x = item.rect.x + if target.kind == "item@end" { item.rect.w } else { 0. };
+    (x - target.rect.x).abs().max((target.rect.x + target.rect.w - x).abs())
+}
+
+fn press_margin(geometry: &Geometry, under: &[&tool::Anchor], matches: impl Fn(&tool::Anchor) -> bool) -> f64 {
+    under
+        .iter()
+        .find_map(|target| {
+            if !matches!(target.kind.as_str(), "item@start" | "item@end") {
+                return None;
+            }
+            let id = target.parent.as_deref()?;
+            if !matches(target) {
+                return None;
+            }
+            Some(edge_margin(geometry.get(id)?, target))
+        })
+        .unwrap_or(drag::EDGE_PX)
+}
+
 /// What a press at `at` with `keys` takes hold of, by where the pack's hit
 /// areas say it is (an item's edge, its fade handle, as wide as the pack
 /// declares them, a margin outside the item included), the bindings
@@ -578,8 +600,11 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
     let track = pointer.track?;
     let under = geometry.at(at);
     let lanes = drag::lanes::TakeLanes::of(&scene.project, &scene.timeline);
-    let near = drag::EDGE_PX / scene.pixels_per_second.max(f64::EPSILON);
+    let near_for = |item: item::ItemId| {
+        press_margin(geometry, &under, |target| item_of_anchor(target) == Some(item)) / scene.pixels_per_second.max(f64::EPSILON)
+    };
     let here = |item: item::ItemId| {
+        let near = near_for(item);
         scene.project.items.get(item).is_some_and(|item| {
             lanes.under(
                 item,
@@ -595,7 +620,7 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
     // A muted print under the clip pressed has no edges there to take.
     let muted = |item: item::ItemId| scene.project.items.get(item).is_some_and(|item| item.muted);
     let buried = |item: item::ItemId| muted(item) && body.is_some_and(|body| !muted(body));
-    let wide = |item: item::ItemId| scene.project.items.get(item).is_some_and(|item| drag::has_edges(item, near));
+    let wide = |id: item::ItemId| scene.project.items.get(id).is_some_and(|item| drag::has_edges(item, near_for(id)));
     let first = |kinds: &[(&str, drag::ItemEdge)]| {
         under.iter().find_map(|anchor| {
             let edge = kinds.iter().find(|(kind, _)| anchor.kind == *kind)?.1;
@@ -608,6 +633,7 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
     let edge = first(&[("item@start", drag::ItemEdge::Start), ("item@end", drag::ItemEdge::End)]);
     let hit = fade.map(|(item, _)| item).or(edge.map(|(item, _)| item)).or(body);
     let on_hit = |kind: &str| under.iter().any(|anchor| anchor.kind == kind && item_of_anchor(anchor) == hit);
+    let near = hit.map_or(0., near_for);
     let item = hit.and_then(|item| scene.project.items.get(item));
     let here = drag::Under {
         item,
@@ -733,7 +759,7 @@ fn folded_grab(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Opt
                 &scene.project,
                 member,
                 pointer.seconds,
-                drag::EDGE_PX / scene.pixels_per_second.max(f64::EPSILON),
+                press_margin(geometry, &under, |target| target.parent.as_deref() == Some(id)) / scene.pixels_per_second.max(f64::EPSILON),
             )
         }),
         gain: edge.is_none() && on("item@gain"),
@@ -3182,7 +3208,21 @@ impl Tool for Bands {
                                 range: Some(range),
                             }))]);
                         }
-                        Out::Commit(acts(crate::gesture::seek(at.x, scene.pixels_per_second)))
+                        let mut edits = crate::gesture::seek(at.x, scene.pixels_per_second);
+                        if let Some(Target::Marker(id) | Target::Region(id)) = d.target() {
+                            let how = if held.shift || held.ctrl || held.meta {
+                                timeline::Pick::Toggle
+                            } else {
+                                timeline::Pick::Only
+                            };
+                            if how == timeline::Pick::Only {
+                                edits.push(timeline::TimelineAction::ClearSelection.into());
+                                edits.push(timeline::TimelineAction::ClearRazor.into());
+                                edits.push(timeline::TimelineAction::SetTimeSelection { range: None }.into());
+                            }
+                            edits.push(timeline::TimelineAction::SelectMarks { marks: vec![id], how }.into());
+                        }
+                        Out::Commit(acts(edits))
                     } else if let Some(changes) = d.changes(&scene, at.x, *held) {
                         let rides = scene.project.rides_carried(&changes);
                         let mut actions: Vec<project::ProjectAction> = changes.into_iter().map(Into::into).collect();

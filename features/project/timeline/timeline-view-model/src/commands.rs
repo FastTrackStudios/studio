@@ -370,7 +370,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::InsertMarker => {
             let marks = &now.project.marks;
             let id = marks.markers().iter().map(|marker| marker.id.0).chain(marks.regions().iter().map(|region| region.id.0)).max().unwrap_or(0) + 1;
-            edit(Edit::Project(MarkerAction::AddMarker { marker: Marker::new(MarkId(id), cursor, "") }.into()))
+            edit(Edit::Project(MarkerAction::AddMarker { marker: Marker::new(MarkId(id), if now.playing {now.playhead.max(0.)} else {cursor}, "") }.into()))
         }
         Command::Undo => vec![Asked::History(HistoryAction::Undo)],
         Command::Redo => vec![Asked::History(HistoryAction::Redo)],
@@ -405,6 +405,15 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         ],
         // The tracks selected, with no item, razor area or stretch of time
         // to delete (that's `by_hand`'s, above). One undo step.
+        Command::DeleteSelectedItems if !presence.marks.is_empty() => {
+            let marks = &now.project.marks;
+            let mut asked = together(presence.marks.iter().filter_map(|&id| {
+                if marks.marker(id).is_some() {Some(MarkerAction::RemoveMarker {id}.into())}
+                else {marks.region(id).map(|_| MarkerAction::RemoveRegion {id}.into())}
+            }).collect());
+            asked.extend(edit(TimelineAction::SelectMarks {marks:Vec::new(),how:Pick::Only}.into()));
+            asked
+        }
         Command::DeleteSelectedItems => {
             if now.project.tracks.all().iter().any(|t|t.parent.is_some_and(|parent|presence.tracks.contains(&parent))){
                 return edit(TimelineAction::ConfirmTrackRemoval{tracks:presence.tracks.clone()}.into());
@@ -1339,6 +1348,41 @@ mod tests {
         assert_eq!(step(6., -1, true), cursor(2.));
         assert!(step(2., -1, true).is_empty());
         assert!(step(6., 1, false).is_empty());
+    }
+
+    #[test]
+    fn dropping_a_marker_while_playing_uses_the_playhead_and_delete_takes_only_the_marks() {
+        let project = project();
+        let mut timeline = timeline(&[TimelineAction::SetEditCursor { at: 3. }]);
+        let now = Now {
+            project: &project,
+            timeline: &timeline,
+            playing: true,
+            playhead: 7.,
+            held: &[],
+            held_from: None,
+            looping: false,
+            metronome: false,
+            loop_range: None,
+        };
+        assert_eq!(
+            resolve(Command::InsertMarker, &now),
+            edit(Edit::Project(
+                MarkerAction::AddMarker {
+                    marker: Marker::new(MarkId(32), 7., "")
+                }
+                .into()
+            ))
+        );
+        timeline.presence.marks = project.marks.markers().iter().map(|m| m.id).collect();
+        let changes = asked(Command::DeleteSelectedItems, &project, &timeline);
+        let Asked::Edit(Edit::Together(batch)) = &changes[0] else {
+            panic!("expected both markers in one undo")
+        };
+        let after = project.apply_all(batch).unwrap();
+        assert!(after.marks.markers().is_empty());
+        assert_eq!(after.tracks, project.tracks);
+        assert_eq!(after.marks.regions(), project.marks.regions());
     }
 
     #[test]

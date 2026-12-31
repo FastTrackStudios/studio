@@ -28,6 +28,7 @@ use strip_fader::{Held, Hold};
 pub(crate) struct Writing {
     pub(crate) writer: AutomationWriter,
     holds: Mutex<BTreeMap<FaderOf, Hold>>,
+    last_hand_edit: Mutex<Option<(u64, std::time::Instant)>>,
     /// Each hosted plug-in parameter its own editor holds, and its touch.
     editors: Mutex<BTreeMap<Address, automation_writing::Touch>>,
     /// The hosted instances whose editors are open: the only ones asked
@@ -153,6 +154,7 @@ impl Default for Writing {
         Writing {
             writer: AutomationWriter::new(settings),
             holds: Mutex::default(),
+            last_hand_edit: Mutex::default(),
             editors: Mutex::default(),
             open_editors: Mutex::default(),
             missing_states: Mutex::default(),
@@ -503,7 +505,7 @@ impl Writing {
         // The project is read before the mix is held.
         let state = project.state();
         let mut mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.hold_parameter(&state, block, &address.parameter, Some((!own).then_some(value)));
+        mix.hold_parameter(self, &state, block, &address.parameter, Some((!own).then_some(value)));
     }
 
     /// The effect parameters let go of, freed once what was written of them
@@ -550,7 +552,7 @@ impl Writing {
         for address in free {
             self.elsewhere.hand(&address, Hand::LetsGo);
             if let Holder::Slot(block) = address.holder {
-                mix.hold_parameter(&state, block, &address.parameter, None);
+                mix.hold_parameter(self, &state, block, &address.parameter, None);
             }
         }
     }
@@ -630,6 +632,34 @@ impl Writing {
         Ok(())
     }
 
+    /// Touches go straight to the processor, outside the document editions.
+    /// Enter the short editing window on contact and refresh it well before
+    /// its 300 ms quiet timeout. Between refreshes each move still reaches
+    /// the processor. The audio clock also covers faster-than-real-time play.
+    pub(super) fn hand_edit(&self, mix: &Mix, role: Role, edge: bool) {
+        use std::sync::atomic::Ordering;
+        let Some(guard) = &mix.guard else { return };
+        if !mix.ahead.contains(&role) {
+            return;
+        }
+        let mut last = self.last_hand_edit.lock().unwrap_or_else(PoisonError::into_inner);
+        let frame = mix.transport_clock.now();
+        let now = std::time::Instant::now();
+        if !edge
+            && last.is_some_and(|(at, when)| {
+                frame.saturating_sub(at) < u64::from(mix.rate.hz()) / 10 && now.duration_since(when) < std::time::Duration::from_millis(100)
+            })
+        {
+            return;
+        }
+        *last = Some((frame, now));
+        // Keep hand edits distinct from the next document revision.
+        guard.print.fetch_add(1 << 32, Ordering::AcqRel);
+        if let Some(thread) = guard.waker.get() {
+            thread.unpark();
+        }
+    }
+
     fn hold_fader(&self, mix: &Mutex<Mix>, fader: FaderOf, which: usize, held: Held) {
         let mix = mix.lock().unwrap_or_else(PoisonError::into_inner);
         let mut holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
@@ -641,6 +671,7 @@ impl Writing {
             2 => &mut hold.width,
             _ => &mut hold.mute,
         };
+        let previous = *slot;
         *slot = held;
         let hold = *hold;
         let controller = match fader {
@@ -650,6 +681,11 @@ impl Writing {
         };
         if let Some(controller) = controller {
             controller.hold(hold);
+            if previous != held
+                && let Some(role) = fader.role()
+            {
+                self.hand_edit(&mix, role, previous == Held::Free || held == Held::Free);
+            }
         }
     }
 
@@ -1001,6 +1037,9 @@ impl Writing {
             };
             if let Some(controller) = controller {
                 controller.hold(free);
+                if let Some(role) = fader.role() {
+                    self.hand_edit(&mix, role, true);
+                }
             }
         }
     }
@@ -1072,6 +1111,16 @@ enum FaderOf {
     Track(TrackId),
     Master,
     Send(routing::SendId),
+}
+
+impl FaderOf {
+    fn role(self) -> Option<Role> {
+        match self {
+            Self::Track(track) => Some(Role::Fader(track)),
+            Self::Send(send) => Some(Role::Send(send)),
+            Self::Master => None,
+        }
+    }
 }
 
 /// What a hosted plug-in's own editor did to block `block`'s parameters,

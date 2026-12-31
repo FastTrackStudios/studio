@@ -728,3 +728,15 @@ fn home_walk() {
     run.tap("[data-touch=leave]");
     assert!(run.has("[data-library-resume]"));
 }
+
+#[test]
+#[ignore = "uses the phone window's process environment, run alone"]
+fn mixer_layout_on_phone() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (folders, setlist) = library(root.path(), None);
+    let mut run = Run::open(root.path(), &folders, &setlist);
+    run.go(&format!("setlist={setlist},set=session,tab=mixer,song=0"));
+    run.until("the master", Duration::from_secs(20), |run| run.has("[data-touch-master]"));
+    run.run_for(Duration::from_millis(500));
+    run.shot("a73-926-phone");
+}

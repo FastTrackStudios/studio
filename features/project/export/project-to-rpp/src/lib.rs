@@ -326,6 +326,10 @@ fn meter_of(signature: TimeSignature) -> (i32, i32) {
 }
 
 fn marks(project: &ProjectState, text: &mut String) {
+    for (index, name) in project.marks.lanes().iter().enumerate().filter(|(_, name)| !name.is_empty()) {
+        let flags = if name.eq_ignore_ascii_case("sections") { 8 } else { 0 };
+        let _ = writeln!(text, "  RULERLANE {index} {flags} {} 0 -1", quoted(name));
+    }
     let mut number = 0;
     let mut next = |given: Option<u32>| {
         number += 1;
@@ -333,9 +337,9 @@ fn marks(project: &ProjectState, text: &mut String) {
     };
     let tail = |color: Option<u32>, lane: Option<u32>| {
         format!(
-            "{} 1 B {{00000000-0000-0000-0000-000000000000}} {}",
+            "{} 1 B {{00000000-0000-0000-0000-000000000000}} 0{}",
             color.map_or(0, native),
-            lane.unwrap_or(0)
+            lane.map(|n| format!(" {n}")).unwrap_or_default()
         )
     };
     for Marker {

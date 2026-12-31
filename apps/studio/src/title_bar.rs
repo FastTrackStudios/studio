@@ -61,7 +61,7 @@ impl TimeUnit {
 /// tempo's note value. This window's, not kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Prefs {
-    pub primary: TimeUnit,
+    pub primary: Option<TimeUnit>,
     pub secondary: Option<TimeUnit>,
     pub note: NoteValue,
 }
@@ -69,7 +69,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
-            primary: TimeUnit::MeasuresBeats,
+            primary: None,
             secondary: Some(TimeUnit::MinutesSeconds),
             note: NoteValue::Quarter,
         }
@@ -106,28 +106,19 @@ pub enum Menu {
 /// Where `seconds` is, said in `unit`, at a steady `bpm` (quarter notes) in
 /// `numerator`/`denominator`, `rate` samples a second.
 #[must_use]
+#[cfg(test)]
 pub fn clock(unit: TimeUnit, seconds: f64, bar: BarPosition, rate: u32) -> String {
-    let seconds = seconds.max(0.0);
+    clock_at(unit, seconds, bar, rate, timeline::FrameRate::default())
+}
+
+fn clock_at(unit: TimeUnit, seconds: f64, bar: BarPosition, rate: u32, fps: timeline::FrameRate) -> String {
+    use timeline::RulerMode;
     match unit {
-        // The bar and beat as the tempo map has them there: each bar in its
-        // own meter (a 7/8 bar counts to 7), every tempo change taken.
         TimeUnit::MeasuresBeats => bar.to_string(),
-        TimeUnit::MinutesSeconds => {
-            let minutes = (seconds / 60.0).floor();
-            format!("{}:{:06.3}", minutes as i64, seconds - minutes * 60.0)
-        }
-        TimeUnit::Seconds => format!("{seconds:.3}"),
-        TimeUnit::Samples => format!("{}", (seconds * f64::from(rate)).round() as i64),
-        TimeUnit::Frames => {
-            let frames = (seconds * 30.0).floor() as i64;
-            format!(
-                "{}:{:02}:{:02}:{:02}",
-                frames / 108_000,
-                frames / 1_800 % 60,
-                frames / 30 % 60,
-                frames % 30
-            )
-        }
+        TimeUnit::Seconds => format!("{:.3}", seconds.max(0.)),
+        TimeUnit::MinutesSeconds => RulerMode::Time.label(seconds, rate, fps),
+        TimeUnit::Samples => RulerMode::Samples.label(seconds, rate, fps),
+        TimeUnit::Frames => RulerMode::Frames.label(seconds, rate, fps),
     }
 }
 
@@ -384,8 +375,18 @@ fn Position(screen: ScreenHandle) -> Element {
     let prefs = (screen.title_prefs)();
     let at = f64::from((screen.playhead)());
     let bar = screen.project.read().tempo.bar_at(time::Seconds(at.max(0.0)));
-    let primary = clock(prefs.primary, at, bar, rate);
-    let secondary = prefs.secondary.map(|unit| clock(unit, at, bar, rate));
+    let rulers = screen.timeline.read().view.rulers;
+    let unit = prefs.primary.unwrap_or(match rulers.main {
+        timeline::RulerMode::Bars => TimeUnit::MeasuresBeats,
+        timeline::RulerMode::Time => TimeUnit::MinutesSeconds,
+        timeline::RulerMode::Frames => TimeUnit::Frames,
+        timeline::RulerMode::Samples => TimeUnit::Samples,
+    });
+    let primary = clock_at(unit, at, bar, rate, rulers.rate);
+    let secondary = prefs
+        .secondary
+        .filter(|secondary| *secondary != unit)
+        .map(|second| clock_at(second, at, bar, rate, rulers.rate));
     let looper = screen.clone();
     let loop_ink = if looping { "#1a1a1a" } else { INK };
     let loop_glyph = rsx! { path { d: "M4 6.5h7.5l-2-2M12 9.5H4.5l2 2", fill: "none", stroke: loop_ink, stroke_width: "1.6", stroke_linecap: "round", stroke_linejoin: "round" } };
@@ -409,7 +410,7 @@ fn Position(screen: ScreenHandle) -> Element {
                         toggle_menu(&screen, Menu::Clock, event.client_coordinates().x);
                     }
                 },
-                if prefs.primary == TimeUnit::MeasuresBeats {
+                if unit == TimeUnit::MeasuresBeats {
                     BarsDragged { screen: ScreenHandle(screen.clone()), at, bar }
                 } else {
                     span { style: "font-size:15px; line-height:16px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap;", {digits(primary,false)} }
@@ -733,11 +734,16 @@ pub fn TitleMenuHere() -> Element {
     let rows: Vec<Row> = match open {
         Menu::Clock => {
             let mut rows = vec![Row::Head("Show the playhead as")];
+            rows.push(item(
+                "Follow primary ruler",
+                now.primary.is_none(),
+                Some(EventHandler::new(move |()| prefs.write().primary = None)),
+            ));
             rows.extend(TimeUnit::ALL.into_iter().map(|unit| {
                 item(
                     unit.name(),
-                    now.primary == unit,
-                    Some(EventHandler::new(move |()| prefs.write().primary = unit)),
+                    now.primary == Some(unit),
+                    Some(EventHandler::new(move |()| prefs.write().primary = Some(unit))),
                 )
             }));
             rows.push(Row::Head("Under it"));

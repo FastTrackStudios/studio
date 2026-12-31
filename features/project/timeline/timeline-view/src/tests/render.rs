@@ -321,8 +321,75 @@ fn a_themes_own_hit_area_is_published_as_an_anchor() {
     let geometry = published(Some(absurd));
     let top = geometry.get("item:11@top").expect("the bass item's top zone");
     let bass = geometry.get("item:11").expect("the bass item");
+    let edge = geometry.get("item:11@start").unwrap();
+    assert_eq!(timeline_view_model::tools::edge_margin(bass, edge), 13.);
     assert_eq!((top.rect.y, top.rect.w), (bass.rect.y, bass.rect.w));
     assert!((top.rect.h - bass.rect.h / 2.0).abs() < 0.5, "its top half");
+}
+
+mod automation_items {
+    use super::*;
+    use automation::AutomationItemId as Id;
+    use timeline_view_model::automation_items as items;
+    use view_test::{Modifiers, Mounted};
+
+    fn window() -> Mounted {
+        let mut fixture = view_fixtures::automation();
+        fixture.timeline.view.snap = false;
+        fixture.timeline.presence.tracks = vec![view_fixtures::song::BASS];
+        fixture.timeline.presence.edit_cursor = 2.;
+        fixture.timeline.presence.time_selection = Some(timeline::Range { start: 1., end: 4. });
+        for action in items::plan(
+            &fixture.project,
+            &fixture.timeline.presence,
+            timeline::ItemCurve::Capture {
+                envelope: EnvelopeId(1),
+                points: false,
+            },
+        )
+        .unwrap()
+        {
+            fixture.project = fixture.project.apply(&ProjectAction::AutomationItems(action)).unwrap();
+        }
+        Mounted::sized(view_shell::View::Arrangement, fixture, (1120, 860))
+    }
+
+    fn menu(view: &mut Mounted) {
+        let (x, y, _, _) = view.anchor("envelope:1").unwrap();
+        let pps = view.timeline().view.zoom as f32;
+        view.hold(Modifiers::empty()).click((x + pps * 2., y + 5.));
+        view.settle();
+        view.hold(Modifiers::CONTROL | Modifiers::ALT).key("i");
+        view.settle();
+        view.hold(Modifiers::empty());
+    }
+
+    #[test]
+    fn a_shape_reaches_only_the_pooled_copy() {
+        let mut view = window();
+        for label in ["Pooled copy", "Duplicate", "Triangle"] {
+            menu(&mut view);
+            let button = view.middle("data-curve-choice", label).expect(label);
+            view.click(button);
+            view.settle();
+        }
+        let song = view.project();
+        let all = &song.automation_items;
+        assert_eq!(all.items().len(), 3);
+        let values = |id| all.pool(all.item(Id(id)).unwrap().pool).unwrap().points.clone();
+        assert_eq!(values(1), values(2));
+        assert_ne!(values(1), values(3));
+    }
+
+    #[test]
+    fn an_item_returns_to_points_from_the_menu() {
+        let mut view = window();
+        menu(&mut view);
+        let button = view.middle("data-curve-choice", "Convert to points").expect("convert");
+        view.click(button);
+        view.settle();
+        assert!(view.project().automation_items.items().is_empty());
+    }
 }
 
 #[test]
@@ -485,6 +552,35 @@ fn folding_at_this_level_closes_both_folders() {
     view.settle();
     let shown = view.timeline().view;
     assert!(shown.is_folded(DRUMS) && shown.is_folded(GUITARS));
+}
+
+#[test]
+fn theme_edge_margin_trims_on_the_visible_grid_after_zoom_and_scroll() {
+    let mut fixture = view_fixtures::song();
+    fixture.project = project();
+    fixture.timeline.view.zoom = 100.;
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1280, 720));
+    view.run(TimelineAction::SetZoom { zoom: 120. }.into()).unwrap();
+    view.run(TimelineAction::ScrollTo { at: 1. }.into()).unwrap();
+    view.run(TimelineAction::SetGrid { grid: timeline::Grid::Bar }.into()).unwrap();
+    view.settle();
+    let (x, y, w, h) = view.anchor("item:11@start").unwrap();
+    let from = (x + w * 0.5, y + h * 0.7);
+    let to = (from.0 + 240., from.1);
+    view.move_to(from, false).down(from).move_to(to, true);
+    view.settle();
+    assert_eq!(view.project().items.get(ItemId(11)).unwrap().position, 2.);
+    if let Some(path) = std::env::var_os("EDGE_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+    view.up(to);
+    view.settle();
+    let song = view.project();
+    let item = song.items.get(ItemId(11)).unwrap();
+    assert_eq!((item.position, item.end()), (4., 8.), "{:?}", view.applied());
+    let (new_x, _, _, _) = view.anchor("item:11@start").unwrap();
+    assert!((new_x - x - 240.).abs() < 1.);
 }
 
 #[test]
@@ -894,5 +990,50 @@ fn a_point_over_media_or_in_its_own_lane_uses_the_chosen_volume_scale() {
         view.settle();
         assert_eq!(view.project().automation.get(EnvelopeId(1)).unwrap().scaling, expected);
         assert_eq!(midpoint(&view) == initial, expected == curve::Scaling::Amplitude);
+    }
+}
+
+#[test]
+fn selecting_marks_on_the_bands_keeps_the_seek() {
+    use view_test::{Modifiers, Mounted};
+    let mut view = Mounted::sized(view_shell::View::Arrangement, view_fixtures::song(), (1080, 680));
+    let (x, y, _, h) = view.anchor("band:regions").unwrap();
+    let first = view.project().marks.regions()[0].id;
+    let at = (x + 125., y + h / 2.);
+    view.click(at);
+    view.settle();
+    assert_eq!(view.timeline().presence.marks, [first]);
+    assert!((view.timeline().presence.edit_cursor - 125. / view.timeline().view.zoom).abs() < 0.02);
+    view.hold(Modifiers::SHIFT).click((x + 150., at.1));
+    view.settle();
+    assert!(view.timeline().presence.marks.is_empty());
+    view.finger_down(1, at)
+        .wait(timeline_view_model::fingers::REST_MS + 60)
+        .finger_up(1);
+    view.settle();
+    let (x, y, w, h) = view.find("data-mark-kind", "Sections").expect("choose a section");
+    if let Some(path) = std::env::var_os("MARK_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+    view.click((x + w / 2., y + h / 2.));
+    view.settle();
+    let song = view.project();
+    let lane = song.marks.region(first).unwrap().lane.unwrap();
+    assert_eq!(song.marks.lanes()[lane as usize], "Sections");
+}
+
+#[test]
+fn ruler_rates_four_rows_in_the_arrangement() {
+    use timeline::{RulerMode::*, Rulers};
+    let mut fixture = view_fixtures::song();
+    fixture.timeline.view.rulers = Rulers::default().primary(Time).toggle(Frames).toggle(Samples);
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1280, 720));
+    view.settle();
+    let (_, y, _, _) = view.anchor(&format!("tcp:{}@volume", view_fixtures::song::BASS.0)).unwrap();
+    assert!(y > 80.);
+    if let Some(path) = std::env::var_os("RULER_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
     }
 }
