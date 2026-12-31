@@ -123,6 +123,7 @@ mod tests {
                 placed: 10 * recorded,
                 recorded,
                 pending: 1,
+                stood_in: 0,
                 columns: 256,
                 runs: 0,
                 fitted: 0,
