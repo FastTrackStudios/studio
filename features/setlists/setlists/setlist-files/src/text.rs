@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 use people::{Org, OrgId, PersonKey, SeatId};
 use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Hears, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, PresetRef,
-    Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, Takes, TimeOfDay, Tracks, Transition,
-    VenueId, VenueRef, Words,
+    Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, StemMix, Takes, TimeOfDay, Tracks,
+    Transition, VenueId, VenueRef, Words,
 };
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
@@ -390,8 +390,10 @@ fn entry_text(entry: &Entry) -> String {
             }
         }
     }
-    if *transition == Transition::Segue {
-        fields.push("transition segue".into());
+    match transition {
+        Transition::Stop => {}
+        Transition::Segue => fields.push("transition segue".into()),
+        Transition::Pad { fade_ms } => fields.push(format!("transition pad, pad-fade-ms {fade_ms}")),
     }
     if let Some(value) = entry_colour {
         fields.push(format!("colour {}", colour(*value)));
@@ -415,6 +417,8 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
         capo,
         count_in,
         reference,
+        stems,
+        pad,
     } = plan;
     for (key, value) in [
         ("gap-ms", album.gap_ms),
@@ -488,6 +492,21 @@ fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
     }
     if !reference.is_empty() {
         fields.push(format!("reference {}", quoted(reference)));
+    }
+    if !stems.is_empty() {
+        let stem = |mix: &StemMix| {
+            let muted = if mix.muted { ", muted true" } else { "" };
+            let trim = if mix.trim_tenths_db == 0 {
+                String::new()
+            } else {
+                format!(", trim-tenths-db {}", mix.trim_tenths_db)
+            };
+            format!("{{stem {}{muted}{trim}}}", quoted(&mix.stem))
+        };
+        fields.push(format!("stems {}", list(&stems.iter().map(stem).collect::<Vec<_>>())));
+    }
+    if let Some(pad) = pad {
+        fields.push(format!("pad {}", quoted(pad.as_str())));
     }
 }
 
@@ -1118,7 +1137,13 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
         Some(v) => match reader.scalar(v, "a transition")?.0 {
             "stop" => Transition::Stop,
             "segue" => Transition::Segue,
-            _ => return Err(reader.expected(v, "a transition (stop or segue)")),
+            "pad" => Transition::Pad {
+                fade_ms: match fields.take("pad-fade-ms") {
+                    Some(v) => reader.whole(v, "milliseconds")?,
+                    None => 0,
+                },
+            },
+            _ => return Err(reader.expected(v, "a transition (stop, segue or pad)")),
         },
     };
     let colour = fields.take("colour").map(|v| reader.colour(v)).transpose()?;
@@ -1224,6 +1249,31 @@ fn read_plan(reader: &Reader<'_>, fields: &mut Fields<'_>) -> Result<SongPlan> {
     }
     plan.count_in = fields.take("count-in").map(|v| reader.whole(v, "a number of bars")).transpose()?;
     plan.reference = fields.take("reference").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+    if let Some(v) = fields.take("stems") {
+        for one in reader.sequence(v, "a list of stems")? {
+            let mut mix = reader.fields(one, "a stem ({stem \"Keys\", muted true, trim-tenths-db -30})")?;
+            let stem = reader.text(reader.required(&mut mix, "stem")?)?;
+            let muted = mix
+                .take("muted")
+                .map(|v| reader.flag(v, "true or false"))
+                .transpose()?
+                .unwrap_or(false);
+            let trim_tenths_db = match mix.take("trim-tenths-db") {
+                Some(v) => {
+                    let (n, _) = reader.scalar(v, "tenths of a decibel")?;
+                    n.parse().map_err(|_| reader.expected(v, "tenths of a decibel"))?
+                }
+                None => 0,
+            };
+            reader.finish(mix)?;
+            plan.stems.push(StemMix {
+                stem,
+                muted,
+                trim_tenths_db,
+            });
+        }
+    }
+    plan.pad = fields.take("pad").map(|v| reader.path(v)).transpose()?;
     Ok(plan)
 }
 

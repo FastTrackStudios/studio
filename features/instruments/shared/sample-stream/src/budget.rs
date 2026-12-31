@@ -93,6 +93,16 @@ pub fn limit_bytes() -> u64 {
     })
 }
 
+/// This machine's memory, bytes; `None` where it doesn't say (a phone, a
+/// browser).
+pub fn machine_memory() -> Option<u64> {
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let all = machine_ram_mb().map(|mb| mb << 20);
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let all = None;
+    all
+}
+
 /// Total RAM in MB, from `/proc/meminfo` (Linux) or `sysctl` (macOS).
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn machine_ram_mb() -> Option<u64> {

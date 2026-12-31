@@ -192,6 +192,60 @@ fn tracks_alone_are_a_file_per_track_as_it_leaves_its_own_fader() {
 }
 
 #[test]
+fn a_version_is_the_mix_without_the_other_versions_tracks() {
+    let tracks = tracks();
+    assert_eq!(
+        versions(&tracks, &[t(3), t(1)]),
+        [
+            Version {
+                name: "Drums".into(),
+                tracks: [t(1)].into()
+            },
+            Version {
+                name: "Keys".into(),
+                tracks: [t(3)].into()
+            }
+        ],
+        "in track order"
+    );
+    let source = Source::Versions {
+        versions: [
+            Version {
+                name: "English".into(),
+                tracks: [t(1), t(2)].into(),
+            },
+            Version {
+                name: "German".into(),
+                tracks: [t(3)].into(),
+            },
+        ]
+        .into(),
+    };
+    let naming = Naming {
+        pattern: "$project $track".into(),
+        ..Naming::default()
+    };
+    let request = RenderRequest {
+        source,
+        naming,
+        ..RenderRequest::default()
+    };
+    let files = plan(&request, song(&tracks, &Marks::default(), 16.0)).expect("planned");
+    assert_eq!(paths(&files), ["Renders/Unbreakable English.wav", "Renders/Unbreakable German.wav"]);
+    let of = |heard: &[TrackId], silent: &[TrackId]| Hears::Version {
+        heard: heard.iter().copied().collect(),
+        silent: silent.iter().copied().collect(),
+    };
+    assert_eq!(files[0].hears, of(&[t(1), t(2)], &[t(3)]));
+    assert_eq!(files[1].hears, of(&[t(3)], &[t(1), t(2)]));
+    let empty = RenderRequest {
+        source: Source::Versions { versions: Vec::new() },
+        ..RenderRequest::default()
+    };
+    assert_eq!(plan(&empty, song(&tracks, &Marks::default(), 16.0)), Err(RenderError::NoTracks));
+}
+
+#[test]
 fn a_solo_is_one_file_of_those_tracks() {
     let request = RenderRequest {
         source: Source::Solo {

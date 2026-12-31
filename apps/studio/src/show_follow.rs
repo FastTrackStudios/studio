@@ -649,13 +649,16 @@ fn ask_of_transport(action: &TransportAction) -> Option<Ask> {
         // The engine's own (a block's locate, a seek let go of) and this
         // device's settings (tempo, loop, click, meter, rate).
         TransportAction::LocateOnBlock { .. }
+        | TransportAction::LocateAt { .. }
+        | TransportAction::StopAt { .. }
         | TransportAction::CancelSeek
         | TransportAction::SetTempo { .. }
         | TransportAction::SetLoopRange { .. }
         | TransportAction::SetLooping { .. }
         | TransportAction::SetMetronome { .. }
         | TransportAction::SetMeter { .. }
-        | TransportAction::SetPlayRate { .. } => None,
+        | TransportAction::SetPlayRate { .. }
+        | TransportAction::SetPlayRateAt { .. } => None,
     }
 }
 
@@ -675,6 +678,25 @@ fn ask_of_perform(action: &PerformAction) -> Option<Ask> {
         PerformAction::OpenSetlist { .. } | PerformAction::CloseSetlist | PerformAction::SetLive { .. } | PerformAction::Hear { .. } => {
             None
         }
+        // Within a song, on its bar lines: Session isn't asked those.
+        PerformAction::VampSection
+        | PerformAction::ReleaseVamp
+        | PerformAction::JumpToSection { .. }
+        | PerformAction::NextSection { .. }
+        | PerformAction::PreviousSection { .. }
+        | PerformAction::RepeatSection
+        | PerformAction::SkipSection
+        | PerformAction::StopSetAt { .. }
+        | PerformAction::CountIn { .. }
+        | PerformAction::CancelQueued
+        | PerformAction::SetStemMute { .. }
+        | PerformAction::SetStemLevel { .. }
+        | PerformAction::ResetStems
+        | PerformAction::StartPad
+        | PerformAction::StopPad { .. }
+        | PerformAction::SetPadLevel { .. }
+        | PerformAction::NudgeTempo { .. }
+        | PerformAction::ResetTempo => None,
     }
 }
 

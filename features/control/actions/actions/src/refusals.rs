@@ -264,7 +264,7 @@ reasons! {
     routing::RoutingError {
         NotFound: NoSuchSend NoSuchTrack;
         Conflict: SendExists;
-        Refused: Feedback GainOutOfRange PanOutOfRange BadChannels BadMidiChannel;
+        Refused: Feedback GainOutOfRange PanOutOfRange BadChannels BadMidiChannel WouldReachHouse;
     }
     mixer::MixerError {
         NotFound: NoSuchTrack;
@@ -468,9 +468,9 @@ reasons! {
         Failed: LoadFailed Crashed;
     }
     set_playback::SetError {
-        Conflict: AlreadyPlaying NotPlaying NothingQueued PointPassed Scheduled;
-        Refused: NotATime;
-        Unavailable: NotHere;
+        Conflict: AlreadyPlaying NotPlaying NothingQueued PointPassed Scheduled NotPrepared StillSounding;
+        Refused: NotATime OverBudget;
+        NotFound: NotHere;
     }
     marker::TrackMarkError {
         NotFound: NoSuchTrackMark;
@@ -580,7 +580,7 @@ reasons! {
         NotFound: NoSuchSetlist NoSuchEntry NoSuchEntryHere NoSuchSong NoSuchEvent NoSuchSlot NoSuchMonitor NoSuchTeam
             NoSuchRevision;
         Conflict: SetlistTaken EventTaken PersonInUse NoSongOpen;
-        Refused: NotAnId NoName NotACapo NotACountIn NoTracksNamed RigTwice RepeatedEntry NotASong NestedOccurrence MeetingWithoutADate RecurringOccurrence
+        Refused: NotAnId NoName NotACapo NotACountIn NoTracksNamed NotAStemMix RigTwice RepeatedEntry NotASong NestedOccurrence MeetingWithoutADate RecurringOccurrence
             RecurringHasNoOrder SetlistTwice PastTheEnd NotADate NotATime NotAWeekday NotAColour NoSuchRoot NotATempo NotALength
             UnnamedArrangement SeatTwice HandOverOutOfOrder NoSongsInACrew NotInLineup PlayerTwice NothingToPublish NotPublished
             InvalidMaster People;
@@ -588,9 +588,9 @@ reasons! {
         => inside: Song;
     }
     setlist::PerformError {
-        NotFound: NoSuchEntry;
-        Conflict: NothingOpen;
-        Refused: NothingToPlay NotASong AtTheEnd AtTheStart;
+        NotFound: NoSuchEntry NoSuchSection NoSuchStem NoPad;
+        Conflict: NothingOpen NothingQueued NotVamping NotPlaying;
+        Refused: NothingToPlay NotASong AtTheEnd AtTheStart FadeTooLong CountOutOfRange NoBarToCount LevelOutOfRange NudgeOutOfRange;
         Unavailable: NotHere;
         Failed: Stage;
         => inside: Setlist;

@@ -168,6 +168,25 @@ pub fn it_keeps_a_songs_plan<S: SetlistStore>(new: impl Fn() -> S) {
             entry,
             bars: Some(0),
         },
+        SetlistAction::SetEntryStems {
+            setlist: setlist(),
+            entry,
+            stems: vec![setlist::StemMix {
+                stem: "Keys".into(),
+                muted: true,
+                trim_tenths_db: -30,
+            }],
+        },
+        SetlistAction::SetEntryPad {
+            setlist: setlist(),
+            entry,
+            pad: song::RelativePath::new("Pads/Warm").ok(),
+        },
+        SetlistAction::SetEntryTransition {
+            setlist: setlist(),
+            entry,
+            transition: Transition::Pad { fade_ms: 4_000 },
+        },
         reference,
         SetlistAction::PublishSetlist {
             setlist: setlist(),

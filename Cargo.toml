@@ -265,6 +265,7 @@ audio-session-fake = { path = "features/platform/audio-session/audio-session-fak
 audio-session-ios = { path = "features/platform/audio-session/audio-session-ios" }
 audio-session-none = { path = "features/platform/audio-session/audio-session-none" }
 crash-report = { path = "features/platform/crash-report/crash-report" }
+recording-tempo = { path = "features/project/tempo/recording-tempo" }
 system-motion = { path = "features/platform/motion/system-motion" }
 library-bundle = { path = "features/setlists/library/library-bundle" }
 lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
@@ -530,6 +531,7 @@ session-text = { path = "features/project/document/session-text" }
 session-touch = { path = "features/session/session/session-touch" }
 reference-playback = { path = "features/setlists/performing/reference-playback" }
 set-performance = { path = "features/setlists/performing/set-performance" }
+set-performance-view = { path = "features/setlists/performing/set-performance-view" }
 set-playback = { path = "features/engine/set-playback/set-playback" }
 set-playback-conformance = { path = "features/engine/set-playback/set-playback-conformance" }
 set-playback-fake = { path = "features/engine/set-playback/set-playback-fake" }

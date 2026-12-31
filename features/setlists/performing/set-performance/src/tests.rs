@@ -8,6 +8,8 @@ use setlist_fake::MemoryStore;
 use song::{LibraryAction, Song, SongId};
 use song_key::{Key, KeyChange, SongKeyAction};
 
+use transport::{TransportAction, TransportState};
+
 use super::*;
 
 const RATE: u32 = 48_000;
@@ -42,6 +44,27 @@ struct Room {
     stopped_opening: bool,
     log: Vec<String>,
     hearing: Hearing,
+    /// Where the set stands: the folders from there on.
+    coming: Vec<String>,
+    holding: Holding,
+    /// The transport by its own rule, on the engine's clock, when a test
+    /// looks at the moves within a song.
+    rolling: Option<(TransportState, u64)>,
+    /// The bars counted in, and the stop's fade.
+    counted: Option<(f64, f64)>,
+    fade: Option<u64>,
+    /// The stems over the song's mix, and what was asked of the pad.
+    stems: Vec<setlist::StemMix>,
+    pads: Vec<String>,
+}
+
+impl Room {
+    fn transport(&mut self, action: TransportAction) -> Result<(), String> {
+        if let Some((state, clock)) = &mut self.rolling {
+            *state = state.apply(action, *clock).map_err(|why| why.to_string())?;
+        }
+        Ok(())
+    }
 }
 
 /// The engine, in memory: a session per folder, a transport that only
@@ -94,6 +117,10 @@ impl Engine for FakeEngine {
 
     fn locate(&self, seconds: f64, play: bool) -> Result<(), String> {
         let mut room = self.room();
+        room.transport(TransportAction::SeekNow { seconds })?;
+        if play {
+            let _ = room.transport(TransportAction::Play);
+        }
         room.at = (seconds, play || room.at.1);
         room.log
             .push(format!("locate {seconds} {}", if play { "play" } else { "" }).trim_end().into());
@@ -103,11 +130,77 @@ impl Engine for FakeEngine {
     fn stop(&self) {
         let mut room = self.room();
         room.at.1 = false;
+        let _ = room.transport(TransportAction::Stop);
         room.log.push("stop".into());
     }
 
     fn playing(&self) -> bool {
-        self.room().at.1
+        let room = self.room();
+        room.rolling
+            .map_or(room.at.1, |(state, clock)| state.left_by(clock).unwrap_or(state).playing)
+    }
+
+    fn playhead(&self) -> Option<Playhead> {
+        let (state, clock) = self.room().rolling?;
+        let seconds = |at: time::Samples| at.0 as f64 / f64::from(RATE);
+        Some(Playhead {
+            clock,
+            seconds: seconds(state.position_at(clock)),
+            rate: state
+                .locating
+                .filter(|locate| clock >= locate.at)
+                .and_then(|locate| locate.rate)
+                .unwrap_or(state.play_rate),
+            round: state
+                .loop_range
+                .filter(|_| state.looping)
+                .map(|range| (seconds(range.start), seconds(range.end))),
+            moving: state.locating.is_some_and(|locate| clock < locate.at),
+            margin: 2 * transport::DECLICK_FRAMES,
+        })
+    }
+
+    fn go_round(&self, stretch: Option<(f64, f64)>) -> Result<(), String> {
+        let mut room = self.room();
+        if let Some((start, end)) = stretch {
+            room.transport(TransportAction::SetLoopRange { start, end })?;
+        }
+        room.transport(TransportAction::SetLooping { on: stretch.is_some() })
+    }
+
+    fn locate_at(&self, seconds: f64, at: u64) -> Result<(), String> {
+        self.room().transport(TransportAction::LocateAt { seconds, at })
+    }
+
+    fn stop_at(&self, at: u64, fade: u64) -> Result<(), String> {
+        let mut room = self.room();
+        room.fade = Some(fade);
+        room.transport(TransportAction::StopAt { at })
+    }
+
+    fn call_off(&self) {
+        let _ = self.room().transport(TransportAction::CancelSeek);
+    }
+
+    fn count(&self, span: Option<(f64, f64)>) {
+        self.room().counted = span;
+    }
+
+    fn mix_stems(&self, stems: &[setlist::StemMix]) {
+        self.room().stems = stems.to_vec();
+    }
+
+    fn play_pad(&self, file: &Path, at: u64, fade: u64) -> Result<(), String> {
+        self.room().pads.push(format!("{} at {at} over {fade}", file.display()));
+        Ok(())
+    }
+
+    fn stop_pad(&self, at: u64, fade: u64) {
+        self.room().pads.push(format!("off at {at} over {fade}"));
+    }
+
+    fn set_speed(&self, rate: f64, at: u64) -> Result<(), String> {
+        self.room().transport(TransportAction::SetPlayRateAt { rate, at })
     }
 
     fn leave_song(&self) {
@@ -121,6 +214,36 @@ impl Engine for FakeEngine {
     fn prepare(&self, folders: &[std::path::PathBuf]) {
         let folders: Vec<String> = folders.iter().map(|folder| folder.display().to_string()).collect();
         self.room().log.push(format!("prepare {}", folders.join(" ")));
+    }
+
+    fn stands_at(&self, coming: &[std::path::PathBuf]) {
+        self.room().coming = coming.iter().map(|folder| folder.display().to_string()).collect();
+    }
+
+    fn prepare_song(&self, folder: &Path) -> Result<(), NoRoom> {
+        let mut room = self.room();
+        let has = room.holding.budget;
+        if has < 10 {
+            return Err(NoRoom { needs: 10, has });
+        }
+        room.holding.songs.push(HeldSong {
+            folder: folder.to_path_buf(),
+            bytes: Some(10),
+            prepared: Prepared::Ready { missing: 0 },
+        });
+        Ok(())
+    }
+
+    fn release_song(&self, folder: &Path) {
+        self.room().holding.songs.retain(|held| held.folder != folder);
+    }
+
+    fn set_memory_budget(&self, bytes: Option<u64>) {
+        self.room().holding.budget = bytes.unwrap_or(100);
+    }
+
+    fn holding(&self) -> Holding {
+        self.room().holding.clone()
     }
 
     fn prepare_more(&self, folders: &[std::path::PathBuf]) {
@@ -697,6 +820,62 @@ set_playback_conformance::suite!(bare, |performer: &Performer<FakeEngine>, frame
     performer.advance_to(now + frames).unwrap();
 });
 
+// ── songs held ready ────────────────────────────────────────────────────
+
+#[test]
+fn the_engine_is_told_where_the_set_stands_as_it_goes_on() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    let all = engine.room().coming.clone();
+    assert_eq!(
+        all.first().map(String::as_str),
+        Some(loaded(&engine).as_str()),
+        "from the song open"
+    );
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(engine.room().coming, all[1..], "from the next");
+}
+
+#[test]
+fn a_song_is_held_and_let_go_by_name_inside_the_budget() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    let two = PlayingId(3);
+    let ready = |performer: &Performer<FakeEngine>| {
+        let prepared = performer.prepared();
+        prepared
+            .songs
+            .iter()
+            .find(|song| song.song == two)
+            .cloned()
+            .expect("a song of the set")
+            .prepared
+    };
+    performer.execute(SetAction::SetMemoryBudget { bytes: Some(5) }).unwrap();
+    assert_eq!(
+        performer.execute(SetAction::PrepareSong { song: two }),
+        Err(SetError::OverBudget { needs: 10, has: 5 })
+    );
+    assert_eq!(ready(&performer), Prepared::Waiting);
+    assert_eq!(
+        performer.execute(SetAction::ReleaseSong { song: two }),
+        Err(SetError::NotPrepared { song: two })
+    );
+    performer.execute(SetAction::SetMemoryBudget { bytes: None }).unwrap();
+    performer.execute(SetAction::PrepareSong { song: two }).unwrap();
+    assert_eq!(ready(&performer), Prepared::Ready { missing: 0 });
+    performer.execute(SetAction::ReleaseSong { song: two }).unwrap();
+    assert_eq!(ready(&performer), Prepared::Waiting);
+
+    // The song open plays: it isn't let go.
+    let one = PlayingId(current(&performer));
+    assert_eq!(
+        performer.execute(SetAction::ReleaseSong { song: one }),
+        Err(SetError::StillSounding { song: one })
+    );
+    assert!(engine.room().holding.songs.is_empty());
+}
+
 // ── set playback's actions, done in the engine ──────────────────────────
 
 #[test]
@@ -868,7 +1047,9 @@ fn the_performance_is_read_while_a_change_holds_the_performer() {
     assert_ne!(current(&performer), 2);
 }
 
+mod live;
 mod setlist_conformance;
+mod within;
 
 #[test]
 fn a_stop_pressed_while_the_next_song_opens_stays() {

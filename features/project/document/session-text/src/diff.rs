@@ -69,6 +69,7 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
             locked: false,
         });
     }
+    plan.ears_open(to);
     plan.removals(to);
     plan.tracks(to);
     plan.mixer(to);
@@ -87,6 +88,7 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     }
     plan.marks(to);
     plan.sends(to);
+    plan.ears(to);
     plan.effects(to);
     plan.envelopes(to);
     plan.automation_modes(to);
@@ -1165,6 +1167,33 @@ impl Plan {
             if now.get(lane).cloned().unwrap_or_default() != name {
                 self.push(MarkerAction::NameRulerLane { lane: lane as u32, name });
             }
+        }
+    }
+
+    /// The players' own tracks let go while the ways out change, where any
+    /// do: a step on the way may pass by the house.
+    fn ears_open(&mut self, to: &ProjectState) {
+        let folders = |state: &ProjectState| -> Vec<_> { state.tracks.all().iter().map(|track| (track.id, track.parent)).collect() };
+        if self.state.routing == to.routing && folders(&self.state) == folders(to) {
+            return;
+        }
+        for track in self.state.routing.ears().tracks.clone() {
+            self.push(RoutingAction::SetEarsOnly { track, on: false });
+        }
+    }
+
+    /// Who hears which output, then the players' own tracks.
+    fn ears(&mut self, to: &ProjectState) {
+        use routing::Audience;
+        let (now, wanted) = (self.state.routing.ears().clone(), to.routing.ears());
+        if now.outputs != wanted.outputs {
+            let runs = now.outputs.iter().map(|outputs| (*outputs, Audience::House));
+            for (outputs, audience) in runs.chain(wanted.outputs.iter().map(|outputs| (*outputs, Audience::Ears))) {
+                self.push(RoutingAction::SetOutputAudience { outputs, audience });
+            }
+        }
+        for track in wanted.tracks.iter().filter(|track| !now.tracks.contains(track)) {
+            self.push(RoutingAction::SetEarsOnly { track: *track, on: true });
         }
     }
 

@@ -70,6 +70,10 @@ pub struct Settings {
     pub width: f64,
     /// Where each input goes: dual pan's.
     pub dual: DualPan,
+    /// A gain over all of that, whatever its envelopes say: a set's own
+    /// trim of the stem, which the song knows nothing of. It glides
+    /// to what it is set to while the song plays, and is no part of [`matrix`](Self::matrix).
+    pub live: f64,
 }
 
 impl Default for Settings {
@@ -90,6 +94,7 @@ impl Settings {
         law: 1.0,
         width: 1.0,
         dual: DualPan { left: -1.0, right: 1.0 },
+        live: 1.0,
     };
 
     /// Silent.
@@ -433,6 +438,8 @@ struct ManualMute {
     length: u32,
     next: Option<i64>,
     muted: bool,
+    /// Whether this block goes on from where the last one ended.
+    goes_on: bool,
 }
 
 impl ManualMute {
@@ -440,6 +447,7 @@ impl ManualMute {
         // A restart or seek takes the new mix on its first sample.
         let continuous = runs.first().is_some_and(|run| run.playing && self.next == Some(run.reach(0)));
         self.next = runs.last().filter(|run| run.playing).map(|run| run.reach(run.frames));
+        self.goes_on = continuous;
         if !continuous {
             self.at = if muted { self.length } else { 0 };
         }
@@ -479,6 +487,41 @@ impl ManualMute {
     }
 }
 
+/// How long a trim changed while it plays takes to get there, at most.
+const TRIM_SECONDS: f64 = 0.02;
+
+/// [`Settings::live`] as it's heard: gliding to what it's set to while the
+/// song plays on, there at once where the song starts or jumps.
+struct LiveTrim {
+    gain: f32,
+    /// The most it moves in a frame.
+    step: f32,
+}
+
+impl LiveTrim {
+    fn apply(&mut self, to: f32, glides: bool, frames: u32, outputs: &mut Outputs<'_>) {
+        if !glides {
+            self.gain = to;
+        }
+        if self.gain == 1.0 && to == 1.0 {
+            return;
+        }
+        let Some(out) = outputs.get_mut::<Audio>(0) else { return };
+        let frames = (frames as usize).min(out.frames());
+        for k in 0..frames {
+            let left = to - self.gain;
+            self.gain = if left.abs() <= self.step {
+                to
+            } else {
+                self.gain + self.step.copysign(left)
+            };
+            for channel in out.channels_mut() {
+                channel[k] *= self.gain;
+            }
+        }
+    }
+}
+
 /// A strip's fader.
 #[architect::processor(name = "track fader")]
 pub struct StripFader {
@@ -509,12 +552,49 @@ pub struct StripFader {
     /// has what's replaced been heard, and a change needs a crossfade.
     heard: bool,
     manual: ManualMute,
+    trim: LiveTrim,
     /// The block's runs of the timeline (room for [`RUNS`]).
     follow: Follow,
     runs: Vec<Run>,
     rate: f64,
     /// Frames into a declick, while one is under way.
     declick: Option<u64>,
+    /// The master's: faded out for a stop put for later.
+    #[value]
+    fade_out: Option<FadeOut>,
+    /// The one play started again after: done with.
+    faded: Option<FadeOut>,
+}
+
+/// A strip faded to nothing by a frame of the engine's clock (a set stopped
+/// at the end of a bar), silent for a second, then back as it was: what's
+/// played by hand after is heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FadeOut {
+    /// The first silent frame.
+    pub at: u64,
+    /// How long it takes, frames.
+    pub frames: u32,
+    /// A second, in frames.
+    pub second: u32,
+}
+
+impl FadeOut {
+    /// The gain on frame `clock`.
+    #[must_use]
+    pub fn gain(&self, clock: u64) -> f32 {
+        if clock < self.at {
+            let left = self.at - clock;
+            return if left >= u64::from(self.frames) {
+                1.0
+            } else {
+                left as f32 / self.frames as f32
+            };
+        }
+        let past = clock - self.at;
+        let second = u64::from(self.second);
+        (past.saturating_sub(second) as f32 / (second.max(4) / 4) as f32).min(1.0)
+    }
 }
 
 const PORTS: &[Port] = &[
@@ -563,10 +643,17 @@ impl StripFader {
                 length: ((f64::from(rate.hz()) * MUTE_RAMP_SECONDS).round() as u32).max(1),
                 next: None,
                 muted: false,
+                goes_on: false,
+            },
+            LiveTrim {
+                gain: 1.0,
+                step: (1.0 / (f64::from(rate.hz()) * TRIM_SECONDS)) as f32,
             },
             Follow::default(),
             Vec::with_capacity(RUNS),
             f64::from(rate.hz()),
+            None,
+            None,
             None,
         )
     }
@@ -581,6 +668,11 @@ impl StripFaderController {
     /// What hands hold, from the next block on. Never waits.
     pub fn hold(&self, hold: Hold) {
         self.set_hold(hold);
+    }
+
+    /// Fade out as `fade` says (none: not, or no longer). Never waits.
+    pub fn fade_out(&self, fade: Option<FadeOut>) {
+        self.set_fade_out(fade);
     }
 
     /// Play `lanes` from the next block on (built here: they allocate).
@@ -615,11 +707,36 @@ impl Processor for StripFaderProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         self.mix(block, inputs, outputs);
         self.manual.apply(block.frames, outputs);
+        let live = self.settings.read().live as f32;
+        self.trim.apply(live, self.manual.goes_on, block.frames, outputs);
         self.declick(block, inputs, outputs);
+        self.fade(block, inputs, outputs);
     }
 }
 
 impl StripFaderProcessor {
+    /// Faded out for a stop, over the rest; playing again ends it.
+    fn fade(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let fade = *self.fade_out.read();
+        let Some(out_by) = fade.filter(|_| fade != self.faded) else {
+            return;
+        };
+        let plays = inputs
+            .get::<Timeline>(2)
+            .is_some_and(|events| events.iter().any(|event| !event.playing));
+        if plays && block.end() > out_by.at {
+            self.faded = fade;
+            return;
+        }
+        let Some(out) = outputs.get_mut::<Audio>(0) else { return };
+        let frames = (block.frames as usize).min(out.frames());
+        for channel in out.channels_mut() {
+            for (k, sample) in channel[..frames].iter_mut().enumerate() {
+                *sample *= out_by.gain(block.start + k as u64);
+            }
+        }
+    }
+
     /// The declick over what [`mix`](Self::mix) wrote: a fade started by an
     /// event on `declick` (or one under way from a block before).
     /// An event with `playing` (a locate) fades out, then in; one without

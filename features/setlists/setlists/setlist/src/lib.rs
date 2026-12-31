@@ -47,7 +47,7 @@ use people::{Org, OrgId, PersonKey};
 use people::{Person, Team, TeamId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use song::{Library, SongError, SongId, is_id};
+use song::{Library, RelativePath, SongError, SongId, is_id};
 use song_key::Key;
 
 // ── ids and small values ────────────────────────────────────────────────
@@ -78,7 +78,10 @@ mod lineup;
 mod plan;
 pub use event::{Event, EventId, EventReport, Recurrence, Slot, SlotItem, VenueId, VenueRef};
 pub use lineup::{HandOver, Holder, Lineup, Player, Playing, Position, Takes};
-pub use plan::{AlbumTrack, CAPO_MAX, COUNT_IN_MAX, Gap, Hears, PresetRef, SeatRig, ShowChoice, SongPlan, Tracks, Words, gaps, song_name};
+pub use plan::{
+    AlbumTrack, CAPO_MAX, COUNT_IN_MAX, Gap, Hears, PresetRef, SeatRig, ShowChoice, SongPlan, StemMix, TRIM_TENTHS_DB, Tracks, Words, gaps,
+    song_name,
+};
 
 /// A day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -335,6 +338,9 @@ pub enum Transition {
     Stop,
     /// The next follows on the sample it ends, even with roll-on off.
     Segue,
+    /// As `stop`, with its pad ([`SongPlan::pad`]) risen under its last bar
+    /// and held till the next song's first, then faded out over `fade_ms`.
+    Pad { fade_ms: u32 },
 }
 
 /// A place in the running order.
@@ -622,6 +628,22 @@ pub enum SetlistAction {
         #[serde(default)]
         bars: Option<u8>,
     },
+    /// The stems muted or trimmed on a song, all of them: a layer over its
+    /// own mix, which stays as it is.
+    SetEntryStems {
+        setlist: SetlistId,
+        entry: EntryId,
+        #[serde(default)]
+        stems: Vec<StemMix>,
+    },
+    /// The pad played under a song's end: a sound file, or a folder of them
+    /// named by their keys; none: no pad.
+    SetEntryPad {
+        setlist: SetlistId,
+        entry: EntryId,
+        #[serde(default)]
+        pad: Option<RelativePath>,
+    },
     /// Album bounds in seconds, fades and following gap in ms, optional
     /// limiter settings in tenths of a dB and the recording code.
     SetEntryMaster {
@@ -730,6 +752,8 @@ pub enum SetlistError {
     InvalidMaster,
     #[error("`{id}` can't be an id: letters, digits, `-` and `_`, at most 64")]
     NotAnId { id: String },
+    #[error("`{stem}` can't be a stem's mix: a name, once, trimmed −60 to 12 dB")]
+    NotAStemMix { stem: String },
     #[error("it needs a name")]
     NoName,
     #[error("there's no setlist `{setlist}`")]
@@ -1199,6 +1223,12 @@ impl Setlists {
             SetlistAction::SetEntryCountIn { setlist, entry, bars } => {
                 next.put(self.with_plan(setlist, *entry, |plan| plan.count_in = *bars)?)?;
             }
+            SetlistAction::SetEntryStems { setlist, entry, stems } => {
+                next.put(self.with_plan(setlist, *entry, |plan| plan.stems.clone_from(stems))?)?;
+            }
+            SetlistAction::SetEntryPad { setlist, entry, pad } => {
+                next.put(self.with_plan(setlist, *entry, |plan| plan.pad.clone_from(pad))?)?;
+            }
             SetlistAction::SetEntryMaster {
                 setlist,
                 entry,
@@ -1656,7 +1686,94 @@ pub struct Performance {
     /// The song entries that can be played here, in order: what next and
     /// previous step through.
     pub playable: Vec<EntryId>,
+    /// The section played round and round until it's released: its region.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vamping: Option<u64>,
+    /// The move that's coming, before it lands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<QueuedMove>,
+    /// The song's stems muted or trimmed tonight, kept with its entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stems: Vec<StemMix>,
+    #[serde(default, skip_serializing_if = "Pad::is_default")]
+    pub pad: Pad,
+    /// How much faster than its tempo the song is played, percent (slower
+    /// below 0), its pitch kept: till the next song.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub nudge_percent: f64,
 }
+
+fn is_zero(percent: &f64) -> bool {
+    *percent == 0.0
+}
+
+/// The pad under the set.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Pad {
+    /// It sounds, or fades out.
+    pub on: bool,
+    #[serde(default)]
+    pub level_db: f64,
+}
+
+impl Pad {
+    fn is_default(&self) -> bool {
+        *self == Pad::default()
+    }
+}
+
+/// The furthest a tempo is nudged either way, percent.
+pub const MOST_NUDGE_PERCENT: f64 = 10.0;
+
+/// A move within the song that lands on a bar line, till it does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct QueuedMove {
+    pub to: MoveTo,
+    /// Where in the song playing it's made, seconds.
+    pub lands_at: f64,
+    /// Asked too near the place it was asked for: it lands a bar later.
+    #[serde(default)]
+    pub late: bool,
+    /// Bars counted in before it lands.
+    #[serde(default)]
+    pub count_in: u8,
+}
+
+/// Where a queued move goes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "to", rename_all = "snake_case")]
+pub enum MoveTo {
+    /// The section whose region is `section`, from `start` (seconds).
+    Section { section: u64, name: String, start: f64 },
+    /// The song's end (the section skipped was its last).
+    End { start: f64 },
+    /// Stopped there, faded out over `fade_ms`.
+    Stop { fade_ms: u32 },
+}
+
+/// When a move within the song is made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum When {
+    Now,
+    EndOfBar,
+    #[default]
+    EndOfSection,
+}
+
+/// When a set stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StopWhen {
+    #[default]
+    Now,
+    EndOfBar,
+    EndOfSection,
+    EndOfSong,
+}
+
+/// The longest a stop fades, milliseconds.
+pub const MOST_FADE_MS: u32 = 30_000;
 
 impl Performance {
     /// The playable entry after the current, if any.
@@ -1731,6 +1848,64 @@ pub enum PerformAction {
     SetLive { on: bool },
     /// Old `SESSION_HEAR`'s `by`.
     Hear { by: Hearing },
+    /// Play the section now playing round and round, until released.
+    VampSection,
+    /// Leave the vamp at the section's end, and go on.
+    ReleaseVamp,
+    /// To the section whose region is `section`, from its first bar.
+    JumpToSection {
+        section: u64,
+        #[serde(default)]
+        when: When,
+    },
+    /// The section after the one now playing.
+    NextSection {
+        #[serde(default)]
+        when: When,
+    },
+    /// The section before the one now playing.
+    PreviousSection {
+        #[serde(default)]
+        when: When,
+    },
+    /// Play this section once more, then go on.
+    RepeatSection,
+    /// Leave out the section after this one.
+    SkipSection,
+    /// Stop the set on a bar line, faded out over `fade_ms` up to it (now:
+    /// from now).
+    StopSetAt {
+        #[serde(default)]
+        when: StopWhen,
+        #[serde(default)]
+        fade_ms: u32,
+    },
+    /// Count `bars` bars in before the move that's queued lands; stopped,
+    /// play from `bars` bars before here, counted in.
+    CountIn { bars: u8 },
+    /// Call off the move that's queued.
+    CancelQueued,
+    /// Mute `stem` (a track of the song, or a folder of them) tonight, or
+    /// let it be heard: kept with the setlist's entry, the song unchanged.
+    SetStemMute { stem: String, muted: bool },
+    /// Trim `stem` by `db` (−60 to 12) on top of its fader, tonight.
+    SetStemLevel { stem: String, db: f64 },
+    /// Every stem of the song as the song has it.
+    ResetStems,
+    /// Play the song's pad now, round and round, until it's stopped.
+    StartPad,
+    /// Fade the pad out.
+    StopPad {
+        #[serde(default)]
+        fade_ms: u32,
+    },
+    /// How loud the pad is, dB (−60 to 12).
+    SetPadLevel { db: f64 },
+    /// Play the song `percent` faster (−10 to 10) from the next bar, its
+    /// pitch kept: till the next song.
+    NudgeTempo { percent: f64 },
+    /// Back to the song's own tempo, from the next bar.
+    ResetTempo,
 }
 
 /// Why a perform action was refused.
@@ -1751,6 +1926,32 @@ pub enum PerformError {
     AtTheEnd,
     #[error("that's the first song")]
     AtTheStart,
+    /// By its region; none: there's none where that asks for one.
+    #[error("the song has no such section")]
+    NoSuchSection {
+        #[serde(default)]
+        section: Option<u64>,
+    },
+    #[error("nothing is queued")]
+    NothingQueued,
+    #[error("no section is played round")]
+    NotVamping,
+    #[error("the set isn't playing")]
+    NotPlaying,
+    #[error("there's no bar before here to count in")]
+    NoBarToCount,
+    #[error("a fade of {fade_ms} ms is longer than {MOST_FADE_MS} ms")]
+    FadeTooLong { fade_ms: u32 },
+    #[error("a count of {bars} bars isn't 1 to {} bars", plan::COUNT_IN_MAX)]
+    CountOutOfRange { bars: u8 },
+    #[error("the song has no stem `{stem}`")]
+    NoSuchStem { stem: String },
+    #[error("{db} dB isn't −60 to 12 dB")]
+    LevelOutOfRange { db: f64 },
+    #[error("there's no pad for this song, or none playing")]
+    NoPad,
+    #[error("a nudge of {percent} % isn't −{MOST_NUDGE_PERCENT} to {MOST_NUDGE_PERCENT} %")]
+    NudgeOutOfRange { percent: f64 },
     /// The engine couldn't load or play the song: its words.
     #[error("the engine couldn't load {folder}: {why}")]
     Stage { folder: String, why: String },
@@ -1797,6 +1998,11 @@ impl Stage {
                         _ => Hearing::Stems,
                     },
                     playable,
+                    vamping: None,
+                    queued: None,
+                    stems: Vec::new(),
+                    pad: was.map_or(Pad::default(), |was| was.pad),
+                    nudge_percent: 0.0,
                 })
             }
             PerformAction::CloseSetlist => {
@@ -1832,11 +2038,75 @@ impl Stage {
                 Some(Performance { current: *entry, ..was })
             }
             PerformAction::PlaySetlist | PerformAction::StopSetlist => Some(open()?),
+            // Where in the song they land is the performer's to say.
+            PerformAction::VampSection
+            | PerformAction::JumpToSection { .. }
+            | PerformAction::NextSection { .. }
+            | PerformAction::PreviousSection { .. }
+            | PerformAction::RepeatSection
+            | PerformAction::SkipSection => Some(open()?),
+            PerformAction::ReleaseVamp => {
+                let was = open()?;
+                was.vamping.ok_or(PerformError::NotVamping)?;
+                Some(was)
+            }
+            PerformAction::CancelQueued => {
+                let was = open()?;
+                was.queued.as_ref().ok_or(PerformError::NothingQueued)?;
+                Some(Performance { queued: None, ..was })
+            }
+            PerformAction::StopSetAt { fade_ms, .. } if *fade_ms > MOST_FADE_MS => {
+                return Err(PerformError::FadeTooLong { fade_ms: *fade_ms });
+            }
+            PerformAction::StopSetAt { .. } => Some(open()?),
+            PerformAction::CountIn { bars } if !(1..=plan::COUNT_IN_MAX).contains(bars) => {
+                return Err(PerformError::CountOutOfRange { bars: *bars });
+            }
+            PerformAction::CountIn { .. } => Some(open()?),
+            PerformAction::StopPad { fade_ms } if *fade_ms > MOST_FADE_MS => {
+                return Err(PerformError::FadeTooLong { fade_ms: *fade_ms });
+            }
+            PerformAction::StopPad { .. } => {
+                let was = open()?;
+                was.pad.on.then_some(()).ok_or(PerformError::NoPad)?;
+                Some(was)
+            }
+            PerformAction::SetStemLevel { db, .. } | PerformAction::SetPadLevel { db } if !is_a_trim(*db) => {
+                return Err(PerformError::LevelOutOfRange { db: *db });
+            }
+            PerformAction::SetPadLevel { db } => {
+                let was = open()?;
+                Some(Performance {
+                    pad: Pad { level_db: *db, ..was.pad },
+                    ..was
+                })
+            }
+            // Which stems and which pad the song has is the performer's to say.
+            PerformAction::SetStemMute { .. }
+            | PerformAction::SetStemLevel { .. }
+            | PerformAction::ResetStems
+            | PerformAction::StartPad => Some(open()?),
+            PerformAction::NudgeTempo { percent } if !(-MOST_NUDGE_PERCENT..=MOST_NUDGE_PERCENT).contains(percent) => {
+                return Err(PerformError::NudgeOutOfRange { percent: *percent });
+            }
+            PerformAction::NudgeTempo { percent } => Some(Performance {
+                nudge_percent: *percent,
+                ..open()?
+            }),
+            PerformAction::ResetTempo => Some(Performance {
+                nudge_percent: 0.0,
+                ..open()?
+            }),
             PerformAction::SetLive { on } => Some(Performance { live: *on, ..open()? }),
             PerformAction::Hear { by } => Some(Performance { hearing: *by, ..open()? }),
         };
         Ok(Stage { performance })
     }
+}
+
+fn is_a_trim(db: f64) -> bool {
+    let (least, most) = (*TRIM_TENTHS_DB.start(), *TRIM_TENTHS_DB.end());
+    (f64::from(least) / 10.0..=f64::from(most) / 10.0).contains(&db)
 }
 
 fn playable_entry(resolved: &Resolved, entry: EntryId) -> Result<EntryId, PerformError> {

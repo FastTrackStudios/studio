@@ -255,6 +255,63 @@ fn four_four_with_a_drifting_tempo() {
     assert_eq!(kick[4].bar, 5);
 }
 
+/// `count` stick hits ahead of a song that starts at 2 s.
+fn after_a_count(folder: &Path, count: usize) -> (Features, Analysis, f64) {
+    let beat = 0.5;
+    let start = 2.0 + count as f64 * beat;
+    let (bars, truth) = plan(start, &[(16, 4, vec![1, 3])], |_| beat);
+    render(folder, &bars);
+    // The sticks, on the hats' microphone.
+    let path = folder.join("Song (Hi-Hat).wav");
+    let mut hats: Vec<f32> = hound::WavReader::open(&path)
+        .unwrap()
+        .samples::<i16>()
+        .map(|s| f32::from(s.unwrap()) / 32_000.0)
+        .collect();
+    let mut noise = Noise(11);
+    for n in 0..count {
+        add(&mut hats, 2.0 + n as f64 * beat, &hat(&mut noise));
+    }
+    write(folder, "Hi-Hat", &hats);
+    let (features, found) = analysed(folder, 120.0, None, Vec::new());
+    (features, found, truth[0])
+}
+
+#[test]
+fn bar_one_comes_after_the_beats_counted_in() {
+    for count in [2, 4, 8] {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, found, truth) = after_a_count(dir.path(), count);
+        let best = &found.candidates[0];
+        assert!((best.time - truth).abs() < 0.03, "{count} counted: {best:?}, bar 1 at {truth}");
+        assert_eq!(best.counted, count, "{best:?}");
+    }
+    // None counted: none said.
+    let dir = tempfile::tempdir().unwrap();
+    let (_, found, truth) = after_a_count(dir.path(), 0);
+    assert!((found.candidates[0].time - truth).abs() < 0.03);
+    assert_eq!(found.candidates[0].counted, 0);
+}
+
+#[test]
+fn stems_already_read_measure_as_their_files_do() {
+    let dir = tempfile::tempdir().unwrap();
+    let (bars, _) = plan(1.0, &[(8, 4, vec![1, 3])], |_| 0.5);
+    render(dir.path(), &bars);
+    let files = features::extract(dir.path()).unwrap();
+    let read = Features::of(
+        files
+            .stems
+            .values()
+            .map(|stem| (stem.name.clone(), crate::audio::load(&stem.path).unwrap().samples)),
+    );
+    assert!((read.duration - files.duration).abs() < 1e-9);
+    for (name, stem) in &files.stems {
+        let other = read.stem(name).unwrap();
+        assert_eq!((stem.rms_db, &stem.hits), (other.rms_db, &other.hits), "{name}");
+    }
+}
+
 #[test]
 fn three_four_is_heard_and_mapped_in_threes() {
     let dir = tempfile::tempdir().unwrap();

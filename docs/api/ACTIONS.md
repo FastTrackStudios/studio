@@ -1,4 +1,4 @@
-# Every action, version 1.43
+# Every action, version 1.48
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -149,6 +149,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_mark_manager` | The Marker Manager: every marker, region and section as a row of a table (REAPER's Region/Marker Manager). | changes |  | 1.37 |
 | `toggle_track_organizer` | Organize Tracks: what the song's track template would change on the selected tracks, each change ticked before it's made. | changes |  | 1.38 |
 | `toggle_big_clock` | The big clock: where the song is, readable from across a room. | changes |  | 1.39 |
+| `toggle_performer` | The performer's page: the set's sections, what's queued, how it stops, the song after and tonight's stems. | changes |  | 1.48 |
 | `toggle_overview` | The whole song as a strip over the lanes. | changes |  | 1.39 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
@@ -198,6 +199,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `seek` | Move the playhead, in seconds from the start of the timeline. | changes | `seconds` | 1.0 |
 | `seek_now` | Move the playhead there at once, with no fade: a set handing over to its next song, which starts on its exact sample. | changes | `seconds` | 1.0 |
 | `locate_on_block` | Move the playhead to `seconds` on the first frame of the first block starting at or after frame `from` of the engine's clock, with no fade (stopped, at once): a setlist's song coming in, its graph changing on the same block. | changes | `from`, `seconds` | 1.0 |
+| `locate_at` | Be at `seconds` on frame `at` of the engine's clock (stopped, at once): a jump that lands on a bar line. | changes | `at`, `seconds` | 1.45 |
+| `stop_at` | Stop on frame `at` of the engine's clock, on whatever is there. | changes | `at` | 1.45 |
+| `set_play_rate_at` | Play at `rate` from frame `at` of the engine's clock (stopped, at once): a tempo nudged on a bar line. | changes | `at`, `rate` | 1.47 |
 | `cancel_seek` | Take back a seek that hasn't landed: playback goes on from where it is (sent before the seek is applied, it never happens; during its fade, the old place plays on). | changes |  | 1.0 |
 | `set_tempo` | Set the tempo, in beats per minute (20 to 400). | changes | `bpm` | 1.0 |
 | `set_loop_range` | Set the stretch to loop, in seconds from the start (at least 10 ms long). | changes | `end`, `start` | 1.0 |
@@ -310,6 +314,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_send_channels` | The channels a send takes (none: MIDI only), and those it lands on (left as they are when not given). | changes | `audio`?, `id`, `to`? | 1.0 |
 | `set_send_midi` | The MIDI a send carries, or none. | changes | `id`, `midi`? | 1.0 |
 | `set_parent_send` | Whether a track goes to its folder (or the master) as well as its sends. | changes | `on`, `track` | 1.0 |
+| `set_ears_only` | Only the players may hear this track (a click, a count, a guide), or anyone. | changes | `on`, `track` | 1.46 |
+| `set_output_audience` | Who hears these outputs of the sound card: the room (`house`, as every output is until it's said) or the players alone (`ears`). | changes | `audience`, `outputs` | 1.46 |
 
 ## mixer
 
@@ -1187,6 +1193,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `stop_song` | Stop. | changes |  | 1.0 |
 | `queue_song` | Play `song` from its start when the playing song reaches `at` seconds (its end), on that very frame. | changes | `at`, `song` | 1.0 |
 | `unqueue` | Call off what's queued. | changes |  | 1.0 |
+| `prepare_song` | Hold `song` ready, wherever the set stands: before those only next in line. | changes | `song` | 1.44 |
+| `release_song` | Let go of `song`, made ready: it's loaded again when it's gone to. | changes | `song` | 1.44 |
+| `set_memory_budget` | The most memory the songs held ready may take, bytes; none is half of this machine's. | changes | `bytes`? | 1.44 |
 
 ## setlist_lighting
 
@@ -1217,6 +1226,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_entry_words` | What's projected on a song. | changes | `entry`, `setlist`, `words` | 1.0 |
 | `set_entry_capo` | The guitars' capo on a song, by fret; 0: none. | changes | `capo`, `entry`, `setlist` | 1.0 |
 | `set_entry_count_in` | Bars counted before a song (0: none); not given: the song's own. | changes | `bars`?, `entry`, `setlist` | 1.0 |
+| `set_entry_stems` | The stems muted or trimmed on a song, all of them: a layer over its own mix, which stays as it is. | changes | `entry`, `setlist`, `stems`? | 1.47 |
+| `set_entry_pad` | The pad played under a song's end: a sound file, or a folder of them named by their keys; none: no pad. | changes | `entry`, `pad`?, `setlist` | 1.47 |
 | `set_entry_master` | Album bounds in seconds, fades and following gap in ms, optional limiter settings in tenths of a dB and the recording code. | changes | `album`, `entry`, `part`?, `setlist` | 1.16 |
 | `set_entry_notes` | Write an entry's notes, in place of what they were. | changes | `entry`, `notes`, `setlist` | 1.0 |
 | `set_entry_colour` | Old `SESSION_SONG_SET`'s `color`. | changes | `colour`?, `entry`, `setlist` | 1.0 |
@@ -1257,6 +1268,24 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `next_song` | Old `SESSION_SONG_NEXT`, `STUDIO_NEXT`. | changes |  | 1.0 |
 | `previous_song` | Old `SESSION_SONG_PREV`, `STUDIO_PREVIOUS`. | changes |  | 1.0 |
 | `go_to_song` | Old `SESSION_SONG`'s `to`. | changes | `entry` | 1.0 |
+| `vamp_section` | Play the section now playing round and round, until released. | changes |  | 1.45 |
+| `release_vamp` | Leave the vamp at the section's end, and go on. | changes |  | 1.45 |
+| `jump_to_section` | To the section whose region is `section`, from its first bar. | changes | `section`, `when`? | 1.45 |
+| `next_section` | The section after the one now playing. | changes | `when`? | 1.45 |
+| `previous_section` | The section before the one now playing. | changes | `when`? | 1.45 |
+| `repeat_section` | Play this section once more, then go on. | changes |  | 1.45 |
+| `skip_section` | Leave out the section after this one. | changes |  | 1.45 |
+| `stop_set_at` | Stop the set on a bar line, faded out over `fade_ms` up to it (now: from now). | changes | `fade_ms`?, `when`? | 1.45 |
+| `count_in` | Count `bars` bars in before the move that's queued lands; stopped, play from `bars` bars before here, counted in. | changes | `bars` | 1.45 |
+| `cancel_queued` | Call off the move that's queued. | changes |  | 1.45 |
+| `set_stem_mute` | Mute `stem` (a track of the song, or a folder of them) tonight, or let it be heard: kept with the setlist's entry, the song unchanged. | changes | `muted`, `stem` | 1.47 |
+| `set_stem_level` | Trim `stem` by `db` (−60 to 12) on top of its fader, tonight. | changes | `db`, `stem` | 1.47 |
+| `reset_stems` | Every stem of the song as the song has it. | changes |  | 1.47 |
+| `start_pad` | Play the song's pad now, round and round, until it's stopped. | changes |  | 1.47 |
+| `stop_pad` | Fade the pad out. | changes | `fade_ms`? | 1.47 |
+| `set_pad_level` | How loud the pad is, dB (−60 to 12). | changes | `db` | 1.47 |
+| `nudge_tempo` | Play the song `percent` faster (−10 to 10) from the next bar, its pitch kept: till the next song. | changes | `percent` | 1.47 |
+| `reset_tempo` | Back to the song's own tempo, from the next bar. | changes |  | 1.47 |
 | `set_live` | Roll-on on or off (old `SESSION_LIVE`). | changes | `on` | 1.0 |
 | `hear` | Old `SESSION_HEAR`'s `by`. | changes | `by` | 1.0 |
 
@@ -2096,6 +2125,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `get_library` | The song library (`song::Library`), or the songs whose title or artist has `query` in it. | reads | `query`? | 1.0 |
 | `get_setlist_problems` | The song and setlist files that couldn't be read, and why (`setlist::FileProblem`s). | reads |  | 1.0 |
 | `get_set_performance` | The setlist being played: the current song and the order (`Option<setlist::Performance>`). | reads |  | 1.0 |
+| `get_set_prepared` | How ready each song of the set is to be gone to, why one isn't, and the memory they may take (`set_playback::SetPrepared`). | reads |  | 1.44 |
 | `get_followed_song` | The song the set follows now (`Option<setlist::Followed>`). | reads |  | 1.0 |
 | `get_following` | Following an outside clock now (`transport_link::Following`): locked, riding a dropout or lost; where it says; the song note held; the song and place that is. | reads |  | 1.0 |
 | `get_account` | Who one is: signed in or out, the organisations (`account::AccountState`), from the app's accounts. | reads |  | 1.0 |

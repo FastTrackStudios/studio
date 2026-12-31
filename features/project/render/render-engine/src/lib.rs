@@ -35,6 +35,7 @@ pub mod hits;
 pub mod levels;
 pub mod live;
 pub mod measure;
+pub mod pad;
 mod space;
 pub mod stats;
 

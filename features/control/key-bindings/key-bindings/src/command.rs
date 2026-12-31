@@ -50,6 +50,8 @@ pub const TRACK_MANAGER: &str = "track manager";
 pub const MARK_MANAGER: &str = "mark manager";
 pub const TRACK_ORGANIZER: &str = "track organizer";
 pub const BIG_CLOCK: &str = "big clock";
+/// The performer's page, which [`Command::TogglePerformer`] shows or hides.
+pub const PERFORMER: &str = "performer";
 pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
@@ -388,6 +390,9 @@ pub enum Command {
     ToggleTrackOrganizer,
     /// The big clock: where the song is, readable from across a room.
     ToggleBigClock,
+    /// The performer's page: the set's sections, what's queued, how it stops,
+    /// the song after and tonight's stems.
+    TogglePerformer,
     /// The whole song as a strip over the lanes.
     ToggleOverview,
     /// The envelope manager: everything the song can automate, by track, send
@@ -804,6 +809,7 @@ impl Command {
             Command::ToggleMarkManager => "command.toggle_mark_manager",
             Command::ToggleTrackOrganizer => "command.toggle_track_organizer",
             Command::ToggleBigClock => "command.toggle_big_clock",
+            Command::TogglePerformer => "command.toggle_performer",
             Command::ToggleOverview => "command.toggle_overview",
             Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
@@ -1005,6 +1011,7 @@ impl Command {
             | Command::ToggleMarkManager
             | Command::ToggleTrackOrganizer
             | Command::ToggleBigClock
+            | Command::TogglePerformer
             | Command::ToggleOverview
             | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
@@ -1081,6 +1088,7 @@ impl Command {
             Command::ToggleMarkManager => Some(MARK_MANAGER),
             Command::ToggleTrackOrganizer => Some(TRACK_ORGANIZER),
             Command::ToggleBigClock => Some(BIG_CLOCK),
+            Command::TogglePerformer => Some(PERFORMER),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
             Command::ToggleNoHitMarkers => Some(NO_HIT_MARKERS),

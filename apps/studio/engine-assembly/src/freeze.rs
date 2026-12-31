@@ -5,8 +5,9 @@
 use audio_item::AudioItem;
 use effect_chains::Owner;
 use item::{Item, ItemAction, ItemId, Items};
-use project::{Project, ProjectState};
+use project::{Project, ProjectAction, ProjectState};
 use render::Mixdown;
+use routing::RoutingAction;
 use std::{
     collections::BTreeSet,
     path::Path,
@@ -235,11 +236,37 @@ impl crate::Engine {
 
     pub(crate) fn freeze_in(&self, track: TrackId, tail: f64, folder: &Path) -> Result<ItemAction, String> {
         let song = self.project.state();
+        let mut item = self.captured(&song, track, tail, folder, render::Tap::PostFx)?;
+        item.data.insert(MARK.into(), item::KindValue::Flag(true));
+        let source = inputs(&song, &item).ok_or("Cannot identify the freeze inputs")?;
+        item.data.insert(INPUTS.into(), source);
+        Ok(ItemAction::AddItem { item })
+    }
+
+    /// Print a track or a bus, as it leaves its own fader, onto a new track
+    /// below it. What is heard stays the same: with `mute_original` the print
+    /// takes the track's place on every way out it has, else the print is the
+    /// muted one.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::freeze_track`].
+    pub fn print_track(&self, track: TrackId, tail: f64, mute_original: bool) -> Result<Vec<ProjectAction>, String> {
+        let _job = crate::Activity::start(&self.jobs, "Printing track");
+        let folder = self.session_folder().ok_or("Save the song before printing a track")?;
+        let song = self.project.state();
+        let item = self.captured(&song, track, tail, &folder, render::Tap::PostFader)?;
+        printed(&song, track, item, mute_original)
+    }
+
+    /// `track` at `at`, from the song's start to its last item's end and
+    /// `tail` seconds on, as an item of its own on it.
+    fn captured(&self, song: &ProjectState, track: TrackId, tail: f64, folder: &Path, at: render::Tap) -> Result<Item, String> {
         let strip = song.mixer.strip(track);
         if song.tracks.get(track).is_none() {
             return Err("No such track".into());
         }
-        if frozen(&song, track).is_some() {
+        if frozen(song, track).is_some() {
             return Err("Unfreeze this track first".into());
         }
         if strip.armed || song.pre_fx_automated(track) || song.routing.sends_from(track).any(|s| s.tap == routing::Tap::PreFx) {
@@ -280,17 +307,19 @@ impl crate::Engine {
             .checked_add(1)
             .ok_or("No free item number")?;
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
-        let name = format!("Freeze-{}-{stamp}.wav", track.0);
-        let path = folder.join("Media").join("Freeze").join(&name);
-        let point = render::Point {
-            track,
-            at: render::Tap::PostFx,
+        let (kind, what) = if at == render::Tap::PostFx {
+            ("Freeze", "pre-fader")
+        } else {
+            ("Print", "post-fader")
         };
+        let name = format!("{kind}-{}-{stamp}.wav", track.0);
+        let path = folder.join("Media").join(kind).join(&name);
+        let point = render::Point { track, at };
         self.session.check_media_folder(folder).map_err(|why| why.to_string())?;
         if !render_engine::files::tapped(&*self.mixdown, &[point], 0.0, frames, std::slice::from_ref(&path), None)
             .map_err(|e| e.to_string())?
         {
-            return Err("No aligned pre-fader tap".into());
+            return Err(format!("No aligned {what} tap"));
         }
         let mut file = audio_files::wave::Reader::open(&path).map_err(|e| e.to_string())?;
         if file.duration() != frames || file.spec().sample_rate != rate || file.spec().channels != 2 {
@@ -305,21 +334,92 @@ impl crate::Engine {
             audible |= x != 0.0;
         }
         if !audible {
-            return Err("The pre-fader tap was silent".into());
+            return Err(format!("The {what} tap was silent"));
         }
-        if self.project.state() != song {
+        if self.project.state() != *song {
             return Err("Song changed during freeze. Original kept".into());
         }
-        let mut item = AudioItem::new(format!("Media/Freeze/{name}")).item(ItemId(next), track, 0.0, frames as f64 / f64::from(rate));
-        item.data.insert(MARK.into(), item::KindValue::Flag(true));
+        let mut item = AudioItem::new(format!("Media/{kind}/{name}")).item(ItemId(next), track, 0.0, frames as f64 / f64::from(rate));
         if let Ok(losses) = std::fs::read_to_string(path.with_extension("wav.losses.txt")) {
             item.data.insert("freeze_losses".into(), item::KindValue::Text(losses));
         }
         item.timebase = Some(Default::default());
-        let source = inputs(&song, &item).ok_or("Cannot identify the freeze inputs")?;
-        item.data.insert(INPUTS.into(), source);
-        Ok(ItemAction::AddItem { item })
+        Ok(item)
     }
+}
+
+/// The edits that put `item`, a print of `of` after its fader, on a new
+/// track under it (after all that's inside it), in the same folder.
+fn printed(song: &ProjectState, of: TrackId, mut item: Item, mute_original: bool) -> Result<Vec<ProjectAction>, String> {
+    let tracks = song.tracks.all();
+    let original = song.tracks.get(of).ok_or("No such track")?;
+    let next = |last: Option<u64>| last.unwrap_or(0).checked_add(1).ok_or("No free number");
+    let id = TrackId(next(tracks.iter().map(|track| track.id.0).max())?);
+    let mut track = track::Track::new(id, format!("{} print", original.name));
+    track.parent = original.parent;
+    let inside = |track: TrackId| track == of || song.tracks.is_within(track, of);
+    let below = tracks
+        .iter()
+        .rposition(|track| inside(track.id))
+        .map_or(tracks.len(), |last| last + 1);
+    let to = u32::try_from(below).map_err(|e| e.to_string())?;
+    let parent = track.parent;
+    item.track = id;
+    let mute = |id| mixer::MixerAction::SetMute {
+        id: mixer::StripId::Track(id),
+        muted: true,
+    };
+    let mut edits: Vec<ProjectAction> = vec![
+        track::TrackAction::AddTrack { track }.into(),
+        track::TrackAction::MoveTrack { id, to, parent }.into(),
+        ItemAction::AddItem { item }.into(),
+    ];
+    if !song.routing.parent_send(of) {
+        edits.push(RoutingAction::SetParentSend { track: id, on: false }.into());
+    }
+    if !mute_original {
+        edits.push(mute(id).into());
+        return Ok(edits);
+    }
+    // Its own post-fader sends carry what was printed: the print has them now.
+    // (One of channels past the stereo pair isn't in it, and stays.)
+    let own = |send: &&routing::Send| {
+        send.from == of && send.tap == routing::Tap::PostFader && send.audio.is_some_and(|audio| audio.start == 0 && audio.count <= 2)
+    };
+    let mut last = song.routing.sends().iter().map(|send| send.id.0).max();
+    for send in song.routing.sends().iter().filter(own) {
+        if song
+            .automation
+            .envelopes()
+            .iter()
+            .any(|envelope| envelope.target.holder == parameters::Holder::Send(send.id.0))
+        {
+            return Err("A send of this track has automation. Print it muted, or remove the send's automation".into());
+        }
+        let number = next(last)?;
+        last = Some(number);
+        let send = routing::Send {
+            id: routing::SendId(number),
+            from: id,
+            ..send.clone()
+        };
+        edits.push(RoutingAction::AddSend { send }.into());
+    }
+    // A mute would also silence what leaves from inside a folder, or before
+    // its fader (a snare's own reverb): then only the printed ways out close.
+    let elsewhere = song
+        .routing
+        .sends()
+        .iter()
+        .any(|send| !send.muted && inside(send.from) && !own(&send) && send.to_track_id().is_none_or(|to| !inside(to)));
+    if elsewhere {
+        edits.push(RoutingAction::SetParentSend { track: of, on: false }.into());
+        let open = song.routing.sends().iter().filter(own).filter(|send| !send.muted);
+        edits.extend(open.map(|send| RoutingAction::SetSendMute { id: send.id, muted: true }.into()));
+    } else {
+        edits.push(mute(of).into());
+    }
+    Ok(edits)
 }
 
 #[test]
