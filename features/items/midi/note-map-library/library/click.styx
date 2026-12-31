@@ -1,0 +1,11 @@
+// The click's notes (midi-conventions `click`).
+name "Click"
+rows (
+    {pitch 93, name "High tone", group "Tones", colour 4FB3BF, shape hit}
+    {pitch 81, name "Low tone", group "Tones", colour 4FB3BF, shape hit}
+    {pitch 65, name "Triplet", group "Clicks", colour D9A441, shape hit}
+    {pitch 63, name "Sixteenth", group "Clicks", colour D9A441, shape hit}
+    {pitch 62, name "Eighth", group "Clicks", colour D9A441, shape hit}
+    {pitch 61, name "Beat", group "Clicks", colour D9A441, shape hit, velocity 96}
+    {pitch 60, name "Accent", group "Clicks", colour C2504A, shape hit, velocity 112}
+)

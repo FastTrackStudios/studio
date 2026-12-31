@@ -188,6 +188,7 @@ fn rest(before: &ProjectState, after: &ProjectState, changes: &mut Vec<Change>) 
     song(before.chart != after.chart, ChangeKind::Song, "chart changed");
     song(before.groups != after.groups, ChangeKind::Mix, "groups changed");
     song(before.mix_variants != after.mix_variants, ChangeKind::Mix, "mixes changed");
+    song(before.note_maps != after.note_maps, ChangeKind::Items, "note names changed");
     song(before.levelers != after.levelers, ChangeKind::Mix, "vocal leveler changed");
     song(before.editing != after.editing, ChangeKind::Items, "drum edit changed");
     song(before.recording != after.recording, ChangeKind::Song, "recording settings changed");

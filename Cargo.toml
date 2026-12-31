@@ -314,6 +314,7 @@ song-view = { path = "features/ui/workspace/song-view" }
 sound-layers = { path = "features/instruments/sampler/sound-layers" }
 sound-layers-engine = { path = "features/instruments/sampler/sound-layers-engine" }
 sound-layers-view = { path = "features/instruments/sampler/sound-layers-view" }
+spectrum-dsp = { path = "features/dsp/analysis/spectrum-dsp" }
 stage-feed-inprocess = { path = "features/lighting/stage/stage-feed-inprocess" }
 launcher-view = { path = "features/places/launcher/launcher-view" }
 interchange = { path = "features/project/import/interchange" }
@@ -324,6 +325,7 @@ jobs-conformance = { path = "features/engine/jobs/jobs-conformance" }
 jobs-fake = { path = "features/engine/jobs/jobs-fake" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
 key-profiles = { path = "features/control/key-bindings/key-profiles" }
+macros = { path = "features/control/macros/macros" }
 key-sequence = { path = "features/control/key-bindings/key-sequence" }
 keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
 keyflow-annotate = { path = "features/music/keyflow/keyflow-annotate" }
@@ -392,7 +394,8 @@ midi-device-conformance = { path = "features/engine/devices/midi-device-conforma
 midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
 midi-editor-canvas = { path = "features/items/midi/midi-editor-canvas" }
 midi-editor-view = { path = "features/items/midi/midi-editor-view" }
-midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
+note-map = { path = "features/items/midi/note-map" }
+note-map-library = { path = "features/items/midi/note-map-library" }
 midi-item = { path = "features/items/midi/midi-item" }
 midi-item-document = { path = "features/items/midi/midi-item-document" }
 midi-item-player = { path = "features/items/midi/midi-item-player" }
@@ -614,6 +617,7 @@ timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
 timeline-editing = { path = "features/ui/kit/timeline-editing" }
 timeline-lanes = { path = "features/project/timeline/timeline-lanes" }
+kit-lanes = { path = "features/project/timeline/kit-lanes" }
 timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 tool = { path = "features/ui/tools/tool" }

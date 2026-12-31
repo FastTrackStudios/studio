@@ -23,6 +23,8 @@ mod properties;
 mod recording;
 mod remote;
 mod samples;
+mod shelf;
+mod spectra;
 mod strip;
 mod view;
 
@@ -55,6 +57,7 @@ pub enum Ask {
 pub struct Reads {
     pub preview: Option<(u64, Option<Rc<Previewed>>)>,
     pub judged: Option<(u64, Option<Rc<Judged>>)>,
+    pub levels: Option<(ItemId, Option<item_editing::Levels>)>,
 }
 
 /// What the editor asks of its window.
@@ -65,6 +68,21 @@ pub enum Edit {
     Items(Vec<ItemAction>),
     /// A point on the selected item, in its own time.
     Envelope(automation::AutomationAction),
+    /// This stretch of a take lane played by the track's comp; from a place
+    /// to itself, a click: the take there.
+    Swipe {
+        track: track::TrackId,
+        lane: comping::LaneId,
+        from: f64,
+        to: f64,
+    },
+    /// How loud an item is as recorded: answered in [`Reads::levels`].
+    Levels(ItemId),
+    /// A gain set on the item, a named edit of the arrangement's.
+    SetGain {
+        item: ItemId,
+        db: f64,
+    },
     /// Choose a track processing point and print the selection to fresh take lanes.
     RenderTakes(Vec<ItemId>),
     /// Open the selected clip’s own inserts.

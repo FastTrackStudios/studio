@@ -197,6 +197,33 @@ fn zero_crossings_pass_the_current_one_in_both_directions() {
 
 // Measure each side independently. Summing before weighting loses out-of-phase stereo.
 fn loudness(media: &MediaStoreRef, item: &Item) -> Result<f64, ArrangeError> {
+    let db = metered(media, item)?.integrated();
+    Ok(if db.is_finite() && db >= -70.0 { from_db(db) } else { 0.0 })
+}
+
+/// Its loudness and true peak, on every channel it plays.
+fn levels(media: &MediaStoreRef, item: &Item) -> Result<item_editing::Levels, ArrangeError> {
+    let heard = Item {
+        muted: false,
+        ..item.clone()
+    };
+    let meter = metered(media, &heard)?;
+    let source = audio_item::AudioItem::from_data(&item.data)
+        .ok_or_else(|| nothing("no audio to measure"))?
+        .source;
+    use media::MediaStore as _;
+    let file = media.read(source).map_err(|why| ArrangeError::Media { why: why.to_string() })?;
+    let said = |db: f64, least: f64| (db.is_finite() && db >= least).then_some(db);
+    Ok(item_editing::Levels {
+        true_peak_db: said(meter.true_peak_dbtp(), -150.0),
+        lufs: said(meter.integrated(), -70.0),
+        rate: file.rate(),
+        channels: file.channels() as u32,
+        seconds: file.frames() as f64 / f64::from(file.rate().max(1)),
+    })
+}
+
+fn metered(media: &MediaStoreRef, item: &Item) -> Result<dsp_core::audio::loudness::LoudnessMeter, ArrangeError> {
     use audio_item::{AudioItem, ChannelMode};
     let mut audio = AudioItem::from_data(&item.data).ok_or_else(|| nothing("no audio to measure"))?;
     let normal = audio.channels == ChannelMode::Normal;
@@ -214,8 +241,7 @@ fn loudness(media: &MediaStoreRef, item: &Item) -> Result<f64, ArrangeError> {
     let mut meter = dsp_core::audio::loudness::LoudnessMeter::new();
     meter.update(left.rate);
     meter.process_f32(&left.samples, &right.as_ref().unwrap_or(&left).samples);
-    let db = meter.integrated();
-    Ok(if db.is_finite() && db >= -70.0 { from_db(db) } else { 0.0 })
+    Ok(meter)
 }
 
 fn whole(media: &MediaStoreRef, item: &Item) -> Result<Heard, ArrangeError> {
@@ -377,6 +403,14 @@ impl EditingEngine {
                     }
                 }
                 Ok(serde_json::json!({"at":nearest}))
+            }
+            ArrangeQuery::ItemLevels { item } => {
+                let item = project
+                    .items
+                    .get(*item)
+                    .filter(|item| is_audio(item))
+                    .ok_or_else(|| nothing("no audio item there"))?;
+                Ok(serde_json::to_value(levels(&self.media, item)?).expect("our own values serialize"))
             }
             ArrangeQuery::NextAttack { tracks, at, back } => {
                 Ok(serde_json::json!({ "at": self.next_attack(project, tracks, *at, *back)? }))
