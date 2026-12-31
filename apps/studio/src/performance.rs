@@ -53,7 +53,7 @@ pub(crate) fn PerformancePanel() -> Element {
             }
         }
     });
-    let (text, dim, alarm) = (chrome.text.css(), chrome.text_dim.css(), chrome.danger.css());
+    let (text, dim, alarm) = (chrome.text.css(), chrome.text_dim.css(), "#ef4444");
     let meter = meter.read();
     let Some(meter) = &*meter else {
         return rsx! { div { "data-performance": "", style: "padding:12px;color:{dim};font-size:12px;", "The engine isn't in this program." } };

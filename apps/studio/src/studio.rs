@@ -1772,7 +1772,8 @@ impl Studio {
                 Ok(None)
             }
             Action::Timeline(action) => {
-                let was = std::mem::replace(&mut self.timeline, self.timeline.apply(&action)?);
+                let now = self.timeline.apply(&action)?;
+                let was = std::mem::replace(&mut self.timeline, now);
                 self.picks += u64::from(was.presence != self.timeline.presence);
                 self.presence_changed = true;
                 Ok(None)
