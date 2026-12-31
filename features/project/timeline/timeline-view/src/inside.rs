@@ -193,7 +193,11 @@ mod tests {
     #[test]
     fn it_fills_the_item_under_its_name_with_the_strip_before_it() {
         let cut = cut(ITEM, seen((0.0, 0.0))).expect("seen");
-        assert_eq!((cut.left, cut.top, cut.up), (179.0, 134.0, 0.0), "the item is 200 across, its row 120 down");
+        assert_eq!(
+            (cut.left, cut.top, cut.up),
+            (179.0, 134.0, 0.0),
+            "the item is 200 across, its row 120 down"
+        );
         assert_eq!((cut.inside.width, cut.inside.height, cut.inside.strip), (420.0, 102.0, 22.0));
         assert!((cut.inside.from - 2.01).abs() < 1e-9, "a pixel into it");
     }
@@ -219,7 +223,10 @@ mod tests {
     fn too_little_of_it_is_nothing() {
         assert_eq!(cut(ITEM, seen((590.0, 0.0))), None, "nine pixels across");
         assert_eq!(cut(ITEM, seen((0.0, 500.0))), None, "scrolled off");
-        let low = Seen { zoom: (100.0, 0.5), ..seen((0.0, 0.0)) };
+        let low = Seen {
+            zoom: (100.0, 0.5),
+            ..seen((0.0, 0.0))
+        };
         assert_eq!(cut(ITEM, low), None, "a row too low to hit a note in");
     }
 }

@@ -169,7 +169,10 @@ impl Editor {
         out.push_str(&format!("selected: {selected:?}\n"));
         if self.bench.view() == View::Arrangement {
             let inline = self.bench.midi_opened.borrow();
-            out.push_str(&format!("open in the arrangement: {}\n", tree.elements.iter().any(|e| e.attr("data-midi-editor").is_some())));
+            out.push_str(&format!(
+                "open in the arrangement: {}\n",
+                tree.elements.iter().any(|e| e.attr("data-midi-editor").is_some())
+            ));
             out.push_str(&format!("opened in the editor: {inline:?}\n"));
         }
         out

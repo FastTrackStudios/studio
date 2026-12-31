@@ -416,7 +416,11 @@ impl Painter {
             place(self, 0, page::RULER, (width, s.ruler), &none, (0.0, s.bar), scene);
         }
         scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, s.bar, width, s.bar + s.ruler));
-        for mark in sheet.marks.iter().filter(|mark| s.ruler > 0.0 && mark.ticks >= from - sheet.tpq && mark.ticks <= to) {
+        for mark in sheet
+            .marks
+            .iter()
+            .filter(|mark| s.ruler > 0.0 && mark.ticks >= from - sheet.tpq && mark.ticks <= to)
+        {
             let values = Values::new()
                 .flag("tick.bar", mark.bar)
                 .text("tick.label", &mark.label)

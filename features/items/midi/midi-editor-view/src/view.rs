@@ -396,22 +396,22 @@ pub fn MidiEditor(
     let bar = match inline {
         Some(_) => bar::inline(item.id, width, refusal.as_deref()),
         None => bar::lay(
-        &view,
-        &asks,
-        &bar::Says {
-            key: &key_text,
-            notes: content.notes.len(),
-            selected: chosen.len(),
-            refused: refusal.as_deref(),
-            found: found.as_ref().map(BTreeSet::len),
-            lanes: &shown_lanes,
-            offers: &offers,
-            names: Some(&names),
-            open: &open,
-            front: Some(item.id),
-        },
-        width,
-    ),
+            &view,
+            &asks,
+            &bar::Says {
+                key: &key_text,
+                notes: content.notes.len(),
+                selected: chosen.len(),
+                refused: refusal.as_deref(),
+                found: found.as_ref().map(BTreeSet::len),
+                lanes: &shown_lanes,
+                offers: &offers,
+                names: Some(&names),
+                open: &open,
+                front: Some(item.id),
+            },
+            width,
+        ),
     };
     let body = Layout {
         width,
@@ -438,7 +438,11 @@ pub fn MidiEditor(
         .collect();
     let (_, _, roll_w, roll_h) = body.roll();
     // The pitches an item shows, as its keys' wheel last left them.
-    let inline_rows = inline.map(|_| view.inline.and_then(|inline| inline.rows).unwrap_or_else(|| inline::rows_of(&own_content)));
+    let inline_rows = inline.map(|_| {
+        view.inline
+            .and_then(|inline| inline.rows)
+            .unwrap_or_else(|| inline::rows_of(&own_content))
+    });
     let cam = match (inline.zip(inline_rows), view.camera_on(item.id)) {
         (Some((inline, rows)), _) => inline.camera(rows, lines.map(Lines::len), roll_h),
         (None, Some(kept)) => Camera {
@@ -1869,8 +1873,9 @@ fn geometry(
     }
     // The notes on screen, and their stems.
     if !at.inline {
-        anchors
-            .push(Anchor::new("velocity", "velocity-lane", rect(roll_x, velocity_y, roll_w, VELOCITY_H)).with("velocity_lane", text("true")));
+        anchors.push(
+            Anchor::new("velocity", "velocity-lane", rect(roll_x, velocity_y, roll_w, VELOCITY_H)).with("velocity_lane", text("true")),
+        );
     }
     for note in notes {
         anchors.push(

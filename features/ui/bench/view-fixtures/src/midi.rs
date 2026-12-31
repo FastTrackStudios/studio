@@ -112,7 +112,12 @@ pub fn midi() -> Fixture {
 /// in the arrangement, over an empty one.
 pub fn midi_inline() -> Fixture {
     let tracks = [(ids::TRACK, "Keys"), (beside::BASS, "Bass")];
-    let tracks = tracks.map(|(id, name)| TrackAction::AddTrack { track: Track::new(id, name) }.into());
+    let tracks = tracks.map(|(id, name)| {
+        TrackAction::AddTrack {
+            track: Track::new(id, name),
+        }
+        .into()
+    });
     let mut item = content().item(ids::ITEM, ids::TRACK, 2.0, 8.0);
     item.name = "Small Room".into();
     let actions: Vec<ProjectAction> = [TempoAction::SetSongTempo { bpm: 120.0 }.into()]
@@ -123,7 +128,10 @@ pub fn midi_inline() -> Fixture {
     let seen = [
         TimelineAction::SetZoom { zoom: 90.0 },
         TimelineAction::SetRows { rows: 4.0 },
-        TimelineAction::SelectItems { items: vec![ids::ITEM], how: Pick::Only },
+        TimelineAction::SelectItems {
+            items: vec![ids::ITEM],
+            how: Pick::Only,
+        },
     ];
     let timeline = seen.iter().fold(Timeline::default(), |timeline, action| {
         timeline.apply(action).expect("a view is plain values")

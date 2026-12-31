@@ -8,8 +8,8 @@ use midi_item::{MidiItem, MidiItemAction, Note, NoteId};
 
 use crate::panel::{DIALS, MODES, THEN};
 use crate::{
-    Asks, Camera, Dial, EditCursor, GRID, Inline, LaneDraw, MidiEditorAction as A, MidiEditorError, MidiLane, MidiTool, MidiView, Panel, PitchRange, ShownLane,
-    lanes,
+    Asks, Camera, Dial, EditCursor, GRID, Inline, LaneDraw, MidiEditorAction as A, MidiEditorError, MidiLane, MidiTool, MidiView, Panel,
+    PitchRange, ShownLane, lanes,
 };
 
 fn camera(item: u64) -> Camera {
@@ -469,14 +469,24 @@ fn an_item_is_edited_in_the_arrangement_until_its_left_or_another_is() {
     };
     assert_eq!(view.apply(&rows(60, 72)), Err(MidiEditorError::NotInline));
     let open = view.apply(&edit(Some(3))).expect("taken");
-    assert_eq!((open.inlined(), open.panel), (Some(ItemId(3)), None), "a panel's preview isn't seen there");
+    assert_eq!(
+        (open.inlined(), open.panel),
+        (Some(ItemId(3)), None),
+        "a panel's preview isn't seen there"
+    );
     let tall = open.apply(&rows(60, 72)).expect("a range");
     assert_eq!(tall.apply(&edit(Some(3))).expect("the same"), tall, "the same item keeps its rows");
     for bad in [rows(72, 60), rows(60, 63), rows(120, 128)] {
         assert_eq!(tall.apply(&bad), Err(MidiEditorError::BadInlineRows), "{bad:?}");
     }
     let next = tall.apply(&edit(Some(4))).expect("another");
-    assert_eq!(next.inline, Some(Inline { item: ItemId(4), rows: None }));
+    assert_eq!(
+        next.inline,
+        Some(Inline {
+            item: ItemId(4),
+            rows: None
+        })
+    );
     assert_eq!(next.apply(&edit(None)).expect("left").inline, None);
 }
 
