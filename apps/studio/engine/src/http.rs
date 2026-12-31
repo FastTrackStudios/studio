@@ -48,6 +48,9 @@ use transport::Transport;
 /// How `serve` was asked to run.
 pub struct Options {
     pub addr: String,
+    /// The file whose text every request brings as its bearer
+    /// (`--token-file`). An address other computers can reach needs one.
+    pub token_file: Option<std::path::PathBuf>,
     pub config: Config,
     /// Open the computer's MIDI ports (`--midi`): a clock or timecode to
     /// follow (`transport_link.follow_clock`), control surfaces.
@@ -66,8 +69,8 @@ impl Options {
     /// it; `--dmx network`, its old name, still works), `--midi` (the
     /// computer's MIDI ports opened), `--plugins <folders>` (third-party
     /// plug-ins hosted, CLAP ones from these folders, joined as `PATH` is);
-    /// `STUDIO_ENGINE_ADDR` when there's no `--addr`. Anything else is
-    /// ignored.
+    /// `STUDIO_ENGINE_ADDR` when there's no `--addr`; `--token-file` for an
+    /// address other computers can reach. Anything else is ignored.
     pub fn parse(args: &[String]) -> Options {
         let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|n| args.get(n + 1)).cloned();
         let mut config = Config::default();
@@ -87,6 +90,7 @@ impl Options {
         let plugins = flag("--plugins").map(|folders| std::env::split_paths(&folders).collect());
         Options {
             addr,
+            token_file: flag("--token-file").map(Into::into),
             config,
             midi: args.iter().any(|arg| arg == "--midi"),
             plugins,
@@ -96,6 +100,13 @@ impl Options {
 
 /// Build the engine and serve it until the process is stopped.
 pub fn serve(options: Options, began: Instant) -> Result<(), String> {
+    let token = options.token_file.as_deref().map(token_in).transpose()?;
+    if token.is_none() && others_reach(&options.addr)? {
+        return Err(format!(
+            "other computers can reach {}: name a file with a token they bring (--token-file)",
+            options.addr
+        ));
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -164,12 +175,17 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             )
             .layer(axum::middleware::from_fn(
                 move |request: axum::extract::Request, next: axum::middleware::Next| {
-                    let is_let_in = !is_private || is_from_here(request.headers(), &named);
+                    let is_let_in = (!is_private || is_from_here(request.headers(), &named))
+                        && token.as_ref().is_none_or(|token| brings(request.headers(), token));
                     async move {
                         if is_let_in {
                             return next.run(request).await;
                         }
-                        (StatusCode::FORBIDDEN, "this engine answers programs on this computer only").into_response()
+                        (
+                            StatusCode::FORBIDDEN,
+                            "this engine answers programs on this computer, or that bring its token",
+                        )
+                            .into_response()
                     }
                 },
             ));
@@ -198,6 +214,44 @@ fn is_from_here(headers: &axum::http::HeaderMap, named: &str) -> bool {
         site.is_some_and(|(_, authority)| is_here(authority))
     });
     host && origin
+}
+
+/// Whether an engine that listens on `addr` is there for other computers too.
+fn others_reach(addr: &str) -> Result<bool, String> {
+    use std::net::ToSocketAddrs as _;
+    let mut addresses = addr.to_socket_addrs().map_err(|why| format!("listening on {addr}: {why}"))?;
+    Ok(addresses.any(|address| !address.ip().is_loopback()))
+}
+
+/// The token in `file`, which its owner alone may read.
+pub(crate) fn token_in(file: &std::path::Path) -> Result<String, String> {
+    let named = |why: &dyn std::fmt::Display| format!("the token in {}: {why}", file.display());
+    let text = std::fs::read_to_string(file).map_err(|why| named(&why))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(file).map_err(|why| named(&why))?.permissions().mode();
+        if mode & 0o077 != 0 {
+            return Err(named(&"others can read it (chmod 600)"));
+        }
+    }
+    let token = text.trim();
+    if token.len() < SHORTEST_TOKEN {
+        return Err(named(&format_args!("it needs {SHORTEST_TOKEN} letters or more")));
+    }
+    Ok(token.to_owned())
+}
+
+const SHORTEST_TOKEN: usize = 24;
+
+/// Whether a request brings `token` as its bearer. Every letter is compared,
+/// so how long it takes says nothing.
+fn brings(headers: &axum::http::HeaderMap, token: &str) -> bool {
+    let brought = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok());
+    brought.and_then(|text| text.strip_prefix("Bearer ")).is_some_and(|brought| {
+        let differs = brought.bytes().zip(token.bytes()).fold(0, |differs, (a, b)| differs | (a ^ b));
+        brought.len() == token.len() && differs == 0
+    })
 }
 
 /// How often the devices are ticked, as the window does: what a followed
@@ -590,7 +644,7 @@ async fn mcp(
 
 #[cfg(test)]
 mod tests {
-    use super::{Options, is_from_here};
+    use super::{Options, brings, is_from_here, others_reach, token_in};
     use axum::http::{HeaderMap, HeaderName, header};
     use std::path::PathBuf;
 
@@ -618,6 +672,54 @@ mod tests {
             studio_engine::Config::default().block_frames,
             "live: as it was"
         );
+    }
+
+    #[test]
+    fn it_listens_on_this_computer_alone_unless_told_another_address() {
+        assert_eq!(others_reach(crate::DEFAULT_ADDR), Ok(false));
+        assert_eq!(others_reach("0.0.0.0:0"), Ok(true));
+        assert_eq!(others_reach("[::1]:0"), Ok(false));
+    }
+
+    #[test]
+    fn an_address_others_can_reach_is_served_only_with_a_token() {
+        let why = super::serve(parsed(&["--output", "offline", "--addr", "0.0.0.0:0"]), std::time::Instant::now());
+        assert!(why.expect_err("no token was named").contains("--token-file"));
+    }
+
+    #[test]
+    fn a_token_is_brought_whole_or_not_at_all() {
+        let token = "a-made-up-token-of-some-length";
+        let bearer = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::AUTHORIZATION, value.parse().expect("a header"));
+            brings(&headers, token)
+        };
+        assert!(bearer(&format!("Bearer {token}")));
+        for other in [token, "Bearer ", "Bearer a-made-up-token", "Bearer a-made-up-token-of-some-lengtH"] {
+            assert!(!bearer(other), "{other}");
+        }
+        assert!(!bearer(&format!("Bearer {token}s")));
+        assert!(!brings(&HeaderMap::new(), token));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_token_is_read_from_a_file_of_its_owners_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let file = std::env::temp_dir().join(format!("studio-engine-token-{}", std::process::id()));
+        let token = "a-made-up-token-of-some-length";
+        let keep = |text: &str, mode| {
+            std::fs::write(&file, text).expect("written");
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).expect("its mode");
+            token_in(&file)
+        };
+        assert_eq!(keep(&format!("{token}\n"), 0o600).as_deref(), Ok(token));
+        let others = keep(token, 0o644).expect_err("others can read it");
+        assert!(!others.contains(token), "what's wrong is said without the token");
+        assert!(keep("short", 0o600).is_err());
+        std::fs::remove_file(&file).expect("removed");
+        assert!(token_in(&file).is_err());
     }
 
     #[test]

@@ -34,6 +34,12 @@ fn request_waiting(path: &str, body: Option<&Value>, timeout: Option<Duration>) 
             .body(body.to_string()),
         None => client(timeout)?.get(&url),
     };
+    // An engine on another computer asks for its token (`serve --token-file`).
+    let token = std::env::var_os("STUDIO_ENGINE_TOKEN_FILE").map(|file| crate::http::token_in(std::path::Path::new(&file)));
+    let request = match token.transpose()? {
+        Some(token) => request.bearer_auth(token),
+        None => request,
+    };
     let response = request
         .send()
         .map_err(|why| format!("the engine at {} is unreachable: {why}", engine()))?;
