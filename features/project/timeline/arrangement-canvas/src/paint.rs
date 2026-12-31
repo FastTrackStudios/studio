@@ -1581,31 +1581,33 @@ impl Painter {
                 }
                 self.place_mark(lanes, (n, mark, mark.page), camera, (device, &mut *scene), &mut painted);
             }
-            scene.pop_layer();
-        }
-
-        // Names hung just under the condensed ruler, over the tracks: a
-        // marker's or a key change's that falls on a section's start (the
-        // section keeps the lane; the ruler is no taller).
-        if with_lanes && lanes.marks.iter().any(|mark| mark.values.flag_of(HANGS)) {
-            scene.push_clip_layer(
-                peniko::Fill::NonZero,
-                device,
-                &Rect::new(0.0, lanes.top, camera.width, lanes.top + TAG_H),
-            );
+            // Keep the flag at its time. Its label shares the section's
+            // clip and follows the section name when there's room.
             for (n, mark) in lanes.marks.iter().enumerate().filter(|(_, mark)| mark.values.flag_of(HANGS)) {
-                let left = camera.x_of(mark.start).round();
-                // Its name's width, up to the next marker's (or chip's).
-                let wanted = mark.values.num_of("tag.width").unwrap_or(mark.width);
-                let width = wanted
-                    .min(super::model::marker_room(&lanes.marks, n, camera.zoom))
-                    .min(camera.width - left)
-                    .round();
-                if width < 1.0 || left + width < 0.0 {
+                let Some(band) = lanes.bands.get(mark.band) else { continue };
+                let Some(section) = lanes
+                    .marks
+                    .iter()
+                    .find(|other| other.band == mark.band && other.end.is_some() && (other.start - mark.start).abs() < 0.001)
+                else {
+                    continue;
+                };
+                let origin = camera.x_of(mark.start);
+                if origin < 0. || origin >= camera.width {
                     continue;
                 }
+                let left = (origin + section.values.num_of("tag.width").unwrap_or(0.)).round();
+                let right = camera
+                    .x_of(section.end.unwrap_or(section.start))
+                    .min(camera.width)
+                    .min(origin + super::model::marker_room(&lanes.marks, n, camera.zoom));
+                let width = mark.values.num_of("tag.width").unwrap_or(mark.width).min(right - left - 2.).floor();
+                if width < 20. || band.height < TAG_H {
+                    continue;
+                }
+                let top = band.top + (band.height - TAG_H) / 2.;
                 let recorded = self.recorded(lanes, mark.key, TAG_PAGE, (width, TAG_H), &mark.values, None, &mut painted);
-                scene.append_shared(&recorded, device * Affine::translate((left, lanes.top)));
+                scene.append_shared(&recorded, device * Affine::translate((left, top)));
                 painted.placed += 1;
             }
             scene.pop_layer();
@@ -3083,7 +3085,7 @@ const RULER_CYCLE_PAGE: &str = "ruler.cycle";
 /// The page that draws a meter change, stacked across the bar-number row
 /// and the band under it (drawn twice the row's height).
 const RULER_METER_PAGE: &str = "ruler.meter";
-/// A name hung under the condensed ruler (`marker.hangs` on its mark), and
+/// A name beside a section in the condensed ruler (`marker.hangs` on its mark), and
 /// how tall it is.
 const TAG_PAGE: &str = "band.tag";
 const TAG_H: f64 = 14.0;

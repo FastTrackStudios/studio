@@ -32,6 +32,7 @@ const LIT: &str = ".fts-track-menu-item { background: transparent; color: inheri
 pub fn show(
     mut open: Signal<Option<Menu>>,
     curve: Signal<CurveMenu>,
+    rows_for: crate::tcp::RowsFor,
     (song, timeline): (&ProjectState, &timeline::Timeline),
     crossed: impl Fn(f64, f64) -> Vec<(automation::EnvelopeId, f32, f32)>,
     (origin, size, whole): ((f32, f32), (f32, f32), bool),
@@ -660,9 +661,11 @@ pub fn show(
                 if promote {
                     button {"data-track-tool":"promote",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::Promote(id),..menu})),"Promote to comp…"}
                 }
-                div {style:"display:flex;gap:3px;",
-                    for (label,height) in [("Short",Some(36)),("Tall",Some(112)),("Reset",None)] {
-                        button {class:"fts-track-menu-item",style:button,title:"Track height",onclick:{let rows=rows.clone();move |_|finish(Edit::Together(rows.iter().map(|&id|track::TrackAction::SetHeight{id,height}.into()).collect()))},"{label}"}
+                if rows_for == crate::tcp::RowsFor::Mouse {
+                    div {style:"display:flex;gap:3px;",
+                        for (label,height) in [("Short",Some(36)),("Tall",Some(112)),("Reset",None)] {
+                            button {class:"fts-track-menu-item",style:button,"data-track-height":label,title:"Track height",onclick:{let rows=rows.clone();move |_|finish(Edit::Together(rows.iter().map(|&id|track::TrackAction::SetHeight{id,height}.into()).collect()))},"{label}"}
+                        }
                     }
                 }
                 if folder {
