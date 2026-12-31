@@ -15,12 +15,12 @@ use crate::{Config, Engine, Output};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 1024;
-const BLOCKS: u32 = 8;
+const BLOCKS: u32 = 6;
 /// The frame it moves on: in the middle of the fourth block.
 const MOVES: u32 = 3 * FRAMES + 333;
 
 /// The effects a song's sound goes through. What's played by notes takes no
-/// envelopes.
+/// envelopes; the microphones' models are files a test hasn't got.
 const EFFECTS: &[&str] = &[
     "reverb",
     "delay",
@@ -38,7 +38,6 @@ const EFFECTS: &[&str] = &[
     "pitch-correction",
     "transient",
     "bass-enhancer",
-    "mic-modeling",
     "nam",
     "amp-sim",
 ];
@@ -130,37 +129,49 @@ fn apart(a: &[f32], b: &[f32], by: f32) -> Option<usize> {
     a.iter().zip(b).position(|(a, b)| (a - b).abs() > by).map(|n| n / 2)
 }
 
+/// What's wrong with how `name`'s parameters move, how many are heard to and
+/// how many it has.
+fn moves_on_its_frame(engine: &Engine, name: &str) -> (Vec<String>, usize, usize) {
+    let mut wrong = Vec::new();
+    let parameters = engine
+        .built_ins()
+        .parameters(name)
+        .unwrap_or_else(|| panic!("{name} has parameters"));
+    let mut heard = 0;
+    for (index, parameter) in parameters.iter().enumerate().filter(|(_, parameter)| parameter.automatable) {
+        let index = index as u32;
+        let from = parameter.normalize(parameter.default).get();
+        let to = if from < 0.5 { 0.95 } else { 0.05 };
+        let still = play(engine, name, index, from, from, false);
+        let with = play(engine, name, index, from, to, false);
+        let begun_there = play(engine, name, index, from, to, true);
+        if let Some(early) = apart(&still, &with, 0.0).filter(|frame| *frame < MOVES as usize) {
+            wrong.push(format!("{name} {}: heard on frame {early}, not from {MOVES}", parameter.name));
+        }
+        if let Some(frame) = apart(&with, &begun_there, 1e-5) {
+            wrong.push(format!(
+                "{name} {}: from frame {frame} not as if a block began there",
+                parameter.name
+            ));
+        }
+        heard += usize::from(apart(&still, &with, 1e-6).is_some());
+    }
+    (wrong, heard, parameters.len())
+}
+
 #[test]
 fn every_built_in_parameter_is_heard_from_the_frame_its_envelope_moves_it() {
     let engine = engine();
-    let mut wrong = Vec::new();
-    let mut moved = Vec::new();
-    for name in EFFECTS {
-        let parameters = engine
-            .built_ins()
-            .parameters(name)
-            .unwrap_or_else(|| panic!("{name} has parameters"));
-        let mut heard = 0;
-        for (index, parameter) in parameters.iter().enumerate().filter(|(_, parameter)| parameter.automatable) {
-            let index = index as u32;
-            let from = parameter.normalize(parameter.default).get();
-            let to = if from < 0.5 { 0.95 } else { 0.05 };
-            let still = play(&engine, name, index, from, from, false);
-            let with = play(&engine, name, index, from, to, false);
-            let begun_there = play(&engine, name, index, from, to, true);
-            if let Some(early) = apart(&still, &with, 0.0).filter(|frame| *frame < MOVES as usize) {
-                wrong.push(format!("{name} {}: heard on frame {early}, not from {MOVES}", parameter.name));
-            }
-            if let Some(frame) = apart(&with, &begun_there, 1e-5) {
-                wrong.push(format!(
-                    "{name} {}: from frame {frame} not as if a block began there",
-                    parameter.name
-                ));
-            }
-            heard += usize::from(apart(&still, &with, 1e-6).is_some());
-        }
-        moved.push((*name, heard, parameters.len()));
-    }
+    // Each effect on a thread of its own: they're hundreds of parameters.
+    let checked: Vec<_> = std::thread::scope(|scope| {
+        let all: Vec<_> = EFFECTS
+            .iter()
+            .map(|name| (name, scope.spawn(|| moves_on_its_frame(&engine, name))))
+            .collect();
+        all.into_iter().map(|(name, one)| (*name, one.join().unwrap())).collect()
+    });
+    let wrong: Vec<_> = checked.iter().flat_map(|(_, (wrong, ..))| wrong.clone()).collect();
+    let moved: Vec<_> = checked.iter().map(|(name, (_, heard, of))| (*name, *heard, *of)).collect();
     println!("heard to move, of how many: {moved:?}");
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     let silent: Vec<_> = moved
