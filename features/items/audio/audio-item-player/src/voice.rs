@@ -8,8 +8,8 @@
 //! coordinate that rises as the item plays (the content frame, or for a
 //! reversed item the distance back from its first played frame), at the
 //! warp's speed. With no stretch markers the speed is the item's rate
-//! throughout, given as is; with markers it changes, and each chunk is run
-//! at the speed that lands it where the warp says the chunk ends.
+//! throughout, given as is; with markers it changes, and each of its frames
+//! is centred where the warp says its middle is.
 //!
 //! Built on the control side (the vocoder allocates there, once); played on
 //! the real-time side through a lock taken without waiting, that nothing
@@ -18,7 +18,8 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use stretch_dsp::pv::{Config, Source, Stretcher};
+use audio_item::StretchMode;
+use stretch_dsp::pv::{Centre, Config, Source, Stretcher};
 
 use crate::warp::Warp;
 
@@ -32,6 +33,25 @@ const CONTROL_FRAMES: usize = 64;
 
 /// The slowest and fastest the vocoder is run, input frames per output.
 const SPEEDS: (f64, f64) = (1e-3, 64.0);
+
+/// How much of an attack is played at the speed it was recorded, seconds
+/// before its marker (half its vocoder's frame: whatever hears the attack
+/// hears it in place) and after.
+const HELD: (f64, f64) = (0.011, 0.020);
+
+/// The vocoder for `mode`: a short frame can't smear an attack far, a long
+/// one tells close notes apart and holds them still.
+fn config(mode: StretchMode, frames_per_second: f64) -> Config {
+    let usual = Config::for_sample_rate(frames_per_second);
+    Config {
+        frame: match mode {
+            StretchMode::Balanced => usual.frame,
+            StretchMode::Attacks => (usual.frame / 4).max(256),
+            StretchMode::Sustained => usual.frame * 2,
+        },
+        ..usual
+    }
+}
 
 /// Where a voice's vocoder reads: a frame of its coordinate as `(left,
 /// right)`, zero where there's nothing.
@@ -112,6 +132,9 @@ struct State {
 /// One clip's vocoder and how it plays.
 pub struct Voice {
     pub warp: Warp,
+    mode: StretchMode,
+    /// The item's own warp: what `warp` was made of, its attacks not held.
+    asked: Warp,
     /// The pitch shift, semitones.
     pub semitones: f64,
     /// Whether the pitch follows the speed too (a rate without preserved
@@ -127,6 +150,8 @@ pub struct Voice {
     direction: f64,
     /// Content frames it reads before the one it plays.
     reach_back: i64,
+    /// Frames from one of the vocoder's to the next.
+    hop: f64,
     state: Mutex<State>,
 }
 
@@ -143,13 +168,20 @@ impl std::fmt::Debug for Voice {
 impl Voice {
     /// A voice for `warp`, at `frames_per_second`. On the control side:
     /// the vocoder allocates here.
-    pub fn new(warp: Warp, semitones: f64, with_rate: bool, frames_per_second: f64) -> Voice {
+    pub fn new(asked: Warp, semitones: f64, with_rate: bool, mode: StretchMode, frames_per_second: f64) -> Voice {
+        let warp = match mode {
+            StretchMode::Attacks => asked.clone().holding(HELD.0 * frames_per_second, HELD.1 * frames_per_second),
+            StretchMode::Balanced | StretchMode::Sustained => asked.clone(),
+        };
+        let config = config(mode, frames_per_second);
         let (base, direction) = match warp.reversed {
             Some(_) => (warp.at(0.0).round(), -1.0),
             None => (0.0, 1.0),
         };
         let voice = Voice {
             warp,
+            mode,
+            asked,
             semitones,
             with_rate,
             pitch_curve: Vec::new(),
@@ -157,9 +189,10 @@ impl Voice {
             per_frame: 1.0 / frames_per_second,
             base,
             direction,
-            reach_back: Config::for_sample_rate(frames_per_second).reach_back() as i64,
+            reach_back: config.reach_back() as i64,
+            hop: (config.frame / config.overlap) as f64,
             state: Mutex::new(State {
-                stretcher: Stretcher::new(Config::for_sample_rate(frames_per_second)),
+                stretcher: Stretcher::new(config),
                 next: None,
                 position: 0.0,
                 speed: 1.0,
@@ -181,8 +214,8 @@ impl Voice {
     }
 
     /// Whether it plays what a voice for these would.
-    pub fn plays(&self, warp: &Warp, semitones: f64, with_rate: bool) -> bool {
-        self.warp == *warp && self.semitones == semitones && self.with_rate == with_rate
+    pub fn plays(&self, warp: &Warp, semitones: f64, with_rate: bool, mode: StretchMode) -> bool {
+        self.asked == *warp && self.mode == mode && self.semitones == semitones && self.with_rate == with_rate
     }
 
     /// The first content frame it reads to start at item frame `k`: before
@@ -201,6 +234,16 @@ impl Voice {
     /// The coordinate item frame `k` plays.
     fn coordinate(&self, k: i64) -> f64 {
         self.direction * (self.warp.at(k as f64) - self.base)
+    }
+
+    /// Where the vocoder's frame in the middle of item frame `k` reads.
+    /// Where an attack is held, from its first frame on, as recorded.
+    fn centre(&self, k: f64) -> Centre {
+        let at_speed = |k: f64| (self.warp.speed(k).abs() - 1.0).abs() < 1e-9;
+        Centre {
+            input: self.direction * (self.warp.at(k) - self.base),
+            fresh: self.mode == StretchMode::Attacks && at_speed(k) && !at_speed(k - self.hop),
+        }
     }
 
     /// Input frames per output frame from item frame `k` over `n` frames,
@@ -252,22 +295,28 @@ impl Voice {
             state.remaining = 0;
         }
         let (mut left, mut right) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
+        let along = (!self.warp.pins.is_empty()).then_some(|k: f64| self.centre(k));
         let mut k = from;
         while k < until {
             if state.remaining == 0 {
                 state.speed = self.speed(state.position, k, interval);
                 state.transpose = self.transpose(state.speed, k);
                 if seek {
-                    state.stretcher.seek(state.position, state.speed, state.transpose, &mut pull);
+                    match &along {
+                        Some(along) => state.stretcher.seek_along(k as f64, state.transpose, along, &mut pull),
+                        None => state.stretcher.seek(state.position, state.speed, state.transpose, &mut pull),
+                    }
                     seek = false;
                 }
                 state.position += state.speed * interval as f64;
                 state.remaining = interval;
             }
             let n = ((until - k) as usize).min(state.remaining);
-            state
-                .stretcher
-                .render(&mut left[..n], &mut right[..n], state.speed, state.transpose, &mut pull);
+            let out = (&mut left[..n], &mut right[..n]);
+            match &along {
+                Some(along) => state.stretcher.render_along(out, k as f64, state.transpose, along, &mut pull),
+                None => state.stretcher.render(out.0, out.1, state.speed, state.transpose, &mut pull),
+            }
             state.remaining -= n;
             for j in 0..n {
                 add(k + j as i64, left[j], right[j]);

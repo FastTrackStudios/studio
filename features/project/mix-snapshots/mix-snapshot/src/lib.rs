@@ -113,6 +113,9 @@ impl Category {
 pub struct StripMix {
     #[serde(default)]
     pub volume_locked: bool,
+    /// The level its fader was locked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked_level: Option<mixer::LockedLevel>,
     pub gain: f64,
     pub pan: f64,
     pub width: f64,
@@ -147,10 +150,19 @@ fn both_differ<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> bool {
 }
 
 impl StripMix {
+    fn fader(&self) -> mixer::Fader {
+        mixer::Fader {
+            gain: self.gain,
+            locked: self.volume_locked,
+            level: self.locked_level,
+        }
+    }
+
     fn of(strip: &mixer::Strip) -> StripMix {
         StripMix {
             gain: strip.gain,
             volume_locked: strip.volume_locked,
+            locked_level: strip.locked_level,
             pan: strip.pan,
             width: strip.width,
             muted: strip.muted,
@@ -954,6 +966,7 @@ impl StripMix {
     fn keep_changed(&mut self, left: &StripMix, now: &StripMix) {
         *self = StripMix {
             volume_locked: changed(self.volume_locked, &left.volume_locked, now.volume_locked),
+            locked_level: changed(self.locked_level, &left.locked_level, now.locked_level),
             gain: changed(self.gain, &left.gain, now.gain),
             pan: changed(self.pan, &left.pan, now.pan),
             width: changed(self.width, &left.width, now.width),
@@ -996,11 +1009,7 @@ fn strip_changes(id: StripId, is: &StripMix, want: &StripMix, only: &BTreeSet<Ca
     let mut out: Vec<MixerAction> = Vec::new();
     let has = |category| only.contains(&category);
     if has(Category::Volume) {
-        out.extend(mixer::restore_volume(
-            id,
-            (is.gain, is.volume_locked),
-            (want.gain, want.volume_locked),
-        ));
+        out.extend(mixer::restore_volume(id, is.fader(), want.fader()));
     }
     if let StripId::Track(track) = id
         && has(Category::Volume)
@@ -1294,7 +1303,10 @@ pub fn differences(a: &Snapshot, b: &Snapshot, only: Option<&BTreeSet<Category>>
                 note(
                     Category::Volume,
                     subject,
-                    x.volume_locked != y.volume_locked || x.gain != y.gain || both_differ(x.trim.as_ref(), y.trim.as_ref()),
+                    x.volume_locked != y.volume_locked
+                        || x.locked_level != y.locked_level
+                        || x.gain != y.gain
+                        || both_differ(x.trim.as_ref(), y.trim.as_ref()),
                 );
                 note(
                     Category::Pan,

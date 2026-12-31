@@ -1107,7 +1107,7 @@ impl Screen {
     /// drawn in the pack as it is now. A pack that no longer compiles
     /// leaves the last good look on screen, and the window's line says why.
     #[tracing::instrument(skip_all, name = "ui.follow_theme_files")]
-    fn follow_theme_files(&self) {
+    pub(crate) fn follow_theme_files(&self) {
         let shown = self.look.peek().clone();
         let Some((_, layers)) = &shown.source else { return };
         let key = format!("{}/{}", shown.pack, shown.name);

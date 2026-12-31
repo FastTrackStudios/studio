@@ -1,9 +1,9 @@
 //! The selected item's channels, polarity and points relative to its start.
-use audio_item::{AudioItem, AudioItemAction, ChannelMode, inverted};
+use audio_item::{AudioItem, AudioItemAction, ChannelMode, StretchMode, inverted, stretch_mode};
 use automation::{AutomationAction, Envelope, EnvelopeId, Target};
 use curve::Point;
 use dioxus::prelude::*;
-use item::ItemId;
+use item::{ItemAction, ItemId};
 use project::ProjectState;
 
 use crate::{Edit, Number, Press};
@@ -39,6 +39,17 @@ pub(super) fn Properties(project: ReadSignal<ProjectState>, id: ItemId, playhead
             send.call(Edit::Items(vec![action]));
         }
     };
+    let stretch = move |mode: Option<StretchMode>| {
+        let kept = ItemAction::SetPreservePitch {
+            id,
+            preserve: mode.is_some(),
+        };
+        let mode = mode.and_then(|mode| {
+            let set = AudioItemAction::SetStretchMode { id, mode };
+            set.to_item_action(&project.peek().items).ok()
+        });
+        send.call(Edit::Items([kept].into_iter().chain(mode).collect()));
+    };
     let lanes = [
         ("Volume", Target::ItemVolume(id)),
         ("Pan", Target::ItemPan(id)),
@@ -72,6 +83,14 @@ pub(super) fn Properties(project: ReadSignal<ProjectState>, id: ItemId, playhead
             div { style: "{row}",
                 for (name, channels) in [("Normal",ChannelMode::Normal),("Mono",ChannelMode::Mono),("Left",ChannelMode::Left),("Right",ChannelMode::Right)] {
                     Press { name, word: name, on: channels == audio.channels, onpress: move |()| change(AudioItemAction::SetChannelMode { id, channels }) }
+                }
+            }
+            div { style: "{row}",
+                strong { style: "margin-right:auto;", "Stretch" }
+                // Pitch with speed, or kept: then what it looks after.
+                Press { name: "Tape", word: "Tape", on: !item.preserve_pitch, onpress: move |()| stretch(None) }
+                for (name, mode) in [("Balanced", StretchMode::Balanced), ("Attacks", StretchMode::Attacks), ("Sustained", StretchMode::Sustained)] {
+                    Press { name, word: name, on: item.preserve_pitch && mode == stretch_mode(&item.data), onpress: move |()| stretch(Some(mode)) }
                 }
             }
             strong { style:"border-top:1px solid {chrome.border.css()}; padding-top:10px;", "Item envelope" }
@@ -150,7 +169,10 @@ mod tests {
         assert_eq!(lane.points, [Point::new(0., 1.), Point::new(2.5, 1.)]);
         let mut window = headless_window::Headless::new(VirtualDom::new(panel), (360, 420), 0.);
         window.settle(1.);
-        for (n, name) in ["Invert polarity", "Right", "Add point at playhead"].into_iter().enumerate() {
+        for (n, name) in ["Invert polarity", "Right", "Attacks", "Add point at playhead"]
+            .into_iter()
+            .enumerate()
+        {
             let name = name.replace(' ', "\u{a0}");
             let at = window.middle(&format!(r#"[data-press="{name}"]"#)).unwrap();
             let now = 10. * (n + 1) as f64;
@@ -158,7 +180,7 @@ mod tests {
             window.up(at, now + 1.);
             window.settle(now + 2.);
         }
-        for name in ["Invert polarity", "Right"] {
+        for name in ["Invert polarity", "Right", "Attacks"] {
             let name = name.replace(' ', "\u{a0}");
             assert!(window.find(&format!(r#"[data-press="{name}"][data-on=true]"#)).is_some());
         }

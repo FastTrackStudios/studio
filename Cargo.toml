@@ -374,10 +374,12 @@ media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }
 media-store = { path = "features/project/media/media-store" }
 media-finding = { path = "features/project/media/media-finding" }
+media-link = { path = "features/session/remote/media-link" }
 media-pieces = { path = "features/project/media/media-pieces" }
 media-streaming = { path = "features/project/media/media-streaming" }
 media-streaming-conformance = { path = "features/project/media/media-streaming-conformance" }
 media-streaming-fake = { path = "features/project/media/media-streaming-fake" }
+media-transfer = { path = "features/project/media/media-transfer" }
 metronome = { path = "features/project/transport/metronome" }
 mic-modeling = { path = "features/dsp/mic-modeling/mic-modeling" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
@@ -574,7 +576,6 @@ stage-web = { path = "features/lighting/stage/stage-web" }
 step-words = { path = "features/project/history/step-words" }
 streaming-store = { path = "features/project/media/streaming-store" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
-strip-art = { path = "features/ui/kit/strip-art" }
 strip-fader = { path = "features/engine/graph/strip-fader" }
 strip-meter = { path = "features/engine/graph/strip-meter" }
 studio-assembly = { path = "apps/studio/desktop-assembly" }

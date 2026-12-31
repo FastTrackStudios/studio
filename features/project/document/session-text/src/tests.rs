@@ -2110,6 +2110,7 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
                 (width, pan_mode, pan_law, dual, solo_safe, parent_offset, midi_output, record, trim),
             )| Strip {
                 volume_locked: false,
+                locked_level: None,
                 gain,
                 pan,
                 muted,
@@ -3928,6 +3929,88 @@ fn an_old_texts_envelope_mode_becomes_its_tracks_mode() {
     assert_eq!(import(&old, &song), Ok(vec![]), "nothing to change");
 }
 
+/// A song as the first build with a `.session` text wrote it (the writer of
+/// cd405e9188, 2026-11-30): sections since then missing, an envelope with
+/// its mode on it, its points numbered by their place, its target by name.
+#[test]
+fn the_oldest_saved_songs_envelopes_open_and_play_the_same() {
+    let old = "// A Studio session. Edit it and import it: what changed is applied as one undo step.
+version 1
+tempo {bpm 120, signature 4/4}
+tempo-changes ()
+master {}
+tracks (
+    {id 1, name One}
+    {id 2, name Two}
+)
+items (
+    {id 5, track 1, kind midi, at 0, length 4}
+)
+markers ()
+regions ()
+ruler-lanes ()
+sends (
+    {id 3, from 1, to @track(2)}
+)
+effects (
+    {id 7, chain @track(1), effect fts:eq, name EQ}
+)
+envelopes (
+    {id 1, target @volume(1), mode read, visible true, arm true, height 90, points ((0 1) (1.5 0.5 bezier -0.6) (3 0.25 square) (4 1))}
+    {id 2, target @mute(2), points ((0 0 square) (2 1 square))}
+    {id 3, target @send-pan(3), points ((0 -0.5))}
+    {id 4, target @item-volume(5), points ((0 0.5) (4 1))}
+    {id 5, target @master-pan, points ((0 0.25))}
+    {id 6, target @parameter(7 2), points ((0 0.1) (4 0.9))}
+    {id 7, target @other(1 \"PITCHENV\"), points ((0 1))}
+)
+";
+    let opened = from_text(old).expect("the old song opens");
+    let envelopes = opened.automation.envelopes();
+    assert_eq!(envelopes.len(), 7);
+    let volume = &envelopes[0];
+    assert_eq!(
+        opened.mode_for(&volume.target),
+        automation::Mode::Read,
+        "the mode is its track's now"
+    );
+    assert!(volume.visible && volume.armed && volume.height == Some(90));
+    let numbers: Vec<u64> = volume.point_ids.iter().map(|id| id.0).collect();
+    assert_eq!(numbers, [1, 2, 3, 4]);
+    let points = [
+        Point::new(0.0, 1.0),
+        Point {
+            shape: curve::Shape::Bezier,
+            tension: -0.6,
+            ..Point::new(1.5, 0.5)
+        },
+        Point {
+            shape: curve::Shape::Square,
+            ..Point::new(3.0, 0.25)
+        },
+        Point::new(4.0, 1.0),
+    ];
+    assert_eq!(volume.points, points);
+    let targets = [
+        Target::Mute(TrackId(2)),
+        Target::SendPan(routing::SendId(3)),
+        Target::ItemVolume(ItemId(5)),
+        Target::MasterPan,
+        Target::Parameter {
+            slot: effect_chains::BlockId(7),
+            index: 2,
+        },
+        Target::Other {
+            track: TrackId(1),
+            name: "PITCHENV".into(),
+        },
+    ];
+    for (envelope, target) in envelopes[1..].iter().zip(targets) {
+        assert_eq!(envelope.target, target.address());
+    }
+    assert_eq!(from_text(&to_text(&opened)), Ok(opened), "saved by today's Session, the same song");
+}
+
 #[test]
 fn point_ids_out_of_their_first_order_are_written_and_read_back() {
     use automation::{Placement, PointId};
@@ -4401,6 +4484,38 @@ fn snapshot_rides_survive_reopening_and_restore_a_removed_envelope() {
 }
 
 #[test]
+fn the_level_a_fader_is_locked_at_reopens_with_it() {
+    let track = TrackId(1);
+    let original = ProjectState::from_parts([Track::new(track, "Drums")], []);
+    for tolerance_lu in [mixer::LEVEL_TOLERANCE, 0.5] {
+        let level = mixer::LockedLevel {
+            target_lufs: -20.0,
+            measured_lufs: -19.94,
+            tolerance_lu,
+        };
+        let lock = |level| MixerAction::SetVolumeLocked {
+            id: track.into(),
+            locked: true,
+            level,
+        };
+        let locked = original.apply(&lock(Some(level)).into()).unwrap();
+        let text = to_text(&locked);
+        assert_eq!(from_text(&text).unwrap(), locked, "{text}");
+        // And from one level to another, or none, as an edit of the file.
+        for to in [
+            None,
+            Some(mixer::LockedLevel {
+                target_lufs: -18.0,
+                ..level
+            }),
+        ] {
+            let next = locked.apply(&lock(to).into()).unwrap();
+            assert_eq!(locked.apply_all(&crate::changes(&locked, &next)).unwrap(), next);
+        }
+    }
+}
+
+#[test]
 fn volume_lock_reopens_with_existing_automation_and_refuses_new_writes() {
     let track = TrackId(1);
     let id = EnvelopeId(1);
@@ -4412,6 +4527,7 @@ fn volume_lock_reopens_with_existing_automation_and_refuses_new_writes() {
             MixerAction::SetVolumeLocked {
                 id: track.into(),
                 locked: true,
+                level: None,
             }
             .into(),
         ])

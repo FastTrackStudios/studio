@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
-use crate::audio::{self, AudioError, RATE};
+use crate::audio::{self, Audio, AudioError, RATE};
 use crate::onset::{self, Hit};
 
 /// The hop of the beat envelope, samples.
@@ -185,9 +185,13 @@ pub fn find_stems(folder: &Path) -> Result<BTreeMap<String, PathBuf>, AudioError
     Ok(stems)
 }
 
-/// Measures one stem.
+/// Measures one stem, read from `path`.
 fn measure(name: &str, path: &Path) -> Result<Stem, AudioError> {
-    let audio = audio::load(path)?;
+    Ok(measured(name, path, &audio::load(path)?))
+}
+
+/// Measures one stem's audio, at [`RATE`].
+fn measured(name: &str, path: &Path, audio: &Audio) -> Stem {
     let rms_db = audio.rms_db();
     let peak: Vec<f32> = audio
         .samples
@@ -216,7 +220,7 @@ fn measure(name: &str, path: &Path) -> Result<Stem, AudioError> {
         onset::normalise(&mut coarse);
         (Some(coarse), Vec::new())
     };
-    Ok(Stem {
+    Stem {
         name: name.to_owned(),
         path: path.to_owned(),
         rms_db,
@@ -224,7 +228,28 @@ fn measure(name: &str, path: &Path) -> Result<Stem, AudioError> {
         hits,
         peak,
         energy,
-    })
+    }
+}
+
+impl Features {
+    /// Measures stems already read: each one's name ([`KIT`]'s, `Bass`, and
+    /// anything else for the rest), and its samples at [`RATE`].
+    #[must_use]
+    pub fn of(stems: impl IntoIterator<Item = (String, Vec<f32>)>) -> Self {
+        let mut found = Self {
+            folder: PathBuf::new(),
+            duration: 0.0,
+            stems: BTreeMap::new(),
+        };
+        // One at a time, as `extract` does; each one's audio goes after it.
+        for (name, samples) in stems {
+            let audio = Audio { rate: RATE, samples };
+            found.duration = found.duration.max(audio.duration());
+            let stem = measured(&name, Path::new(""), &audio);
+            found.stems.insert(name, stem);
+        }
+        found
+    }
 }
 
 /// Measures every stem in `folder`.

@@ -2620,3 +2620,64 @@ fn grouped_move_cross_track_paste_matches_named_lanes_then_falls_back_to_the_pla
     assert_eq!((a.lane, b.lane), (Some(LaneId(4)), Some(LaneId(5))));
     assert!(a.group.is_some() && a.group == b.group && a.group != Some(6));
 }
+
+#[test]
+fn a_stretch_marker_set_by_hand_moves_no_sound_and_goes_on_every_mic() {
+    use audio_item::warp::Warp;
+    let grouped = |item: Item| Item { group: Some(7), ..item };
+    let turned = Item {
+        reversed: true,
+        ..piece(3, DI, 10.0, 4.0, 1.0)
+    };
+    let fast = Item {
+        rate: 1.25,
+        ..piece(1, AMP, 1.0, 4.0, 0.5)
+    };
+    let song = with([grouped(fast), grouped(piece(2, DI, 1.5, 4.0, 0.0)), turned]);
+    let (pinned, _) = after(
+        &song,
+        &R::PinSound {
+            on: on(&[1]),
+            at: vec![3.0, 2.0, 3.0, 40.0],
+        },
+    );
+    let (pinned, _) = after(
+        &pinned,
+        &R::PinSound {
+            on: on(&[3]),
+            at: vec![11.0],
+        },
+    );
+    for id in [1, 2, 3] {
+        let [was, now] = [&song, &pinned].map(|song| song.items.get(ItemId(id)).unwrap());
+        for at in [0.0, 0.7, 1.3, 2.9] {
+            assert!((Warp::of(was).at(at) - Warp::of(now).at(at)).abs() < 1e-9, "{id} at {at}");
+        }
+        let places: Vec<f64> = now.stretch_markers.iter().map(|marker| crate::pin_place(now, marker)).collect();
+        let expected = if id == 3 { vec![11.0] } else { vec![2.0, 3.0] };
+        assert!(
+            places.len() == expected.len() && places.iter().zip(&expected).all(|(a, b)| (a - b).abs() < 1e-9),
+            "{places:?}"
+        );
+    }
+    // The nearest, on both; then what's left.
+    let (one, _) = after(
+        &pinned,
+        &R::UnpinSound {
+            on: on(&[2]),
+            at: Some(2.2),
+        },
+    );
+    assert_eq!(
+        [1, 2, 3].map(|id| one.items.get(ItemId(id)).unwrap().stretch_markers.len()),
+        [1, 1, 1]
+    );
+    let (none, _) = after(&one, &R::UnpinSound { on: on(&[1, 3]), at: None });
+    assert_eq!(places(&none), places(&song));
+    assert!(
+        [1, 2, 3]
+            .iter()
+            .all(|id| none.items.get(ItemId(*id)).unwrap().stretch_markers.is_empty())
+    );
+    assert!(plan(&none, &R::UnpinSound { on: on(&[1]), at: None }).is_err());
+}

@@ -136,7 +136,14 @@ fn a_whole_song_with_its_faders_locked_is_the_same_bytes() {
     let (open, _) = engine.render_song_wav().expect("a render");
     let strips = [StripId::Track(TrackId(1)), StripId::Track(TrackId(2)), StripId::MASTER];
     for id in strips {
-        run(&engine, ProjectAction::Mixer(MixerAction::SetVolumeLocked { id, locked: true }));
+        run(
+            &engine,
+            ProjectAction::Mixer(MixerAction::SetVolumeLocked {
+                id,
+                locked: true,
+                level: None,
+            }),
+        );
     }
     let (locked, _) = engine.render_song_wav().expect("a render");
     assert!(open == locked, "the same bytes");
@@ -291,7 +298,14 @@ fn a_track_rendered_alone_has_nothing_of_its_folder_and_a_stem_has() {
     gain(StripId::Master(mixer::MasterWord::Master), 0.5);
     // Faders locked against a hand are no bar to a render.
     for id in [StripId::Track(TrackId(1)), StripId::Track(TrackId(3))] {
-        run(&engine, ProjectAction::Mixer(MixerAction::SetVolumeLocked { id, locked: true }));
+        run(
+            &engine,
+            ProjectAction::Mixer(MixerAction::SetVolumeLocked {
+                id,
+                locked: true,
+                level: None,
+            }),
+        );
     }
 
     assert_eq!(made("alone", render::Source::Alone { tracks: tracks() }), before);

@@ -35,6 +35,7 @@ use signal_performance::Profile;
 use studio_web_assembly::LinkedRig;
 
 use crate::library::Library;
+use crate::song_rig_page::{SongRig, SongRigPage};
 
 /// Where Signal's browser rig is served: `apps/signal/web-assembly`'s module and
 /// scripts, copied beside the page (`just signal-into`), the factory library in its `factory/`.
@@ -184,7 +185,24 @@ pub fn machine_of(address: &str) -> String {
 
 /// Studio's Signal tab, over the set's library (its Drive) and the engine's door.
 #[component]
-pub fn SignalTab(tab: Tab, library: Option<Library>, door: Option<crate::players::Door>, #[props(default)] whole: bool) -> Element {
+pub fn SignalTab(
+    tab: Tab,
+    library: Option<Library>,
+    door: Option<crate::players::Door>,
+    #[props(default)] whole: bool,
+    /// A song's own rig, opened from its mixer: that one, instead of the tab's.
+    #[props(default)]
+    of_song: Option<SongRig>,
+) -> Element {
+    if let Some(of) = of_song {
+        return rsx! { SongRigPage { of } };
+    }
+    rsx! { FactoryRig { tab, library, door, whole } }
+}
+
+/// The factory's rig, once it's read.
+#[component]
+fn FactoryRig(tab: Tab, library: Option<Library>, door: Option<crate::players::Door>, whole: bool) -> Element {
     let profile = use_resource(|| async { load_factory_profile().await });
     let Some(profile) = profile.read().clone() else {
         return rsx! {
@@ -449,18 +467,23 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
     let width = crate::browser::use_width();
     let phone = whole && width() <= launcher_view::PHONE_WIDTH;
     let page = use_phone_page(tab);
+    let out = try_use_context::<ToSets>().map(|ToSets(to)| WayOut {
+        name: "Setlists",
+        icon: launcher_view::I::Setlist,
+        to,
+    });
     rsx! {
         for key in [key] {
             SignalPage { key: "{key}", tab: if phone { page.0() } else { tab }, profile: profile.clone(), started: now.clone(), here: here.clone(), whole: whole && !phone }
         }
         if phone {
-            PhoneTabs { on: page.0(), onpick: move |to| page.1.call(to) }
+            PhoneTabs { on: page.0(), onpick: move |to| page.1.call(to), out }
         }
     }
 }
 
 /// The rig's pages on a phone, in the order of its foot.
-const PHONE_PAGES: [Tab; 4] = [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser];
+pub(crate) const PHONE_PAGES: [Tab; 4] = [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser];
 
 /// The page a phone is on, `first` until one is picked, and what picks one: a
 /// step of the browser's history each (`#switches`), so Back goes back a page.
@@ -497,10 +520,17 @@ fn use_phone_page(first: Tab) -> (Signal<Tab>, Callback<Tab>) {
     }
 }
 
+/// The way out of the rig's pages on a phone, last at their foot.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct WayOut {
+    pub name: &'static str,
+    pub icon: launcher_view::I,
+    pub to: EventHandler<()>,
+}
+
 /// The rig's pages on a phone, at its foot under a thumb.
 #[component]
-fn PhoneTabs(on: Tab, onpick: EventHandler<Tab>) -> Element {
-    let sets = try_use_context::<ToSets>();
+pub(crate) fn PhoneTabs(on: Tab, onpick: EventHandler<Tab>, out: Option<WayOut>) -> Element {
     rsx! {
         nav { "data-signal-tabs": "",
             style: "position:absolute; left:12px; right:12px; bottom:calc(14px + env(safe-area-inset-bottom, 0px)); height:54px; display:flex; padding:4px; box-sizing:border-box; border:1px solid #2c2c31; border-radius:27px; background:#1c1c1f;",
@@ -519,13 +549,13 @@ fn PhoneTabs(on: Tab, onpick: EventHandler<Tab>) -> Element {
                     span { "{tab.name()}" }
                 }
             }
-            if let Some(ToSets(to)) = sets {
+            if let Some(WayOut { name, icon, to }) = out {
                 button {
-                    "data-signal-to": "Setlists",
+                    "data-signal-to": "{name}",
                     style: "flex:1; min-width:0; padding:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; border:none; border-radius:23px; background:transparent; color:#9aa0aa; font:600 11px system-ui, sans-serif; cursor:pointer;",
                     onclick: move |_| to.call(()),
-                    launcher_view::Icon { name: launcher_view::I::Setlist, size: 20 }
-                    span { "Setlists" }
+                    launcher_view::Icon { name: icon, size: 20 }
+                    span { "{name}" }
                 }
             }
         }
@@ -565,6 +595,12 @@ fn SignalPage(tab: Tab, profile: Profile, started: Option<Started>, here: RigHer
     } else {
         96
     };
+    rsx! { TabPage { tab, live, foot } }
+}
+
+/// The page of tab `tab` over the rig `live`, clear of a foot `foot` px tall.
+#[component]
+pub(crate) fn TabPage(tab: Tab, live: LiveRef, foot: u32) -> Element {
     rsx! {
         div { "data-signal-tab": "{tab.name()}", style: "position:absolute; inset:0; display:flex; padding:12px 12px {foot}px; box-sizing:border-box;",
             match tab {

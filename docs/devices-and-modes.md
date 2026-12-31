@@ -39,13 +39,13 @@ what a *device* does.
 
 | Piece | Exists today | Missing |
 |---|---|---|
-| Carrier contract | `features/session/carriers/carrier/src/lib.rs`: `Carrier` (send to a peer or to everyone, receive events), `Network` (share/connect), `Invite` (pass hidden in `Debug`), `Connection` (Alone · Sharing · Joined: **one** connection), `ConnectionStatus` | Per-peer health and latency. More than one connection at a time. Invites that reach beyond this machine (`CarrierError::NotLoopback`). |
-| Local carriers | `loopback-carrier` (127.0.0.1 relay), `socket-carrier` (Unix socket, `0600` folder, same-user check, 32-byte pass handed over by a ticket file: `door.rs`, `relay.rs`, `network.rs`), `carrier-fake` | A carrier between machines. |
+| Carrier contract | `features/session/carriers/carrier/src/lib.rs`: `Carrier` (send to a peer or to everyone, receive events), `Network` (share/connect), `Invite` (pass hidden in `Debug`), `Connection` (Alone · Sharing · Joined: **one** connection), `ConnectionStatus`, `Standing` (what a guest may do) | Per-peer health and latency. More than one connection at a time. |
+| Local carriers | `loopback-carrier` (127.0.0.1 relay), `socket-carrier` (Unix socket, `0600` folder, same-user check, 32-byte pass handed over by a ticket file: `door.rs`, `relay.rs`, `network.rs`), `carrier-fake` | |
+| Between machines **(built)** | `iroh-carrier`: the session's document between a person's computers, their phones and those with a link, straight where it can be and else through our relay (section 11, protocol `fts/session/document/1`). `web-carrier`: a page into a LAN relay over a WebSocket. `drive-carrier`: Keyflow's charts, over a document on Drive. | A show's links (section 6): one to each device of the show. |
 | LAN carrier **(built)** | `features/session/carriers/lan-carrier`: a TCP relay one machine hosts (port 47710) and peers that join it with a **pass** (12 Crockford characters, `XXXX-XXXX-XXXX`, kept `0600`). The door is a challenge both ways (keyed BLAKE3 from the pass; a relay that doesn't know the pass is caught too), and every frame carries a seal over its direction and sequence. `Reach::Lan` (default) answers only private, loopback, link-local and Tailscale addresses. Pings every second; 3 s of silence drops a peer. `Link` rejoins with backoff (0.5/1/2/5 s) and stops on a wrong pass. Tests: conformance, wrong pass, impostor relay, LAN-only, rejoin after a cut and after a relay restart. | Encryption (frames are sealed, not hidden). More than one show on a relay. |
 | Conformance | `carrier-conformance` (`suite!`): delivery to the right peer, join/leave heard, too-large refused | Tests for the new things: reconnect, a peer silently lost, latency reported. |
 | Session host | `features/session/session/session-host/src/lib.rs`: one device's copy of the document on **one** `Link`, presence heartbeat, `PRESENCE_TIMEOUT_MS` = 6 s (`session/src/lib.rs:57`), `DeviceKind` Desktop · Browser · Phone · Engine | Show roles. Routing commands to another device. |
-| Old cross-machine carrier (read-only) | Old Studio `features/engine/engine/src/collab.rs` (iroh, ticket `fts-session:<endpoint>/<set>`, ephemeral key per share, `architect::iroh_link::bind_endpoint`), `features/engine/host/src/remote.rs` (`EngineAddr`: `ws://…/vox` or `fts-engine:<id>`, 20 s dial timeout). daw-lite `examples/daw-lite/crates/gossip-link/src/lib.rs` (iroh-gossip, `Reach::Internet` / `Reach::Local` with relays off) in rust-best-practices. | Nothing ported: `Cargo.lock` here has no iroh. The pinned architect (`lean-0.1.1+`) may not ship `iroh_link` **(guess, check)**. |
-| Transport modes | `apps/studio/src/link_mode.rs`: Local · Follow Ableton · Remote Ableton · Detached, plus a Reference toggle (`setlist::Hearing`). `transport-link` (`Source::Studio`, `Lock`, `Following`), `transport-sync` (clock estimate, drift correction, `Follower`), `ableton-remote`. **(built)** The four modes as a value, `launcher_model::device_mode::DeviceMode`, read from today's selector by `link_mode::device_mode` | The Control and Synced modes running, and the switch on screen. Following another Studio over the network: `Source::Studio` exists as a value, but no carrier carries it yet **(guess, check)**. |
+| Transport modes | `apps/studio/src/link_mode.rs`: Local · Follow Ableton · Remote Ableton · Detached, plus a Reference toggle (`setlist::Hearing`). `transport-link` (`Source::Studio`, `Lock`, `Following`), `transport-sync` (clock estimate, drift correction, `Follower`), `ableton-remote`. **(built)** The four modes as a value, `launcher_model::device_mode::DeviceMode`, read from today's selector by `link_mode::device_mode` | The Control and Synced modes running, and the switch on screen. Following another Studio over the network: `Source::Studio` is a value that no carrier carries yet. |
 | Reference audio | Engine reference mode: `Hearing::Reference` loads only each song's reference tracks (`apps/studio/engine-assembly/src/tests/reference_mode.rs`). The choice is saved with the setlist. | Being used as the Synced mode's sound. |
 | Opening a setlist | `apps/studio/src/launcher.rs` `play_setlist` → `PerformAction::OpenSetlist` (loads the song **into the engine**). **(built)** Loaded vs Browsing: `launcher_model::loaded` (`Loaded`, `browse`, `play`), used by `launcher::browse_song` and `launcher::play_from`. Looking at another set's chart, lyrics or pages reads it from its files; the song playing isn't moved; only a play press replaces the loaded set; a recent project pressed while a set is loaded is shown, and its page's Play opens it. `leave_setlist` now runs only on an explicit project open. | A light open that loads no engine: with nothing loaded, the first set looked at still opens in the engine. |
 | Signal | `apps/studio/src/signal_live.rs`: the rig is a track on Studio's own engine. **(built)** Signal starts as a controller: the Signal Live screenset shows the planned profile unplugged with **Load rig**; `Rig::load` puts the rig on the engine, `Rig::unload` takes the track Load added out again (`apps/studio/src/screen.rs`, `SignalLiveOn`). `studio signal` presses Load at launch. Sidebar: `features/signal/performance/signal-live-view/src/tablet/sidebar.rs`. | Load and the profile choice in the Signal tab's sidebar (today the bar over the screen). Signal as a controller of a rig on another machine. |
@@ -246,11 +246,24 @@ shows the show's remembered devices, including those not here today.
 
 ## 6. Network
 
-**(built, for the lights) `lan-carrier` stands in for iroh.** The phone's
-Ignition drives the lights machine over it: there is no iroh in `Cargo.lock`,
-cross-compiling it for iOS was a risk, and the Senior Recital (2026-12-12)
-needed a link within three days. It is a small TCP relay behind the `Carrier`
-trait, LAN-only by default, with a pass instead of device keys. Over it,
+Three links are built, each for what it's for:
+
+| Link | Between | Reaches | Crate |
+|---|---|---|---|
+| **iroh** | the computers, phones and browsers of one person, and those they let in (section 11) | anywhere; straight where it can be, else through a relay | `iroh-carrier`, `home-link`, `sound-link` |
+| **LAN relay** | the lights machine and its phones and pages (below) | one network, or a private one such as Tailscale | `lan-carrier`, `web-carrier` |
+| **Drive** | everyone with a chart open in Keyflow | wherever Drive is | `drive-carrier` |
+
+A browser has no UDP, so its iroh endpoint reaches a computer through the relay,
+always; the page says "Relay" where another says "Direct". It's the same line
+otherwise, encrypted from end to end: the relay carries it and can't read it.
+Both ways were measured, straight and through the relay ([`PERF.md`](../PERF.md),
+"Sound to another machine"), and the browser's was tried in Chrome and WebKit
+(section 11, "The same in a browser").
+
+**The lights' `lan-carrier`.** The phone's Ignition drives the lights machine
+over it. It was built before iroh was in the workspace: a small TCP relay behind
+the `Carrier` trait, LAN-only by default, with a pass instead of device keys. Over it,
 `features/lighting/ignition/ignition-link` carries Ignition: presses
 (`BuskPress`) and light asks go up, and the busk and the phone's desk come back
 (on change, at most every 50 ms, and every second regardless). Pings measure
@@ -354,17 +367,10 @@ the round trip and the clock offset.
   the lights machine: the busk keeps its state, and the phone rejoins on its
   own.
 
-The iroh plan below still stands for show links between Studios.
-
-**Port the iroh carrier as a new `iroh-carrier` crate** in
-`features/session/carriers/`, next to `socket-carrier`. It implements
-`Carrier` and `Network`, and runs `carrier-conformance`. Take from old
-Studio's `collab.rs` the endpoint binding and ticket parsing, and from
-daw-lite's `gossip-link` the `Reach` choice. Do not port gossip itself
-**(guess)**: a show has 2 to 8 devices, and commands need per-device delivery
-and a latency per device, which gossip doesn't give. Each device instead keeps
-**one direct QUIC connection to each other device** (iroh dials, hole-punches,
-and uses a relay when it must).
+**Show links between Studios (planned).** They go over the endpoint each device
+has already (`fts/session/…`, one a device, section 11): **one direct connection
+to each other device**, with commands and a latency per device. A show has 2 to
+8 devices, so there's no gossip.
 
 The carrier contract gains **(guess)**:
 
@@ -377,8 +383,8 @@ document link. A show's links are a map.
 
 **Security.**
 
-- **Each device keeps one key for good** (iroh secret key in Studio's data
-  folder, `0600`), unlike old Studio's key per share. Its public key is its
+- **Each device keeps one key for good** (**built**: `device.key` in Studio's
+  data folder, `0600`), unlike old Studio's key per share. Its public key is its
   identity in the device map.
 - **Invite = pass.** `fts-show:<endpoint id>/<show id>/<pass>`. The pass is 32
   random bytes, kept as `socket-carrier`'s door keeps it: never logged, hidden
@@ -404,10 +410,9 @@ document link. A show's links are a map.
   switch in Devices for it, plus an optional self-hosted relay URL.
 - The OTLP tunnel and the rehearsal setup stay as they are.
 
-**Browsers.** Old Studio reached the engine from a browser over a WebSocket
-(`ws://…/vox`). In the rewrite a browser device would be a WebSocket carrier
-to a device that serves the page. Web listeners don't join the show's links
-at all (section 4).
+**Browsers.** One of a person's own is a device as any other (section 11, "The
+same in a browser"). A page of the lights machine is a peer of its LAN relay
+(`web-carrier`). Web listeners don't join the show's links at all (section 4).
 
 ---
 
@@ -529,10 +534,7 @@ Each step is small, lands alone, and has its own test.
 5. **Health in the carrier contract.** Add `health()` to `carrier`, and to
    `carrier-fake` and `socket-carrier`.
    *Test:* conformance extended with lost-peer and latency-reported cases.
-6. **`iroh-carrier`.** Port the endpoint and ticket code, keep a key per
-   device, use pass-once pairing, and default to LAN.
-   *Test:* conformance over two endpoints in one process with relays off, and
-   a wrong or used pass is refused.
+6. **`iroh-carrier`** (built: section 11).
 7. **Show links.** Keep one link per device in the map, route actions, and
    send the holders' state back.
    *Test:* three fake devices plus one controller. Each set's actions arrive at
@@ -561,9 +563,6 @@ Each step is small, lands alone, and has its own test.
   controller must reconnect fast. **A phone may hold Lights and send DMX
   itself** (owner), typically as a backup: while it holds Lights it stays in
   the foreground, and the app warns that leaving it drops the lights.
-- **iroh version:** this repo has none, and the pinned architect may lack
-  `iroh_link`. Bringing it in has a build-time cost; measure it with
-  `cargo xtask layout`.
 - **Passes in invites:** a QR code on screen can be photographed. Pass-once
   plus expiry limits the damage.
 
@@ -615,6 +614,7 @@ chip at the right of the status bar.
 | Protocol | What | Crates |
 |---|---|---|
 | `fts/session/sound/1` | the finished mix, lossless, each frame with home's clock and its place in the song | `sound-stream`, `sound-link` |
+| `fts/session/media/1` | the open song's recordings, or their small copies, to a device that may edit it: known by what's in them (SHA-256), gone on with where the line broke, what the playhead needs first, and only from the song's own folder. Answered by a home; no screen asks for them yet (#1022) | `media-transfer`, `media-link` |
 | `fts/session/document/1` | the session itself, as any window's | `iroh-carrier` |
 | `fts/session/desk/1` | the transport's moves, a control while a hand holds it, what home's transport and meters are, its projects, waveforms, what an effect shows of itself | `home-machine`, `home-link` |
 | `fts/session/pairing/1` | the code, once | `home-link` |
@@ -670,6 +670,26 @@ chip at the right of the status bar.
 - An agent does all of it with `studio.settings` and `machines`.
 - What each listener's line is like goes to telemetry (`metric::REMOTE_*`):
   numbers and "direct" or "relay", no names, keys or addresses.
+
+### Paired, or a synced folder
+
+Two ways to have a song on two computers, and they aren't the same thing:
+
+| | **Paired** (this section) | **A synced folder** (Drive, Syncthing, a shared disk) |
+|---|---|---|
+| Where the song is | on one computer, the home; the other opens it there | a copy on each |
+| What goes over | every step, as it's made | the song's text, when it's saved |
+| How soon | as soon as the line is quick: within a second, both ways | at the other's next save or opening |
+| Who plays it | the home's engine, heard on both | each its own |
+| Both at work at once | yes: one document, each their own undo | yes, but neither sees the other till they save; what the other changed comes in on top as one undo step (`session-history`'s `disk`) |
+| With the line down | goes on, and is sent once it's back | goes on |
+
+Keep `.session-history` out of what's synced: it's one computer's own record of
+its steps, open for as long as the song is. Without it the song opens from its
+text. Tests: `a_fader_and_an_item_are_at_the_other_within_a_second_both_ways`
+(`apps/studio-web`), `two_computers_on_a_synced_folder_have_each_others_work_after_a_save`
+(`session-history`). A chart open in Keyflow is a third thing: it's live, over a
+document on Drive (`song-room`, `drive-carrier`). Session doesn't use that.
 
 ### While Session is closed (Linux)
 

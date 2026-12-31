@@ -36,6 +36,7 @@ fn at_value(project: &ProjectState, action: &ProjectAction) -> Option<ProjectAct
             M::SetVolumeLocked { id, .. } => M::SetVolumeLocked {
                 id,
                 locked: strip(id).volume_locked,
+                level: strip(id).locked_level,
             },
             M::SetPan { id, .. } => M::SetPan { id, pan: strip(id).pan },
             M::SetWidth { id, .. } => M::SetWidth {

@@ -2174,7 +2174,7 @@ impl Mix {
         for (id, fader) in &mut self.faders {
             let mut settings = strips::track_settings(project, *id);
             settings.silent |= loading.contains(id);
-            fader.follow(settings, strips::track_lanes(project, *id));
+            fader.follow_track(settings, project, *id);
         }
         for (id, fader) in &mut self.pre_faders {
             fader.follow(strips::PRE_FX, strips::pre_fx_lanes(project, *id));

@@ -1250,6 +1250,9 @@ actions! {
         RippleDelete "ripple_delete" Destroys,
         ChangeItemGain "change_item_gain" Changes,
         ReverseItems "reverse_items" Changes,
+        AddStretchMarker "add_stretch_marker" Changes,
+        RemoveStretchMarker "remove_stretch_marker" Changes,
+        ClearStretchMarkers "clear_stretch_markers" Changes,
         SplitAtAttacks "split_at_attacks" Changes,
         NextAttack "next_attack" Changes,
         SelectNextItem "select_next_item" Changes,
@@ -1727,6 +1730,9 @@ actions! {
         StripSilence "strip_silence" Changes,
         CleanUp "clean_up" Changes,
         Tighten "tighten" Changes,
+        PinSound "pin_sound" Changes,
+        UnpinSound "unpin_sound" Changes,
+        ConformToTempo "conform_to_tempo" Changes,
     }
     ArrangeRead("arrange_read", item_editing::ArrangeQuery, item_editing::ArrangeQuery) {
         PreviewEdit "preview_edit" Reads,
@@ -2015,6 +2021,7 @@ actions! {
         SetItemGain "set_item_gain" Changes,
         SetChannelMode "set_channel_mode" Changes,
         SetItemPolarity "set_item_polarity" Changes,
+        SetStretchMode "set_stretch_mode" Changes,
         Relink "relink" Changes,
     }
     // The notes sung in an audio item's take, and what's asked of each.

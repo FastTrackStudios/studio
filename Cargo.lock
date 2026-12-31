@@ -5204,6 +5204,7 @@ dependencies = [
  "audio-editor-view",
  "audio-item",
  "dioxus",
+ "headless-window",
  "item",
  "item-editing",
  "project",
@@ -8265,6 +8266,7 @@ dependencies = [
  "slicing-dsp",
  "slip-dsp",
  "tempfile",
+ "tempo-detect",
  "tempo-map",
  "time 26.12.3",
  "timebase",
@@ -8525,9 +8527,11 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 name = "elsewhere-view"
 version = "26.12.3"
 dependencies = [
+ "base64 0.22.1",
  "carrier",
  "comment",
  "dioxus",
+ "headless-window",
  "home-machine",
  "launcher-model",
  "launcher-view",
@@ -8535,6 +8539,7 @@ dependencies = [
  "mixer",
  "project",
  "serde",
+ "serde_json",
  "session",
  "session-link",
  "session-people",
@@ -14944,6 +14949,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "media-link"
+version = "26.12.3"
+dependencies = [
+ "iroh",
+ "media",
+ "media-streaming",
+ "media-transfer",
+ "n0-future",
+ "postcard",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "media-pieces"
 version = "26.12.3"
 dependencies = [
@@ -14995,6 +15017,16 @@ version = "26.12.3"
 dependencies = [
  "media-streaming",
  "media-streaming-conformance",
+]
+
+[[package]]
+name = "media-transfer"
+version = "26.12.3"
+dependencies = [
+ "media",
+ "serde",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -15548,7 +15580,6 @@ dependencies = [
  "project",
  "routing",
  "signal",
- "strip-art",
  "theme",
  "theme-widget",
  "timeline",
@@ -24203,17 +24234,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "strip-art"
-version = "26.12.3"
-dependencies = [
- "dioxus",
- "facet",
- "facet-styx",
- "level-scale",
- "theme",
-]
-
-[[package]]
 name = "strip-fader"
 version = "26.12.3"
 dependencies = [
@@ -24641,6 +24661,7 @@ dependencies = [
  "live-tap",
  "loopback-carrier",
  "media",
+ "media-link",
  "mic-modeling",
  "mic-modeling-engine",
  "midi",

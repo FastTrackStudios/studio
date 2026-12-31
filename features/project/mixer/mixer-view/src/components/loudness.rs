@@ -3,6 +3,7 @@
 //! length as it's heard. A double click on any of it measures afresh. In a
 //! song with a reference, a switch between the mix and the reference.
 
+use ::theme::look::Color;
 use dioxus::prelude::*;
 use mixer::{Levels, Loudness, StripId};
 use mixer_view_model::loudness::{GATE, History, PER_SECOND, height, path, said};
@@ -15,11 +16,28 @@ const TALL: f64 = 60.0;
 /// A true peak over this, dBTP, is too close to clipping a player.
 const CEILING: f32 = -1.0;
 
-/// What opens from the panel: the shape and colours of the window parts'
-/// button in a strip (`window-parts`, which a mixer drawn elsewhere has no
-/// sheet for).
-const BUTTON: &str = "flex:none; height:22px; padding:0 8px; box-sizing:border-box; border:1px solid #2a2c31; border-radius:5px; \
-                      background:#26282d; color:#e8e9ec; font-size:12px; font-weight:500; line-height:1; white-space:nowrap;";
+/// What opens from the panel: the shape of the window parts' button in a
+/// strip (`window-parts`, which a mixer drawn elsewhere has no sheet for), in
+/// the look's colours.
+fn button(chrome: &::theme::look::Chrome) -> String {
+    format!(
+        "flex:none; height:22px; padding:0 8px; box-sizing:border-box; border:1px solid {}; border-radius:5px; \
+         background:{}; color:{}; font-size:12px; font-weight:500; line-height:1; white-space:nowrap;",
+        chrome.border.css(),
+        chrome.surface_raised.css(),
+        chrome.text.css()
+    )
+}
+
+/// Ink that reads on `ground`: the look's darkest surface or its brightest text.
+fn ink_on(ground: Color, chrome: &::theme::look::Chrome) -> Color {
+    let [dark, bright] = [chrome.surface_deep, chrome.text_bright];
+    if ground.contrast(bright) >= ground.contrast(dark) {
+        bright
+    } else {
+        dark
+    }
+}
 
 /// How wide it is folded, and its edge that folds it (in its padding), px.
 const FOLDED: u32 = 14;
@@ -158,6 +176,9 @@ pub fn MasterLoudness(
         fallback()
     };
     let ground = look.mixer.strip.css();
+    let rule = look.chrome.text.alpha(0.06).css();
+    let button = button(&look.chrome);
+    let lit = ink_on(look.chrome.accent, &look.chrome).css();
     let edge = on_fold.map(|fold| {
         rsx! {
             button {
@@ -172,24 +193,24 @@ pub fn MasterLoudness(
     });
     if folded {
         return rsx! {
-            div { "data-loudness": "folded", style: "position:relative; flex:0 0 {FOLDED}px; height:100%; box-sizing:border-box; background:{ground}; border-left:1px solid rgba(255,255,255,0.06); user-select:none;", {edge} }
+            div { "data-loudness": "folded", style: "position:relative; flex:0 0 {FOLDED}px; height:100%; box-sizing:border-box; background:{ground}; border-left:1px solid {rule}; user-select:none;", {edge} }
         };
     }
     rsx! {
         div { style: "position:relative; flex:none; height:100%;",
         div {
             "data-loudness": "",
-            style: "width:132px; height:100%; box-sizing:border-box; padding:8px 8px 8px 12px; display:flex; flex-direction:column; gap:6px; overflow:auto; background:{ground}; border-left:1px solid rgba(255,255,255,0.06); font-variant-numeric:tabular-nums; color:{ink}; user-select:none;",
+            style: "width:132px; height:100%; box-sizing:border-box; padding:8px 8px 8px 12px; display:flex; flex-direction:column; gap:6px; overflow:auto; background:{ground}; border-left:1px solid {rule}; font-variant-numeric:tabular-nums; color:{ink}; user-select:none;",
             ondoubleclick: move |_| on_reset.call(()),
             {display}
             Calibrated {levels}
             if let Some(open)=on_history{
                 button{"data-master-history":"open",title:"The loudness of the song, or of the selection or loop · Ctrl+Alt+H",
-                    style:BUTTON,
+                    style:"{button}",
                     ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|open.call(()),"Loudness…"}
             }
             if let Some((on, db)) = reference {
-                div { style: "display:flex; height:22px; flex:none; border-radius:5px; overflow:hidden; background:rgba(255,255,255,0.06);",
+                div { style: "display:flex; height:22px; flex:none; border-radius:5px; overflow:hidden; background:{rule};",
                     // A switch pressed twice fast is two presses, not a reset.
                     ondoubleclick: move |event| event.stop_propagation(),
                     for (label, name, is) in [("Mix", "mix", false), ("Ref", "reference", true)] {
@@ -198,7 +219,7 @@ pub fn MasterLoudness(
                             "data-hear": "{name}",
                             "data-on": "{on == is}",
                             role: "button",
-                            style: if on == is { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; cursor:pointer; background:#3b82f6; color:#fff;" } else { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; color:{faint};" },
+                            style: if on == is { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; cursor:pointer; background:{accent}; color:{lit};" } else { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; color:{faint};" },
                             onclick: move |_| on_reference.call(is),
                             "{label}"
                         }
@@ -212,13 +233,13 @@ pub fn MasterLoudness(
                 }
             }
             if let Some(overview)=on_overview{
-                button{style:BUTTON,ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|overview.call(()),"Mix overview"}
+                button{style:"{button}",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|overview.call(()),"Mix overview"}
             }
             if let Some(snapshots)=on_snapshots{
-                button{"data-snapshots":"open",title:"Store the mix, or go back to a stored one",style:BUTTON,ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|snapshots.call(()),"Snapshots…"}
+                button{"data-snapshots":"open",title:"Store the mix, or go back to a stored one",style:"{button}",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|snapshots.call(()),"Snapshots…"}
             }
             if let Some(browse)=on_browse{
-                button{style:BUTTON,ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|browse.call(()),"Reference…"}
+                button{style:"{button}",ondoubleclick:move|e|e.stop_propagation(),onclick:move |_|browse.call(()),"Reference…"}
             }
         }
         {edge}
@@ -263,6 +284,8 @@ impl Scale {
 /// A separate leaf so a moving RMS value leaves the history alone.
 #[component]
 fn Calibrated(levels: ReadSignal<Vec<(StripId, Levels)>>) -> Element {
+    let chrome = &::theme::current::use_look().chrome;
+    let (button, dim) = (button(chrome), chrome.text_dim.css());
     let mut scale = use_signal(Scale::default);
     let reading = use_memo(move || {
         let value = levels
@@ -285,13 +308,13 @@ fn Calibrated(levels: ReadSignal<Vec<(StripId, Levels)>>) -> Element {
     rsx! {
         button {
             "data-meter-scale":name,
-            style:"{BUTTON} height:36px; padding:0 6px; display:grid; grid-template-columns:auto 1fr auto; align-items:center; font-size:10px; font-variant-numeric:tabular-nums;",
+            style:"{button} height:36px; padding:0 6px; display:grid; grid-template-columns:auto 1fr auto; align-items:center; font-size:10px; font-variant-numeric:tabular-nums;",
             title:"Master post-fader · louder side · zero at {zero} dBFS · click to change scale",
             onclick:move |_| scale.set(scale().next()),
             ondoubleclick:move |event| { event.stop_propagation(); scale.set(Scale::Full); },
             span {style:"grid-row:span 2; font-weight:600;", "{name}"}
-            span {style:"color:#a1a1aa;", "RMS"} span {style:"text-align:right;", "{rms}"}
-            span {style:"color:#a1a1aa;", "Hold"} span {style:"text-align:right;", "{peak}"}
+            span {style:"color:{dim};", "RMS"} span {style:"text-align:right;", "{rms}"}
+            span {style:"color:{dim};", "Hold"} span {style:"text-align:right;", "{peak}"}
         }
     }
 }

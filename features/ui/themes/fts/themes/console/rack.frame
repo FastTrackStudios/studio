@@ -1,4 +1,53 @@
 <Document>
+  <!-- The inserts over a strip, as the mixer lists them. A page's authored
+       height is how tall the host makes the row, its `@` frames are where the
+       row is pressed. `%label` stays empty: it says how much room the name
+       has, and the host fits the name to it. -->
+  <Page name="rack.column">
+    <Frame name="Column" w=86 h=60>
+      <Rectangle name="Rule" x=85 w=1 h=60 bind:x="w - 1" bind:h="h" bind:fill="alpha($text, 0.06)" />
+    </Frame>
+  </Page>
+  <Page name="rack.add">
+    <Frame name="Add" w=86 h=20>
+      <Rectangle name="Rule" x=85 w=1 h=20 bind:x="w - 1" bind:h="h" bind:fill="alpha($text, 0.06)" />
+      <Rectangle name="Split" x=25 w=1 h=20 bind:h="h" bind:fill="alpha($text, 0.06)" bind:visible="rack.side != \"\"" />
+      <Text name="Plus" w=86 h=16 y=2.5 size=12 text-align="center" bind:w="rack.side != \"\" ? 26 : w" bind:fill="$text">+</Text>
+      <Text name="Side" x=26 w=60 h=16 y=2.5 size=12 text-align="center" bind:w="w - 26" bind:fill="$text" bind:text="rack.side" bind:visible="rack.side != \"\"">12 FX ▾</Text>
+      <Frame name="@add" w=86 h=20 bind:w="rack.side != \"\" ? 26 : w" bind:h="h" />
+      <Frame name="@all" x=26 w=60 h=20 bind:w="w - 26" bind:h="h" bind:visible="rack.side != \"\"" />
+    </Frame>
+  </Page>
+  <Page name="rack.row">
+    <Frame name="Row" w=86 h=20 bind:opacity="unit.held ? 0.4 : 1">
+      <Rectangle name="Rule" y=19 w=86 h=1 bind:y="h - 1" bind:w="w" bind:fill="alpha($text, 0.06)" />
+      <Ellipse name="On" x=4 y=6.5 w=7 h=7 bind:fill="$accent" bind:visible="!unit.missing && !unit.unloaded && !unit.bypassed" />
+      <Ellipse name="Off" x=4.5 y=7 w=6 h=6 stroke-weight=1 bind:stroke="$text.faint" bind:visible="!unit.missing && !unit.unloaded && unit.bypassed" />
+      <Rectangle name="Unloaded" x=4.5 y=9.5 w=6 h=1 bind:fill="$text.faint" bind:visible="unit.unloaded" />
+      <Rectangle name="Missing" x=6.5 y=5 w=2 h=6.5 radius=1 bind:fill="$meter.warn" bind:visible="unit.missing && !unit.unloaded" />
+      <Rectangle name="Missing dot" x=6.5 y=13 w=2 h=2 radius=1 bind:fill="$meter.warn" bind:visible="unit.missing && !unit.unloaded" />
+      <Text name="Name" x=15 y=3.9 w=400 h=14 size=11 bind:y="h / 2 - 0.47 * unit.label_size - 1" bind:size="unit.label_size" bind:text="unit.name" bind:fill="unit.bypassed ? $text.faint : $text">EQ</Text>
+      <Rectangle name="%label" x=15 w=57 h=20 bind:w="w - 29 - (unit.curve && w >= 78 ? clamp(w - 56, 20, 42) : 0)" bind:h="h" />
+      <Rectangle name="Zero" x=44 y=10 w=30 h=1 bind:x="w - 12 - clamp(w - 56, 20, 42)" bind:w="clamp(w - 56, 20, 42)" bind:fill="alpha($text, 0.15)" bind:visible="unit.curve && w >= 78" />
+      <Rectangle name="%curve" x=44 y=2 w=30 h=16 bind:x="w - 12 - clamp(w - 56, 20, 42)" bind:w="clamp(w - 56, 20, 42)" arg:ink="unit.bypassed ? $text.faint : $accent" bind:visible="unit.curve && w >= 78" />
+      <Vector name="More" x=79 y=5.5 w=2 h=9 geometry="M 1 1 L 1 1.01 M 1 4.5 L 1 4.51 M 1 8 L 1 8.01" stroke-weight=1.8 stroke-cap="round" bind:x="w - 7" bind:stroke="$text.faint" />
+      <Frame name="@name" x=18 w=50 h=20 bind:w="w - 36" bind:h="h" />
+      <Frame name="@lamp" w=18 h=20 bind:h="h" />
+      <Frame name="@more" x=68 w=18 h=20 bind:x="w - 18" bind:h="h" />
+    </Frame>
+  </Page>
+  <Page name="rack.originals">
+    <Frame name="Originals" w=86 h=20>
+      <Rectangle name="Rule" y=19 w=86 h=1 bind:y="h - 1" bind:w="w" bind:fill="alpha($text, 0.06)" />
+      <Text name="Says" x=18 y=3.9 w=400 h=14 size=11 bind:text="rack.kept" bind:fill="$text.faint">2 replaced</Text>
+      <Frame name="@originals" w=86 h=20 bind:w="w" bind:h="h" />
+    </Frame>
+  </Page>
+  <Page name="rack.landing">
+    <Frame name="Landing" w=86 h=2>
+      <Rectangle name="Line" w=86 h=2 bind:w="w" bind:h="h" bind:fill="$accent" />
+    </Frame>
+  </Page>
   <Page name="rack.unit">
     <Frame name="Unit" w=130 h=80>
       <Rectangle name="Well" w=130 h=80 bind:w="w" bind:h="h" bind:fill="$rack.well" />
