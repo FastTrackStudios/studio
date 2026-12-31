@@ -255,6 +255,12 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
     } else {
         name
     };
+    let name = if at.renaming.is_none() && !track.groups.is_empty() {
+        let slots = track.groups.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+        format!("G{slots} · {name}")
+    } else {
+        name
+    };
     let values = Values::new()
         .text("track.name", &track.name)
         .num("track.number", f64::from(track.index + 1))

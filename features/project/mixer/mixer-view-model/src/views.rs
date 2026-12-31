@@ -126,3 +126,37 @@ mod tests {
         assert!(!crate::strips(&project, Some(&local))[4].hidden_in_mixer);
     }
 }
+
+#[test]
+fn row_filter_intersects_recalled_visibility_and_leaves_mixer_alone() {
+    use timeline::{Timeline, TimelineAction};
+    let song = ProjectState::from_parts(
+        [
+            track::Track::new(TrackId(1), "Bass DI"),
+            track::Track::new(TrackId(2), "Bass Amp"),
+            track::Track::new(TrackId(3), "Keys"),
+        ],
+        [],
+    );
+    let filtered = Timeline::default()
+        .apply(&TimelineAction::SetTrackFilter { pattern: "b?ss *".into() })
+        .unwrap();
+    let rows = |t: &Timeline| crate::strips(&song, Some(t));
+    assert_eq!(crate::visible(&rows(&filtered), &[]).0.len(), 2);
+    let layout = TrackView {
+        name: "Band".into(),
+        tracks: vec![TrackId(1), TrackId(2), TrackId(3)],
+        arrangement: vec![TrackId(1), TrackId(3)],
+        mixer: vec![TrackId(2), TrackId(3)],
+        folded: vec![],
+    };
+    let recalled = filtered.apply(&TimelineAction::ApplyTrackView { layout: Some(layout) }).unwrap();
+    let visible = crate::visible(&rows(&recalled), &[]).0;
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].name, "Bass DI");
+    assert_eq!(crate::visible_in_mixer(&rows(&recalled), &[]).0.len(), 2);
+    let clear = recalled.apply(&TimelineAction::SetTrackFilter { pattern: String::new() }).unwrap();
+    assert_eq!(crate::visible(&rows(&clear), &[]).0.len(), 2);
+    assert!(crate::matches_track_name("Trompétte", "PÉT"));
+    assert!(!crate::matches_track_name("Bass DI", "*amp"));
+}

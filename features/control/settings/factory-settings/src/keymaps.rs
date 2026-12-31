@@ -90,6 +90,26 @@ mod tests {
     }
 
     #[test]
+    fn track_shortcuts_resolve_in_the_arrangement() {
+        let profile = factory().profile(NAME);
+        for (key, command) in [
+            ("<C-A-S-d>", "command.duplicate_tracks"),
+            ("<D-A-S-d>", "command.duplicate_tracks"),
+            ("<C-A-S-g>", "command.wrap_tracks"),
+            ("<D-A-S-g>", "command.wrap_tracks"),
+        ] {
+            let keys = Keys::parse(key).unwrap();
+            let found: Vec<_> = profile
+                .bindings
+                .iter()
+                .filter(|b| b.keys == keys && b.context == Context::Main)
+                .map(|b| b.run.name.as_str())
+                .collect();
+            assert_eq!(found, [command]);
+        }
+    }
+
+    #[test]
     fn region_and_section_keys_go_both_ways() {
         let profile = factory().profile(NAME);
         for (key, by, sections) in [("<A-[>", -1, false), ("<A-]>", 1, false), ("<C-[>", -1, true), ("<C-]>", 1, true)] {

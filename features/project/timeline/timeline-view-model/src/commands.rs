@@ -406,6 +406,9 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         // The tracks selected, with no item, razor area or stretch of time
         // to delete (that's `by_hand`'s, above). One undo step.
         Command::DeleteSelectedItems => {
+            if now.project.tracks.all().iter().any(|t|t.parent.is_some_and(|parent|presence.tracks.contains(&parent))){
+                return edit(TimelineAction::ConfirmTrackRemoval{tracks:presence.tracks.clone()}.into());
+            }
             let mut asked = together(gesture::remove_tracks(now.project, &presence.tracks));
             if !asked.is_empty() {
                 asked.extend(edit(TimelineAction::SelectTracks { tracks: presence.tracks.clone(), how: Pick::Remove }.into()));
@@ -938,6 +941,7 @@ pub(crate) fn shown_tracks(project: &ProjectState, timeline: &Timeline) -> Vec<T
     tracks
         .all()
         .iter()
+        .filter(|track| mixer_view_model::arrangement_visible(project, Some(timeline), track))
         .map(|track| track.id)
         .filter(|id| !folded.iter().any(|folder| folder != id && tracks.is_within(*id, *folder)))
         .collect()
@@ -1544,6 +1548,38 @@ mod tests {
             !asked(Command::SplitAtCursor, &project, &razored).contains(&clear),
             "still there to move after a split"
         );
+    }
+
+    #[test]
+    fn folder_keyboard_delete_needs_confirmation_before_removing_items() {
+        let song = project()
+            .apply(
+                &TrackAction::MoveTrack {
+                    id: BASS,
+                    to: 1,
+                    parent: Some(DRUMS),
+                }
+                .into(),
+            )
+            .unwrap();
+        let selected = timeline(&[TimelineAction::SelectTracks {
+            tracks: vec![DRUMS],
+            how: Pick::Only,
+        }]);
+        let result = asked(Command::DeleteSelectedItems, &song, &selected);
+        assert_eq!(
+            result,
+            vec![Asked::Edit(Edit::Timeline(TimelineAction::ConfirmTrackRemoval {
+                tracks: vec![DRUMS]
+            }))]
+        );
+        for command in [Command::DuplicateTracks, Command::WrapTracks] {
+            let edits = asked(command, &song, &selected);
+            let [Asked::Edit(Edit::Together(batch))] = edits.as_slice() else {
+                panic!("{edits:?}")
+            };
+            assert!(song.apply_all(batch).unwrap().tracks.len() > song.tracks.len());
+        }
     }
 
     #[test]

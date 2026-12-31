@@ -1758,6 +1758,8 @@ actions! {
         ScrollTo "scroll_to" Changes,
         ScrollTracks "scroll_tracks" Changes,
         SetRows "set_rows" Changes,
+        SetTrackFilter "set_track_filter" Changes,
+        ConfirmTrackRemoval "confirm_track_removal" Changes,
         ApplyTrackView "apply_track_view" Changes,
         FoldTrack "fold_track" Changes,
         SetTrackHeight "set_track_height" Changes,

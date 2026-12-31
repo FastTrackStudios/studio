@@ -33,6 +33,7 @@ pub mod arrangement;
 mod gesture;
 
 use alloc::collections::BTreeSet;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use item::ItemId;
@@ -200,6 +201,12 @@ pub struct View {
     /// A recalled layout overrides the song's hidden flags in this window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility: Option<track::TrackView>,
+    /// A window's name filter, independent of the manager and the mixer.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub track_filter: String,
+    /// A keyboard delete request. A window consumes it once, never on reload.
+    #[serde(skip)]
+    pub confirm_tracks: Vec<TrackId>,
     /// Tracks drawn at a height of their own, in pixels.
     #[serde(default)]
     pub heights: Vec<(TrackId, u32)>,
@@ -315,6 +322,8 @@ impl Default for View {
             top: 0.0,
             rows: 1.0,
             folded: Vec::new(),
+            track_filter: String::new(),
+            confirm_tracks: Vec::new(),
             visibility: None,
             heights: Vec::new(),
             lanes_shown: Vec::new(),
@@ -527,6 +536,11 @@ impl Timeline {
                 }
                 view.rows = *rows;
             }
+            TimelineAction::SetTrackFilter { pattern } => {
+                view.track_filter = pattern.trim().into();
+                view.top = 0.;
+            }
+            TimelineAction::ConfirmTrackRemoval { tracks } => view.confirm_tracks.clone_from(tracks),
             TimelineAction::ApplyTrackView { layout } => {
                 view.visibility.clone_from(layout);
                 view.folded = layout.as_ref().map_or_else(Vec::new, |saved| saved.folded.clone());
@@ -701,6 +715,10 @@ pub enum TimelineAction {
     FoldTrack { track: TrackId, folded: bool },
     /// Recall a layout here only. None returns to the song's visibility.
     ApplyTrackView { layout: Option<track::TrackView> },
+    /// A case-insensitive name or wildcard pattern. Empty shows all visible rows.
+    SetTrackFilter { pattern: String },
+    /// Open the track deletion preview. Empty acknowledges the request.
+    ConfirmTrackRemoval { tracks: Vec<TrackId> },
     /// Draw a track at a height of its own, or the default.
     SetTrackHeight {
         track: TrackId,
@@ -764,6 +782,8 @@ impl TimelineAction {
             | TimelineAction::ScrollTo { .. }
             | TimelineAction::ScrollTracks { .. }
             | TimelineAction::SetRows { .. }
+            | TimelineAction::SetTrackFilter { .. }
+            | TimelineAction::ConfirmTrackRemoval { .. }
             | TimelineAction::ApplyTrackView { .. }
             | TimelineAction::FoldTrack { .. }
             | TimelineAction::SetTrackHeight { .. }

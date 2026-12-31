@@ -553,6 +553,19 @@ pub fn ArrangementView(
             tracing::warn!("arrangement: {why}");
         }
     };
+    let pending = timeline.view.confirm_tracks.clone();
+    use_effect(use_reactive!(|pending| {
+        if let Some(&id) = pending.first() {
+            let mut menu = menu;
+            menu.set(Some(crate::arrangement_menu::Menu {
+                target: timeline_view_model::tools::Target::RemoveTracks(id),
+                at: tool::Point { x: 0., y: 0. },
+                rename: false,
+                finger: false,
+            }));
+            run(Some(timeline::TimelineAction::ConfirmTrackRemoval { tracks: Vec::new() }.into()));
+        }
+    }));
     // The track panel's strip controls are the mixer's: they read the
     // mixer's store and hand their edits to the mixer's `Execute`, which
     // passes them on to this view's.
@@ -3472,17 +3485,23 @@ pub fn ArrangementView(
                     move_view:move_camera,
                     scene: crate::fingers::SceneProp(scene.clone()),
                 }
+                if !timeline.view.track_filter.is_empty(){
+                    button {"data-clear-track-filter":"yes",style:"position:absolute;z-index:9;bottom:10px;left:10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px 9px;border-radius:5px;background:#252a33;border:1px solid #515969;color:#f4f5fa;",
+                        title:"Clear track filter",onclick:move |_|run(Some(timeline::TimelineAction::SetTrackFilter{pattern:String::new()}.into())),
+                        "Clear filter · {timeline.view.track_filter} ×"
+                    }
+                }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
                 {crate::arrangement_menu::show(menu, curve_menu, (&project, &timeline), crossed, {
                     use timeline_view_model::tools::Target;
                     let (across, down) = scrolled.get();
                     let left = match menu().map(|menu| menu.target) {
-                        Some(Target::Track(_) | Target::Promote(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_)) => row_w,
+                        Some(Target::Track(_) | Target::Promote(_) | Target::RowChoices(_) | Target::RowDetails(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_)) => row_w,
                         _ => row_w - across as f32,
                     };
                     let top = match menu().map(|menu| menu.target) {
-                        Some(Target::Track(_) | Target::Promote(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..) | Target::Slice{..} | Target::Clip(..) | Target::Lane(..)) => -down as f32,
+                        Some(Target::Track(_) | Target::Promote(_) | Target::RowChoices(_) | Target::RowDetails(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..) | Target::Slice{..} | Target::Clip(..) | Target::Lane(..)) => -down as f32,
                         _ => 0.0,
                     } + header_tall;
                     (

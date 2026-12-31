@@ -4,6 +4,21 @@ Vocals, guitars, bass, keys and drum hits in the arrangement.
 
 An edit works on the selected items. With none selected it takes what plays on the selected tracks inside the time selection, or under the edit cursor. Items in a group, and tracks in an edit group, follow. Each edit is one undo step.
 
+## Working with tracks
+
+Right-click a track name or hold the row on a phone. Open **Select, filter and group**. A word matches anywhere in the name. Use `*` for any number of characters and `?` for one character. **Select matches** replaces the selection. **Filter rows** narrows the arrangement in this window. Track Manager search and the mixer keep their own lists. Recalling a saved view keeps the filter. **Clear filter** reveals the rows in that view.
+
+**Select folder children** selects all descendants. Select two or more tracks and choose **Group selected tracks** to link them. Each row shows its group numbers. **Notes, colour and icon** changes the pressed track. Choose Automatic to let the track name suggest its icon.
+
+| Track selection in the arrangement | Result |
+|---|---|
+| Ctrl+Alt+Shift+D | Duplicate the selected tracks, including their clips |
+| Ctrl+Alt+Shift+G | Wrap selected siblings in a folder |
+| Duplicate without items in the menu | Copy the track setup and routing without clips |
+| Delete with a folder selected and no clip, range or razor selection | Review the tracks and clips that would go. Keep children lifts unselected descendants and removes the selected rows and their own clips |
+
+On a Mac use Command in place of Ctrl and Option for Alt. Each confirmed change to the song takes one Undo. Selection, filtering and cancelling a preview leave the song alone.
+
 ## Insert audio and MIDI
 
 Choose **Insert → Audio or MIDI file…** (Insert in the REAPER keymap). Pick files in playback order, then choose **In sequence** or **One track each**. In sequence starts at the edit cursor and places each file after the last. One track each starts them together. The first file uses the selected track, or a new track if none is selected. For timestamped BWF prints, switch **At edit cursor** to **At recorded time**. The timestamp counts samples at the file’s own rate.

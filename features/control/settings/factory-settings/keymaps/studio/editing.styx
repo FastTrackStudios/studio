@@ -30,6 +30,10 @@ bindings (
     {keys "<D-x>", action "command.cut_items", desc "Cut items"}
     {keys "<C-v>", action "command.paste_items", desc "Paste items at the edit cursor"}
     {keys "<D-v>", action "command.paste_items", desc "Paste items at the edit cursor"}
+    {keys "<C-A-S-d>", action "command.duplicate_tracks", context @Main, desc "Duplicate selected tracks"}
+    {keys "<D-A-S-d>", action "command.duplicate_tracks", context @Main, desc "Duplicate selected tracks"}
+    {keys "<C-A-S-g>", action "command.wrap_tracks", context @Main, desc "Wrap selected tracks in a folder"}
+    {keys "<D-A-S-g>", action "command.wrap_tracks", context @Main, desc "Wrap selected tracks in a folder"}
     {keys "<C-d>", action "command.duplicate_items", desc "Duplicate items"}
     {keys "<D-d>", action "command.duplicate_items", desc "Duplicate items"}
     {keys "<S-left>", action "command.nudge_items by=-1 step=grid", desc "Nudge items a grid step earlier"}

@@ -51,7 +51,7 @@ pub fn show(
     }
     let manager = matches!(target, Target::Automation(_) | Target::Curve(..) | Target::Sends(_));
     let clips = crate::clip_menu::of(target, song, presence);
-    let height = if matches!(target, Target::Curve(..))
+    let height = if matches!(target, Target::Curve(..) | Target::RowChoices(_) | Target::RowDetails(_))
         || menu.finger && matches!(target, Target::Track(_) | Target::Promote(_) | Target::Slice { .. })
     {
         550.
@@ -68,6 +68,7 @@ pub fn show(
         }
     }
     let width = match target {
+        Target::RowChoices(_) | Target::RowDetails(_) => 290f32.min((size.0 - 12.).max(0.)),
         Target::ItemProperties(_) => 288f32.min((size.0 - 12.).max(0.)),
         Target::RegionContents(..) => 280f32.min((size.0 - 12.).max(0.)),
         Target::Tempo(_) => 236.,
@@ -93,7 +94,11 @@ pub fn show(
     }
     let needs = if !offered.is_empty() {
         offered.len() as f32 * if menu.finger { 44. } else { 27. } + 22.
-    } else if menu.finger || manager || matches!(target, Target::Point(..)) {
+    } else if menu.finger
+        || manager
+        || matches!(target, Target::RowChoices(_) | Target::RowDetails(_))
+        || matches!(target, Target::Point(..))
+    {
         height + 10.
     } else if matches!(
         target,
@@ -526,12 +531,49 @@ pub fn show(
                 }
             }
         }
+        Target::RowDetails(id) => {
+            let look = song.mixer.look(id);
+            rsx! {RowDetails{id,look,done:move |edit:Option<Edit>|{open.set(None);run(edit)}}}
+        }
+        Target::RowChoices(id) => {
+            let selected = if selection.contains(&id) { selection.clone() } else { vec![id] };
+            let children = track_edits::children(song, id);
+            let group = (selected.len() > 1)
+                .then(|| mixer_view_model::groups::new_group(song, &selected))
+                .flatten();
+            let groups = song
+                .groups
+                .all()
+                .filter(|(_, g)| g.members.contains_key(&id))
+                .map(|(slot, g)| format!("G{} {}", slot.0, g.name))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let names = song.tracks.all().iter().map(|t| (t.id, t.name.clone())).collect::<Vec<_>>();
+            let initial = timeline.view.track_filter.clone();
+            let song = song.clone();
+            rsx! {
+                RowSearch{names,initial,done:move |edit:Edit|finish(edit)}
+                if !children.is_empty(){
+                    button {"data-select-children":"all",class:"fts-track-menu-item",style:button,onclick:move |_|finish(timeline::TimelineAction::SelectTracks{tracks:children.clone(),how:timeline::Pick::Only}.into()),"Select folder children"}
+                }
+                if !groups.is_empty(){div{style:"padding:4px 10px;overflow-wrap:anywhere;","Groups · {groups}"}}
+                if let Some(group)=group{
+                    button {"data-selection-group":"new",class:"fts-track-menu-item",style:button,onclick:move |_|finish(Edit::Project(project::ProjectAction::Group(group.clone()))),"Group selected tracks"}
+                }
+                button {"data-track-copy":"empty",class:"fts-track-menu-item",style:button,onclick:move |_|finish(Edit::Together(track_edits::without_items(&song,&selected))),"Duplicate without items"}
+                button {"data-track-details":"open",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::RowDetails(id),..menu})),"Notes, colour and icon…"}
+            }
+        }
         Target::RemoveTracks(id) => {
             let selected = if selection.contains(&id) { selection.clone() } else { vec![id] };
             let actions = timeline_view_model::gesture::remove_tracks(song, &selected);
-            let keep =
-                (selected.len() == 1 && song.items.on(id).next().is_none() && song.tracks.all().iter().any(|t| t.parent == Some(id)))
-                    .then(|| track_edits::plan(song, &selected, Command::DissolveFolders));
+            let keep = timeline_view_model::gesture::keep_children(song, &selected);
+            let own = song.items.all().iter().filter(|item| selected.contains(&item.track)).count();
+            let locked = |batch: &[project::ProjectAction]| {
+                batch.iter().any(|a|matches!(a,project::ProjectAction::Track(track::TrackAction::RemoveTrack{id}) if song.tracks.get(*id).is_some_and(|t|t.edit_locked)))
+            };
+            let blocked = locked(&actions);
+            let keep = keep.filter(|batch| !locked(batch));
             let tracks = actions
                 .iter()
                 .filter(|a| matches!(a, project::ProjectAction::Track(track::TrackAction::RemoveTrack { .. })))
@@ -546,10 +588,15 @@ pub fn show(
                 div {"data-removal-counts":"{tracks} {clips}",style:"padding:7px 10px;", "Delete {tracks} {track_word} and {clips} {clip_word}?"}
                 if tracks>selected.len(){div {style:"padding:3px 10px 8px;color:#bec3cc;", "Includes folder contents"}}
                 button{class:"fts-track-menu-item",style:button,onclick:move |_|open.set(None),"Cancel"}
+                if blocked{div {style:"padding:4px 10px;","Unlock track edits before deleting a locked row."}}
                 if let Some(keep)=keep{
-                    button{"data-remove-tracks":"keep",class:"fts-track-menu-item",style:button,onclick:move |_|finish(Edit::Together(keep.clone())),"Keep children"}
+                    if own>0 {div {style:"padding:4px 10px;","Keeping children still deletes {own} clips on the selected rows."}}
+                    button{"data-remove-tracks":"keep",class:"fts-track-menu-item",style:button,onclick:{let selected=selected.clone();move |_|{
+                        finish(Edit::Together(keep.clone()));
+                        run(Some(timeline::TimelineAction::SelectTracks{tracks:selected.clone(),how:timeline::Pick::Remove}.into()));
+                    }},"Keep children"}
                 }
-                button{"data-remove-tracks":"confirm",class:"fts-track-menu-item",style:"{button}color:#ff9494;",onclick:move |_|{
+                button{"data-remove-tracks":"confirm",disabled:blocked,class:"fts-track-menu-item",style:"{button}color:#ff9494;",onclick:move |_|{
                     finish(Edit::Together(actions.clone()));
                     run(Some(timeline::TimelineAction::SelectTracks{tracks:selected.clone(),how:timeline::Pick::Remove}.into()));
                 },if tracks>selected.len(){"Delete with children"}else{"Delete"}}
@@ -595,6 +642,7 @@ pub fn show(
             let song = song.clone();
             let choose = move |command| finish(Edit::Together(track_edits::plan(&song, &selected, command)));
             rsx! {
+                button {"data-track-choices":"open",class:"fts-track-menu-item",style:button,onclick:move |_|open.set(Some(Menu{target:Target::RowChoices(id),..menu})),"Select, filter and group…"}
                 button {"data-track-edit-lock":"toggle",class:"fts-track-menu-item",style:button,
                     onclick:move |_|finish(Edit::Project(track::TrackAction::SetTrackEditLock{id,locked:!protected}.into())),
                     if protected {"Unlock track edits"}else{"Lock track edits"}
@@ -1206,6 +1254,88 @@ fn TapTempo(on_apply: EventHandler<f64>) -> Element {
         }
         if let Some(bpm)=result(){
             button {class:"fts-track-menu-item",style:BUTTON,onclick:move |_|on_apply.call(bpm),"Apply {bpm:.1} BPM"}
+        }
+    }
+}
+const ROW_FIELD: &str = "padding:5px 8px;box-sizing:border-box;width:100%;background:#141519;border:1px solid #44464f;border-radius:4px;color:inherit;font:inherit;";
+
+#[component]
+fn RowSearch(names: Vec<(track::TrackId, String)>, initial: String, done: EventHandler<Edit>) -> Element {
+    let mut pattern = use_signal(|| initial);
+    let typed = pattern();
+    let ids: Vec<_> = names
+        .iter()
+        .filter(|(_, name)| mixer_view_model::matches_track_name(name, &typed))
+        .map(|(id, _)| *id)
+        .collect();
+    let count = ids.len();
+    let select = move || {
+        done.call(
+            timeline::TimelineAction::SelectTracks {
+                tracks: ids.clone(),
+                how: timeline::Pick::Only,
+            }
+            .into(),
+        )
+    };
+    let enter = select.clone();
+    rsx! {
+        div{style:"display:flex;flex-direction:column;gap:5px;padding:5px 9px;",
+            label{"Track name · {count} matches"
+                input{"data-track-pattern":"name",style:ROW_FIELD,placeholder:"Name, * for any text, ? for one letter",autofocus:true,value:typed,
+                    oninput:move |e|pattern.set(e.value()),onkeydown:move |e|{
+                        if e.key().to_string()!="Escape"{e.stop_propagation()}
+                        if e.key().to_string()=="Enter" && count>0{enter()}
+                    }}
+            }
+            div{style:"display:flex;",
+                button{"data-track-pattern":"select",class:"fts-track-menu-item",style:BUTTON,disabled:count==0,onclick:move |_|select(),"Select matches"}
+                button{"data-track-pattern":"filter",class:"fts-track-menu-item",style:BUTTON,onclick:move |_|done.call(timeline::TimelineAction::SetTrackFilter{pattern:pattern()}.into()),"Filter rows"}
+            }
+        }
+    }
+}
+
+#[component]
+fn RowDetails(id: track::TrackId, look: mixer::Look, done: EventHandler<Option<Edit>>) -> Element {
+    use mixer::MixerAction as M;
+    let mut notes = use_signal(|| look.notes.clone().unwrap_or_default());
+    let mut icon = use_signal(|| look.icon.clone().unwrap_or_default());
+    let mut colour = use_signal(|| look.color);
+    let hint = if icon().is_empty() { "Automatic".to_owned() } else { icon() };
+    let limit = mixer::MAX_NOTES;
+    rsx! {
+        div {style:"display:flex;flex-direction:column;gap:7px;padding:6px 9px;",onkeydown:move |e|{
+            e.stop_propagation();if e.key().to_string()=="Escape"{done.call(None)}
+        },
+            label{"Track notes"
+                textarea {"data-row-notes":"text",style:ROW_FIELD,rows:"2",maxlength:"{limit}",value:notes(),oninput:move |e|notes.set(e.value())}
+            }
+            div {"Colour"}
+            div {style:"display:flex;align-items:center;gap:4px;",
+                for rgb in timeline_view_model::clip_menu::COLOURS{
+                    button {"data-row-colour":format!("{rgb:06x}"),title:format!("Colour #{rgb:06x}"),style:format!("height:24px;width:24px;border-radius:4px;background:#{rgb:06x};border:2px solid {};",if colour()==Some(rgb){"white"}else{"transparent"}),onclick:move |_|colour.set(Some(rgb))}
+                }
+                button {class:"fts-track-menu-item",style:BUTTON,onclick:move |_|colour.set(None),"Reset"}
+            }
+            div {"Icon · {hint}"}
+            div {style:"display:flex;flex-wrap:wrap;",
+                for label in ["Automatic","Vocals","Drums","Guitar","Keys"]{
+                    button {"data-row-icon":label,class:"fts-track-menu-item",style:BUTTON,onclick:move |_|icon.set(if label=="Automatic"{String::new()}else{label.into()}),"{label}"}
+                }
+            }
+            div {style:"display:flex;justify-content:flex-end;",
+                button {class:"fts-track-menu-item",style:BUTTON,onclick:move |_|done.call(None),"Cancel"}
+                button {"data-row-notes":"apply",class:"fts-track-menu-item",style:BUTTON,onclick:move |_|{
+                    let mut changes=Vec::new();
+                    let text=(!notes().is_empty()).then(||notes());
+                    let choice=(!icon().is_empty()).then(||icon());
+                    if look.notes!=text{changes.push(M::SetNotes{id,notes:text}.into());}
+                    if look.icon!=choice{changes.push(M::SetIcon{id,icon:choice}.into());}
+                    if look.color!=colour(){changes.push(M::SetColor{id,color:colour()}.into());}
+                    done.call((!changes.is_empty()).then_some(Edit::Together(changes)));
+                },"Apply"}
+            }
         }
     }
 }
