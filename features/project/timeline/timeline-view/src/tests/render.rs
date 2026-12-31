@@ -991,3 +991,18 @@ fn selecting_marks_on_the_bands_keeps_the_seek() {
     let lane = song.marks.region(first).unwrap().lane.unwrap();
     assert_eq!(song.marks.lanes()[lane as usize], "Sections");
 }
+
+#[test]
+fn ruler_rates_four_rows_in_the_arrangement() {
+    use timeline::{RulerMode::*, Rulers};
+    let mut fixture = view_fixtures::song();
+    fixture.timeline.view.rulers = Rulers::default().primary(Time).toggle(Frames).toggle(Samples);
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1280, 720));
+    view.settle();
+    let (_, y, _, _) = view.anchor(&format!("tcp:{}@volume", view_fixtures::song::BASS.0)).unwrap();
+    assert!(y > 80.);
+    if let Some(path) = std::env::var_os("RULER_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+}

@@ -76,6 +76,7 @@ pub fn SnapControls(
     ripple: timeline::Ripple,
     snap: bool,
     grid: Grid,
+    #[props(default)] rulers: timeline::Rulers,
     label: String,
     relative: bool,
     targets: timeline::SnapTargets,
@@ -89,7 +90,7 @@ pub fn SnapControls(
     };
     let magnet_ink = if snap { "#ffffff" } else { DIM };
     let pick = use_callback(move |n: usize| {
-        if let Some(Some(action)) = choices(grid, targets).1.get(n) {
+        if let Some(Some(action)) = choices(grid, targets, rulers).1.get(n) {
             on_action.call(action.clone());
         }
     });
@@ -123,7 +124,7 @@ pub fn SnapControls(
                 style: "{bar_button(None)} min-width:92px; font-variant-numeric:tabular-nums;",
                 onpointerdown: move |event| event.stop_propagation(),
                 onmounted: move |event| menu.mounted(&event),
-                onclick: move |_| menu.ask(choices(grid,targets).0, 182.0, pick),
+                onclick: move |_| menu.ask(choices(grid,targets,rulers).0, 182.0, pick),
                 "{label}"
                 span { style: "color:{DIM}; font-size:9px;", "▾" }
             }
@@ -176,7 +177,7 @@ fn grids(grid: Grid) -> (Vec<components::MenuRow>, Vec<Option<Grid>>) {
     (rows, picks)
 }
 
-fn choices(grid: Grid, t: timeline::SnapTargets) -> (Vec<components::MenuRow>, Vec<Option<TimelineAction>>) {
+fn choices(grid: Grid, t: timeline::SnapTargets, rulers: timeline::Rulers) -> (Vec<components::MenuRow>, Vec<Option<TimelineAction>>) {
     use components::MenuRow;
     use timeline::SnapTargets;
     let (mut rows, grids) = grids(grid);
@@ -212,6 +213,40 @@ fn choices(grid: Grid, t: timeline::SnapTargets) -> (Vec<components::MenuRow>, V
         picks.push(Some(TimelineAction::SetSnapTargets { targets: targets_after }));
     }
     rows.push(MenuRow::submenu("Snap to", targets));
+    use timeline::{FrameRate::*, RulerMode};
+    for primary in [false, true] {
+        let mut modes = Vec::new();
+        picks.push(None);
+        for mode in RulerMode::ALL {
+            modes.push(MenuRow::item(
+                mode.name(),
+                if primary {
+                    rulers.main == mode
+                } else {
+                    rulers.rows().any(|row| row == mode)
+                },
+            ));
+            picks.push(Some(TimelineAction::SetRulers {
+                rulers: if primary { rulers.primary(mode) } else { rulers.toggle(mode) },
+            }));
+        }
+        rows.push(MenuRow::submenu(if primary { "Primary ruler" } else { "Show rulers" }, modes));
+    }
+    let mut rates = Vec::new();
+    picks.push(None);
+    for (name, rate) in [
+        ("23.976 fps", Film23976),
+        ("24 fps", Film24),
+        ("25 fps", Pal25),
+        ("29.97 drop-frame", Drop2997),
+        ("30 fps", Video30),
+    ] {
+        rates.push(MenuRow::item(name, rulers.rate == rate));
+        let mut next = rulers;
+        next.rate = rate;
+        picks.push(Some(TimelineAction::SetRulers { rulers: next }));
+    }
+    rows.push(MenuRow::submenu("Timecode rate", rates));
     (rows, picks)
 }
 
@@ -267,10 +302,17 @@ mod tests {
 
 #[test]
 fn the_grid_menu_offers_exact_and_musical_steps() {
-    let (rows, picks) = choices(Grid::Smart, Default::default());
+    let (rows, picks) = choices(Grid::Smart, Default::default(), Default::default());
     let rows = components::flatten(&rows);
     assert_eq!(rows.len(), picks.len());
-    for wanted in ["Dotted", "Swing 60%", "1 frame · 25 fps", "1 sample · 48 kHz"] {
+    for wanted in [
+        "Dotted",
+        "Swing 60%",
+        "1 frame · 25 fps",
+        "1 sample · 48 kHz",
+        "Timecode",
+        "29.97 drop-frame",
+    ] {
         assert!(
             rows.iter()
                 .any(|(row, _)| matches!(row, components::MenuRow::Item{label,..} if label == wanted)),

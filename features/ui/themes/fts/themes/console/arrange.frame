@@ -231,7 +231,7 @@
       <Rectangle name="Bar" w=1 h=26 bind:w="tick.labelled ? 2 : 1" bind:h="h" bind:fill="$grid.bar" bind:visible="tick.level == 0" />
       <Rectangle name="Beat" w=1 h=12 bind:y="h * 0.55" bind:h="h * 0.45" bind:fill="$grid.bar" bind:visible="tick.level == 1" />
       <Rectangle name="Sub" w=1 h=6 bind:y="h * 0.78" bind:h="h * 0.22" bind:fill="$grid.beat" bind:visible="tick.level == 2" />
-      <Text name="Number" x=5 y=3 w=34 h=13 size=11 weight=600 bind:text="tick.label" bind:visible="tick.labelled && tick.level == 0" bind:fill="tick.on_cycle ? #1c1a12 : $ruler.ink">1</Text>
+      <Text name="Number" x=5 y=3 w=34 bind:w="w - 6" h=13 size=11 weight=600 bind:text="tick.label" bind:visible="tick.labelled && tick.level == 0" bind:fill="tick.on_cycle ? #1c1a12 : $ruler.ink">1</Text>
       <Text name="Beat number" x=4 y=10 w=88 h=11 size=9 bind:text="tick.label" bind:visible="tick.labelled && tick.level == 1" bind:fill="tick.on_cycle ? #3a3216 : $ruler.ink_dim">1.2</Text>
     </Frame>
   </Page>

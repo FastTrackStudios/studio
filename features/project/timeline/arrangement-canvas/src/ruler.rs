@@ -519,3 +519,51 @@ mod tests {
         );
     }
 }
+
+/// Space labels in integral units. Index from the origin so scrolling never
+/// changes their phase or accumulates fractional frame error.
+pub fn absolute_ticks(mode: timeline::RulerMode, rate: timeline::FrameRate, hz: u32, (left, right): (f64, f64), zoom: f64) -> Vec<Tick> {
+    use timeline::RulerMode::*;
+    let units = match mode {
+        Bars => return Vec::new(),
+        Time => 1000.,
+        Samples => f64::from(hz.max(1)),
+        Frames => rate.fps(),
+    };
+    if !(zoom > 0. && right >= left) {
+        return Vec::new();
+    }
+    // Prefer whole seconds on a distant timecode scale. At close zoom
+    // choose integral frames or sample counts on a 1, 2, 5 scale.
+    let minimum = 112. / zoom;
+    let nominal = if mode == Frames && minimum >= 1. { rate.fps().round() } else { 1. };
+    let mut step = nominal;
+    while step * 10. < minimum * units {
+        step *= 10.;
+    }
+    let step = [1., 2., 5., 10.]
+        .into_iter()
+        .map(|n| n * step / units)
+        .find(|step| *step >= minimum)
+        .unwrap_or(minimum);
+    let start = (left / step).ceil() as u64;
+    let end = (right / step) as u64;
+    (start..=end.min(start.saturating_add(4096)))
+        .map(|index| {
+            let at = index as f64 * step;
+            Tick {
+                at,
+                level: 0,
+                label: Some(mode.label(at, hz, rate)),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn ruler_rates_are_stable_under_scroll() {
+    use timeline::{FrameRate, RulerMode};
+    let ticks = absolute_ticks(RulerMode::Frames, FrameRate::Drop2997, 44100, (60., 61.), 5000.);
+    assert!(ticks.iter().any(|tick| tick.label.as_deref() == Some("0:01:00;02")));
+    assert!(ticks.windows(2).all(|pair| (pair[1].at - pair[0].at) * 5000. >= 112.));
+}

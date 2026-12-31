@@ -239,7 +239,7 @@ struct Header {
 
 impl Header {
     /// Over `bands` bands; over a panel with no lanes, nothing at all.
-    fn of(bands: f32, only_tracks: bool) -> Header {
+    fn of(bands: f32, only_tracks: bool, height: f32) -> Header {
         if only_tracks {
             return Header {
                 tall: 0.0,
@@ -249,10 +249,10 @@ impl Header {
             };
         }
         Header {
-            tall: RULER_H + bands * MARKER_BAND_H,
-            ruler: (0.0, RULER_H),
-            page: RULER_H,
-            bands: (RULER_H, MARKER_BAND_H),
+            tall: height + bands * MARKER_BAND_H,
+            ruler: (0.0, height),
+            page: height,
+            bands: (height, MARKER_BAND_H),
         }
     }
 }
@@ -367,6 +367,7 @@ pub fn ArrangementView(
     /// This person's presence and this window's view: selection, the edit
     /// cursor, zoom, folds.
     timeline: Timeline,
+    #[props(default = 48000)] sample_rate: u32,
     /// The playhead, in seconds: a signal read only by the cursor's own
     /// leaf (see [`ArrangePreview`]'s `play_position`).
     play_position: ReadSignal<f32>,
@@ -695,7 +696,7 @@ pub fn ArrangementView(
         (false, true) => bands(key_and_chords),
         (false, false) => rows,
     };
-    let header = Header::of(band_count, only_tracks);
+    let header = Header::of(band_count, only_tracks, RULER_H * view.rulers.rows().count() as f32);
     let header_tall = header.tall;
     // The rows' zoom the panel's bounds and the geometry are laid out at
     // (this render's), and the one moved to since. The canvas's lanes are
@@ -1577,6 +1578,8 @@ pub fn ArrangementView(
             waves: wave_version,
             bars: bar_starts.clone(),
             beats: ruler.beats_per_bar,
+            rulers: view.rulers,
+            sample_rate,
             top: header_tall,
             takes: lane_bands.clone(),
             envelopes: env_lanes_snapshot.clone(),
@@ -1638,6 +1641,8 @@ pub fn ArrangementView(
                 lanes.panel = f64::from(row_w);
                 lanes.bar_beats = song_lanes::bar_beats(&project.tempo, &bar_starts);
                 lanes.bars = bar_starts;
+                lanes.rulers = view.rulers;
+                lanes.sample_rate = sample_rate;
                 (lanes.ruler, lanes.top) = (f64::from(header.page), f64::from(header_tall));
                 lanes.narrow = row_w == 0.0;
                 // (The edit cursor and the time selection: the moving layer's.)
@@ -3368,7 +3373,7 @@ pub fn ArrangementView(
                     crate::snap_controls::SnapControls {
                         ripple: view.ripple,
                         snap: view.snap,
-                        grid: view.grid,
+                        grid: view.grid, rulers:view.rulers,
                         label: timeline_view_model::snapping::label(view.grid, ruler, view.zoom),
                         relative: view.snap_relative,
                         targets: view.targets,
@@ -4631,6 +4636,8 @@ struct CanvasFrom {
     waves: u64,
     bars: Vec<f64>,
     beats: u32,
+    rulers: timeline::Rulers,
+    sample_rate: u32,
     top: f32,
     /// The take lanes shown and the envelope lanes: drawn on the rows.
     takes: Vec<LaneBand>,

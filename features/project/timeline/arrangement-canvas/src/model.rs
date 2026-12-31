@@ -284,6 +284,8 @@ pub struct Lanes {
     /// Each bar's beats (its meter's numerator: six in 6/8), as `bars`;
     /// the last carried on past them.
     pub bar_beats: Vec<u32>,
+    pub rulers: timeline::Rulers,
+    pub sample_rate: u32,
     /// The ruler's height at the top (none: 0), and where the rows start
     /// below it (the ruler and the bands between).
     pub ruler: f64,
@@ -330,6 +332,8 @@ impl Lanes {
             curves: Vec::new(),
             bars: Vec::new(),
             bar_beats: vec![4],
+            rulers: Default::default(),
+            sample_rate: 48000,
             ruler: 0.0,
             top: 0.0,
             ruler_marks: crate::ruler::RulerMarks::default(),

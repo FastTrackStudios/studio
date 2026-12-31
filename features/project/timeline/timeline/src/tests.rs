@@ -508,3 +508,21 @@ fn the_grid_refuses_zero_rates_and_unsupported_notes() {
     assert!(!change.is_presence());
     assert_eq!(apply(change).unwrap().view.targets, targets);
 }
+
+#[test]
+fn ruler_rates_and_stacking() {
+    use RulerMode::*;
+    let rulers = Rulers::default().primary(Time).toggle(Samples);
+    let changed = apply(SetRulers { rulers }).unwrap();
+    assert_eq!(changed.view.rulers, rulers);
+    assert_eq!(changed.presence, Presence::default());
+    assert_eq!(changed.view.grid, Grid::Smart);
+    assert_eq!(rulers.rows().collect::<std::vec::Vec<_>>(), vec![Time, Bars, Samples]);
+    assert_eq!(rulers.toggle(Time).main, Bars);
+    assert_eq!(Rulers::default().toggle(Bars), Rulers::default());
+    assert_eq!(Samples.label(1.5, 44100, FrameRate::default()), "66150");
+    assert_eq!(Time.label(59.9999, 48000, FrameRate::default()), "1:00.000");
+    assert_eq!(Frames.label(1800.0 * 1001.0 / 30000.0, 48000, FrameRate::Drop2997), "0:01:00;02");
+    assert_eq!(Frames.label(17982.0 * 1001.0 / 30000.0, 48000, FrameRate::Drop2997), "0:10:00;00");
+    assert_eq!(Frames.label(1.0, 48000, FrameRate::Film23976), "0:00:00:23");
+}
