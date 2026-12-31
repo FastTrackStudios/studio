@@ -429,6 +429,8 @@ impl Engine {
         self.keep_set_moves();
         self.roll_on();
         self.recording_over();
+        self.log_show();
+        self.watch_show_recording();
         self.others_watched();
         self.follow_media_brought();
         let (heard, link) = {

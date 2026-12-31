@@ -137,6 +137,7 @@ pub fn PerformerPage(shown: ReadSignal<Option<Shown>>, width: f64, now_ms: Callb
 /// What's wrong with the computer, over everything; well, one quiet line.
 #[component]
 fn Well(health: Health) -> Element {
+    let Asking { ask, .. } = use_context();
     let mut quiet = Vec::new();
     if let Some(load) = health.load {
         quiet.push(format!("Sound {load}%"));
@@ -157,6 +158,7 @@ fn Well(health: Health) -> Element {
                 b { if health.dropouts == 1 { "1 dropout" } else { "{health.dropouts} dropouts" } }
             }
             span { {quiet.join(" · ")} }
+            Press { name: "show", label: "Show: check, lock and record the set", onpress: move |_| ask.call(Ask::Show), "Show" }
         }
     }
 }

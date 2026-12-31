@@ -59,6 +59,7 @@ use serde::{Deserialize, Serialize};
 use session::{Author, Permission};
 
 mod api;
+mod class;
 pub mod preview;
 mod refusals;
 
@@ -188,6 +189,20 @@ pub mod read {
         /// How ready each song of the set is to be gone to, why one isn't,
         /// and the memory they may take (`set_playback::SetPrepared`).
         GetSetPrepared,
+        /// The show log from line `from_line` on (`show_log::ShowLog`): the
+        /// one being written, or the last.
+        GetShowLog {
+            #[serde(default)]
+            from_line: u32,
+        },
+        /// What the show came to, song by song (`show_log::report::ShowReport`).
+        GetShowReport,
+        /// Whether show mode is on, and what the last check found
+        /// (`show_mode::ShowModeNow`).
+        GetShowMode,
+        /// What recording the whole show takes, the one going on, and how
+        /// long the disk lasts (`show_recording::ShowRecordingNow`).
+        GetShowRecording,
         /// The song the set follows now (`Option<setlist::Followed>`).
         GetFollowedSong,
         /// Following an outside clock now (`transport_link::Following`):
@@ -270,6 +285,9 @@ pub enum ActionError {
     /// window, and never sent to anyone, the engine included.
     #[error("{name} is a window's own: run it in the window (it never leaves it)")]
     WindowsOwn { name: String },
+    /// Show mode is on (`show_mode::Mode::lets`).
+    #[error("the show is on, and {name} waits until {until}")]
+    Locked { name: String, until: String },
 }
 
 impl From<CallError> for ActionError {
@@ -489,6 +507,9 @@ impl Action {
             | Action::MidiAudition(_)
             | Action::PluginHost(_)
             | Action::SetPlayback(_)
+            | Action::ShowLog(_)
+            | Action::ShowMode(_)
+            | Action::ShowRecording(_)
             // Songs, setlists and who one is: files and an account, not the document.
             | Action::Setlist(_)
             | Action::SetlistLighting(_)
@@ -755,6 +776,12 @@ pub enum Refusal {
     #[error(transparent)]
     SetPlayback(set_playback::SetError),
     #[error(transparent)]
+    ShowLog(show_log::ShowLogError),
+    #[error(transparent)]
+    ShowMode(show_mode::ShowModeError),
+    #[error(transparent)]
+    ShowRecording(show_recording::ShowRecordingError),
+    #[error(transparent)]
     TrackMarks(marker::TrackMarkError),
     #[error(transparent)]
     PointsOfInterest(marker::PointOfInterestError),
@@ -971,6 +998,9 @@ from_errors!(
     MidiDevice(midi_device::MidiDeviceError),
     PluginHost(plugin_host::PluginError),
     SetPlayback(set_playback::SetError),
+    ShowLog(show_log::ShowLogError),
+    ShowMode(show_mode::ShowModeError),
+    ShowRecording(show_recording::ShowRecordingError),
     Effects(effect_chains::EffectsError),
     DmxOutput(dmx_out::OutputError),
     Palette(palette::PaletteError),
@@ -1179,6 +1209,9 @@ const fn needs_const(contract: &str) -> Option<Permission> {
     if is(contract, "transport")
         || is(contract, "transport_link")
         || is(contract, "set_playback")
+        || is(contract, "show_log")
+        || is(contract, "show_mode")
+        || is(contract, "show_recording")
         || is(contract, "perform")
         || is(contract, "video_capture")
         || is(contract, "hand")
@@ -1341,6 +1374,7 @@ actions! {
         ToggleTrackOrganizer "toggle_track_organizer" Changes,
         ToggleBigClock "toggle_big_clock" Changes,
         TogglePerformer "toggle_performer" Changes,
+        ToggleShow "toggle_show" Changes,
         ToggleTakesPanel "toggle_takes_panel" Changes,
         ToggleOverview "toggle_overview" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
@@ -2253,6 +2287,26 @@ actions! {
         ReleaseSong "release_song" Changes,
         SetMemoryBudget "set_memory_budget" Changes,
     }
+    // What happened in the show, written down as it goes.
+    ShowLog("show_log", show_log::ShowLogAction, show_log::ShowLogAction) {
+        StartLog "start_log" Changes,
+        StopLog "stop_log" Changes,
+    }
+    // No edits and no background work while the show is on.
+    ShowMode("show_mode", show_mode::ShowModeAction, show_mode::ShowModeAction) {
+        EnterShow "enter_show" Changes,
+        LeaveShow "leave_show" Changes,
+        CheckShow "check_show" Changes,
+    }
+    // The whole show recorded, whatever song is open.
+    ShowRecording("show_recording", show_recording::ShowRecordingAction, show_recording::ShowRecordingAction) {
+        StartShowRecording "start_show_recording" Changes,
+        StopShowRecording "stop_show_recording" Changes,
+        SetInputs "set_inputs" Changes,
+        SetPrints "set_prints" Changes,
+        SetWithShow "set_with_show" Changes,
+        DropMarker "drop_marker" Changes,
+    }
     SetlistLighting("setlist_lighting", setlist::SetlistLighting, setlist::SetlistLighting) {
         CopyToSet "copy_to_set" Changes,
     }
@@ -2830,6 +2884,7 @@ actions! {
         PruneCheckpoints "prune_checkpoints" Destroys,
         CheckSavedSession "check_saved_session" Reads,
         ImportOldSession "import_old_session" Changes,
+        ImportShow "import_show" Changes,
         OpenAsItsOwnSong "open_as_its_own_song" Changes,
         ChooseLightShow "choose_light_show" Changes,
     }
@@ -2985,6 +3040,10 @@ actions! {
         GetSetlistProblems "get_setlist_problems" Reads,
         GetSetPerformance "get_set_performance" Reads,
         GetSetPrepared "get_set_prepared" Reads,
+        GetShowLog "get_show_log" Reads,
+        GetShowReport "get_show_report" Reads,
+        GetShowMode "get_show_mode" Reads,
+        GetShowRecording "get_show_recording" Reads,
         GetFollowedSong "get_followed_song" Reads,
         GetFollowing "get_following" Reads,
         GetAccount "get_account" Reads,

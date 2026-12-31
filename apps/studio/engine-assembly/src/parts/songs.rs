@@ -145,6 +145,9 @@ impl Engine {
             action: self.name_ports(request.action),
             ..request
         };
+        if let Some(why) = self.locked(&request.action) {
+            return Err(why);
+        }
         // The effect library is the app's, the same whichever song is
         // open: a song's document alone has none.
         if matches!(request.action, Action::EffectLibrary(_)) {
@@ -330,7 +333,8 @@ fn run_document(
             project_file::ProjectFileAction::OpenSession { path: Some(_), .. }
             | project_file::ProjectFileAction::NewSession(_)
             | project_file::ProjectFileAction::OpenAsItsOwnSong { .. }
-            | project_file::ProjectFileAction::ImportOldSession { .. },
+            | project_file::ProjectFileAction::ImportOldSession { .. }
+            | project_file::ProjectFileAction::ImportShow { .. },
         ) => Err(needs_the_song_open(&action, folder)),
         Action::ProjectFile(file) => {
             let done = doc

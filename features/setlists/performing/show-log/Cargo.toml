@@ -1,0 +1,18 @@
+[package]
+name = "show-log"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The show log: what happened in a show, a line an event, how a line is written and read back, and the report made of them"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "show-mode"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Show mode: a show no edit reaches, and the check made before it, with everything that would stop the set or spoil it"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+

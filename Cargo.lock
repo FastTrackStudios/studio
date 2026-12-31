@@ -321,6 +321,9 @@ dependencies = [
  "set-playback",
  "setlist",
  "show",
+ "show-log",
+ "show-mode",
+ "show-recording",
  "signal",
  "signal-live",
  "song",
@@ -6819,6 +6822,7 @@ dependencies = [
  "render-ahead",
  "schemars",
  "serde",
+ "show-recording",
  "transport",
 ]
 
@@ -6855,6 +6859,7 @@ dependencies = [
  "render-ahead",
  "serde",
  "session-text",
+ "show-recording",
  "styx-tree",
  "tempfile",
  "transport",
@@ -20322,6 +20327,7 @@ dependencies = [
  "rtrb 0.4.1",
  "serde",
  "serde_json",
+ "show-recording",
  "tempfile",
  "thiserror 2.0.21",
  "time 26.12.3",
@@ -22677,6 +22683,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "show-log"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "show-log-file"
+version = "26.12.3"
+dependencies = [
+ "show-log",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "show-mode"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "show-mode-view"
+version = "26.12.3"
+dependencies = [
+ "dioxus",
+ "headless-window",
+ "show-log",
+ "show-mode",
+ "show-recording",
+]
+
+[[package]]
 name = "show-player"
 version = "26.12.3"
 dependencies = [
@@ -22699,6 +22744,32 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "show-recording"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "show-recording-import"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "item",
+ "marker",
+ "mixer",
+ "project",
+ "show-log",
+ "show-recording",
+ "tempo-map",
+ "time 26.12.3",
+ "track",
 ]
 
 [[package]]
@@ -24797,7 +24868,11 @@ dependencies = [
  "show-follow",
  "show-import",
  "show-link",
+ "show-log",
+ "show-mode",
+ "show-mode-view",
  "show-position",
+ "show-recording",
  "showcase-kit",
  "signal",
  "signal-lens",
@@ -25257,7 +25332,12 @@ dependencies = [
  "show",
  "show-cook",
  "show-import",
+ "show-log",
+ "show-log-file",
+ "show-mode",
  "show-player",
+ "show-recording",
+ "show-recording-import",
  "signal",
  "signal-dsp",
  "signal-engine",
@@ -25268,6 +25348,7 @@ dependencies = [
  "signal-view-model",
  "silence-watch",
  "song",
+ "song-base",
  "song-chart",
  "song-key",
  "song-place",

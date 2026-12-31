@@ -342,6 +342,9 @@ impl Apart {
         let Some((last, before)) = edits.split_last() else {
             return Ok((None, None));
         };
+        if let Some(why) = edits.iter().find_map(|edit| self.engine.locked(edit)) {
+            return Err(why);
+        }
         let stop = self.stop();
         let one = |song: ProjectState, edit: &Action| match edit.project() {
             Some(step) => Ok(studio_engine::WorkedOut {
@@ -578,6 +581,10 @@ pub trait Recording {
     }
     /// What a read of `project` answers.
     fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal>;
+    /// Why `action` isn't done now: the show is on.
+    fn locked(&self, _action: &Action) -> Option<Refusal> {
+        None
+    }
     /// The comments on a window's copy, or a wait for the next of them:
     /// never on the window's thread.
     fn read_comments(
@@ -742,6 +749,10 @@ impl Recording for studio_engine::Engine {
 
     fn read_edit(&self, project: ProjectState, query: &Action) -> Result<Value, Refusal> {
         studio_engine::Engine::read_edit(self, project, query)
+    }
+
+    fn locked(&self, action: &Action) -> Option<Refusal> {
+        studio_engine::Engine::locked(self, action)
     }
 
     fn monitor_description(&self, track: track::TrackId) -> Option<String> {
@@ -1317,6 +1328,12 @@ impl Studio {
         needed.map_or(Ok(()), |needed| Ok(self.host.session().check(self.who.author, needed)?))
     }
 
+    /// Whether `action` may be done while the show is on, if it is.
+    fn unlocked(&self, action: &Action) -> Result<(), Refusal> {
+        let locked = self.recorder.as_ref().and_then(|engine| engine.locked(action));
+        locked.map_or(Ok(()), Err)
+    }
+
     /// The same, with the engine given (a control socket's, whose window
     /// may hold none).
     pub fn apart_on(&self, engine: std::sync::Arc<dyn Recording + Send + Sync>) -> Apart {
@@ -1495,6 +1512,7 @@ impl Studio {
             return Err(SessionError::NotHere { author: by }.into());
         }
         self.may(action.needs())?;
+        self.unlocked(&action)?;
         let now = history::When((now_ms / 1_000.0) as i64);
         self.clock = now.0;
         self.way = crate::steps::Way::of(&action);
@@ -1847,6 +1865,7 @@ impl Studio {
             if let Some(needed) = action.needs() {
                 session.check(by, needed)?;
             }
+            self.unlocked(&action)?;
             let name = action.name().to_string();
             let action = self.name_ports(action);
             project.push(action.project().ok_or(ActionError::NotServed { name })?);
