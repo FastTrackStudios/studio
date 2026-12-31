@@ -124,3 +124,69 @@ fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_
         "read from the round trip plus the graph's latency on"
     );
 }
+
+/// Nothing recorded it, but the armed input was kept: what the band heard is
+/// a take where it was heard, one step to undo.
+#[test]
+fn audio_just_played_is_a_take_where_it_was_heard() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        loopback: Some(ROUND_TRIP),
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
+    engine.new_session(folder.path()).expect("a new session");
+    engine.transport.execute(TransportAction::SetMetronome { on: true }).unwrap();
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Mic"),
+            }
+            .into(),
+            ProjectAction::Mixer(MixerAction::SetInput {
+                id: TrackId(1),
+                input: Some(Input::Audio { channel: 0 }),
+                port: None,
+            }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(1),
+                armed: true,
+            }),
+        ])
+        .unwrap();
+    let capture = || engine.run_recorder(recording::RecorderAction::CaptureRecent { track: None }, session::Author::LOCAL);
+    let play = |frames| {
+        engine.transport.execute(TransportAction::Play).unwrap();
+        engine.render_into(frames, &mut Vec::new()).unwrap();
+        engine.transport.execute(TransportAction::Stop).unwrap();
+        engine.render_into(512, &mut Vec::new()).unwrap();
+    };
+    play(24_064);
+    assert_eq!(capture(), Err(recording::RecordingError::NothingKept));
+
+    engine
+        .change_settings(device_settings::DeviceAction::Recording(device_settings::RecordingDefaults {
+            keep_before: 60,
+            ..Default::default()
+        }))
+        .unwrap();
+    engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
+    play(48_128);
+    capture().unwrap();
+    let state = engine.project.state();
+    let [take] = state.items.on(TrackId(1)).collect::<Vec<_>>()[..] else {
+        panic!("one take: {:?}", state.items)
+    };
+    let frames = |seconds: f64| (seconds * 48_000.0).round() as i64;
+    assert_eq!(
+        (frames(take.position), frames(take.offset), frames(take.length)),
+        (0, DELAY, 48_128)
+    );
+    engine
+        .execute(crate::EngineAction::Project(ProjectAction::History(project::HistoryAction::Undo)))
+        .unwrap();
+    assert_eq!(engine.project.state().items.on(TrackId(1)).count(), 0);
+}

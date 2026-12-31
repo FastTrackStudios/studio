@@ -294,7 +294,7 @@ reasons! {
     recording::RecordingError {
         Conflict: AlreadyRecording NotRecording;
         Refused: BadRange PreRollOutOfRange PostRollOutOfRange OffsetOutOfRange LowSpace NoSpace NothingArmed PunchPassed Backwards NoSuchInput
-            QuantizeOutOfRange NothingCaptured NoMidiTrack;
+            QuantizeOutOfRange NothingCaptured NothingKept NoMidiTrack;
         Failed: Write NoRecorder;
     }
     group::GroupError {

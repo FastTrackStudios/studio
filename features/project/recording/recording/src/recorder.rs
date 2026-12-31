@@ -133,10 +133,13 @@ pub enum RecorderAction {
     /// Start when idle, stop when recording: the record button (old
     /// `TRANSPORT_RECORD` with `on` left out).
     ToggleRecording,
-    /// What was just played on a MIDI keyboard, though nothing recorded it,
-    /// as an item: where it was played when the transport ran, else at the
-    /// playhead's bar with its beats on the project's. On `track`, or on the
-    /// first armed one with a MIDI input (else the first with one).
+    /// What was just played, though nothing recorded it, as items: where it
+    /// was played when the transport ran. A MIDI keyboard's, played with it
+    /// stopped, at the playhead's bar with its beats on the project's: on
+    /// the first armed track with a MIDI input (else the first with one).
+    /// And the audio of every armed track (`keep_before` in this device's
+    /// recording settings is how much is kept), at the playhead when it was
+    /// stopped. `track`: that one's alone.
     CaptureRecent {
         #[serde(default)]
         track: Option<TrackId>,

@@ -1732,3 +1732,131 @@ fn notes_are_seen_as_they_are_recorded() {
     bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
     assert_eq!(bench.recorder.live_notes(), []);
 }
+
+/// What the armed inputs heard with nothing recording, kept (`seconds` of
+/// it) from the first block on.
+fn keeping(seconds: u16) -> Bench {
+    let bench = Bench::new();
+    bench.recorder.keep_before(seconds);
+    bench.recorder.listen_to([Input::Audio { channel: 0 }]);
+    bench
+}
+
+fn captured(bench: &Bench, armed: &[Armed], playhead: f64) -> Result<Done, RecorderError> {
+    let with = crate::CaptureContext {
+        playhead,
+        depth: recording::Depth::Float32,
+        folder: bench.folder.path().into(),
+        named: &bench.named,
+    };
+    bench.with_context(&[], MidiMerge::NewTake, None, |context| {
+        bench.recorder.capture_audio(armed, &with, context)
+    })
+}
+
+#[test]
+fn audio_just_played_is_a_take_where_it_was_played_as_far_back_as_its_kept() {
+    let mut bench = keeping(1);
+    bench.play(48_000, 300);
+    // Stopped a moment ago: it's still what was played last.
+    for _ in 0..10 {
+        bench.block(0, false, None);
+    }
+    let done = captured(&bench, &[vocal(0)], 9.0).unwrap();
+    let kept = 48_000 - 10 * u64::from(BLOCK);
+    let [item] = items(&done)[..] else { panic!("one take") };
+    let start = 48_000 + 76_800 - kept;
+    assert_eq!((item.position * 48_000.0).round() as u64, start);
+    assert_eq!((item.length * 48_000.0).round() as u64, kept);
+    let heard = bench.file("Vocal-01.wav");
+    assert_eq!(heard.len() as u64, kept);
+    assert_eq!((heard[0], heard.last().copied()), (signal(76_800 - kept), Some(signal(76_799))));
+    assert_eq!((done.lost, done.dropped), (0, 0));
+}
+
+#[test]
+fn audio_played_round_a_loop_is_a_take_a_pass() {
+    let mut bench = keeping(60);
+    for _ in 0..2 {
+        bench.play(0, 100);
+    }
+    // It had just come round.
+    bench.play(0, 3);
+    let done = captured(&bench, &[vocal(0)], 0.0).unwrap();
+    let placed: Vec<_> = items(&done)
+        .iter()
+        .map(|item| (item.position, (item.offset * 48_000.0).round() as u64))
+        .collect();
+    assert_eq!(placed, [(0.0, 0), (0.0, 25_600)]);
+    assert_eq!(bench.file("Vocal-01.wav").len(), 51_200);
+}
+
+#[test]
+fn audio_played_with_the_transport_stopped_starts_at_the_playhead() {
+    let mut bench = keeping(60);
+    bench.source = |frame| if frame < 20_000 { 0.0 } else { 0.5 };
+    for _ in 0..200 {
+        bench.block(0, false, None);
+    }
+    let done = captured(&bench, &[vocal(0)], 3.0).unwrap();
+    let [item] = items(&done)[..] else { panic!("one take") };
+    assert_eq!((item.position, item.offset), (3.0, 0.0));
+    let heard = bench.file("Vocal-01.wav");
+    let sound = heard.iter().position(|sample| *sample != 0.0).unwrap();
+    assert!(
+        sound < 4_800 && heard.len() - sound == 51_200 - 20_000,
+        "{sound} of {}",
+        heard.len()
+    );
+}
+
+#[test]
+fn what_a_recording_has_is_left_to_it_and_what_was_before_it_is_kept() {
+    let mut bench = keeping(60);
+    bench.play(0, 100);
+    bench
+        .start(&RecordingSettings::default(), vec![vocal(0)], 25_600.0 / 48_000.0)
+        .unwrap();
+    assert_eq!(captured(&bench, &[vocal(0)], 0.0), Err(RecordingError::AlreadyRecording.into()));
+    bench.play(25_600, 100);
+    bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    bench.block(0, false, None);
+    let done = captured(&bench, &[vocal(0)], 0.0).unwrap();
+    let [item] = items(&done)[..] else { panic!("one take") };
+    assert_eq!((item.position, (item.length * 48_000.0).round() as u64), (0.0, 25_600));
+    assert_eq!(done.media, ["Vocal-02.wav"], "beside the recording's own");
+}
+
+#[test]
+fn with_nothing_kept_or_nothing_played_no_file_is_left() {
+    let mut off = keeping(0);
+    off.play(0, 100);
+    assert_eq!(captured(&off, &[vocal(0)], 0.0), Err(RecordingError::NothingKept.into()));
+
+    let mut silent = keeping(60);
+    silent.source = |_| 0.0;
+    silent.play(0, 100);
+    assert_eq!(captured(&silent, &[vocal(0)], 0.0), Err(RecordingError::NothingCaptured.into()));
+    // Armed a moment ago: none of its own is there.
+    assert_eq!(captured(&silent, &[vocal(1)], 0.0), Err(RecordingError::NothingCaptured.into()));
+    for bench in [off, silent] {
+        assert_eq!(std::fs::read_dir(bench.folder.path()).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn keeping_what_comes_in_allocates_nothing_on_the_audio_thread_while_it_changes() {
+    let mut bench = keeping(1);
+    for n in 0..400u16 {
+        if n % 100 == 50 {
+            bench
+                .recorder
+                .listen_to([Input::Stereo { channel: 0 }].into_iter().take(usize::from(n / 100 % 2)));
+        }
+        bench.tap.push(BLOCK, &bench.input);
+        bench.rig.clear_inputs(BLOCK);
+        let block = Block::new(bench.clock, BLOCK, SampleRate::constant(RATE));
+        architect::rt::assert_no_alloc(|| bench.rig.run(&mut bench.capture, &block));
+        bench.clock += u64::from(BLOCK);
+    }
+}

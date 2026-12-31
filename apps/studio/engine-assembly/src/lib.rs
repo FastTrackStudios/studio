@@ -1117,6 +1117,7 @@ fn start_output(
     };
     let lighting_read = lighting.clone();
     let mix = Arc::new(Mutex::new(Mix {
+        recorder: recorder.clone(),
         resident: resident.clone(),
         transport_clock: transport.clone(),
         opening_at: None,

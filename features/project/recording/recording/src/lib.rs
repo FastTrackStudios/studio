@@ -438,7 +438,9 @@ pub enum RecordingError {
     QuantizeOutOfRange,
     #[error("nothing was played to capture")]
     NothingCaptured,
-    #[error("no track here takes MIDI: give one a MIDI input, or say which track")]
+    #[error("audio isn't kept before it's recorded: turn on \"Keep what you play\" in Settings, Recording")]
+    NothingKept,
+    #[error("no track here takes MIDI and none is armed: arm one, give one a MIDI input, or say which track")]
     NoMidiTrack,
     #[error("no track is armed to record")]
     NothingArmed,
