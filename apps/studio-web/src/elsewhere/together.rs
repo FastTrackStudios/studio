@@ -310,3 +310,41 @@ fn a_fader_and_an_item_are_at_the_other_within_a_second_both_ways() {
     }
     println!("at the other after {slowest} ms at most");
 }
+
+/// A phone beside a wide screen: the same bars at a zoom of its own, until a
+/// thumb moves them, whatever the line loses.
+#[test]
+fn a_phone_follows_a_wide_screen_until_its_scrolled() {
+    use session::follow::Looking;
+    use timeline::TimelineAction;
+    let network = FakeNetwork::losing(3, 11);
+    let line = Rc::new(Line(Cell::new(true), Cell::default()));
+    let mut now = 0.0;
+    let (mut wide, mut phone) = (someone(1, &network, &line), someone(2, &network, &line));
+    wide.is_drawn(2_000.0);
+    phone.is_drawn(400.0);
+    time_passes(&mut now, &mut [&mut wide, &mut phone]);
+    let other = phone.here().others[0].clone();
+    assert!(other.looks && !other.followed);
+    phone.follow(Some(other.id)).unwrap();
+    let sees = |song: &Song, width: f64| Looking::at(&song.timeline().view, width).unwrap();
+    for (at, zoom) in [(12.0, 50.0), (90.0, 20.0)] {
+        wide.execute(Edit::Timeline(TimelineAction::SetZoom { zoom }), now).unwrap();
+        wide.execute(Edit::Timeline(TimelineAction::ScrollTo { at }), now).unwrap();
+        time_passes(&mut now, &mut [&mut wide, &mut phone]);
+        assert_eq!(sees(&phone, 400.0), sees(&wide, 2_000.0));
+    }
+    phone.execute(Edit::Timeline(TimelineAction::ScrollTo { at: 3.0 }), now).unwrap();
+    time_passes(&mut now, &mut [&mut wide, &mut phone]);
+    assert_eq!(phone.timeline().view.scroll, 3.0, "theirs again");
+    assert!(!phone.here().others[0].followed);
+
+    // Nobody leads, so either may bring the other here (pressed again when
+    // the line loses it, as a person would).
+    for _ in 0..10 {
+        phone.gather().unwrap();
+        time_passes(&mut now, &mut [&mut wide, &mut phone]);
+    }
+    assert!(wide.here().others[0].followed);
+    assert_eq!(sees(&wide, 2_000.0), sees(&phone, 400.0));
+}

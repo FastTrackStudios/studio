@@ -138,6 +138,7 @@ fn presence_travels_and_is_never_the_documents() {
         tool: timeline::Tool::Pointer,
         down: 0.5,
     }));
+    room.now_ms += 200.0;
     cody.borrow_mut().send_presence(room.now_ms);
     room.pump();
 
@@ -170,6 +171,7 @@ fn the_playhead_is_sent_as_it_starts_and_stops() {
             run(&cody, act).expect("the transport does it");
         }
         room.engine.render_wav(256).expect("a block");
+        room.now_ms += 200.0;
         cody.borrow_mut().send_presence(room.now_ms);
         room.pump();
         carter.borrow().others()[0].presence.playhead
@@ -792,6 +794,49 @@ fn rename_undo_restores_the_absence_of_a_colour() {
         assert_eq!(room.engine.project.state(), expected);
         assert_eq!(editor.borrow().project(), expected);
     }
+}
+
+/// Carter follows Cody: his window shows Cody's bars at its own width, and
+/// goes on where he scrolls himself. Then Cody brings him back.
+#[test]
+fn one_follows_anothers_view_and_everyone_is_brought_here() {
+    use session::PersonId;
+    use timeline::TimelineAction;
+    let mut room = room(0);
+    let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
+    room.pump();
+    cody.borrow_mut().is_drawn(1_000.0);
+    carter.borrow_mut().is_drawn(500.0);
+    let acts = |who: &std::cell::RefCell<crate::studio::Studio>, action: session::SessionAction| {
+        let mut who = who.borrow_mut();
+        let by = who.who().author;
+        who.execute(actions::Request { by, action: action.into() }, 0.0)
+            .expect("they're here");
+    };
+    let looks = |who: &std::cell::RefCell<crate::studio::Studio>, width: f64| {
+        session::follow::Looking::at(&who.borrow().timeline().view, width).expect("drawn")
+    };
+    let passes = |room: &mut Room| {
+        for _ in 0..3 {
+            room.now_ms += 200.0;
+            for who in [&cody, &carter] {
+                who.borrow_mut().send_presence(room.now_ms);
+            }
+            room.pump();
+        }
+    };
+    passes(&mut room);
+    acts(&carter, session::SessionAction::Follow { whom: Some(PersonId(1)) });
+    run(&cody, TimelineAction::ScrollTo { at: 40.0 }).expect("a scroll");
+    passes(&mut room);
+    assert_eq!(looks(&carter, 500.0), looks(&cody, 1_000.0), "the same bars");
+    run(&carter, TimelineAction::ScrollTo { at: 2.0 }).expect("a scroll");
+    passes(&mut room);
+    assert_eq!(carter.borrow().timeline().view.scroll, 2.0, "his own again");
+    assert_eq!(cody.borrow().session().follows(PersonId(2)), None, "and everyone knows");
+    acts(&cody, session::SessionAction::Gather);
+    passes(&mut room);
+    assert_eq!(looks(&carter, 500.0), looks(&cody, 1_000.0), "brought here");
 }
 
 /// Undo while a hand still holds the fader: what it has done so far goes,

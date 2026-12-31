@@ -12,7 +12,11 @@ use home_machine::{
 };
 use mixer::{Levels, StripId};
 use project::{HistoryAction, Project as _, ProjectAction, ProjectRef, ProjectState};
-use session::{Author, DeviceKind, PersonKind, Pointer, Presence, Role, Session, SessionAction};
+use session::{
+    Author, DeviceKind, PersonId, PersonKind, Pointer, Presence, Role, Session, SessionAction, SessionError,
+    follow::{Follower, Looking, Next},
+    pace::Pace,
+};
 use session_link::{
     frame::{Frame, Said},
     link::Link,
@@ -27,8 +31,6 @@ use view_shell::{Shown, Source};
 
 use crate::Unsent;
 
-/// Presence goes out at most this often, milliseconds (30 a second).
-const PRESENCE_EVERY_MS: f64 = 33.0;
 /// Who this is and what's here, this often: about two seconds.
 const HEARTBEAT_MS: f64 = 2_000.0;
 /// What [`Looks`] counts in, a millisecond.
@@ -67,8 +69,12 @@ pub struct Song {
     looks: Looks,
     /// The questions that computer is to be asked about its effects.
     into: VecDeque<Question>,
+    /// Whether the others don't have all of this person's presence.
     presence_changed: bool,
-    sent_presence_ms: f64,
+    pace: Pace,
+    follower: Follower,
+    /// How wide the arrangement is drawn, pixels; 0 before it is.
+    width: f64,
     heartbeat_ms: f64,
     over: bool,
     /// Whether what isn't known to be heard yet may never be.
@@ -112,7 +118,9 @@ impl Song {
             looks: Looks::default(),
             into: VecDeque::new(),
             presence_changed: false,
-            sent_presence_ms: now_ms,
+            pace: Pace::default(),
+            follower: Follower::default(),
+            width: 0.0,
             heartbeat_ms: now_ms,
             over: false,
             lost: false,
@@ -320,6 +328,7 @@ impl Song {
             gesture: self.gesture.clone(),
             mixer: Vec::new(),
             midi: Default::default(),
+            looking: Looking::at(&self.timeline.view, self.width),
             open: Vec::new(),
         }
     }
@@ -342,22 +351,89 @@ impl Song {
         let hello = self.hello(now_ms);
         self.link.send(To::Everyone, &hello);
         self.link.say_version();
+        // Heard here too, or someone who touches nothing would be forgotten
+        // by their own copy.
+        let still_here = SessionAction::SetPresence {
+            presence: self.presence(),
+            at_ms: now_ms,
+        };
+        if let Ok(next) = self.session.apply(self.author, &still_here) {
+            self.session = next;
+        }
         self.session = self.session.expire(now_ms);
         self.heartbeat_ms = now_ms;
     }
 
     fn say_presence(&mut self, now_ms: f64) {
-        self.presence_changed = false;
-        self.sent_presence_ms = now_ms;
-        let set = SessionAction::SetPresence {
-            presence: self.presence(),
-            at_ms: now_ms,
-        };
-        if let Ok(next) = self.session.apply(self.author, &set) {
-            self.session = next;
+        let ours = self.presence();
+        let people = self.session.people().len();
+        if let Some(presence) = self.pace.next(&ours, people, now_ms) {
+            // What it can't hold isn't said either.
+            let _: Result<(), _> = self.say(SessionAction::SetPresence { presence, at_ms: now_ms });
         }
+        self.presence_changed = !self.pace.has_said(&ours);
+    }
+
+    /// Done to the session here, and said to everyone in it.
+    fn say(&mut self, action: SessionAction) -> Result<(), SessionError> {
+        self.session = self.session.apply(self.author, &action)?;
         let by = self.author;
-        self.link.send(To::Everyone, &Frame::Session(Said { by, actions: vec![set] }));
+        self.link.send(To::Everyone, &Frame::Session(Said { by, actions: vec![action] }));
+        Ok(())
+    }
+
+    /// The arrangement is drawn this many pixels wide.
+    pub fn is_drawn(&mut self, width: f64) {
+        if self.width != width {
+            self.width = width;
+            self.presence_changed = true;
+        }
+    }
+
+    /// Look where `whom` looks, until this person looks elsewhere; none: no
+    /// longer.
+    ///
+    /// # Errors
+    ///
+    /// They follow this person, or left.
+    pub fn follow(&mut self, whom: Option<PersonId>) -> Result<(), SessionError> {
+        self.say(SessionAction::Follow { whom })
+    }
+
+    /// Bring everyone to where this person looks.
+    ///
+    /// # Errors
+    ///
+    /// Somebody else leads.
+    pub fn gather(&mut self) -> Result<(), SessionError> {
+        self.say(SessionAction::Gather)
+    }
+
+    /// Who else is in it.
+    #[must_use]
+    pub fn here(&self) -> session_people::Here {
+        session_people::here(&self.session, self.author.person)
+    }
+
+    /// The view kept to whoever is followed.
+    fn keeps_up(&mut self) {
+        let whom = self.session.follows(self.author.person);
+        let theirs = whom.and_then(|whom| self.session.looks(whom));
+        let actions = match self.follower.next(whom.is_some(), theirs, &self.timeline.view, self.width) {
+            Next::Stay => return,
+            Next::Go(actions) => actions,
+            Next::LetGo(actions) => {
+                // They're here, and following nobody goes round in no circle.
+                let _: Result<(), _> = self.follow(None);
+                actions
+            }
+        };
+        for action in actions {
+            if let Ok(next) = self.timeline.apply(&action) {
+                self.timeline = next;
+            }
+        }
+        self.presence_changed = true;
     }
 
     fn take_in(&mut self, now_ms: f64) {
@@ -369,7 +445,7 @@ impl Song {
         for said in &arrived.said {
             for action in &said.actions {
                 // Someone joining again, or presence before their join: their next heartbeat says both.
-                if let Ok(next) = self.session.apply(said.by, action) {
+                if let Ok(next) = self.session.apply(said.by, &action.clone().heard_at(now_ms)) {
                     self.session = next;
                 }
             }
@@ -433,7 +509,8 @@ impl Source for Song {
 
     fn tick(&mut self, now_ms: f64) {
         self.take_in(now_ms);
-        if self.presence_changed && now_ms - self.sent_presence_ms >= PRESENCE_EVERY_MS {
+        self.keeps_up();
+        if self.presence_changed {
             self.say_presence(now_ms);
         }
         if now_ms - self.heartbeat_ms >= HEARTBEAT_MS {

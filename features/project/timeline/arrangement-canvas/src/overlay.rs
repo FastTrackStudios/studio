@@ -226,4 +226,40 @@ mod tests {
         overlay.set(1, Vec::new());
         assert_eq!((overlay.changes(), overlay.pages().len()), (changes + 1, 2));
     }
+
+    /// Someone's pointer, heard now and then and drawn every frame: always
+    /// between where it was and where it is, there soon after the last word,
+    /// and on another track by gliding down, not by a jump.
+    #[test]
+    fn a_pointer_glides_between_where_its_heard() {
+        let overlay = Overlay::new();
+        overlay.glide(true);
+        let start = web_time::Instant::now();
+        let at = |ms: u64| start + std::time::Duration::from_millis(ms);
+        let heard = |seconds: f64, top: f64| Over {
+            start: seconds,
+            top,
+            glide: Some(7),
+            ..over(9)
+        };
+        assert_eq!(overlay.placed(&heard(0.0, 0.0), at(0)), (0.0, 0.0), "it comes where it is");
+        let there = heard(10.0, 100.0);
+        let mut last = (0.0, 0.0);
+        for ms in (8..=400).step_by(8) {
+            let now = overlay.placed(&there, at(ms));
+            assert!(
+                now.0 > last.0 && now.0 <= 10.0 && now.1 > last.1 && now.1 <= 100.0,
+                "{ms} ms: {now:?}"
+            );
+            assert!(now.0 - last.0 < 2.0, "{ms} ms: no jump");
+            last = now;
+        }
+        assert!((last.0 - 10.0).abs() < 0.01 && (last.1 - 100.0).abs() < 0.1, "there: {last:?}");
+        overlay.glide(false);
+        assert_eq!(
+            overlay.placed(&heard(3.0, 5.0), at(401)),
+            (3.0, 5.0),
+            "a picture drawn alone has it where it is"
+        );
+    }
 }

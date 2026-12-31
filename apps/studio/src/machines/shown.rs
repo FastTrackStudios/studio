@@ -231,6 +231,7 @@ fn EngineList(shown: Signal<Option<Shown>>, open: Signal<bool>) -> Element {
             if unified && let Some(there) = now.there.clone().filter(|there| there.inside) {
                 Listening { there }
             }
+            div { style: "padding:0 14px 0 36px;", crate::people_here::PeopleHere {} }
             for machine in offers {
                 {
                     let there = now.there.clone().filter(|there| there.key == machine.key);
