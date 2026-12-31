@@ -1,0 +1,31 @@
+// The spoken guide: its section cues and its count (midi-conventions `Cue`, `count`).
+name "Guide"
+rows (
+    {pitch 102, name "Exhortation", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 101, name "Acapella", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 100, name "Rap", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 99, name "Refrain", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 98, name "Turnaround", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 97, name "Vamp", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 96, name "Solo", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 95, name "Ending", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 94, name "Tag", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 93, name "Interlude", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 92, name "Breakdown", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 91, name "Post-Chorus", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 90, name "Pre-Chorus", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 89, name "Instrumental", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 88, name "Outro", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 87, name "Intro", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 86, name "Bridge", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 85, name "Chorus", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 84, name "Verse", group "Sections", colour 6FAF5B, shape hit, velocity 96}
+    {pitch 79, name "Eight", group "Count", colour 7A86D1, shape hit, velocity 96}
+    {pitch 78, name "Seven", group "Count", colour 7A86D1, shape hit, velocity 96}
+    {pitch 77, name "Six", group "Count", colour 7A86D1, shape hit, velocity 96}
+    {pitch 76, name "Five", group "Count", colour 7A86D1, shape hit, velocity 96}
+    {pitch 75, name "Four", group "Count", colour 7A86D1, shape hit, velocity 96}
+    {pitch 74, name "Three", group "Count", colour 7A86D1, shape hit, velocity 96}
+    {pitch 73, name "Two", group "Count", colour 7A86D1, shape hit, velocity 96}
+    {pitch 72, name "One", group "Count", colour 7A86D1, shape hit, velocity 96}
+)

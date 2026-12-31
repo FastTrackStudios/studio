@@ -1153,6 +1153,7 @@ pub fn to_text(project: &ProjectState) -> String {
         levelers,
         automation_items,
         live_tracks,
+        note_maps,
         declared,
         seek_preroll,
         comments,
@@ -1338,6 +1339,17 @@ pub fn to_text(project: &ProjectState) -> String {
     );
     let live: Vec<String> = live_tracks.tracks().map(|track| track.0.to_string()).collect();
     let _ = writeln!(out, "live-tracks ({})", live.join(" "));
+    // Left out when there are none, as the comments are.
+    if note_maps.all().next().is_some() {
+        list(
+            &mut out,
+            "note-names",
+            note_maps.all().map(|(owner, map)| match owner {
+                note_map::MapOwner::Track(track) => with(mirror::exact_form(map), "track", track.0),
+                note_map::MapOwner::Item(item) => with(mirror::exact_form(map), "item", item.0),
+            }),
+        );
+    }
     out
 }
 

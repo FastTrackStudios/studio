@@ -1,0 +1,31 @@
+// The percussion notes of General MIDI (channel 10).
+name "General MIDI percussion"
+rows (
+    {pitch 55, name "Splash", short "Spl", group "Cymbals", colour 7A86D1, shape hit, part "splash"}
+    {pitch 52, name "China", short "Chn", group "Cymbals", colour 7A86D1, shape hit, part "china"}
+    {pitch 57, name "Crash 2", short "C2", group "Cymbals", colour 7A86D1, shape hit, part "crash.right"}
+    {pitch 49, name "Crash", short "C1", group "Cymbals", colour 7A86D1, shape hit, part "crash.left"}
+    {pitch 59, name "Ride 2", short "R2", group "Ride", colour A66FC4, shape hit, part "ride.high"}
+    {pitch 53, name "Ride bell", short "R Bl", group "Ride", colour A66FC4, shape hit, part "ride.bell"}
+    {pitch 51, name "Ride", short "R", group "Ride", colour A66FC4, shape hit, part "ride"}
+    {pitch 46, name "Open hat", short "H O", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.open.1"}
+    {pitch 44, name "Pedal hat", short "H Pd", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.pedal"}
+    {pitch 42, name "Closed hat", short "H C", group "Hi-hat", colour 4FB3BF, shape hit, part "hat.closed.tip"}
+    {pitch 50, name "High tom", short "T1", group "Toms", colour 6FAF5B, shape hit, part "tom.1"}
+    {pitch 48, name "High mid tom", short "T2", group "Toms", colour 6FAF5B, shape hit, part "tom.2"}
+    {pitch 47, name "Low mid tom", short "T2", group "Toms", colour 6FAF5B, shape hit, part "tom.2"}
+    {pitch 45, name "Low tom", short "T3", group "Toms", colour 6FAF5B, shape hit, part "tom.3"}
+    {pitch 43, name "High floor tom", short "T3", group "Toms", colour 6FAF5B, shape hit, part "tom.3"}
+    {pitch 41, name "Low floor tom", short "T4", group "Toms", colour 6FAF5B, shape hit, part "tom.4"}
+    {pitch 40, name "Electric snare", short "S2", group "Snare", colour D9A441, shape hit, part "snare.rimshot"}
+    {pitch 38, name "Snare", short "S", group "Snare", colour D9A441, shape hit, part "snare"}
+    {pitch 37, name "Side stick", short "S X", group "Snare", colour D9A441, shape hit, part "snare.cross-stick"}
+    {pitch 36, name "Kick", short "K", group "Kick", colour C2504A, shape hit, part "kick"}
+    {pitch 35, name "Kick 2", short "K2", group "Kick", colour C2504A, shape hit, part "kick.left"}
+    {pitch 39, name "Hand clap", short "Clp", group "Other", colour 8A8F98, shape hit}
+    {pitch 54, name "Tambourine", short "Tmb", group "Other", colour 8A8F98, shape hit}
+    {pitch 56, name "Cowbell", short "Cow", group "Other", colour 8A8F98, shape hit}
+    {pitch 69, name "Cabasa", short "Cab", group "Other", colour 8A8F98, shape hit}
+    {pitch 70, name "Maracas", short "Mar", group "Other", colour 8A8F98, shape hit}
+    {pitch 75, name "Claves", short "Clv", group "Other", colour 8A8F98, shape hit}
+)

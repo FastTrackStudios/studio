@@ -616,21 +616,11 @@ impl Engine {
         by: session::Author,
         act: &midi_selection::SelectionAction,
     ) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        use midi_selection::SelectionAction as S;
         let session = self.session_service.session();
         let device = session
             .device(by)
             .ok_or(actions::Refusal::Session(session::SessionError::NotHere { author: by }))?;
-        let item = match act {
-            S::SelectNotes { item, .. }
-            | S::SelectWhere { item, .. }
-            | S::SelectSimilar { item, .. }
-            | S::InvertSelection { item }
-            | S::SelectEvents { item, .. }
-            | S::SelectEventsWhere { item, .. } => Some(*item),
-            S::SelectNone => None,
-        };
-        let content = match item {
+        let content = match act.item() {
             Some(id) => {
                 let state = self.project.state();
                 let found = state
