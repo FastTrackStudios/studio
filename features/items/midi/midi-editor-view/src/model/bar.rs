@@ -3,10 +3,12 @@
 //! window and a phone. What doesn't fit across becomes one button that
 //! opens its choices in the row under it.
 
+use item::ItemId;
 use midi_editor::panel::DialSpec;
 use midi_editor::{Asks, Dial, MidiLane, MidiTool, MidiView, Panel, RowText, ShownLane};
 use note_map::Shape;
 
+use super::beside::Opened;
 use super::grid;
 use super::lanes::offer_name;
 use super::layout::BAR_H;
@@ -46,6 +48,8 @@ pub enum Button {
     Map(String),
     /// No note map.
     NoMap,
+    /// An open item: its name, and its eye and its lock in it.
+    Item(ItemId),
     /// Says something; pressed, does nothing.
     Readout,
 }
@@ -96,6 +100,9 @@ pub struct Says<'a> {
     pub offers: &'a [MidiLane],
     /// What the rows are called.
     pub names: Option<&'a Names>,
+    /// The items open, and which is in front.
+    pub open: &'a [Opened],
+    pub front: Option<ItemId>,
 }
 
 /// The colours a row is offered, beside its pitch's.
@@ -109,6 +116,9 @@ pub const COLOURS: [[u8; 3]; 8] = [
     [0x9A, 0x7F, 0xD6],
     [0xCF, 0x74, 0xB0],
 ];
+
+/// The room an open item's colour, eye and lock take beside its name.
+const ITEM_PARTS: f64 = 40.0;
 
 const EDGE: f64 = 8.0;
 const GAP: f64 = 4.0;
@@ -211,6 +221,9 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
     rows.button(Button::Open(Panel::Lanes), "Lanes", view.panel == Some(Panel::Lanes));
     let naming = matches!(view.panel, Some(Panel::Rows | Panel::Maps));
     rows.button(Button::Open(Panel::Rows), "Rows", naming);
+    if says.open.len() > 1 {
+        rows.button(Button::Open(Panel::Items), "Items", view.panel == Some(Panel::Items));
+    }
     rows.gap(6.0);
     if wide_panels {
         choices(&mut rows, view, Panel::Edits);
@@ -257,6 +270,7 @@ fn choices(rows: &mut Rows, view: &MidiView, of: Panel) {
             for panel in Panel::EDITS {
                 rows.button(Button::Open(panel), panel.name(), view.panel == Some(panel));
             }
+            rows.button(Button::Open(Panel::Items), Panel::Items.name(), view.panel == Some(Panel::Items));
         }
     }
 }
@@ -274,6 +288,13 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
     if panel == Panel::Maps {
         maps(rows, says);
     }
+    if panel == Panel::Items {
+        for open in says.open {
+            let width = (open.name.chars().count().min(18) as f64 * 6.2 + 14.0 + ITEM_PARTS).max(76.0);
+            let front = says.front == Some(open.item.id);
+            rows.put(Button::Item(open.item.id), open.name.clone(), width, (front, true));
+        }
+    }
     for spec in panel.dials() {
         // The feel is a groove's, the swing the grid's.
         let idle = matches!(
@@ -281,6 +302,10 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
             (Dial::QuantizeFeel, None) | (Dial::QuantizeSwing | Dial::QuantizeWhat, Some(_))
         );
         if idle {
+            continue;
+        }
+        // What's between items is nothing with one open.
+        if matches!(spec.dial, Dial::ItemsEdit | Dial::ItemsPress) && says.open.len() < 2 {
             continue;
         }
         let value = view.dial(spec.dial);
@@ -301,7 +326,7 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
     if panel == Panel::Rows {
         named(rows, view, says);
     }
-    if !matches!(panel, Panel::Scale | Panel::Lanes | Panel::Rows | Panel::Maps) {
+    if !matches!(panel, Panel::Scale | Panel::Lanes | Panel::Rows | Panel::Maps | Panel::Items) {
         let label = match (asks, says.found) {
             (Asks::Select(_), Some(found)) => format!("Select {found}"),
             (Asks::Edit(_), Some(found)) => format!("Apply to {found}"),
@@ -310,7 +335,7 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
         let width = width_of(&label);
         rows.put(Button::Apply, label, width, (false, *asks != Asks::Nothing));
     }
-    if matches!(panel, Panel::Rows | Panel::Maps) {
+    if matches!(panel, Panel::Rows | Panel::Maps | Panel::Items) {
         return;
     }
     let set = view.set_dials(panel);

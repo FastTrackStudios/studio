@@ -170,14 +170,9 @@ fn plugin_name(kind: &BlockKind) -> String {
 /// `kind` when one is given.
 #[must_use]
 pub fn filtered(rows: &[FxRow], text: &str, kind: Option<Kind>) -> Vec<FxRow> {
-    let text = text.trim().to_lowercase();
-    let holds = |row: &FxRow| {
-        [&row.name, &row.plugin, &row.place]
-            .iter()
-            .any(|said| said.to_lowercase().contains(&text))
-    };
+    let holds = |row: &FxRow| window_parts::matches(text, &[&row.name, &row.plugin, &row.place]);
     rows.iter()
-        .filter(|row| kind.is_none_or(|kind| row.kind == kind) && (text.is_empty() || holds(row)))
+        .filter(|row| kind.is_none_or(|kind| row.kind == kind) && holds(row))
         .cloned()
         .collect()
 }

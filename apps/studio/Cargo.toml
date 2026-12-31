@@ -283,6 +283,7 @@ browser.workspace = true
 media-bay.workspace = true
 fx-bay.workspace = true
 track-manager.workspace = true
+mark-manager.workspace = true
 # Organize Tracks: the selection by the song's track template, and yours saved.
 track-organizer.workspace = true
 track-template.workspace = true

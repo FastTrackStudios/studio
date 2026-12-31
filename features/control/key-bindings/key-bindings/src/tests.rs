@@ -419,6 +419,7 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
         (Command::ToggleEffectChain, "command.toggle_effect_chain", "fx-row"),
         (Command::ToggleReview, "command.toggle_review", "review"),
         (Command::ToggleTrackManager, "command.toggle_track_manager", "track manager"),
+        (Command::ToggleMarkManager, "command.toggle_mark_manager", "mark manager"),
         (Command::ToggleTrackOrganizer, "command.toggle_track_organizer", "track organizer"),
         (
             Command::ToggleEnvelopeManager,

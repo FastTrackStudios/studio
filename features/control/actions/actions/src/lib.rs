@@ -1216,6 +1216,7 @@ actions! {
         TogglePianoRoll "toggle_piano_roll" Changes,
         InsertTrack "insert_track" Changes,
         InsertRegion "insert_region" Changes,
+        InsertSection "insert_section" Changes,
         NextTake "next_take" Changes,
         KeepFolderTake "keep_folder_take" Changes,
         RankFolderTake "rank_folder_take" Changes,
@@ -1293,6 +1294,7 @@ actions! {
         RecallTrackView "recall_track_view" Changes,
         ToggleMixerMaster "toggle_mixer_master" Changes,
         ToggleProgressBar "toggle_progress_bar" Changes,
+        ToggleMultiTool "toggle_multi_tool" Changes,
         ToggleSnap "toggle_snap" Changes,
         RecallScreenset "recall_screenset" Changes,
         ToggleMixer "toggle_mixer" Changes,
@@ -1304,6 +1306,7 @@ actions! {
         ToggleEffectChain "toggle_effect_chain" Changes,
         ToggleReview "toggle_review" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
+        ToggleMarkManager "toggle_mark_manager" Changes,
         ToggleTrackOrganizer "toggle_track_organizer" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
@@ -1818,6 +1821,7 @@ actions! {
         SetGroupFollow "set_group_follow" Changes,
         SetGrid "set_grid" Changes,
         SetRulers "set_rulers" Changes,
+        ShowMarkLane "show_mark_lane" Changes,
         SetSnapRelative "set_snap_relative" Changes,
         SetSnapTargets "set_snap_targets" Changes,
         SetFollow "set_follow" Changes,
@@ -2014,6 +2018,8 @@ actions! {
         GlueNotes "glue_notes" Changes,
         RemoveDuplicateNotes "remove_duplicate_notes" Destroys,
         Transform "transform" Changes,
+        EditItems "edit_items" Changes,
+        MoveNotesToItem "move_notes_to_item" Changes,
     }
     VideoItem("video_item", video_item::VideoItemAction, video_item::VideoItemAction) {
         SetVideoSource "set_video_source" Changes,
@@ -2083,6 +2089,7 @@ actions! {
         SelectWhere "select_where" Changes,
         SelectSimilar "select_similar" Changes,
         InvertSelection "invert_selection" Changes,
+        SelectBeside "select_beside" Changes,
         SelectEvents "select_events" Changes,
         SelectEventsWhere "select_events_where" Changes,
         SelectNone "select_none" Changes,
@@ -2690,6 +2697,9 @@ actions! {
         FoldMidiRows "fold_midi_rows" Changes,
         ChooseMidiRow "choose_midi_row" Changes,
         TypeMidiRow "type_midi_row" Changes,
+        FocusMidiItem "focus_midi_item" Changes,
+        ShowMidiItem "show_midi_item" Changes,
+        LockMidiItem "lock_midi_item" Changes,
     }
     CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
         RankTakes "rank_takes" Reads,

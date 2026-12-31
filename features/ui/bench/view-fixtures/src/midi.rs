@@ -4,6 +4,7 @@
 
 use item::{ItemAction, ItemId};
 use midi_item::{Body, CurveShape, Event, EventId, Message, MidiItem, Note, NoteId};
+use mixer::MixerAction;
 use project::ProjectAction;
 use tempo_map::TempoAction;
 use timeline::{Pick, Timeline, TimelineAction};
@@ -105,4 +106,85 @@ pub fn midi() -> Fixture {
         })
         .expect("selecting an item is a plain value");
     built("midi", &actions, timeline)
+}
+
+/// "Small Room", made up: the four chords of `midi`, two a section.
+const SMALL_ROOM: &str = "\
+Small Room - Studio
+120bpm 4/4 #Eb
+
+VS 2
+Eb
+Cm
+
+CH 2
+Ab
+Bb
+";
+
+/// The ids `midi-items` gives beside `midi`'s, for tests.
+pub mod beside {
+    use super::{ItemId, TrackId};
+    pub const BASS: TrackId = TrackId(2);
+    pub const PAD: TrackId = TrackId(3);
+    /// The root of each chord, a note a bar.
+    pub const BASS_ITEM: ItemId = ItemId(2);
+    /// Two bars from bar 2, on a tempo of its own (60 bpm: half the song's).
+    pub const PAD_ITEM: ItemId = ItemId(3);
+}
+
+/// Three items selected on three tracks, on one song with a chart: `midi`'s
+/// keys, a bass under them, and a pad on its own tempo from bar 2 to 3.
+pub fn midi_items() -> Fixture {
+    let made = |notes: &[(i64, i64, u8)], length: i64| {
+        let notes = notes.iter().map(|(start, length, pitch)| Note::new(*start, *length, *pitch, 90));
+        MidiItem {
+            notes: (1..).map(NoteId).zip(notes).collect(),
+            length,
+            ..MidiItem::new()
+        }
+    };
+    let bass = made(
+        &[(0, 3 * Q, 39), (BAR, 3 * Q, 36), (2 * BAR, 3 * Q, 32), (3 * BAR, 3 * Q, 34)],
+        4 * BAR,
+    );
+    let pad = made(&[(0, 2 * Q, 67), (2 * Q, 2 * Q, 68)], 4 * Q);
+    let mut pad = pad.item(beside::PAD_ITEM, beside::PAD, 2.0, 4.0);
+    pad.ruler = timebase::Ruler::Own {
+        bpm: 60.0,
+        signature: tempo_map::TimeSignature::new(4, 4),
+    };
+    let tracks = [
+        (ids::TRACK, "Keys", 0x4F_8F_E0, content().item(ids::ITEM, ids::TRACK, 0.0, 8.0)),
+        (
+            beside::BASS,
+            "Bass",
+            0xE0_8A_3C,
+            bass.item(beside::BASS_ITEM, beside::BASS, 0.0, 8.0),
+        ),
+        (beside::PAD, "Pad", 0x5F_B8_6A, pad),
+    ];
+    let of_track = |(id, name, colour, item)| -> [ProjectAction; 3] {
+        [
+            TrackAction::AddTrack {
+                track: Track::new(id, name),
+            }
+            .into(),
+            MixerAction::SetColor { id, color: Some(colour) }.into(),
+            ItemAction::AddItem { item }.into(),
+        ]
+    };
+    let timeline = Timeline::default()
+        .apply(&TimelineAction::SelectItems {
+            items: vec![ids::ITEM, beside::BASS_ITEM, beside::PAD_ITEM],
+            how: Pick::Only,
+        })
+        .expect("selecting items is a plain value");
+    let chart = crate::charts::laid("midi-items", SMALL_ROOM, "Small Room");
+    let actions: Vec<ProjectAction> = tracks.into_iter().flat_map(of_track).collect();
+    Fixture {
+        project: chart.project.apply_all(&actions).expect("the song takes three items"),
+        timeline,
+        ..chart
+    }
 }

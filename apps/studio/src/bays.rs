@@ -2,7 +2,7 @@
 //! each panel drawn from the window's project and selection, its gestures
 //! run as this window's person (`Screen::run_actions`, one step each).
 //! Opened from the View menu, or `session do command.toggle_media_bay`,
-//! `command.toggle_fx_bay`, `command.toggle_track_manager`, `command.toggle_envelope_manager`, each floating
+//! `command.toggle_fx_bay`, `command.toggle_track_manager`, `command.toggle_mark_manager`, `command.toggle_envelope_manager`, each floating
 //! over the window (their kinds' home in `screen.rs`'s catalog).
 //!
 //! What the media bay knows of the disk is looked at on a thread of its
@@ -334,6 +334,27 @@ pub(crate) fn TrackManagerHere() -> Element {
     let execute = move |actions: Vec<Action>| running.run_actions(actions);
     rsx! {
         track_manager::TrackManager { project, selected, execute }
+    }
+}
+
+/// The marks selected in this window that `project` has, for their editor.
+pub(crate) fn chosen_marks(screen: &Screen, project: &project::ProjectState) -> Vec<mark_manager::Row> {
+    mark_manager::chosen(project, &screen.timeline.read().presence.marks)
+}
+
+/// The Marker Manager, on this window's project, mark selection and lanes.
+#[component]
+pub(crate) fn MarkManagerHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let (selected, hidden) = {
+        let timeline = screen.timeline.read();
+        (timeline.presence.marks.clone(), timeline.view.mark_lanes_hidden.clone())
+    };
+    let running = screen.clone();
+    let execute = move |actions: Vec<Action>| running.run_actions(actions);
+    rsx! {
+        mark_manager::MarkManager { project, selected, hidden, execute }
     }
 }
 

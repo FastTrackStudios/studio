@@ -347,4 +347,36 @@ interactions (
         {at 2.0, does click, on "the Rows panel", says "the Rows panel again"}
         {at 2.6, does drag, on "the Rows dial", by "50 0", lasts 0.9, says "Used: only what the item plays"}
     )}
+    // Several items open: keys, bass and pad of one made-up song (#842).
+    {name "bring an item to the front", binding "click one of its notes, or its name", fixture midi-items, seconds 2.5, expect ("the note Eb2 of bar 1" "the ghosts of Keys"), steps (
+        {at 0.3, does click, on "the ghosts of Bass", says "a dim note is another item's: a click brings it to the front"}
+    )}
+    {name "move notes to another item", binding "Items, Move notes to it, then its name", fixture midi-items, seconds 5, expect ("the front item Bass" "the selected note G3 of bar 1" "3 of the selected notes"), steps (
+        {at 0.3, does drag, on "the row of C4 at beat 1.2", to "the row of D3 at beat 1.3", lasts 0.8, says "the first chord"}
+        {at 1.5, does click, on "the Items panel", says "the items open"}
+        {at 2.1, does drag, on "the Press dial", by "30 0", lasts 0.6, says "a press moves notes there"}
+        {at 3.2, does click, on "the open item Bass", says "moved: one undo step"}
+    )}
+    {name "copy notes to another item", binding "Items, Copy notes to it, then its name", fixture midi-items, seconds 4, expect ("the front item Keys" "the note Eb3 of bar 1" "7 of the ghosts of Bass"), steps (
+        {at 0.3, does drag, on "the row of C4 at beat 1.2", to "the row of D3 at beat 1.3", lasts 0.8, says "the first chord"}
+        {at 1.5, does click, on "the Items panel", says "the items open"}
+        {at 2.1, does drag, on "the Press dial", by "60 0", lasts 0.6, says "a press copies notes there"}
+        {at 3.2, does click, on "the open item Bass", says "copied: the bass has them too"}
+    )}
+    {name "edit several items together", binding "Items, All together, then as one", fixture midi-items, seconds 5, expect ("the note E2 of bar 1" "the note E3 of bar 1"), steps (
+        {at 0.3, does click, on "the Items panel", says "the items open"}
+        {at 0.9, does drag, on "the Edit dial", by "30 0", lasts 0.6, says "all together: every note is this editor's"}
+        {at 2.0, does click, on "the note Eb2 of bar 1", says "the bass's note"}
+        {at 2.6, does click, on "the note Eb3 of bar 1", hold shift, says "and the keys'"}
+        {at 3.4, does key, key "ArrowUp", says "one key, one undo step, both items"}
+    )}
+    {name "hide an item", binding "its eye", fixture midi-items, seconds 3, expect ("0 of the ghosts of Bass" "the ghosts of Pad"), steps (
+        {at 0.3, does click, on "the Items panel", says "the items open"}
+        {at 1.0, does click, on "the eye of Bass", says "its eye: not drawn"}
+    )}
+    {name "lock an item", binding "its lock", fixture midi-items, seconds 4, expect ("the shut lock of Bass" "the front item Keys"), steps (
+        {at 0.3, does click, on "the Items panel", says "the items open"}
+        {at 1.0, does click, on "the lock of Bass", says "its lock: as it is"}
+        {at 2.0, does click, on "the ghosts of Bass", says "a click goes through to the roll"}
+    )}
 )

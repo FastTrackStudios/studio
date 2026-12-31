@@ -46,6 +46,8 @@ pub enum Panel {
     Rows,
     /// The note maps there are, and what taking one does.
     Maps,
+    /// The items open: in front, hidden, locked, and what edits reach.
+    Items,
 }
 
 impl Panel {
@@ -78,6 +80,7 @@ impl Panel {
             Panel::Lanes => "Lanes",
             Panel::Rows => "Rows",
             Panel::Maps => "Names",
+            Panel::Items => "Items",
         }
     }
 
@@ -169,6 +172,14 @@ pub enum Dial {
     /// What a note map taken does: 0 names the rows, 1 rewrites the notes
     /// for it too.
     MapsThen,
+    /// Whether every open item not locked is edited, or only the one in front.
+    ItemsEdit,
+    /// What a press on an item in the panel does ([`crate::ItemPress`]).
+    ItemsPress,
+    /// Whether an item's end moves to its last note's.
+    ItemsEnd,
+    /// What of the song is over the roll: its chords, its markers.
+    Bands,
 }
 
 /// A dial's panel, name, range, step, where it starts, and its words when
@@ -248,7 +259,7 @@ pub const THEN: &[&str] = &[
 ];
 
 /// Every dial of every panel.
-pub const DIALS: [DialSpec; 42] = {
+pub const DIALS: [DialSpec; 46] = {
     use Dial as D;
     use Panel as P;
     const PERCENT: (f64, f64) = (0.0, 100.0);
@@ -291,7 +302,13 @@ pub const DIALS: [DialSpec; 42] = {
         choice(D::TransposeSnap, P::Transpose, "Onto scale", &["Off", "Nearest", "Up", "Down"], 0.0),
         choice(D::ScaleRoot, P::Scale, "Root", ROOTS, 0.0),
         choice(D::ScaleMode, P::Scale, "Scale", MODE_NAMES, 0.0),
-        choice(D::ScaleRows, P::Scale, "Other rows", &["As they are", "Dimmed"], 0.0),
+        choice(
+            D::ScaleRows,
+            P::Scale,
+            "Other rows",
+            &["As they are", "Dimmed", "By the chord"],
+            0.0,
+        ),
         choice(D::ScaleLock, P::Scale, "Draw", &["Any note", "In the scale"], 0.0),
         number(D::FilterPitchLow, P::Filter, "Lowest", PITCH, 0.0, ""),
         number(D::FilterPitchHigh, P::Filter, "Highest", PITCH, 127.0, ""),
@@ -315,6 +332,10 @@ pub const DIALS: [DialSpec; 42] = {
         number(D::LaneController, P::Lanes, "Controller", PITCH, 74.0, ""),
         choice(D::RowsShown, P::Rows, "Rows", crate::rows::ROWS, 0.0),
         choice(D::MapsThen, P::Maps, "Taken", &["Names only", "Notes too"], 0.0),
+        choice(D::ItemsEdit, P::Items, "Edit", crate::items::EDITS, 0.0),
+        choice(D::ItemsPress, P::Items, "Press", crate::items::PRESSES, 0.0),
+        choice(D::ItemsEnd, P::Items, "Item's end", crate::items::ENDS, 0.0),
+        choice(D::Bands, P::Scale, "Song band", crate::items::BANDS, 0.0),
     ]
 };
 
@@ -656,7 +677,15 @@ impl MidiView {
                     });
                 }
             }
-            Panel::Scale | Panel::Filter | Panel::Lanes | Panel::Tools | Panel::Grids | Panel::Edits | Panel::Rows | Panel::Maps => {}
+            Panel::Scale
+            | Panel::Filter
+            | Panel::Lanes
+            | Panel::Tools
+            | Panel::Grids
+            | Panel::Edits
+            | Panel::Rows
+            | Panel::Maps
+            | Panel::Items => {}
         }
         steps
     }

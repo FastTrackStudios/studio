@@ -1,4 +1,4 @@
-# Every action, version 1.33
+# Every action, version 1.37
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -56,6 +56,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_piano_roll` | Show or hide the MIDI editor. | changes |  | 1.20 |
 | `insert_track` | Add an empty track. | changes |  | 1.20 |
 | `insert_region` | Make a region from the time selection. | changes |  | 1.20 |
+| `insert_section` | A section of the song (a region on the sections' lane) over the time selection. | changes |  | 1.36 |
 | `next_take` | Play the next take of the selected items. | changes |  | 1.20 |
 | `keep_folder_take` | Keep the playing take of the selected folder item. | changes |  | 1.0 |
 | `rank_folder_take` | Raise or lower the rating of the playing folder take. | changes | `up` | 1.0 |
@@ -133,6 +134,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `recall_track_view` | Recall a track layout in this window. | changes | `slot` | 1.0 |
 | `toggle_mixer_master` | Pin or hide the master strip in the mixer. | changes |  | 1.0 |
 | `toggle_progress_bar` | Show or hide the window’s song progress bar. | changes |  | 1.0 |
+| `toggle_multi_tool` | The multi-tool's zones on or off: over the points selected on an envelope, and the velocities of the notes selected. | changes |  | 1.35 |
 | `toggle_snap` | Snapping on or off (1157). | changes |  | 1.0 |
 | `recall_screenset` | The workspace's screenset in slot `slot` (40454 to 40463). | changes | `slot` | 1.0 |
 | `toggle_mixer` | The mixer shown in the window it was pressed in, or hidden: the arrangement takes its room (40078). | changes |  | 1.0 |
@@ -144,6 +146,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_effect_chain` | The picked track's whole effect chain: its layers, macros and modules. | changes |  | 1.0 |
 | `toggle_review` | What everyone says about the mix, each at its moment in the song. | changes |  | 1.26 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
+| `toggle_track_organizer` | Organize Tracks: what the song's track template would change on the selected tracks, each change ticked before it's made. | changes |  | 1.37 |
+| `toggle_mark_manager` | The Marker Manager: every marker, region and section as a row of a table (REAPER's Region/Marker Manager). | changes |  | 1.36 |
 | `toggle_envelope_manager` | The envelope manager: everything the song can automate, by track, send and effect (REAPER's). | changes |  | 1.25 |
 | `toggle_clean_up` | Clean Up: silence, breaths, timing and levels of the selected parts (E). | changes |  | 1.0 |
 | `toggle_no_hit_markers` | The drum markers with no hit under them, listed: each put on its hit, taken out or kept. | changes |  | 1.0 |
@@ -175,7 +179,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `midi_spell_sharps` | The selected notes written with sharps, with flats, or as the key's rule writes them. | changes |  | 1.0 |
 | `midi_spell_flats` | The selected notes written with flats. | changes |  | 1.0 |
 | `midi_spell_by_rule` | The selected notes written as the key's rule writes them. | changes |  | 1.0 |
-| `midi_apply_panel` | The MIDI editor's open panel does what it shows: its edit made, or its filter's notes selected. | changes |  | 1.0 |
+| `midi_apply_panel` | The MIDI editor's open panel does what it shows: its edit made, or its filter's notes selected. | changes |  | 1.34 |
 
 ## transport
 
@@ -380,7 +384,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `clear_envelope` | Delete every point of an envelope (the envelope stays). | destroys | `id` | 1.0 |
 | `write_authored` | Points written by `author` (a leveler, a plug-in, an agent) over the span they cover, replacing what's there; with `keep_user_edits`, the user's own points there stay and shape their stretches. | changes | `author`, `id`, `keep_user_edits`?, `points` | 1.0 |
 | `set_over` | "Only here": parameters with a value of their own over some parts of the song, and as they are everywhere else. | changes | `rides` | 1.0 |
-| `automate_by_section` | A parameter set section by section: up in every chorus, down where it's quiet. | changes | `by_section` | 1.0 |
+| `automate_by_section` | A parameter set section by section: up in every chorus, down where it's quiet. | changes | `by_section` | 1.34 |
 | `carry_automation` | Values set over parts of the song (`set_over`) somewhere else in it, as when their sections are moved: every part of each ride, where it is now. | changes | `rides` | 1.28 |
 | `show_envelopes` | Show or hide every envelope `filter` takes. | changes | `filter`, `visible` | 1.0 |
 | `arm_envelopes` | Arm or disarm every envelope `filter` takes. | changes | `armed`, `filter` | 1.0 |
@@ -470,9 +474,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `rename_snapshot` | Rename a snapshot. | changes | `id`, `name` | 1.0 |
 | `delete_snapshot` | Take a snapshot away; the mix stays as it is. | destroys | `id` | 1.0 |
 | `move_snapshot` | Move a snapshot to place `to` in the list (0 is first). | changes | `id`, `to` | 1.0 |
-| `place_snapshot` | Have the song go to a snapshot by itself at `at` seconds, over `glide` seconds: levels, pans, widths and sends, in playback and in a render. | changes | `at`, `glide`?, `id` | 1.0 |
-| `move_placed_snapshot` | The snapshot placed at `at`, at `to` instead, over `glide` seconds (none: as long as it took). | changes | `at`, `glide`?, `to` | 1.0 |
-| `remove_placed_snapshot` | Take the place at `at` away; the snapshot stays. | destroys | `at` | 1.0 |
+| `place_snapshot` | Have the song go to a snapshot by itself at `at` seconds, over `glide` seconds: levels, pans, widths and sends, in playback and in a render. | changes | `at`, `glide`?, `id` | 1.34 |
+| `move_placed_snapshot` | The snapshot placed at `at`, at `to` instead, over `glide` seconds (none: as long as it took). | changes | `at`, `glide`?, `to` | 1.34 |
+| `remove_placed_snapshot` | Take the place at `at` away; the snapshot stays. | destroys | `at` | 1.34 |
 | `compare_snapshot` | Hear a snapshot against the mix as it was; again, back. | changes | `id` | 1.0 |
 | `keep_snapshot` | Keep a snapshot as it is, at the end of the list: what a project is built or imported with. | changes | `head`?, `id`, `snapshot` | 1.0 |
 
@@ -738,6 +742,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_group_follow` | Keep linked edits together in this window. | changes | `on` | 1.30 |
 | `set_grid` | What snapping snaps to. | changes | `grid` | 1.0 |
 | `set_rulers` | Change the primary ruler, companion rulers or timecode rate in this window. | changes | `rulers` | 1.0 |
+| `show_mark_lane` | Show the markers and regions on a ruler lane in this window, or not. | changes | `lane`, `shown` | 1.36 |
 | `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |
 | `set_snap_targets` | Choose the extra points that attract items and edges during a drag. | changes | `targets` | 1.27 |
 | `set_follow` | The arrangement following the playhead, or not. | changes | `on` | 1.0 |
@@ -905,8 +910,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `remove_events` | Remove events. | destroys | `events`, `id` | 1.0 |
 | `set_event` | Replace one event. | changes | `event`, `id`, `value` | 1.0 |
 | `move_events` | Move events by `ticks`, and their values by `by` (in what they hold: a controller's steps, an expression's units); sysex, text and the like have none. | changes | `by`?, `events`, `id`, `ticks` | 1.0 |
-| `draw_expression` | Draw one dimension of a note's own expression: its events from `start` to `end` are replaced by `points`, each held to the next. | changes | `dimension`, `end`, `id`, `note`, `points`, `start` | 1.0 |
-| `place_notes` | Put notes on the rows of a layout (a map of named notes, a scale's rows): `notes` each to a pitch of its own and `ticks` later (with `copies`, copies of them, their ids counting up from it), `new` ones added, and the controller events that say which row it is where one pitch is several: `remove_events` gone, then `add_events` put in. | changes | `add_events`?, `copies`?, `id`, `new`?, `notes`?, `remove_events`?, `ticks`? | 1.0 |
+| `draw_expression` | Draw one dimension of a note's own expression: its events from `start` to `end` are replaced by `points`, each held to the next. | changes | `dimension`, `end`, `id`, `note`, `points`, `start` | 1.34 |
+| `place_notes` | Put notes on the rows of a layout (a map of named notes, a scale's rows): `notes` each to a pitch of its own and `ticks` later (with `copies`, copies of them, their ids counting up from it), `new` ones added, and the controller events that say which row it is where one pitch is several: `remove_events` gone, then `add_events` put in. | changes | `add_events`?, `copies`?, `id`, `new`?, `notes`?, `remove_events`?, `ticks`? | 1.34 |
 | `draw_lane` | Draw a lane freehand: its events on `channel` from `start` to `end` are replaced by `points`. | changes | `channel`, `end`, `id`, `lane`, `points`, `shape`?, `start` | 1.0 |
 | `ramp_lane` | Draw a straight line in a lane: its events on `channel` from `start` to `end` are replaced by one every `step` ticks going from `from` to `to`, with ids counting up from `first`. | changes | `channel`, `end`, `first`, `from`, `id`, `lane`, `start`, `step`, `to` | 1.0 |
 | `scale_lane` | Scale a lane's values on `channel` from `start` to `end` about `pivot` by `factor`, kept inside its range. | changes | `channel`, `end`, `factor`, `id`, `lane`, `pivot`, `start` | 1.0 |
@@ -943,6 +948,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `glue_notes` | Join notes on one pitch and channel that follow each other with at most `max_gap` ticks between (overlapping ones too) into the first. | changes | `id`, `max_gap`, `notes` | 1.0 |
 | `remove_duplicate_notes` | Remove notes on the pitch and channel of an earlier one starting within `tolerance` ticks of it (de-flam, doubled notes). | destroys | `id`, `notes`, `tolerance` | 1.0 |
 | `transform` | The logical editor's "do" (#836): `steps` run in order on the notes `target` names (resolved once, before the first; a note a step removed is left out of the steps after), as one edit and one undo step. | changes | `id`, `steps`, `target` | 1.0 |
+| `edit_items` | One edit made over several MIDI items as if they were one, and one undo step: `edit` sees `first`'s content and the notes sounding in `others`, each at the tick of `first` where it plays (all of them as many whole notes later as it takes for none to be before 0; see [`crate::together`] for the ids the others' notes go by). | changes | `edit`, `extend`?, `first`, `others`? | 1.34 |
+| `move_notes_to_item` | Notes moved to another MIDI item, playing when they did: `first` is the id the first has there, the rest counting up from it. | changes | `copy`?, `first`, `id`, `notes`, `to` | 1.34 |
 
 ## video_item
 
@@ -1034,6 +1041,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `select_where` | Every note a filter holds for (REAPER's event filter, the logical editor's "find"). | changes | `filter`, `how`?, `item` | 1.0 |
 | `select_similar` | Every note like `to` in every way `by` names; `bar` is the bar's length in ticks, for a beat position. | changes | `bar`?, `by`, `how`?, `item`, `to` | 1.0 |
 | `invert_selection` | Every note that wasn't selected, and none that was. | changes | `item` | 1.0 |
+| `select_beside` | These notes of another item too, instead of what was selected in it; what's selected elsewhere stays. | changes | `item`, `notes`? | 1.34 |
 | `select_events` | Controller points. | changes | `events`, `how`?, `item` | 1.0 |
 | `select_events_where` | Controller points a filter holds for. | changes | `filter`, `how`?, `item` | 1.0 |
 | `select_none` | Nothing. | changes |  | 1.0 |
@@ -1358,6 +1366,14 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_for_live_input` | Pre-roll a seek while live input is heard too, or not. | changes | `on` | 1.0 |
 | `set_length` | How long, in milliseconds (0 to [`MAX_SEEK_PREROLL_MS`]). | changes | `ms` | 1.0 |
 
+## song_tracks
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `use_golden_template` | Go by the golden template: a renamed track takes its colours. | changes |  | 1.37 |
+| `use_no_template` | Go by no template: a renamed track keeps its colour. | changes |  | 1.37 |
+| `use_template` | Go by this template, kept whole in the song. | changes | `template` | 1.37 |
+
 ## palette
 
 | action | does | effect | takes | since |
@@ -1441,12 +1457,12 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 
 | action | does | effect | takes | since |
 |---|---|---|---|---|
-| `set_note_names` | The whole map, in place of the one there was. | changes | `map`, `owner` | 1.0 |
-| `clear_note_names` | No map of its own. | destroys | `owner` | 1.0 |
-| `add_note_name` | One more row, at `at` from the top (none: the last); the first makes the map. | changes | `at`?, `owner`, `row` | 1.0 |
-| `set_note_name` | A row as `value` says, where it was. | changes | `owner`, `row`, `value` | 1.0 |
-| `move_note_name` | A row `to` that many from the top. | changes | `owner`, `row`, `to` | 1.0 |
-| `remove_note_name` | A row gone; its notes stay. | destroys | `owner`, `row` | 1.0 |
+| `set_note_names` | The whole map, in place of the one there was. | changes | `map`, `owner` | 1.34 |
+| `clear_note_names` | No map of its own. | destroys | `owner` | 1.34 |
+| `add_note_name` | One more row, at `at` from the top (none: the last); the first makes the map. | changes | `at`?, `owner`, `row` | 1.34 |
+| `set_note_name` | A row as `value` says, where it was. | changes | `owner`, `row`, `value` | 1.34 |
+| `move_note_name` | A row `to` that many from the top. | changes | `owner`, `row`, `to` | 1.34 |
+| `remove_note_name` | A row gone; its notes stay. | destroys | `owner`, `row` | 1.34 |
 
 ## effects
 
@@ -1772,19 +1788,22 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_midi_snap` | Snapping on when off, off when on (the tool bar's Snap button). | changes |  | 1.0 |
 | `show_midi_lane` | The controller lane `index` shown (from 0, in the editor's order), alone. | changes | `index` | 1.0 |
 | `next_midi_lane` | The next controller lane shown, the first after the last; with lanes chosen, the top one put under the others. | changes |  | 1.0 |
-| `set_midi_lanes` | These lanes shown under the velocities, top first, each as tall as it says; none: the item's first. | changes | `lanes`? | 1.0 |
+| `set_midi_lanes` | These lanes shown under the velocities, top first, each as tall as it says; none: the item's first. | changes | `lanes`? | 1.34 |
 | `set_midi_camera` | The roll looking where `camera` says; none: fitted to the notes. | changes | `camera`? | 1.0 |
-| `set_midi_tool` | The tool in hand. | changes | `tool` | 1.0 |
-| `hold_midi_tool` | A tool over the one in hand while its key is down; none: let go. | changes | `tool`? | 1.0 |
-| `set_midi_panel` | The panel open under the tool bar; none: closed, its preview gone. | changes | `panel`? | 1.0 |
-| `set_midi_dial` | A dial turned to `value`, on its step; none: where it starts. | changes | `dial`, `value`? | 1.0 |
-| `set_midi_groove` | The feel quantise goes by; none: the grid. | changes | `groove`? | 1.0 |
-| `keep_midi_preset` | The panel's dials as they are, kept under `name` (over one of that name there); no name: what they say. | changes | `name`?, `panel` | 1.0 |
-| `recall_midi_preset` | A kept panel opened, its dials as they were kept. | changes | `name`, `panel` | 1.0 |
-| `forget_midi_preset` | A kept panel's settings gone; the panel's dials stay as they are. | changes | `name`, `panel` | 1.0 |
-| `fold_midi_rows` | A group of named rows put away under its header, or opened; neither said: the other way. | changes | `folded`?, `group` | 1.0 |
-| `choose_midi_row` | The row the panel's names are for; none: no row. | changes | `row`? | 1.0 |
-| `type_midi_row` | Which of the chosen row's names is being typed; none: done. | changes | `text`? | 1.0 |
+| `set_midi_tool` | The tool in hand. | changes | `tool` | 1.34 |
+| `hold_midi_tool` | A tool over the one in hand while its key is down; none: let go. | changes | `tool`? | 1.34 |
+| `set_midi_panel` | The panel open under the tool bar; none: closed, its preview gone. | changes | `panel`? | 1.34 |
+| `set_midi_dial` | A dial turned to `value`, on its step; none: where it starts. | changes | `dial`, `value`? | 1.34 |
+| `set_midi_groove` | The feel quantise goes by; none: the grid. | changes | `groove`? | 1.34 |
+| `keep_midi_preset` | The panel's dials as they are, kept under `name` (over one of that name there); no name: what they say. | changes | `name`?, `panel` | 1.34 |
+| `recall_midi_preset` | A kept panel opened, its dials as they were kept. | changes | `name`, `panel` | 1.34 |
+| `forget_midi_preset` | A kept panel's settings gone; the panel's dials stay as they are. | changes | `name`, `panel` | 1.34 |
+| `fold_midi_rows` | A group of named rows put away under its header, or opened; neither said: the other way. | changes | `folded`?, `group` | 1.34 |
+| `choose_midi_row` | The row the panel's names are for; none: no row. | changes | `row`? | 1.34 |
+| `type_midi_row` | Which of the chosen row's names is being typed; none: done. | changes | `text`? | 1.34 |
+| `focus_midi_item` | The open item in front, the one edited; none: the first open. | changes | `item`? | 1.34 |
+| `show_midi_item` | An open item drawn behind the one in front, or not; neither said: the other way. | changes | `item`, `shown`? | 1.34 |
+| `lock_midi_item` | An open item kept from being edited with the others, or by a press on its notes; neither said: the other way. | changes | `item`, `locked`? | 1.34 |
 
 ## comp_analysis
 
