@@ -15,7 +15,7 @@ const ON_THE_LINE: f64 = 1e-3;
 const STEPS: f64 = 100.0;
 
 /// A song of the set.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Song {
     pub entry: EntryId,
     pub title: String,
@@ -280,7 +280,7 @@ fn stems(given: &Given) -> Vec<Stem> {
                 name: track.name.clone(),
                 muted: mix.is_some_and(|mix| mix.muted),
                 silent: silent(project, track.id),
-                db: mix.map_or(0.0, setlist::plan::StemMix::trim_db),
+                db: mix.map_or(0.0, setlist::StemMix::trim_db),
             }
         })
         .collect()

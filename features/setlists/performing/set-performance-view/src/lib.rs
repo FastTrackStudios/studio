@@ -257,7 +257,7 @@ fn Songs(page: Shown) -> Element {
             for (n, song) in page.songs.clone().into_iter().enumerate() {
                 Press {
                     key: "{song.entry.0}",
-                    class: if song.current { "row now" } else { "row" },
+                    class: match song.current { true => "row now", false => "row" },
                     name: "song-{song.entry.0}",
                     label: "{song.title}",
                     on: song.current,
@@ -284,8 +284,13 @@ fn decibels(db: f64) -> String {
 fn Tonight(page: Shown) -> Element {
     let asking: Asking = use_context();
     let shown = use_memo(use_reactive!(|page| page));
-    let changed = page.stems.iter().any(|stem| stem.muted || stem.db != 0.0) || page.cues.iter().any(|cue| !cue.on && !cue.silent && cue.stem.is_some());
-    let nudge = if page.nudge == 0.0 { "The song's".to_owned() } else { format!("{:+.1} %", page.nudge) };
+    let changed = page.stems.iter().any(|stem| stem.muted || stem.db != 0.0)
+        || page.cues.iter().any(|cue| !cue.on && !cue.silent && cue.stem.is_some());
+    let nudge = if page.nudge == 0.0 {
+        "The song's".to_owned()
+    } else {
+        format!("{:+.1} %", page.nudge)
+    };
     rsx! {
         div { class: "sp-list tonight", "data-performer-tonight": "",
             div { class: "row",

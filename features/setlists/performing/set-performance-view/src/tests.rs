@@ -31,7 +31,11 @@ fn song() -> ProjectState {
     song.tempo = TempoMap::constant(120.0, TimeSignature::default());
     song.marks = Marks::from_parts(
         [],
-        [region(1, 0.0, 8.0, "Verse"), region(2, 8.0, 16.0, "Chorus"), region(3, 16.0, 20.0, "Outro")],
+        [
+            region(1, 0.0, 8.0, "Verse"),
+            region(2, 8.0, 16.0, "Chorus"),
+            region(3, 16.0, 20.0, "Outro"),
+        ],
         [],
     );
     song.mixer = Mixer::from_parts(Strip::default(), [(TrackId(5), muted)], &tracks);
@@ -120,7 +124,10 @@ fn stopped(performance: &Performance) -> Shown {
 #[test]
 fn the_page_says_the_song_the_section_and_the_bar() {
     let page = page(&performance(), 3.0);
-    assert_eq!((page.title.as_str(), page.tempo.as_str(), page.meter.as_str()), ("First Light", "120", "4/4"));
+    assert_eq!(
+        (page.title.as_str(), page.tempo.as_str(), page.meter.as_str()),
+        ("First Light", "120", "4/4")
+    );
     assert_eq!(page.clock, ("0:03".to_owned(), "0:20".to_owned()));
     let now = Now {
         name: "Verse".into(),
@@ -129,7 +136,11 @@ fn the_page_says_the_song_the_section_and_the_bar() {
         progress: 0.37,
     };
     assert_eq!(page.now, now);
-    let sections: Vec<_> = page.sections.iter().map(|section| (section.name.as_str(), section.bars, section.at)).collect();
+    let sections: Vec<_> = page
+        .sections
+        .iter()
+        .map(|section| (section.name.as_str(), section.bars, section.at))
+        .collect();
     assert_eq!(
         sections,
         [("Verse", 4, Where::Now), ("Chorus", 4, Where::Ahead), ("Outro", 2, Where::Ahead)]
@@ -162,7 +173,11 @@ fn the_queued_section_shows_bars_to_go() {
 #[test]
 fn a_repeat_a_stop_and_a_late_move_say_so() {
     let said = |to, late| {
-        let queued = QueuedMove { to, late, ..to_the_chorus() };
+        let queued = QueuedMove {
+            to,
+            late,
+            ..to_the_chorus()
+        };
         page(
             &Performance {
                 queued: Some(queued),
@@ -242,12 +257,7 @@ fn the_click_the_count_and_the_guide_are_tonights() {
     let cues = page(&muted, 0.0).cues;
     let on: Vec<_> = cues.iter().map(|cue| (cue.name, cue.on)).collect();
     assert_eq!(on, [("Click", true), ("Count", true), ("Guide", false)]);
-    let mute = |stem: &str, muted| {
-        Some(Ask::Perform(PerformAction::SetStemMute {
-            stem: stem.into(),
-            muted,
-        }))
-    };
+    let mute = |stem: &str, muted| Some(Ask::Perform(PerformAction::SetStemMute { stem: stem.into(), muted }));
     assert_eq!(press::cue(&cues[0]), mute("Click", true));
     assert_eq!(press::cue(&cues[2]), mute("Guide", false));
 }
@@ -315,7 +325,11 @@ fn a_section_pressed_comes_when_this_one_ends_and_pressed_again_is_called_off() 
     let to = |when| PerformAction::JumpToSection { section: 2, when };
     assert_eq!(press::section(&page, &page.sections[1], false), to(When::EndOfSection));
     let still = stopped(&performance());
-    assert_eq!(press::section(&still, &still.sections[1], false), to(When::Now), "nothing plays to wait for");
+    assert_eq!(
+        press::section(&still, &still.sections[1], false),
+        to(When::Now),
+        "nothing plays to wait for"
+    );
     let coming = Performance {
         queued: Some(to_the_chorus()),
         ..performance()
@@ -393,7 +407,9 @@ fn drawn(page: Option<Shown>, size: (u32, u32)) -> (Headless, Asked) {
 
 /// Pressed for `ms`.
 fn press_for(window: &mut Headless, name: &str, ms: f64) {
-    let at = window.middle(&format!("[data-perform={name}]")).unwrap_or_else(|| panic!("{name} is there"));
+    let at = window
+        .middle(&format!("[data-perform={name}]"))
+        .unwrap_or_else(|| panic!("{name} is there"));
     NOW.set(1_000.0);
     window.down(at, 1_000.0);
     NOW.set(1_000.0 + ms);
@@ -415,7 +431,10 @@ fn every_size_has_what_a_set_is_run_from_in_reach() {
             let to = std::path::Path::new(&folder).join(format!("a59-1042-performer-{columns}.png"));
             headless_window::write_png(&to, &window.pixels()).expect("written");
         }
-        assert!(window.find(&format!("[data-performer={columns}]")).is_some(), "{size:?} is {columns}");
+        assert!(
+            window.find(&format!("[data-performer={columns}]")).is_some(),
+            "{size:?} is {columns}"
+        );
         for name in ["section-2", "vamp", "repeat", "skip", "cancel", "cue-Click", "cue-Guide", "stop"] {
             let (x, y, width, height) = window
                 .find(&format!("[data-perform={name}]"))

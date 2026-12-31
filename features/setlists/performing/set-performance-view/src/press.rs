@@ -29,11 +29,7 @@ pub fn section(shown: &Shown, section: &Section, held: bool) -> PerformAction {
     }
     PerformAction::JumpToSection {
         section: section.region,
-        when: if held || !shown.playing {
-            When::Now
-        } else {
-            When::EndOfSection
-        },
+        when: if held || !shown.playing { When::Now } else { When::EndOfSection },
     }
 }
 

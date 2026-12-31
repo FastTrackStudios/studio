@@ -5,7 +5,8 @@
 use dioxus::prelude::*;
 use set_performance_view::model::{Given, Health, Song, shown};
 use set_performance_view::press::Ask;
-use set_playback::SetPrepared;
+use set_playback::{SetPlayback as _, SetPrepared};
+use setlist::SetPerformer as _;
 
 use crate::screen::Screen;
 
