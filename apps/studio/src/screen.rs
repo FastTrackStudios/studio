@@ -10774,7 +10774,10 @@ pub(crate) fn wait_for_disk(action: &Action) -> bool {
 /// Whether `action` only moves what the arrangement shows of the song.
 fn moves_the_view(action: &Action) -> bool {
     use timeline::TimelineAction::{ScrollTo, ScrollTracks, SetRows, SetZoom};
-    matches!(action, Action::Timeline(ScrollTo { .. } | ScrollTracks { .. } | SetRows { .. } | SetZoom { .. }))
+    matches!(
+        action,
+        Action::Timeline(ScrollTo { .. } | ScrollTracks { .. } | SetRows { .. } | SetZoom { .. })
+    )
 }
 
 pub(crate) fn needs_written_song(action: &Action) -> bool {
