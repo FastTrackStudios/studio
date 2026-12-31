@@ -487,7 +487,7 @@ pub fn EngravedPage(
 ) -> Element {
     let look = ::theme::current::use_look();
     // The selections' overlays, by what they were made for.
-    let highlights = use_hook(|| Rc::new(RefCell::new(None::<Highlights>)));
+    let highlights = use_hook(|| Rc::new(RefCell::new(Highlights::default())));
     let tools = use_hook(Tools::new);
     // Bumped after every input: what the tool draws and says is read again.
     let mut moved = use_signal(|| 0_u64);
@@ -903,13 +903,9 @@ pub fn EngravedPage(
             if dragged == 0.0 {
                 wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
             }
-            let key = (Arc::as_ptr(&shown.engraved) as usize, wanted.clone(), entered.clone());
-            let mut cache = highlights.borrow_mut();
-            if cache.as_ref().is_none_or(|(had, _)| *had != key) {
-                let pictures = highlighted(&look, &shown.engraved, &geometry, &wanted, &entered);
-                *cache = Some((key, pictures));
-            }
-            cache.as_ref().map(|(_, pictures)| pictures.clone()).unwrap_or_default()
+            highlights.borrow_mut().of(&shown.engraved, (wanted, entered), |(wanted, entered)| {
+                highlighted(&look, &shown.engraved, &geometry, wanted, entered)
+            })
         }
         None => Vec::new(),
     };
@@ -2297,10 +2293,38 @@ fn ShadowNote(shadow: Signal<Option<shadow::Shadow>>) -> Element {
     }
 }
 
-/// What the selections' overlays were made for (the engraving, and each
-/// selection with its selecter's hue, ours none, and what note input has
-/// selected), and each page's overlay.
-type Highlights = ((usize, Vec<(gesture::Selected, Option<u16>)>, Vec<String>), Vec<Option<Picture>>);
+/// Each selection with its selecter's hue, ours none, and what note input has
+/// selected.
+type Wanted = (Vec<(gesture::Selected, Option<u16>)>, Vec<String>);
+
+/// Each page's overlay of the selections, and what they were made for.
+#[derive(Default)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+struct Highlights {
+    /// (Held, so a chart engraved where a dropped one was isn't taken for it.)
+    engraved: std::sync::Weak<Engraved>,
+    wanted: Wanted,
+    pictures: Vec<Option<Picture>>,
+}
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+impl Highlights {
+    /// The overlays of `wanted` on `engraved`: the ones before while neither
+    /// changed, else `drawn` now.
+    fn of(
+        &mut self,
+        engraved: &Arc<Engraved>,
+        wanted: Wanted,
+        drawn: impl FnOnce(&Wanted) -> Vec<Option<Picture>>,
+    ) -> Vec<Option<Picture>> {
+        let on = Arc::downgrade(engraved);
+        if !self.engraved.ptr_eq(&on) || self.wanted != wanted {
+            self.pictures = drawn(&wanted);
+            (self.engraved, self.wanted) = (on, wanted);
+        }
+        self.pictures.clone()
+    }
+}
 
 /// How far above a bar's staff someone's name goes: over its chord symbols.
 const NAME_OVER_BAR: f64 = 34.0;

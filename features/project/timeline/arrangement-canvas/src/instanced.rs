@@ -1183,6 +1183,13 @@ impl Instanced {
         self.reading = 0.0;
     }
 
+    /// Every waveform kept, forgotten: read again as its item is next placed.
+    pub(crate) fn forget_waves(&mut self) {
+        self.columns.kept.clear();
+        self.columns.next = 0;
+        self.columns.dirty = None;
+    }
+
     /// One primitive, to the list being placed.
     fn push(&mut self, instance: Instance) {
         if self.to_overlay {
