@@ -324,6 +324,7 @@ jobs-conformance = { path = "features/engine/jobs/jobs-conformance" }
 jobs-fake = { path = "features/engine/jobs/jobs-fake" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
 key-profiles = { path = "features/control/key-bindings/key-profiles" }
+macros = { path = "features/control/macros/macros" }
 key-sequence = { path = "features/control/key-bindings/key-sequence" }
 keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
 keyflow-annotate = { path = "features/music/keyflow/keyflow-annotate" }
@@ -614,7 +615,6 @@ timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
 timeline-editing = { path = "features/ui/kit/timeline-editing" }
 timeline-lanes = { path = "features/project/timeline/timeline-lanes" }
-timeline-state = { path = "features/project/transport/timeline-state" }
 timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 tool = { path = "features/ui/tools/tool" }

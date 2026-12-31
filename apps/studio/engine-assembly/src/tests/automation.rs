@@ -320,6 +320,52 @@ fn a_trim_envelope_multiplies_the_volume_whatever_the_mode() {
     }
 }
 
+/// A mix snapshot placed in the song is the curve sample for sample, at
+/// every block size, offline as in playback: both play the strip's lanes.
+#[test]
+fn a_placed_snapshot_glides_from_its_own_frame_at_every_block_size() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let id = mix_snapshot::SnapshotId(1);
+    let place = |at, glide| ProjectAction::Snapshot(mix_snapshot::SnapshotAction::PlaceSnapshot { id, at, glide });
+    let fader = |gain| {
+        ProjectAction::Mixer(mixer::MixerAction::SetVolume {
+            id: TrackId(1).into(),
+            gain,
+        })
+    };
+    let expected: Vec<f32> = (0..48_000)
+        .map(|n| {
+            let there = ((f64::from(n) / 48_000.0 - 0.25) / 0.5).clamp(0.0, 1.0);
+            LEVEL * (1.0 - 0.75 * there) as f32
+        })
+        .collect();
+    for block in [64, 333, 1024] {
+        // A bypassed envelope plays nothing: the snapshot has the fader.
+        let bypassed = Envelope {
+            bypassed: true,
+            points: vec![Point::new(0.0, 0.1)],
+            ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
+        };
+        let engine = steady(dir.path(), block, bypassed, Mode::Read);
+        run(&engine, fader(0.25));
+        let take = mix_snapshot::SnapshotAction::TakeSnapshot {
+            id,
+            name: "Low".into(),
+            scope: None,
+            only: None,
+            parent: None,
+        };
+        run(&engine, ProjectAction::Snapshot(take));
+        run(&engine, fader(1.0));
+        run(&engine, place(0.25, 0.5));
+        let heard = left_of(&engine, 48_000);
+        let off = heard.iter().zip(&expected).position(|(a, b)| (a - b).abs() > 1e-6);
+        if let Some(k) = off {
+            panic!("blocks of {block}: frame {k}: {} against {}", heard[k], expected[k]);
+        }
+    }
+}
+
 /// A volume envelope multiplies its fader. Bypassed, it isn't played but
 /// isn't gone either: the fader alone is heard, its points stay, and
 /// switched on again it plays them.

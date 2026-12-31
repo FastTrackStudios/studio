@@ -549,6 +549,7 @@ impl MixVariants {
                     parents_off: None,
                     chains_off: None,
                     parent: None,
+                    placed: Vec::new(),
                 };
             }
             if let Some(audition) = &mut group.audition {

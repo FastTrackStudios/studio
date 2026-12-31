@@ -106,6 +106,8 @@ pub const SETS: &[Set] = &[
             "project_file.save_session",
             "project_history.mark_history",
             "project_history.restore_history",
+            "read.list_steps",
+            "revert",
             "project_history.begin_history_step",
             "project_history.end_history_step",
             "mixer.set_volume",
@@ -498,6 +500,7 @@ pub const SETS: &[Set] = &[
         ops: &[
             "audio_output",
             "key_bindings",
+            "macros",
             "control_surface",
             "plugin_host",
             "streaming",

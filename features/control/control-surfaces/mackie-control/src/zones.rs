@@ -43,7 +43,8 @@ use crate::mcu::Button;
 use crate::navigator::NavMode;
 
 /// The built-in X-Touch zone set, embedded so the surface works with
-/// zero configuration. `FTS_CSI_ZONES=<path>` replaces it wholesale.
+/// zero configuration. `FTS_CSI_ZONES=<path>` replaces it wholesale
+/// ([`ZoneSet::from_env`]).
 pub const DEFAULT_ZONES: &str = include_str!("../config/xtouch.zones.styx");
 
 // ── Styx wire shapes ────────────────────────────────────────────────
@@ -315,15 +316,24 @@ impl ZoneSet {
         Self::parse(DEFAULT_ZONES).expect("embedded default zones must compile")
     }
 
-    /// Load from `FTS_CSI_ZONES` when set, else the built-in set.
-    pub fn load() -> eyre::Result<Self> {
-        match std::env::var("FTS_CSI_ZONES") {
-            Ok(path) if !path.is_empty() => {
-                let text = std::fs::read_to_string(&path).wrap_err_with(|| format!("read zones file {path}"))?;
-                Self::parse(&text).wrap_err_with(|| format!("compile zones file {path}"))
-            }
-            _ => Ok(Self::builtin()),
-        }
+    /// The person's own set, when `FTS_CSI_ZONES` names one.
+    pub fn from_env() -> eyre::Result<Option<Self>> {
+        Self::named(std::env::var_os("FTS_CSI_ZONES").as_deref())
+    }
+
+    /// The set in the file at `path`; none when it's not given or empty.
+    pub fn named(path: Option<&std::ffi::OsStr>) -> eyre::Result<Option<Self>> {
+        let Some(path) = path.filter(|path| !path.is_empty()).map(std::path::Path::new) else {
+            return Ok(None);
+        };
+        let text = std::fs::read_to_string(path).wrap_err_with(|| format!("read zones file {}", path.display()))?;
+        let set = Self::parse(&text).wrap_err_with(|| format!("compile zones file {}", path.display()))?;
+        Ok(Some(set))
+    }
+
+    /// Every zone by its name, in order.
+    pub fn zones(&self) -> std::collections::BTreeMap<&str, &CompiledZone> {
+        self.zones.iter().map(|(name, zone)| (name.as_str(), zone)).collect()
     }
 
     pub fn zone(&self, name: &str) -> Option<&CompiledZone> {
@@ -415,6 +425,26 @@ mod tests {
         assert_eq!(folder.strip_action(0, StripWidget::Fader), Some(&Action::TrackVolume));
         assert_eq!(folder.strip_action(0, StripWidget::Select), Some(&Action::FolderSpill));
         assert_eq!(folder.navigator, Some(NavMode::Folder));
+    }
+
+    /// The file `FTS_CSI_ZONES` names replaces the built-in set; one that
+    /// doesn't read, or isn't there, says so.
+    #[test]
+    fn a_persons_own_file_replaces_the_built_in_set() {
+        let folder = std::env::temp_dir().join(format!("zones-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("mine.zones.styx");
+        std::fs::write(&file, "zones {\n    home {\n        strip {mute @TrackSolo}\n    }\n}\n").unwrap();
+        let mine = ZoneSet::named(Some(file.as_os_str())).unwrap().expect("a set");
+        let home = mine.zone("home").unwrap();
+        assert_eq!(home.strip_action(0, StripWidget::Mute), Some(&Action::TrackSolo));
+        assert_eq!(home.strip_action(0, StripWidget::Fader), None, "nothing of the built-in one");
+        std::fs::write(&file, "zones {home {strip {mute @Nonsense}}}").unwrap();
+        assert!(ZoneSet::named(Some(file.as_os_str())).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(ZoneSet::named(Some(file.as_os_str())).is_err(), "gone");
+        assert!(ZoneSet::named(None).unwrap().is_none());
+        assert!(ZoneSet::named(Some("".as_ref())).unwrap().is_none());
     }
 
     #[test]

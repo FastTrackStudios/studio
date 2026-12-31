@@ -5,8 +5,8 @@
 //! for a host, [`HostAutomationClient`] for a plugin, and the typed points
 //! they exchange as JSON.
 //!
-//! [`merge_points`] is the rule every host applies to a write, kept here
-//! so two hosts never disagree about which of the user's points survive.
+//! Which of the user's points survive a write is `automation`'s rule
+//! (`plan_authored_over`), which every host applies; this is the wire format.
 
 use std::ffi::{c_char, c_void};
 use std::marker::PhantomData;
@@ -183,61 +183,6 @@ pub struct AutomationEdit {
 struct PointsDoc {
     param_id: u32,
     points: Vec<AutomationPoint>,
-}
-
-/// The lane after a write: `existing` (time order) with `[range)` replaced
-/// by `new`, and the user's points kept when `keep_user` (the kept ones
-/// returned beside it).
-///
-/// A kept user point keeps the stretch it shapes, from the point before it
-/// to the point after it in the lane as it was: the plugin's new points
-/// inside that stretch are left out, so the redraw plays as drawn. A run
-/// of user points keeps one stretch around them all.
-#[must_use]
-pub fn merge_points(
-    existing: &[AutomationPoint],
-    range: TimeRange,
-    new: &[AutomationPoint],
-    keep_user: bool,
-) -> (Vec<AutomationPoint>, Vec<AutomationPoint>) {
-    let mut protected: Vec<TimeRange> = Vec::new();
-    let mut kept = Vec::new();
-    if keep_user {
-        // Runs of the user's points inside the range, as index spans.
-        let is_kept = |p: &AutomationPoint| p.by == By::User && range.contains(p.t);
-        let mut start: Option<usize> = None;
-        for (i, p) in existing
-            .iter()
-            .enumerate()
-            .chain(core::iter::once((existing.len(), &AutomationPoint::new(f64::INFINITY, 0.0))))
-        {
-            match (start, i < existing.len() && is_kept(p)) {
-                (None, true) => start = Some(i),
-                (Some(s), false) => {
-                    let from = s.checked_sub(1).and_then(|b| existing.get(b)).map_or(f64::NEG_INFINITY, |b| b.t);
-                    let to = existing.get(i).map_or(f64::INFINITY, |a| a.t);
-                    protected.push(TimeRange::new(from, to));
-                    kept.extend(existing.get(s..i).unwrap_or_default());
-                    start = None;
-                }
-                _ => {}
-            }
-        }
-    }
-    let inside_kept = |t: f64| protected.iter().any(|r| t > r.from && t < r.to);
-    let mut out: Vec<AutomationPoint> = existing
-        .iter()
-        .filter(|p| !range.contains(p.t))
-        .copied()
-        .chain(kept.iter().copied())
-        .chain(
-            new.iter()
-                .filter(|p| range.contains(p.t) && !inside_kept(p.t))
-                .map(|p| p.by(By::Plugin)),
-        )
-        .collect();
-    out.sort_by(|a, b| a.t.total_cmp(&b.t));
-    (out, kept)
 }
 
 /// The caller of a host-automation function: the plugin it serves.
@@ -471,46 +416,6 @@ impl HostAutomationClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn p(t: f64, v: f64, by: By) -> AutomationPoint {
-        AutomationPoint::new(t, v).by(by)
-    }
-
-    #[test]
-    fn a_write_replaces_its_range_and_keeps_what_is_outside() {
-        let existing = [p(0.0, 0.5, By::Plugin), p(1.0, 0.6, By::Plugin), p(5.0, 0.7, By::Plugin)];
-        let (out, kept) = merge_points(
-            &existing,
-            TimeRange::new(0.5, 4.0),
-            &[p(2.0, 0.1, By::User), p(4.5, 0.9, By::Plugin)],
-            true,
-        );
-        assert_eq!(kept, []);
-        let ts: Vec<f64> = out.iter().map(|p| p.t).collect();
-        assert_eq!(ts, [0.0, 2.0, 5.0], "4.5 is outside the range");
-        assert_eq!(out[1].by, By::Plugin, "what the plugin writes is the plugin's");
-    }
-
-    #[test]
-    fn keeping_user_edits_keeps_the_stretch_they_shape() {
-        let existing = [
-            p(0.0, 0.5, By::Plugin),
-            p(1.0, 0.5, By::Plugin),
-            p(2.0, 0.9, By::User),
-            p(3.0, 0.5, By::Plugin),
-            p(4.0, 0.5, By::Plugin),
-        ];
-        let new: Vec<_> = (0..=8).map(|i| p(f64::from(i) * 0.5, 0.2, By::Plugin)).collect();
-        let (out, kept) = merge_points(&existing, TimeRange::ALL, &new, true);
-        assert_eq!(kept, [existing[2]]);
-        let ts: Vec<f64> = out.iter().map(|p| p.t).collect();
-        assert_eq!(ts, [0.0, 0.5, 1.0, 2.0, 3.0, 3.5, 4.0]);
-        assert_eq!(out[3], existing[2]);
-        // Without the flag, the redraw goes.
-        let (out, kept) = merge_points(&existing, TimeRange::ALL, &new, false);
-        assert_eq!(kept, []);
-        assert!(out.iter().all(|p| p.by == By::Plugin));
-    }
 
     #[test]
     fn points_read_as_the_header_writes_them() {

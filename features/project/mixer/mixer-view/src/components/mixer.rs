@@ -1060,6 +1060,10 @@ pub fn MixerPanel(
                 }
                 mixer_store::UnlockVolume { notice: hand.notice }
                 components::Told { words: tip }
+                // Said once: the master's and a pinned strip stand beside the others.
+                if !master && !pinned {
+                    super::learn::Waiting {}
+                }
                 // Where the strips' box is, unmoved by the scroll: what the
                 // published geometry is placed against.
                 div { "data-strips": "origin", "data-geometry": "mixer", style: "position:absolute; left:0; top:0; right:0; bottom:0; pointer-events:none;" }
@@ -1298,6 +1302,9 @@ fn rows_of(
             if control == hit::Control::Fader && sends_to.is_none() {
                 entries.insert(0, lock());
             }
+            if sends_to.is_none() {
+                entries.extend(super::learn::rows(strip, control));
+            }
             entries
         }
         (hit::Menu::Sends, StripId::Track(track)) => {
@@ -1418,7 +1425,12 @@ fn rows_of(
                 }
             };
             lists
-                .chain([("Gain stage", staging), ("Mixes", mixes), ("Colour", colours)])
+                .chain([
+                    ("Gain stage", staging),
+                    ("Mixes", mixes),
+                    ("Controller", super::learn::all(strip)),
+                    ("Colour", colours),
+                ])
                 .filter(|(_, rows)| !rows.is_empty())
                 .map(|(label, rows)| Row::Sub(label.into(), rows))
                 .chain([lock()])

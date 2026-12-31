@@ -96,6 +96,7 @@ pub fn closed(project: &ProjectState, tracks: &[TrackId], taken: &[(f64, f64)], 
     if carry_song && whole(project, tracks) {
         let to = |at: f64| at - taken.iter().map(|(start, end)| (at.min(*end) - start).max(0.0)).sum::<f64>();
         out.extend(marks(project, &to));
+        out.extend(project.placed_snapshots_at(|at| Some(to(at))).into_iter().map(ProjectAction::from));
         out.extend(keys(project, &to));
         out.extend(tempo_as(project, items, &project.tempo.closed(taken)));
     }
@@ -130,6 +131,7 @@ pub fn opened(project: &ProjectState, tracks: &[TrackId], at: f64, seconds: f64,
     if song {
         let to = |place: f64| if place >= at { place + seconds } else { place };
         out.extend(marks(project, &to));
+        out.extend(project.placed_snapshots_at(|at| Some(to(at))).into_iter().map(ProjectAction::from));
         out.extend(keys(project, &to));
         out.extend(tempo_as(project, items, now));
     }

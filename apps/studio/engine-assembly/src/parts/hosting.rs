@@ -940,6 +940,29 @@ pub(crate) struct Hosted {
     pub(crate) heard: BTreeMap<String, std::sync::mpsc::Receiver<(u64, Vec<u8>)>>,
     /// The plugging-in of each one's output it was last sent to.
     pub(crate) plugged: BTreeMap<String, String>,
+    /// Where each one on the network is heard, and sent from.
+    pub(crate) sockets: BTreeMap<String, std::net::UdpSocket>,
+    /// What each fader held is riding, by its strip (8 the master).
+    pub(crate) rides: BTreeMap<(String, u8), surface_host::Ride>,
+    /// The inputs that are no surface's, heard while a control is waited
+    /// for: each one's name and what it says.
+    pub(crate) ears: BTreeMap<String, (String, std::sync::mpsc::Receiver<(u64, Vec<u8>)>)>,
+    /// Where this device's surfaces are kept.
+    pub(crate) file: Option<std::path::PathBuf>,
+}
+
+impl Hosted {
+    pub(crate) fn new() -> Hosted {
+        Hosted {
+            host: surface_host::SurfaceHost::new(actions::is_action),
+            heard: BTreeMap::new(),
+            plugged: BTreeMap::new(),
+            sockets: BTreeMap::new(),
+            rides: BTreeMap::new(),
+            ears: BTreeMap::new(),
+            file: None,
+        }
+    }
 }
 
 /// How long a render waits for the plug-ins still being found: a scan of
