@@ -13,6 +13,11 @@ use std::fmt::Write as _;
 use crate::types::fx_chain::{FxParamEnvelope, FxPlugin};
 use crate::types::serialize::RppSerialize as _;
 
+/// The word (`signal::Block::texts`) an effect keeps its parameters' modulation
+/// under: the `<PROGRAMENV>` blocks REAPER wrote, a line each. Studio plays
+/// the parameters unmodulated; an export gives REAPER its modulation back.
+pub const MODULATION: &str = "reaper_modulation";
+
 const FIRST_LINE: &str = "REAPER effect 1";
 const VALUES: &str = "values";
 const ENVELOPES: &str = "envelopes";

@@ -44,6 +44,7 @@ pub const SOURCE: &str = "source";
 const GAIN: &str = "gain";
 const CHANNELS: &str = "channels";
 const PAN: &str = "pan";
+const STRETCH: &str = "stretch";
 const GUIDE: &str = "guide";
 const GUIDE_LATER: &str = "guide_later";
 
@@ -102,6 +103,54 @@ pub fn set_inverted(data: &mut KindData, inverted: bool) {
     } else {
         data.remove("inverted");
     }
+}
+
+/// What an item's stretching looks after, when its pitch is kept.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StretchMode {
+    /// A bit of both: most parts.
+    #[default]
+    Balanced,
+    /// Attacks as they were played: drums, percussion, picked strings.
+    Attacks,
+    /// Long notes without a waver: pads, bowed strings, organs.
+    Sustained,
+}
+
+impl StretchMode {
+    pub const ALL: [StretchMode; 3] = [StretchMode::Balanced, StretchMode::Attacks, StretchMode::Sustained];
+
+    fn name(self) -> &'static str {
+        match self {
+            StretchMode::Balanced => "balanced",
+            StretchMode::Attacks => "attacks",
+            StretchMode::Sustained => "sustained",
+        }
+    }
+}
+
+/// How an item is stretched. One this version doesn't know is balanced.
+pub fn stretch_mode(data: &KindData) -> StretchMode {
+    let Some(KindValue::Text(name)) = data.get(STRETCH) else {
+        return StretchMode::default();
+    };
+    StretchMode::ALL.into_iter().find(|mode| mode.name() == name).unwrap_or_default()
+}
+
+/// Leave the usual mode implicit: what every item saved before it had.
+pub fn set_stretch_mode(data: &mut KindData, mode: StretchMode) {
+    if mode == StretchMode::default() {
+        data.remove(STRETCH);
+    } else {
+        data.insert(STRETCH.into(), KindValue::Text(mode.name().into()));
+    }
+}
+
+/// How an item plays, whatever it plays: `to` as `from` has it.
+fn keep_how(from: &KindData, to: &mut KindData) {
+    set_inverted(to, inverted(from));
+    set_stretch_mode(to, stretch_mode(from));
 }
 
 /// An audio item's own fields.
@@ -227,6 +276,8 @@ pub enum AudioItemAction {
     Relink { from: MediaId, to: MediaId },
     /// Flip both sides without changing the gain control.
     SetItemPolarity { id: ItemId, inverted: bool },
+    /// Choose what stretching an audio item looks after: balanced, attacks or sustained.
+    SetStretchMode { id: ItemId, mode: StretchMode },
 }
 
 /// Why an audio item action was refused.
@@ -301,7 +352,7 @@ pub fn replaced(items: &Items, from: &MediaId, to: &MediaId) -> Vec<ItemAction> 
                     ..audio
                 };
                 let mut replacement = other.to_data();
-                set_inverted(&mut replacement, inverted(data));
+                keep_how(data, &mut replacement);
                 Some(replacement)
             }
             None => {
@@ -357,6 +408,7 @@ impl AudioItemAction {
             AudioItemAction::SetSource { id, .. }
             | AudioItemAction::SetItemGain { id, .. }
             | AudioItemAction::SetItemPolarity { id, .. }
+            | AudioItemAction::SetStretchMode { id, .. }
             | AudioItemAction::SetChannelMode { id, .. } => *id,
             AudioItemAction::Relink { .. } => return Err(AudioItemError::ManyItems),
         };
@@ -380,6 +432,11 @@ impl AudioItemAction {
                 set_inverted(&mut data, *inverted);
                 return Ok(ItemAction::SetItemData { id, data });
             }
+            AudioItemAction::SetStretchMode { mode, .. } => {
+                let mut data = item.data.clone();
+                set_stretch_mode(&mut data, *mode);
+                return Ok(ItemAction::SetItemData { id, data });
+            }
             AudioItemAction::SetChannelMode { channels, .. } => audio.channels = *channels,
             AudioItemAction::Relink { .. } => return Err(AudioItemError::ManyItems),
         }
@@ -388,7 +445,7 @@ impl AudioItemAction {
         let data = match self {
             AudioItemAction::SetSource { .. } => {
                 let mut data = audio.to_data();
-                set_inverted(&mut data, inverted(&item.data));
+                keep_how(&item.data, &mut data);
                 data
             }
             _ => audio.write_into(&item.data),
@@ -453,6 +510,40 @@ mod tests {
             }),
             None
         );
+    }
+
+    #[test]
+    fn a_stretch_mode_is_the_items_own_and_outlasts_other_media() {
+        let mut items = items();
+        let id = ItemId(1);
+        for (action, mode) in [
+            (
+                SetStretchMode {
+                    id,
+                    mode: StretchMode::Attacks,
+                },
+                StretchMode::Attacks,
+            ),
+            (
+                SetSource {
+                    id,
+                    source: "loop.wav".into(),
+                },
+                StretchMode::Attacks,
+            ),
+            (SetItemGain { id, gain: 0.5 }, StretchMode::Attacks),
+            (
+                SetStretchMode {
+                    id,
+                    mode: StretchMode::Balanced,
+                },
+                StretchMode::Balanced,
+            ),
+        ] {
+            items = items.apply(&action.to_item_action(&items).unwrap()).unwrap();
+            assert_eq!(stretch_mode(&items.get(id).unwrap().data), mode);
+        }
+        assert!(!items.get(id).unwrap().data.contains_key(STRETCH), "the usual mode is no field");
     }
 
     #[test]
@@ -685,6 +776,6 @@ mod tests {
                 inverted: true
             }
         );
-        assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 5);
+        assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 6);
     }
 }

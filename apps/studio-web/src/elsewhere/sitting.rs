@@ -9,7 +9,7 @@ use std::time::Duration;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use drive_access::SignIn;
-use elsewhere_view::{Account, Do, Known, Line, Pairing, Shapes, Song, There, Way};
+use elsewhere_view::{Account, Do, Known, Line, Pairing, Shapes, Song, There, Unsent, Way};
 use home_machine::desk::{News, Offered, Open, Say};
 use home_machine::effects::Question;
 use launcher_model::SongSheet;
@@ -95,6 +95,9 @@ struct Taken {
     asking: Rc<Cell<usize>>,
     /// The screen is kept on for it.
     awake: bool,
+    /// The version whose changes that haven't got there are written down, and
+    /// when they were.
+    kept: (Option<u64>, f64),
 }
 
 /// Which song there.
@@ -510,6 +513,7 @@ impl Sitting {
             changed: (0, 0.0),
             asking: Rc::default(),
             awake: false,
+            kept: (None, 0.0),
         });
     }
 
@@ -532,6 +536,7 @@ impl Sitting {
             self.take_in(&at);
             self.begin_again(&at);
             self.keep(&at, now_ms);
+            keeps_unsent(&at, now_ms);
         }
         if now_ms - self.looked_ms.get() >= LOOKS_MS {
             self.looked_ms.set(now_ms);
@@ -550,7 +555,12 @@ impl Sitting {
                         song.there.song.borrow_mut().line_is_new();
                     }
                 }
-                Heard::Down => now.keeps = now.keeps.line(false, crate::show::now_ms()),
+                Heard::Down => {
+                    now.keeps = now.keeps.line(false, crate::show::now_ms());
+                    if let Some(song) = &now.song {
+                        song.there.song.borrow_mut().line_is_down();
+                    }
+                }
                 Heard::Unknown => {
                     drop(now);
                     self.say(Err(format!(
@@ -603,6 +613,9 @@ impl Sitting {
         let mut unheard = false;
         if let Some(taken) = &mut now.song {
             unheard = taken.there.song.borrow().is_unheard();
+            if let (true, Some((project, _))) = (unheard, &taken.project) {
+                keep_unsent(&at.key, *project, None);
+            }
             if std::mem::take(&mut taken.awake) {
                 at.visit.stay_awake(false);
             }
@@ -624,7 +637,12 @@ impl Sitting {
             return;
         }
         let unheard = match &now.song {
-            Some(taken) if taken.there.song.borrow().is_over() => taken.there.song.borrow().is_unheard(),
+            Some(taken) if taken.there.song.borrow().is_over() => {
+                if let Some((project, _)) = &taken.project {
+                    keep_unsent(&at.key, *project, None);
+                }
+                taken.there.song.borrow().is_unheard()
+            }
             _ => return,
         };
         now.song = None;
@@ -635,6 +653,22 @@ impl Sitting {
         }
         if open.project.is_some() {
             self.take_part(at, &open);
+        }
+    }
+
+    /// What was done in the song before the page was loaded again, and hadn't
+    /// got there: done now, or said to be gone.
+    fn take_back(&self, at: &Computer) {
+        let mut now = at.now.borrow_mut();
+        let Some(taken) = &mut now.song else { return };
+        let Some((project, _)) = taken.project else { return };
+        let Some(unsent) = kept_unsent(&at.key, project) else { return };
+        let is_back = taken.there.song.borrow_mut().take_back(unsent);
+        // Written again, or no more.
+        taken.kept = (Some(u64::MAX), 0.0);
+        drop(now);
+        if !is_back {
+            self.say(Err(lost_changes(&at.name)));
         }
     }
 
@@ -670,6 +704,10 @@ impl Sitting {
                 return;
             }
             taken.whole = true;
+            drop(now);
+            // What this page did here before it was loaded again.
+            self.take_back(at);
+            return;
         }
         let first = taken.read.is_none();
         if first || (taken.read != Some(version) && now_ms - taken.changed.1 >= RESTS_MS) {
@@ -816,6 +854,53 @@ async fn opened_there(at: &Computer, project: u64, copy: bool) -> Result<Open, S
     }
 }
 
+/// Where what was changed here in the song `project` of the computer `key` and
+/// hasn't got there is kept: the page may be loaded again, or be put away by
+/// the phone, before the line is back.
+fn unsent_place(key: &str, project: u64) -> Option<(web_sys::Storage, String)> {
+    let storage = web_sys::window()?.local_storage().ok()??;
+    Some((storage, format!("fts-unsent.{key}.{project}")))
+}
+
+/// How often that's written, at most.
+const WRITES_MS: f64 = 500.0;
+
+fn kept_unsent(key: &str, project: u64) -> Option<Unsent> {
+    let (storage, place) = unsent_place(key, project)?;
+    Unsent::from_text(&storage.get_item(&place).ok()??)
+}
+
+fn keep_unsent(key: &str, project: u64, unsent: Option<&str>) {
+    let Some((storage, place)) = unsent_place(key, project) else {
+        return;
+    };
+    let kept = match unsent {
+        Some(unsent) => storage.set_item(&place, unsent),
+        None => storage.remove_item(&place),
+    };
+    if kept.is_err() {
+        web_sys::console::warn_1(&"this browser doesn't keep what waits for the line".into());
+    }
+}
+
+/// What waits for the line, written as it changes.
+fn keeps_unsent(at: &Computer, now_ms: f64) {
+    let mut now = at.now.borrow_mut();
+    let Some(taken) = now.song.as_mut().filter(|taken| taken.whole) else {
+        return;
+    };
+    let Some((project, _)) = &taken.project else { return };
+    let song = taken.there.song.borrow();
+    let is = song.has_unsent().then(|| song.version());
+    if song.is_over() || is == taken.kept.0 || now_ms - taken.kept.1 < WRITES_MS {
+        return;
+    }
+    let unsent = song.unsent().and_then(|unsent| unsent.to_text());
+    keep_unsent(&at.key, *project, unsent.as_deref());
+    drop(song);
+    taken.kept = (is, now_ms);
+}
+
 fn lost_changes(computer: &str) -> String {
     format!("the last changes made here didn't get into the song on {computer}: look them over and make them again")
 }
@@ -853,6 +938,7 @@ impl Computer {
             breaks: sound.counts.breaks,
             rates_differ: sound.cannot.then_some((sound.rate, 0)),
             converted: None,
+            waiting: now.song.as_ref().map_or(0, |taken| taken.there.song.borrow().waiting()),
         }
     }
 }
