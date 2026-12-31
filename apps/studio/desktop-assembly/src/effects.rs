@@ -202,6 +202,10 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
         super::signal::numbered(chain)
     }
 
+    fn chain_listed(&self, chain: &signal::Chain) -> Vec<effect_making::ChainParameter> {
+        super::signal::listed(chain).unwrap_or_default()
+    }
+
     fn reads_old(&self, name: &str, algorithm: Option<&str>, key: &str) -> bool {
         signal_dsp::legacy::reads(name, algorithm, key)
     }

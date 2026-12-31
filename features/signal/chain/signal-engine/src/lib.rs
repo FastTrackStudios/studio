@@ -24,8 +24,9 @@
 //! block, each block's own list in order). A slot's list of values is all
 //! of them: one taken off goes back to what the chain's preset set (its
 //! block values) or the instance's default (gain 0 dB, on, macros at 0).
-//! Host values cross to the audio thread through atomics and a changed
-//! mask; block values as the chain controller's commands.
+//! They cross to the audio thread through atomics. An envelope
+//! ([`Processor::automate`]) plays any of them by the same number, over what
+//! the slot sets, until it's let go of.
 
 mod align;
 pub mod beside;
@@ -35,16 +36,16 @@ mod ringing;
 
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use audio::{Audio, AudioBuffer};
 use midi::Midi;
 use parameters::Normalized;
 use plugin_processors::param::ParamSpec;
-use processor::{Inputs, Outputs, Port, Processor};
+use processor::{Automation, Inputs, Outputs, Port, Processor};
 use signal_dsp::block::ParamChange;
-use signal_dsp::engine::{Command, Controller, HostParam, HostParamEvent};
+use signal_dsp::engine::{Controller, HostParam};
 use signal_dsp::midi::{MidiEvent, MidiMessage};
 use signal_dsp::param::{MACROS, host};
 use time::Block;
@@ -63,21 +64,53 @@ pub struct SignalChain {
     io: [Vec<f32>; CHANNELS],
     /// One block's MIDI, as the chain reads it.
     midi: Vec<MidiEvent>,
-    /// A slot's host values, when it's on one.
-    host: Option<Arc<HostValues>>,
-    /// One block's host value changes, as the chain reads them.
-    events: Vec<HostParamEvent>,
+    /// Its slot's parameters, when it's on one.
+    slot: Option<Played>,
 }
 
 /// The instance's own parameters before the blocks': input gain, output
 /// gain, bypass, the macros.
 pub const HOST_PARAMETERS: usize = 3 + MACROS;
 
-/// The host values a slot sets, as `f32` bits, and which changed since the
-/// audio thread last looked.
-struct HostValues {
-    values: [AtomicU32; HOST_PARAMETERS],
-    changed: AtomicU32,
+/// What a slot sets its parameters to, plain, as `f32` bits by number, and
+/// whether one moved since the audio thread last looked.
+struct SetValues {
+    values: Box<[AtomicU32]>,
+    moved: AtomicBool,
+}
+
+/// A slot's parameters on the audio thread, by number.
+struct Played {
+    set: Arc<SetValues>,
+    parameters: Box<[Playing]>,
+}
+
+struct Playing {
+    parameter: SlotParameter,
+    /// What an envelope holds it at, plain.
+    held: Option<f32>,
+    /// What the chain was last given.
+    now: f32,
+}
+
+impl Played {
+    /// Give `chain` each value that moved: an envelope's, else the slot's.
+    /// The blocks' first, then the instance's own, whose macros move them.
+    fn give(&mut self, chain: &mut signal_dsp::Processor) {
+        let (own, blocks) = self.parameters.split_at_mut(HOST_PARAMETERS);
+        let (set_own, set_blocks) = self.set.values.split_at(HOST_PARAMETERS);
+        for (playing, set) in blocks.iter_mut().zip(set_blocks).chain(own.iter_mut().zip(set_own)) {
+            let value = playing.held.unwrap_or_else(|| f32::from_bits(set.load(Ordering::Relaxed)));
+            if value.to_bits() == playing.now.to_bits() {
+                continue;
+            }
+            playing.now = value;
+            match playing.parameter {
+                SlotParameter::Host { n, .. } => chain.set_host_param(host_param(n).0, value),
+                SlotParameter::Block { lane, block, param, .. } => chain.apply_param(lane, block, param, ParamChange::Set(value)),
+            }
+        }
+    }
 }
 
 fn host_param(n: usize) -> (HostParam, ParamSpec) {
@@ -125,9 +158,7 @@ impl SlotParameter {
 pub struct SlotParameters {
     numbered: Vec<SlotParameter>,
     controller: Mutex<Controller>,
-    host: Arc<HostValues>,
-    /// What each was last set to (plain).
-    set: Mutex<Vec<f32>>,
+    set: Arc<SetValues>,
 }
 
 /// `graph`'s slot parameters, in the slot's numbering.
@@ -163,9 +194,8 @@ impl SlotParameters {
     }
 
     /// Set exactly `values` (number, normalized), every other parameter
-    /// at rest ([`SlotParameter::resting`]). Only what moved is sent; a
-    /// block value the chain's command queue has no room for now is sent
-    /// by the next call. Numbers the chain doesn't have are ignored.
+    /// at rest ([`SlotParameter::resting`]). Numbers the chain doesn't have
+    /// are ignored.
     pub fn set_all(&self, values: impl IntoIterator<Item = (u32, Normalized)>) {
         let mut wanted: Vec<f32> = self.numbered.iter().map(SlotParameter::resting).collect();
         for (n, value) in values {
@@ -175,38 +205,10 @@ impl SlotParameters {
                 wanted[n as usize] = parameter.spec().denormalize(position);
             }
         }
-        let mut set = self
-            .set
-            .lock()
-            .expect("a slot's values aren't poisoned: nothing panics holding them");
-        let mut controller = self
-            .controller
-            .lock()
-            .expect("the chain's controller isn't poisoned: nothing panics holding it");
-        for (n, (parameter, plain)) in self.numbered.iter().zip(&wanted).enumerate() {
-            if set[n].to_bits() == plain.to_bits() {
-                continue;
-            }
-            match parameter {
-                SlotParameter::Host { n: at, .. } => {
-                    self.host.values[*at].store(plain.to_bits(), Ordering::Release);
-                    self.host.changed.fetch_or(1 << at, Ordering::AcqRel);
-                }
-                SlotParameter::Block { lane, block, param, .. } => {
-                    let command = Command::Param {
-                        lane: *lane,
-                        block: *block,
-                        param: *param,
-                        change: ParamChange::Set(*plain),
-                    };
-                    if controller.send(command).is_err() {
-                        // No room now: left as it was, so the next call sends it.
-                        continue;
-                    }
-                }
-            }
-            set[n] = *plain;
+        for (set, plain) in self.set.values.iter().zip(&wanted) {
+            set.store(plain.to_bits(), Ordering::Relaxed);
         }
+        self.set.moved.store(true, Ordering::Release);
     }
 
     /// Drop what the chain gave back (replaced graphs, retired commands).
@@ -225,17 +227,23 @@ pub fn with_slot(max_frames: u32, graph: signal_dsp::Graph) -> (SlotParameters, 
     let (controller, mut chain) = new(max_frames);
     // A new chain holds no graph, so nothing is replaced.
     let _ = chain.install(graph);
-    let host = Arc::new(HostValues {
-        values: core::array::from_fn(|n| AtomicU32::new(host_param(n).1.default.to_bits())),
-        changed: AtomicU32::new(0),
+    let set = Arc::new(SetValues {
+        values: numbered.iter().map(|one| AtomicU32::new(one.resting().to_bits())).collect(),
+        moved: AtomicBool::new(false),
     });
-    chain.host = Some(host.clone());
-    let set = numbered.iter().map(SlotParameter::resting).collect();
+    let playing = numbered.iter().map(|parameter| Playing {
+        parameter: *parameter,
+        held: None,
+        now: parameter.resting(),
+    });
+    chain.slot = Some(Played {
+        set: Arc::clone(&set),
+        parameters: playing.collect(),
+    });
     let parameters = SlotParameters {
         numbered,
         controller: Mutex::new(controller),
-        host,
-        set: Mutex::new(set),
+        set,
     };
     (parameters, chain)
 }
@@ -257,8 +265,7 @@ pub fn new(max_frames: u32) -> (Controller, SignalChain) {
         chain,
         io: [vec![0.0; frames], vec![0.0; frames]],
         midi: Vec::with_capacity(MESSAGES),
-        host: None,
-        events: Vec::with_capacity(HOST_PARAMETERS),
+        slot: None,
     };
     (controller, processor)
 }
@@ -311,6 +318,32 @@ impl Processor for SignalChain {
         self.chain.latency()
     }
 
+    fn automation(&self, _: u32) -> Automation {
+        Automation::BlockStart
+    }
+
+    /// On a slot, any of its parameters, by number.
+    fn automate(&mut self, _: u64, index: u32, value: f64) {
+        if let Some(slot) = &mut self.slot
+            && let Some(playing) = slot.parameters.get_mut(index as usize)
+            && value.is_finite()
+        {
+            #[allow(clippy::cast_possible_truncation)]
+            let position = value.clamp(0.0, 1.0) as f32;
+            playing.held = Some(playing.parameter.spec().denormalize(position));
+            slot.set.moved.store(true, Ordering::Release);
+        }
+    }
+
+    fn release_automation(&mut self) {
+        if let Some(slot) = &mut self.slot {
+            for playing in &mut slot.parameters {
+                playing.held = None;
+            }
+            slot.set.moved.store(true, Ordering::Release);
+        }
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let (Some(input), Some(midi), Some(out)) = (inputs.get::<Audio>(0), inputs.get::<Midi>(1), outputs.get_mut::<Audio>(0)) else {
@@ -331,20 +364,14 @@ impl Processor for SignalChain {
                 self.midi.push(event);
             }
         }
-        self.events.clear();
-        if let Some(host) = &self.host {
-            let changed = host.changed.swap(0, Ordering::AcqRel);
-            for n in (0..HOST_PARAMETERS).filter(|n| changed & (1 << n) != 0) {
-                self.events.push(HostParamEvent {
-                    offset: 0,
-                    param: host_param(n).0,
-                    value: f32::from_bits(host.values[n].load(Ordering::Acquire)),
-                });
-            }
+        if let Some(slot) = &mut self.slot
+            && slot.set.moved.swap(false, Ordering::Acquire)
+        {
+            slot.give(&mut self.chain);
         }
         let [left, right] = &mut self.io;
         let mut io: [&mut [f32]; CHANNELS] = [&mut left[..frames], &mut right[..frames]];
-        self.chain.process(&mut io, CHANNELS, frames, &self.midi, &self.events);
+        self.chain.process(&mut io, CHANNELS, frames, &self.midi, &[]);
         copy_out(&self.io, out, frames);
     }
 }

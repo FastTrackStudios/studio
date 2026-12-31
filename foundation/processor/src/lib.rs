@@ -85,6 +85,20 @@ pub trait Media: Sized + 'static {
     /// Delay `buffer` in place, carrying what falls past the end of this
     /// block into the next. Real-time safe.
     fn delay(line: &mut Self::Delay, buffer: &mut Self::Buffer, frames: u32);
+
+    /// Whether a block of it can be handed over in parts, with
+    /// [`part`](Self::part) and [`join`](Self::join).
+    const PARTS: bool = false;
+    /// Write the `frames` of `from` that start at frame `at` into the empty
+    /// `into`, as a block that begins there. Real-time safe.
+    fn part(into: &mut Self::Buffer, from: &Self::Buffer, at: u32, frames: u32) {
+        let _ = (into, from, at, frames);
+    }
+    /// Write `from`, a block of `frames`, into `into` from its frame `at` on:
+    /// [`part`](Self::part) the other way. Real-time safe.
+    fn join(into: &mut Self::Buffer, from: &Self::Buffer, at: u32, frames: u32) {
+        let _ = (into, from, at, frames);
+    }
 }
 
 /// What every buffer in a graph is sized for, decided before the real-time
@@ -113,6 +127,9 @@ pub struct Kind {
     merge: fn(&mut dyn Any, &dyn Any, u32),
     delay_line: fn(u32, &Format) -> Box<dyn Any + Send>,
     delay: fn(&mut dyn Any, &mut dyn Any, u32),
+    parts: bool,
+    part: fn(&mut dyn Any, &dyn Any, u32, u32),
+    join: fn(&mut dyn Any, &dyn Any, u32, u32),
 }
 
 impl Kind {
@@ -126,6 +143,9 @@ impl Kind {
             merge: erased::merge::<M>,
             delay_line: erased::delay_line::<M>,
             delay: erased::delay::<M>,
+            parts: M::PARTS,
+            part: erased::part::<M>,
+            join: erased::join::<M>,
         }
     }
 
@@ -136,6 +156,11 @@ impl Kind {
     /// Whether several outputs may feed one input of this kind.
     pub fn fan_in(&self) -> bool {
         self.fan_in
+    }
+
+    /// Whether a block of this kind can be handed over in parts.
+    pub fn has_parts(&self) -> bool {
+        self.parts
     }
 
     pub fn is<M: Media>(&self) -> bool {
@@ -176,6 +201,18 @@ mod erased {
     pub fn merge<M: Media>(into: &mut dyn Any, from: &dyn Any, frames: u32) {
         if let (Some(into), Some(from)) = (into.downcast_mut::<M::Buffer>(), from.downcast_ref::<M::Buffer>()) {
             M::merge(into, from, frames);
+        }
+    }
+
+    pub fn part<M: Media>(into: &mut dyn Any, from: &dyn Any, at: u32, frames: u32) {
+        if let (Some(into), Some(from)) = (into.downcast_mut::<M::Buffer>(), from.downcast_ref::<M::Buffer>()) {
+            M::part(into, from, at, frames);
+        }
+    }
+
+    pub fn join<M: Media>(into: &mut dyn Any, from: &dyn Any, at: u32, frames: u32) {
+        if let (Some(into), Some(from)) = (into.downcast_mut::<M::Buffer>(), from.downcast_ref::<M::Buffer>()) {
+            M::join(into, from, at, frames);
         }
     }
 
@@ -228,6 +265,22 @@ impl PortBuffer {
     pub fn merge_from(&mut self, from: &PortBuffer, frames: u32) {
         if self.kind == from.kind {
             (self.kind.merge)(&mut *self.data, &*from.data, frames);
+        }
+    }
+
+    /// Become the part of `from` that starts at frame `at` and lasts
+    /// `frames`, by the kind's rule. Real-time safe.
+    pub fn take_part(&mut self, from: &PortBuffer, at: u32, frames: u32) {
+        if self.kind == from.kind {
+            self.clear(frames);
+            (self.kind.part)(&mut *self.data, &*from.data, at, frames);
+        }
+    }
+
+    /// Put `from`, a block of `frames`, in from frame `at` on. Real-time safe.
+    pub fn put_part(&mut self, from: &PortBuffer, at: u32, frames: u32) {
+        if self.kind == from.kind {
+            (self.kind.join)(&mut *self.data, &*from.data, at, frames);
         }
     }
 }
@@ -395,6 +448,41 @@ pub struct BatchLane<'a> {
     pub outputs: Outputs<'a>,
 }
 
+/// How a processor takes the values it's [told](Processor::automate) of one
+/// parameter: what decides how a ramp is told to it, and what keeps a value
+/// on its frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Automation {
+    /// It plays each value on the value's own frame: a ramp is told on every
+    /// frame it moves.
+    EveryFrame,
+    /// It plays each value on its own frame, and glides or jumps between
+    /// them its own way: a ramp is told every so many frames, and on each of
+    /// its corners.
+    Steps(u32),
+    /// It only looks at the start of a block. Whoever runs it hands it the
+    /// block in parts, one from each value's frame on, and tells it a ramp
+    /// every [`PART_STEP`] frames.
+    BlockStart,
+}
+
+/// How many frames apart a ramp's values are told a processor that takes
+/// them at the start of a block ([`Automation::BlockStart`]).
+pub const PART_STEP: u32 = 128;
+
+/// The step a hosted plug-in's envelopes are told in ([`Automation::Steps`]):
+/// REAPER's, one value every 512 frames on the frame grid, the envelope's
+/// at the step's first frame, and one more on each envelope point's frame
+/// (the first at or after it), valued there. Measured on the null test's
+/// Pro-Q 4 band gain envelope (linear, slow start/end, bezier and square
+/// segments): −95 dBFS from REAPER's render with the steps alone, −79
+/// with an event every 32 frames valued at its middle, −36 with an event
+/// every frame. On its Output Level ramped between points off the grid:
+/// −87.5 with the steps alone, −125.4 with the points too (steps of 256,
+/// 1,024 or on each step's last frame, or a point's frame rounded down or
+/// to nearest, all worse).
+pub const HOSTED_STEP: u32 = 512;
+
 /// Anything that runs on the engine's real-time thread, once per block.
 ///
 /// `process` never allocates, frees, locks, waits, logs or panics. A graph
@@ -466,10 +554,16 @@ pub trait Processor: Send {
     /// falls in that block (a value whose time has passed applies on the
     /// block's first frame). A processor that can apply a value mid-block
     /// does it on that frame; one that can't applies it from the block's
-    /// start; one that has no such parameter ignores it, as does the
+    /// start, and says so ([`automation`](Self::automation)); one that has no such parameter ignores it, as does the
     /// default. Real-time safe.
     fn automate(&mut self, at: u64, index: u32, value: f64) {
         let _ = (at, index, value);
+    }
+
+    /// How it takes parameter `index`'s values. Doesn't change while it runs.
+    fn automation(&self, index: u32) -> Automation {
+        let _ = index;
+        Automation::EveryFrame
     }
 
     /// Let go of every parameter [`automate`](Self::automate) moved: they

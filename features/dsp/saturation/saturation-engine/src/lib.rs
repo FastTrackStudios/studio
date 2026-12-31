@@ -587,6 +587,10 @@ impl Processor for SaturationProcessor {
     // The slot supplies the current block's normalized lane values in order.
     // Coalesce them before updating the smoothers. The first six controls
     // describe the prepared topology and require graph latency negotiation.
+    fn automation(&self, _: u32) -> processor::Automation {
+        processor::Automation::BlockStart
+    }
+
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
         self.automated.hold(index, value);
     }

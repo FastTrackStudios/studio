@@ -35,6 +35,8 @@ system-video-writer.workspace = true
 # and Signal's home and files (`rig`).
 signal-engine.workspace = true
 signal-dsp.workspace = true
+# What its blocks say of their parameters.
+plugin-processors = { workspace = true, default-features = false }
 signal-performance.workspace = true
 signal-performance-store.workspace = true
 # REAPER projects and old Studio's songs (`import`): what the engine asks,

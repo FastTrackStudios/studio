@@ -113,6 +113,10 @@ impl Processor for JsfxSound {
         self.latency
     }
 
+    fn automation(&self, _: u32) -> processor::Automation {
+        processor::Automation::Steps(processor::HOSTED_STEP)
+    }
+
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
         let Some((slider, described)) = self.parameters.get(index as usize) else {
             return;
