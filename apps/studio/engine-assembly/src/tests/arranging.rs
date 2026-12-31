@@ -116,7 +116,7 @@ fn song(dir: &Path) -> Engine {
     engine
 }
 
-fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Value, Refusal> {
+pub(super) fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Value, Refusal> {
     value["action"] = json!(name);
     let action = Action::from_value(serde_json::from_value(value).unwrap()).unwrap();
     engine
