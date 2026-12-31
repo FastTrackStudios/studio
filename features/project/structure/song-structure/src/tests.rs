@@ -1115,3 +1115,109 @@ fn a_sections_own_level_goes_where_its_section_goes() {
     assert_eq!(over(&after, BRIDGE), Some(0.5));
     assert_eq!(over(&after, VERSE), None, "the chorus's went with it");
 }
+
+#[test]
+fn removing_a_region_with_contents_removes_its_items_and_closes_the_gap() {
+    let song = clear_song();
+    let preview = contents::plan(&song, CHORUS, contents::Operation::Delete).unwrap();
+    let after = song.apply_all(&preview.actions).unwrap();
+    assert!(after.items.get(B).is_none());
+    assert!(after.items.get(ON_BEATS).is_none());
+    assert_close(position(&after, C), 8.0);
+}
+
+fn clear_song() -> ProjectState {
+    song()
+        .apply_all(&[
+            ItemAction::RemoveItem { id: LOCKED }.into(),
+            ItemAction::RemoveItem { id: CROSSING }.into(),
+        ])
+        .unwrap()
+}
+
+#[test]
+fn region_contents_duplicate_carries_marks_tempo_and_points() {
+    let song = clear_song();
+    let preview = contents::plan(&song, CHORUS, contents::Operation::Duplicate).unwrap();
+    assert_eq!(preview.order, ["Verse", "Chorus", "Chorus", "Bridge"]);
+    let after = song.apply_all(&preview.actions).unwrap();
+    assert_eq!(after.items.all().len(), song.items.all().len() + 2);
+    assert_eq!(span(&after, CHORUS), (8., 16.));
+    assert_close(position(&after, C), 24.);
+    assert!(after.marks.markers().iter().any(|m| m.at == 17. && m.id != HIT));
+    assert_eq!(after.tempo.tempo_at(Seconds(20.)), 120.);
+    assert_eq!(after.tempo.tempo_at(Seconds(24.)), 90.);
+    for at in [12., 20., 25.] {
+        assert!(point_times(&after).contains(&at), "{:?}", point_times(&after));
+    }
+}
+
+#[test]
+fn region_contents_move_and_return() {
+    let song = clear_song();
+    let preview = contents::plan(&song, CHORUS, contents::Operation::Later).unwrap();
+    assert_eq!(preview.order, ["Verse", "Bridge", "Chorus"]);
+    let after = song.apply_all(&preview.actions).unwrap();
+    assert_close(position(&after, B), 16.);
+    assert_close(position(&after, C), 8.);
+    assert_eq!(marker_at(&after, HIT), Some(17.));
+    let back = contents::plan(&after, CHORUS, contents::Operation::Earlier).unwrap();
+    let restored = after.apply_all(&back.actions).unwrap();
+    assert_close(position(&restored, B), 8.);
+    assert_close(position(&restored, C), 16.);
+}
+
+#[test]
+fn region_contents_refuses_crossings_locks_and_overlaps() {
+    use contents::Operation::*;
+    let locked = song().apply_all(&[ItemAction::RemoveItem { id: CROSSING }.into()]).unwrap();
+    let overlap = clear_song()
+        .apply_all(&[ProjectAction::Marker(MarkerAction::SetRegionBounds {
+            id: VERSE,
+            start: 0.,
+            end: 9.,
+        })])
+        .unwrap();
+    for op in [Duplicate, Later, Delete] {
+        assert!(contents::plan(&song(), CHORUS, op).unwrap_err().contains("crosses"));
+        assert!(contents::plan(&locked, CHORUS, op).unwrap_err().contains("Unlock"));
+        assert!(contents::plan(&overlap, CHORUS, op).unwrap_err().contains("overlap"));
+    }
+}
+
+#[test]
+fn region_contents_chart_and_key_follow_the_copy() {
+    use chart_document::{Section, SectionId};
+    use song_key::{Key, KeyChange, SongKey};
+    let mut project = clear_song();
+    project.key = SongKey::from_changes([
+        KeyChange {
+            at: 0.,
+            key: Key::major(0),
+        },
+        KeyChange {
+            at: 10.,
+            key: Key::major(3),
+        },
+    ]);
+    project.chart.document = Some(chart_document::ChartDocument {
+        sections: vec![Section {
+            id: SectionId(1),
+            region: CHORUS,
+            note: Some("Repeat".into()),
+            key: None,
+            bars: Vec::new(),
+            link: None,
+            after: Vec::new(),
+        }],
+        ..Default::default()
+    });
+    let preview = contents::plan(&project, CHORUS, contents::Operation::Duplicate).unwrap();
+    let after = project.apply_all(&preview.actions).unwrap();
+    assert_eq!(after.key.key_at(16.), Some(Key::major(0)));
+    assert_eq!(after.key.key_at(18.), Some(Key::major(3)));
+    let sections = &after.chart.document.as_ref().unwrap().sections;
+    assert_eq!(sections.len(), 2);
+    assert_ne!(sections[0].id, sections[1].id);
+    assert_eq!(span(&after, sections[1].region), (16., 24.));
+}

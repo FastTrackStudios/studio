@@ -13,6 +13,7 @@ pub(crate) struct Block {
     pub(crate) at: f64,
     /// Why an item that starts in it and runs past its end needs a look.
     pub(crate) crossing: String,
+    pub(crate) copy: bool,
 }
 
 impl Block {
@@ -22,6 +23,7 @@ impl Block {
             to,
             at,
             crossing: crossing.into(),
+            copy: false,
         }
     }
 
@@ -61,6 +63,19 @@ pub(crate) struct Layout {
 }
 
 impl Layout {
+    pub(crate) fn duplicating(from: f64, to: f64) -> Layout {
+        let mut copy = Block::new(from, to, to, "");
+        copy.copy = true;
+        Layout::of(
+            [
+                Block::new(0., to, 0., ""),
+                Block::new(to, f64::INFINITY, to + (to - from), ""),
+                copy,
+            ],
+            None,
+            None,
+        )
+    }
     /// `inserted` opened, what follows it moved on.
     pub(crate) fn inserting(inserted: Inserted, crossing: String) -> Layout {
         let Inserted { at, length, .. } = inserted;
@@ -142,7 +157,7 @@ impl Layout {
     /// they're in); none when all of it goes.
     pub(crate) fn span(&self, start: f64, end: f64) -> Option<(f64, f64)> {
         let before_the_song = (start < 0.0).then(|| (start, end.min(0.0)));
-        let blocks = self.blocks.iter().filter_map(|block| {
+        let blocks = self.blocks.iter().filter(|block| !block.copy).filter_map(|block| {
             let (from, to) = (start.max(block.from), end.min(block.to));
             (to - from > SAME_TIME).then(|| (block.place(from), block.place(to)))
         });

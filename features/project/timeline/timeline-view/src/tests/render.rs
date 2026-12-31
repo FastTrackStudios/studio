@@ -586,6 +586,49 @@ fn a_tempo_point_moves_and_offers_ramps_and_taps() {
 }
 
 #[test]
+fn region_contents_preview_waits_for_confirmation() {
+    use view_test::Modifiers;
+    let mut fixture = view_fixtures::song();
+    let track = track::TrackId(1);
+    fixture.project = project::ProjectState::from_parts(
+        [track::Track::new(track, "Guitar")],
+        [item::Item::new(ItemId(1), track, "audio", 1., 2.)],
+    );
+    fixture.project.marks = marker::Marks::from_parts(
+        [],
+        [Region::new(MarkId(1), 0., 4., "Verse"), Region::new(MarkId(2), 4., 8., "Chorus")],
+        [],
+    );
+    fixture.timeline.view.zoom = 80.;
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1280, 720));
+    let (x, y, _, h) = view.anchor("band:regions").unwrap();
+    for (op, action) in [("Delete region and contents", "cancel"), ("Move later", "confirm")] {
+        view.hold(Modifiers::CONTROL).click((x + 120., y + h / 2.)).hold(Modifiers::empty());
+        view.settle();
+        for row in ["open", op, action] {
+            let at = view.middle("data-region-contents", row).unwrap_or_else(|| panic!("{row}"));
+            assert_eq!(view.project().items.get(ItemId(1)).unwrap().position, 1.);
+            if row == "confirm"
+                && let Some(path) = std::env::var_os("REGION_PICTURE")
+            {
+                let (width, height, rgba) = view.pixels();
+                headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+            }
+            view.click(at);
+            view.settle();
+        }
+    }
+    assert_eq!(view.project().items.get(ItemId(1)).unwrap().position, 5.);
+    assert_eq!(
+        view.applied()
+            .iter()
+            .filter(|edit| matches!(edit, timeline_view_model::Edit::Together(_)))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn a_point_over_media_moves_only_with_shift() {
     use view_test::{Modifiers, Mounted};
     let mut fixture = view_fixtures::automation();

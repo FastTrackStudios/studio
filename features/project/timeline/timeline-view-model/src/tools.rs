@@ -3211,7 +3211,7 @@ impl Tool for Bands {
         let compact = band == "regions" && !geometry.anchors.iter().any(|a| a.kind == "band" && a.text("band") == "markers");
         let flag = compact.then(|| marks::Drag::hit(&scene, "markers", *at)).flatten();
         if let Some(drag) = flag.or_else(|| marks::Drag::hit(&scene, &band, *at)) {
-            if (*button == tool::Button::Right || *clicks == 2)
+            if (*button == tool::Button::Right || *clicks == 2 || (band == "regions" && held.ctrl))
                 && let Some(target) = drag.target()
             {
                 return Out::Commit(vec![Act::Menu {

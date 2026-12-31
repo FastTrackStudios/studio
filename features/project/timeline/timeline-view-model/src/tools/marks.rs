@@ -22,6 +22,7 @@ pub enum Target {
     Tempo(Option<tempo_map::TempoPointId>),
     Marker(MarkId),
     Region(MarkId),
+    RegionContents(MarkId, Option<crate::contents::Operation>),
     /// A clip and the time pressed, on the grid.
     Clip(item::ItemId, f64),
     /// An empty lane and the time pressed.
