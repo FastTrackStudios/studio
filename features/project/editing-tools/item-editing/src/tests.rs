@@ -1062,6 +1062,71 @@ fn what_was_cut_together_is_pasted_each_with_its_own_ride() {
     assert_eq!(rides, [(DI, 0.5), (AMP, 0.25)]);
 }
 
+/// A lighting item copied to another song carries its lanes, clips,
+/// envelopes and what they name (a palette by its name: that song's own
+/// lights it); one clip that goes with a recording goes with the copy of
+/// it, or with none when only the lights were copied.
+#[test]
+fn a_lighting_item_copied_to_another_song_keeps_its_programming() {
+    use lighting_item::{
+        Clip, ClipContent, ClipId, ClipParam, Edit, Lane as LightLane, LaneId as LightLaneId, LightingItem, Pin, PresetKind,
+    };
+    let warm = ClipContent::Preset {
+        kind: PresetKind::Colour,
+        name: "Warm".into(),
+        palettes: lighting_item::Palettes::default(),
+    };
+    let mut lights = LightingItem::default();
+    lights.lanes.push(LightLane {
+        target: Some(palette::Target::Role("Front".into())),
+        ..LightLane::new(LightLaneId(1), "Front")
+    });
+    let clip = Clip::new(ClipId(1), LightLaneId(1), 0.0, 2.0, warm);
+    let pin = Pin {
+        item: ItemId(1),
+        at: 0.0,
+        length: 1.0,
+    };
+    for edit in [
+        Edit::AddClip { clip },
+        Edit::SetClipEnvelope {
+            clip: ClipId(1),
+            param: ClipParam::Level,
+            points: vec![curve::Point::new(0.0, 0.25), curve::Point::new(2.0, 1.0)],
+        },
+        Edit::SetClipPin {
+            clip: ClipId(1),
+            pin: Some(pin),
+        },
+    ] {
+        lights = lights.apply(&edit).unwrap();
+    }
+    let items = [piece(1, AMP, 0.0, 4.0, 0.0), lights.item(ItemId(2), DI, 0.0, 4.0)];
+    let source = with(items.clone());
+    // That song has items with those ids already.
+    let there = with([piece(1, AMP, 20.0, 1.0, 0.0), piece(2, AMP, 22.0, 1.0, 0.0)]);
+    let from = CopiedFrom {
+        project: &source,
+        elsewhere: true,
+    };
+    let pasted = |held: &[Item]| {
+        let outcome = paste(&there, from, held, 8.0, None).unwrap();
+        let after = there
+            .apply_all(&outcome.items.into_iter().map(Into::into).collect::<Vec<ProjectAction>>())
+            .unwrap();
+        let made = after.items.on(DI).next().unwrap();
+        (made.position, LightingItem::from_data(&made.data).unwrap())
+    };
+    let kept = |pin: Option<Pin>| {
+        let mut kept = lights.clone();
+        kept.clips.get_mut(&ClipId(1)).unwrap().pin = pin;
+        kept
+    };
+    let both = pasted(&items);
+    assert_eq!(both, (8.0, kept(Some(Pin { item: ItemId(3), ..pin }))), "with its recording's copy");
+    assert_eq!(pasted(&items[1..]), (8.0, kept(None)), "the lights alone");
+}
+
 /// A take of another song's lane is put on the lane that plays here, not on
 /// the one that has that number: that may be a kit's recording, unheard.
 #[test]

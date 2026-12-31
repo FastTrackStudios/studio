@@ -10,7 +10,7 @@ use alloc::{
 
 use comping::{Choice, LaneId};
 use editing::{EditGroup, EditGroupId};
-use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, Items, KindValue};
+use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, Items, KindData, KindValue};
 use project::{InBeats, ProjectState, lanes::Owner};
 use track::TrackId;
 
@@ -276,6 +276,9 @@ fn put(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track: 
         }
     };
     let mut groups: BTreeMap<u32, u32> = BTreeMap::new();
+    // What was copied, and what it became.
+    let mut became: BTreeMap<ItemId, ItemId> = BTreeMap::new();
+    let mut lights: Vec<(ItemId, KindData)> = Vec::new();
     for item in items {
         let landed = row(item.track)
             .and_then(|row| usize::try_from(row as i64 + down).ok())
@@ -313,8 +316,17 @@ fn put(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track: 
             ..item.clone()
         };
         to.landed.push(Landed::copied(&was, &landed));
+        became.insert(item.id, id);
+        if landed.kind == lighting_item::KIND {
+            lights.push((id, landed.data.clone()));
+        }
         to.make(ItemAction::AddItem { item: landed })?;
         to.report.made.push(id);
+    }
+    for (id, data) in lights {
+        if let Some(data) = lighting_item::copied(&data, |of| became.get(&of).copied()) {
+            to.make(ItemAction::SetItemData { id, data })?;
+        }
     }
     Ok(())
 }

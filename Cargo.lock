@@ -12552,8 +12552,10 @@ dependencies = [
  "effect-chains",
  "group",
  "item",
+ "lighting-item",
  "marker",
  "mixer",
+ "palette 26.12.3",
  "parameters",
  "project",
  "schemars",
@@ -13938,6 +13940,7 @@ version = "26.12.3"
 name = "lighting-item"
 version = "26.12.3"
 dependencies = [
+ "curve",
  "fixture",
  "item",
  "palette 26.12.3",
@@ -14009,11 +14012,15 @@ dependencies = [
 name = "lighting-item-view"
 version = "26.12.3"
 dependencies = [
+ "automation",
+ "automation-lane",
+ "curve",
  "dioxus",
  "dioxus-ssr",
  "fixture",
  "item",
  "lighting-item",
+ "lighting-item-preview",
  "palette 26.12.3",
  "project",
  "serde_json",
@@ -22736,6 +22743,7 @@ dependencies = [
 name = "show-cook"
 version = "26.12.3"
 dependencies = [
+ "curve",
  "dmx",
  "dmx-encode",
  "fixture",

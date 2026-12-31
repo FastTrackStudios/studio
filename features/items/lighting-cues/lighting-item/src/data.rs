@@ -2,11 +2,12 @@
 //! editing two clips (or two fields of one) both keep their change:
 //!
 //! ```text
-//! lane.<id>.name  .order  .target  .muted  .locked  .column
+//! lane.<id>.name  .order  .target  .muted  .locked  .column  .attributes
 //! clip.<id>.lane  .start  .length  .offset  .fade_in  .fade_out  .speed
 //!          .phase .intensity .blend .priority .looped .loop_beats .muted
-//!          .content (cue|look|effect|preset|item|press)
-//!          .list .cue | .name | .name .bars .param.<p> | .preset .name | .item | .entry
+//!          .content (cue|look|effect|preset|item|press|step)
+//!          .env.<level|size|rate|offset> .pin.item .pin.at .pin.length
+//!          .list .step (go|go_to|release) .cue | .list .cue | .name | .name .bars .param.<p> | .preset .name | .item | .entry
 //!          .colour .position .beam .level .fx.<i>.name .fx.<i>.bars
 //!          .fx.<i>.param.<p> (a preset of kind set)  .target .tracks
 //!          .fan.fade.from .fan.fade.to .fan.delay.from .fan.delay.to .fan.tricks
@@ -23,6 +24,10 @@
 //! text is the empty chain. A direction is `forward`, `reverse`, `bounce`,
 //! `build` or `negative`.
 //!
+//! An envelope is text, its points separated by `;`: `0 1; 4 0.5 bezier 0.3`
+//! (beats from the clip's start, the value, then the shape and tension of
+//! the curve on from there, left out for a straight line).
+//!
 //! A target is text: `group:Movers`, `role:Wash`, `fixtures:1,2,3`,
 //! `tag:Bars`, `union(role:Wash|role:Back)`, `half(x<0;role:Wash)` (the
 //! comparison one of `<`, `<=`, `>`, `>=`).
@@ -38,8 +43,8 @@ use item::{ItemId, KindData, KindValue};
 use show::{CueId, CueListId};
 
 use crate::{
-    Blend, Clip, ClipContent, ClipFan, ClipId, Direction, EffectRef, FromTo, Invert, InvertScope, Lane, LaneId, LightingItem, Palettes,
-    Side, Target, TimingOverride, Trick, preset_name, preset_named,
+    Attributes, Blend, Clip, ClipContent, ClipFan, ClipId, ClipParam, Direction, EffectRef, FromTo, Invert, InvertScope, Lane, LaneId,
+    LightingItem, ListStep, Palettes, Pin, Side, Target, TimingOverride, Trick, preset_name, preset_named,
 };
 
 fn target_text(target: &Target) -> String {
@@ -144,11 +149,16 @@ fn blend_name(blend: Blend) -> &'static str {
         Blend::Ltp => "ltp",
         Blend::Htp => "htp",
         Blend::Add => "add",
+        Blend::Subtract => "subtract",
+        Blend::Multiply => "multiply",
+        Blend::Mask => "mask",
     }
 }
 
 fn blend_named(name: &str) -> Option<Blend> {
-    [Blend::Ltp, Blend::Htp, Blend::Add].into_iter().find(|b| blend_name(*b) == name)
+    [Blend::Ltp, Blend::Htp, Blend::Add, Blend::Subtract, Blend::Multiply, Blend::Mask]
+        .into_iter()
+        .find(|b| blend_name(*b) == name)
 }
 
 #[expect(clippy::as_conversions, clippy::cast_precision_loss, reason = "ids and indices are far below 2^52")]
@@ -453,6 +463,9 @@ pub(crate) fn write(lighting: &LightingItem) -> KindData {
         if let Some(column) = lane.column {
             put(k("column"), number(u64::from(column.0)));
         }
+        if lane.attributes != Attributes::All {
+            put(k("attributes"), KindValue::Text(attributes_name(lane.attributes).to_string()));
+        }
     }
     for clip in lighting.clips.values() {
         let k = |field: &str| format!("clip.{}.{field}", clip.id.0);
@@ -487,7 +500,28 @@ pub(crate) fn write(lighting: &LightingItem) -> KindData {
                 put(k(&field), value);
             }
         }
+        for (param, points) in &clip.envelopes {
+            put(k(&format!("env.{}", param.name())), KindValue::Text(points_text(points)));
+        }
+        if let Some(Pin { item, at, length }) = clip.pin {
+            put(k("pin.item"), number(item.0));
+            put(k("pin.at"), KindValue::Number(at));
+            put(k("pin.length"), KindValue::Number(length));
+        }
         let kind = match &clip.content {
+            ClipContent::Step { list, step } => {
+                put(k("list"), number(list.0));
+                let name = match step {
+                    ListStep::Go => "go",
+                    ListStep::GoTo { cue } => {
+                        put(k("cue"), number(cue.0));
+                        "go_to"
+                    }
+                    ListStep::Release => "release",
+                };
+                put(k("step"), KindValue::Text(name.to_string()));
+                "step"
+            }
             ClipContent::Cue { list, cue } => {
                 put(k("list"), number(list.0));
                 put(k("cue"), number(cue.0));
@@ -614,6 +648,10 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
                 None => None,
                 Some(value) => Some(playback::ColumnId(u32::try_from(whole(value)?).ok()?)),
             },
+            attributes: match fields.get("attributes") {
+                None => Attributes::All,
+                Some(value) => attributes_named(text(value)?)?,
+            },
         };
         ordered.push((whole(fields.get("order")?)?, lane));
     }
@@ -665,6 +703,17 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
             "press" => ClipContent::Press {
                 entry: text(get("entry")?)?.to_string(),
             },
+            "step" => ClipContent::Step {
+                list: CueListId(whole(get("list")?)?),
+                step: match text(get("step")?)? {
+                    "go" => ListStep::Go,
+                    "go_to" => ListStep::GoTo {
+                        cue: CueId(whole(get("cue")?)?),
+                    },
+                    "release" => ListStep::Release,
+                    _ => return None,
+                },
+            },
             _ => return None,
         };
         let target = match get("target") {
@@ -698,6 +747,15 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
                 Some(value) => flag(value)?,
             },
             fan: fan_of(&get)?,
+            envelopes: envelopes_of(fields)?,
+            pin: match get("pin.item") {
+                None => None,
+                Some(value) => Some(Pin {
+                    item: ItemId(whole(value)?),
+                    at: num("pin.at")?,
+                    length: num("pin.length")?,
+                }),
+            },
         };
         if lighting.lane(clip.lane).is_none() || clip.check().is_err() {
             return None;
@@ -705,6 +763,77 @@ pub(crate) fn read(data: &KindData) -> Option<LightingItem> {
         lighting.clips.insert(clip.id, clip);
     }
     Some(lighting)
+}
+
+const FAMILIES: [Attributes; 5] = [
+    Attributes::All,
+    Attributes::Colour,
+    Attributes::Position,
+    Attributes::Beam,
+    Attributes::Intensity,
+];
+
+fn attributes_name(attributes: Attributes) -> &'static str {
+    match attributes {
+        Attributes::All => "all",
+        Attributes::Colour => "colour",
+        Attributes::Position => "position",
+        Attributes::Beam => "beam",
+        Attributes::Intensity => "intensity",
+    }
+}
+
+fn attributes_named(name: &str) -> Option<Attributes> {
+    FAMILIES.into_iter().find(|a| attributes_name(*a) == name)
+}
+
+fn shape_name(shape: curve::Shape) -> &'static str {
+    use curve::Shape;
+    match shape {
+        Shape::Linear => "linear",
+        Shape::Square => "square",
+        Shape::SlowStartEnd => "slow_start_end",
+        Shape::FastStart => "fast_start",
+        Shape::FastEnd => "fast_end",
+        Shape::Bezier => "bezier",
+    }
+}
+
+fn points_text(points: &[curve::Point]) -> String {
+    let all: Vec<String> = points
+        .iter()
+        .map(|p| match (p.shape, p.tension) {
+            (curve::Shape::Linear, 0.0) => format!("{} {}", p.at, p.value),
+            (shape, tension) => format!("{} {} {} {tension}", p.at, p.value, shape_name(shape)),
+        })
+        .collect();
+    all.join("; ")
+}
+
+fn points_of(text: &str) -> Option<Vec<curve::Point>> {
+    text.split(';')
+        .map(|point| {
+            let mut parts = point.split_whitespace();
+            let mut read = curve::Point::new(parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+            if let Some(name) = parts.next() {
+                read.shape = (0..=5).map(curve::Shape::from_reaper).find(|s| shape_name(*s) == name)?;
+                read.tension = parts.next()?.parse().ok()?;
+            }
+            parts.next().is_none().then_some(read)
+        })
+        .collect()
+}
+
+/// A clip's envelopes from its fields. One for a parameter this build
+/// doesn't know moves nothing.
+fn envelopes_of(fields: &BTreeMap<&str, &KindValue>) -> Option<BTreeMap<ClipParam, Vec<curve::Point>>> {
+    let mut envelopes = BTreeMap::new();
+    for (field, value) in fields {
+        if let Some(param) = field.strip_prefix("env.").and_then(ClipParam::named) {
+            envelopes.insert(param, points_of(text(value)?)?);
+        }
+    }
+    Some(envelopes)
 }
 
 /// A point or direction as its field holds it: `x y z`.

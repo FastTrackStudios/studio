@@ -1050,9 +1050,31 @@ fn pieces<'a>(
                 })
                 .collect()
         }
+        lighting_item::KIND => lit(project, track, on_track),
         _ => on_track.cloned().collect(),
     };
     sounding.into_iter().filter(|item| item_plays(checked, kinds, item)).collect()
+}
+
+/// What plays of a track's lighting `items`: the takes chosen of them, cut
+/// and crossed as recordings are, each with its pinned clips where their
+/// recordings are and its cue lists' steps the cues they come to.
+pub(crate) fn lit<'a>(project: &ProjectState, track: TrackId, items: impl Iterator<Item = &'a item::Item>) -> Vec<item::Item> {
+    let around = lighting_item::Around {
+        items: &project.items,
+        tempo: &project.tempo,
+        lists: &project.show.lists,
+    };
+    let lanes = project.compings.get(Owner::Track(track));
+    let takes = |item| project.compings.get(Owner::Item(item));
+    let resolved = |piece: item::Item| {
+        let hung = match lighting_item::resolved(&piece, around) {
+            std::borrow::Cow::Owned(item) => Some(item),
+            std::borrow::Cow::Borrowed(_) => None,
+        };
+        hung.unwrap_or(piece)
+    };
+    audio_item::comp::pieces(items, lanes, takes).into_iter().map(resolved).collect()
 }
 
 /// A MIDI item as its instrument is sent it: a row of its names can play

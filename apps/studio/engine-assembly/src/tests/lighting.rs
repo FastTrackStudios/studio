@@ -110,7 +110,7 @@ fn lights() -> LightingItem {
     item
 }
 
-fn project_of(item: &LightingItem) -> ProjectState {
+pub(super) fn project_of(item: &LightingItem) -> ProjectState {
     let (fixtures, refused) = FixtureLibrary::from_types([par()]);
     assert!(refused.is_empty());
     let pars = (1..=4_u16).map(|chan| Patched {
@@ -524,7 +524,7 @@ fn a_strobe_over_the_ceiling_is_held_to_it_in_the_bytes() {
 
 /// The Left pars' bytes (dimmer, red, green, blue of par 1) after `seconds`
 /// more of `engine`.
-fn par_one(engine: &crate::Engine, seconds: f64) -> [u8; 4] {
+pub(super) fn par_one(engine: &crate::Engine, seconds: f64) -> [u8; 4] {
     let mut rendered = Vec::new();
     engine.render_into((f64::from(RATE.hz()) * seconds) as u64, &mut rendered).unwrap();
     let lights = engine.lights().expect("a project with lighting has lights");

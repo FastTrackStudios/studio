@@ -50,6 +50,10 @@ impl Last {
             audio_item::KIND => audio_item::KIND,
             _ => return None,
         };
+        // A lighting clip that goes with it moves on another track's player.
+        if now.items.all().iter().any(|other| lighting_item::goes_with(other, *id)) {
+            return None;
+        }
         self.original.items = now.items.clone();
         if !self.original.same_as(now) {
             return None;
@@ -397,6 +401,16 @@ fn audio_tracks(pair: &project::StepView) -> Option<std::collections::BTreeSet<T
     base.items = pair.after.items.clone();
     base.editing = pair.after.editing.clone();
     let changed = pair.after.items.changed_since(&pair.before.items);
+    // A lighting clip that goes with one of them moves on another player.
+    let hangs = |project: &ProjectState| {
+        let items = project.items.all();
+        items
+            .iter()
+            .any(|item| changed.iter().any(|id| lighting_item::goes_with(item, *id)))
+    };
+    if hangs(&pair.before) || hangs(&pair.after) {
+        return None;
+    }
     if base.automation != pair.after.automation {
         // Slices inherit their own volume, pan, mute and pitch rides.
         // These go through the same player input as the item. Preserve

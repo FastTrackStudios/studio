@@ -83,12 +83,19 @@ impl Show {
         // On the paired venue's rig (features/lighting/WIRING.md).
         let rig = show_import::pairing::rig(&project);
         let stage = Arc::new(Stage::from_project(&rig.patch, &rig.fixtures, &rig.show));
+        // Where a pinned clip's recording is now, and the cues a list's steps
+        // come to, as the engine plays them.
+        let around = lighting_item::Around {
+            items: &project.items,
+            tempo: &project.tempo,
+            lists: &project.show.lists,
+        };
         let items: Vec<item::Item> = project
             .items
             .all()
             .iter()
             .filter(|i| i.kind == lighting_item::KIND)
-            .cloned()
+            .map(|i| lighting_item::resolved(i, around).into_owned())
             .collect();
         let lists = show_cook::items::lists(&project.show.lists);
         let lights = ItemLights::build_growing(&PlayingItems {
