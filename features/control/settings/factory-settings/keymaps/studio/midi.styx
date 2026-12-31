@@ -46,6 +46,7 @@ bindings (
     {keys "[", action "command.midi_move_cursor to=chord by=-1 extend=false", context @Midi, desc "The chord before"}
     {keys "}", action "command.midi_move_cursor to=chord by=1 extend=true", context @Midi, desc "The next chord too"}
     {keys "{", action "command.midi_move_cursor to=chord by=-1 extend=true", context @Midi, desc "The chord before too"}
+    {keys "h", action "command.midi_hear_notes", context @Midi, desc "Hear the selected notes, or those under the cursor"}
     // Length and loudness of the selected notes.
     {keys "<A-right>", action "command.midi_lengthen_notes cells=1", context @Midi, desc "The selected notes a grid cell longer"}
     {keys "<A-left>", action "command.midi_lengthen_notes cells=-1", context @Midi, desc "The selected notes a grid cell shorter"}

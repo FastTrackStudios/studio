@@ -742,6 +742,7 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
     let (dot, state) = running(&reading);
     let guard = reading.guard;
     let preroll = reading.seek_preroll;
+    let chase = reading.midi_chase;
     rsx! {
         Group { title: "Devices",
             Field { label:"Audio engine",
@@ -810,8 +811,26 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
                 Segments { values: SEEK_PREROLLS.to_vec(), on: Some(preroll.ms), mark: "seek-preroll-ms", words: |ms:u32|ms.to_string(), onpick: move |ms| on_change.call(AudioChange::SeekPrerollLength(ms)) }
             }
         }
+        Group { title: "MIDI chase · this project",
+            Note { "Starting in the middle sends these as if the song had played from its start." }
+            for (what, name, mark) in CHASED {
+                Field { label: name,
+                    Toggle { on: chase.has(what), mark, ontoggle: move |on| on_change.call(AudioChange::Chase(what, on)) }
+                }
+            }
+        }
     }
 }
+
+/// What MIDI can send where playing starts in the middle.
+const CHASED: [(midi_item::Chased, &str, &str); 6] = [
+    (midi_item::Chased::Notes, "Held notes", "chase-notes"),
+    (midi_item::Chased::Controllers, "Controllers", "chase-controllers"),
+    (midi_item::Chased::Pedal, "Sustain pedal", "chase-pedal"),
+    (midi_item::Chased::Bend, "Pitch bend", "chase-bend"),
+    (midi_item::Chased::Pressure, "Pressure", "chase-pressure"),
+    (midi_item::Chased::Program, "Program", "chase-program"),
+];
 
 /// The waits a seek's pre-roll offers, ms: Signal's rebuild lead (150) among them.
 const SEEK_PREROLLS: [u32; 5] = [100, 150, 200, 300, 500];
@@ -1417,6 +1436,9 @@ fn reset(page: Section, apply: Callback<serde_json::Value>, audio: EventHandler<
         Section::Audio => {
             let guard = render_ahead::RenderAhead::default();
             let seek = project::SeekPreroll::default();
+            for (what, ..) in CHASED {
+                audio.call(AudioChange::Chase(what, true));
+            }
             for change in [
                 AudioChange::Guard(guard.on),
                 AudioChange::GuardDepth(guard.depth_ms),

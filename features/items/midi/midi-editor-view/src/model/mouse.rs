@@ -94,6 +94,8 @@ pub enum Does {
     /// The notes starting in the time dragged over selected, or added.
     SelectTime,
     AddTime,
+    /// What's under the pointer heard, as far as it's dragged.
+    Scrub,
     /// The rows scrolled, moved across, zoomed across, made taller.
     ScrollRows,
     ScrollTime,
@@ -158,7 +160,7 @@ impl Place {
             Place::Controller => &[EditController, EditControllerNoSnap, SelectController, DrawController],
             Place::ControllerDoubleClick => &[EraseController],
             Place::Keys => &[SelectRow, AddRow],
-            Place::Ruler => &[SelectTime, AddTime],
+            Place::Ruler => &[SelectTime, AddTime, Scrub],
             Place::Wheel => &[ScrollRows, ScrollTime, ZoomTime, ZoomRows],
         }
     }
@@ -166,7 +168,7 @@ impl Place {
 
 impl Does {
     /// Every behaviour.
-    pub const ALL: [Does; 31] = [
+    pub const ALL: [Does; 32] = [
         Does::MoveNote,
         Does::MoveNoteNoSnap,
         Does::CopyNote,
@@ -194,6 +196,7 @@ impl Does {
         Does::AddRow,
         Does::SelectTime,
         Does::AddTime,
+        Does::Scrub,
         Does::ScrollRows,
         Does::ScrollTime,
         Does::ZoomTime,
@@ -231,6 +234,7 @@ impl Does {
             Does::AddRow => "midi.add_row",
             Does::SelectTime => "midi.select_time",
             Does::AddTime => "midi.add_time",
+            Does::Scrub => "midi.scrub",
             Does::ScrollRows => "midi.scroll_rows",
             Does::ScrollTime => "midi.scroll_time",
             Does::ZoomTime => "midi.zoom_time",
@@ -337,7 +341,7 @@ impl Default for MidiBindings {
     /// | `midi.cc` | edit a point | no snap | select points | draw |
     /// | `midi.cc.double_click` | erase the point (any keys) | | | |
     /// | `midi.keys` | select the row | add the row | select | select |
-    /// | `midi.ruler` | select a time | add a time | select | select |
+    /// | `midi.ruler` | select a time | add a time | select | scrub: hear it |
     /// | `midi.wheel` | scroll the rows | scroll across | zoom across | zoom the rows |
     ///
     /// And Ctrl+Shift on a note copies without snapping (a click toggles),
@@ -415,7 +419,7 @@ impl Default for MidiBindings {
             ),
             (
                 Place::Ruler,
-                &[(NONE, SelectTime), (SHIFT, AddTime), (CTRL, SelectTime), (ALT, SelectTime)],
+                &[(NONE, SelectTime), (SHIFT, AddTime), (CTRL, SelectTime), (ALT, Scrub)],
             ),
             (
                 Place::Wheel,

@@ -476,6 +476,8 @@ pub struct Bench {
     pub midi_view: Signal<midi_editor::MidiView>,
     /// The notes selected in the MIDI editor: `midi_selection`'s rule.
     pub midi_selection: Signal<midi_selection::MidiSelection>,
+    /// What the MIDI editor asked to be heard, in order.
+    pub midi_heard: Rc<RefCell<Vec<midi_audition::MidiAuditionAction>>>,
     /// The factory keymap: what a key in the MIDI editor runs.
     keys: Rc<key_bindings::KeyBindings>,
     /// What the arrangement costs, taken into each frame-rate report.
@@ -527,6 +529,7 @@ impl Bench {
             midi_meter: midi_editor_canvas::Meter::new(),
             midi_view: Signal::new(midi_editor::MidiView::default()),
             midi_selection: Signal::new(midi_selection::MidiSelection::default()),
+            midi_heard: Rc::default(),
             keys: Rc::new(factory_keys()),
             arrangement_meter: timeline_view::ArrangementMeter::new(),
             pointer: timeline_view::AgentPointer::new(),
@@ -599,6 +602,11 @@ impl Bench {
                 Ok(())
             }
             midi_editor_view::Edit::Names(action) => self.run(Edit::Project(action.into())).map_err(|why| why.to_string()),
+            midi_editor_view::Edit::Hear(action) => {
+                action.check().map_err(|why| why.to_string())?;
+                self.midi_heard.borrow_mut().push(action);
+                Ok(())
+            }
             midi_editor_view::Edit::View(action) => {
                 let next = self.midi_view.peek().apply(&action).map_err(|why| why.to_string())?;
                 let mut view = self.midi_view;

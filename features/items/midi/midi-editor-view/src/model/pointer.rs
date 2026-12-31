@@ -17,6 +17,7 @@ use std::{
 };
 
 use item::ItemId;
+use midi_audition::MidiAuditionAction;
 use midi_editor::{Dial, MidiEditorAction, MidiTool as Drawn, MidiView, Panel, RowText, ShownLane};
 use midi_item::{EventId, MidiItem, MidiItemAction, Note, NoteId};
 use midi_selection::SelectionAction;
@@ -45,6 +46,8 @@ pub enum Edit {
     View(MidiEditorAction),
     /// What its rows are called.
     Names(NoteMapAction),
+    /// What's heard: live, no edit.
+    Hear(MidiAuditionAction),
 }
 
 /// What's selected: the item's notes, and its lanes' points.
@@ -220,6 +223,8 @@ pub struct Dragging {
     /// The value it's at in the lane the grab is in.
     pub value: f64,
     pub snap: Snap,
+    /// How far along the keys it is, 0 at their left to 1.
+    pub across: f64,
 }
 
 /// What the tool asks the editor to do.
@@ -571,6 +576,8 @@ impl Scene {
         match &placed.button {
             Button::Grid(ticks) => chosen(A::SetMidiGrid { ticks: *ticks }, Panel::Grids),
             Button::Snap => shows(A::ToggleMidiSnap),
+            Button::Hear => shows(A::HearMidiEdits { on: None }),
+            Button::Solo => shows(A::SoloMidiItems { on: None }),
             Button::Lane(lane) => shows(A::SetMidiLanes {
                 lanes: Some(midi_editor::lanes::toggled(&self.lanes, *lane)),
             }),
@@ -679,6 +686,7 @@ impl Scene {
         Dragging {
             grab: holding.grab.clone(),
             at: roll_at(&self.cam, local),
+            across: x / self.body.keys.max(1.0),
             value,
             snap: holding.snap,
         }

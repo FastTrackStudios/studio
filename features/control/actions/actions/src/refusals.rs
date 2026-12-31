@@ -179,6 +179,7 @@ contracts! {
     KeyBindings: "key_bindings.list";
     Macros: "macros.list_macros";
     ControlSurface: ;
+    MidiAudition: ;
     MidiDevice: ;
     PluginHost: "plugin_query.list_effects";
     SetPlayback: "read.get_set_performance";
@@ -446,6 +447,10 @@ reasons! {
         NotFound: NoSuchSurface NoSuchControl UnknownAction NotMapped NoSuchZone;
         Conflict: SurfaceExists ControlTaken NotLearning;
         Refused: NoStrips ControlTwice WrongKind NothingToLearn NoAddress;
+    }
+    midi_audition::MidiAuditionError {
+        NotFound: NoSuchItem;
+        Refused: NotMidi BadNote TooMany TooLong;
     }
     midi_device::MidiDeviceError {
         NotFound: NoSuchPort;

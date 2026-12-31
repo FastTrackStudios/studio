@@ -769,6 +769,7 @@ impl ProjectState {
             ProjectAction::Safety(action) => next.safety = self.safety.apply(action)?,
             ProjectAction::Declared(action) => next.declared = self.declared.apply(action)?,
             ProjectAction::SeekPreroll(action) => next.seek_preroll = self.seek_preroll.apply(action)?,
+            ProjectAction::MidiChase(action) => next.midi_chase = self.midi_chase.apply(action),
             ProjectAction::SongTracks(action) => next.song_tracks = self.song_tracks.apply(action)?,
             ProjectAction::Comments(action) => {
                 if let CommentAction::AddComment { comment } = action
@@ -851,6 +852,7 @@ impl ProjectState {
             | ProjectAction::Safety(_)
             | ProjectAction::Declared(_)
             | ProjectAction::SeekPreroll(_)
+            | ProjectAction::MidiChase(_)
             | ProjectAction::SongTracks(_)
             | ProjectAction::Comments(_)
             | ProjectAction::Palette(_)

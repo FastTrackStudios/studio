@@ -1156,6 +1156,7 @@ pub fn to_text(project: &ProjectState) -> String {
         note_maps,
         declared,
         seek_preroll,
+        midi_chase,
         song_tracks,
         comments,
     } = Parts::from(project.in_place().into_owned());
@@ -1325,6 +1326,9 @@ pub fn to_text(project: &ProjectState) -> String {
     }
     if seek_preroll != project::SeekPreroll::default() {
         let _ = writeln!(out, "seek-preroll {}", mirror::json(&mirror::exact_form(&seek_preroll)));
+    }
+    if midi_chase != midi_item::Chase::default() {
+        let _ = writeln!(out, "midi-chase {}", mirror::json(&mirror::exact_form(&midi_chase)));
     }
     list(
         &mut out,

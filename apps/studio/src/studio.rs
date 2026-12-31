@@ -2193,6 +2193,7 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Safety(action) => action.into(),
         ProjectAction::Declared(action) => action.into(),
         ProjectAction::SeekPreroll(action) => action.into(),
+        ProjectAction::MidiChase(action) => action.into(),
         ProjectAction::SongTracks(action) => action.into(),
         ProjectAction::Palette(action) => action.into(),
         ProjectAction::Desk(action) => action.into(),

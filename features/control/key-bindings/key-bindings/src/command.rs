@@ -476,6 +476,9 @@ pub enum Command {
     MidiInsertNote,
     /// The selected notes `cells` grid cells longer (shorter below zero).
     MidiLengthenNotes { cells: i32 },
+    /// Hear the notes selected in the MIDI editor, or those under its
+    /// cursor.
+    MidiHearNotes,
     /// The selected notes `by` louder (softer below zero), kept inside 1 to 127.
     MidiChangeVelocity { by: i32 },
 }
@@ -833,6 +836,7 @@ impl Command {
             Command::MidiApplyPanel => "command.midi_apply_panel",
             Command::MidiMoveCursor { .. } => "command.midi_move_cursor",
             Command::MidiInsertNote => "command.midi_insert_note",
+            Command::MidiHearNotes => "command.midi_hear_notes",
             Command::MidiLengthenNotes { .. } => "command.midi_lengthen_notes",
             Command::MidiChangeVelocity { .. } => "command.midi_change_velocity",
         }
@@ -1028,6 +1032,7 @@ impl Command {
             | Command::MidiSpellFlats
             | Command::MidiSpellByRule
             | Command::MidiInsertNote
+            | Command::MidiHearNotes
             | Command::MidiApplyPanel => call,
         }
     }

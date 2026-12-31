@@ -52,6 +52,7 @@
 
 extern crate alloc;
 
+mod chase;
 pub mod filter;
 mod notation;
 mod rule;
@@ -70,6 +71,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
+pub use chase::{Chase, ChaseAction, Chased};
 pub use filter::{EventFilter, NoteFilter, Target};
 pub use notation::{Notation, NotationKind, decode_list as decode_notation, encode_list as encode_notation};
 pub use rule::{ExpressionPoint, LanePoint, MOST_RAMP_POINTS, MidiItemAction, MidiItemError, NewEvent, NewNote, NotePitch, action_schema};

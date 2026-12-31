@@ -222,6 +222,7 @@ tuning-editor-view.workspace = true
 # What the MIDI editor shows, and the notes selected in it: the window's own and our presence.
 midi-editor.workspace = true
 midi-selection.workspace = true
+midi-audition.workspace = true
 midi-item.workspace = true
 # The chart panel: the song's chart engraved (the chart view), its edits the
 # named `chart` actions.

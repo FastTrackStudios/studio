@@ -290,6 +290,7 @@ dependencies = [
  "marker",
  "media-finding",
  "media-streaming",
+ "midi-audition",
  "midi-device",
  "midi-editor",
  "midi-item",
@@ -14453,6 +14454,7 @@ dependencies = [
  "loro",
  "marker",
  "midi-conventions",
+ "midi-item",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -15218,6 +15220,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "midi-audition"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "midi-consts"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15300,6 +15313,7 @@ dependencies = [
  "headless-window",
  "item",
  "key-bindings",
+ "midi-audition",
  "midi-editor",
  "midi-editor-canvas",
  "midi-item",
@@ -19508,6 +19522,7 @@ dependencies = [
  "item",
  "light-safety",
  "marker",
+ "midi-item",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -22097,6 +22112,7 @@ dependencies = [
  "lighting-item",
  "marker",
  "midi-conventions",
+ "midi-item",
  "mix-snapshot",
  "mix-variants",
  "mixer",
@@ -24612,6 +24628,7 @@ dependencies = [
  "media-bay",
  "media-finding",
  "mic-modeling",
+ "midi-audition",
  "midi-conventions",
  "midi-device",
  "midi-editor",
@@ -25041,6 +25058,7 @@ dependencies = [
  "mic-modeling",
  "mic-modeling-engine",
  "midi",
+ "midi-audition",
  "midi-conventions",
  "midi-device",
  "midi-item",
@@ -28969,6 +28987,7 @@ dependencies = [
  "lighting-item",
  "lighting-item-view",
  "media",
+ "midi-audition",
  "midi-editor",
  "midi-editor-canvas",
  "midi-editor-view",

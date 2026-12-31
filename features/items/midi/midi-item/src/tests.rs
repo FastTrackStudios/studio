@@ -1163,3 +1163,25 @@ fn a_curve_passes_through_every_value_between_its_events_and_a_held_one_none() {
     let values: Vec<i32> = content.curved(10).iter().map(|(_, _, message)| message.value()).collect();
     assert_eq!(values, vec![1, 2, 3, 4], "once each on the way up, then held");
 }
+
+#[test]
+fn a_chase_is_all_of_it_until_one_is_turned_off_and_an_item_carries_it_to_its_player() {
+    use crate::{Chase, ChaseAction, Chased};
+    let all = Chase::default();
+    assert!(Chased::ALL.iter().all(|what| all.has(*what)));
+    let some = Chase {
+        notes: false,
+        bend: false,
+        ..all
+    };
+    let turned: Vec<ChaseAction> = all.actions_to(&some).collect();
+    assert_eq!(turned.len(), 2);
+    assert_eq!(turned.iter().fold(all, |chase, action| chase.apply(action)), some);
+    assert_eq!(some.actions_to(&some).count(), 0);
+    let mut data = item::KindData::new();
+    all.write_into(&mut data);
+    assert!(data.is_empty(), "nothing said is all of it");
+    some.write_into(&mut data);
+    assert_eq!(Chase::of(&data), some);
+    assert_eq!(serde_json::from_str::<Chase>("{}").unwrap(), all, "a project from before it");
+}

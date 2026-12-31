@@ -1,5 +1,5 @@
 {
-"version": "1.41",
+"version": "1.42",
 "contracts": {
 "account": {
  "actions": {
@@ -528,6 +528,7 @@
   "midi_change_velocity": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"}},"required":["by"],"type":"object"},"since":"1.40"},
   "midi_delete_notes": {"effect":"destroys","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "midi_duplicate_notes": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "midi_hear_notes": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.42"},
   "midi_insert_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.40"},
   "midi_invert_selection": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "midi_lengthen_notes": {"effect":"changes","input":{"properties":{"cells":{"format":"int32","type":"integer"}},"required":["cells"],"type":"object"},"since":"1.40"},
@@ -1623,6 +1624,24 @@
  },
  "definitions": {}
 },
+"midi_audition": {
+ "actions": {
+  "hear_notes": {"effect":"changes","input":{"properties":{"item":{"$ref":"#/$defs/ItemId"},"ms":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"notes":{"items":{"$ref":"#/$defs/HeardNote"},"type":"array"}},"required":["item","notes"],"type":"object"},"since":"1.42"},
+  "solo_items": {"effect":"changes","input":{"properties":{"items":{"items":{"$ref":"#/$defs/ItemId"},"type":"array"}},"required":["items"],"type":"object"},"since":"1.42"}
+ },
+ "definitions": {
+  "HeardNote": {"properties":{"channel":{"default":0,"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"pitch":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"},"velocity":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["pitch","velocity"],"type":"object"},
+  "ItemId": {"format":"uint64","minimum":0,"type":"integer"}
+ }
+},
+"midi_chase": {
+ "actions": {
+  "set_midi_chase": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"},"what":{"$ref":"#/$defs/Chased"}},"required":["what","on"],"type":"object"},"needs":"edit","since":"1.42"}
+ },
+ "definitions": {
+  "Chased": {"enum":["notes","controllers","pedal","bend","pressure","program"],"type":"string"}
+ }
+},
 "midi_device": {
  "actions": {
   "enable_input": {"effect":"changes","input":{"properties":{"enabled":{"type":"boolean"},"port":{"$ref":"#/$defs/PortId"}},"required":["port","enabled"],"type":"object"},"since":"1.0"},
@@ -1644,6 +1663,7 @@
   "focus_midi_item": {"effect":"changes","input":{"properties":{"item":{"anyOf":[{"$ref":"#/$defs/ItemId"},{"type":"null"}],"default":null}},"required":[],"type":"object"},"since":"1.34"},
   "fold_midi_rows": {"effect":"changes","input":{"properties":{"folded":{"default":null,"type":["boolean","null"]},"group":{"type":"string"}},"required":["group"],"type":"object"},"since":"1.34"},
   "forget_midi_preset": {"effect":"changes","input":{"properties":{"name":{"type":"string"},"panel":{"$ref":"#/$defs/Panel"}},"required":["panel","name"],"type":"object"},"since":"1.34"},
+  "hear_midi_edits": {"effect":"changes","input":{"properties":{"on":{"default":null,"type":["boolean","null"]}},"required":[],"type":"object"},"since":"1.42"},
   "hold_midi_tool": {"effect":"changes","input":{"properties":{"tool":{"anyOf":[{"$ref":"#/$defs/MidiTool"},{"type":"null"}],"default":null}},"required":[],"type":"object"},"since":"1.34"},
   "keep_midi_preset": {"effect":"changes","input":{"properties":{"name":{"default":null,"type":["string","null"]},"panel":{"$ref":"#/$defs/Panel"}},"required":["panel"],"type":"object"},"since":"1.34"},
   "lock_midi_item": {"effect":"changes","input":{"properties":{"item":{"$ref":"#/$defs/ItemId"},"locked":{"default":null,"type":["boolean","null"]}},"required":["item"],"type":"object"},"since":"1.34"},
@@ -1660,6 +1680,7 @@
   "set_midi_tool": {"effect":"changes","input":{"properties":{"tool":{"$ref":"#/$defs/MidiTool"}},"required":["tool"],"type":"object"},"since":"1.34"},
   "show_midi_item": {"effect":"changes","input":{"properties":{"item":{"$ref":"#/$defs/ItemId"},"shown":{"default":null,"type":["boolean","null"]}},"required":["item"],"type":"object"},"since":"1.34"},
   "show_midi_lane": {"effect":"changes","input":{"properties":{"index":{"format":"uint32","minimum":0,"type":"integer"}},"required":["index"],"type":"object"},"since":"1.0"},
+  "solo_midi_items": {"effect":"changes","input":{"properties":{"on":{"default":null,"type":["boolean","null"]}},"required":[],"type":"object"},"since":"1.42"},
   "toggle_midi_snap": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "type_midi_row": {"effect":"changes","input":{"properties":{"text":{"anyOf":[{"$ref":"#/$defs/RowText"},{"type":"null"}],"default":null}},"required":[],"type":"object"},"since":"1.34"}
  },

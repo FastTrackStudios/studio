@@ -24,7 +24,7 @@ use crate::model::{
     camera::Camera,
     cursor,
     gesture::{self, At, Editing, Grab},
-    grid,
+    grid, heard,
     index::NoteIndex,
     lanes,
     layout::{BAND_H, KEYS_W, Layout, NAMES_W, RULER_H, Spot, UNMEASURED, VELOCITY_H},
@@ -36,6 +36,7 @@ use crate::model::{
 };
 
 use crate::open_items::{self, Behind};
+use crate::sounding::Sounding;
 
 /// Where this person's pointer is over the roll, in the item's units: what
 /// the host turns into presence (`model::measure::seconds_of`).
@@ -272,6 +273,12 @@ pub fn MidiEditor(
             }
         });
     }
+    // What it has sounding, silenced when the editor goes.
+    let sounding = use_hook(|| Rc::new(RefCell::new(Sounding::default())));
+    {
+        let sounding = sounding.clone();
+        use_drop(move || sounding.borrow_mut().now(Default::default(), Vec::new(), &execute));
+    }
     // What the item's fields were read as, kept while they're shared (#899).
     let read_cache = use_hook(|| Rc::new(RefCell::new(None::<Read>)));
     let rows_cache = use_hook(|| Rc::new(RefCell::new(None::<OnRows>)));
@@ -482,6 +489,16 @@ pub fn MidiEditor(
         .and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap))
         .or_else(|| content.apply(shaping.read().as_ref()?).ok())
         .or_else(|| asked.and_then(Result::ok));
+    // It's heard as it's drawn, and the items open alone if they're soloed.
+    let hears = drag_now
+        .as_ref()
+        .filter(|drag| view.hears || matches!(drag.grab, Grab::Scrub))
+        .map(|drag| heard::dragged(&ed, &beside, drag, previewed.as_ref()));
+    let alone = view
+        .solo
+        .then(|| open.iter().map(|open| open.item.id).collect())
+        .unwrap_or_default();
+    sounding.borrow_mut().now(hears.unwrap_or_default(), alone, &execute);
     let drawn: &MidiItem = previewed.as_ref().unwrap_or(&content);
     let drawn_end = if previewed.is_some() { drawn.end() } else { read.end };
     // A drag's preview is a new content: spelt and indexed afresh (a batch
@@ -1588,6 +1605,8 @@ fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
             .with("grid", text(&grid::name(*ticks)))
             .with("selected", Value::Flag(placed.on)),
         Button::Snap => control("control:snap".into(), "snap").with("on", Value::Flag(placed.on)),
+        Button::Hear => control("control:hear".into(), "hear").with("on", Value::Flag(placed.on)),
+        Button::Solo => control("control:solo".into(), "solo").with("on", Value::Flag(placed.on)),
         Button::Lane(lane) => Anchor::new(format!("lane:{}", lanes::lane_name(*lane)), "lane", place)
             .with("midi_lane", text(&lanes::lane_name(*lane)))
             .with("on", Value::Flag(placed.on)),
