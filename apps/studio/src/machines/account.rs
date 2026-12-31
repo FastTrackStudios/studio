@@ -18,6 +18,9 @@ use studio_assembly::remote::{
 
 use super::{Do, Machines, Shown, apart, machines};
 
+#[cfg(not(target_os = "ios"))]
+pub(crate) mod elsewhere;
+
 /// What a person asks for about the account.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

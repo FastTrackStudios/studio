@@ -595,6 +595,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // An agent's commands, against the running Studio.
     match args.split_first().map(|(first, rest)| (first.as_str(), rest)) {
         Some(("mcp", rest)) => return crate::agent::mcp(rest),
+        #[cfg(not(target_os = "ios"))]
+        Some(("sign-in", rest)) if product() == Product::Session => return crate::machines::account::elsewhere::run(rest),
         // This computer answers its person's other devices while Session is
         // closed (docs/devices-and-modes.md).
         Some(("home", rest)) if product() == Product::Session => return doorkeeper::run(rest, env),
