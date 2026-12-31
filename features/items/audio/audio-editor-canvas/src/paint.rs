@@ -1,7 +1,7 @@
 //! The painting, as functions of what's drawn and where it's looked at
 //! from: onto any canvas of Frame's.
 
-use audio_editor::Camera;
+use audio_editor::{Camera, Drawn};
 use frame::theme::runtime::Canvas;
 use kurbo::{Affine, BezPath, Point, Rect, Shape as _, Stroke};
 use peniko::{Brush, Color, Fill};
@@ -70,7 +70,7 @@ pub fn paint(sheet: &Sheet, camera: &Camera, traces: &mut Traces, size: (f64, f6
     fill(canvas, lanes_at, inks.lane, &grounds);
     grid(sheet, camera, (width, deep), lanes_at, canvas);
     for (n, lane) in &on_screen {
-        painted.pieces += pieces(lane, inks, camera, traces, (width, camera.y_of(*n)), lanes_at, canvas);
+        painted.pieces += pieces(lane, sheet, camera, traces, (width, camera.y_of(*n)), lanes_at, canvas);
     }
     painted.hits = hit_lines(sheet, camera, (width, deep), lanes_at, canvas);
     moves(sheet, camera, (width, deep), lanes_at, canvas);
@@ -178,7 +178,7 @@ pub(crate) fn fit(lane: &Lane, traces: &mut Traces) -> f64 {
 /// A lane's pieces on screen: their grounds, waveforms, fades and edges.
 fn pieces(
     lane: &Lane,
-    inks: &Inks,
+    sheet: &Sheet,
     camera: &Camera,
     traces: &mut Traces,
     (width, y): (f64, f64),
@@ -194,6 +194,7 @@ fn pieces(
         .filter(|piece| piece.to > from)
         .collect();
     let place = at * Affine::translate((0.0, y));
+    let (inks, drawn) = (&sheet.inks, sheet.spectral.drawn);
     let gain = camera.gain * fit(lane, traces);
     let (mut ground, mut picked, mut quiet, mut edges, mut fades) =
         (BezPath::new(), BezPath::new(), BezPath::new(), BezPath::new(), BezPath::new());
@@ -216,24 +217,37 @@ fn pieces(
             add(&mut edges, Rect::new(x0.round(), 0.0, x0.round() + 1.0, tall));
             add(&mut edges, Rect::new(x1.round() - 1.0, 0.0, x1.round(), tall));
         }
-        waveform(
-            piece,
-            camera,
-            gain,
-            traces,
-            (width, tall),
-            if piece.muted { &mut still } else { &mut wave },
-            &mut line,
-        );
+        if drawn.waveform() {
+            waveform(
+                piece,
+                camera,
+                gain,
+                traces,
+                (width, tall),
+                if piece.muted { &mut still } else { &mut wave },
+                &mut line,
+            );
+        }
         fade_shapes(piece, camera, tall, &mut fades);
     }
     fill(canvas, place, lane.ink.multiply_alpha(0.08), &ground);
     fill(canvas, place, lane.ink.multiply_alpha(0.17), &picked);
     fill(canvas, place, lane.ink.multiply_alpha(0.05), &quiet);
+    if drawn.spectrum() && tall > 2.0 {
+        for piece in &shown {
+            let strength = if piece.muted { 0.35 } else { 1.0 };
+            let ink = lane.ink.multiply_alpha(strength);
+            traces
+                .pictures
+                .draw(piece, &sheet.spectral, (ink, inks), camera, (width, tall), place, canvas);
+        }
+    }
+    // Over its frequencies, in an ink that isn't theirs.
+    let (over, thin) = if drawn == Drawn::Both { (inks.text, 0.45) } else { (lane.ink, 1.0) };
     // Under full strength: a hit's line in the same colour reads over it.
-    fill(canvas, place, lane.ink.multiply_alpha(0.62), &wave);
-    fill(canvas, place, lane.ink.multiply_alpha(0.22), &still);
-    canvas.stroke(place, &Stroke::new(1.25), &Brush::Solid(lane.ink), &line);
+    fill(canvas, place, over.multiply_alpha(0.62 * thin), &wave);
+    fill(canvas, place, over.multiply_alpha(0.22 * thin), &still);
+    canvas.stroke(place, &Stroke::new(1.25), &Brush::Solid(over), &line);
     fill(canvas, place, Color::BLACK.multiply_alpha(0.35), &fades);
     fill(canvas, place, lane.ink.multiply_alpha(0.55), &edges);
     for piece in &shown {
