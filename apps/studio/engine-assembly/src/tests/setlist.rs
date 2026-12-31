@@ -3,6 +3,8 @@
 //! hand-over on exactly the frame song 1 ends; then go to song 3; the
 //! engine says which song is current throughout.
 
+mod held;
+
 use super::studio_parts;
 use std::path::{Path, PathBuf};
 

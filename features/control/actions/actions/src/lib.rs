@@ -185,6 +185,9 @@ pub mod read {
         /// (`Option<setlist::Performance>`). `get_performance` is the
         /// engine's load.
         GetSetPerformance,
+        /// How ready each song of the set is to be gone to, why one isn't,
+        /// and the memory they may take (`set_playback::SetPrepared`).
+        GetSetPrepared,
         /// The song the set follows now (`Option<setlist::Followed>`).
         GetFollowedSong,
         /// Following an outside clock now (`transport_link::Following`):
@@ -2209,6 +2212,9 @@ actions! {
         StopSong "stop_song" Changes,
         QueueSong "queue_song" Changes,
         Unqueue "unqueue" Changes,
+        PrepareSong "prepare_song" Changes,
+        ReleaseSong "release_song" Changes,
+        SetMemoryBudget "set_memory_budget" Changes,
     }
     SetlistLighting("setlist_lighting", setlist::SetlistLighting, setlist::SetlistLighting) {
         CopyToSet "copy_to_set" Changes,
@@ -2916,6 +2922,7 @@ actions! {
         GetLibrary "get_library" Reads,
         GetSetlistProblems "get_setlist_problems" Reads,
         GetSetPerformance "get_set_performance" Reads,
+        GetSetPrepared "get_set_prepared" Reads,
         GetFollowedSong "get_followed_song" Reads,
         GetFollowing "get_following" Reads,
         GetAccount "get_account" Reads,

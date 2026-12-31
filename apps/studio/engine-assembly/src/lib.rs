@@ -1712,6 +1712,7 @@ impl Engine {
                 | ReadAction::GetLibrary { .. }
                 | ReadAction::GetSetlistProblems
                 | ReadAction::GetSetPerformance
+                | ReadAction::GetSetPrepared
                 | ReadAction::GetFollowedSong
                 | ReadAction::GetAccount
                 | ReadAction::GetRooms,

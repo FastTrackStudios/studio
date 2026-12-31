@@ -42,6 +42,9 @@ struct Room {
     stopped_opening: bool,
     log: Vec<String>,
     hearing: Hearing,
+    /// Where the set stands: the folders from there on.
+    coming: Vec<String>,
+    holding: Holding,
 }
 
 /// The engine, in memory: a session per folder, a transport that only
@@ -121,6 +124,36 @@ impl Engine for FakeEngine {
     fn prepare(&self, folders: &[std::path::PathBuf]) {
         let folders: Vec<String> = folders.iter().map(|folder| folder.display().to_string()).collect();
         self.room().log.push(format!("prepare {}", folders.join(" ")));
+    }
+
+    fn stands_at(&self, coming: &[std::path::PathBuf]) {
+        self.room().coming = coming.iter().map(|folder| folder.display().to_string()).collect();
+    }
+
+    fn prepare_song(&self, folder: &Path) -> Result<(), NoRoom> {
+        let mut room = self.room();
+        let has = room.holding.budget;
+        if has < 10 {
+            return Err(NoRoom { needs: 10, has });
+        }
+        room.holding.songs.push(HeldSong {
+            folder: folder.to_path_buf(),
+            bytes: Some(10),
+            prepared: Prepared::Ready { missing: 0 },
+        });
+        Ok(())
+    }
+
+    fn release_song(&self, folder: &Path) {
+        self.room().holding.songs.retain(|held| held.folder != folder);
+    }
+
+    fn set_memory_budget(&self, bytes: Option<u64>) {
+        self.room().holding.budget = bytes.unwrap_or(100);
+    }
+
+    fn holding(&self) -> Holding {
+        self.room().holding.clone()
     }
 
     fn prepare_more(&self, folders: &[std::path::PathBuf]) {
@@ -696,6 +729,62 @@ set_playback_conformance::suite!(bare, |performer: &Performer<FakeEngine>, frame
     let now = SetPlayback::now(performer);
     performer.advance_to(now + frames).unwrap();
 });
+
+// ── songs held ready ────────────────────────────────────────────────────
+
+#[test]
+fn the_engine_is_told_where_the_set_stands_as_it_goes_on() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    let all = engine.room().coming.clone();
+    assert_eq!(
+        all.first().map(String::as_str),
+        Some(loaded(&engine).as_str()),
+        "from the song open"
+    );
+    performer.perform(PerformAction::NextSong).unwrap();
+    assert_eq!(engine.room().coming, all[1..], "from the next");
+}
+
+#[test]
+fn a_song_is_held_and_let_go_by_name_inside_the_budget() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    let two = PlayingId(3);
+    let ready = |performer: &Performer<FakeEngine>| {
+        let prepared = performer.prepared();
+        prepared
+            .songs
+            .iter()
+            .find(|song| song.song == two)
+            .cloned()
+            .expect("a song of the set")
+            .prepared
+    };
+    performer.execute(SetAction::SetMemoryBudget { bytes: Some(5) }).unwrap();
+    assert_eq!(
+        performer.execute(SetAction::PrepareSong { song: two }),
+        Err(SetError::OverBudget { needs: 10, has: 5 })
+    );
+    assert_eq!(ready(&performer), Prepared::Waiting);
+    assert_eq!(
+        performer.execute(SetAction::ReleaseSong { song: two }),
+        Err(SetError::NotPrepared { song: two })
+    );
+    performer.execute(SetAction::SetMemoryBudget { bytes: None }).unwrap();
+    performer.execute(SetAction::PrepareSong { song: two }).unwrap();
+    assert_eq!(ready(&performer), Prepared::Ready { missing: 0 });
+    performer.execute(SetAction::ReleaseSong { song: two }).unwrap();
+    assert_eq!(ready(&performer), Prepared::Waiting);
+
+    // The song open plays: it isn't let go.
+    let one = PlayingId(current(&performer));
+    assert_eq!(
+        performer.execute(SetAction::ReleaseSong { song: one }),
+        Err(SetError::StillSounding { song: one })
+    );
+    assert!(engine.room().holding.songs.is_empty());
+}
 
 // ── set playback's actions, done in the engine ──────────────────────────
 
