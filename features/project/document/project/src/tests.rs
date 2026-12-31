@@ -2183,6 +2183,99 @@ mod edit_groups {
         project.apply_all(&actions).unwrap()
     }
 
+    /// The kit with what each mic recorded: `(id, track, lane, start, end,
+    /// pass)`.
+    fn recorded(items: &[(u64, u64, u64, f64, f64, Option<u64>)]) -> ProjectState {
+        let mut project = kit();
+        for &(id, track, lane, start, end, pass) in items {
+            let mut item = item::Item::new(item::ItemId(id), TrackId(track), "audio", start, end - start);
+            item.lane = Some(LaneId(lane));
+            if let Some(pass) = pass {
+                recording::PassId(item::ItemId(pass)).stamp(&mut item);
+            }
+            project = project.apply(&item::ItemAction::AddItem { item }.into()).unwrap();
+        }
+        project
+    }
+
+    fn punch(from: f64, to: f64, lane: u64) -> [C; 3] {
+        use comping::{Area, CompId};
+        [
+            C::CreateComp {
+                id: CompId(1),
+                name: "Punch".into(),
+            },
+            C::SetActiveComp { id: Some(CompId(1)) },
+            C::AddCompArea {
+                comp: CompId(1),
+                area: Area::new(from, to, LaneId(lane)),
+            },
+        ]
+    }
+
+    /// `(start, end, lane)` of the comp the snare plays.
+    fn on_the_snare(project: &ProjectState) -> vec::Vec<(f64, f64, u64)> {
+        let snare = project.comping(Owner::Track(TrackId(2)));
+        let comp = snare.active_comp().map(|comp| comp.areas.clone()).unwrap_or_default();
+        comp.iter().map(|area| (area.start, area.end, area.lane.0)).collect()
+    }
+
+    #[test]
+    fn a_pass_is_found_on_another_mic_by_its_id_whatever_its_lane_is_called() {
+        // The snare's lanes are the other way round, and one is renamed.
+        let mut kit = recorded(&[
+            (1, 1, 1, 0.0, 4.0, Some(1)),
+            (2, 1, 2, 0.0, 4.0, Some(2)),
+            (3, 2, 12, 0.0, 4.0, Some(1)),
+            (4, 2, 11, 0.0, 4.0, Some(2)),
+        ]);
+        let rename = LaneAction {
+            owner: Owner::Track(TrackId(2)),
+            action: C::RenameLane {
+                id: LaneId(11),
+                name: "The good one".into(),
+            },
+        };
+        kit = done(&kit, &[rename]);
+        let comped = done(&kit, &kit.comped_across_group(TrackId(1), &punch(1.0, 3.0, 2)).unwrap());
+        assert_eq!(on_the_snare(&comped), [(1.0, 3.0, 11)]);
+    }
+
+    #[test]
+    fn a_lane_used_again_is_another_pass_there() {
+        // Pass 5 went on the kick's first lane again, and on the snare's second.
+        let kit = recorded(&[
+            (1, 1, 1, 0.0, 4.0, Some(1)),
+            (2, 2, 11, 0.0, 4.0, Some(1)),
+            (5, 1, 1, 4.0, 8.0, Some(5)),
+            (6, 2, 12, 4.0, 8.0, Some(5)),
+            (7, 2, 11, 4.0, 8.0, Some(9)),
+        ]);
+        let comped = |from, to| {
+            let actions = kit.comped_across_group(TrackId(1), &punch(from, to, 1)).unwrap();
+            on_the_snare(&done(&kit, &actions))
+        };
+        assert_eq!(comped(5.0, 7.0), [(5.0, 7.0, 12)], "not the pass its own first lane has there");
+        assert_eq!(comped(2.0, 6.0), [(2.0, 4.0, 11), (4.0, 6.0, 12)], "each pass from where it is");
+    }
+
+    #[test]
+    fn a_mic_that_recorded_nothing_of_a_take_keeps_what_it_plays() {
+        let kit = recorded(&[(1, 1, 1, 0.0, 4.0, None), (2, 1, 2, 0.0, 4.0, None), (3, 2, 11, 0.0, 4.0, None)]);
+        let comped = done(&kit, &kit.comped_across_group(TrackId(1), &punch(1.0, 3.0, 2)).unwrap());
+        assert_eq!(
+            comped.comping(Owner::Track(TrackId(2))),
+            kit.comping(Owner::Track(TrackId(2))),
+            "its second lane is empty there"
+        );
+        // By name for an older recording, and for one of each.
+        for (own, theirs) in [(None, None), (Some(1), None), (None, Some(1))] {
+            let kit = recorded(&[(1, 1, 1, 0.0, 4.0, own), (3, 2, 11, 0.0, 4.0, theirs)]);
+            let comped = done(&kit, &kit.comped_across_group(TrackId(1), &punch(1.0, 3.0, 1)).unwrap());
+            assert_eq!(on_the_snare(&comped), [(1.0, 3.0, 11)]);
+        }
+    }
+
     #[test]
     fn a_media_edit_link_punches_the_matching_take_on_the_other_track() {
         use comping::{Area, CompId};

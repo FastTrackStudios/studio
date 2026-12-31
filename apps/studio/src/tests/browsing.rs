@@ -8,7 +8,7 @@ use project::ProjectState;
 use track::{Track, TrackId};
 
 use super::common::Room;
-use super::strip_lists::{double_click, settle, shown_over};
+use super::strip_lists::{double_click, picture, place, settle, shown_over};
 use super::toolbars::drawn::click;
 use crate::screen::Screen;
 
@@ -105,4 +105,76 @@ fn the_browsers_link_is_there_only_with_the_inspector() {
     window.in_runtime(|| screen.toggle_panel("inspector")).expect("a panel");
     settle(&mut window, 400.0);
     assert!(window.find("[data-browser-link]").is_some());
+}
+
+/// `row` dragged out of the browser and let go at `to`.
+fn drag(window: &mut Headless, row: &str, to: (f32, f32), at: f64) {
+    let from = window.middle(row).unwrap_or_else(|| panic!("{row} is on screen"));
+    window.down(from, at);
+    window.move_to(((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0), true, at + 40.0);
+    window.move_to(to, true, at + 80.0);
+    window.up(to, at + 120.0);
+    settle(window, at + 300.0);
+}
+
+fn kinds_on(window: &mut Headless, screen: &Screen, track: TrackId) -> Vec<String> {
+    window.in_runtime(|| {
+        let project = screen.project.peek();
+        let chain = project.effects.chain(effect_chains::Owner::Track(track));
+        let blocks = chain.into_iter().flat_map(|chain| chain.lanes.iter().flat_map(|lane| &lane.blocks));
+        blocks.map(|block| block.kind.processor().to_string()).collect()
+    })
+}
+
+#[test]
+fn a_row_dragged_out_goes_where_its_let_go_and_undoes_in_one() {
+    let (_room, mut window, screen) = at_the_plugins(false);
+    click(&mut window, "[data-browser-item=Effects]", 400.0);
+    let lane = place(&mut window, &screen, "tcp:2@name");
+    let lanes = (900.0, lane.1);
+    drag(&mut window, "[data-browser-item=EQ]", lanes, 600.0);
+    assert_eq!(kinds_on(&mut window, &screen, KICK), ["fts:eq"], "on its lane: on the track");
+
+    let slot = window.middle("[data-fx-slot-named=EQ]").expect("in the mixer");
+    drag(&mut window, "[data-browser-item=Gate]", (slot.0, slot.1 - 6.0), 1_200.0);
+    assert_eq!(kinds_on(&mut window, &screen, KICK), ["fts:gate", "fts:eq"], "in the gap over it");
+    picture(&mut window, "browser-dropped.png");
+    // Let go in the browser it came from, it's only a press.
+    let over = window.middle("[data-browser-item=Compressor]").unwrap();
+    drag(&mut window, "[data-browser-item=Limiter]", over, 1_800.0);
+    assert_eq!(kinds_on(&mut window, &screen, KICK).len(), 2);
+    let undone = window.in_runtime(|| {
+        screen.run_command(key_bindings::Command::Undo);
+        screen.run_command(key_bindings::Command::Undo);
+        screen
+            .project
+            .peek()
+            .effects
+            .chains()
+            .iter()
+            .all(|owned| owned.chain.lanes.iter().all(|lane| lane.blocks.is_empty()))
+    });
+    assert!(undone, "a step each");
+}
+
+#[test]
+fn an_instrument_and_a_template_let_go_under_the_tracks_are_new_ones() {
+    let (_room, mut window, screen) = at_the_plugins(false);
+    click(&mut window, "[data-browser-item=Instruments]", 400.0);
+    let row = place(&mut window, &screen, "tcp:2@name");
+    let under = (900.0, row.1 + 200.0);
+    drag(&mut window, "[data-browser-item=Drum\u{a0}kit]", under, 600.0);
+    let made = window.in_runtime(|| {
+        let project = screen.project.peek();
+        let track = project.tracks.all().last().unwrap().clone();
+        (track.id, track.name.clone(), project.mixer.strip(track.id).armed)
+    });
+    assert_eq!((made.1.as_str(), made.2), ("Drum kit", true));
+    assert_eq!(kinds_on(&mut window, &screen, made.0), ["fts:layers"]);
+    click(&mut window, "[data-browser-source=templates]", 1_200.0);
+    settle(&mut window, 1_300.0);
+    // Clear of the kit's window, which came up with it.
+    drag(&mut window, "[data-browser-item=Bass]", (1_800.0, under.1), 1_400.0);
+    let bass = window.in_runtime(|| screen.project.peek().tracks.all().iter().any(|track| track.name == "Bass"));
+    assert!(bass);
 }

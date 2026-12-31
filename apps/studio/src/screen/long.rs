@@ -17,7 +17,7 @@ use dioxus::prelude::*;
 use editing::EditGroupId;
 use jobs::{Job, JobId, Jobs as _};
 use project::ProjectState;
-use timeline_view_model::editing_ui;
+use timeline_view_model::{comp_reasons::CompReport, editing_ui};
 use track::TrackId;
 
 use super::{AskedFor, Screen};
@@ -204,8 +204,20 @@ impl Screen {
     /// The best comp of `folder` is known: made as this window's own step,
     /// of the phrases whose takes are still as they were `on` the song it
     /// was worked out from.
-    pub(super) fn apply_best_comp(&self, on: Option<ProjectState>, folder: TrackId, choices: Vec<BestCompChoice>) {
+    pub(super) fn apply_best_comp(
+        &self,
+        on: Option<ProjectState>,
+        folder: TrackId,
+        choices: Vec<BestCompChoice>,
+        reasons: Vec<comping::PhraseReason>,
+    ) {
         let project = self.platform.studio.borrow().project();
+        let mut report = self.comp_report;
+        report.set((!reasons.is_empty()).then(|| CompReport {
+            group: folder,
+            reasons,
+            heard: on.as_ref().unwrap_or(&project).clone(),
+        }));
         let asked = choices.len();
         let choices = match &on {
             Some(before) => editing_ui::still_fit(before, &project, folder, choices),

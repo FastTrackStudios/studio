@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use browser::{Act, Item, Kind, Library, Source};
 use dioxus::prelude::*;
+use mixer_view_model::placement::{self, Place};
 use signal_performance::{Profile, RigFiles, layout};
 use track::TrackId;
 
@@ -24,6 +25,19 @@ pub const RIG: &str = "rig";
 pub const PLUGINS: &str = "plugins";
 pub const FILES: &str = "files";
 pub const SESSIONS: &str = "sessions";
+pub const TEMPLATES: &str = "templates";
+
+/// A row pressed in the browser and not let go yet: its source, where it is,
+/// itself.
+pub(crate) type HeldRow = Rc<RefCell<Option<(String, Vec<String>, Item)>>>;
+
+/// The row held, if there is one, put at `place`, where it was let go.
+pub(crate) fn drop_held(screen: &Screen, place: Place) {
+    let Some((source, path, item)) = screen.held_row.take() else {
+        return;
+    };
+    StudioLibrary::new(screen.clone()).put_row(&source, &path, &item, Some(place));
+}
 
 /// What a rig's place holds after its module: its module presets
 /// (`MODULE_PRESET` + name) and its slots (`SLOT` + name); in a slot, its
@@ -296,6 +310,25 @@ fn plugin_items(plugins: &[Plugin], presets: &[signal::BlockPreset], live: &[Str
     }
 }
 
+/// The track templates: each of the golden template's groups, the tracks it
+/// adds said on its row.
+fn template_items() -> Vec<Item> {
+    timeline_view_model::templates::OFFERED
+        .into_iter()
+        .filter_map(|name| {
+            let template = timeline_view_model::templates::group(name)?;
+            Some(Item {
+                id: name.to_owned(),
+                name: name.to_owned(),
+                kind: Kind::Template,
+                detail: format!("{} tracks", template.tracks.len()),
+                tags: vec!["Template".to_owned()],
+                ..Item::default()
+            })
+        })
+        .collect()
+}
+
 /// The audio files the Files source lists.
 const AUDIO: &[&str] = &[
     "wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "oga", "m4a", "mid", "midi", "rf64", "w64",
@@ -392,23 +425,122 @@ impl StudioLibrary {
         self.screen.presets.peek().blocks.iter().find(|preset| preset.id.0 == id).cloned()
     }
 
-    /// `block` added at the end of the selected track's chain, its window
-    /// opened with it, as a strip's + does.
-    fn add_to_track(&self, track: TrackId, mut block: signal::Block) {
+    /// Whether notes play it: our own instruments, our kit, a plug-in that
+    /// says so.
+    fn plays_notes(&self, kind: &signal::BlockKind) -> bool {
+        let id = kind.processor().to_string();
+        kind.is_instrument() || self.plugins().iter().any(|plugin| plugin.instrument && plugin.is(&id))
+    }
+
+    /// Where a press puts a row: on the selected track; with none, an
+    /// instrument makes its own.
+    fn pressed_place(&self, kind: &signal::BlockKind) -> Option<Place> {
+        match self.selected() {
+            Some(track) => Some(Place::On(effect_chains::Owner::Track(track))),
+            None if self.plays_notes(kind) => Some(Place::NewTrack),
+            None => {
+                self.refuse("Select a track to add it to");
+                None
+            }
+        }
+    }
+
+    fn refuse(&self, why: impl Into<String>) {
+        let mut refused = self.screen.refused;
+        refused.set(Some(why.into()));
+    }
+
+    /// `block`, called `name`, put at `place` as one step, its window opened
+    /// with it.
+    fn put(&self, block: signal::Block, name: &str, place: Place) {
         let project = self.screen.project.peek().clone();
-        let id = effect_chains::BlockId(project.next_block());
-        block.id = id.0.to_string();
-        let added = project::ProjectAction::Effects(effect_chains::EffectsAction {
-            owner: effect_chains::Owner::Track(track),
-            action: signal::ChainAction::AddBlock {
-                layer: signal::MAIN.to_owned(),
-                block,
-                at: None,
-            },
+        match placement::place(&project, block, name, place, &|kind| self.plays_notes(kind)) {
+            Ok(placed) => {
+                self.screen.run(placed.edit.into());
+                if let Some(track) = placed.track {
+                    self.screen.pick_track(track);
+                }
+                self.open_added(placed.block);
+            }
+            Err(why) => self.refuse(why),
+        }
+    }
+
+    /// `preset` put at `place`: into the effect there when it's one of the
+    /// same, or into a track's own of it; else added with it.
+    fn put_preset(&self, preset: signal::BlockPreset, place: Place) {
+        let processor = preset.block.kind.processor();
+        let project = self.screen.project.peek().clone();
+        let own = match place {
+            Place::Over(over) => project
+                .effects
+                .block(over.0)
+                .filter(|(_, _, there)| there.kind.processor() == processor)
+                .map(|(owner, layer, there)| (owner, layer.to_owned(), there.id.clone())),
+            Place::On(owner) => project.effects.chain(owner).and_then(|chain| {
+                chain.lanes.iter().find_map(|lane| {
+                    let there = lane.blocks.iter().find(|there| there.kind.processor() == processor)?;
+                    Some((owner, lane.name.clone(), there.id.clone()))
+                })
+            }),
+            Place::Before(_) | Place::NewTrack => None,
+        };
+        let own = own.and_then(|(owner, layer, block)| match owner {
+            effect_chains::Owner::Track(track) => Some((track, layer, block)),
+            _ => None,
         });
-        let actions = mixer_view_model::loaded(&project, vec![added]);
-        self.screen.run(timeline_view_model::Edit::Together(actions));
-        self.open_added(id);
+        match own {
+            Some((track, layer, block)) => self
+                .screen
+                .run_action(actions::Action::Presets(signal::PresetAction::LoadBlockPreset {
+                    id: preset.id,
+                    owner: signal::Owner::Track(track.0),
+                    layer,
+                    block,
+                })),
+            None => self.put(preset.block, &preset.name, place),
+        }
+    }
+
+    /// The template `name`'s tracks, added under what's there.
+    fn put_template(&self, name: &str) {
+        let Some(template) = timeline_view_model::templates::group(name) else {
+            return;
+        };
+        // Let go of before the edit runs, which writes it.
+        let project = self.screen.project.peek().clone();
+        match timeline_view_model::templates::insert(&project, &template) {
+            Ok(edit) => self.screen.run(edit),
+            Err(why) => self.refuse(why),
+        }
+    }
+
+    /// `item` of `path` put at `place`.
+    fn put_row(&self, source: &str, path: &[String], item: &Item, place: Option<Place>) {
+        let place_for = |kind: &signal::BlockKind| place.or_else(|| self.pressed_place(kind));
+        match (source, item.kind) {
+            (PLUGINS, Kind::Plugin) => {
+                let Some(plugin) = self.plugin_of(item) else { return };
+                let Some(id) = plugin.ids.first().and_then(|id| plugin_id(id)) else {
+                    return;
+                };
+                let block = signal::Block::new("", signal::BlockKind::from_processor(&id, plugin.name.clone()));
+                if let Some(place) = place_for(&block.kind) {
+                    self.put(block, &plugin.name, place);
+                }
+            }
+            (PLUGINS, Kind::Preset) => {
+                let Some(preset) = item.id.strip_prefix(PRESET).and_then(|id| self.block_preset(id)) else {
+                    return;
+                };
+                if let Some(place) = place_for(&preset.block.kind) {
+                    self.put_preset(preset, place);
+                }
+            }
+            (TEMPLATES, Kind::Template) => self.put_template(&item.id),
+            // A rig's preset goes to the rig, wherever it's let go.
+            _ => self.load(source, path, item),
+        }
     }
 
     /// The window of `block`, just added: a plug-in's is its own, there once
@@ -701,6 +833,11 @@ impl Library for StudioLibrary {
             kind: Kind::Plugin,
         });
         out.push(Source {
+            id: TEMPLATES.to_owned(),
+            name: "Templates".to_owned(),
+            kind: Kind::Template,
+        });
+        out.push(Source {
             id: FILES.to_owned(),
             name: "Songs".to_owned(),
             kind: Kind::Folder,
@@ -726,6 +863,7 @@ impl Library for StudioLibrary {
                     .unwrap_or_default();
                 plugin_items(&self.plugins(), &self.screen.presets.peek().blocks, &live, path)
             }
+            TEMPLATES if path.is_empty() => template_items(),
             FILES => self
                 .songs()
                 .map(|songs| folder_items(&path.iter().fold(songs, |dir, step| dir.join(step))))
@@ -779,6 +917,12 @@ impl Library for StudioLibrary {
     fn press_files(&self, source: &str, files: &[(Vec<String>, Item)]) {
         *self.screen.held_files.borrow_mut() = self.media_paths(source, files);
     }
+    fn press_row(&self, source: &str, path: &[String], item: &Item) {
+        *self.screen.held_row.borrow_mut() = Some((source.to_owned(), path.to_vec(), item.clone()));
+    }
+    fn let_go_row(&self) {
+        self.screen.held_row.take();
+    }
     fn load_files(&self, source: &str, files: &[(Vec<String>, Item)], separate: bool) {
         let paths = self.media_paths(source, files);
         if !paths.is_empty() {
@@ -793,39 +937,7 @@ impl Library for StudioLibrary {
                     self.screen.run_action(actions::Action::Effects(edit));
                 }
             }
-            (PLUGINS, Kind::Plugin) => {
-                let Some((track, _)) = self.track_blocks() else {
-                    let mut refused = self.screen.refused;
-                    return refused.set(Some("Select a track to add it to".into()));
-                };
-                let Some(plugin) = self.plugin_of(item) else { return };
-                let Some(id) = plugin.ids.first().and_then(|id| plugin_id(id)) else {
-                    return;
-                };
-                self.add_to_track(
-                    track,
-                    signal::Block::new("", signal::BlockKind::from_processor(&id, plugin.name.clone())),
-                );
-            }
-            (PLUGINS, Kind::Preset) => {
-                let Some((track, blocks)) = self.track_blocks() else { return };
-                let Some(preset) = item.id.strip_prefix(PRESET).and_then(|id| self.block_preset(id)) else {
-                    return;
-                };
-                let Some(plugin) = self.plugin_at(path) else { return };
-                // Into the track's own of it; else it, added, with this preset.
-                match blocks.iter().find(|(_, _, processor)| plugin.is(processor)) {
-                    Some((layer, block, _)) => self
-                        .screen
-                        .run_action(actions::Action::Presets(signal::PresetAction::LoadBlockPreset {
-                            id: preset.id.clone(),
-                            owner: signal::Owner::Track(track.0),
-                            layer: layer.clone(),
-                            block: block.clone(),
-                        })),
-                    None => self.add_to_track(track, preset.block),
-                }
-            }
+            (PLUGINS, _) | (TEMPLATES, _) => self.put_row(source, path, item, None),
             (FILES, Kind::Audio) => {
                 if let Some(root) = self.songs() {
                     let file = path.iter().fold(root, |dir, step| dir.join(step)).join(&item.id);

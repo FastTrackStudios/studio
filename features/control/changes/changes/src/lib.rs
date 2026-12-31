@@ -32,12 +32,15 @@ use session::Author;
 pub struct Applied {
     pub revision: u64,
     pub by: Author,
-    /// Its full name: `mixer.set_volume`.
+    /// Its full name: `mixer.set_volume`, or [`BY_HAND`].
     pub name: String,
     /// The step's name, when it was given one (a batch's label).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
 }
+
+/// The name of a step made by hand in a window: what it did is its label.
+pub const BY_HAND: &str = "window.edit";
 
 /// What happened since a revision: pass `next` back to keep following.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

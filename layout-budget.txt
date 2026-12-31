@@ -153,8 +153,8 @@
    0 engine
   10 engine-part
    7 engine-readings
-  38 engraver
-  33 engraving-canvas
+  48 engraver
+  43 engraving-canvas
    4 envelope-manager
   76 eq
   45 eq-dsp
@@ -168,7 +168,7 @@
   20 face-library
   20 factory-settings
    0 fasttrackstudio
-  25 finale-import
+  36 finale-import
  139 fixture
   14 fixture-test
    5 follower
@@ -432,7 +432,7 @@
   40 saturation-dsp
   11 saturation-engine
   15 saturation-view
-  23 score-items
+  34 score-items
    5 screen-surface
    4 screen-surface-view
  125 script-state

@@ -574,16 +574,20 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             sounds = stack.sounds(lane, item);
             match lane_height.get(&row) {
                 Some((head, each)) => {
-                    let Some(n) = below
+                    let place = below
                         .takes
                         .iter()
                         .find(|(guid, ..)| guid == &*item.track_guid)
-                        .and_then(|(_, order, _)| order.iter().position(|own| *own == lane))
-                    else {
-                        continue;
-                    };
-                    band = Some((head + each * n as f64 + 1.0, (each - 2.0).max(1.0)));
-                    in_lane = Some((n, *head));
+                        .and_then(|(_, order, _)| order.iter().position(|own| *own == lane));
+                    match place {
+                        Some(n) => {
+                            band = Some((head + each * n as f64 + 1.0, (each - 2.0).max(1.0)));
+                            in_lane = Some((n, *head));
+                        }
+                        None if !sounds => continue,
+                        // Its lane is put away and it plays: in the head alone.
+                        None => band = Some((1.0, (head - 3.0).max(1.0))),
+                    }
                 }
                 None if !sounds => continue,
                 None => {}

@@ -311,6 +311,7 @@ fn stoppable(jobs: &[Job]) -> Option<&Job> {
 struct Notices {
     lost: bool,
     following: bool,
+    /// The line that answers the last press is shown on a stage too.
     save_refused: bool,
     urgent: Vec<String>,
     other: Vec<String>,
@@ -405,6 +406,14 @@ fn notices(screen: &Screen) -> Notices {
             list.other.insert(0, why.into());
         }
     }
+    if let Some(kept) = screen.kept.read().as_ref() {
+        if cfg!(feature = "phone") {
+            list.save_refused = true;
+            list.urgent.push("Partly undone".into());
+        } else {
+            list.other.insert(0, kept.clone());
+        }
+    }
     if let Some((track, _)) = *screen.status.overload.read()
         && screen.project.read().tracks.get(track).is_some()
         && studio_engine::freeze::frozen(&screen.project.read(), track).is_none()
@@ -424,7 +433,7 @@ pub(crate) fn describe(screen: &Screen) -> serde_json::Value {
         "effects_off":screen.effects_not_running.peek().iter().map(crate::effects_not_running::row).collect::<Vec<_>>(),
         "not_imported":&**screen.not_imported.peek(), "unwritten":&*screen.unwritten.peek(),
         "came_back":&*screen.status.came_back.said.peek(),
-        "message":&*screen.told.peek(),"refused":&*screen.refused.peek(),"saving":*screen.status.saving.peek(),"save_error":&*screen.status.save_error.peek(),
+        "message":&*screen.told.peek(),"refused":&*screen.refused.peek(),"kept":&*screen.kept.peek(),"saving":*screen.status.saving.peek(),"save_error":&*screen.status.save_error.peek(),
         "overload":&*screen.status.overload.peek(),"late_parts":&*screen.status.late_parts.peek()
     })
 }

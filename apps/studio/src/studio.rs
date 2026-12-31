@@ -912,6 +912,14 @@ pub fn starting_workspace() -> workspace::Workspace {
     }
 }
 
+/// The first few of `what`, and how many more.
+fn short(what: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let more = what.len().saturating_sub(SHOWN);
+    let shown = what[..what.len() - more].join(", ");
+    if more == 0 { shown } else { format!("{shown} and {more} more") }
+}
+
 impl Studio {
     /// The MIDI editor's kept panels, as this device has them.
     pub(crate) fn take_midi_presets(&mut self, presets: Vec<midi_editor::MidiPreset>) {
@@ -1267,6 +1275,39 @@ impl Studio {
         self.project.steps(0, 2 * project::STEPS_PAGE).steps
     }
 
+    /// What the last undo or redo here left alone, and whose it is now, in a
+    /// line: `Kept Carter's Kick volume`.
+    #[must_use]
+    pub fn kept_theirs(&self) -> Option<String> {
+        let project::Skipped { by, what } = self.project.skipped()?;
+        let whose = self
+            .name_of(by)
+            .map_or_else(|| "somebody else's".to_owned(), |name| format!("{name}'s"));
+        let what = if what.is_empty() { "newer change".to_owned() } else { short(&what) };
+        Some(format!("Kept {whose} {what}"))
+    }
+
+    /// What of this window's work somebody else's took the place of since
+    /// this was last asked, in a line.
+    #[must_use]
+    pub fn take_replaced(&self) -> Option<String> {
+        let project::Replaced { by, what, deleted } = self.project.take_replaced().pop()?;
+        let who = self.name_of(by).unwrap_or_else(|| "Somebody else".to_owned());
+        let what = short(&what);
+        Some(if deleted {
+            format!("{what} is back: {who} was working on it")
+        } else {
+            format!("{who} changed the same: {what}")
+        })
+    }
+
+    /// Whoever is here whose copy writes as `peer`.
+    fn name_of(&self, peer: u64) -> Option<String> {
+        let session = self.host.session();
+        let device = session.devices().iter().find(|device| device.author.peer() == peer)?;
+        Some(session.person(device.author.person)?.name.clone())
+    }
+
     /// The time steps are made by, seconds.
     #[must_use]
     pub fn clock(&self) -> i64 {
@@ -1438,7 +1479,16 @@ impl Studio {
     ) -> Result<Option<Value>, Refusal> {
         let span = tracing::info_span!("action.run", action = %request.action.name(), source = self.source.get().word(), outcome = tracing::field::Empty);
         let _entered = span.enter();
+        // Undo in the middle of a drag takes back what the drag has done so
+        // far: that's its step, and what the hand does next is another.
+        let steps_back = matches!(request.action, Action::History(_));
+        if steps_back && self.grouped.is_none() {
+            self.let_go();
+        }
         self.keep_apart(|| {
+            if steps_back {
+                return false;
+            }
             let opens = matches!(
                 request.action,
                 Action::ProjectHistory(history::HistoryAction::BeginHistoryStep { .. })
@@ -1908,6 +1958,11 @@ impl Studio {
             self.let_go();
             self.hand = None;
         }
+    }
+
+    /// Whether a hand holds something now: a drag, or a key that nudges.
+    pub(crate) fn in_hand(&self) -> bool {
+        self.hand.is_some()
     }
 
     /// An edit is about to be made (`edits`). In the middle of a drag, one of

@@ -224,6 +224,7 @@ pub(super) fn Rack(
         stage,
         presets: screen.presets.into(),
         open,
+        let_go: None,
     });
     let mut windows = pins();
     if let Some(id) = opened()

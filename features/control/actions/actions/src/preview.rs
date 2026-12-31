@@ -31,7 +31,8 @@ pub enum PreviewAction {
         /// Each as it would be sent: its name in `action`, its arguments beside it.
         #[schemars(with = "Vec<Call>")]
         actions: Vec<Action>,
-        /// Refused unless the document is still at this revision (`watch.changes_since`'s `next`).
+        /// The revision the song was read at (`watch.changes_since`'s `next`):
+        /// refused when something these change was changed since.
         #[serde(default)]
         if_revision: Option<u64>,
     },
