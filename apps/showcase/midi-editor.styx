@@ -122,6 +122,49 @@ interactions (
     {name "remove a controller point", binding "double-click a point", seconds 2, expect ("0 of point 4 of the controller lane"), steps (
         {at 0.3, does double_click, on "point 3 of the controller lane", says "double-click a point: it goes"}
     )}
+    {name "show another lane", binding "Shift+C, then the lane", seconds 2.5, expect ("the Pitch bend lane" "the CC 1 lane"), steps (
+        {at 0.2, does click, on "the Lanes panel", says "the lanes"}
+        {at 1.0, does click, on "the Pitch bend lane button", says "one more lane, under the others"}
+    )}
+    {name "resize a lane", binding "drag its top edge", seconds 2.5, steps (
+        {at 0.3, does drag, on "the top of the CC 1 lane", by "0 -70", lasts 1.2, says "drag its top edge: as tall as you need"}
+    )}
+    {name "draw in a lane", binding "alt+drag a lane", seconds 3, steps (
+        {at 0.3, does drag, on "the controller lane in bar 2", by "300 -26", lasts 1.6, hold alt, says "alt+drag: what the pointer draws, over what was there"}
+    )}
+    {name "draw a line in a lane", binding "Drag draws Line, then drag", seconds 3.5, expect ("the controller lane"), steps (
+        {at 0.2, does click, on "the Lanes panel", says "the lanes"}
+        {at 0.7, does drag, on "the Drag draws dial", by "48 0", lasts 0.7, says "turn to Line"}
+        {at 1.8, does drag, on "the controller lane in bar 2", by "400 -24", lasts 1.2, says "drag: a straight ramp"}
+    )}
+    {name "draw a curve in a lane", binding "Drag draws Curve, then drag", seconds 3.5, expect ("the controller lane"), steps (
+        {at 0.2, does click, on "the Lanes panel", says "the lanes"}
+        {at 0.7, does drag, on "the Drag draws dial", by "72 0", lasts 0.7, says "turn to Curve"}
+        {at 1.8, does drag, on "the controller lane in bar 2", by "400 -24", lasts 1.2, says "drag: an eased one"}
+    )}
+    {name "draw a shape in a lane", binding "Drag draws Sine, then drag", seconds 3.5, expect ("the controller lane"), steps (
+        {at 0.2, does click, on "the Lanes panel", says "the lanes"}
+        {at 0.7, does drag, on "the Drag draws dial", by "96 0", lasts 0.7, says "turn to Sine"}
+        {at 1.8, does drag, on "the controller lane in bar 2", by "400 -24", lasts 1.2, says "drag: up and down as many times as Cycles says"}
+    )}
+    {name "erase in a lane", binding "Erase (4), then drag a lane", seconds 3, expect ("0 of point 4 of the controller lane"), steps (
+        {at 0.3, does key, key "4", says "Erase"}
+        {at 0.9, does drag, on "the controller lane in bar 2", by "120 0", lasts 1.2, says "drag: the points it passes go"}
+    )}
+    {name "select points", binding "ctrl+drag a lane", seconds 2.5, expect ("2 of the selected points"), steps (
+        {at 0.3, does drag, on "the controller lane at beat 1.4", by "600 -30", lasts 1.4, hold ctrl, says "ctrl+drag a box round them"}
+    )}
+    {name "move points together", binding "drag a selected point", seconds 3.5, expect ("2 of the selected points"), steps (
+        {at 0.3, does click, on "point 2 of the controller lane", says "select a point"}
+        {at 0.9, does click, on "point 3 of the controller lane", hold ctrl, says "ctrl+click: another"}
+        {at 1.6, does drag, on "point 2 of the controller lane", by "72 -10", lasts 1.2, says "drag one: both go"}
+    )}
+    {name "bend a note", binding "Note bend, then drag the lane under it", seconds 4, steps (
+        {at 0.2, does click, on "the Lanes panel", says "the lanes"}
+        {at 0.7, does drag, on "the Drag draws dial", by "48 0", lasts 0.6, says "turn to Line"}
+        {at 1.5, does click, on "the Note bend lane button", says "each note's own bend"}
+        {at 2.2, does drag, on "the Note bend lane in bar 2", by "100 -20", lasts 1.2, says "drag under a note: only it bends"}
+    )}
     {name "zoom across", binding "ctrl+wheel", seconds 2, steps (
         {at 0.3, does wheel, on "the note F5 of bar 2", by "-1", hold ctrl, says "ctrl+wheel: zoom about the pointer"}
     )}

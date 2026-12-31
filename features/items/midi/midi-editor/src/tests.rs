@@ -7,7 +7,7 @@ use item::ItemId;
 use midi_item::{MidiItem, MidiItemAction, Note, NoteId};
 
 use crate::panel::{DIALS, MODES, THEN};
-use crate::{Asks, Camera, Dial, GRID, MidiEditorAction as A, MidiEditorError, MidiTool, MidiView, Panel};
+use crate::{Asks, Camera, Dial, GRID, LaneDraw, MidiLane, ShownLane, lanes, MidiEditorAction as A, MidiEditorError, MidiTool, MidiView, Panel};
 
 fn camera(item: u64) -> Camera {
     Camera {
@@ -317,4 +317,45 @@ fn an_edit_is_a_transform_so_it_is_one_undo_step() {
         panic!("an edit")
     };
     assert!(matches!(action, MidiItemAction::Transform { .. }));
+}
+
+#[test]
+fn lanes_stack_in_order_each_once_and_no_shorter_than_its_name() {
+    use midi_item::{Dimension, Lane};
+    let modulation = MidiLane::Channel {
+        channel: 0,
+        what: Lane::Controller(1),
+    };
+    let tuning = MidiLane::Notes {
+        dimension: Dimension::Tuning,
+    };
+    let view = MidiView::default();
+    let has = [(0, Lane::Controller(1)), (0, Lane::PitchBend)];
+    assert_eq!(view.shown_lanes(&[]), vec![], "nothing there, nothing shown");
+    assert_eq!(view.shown_lanes(&has), vec![ShownLane::new(modulation)], "the item's first");
+    let set = |lanes: Vec<ShownLane>| view.apply(&A::SetMidiLanes { lanes: Some(lanes) });
+    let both = set(lanes::toggled(&view.shown_lanes(&has), tuning)).expect("two");
+    assert_eq!(both.shown_lanes(&has).len(), 2);
+    let turned = both.apply(&A::NextMidiLane).expect("turned");
+    assert_eq!(turned.shown_lanes(&has)[0].lane, tuning, "the top one under the others");
+    assert_eq!(lanes::toggled(&turned.shown_lanes(&has), tuning), vec![ShownLane::new(modulation)]);
+    assert_eq!(set(vec![]).expect("none at all").shown_lanes(&has), vec![]);
+    for bad in [
+        vec![ShownLane::new(tuning), ShownLane::new(tuning)],
+        vec![ShownLane {
+            lane: tuning,
+            height: 4.0,
+        }],
+        vec![ShownLane::new(MidiLane::Channel {
+            channel: 16,
+            what: Lane::PitchBend,
+        })],
+    ] {
+        assert_eq!(set(bad), Err(MidiEditorError::BadLanes));
+    }
+}
+
+#[test]
+fn a_lane_dials_words_are_what_it_draws() {
+    assert_eq!(Dial::LaneDraw.spec().words.len(), LaneDraw::ALL.len());
 }

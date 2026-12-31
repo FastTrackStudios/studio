@@ -1,7 +1,7 @@
 //! What one window's MIDI editor shows: the grid notes snap to and whether
 //! they snap, the tool in hand, the panel open and how its dials are set
-//! ([`panel`]), which controller lane is under the roll, and where the roll
-//! looks. **View state**, a window's own: never stored in the project, never
+//! ([`panel`]), which lanes are under the roll ([`lanes`]), and where the
+//! roll looks. **View state**, a window's own: never stored in the project, never
 //! sent to anyone, never undone (as `timeline.set_zoom` is the arrangement's).
 //!
 //! Every change is a [`MidiEditorAction`], decided by one pure
@@ -13,6 +13,7 @@
 
 extern crate alloc;
 
+pub mod lanes;
 pub mod panel;
 
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
@@ -22,6 +23,7 @@ use midi_item::tools::Groove;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use lanes::{LANE_HEIGHT, LANE_HEIGHTS, LaneDraw, MidiLane, ShownLane};
 pub use panel::{Asks, Dial, DialSpec, MidiPreset, Panel};
 
 /// A sixteenth at 960 ticks a quarter: the grid an editor opens with.
@@ -94,6 +96,9 @@ pub struct MidiView {
     /// the order the editor lists them; past the last, it wraps.
     #[serde(default)]
     pub lane: u32,
+    /// The lanes shown, top first; none chosen: the one [`Self::lane`] says.
+    #[serde(default)]
+    pub lanes: Option<Vec<ShownLane>>,
     /// Where the roll looks, once someone moved it; none: fitted to the
     /// item's notes, whatever the editor's size.
     #[serde(default)]
@@ -131,6 +136,7 @@ impl Default for MidiView {
             grid: GRID,
             snap: true,
             lane: 0,
+            lanes: None,
             camera: None,
             tool: MidiTool::Pointer,
             held_tool: None,
@@ -178,11 +184,17 @@ pub enum MidiEditorAction {
     SetMidiSnap { on: bool },
     /// Snapping on when off, off when on (the tool bar's Snap button).
     ToggleMidiSnap,
-    /// The controller lane `index` shown (from 0, in the editor's order).
+    /// The controller lane `index` shown (from 0, in the editor's order), alone.
     ShowMidiLane { index: u32 },
-    /// The next controller lane shown, the first after the last (a click
-    /// on the lane's name).
+    /// The next controller lane shown, the first after the last; with lanes
+    /// chosen, the top one put under the others.
     NextMidiLane,
+    /// These lanes shown under the velocities, top first, each as tall as
+    /// it says; none: the item's first.
+    SetMidiLanes {
+        #[serde(default)]
+        lanes: Option<Vec<ShownLane>>,
+    },
     /// The roll looking where `camera` says; none: fitted to the notes.
     SetMidiCamera {
         #[serde(default)]
@@ -235,6 +247,8 @@ pub enum MidiEditorError {
     OutOfRange { dial: Dial, low: i32, high: i32 },
     #[error("a groove needs a step and a length")]
     EmptyGroove,
+    #[error("a lane is on channels 0 to 15, once, and {} to {} pixels tall", LANE_HEIGHTS.0, LANE_HEIGHTS.1)]
+    BadLanes,
     #[error("nothing is kept under the name {name}")]
     NoSuchPreset { name: String },
 }
@@ -248,8 +262,27 @@ impl MidiView {
             MidiEditorAction::SetMidiGrid { ticks } => next.grid = *ticks,
             MidiEditorAction::SetMidiSnap { on } => next.snap = *on,
             MidiEditorAction::ToggleMidiSnap => next.snap = !self.snap,
-            MidiEditorAction::ShowMidiLane { index } => next.lane = *index,
-            MidiEditorAction::NextMidiLane => next.lane = self.lane.wrapping_add(1),
+            MidiEditorAction::ShowMidiLane { index } => {
+                next.lane = *index;
+                next.lanes = None;
+            }
+            MidiEditorAction::NextMidiLane => match &mut next.lanes {
+                Some(lanes) if !lanes.is_empty() => lanes.rotate_left(1),
+                _ => next.lane = self.lane.wrapping_add(1),
+            },
+            MidiEditorAction::SetMidiLanes { lanes } => {
+                let stack = lanes.as_deref().unwrap_or_default();
+                let good = |(n, shown): (usize, &ShownLane)| {
+                    let there = !matches!(shown.lane, MidiLane::Channel { channel, .. } if channel > 15);
+                    there
+                        && (LANE_HEIGHTS.0..=LANE_HEIGHTS.1).contains(&shown.height)
+                        && stack[..n].iter().all(|other| other.lane != shown.lane)
+                };
+                if !stack.iter().enumerate().all(good) {
+                    return Err(MidiEditorError::BadLanes);
+                }
+                next.lanes = lanes.clone();
+            }
             MidiEditorAction::SetMidiCamera { camera } => {
                 if let Some(fault) = camera.as_ref().and_then(Camera::fault) {
                     return Err(fault);
@@ -314,6 +347,25 @@ impl MidiView {
             self.dials.remove(&dial);
         } else {
             self.dials.insert(dial, value);
+        }
+    }
+
+    /// The lanes under the roll, of an item with events in `has` (in the
+    /// editor's order).
+    #[must_use]
+    pub fn shown_lanes(&self, has: &[(u8, midi_item::Lane)]) -> Vec<ShownLane> {
+        match &self.lanes {
+            Some(lanes) => lanes.clone(),
+            None => has
+                .get(self.lane as usize % has.len().max(1))
+                .map(|(channel, what)| {
+                    ShownLane::new(MidiLane::Channel {
+                        channel: *channel,
+                        what: *what,
+                    })
+                })
+                .into_iter()
+                .collect(),
         }
     }
 

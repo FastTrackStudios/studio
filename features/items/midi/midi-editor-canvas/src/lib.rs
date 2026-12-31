@@ -48,14 +48,13 @@ impl Camera {
 }
 
 /// The fixed parts' sizes: the keys' width, the tool bar's, the ruler's,
-/// the velocity lane's and the controller lane's (0: none) heights.
+/// and the velocity lane's heights.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sizes {
     pub keys: f64,
     pub bar: f64,
     pub ruler: f64,
     pub velocity: f64,
-    pub lane: f64,
 }
 
 /// A tool bar item: where it is across the bar, the top of its row, how
@@ -92,12 +91,15 @@ pub struct Mark {
     pub label: String,
 }
 
-/// The controller lane shown: its name, and its points (at a tick, where
-/// down the lane, 0 to 1).
+/// A lane shown: its name, how tall it is, its points (at a tick, where
+/// down the lane, 0 to 1, and whether it's selected) and the lines between
+/// them (from a tick to one, or for good; from down to down).
 #[derive(Clone)]
 pub struct Lane {
     pub label: String,
-    pub points: Vec<(f64, f64)>,
+    pub height: f64,
+    pub points: Vec<(f64, f64, bool)>,
+    pub pieces: Vec<(f64, Option<f64>, f64, f64)>,
 }
 
 /// Everything the editor draws, in the item's units.
@@ -118,7 +120,10 @@ pub struct Sheet {
     pub grid: f64,
     /// Where the item's content ends, ticks.
     pub end: f64,
-    pub lane: Option<Lane>,
+    /// The lanes under the velocities, top first.
+    pub lanes: Vec<Lane>,
+    /// A box over a lane's points: two corners, a tick and pixels down the lanes.
+    pub lane_box: Option<((f64, f64), (f64, f64))>,
     /// The pitch classes off the scale shown, their rows dimmed.
     pub outside: [bool; 12],
     /// Where a tool drawn over the roll has been: ticks, and the pitch line.
@@ -146,7 +151,6 @@ impl Sheet {
                 bar: 0.0,
                 ruler: 0.0,
                 velocity: 0.0,
-                lane: 0.0,
             },
             bar: Vec::new(),
             keys: Vec::new(),
@@ -154,7 +158,8 @@ impl Sheet {
             marks: Vec::new(),
             grid: 0.0,
             end: 0.0,
-            lane: None,
+            lanes: Vec::new(),
+            lane_box: None,
             outside: [false; 12],
             trail: Vec::new(),
             marquee: None,
@@ -166,6 +171,8 @@ impl Sheet {
 
 /// A row of the tool bar, pixels.
 const BAR_ROW: f64 = 28.0;
+/// How wide a step of a lane's sloped line is, pixels.
+const LINE_STEP: f64 = 3.0;
 /// How far apart a trail's dots are, pixels.
 const TRAIL_STEP: f64 = 5.0;
 
@@ -289,7 +296,7 @@ impl Painter {
         let stem_w = authored(&sheet.pages, page::STEM).0;
         let point = authored(&sheet.pages, page::POINT);
         let s = sheet.sizes;
-        let lanes_h = s.velocity + s.lane;
+        let lanes_h = s.velocity + sheet.lanes.iter().map(|lane| lane.height).sum::<f64>();
         let (roll_x, roll_y) = (s.keys, s.bar + s.ruler);
         let (roll_w, roll_h) = ((width - s.keys).max(0.0), (height - roll_y - lanes_h).max(0.0));
         let x_of = |ticks: f64| camera.x_of(ticks, sheet.tpq);
@@ -518,15 +525,15 @@ impl Painter {
         }
         scene.pop_layer();
 
-        // The controller lane, when one shows: each point, its value held
-        // until the next.
-        if let Some(lane) = &sheet.lane {
-            let lane_y = velocity_y + s.velocity;
+        // The lanes: the lines, then the points on them.
+        let lanes_y = velocity_y + s.velocity;
+        let mut lane_y = lanes_y;
+        for lane in &sheet.lanes {
             place(
                 self,
                 key_of(&lane.label),
                 page::STRIP,
-                (width, s.lane),
+                (width, lane.height),
                 &Values::new().text("strip.label", &lane.label),
                 (0.0, lane_y),
                 scene,
@@ -534,35 +541,70 @@ impl Painter {
             scene.push_clip_layer(
                 peniko::Fill::NonZero,
                 window,
-                &Rect::new(roll_x, lane_y, roll_x + roll_w, lane_y + s.lane),
+                &Rect::new(roll_x, lane_y, roll_x + roll_w, lane_y + lane.height),
             );
-            for (n, (at, down)) in lane.points.iter().enumerate() {
-                let x = x_of(*at);
-                let until = lane.points.get(n + 1).map_or(roll_w, |(next, _)| x_of(*next));
-                if until < 0.0 || x > roll_w {
+            for (from, until, down, to) in &lane.pieces {
+                let (x, end) = (x_of(*from), until.map_or(roll_w, &x_of));
+                if end < 0.0 || x > roll_w {
                     continue;
                 }
-                let y = lane_y + down * s.lane;
+                // A line up or down is steps a few pixels wide, each as
+                // tall as it climbs.
+                let steps = if down == to { 1 } else { ((end - x) / LINE_STEP).ceil().clamp(1.0, 512.0) as u32 };
+                for n in 0..steps {
+                    let at = |n: u32| f64::from(n) / f64::from(steps);
+                    let (a, b) = (at(n), at(n + 1));
+                    let (left, right) = (x + (end - x) * a, x + (end - x) * b);
+                    let (top, bottom) = {
+                        let (one, two) = (down + (to - down) * a, down + (to - down) * b);
+                        ((one.min(two) * lane.height).round(), (one.max(two) * lane.height).round())
+                    };
+                    if right < 0.0 || left > roll_w {
+                        continue;
+                    }
+                    place(
+                        self,
+                        0,
+                        page::HOLD,
+                        ((right - left).max(1.0).round(), bottom - top + 1.0),
+                        &none,
+                        (roll_x + left, lane_y + top),
+                        scene,
+                    );
+                }
+            }
+            for (at, down, selected) in &lane.points {
+                let x = x_of(*at);
+                if x < -point.0 || x > roll_w + point.0 {
+                    continue;
+                }
                 place(
                     self,
-                    0,
-                    page::HOLD,
-                    ((until - x).max(1.0).round(), 1.0),
-                    &none,
-                    (roll_x + x, y),
-                    scene,
-                );
-                place(
-                    self,
-                    0,
+                    u64::from(*selected),
                     page::POINT,
                     point,
-                    &Values::new().flag("point.selected", false),
-                    (roll_x + x - (point.0 / 2.0).floor(), y - (point.1 / 2.0).floor()),
+                    &Values::new().flag("point.selected", *selected),
+                    (
+                        roll_x + x - (point.0 / 2.0).floor(),
+                        lane_y + down * lane.height - (point.1 / 2.0).floor(),
+                    ),
                     scene,
                 );
             }
             scene.pop_layer();
+            lane_y += lane.height;
+        }
+        if let Some(((from, y), (to, end))) = sheet.lane_box {
+            let (x0, x1) = (x_of(from.min(to)), x_of(from.max(to)));
+            place(
+                self,
+                0,
+                page::MARQUEE,
+                ((x1 - x0).max(1.0).round(), (y - end).abs().max(1.0).round()),
+                &none,
+                (roll_x + x0, lanes_y + y.min(end)),
+                scene,
+            );
         }
         painted
     }
@@ -895,7 +937,6 @@ mod tests {
                 bar: 28.0,
                 ruler: 24.0,
                 velocity: 64.0,
-                lane: 0.0,
             },
             bar: Vec::new(),
             keys,
@@ -909,7 +950,8 @@ mod tests {
                 .collect(),
             grid: 240.0,
             end: notes as f64 * 960.0,
-            lane: None,
+            lanes: Vec::new(),
+            lane_box: None,
             outside: [false; 12],
             trail: Vec::new(),
             marquee: None,

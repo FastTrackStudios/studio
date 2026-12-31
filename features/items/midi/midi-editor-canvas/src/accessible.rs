@@ -21,7 +21,7 @@ pub fn accessible(sheet: &Sheet, camera: &Camera, size: (f64, f64)) -> Vec<Acces
         left: s.keys,
         top,
         right: size.0,
-        bottom: (size.1 - s.velocity - s.lane).max(top),
+        bottom: (size.1 - s.velocity - sheet.lanes.iter().map(|lane| lane.height).sum::<f64>()).max(top),
     };
     let buttons = sheet.bar.iter().filter_map(|button| {
         let name = if button.dial { "dial.label" } else { "button.label" };

@@ -180,8 +180,8 @@
     </Frame>
   </Page>
   <Page name="editor.hold">
-    <Frame name="Hold" w=100 h=1 bind:w="w">
-      <Rectangle name="Line" w=100 h=1 bind:w="w" bind:fill="$editor.accent" />
+    <Frame name="Hold" w=100 h=1 bind:w="w" bind:h="h">
+      <Rectangle name="Line" w=100 h=1 bind:w="w" bind:h="h" bind:fill="$editor.accent" />
     </Frame>
   </Page>
 </Document>

@@ -4,9 +4,10 @@
 //! opens its choices in the row under it.
 
 use midi_editor::panel::DialSpec;
-use midi_editor::{Asks, Dial, MidiTool, MidiView, Panel};
+use midi_editor::{Asks, Dial, MidiLane, MidiTool, MidiView, Panel, ShownLane};
 
 use super::grid;
+use super::lanes::offer_name;
 use super::layout::BAR_H;
 
 /// What a press on the bar does.
@@ -14,6 +15,8 @@ use super::layout::BAR_H;
 pub enum Button {
     Grid(i64),
     Snap,
+    /// A lane shown, or put away.
+    Lane(MidiLane),
     Tool(MidiTool),
     /// A panel opened, or put away when it's the one open.
     Open(Panel),
@@ -71,6 +74,9 @@ pub struct Says<'a> {
     pub refused: Option<&'a str>,
     /// How many notes the filter finds.
     pub found: Option<usize>,
+    /// The lanes shown, and those there are to show.
+    pub lanes: &'a [ShownLane],
+    pub offers: &'a [MidiLane],
 }
 
 const EDGE: f64 = 8.0;
@@ -152,8 +158,8 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
         across(grid::DIVISIONS.into_iter().map(|(name, _)| name)),
     );
     let panels = across(Panel::EDITS.into_iter().map(Panel::name));
-    // Room for snap, the button of what's folded and a count.
-    let left = width - 2.0 * EDGE - 220.0;
+    // Room for snap, the lanes, the button of what's folded and a count.
+    let left = width - 2.0 * EDGE - 270.0;
     let (wide_tools, wide_grids, wide_panels) = (tools <= left, tools + grids <= left, tools + grids + panels <= left);
     let tool = view.tool_now();
     let grid_name = grid::name(view.grid);
@@ -171,6 +177,7 @@ pub fn lay(view: &MidiView, asks: &Asks, says: &Says<'_>, width: f64) -> Bar {
         rows.button(Button::Open(Panel::Grids), &label, view.panel == Some(Panel::Grids));
     }
     rows.button(Button::Snap, "Snap", view.snap);
+    rows.button(Button::Open(Panel::Lanes), "Lanes", view.panel == Some(Panel::Lanes));
     rows.gap(6.0);
     if wide_panels {
         choices(&mut rows, view, Panel::Edits);
@@ -225,6 +232,12 @@ fn choices(rows: &mut Rows, view: &MidiView, of: Panel) {
 /// and what's been kept of it.
 fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: Panel) {
     rows.button(Button::Open(panel), &format!("{} ×", panel.name()), true);
+    if panel == Panel::Lanes {
+        for lane in says.offers {
+            let on = says.lanes.iter().any(|shown| shown.lane == *lane);
+            rows.button(Button::Lane(*lane), &offer_name(*lane), on);
+        }
+    }
     for spec in panel.dials() {
         // The feel is a groove's, the swing the grid's.
         let idle = matches!(
@@ -249,7 +262,7 @@ fn dials(rows: &mut Rows, view: &MidiView, asks: &Asks, says: &Says<'_>, panel: 
         let enabled = view.groove.is_some() || says.selected > 0;
         rows.put(Button::Groove, label.to_owned(), width_of(label), (view.groove.is_some(), enabled));
     }
-    if panel != Panel::Scale {
+    if !matches!(panel, Panel::Scale | Panel::Lanes) {
         let label = match (asks, says.found) {
             (Asks::Select(_), Some(found)) => format!("Select {found}"),
             (Asks::Edit(_), Some(found)) => format!("Apply to {found}"),

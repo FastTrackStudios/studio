@@ -40,6 +40,8 @@ pub enum Panel {
     Scale,
     /// Which notes: those it leaves out are dimmed.
     Filter,
+    /// The lanes to show, and what a drag over one draws.
+    Lanes,
 }
 
 impl Panel {
@@ -69,6 +71,7 @@ impl Panel {
             Panel::Transpose => "Transpose",
             Panel::Scale => "Scale",
             Panel::Filter => "Filter",
+            Panel::Lanes => "Lanes",
         }
     }
 
@@ -144,6 +147,17 @@ pub enum Dial {
     FilterMuted,
     /// What then happens to them ([`THEN`]).
     FilterThen,
+    /// What a drag over a lane draws ([`crate::LaneDraw::ALL`]).
+    LaneDraw,
+    /// How many times round a shape goes.
+    LaneCycles,
+    /// How a drawn point goes to the next: 0 as what's drawn has it, 1
+    /// held, 2 straight, 3 smooth, 4 a fast start, 5 a fast end.
+    LaneCurve,
+    /// How many values a lane is drawn on, evenly over its range; under 2, all.
+    LaneSteps,
+    /// The controller the panel offers beside the usual ones.
+    LaneController,
 }
 
 /// A dial's panel, name, range, step, where it starts, and its words when
@@ -223,7 +237,7 @@ pub const THEN: &[&str] = &[
 ];
 
 /// Every dial of every panel.
-pub const DIALS: [DialSpec; 35] = {
+pub const DIALS: [DialSpec; 40] = {
     use Dial as D;
     use Panel as P;
     const PERCENT: (f64, f64) = (0.0, 100.0);
@@ -265,6 +279,11 @@ pub const DIALS: [DialSpec; 35] = {
         number(D::FilterChannel, P::Filter, "Channel", (0.0, 16.0), 0.0, ""),
         choice(D::FilterMuted, P::Filter, "Muted", &["Any", "Playing", "Muted"], 0.0),
         choice(D::FilterThen, P::Filter, "Then", THEN, 0.0),
+        choice(D::LaneDraw, P::Lanes, "Drag draws", crate::lanes::DRAWS, 0.0),
+        number(D::LaneCycles, P::Lanes, "Cycles", (1.0, 64.0), 2.0, ""),
+        choice(D::LaneCurve, P::Lanes, "Between", crate::lanes::CURVES, 0.0),
+        number(D::LaneSteps, P::Lanes, "Steps", (0.0, 32.0), 0.0, ""),
+        number(D::LaneController, P::Lanes, "Controller", PITCH, 74.0, ""),
     ]
 };
 
@@ -604,7 +623,7 @@ impl MidiView {
                     });
                 }
             }
-            Panel::Scale | Panel::Filter | Panel::Tools | Panel::Grids | Panel::Edits => {}
+            Panel::Scale | Panel::Filter | Panel::Lanes | Panel::Tools | Panel::Grids | Panel::Edits => {}
         }
         steps
     }

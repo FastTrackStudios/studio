@@ -645,7 +645,7 @@ reasons! {
     }
     midi_editor::MidiEditorError {
         NotFound: NoSuchPreset;
-        Refused: NoGrid NoSuchCamera OutOfRange EmptyGroove;
+        Refused: NoGrid NoSuchCamera OutOfRange EmptyGroove BadLanes;
     }
     comping::CompAnalysisError {
         Refused: NotATime EmptyStretch NoStretch PhraseTooShort;

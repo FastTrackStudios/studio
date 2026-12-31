@@ -33,7 +33,7 @@ pub mod model;
 pub mod remote;
 pub mod view;
 
-pub use model::pointer::{Edit, send_done};
+pub use model::pointer::{Edit, Selected, send_done};
 pub use remote::MidiRemote;
 pub use view::{MidiEditor, Other, Pointing};
 
@@ -78,6 +78,11 @@ pub const POINTING: &[(&str, &str)] = &[
     ),
     ("the controller lane", "[data-cc-lane]"),
     ("point {n} of the controller lane", "[data-cc-lane] [data-point-index={n}]"),
+    ("point {n} of the {lane} lane", "[data-cc-lane={lane}] [data-point-index={n}]"),
+    ("the selected points", "[data-point][data-point-selected=true]"),
+    ("the {lane} lane button", "[data-midi-lane={lane}]"),
+    ("the top of the {lane} lane", "[data-lane-top={lane}]"),
+    ("the {lane} lane", "[data-cc-lane={lane}]"),
     ("the grid {division}", "[data-grid={division}]"),
     ("the snap button", "[data-control=snap]"),
     ("the {tool} tool", "[data-midi-tool={tool}]"),
@@ -126,6 +131,16 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("add a controller point", "click a controller lane"),
     ("move a controller point", "drag a point"),
     ("remove a controller point", "double-click a point"),
+    ("show another lane", "Shift+C, then the lane"),
+    ("resize a lane", "drag its top edge"),
+    ("draw in a lane", "alt+drag a lane"),
+    ("draw a line in a lane", "Drag draws Line, then drag"),
+    ("draw a curve in a lane", "Drag draws Curve, then drag"),
+    ("draw a shape in a lane", "Drag draws Sine, then drag"),
+    ("erase in a lane", "Erase (4), then drag a lane"),
+    ("select points", "ctrl+drag a lane"),
+    ("move points together", "drag a selected point"),
+    ("bend a note", "Note bend, then drag the lane under it"),
     ("zoom across", "ctrl+wheel"),
     ("zoom the rows", "alt+wheel"),
     ("scroll the rows", "wheel"),

@@ -60,6 +60,7 @@ bindings (
     {keys "<S-t>", action "midi_editor.set_midi_panel panel=transpose", context @Midi, desc "The transpose panel"}
     {keys "<S-s>", action "midi_editor.set_midi_panel panel=scale", context @Midi, desc "The scale panel"}
     {keys "<S-f>", action "midi_editor.set_midi_panel panel=filter", context @Midi, desc "The filter panel"}
+    {keys "<S-c>", action "midi_editor.set_midi_panel panel=lanes", context @Midi, desc "The lanes: controllers, bend and pressure"}
     {keys "<enter>", action "command.midi_apply_panel", context @Midi, desc "Do what the open panel shows"}
     // What the editor shows: its view state.
     {keys "s", action "midi_editor.toggle_midi_snap", context @Midi, desc "Snap notes to the grid, or not"}

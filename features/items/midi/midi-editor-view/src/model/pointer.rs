@@ -13,8 +13,8 @@
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 use item::ItemId;
-use midi_editor::{Dial, MidiEditorAction, MidiTool as Drawn, MidiView, Panel};
-use midi_item::{Lane, MidiItem, MidiItemAction, NoteId};
+use midi_editor::{Dial, MidiEditorAction, MidiTool as Drawn, MidiView, Panel, ShownLane};
+use midi_item::{EventId, MidiItem, MidiItemAction, NoteId};
 use midi_selection::SelectionAction;
 use tool::{Geometry, Input, Mark, Out, Tool};
 
@@ -22,9 +22,9 @@ use super::bar::{Button, Placed};
 use super::camera::Camera;
 use super::gesture::{self, At, Done, Editing, Grab, Mods, Snap};
 use super::index::NoteIndex;
-use super::lanes;
-use super::layout::{KEYS_W, LANE_H, Layout, RULER_H, Spot, VELOCITY_H};
+use super::layout::{KEYS_W, Layout, RULER_H, Spot, VELOCITY_H};
 use super::mouse::{Does, MidiMap, Place};
+use super::{lane_draw, lanes};
 
 /// The tool's id in a profile.
 pub const MIDI: &str = "fts.midi";
@@ -38,24 +38,72 @@ pub enum Edit {
     View(MidiEditorAction),
 }
 
+/// What's selected: the item's notes, and its lanes' points.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Selected {
+    pub notes: BTreeSet<NoteId>,
+    pub points: BTreeSet<EventId>,
+}
+
+impl Selected {
+    /// What this person has selected in `item`, nothing when their
+    /// selection is another item's.
+    #[must_use]
+    pub fn of(selection: &midi_selection::MidiSelection, item: ItemId) -> Selected {
+        if selection.item != Some(item) {
+            return Selected::default();
+        }
+        Selected {
+            notes: selection.notes.clone(),
+            points: selection.events.clone(),
+        }
+    }
+
+    /// The notes and points still in `content`: what's drawn selected after
+    /// someone else removed one.
+    #[must_use]
+    pub fn kept(&self, content: &MidiItem) -> Selected {
+        Selected {
+            notes: self.notes.iter().copied().filter(|id| content.notes.contains_key(id)).collect(),
+            points: self.points.iter().copied().filter(|id| content.events.contains_key(id)).collect(),
+        }
+    }
+}
+
 /// A gesture's or a key's outcome on `item` as edits, in order: its
 /// action, then the selection after when it differs from `shown`, then
 /// what the editor shows. Whoever
 /// runs them stops at a refused one, so the selection follows only an
-/// action that was taken (or none).
+/// action that was taken (or none). Notes and points are selected one at a
+/// time: notes chosen let the points go.
 #[must_use]
-pub fn done_edits(item: ItemId, shown: &BTreeSet<NoteId>, done: Done) -> Vec<Edit> {
-    let selection = done
+pub fn done_edits(item: ItemId, shown: &Selected, done: Done) -> Vec<Edit> {
+    let points = match &done.selection {
+        Some(_) if !shown.points.is_empty() => Some(done.points.unwrap_or_default()),
+        _ => done.points,
+    };
+    let notes = done
         .selection
-        .filter(|next| next != shown)
-        .map(|next| Edit::Select(gesture::selection_action(item, &next)));
+        .filter(|next| *next != shown.notes || (next.is_empty() && points.as_ref().is_some_and(BTreeSet::is_empty)));
+    // Selecting nothing lets go of the points as well.
+    let all = notes.as_ref().is_some_and(BTreeSet::is_empty);
+    let points = points.filter(|next| *next != shown.points && !(all && next.is_empty()));
+    let notes = notes.map(|next| Edit::Select(gesture::selection_action(item, &next)));
+    let points = points.map(|next| {
+        Edit::Select(SelectionAction::SelectEvents {
+            item,
+            events: next.into_iter().collect(),
+            how: midi_selection::Pick::Only,
+        })
+    });
     let view = done.view.map(Edit::View);
-    done.action.map(Edit::Item).into_iter().chain(selection).chain(view).collect()
+    let action = done.action.map(Edit::Item);
+    action.into_iter().chain(notes).chain(points).chain(view).collect()
 }
 
 /// [`done_edits`] sent one by one through `send`, which says whether each
 /// was taken: what the window does with a key's outcome.
-pub fn send_done(item: ItemId, shown: &BTreeSet<NoteId>, done: Done, send: impl FnMut(Edit) -> bool) {
+pub fn send_done(item: ItemId, shown: &Selected, done: Done, send: impl FnMut(Edit) -> bool) {
     let _taken = done_edits(item, shown, done)
         .into_iter()
         .map(send)
@@ -74,8 +122,8 @@ pub struct Scene {
     pub item: ItemId,
     pub content: Rc<MidiItem>,
     pub index: Option<Rc<NoteIndex>>,
-    /// The notes selected, those the item has.
-    pub selection: BTreeSet<NoteId>,
+    /// What's selected of what the item has.
+    pub selection: Selected,
     /// The grid, the tool in hand, the panel open and its dials.
     pub view: MidiView,
     /// This person's base for new ids.
@@ -84,8 +132,8 @@ pub struct Scene {
     /// The editor under its tool bar.
     pub body: Layout,
     pub cam: Camera,
-    /// The controller lane shown, if any.
-    pub lane: Option<(u8, Lane)>,
+    /// The lanes shown, top first.
+    pub lanes: Vec<ShownLane>,
     /// The tool bar's buttons, where each is.
     pub bar: Vec<Placed>,
     pub edges: Edges,
@@ -97,7 +145,7 @@ impl Default for Scene {
             item: ItemId(0),
             content: Rc::new(MidiItem::new()),
             index: None,
-            selection: BTreeSet::new(),
+            selection: Selected::default(),
             view: MidiView::default(),
             ids: 0,
             mouse: MidiMap::default(),
@@ -105,10 +153,10 @@ impl Default for Scene {
                 width: 0.0,
                 height: 0.0,
                 bar: super::layout::BAR_H,
-                lane: false,
+                lanes: Vec::new(),
             },
             cam: Camera::default(),
-            lane: None,
+            lanes: Vec::new(),
             bar: Vec::new(),
             edges: Rc::new(|w, _| {
                 let edge = gesture::EDGE_PX.min(w / 3.0);
@@ -128,7 +176,7 @@ pub struct Dragging {
     /// Where the pointer is, in the roll's units.
     pub at: At,
     /// The value it's at in the lane the grab is in.
-    pub value: i32,
+    pub value: f64,
     pub snap: Snap,
 }
 
@@ -235,12 +283,18 @@ fn dot_at(cam: &Camera, (x, y): (f64, f64)) -> super::stroke::Dot {
     (cam.ticks_at(x), cam.top - y / cam.row)
 }
 
-/// The value at `y` in the lane `grab` is in (a velocity, a controller's value).
-fn value_in(grab: &Grab, lane: Option<(u8, Lane)>, y: f64) -> i32 {
+/// The value at `y` in the lane `grab` is in (a velocity, a controller's
+/// value); how far down, for a lane's top.
+fn value_in(grab: &Grab, y: f64) -> f64 {
     match grab {
         Grab::Velocity { .. } => lanes::value_at(None, y, VELOCITY_H),
-        Grab::Point { .. } | Grab::NewPoint { .. } => lanes::value_at(lane.map(|(_, lane)| lane), y, LANE_H),
-        _ => 0,
+        Grab::Points { shown, .. }
+        | Grab::NewPoint { shown }
+        | Grab::LaneStroke { shown, .. }
+        | Grab::LaneErase { shown, .. }
+        | Grab::LaneBox { shown, .. } => lanes::value_at(Some(shown.lane), y, shown.height),
+        Grab::LaneSize { .. } => y,
+        _ => 0.0,
     }
 }
 
@@ -250,7 +304,9 @@ impl Scene {
         Editing {
             item: self.item,
             content: &self.content,
-            selection: &self.selection,
+            selection: &self.selection.notes,
+            points: &self.selection.points,
+            lanes: &self.lanes,
             view: &self.view,
             ids: self.ids,
             index: self.index.as_deref(),
@@ -271,10 +327,12 @@ impl Scene {
         let mouse = self.mouse.0.borrow();
         let ed = self.editing(&mouse.1);
         let local = match spot {
-            Spot::Roll { x, y } | Spot::Velocity { x, y } | Spot::Lane { x, y } => (x, y),
+            Spot::Roll { x, y } | Spot::Velocity { x, y } | Spot::Lane { x, y, .. } => (x, y),
             Spot::Keys { y } => (0.0, y),
             Spot::Ruler { x } => (x, 0.0),
-            Spot::Gutter => (x, y - bar),
+            // From where it's pressed.
+            Spot::LaneTop { .. } => (0.0, 0.0),
+            Spot::LaneName { .. } | Spot::Gutter => (x, y - bar),
         };
         let origin = (x - local.0, y - local.1);
         let hold = |grab: Option<(Grab, Snap)>| (grab.map(|(grab, snap)| Holding { grab, snap, origin }), Vec::new());
@@ -312,33 +370,35 @@ impl Scene {
                 hold(gesture::press(&ed, hit, roll_at(&cam, (x, y)), mods))
             }
             Spot::Velocity { x, .. } if clicks == 1 && ed.does(Place::Velocity, mods) == Some(Does::PaintVelocity) => {
-                let grab = lanes::stem_at(&self.content, &cam, x, &self.selection)
-                    .and_then(|note| lanes::press_stem(&self.content, note, &self.selection));
+                let grab = lanes::stem_at(&self.content, &cam, x, &self.selection.notes)
+                    .and_then(|note| lanes::press_stem(&self.content, note, &self.selection.notes));
                 hold(grab.map(|grab| (grab, Snap::Grid)))
             }
-            Spot::Lane { x, y } => {
-                let Some((channel, lane)) = self.lane else {
+            Spot::Lane { lane, x, y } => {
+                let Some(shown) = self.lanes.get(lane).copied() else {
                     return (None, Vec::new());
                 };
                 if clicks >= 2 {
                     let erased = (ed.does(Place::ControllerDoubleClick, mods) == Some(Does::EraseController))
-                        .then(|| lanes::point_at(&self.content, channel, lane, &cam, x, y, LANE_H))
+                        .then(|| lanes::point_at(&self.content, &shown, &self.selection.notes, &cam, (x, y)))
                         .flatten();
-                    return (
-                        None,
-                        erased
-                            .map(|event| Edit::Item(gesture::remove_point(self.item, event)))
-                            .into_iter()
-                            .collect(),
-                    );
+                    return done(Done {
+                        action: erased.map(|point| gesture::remove_point(self.item, point.id)),
+                        points: erased.map(|_| BTreeSet::new()),
+                        ..Done::default()
+                    });
                 }
-                let Some(does) = ed.does(Place::Controller, mods) else {
-                    return (None, Vec::new());
-                };
-                hold(Some((
-                    lanes::press_lane(&self.content, channel, lane, &cam, x, y, LANE_H),
-                    Snap::of(does),
-                )))
+                let snap = ed.does(Place::Controller, mods).map_or(Snap::Grid, Snap::of);
+                hold(lane_draw::press(&ed, shown, &cam, (x, y), mods).map(|grab| (grab, snap)))
+            }
+            Spot::LaneTop { lane } if clicks == 1 => {
+                let height = self.lanes.get(lane).map(|shown| shown.height);
+                hold(height.map(|height| (Grab::LaneSize { lane, height }, Snap::Free)))
+            }
+            // A lane's name opens the choice of lanes; so does the bar.
+            Spot::LaneName { .. } if clicks == 1 => {
+                let panel = (self.view.panel != Some(Panel::Lanes)).then_some(Panel::Lanes);
+                (None, vec![Edit::View(MidiEditorAction::SetMidiPanel { panel })])
             }
             Spot::Keys { y } if clicks == 1 => {
                 let grab = cam.pitch_at(y).and_then(|pitch| gesture::press_key(&ed, pitch, mods));
@@ -348,11 +408,12 @@ impl Scene {
                 let at = roll_at(&cam, (x, 0.0)).ticks;
                 hold(gesture::press_ruler(&ed, at, mods).map(|grab| (grab, Snap::Grid)))
             }
-            // The controller lane's name, in the gutter under the keys: the next lane.
-            Spot::Gutter if clicks == 1 && self.lane.is_some() && y - bar >= self.body.height - LANE_H => {
-                (None, vec![Edit::View(MidiEditorAction::NextMidiLane)])
-            }
-            Spot::Velocity { .. } | Spot::Keys { .. } | Spot::Ruler { .. } | Spot::Gutter => (None, Vec::new()),
+            Spot::Velocity { .. }
+            | Spot::Keys { .. }
+            | Spot::Ruler { .. }
+            | Spot::LaneTop { .. }
+            | Spot::LaneName { .. }
+            | Spot::Gutter => (None, Vec::new()),
         }
     }
 
@@ -401,6 +462,9 @@ impl Scene {
         match &placed.button {
             Button::Grid(ticks) => chosen(A::SetMidiGrid { ticks: *ticks }, Panel::Grids),
             Button::Snap => shows(A::ToggleMidiSnap),
+            Button::Lane(lane) => shows(A::SetMidiLanes {
+                lanes: Some(midi_editor::lanes::toggled(&self.lanes, *lane)),
+            }),
             Button::Tool(tool) => chosen(A::SetMidiTool { tool: *tool }, Panel::Tools),
             Button::Open(panel) => shows(A::SetMidiPanel {
                 panel: (self.view.panel != Some(*panel)).then_some(*panel),
@@ -429,6 +493,7 @@ impl Scene {
     fn groove(&self) -> midi_item::tools::Groove {
         let notes: Vec<_> = self
             .selection
+            .notes
             .iter()
             .filter_map(|id| self.content.notes.get(id))
             .map(|note| (note.start, note.length, note.velocity))
@@ -445,10 +510,17 @@ impl Scene {
                 path.push(dot);
             }
         }
+        let value = value_in(&holding.grab, local.1);
+        if let Grab::LaneStroke { path, .. } = &mut holding.grab {
+            let mark = (self.cam.ticks_at(local.0).round() as i64, value);
+            if path.last() != Some(&mark) {
+                path.push(mark);
+            }
+        }
         Dragging {
             grab: holding.grab.clone(),
             at: roll_at(&self.cam, local),
-            value: value_in(&holding.grab, self.lane, local.1),
+            value,
             snap: holding.snap,
         }
     }

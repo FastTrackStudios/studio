@@ -12,6 +12,7 @@ use tool::{Held, Input, Out, Point, Tool};
 
 use crate::model::bar::{self, Button, Says};
 use crate::model::camera::Camera;
+use crate::model::gesture::selection_action;
 use crate::model::layout::{BAR_H, KEYS_W, Layout, RULER_H};
 use crate::model::mouse::{Does, MidiBindings, MidiMap, Place};
 use crate::model::pointer::{Act, Edit, MidiTool, Scene, SceneRef};
@@ -30,7 +31,7 @@ fn scene(mouse: MidiBindings) -> SceneRef {
         body: Layout {
             width: 800.0,
             height: 600.0 - BAR_H,
-            lane: false,
+            lanes: Vec::new(),
             bar: BAR_H,
         },
         cam: Camera {
@@ -399,7 +400,7 @@ fn the_loudness_tool_dragged_up_is_louder_and_the_lasso_holds_what_it_goes_round
             held: Held::NONE,
         },
     );
-    assert_eq!(done, Out::Commit(vec![Act::Edit(Edit::Select([NoteId(1)].into()))]));
+    assert_eq!(done, Out::Commit(vec![Act::Edit(Edit::Select(selection_action(ITEM, &[NoteId(1)].into())))]));
 }
 
 #[test]
@@ -420,7 +421,7 @@ fn the_ruler_dragged_selects_what_starts_there() {
         y: BAR_H + RULER_H / 2.0,
     };
     let done = drag(&mut tool, on_ruler(80.0), on_ruler(160.0), Held::NONE);
-    assert_eq!(done, Out::Commit(vec![Act::Edit(Edit::Select([NoteId(2)].into()))]));
+    assert_eq!(done, Out::Commit(vec![Act::Edit(Edit::Select(selection_action(ITEM, &[NoteId(2)].into())))]));
 }
 
 #[test]

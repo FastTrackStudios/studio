@@ -7,8 +7,10 @@ pub const KEYS_W: f64 = 56.0;
 pub const RULER_H: f64 = 24.0;
 /// The velocity lane's height, pixels.
 pub const VELOCITY_H: f64 = 64.0;
-/// A controller lane's height, pixels.
-pub const LANE_H: f64 = 72.0;
+/// How much of the roll the lanes leave, pixels.
+const LEAST_ROLL: f64 = 80.0;
+/// How close to a lane's top a press takes hold of it to resize, pixels.
+const TOP: f64 = 4.0;
 /// A row of the tool bar, pixels: the bar is one, and more under it while
 /// a panel is open.
 pub const BAR_H: f64 = 28.0;
@@ -16,14 +18,14 @@ pub const BAR_H: f64 = 28.0;
 pub const UNMEASURED: (f64, f64) = (1280.0, 760.0);
 
 /// The editor's body (all of it under the tool bar), `width` by `height`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     pub width: f64,
     pub height: f64,
     /// How tall the tool bar over it is.
     pub bar: f64,
-    /// Whether a controller lane is shown.
-    pub lane: bool,
+    /// How tall each lane under the velocities is.
+    pub lanes: Vec<f64>,
 }
 
 /// A box: left, top, width, height, pixels.
@@ -46,17 +48,27 @@ pub enum Spot {
         x: f64,
         y: f64,
     },
+    /// In the `lane`th lane.
     Lane {
+        lane: usize,
         x: f64,
         y: f64,
     },
-    /// The corners left of the ruler and the lanes.
+    /// On the `lane`th lane's top edge.
+    LaneTop {
+        lane: usize,
+    },
+    /// The `lane`th lane's name.
+    LaneName {
+        lane: usize,
+    },
+    /// The corners left of the ruler and the velocities.
     Gutter,
 }
 
 impl Layout {
     fn lanes_h(&self) -> f64 {
-        VELOCITY_H + if self.lane { LANE_H } else { 0.0 }
+        VELOCITY_H + self.lanes.iter().sum::<f64>()
     }
 
     pub fn roll(&self) -> Area {
@@ -82,9 +94,23 @@ impl Layout {
         (x, y + h, w, VELOCITY_H)
     }
 
-    pub fn lane_area(&self) -> Option<Area> {
+    /// `lanes` as tall as there's room for under a roll, all by as much.
+    #[must_use]
+    pub fn fitted(height: f64, lanes: impl Iterator<Item = f64> + Clone) -> Vec<f64> {
+        let room = (height - RULER_H - VELOCITY_H - LEAST_ROLL).max(0.0);
+        let wanted: f64 = lanes.clone().sum();
+        let by = if wanted > room { room / wanted } else { 1.0 };
+        lanes.map(|lane| (lane * by).floor()).collect()
+    }
+
+    /// The lanes, top first.
+    pub fn lane_areas(&self) -> impl Iterator<Item = Area> + '_ {
         let (x, y, w, h) = self.velocity();
-        self.lane.then_some((x, y + h, w, LANE_H))
+        self.lanes.iter().scan(y + h, move |top, height| {
+            let area = (x, *top, w, *height);
+            *top += height;
+            Some(area)
+        })
     }
 
     /// The part at `x`, `y` (the body's pixels), and where in it.
@@ -93,6 +119,10 @@ impl Layout {
         let within = |(left, top, _, _): Area| (x - left, y - top);
         if !(0.0..self.width).contains(&x) || !(0.0..self.height).contains(&y) {
             return None;
+        }
+        let on_top = |(_, top, _, _): Area| (y - top).abs() <= TOP;
+        if let Some(lane) = self.lane_areas().position(on_top) {
+            return Some(Spot::LaneTop { lane });
         }
         Some(if inside(self.roll()) {
             let (x, y) = within(self.roll());
@@ -104,9 +134,9 @@ impl Layout {
         } else if inside(self.velocity()) {
             let (x, y) = within(self.velocity());
             Spot::Velocity { x, y }
-        } else if let Some(lane) = self.lane_area().filter(|lane| inside(*lane)) {
-            let (x, y) = within(lane);
-            Spot::Lane { x, y }
+        } else if let Some((lane, area)) = self.lane_areas().enumerate().find(|(_, (_, top, _, h))| (*top..top + h).contains(&y)) {
+            let (x, y) = within(area);
+            if x < 0.0 { Spot::LaneName { lane } } else { Spot::Lane { lane, x, y } }
         } else {
             Spot::Gutter
         })

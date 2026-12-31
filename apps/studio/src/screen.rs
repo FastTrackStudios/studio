@@ -3089,15 +3089,13 @@ impl Screen {
             let studio = self.platform.studio.borrow();
             (studio.midi_selection().clone(), studio.midi_view().clone())
         };
-        let picked = if selection.item == Some(item.id) {
-            midi_editor_view::model::roll::kept(&selection.notes, &content)
-        } else {
-            std::collections::BTreeSet::new()
-        };
+        let picked = midi_editor_view::Selected::of(&selection, item.id).kept(&content);
         let ed = midi_editor_view::model::gesture::Editing {
             item: item.id,
             content: &content,
-            selection: &picked,
+            selection: &picked.notes,
+            points: &picked.points,
+            lanes: &view.shown_lanes(&midi_editor_view::model::lanes::lanes(&content)),
             view: &view,
             ids: self.midi_ids(),
             index: None,
@@ -10142,11 +10140,7 @@ fn MidiEditorPanel() -> Element {
     };
     let ids = screen.midi_ids();
     let (selection, view) = (screen.midi_shown)();
-    let selection = if selection.item == Some(item.id) {
-        selection.notes
-    } else {
-        std::collections::BTreeSet::new()
-    };
+    let selection = midi_editor_view::Selected::of(&selection, item.id);
     let (pointing, placed) = (screen.clone(), item.clone());
     let keyed = screen.clone();
     let published = screen.midi_geometry.clone();

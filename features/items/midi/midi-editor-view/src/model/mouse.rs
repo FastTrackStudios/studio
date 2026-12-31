@@ -82,6 +82,10 @@ pub enum Does {
     /// A point moved, or one added where it's let go.
     EditController,
     EditControllerNoSnap,
+    /// A box selects the points in it; a point goes in or out of the selection.
+    SelectController,
+    /// What the pointer draws, over what was there.
+    DrawController,
     /// The point gone.
     EraseController,
     /// Every note on that row selected.
@@ -152,7 +156,7 @@ impl Place {
             Place::Empty => &[Marquee, MarqueeAdd, DrawNote, DrawNoteNoSnap],
             Place::EmptyDoubleClick => &[InsertNote, InsertNoteNoSnap],
             Place::Velocity => &[PaintVelocity],
-            Place::Controller => &[EditController, EditControllerNoSnap],
+            Place::Controller => &[EditController, EditControllerNoSnap, SelectController, DrawController],
             Place::ControllerDoubleClick => &[EraseController],
             Place::Keys => &[SelectRow, AddRow],
             Place::Ruler => &[SelectTime, AddTime],
@@ -163,7 +167,7 @@ impl Place {
 
 impl Does {
     /// Every behaviour.
-    pub const ALL: [Does; 29] = [
+    pub const ALL: [Does; 31] = [
         Does::MoveNote,
         Does::MoveNoteNoSnap,
         Does::CopyNote,
@@ -184,6 +188,8 @@ impl Does {
         Does::PaintVelocity,
         Does::EditController,
         Does::EditControllerNoSnap,
+        Does::SelectController,
+        Does::DrawController,
         Does::EraseController,
         Does::SelectRow,
         Does::AddRow,
@@ -219,6 +225,8 @@ impl Does {
             Does::PaintVelocity => "midi.paint_velocity",
             Does::EditController => "midi.edit_cc",
             Does::EditControllerNoSnap => "midi.edit_cc_no_snap",
+            Does::SelectController => "midi.select_cc",
+            Does::DrawController => "midi.draw_cc",
             Does::EraseController => "midi.erase_cc",
             Does::SelectRow => "midi.select_row",
             Does::AddRow => "midi.add_row",
@@ -327,7 +335,7 @@ impl Default for MidiBindings {
     /// | `midi.empty` | marquee | marquee, added | marquee | draw a note |
     /// | `midi.empty.double_click` | insert a note | no snap | insert | insert |
     /// | `midi.velocity` | paint velocity (any keys) | | | |
-    /// | `midi.cc` | edit a point | no snap | edit | edit |
+    /// | `midi.cc` | edit a point | no snap | select points | draw |
     /// | `midi.cc.double_click` | erase the point (any keys) | | | |
     /// | `midi.keys` | select the row | add the row | select | select |
     /// | `midi.ruler` | select a time | add a time | select | select |
@@ -397,8 +405,8 @@ impl Default for MidiBindings {
                 &[
                     (NONE, EditController),
                     (SHIFT, EditControllerNoSnap),
-                    (CTRL, EditController),
-                    (ALT, EditController),
+                    (CTRL, SelectController),
+                    (ALT, DrawController),
                 ],
             ),
             (Place::ControllerDoubleClick, &every(EraseController)),

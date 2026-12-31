@@ -15,14 +15,15 @@
 use std::collections::BTreeSet;
 
 use item::ItemId;
-use midi_editor::{Asks, Dial, MidiEditorAction, MidiTool, MidiView};
+use midi_editor::{Asks, Dial, LANE_HEIGHTS, LaneDraw, MidiEditorAction, MidiTool, MidiView, ShownLane};
 use midi_item::filter::{NoteFilter, Span};
 use midi_item::tools::Scale;
-use midi_item::{Body, CurveShape, Event, EventId, Lane, MidiItem, MidiItemAction, NewEvent, NewNote, Note, NoteId, TICKS_PER_QUARTER};
+use midi_item::{EventId, MidiItem, MidiItemAction, NewNote, Note, NoteId, TICKS_PER_QUARTER};
 use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
 
 use super::camera::Camera;
 use super::grid;
+use super::{lane_draw, lanes};
 use super::mouse::{Does, MidiBindings, Place};
 use super::stroke::{self, Dot};
 
@@ -125,6 +126,10 @@ pub struct Editing<'a> {
     pub item: ItemId,
     pub content: &'a MidiItem,
     pub selection: &'a BTreeSet<NoteId>,
+    /// The lanes' points selected.
+    pub points: &'a BTreeSet<EventId>,
+    /// The lanes shown.
+    pub lanes: &'a [ShownLane],
     pub view: &'a MidiView,
     /// This person's id base (a multiple of [`ID_SPAN`]; 0 alone).
     pub ids: u64,
@@ -181,10 +186,30 @@ pub enum Grab {
     /// Stems in the velocity lane: the grabbed one's top follows the
     /// pointer from `base`; the others in `notes` move by as much.
     Velocity { notes: Vec<NoteId>, base: u8 },
-    /// A point in a controller lane: it moves with the pointer from `from`.
-    Point { event: EventId, from: i64, at: i64, value: i32 },
-    /// Empty controller lane: a point where it's let go.
-    NewPoint { channel: u8, lane: Lane },
+    /// Points in a lane, moved as far as the pointer goes from where it was
+    /// pressed; the one taken hold of (at `at`, holding `value`) kept on
+    /// the grid.
+    Points {
+        shown: ShownLane,
+        events: BTreeSet<EventId>,
+        from: lane_draw::Mark,
+        at: i64,
+        value: f64,
+    },
+    /// Empty lane: a point where it's let go.
+    NewPoint { shown: ShownLane },
+    /// A lane drawn over.
+    LaneStroke {
+        shown: ShownLane,
+        draw: LaneDraw,
+        path: Vec<lane_draw::Mark>,
+    },
+    /// A lane's points over the time dragged, gone.
+    LaneErase { shown: ShownLane, from: i64 },
+    /// A box over a lane's points.
+    LaneBox { shown: ShownLane, from: lane_draw::Mark },
+    /// A lane's top edge: as tall as it's dragged from `height`.
+    LaneSize { lane: usize, height: f64 },
     /// A tool drawn over the roll: everywhere it's been (`add`: what a
     /// lasso holds joins the selection).
     Stroke { tool: MidiTool, path: Vec<Dot>, add: bool },
@@ -285,6 +310,8 @@ pub fn press(ed: &Editing<'_>, hit: Hit, at: At, mods: Mods) -> Option<(Grab, Sn
 pub struct Done {
     pub action: Option<MidiItemAction>,
     pub selection: Option<BTreeSet<NoteId>>,
+    /// The lanes' points selected after, if that changes.
+    pub points: Option<BTreeSet<EventId>>,
     /// What the editor shows after, if that changes.
     pub view: Option<MidiEditorAction>,
 }
@@ -294,7 +321,7 @@ impl Done {
         Done {
             action: Some(action),
             selection,
-            view: None,
+            ..Done::default()
         }
     }
 
@@ -380,7 +407,7 @@ pub fn apply_panel(ed: &Editing<'_>) -> Done {
 /// What letting go of `grab` at `at` asks for. `y_value` is the value the
 /// pointer is at in a lane (a velocity, a controller's value), when the
 /// grab is in one; `snap` how its press said it snaps.
-pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) -> Done {
+pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) -> Done {
     let snapping = ed.snapping(snap);
     let item = ed.item;
     match grab {
@@ -513,7 +540,7 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) 
             )
         }
         Grab::Velocity { notes, base } => {
-            let velocity = y_value.clamp(1, 127);
+            let velocity = (y_value as i32).clamp(1, 127);
             if velocity == i32::from(*base) {
                 return Done::default();
             }
@@ -533,60 +560,15 @@ pub fn release(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) 
                 None,
             )
         }
-        Grab::Point {
-            event,
-            from,
-            at: was,
-            value,
-        } => {
-            let Some(old) = ed.content.events.get(event) else {
-                return Done::default();
-            };
-            let Body::Channel { channel, message, shape } = old.body.clone() else {
-                return Done::default();
-            };
-            let moved = grid::snap(was + at.ticks - from, ed.view.grid, snapping).max(0);
-            let Some(message) = message.lane().message(y_value) else {
-                return Done::default();
-            };
-            if moved == *was && message.value() == *value {
-                return Done::default();
-            }
-            Done::sends(
-                MidiItemAction::SetEvent {
-                    id: item,
-                    event: *event,
-                    value: Event {
-                        at: moved,
-                        body: Body::Channel { channel, message, shape },
-                    },
-                },
-                None,
-            )
+        Grab::Points { .. } | Grab::NewPoint { .. } | Grab::LaneStroke { .. } | Grab::LaneErase { .. } | Grab::LaneBox { .. } => {
+            lane_draw::release(ed, grab, at, y_value, snapping)
         }
-        Grab::NewPoint { channel, lane } => {
-            let Some(message) = lane.message(y_value) else {
-                return Done::default();
-            };
-            let at = grid::snap(at.ticks, ed.view.grid, snapping).max(0);
-            let event = Event {
-                at,
-                body: Body::Channel {
-                    channel: *channel,
-                    message,
-                    shape: CurveShape::Square,
-                },
-            };
-            Done::sends(
-                MidiItemAction::AddEvents {
-                    id: item,
-                    events: vec![NewEvent {
-                        id: fresh_event(ed.content, ed.ids),
-                        event,
-                    }],
-                },
-                None,
-            )
+        Grab::LaneSize { lane, height } => {
+            let mut lanes = ed.lanes.to_vec();
+            let Some(shown) = lanes.get_mut(*lane) else { return Done::default() };
+            // The top pulled up is taller.
+            shown.height = (height - y_value).round().clamp(LANE_HEIGHTS.0, LANE_HEIGHTS.1);
+            Done::shows(MidiEditorAction::SetMidiLanes { lanes: Some(lanes) })
         }
     }
 }
@@ -719,6 +701,8 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
         Key::SelectNone if ed.view.panel.is_some() => return Done::shows(MidiEditorAction::SetMidiPanel { panel: None }),
         Key::SelectNone => return Done::selects(BTreeSet::new()),
         Key::InvertSelection => return selecting(ed, &SelectionAction::InvertSelection { item }),
+        // With points selected, a key is theirs.
+        Key::Delete | Key::Transpose(_) | Key::Nudge(_) if !ed.points.is_empty() => return key_on_points(ed, key),
         _ if notes.is_empty() => return Done::default(),
         _ => {}
     }
@@ -802,6 +786,29 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
     Done::sends(action, None)
 }
 
+/// What `key` asks of the lanes' selected points: gone, a step up or down
+/// (an octave's worth with a note's bend: a semitone), or a cell along.
+fn key_on_points(ed: &Editing<'_>, key: Key) -> Done {
+    let events: Vec<EventId> = ed.points.iter().copied().collect();
+    let shown = |event: &EventId| ed.lanes.iter().find(|shown| lanes::points(ed.content, shown.lane, &BTreeSet::new()).iter().any(|point| point.id == *event));
+    let Some(shown) = events.first().and_then(shown).copied() else {
+        return Done::default();
+    };
+    let (low, high) = lanes::range(Some(shown.lane));
+    match key {
+        Key::Transpose(steps) => {
+            // One of 128, or of the 24 semitones a note's bend is drawn over.
+            let step = if high - low == 24.0 { 1.0 } else { ((high - low) / 127.0 * 100.0).round() / 100.0 };
+            lane_draw::moved(ed, shown, ed.points, 0, f64::from(steps) * step)
+        }
+        Key::Nudge(cells) => lane_draw::moved(ed, shown, ed.points, i64::from(cells) * ed.view.grid, 0.0),
+        _ => Done {
+            points: Some(BTreeSet::new()),
+            ..Done::sends(MidiItemAction::RemoveEvents { id: ed.item, events }, None)
+        },
+    }
+}
+
 /// The key a keymap's command is, when it's one of the MIDI editor's.
 pub fn key_of(command: key_bindings::Command) -> Option<Key> {
     use key_bindings::Command as C;
@@ -839,7 +846,7 @@ pub fn selection_action(item: ItemId, notes: &BTreeSet<NoteId>) -> SelectionActi
 /// What [`release`] would leave if let go now: the content with its action
 /// applied by the contract's rule, for drawing while the pointer moves.
 /// `None` when it changes nothing or would be refused.
-pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: i32, snap: Snap) -> Option<MidiItem> {
+pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) -> Option<MidiItem> {
     let action = release(ed, grab, at, y_value, snap).action?;
     ed.content.apply(&action).ok()
 }

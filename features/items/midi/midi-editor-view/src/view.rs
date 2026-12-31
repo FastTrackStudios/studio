@@ -25,10 +25,10 @@ use crate::model::{
     grid,
     index::NoteIndex,
     lanes,
-    layout::{KEYS_W, LANE_H, Layout, RULER_H, Spot, UNMEASURED, VELOCITY_H},
+    layout::{KEYS_W, Layout, RULER_H, Spot, UNMEASURED, VELOCITY_H},
     measure::Measure,
     mouse::MidiMap,
-    pointer::{self, Act, Dragging, Edit},
+    pointer::{self, Act, Dragging, Edit, Selected},
     roll,
 };
 
@@ -114,15 +114,15 @@ fn far_from(fitted: (f64, f64), now: (f64, f64)) -> bool {
 type Fitted = (ItemId, Camera, (f64, f64));
 
 /// The MIDI editor on `item` (a MIDI item; anything else is said so).
-/// `tempo` is the project's tempo map; `selection` the notes this person
-/// has selected in it, `view` what the window's editor shows; `execute`
+/// `tempo` is the project's tempo map; `selection` what this person has
+/// selected in it, `view` what the window's editor shows; `execute`
 /// takes each edit and says why one was refused; `ids` is this person's id
 /// base for new notes (`model::gesture::ID_SPAN` apart for each person).
 #[component]
 pub fn MidiEditor(
     item: Item,
     tempo: TempoMap,
-    selection: BTreeSet<NoteId>,
+    selection: Selected,
     view: MidiView,
     execute: Callback<Edit, Result<(), String>>,
     #[props(default)] on_pointer: Option<EventHandler<Option<Pointing>>>,
@@ -161,7 +161,7 @@ pub fn MidiEditor(
         }
         view
     };
-    let (grid_ticks, lane_choice) = (view.grid, view.lane as usize);
+    let grid_ticks = view.grid;
     // The drag under way, as the tool says letting go now would be.
     let dragging: Signal<Option<Dragging>> = use_signal(|| None);
     // The pointer: the editor's tool, run by the tool host, over what it
@@ -216,11 +216,31 @@ pub fn MidiEditor(
     };
     let content = read.content.clone();
     let measure = Measure::of(&item, &tempo);
-    let all_lanes = lanes::lanes(&content);
-    let lane = all_lanes.get(lane_choice % all_lanes.len().max(1)).copied();
     let guess = window.map_or(UNMEASURED, |(w, h)| (f64::from(w), f64::from(h)));
     let (width, height) = size().unwrap_or(guess);
-    let chosen = roll::kept(&selection, &content);
+    let Selected {
+        notes: chosen,
+        points: points_chosen,
+    } = selection.kept(&content);
+    // The lanes under the roll, one being resized as tall as it's dragged.
+    let shown_lanes = {
+        let mut shown = view.shown_lanes(&lanes::lanes(&content));
+        if let Some(Dragging {
+            grab: Grab::LaneSize { lane, height },
+            value,
+            ..
+        }) = &*dragging.read()
+            && let Some(shown) = shown.get_mut(*lane)
+        {
+            shown.height = (height - value).clamp(midi_editor::LANE_HEIGHTS.0, midi_editor::LANE_HEIGHTS.1);
+        }
+        shown
+    };
+    let offers = if view.panel == Some(midi_editor::Panel::Lanes) {
+        lanes::offered(&content, &chosen, &shown_lanes, view.dial(Dial::LaneController) as u8)
+    } else {
+        Vec::new()
+    };
     // What the panel open asks for: drawn as if it were done, sent when
     // Apply is pressed.
     let chosen_ids: Vec<NoteId> = chosen.iter().copied().collect();
@@ -247,6 +267,8 @@ pub fn MidiEditor(
             selected: chosen.len(),
             refused: refusal.as_deref(),
             found: found.as_ref().map(BTreeSet::len),
+            lanes: &shown_lanes,
+            offers: &offers,
         },
         width,
     );
@@ -254,8 +276,14 @@ pub fn MidiEditor(
         width,
         height: (height - bar.height).max(0.0),
         bar: bar.height,
-        lane: lane.is_some(),
+        lanes: Layout::fitted(height - bar.height, shown_lanes.iter().map(|shown| shown.height)),
     };
+    // As tall as there's room for: what a press in one is worked out by.
+    let shown_lanes: Vec<midi_editor::ShownLane> = shown_lanes
+        .into_iter()
+        .zip(&body.lanes)
+        .map(|(shown, height)| midi_editor::ShownLane { height: *height, ..shown })
+        .collect();
     let (_, _, roll_w, roll_h) = body.roll();
     let cam = match view.camera_on(item.id) {
         Some(kept) => Camera {
@@ -272,6 +300,8 @@ pub fn MidiEditor(
         item: item.id,
         content: &content,
         selection: &chosen,
+        points: &points_chosen,
+        lanes: &shown_lanes,
         view: &view,
         ids,
         index: Some(&read.index),
@@ -302,12 +332,12 @@ pub fn MidiEditor(
         let high = (cam.top + rows).clamp(0.0, 127.0) as u8;
         index.within((left, right), (low, high)).0
     };
-    let shown_selection: BTreeSet<NoteId> = match &drag_now {
-        Some(drag) => gesture::release(&ed, &drag.grab, drag.at, drag.value, drag.snap)
-            .selection
-            .unwrap_or_else(|| chosen.clone()),
-        None => chosen.clone(),
-    };
+    let after = drag_now
+        .as_ref()
+        .map(|drag| gesture::release(&ed, &drag.grab, drag.at, drag.value, drag.snap))
+        .unwrap_or_default();
+    let shown_selection: BTreeSet<NoteId> = after.selection.unwrap_or_else(|| chosen.clone());
+    let shown_points = after.points.unwrap_or_else(|| points_chosen.clone());
     let marquee = match &drag_now {
         Some(Dragging {
             grab: Grab::Marquee { from, .. },
@@ -350,12 +380,32 @@ pub fn MidiEditor(
     // drawn `w` by `h` (as the canvas draws it), worked out once a size.
     let edges = Edges::of(&look.pages);
     let sizes = Sized::of(&look.pages);
-    let lane_h = if lane.is_some() { LANE_H } else { 0.0 };
-    let lane_points = match lane {
-        Some((channel, lane)) => lanes::points(drawn, channel, lane),
-        None => Vec::new(),
+    // Each lane's points near the screen (a screen either side, and the one
+    // before, whose line comes in).
+    let (lanes_from, lanes_to) = (cam.ticks_at(-roll_w) as i64, cam.ticks_at(2.0 * roll_w) as i64);
+    let lane_points: Vec<(midi_editor::ShownLane, usize, Vec<lanes::Point>)> = shown_lanes
+        .iter()
+        .map(|shown| {
+            let all = lanes::points(drawn, shown.lane, &shown_selection);
+            let first = all.partition_point(|point| point.at < lanes_from).saturating_sub(1);
+            let last = all.partition_point(|point| point.at <= lanes_to);
+            let last = (last + 1).min(all.len()).max(first);
+            (*shown, first, all[first..last].to_vec())
+        })
+        .collect();
+    let box_drawn = match &drag_now {
+        Some(Dragging {
+            grab: Grab::LaneBox { shown, from },
+            at,
+            value,
+            ..
+        }) => {
+            let top: f64 = shown_lanes.iter().take_while(|lane| lane.lane != shown.lane).map(|lane| lane.height).sum();
+            let y = |value: f64| top + lanes::y_of(Some(shown.lane), value, shown.height);
+            Some(((from.0 as f64, y(from.1)), (at.ticks as f64, y(*value))))
+        }
+        _ => None,
     };
-    let lane_label = lane.map(|(channel, lane)| lanes::lane_name(channel, lane)).unwrap_or_default();
     // Where the tool in hand has been.
     let trail = match &drag_now {
         Some(Dragging {
@@ -396,7 +446,7 @@ pub fn MidiEditor(
                     pitch: note.pitch,
                     key: hash_of((id.0, note.pitch, note.velocity, *selected, (note.muted, dimmed), name, look_id(&look))),
                     values,
-                    stem: lanes::y_of(None, i32::from(note.velocity), VELOCITY_H) / VELOCITY_H,
+                    stem: lanes::y_of(None, f64::from(note.velocity), VELOCITY_H) / VELOCITY_H,
                 })
             })
             .collect();
@@ -433,7 +483,6 @@ pub fn MidiEditor(
                 bar: bar.height,
                 ruler: RULER_H,
                 velocity: VELOCITY_H,
-                lane: lane_h,
             },
             bar: bar.buttons.iter().map(painted).collect(),
             outside,
@@ -450,13 +499,25 @@ pub fn MidiEditor(
                 .collect(),
             grid: grid_ticks as f64,
             end: drawn_end as f64,
-            lane: lane.map(|(_, which)| midi_editor_canvas::Lane {
-                label: lane_label.clone(),
-                points: lane_points
-                    .iter()
-                    .map(|(_, at, value)| (*at as f64, lanes::y_of(Some(which), *value, LANE_H) / LANE_H))
-                    .collect(),
-            }),
+            lanes: lane_points
+                .iter()
+                .map(|(shown, _, points)| {
+                    let down = |value: f64| lanes::y_of(Some(shown.lane), value, 1.0);
+                    midi_editor_canvas::Lane {
+                        label: lanes::lane_name(shown.lane),
+                        height: shown.height,
+                        points: points
+                            .iter()
+                            .map(|point| (point.at as f64, down(point.value), shown_points.contains(&point.id)))
+                            .collect(),
+                        pieces: lanes::pieces(drawn, points)
+                            .into_iter()
+                            .map(|(from, to, a, b)| (from, to, down(a), down(b)))
+                            .collect(),
+                    }
+                })
+                .collect(),
+            lane_box: box_drawn,
             marquee: marquee.map(|(from, to)| {
                 (
                     from.ticks as f64,
@@ -482,14 +543,13 @@ pub fn MidiEditor(
         let at = Placing {
             cam,
             roll: (roll_w, roll_h),
-            lane: lane_h,
             sizes,
             edges: edges.clone(),
         };
         std::sync::Arc::new(geometry(
             &at,
             (&shown_notes, &marks_on, &lane_points),
-            (item.id, key, &lane_label, lane.map(|(_, lane)| lane)),
+            (item.id, key, &shown_points),
             &bar,
             marquee,
             &others,
@@ -504,13 +564,16 @@ pub fn MidiEditor(
         item: item.id,
         content: read.content.clone(),
         index: Some(read.index.clone()),
-        selection: chosen.clone(),
+        selection: Selected {
+            notes: chosen.clone(),
+            points: points_chosen.clone(),
+        },
         view: view.clone(),
         ids,
         mouse: mouse_map.clone(),
-        body,
+        body: body.clone(),
         cam,
-        lane,
+        lanes: shown_lanes,
         bar: bar.buttons,
         edges: {
             let edges = edges.clone();
@@ -958,6 +1021,9 @@ fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
             .with("grid", text(&grid::name(*ticks)))
             .with("selected", Value::Flag(placed.on)),
         Button::Snap => control("control:snap".into(), "snap").with("on", Value::Flag(placed.on)),
+        Button::Lane(lane) => Anchor::new(format!("lane:{}", lanes::lane_name(*lane)), "lane", place)
+            .with("midi_lane", text(&lanes::lane_name(*lane)))
+            .with("on", Value::Flag(placed.on)),
         Button::Tool(tool) => Anchor::new(format!("tool:{}", tool.name()), "tool", place)
             .with("midi_tool", text(tool.name()))
             .with("on", Value::Flag(placed.on)),
@@ -987,11 +1053,11 @@ fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
 }
 
 /// What the editor draws that it publishes: the notes on screen, the
-/// ruler's marks, the lane's points (`(event, ticks, value)`).
+/// ruler's marks, each lane's points (counted from how many are before them).
 type Drawn<'a> = (
     &'a [roll::Shown],
     &'a [crate::model::measure::Mark],
-    &'a [(midi_item::EventId, i64, i32)],
+    &'a [(midi_editor::ShownLane, usize, Vec<lanes::Point>)],
 );
 
 /// Where the editor's parts are at a camera: what the geometry is laid
@@ -999,7 +1065,6 @@ type Drawn<'a> = (
 struct Placing {
     cam: Camera,
     roll: (f64, f64),
-    lane: f64,
     sizes: Sized,
     edges: Edges,
 }
@@ -1065,8 +1130,8 @@ impl Edges {
 #[allow(clippy::too_many_lines)]
 fn geometry(
     at: &Placing,
-    (notes, marks, points): Drawn<'_>,
-    (item, key, lane_label, lane): (ItemId, Option<spelling::KeySignature>, &str, Option<midi_item::Lane>),
+    (notes, marks, lanes_on): Drawn<'_>,
+    (item, key, points_chosen): (ItemId, Option<spelling::KeySignature>, &BTreeSet<midi_item::EventId>),
     bar: &bar::Bar,
     marquee: Option<(At, At)>,
     others: &[Other],
@@ -1084,7 +1149,12 @@ fn geometry(
     let mut anchors = vec![Anchor::new(
         "midi-editor",
         pointer::SURFACE,
-        rect(0.0, 0.0, roll_x + roll_w, lane_y + at.lane),
+        rect(
+            0.0,
+            0.0,
+            roll_x + roll_w,
+            lane_y + lanes_on.iter().map(|(shown, ..)| shown.height).sum::<f64>(),
+        ),
     )];
     // The tool bar.
     for (n, placed) in bar.buttons.iter().enumerate() {
@@ -1165,7 +1235,7 @@ fn geometry(
                 .inside(inside.clone()),
             );
         }
-        let top = lanes::y_of(None, i32::from(note.velocity), VELOCITY_H);
+        let top = lanes::y_of(None, f64::from(note.velocity), VELOCITY_H);
         let stem_w = at.sizes.stem_w;
         anchors.push(
             Anchor::new(
@@ -1179,15 +1249,24 @@ fn geometry(
             .with("note_bar", num(f64::from(note.bar))),
         );
     }
-    // The controller lane, its points, and its name (the next lane).
-    if at.lane > 0.0 {
-        anchors.push(Anchor::new("cc", "cc-lane", rect(roll_x, lane_y, roll_w, at.lane)).with("cc_lane", text(lane_label)));
-        anchors.push(Anchor::new("control:lane", "control", rect(0.0, lane_y, KEYS_W, at.lane)).with("control", text("lane")));
-        for (n, (id, ticks, value)) in points.iter().enumerate() {
-            let (x, y) = (roll_x + cam.x_of(*ticks as f64), lane_y + lanes::y_of(lane, *value, LANE_H));
+    // The lanes, their points, and their names (which open the choice).
+    let mut lane_y = lane_y;
+    for (n, (shown, before, points)) in lanes_on.iter().enumerate() {
+        let id = format!("cc:{n}");
+        let name = lanes::lane_name(shown.lane);
+        anchors.push(Anchor::new(&*id, "cc-lane", rect(roll_x, lane_y, roll_w, shown.height)).with("cc_lane", text(&name)));
+        anchors.push(
+            Anchor::new(format!("control:lane:{n}"), "control", rect(0.0, lane_y, KEYS_W, shown.height)).with("control", text("lane")),
+        );
+        anchors.push(Anchor::new(format!("lane-top:{n}"), "lane-top", rect(roll_x, lane_y - 2.0, roll_w, 4.0)).with("lane_top", text(&name)));
+        for (n, point) in points.iter().enumerate() {
+            let (x, y) = (
+                roll_x + cam.x_of(point.at as f64),
+                lane_y + lanes::y_of(Some(shown.lane), point.value, shown.height),
+            );
             anchors.push(
                 Anchor::new(
-                    format!("point:{}", id.0),
+                    format!("point:{}", point.id.0),
                     "point",
                     rect(
                         x - (at.sizes.point.0 / 2.0).floor(),
@@ -1196,12 +1275,14 @@ fn geometry(
                         at.sizes.point.1,
                     ),
                 )
-                .inside("cc")
-                .with("point", num(id.0 as f64))
-                .with("point_index", num((n + 1) as f64))
-                .with("value", num(f64::from(*value))),
+                .inside(&*id)
+                .with("point", num(point.id.0 as f64))
+                .with("point_index", num((before + n + 1) as f64))
+                .with("value", num(point.value))
+                .with("point_selected", Value::Flag(points_chosen.contains(&point.id))),
             );
         }
+        lane_y += shown.height;
     }
     if let Some((from, to)) = marquee {
         let (x0, x1) = (cam.x_of(from.ticks.min(to.ticks) as f64), cam.x_of(from.ticks.max(to.ticks) as f64));
@@ -1230,8 +1311,8 @@ fn geometry(
     tool::Geometry {
         view: "midi-editor".into(),
         revision: 0,
-        size: (width, lane_y + at.lane),
-        visible: rect(0.0, 0.0, width, lane_y + at.lane),
+        size: (width, lane_y),
+        visible: rect(0.0, 0.0, width, lane_y),
         anchors,
         axes: vec![ticks],
     }

@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use item::{Item, ItemId};
+use midi_editor::{MidiLane, ShownLane};
 use midi_item::{
     Body, CurveShape, Event, EventId, Lane, Message, MidiItem, MidiItemAction, MidiItemError, NewEvent, NewNote, Note, NoteId,
 };
@@ -18,7 +19,8 @@ use super::gesture::{self, At, Done, Edge, Editing, Grab, Hit, Key, Mods, Snap, 
 use super::layout::{BAR_H, Layout, Spot};
 use super::measure::Measure;
 use super::mouse::MidiBindings;
-use super::{grid, lanes, roll};
+use super::pointer::Selected;
+use super::{grid, lane_draw, lanes, roll};
 
 const ITEM: ItemId = ItemId(7);
 const BAR: i64 = 3840;
@@ -80,6 +82,8 @@ fn ed<'a>(content: &'a MidiItem, selection: &'a BTreeSet<NoteId>) -> Editing<'a>
         item: ITEM,
         content,
         selection,
+        points: const { &BTreeSet::new() },
+        lanes: &[],
         view: shown(),
         ids: 0,
         index: None,
@@ -115,7 +119,7 @@ const ALT: Mods = Mods {
 /// Press, move to `to`, let go: the whole gesture.
 fn gesture(ed: &Editing<'_>, hit: Hit, from: At, to: At, mods: Mods) -> Done {
     let (grab, snap) = gesture::press(ed, hit, from, mods).expect("grabs");
-    gesture::release(ed, &grab, to, 0, snap)
+    gesture::release(ed, &grab, to, 0.0, snap)
 }
 
 /// What the contract makes of an action: the content after, or why not.
@@ -268,7 +272,7 @@ fn a_click_on_a_key_selects_its_row_and_a_drag_every_row_between() {
     let four = some(&[4]);
     let let_go = |mods, pitch| {
         let grab = gesture::press_key(&ed(&c, &four), 64, mods).expect("a key is a place");
-        gesture::release(&ed(&c, &four), &grab, at(0, pitch), 0, Snap::Grid).selection
+        gesture::release(&ed(&c, &four), &grab, at(0, pitch), 0.0, Snap::Grid).selection
     };
     assert_eq!(let_go(PLAIN, 64), Some(some(&[2])));
     assert_eq!(let_go(SHIFT, 64), Some(some(&[2, 4])));
@@ -577,7 +581,7 @@ fn m_mutes_and_again_unmutes() {
 fn a_stem_dragged_sets_that_notes_velocity() {
     let c = content();
     let grab = lanes::press_stem(&c, n(4), &none()).expect("a note");
-    let done = gesture::release(&ed(&c, &none()), &grab, at(0, 0), 110, Snap::Grid);
+    let done = gesture::release(&ed(&c, &none()), &grab, at(0, 0), 110.0, Snap::Grid);
     assert_eq!(
         done.action,
         Some(MidiItemAction::SetVelocity {
@@ -592,7 +596,7 @@ fn a_stem_dragged_sets_that_notes_velocity() {
 fn a_selected_stem_dragged_moves_every_selected_velocity_by_as_much() {
     let c = content();
     let grab = lanes::press_stem(&c, n(1), &some(&[1, 2, 4])).expect("a note");
-    let done = gesture::release(&ed(&c, &some(&[1, 2, 4])), &grab, at(0, 0), 100, Snap::Grid);
+    let done = gesture::release(&ed(&c, &some(&[1, 2, 4])), &grab, at(0, 0), 100.0, Snap::Grid);
     assert_eq!(
         done.action,
         Some(MidiItemAction::NudgeVelocity {
@@ -609,14 +613,14 @@ fn a_selected_stem_dragged_moves_every_selected_velocity_by_as_much() {
 fn a_stem_let_go_where_it_was_sends_nothing() {
     let c = content();
     let grab = lanes::press_stem(&c, n(4), &none()).expect("a note");
-    assert_eq!(gesture::release(&ed(&c, &none()), &grab, at(0, 0), 64, Snap::Grid), Done::default());
+    assert_eq!(gesture::release(&ed(&c, &none()), &grab, at(0, 0), 64.0, Snap::Grid), Done::default());
 }
 
 #[test]
 fn the_velocity_lane_reads_its_top_as_127_and_its_bottom_as_1() {
-    assert_eq!(lanes::value_at(None, 0.0, 64.0), 127);
-    assert_eq!(lanes::value_at(None, 64.0, 64.0), 1);
-    assert_eq!(lanes::value_at(None, 999.0, 64.0), 1, "past the bottom: the least");
+    assert_eq!(lanes::value_at(None, 0.0, 64.0), 127.0);
+    assert_eq!(lanes::value_at(None, 64.0, 64.0), 1.0);
+    assert_eq!(lanes::value_at(None, 999.0, 64.0), 1.0, "past the bottom: the least");
 }
 
 #[test]
@@ -636,25 +640,33 @@ fn a_stem_is_found_by_its_notes_start_a_selected_one_first() {
     assert_eq!(lanes::stem_at(&c, &camera, 50.0, &none()), None);
 }
 
-// ── controller lanes ────────────────────────────────────────────────────
+// ── controller lanes (`model::lane_draw` has its own in `tests::lanes`) ──
+
+/// `what` on `channel`.
+const fn on(channel: u8, what: Lane) -> MidiLane {
+    MidiLane::Channel { channel, what }
+}
+
+/// The lane the item has, as tall as one opens.
+const MODULATION: ShownLane = ShownLane {
+    lane: on(0, Lane::Controller(1)),
+    height: 72.0,
+};
 
 #[test]
 fn the_lanes_are_each_controller_the_item_has() {
     let c = content();
     assert_eq!(lanes::lanes(&c), [(0, Lane::Controller(1))]);
     assert_eq!(lanes::lanes(&MidiItem::new()), []);
-    assert_eq!(lanes::lane_name(0, Lane::Controller(1)), "CC 1");
-    assert_eq!(lanes::lane_name(1, Lane::PitchBend), "Pitch bend · ch 2");
+    assert_eq!(lanes::lane_name(MODULATION.lane), "CC 1");
+    assert_eq!(lanes::lane_name(on(1, Lane::PitchBend)), "Pitch bend · ch 2");
 }
 
 #[test]
 fn a_click_on_a_lane_adds_a_point_on_the_grid() {
     let c = content();
-    let grab = Grab::NewPoint {
-        channel: 0,
-        lane: Lane::Controller(1),
-    };
-    let done = gesture::release(&ed(&c, &none()), &grab, at(1000, 0), 64, Snap::Grid);
+    let grab = Grab::NewPoint { shown: MODULATION };
+    let done = gesture::release(&ed(&c, &none()), &grab, at(1000, 0), 64.0, Snap::Grid);
     let event = Event {
         at: 960,
         body: Body::Channel {
@@ -681,33 +693,20 @@ fn a_point_dragged_moves_in_time_and_value() {
         left: 0.0,
         top: 80.0,
     };
-    let y = lanes::y_of(Some(Lane::Controller(1)), 90, 72.0);
-    let grab = lanes::press_lane(&c, 0, Lane::Controller(1), &camera, camera.x_of(1920.0), y, 72.0);
-    assert_eq!(
-        grab,
-        Grab::Point {
-            event: EventId(2),
-            from: 1920,
-            at: 1920,
-            value: 90
-        }
-    );
-    let done = gesture::release(&ed(&c, &none()), &grab, at(2900, 0), 40, Snap::Grid);
-    let moved = Event {
-        at: 2880,
-        body: Body::Channel {
-            channel: 0,
-            message: Message::Controller { controller: 1, value: 40 },
-            shape: CurveShape::Square,
-        },
+    let nothing = none();
+    let e = ed(&c, &nothing);
+    let y = lanes::y_of(Some(MODULATION.lane), 90.0, 72.0);
+    let grab = lane_draw::press(&e, MODULATION, &camera, (camera.x_of(1920.0), y), PLAIN).expect("a point");
+    let Grab::Points { events, at: 1920, value, .. } = &grab else {
+        panic!("the point there: {grab:?}")
     };
-    assert_eq!(
-        done.action,
-        Some(MidiItemAction::SetEvent {
-            id: ITEM,
-            event: EventId(2),
-            value: moved
-        })
+    assert_eq!((events, *value), (&BTreeSet::from([EventId(2)]), 90.0));
+    let done = gesture::release(&e, &grab, at(2900, 0), 40.0, Snap::Grid);
+    let moved = &applied(&c, &done).expect("taken").events[&EventId(2)];
+    assert_eq!(moved.at, 2880, "to the grid");
+    assert!(
+        matches!(&moved.body, Body::Channel { message: Message::Controller { value: 40, .. }, .. }),
+        "{moved:?}"
     );
 }
 
@@ -721,23 +720,18 @@ fn a_press_away_from_every_point_is_a_new_one() {
         top: 80.0,
     };
     assert_eq!(
-        lanes::press_lane(&c, 0, Lane::Controller(1), &camera, 300.0, 5.0, 72.0),
-        Grab::NewPoint {
-            channel: 0,
-            lane: Lane::Controller(1)
-        }
+        lane_draw::press(&ed(&c, &none()), MODULATION, &camera, (300.0, 5.0), PLAIN),
+        Some(Grab::NewPoint { shown: MODULATION })
     );
 }
 
 #[test]
 fn a_pitch_bend_lane_runs_from_minus_8192_to_8191() {
-    assert_eq!(lanes::value_at(Some(Lane::PitchBend), 0.0, 72.0), 8191);
-    assert_eq!(lanes::value_at(Some(Lane::PitchBend), 72.0, 72.0), -8192);
-    let grab = Grab::NewPoint {
-        channel: 0,
-        lane: Lane::PitchBend,
-    };
-    let done = gesture::release(&ed(&content(), &none()), &grab, at(0, 0), 8191, Snap::Grid);
+    let bend = ShownLane::new(on(0, Lane::PitchBend));
+    assert_eq!(lanes::value_at(Some(bend.lane), 0.0, 72.0), 8191.0);
+    assert_eq!(lanes::value_at(Some(bend.lane), 72.0, 72.0), -8192.0);
+    let grab = Grab::NewPoint { shown: bend };
+    let done = gesture::release(&ed(&content(), &none()), &grab, at(0, 0), 8191.0, Snap::Grid);
     assert!(applied(&content(), &done).is_ok());
 }
 
@@ -900,7 +894,17 @@ fn a_note_s_edges_are_as_wide_as_the_look_says() {
 fn a_selection_drops_notes_someone_removed() {
     let mut c = content();
     c.notes.remove(&n(2));
-    assert_eq!(roll::kept(&some(&[1, 2]), &c), some(&[1]));
+    let had = Selected {
+        notes: some(&[1, 2]),
+        points: BTreeSet::from([EventId(2), EventId(77)]),
+    };
+    assert_eq!(
+        had.kept(&c),
+        Selected {
+            notes: some(&[1]),
+            points: BTreeSet::from([EventId(2)]),
+        }
+    );
 }
 
 #[test]
@@ -908,9 +912,9 @@ fn a_preview_is_the_contracts_own_result_and_none_when_refused() {
     let (c, nothing) = (content(), none());
     let e = ed(&c, &nothing);
     let (grab, snap) = gesture::press(&e, Hit::Body(n(4)), at(4900, 62), PLAIN).expect("grabs");
-    let preview = gesture::preview(&e, &grab, at(5900, 62), 0, snap).expect("a change");
+    let preview = gesture::preview(&e, &grab, at(5900, 62), 0.0, snap).expect("a change");
     assert_eq!(preview.notes[&n(4)].start, BAR + 1920);
-    assert_eq!(gesture::preview(&e, &grab, at(4900, 62), 0, snap), None, "nothing moved");
+    assert_eq!(gesture::preview(&e, &grab, at(4900, 62), 0.0, snap), None, "nothing moved");
 }
 
 #[test]
@@ -1008,17 +1012,19 @@ fn a_point_is_in_the_part_it_looks_in() {
     let layout = Layout {
         width: 800.0,
         height: 500.0,
-        lane: true,
+        lanes: vec![72.0],
         bar: BAR_H,
     };
     assert_eq!(layout.locate(100.0, 100.0), Some(Spot::Roll { x: 44.0, y: 76.0 }));
     assert_eq!(layout.locate(10.0, 100.0), Some(Spot::Keys { y: 76.0 }));
     assert_eq!(layout.locate(100.0, 10.0), Some(Spot::Ruler { x: 44.0 }));
     assert_eq!(layout.locate(100.0, 500.0 - 72.0 - 10.0), Some(Spot::Velocity { x: 44.0, y: 54.0 }));
-    assert_eq!(layout.locate(100.0, 490.0), Some(Spot::Lane { x: 44.0, y: 62.0 }));
+    assert_eq!(layout.locate(100.0, 490.0), Some(Spot::Lane { lane: 0, x: 44.0, y: 62.0 }));
+    assert_eq!(layout.locate(10.0, 490.0), Some(Spot::LaneName { lane: 0 }));
+    assert_eq!(layout.locate(100.0, 500.0 - 72.0 + 2.0), Some(Spot::LaneTop { lane: 0 }));
     assert_eq!(layout.locate(10.0, 10.0), Some(Spot::Gutter));
     assert_eq!(layout.locate(900.0, 10.0), None);
-    let no_lane = Layout { lane: false, ..layout };
+    let no_lane = Layout { lanes: Vec::new(), ..layout };
     assert_eq!(no_lane.locate(100.0, 490.0), Some(Spot::Velocity { x: 44.0, y: 54.0 }));
 }
 
