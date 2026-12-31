@@ -43,7 +43,7 @@ use std::{
 };
 
 use actions::{ActionError, Refusal, Request};
-use agent_socket::{Look, PointStep, Pointing};
+use agent_socket::{Framing, Look, PointStep, Pointing};
 use base64::Engine as _;
 use dioxus::prelude::ReadableExt as _;
 use serde_json::{Value, json};
@@ -73,7 +73,11 @@ enum Ask {
         picture: bool,
         anchor: Option<String>,
         press: Vec<String>,
+        framing: Framing,
+        at: Option<[f64; 2]>,
     },
+    /// The views and the themes a look can ask for.
+    Views,
     /// One input to the arrangement's pointer, as the mouse's.
     Point(timeline_view::PointerInput),
     /// What runs a computed edit on this window's copy, on our thread: the
@@ -107,14 +111,16 @@ enum Answer {
 
 /// A window drawn again from its state.
 pub(crate) struct Drawn {
-    elements: Vec<Value>,
+    pub(crate) elements: Vec<Value>,
     /// The box of the element the anchor asked for, in points.
     anchor: Option<[f64; 4]>,
     picture: Option<Picture>,
-    screenset: Option<String>,
+    pub(crate) screenset: Option<String>,
     took: Duration,
     /// Each press asked for: what it matched and how long it took.
     pressed: Vec<Value>,
+    /// What's at the point asked about.
+    pub(crate) under: Option<Value>,
 }
 
 /// RGBA pixels.
@@ -305,13 +311,23 @@ impl Slot {
                     picture,
                     anchor,
                     press,
+                    framing,
+                    at,
                 } => Answer::Drawn(draw(
                     platform,
                     screen,
                     Drawing { size, density },
-                    picture,
-                    anchor.as_deref(),
-                    &press,
+                    Shows {
+                        picture,
+                        anchor: anchor.as_deref(),
+                        press: &press,
+                        framing: &framing,
+                        at,
+                    },
+                )),
+                Ask::Views => Answer::Described(crate::framed::views(
+                    platform.studio.borrow().workspace(),
+                    platform.themes.as_deref(),
                 )),
                 Ask::Apart(engine, needed, edits) => {
                     let at_work = edits.then(|| screen.agent_at_work());
@@ -552,7 +568,7 @@ impl Host {
         self.engine.wait_for_history(version, within)
     }
 
-    fn draw(&self, window: usize, drawing: Drawing, picture: bool, anchor: Option<String>, press: Vec<String>) -> Result<Drawn, String> {
+    fn draw(&self, window: usize, drawing: Drawing, picture: bool, look: &Look) -> Result<Drawn, String> {
         let Drawing { size, density } = drawing;
         match self.ask(
             window,
@@ -560,8 +576,10 @@ impl Host {
                 size,
                 density,
                 picture,
-                anchor,
-                press,
+                anchor: look.anchor.clone(),
+                press: look.press.clone(),
+                framing: look.framing.clone(),
+                at: look.at,
             },
         ) {
             Some(Answer::Drawn(drawn)) => drawn,
@@ -1414,8 +1432,10 @@ impl agent_socket::Host for Host {
         let window = window.unwrap_or(0).min(self.windows - 1);
         let began = Instant::now();
         // The window's own presented frame, where it's on screen.
-        // A size asked for, or presses: drawn from its state, not the frame.
-        let live = match (&self.shots, look.picture && look.press.is_empty() && look.width.is_none()) {
+        // A size asked for, presses, a view framed as asked: drawn from its
+        // state, not the frame.
+        let as_it_is = look.press.is_empty() && look.width.is_none() && !look.framing.asks();
+        let live = match (&self.shots, look.picture && as_it_is) {
             (Some(socket), true) => Some(shot(socket, &window_id(window))?),
             _ => None,
         };
@@ -1432,16 +1452,11 @@ impl agent_socket::Host for Host {
         let shot_took = began.elapsed();
         // The state drawn again: the elements, an anchor's box, and the
         // picture itself where there's no live one.
-        let needs_tree = look.elements || look.anchor.is_some() || !look.press.is_empty();
-        let drawn = if needs_tree || live.is_none() {
+        let needs_tree = look.elements || look.anchor.is_some() || look.at.is_some() || !look.press.is_empty();
+        let only_views = look.views && !look.picture && as_it_is;
+        let drawn = if needs_tree || (live.is_none() && !only_views) {
             let density = look.density.map_or(1.0, |density| density.clamp(1.0, 4.0) as f32);
-            Some(self.draw(
-                window,
-                Drawing { size, density },
-                live.is_none() && look.picture,
-                look.anchor.clone(),
-                look.press.clone(),
-            )?)
+            Some(self.draw(window, Drawing { size, density }, live.is_none() && look.picture, &look)?)
         } else {
             None
         };
@@ -1471,7 +1486,7 @@ impl agent_socket::Host for Host {
             "title": described["title"],
             "size": [size.0, size.1],
             "scale": scale,
-            "screenset": described["screenset"].as_str().map(str::to_owned).or_else(|| drawn.as_ref().and_then(|drawn| drawn.screenset.clone())),
+            "screenset": drawn.as_ref().and_then(|drawn| drawn.screenset.clone()).or_else(|| described["screenset"].as_str().map(str::to_owned)),
             "source": source,
             "why": why,
             "crop": crop,
@@ -1499,6 +1514,15 @@ impl agent_socket::Host for Host {
             && !drawn.pressed.is_empty()
         {
             seen["pressed"] = Value::Array(drawn.pressed.clone());
+        }
+        if let Some(under) = drawn.as_ref().and_then(|drawn| drawn.under.clone()) {
+            seen["under"] = under;
+        }
+        if look.views
+            && let Some(Answer::Described(views)) = self.ask(window, Ask::Views)
+        {
+            seen["views"] = views["views"].clone();
+            seen["themes"] = views["themes"].clone();
         }
         if look.elements
             && let Some(drawn) = drawn
@@ -1618,20 +1642,37 @@ pub(crate) struct Drawing {
     pub(crate) density: f32,
 }
 
+/// What a drawing answers: its pixels, the box `anchor` names, each `press`
+/// done first, a view `framing` asks for, and what's `at` a point.
+#[derive(Clone, Copy)]
+pub(crate) struct Shows<'a> {
+    pub(crate) picture: bool,
+    pub(crate) anchor: Option<&'a str>,
+    pub(crate) press: &'a [String],
+    pub(crate) framing: &'a Framing,
+    pub(crate) at: Option<[f64; 2]>,
+}
+
 /// The window drawn again from its state, at `size` points: its elements
 /// and anchors on screen, the box `anchor` names, and, asked for, pixels.
 /// On the window's thread (its state isn't `Send`): the window misses
 /// frames for as long as this takes (`took`).
-pub(crate) fn draw(
-    platform: &Platform,
-    screen: &Screen,
-    drawing: Drawing,
-    picture: bool,
-    anchor: Option<&str>,
-    press: &[String],
-) -> Result<Drawn, String> {
+///
+/// Framed as asked (`crate::framed`), and the window's own view and
+/// workspace left as they were: the copy has its screen, not its Studio.
+/// Presses are for real, so what they moved stays moved.
+pub(crate) fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, shows: Shows<'_>) -> Result<Drawn, String> {
     use dioxus::prelude::*;
     let began = Instant::now();
+    let Shows {
+        picture,
+        anchor,
+        press,
+        framing,
+        at,
+    } = shows;
+    let found = crate::framed::find(framing, &platform.studio.borrow(), screen.screenset().as_deref())?;
+    let _as_it_was = (press.is_empty() || framing.asks()).then(|| crate::framed::AsItWas::of(&platform.studio));
     let (width, height) = (drawing.size.0.clamp(320, 7680), drawing.size.1.clamp(240, 4320));
     let shown = Platform {
         // Drawn, not run: no control, a slot of its own; the window's hub, so
@@ -1640,7 +1681,11 @@ pub(crate) fn draw(
         // The window's frames pass the engine's time, not the copy's.
         keeps_time: false,
         screen: Rc::new(RefCell::new(None)),
-        screenset: screen.screenset().unwrap_or_else(|| platform.screenset.clone()),
+        screenset: found
+            .screenset
+            .clone()
+            .or_else(|| screen.screenset())
+            .unwrap_or_else(|| platform.screenset.clone()),
         ..platform.clone()
     };
     let slot = shown.screen.clone();
@@ -1679,6 +1724,12 @@ pub(crate) fn draw(
         handles.follow_song_name();
     });
     drawn.settle(0.0);
+    if framing.asks() {
+        drawn.in_runtime(|| found.dress(&handles))?;
+        drawn.settle(0.0);
+        drawn.in_runtime(|| found.frame(&handles))?;
+        drawn.settle(0.0);
+    }
     drawn.in_runtime(|| handles.redraw());
     drawn.settle(0.0);
     // What the window finishes on threads of its own (a chart's pages,
@@ -1702,6 +1753,10 @@ pub(crate) fn draw(
             let (x, y, w, h) = tree.elements[at].shown;
             [f64::from(x), f64::from(y), f64::from(w), f64::from(h)]
         });
+    let under = at.map(|[x, y]| {
+        let studio = platform.studio.borrow();
+        crate::framed::under(&tree, handles.geometry.borrow().as_deref(), &studio.project().tempo, (x, y))
+    });
     let elements = tree
         .elements
         .iter()
@@ -1727,6 +1782,7 @@ pub(crate) fn draw(
         screenset: handles.screenset(),
         took: began.elapsed(),
         pressed,
+        under,
     })
 }
 

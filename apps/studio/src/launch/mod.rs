@@ -8,7 +8,7 @@
 //! studio mcp [--tools core,mix] [--socket <path> | --session <folder>] [--start] [--http 127.0.0.1:<port>]
 //! studio do <action> [field=value…] [--json '{…}'] [--window <n>]
 //! studio render-plugin --plugin format:id [--state file] [--set parameter=text] input.wav output.wav
-//! studio look [--out picture.png] [--window <n>]
+//! studio look [--out picture.png] [--window <n>] [--view Edit] [--bars 17-24] [--tracks "Bass,Keys"] [--theme fts] [--size 1280x800] [--at 640,200] [--views]
 //! studio point [--held ctrl] --drag "t=1,track=3" "t=4,track=5" [--ms 300]   the arrangement's pointer, as the mouse
 //! studio light-set <setlist> [--start]        each song: its session, sections, lighting, length
 //! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,

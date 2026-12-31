@@ -184,8 +184,14 @@ pub fn window_ops() -> Vec<Op> {
             Op::new(
                 "studio.look",
                 Effect::Reads,
-                "Draw the window even when covered, minimised or locked. Includes main window menus. Pop-outs and headless windows redraw from state. Excludes GPU-only textures, video and stage viewer. Use `anchor` with [data-anchor=mixer] or [data-strip][data-track-name=Bass], `crop` in points [x,y,w,h], `scale` up to 1, `elements` for the anchor tree or `picture: false` for data alone.",
+                "Draw the window even when covered, minimised or locked. Includes main window menus. Pop-outs and headless windows redraw from state. Excludes GPU-only textures, video and stage viewer. Use `anchor` with [data-anchor=mixer] or [data-strip][data-track-name=Bass], `crop` in points [x,y,w,h], `scale` up to 1, `elements` for the anchor tree or `picture: false` for data alone. To see one part of the song without moving the window on screen: `view` (a screenset by name; `views: true` lists them and the themes), `span` across the arrangement, `tracks` alone, `theme`, `width` and `height`. `at` [x,y] answers what's drawn there (`under`: the items, tracks and controls with their ids, topmost first, and the second and bar).",
                 object(json!({
+                    "view": { "type": ["string", "null"] },
+                    "span": { "description": "{\"bars\": {\"first\": 17, \"last\": 24}}, {\"seconds\": {\"from\": 8, \"to\": 12.5}} or {\"section\": {\"name\": \"Chorus\", \"nth\": 1}}", "type": ["object", "null"] },
+                    "tracks": { "type": ["array", "null"], "items": { "type": ["integer", "string"] }, "minItems": 1 },
+                    "theme": { "description": "pack or pack/theme", "type": ["string", "null"] },
+                    "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "views": { "type": "boolean" },
                     "window": { "type": ["integer", "string"] },
                     "anchor": { "type": "string" },
                     "crop": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
@@ -1309,6 +1315,33 @@ pub fn look(args: &[String]) -> i32 {
     }) {
         asked.insert("width".into(), json!(width));
         asked.insert("height".into(), json!(height));
+    }
+    for (name, value) in [("view", flag(args, "--view")), ("theme", flag(args, "--theme"))] {
+        if let Some(value) = value {
+            asked.insert(name.into(), json!(value));
+        }
+    }
+    // `--bars 17-24`, `--seconds 8-12.5`, `--section Chorus`: this much of
+    // the song; `--tracks "Bass,Kick In"`: these alone.
+    let pair = |name: &str| flag(args, name).and_then(|span| span.split_once('-').map(|(a, b)| (a.trim().to_owned(), b.trim().to_owned())));
+    let number = |text: &str| serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
+    if let Some((first, last)) = pair("--bars") {
+        asked.insert("span".into(), json!({ "bars": { "first": number(&first), "last": number(&last) } }));
+    } else if let Some((from, to)) = pair("--seconds") {
+        asked.insert("span".into(), json!({ "seconds": { "from": number(&from), "to": number(&to) } }));
+    } else if let Some(name) = flag(args, "--section") {
+        asked.insert("span".into(), json!({ "section": { "name": name, "nth": 1 } }));
+    }
+    if let Some(tracks) = flag(args, "--tracks") {
+        let tracks: Vec<&str> = tracks.split(',').map(str::trim).collect();
+        asked.insert("tracks".into(), json!(tracks));
+    }
+    // `--at 640,200`: what's drawn there.
+    if let Some(at) = flag(args, "--at") {
+        asked.insert("at".into(), json!(at.split(',').map(|n| number(n.trim())).collect::<Vec<_>>()));
+    }
+    if args.iter().any(|arg| arg == "--views") {
+        asked.insert("views".into(), json!(true));
     }
     let presses: Vec<&String> = args.windows(2).filter(|pair| pair[0] == "--press").map(|pair| &pair[1]).collect();
     if !presses.is_empty() {
