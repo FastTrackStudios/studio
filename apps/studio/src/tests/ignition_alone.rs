@@ -105,6 +105,19 @@ fn press(harness: &mut Harness, selector: &str) {
     harness.release("Desk").expect("let go");
 }
 
+/// Whether the song's file says all it does. The engine never waits to say
+/// so: while the song is held for a moment it says nothing, and is asked again.
+fn saved(harness: &Harness) -> Option<bool> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let said = harness.engine.song_saved();
+        if said.is_some() || std::time::Instant::now() >= until {
+            return said;
+        }
+        std::thread::yield_now();
+    }
+}
+
 #[test]
 fn a_song_opened_in_ignition_is_shown_neither_played_nor_changed() {
     let root = tempfile::tempdir().expect("a folder");
@@ -113,14 +126,14 @@ fn a_song_opened_in_ignition_is_shown_neither_played_nor_changed() {
     let _ignition = crate::launch::act_as(Product::Ignition);
     let mut harness = Harness::open(&folder, options(root.path())).expect("the song opens");
     let (before, files) = (harness.engine.project.state(), on_disk(&folder));
-    assert_eq!(harness.engine.song_saved(), Some(true), "as its file says");
+    assert_eq!(saved(&harness), Some(true), "as its file says");
     harness.join("Desk").expect("the window");
     until(&mut harness, "Ignition's page", |harness| has(harness, "[data-lights-arrangement]"));
     a_while(&mut harness, 10);
 
     assert!(!harness.engine.transport.state().playing, "it waits for Play");
     assert_eq!(harness.engine.project.state(), before, "no venue, desk or Lights track");
-    assert_eq!(harness.engine.song_saved(), Some(true), "nothing to save");
+    assert_eq!(saved(&harness), Some(true), "nothing to save");
     assert!(!has(&harness, "[data-home-noset]"), "its arrangement, not the place of one");
 
     // Played from the bar: heard, and still as it was.
@@ -130,7 +143,7 @@ fn a_song_opened_in_ignition_is_shown_neither_played_nor_changed() {
     press(&mut harness, "[data-home-press=play-song]");
     until(&mut harness, "stopped", |harness| !harness.engine.transport.state().playing);
     assert_eq!(harness.engine.project.state(), before);
-    assert_eq!(harness.engine.song_saved(), Some(true));
+    assert_eq!(saved(&harness), Some(true));
     harness.engine.finish();
     assert_eq!(on_disk(&folder), files, "the same on disk, byte for byte");
 }

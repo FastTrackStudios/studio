@@ -178,11 +178,7 @@ fn a_session_over_the_socket_carrier_never_allocates_on_the_audio_thread() {
     assert_eq!(item.position, 4.0, "the last move arrived");
     assert!(heard.frames() > started, "the host played all the while");
     assert!(SHARED.marked.load(Relaxed), "the audio thread was watched");
-    assert_eq!(
-        SHARED.found.load(Relaxed),
-        0,
-        "nothing was allocated or freed on the audio thread"
-    );
+    assert_eq!(SHARED.found.load(Relaxed), 0, "nothing was allocated or freed on the audio thread");
 }
 
 #[test]
