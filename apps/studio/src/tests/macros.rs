@@ -14,7 +14,7 @@ use key_bindings::Command;
 use macros::{Macro, MacroAction, OnRefusal, Step, Target};
 use project::{Project as _, ProjectState};
 use timeline::{Pick, TimelineAction};
-use track::{Track, TrackAction, TrackId};
+use track::{Track, TrackId};
 
 const DRUMS: TrackId = TrackId(1);
 
@@ -297,7 +297,7 @@ fn a_macro_is_kept_listed_with_keys_and_deleted() {
     window.does(|screen| {
         screen.change_keys(key_bindings::KeyAction::Bind {
             binding: key_bindings::Binding {
-                keys: key_bindings::Keys::parse("ctrl+alt+shift+9").unwrap(),
+                keys: key_bindings::Keys::parse("<C-A-S-9>").unwrap(),
                 context: key_bindings::Context::Global,
                 run: Call::new("macros.run_macro").with("name", Value::Text("Louder".into())),
                 description: None,
@@ -309,6 +309,9 @@ fn a_macro_is_kept_listed_with_keys_and_deleted() {
     window.does(|screen| screen.run_named("command.toggle_action_list"));
     window.settle();
     assert!(window.html().contains("Macro: Louder"), "a row of the list");
+    // Open, the list has the keys.
+    window.does(|screen| screen.run_named("command.toggle_action_list"));
+    window.settle();
     select(&mut window, 2);
     let before = song(&mut window);
     let chord = crate::keys::chord("9", true, true, true, false).unwrap();
@@ -318,4 +321,28 @@ fn a_macro_is_kept_listed_with_keys_and_deleted() {
     ask(&mut window, MacroAction::DeleteMacro { name: "Louder".into() });
     assert_eq!(done(&mut window), None);
     assert!(run(&mut window, "Louder").is_some(), "gone");
+}
+
+/// Its page in the Action List, at a desk and on a phone: every macro with
+/// its Run, reached by pressing the list's third choice.
+#[test]
+fn the_macros_page_is_drawn_wide_and_narrow() {
+    let dir = tempfile::tempdir().unwrap();
+    let (room, _window) = kit(dir.path());
+    for (size, file) in [((402, 874), "885-phone.png"), ((1600, 900), "885.png")] {
+        let (mut window, screen) = super::window_point::draw_at(room.studios[0].clone(), "Edit", Some(room.hub.clone()), None, size);
+        window.in_runtime(|| screen.run_named("command.toggle_action_list"));
+        window.settle(100.);
+        let _ = window.pixels();
+        let tab = window.middle("[data-choice=action-list-tab-Macros]").expect("the Macros choice");
+        window.down(tab, 200.);
+        window.up(tab, 216.);
+        window.settle(232.);
+        let pixels = window.pixels();
+        if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
+            headless_window::write_png(&Path::new(&dir).join(file), &pixels).unwrap();
+        }
+        let (x, _, w, _) = window.find("[data-macro-run]").expect("a macro to run");
+        assert!(x >= 0. && x + w <= size.0 as f32, "its Run is in the window: {x} {w} of {size:?}");
+    }
 }
