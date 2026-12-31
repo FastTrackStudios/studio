@@ -94,6 +94,12 @@ pub fn window_ops() -> Vec<Op> {
                 json!({"type":"object","required":["tracks"],"additionalProperties":false,"properties":{"tracks":{"type":"array","items":{"type":"integer"}},"reference":{"type":"integer"},"from":{"type":"number","minimum":0},"apply":{"type":"boolean"},"fixes":{"type":"object"},"samples":{"type":"boolean"},"item_offsets":{"type":"boolean"},"preview_anchors":{"type":"boolean"},"flip_samples":{"type":"array","items":{"type":"integer"}}}}),
             ),
             Op::new(
+                "song.tempo_from_recording",
+                Effect::Changes,
+                "Take the open song's tempo map from its own drums and bass, a point a bar, with the meters its chart says. Without bar_one: only listens, and lists where bar 1 may be with what speaks for each, then the map from the first: which checks apply to this song, what they found, and where chart and recording part. Ask the owner to confirm the place by ear, then repeat with its beat as bar_one to lay the map in one undo step. SONGSTART is put on it; the recording never moves. bpm: roughly, when half or double was heard.",
+                json!({"type":"object","additionalProperties":false,"properties":{"bar_one":{"type":"integer","minimum":0},"bpm":{"type":"number","minimum":20,"maximum":400}}}),
+            ),
+            Op::new(
                 "studio.insert_media",
                 Effect::Changes,
                 "Copy local audio or MIDI files into the open song at seconds (default zero). Omit track for a new track. Use separate for one track per file or recorded for BWF timestamps.",
@@ -272,6 +278,16 @@ impl Surface for Windows {
                     .get("ok")
                     .cloned()
                     .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("Alignment failed")))
+            }
+            "song.tempo_from_recording" => {
+                let answer = self
+                    .client
+                    .ask(json!({"recorded_tempo":args}))
+                    .map_err(|e| Fault::new(Class::Failed, e.to_string()))?;
+                answer
+                    .get("ok")
+                    .cloned()
+                    .ok_or_else(|| Fault::new(Class::Failed, answer["error"].as_str().unwrap_or("No tempo found")))
             }
             "studio.insert_media" => {
                 let answer = self

@@ -129,6 +129,18 @@ Double-click an empty spot to add a tempo point at the nearest bar. Double-click
 
 Right-click a point to choose a ramp to the next point or delete the point. Alt-drag vertically to bend the ramp. To set the song tempo, right-click empty space in the tempo band and press **Tap tempo** in time. Choose **Apply** to accept the reading. Tapping from a point’s menu changes that point alone.
 
+### Tempo from the recording
+
+Right-click or hold in the tempo band and choose **Tempo from the recording…**. Session listens to the song's drums and bass (found by their tracks' names; muted tracks and the click are left out) and makes a map with a tempo point a bar.
+
+- **Bar 1 is at** offers the likeliest places, each with what speaks for it, such as two beats counted before it. **Hear bar 1** plays from there. The place you choose is kept as `SONGSTART`.
+- The meters come from the song's chart when it has one, every change on its bar. Without a chart the beats say three or four.
+- Each check says what it found, or why it says nothing about this song. A groove without the snare on 2 and 4 is judged by its kick.
+- Where the chart and the recording part, such as a fade longer than the written ending, is only told. The map follows the recording and the chart keeps its ending.
+- **Use this tempo** lays the map as one undo step. The recording doesn't move. Where the chart laid the song, its sections and keys go to the same bars.
+
+An agent does the same with `song.tempo_from_recording`, and lays nothing until it's given a `bar_one`.
+
 ## Hits on the waveform
 
 Click **Hits** on the closed Drums folder. If the button is hidden, make the row taller. Leave the panel closed. The folder shows all the pieces together. Open it to see the kick and snare separately. A click searches the playing take. **Shift-click Hits** to search all takes. The bottom bar shows progress and lets you cancel. Open **Lanes** to see the other takes’ hits in dimmer ink. Swipe a take into the comp to edit its hits on the playing row. Switching back recalls the corrections you made on that recording. The corresponding action is `edit.detect` with `all_takes: true`.

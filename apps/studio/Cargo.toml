@@ -131,6 +131,8 @@ carrier.workspace = true
 session-link.workspace = true
 timeline.workspace = true
 tempo-map.workspace = true
+# The answers of a song listened to for its tempo.
+recording-tempo.workspace = true
 transport.workspace = true
 # The sections the transport bar's Back and Forward move between (src/presses.rs).
 marker.workspace = true

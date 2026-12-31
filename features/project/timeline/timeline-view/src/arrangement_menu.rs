@@ -119,6 +119,7 @@ pub fn show(
     };
     let button = if menu.finger { FINGER_BUTTON } else { BUTTON };
     let swatch = if menu.finger { 35 } else { 21 };
+    let recorded = try_consume_context::<crate::RecordedTempo>();
     let mut highlights = Vec::new();
     let mut grips = Vec::new();
     let mut shaping = None;
@@ -132,6 +133,9 @@ pub fn show(
             let rows = id.map(|id| tempo_band::choices(&song.tempo, id)).unwrap_or_default();
             rsx! {
                 TapTempo { on_apply:move |bpm| finish(song_lanes::set_tempo(index,bpm)) }
+                if let Some(crate::RecordedTempo(listen))=recorded {
+                    button {"data-tempo-from-recording":"",class:"fts-track-menu-item",style:button,onclick:move |_|{open.set(None);listen.call(());},"Tempo from the recording…"}
+                }
                 if id.is_some(){
                     div {style:"padding:4px 10px;color:#aeb5c0;","Drag to move or change BPM"}
                     if rows.len()>1 {div {style:"padding:4px 10px;color:#aeb5c0;","Alt-drag to bend the ramp"}}

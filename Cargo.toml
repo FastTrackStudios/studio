@@ -265,6 +265,7 @@ audio-session-fake = { path = "features/platform/audio-session/audio-session-fak
 audio-session-ios = { path = "features/platform/audio-session/audio-session-ios" }
 audio-session-none = { path = "features/platform/audio-session/audio-session-none" }
 crash-report = { path = "features/platform/crash-report/crash-report" }
+recording-tempo = { path = "features/project/tempo/recording-tempo" }
 system-motion = { path = "features/platform/motion/system-motion" }
 library-bundle = { path = "features/setlists/library/library-bundle" }
 lighting-item-preview = { path = "features/items/lighting-cues/lighting-item-preview" }
