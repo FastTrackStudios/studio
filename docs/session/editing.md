@@ -180,6 +180,8 @@ Double-click a recorded item to open it, or a folder to open all its mics. What'
 
 **Takes** shows a track's take lanes under what it plays. Drag across one and the comp plays it there.
 
+**Wave** and **Spectrum** choose what recordings are drawn as: the waveform, their frequencies over time (low at the bottom, brighter is louder), or both. With Spectrum on, the three numbers beside it are the lowest and highest frequency drawn and the quietest level. The corner says what's under the pointer: when, the frequency, its nearest note and how loud it was recorded there. On a phone, tap.
+
 **Item** opens the selected item's settings. A new gain or loudness is drawn first, with the true peak and loudness it would have. If it would go over −1 dBTP, what's offered is the most gain that stays under it. Nothing changes until you press **Set**. Below it are the length, shape and curve of each fade, how the item plays, and the file it plays.
 
 ## Stretch markers

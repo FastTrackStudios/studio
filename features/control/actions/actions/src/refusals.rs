@@ -640,7 +640,7 @@ reasons! {
         Refused: NoBars NoTool NoBarZero NotATime EmptySpan;
     }
     audio_editor::AudioEditorError {
-        Refused: NoGrid OutOfRange;
+        Refused: NoGrid OutOfRange NoSpectrum;
         Unavailable: NotShown;
     }
     midi_editor::MidiEditorError {

@@ -840,3 +840,85 @@ fn an_items_takes_line_and_gain_are_edited_there_each_one_step() {
     assert!(window.tree().snapshot().contains("True peak -6."), "{}", window.tree().snapshot());
     shot(&mut window, "properties");
 }
+
+/// Its frequencies are drawn on a thread of their own, the pointer says
+/// what's under it, and what's drawn is the window's own.
+#[test]
+fn a_recording_is_drawn_as_its_frequencies_and_says_whats_under_the_pointer() {
+    use audio_editor::{Drawn, SpectralRange};
+    use tool_host::host::Raw;
+    let dir = tempfile::tempdir().expect("a folder");
+    let mut room = two_takes(dir.path());
+    let person = room.join(1, "Editor");
+    room.pump();
+    let (mut window, screen) = super::window_point::draw_with_hub(person, "MIDI", Some(room.hub.clone()));
+    let mut now = 65.0;
+    let mut frames = |window: &mut headless_window::Headless, count: u32| {
+        for _ in 0..count {
+            now += 16.7;
+            window.in_runtime(|| screen.tick());
+            window.settle(now);
+        }
+    };
+    window.in_runtime(|| screen.open_editor(Opens::Item(ItemId(41))));
+    frames(&mut window, 3);
+    let press = window.middle("[data-press=Spectrum]").expect("its button");
+    window.down(press, 200.0);
+    window.up(press, 201.0);
+    frames(&mut window, 3);
+    assert_eq!(window.in_runtime(|| screen.audio_shown.peek().drawn), Drawn::Both);
+    let range = SpectralRange {
+        high_hz: 4_000.0,
+        ..SpectralRange::default()
+    };
+    window.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetSpectralRange { range })));
+    frames(&mut window, 2);
+    // The tone is at 110 Hz: a little under a quarter of the way from 40 Hz
+    // to 4 kHz, in octaves.
+    let up = (110.0_f64 / 40.0).ln() / (4_000.0_f64 / 40.0).ln();
+    let at = {
+        let geometry = window.in_runtime(|| screen.audio_remote.geometry()).expect("drawn");
+        let lane = geometry.of_kind("audio-lane").next().expect("the bass").rect;
+        let clip = geometry.of_kind("audio-item").next().expect("what plays").rect;
+        tool::Point {
+            x: clip.x + clip.w * 2.02 / 8.0,
+            y: lane.y + (lane.h - 1.0) * (1.0 - up),
+        }
+    };
+    let held = tool::Held::default();
+    let mut said = None;
+    for n in 0..5_000 {
+        // Painted, for its tiles to be asked for.
+        let _ = window.pixels();
+        let at = tool::Point {
+            x: at.x + f64::from(n % 2) * 0.01,
+            ..at
+        };
+        window.in_runtime(|| screen.audio_remote.feed(&Raw::Move { at, held }));
+        frames(&mut window, 1);
+        let tree = window.tree();
+        said = tree
+            .elements
+            .iter()
+            .find_map(|element| element.attr("data-spectrum-under"))
+            .map(str::to_owned);
+        if said.as_ref().is_some_and(|said| said.contains("dB")) {
+            break;
+        }
+        std::thread::park_timeout(std::time::Duration::from_millis(1));
+    }
+    let said = said.expect("something's under it");
+    assert!(said.contains("110 Hz") && said.contains("A2") && said.contains("dB"), "{said}");
+    if let Some(dir) = std::env::var_os("STUDIO_SHOTS") {
+        let dir = std::path::PathBuf::from(dir);
+        for drawn in [Drawn::Both, Drawn::Spectrum] {
+            window.in_runtime(|| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetDrawn { drawn })));
+            for _ in 0..40 {
+                let _ = window.pixels();
+                frames(&mut window, 1);
+                std::thread::park_timeout(std::time::Duration::from_millis(5));
+            }
+            headless_window::write_png(&dir.join(format!("869-{drawn:?}.png")), &window.pixels()).expect("a picture");
+        }
+    }
+}

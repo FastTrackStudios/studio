@@ -6,20 +6,22 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, EditTool, Extent, Line, Quantise, Side};
-use audio_editor_canvas::{Aim, Arrived, HIT_ROW, Held, Hit, Lane, Lanes, Live, Marked, Marking, Meter, Over, RULER, Sheet, head_height};
+use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, Drawn, EditTool, Extent, Line, Quantise, Side, SpectralRange};
+use audio_editor_canvas::{
+    Aim, Arrived, HIT_ROW, Held, Hit, Lane, Lanes, Live, Marked, Marking, Meter, Over, RULER, Sheet, Spectral, head_height,
+};
 use components::{Menu, MenuRow};
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use item::{Item, ItemId};
-use media::{MediaStoreRef, PeakStore as _, PeakStoreRef};
+use media::{MediaStoreRef, PeakStoreRef};
 use project::ProjectState;
 use project::lanes::{LaneAction, Owner};
 use tool::{Anchor, Geometry, Point, Rect, Value};
 use tool_host::host::{Effects, Host, Preview, Raw};
 
 use crate::bar::{self, Comes, QuantiseBar};
-use crate::controls::{Gap, Press, Refocus, icon};
+use crate::controls::{Gap, Number, Press, Refocus, icon};
 use crate::drawn::{self, Marks, Sounds};
 use crate::heads::{Drum, Drums, HEADS, Mic, Mics};
 use crate::judge::{JudgeLine, Judging, LINE, Listed, NARROW};
@@ -40,7 +42,7 @@ use crate::model::{
 };
 use crate::overview::{self, Overview};
 use crate::remote::{AudioRemote, Served};
-use crate::samples::Samples;
+use crate::spectra::{self, Under};
 use crate::{Ask, Edit, Reads};
 
 /// How long before a hit it's cut in a kit that says nothing of it, s.
@@ -61,6 +63,35 @@ impl PartialEq for Stores {
     /// One engine a window: they never change under it.
     fn eq(&self, _: &Self) -> bool {
         true
+    }
+}
+
+/// What of the spectrum drawn is at `at`, on the item there.
+fn under_at(scene: &Scene, sheet: &Held<Option<Rc<Sheet>>>, at: Point) -> Option<Under> {
+    let camera = scene.aim.with(|camera| *camera)?;
+    let (down, time) = (at.y - scene.head, camera.time_at(at.x));
+    let row = camera.lane_at(down).filter(|_| down >= 0.0)?;
+    let sheet = sheet.with(Clone::clone)?;
+    let lane = sheet.lanes.get(row)?;
+    let piece = lane.pieces.iter().find(|piece| (piece.from..piece.to).contains(&time))?;
+    let up = 1.0 - (down - camera.y_of(row)) / (camera.lane - 1.0);
+    spectra::under(piece.spectrum.as_ref()?, &sheet.spectral, &camera, time, up)
+}
+
+/// What's under the pointer on a spectrum, in the corner.
+#[component]
+fn Readout(under: ReadSignal<Option<Under>>) -> Element {
+    let look = theme::current::use_look();
+    let chrome = &look.chrome;
+    let Some(under) = under() else { return rsx! {} };
+    let said = under.said();
+    rsx! {
+        div {
+            "data-spectrum-under": "{said}",
+            style: "position:absolute; right:8px; bottom:8px; padding:2px 8px; border-radius:4px; pointer-events:none; white-space:nowrap; font-size:11px; font-variant-numeric:tabular-nums; \
+                    background:{chrome.surface.css()}; color:{chrome.text_bright.css()};",
+            "{said}"
+        }
     }
 }
 
@@ -160,23 +191,19 @@ pub fn AudioEditor(
     });
     let selection = use_memo(move || selected.read().iter().copied().collect::<BTreeSet<ItemId>>());
 
-    let sounds = use_hook(|| {
-        stores.map(|stores| Sounds {
-            samples: Some(Rc::new(RefCell::new(Samples::new(stores.media)))),
-            peaks: stores.peaks,
-        })
-    });
+    let sounds = use_hook(|| stores.map(|stores| Sounds::of(stores, true)));
     let arrived = use_hook(|| {
         let sounds = sounds.clone();
-        Arrived(Rc::new(move || {
-            sounds.as_ref().map_or(0, |sounds| {
-                sounds
-                    .peaks
-                    .version()
-                    .wrapping_add(sounds.samples.as_ref().map_or(0, |samples| samples.borrow().arrived() << 32))
-            })
-        }))
+        Arrived(Rc::new(move || sounds.as_ref().map_or(0, Sounds::arrived)))
     });
+    let spectral = use_memo(move || {
+        let view = view.read();
+        Spectral {
+            drawn: view.drawn,
+            range: view.spectral,
+        }
+    });
+    let pointed = use_signal(|| None::<Under>);
     let aim: Aim = use_hook(Held::default);
     let live: Held<Live> = use_hook(Held::default);
     let sheet: Held<Option<Rc<Sheet>>> = use_hook(Held::default);
@@ -434,6 +461,7 @@ pub fn AudioEditor(
             &look,
             shown,
             made.read().0.clone(),
+            spectral(),
             marks_drawn,
         ))));
         let mut scene = scene.borrow_mut();
@@ -726,7 +754,17 @@ pub fn AudioEditor(
     let proposes = does.clone();
     let feed: Rc<dyn Fn(&Raw)> = {
         let (host, scene, does) = (host.clone(), scene.clone(), does);
+        let sheet = sheet.clone();
         Rc::new(move |raw: &Raw| {
+            if let Raw::Move { at, .. } | Raw::Down { at, .. } = raw
+                && spectral.peek().drawn.spectrum()
+            {
+                let now = under_at(&scene.borrow(), &sheet, *at);
+                if *pointed.peek() != now {
+                    let mut pointed = pointed;
+                    pointed.set(now);
+                }
+            }
             let geometry = pointer::geometry(scene.borrow().head, *size.peek());
             let effects = host.borrow_mut().input(&geometry, raw);
             does(effects);
@@ -1335,6 +1373,20 @@ pub fn AudioEditor(
         _ => None,
     };
     let has_selection = !selected.read().is_empty();
+    // What recordings are drawn as: never nothing.
+    let draw = use_callback(move |(waveform, spectrum): (bool, bool)| {
+        let drawn = match (waveform, spectrum) {
+            (true, true) => Drawn::Both,
+            (false, true) => Drawn::Spectrum,
+            (true, false) => Drawn::Waveform,
+            // The one let go of was the only one: the other.
+            (false, false) if spectral.peek().drawn == Drawn::Waveform => Drawn::Spectrum,
+            (false, false) => Drawn::Waveform,
+        };
+        send.call(Edit::View(AudioEditorAction::SetDrawn { drawn }));
+    });
+    let range = use_callback(move |range: SpectralRange| send.call(Edit::View(AudioEditorAction::SetSpectralRange { range })));
+    let whole = SpectralRange::default();
     // A track of its own with takes to choose between.
     let takes = opened.read().as_ref().is_some_and(|shown| {
         let mut own = shown.mics.iter().filter(|mic| mic.take.is_none());
@@ -1394,6 +1446,14 @@ pub fn AudioEditor(
                         send.call(Edit::View(AudioEditorAction::ShowTakes { on }));
                     } }
                 }
+                Press { name: "Waveform", word: "Wave", on: spectral().drawn.waveform(), onpress: move |()| draw.call((!spectral().drawn.waveform(), spectral().drawn.spectrum())) }
+                Press { name: "Spectrum", word: "Spectrum", on: spectral().drawn.spectrum(), onpress: move |()| draw.call((spectral().drawn.waveform(), !spectral().drawn.spectrum())) }
+                if spectral().drawn.spectrum() {
+                    Number { name: "Lowest frequency", value: spectral().range.low_hz, home: whole.low_hz, range: (10.0, spectral().range.high_hz / 2.0), per_px: 2.0, step: 1.0, unit: " Hz", onset: move |low_hz| range.call(SpectralRange { low_hz, ..spectral().range }) }
+                    Number { name: "Highest frequency", value: spectral().range.high_hz, home: whole.high_hz, range: (spectral().range.low_hz * 2.0, 24_000.0), per_px: 50.0, step: 10.0, unit: " Hz", onset: move |high_hz| range.call(SpectralRange { high_hz, ..spectral().range }) }
+                    Number { name: "Quietest drawn", value: spectral().range.floor_db, home: whole.floor_db, range: (-120.0, -20.0), per_px: 0.5, step: 1.0, unit: " dB", onset: move |floor_db| range.call(SpectralRange { floor_db, ..spectral().range }) }
+                }
+                Gap {}
                 Press { name: "Fill the gaps", icon: icon::FILL, off: !cuts, onpress: move |()| press_key.call(AudioKey::FillShownGaps) }
                 Gap {}
                 Press { name: "Find hits", word: if busy && !quantising() { "Finding\u{2026}" } else { "Find hits" }, off: busy, onpress: move |()| find.call(()) }
@@ -1527,6 +1587,9 @@ pub fn AudioEditor(
                             },
                         }
                         Over { live, aim, classes: rows }
+                        if spectral().drawn.spectrum() {
+                            Readout { under: pointed }
+                        }
                     }
                 }
                 if judging_shown() && (!narrow || listing()) {
