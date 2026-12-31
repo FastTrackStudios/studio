@@ -27,6 +27,8 @@ editing.workspace = true
 fixture.workspace = true
 patch.workspace = true
 show.workspace = true
+# The template a song goes by, kept whole when it is someone's own.
+track-template.workspace = true
 mix-variants.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
@@ -47,6 +49,8 @@ signal.workspace = true
 automation.workspace = true
 # A placed snapshot's glides, as points.
 curve.workspace = true
+# What modulation makes of a parameter, written as points.
+parameter-modulation.workspace = true
 parameters.workspace = true
 recording.workspace = true
 group.workspace = true

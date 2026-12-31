@@ -554,3 +554,156 @@ fn note_rig() -> NoteRig {
 }
 
 tool_conformance::suite!(note_rig);
+
+/// Three notes a beat apart, velocities 40, 60 and 80, all selected.
+fn three_selected(multi_tool: bool) -> SceneRef {
+    let scene = scene(MidiBindings::default());
+    {
+        let mut scene = scene.borrow_mut();
+        let mut content = MidiItem::new();
+        for (n, velocity) in [(1, 40), (2, 60), (3, 80)] {
+            content
+                .notes
+                .insert(NoteId(n), Note::new(960 * (n as i64), 480, 60 + n as u8, velocity));
+        }
+        scene.selection.notes = content.notes.keys().copied().collect();
+        scene.content = Rc::new(content);
+        scene.multi_tool = multi_tool;
+    }
+    scene
+}
+
+/// The middle of `zone`, and the press on it.
+fn on_zone(tool: &MidiTool, zone: &str) -> (Point, Input) {
+    let mark = tool
+        .marks(&tool::Geometry::default())
+        .into_iter()
+        .find(|mark| mark.name.ends_with(zone))
+        .expect(zone);
+    let at = Point {
+        x: mark.rect.x + mark.rect.w / 2.0,
+        y: mark.rect.y + mark.rect.h / 2.0,
+    };
+    let Input::Press {
+        anchors,
+        held,
+        button,
+        clicks,
+        ..
+    } = press(at, Held::NONE, 1)
+    else {
+        unreachable!()
+    };
+    let pressed = Input::Press {
+        at,
+        mark: Some(mark.name),
+        anchors,
+        held,
+        button,
+        clicks,
+    };
+    (at, pressed)
+}
+
+/// `zone` dragged by (`dx`, `dy`): each note's start, length and velocity
+/// after the one edit it commits.
+fn zone_dragged(zone: &str, dx: f64, dy: f64) -> Vec<(i64, i64, u8)> {
+    let scene = three_selected(true);
+    let mut tool = MidiTool::new(scene.clone());
+    let geometry = tool::Geometry::default();
+    let (from, pressed) = on_zone(&tool, zone);
+    tool.input(&geometry, &pressed);
+    let at = Point {
+        x: from.x + dx,
+        y: from.y + dy,
+    };
+    let Out::Preview { actions, .. } = tool.input(&geometry, &Input::Move { at, held: Held::NONE }) else {
+        panic!("a preview")
+    };
+    let Out::Commit(acts) = tool.input(&geometry, &Input::Release { at, held: Held::NONE }) else {
+        panic!("committed")
+    };
+    let [Act::Edit(Edit::Item(action))] = acts.as_slice() else {
+        panic!("one edit: {acts:?}")
+    };
+    assert_eq!(actions, [Act::Shape(action.clone())], "what was shown is what's written");
+    let after = scene.borrow().content.apply(action).expect("applies");
+    after.notes.values().map(|note| (note.start, note.length, note.velocity)).collect()
+}
+
+#[test]
+fn the_multi_tools_zones_shape_the_velocities_and_times_selected() {
+    let up = -32.0;
+    assert_eq!(
+        zone_dragged("tilt-right", 0.0, up),
+        [(960, 480, 40), (1920, 480, 92), (2880, 480, 127)]
+    );
+    assert_eq!(
+        zone_dragged("scale-top", 0.0, up),
+        [(960, 480, 40), (1920, 480, 70), (2880, 480, 100)]
+    );
+    assert_eq!(
+        zone_dragged("stretch-right", 80.0, 0.0),
+        [(960, 720, 40), (2400, 720, 60), (3840, 720, 80)],
+        "the notes get longer with the space between them"
+    );
+    assert_eq!(zone_dragged("move", 40.0, 0.0), [(1440, 480, 40), (2400, 480, 60), (3360, 480, 80)]);
+}
+
+#[test]
+fn off_the_multi_tool_is_not_there_and_a_stem_is_painted_as_before() {
+    let mut off = MidiTool::new(three_selected(false));
+    assert!(off.marks(&tool::Geometry::default()).is_empty());
+    // The zones start at the first note's stem.
+    let (middle, _) = on_zone(&MidiTool::new(three_selected(true)), "tilt-left");
+    let first = three_selected(false).borrow().cam.x_of(960.0) + three_selected(false).borrow().body.velocity().0;
+    let at = Point { x: first, ..middle };
+    let pressed = off.input(&tool::Geometry::default(), &press(at, Held::NONE, 1));
+    assert!(
+        matches!(&pressed, Out::Preview { actions, .. } if matches!(actions.as_slice(), [Act::Drag(_)])),
+        "{pressed:?}"
+    );
+    let on = MidiTool::new(three_selected(true));
+    on.scene().borrow_mut().selection.notes = [NoteId(1)].into();
+    assert!(on.marks(&tool::Geometry::default()).is_empty(), "one note has no shape");
+}
+
+/// A zone dragged, checked against the tool contract's promises.
+struct ZoneRig(MidiTool);
+
+impl tool_conformance::Rig for ZoneRig {
+    type Tool = MidiTool;
+    fn tool(&mut self) -> &mut MidiTool {
+        &mut self.0
+    }
+    fn geometry(&self) -> tool::Geometry {
+        tool::Geometry::default()
+    }
+    fn start(&self) -> Vec<Input> {
+        let (at, pressed) = on_zone(&self.0, "scale-top");
+        vec![
+            pressed,
+            Input::Move {
+                at: Point { y: at.y - 10.0, ..at },
+                held: Held::NONE,
+            },
+        ]
+    }
+    fn finish(&self) -> Input {
+        let (at, _) = on_zone(&self.0, "scale-top");
+        Input::Release {
+            at: Point { y: at.y - 10.0, ..at },
+            held: Held::NONE,
+        }
+    }
+}
+
+mod zones {
+    use super::*;
+
+    fn zone_rig() -> ZoneRig {
+        ZoneRig(MidiTool::new(three_selected(true)))
+    }
+
+    tool_conformance::suite!(zone_rig);
+}

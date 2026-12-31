@@ -126,6 +126,17 @@ pub struct Note {
     pub stem: f64,
 }
 
+/// A note someone else has selected: where it's drawn, as [`Note`], and its
+/// page's fields (`editor.note.other`).
+#[derive(Clone)]
+pub struct Held {
+    pub start: f64,
+    pub end: f64,
+    pub pitch: u8,
+    pub hit: bool,
+    pub values: Values,
+}
+
 /// A ruler mark: at `ticks`, a bar's (labelled) or a beat's.
 #[derive(Clone)]
 pub struct Mark {
@@ -195,6 +206,8 @@ pub struct Sheet {
     /// A marquee being dragged: from tick, to tick, the top pitch and the
     /// bottom one.
     pub marquee: Option<(f64, f64, u8, u8)>,
+    /// The notes someone else has selected.
+    pub held: Vec<Held>,
     /// Someone else's pointer: at a tick, its page's fields.
     pub pointers: Vec<(f64, Values)>,
     /// The edit cursor: at a tick, on a row.
@@ -232,6 +245,7 @@ impl Sheet {
             lane_box: None,
             trail: Vec::new(),
             marquee: None,
+            held: Vec::new(),
             pointers: Vec::new(),
             cursor: None,
             empty: Some(says.to_owned()),
@@ -271,6 +285,7 @@ mod page {
     pub const GRID: &str = "editor.grid";
     pub const PAST: &str = "editor.past";
     pub const NOTE: &str = "editor.note";
+    pub const NOTE_OTHER: &str = "editor.note.other";
     pub const MARQUEE: &str = "editor.marquee";
     pub const POINTER: &str = "editor.pointer";
     pub const CURSOR: &str = "editor.cursor.edit";
@@ -580,6 +595,28 @@ impl Painter {
                 (w, h),
                 &values,
                 (roll_x + x0.round(), roll_y + y),
+                scene,
+            );
+        }
+        for held in &sheet.held {
+            let y = camera.y_of(held.pitch);
+            if held.end < from || held.start > to || y + camera.row < 0.0 || y > roll_h {
+                continue;
+            }
+            let (x0, x1) = (x_of(held.start), x_of(held.end));
+            let h = (camera.row - 1.0).max(1.0);
+            let (left, w) = if held.hit {
+                (x0 - h / 2.0, h)
+            } else {
+                (x0, (x1 - x0).max(2.0).round())
+            };
+            place(
+                self,
+                key_of(held.values.key()),
+                page::NOTE_OTHER,
+                (w, h),
+                &held.values,
+                (roll_x + left.round(), roll_y + y),
                 scene,
             );
         }
@@ -1146,6 +1183,7 @@ mod tests {
             lane_box: None,
             trail: Vec::new(),
             marquee: None,
+            held: Vec::new(),
             pointers: Vec::new(),
             cursor: None,
             empty: None,

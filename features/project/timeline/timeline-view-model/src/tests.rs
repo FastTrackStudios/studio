@@ -701,7 +701,7 @@ fn a_file_dropped_on_a_lane_is_an_audio_item_there() {
     use project::ProjectState;
     use track::{Track, TrackId};
     let song = ProjectState::from_parts([Track::new(TrackId(2), "Bass")], []);
-    let Some(crate::Edit::Project(action)) = media_drop(
+    let crate::Edit::Project(action) = media_drop(
         &song,
         "media/Bass loop.wav",
         16.0,
@@ -720,19 +720,17 @@ fn a_file_dropped_on_a_lane_is_an_audio_item_there() {
         audio_item::AudioItem::from_data(&item.data).map(|audio| audio.source.0),
         Some("media/Bass loop.wav".into())
     );
-    assert_eq!(
-        media_drop(
-            &song,
-            "media/Bass loop.wav",
-            16.0,
-            PointerAt {
-                seconds: 2.0,
-                track: None,
-                across: 0.5
-            }
-        ),
-        None
-    );
+    let below = PointerAt {
+        seconds: 2.0,
+        track: None,
+        across: 0.5,
+    };
+    let crate::Edit::Together(actions) = media_drop(&song, "media/Bass loop.wav", 16.0, below) else {
+        panic!("a track and an item, one step")
+    };
+    let after = song.apply_all(&actions).unwrap();
+    let made = &after.tracks.all()[1];
+    assert_eq!((made.name.as_str(), after.items.all()[0].track), ("Bass loop", made.id));
 }
 
 /// A lighting item at 120 bpm (two beats a second) playing one clip, beats

@@ -240,7 +240,7 @@ pub enum Mode {
 /// its chunk's name (`other/…`) or anything a strip doesn't have.
 #[must_use]
 pub fn range(address: &Address) -> (f64, f64) {
-    if strip::names(address.holder).is_empty() {
+    if strip::names(address.holder).is_empty() || is_macro(address) {
         return (0.0, 1.0);
     }
     match &address.parameter {
@@ -262,13 +262,21 @@ pub fn neutral(address: &Address) -> f64 {
     }
 }
 
+/// Whether `address` is a macro knob of a track's or the master's chain.
+fn is_macro(address: &Address) -> bool {
+    matches!(address.holder, Holder::Track(_) | Holder::Master) && names::macro_number(&address.parameter).is_some()
+}
+
 /// Whether an envelope may be put on `address` at all, by its form: a
-/// strip holder takes only its own parameters by name (and `other/…`, a
-/// REAPER envelope kept by name); any other holder takes any id, since
+/// strip holder takes only its own parameters by name (its chain's macro
+/// knobs among them, and `other/…`, a REAPER envelope kept by name); any other holder takes any id, since
 /// what it has is its catalogue's to say, and an envelope on an id it
 /// lacks is kept, unresolved, rather than refused.
 pub fn check_address(address: &Address) -> Result<(), AutomationError> {
     if strip::names(address.holder).is_empty() {
+        return Ok(());
+    }
+    if is_macro(address) {
         return Ok(());
     }
     let automatable = match &address.parameter {
@@ -291,7 +299,7 @@ pub fn point_value(address: &Address, parameter: &Parameter, text: &str) -> Resu
         return Err(AutomationError::NotAutomatable);
     }
     let plain = parameter.parse(text).map_err(|_| AutomationError::Unreadable)?;
-    Ok(if strip::names(address.holder).is_empty() {
+    Ok(if strip::names(address.holder).is_empty() || is_macro(address) {
         parameter.normalize(plain).get()
     } else {
         plain
@@ -791,6 +799,23 @@ impl Automation {
         self.modes.mode_of(owner)
     }
 
+    /// Each envelope on the target `to` gives for its own, the others and
+    /// the modes as they are; one it gives none for goes. No two may be sent
+    /// to one target.
+    #[must_use]
+    pub fn moved_targets(&self, to: impl Fn(&Address) -> Option<Address>) -> Automation {
+        let mut next = self.clone();
+        let moved = |envelope: &Envelope| {
+            let target = to(&envelope.target)?;
+            Some(Envelope {
+                target,
+                ..envelope.clone()
+            })
+        };
+        next.envelopes = self.envelopes.iter().filter_map(moved).collect();
+        next
+    }
+
     /// The envelopes whose targets `keep` says still exist, and the modes of
     /// the owners `keep_owner` says do: what removing a track, a send, an
     /// item or an effect does here.
@@ -1094,6 +1119,8 @@ impl Automation {
                 }
             }
             // The sections are the song's: a project answers this one.
+            // Nor its effects' modulation.
+            AutomationAction::BakeModulation { .. } => return Err(AutomationError::NeedsTheSong),
             AutomationAction::AutomateBySection { .. } => return Err(AutomationError::NeedsTheSong),
             AutomationAction::SetOver { rides } => {
                 for over in rides {
@@ -1423,6 +1450,18 @@ pub enum AutomationAction {
     /// sound; asked again, it replaces what it wrote. Refused where somebody
     /// has automated the parameter by hand.
     AutomateBySection { by_section: BySection },
+    /// Write what modulation makes of an effect's parameter from `from` to
+    /// `to` (seconds) into its envelope, and switch those routes off: it
+    /// plays the same there, as points. Around the envelope there is, or
+    /// `around` (0 to 1), what the parameter is set to, where it has none.
+    /// Refused for a follower, which needs the sound going by.
+    BakeModulation {
+        address: Address,
+        from: f64,
+        to: f64,
+        #[serde(default)]
+        around: Option<f64>,
+    },
     /// Values set over parts of the song (`set_over`) somewhere else in it,
     /// as when their sections are moved: every part of each ride, where it
     /// is now. No value changes, so a locked fader's go along too.
@@ -1496,8 +1535,14 @@ pub enum AutomationError {
     NothingPicked { pick: String },
     #[error("how loud and how sung the sections are isn't given, so none can be picked as {pick}: measure them first")]
     SectionsNotMeasured { pick: String },
-    #[error("only a whole song knows its sections")]
+    #[error("only a whole song knows its sections and its effects")]
     NeedsTheSong,
+    #[error("no modulation moves it")]
+    NotModulated,
+    #[error("its modulation follows a sound, which can't be written without playing it")]
+    FollowsASound,
+    #[error("it has no envelope: say what it's set to (around, 0 to 1)")]
+    NeedsItsValue,
 }
 
 /// The JSON Schema of [`AutomationAction`], for the command line's and MCP's lists.

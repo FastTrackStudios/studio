@@ -11,6 +11,8 @@ kind = "ui"
 
 [dependencies]
 dioxus.workspace = true
+# Who else has a clip picked: the theme's tag.
+theme-widget.workspace = true
 # What it edits: a lighting item, the show's cues, the project they're in.
 lighting-item.workspace = true
 show.workspace = true

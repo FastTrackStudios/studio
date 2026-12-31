@@ -31,7 +31,7 @@ pub use components::learn::LearnHost;
 pub use components::loudness::MasterLoudness;
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
 pub use components::overview::{ClearSolo, MasterSwitch, use_bank, use_master_switch};
-pub use components::rack::{FadersShown, InsertsHost, InsertsShown};
+pub use components::rack::{EffectsOpen, FadersShown, InsertsHost, InsertsShown};
 pub use components::touch::{Hands, PeerHand, RidesHost, TouchHost, Touching};
 pub use remote::MixerRemote;
 
@@ -48,6 +48,7 @@ pub const USES: ::theme::view::Uses = ::theme::view::Uses {
         "rack.row",
         "rack.originals",
         "rack.landing",
+        "presence.tag",
     ],
     fields: FIELDS,
 };

@@ -19,7 +19,7 @@ use std::{
 use item::ItemId;
 use midi_audition::MidiAuditionAction;
 use midi_editor::{Dial, MidiEditorAction, MidiTool as Drawn, MidiView, Panel, PitchRange, RowText, ShownLane};
-use midi_item::{EventId, MidiItem, MidiItemAction, NoteId};
+use midi_item::{EventId, MidiItem, MidiItemAction, Note, NoteId};
 use midi_selection::SelectionAction;
 use note_map::{NoteMapAction, RowKey, Shape};
 use tool::{Geometry, Input, Mark, Out, Tool};
@@ -161,6 +161,9 @@ pub struct Scene {
     /// The editor under its tool bar.
     pub body: Layout,
     pub cam: Camera,
+    /// Whether the multi-tool's zones are on: over the velocity lane, for
+    /// the notes selected.
+    pub multi_tool: bool,
     /// The lanes shown, top first.
     pub lanes: Vec<ShownLane>,
     /// The tool bar's buttons, where each is.
@@ -200,6 +203,7 @@ impl Default for Scene {
             },
             cam: Camera::default(),
             lanes: Vec::new(),
+            multi_tool: false,
             bar: Vec::new(),
             edges: Rc::new(|w, _| {
                 let edge = gesture::EDGE_PX.min(w / 3.0);
@@ -241,6 +245,8 @@ pub enum Act {
     Edit(Edit),
     /// A drag, drawn as letting go would leave it (a preview).
     Drag(Dragging),
+    /// The notes as the multi-tool would leave them (a preview).
+    Shape(MidiItemAction),
     /// A dial turned this far (a preview: set when it's let go).
     Turn(Dial, f64),
 }
@@ -760,10 +766,116 @@ impl Scene {
     }
 }
 
+/// The multi-tool over the velocity lane: a note's start is the point's
+/// time, its velocity the value.
+impl Scene {
+    /// The notes selected in time order: the points the zones work on.
+    fn chosen(&self) -> Vec<(NoteId, Note)> {
+        let mut notes: Vec<_> = self
+            .selection
+            .notes
+            .iter()
+            .filter_map(|id| Some((*id, *self.content.notes.get(id)?)))
+            .collect();
+        notes.sort_by_key(|(id, note)| (note.start, *id));
+        notes
+    }
+
+    /// The zones' box: from the first note's stem to the last one's, the
+    /// velocity lane's height. Off, or under two starts: none.
+    fn zones(&self) -> Option<tool::Rect> {
+        if !self.multi_tool {
+            return None;
+        }
+        let starts = || {
+            self.selection
+                .notes
+                .iter()
+                .filter_map(|id| self.content.notes.get(id))
+                .map(|note| note.start)
+        };
+        let (first, last) = (starts().min()?, starts().max()?);
+        let (left, top, _, height) = self.body.velocity();
+        let x = |ticks: i64| self.cam.x_of(ticks as f64);
+        (last > first).then(|| tool::Rect {
+            x: left + x(first),
+            y: self.body.bar + top,
+            w: x(last) - x(first),
+            h: height,
+        })
+    }
+
+    /// The zones where the lane shows them, so a selection longer than the
+    /// screen still has its handles.
+    fn zone_marks(&self) -> Vec<Mark> {
+        let (left, _, width, _) = self.body.velocity();
+        self.zones()
+            .map(|zones| {
+                let x = zones.x.max(left);
+                let right = (zones.x + zones.w).min(left + width);
+                multi_tool::marks(self.item.0, tool::Rect { x, w: right - x, ..zones })
+            })
+            .unwrap_or_default()
+    }
+
+    fn multi_selection(&self) -> Option<(multi_tool::Selection, tool::Rect)> {
+        let points = self
+            .chosen()
+            .iter()
+            .map(|(_, note)| multi_tool::Pt {
+                t: note.start as f64,
+                value: f64::from(note.velocity),
+            })
+            .collect();
+        let (low, high) = lanes::range(None);
+        Some((
+            multi_tool::Selection {
+                owner: self.item.0,
+                values: multi_tool::Capture::new(points, (low, high))?,
+            },
+            self.zones()?,
+        ))
+    }
+
+    /// The notes chosen as `zone` left their points: one edit. A stretch
+    /// takes the notes' lengths along.
+    fn shaped(&self, zone: multi_tool::Zone, points: &[multi_tool::Pt]) -> Option<MidiItemAction> {
+        use multi_tool::Zone;
+        let chosen = self.chosen();
+        let longer = match zone {
+            Zone::StretchLeft | Zone::StretchRight => {
+                let was = chosen.last()?.1.start - chosen.first()?.1.start;
+                (points.last()?.t - points.first()?.t) / was as f64
+            }
+            _ => 1.0,
+        };
+        let steps = chosen
+            .iter()
+            .zip(points)
+            .map(|((id, note), point)| MidiItemAction::SetNote {
+                id: self.item,
+                note: *id,
+                value: Note {
+                    start: point.t.round() as i64,
+                    length: ((note.length as f64 * longer).round() as i64).max(1),
+                    velocity: point.value.round() as u8,
+                    ..*note
+                },
+            })
+            .collect();
+        Some(MidiItemAction::Transform {
+            id: self.item,
+            target: chosen.iter().map(|(id, _)| *id).collect::<Vec<_>>().into(),
+            steps,
+        })
+    }
+}
+
 /// The MIDI editor's tool.
 pub struct MidiTool {
     scene: SceneRef,
     holding: Option<Holding>,
+    multi: multi_tool::Gesture,
     turning: Option<Turning>,
 }
 
@@ -774,7 +886,13 @@ impl MidiTool {
             scene,
             holding: None,
             turning: None,
+            multi: multi_tool::Gesture::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scene(&self) -> &SceneRef {
+        &self.scene
     }
 }
 
@@ -802,10 +920,37 @@ impl Tool for MidiTool {
     }
 
     fn marks(&self, _: &Geometry) -> Vec<Mark> {
-        Vec::new()
+        self.scene.borrow().zone_marks()
     }
 
     fn input(&mut self, _: &Geometry, input: &Input) -> Out<Act> {
+        let multi = self.multi.input(input, |_| self.scene.borrow().multi_selection());
+        match multi {
+            Some(multi_tool::Step::Held) => {
+                return Out::Preview {
+                    actions: Vec::new(),
+                    readout: None,
+                };
+            }
+            Some(multi_tool::Step::Cancel) => return Out::Cancel,
+            Some(multi_tool::Step::Shape {
+                zone,
+                points,
+                readout,
+                done,
+            }) => {
+                let shape = self.scene.borrow().shaped(zone, &points).into_iter();
+                return if done {
+                    Out::Commit(shape.map(|action| Act::Edit(Edit::Item(action))).collect())
+                } else {
+                    Out::Preview {
+                        actions: shape.map(Act::Shape).collect(),
+                        readout: Some(readout),
+                    }
+                };
+            }
+            None => {}
+        }
         match input {
             Input::Press {
                 at,

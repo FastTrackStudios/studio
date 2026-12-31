@@ -810,7 +810,7 @@ impl Painter {
                         self.fitted_page(lanes, ((row.key, row.page), row.page), (inputs, spans), &values, &mut painted)
                     {
                         let font = lanes.pages.theme_of(row.page).map(|theme| theme.font().clone()).unwrap_or_default();
-                        let mut canvas = crate::picture::Painting(frame::theme::runtime::AnyRender(&mut *scene));
+                        let mut canvas = fts_audio_ui::painting::Painting(frame::theme::runtime::AnyRender(&mut *scene));
                         fitted.page.replay_inputs(
                             &mut canvas,
                             device * Affine::translate((0.0, y0 + top)),
@@ -902,7 +902,7 @@ impl Painter {
                 if let Some((name, rect, ink)) = self.moving.get(&sized) {
                     scene.push_clip_layer(peniko::Fill::NonZero, at, rect);
                     follow(
-                        &mut crate::picture::Painting(frame::theme::runtime::AnyRender(scene)),
+                        &mut fts_audio_ui::painting::Painting(frame::theme::runtime::AnyRender(scene)),
                         &theme::pages::SlotAt {
                             name,
                             rect: *rect,
@@ -1021,7 +1021,7 @@ impl Painter {
                                 &Rect::new(0.0, lanes.top, camera.width, camera.height),
                             );
                             detail.start(
-                                &mut crate::picture::Painting(frame::theme::runtime::AnyRender(scene)),
+                                &mut fts_audio_ui::painting::Painting(frame::theme::runtime::AnyRender(scene)),
                                 (device, 0.0),
                                 whole,
                                 camera.zoom,
@@ -1075,7 +1075,7 @@ impl Painter {
                         } else {
                             scene.push_clip_layer(peniko::Fill::NonZero, device, &rect);
                             draw(
-                                &mut crate::picture::Painting(frame::theme::runtime::AnyRender(scene)),
+                                &mut fts_audio_ui::painting::Painting(frame::theme::runtime::AnyRender(scene)),
                                 device,
                                 rect,
                                 camera,
@@ -1113,7 +1113,7 @@ impl Painter {
                             };
                             if height >= 28. && right - left >= 48. {
                                 theme::pages::text(
-                                    &mut crate::picture::Painting(frame::theme::runtime::AnyRender(scene)),
+                                    &mut fts_audio_ui::painting::Painting(frame::theme::runtime::AnyRender(scene)),
                                     device,
                                     (left + 4., bottom - 15.),
                                     10.,
@@ -1164,7 +1164,7 @@ impl Painter {
                             scene.push_clip_layer(peniko::Fill::NonZero, device, &bounds);
                             scene.fill(peniko::Fill::NonZero, device, ground, None, &rect);
                             theme::pages::text(
-                                &mut crate::picture::Painting(frame::theme::runtime::AnyRender(scene)),
+                                &mut fts_audio_ui::painting::Painting(frame::theme::runtime::AnyRender(scene)),
                                 device,
                                 (5., y + 1.),
                                 10.,
@@ -1267,7 +1267,7 @@ impl Painter {
                         }
                         None => {
                             let _ = detail.moving(
-                                &mut crate::picture::Painting(frame::theme::runtime::AnyRender(&mut *scene)),
+                                &mut fts_audio_ui::painting::Painting(frame::theme::runtime::AnyRender(&mut *scene)),
                                 device,
                                 rect,
                                 seconds,
@@ -2045,7 +2045,7 @@ impl Painter {
         self.animating = moving.iter().map(|(detail, ..)| detail.moving_fps()).fold(0.0, f64::max);
         for (detail, rect, seconds) in moving {
             let _ = detail.moving(
-                &mut crate::picture::Painting(frame::theme::runtime::AnyRender(&mut *scene)),
+                &mut fts_audio_ui::painting::Painting(frame::theme::runtime::AnyRender(&mut *scene)),
                 device,
                 rect,
                 seconds,
@@ -2260,7 +2260,7 @@ impl Painter {
                 .theme_of(item.page)
                 .map(|theme| theme.font().clone())
                 .unwrap_or_default();
-            let mut canvas = crate::picture::Painting(frame::theme::runtime::AnyRender(&mut *scene));
+            let mut canvas = fts_audio_ui::painting::Painting(frame::theme::runtime::AnyRender(&mut *scene));
             let inputs = inputs_of(item, (width, height), camera.zoom);
             let waves = &self.waves;
             // Drawn with its own name where the page is shared by items alike.
@@ -2884,7 +2884,7 @@ impl Painter {
             page,
             size,
             values,
-            &mut crate::picture::Painting(frame::theme::runtime::AnyRender(&mut recording)),
+            &mut fts_audio_ui::painting::Painting(frame::theme::runtime::AnyRender(&mut recording)),
             Affine::IDENTITY,
             lanes.ink,
             &mut |canvas, slot| {

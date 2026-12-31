@@ -8,6 +8,7 @@ use midi_audition::{HeardNote, MidiAuditionAction, MidiAuditionError};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use project::Project as _;
 use track::TrackId;
+use transport::Transport as _;
 
 const ITEM: ItemId = ItemId(1);
 
@@ -86,6 +87,7 @@ fn items_heard_alone_leave_the_rest_silent_and_the_project_as_it_is() {
     let first = |engine: &crate::Engine| {
         play(engine);
         let heard = left(engine.render_wav(24_000).unwrap());
+        engine.transport.execute(transport::TransportAction::Stop).unwrap();
         loudest(&heard[12_000..])
     };
     assert!(first(&engine) > 0.01, "both");

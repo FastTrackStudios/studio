@@ -59,6 +59,8 @@ fn a_key_of_the_piano_is_struck_harder_to_its_right() {
         editor.down((x + w * at, y + h / 2.0));
         let asked = editor.with_bench(|bench| std::mem::take(&mut *bench.midi_heard.borrow_mut()));
         editor.up((x + w * at, y + h / 2.0));
+        // Letting go is said too.
+        editor.with_bench(|bench| bench.midi_heard.borrow_mut().clear());
         match asked.first() {
             Some(A::HearNotes { notes, .. }) => (notes[0].pitch, notes[0].velocity),
             other => panic!("a key is heard, not {other:?}"),

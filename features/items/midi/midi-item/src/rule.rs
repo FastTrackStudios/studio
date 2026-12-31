@@ -1197,6 +1197,12 @@ impl MidiItem {
                     ) {
                         return Err(Refused::BadAmount);
                     }
+                    // A note set on its own needs no copy of the content: a
+                    // step for each of a thousand notes is one frame's work.
+                    if let A::SetNote { note, value, .. } = step {
+                        *next.note_mut(*note)? = *value;
+                        continue;
+                    }
                     ids.retain(|id| next.notes.contains_key(id));
                     let mut step = step.clone();
                     step.set_item(action.item());

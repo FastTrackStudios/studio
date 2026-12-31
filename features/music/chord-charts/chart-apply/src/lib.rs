@@ -61,6 +61,7 @@
 //! laid ([`NotApplied`]): Keyflow reads almost anything, so text that
 //! isn't a chart reads as one with no sections.
 
+pub mod colours;
 pub mod midi;
 pub mod parts;
 
@@ -72,7 +73,7 @@ use chord_chart::{Chart, ScaleMode};
 use item::{ItemAction, ItemId};
 use keyflow_lang::text::bar_times::{BarClock, BarTime, DEFAULT_BPM, bar_times};
 use keyflow_lang::text::chart::parse_chart;
-use marker::{MarkId, Marker, MarkerAction, Marks, Region};
+use marker::{MarkId, Marker, MarkerAction, Marks, Region, Role, roles};
 use project::{ProjectAction, ProjectState};
 use song_chart::{ChartApplied, SongChartAction};
 use song_key::{Key, KeyChange, SongKeyAction};
@@ -81,17 +82,17 @@ use time::Seconds;
 use track::{Track, TrackAction, TrackId};
 
 /// The ruler lane the song's region is on (old `CoreLane::Song`).
-pub const SONG_LANE: u32 = 0;
+pub const SONG_LANE: u32 = roles::SONG_LANE;
 /// The ruler lane its sections are on (old `CoreLane::Sections`).
-pub const SECTIONS_LANE: u32 = 1;
+pub const SECTIONS_LANE: u32 = roles::SECTIONS_LANE;
 /// The ruler lane its song markers are on (old `CoreLane::Marks`).
-pub const MARKS_LANE: u32 = 2;
+pub const MARKS_LANE: u32 = roles::MARKS_LANE;
 /// The three lanes' names, by lane number (old `CoreLane::display_name`).
-pub const LANE_NAMES: [&str; 3] = ["SONG", "SECTIONS", "MARKS"];
+pub const LANE_NAMES: [&str; 3] = roles::LANE_NAMES;
 
-pub const COUNT_IN: &str = "COUNT-IN";
-pub const SONG_START: &str = "SONGSTART";
-pub const SONG_END: &str = "SONGEND";
+pub const COUNT_IN: &str = Role::CountIn.name();
+pub const SONG_START: &str = Role::SongStart.name();
+pub const SONG_END: &str = Role::SongEnd.name();
 pub const END: &str = "=END";
 /// How long after the last bar `=END` is, seconds (old `demo.rs:421`).
 pub const RING_OUT: f64 = 4.0;

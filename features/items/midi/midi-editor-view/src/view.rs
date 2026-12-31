@@ -47,7 +47,8 @@ pub struct Pointing {
     pub pitch: Option<u8>,
 }
 
-/// Someone else's pointer over this item: who, their hue, and where.
+/// Someone else in this item: who, their hue, where they point and which
+/// notes they have selected.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Other {
     pub name: String,
@@ -57,8 +58,11 @@ pub struct Other {
     pub hue: u16,
     /// Whether they've done anything lately.
     pub active: bool,
-    pub ticks: f64,
+    /// Their pointer, a tick of the item; none: it's elsewhere.
+    pub ticks: Option<f64>,
     pub pitch: Option<u8>,
+    /// The notes of this item they have selected.
+    pub notes: std::collections::BTreeSet<midi_item::NoteId>,
 }
 
 /// What an item's fields were read as: its content, how each note is
@@ -216,6 +220,10 @@ pub fn MidiEditor(
     /// arrangement has them, the rows those `view` says.
     #[props(default)]
     inline: Option<Inline>,
+    /// The multi-tool on: its zones over the velocity lane for the notes
+    /// selected.
+    #[props(default)]
+    multi_tool: bool,
 ) -> Element {
     // What draws it: the look's pages, and the canvas they're painted on.
     let look = ::theme::current::use_look();
@@ -244,6 +252,8 @@ pub fn MidiEditor(
     let grid_ticks = view.grid;
     // The drag under way, as the tool says letting go now would be.
     let dragging: Signal<Option<Dragging>> = use_signal(|| None);
+    // The multi-tool's drag, as the edit letting go now would be.
+    let shaping: Signal<Option<midi_item::MidiItemAction>> = use_signal(|| None);
     // The pointer: the editor's tool, run by the tool host, over what it
     // reads (shared) and the geometry it aims by; and the editor's top left
     // in the window, as the last event found it (a drag goes anywhere).
@@ -504,6 +514,7 @@ pub fn MidiEditor(
     let previewed = drag_now
         .as_ref()
         .and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap))
+        .or_else(|| content.apply(shaping.read().as_ref()?).ok())
         .or_else(|| asked.and_then(Result::ok));
     // It's heard as it's drawn, and the items open alone if they're soloed.
     let hears = drag_now
@@ -691,18 +702,35 @@ pub fn MidiEditor(
         });
         // The others' first, under the front one's.
         let notes = ghosts.into_iter().chain(own_notes).collect();
+        let person = |other: &Other| {
+            ::theme::pages::Values::new()
+                .text("person.name", &other.name)
+                .color("person.color", ::theme::pages::person_color(other.hue))
+                .text("person.initials", &other.initials)
+                .flag("person.is_me", false)
+                .flag("person.active", other.active)
+        };
         let pointers = others
             .iter()
-            .map(|other| {
+            .filter_map(|other| {
                 let row = other.pitch.map_or(-1.0, |pitch| cam.y_of(pitch));
-                let values = ::theme::pages::Values::new()
-                    .text("person.name", &other.name)
-                    .color("person.color", ::theme::pages::person_color(other.hue))
-                    .text("person.initials", &other.initials)
-                    .flag("person.is_me", false)
-                    .flag("person.active", other.active)
-                    .num("pointer.row", row);
-                (other.ticks + ahead as f64, values)
+                Some((other.ticks? + ahead as f64, person(other).num("pointer.row", row)))
+            })
+            .collect();
+        let held = others
+            .iter()
+            .flat_map(|other| {
+                let values = person(other);
+                other.notes.iter().filter_map(move |id| {
+                    let note = on_lines.notes.get(id)?;
+                    Some(midi_editor_canvas::Held {
+                        start: note.start as f64,
+                        end: note.end() as f64,
+                        pitch: note.pitch,
+                        hit: lines.is_some_and(|lines| lines.hits(note.pitch)),
+                        values: values.clone(),
+                    })
+                })
             })
             .collect();
         std::rc::Rc::new(midi_editor_canvas::Sheet {
@@ -764,6 +792,7 @@ pub fn MidiEditor(
                     from.pitch.min(to.pitch),
                 )
             }),
+            held,
             pointers,
             cursor: cursor_at.map(|here| (here.at as f64, here.row)),
             empty: None,
@@ -858,6 +887,7 @@ pub fn MidiEditor(
         body: body.clone(),
         cam,
         lanes: shown_lanes,
+        multi_tool,
         bar: bar.buttons,
         edges: {
             let edges = edges.clone();
@@ -877,6 +907,13 @@ pub fn MidiEditor(
         inline: inline_rows,
         beside: beside.clone(),
         ghosts: behind.ghosts.clone(),
+    };
+
+    // Drawn only: the surface over them takes every press.
+    let zones = {
+        let mut zones = host.borrow().marks(&aimed.borrow());
+        zones.iter_mut().for_each(|(_, mark)| mark.hit = None);
+        zones
     };
 
     // ── what each event does ────────────────────────────────────────────
@@ -903,18 +940,19 @@ pub fn MidiEditor(
     let apply = {
         let aim = aim.clone();
         move |effects: tool_host::host::Effects<Act>| {
-            let (mut dragging, mut turning) = (dragging, turning);
+            let (mut dragging, mut turning, mut shaping) = (dragging, turning, shaping);
             let shown = match effects.preview {
                 tool_host::host::Preview::Show { actions, .. } => Some(actions),
                 tool_host::host::Preview::Clear => Some(Vec::new()),
                 tool_host::host::Preview::Keep => None,
             };
             if let Some(shown) = shown {
-                let (mut drag, mut turn) = (None, None);
+                let (mut drag, mut turn, mut shape) = (None, None, None);
                 for act in shown {
                     match act {
                         Act::Drag(next) => drag = Some(next),
                         Act::Turn(dial, value) => turn = Some((dial, value)),
+                        Act::Shape(next) => shape = Some(next),
                         Act::Edit(_) => {}
                     }
                 }
@@ -923,6 +961,9 @@ pub fn MidiEditor(
                 }
                 if *turning.peek() != turn {
                     turning.set(turn);
+                }
+                if *shaping.peek() != shape {
+                    shaping.set(shape);
                 }
             }
             for act in effects.commit {
@@ -1112,6 +1153,7 @@ pub fn MidiEditor(
                 },
                 style: "position:absolute; left:0; top:0; right:0; bottom:0;",
             }
+            tool_host::Marks { marks: zones }
             // The one surface every press, move and wheel lands on, and the
             // box the published geometry is laid out in.
             div {
@@ -1259,7 +1301,7 @@ impl Agent {
             let effects = self.host.borrow_mut().input(&self.aimed.borrow(), &raw);
             committed.extend(effects.commit.iter().filter_map(|act| match act {
                 Act::Edit(edit) => Some(edit.clone()),
-                Act::Drag(_) | Act::Turn(..) => None,
+                Act::Drag(_) | Act::Turn(..) | Act::Shape(_) => None,
             }));
             dragging = effects.holding.is_some();
             apply(effects);
@@ -1927,7 +1969,17 @@ fn geometry(
         anchors.push(Anchor::new("marquee", "marquee", rect(roll_x + x0, roll_y + y0, x1 - x0, y1 - y0)).with("marquee", text("true")));
     }
     for other in others {
-        let x = roll_x + cam.x_of(other.ticks + ahead);
+        for note in notes.iter().map(|note| note.id).filter(|id| other.notes.contains(id)) {
+            let Some(at) = anchors.iter().find(|anchor| anchor.id == format!("note:{}", note.0)) else {
+                continue;
+            };
+            let held = Anchor::new(format!("held:{}:{}", other.name, note.0), "held", at.rect)
+                .with("presence", text("note"))
+                .with("person", text(&other.name));
+            anchors.push(held);
+        }
+        let Some(ticks) = other.ticks else { continue };
+        let x = roll_x + cam.x_of(ticks + ahead);
         anchors.push(
             Anchor::new(format!("pointer:{}", other.name), "pointer", rect(x, roll_y, 1.0, roll_h))
                 .with("pointer", text(&other.name))

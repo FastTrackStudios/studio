@@ -1733,7 +1733,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 52] = [
+const SECTIONS: [&str; 54] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1786,6 +1786,8 @@ const SECTIONS: [&str; 52] = [
     "note-names",
     "leave-points",
     "seek-preroll",
+    "midi-chase",
+    "song-tracks",
 ];
 
 type Section<'t> = fn(&Reader<'t>, &mut Fields<'t>, &'static str) -> Result<Vec<Value>>;
@@ -2120,6 +2122,9 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
     }
     if let Some(line) = root.take("leave-points") {
         out.parts.leave_points = reader.flag(line)?;
+    }
+    if let Some(line) = root.take("song-tracks") {
+        out.parts.song_tracks = reader.mirrored::<project::SongTracks>(line, "track template", &[])?.0;
     }
     if let Some(line) = root.take("seek-preroll") {
         out.parts.seek_preroll = reader.mirrored::<project::SeekPreroll>(line, "seek pre-roll", &[])?.0;

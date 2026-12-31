@@ -1,13 +1,38 @@
 //! Mark roles use the same lanes and names written by a chart. One batch
 //! keeps assigning a lane, naming it and changing the mark together on undo.
 
-use chart_apply::{COUNT_IN, MARKS_LANE, SECTIONS_LANE, SONG_END, SONG_LANE, SONG_START};
+use chart_apply::{COUNT_IN, LANE_NAMES, MARKS_LANE, SECTIONS_LANE, SONG_END, SONG_LANE, SONG_START};
 use marker::{MarkId, MarkerAction as M, Marks};
 
 use crate::Edit;
 
+/// The colours a mark is given by hand.
+pub const COLOURS: [u32; 6] = [0xd6_66_66, 0xe1_a7_53, 0x76_bf_85, 0x55_9b_ea, 0x98_75_dc, 0xcd_77_aa];
 pub const REGIONS: &[&str] = &["Sections", "Song", "Plain"];
 pub const FLAGS: &[&str] = &[COUNT_IN, SONG_START, SONG_END];
+
+/// A section over `range`, on the sections' lane (named, when it isn't yet),
+/// with the id it has.
+#[must_use]
+pub fn section(marks: &Marks, range: timeline::Range) -> (MarkId, Edit) {
+    let id = crate::tools::next_mark(marks);
+    let region = marker::Region {
+        lane: Some(SECTIONS_LANE),
+        ..marker::Region::new(id, range.start, range.end, "Section")
+    };
+    let add = M::AddRegion { region };
+    let named = marks.lanes().get(SECTIONS_LANE as usize).is_some_and(|name| !name.is_empty());
+    let edit = if named {
+        Edit::Project(add.into())
+    } else {
+        let name = M::NameRulerLane {
+            lane: SECTIONS_LANE,
+            name: LANE_NAMES[SECTIONS_LANE as usize].into(),
+        };
+        Edit::Together(vec![name.into(), add.into()])
+    };
+    (id, edit)
+}
 
 /// A disabled choice says why it could not be applied.
 pub fn assign(marks: &Marks, id: MarkId, role: &str) -> Result<Edit, &'static str> {
@@ -79,6 +104,19 @@ pub fn assign(marks: &Marks, id: MarkId, role: &str) -> Result<Edit, &'static st
 mod tests {
     use super::*;
     use marker::{Marker, Region};
+    #[test]
+    fn a_section_from_the_time_selection_is_on_the_sections_lane_with_an_id_of_its_own() {
+        let mut song = project::ProjectState::default();
+        song.marks = Marks::from_parts([Marker::new(MarkId(7), 0., "")], [], []);
+        let (id, edit) = section(&song.marks, timeline::Range { start: 2., end: 6. });
+        let Edit::Together(edits) = edit else {
+            panic!("the lane named with it")
+        };
+        let after = song.apply_all(&edits).unwrap();
+        let made: Vec<_> = after.marks.sections().map(|r| (r.id, r.start, r.end)).collect();
+        assert_eq!((made, id), (vec![(MarkId(8), 2., 6.)], MarkId(8)));
+        assert_eq!(after.marks.lanes()[1], "SECTIONS");
+    }
     #[test]
     fn a_second_song_start_and_an_overlapping_section_are_refused() {
         let mut first = Region::new(MarkId(3), 1., 4., "Verse");

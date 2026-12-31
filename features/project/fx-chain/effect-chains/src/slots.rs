@@ -108,6 +108,7 @@ pub fn slot_of(block: &Block) -> Result<Slot, MappingError> {
         (block.phase.is_some(), "a mix phase"),
         (block.module.is_some(), "a module"),
         (block.analysis.is_some(), "an analysis"),
+        (!block.modulation.is_empty(), "modulation"),
     ];
     if let Some((_, what)) = more.into_iter().find(|(has, _)| *has) {
         return Err(MappingError::NotFlat { what });

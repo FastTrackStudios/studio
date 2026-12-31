@@ -42,6 +42,7 @@ pub mod builder;
 mod canvas;
 mod clip_menu;
 mod cut_name;
+mod drop_preview;
 mod fingers;
 mod found;
 mod geometry;
@@ -63,8 +64,9 @@ mod prelude {
 }
 
 pub use agent_pointer::{AgentPointer, Pointed, PointerInput};
-pub use arrangement_view::{AddEffect, ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
+pub use arrangement_view::{AddEffect, ArrangementView, ItemPictures, LookProfile, PictureMaker, ProjectProp, Renders, Waves};
 pub use arrangement_view::{Driver, lanes_for};
+pub use clip_menu::Inspector as ItemProperties;
 pub use found::Found;
 pub use inside::{InItem, Inside};
 pub use meter::{ArrangementMeter, ArrangementReport};

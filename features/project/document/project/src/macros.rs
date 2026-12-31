@@ -2,11 +2,12 @@
 //! effect, a fader, a pan. A chain can only set what it holds
 //! (`signal::Chain::turned`); the project sets the rest, in the same step.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
-use effect_chains::{EffectsAction, EffectsError, Owner};
+use effect_chains::{EffectChains, EffectsAction, EffectsError, Owner};
 use mixer::{MixerAction, MixerError, Strip, StripId};
-use parameters::{Normalized, strip};
+use parameters::{Address, Holder, Normalized, names, strip};
 use signal::{ChainAction, MacroTarget};
 use track::TrackId;
 
@@ -28,6 +29,46 @@ fn strip_of(owner: Owner) -> Option<StripId> {
 }
 
 impl ProjectState {
+    /// The envelopes on the macro knobs of `owner`'s chain still on the same
+    /// knobs as `before`: a knob's address is its place in the chain, which
+    /// another added, moved or taken away changes. One whose knob is gone
+    /// goes.
+    pub(crate) fn follow_macros(&mut self, before: &EffectChains, owner: Owner) {
+        let holder = match owner {
+            Owner::Track(track) => Holder::Track(track.0),
+            Owner::Master => Holder::Master,
+            Owner::Input(_) | Owner::Item(_) | Owner::Monitoring => return,
+        };
+        let on = |address: &Address| {
+            let number = names::macro_number(&address.parameter).filter(|_| address.holder == holder)?;
+            Some(usize::from(number) - 1)
+        };
+        if !self.automation.envelopes().iter().any(|envelope| on(&envelope.target).is_some()) {
+            return;
+        }
+        let knobs = |chains: &EffectChains| -> Vec<String> {
+            let chain = chains.chain(owner);
+            chain
+                .map(|chain| chain.macros.iter().map(|knob| knob.name.clone()).collect())
+                .unwrap_or_default()
+        };
+        let (was, now) = (knobs(before), knobs(&self.effects));
+        let renamed = was.len() == now.len() && was.iter().zip(&now).filter(|(was, now)| was != now).count() == 1;
+        if was == now || renamed {
+            return;
+        }
+        let to = |address: &Address| {
+            // One that was never there waits for its knob.
+            let Some(name) = on(address).and_then(|at| was.get(at)) else {
+                return Some(address.clone());
+            };
+            let at = now.iter().position(|knob| knob == name)?;
+            let number = u8::try_from(at + 1).ok()?;
+            Some(Address::new(holder, names::macro_knob(number)))
+        };
+        self.automation = self.automation.moved_targets(to);
+    }
+
     /// The strip `target`, of a macro of `owner`'s chain, is a control of.
     fn strip_moved(&self, owner: Owner, target: &MacroTarget) -> Option<(StripId, Strip)> {
         let id = match target.on {

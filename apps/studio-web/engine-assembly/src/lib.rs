@@ -465,7 +465,7 @@ impl WebEngine {
             .iter()
             .filter_map(|(id, insert)| {
                 let run = project_graph::effects::find(&self.project.effects, *id)?;
-                (insert.kind != run.block.kind || insert.plays_another(&run)).then_some(Role::Effect(*id))
+                (insert.kind != run.block.kind || insert.plays_another(&run) || insert.listens_elsewhere(&run)).then_some(Role::Effect(*id))
             })
             .collect();
         if !replaced.is_empty() {
