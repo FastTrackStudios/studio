@@ -255,6 +255,12 @@ fn fx_in_the_arrangement_opens_the_first_effect_and_the_chain_stays_near() {
         "none to open: the chain, to add one"
     );
     window.does(|screen| screen.toggle_panel("fx-row")).expect("it hides");
+    // A look with a header of its own has the window's bar under its "more";
+    // the chain is on that bar.
+    window.does(|screen| {
+        let mut shown = screen.effect_bars;
+        shown.set(true);
+    });
 
     run(
         &cody,

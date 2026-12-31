@@ -775,12 +775,12 @@ mod drawn {
         let mut window = headless_window::Headless::new(vdom, size, 0.0);
         window.settle(16.0);
         let lanes = window.find("[data-lanes]").expect("the lanes are drawn");
-        // The tracks' strips and the master's, which stands beside them.
+        // The tracks' strips, the master's beside them and its loudness.
         let mixers = window
             .tree()
             .elements
             .iter()
-            .filter(|each| each.attr("data-mixer").is_some())
+            .filter(|each| each.attr("data-mixer").is_some() || each.attr("data-loudness").is_some())
             .map(|each| each.rect)
             .collect::<Vec<_>>();
         let edge = |of: &dyn Fn(&(f32, f32, f32, f32)) -> f32| mixers.iter().map(of).fold(f32::NEG_INFINITY, f32::max);

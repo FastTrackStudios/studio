@@ -211,6 +211,13 @@ impl Run {
 
     /// A tap on what `selector` finds.
     fn tap(&mut self, selector: &str) {
+        // On a page with tools of its own these are under "•••".
+        let tucked = matches!(selector, "[data-touch=mode]" | "[data-touch=songs]" | "[data-touch=leave]");
+        if tucked && !self.has(selector) && self.has("[data-touch=more]") {
+            self.tap("[data-touch=more]");
+            let what = selector.to_owned();
+            self.until("the page's menu", Duration::from_secs(5), |run| run.has(&what));
+        }
         let at = self
             .window()
             .middle(selector)

@@ -698,7 +698,7 @@ pub struct Screen {
     pub presets: Signal<signal::Presets>,
     /// Whether the effect window last left had its own bars out: the next
     /// one opened begins so.
-    effect_bars: Signal<bool>,
+    pub(crate) effect_bars: Signal<bool>,
     /// The files the look is drawn from (a pack read from disk), as last
     /// seen, and when they were last looked at: a change to any redraws
     /// the window in them ([`THEME_EVERY_MS`]).
