@@ -145,3 +145,84 @@ fn a_send_of_the_click_to_the_house_is_refused() {
         "{refused:?}"
     );
 }
+
+#[test]
+fn a_spoken_call_sounds_in_ears_and_not_in_the_house() {
+    use call::{CallAction, CallKind};
+    let song = song("spoken");
+    let voice = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(voice.path().join("Guide")).unwrap();
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut word = hound::WavWriter::create(voice.path().join("Guide/English Female - Chorus.wav"), spec).unwrap();
+    for _ in 0..9_600 {
+        word.write_sample(0.5_f32).unwrap();
+    }
+    word.finalize().unwrap();
+    // The guide's instrument on a Guide track of its own, in the singer's ears.
+    song.track(7, "Guide", None);
+    song.act(super::instruments::add_block(
+        effect_chains::Owner::Track(TrackId(7)),
+        signal::Block {
+            state: Some(voice.path().display().to_string()),
+            ..super::instruments::effect_block(70, "fts:guide", "Guide")
+        },
+    ));
+    song.act(RoutingAction::SetParentSend {
+        track: TrackId(7),
+        on: false,
+    });
+    song.act(send(15, 7, 6, 1.0));
+    // At 120: a chorus of two bars, its last one from 2 s.
+    song.act(marker::MarkerAction::AddRegion {
+        region: marker::Region::new(marker::MarkId(1), 0.0, 4.0, "Chorus"),
+    });
+    let engine = song.engine();
+    let by = session::Author::LOCAL;
+    let say = CallAction::Say {
+        kind: CallKind::Again,
+        text: None,
+        lands_at: None,
+    };
+    engine.do_call(&CallAction::SetSpoken { on: true }, by).unwrap();
+    let hear = |frames: u64| {
+        let mut samples = Vec::new();
+        // Looked at every 50 ms, as a window does.
+        for _ in 0..frames / 2_400 {
+            engine.link_tick(0);
+            engine.render_into(2_400, &mut samples).unwrap();
+        }
+        [0, 4].map(|output| samples.iter().skip(output).step_by(6).copied().collect::<Vec<f32>>())
+    };
+    let start = || {
+        engine.wait_for_media();
+        engine.render_wav(2_048).unwrap();
+        song.play_from(0.);
+        hear(12_000);
+        engine.do_call(&say, by).unwrap();
+        let heard = hear(132_000);
+        engine.do_call(&CallAction::Clear, by).unwrap();
+        heard
+    };
+    // The house could hear that track: it isn't spoken on.
+    let [house, singer] = start();
+    assert!(is(&house, 0.25) && is(&singer, 0.4), "nothing said");
+    let unsaid = engine.call_now().unsaid;
+    assert!(unsaid.as_ref().is_some_and(|why| why.contains("the players' alone")), "{unsaid:?}");
+    song.act(RoutingAction::SetEarsOnly {
+        track: TrackId(7),
+        on: true,
+    });
+    song.engine();
+    let [house, singer] = start();
+    assert!(is(&house, 0.25), "not a word in the house");
+    let word: Vec<usize> = (0..singer.len()).filter(|at| (singer[*at] - 0.4).abs() > 0.1).collect();
+    assert!((9_000..=9_600).contains(&word.len()), "the whole word, once: {}", word.len());
+    // A bar before it happens: at 2 s, heard from a quarter of one on.
+    assert!((84_000..88_000).contains(&word[0]), "{}", word[0]);
+    assert_eq!(engine.call_now().unsaid, None);
+}

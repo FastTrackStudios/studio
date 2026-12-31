@@ -29,6 +29,7 @@
 //! song's: reference mode changes no session ([`Engine::hear`]), and is
 //! saved with the setlist (`Details::hear`).
 
+pub mod called;
 mod live;
 mod moves;
 mod within;

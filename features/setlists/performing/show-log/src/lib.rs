@@ -156,6 +156,11 @@ pub enum Kind {
         id: u64,
         name: String,
     },
+    /// Something called on every screen; by nobody: what the set queued.
+    Call {
+        text: String,
+        by: String,
+    },
     /// Show mode begun or left.
     ShowMode {
         on: bool,
@@ -224,6 +229,7 @@ pub fn write_line(line: &Line) -> String {
         Kind::Gap { count, cause } => format!("gap\t{count}\t{}", cause.word()),
         Kind::Bar(bar) => format!("bar\t{}\t{}\t{}\t{}\t{}", bar.load, bar.over, bar.late, bar.waited, bar.reads),
         Kind::Marker { id, name } => format!("marker\t{id}\t{}", escaped(name)),
+        Kind::Call { text, by } => format!("call\t{}\t{}", escaped(text), escaped(by)),
         Kind::ShowMode { on } => format!("show-mode\t{}", yes(*on)),
         Kind::Lost { lines } => format!("lost\t{lines}"),
         Kind::End => "end".to_string(),
@@ -289,6 +295,10 @@ fn read_kind(text: &str) -> Option<Kind> {
         ["marker", id, name] => Kind::Marker {
             id: id.parse().ok()?,
             name: plain(name),
+        },
+        ["call", text, by] => Kind::Call {
+            text: plain(text),
+            by: plain(by),
         },
         ["show-mode", on @ ("0" | "1")] => Kind::ShowMode { on: *on == "1" },
         ["lost", lines] => Kind::Lost {

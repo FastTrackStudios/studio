@@ -186,6 +186,7 @@ contracts! {
     ShowLog: "read.get_show_log";
     ShowMode: "read.get_show_mode";
     ShowRecording: "read.get_show_recording";
+    Call: "read.get_call";
     TrackMarks: "read.get_project";
     PointsOfInterest: "read.get_project";
     Comments: "review_read.list_comments";
@@ -489,6 +490,10 @@ reasons! {
         Conflict: AlreadyRolling NotRolling NothingPlaying;
         Refused: NoInputs DiskTooFull NoFolder;
         Failed: File;
+    }
+    call::CallError {
+        Conflict: NothingStanding;
+        Refused: TextTooLong NoWords GoneBy;
     }
     marker::TrackMarkError {
         NotFound: NoSuchTrackMark;

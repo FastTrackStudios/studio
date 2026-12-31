@@ -367,6 +367,9 @@ setlist-import.workspace = true
 # The setlist bar across the window's top, and the setlists open.
 setlist-bar.workspace = true
 set-performance-view.workspace = true
+# What's called to the band, across every window.
+call.workspace = true
+call-view.workspace = true
 show-log.workspace = true
 show-mode.workspace = true
 show-mode-view.workspace = true

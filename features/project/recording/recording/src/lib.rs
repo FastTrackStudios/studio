@@ -768,7 +768,9 @@ pub fn gaps_of(item: &Item) -> Vec<(u64, u64)> {
         return Vec::new();
     };
     // `[[96,480],[9600,64]]`: its numbers, two by two.
-    let mut numbers = gaps.split(|letter: char| !letter.is_ascii_digit()).filter_map(|number| number.parse().ok());
+    let mut numbers = gaps
+        .split(|letter: char| !letter.is_ascii_digit())
+        .filter_map(|number| number.parse().ok());
     core::iter::from_fn(|| Some((numbers.next()?, numbers.next()?))).collect()
 }
 

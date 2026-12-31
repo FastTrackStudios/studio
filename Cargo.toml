@@ -97,6 +97,8 @@ bass-enhancer-engine = { path = "features/dsp/bass-enhancer/bass-enhancer-engine
 bass-enhancer-view = { path = "features/dsp/bass-enhancer/bass-enhancer-view" }
 benchmark-scenarios = { path = "features/engine/benchmark/benchmark-scenarios" }
 block-faces = { path = "features/ui/kit/block-faces" }
+call = { path = "features/setlists/performing/call" }
+call-view = { path = "features/setlists/performing/call-view" }
 card-canvas = { path = "features/ui/kit/card-canvas" }
 carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }

@@ -431,6 +431,7 @@ impl Engine {
         self.send_patches_ahead();
         self.recording_over();
         self.log_show();
+        self.follow_calls();
         self.watch_show_recording();
         self.others_watched();
         self.follow_media_brought();

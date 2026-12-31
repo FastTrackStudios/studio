@@ -264,6 +264,7 @@ dependencies = [
  "audio-item",
  "automation",
  "automation-writing",
+ "call",
  "carrier",
  "changes",
  "chart",
@@ -4474,6 +4475,26 @@ dependencies = [
  "glib-sys",
  "libc",
  "system-deps 6.2.2",
+]
+
+[[package]]
+name = "call"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 26.12.3",
+]
+
+[[package]]
+name = "call-view"
+version = "26.12.3"
+dependencies = [
+ "call",
+ "dioxus",
+ "headless-window",
 ]
 
 [[package]]
@@ -22132,6 +22153,7 @@ dependencies = [
 name = "session-host"
 version = "26.12.3"
 dependencies = [
+ "call",
  "carrier",
  "carrier-fake",
  "session",
@@ -22147,6 +22169,7 @@ dependencies = [
 name = "session-link"
 version = "26.12.3"
 dependencies = [
+ "call",
  "carrier",
  "carrier-conformance",
  "carrier-fake",
@@ -22271,6 +22294,7 @@ dependencies = [
 name = "set-performance"
 version = "26.12.3"
 dependencies = [
+ "call",
  "project",
  "reference-playback",
  "render",
@@ -22295,6 +22319,7 @@ dependencies = [
 name = "set-performance-view"
 version = "26.12.3"
 dependencies = [
+ "call",
  "dioxus",
  "headless-window",
  "marker",
@@ -24691,6 +24716,8 @@ dependencies = [
  "blitz-traits",
  "block2 0.6.2",
  "browser",
+ "call",
+ "call-view",
  "carrier",
  "carrier-fake",
  "chart",
@@ -25131,6 +25158,7 @@ dependencies = [
  "bass-enhancer",
  "bass-enhancer-engine",
  "benchmark-scenarios",
+ "call",
  "carrier",
  "carrier-fake",
  "changes",
@@ -25193,6 +25221,7 @@ dependencies = [
  "graph",
  "graph-engine",
  "group",
+ "guide",
  "guide-instrument",
  "held-notes",
  "history",
