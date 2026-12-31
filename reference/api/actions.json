@@ -1,5 +1,5 @@
 {
-"version": "1.72",
+"version": "1.75",
 "contracts": {
 "account": {
  "actions": {
@@ -492,6 +492,40 @@
   "Push": {"oneOf":[{"const":"eighth","type":"string"},{"const":"sixteenth","type":"string"},{"const":"late_eighth","type":"string"},{"const":"late_sixteenth","type":"string"}]}
  }
 },
+"clip_grid": {
+ "actions": {
+  "add_scene": {"effect":"changes","input":{"properties":{"at":{"format":"uint","minimum":0,"type":["integer","null"]},"id":{"$ref":"#/$defs/SceneId"},"name":{"default":"","type":"string"}},"required":["id"],"type":"object"},"needs":"edit","since":"1.75"},
+  "move_scene": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/SceneId"},"to":{"format":"uint","minimum":0,"type":"integer"}},"required":["id","to"],"type":"object"},"needs":"edit","since":"1.75"},
+  "remove_clip": {"effect":"destroys","input":{"properties":{"scene":{"$ref":"#/$defs/SceneId"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","scene"],"type":"object"},"needs":"edit","since":"1.75"},
+  "remove_scene": {"effect":"destroys","input":{"properties":{"id":{"$ref":"#/$defs/SceneId"}},"required":["id"],"type":"object"},"needs":"edit","since":"1.75"},
+  "rename_scene": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/SceneId"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"needs":"edit","since":"1.75"},
+  "set_clip": {"effect":"changes","input":{"properties":{"follow":{"anyOf":[{"$ref":"#/$defs/Follow"},{"type":"null"}]},"item":{"$ref":"#/$defs/ItemId"},"length":{"format":"double","type":["number","null"]},"scene":{"$ref":"#/$defs/SceneId"},"start":{"default":0.0,"format":"double","type":"number"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","scene","item"],"type":"object"},"needs":"edit","since":"1.75"},
+  "set_clip_follow": {"effect":"changes","input":{"properties":{"follow":{"anyOf":[{"$ref":"#/$defs/Follow"},{"type":"null"}]},"scene":{"$ref":"#/$defs/SceneId"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","scene"],"type":"object"},"needs":"edit","since":"1.75"},
+  "set_quantize": {"effect":"changes","input":{"properties":{"quantize":{"$ref":"#/$defs/Quantize"}},"required":["quantize"],"type":"object"},"needs":"edit","since":"1.75"}
+ },
+ "definitions": {
+  "Follow": {"properties":{"after_bars":{"format":"uint32","minimum":0,"type":["integer","null"]},"to":{"$ref":"#/$defs/FollowTo"}},"required":["to"],"type":"object"},
+  "FollowTo": {"oneOf":[{"enum":["stop","previous","first","last"],"type":"string"},{"const":"again","type":"string"},{"const":"next","type":"string"},{"const":"other","type":"string"},{"const":"arrangement","type":"string"}]},
+  "ItemId": {"format":"uint64","minimum":0,"type":"integer"},
+  "Quantize": {"oneOf":[{"enum":["quarter","half","bar","two_bars","four_bars","eight_bars"],"type":"string"},{"const":"off","type":"string"}]},
+  "SceneId": {"format":"uint64","minimum":0,"type":"integer"},
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
+ }
+},
+"clip_launch": {
+ "actions": {
+  "back_to_arrangement": {"effect":"changes","input":{"properties":{"track":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}]}},"required":[],"type":"object"},"needs":"transport","since":"1.75"},
+  "launch_clip": {"effect":"changes","input":{"properties":{"scene":{"$ref":"#/$defs/SceneId"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","scene"],"type":"object"},"needs":"transport","since":"1.75"},
+  "launch_scene": {"effect":"changes","input":{"properties":{"scene":{"$ref":"#/$defs/SceneId"}},"required":["scene"],"type":"object"},"needs":"transport","since":"1.75"},
+  "record_clip": {"effect":"changes","input":{"properties":{"scene":{"$ref":"#/$defs/SceneId"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","scene"],"type":"object"},"needs":"transport","since":"1.75"},
+  "stop_clips": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"needs":"transport","since":"1.75"},
+  "stop_track": {"effect":"changes","input":{"properties":{"track":{"$ref":"#/$defs/TrackId"}},"required":["track"],"type":"object"},"needs":"transport","since":"1.75"}
+ },
+ "definitions": {
+  "SceneId": {"format":"uint64","minimum":0,"type":"integer"},
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
+ }
+},
 "command": {
  "actions": {
   "add_stretch_marker": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -637,6 +671,7 @@
   "toggle_big_clock": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.39"},
   "toggle_browser": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_clean_up": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_clips": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.75"},
   "toggle_collect": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.59"},
   "toggle_effect_chain": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_envelope_manager": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.25"},
@@ -2434,6 +2469,7 @@
   "get_call": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.58"},
   "get_chart": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "get_chart_at": {"effect":"reads","input":{"properties":{"at":{"default":null,"format":"double","type":["number","null"]}},"required":[],"type":"object"},"since":"1.0"},
+  "get_clips": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.75"},
   "get_event_report": {"effect":"reads","input":{"properties":{"event":{"$ref":"#/$defs/EventId"},"report":{"$ref":"#/$defs/EventReport"}},"required":["event","report"],"type":"object"},"since":"1.0"},
   "get_followed_song": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "get_following": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
