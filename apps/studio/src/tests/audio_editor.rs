@@ -580,3 +580,17 @@ fn whats_left_to_hear_is_stepped_through_accepted_and_put_back() {
     window.settle();
     assert!(cody.borrow().project().compared().is_empty());
 }
+
+#[test]
+fn render_as_take_is_available_on_the_audio_selection() {
+    let mut room = room();
+    let person = room.join(1, "Editor");
+    room.pump();
+    let mut window = Window::open_on(person, None, "MIDI");
+    window.does(|screen| screen.open_editor(Opens::Item(ItemId(40))));
+    sized(&mut window);
+    assert!(window.html().contains(r#"data-press="Render as take""#));
+    window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::RenderTakes(vec![ItemId(40)])));
+    window.settle();
+    assert!(window.html().contains("Before all inserts"));
+}
