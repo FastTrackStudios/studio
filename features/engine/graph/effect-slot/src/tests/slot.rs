@@ -442,7 +442,11 @@ mod automation {
             "at the start"
         }
         fn ports(&self) -> &[Port] {
-            const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+            const PORTS: &[Port] = &[
+                Port::input::<Audio>("in"),
+                Port::input::<Midi>("midi"),
+                Port::output::<Audio>("out"),
+            ];
             PORTS
         }
         fn automation(&self, _: u32) -> Automation {
@@ -455,7 +459,11 @@ mod automation {
         }
         fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
             let input = inputs.get::<Audio>(0).unwrap().channel(0);
-            let notes = inputs.get::<Midi>(1).unwrap().iter().map(|note| block.start + u64::from(note.offset));
+            let notes = inputs
+                .get::<Midi>(1)
+                .unwrap()
+                .iter()
+                .map(|note| block.start + u64::from(note.offset));
             self.notes.lock().unwrap().extend(notes);
             self.blocks.lock().unwrap().push(block.frames);
             let out = outputs.get_mut::<Audio>(0).unwrap();

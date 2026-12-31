@@ -63,8 +63,8 @@ use transport::{Follow, Run, Timeline};
 use audio::Audio;
 use dsp_core::levels::{Levels, Reader, Side};
 use midi::Midi;
-use processor::sleep::{Heard, SILENCE, SleepState};
 use parts::{Due, Parts};
+use processor::sleep::{Heard, SILENCE, SleepState};
 use processor::{Automation, Direction, Inputs, Outputs, PART_STEP, Port, Processor};
 use time::{Block, SampleRate};
 

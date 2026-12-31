@@ -136,7 +136,10 @@ fn every_built_in_parameter_is_heard_from_the_frame_its_envelope_moves_it() {
     let mut wrong = Vec::new();
     let mut moved = Vec::new();
     for name in EFFECTS {
-        let parameters = engine.built_ins().parameters(name).unwrap_or_else(|| panic!("{name} has parameters"));
+        let parameters = engine
+            .built_ins()
+            .parameters(name)
+            .unwrap_or_else(|| panic!("{name} has parameters"));
         let mut heard = 0;
         for (index, parameter) in parameters.iter().enumerate().filter(|(_, parameter)| parameter.automatable) {
             let index = index as u32;
@@ -149,7 +152,10 @@ fn every_built_in_parameter_is_heard_from_the_frame_its_envelope_moves_it() {
                 wrong.push(format!("{name} {}: heard on frame {early}, not from {MOVES}", parameter.name));
             }
             if let Some(frame) = apart(&with, &begun_there, 1e-5) {
-                wrong.push(format!("{name} {}: from frame {frame} not as if a block began there", parameter.name));
+                wrong.push(format!(
+                    "{name} {}: from frame {frame} not as if a block began there",
+                    parameter.name
+                ));
             }
             heard += usize::from(apart(&still, &with, 1e-6).is_some());
         }
@@ -157,7 +163,10 @@ fn every_built_in_parameter_is_heard_from_the_frame_its_envelope_moves_it() {
     }
     println!("heard to move, of how many: {moved:?}");
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    let silent: Vec<_> = moved.iter().filter(|(name, heard, _)| *heard == 0 && !matches!(*name, "nam" | "amp-sim")).collect();
+    let silent: Vec<_> = moved
+        .iter()
+        .filter(|(name, heard, _)| *heard == 0 && !matches!(*name, "nam" | "amp-sim"))
+        .collect();
     assert!(silent.is_empty(), "nothing of it heard to move: {silent:?}");
 }
 

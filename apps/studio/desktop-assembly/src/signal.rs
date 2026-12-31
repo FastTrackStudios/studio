@@ -69,7 +69,9 @@ pub fn numbered(preset: &Chain) -> Option<usize> {
 pub fn listed(preset: &Chain) -> Option<Vec<effect_making::ChainParameter>> {
     let mut all = Vec::new();
     for block in preset.lanes.iter().flat_map(|layer| &layer.blocks) {
-        let signal::BlockKind::Signal(name) = &block.kind else { return None };
+        let signal::BlockKind::Signal(name) = &block.kind else {
+            return None;
+        };
         for spec in signal_dsp::blocks::parameter_specs(name, block.algorithm.as_deref())? {
             all.push(effect_making::ChainParameter {
                 number: u32::try_from(signal_engine::HOST_PARAMETERS + all.len()).ok()?,
