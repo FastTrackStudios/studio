@@ -142,11 +142,10 @@ let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount
 ```
 
 That's the only `std::env` and config-file read for these; everything below
-gets values. To sign in at the auth server instead of the local person,
-replace the last line with `account_auth::AuthAccounts::new(Me::local(…),
-"studio", Arc::new(auth_client::FileTokenStore::new(<data dir>/studio/session.json)),
-<the app's HTTP client as AccountServer>, <the browser/device flow as SignInFlow>)`
-(see `features/session/accounts/README.md`). The `session` the app joins
+gets values. Session then hands over
+`account_auth::AuthAccounts` once it knows this device's account
+(`Remote::accounts` in `apps/studio/desktop-assembly`, `machines::start`; see
+`features/session/accounts/README.md`). The `session` the app joins
 should use `accounts.state().me.person` as the person's id, so presence and
 per-person undo are the account's person.
 

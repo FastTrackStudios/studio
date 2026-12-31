@@ -353,6 +353,7 @@ pub(crate) fn start(
             ..Now::default()
         }),
     });
+    account::teams::open(engine, &machines.remote);
     // The relay leads to whoever called with the computer's key last.
     machines.remote.waits(true);
     let offering = Arc::clone(&machines);

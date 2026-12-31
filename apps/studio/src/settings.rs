@@ -20,6 +20,7 @@ use std::{
 mod looks;
 mod machine;
 mod pages;
+mod teams;
 use actions::Request;
 use audio_device::SYSTEM_DEFAULT;
 use dioxus::prelude::*;
@@ -1501,6 +1502,7 @@ fn field_matches(label: &str, query: &str) -> bool {
         "Time zooms about" => "edit cursor pointer middle of view",
         "At the end of the song" => "transport stop keep playing",
         "When playback stops" => "transport return to start stay in place",
+        "Join with an invitation" | "Invite someone" => "team organisation member account",
         "Rows zoom about" => "track under pointer middle of view center top",
         _ => "",
     };
@@ -1530,7 +1532,7 @@ fn matches_for(query: &str) -> Vec<Section> {
             Section::Privacy=>"telemetry usage crash reports",
             Section::Keyboard=>"key set reaper keyboard mouse shortcuts bindings action list import",
             Section::General=>"autosave copies per song recovery backup folder undo steps startup device settings return to start stay in place open session on last song home transport at the end of the song stop keep playing when playback stops settings file import export",
-            Section::Devices=>"show link let other devices on this network follow connected new pass",
+            Section::Devices=>"account sign in organisation organisations team members invite invitation join show link let other devices on this network follow connected new pass",
             Section::Export=>"aiff wav depth format sample rate channels mono stereo dither triangular loudness level render folder file name pattern plugin if a plug-in stops during an export warn me crash stop the export finish and report",
         };
         (section!=&Section::Devices || crate::show_follow::status().is_some()) && (terms.contains(&query)||section.name().to_lowercase().contains(&query))

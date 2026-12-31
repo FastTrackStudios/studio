@@ -20,6 +20,7 @@ use super::{Do, Machines, Shown, apart, machines};
 
 #[cfg(not(target_os = "ios"))]
 pub(crate) mod elsewhere;
+pub(crate) mod teams;
 
 /// What a person asks for about the account.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
@@ -42,6 +43,8 @@ pub(crate) enum Ask {
     },
     /// The person has been told of the devices that came.
     Seen,
+    /// Open the account's own page: roles, and leaving an organisation.
+    Page,
 }
 
 /// Session's own client: the account server takes its devices from no other.
@@ -94,6 +97,10 @@ pub(super) fn act(machines: &Arc<Machines>, ask: Ask) {
             let page = machines.shown().home.account.and_then(|signed| signed.confirm_at);
             machines.say(page.map_or(Ok(()), |page| open_page(&page)));
         }
+        Ask::Page => machines.say(
+            server(std::env::var("STUDIO_ACCOUNT_SERVER").ok())
+                .map_or(Ok(()), |at| open_page(&format!("{}/account", at.issuer.trim_end_matches('/')))),
+        ),
         Ask::Remove { key } => machines.say(machines.remote.remove(&key)),
         Ask::Seen => machines.remote.seen(),
     });

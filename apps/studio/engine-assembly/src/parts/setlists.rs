@@ -263,9 +263,9 @@ impl Engine {
 
     /// The app's configuration handed over: songs and setlists kept in its
     /// folders, who one is from its local person (`account-local`: no
-    /// account server, no network). The accounts, for the app. To sign in
-    /// at the auth server, `account_auth::AuthAccounts` goes here instead
-    /// (features/setlists/WIRING.md, section 3).
+    /// account server, no network). The accounts, for the app. Session signs
+    /// in with its devices, and hands over `account_auth::AuthAccounts` once
+    /// it knows them ([`open_accounts`](Self::open_accounts)).
     pub fn open_library(&self, config: &studio_config::Config) -> account::AccountsRef {
         self.open_setlists(Folders {
             songs: config.songs.clone(),
@@ -318,7 +318,8 @@ impl Engine {
         *self.accounts.lock().unwrap_or_else(PoisonError::into_inner) = Some(accounts);
     }
 
-    pub(crate) fn accounts(&self) -> Option<account::AccountsRef> {
+    /// Who one is, once the app said where that's known.
+    pub fn accounts(&self) -> Option<account::AccountsRef> {
         self.accounts.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 

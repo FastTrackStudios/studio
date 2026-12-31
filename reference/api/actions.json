@@ -1,15 +1,20 @@
 {
-"version": "1.74",
+"version": "1.75",
 "contracts": {
 "account": {
  "actions": {
+  "create_organisation": {"effect":"changes","input":{"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"},"since":"1.75"},
+  "invite": {"effect":"changes","input":{"properties":{"role":{"$ref":"#/$defs/OrgRole"}},"required":["role"],"type":"object"},"since":"1.75"},
+  "join_organisation": {"effect":"changes","input":{"properties":{"link":{"type":"string"}},"required":["link"],"type":"object"},"since":"1.75"},
   "refresh": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "remove_from_organisation": {"effect":"destroys","input":{"properties":{"account":{"type":"string"}},"required":["account"],"type":"object"},"since":"1.75"},
   "sign_in": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "sign_out": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "switch_organisation": {"effect":"changes","input":{"properties":{"org":{"$ref":"#/$defs/OrgId"}},"required":["org"],"type":"object"},"since":"1.0"}
  },
  "definitions": {
-  "OrgId": {"type":"string"}
+  "OrgId": {"type":"string"},
+  "OrgRole": {"enum":["owner","admin","member"],"type":"string"}
  }
 },
 "analysis": {

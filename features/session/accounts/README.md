@@ -6,9 +6,9 @@ is `account-local`.
 
 | Crate | Kind | What it is |
 |---|---|---|
-| `account` | contract | `Me` (the session's `PersonId`: 0, the local person, signed out; `person_of(account id)` signed in), `Organisation`, `AccountState`, `AccountAction` (sign in, sign out, switch organisation, refresh) and its rule, `Accounts` |
+| `account` | contract | `Me` (the session's `PersonId`: 0, the local person, signed out; `person_of(account id)` signed in), `Organisation`, `Member`, `Invitation`, `AccountState`, `AccountAction` (sign in, sign out, switch organisation, refresh; make an organisation, invite, join, remove a member) and its rule, `Accounts` |
 | `account-local` | impl | One person named from the configuration (`studio-config`'s `person`), no network; signing in is refused. The default |
-| `account-auth` | impl | Signing in at the FastTrackStudio account server, over the auth repository's `auth-client` |
+| `account-auth` | impl | Whoever is signed in at the FastTrackStudio account server, and their organisations. Every platform; Session uses it once it knows this device's account |
 | `account-fake` | fake | Signs in as whoever a test says |
 | `account-devices` | library | The account's own devices, each speaking by its key: what's asked of the account server, what it answers, when to ask. No network (`docs/devices-and-modes.md`, section 12) |
 | `account-conformance` | conformance | `suite!` for every implementation, `signing_in!` for those that sign in |
@@ -19,67 +19,37 @@ Signed out it's `PersonId(0)`, whom an unnamed CLI/MCP client already acts as
 (`session::Author::LOCAL`); signed in it's a hash of the account's id at the
 server, the same on every device and never 0. No second identity is defined.
 
-## `auth-client` (FastTrackStudios/auth at `39f4bf2`, the rev old Studio pins)
+Mail addresses are for this device's own screen: `Me::email`,
+`Member::address` and an invitation's link are left out of what `get_account`
+answers, and an action's `Debug` (what a span records) is its name alone.
 
-**It could be used, cleanly.** `auth-client` has no dependency on old
-architect, the auth engine or the proto crates, and sends nothing itself: it
-keeps the session (`TokenStore`: `FileTokenStore` natively, `MemoryTokenStore`
-in tests) and knows the requests and answers (`oidc`, `orgs`, `device`). So
-`account-auth` reads a kept session at start-up with **no network**, and only
-signing in and `refresh` reach the server, through the app's own
-`AccountServer` (its HTTP client) and `SignInFlow` (browser redirect or device
-code). Tested only against an in-memory fake server.
+## Teams, and what needs the server
 
-What it costs: `auth-client` depends on `vox` 0.10.0-rc.7 (with its `facet`
-and `tokio`), used only by its `TokenStoreMiddleware`; `account-auth` never
-calls it, but the workspace now builds `vox` for this crate (it's an
-implementation used by no one yet, so nothing else recompiles for it).
+The app's side is `Remote::accounts` (`apps/studio/desktop-assembly`,
+`remote/account/teams.rs`): who is signed in on this device, and the login.
 
-What would make it better, in the auth repository (none of it blocks):
+| What | Needs the server | With no network, or once the login ran out |
+|---|---|---|
+| Who I am, my organisations, who is in the one Studio is in | no | as last read, from `teams.json` (the owner's alone, 0600) |
+| Which organisation Studio is in | no | changes |
+| Signing out | no | at once here; the server is told, and told again until it has heard |
+| Reading again, making an organisation, inviting, joining, removing a member | yes | refused, with what to do (`Offline`, `LogInAgain`) |
+| My own devices opening each other's projects | no, for a week | `docs/devices-and-modes.md`, section 12 |
 
-1. **`auth-client` has no reader for the organisations I'm in.** The server
-   has `GET /auth/organization/list` (`listOrganizations`, answering
-   `Vec<OrganizationBundle>`), but `auth-client::orgs` only has
-   `create_request`/`created_from`. `account-auth` reads the list itself
-   (`organisations_from`: `organization.{slug,name}`, `membership.role`).
-   Wanted: `orgs::LIST_PATH` and `orgs::listed_from(status, body) ->
-   Result<Vec<Organization>, OrgError>`, with the issuer's HTTP test sending it.
-2. **No requests for members and invitations** (`listMembers`,
-   `createInvitation`, `acceptInvitation`, removing a member): old
-   `STUDIO_ORG_MEMBERS/INVITE/JOIN/REMOVE` need them. Wanted: the same pair
-   (request, reader) for each in `auth-client::orgs`.
-3. **No `USERINFO_PATH` constant** next to `oidc::user_from` (account-auth
-   names `/oauth2/userinfo` itself).
-4. **`vox` behind a feature.** `TokenStoreMiddleware` is the only user of
-   `vox`; a `vox` feature (on by default for today's users) would let Studio
-   take `auth-client` with `default-features = false` and build none of it.
+- **The login** is one access token, in memory only, let go after an hour, at
+  sign-out, or when the server refuses it. Signing in again is on the same
+  page, must be as the same person, and touches nothing of this device's
+  place on the account.
+- **`teams.json`** is one account's: gone when it signs out, and not read by
+  another that signs in.
+- **An invitation** lets one person in, within a week. It's shown where it was
+  made and kept nowhere.
+- **On the account's own page, not here:** changing a role, leaving an
+  organisation, taking back an invitation. The server takes those from a
+  browser session alone.
+- **A computer with no browser** signs in with `session sign-in --elsewhere`.
 
-Not done here: creating an organisation (`auth-client` has the request:
-`account.create_organisation` is a small step), members and invitations
-(above), and the app's `AccountServer`/`SignInFlow` (an HTTP client and the
-system browser are the app's; `apps/studio` isn't this branch's).
-
-## account-auth on Apple Silicon Macs
-
-`account-auth` is an empty crate on `macos`/`aarch64` (its manifest and
-`lib.rs` say so); the app uses `account-local` either way. The cause is in
-the auth repository's tree at the pinned rev (`39f4bf2`), not here:
-
-- `auth-client` depends on `vox` unconditionally, with its default features;
-  they reach `vox-phon` → `phon` → `phon-engine`/`phon-ir`, whose defaults
-  turn on `weavy`'s `jit` feature.
-- With the JIT on, `phon-jit 0.2.0-rc.7`'s build script compiles its
-  macOS-aarch64 stencils. It asks `copypatch::extract::nightly_available()`,
-  which runs `rustc +nightly --version`: a non-rustup `rustc` (our Nix one)
-  ignores `+nightly` and succeeds, so the nightly compile is tried and
-  fails silently; the stable fallback then fails too, because the stencils'
-  `#[cfg(tailcall)] become phon_cont(cx);` is feature-gated when it is
-  parsed, before `cfg` removes it (`E0658: become expression is
-  experimental`). Any stable compiler on an Apple Silicon Mac fails there.
-
-What would make it build, in order of reach: `auth-client` depending on
-`vox` with `default-features = false` (or behind a feature: it only needs
-the call metadata types to decorate calls with a bearer token); or
-`phon-jit` keeping `become` out of the stable stencils (a separate file, or
-a macro the tail-call build alone expands) and `copypatch` checking that
-`rustc +nightly -vV` says `nightly`. Then remove the `cfg` gate here.
+The server's side is `OrganizationService` in the auth repository
+(`auth-proto`): `POST` with JSON at `/auth/organization/…`. What's sent and
+read is `account-auth/src/wire.rs`, tested against a fake in memory; no test
+goes to a real server.

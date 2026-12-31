@@ -130,8 +130,118 @@ fn roles() {
 #[test]
 fn every_action_is_in_the_schema() {
     let schema = serde_json::to_string(&action_schema()).unwrap();
-    for name in ["sign_in", "sign_out", "switch_organisation", "refresh"] {
+    for name in [
+        "sign_in",
+        "sign_out",
+        "switch_organisation",
+        "refresh",
+        "create_organisation",
+        "invite",
+        "join_organisation",
+        "remove_from_organisation",
+    ] {
         assert!(schema.contains(name), "{name}");
     }
     assert_eq!(AccountError::NotSignedIn.to_string(), "no account is signed in");
+}
+
+/// Signed in, in the band with `role`, with one other member and an owner.
+fn in_the_band(role: OrgRole) -> AccountState {
+    let member = |account: &str, role| Member {
+        account: account.into(),
+        name: account.into(),
+        role,
+        address: None,
+    };
+    AccountState {
+        members: vec![member("u-1", role), member("u-2", OrgRole::Member), member("u-3", OrgRole::Owner)],
+        ..AccountState::signed_out(local()).signed_in(Me::account("u-1", "Cody Wright", None), vec![Organisation { role, ..band() }])
+    }
+}
+
+fn remove(account: &str) -> AccountAction {
+    AccountAction::RemoveFromOrganisation { account: account.into() }
+}
+
+#[test]
+fn only_a_role_that_manages_changes_who_is_in_an_organisation() {
+    let invite = AccountAction::Invite { role: OrgRole::Member };
+    for (role, may) in [(OrgRole::Owner, true), (OrgRole::Admin, true), (OrgRole::Member, false)] {
+        let state = in_the_band(role);
+        assert_eq!(state.apply(&invite, &local()).is_ok(), may, "{role:?}");
+        assert_eq!(state.apply(&remove("u-2"), &local()).is_ok(), may, "{role:?}");
+    }
+    let admin = in_the_band(OrgRole::Admin);
+    assert_eq!(
+        admin.apply(&remove("u-3"), &local()),
+        Err(AccountError::NotAllowed { needs: OrgRole::Owner })
+    );
+    assert_eq!(admin.apply(&remove("u-1"), &local()), Err(AccountError::Myself));
+    assert_eq!(admin.apply(&remove("u-9"), &local()), Err(AccountError::NoSuchMember));
+    assert_eq!(
+        admin.apply(&AccountAction::Invite { role: OrgRole::Owner }, &local()),
+        Err(AccountError::OwnerByLink)
+    );
+    let nowhere = AccountState { current: None, ..admin };
+    assert_eq!(nowhere.apply(&invite, &local()), Err(AccountError::NoOrganisation));
+}
+
+#[test]
+fn what_needs_the_server_says_to_sign_in_again_when_the_login_ran_out() {
+    let state = AccountState {
+        can_ask: false,
+        ..in_the_band(OrgRole::Owner)
+    };
+    let link = "a-made-up-invitation";
+    let needing = [
+        AccountAction::Refresh,
+        AccountAction::CreateOrganisation { name: "Choir".into() },
+        AccountAction::Invite { role: OrgRole::Member },
+        AccountAction::JoinOrganisation { link: link.into() },
+        remove("u-2"),
+    ];
+    for action in needing {
+        assert_eq!(state.apply(&action, &local()), Err(AccountError::LogInAgain), "{action:?}");
+        let out = AccountState::signed_out(local());
+        assert_eq!(out.apply(&action, &local()), Err(AccountError::NotSignedIn), "{action:?}");
+        assert!(!alloc::format!("{action:?}").contains(link), "a span records this");
+    }
+    // Signing in again is what mends it; the rest goes on.
+    assert!(state.apply(&AccountAction::SignIn, &local()).is_ok());
+    assert!(state.apply(&AccountAction::SignOut, &local()).is_ok());
+}
+
+#[test]
+fn an_invitation_is_read_from_its_link_or_alone_and_from_nothing_else() {
+    let token = "Abc-123_made.up~token";
+    for link in [
+        token.to_string(),
+        alloc::format!(" https://account.example.test/join?token={token}&x=1#top "),
+    ] {
+        assert_eq!(token_of(&link), Some(token), "{link}");
+    }
+    for link in [
+        "",
+        "short",
+        "https://account.example.test/join",
+        "two words that are long enough",
+        "token=",
+    ] {
+        assert_eq!(token_of(link), None, "{link}");
+    }
+}
+
+#[test]
+fn another_organisation_shows_neither_the_members_nor_the_invitation_of_the_one_before() {
+    let mut state = signed_in();
+    state.members = in_the_band(OrgRole::Owner).members;
+    state.invitation = Some(Invitation {
+        org: band().id,
+        role: OrgRole::Member,
+        link: "x".into(),
+    });
+    let to = |org: Organisation| AccountAction::SwitchOrganisation { org: org.id };
+    assert_eq!(state.apply(&to(band()), &local()), Ok(state.clone()));
+    let church = state.apply(&to(church()), &local()).unwrap();
+    assert!(church.members.is_empty() && church.invitation.is_none());
 }
