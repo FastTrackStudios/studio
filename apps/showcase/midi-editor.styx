@@ -438,4 +438,12 @@ interactions (
         {at 0.3, does click, on "the Edit panel", says "the edits"}
         {at 1.2, does click, on "the hear button", says "Hear off: nothing sounds while editing"}
     )}
+    // 100,000 notes in one item (#899): far out they're runs, near they're notes.
+    {name "a long item", binding "scroll, zoom and drag in 100,000 notes", fixture midi-dense, seconds 5, expect ("the notes"), steps (
+        {at 0.3, does wheel, on "the piano roll", by "1", hold shift, says "100,000 notes: along"}
+        {at 0.8, does wheel, on "the piano roll", by "1", hold shift, says "and along"}
+        {at 1.4, does wheel, on "the piano roll", by "-6", hold ctrl, says "nearer"}
+        {at 2.2, does wheel, on "the piano roll", by "-6", hold ctrl, says "and nearer"}
+        {at 3.0, does drag, on "the notes", by "60 -24", lasts 1.4, says "one of them, dragged"}
+    )}
 )

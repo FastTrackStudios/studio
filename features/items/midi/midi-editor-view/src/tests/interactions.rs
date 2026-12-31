@@ -184,6 +184,12 @@ impl Editor {
         let item = desk.project().items.get(item).cloned().expect("the item");
         let content = midi_item::MidiItem::of(&item).expect("a MIDI item");
         let mut out = String::new();
+        // A long item's by how many and what they add up to.
+        if content.notes.len() > 1_000 {
+            let sum = |of: fn(&midi_item::Note) -> i64| content.notes.values().map(of).sum::<i64>();
+            let (starts, pitches) = (sum(|note| note.start), sum(|note| i64::from(note.pitch)));
+            return format!("{} notes, starts {starts}, pitches {pitches}\n", content.notes.len());
+        }
         for (id, note) in &content.notes {
             let spelt = note.spelling.map(|s| format!(" spelt {s}")).unwrap_or_default();
             let muted = if note.muted { " muted" } else { "" };
