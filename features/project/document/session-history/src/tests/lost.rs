@@ -3,6 +3,7 @@
 
 use std::{fs, path::Path};
 
+use item::{Item, ItemAction, ItemId};
 use mixer::MixerAction;
 use project::{ProjectAction, ProjectState};
 use project_file::{ProjectFileAction, ProjectFileError, ProjectFiles as _, When};
@@ -692,4 +693,48 @@ fn a_repeat_save_keeps_the_file_until_the_song_or_its_text_changes() {
     session.execute_all(&[add(3, "Voice")]).unwrap();
     session.save().unwrap();
     assert!(fs::read_to_string(file).unwrap().contains("Voice"));
+}
+
+/// Two computers with the song in a folder something else keeps the same on
+/// both: its text goes over after a save, each keeps its own history. What
+/// either did to the mix or the arrangement is at the other at its next save
+/// or opening, and what isn't saved yet stays.
+#[test]
+fn two_computers_on_a_synced_folder_have_each_others_work_after_a_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let [desk, laptop] = ["desk", "laptop"].map(|name| dir.path().join(name).join("Song"));
+    let goes_over = |from: &Path, to: &Path| {
+        fs::create_dir_all(to).unwrap();
+        fs::copy(from.join("Song.session"), to.join("Song.session")).unwrap();
+    };
+    let item = |id: u64, position: f64| -> ProjectAction {
+        let item = Item::new(ItemId(id), TrackId(1), "midi", position, 4.0);
+        ItemAction::AddItem { item }.into()
+    };
+
+    let at_desk = saved(&desk);
+    goes_over(&desk, &laptop);
+    let at_laptop = SessionHistory::new(2);
+    at_laptop.open(&laptop).unwrap();
+    assert_eq!(names(&at_laptop.state()), ["Drums", "Bass"]);
+
+    at_desk.execute_all(&[volume(1, 0.5), item(10, 0.0)]).unwrap();
+    at_desk.save().unwrap();
+    goes_over(&desk, &laptop);
+    at_laptop.execute_all(&[volume(2, 0.25), item(20, 8.0)]).unwrap();
+    assert_eq!(at_laptop.state().mixer.strip(TrackId(1)).gain, 1.0, "not live: at its next save");
+    at_laptop.save().unwrap();
+    goes_over(&laptop, &desk);
+    at_desk.execute_all(&[add(3, "Keys")]).unwrap();
+    at_desk.save().unwrap();
+    goes_over(&desk, &laptop);
+    drop(at_laptop);
+    let at_laptop = SessionHistory::new(3);
+    at_laptop.open(&laptop).unwrap();
+
+    for state in [at_desk.state(), at_laptop.state()] {
+        assert_eq!(names(&state), ["Drums", "Bass", "Keys"]);
+        assert_eq!([1, 2].map(|id| state.mixer.strip(TrackId(id)).gain), [0.5, 0.25]);
+        assert_eq!(state.items.all().len(), 2);
+    }
 }

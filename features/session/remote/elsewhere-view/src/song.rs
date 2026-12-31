@@ -18,12 +18,14 @@ use session_link::{
     link::Link,
 };
 use sound_stream::Moment;
-use sync::{SharedDocument as _, SharedDocumentRef};
+use sync::{SharedDocument as _, SharedDocumentRef, Update};
 use time::SampleRate;
 use timeline::{Timeline, Tool};
 use timeline_view_model::{Edit, Refusal, gesture::PointerAt, people::Someone};
 use transport::{TransportAction, TransportError, TransportState};
 use view_shell::{Shown, Source};
+
+use crate::Unsent;
 
 /// Presence goes out at most this often, milliseconds (30 a second).
 const PRESENCE_EVERY_MS: f64 = 33.0;
@@ -71,6 +73,12 @@ pub struct Song {
     over: bool,
     /// Whether what isn't known to be heard yet may never be.
     lost: bool,
+    /// The steps made since the line went, until they're heard; none while
+    /// it's there.
+    waits: Option<u32>,
+    is_down: bool,
+    /// A drag is on, and whether it's among those.
+    held: Option<bool>,
 }
 
 impl Song {
@@ -108,6 +116,9 @@ impl Song {
             heartbeat_ms: now_ms,
             over: false,
             lost: false,
+            waits: None,
+            is_down: false,
+            held: None,
         };
         let join = song.join(now_ms);
         song.session = song.session.apply(author, &join).expect("a new session takes its first person");
@@ -126,6 +137,56 @@ impl Song {
         self.looks.starts_again();
         self.into.clear();
         self.lost = self.link.unheard;
+        self.is_down = false;
+    }
+
+    /// The line went: what's changed from now on waits here for it.
+    pub fn line_is_down(&mut self) {
+        self.waits.get_or_insert(0);
+        self.is_down = true;
+    }
+
+    /// How many steps made here wait for the line.
+    #[must_use]
+    pub fn waiting(&self) -> u32 {
+        // The last may have been on its way as the line went.
+        self.waits.filter(|_| self.link.unheard).map_or(0, |steps| steps.max(1))
+    }
+
+    /// Whether there's any of [`Song::unsent`].
+    #[must_use]
+    pub fn has_unsent(&self) -> bool {
+        self.link.unheard
+    }
+
+    /// What was changed here and isn't known to have got there, for the next
+    /// copy of the same song ([`Song::take_back`]). None when all of it has.
+    #[must_use]
+    pub fn unsent(&self) -> Option<Unsent> {
+        Some(Unsent {
+            document: self.link.document,
+            steps: self.waiting(),
+            update: self.link.not_heard()?.0,
+        })
+    }
+
+    /// What an earlier copy here had `unsent`, once all of the song is here:
+    /// made in this one, and sent. False when it was of another song, or of
+    /// this one before it was opened anew: nothing is changed then.
+    pub fn take_back(&mut self, unsent: Unsent) -> bool {
+        if self.link.document != unsent.document {
+            return false;
+        }
+        let before = self.link.shared.version();
+        if self.link.shared.receive(vec![Update(unsent.update)]).is_err() {
+            return false;
+        }
+        self.link.send_since(before);
+        self.read();
+        if self.link.unheard && unsent.steps > 0 {
+            self.waits = Some(unsent.steps);
+        }
+        true
     }
 
     /// Whether this copy is of no use any more: that computer doesn't take it
@@ -190,7 +251,8 @@ impl Song {
     }
 
     /// A drag begins or ends: what it does is one step of undo.
-    pub fn hold(&self, on: bool) {
+    pub fn hold(&mut self, on: bool) {
+        self.held = on.then_some(false);
         if on {
             self.project.begin_group();
         } else {
@@ -221,6 +283,12 @@ impl Song {
             _ => self.project.execute_all(actions)?,
         }
         self.link.send_since(before);
+        if self.held != Some(true)
+            && let Some(steps) = &mut self.waits
+        {
+            *steps += 1;
+            self.held = self.held.map(|_| true);
+        }
         self.read();
         Ok(())
     }
@@ -295,6 +363,8 @@ impl Song {
         let arrived = self.link.take_in();
         self.over |= arrived.refused || arrived.moved;
         self.lost |= arrived.refused;
+        // Heard, over a line that's there again.
+        self.waits = self.waits.filter(|_| self.link.unheard || self.is_down);
         for said in &arrived.said {
             for action in &said.actions {
                 // Someone joining again, or presence before their join: their next heartbeat says both.

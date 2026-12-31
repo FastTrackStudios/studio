@@ -151,7 +151,8 @@ pub enum What {
     AutomationItems { count: usize },
     /// A parameter REAPER modulates (`<PROGRAMENV>`: an LFO, audio control
     /// or a link to another parameter): it plays at its own value, with its
-    /// envelope; modulation routes are #1124's (`project/automation`).
+    /// envelope; modulation routes are #1124's (`project/automation`). What
+    /// REAPER wrote is kept with the effect, and written back.
     ParameterModulation { effect: String, parameter: String, kind: String },
     /// A master envelope of a kind the project has no target for (`project/automation`).
     Envelopes { count: usize },

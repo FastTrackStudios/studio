@@ -671,6 +671,26 @@ chip at the right of the status bar.
 - What each listener's line is like goes to telemetry (`metric::REMOTE_*`):
   numbers and "direct" or "relay", no names, keys or addresses.
 
+### Paired, or a synced folder
+
+Two ways to have a song on two computers, and they aren't the same thing:
+
+| | **Paired** (this section) | **A synced folder** (Drive, Syncthing, a shared disk) |
+|---|---|---|
+| Where the song is | on one computer, the home; the other opens it there | a copy on each |
+| What goes over | every step, as it's made | the song's text, when it's saved |
+| How soon | as soon as the line is quick: within a second, both ways | at the other's next save or opening |
+| Who plays it | the home's engine, heard on both | each its own |
+| Both at work at once | yes: one document, each their own undo | yes, but neither sees the other till they save; what the other changed comes in on top as one undo step (`session-history`'s `disk`) |
+| With the line down | goes on, and is sent once it's back | goes on |
+
+Keep `.session-history` out of what's synced: it's one computer's own record of
+its steps, open for as long as the song is. Without it the song opens from its
+text. Tests: `a_fader_and_an_item_are_at_the_other_within_a_second_both_ways`
+(`apps/studio-web`), `two_computers_on_a_synced_folder_have_each_others_work_after_a_save`
+(`session-history`). A chart open in Keyflow is a third thing: it's live, over a
+document on Drive (`song-room`, `drive-carrier`). Session doesn't use that.
+
 ### While Session is closed (Linux)
 
 "Reachable when Session is closed", in Settings, Devices & Sharing, is off until
