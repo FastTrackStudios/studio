@@ -4,6 +4,8 @@
 //! are pinned and pulled at the same places, so they stay together. Kept as
 //! stretch markers, so it can be pulled again or put back.
 
+use alloc::vec::Vec;
+
 use audio_item::warp::Warp;
 use item::{Item, ItemAction, StretchMarker};
 

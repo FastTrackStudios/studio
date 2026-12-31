@@ -25,6 +25,8 @@ pub struct Mic {
     pub alone: bool,
     /// Always: it's none of the kit's.
     pub apart: bool,
+    /// A take lane of the track.
+    pub take: bool,
 }
 
 /// A drum's hits.
@@ -54,11 +56,11 @@ pub fn Mics(
     let chrome = &look.chrome;
     let (top, lane) = stand();
     rsx! {
-        for (n, mic) in mics.into_iter().enumerate() {
+        for (n, left, mic) in mics.into_iter().enumerate().map(|(n, mic)| (n, if mic.take { 22 } else { 8 }, mic)) {
             div {
-                key: "{mic.track.0}",
+                key: "{mic.track.0}:{n}",
                 "data-mic": "{mic.name}",
-                style: "position:absolute; left:0; right:0; top:{head + n as f64 * lane - top}px; height:{lane - 1.0}px; padding:0 6px 0 8px; box-sizing:border-box; overflow:hidden; \
+                style: "position:absolute; left:0; right:0; top:{head + n as f64 * lane - top}px; height:{lane - 1.0}px; padding:0 6px 0 {left}px; box-sizing:border-box; overflow:hidden; \
                         display:flex; align-items:center; gap:6px; background:{chrome.surface.css()};",
                 div { style: "flex:none; width:4px; height:60%; max-height:40px; border-radius:2px; background:{mic.ink};" }
                 div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:{chrome.text.css()};", "{mic.name}" }

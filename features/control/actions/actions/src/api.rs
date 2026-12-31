@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 30);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 32);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,9 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("arrange_read.item_levels", ApiVersion::new(1, 32)),
+    ("audio_editor_view.set_item_line", ApiVersion::new(1, 32)),
+    ("audio_editor_view.show_takes", ApiVersion::new(1, 32)),
     ("automation.carry_automation", ApiVersion::new(1, 28)),
     ("edit.move_event_marker", ApiVersion::new(1, 28)),
     ("command.toggle_review", ApiVersion::new(1, 26)),
