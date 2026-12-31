@@ -146,6 +146,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn no_bytes_make_either_reader_panic() {
+        let good = [
+            Down::Welcome { me: PeerId(7), max: 9 }.encode(),
+            Down::Refused("no".into()).encode(),
+            Up::ToEveryone(vec![1; 20]).encode(),
+            Up::Ping(3).encode(),
+        ];
+        // The same bytes each run.
+        let mut word = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut any = || {
+            word ^= word << 13;
+            word ^= word >> 7;
+            word ^= word << 17;
+            word
+        };
+        for round in 0..20_000 {
+            let mut bytes = good[round % good.len()].clone();
+            for _ in 0..=any() % 4 {
+                let at = usize::try_from(any()).unwrap_or(usize::MAX) % bytes.len();
+                bytes[at] = any().to_le_bytes()[0];
+            }
+            bytes.truncate(usize::try_from(any()).unwrap_or(usize::MAX) % (bytes.len() + 1));
+            _ = Down::decode(&bytes);
+            _ = Up::decode(&bytes);
+        }
+    }
+
+    #[test]
     fn every_frame_reads_back_as_written() {
         for down in [
             Down::Welcome {

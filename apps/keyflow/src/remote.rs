@@ -31,7 +31,7 @@ fn folder() -> PathBuf {
 pub fn serve(control: &str, to: UnboundedSender<Asked>) {
     let path = socket(control);
     if let Some(parent) = path.parent()
-        && let Err(why) = std::fs::create_dir_all(parent)
+        && let Err(why) = private_folder(parent)
     {
         tracing::warn!(keyflow.socket = %path.display(), %why, "keyflow: no command socket");
         return;
@@ -51,6 +51,14 @@ pub fn serve(control: &str, to: UnboundedSender<Asked>) {
             answer(stream, &to);
         }
     });
+}
+
+/// `folder` made if it isn't there, and this user's alone; one of another
+/// user's is refused, for its owner alone sets a folder's mode.
+fn private_folder(folder: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::create_dir_all(folder)?;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
 }
 
 fn answer(stream: UnixStream, to: &UnboundedSender<Asked>) {

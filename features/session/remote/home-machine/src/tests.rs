@@ -103,6 +103,47 @@ fn every_message_comes_back_as_it_was_said() {
 }
 
 #[test]
+fn no_bytes_from_another_machine_make_a_reader_panic() {
+    let ask = Ask::Open { project: 7, copy: true };
+    let seek = Say::Move {
+        number: 3,
+        action: TransportAction::Seek { seconds: 1.5 },
+    };
+    let state = TransportState::new(RATE, 97.5);
+    let good = [
+        desk::said(&ask),
+        desk::said(&seek),
+        desk::told(&News::Transport { clock: 9, done: 3, state }),
+    ];
+    // The same bytes each run.
+    let mut word = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut any = || {
+        word ^= word << 13;
+        word ^= word >> 7;
+        word ^= word << 17;
+        word
+    };
+    for round in 0..20_000 {
+        let mut bytes = good[round % good.len()].clone();
+        for _ in 0..=any() % 4 {
+            let at = usize::try_from(any()).unwrap_or(usize::MAX) % bytes.len();
+            bytes[at] = any().to_le_bytes()[0];
+        }
+        bytes.truncate(usize::try_from(any()).unwrap_or(usize::MAX) % (bytes.len() + 1));
+        _ = desk::hear_said::<Ask>(&bytes);
+        _ = desk::hear_said::<Say>(&bytes);
+        _ = desk::hear_told::<News>(&bytes);
+        _ = desk::hear_told::<Answer>(&bytes);
+    }
+}
+
+#[test]
+fn a_machine_lets_nobody_in_until_a_person_turns_it_on() {
+    let machines = Machines::default();
+    assert!(!machines.on && machines.known.is_empty() && machines.account.is_none());
+}
+
+#[test]
 fn a_waveform_comes_roughly_first_and_finely_when_its_wanted() {
     let level = |samples_per_peak, words: Vec<i16>| PeakLevel {
         samples_per_peak,

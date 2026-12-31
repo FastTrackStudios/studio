@@ -320,6 +320,39 @@ mod tests {
         assert_eq!(Frame::decode(&[SESSION, b'{']), None);
     }
 
+    #[test]
+    fn no_bytes_make_a_reader_panic_or_keep_more_than_it_may() {
+        let good = [
+            Frame::Update(Update(vec![1; 40])).encode(),
+            Frame::Document(7).encode(),
+            Frame::Version(Version::NOTHING).encode(),
+            split(vec![UPDATE; 400], PART_HEADER + 100, 3).remove(1),
+        ];
+        let mut parts = Parts::default();
+        // The same bytes each run.
+        let mut word = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut any = || {
+            word ^= word << 13;
+            word ^= word >> 7;
+            word ^= word << 17;
+            word
+        };
+        for round in 0..20_000 {
+            let mut bytes = good[round % good.len()].clone();
+            for _ in 0..=any() % 4 {
+                let at = usize::try_from(any()).unwrap_or(usize::MAX) % bytes.len();
+                bytes[at] = any().to_le_bytes()[0];
+            }
+            bytes.truncate(usize::try_from(any()).unwrap_or(usize::MAX) % (bytes.len() + 1));
+            _ = Frame::decode(&bytes);
+            _ = decode_tagged(&bytes);
+            if let Some(part) = Part::decode(&bytes) {
+                _ = parts.take(part);
+            }
+            assert!(parts.waiting() <= MOST_UNFINISHED);
+        }
+    }
+
     fn parts_of(frame: &[u8], max: usize, message: u64) -> Vec<Part> {
         split(frame.to_vec(), max, message)
             .iter()

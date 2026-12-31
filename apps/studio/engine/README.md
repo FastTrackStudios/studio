@@ -9,7 +9,7 @@ cargo run -p engine -- serve --output offline     # listens on 127.0.0.1:7410
 cargo run -p engine -- status                     # a client of that engine (STUDIO_ENGINE)
 ```
 
-`serve` takes `--addr` (default `127.0.0.1:7410`), `--output card|offline`, `--block <frames>` `--dmx network` (the lights go out as sACN or Art-Net once a universe is patched with `dmx_output.add_output`) and `--plugins <folders>` (third-party plug-ins hosted: CLAP ones from those folders, joined as `PATH` is, VST3 ones from the system's VST3 folders; without it every plug-in passes its sound through). The rest of the command line is in `src/main.rs`.
+`serve` takes `--addr` (default `127.0.0.1:7410`; one other computers can reach needs `--token-file <file>`, whose text each request then brings as `Authorization: Bearer …`: [`SECURITY.md`](../../../features/session/SECURITY.md); the command line brings the one in `STUDIO_ENGINE_TOKEN_FILE`), `--output card|offline`, `--block <frames>` `--dmx network` (the lights go out as sACN or Art-Net once a universe is patched with `dmx_output.add_output`) and `--plugins <folders>` (third-party plug-ins hosted: CLAP ones from those folders, joined as `PATH` is, VST3 ones from the system's VST3 folders; without it every plug-in passes its sound through). The rest of the command line is in `src/main.rs`.
 
 ## MCP
 

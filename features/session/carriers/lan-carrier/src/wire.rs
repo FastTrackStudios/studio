@@ -248,6 +248,37 @@ mod tests {
     }
 
     #[test]
+    fn no_bytes_make_the_reader_panic_or_take_more_than_it_may() {
+        let mut plain = Vec::new();
+        write_frame(&mut plain, None, HELLO, 1, 2, &[3; DOOR]).expect("written");
+        let mut sealed = Vec::new();
+        write_frame(&mut sealed, Some(&mut sealed_pair().0), DATA, 1, 2, &[3; DOOR]).expect("written");
+        let good = [plain, sealed];
+        // The same bytes each run.
+        let mut word = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut any = || {
+            word ^= word << 13;
+            word ^= word >> 7;
+            word ^= word << 17;
+            word
+        };
+        for round in 0..20_000 {
+            let mut bytes = good[round % good.len()].clone();
+            for _ in 0..=any() % 4 {
+                let at = usize::try_from(any()).unwrap_or(usize::MAX) % bytes.len();
+                bytes[at] = any().to_le_bytes()[0];
+            }
+            bytes.truncate(usize::try_from(any()).unwrap_or(usize::MAX) % (bytes.len() + 1));
+            if let Ok(frame) = read_frame(&mut bytes.as_slice(), None, DOOR) {
+                assert!(frame.payload.len() <= DOOR);
+            }
+            _ = read_frame(&mut bytes.as_slice(), Some(&mut sealed_pair().1), DOOR);
+        }
+        // One that says it's huge is turned away before room is made for it.
+        assert!(read_frame(&mut [0xff_u8; 64].as_slice(), None, MAX_MESSAGE).is_err());
+    }
+
+    #[test]
     fn the_door_proofs_need_the_key() {
         let (nc, ns) = ([1; 32], [2; 32]);
         let right = Door::new([9; 32], nc, ns);
