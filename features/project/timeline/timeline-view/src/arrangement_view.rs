@@ -471,6 +471,13 @@ pub fn ArrangementView(
     /// Places a window found in the recordings: drawn on their tracks.
     #[props(default)]
     found: Option<ReadSignal<Vec<crate::Found>>>,
+    /// Why the last best comp chose the take each phrase has: on the group's
+    /// row.
+    #[props(default)]
+    reasons: Option<ReadSignal<crate::Reasons>>,
+    /// Those reasons are put away.
+    #[props(default)]
+    on_reasons_shut: Option<EventHandler<()>>,
     /// Everyone else here and what each is doing (their selections, razor
     /// areas, pointer, what they're in the middle of): drawn over the lanes
     /// by the look's presence pages (`crate::presence`). Read only by those
@@ -1218,7 +1225,8 @@ pub fn ArrangementView(
         .iter()
         .filter_map(|track| {
             let comping = timeline_view_model::folds::stack(&project, &view.folded, *track);
-            let lanes = visible_lanes(*track, &comping, &derived.spans, window);
+            let mut lanes = visible_lanes(*track, &comping, &derived.spans, window);
+            timeline_view_model::takes::that_show(&project, &view, *track, &mut lanes);
             if lanes.is_empty() {
                 return None;
             }
@@ -1251,6 +1259,8 @@ pub fn ArrangementView(
             )
         })
         .collect();
+    // Which lanes show, in what order: what an item's place in its row is by.
+    let lane_order: Vec<_> = shown_lanes.iter().map(|(track, lanes, _)| (*track, lanes.clone())).collect();
     let take_counts = lane_bands
         .iter()
         .map(|(guid, lanes, _)| (guid.clone(), lanes.len()))
@@ -1692,7 +1702,7 @@ pub fn ArrangementView(
                 if let Some(meter) = &meter {
                     meter.lanes_built();
                 }
-                let items_from = key_of_parts((derived.revision, std::sync::Arc::as_ptr(&look) as usize, view.concert));
+                let items_from = key_of_parts((derived.revision, std::sync::Arc::as_ptr(&look) as usize, view.concert, &lane_order));
                 let mut lanes = crate::canvas::lanes(
                     &look,
                     &tracks,
@@ -1785,6 +1795,32 @@ pub fn ArrangementView(
         lanes_signal.set(lanes_now);
     }
     let lanes_h = (h - header_h - header_tall).max(0.0);
+    // Over the name filter's own way back, when both are on.
+    let above_filter = if timeline.view.track_filter.is_empty() { 10 } else { 46 };
+    let within = timeline.presence.time_selection;
+    let starred_lanes: Vec<crate::stars::StarredLane> = shown_lanes
+        .iter()
+        .filter_map(|(track, lanes, _)| {
+            let (_, top, height) = pointer_rows.iter().find(|(row, _, _)| *row == Some(*track))?;
+            Some((*track, lanes, *top, f64::from(*height)))
+        })
+        .flat_map(|(track, lanes, top, height)| {
+            lanes
+                .iter()
+                .enumerate()
+                .map(move |(n, lane)| (track, *lane, top, height, lanes.len(), n))
+        })
+        .map(|(track, lane, top, height, count, n)| {
+            let (down, tall) = timeline_view_model::drag::lane_band(height, count, n);
+            crate::stars::StarredLane {
+                track,
+                lane,
+                top: top + down as f32,
+                height: tall as f32,
+                rating: timeline_view_model::takes::rating(&project, &view, track, lane, within),
+            }
+        })
+        .collect();
     let mut rows_range = crate::zoom_sliders::rows_range(f64::from(lanes_h), f64::from(crate::tcp::row_height(&look)));
     if rows_for != RowsFor::Mouse {
         rows_range.0 = rows_range.0.max(if matches!(rows_for, RowsFor::Fingers { arm: true }) {
@@ -1964,7 +2000,7 @@ pub fn ArrangementView(
             renaming.peek().as_ref().map(|typing| typing.track),
             retyping.peek().as_ref().map(|typing| typing.typed.clone())
         ),
-        (shown_lanes.len(), envelopes_drawn),
+        (&lane_order, envelopes_drawn),
         wave_version,
         key_and_chords,
         std::sync::Arc::as_ptr(&look) as usize,
@@ -3687,17 +3723,71 @@ pub fn ArrangementView(
                         "Clear filter · {timeline.view.track_filter} ×"
                     }
                 }
+                if view.takes_from > 0 {
+                    button { "data-clear-takes-from": "yes",
+                        style: "position:absolute;z-index:9;bottom:{above_filter}px;left:10px;white-space:nowrap;padding:5px 9px;border-radius:5px;background:#252a33;border:1px solid #515969;color:#f4f5fa;",
+                        title: "Show every take",
+                        onclick: move |_| run(Some(timeline::TimelineAction::ShowTakesFrom { stars: 0 }.into())),
+                        "Takes with {view.takes_from}+ stars ×"
+                    }
+                }
+                if !only_tracks && !starred_lanes.is_empty() {
+                    crate::stars::TakeStars {
+                        lanes: starred_lanes,
+                        moved,
+                        live: LiveView { scrolled: scrolled.clone(), rows_laid: rows_laid.clone(), rows_moved: rows_moved.clone() },
+                        left: row_w,
+                        top: header_tall,
+                        width: arrange_w,
+                        height: lanes_h,
+                        fingers: matches!(rows_for, crate::tcp::RowsFor::Fingers { .. }),
+                        onrate: {
+                            let scene = scene.clone();
+                            move |(track, lane, stars)| {
+                                let edit = {
+                                    let scene = scene.borrow();
+                                    timeline_view_model::takes::rate(&scene.project, &scene.timeline, track, lane, stars)
+                                };
+                                run(edit);
+                            }
+                        },
+                        onopen: move |(track, lane, x, y)| {
+                            let mut menu = menu;
+                            menu.set(Some(crate::arrangement_menu::Menu {
+                                target: timeline_view_model::tools::Target::Takes(track, Some(lane)),
+                                at: ::tool::Point { x, y },
+                                rename: false,
+                                finger: true,
+                            }));
+                        },
+                    }
+                }
+                if let Some(reasons) = reasons.filter(|_| !only_tracks) {
+                    crate::reasons::ReasonChips {
+                        reasons,
+                        moved,
+                        live: LiveView { scrolled: scrolled.clone(), rows_laid: rows_laid.clone(), rows_moved: rows_moved.clone() },
+                        open: lane_order.iter().map(|(track, lanes)| (*track, lanes.len())).collect::<Vec<_>>(),
+                        lanes: crate::presence::Lanes { rows: pointer_rows.clone(), items: crate::presence::Shared::default(), spans: crate::presence::Shared::default(), ..presence_lanes.clone() },
+                        left: row_w,
+                        top: header_tall,
+                        width: arrange_w,
+                        height: lanes_h,
+                        fingers: matches!(rows_for, crate::tcp::RowsFor::Fingers { .. }),
+                        shut: move |()| if let Some(shut) = on_reasons_shut { shut.call(()) },
+                    }
+                }
                 // An armed track's input list, under its field: the tools'
                 // coordinates back to this box's (`lanes_at`, the other way).
                 {crate::arrangement_menu::show(menu, curve_menu, rows_for, (&project, &timeline), crossed, {
                     use timeline_view_model::tools::Target;
                     let (across, down) = scrolled.get();
                     let left = match menu().map(|menu| menu.target) {
-                        Some(Target::Track(_) | Target::Promote(_) | Target::RowChoices(_) | Target::RowDetails(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_)) => row_w,
+                        Some(Target::Track(_) | Target::Promote(_) | Target::BestComp(..) | Target::Takes(_, None) | Target::RowChoices(_) | Target::RowDetails(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_)) => row_w,
                         _ => row_w - across as f32,
                     };
                     let top = match menu().map(|menu| menu.target) {
-                        Some(Target::Track(_) | Target::Promote(_) | Target::RowChoices(_) | Target::RowDetails(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..) | Target::Slice{..} | Target::Clip(..) | Target::Lane(..)) => -down as f32,
+                        Some(Target::Track(_) | Target::Promote(_) | Target::BestComp(..) | Target::Takes(..) | Target::RowChoices(_) | Target::RowDetails(_) | Target::RemoveTracks(_) | Target::Control(..) | Target::Automation(_) | Target::Point(..) | Target::Curve(..) | Target::Slice{..} | Target::Clip(..) | Target::Lane(..)) => -down as f32,
                         _ => 0.0,
                     } + header_tall;
                     (
@@ -4910,6 +5000,23 @@ pub(crate) struct LiveView {
     pub(crate) scrolled: std::rc::Rc<std::cell::Cell<(f64, f64)>>,
     pub(crate) rows_laid: std::rc::Rc<std::cell::Cell<f64>>,
     pub(crate) rows_moved: std::rc::Rc<std::cell::Cell<f64>>,
+}
+
+impl LiveView {
+    /// Across and down, pixels.
+    pub(crate) fn scrolled(&self) -> (f64, f64) {
+        self.scrolled.get()
+    }
+
+    /// The rows' zoom they're laid out at.
+    pub(crate) fn rows_laid(&self) -> f64 {
+        self.rows_laid.get()
+    }
+
+    /// The rows' zoom shown now.
+    pub(crate) fn rows_moved(&self) -> f64 {
+        self.rows_moved.get()
+    }
 }
 
 impl PartialEq for LiveView {

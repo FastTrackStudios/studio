@@ -138,7 +138,7 @@ pub(crate) fn effects(owner: Owner, action: ChainAction) -> ProjectAction {
 }
 
 /// The layer an effect is added to: the chain's first.
-fn first_layer(project: &ProjectState, owner: Owner) -> String {
+pub(crate) fn first_layer(project: &ProjectState, owner: Owner) -> String {
     project
         .effects
         .chain(owner)

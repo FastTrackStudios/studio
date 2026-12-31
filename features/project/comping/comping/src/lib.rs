@@ -1028,8 +1028,8 @@ mod holds;
 
 pub use self::along::{How, Went};
 pub use self::analysis::{
-    AUTO_COMP, BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, SeamTrim, Stretch,
-    StretchRanking, TRIM_BEFORE_MS, TakeRank, analysis_action_schema,
+    AUTO_COMP, BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, Listening, Marks, NextBest, PHRASE_BARS,
+    PhraseReason, SeamSurvey, SeamTrim, Stretch, StretchRanking, TRIM_BEFORE_MS, TakeRank, Why, analysis_action_schema,
 };
 pub use self::holds::{CompHoldAction, CompHoldError, CompHolds, GRAIN, Kept, Take, hold_action_schema};
 

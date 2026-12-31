@@ -411,6 +411,24 @@ pub(crate) fn passes(covers: components::Covers, context: &key_bindings::Context
     }
 }
 
+/// Whether `name` moves what's picked a step at a time: with its key held
+/// down, everything it moves is one undo.
+pub(crate) fn nudges(name: &str) -> bool {
+    const THESE: &[&str] = &[
+        "command.nudge_items",
+        "command.slip_items",
+        "command.nudge_time_left",
+        "command.nudge_time_right",
+        "command.midi_nudge_notes",
+        "command.midi_transpose_notes",
+        "audio_editor.nudge_earlier",
+        "audio_editor.nudge_later",
+        "audio_editor.nudge_far_earlier",
+        "audio_editor.nudge_far_later",
+    ];
+    THESE.contains(&name)
+}
+
 #[cfg(test)]
 mod tests {
     use key_bindings::{Binding, Context, Keys, Lookup};

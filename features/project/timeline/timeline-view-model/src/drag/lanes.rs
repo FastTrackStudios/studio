@@ -135,13 +135,16 @@ impl<'a> TakeLanes<'a> {
         if !self.shown(item.track) {
             return heard();
         }
-        let Some((count, n)) = self.with(item.track, |comping| {
-            Some((comping.lanes().len(), comping.lanes().iter().position(|own| own.id == lane)?))
-        }) else {
-            return false;
-        };
-        let (top, height) = lane_band(1.0, count, n);
-        (rows.0 < top + height && rows.1 > top) || (rows.0 < lane_stack(1.0, count).0 && heard())
+        let mut lanes: Vec<LaneId> = self.with(item.track, |comping| comping.lanes().iter().map(|own| own.id).collect());
+        crate::takes::that_show(self.project, &self.timeline.view, item.track, &mut lanes);
+        if lanes.is_empty() {
+            return heard();
+        }
+        let in_its_own = lanes.iter().position(|own| *own == lane).is_some_and(|n| {
+            let (top, height) = lane_band(1.0, lanes.len(), n);
+            rows.0 < top + height && rows.1 > top
+        });
+        in_its_own || (rows.0 < lane_stack(1.0, lanes.len()).0 && heard())
     }
 
     /// Whether a razor area across `range` takes `item`: every lane shown,

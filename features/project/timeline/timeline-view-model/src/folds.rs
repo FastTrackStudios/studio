@@ -121,12 +121,23 @@ pub fn spans(project: &ProjectState, shut: &[TrackId]) -> Vec<Span> {
             }
         }
     }
+    // The folder's lane each recording is on, whatever lane a mic has it on.
+    let mut recorded = std::collections::BTreeMap::new();
+    for (&folder, display) in &stacks {
+        for item in project.items.on(stack_track(project, folder)) {
+            if let Some((pass, index)) = recording::PassId::of(item).zip(item.lane.and_then(|lane| display.lane_index(lane))) {
+                recorded.insert((folder, pass), index);
+            }
+        }
+    }
     let mut each: std::collections::HashMap<TrackId, Vec<(usize, f64, f64, ItemId)>> = std::collections::HashMap::new();
     for item in project.items.all() {
         for folder in folders_of.get(&item.track).into_iter().flatten() {
             each.entry(*folder).or_default().push((
-                item.lane
-                    .and_then(|lane| passes.get(&(*folder, item.track, lane)).copied())
+                recording::PassId::of(item)
+                    .and_then(|pass| recorded.get(&(*folder, pass)))
+                    .or_else(|| passes.get(&(*folder, item.track, item.lane?)))
+                    .copied()
                     .unwrap_or(usize::MAX),
                 item.position,
                 item.position + item.length,

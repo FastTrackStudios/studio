@@ -434,7 +434,15 @@ fn a_refusal_says_what_kind_it_is_whether_to_try_again_and_what_to_read() {
     };
     assert_eq!((step.reason(), step.step()), (missing, Some(2)));
     assert_eq!(BatchError::TooMany { count: 65 }.reason().class, Class::Limit);
-    assert_eq!(BatchError::Stale { expected: 1, now: 2 }.step(), None);
+    assert_eq!(
+        BatchError::Stale {
+            expected: 1,
+            now: 2,
+            changed: Vec::new()
+        }
+        .step(),
+        None
+    );
 }
 
 /// A refusal crosses a wire as JSON (an attached agent reads the app's):

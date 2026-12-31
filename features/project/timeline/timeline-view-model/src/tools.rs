@@ -2856,7 +2856,7 @@ impl Panel {
                 }]);
             }
             (Some("hits"), _) => Some(crate::editing_ui::find_hits(&scene.project, track, keys.shift)),
-            (Some("best-comp"), _) => Some(crate::editing_ui::best_comp(track)),
+            (Some("best-comp"), _) => Some(crate::editing_ui::best_comp(track, comping::Listening::default())),
             // Its take lanes shown under its head, or put away (old Studio's `show_lanes`).
             (Some("lanes"), _) => Some(Edit::Timeline(timeline::TimelineAction::ShowLanes {
                 track,
