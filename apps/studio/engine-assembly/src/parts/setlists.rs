@@ -282,6 +282,7 @@ impl Engine {
             if let Err(why) = self.restore_midi(&self.device_settings().midi) {
                 tracing::warn!(%why,"MIDI settings could not be restored");
             }
+            *self.macro_folder.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.with_file_name(macro_files::FOLDER));
             self.open_surfaces(path.with_file_name("control-surfaces.json"));
             // The output this device chose last time, opened again.
             self.monitor_pair.set(self.device_settings().output.monitor);

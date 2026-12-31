@@ -271,6 +271,7 @@
   45 lyrics
    6 lyrics-view
    8 mackie-control
+   8 macro-files
   24 macro-modulation
  134 marker
    3 mcp-client

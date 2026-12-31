@@ -1,5 +1,5 @@
 {
-"version": "1.64",
+"version": "1.65",
 "contracts": {
 "account": {
  "actions": {
@@ -1608,17 +1608,22 @@
 "macros": {
  "actions": {
   "delete_macro": {"effect":"destroys","input":{"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"},"since":"1.32"},
+  "export_macro": {"effect":"changes","input":{"properties":{"name":{"type":"string"},"to":{"type":"string"}},"required":["name","to"],"type":"object"},"since":"1.65"},
+  "import_macro": {"effect":"changes","input":{"properties":{"file":{"type":"string"}},"required":["file"],"type":"object"},"since":"1.65"},
   "list_macros": {"effect":"reads","input":{"properties":{},"required":[],"type":"object"},"since":"1.32"},
   "record_macro": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"since":"1.32"},
-  "run_macro": {"effect":"changes","input":{"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"},"since":"1.32"},
+  "review_macro": {"effect":"changes","input":{"properties":{"macro":{"$ref":"#/$defs/Macro"}},"required":["macro"],"type":"object"},"since":"1.65"},
+  "run_macro": {"effect":"changes","input":{"properties":{"name":{"type":"string"},"with":{"additionalProperties":{"$ref":"#/$defs/Value"},"type":"object"}},"required":["name"],"type":"object"},"since":"1.32"},
   "save_macro": {"effect":"changes","input":{"properties":{"macro":{"$ref":"#/$defs/Macro"}},"required":["macro"],"type":"object"},"since":"1.32"}
  },
  "definitions": {
   "Call": {"properties":{"action":{"type":"string"}},"required":["action"],"type":"object"},
-  "Macro": {"properties":{"name":{"type":"string"},"on_refusal":{"$ref":"#/$defs/OnRefusal","default":"take_back"},"says":{"default":"","type":"string"},"steps":{"items":{"$ref":"#/$defs/Step"},"type":"array"}},"required":["name","steps"],"type":"object"},
+  "Macro": {"properties":{"name":{"type":"string"},"on_refusal":{"$ref":"#/$defs/OnRefusal","default":"take_back"},"params":{"items":{"$ref":"#/$defs/Param"},"type":"array"},"says":{"default":"","type":"string"},"steps":{"items":{"$ref":"#/$defs/Step"},"type":"array"}},"required":["name","steps"],"type":"object"},
   "OnRefusal": {"oneOf":[{"const":"take_back","type":"string"},{"const":"skip","type":"string"}]},
+  "Param": {"properties":{"default":{"$ref":"#/$defs/Value"},"name":{"type":"string"},"says":{"default":"","type":"string"}},"required":["name","default"],"type":"object"},
   "Step": {"properties":{"run":{"$ref":"#/$defs/Call"},"target":{"$ref":"#/$defs/Target","default":"as_said"}},"required":["run"],"type":"object"},
-  "Target": {"oneOf":[{"const":"as_said","type":"string"},{"const":"selection","type":"string"},{"const":"each_item","type":"string"},{"const":"each_track","type":"string"},{"const":"kit","type":"string"}]}
+  "Target": {"oneOf":[{"const":"as_said","type":"string"},{"const":"selection","type":"string"},{"const":"each_item","type":"string"},{"const":"each_track","type":"string"},{"const":"kit","type":"string"}]},
+  "Value": true
  }
 },
 "marker": {

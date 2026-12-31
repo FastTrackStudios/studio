@@ -329,7 +329,10 @@ fn qualified_only(name: ActionName) -> bool {
 /// action that only one contract has. The keymap's commands answer only
 /// to their whole name (`command.play`): a bare `play` is the transport's.
 /// A name nothing has now is looked for among the old ones ([`ALIASES`]).
+///
+/// A macro's own name (`macro.tighten-the-kit`) is `macros.run_macro`'s.
 pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry, ActionError> {
+    let name = if macros::called(name).is_some() { "macros.run_macro" } else { name };
     let parsed = action_call::Name::parse(name);
     let mut found = catalog.iter().filter(|entry| {
         entry.name.action == parsed.action
@@ -367,7 +370,15 @@ impl Action {
     /// one, or arguments its contract won't take are refused, naming it.
     pub fn from_call(call: Call) -> Result<Action, ActionError> {
         let entry = resolve(CATALOG, &call.name)?;
-        let mut args = call.args;
+        let mut args = match macros::called(&call.name) {
+            // What it's given are the macro's parameters.
+            Some(of) => [
+                ("name".to_owned(), Value::Text(of.to_owned())),
+                ("with".to_owned(), Value::Map(call.args)),
+            ]
+            .into(),
+            None => call.args,
+        };
         args.insert(action_call::ACTION.to_owned(), Value::Text(entry.name.action.to_owned()));
         parse(entry.name.contract, Value::Map(args)).map_err(|why| ActionError::BadArguments {
             name: entry.name.to_string(),
@@ -2298,6 +2309,9 @@ actions! {
         DeleteMacro "delete_macro" Destroys,
         RunMacro "run_macro" Changes,
         RecordMacro "record_macro" Changes,
+        ExportMacro "export_macro" Changes,
+        ImportMacro "import_macro" Changes,
+        ReviewMacro "review_macro" Changes,
     }
     ControlSurface("control_surface", control_surface::SurfaceAction, control_surface::SurfaceAction) {
         AddSurface "add_surface" Changes,

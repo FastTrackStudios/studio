@@ -212,6 +212,10 @@ impl Check<'_> {
         if reference(old).is_some() || reference(new).is_some() {
             return self.narrower(path, old, new);
         }
+        // By name, too: a definition that is anything (`action_call::Value`).
+        if takes_anything(new) {
+            return;
+        }
         if takes_anything(old) {
             self.broken.push(format!("{path} took anything, and takes less now"));
             return;

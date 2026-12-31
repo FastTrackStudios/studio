@@ -11,6 +11,7 @@ fn table(input: Value) -> Value {
     let definitions = json!({
         "Track": { "type": "integer", "minimum": 0 },
         "Law": { "type": "string", "enum": ["linear", "power"] },
+        "Any": true,
         "Tree": { "type": "object", "properties": { "in": { "$ref": "#/$defs/Tree" }, "gain": { "type": "number" } } },
     });
     json!({ "version": "1.0", "contracts": { "mixer": { "actions": { "set_volume": { "effect": "changes", "needs": "edit", "since": "1.0", "input": input } }, "definitions": definitions } } })
@@ -18,6 +19,13 @@ fn table(input: Value) -> Value {
 
 fn volume() -> Value {
     json!({ "type": "object", "properties": { "id": { "$ref": "#/$defs/Track" }, "gain": { "type": "number", "minimum": 0.0, "maximum": 4.0 }, "law": { "$ref": "#/$defs/Law" } }, "required": ["id", "gain"] })
+}
+
+/// Anything by a definition's name is still anything.
+#[test]
+fn what_takes_anything_by_name_takes_what_it_did() {
+    let named = table(json!({ "type": "object", "properties": { "with": { "$ref": "#/$defs/Any" } }, "required": [] }));
+    assert_eq!(breaks(&named, &named, &[]), Vec::<String>::new());
 }
 
 /// What changing the action's input with `change` breaks.
