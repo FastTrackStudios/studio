@@ -521,7 +521,7 @@ fn a_file_nothing_uses_is_put_aside_only_when_asked_twice() {
     };
     scan.unused.insert("Media/Old take.wav".into(), here(3.0));
     let (mut window, sent) = mounted(scan);
-    press(&mut window, "[data-media-show=Unused]", 10.0);
+    press(&mut window, "[data-choice=media-Unused]", 10.0);
     // A selector's spaces split it: one inside a value is written as a no-break space.
     press(&mut window, "[data-media-row=\"Media/Old\u{a0}take.wav\"]", 600.0);
     press(&mut window, "[data-media-delete]", 1200.0);

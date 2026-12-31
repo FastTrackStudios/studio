@@ -10023,6 +10023,7 @@ dependencies = [
  "signal",
  "timeline",
  "track",
+ "window-parts",
 ]
 
 [[package]]
@@ -14857,6 +14858,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mark-manager"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "dioxus",
+ "headless-window",
+ "marker",
+ "project",
+ "tempo-map",
+ "timeline",
+ "timeline-view-model",
+ "transport",
+ "window-parts",
+]
+
+[[package]]
 name = "marker"
 version = "26.12.3"
 dependencies = [
@@ -14960,6 +14977,7 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "track",
+ "window-parts",
 ]
 
 [[package]]
@@ -24538,6 +24556,7 @@ dependencies = [
  "loading",
  "loading-view",
  "lyrics-view",
+ "mark-manager",
  "macros",
  "marker",
  "media",
@@ -24873,6 +24892,7 @@ dependencies = [
  "changes",
  "changes-conformance",
  "chart",
+ "chart-apply",
  "chart-editing",
  "chart-part",
  "chart-playback",
@@ -27502,6 +27522,7 @@ dependencies = [
  "timeline",
  "timeline-view-model",
  "track",
+ "window-parts",
 ]
 
 [[package]]
