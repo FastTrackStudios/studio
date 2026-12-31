@@ -34,6 +34,7 @@ fn scene(mouse: MidiBindings) -> SceneRef {
             height: 600.0 - BAR_H,
             lanes: Vec::new(),
             bar: BAR_H,
+            bands: 0.0,
         },
         cam: Camera {
             zoom: 80.0,
@@ -41,6 +42,7 @@ fn scene(mouse: MidiBindings) -> SceneRef {
             left: 0.0,
             top: 96.0,
             lines: 128.0,
+            first: 0.0,
         },
         ..Scene::default()
     }))
@@ -54,6 +56,7 @@ fn on_c4(x: f64) -> Point {
         left: 0.0,
         top: 96.0,
         lines: 128.0,
+        first: 0.0,
     };
     Point {
         x: KEYS_W + x,

@@ -98,7 +98,7 @@ pub const HARBOR_LIGHTS: &str = include_str!("../../../../music/keyflow/keyflow-
 pub const PAPER_BOATS: &str = include_str!("../../../../music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf");
 
 /// A fixture chart laid over an empty project, its chart item's MIDI the chart.
-fn laid(name: &'static str, text: &str, title: &str) -> Fixture {
+pub(crate) fn laid(name: &'static str, text: &str, title: &str) -> Fixture {
     let mut next = 100;
     let mut fresh = || {
         next += 1;
