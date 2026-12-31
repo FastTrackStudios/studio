@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 // `std`'s panics in a browser; the same clock natively.
 use web_time::Instant;
 
@@ -12,7 +12,7 @@ use anyrender::PaintScene as _;
 use anyrender::recording::RenderCommand;
 use kurbo::{Affine, Rect};
 
-use crate::model::{Camera, Lanes};
+use crate::model::{Camera, Hit, Lanes, Shown};
 
 /// A recording, kept by reference.
 /// Commands recorded once and drawn by reference (`append_shared`).
@@ -97,6 +97,10 @@ pub struct Painter {
     /// Rows' items in chunks recorded at one zoom: drawn scaled while a zoom
     /// stays near it, recorded again once it's moved further ([`Chunks`]).
     chunks: Chunks,
+    /// The items the chunks are of, and how many lists of them there have
+    /// been: what a chunk is known by on its way from a thread.
+    chunks_of: Option<Held<Shown>>,
+    lists: u64,
     /// The chunks of the zoom before: what stands in, scaled, where the
     /// zoom drawn now has no chunk recorded yet.
     previous: Option<Chunks>,
@@ -109,8 +113,9 @@ pub struct Painter {
     /// then a frame asks for chunks and never records one while anything
     /// stands in.
     recorders: Option<crate::record::Recorders>,
-    /// The lanes as the recording threads have them (by the items' identity).
-    shared: Option<(usize, Arc<Lanes>)>,
+    /// The lanes as the recording threads have them: for as long as the
+    /// items are the ones it holds.
+    shared: Option<Arc<Lanes>>,
     /// What this frame wants recorded, by how soon (lower first).
     wanted: Vec<(f64, crate::record::Job)>,
     /// Where items whose pages it can draw go instead of the scene
@@ -118,14 +123,15 @@ pub struct Painter {
     instanced: Option<Rc<RefCell<crate::instanced::Instanced>>>,
     /// What the instanced items were placed for (the lanes and the view):
     /// the same again, they stand as they are.
-    instanced_for: Option<(usize, usize, [u64; 6])>,
+    instanced_for: Option<(Held<Shown>, Option<Held<Hit>>, [u64; 6])>,
     /// Items left to the scene last frame (pages it couldn't draw instanced).
     fell_back: usize,
     /// This frame, the instanced items stand as they were: none placed.
     keep_items: bool,
-    /// What the instanced heads were placed for (the lanes, the view's top,
-    /// the rows' zoom, its height); heads left to the scene last time.
-    heads_for: Option<(usize, [u64; 4], u64)>,
+    /// What the instanced heads were placed for (the heads on show and where,
+    /// the view's top, the rows' zoom, its height); heads left to the scene
+    /// last time.
+    heads_for: Option<(u64, [u64; 4], u64)>,
     heads_fell_back: usize,
     /// The threads that fit pages, when it has them ([`Painter::fit_on`]),
     /// and what's been asked of them and not come back (by page and spans).
@@ -141,13 +147,43 @@ pub struct Painter {
     animating: f64,
 }
 
+/// What was drawn from a list, to tell it from another. The list itself may
+/// be dropped; its place isn't given to a new one while this is held. (Known
+/// by its address alone, a list built where a dropped one was would be taken
+/// for it, and the picture from before would stay.)
+struct Held<T>(Weak<Vec<T>>);
+
+impl<T> Held<T> {
+    fn of(list: &Arc<Vec<T>>) -> Held<T> {
+        Held(Arc::downgrade(list))
+    }
+}
+
+impl<T> PartialEq for Held<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Weak::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The heads of `rows` and where `plan` draws them, as a number.
+fn heads_on(lanes: &Lanes, plan: &crate::model::Plan<'_>, rows: std::ops::Range<usize>) -> u64 {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+    let mut hasher = DefaultHasher::new();
+    for index in rows {
+        let (top, height) = plan.span(index);
+        let head = lanes.rows[index].head.as_ref().map(|head| (head.page, head.key));
+        (index, head, top.to_bits(), height.to_bits()).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 /// Each row's items over spans of time, recorded at one zoom: by row,
 /// whether its lanes are folded, and the chunk's place; each with the row
 /// height it was recorded at.
 #[derive(Default)]
 struct Chunks {
-    /// The lanes they were recorded from (by identity).
-    lanes: usize,
+    /// Which list of items they were recorded from ([`Painter::lists`]).
+    list: u64,
     zoom: f64,
     /// Each with the row height it was recorded at and whether it's whole
     /// (an unfinished one, items left for a later frame, is recorded again
@@ -157,7 +193,7 @@ struct Chunks {
 
 impl Chunks {
     fn id(&self) -> crate::record::SetId {
-        (self.lanes, self.zoom.to_bits())
+        (self.list, self.zoom.to_bits())
     }
 }
 
@@ -517,6 +553,7 @@ impl Painter {
             self.asked_fits.clear();
             self.looks += 1;
             (self.chunks, self.previous, self.overview) = (Chunks::default(), None, None);
+            self.chunks_of = None;
             (self.instanced_for, self.heads_for) = (None, None);
             self.moving.clear();
             self.meters.clear();
@@ -541,12 +578,11 @@ impl Painter {
     /// The lanes as the recording threads have them: shared once for each
     /// set of items.
     fn shared_lanes(&mut self, lanes: &Lanes) -> Arc<Lanes> {
-        let id = Arc::as_ptr(&lanes.items) as usize;
         match &self.shared {
-            Some((was, shared)) if *was == id => shared.clone(),
+            Some(shared) if Arc::ptr_eq(&shared.items, &lanes.items) => shared.clone(),
             _ => {
                 let shared = Arc::new(lanes.clone());
-                self.shared = Some((id, shared.clone()));
+                self.shared = Some(shared.clone());
                 shared
             }
         }
@@ -746,15 +782,17 @@ impl Painter {
         self.started = Some(started);
         if with_lanes && let Some(instanced) = &self.instanced {
             let now = (
-                Arc::as_ptr(&lanes.items) as usize,
+                Held::of(&lanes.items),
                 // Detection and marker corrections can leave every item unchanged.
-                lanes.hits.as_ptr() as usize,
+                (!lanes.hits.is_empty()).then(|| Held::of(&lanes.hits)),
                 [camera.scroll, camera.zoom, camera.top, camera.rows, camera.width, camera.height].map(f64::to_bits),
             );
             // (Not while a fit is out: what stands in for it is placed again
             // when it's back.)
-            let same =
-                self.instanced_for == Some(now) && self.fell_back == 0 && instanced.borrow().pending == 0 && self.asked_fits.is_empty();
+            let same = self.instanced_for.as_ref() == Some(&now)
+                && self.fell_back == 0
+                && instanced.borrow().pending == 0
+                && self.asked_fits.is_empty();
             self.instanced_for = Some(now);
             self.keep_items = same;
             if !same {
@@ -1339,7 +1377,7 @@ impl Painter {
             let keep_heads = match &self.instanced {
                 Some(instanced) if with_lanes => {
                     let now = (
-                        Arc::as_ptr(&lanes.items) as usize,
+                        heads_on(lanes, &plan, rows.clone()),
                         [camera.top, camera.rows, camera.height, lanes.panel].map(f64::to_bits),
                         self.turns(),
                     );
@@ -2360,11 +2398,13 @@ impl Painter {
     /// view is moving and their zoom is near (drawn scaled); else chunks at
     /// this zoom, begun now, those it had standing in until they're recorded.
     fn choose_chunks(&mut self, lanes: &Lanes, camera: &Camera) {
-        let (id, zoom) = (std::ptr::from_ref(lanes.items.as_ref()) as usize, camera.zoom.max(f64::EPSILON));
-        if self.chunks.lanes != id {
+        let (items, zoom) = (Held::of(&lanes.items), camera.zoom.max(f64::EPSILON));
+        if self.chunks_of.as_ref() != Some(&items) {
+            self.chunks_of = Some(items);
+            self.lists += 1;
             (self.chunks, self.previous) = (
                 Chunks {
-                    lanes: id,
+                    list: self.lists,
                     zoom,
                     kept: HashMap::new(),
                 },
@@ -2372,7 +2412,7 @@ impl Painter {
             );
             let end = lanes.runs.iter().map(|run| run.shown.start + run.shown.length).fold(0.0, f64::max);
             self.overview = (end > 0.0).then(|| Chunks {
-                lanes: id,
+                list: self.lists,
                 zoom: camera.width.max(1.0) / end,
                 kept: HashMap::new(),
             });
@@ -2391,7 +2431,7 @@ impl Painter {
         let old = std::mem::replace(
             &mut self.chunks,
             Chunks {
-                lanes: id,
+                list: self.lists,
                 zoom,
                 kept: HashMap::new(),
             },
@@ -2713,6 +2753,12 @@ impl Painter {
             stand_in,
         };
         self.fitted_page(lanes, (key, item.page), (inputs, spans), &values, painted)
+    }
+
+    /// Whether the last frame placed the instanced items again.
+    #[cfg(test)]
+    pub(crate) fn placed_again(&self) -> bool {
+        !self.keep_items
     }
 
     pub(crate) fn turns(&self) -> u64 {
