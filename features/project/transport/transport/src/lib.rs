@@ -202,6 +202,11 @@ pub struct TransportState {
     /// Nothing else moves it off a sample.
     #[serde(default)]
     pub anchor_fraction: f64,
+    /// Whether recordings keep their pitch at a play rate other than 1
+    /// (slower to practise with, the key as it is), or go down and up
+    /// with it as a tape does.
+    #[serde(default)]
+    pub preserve_pitch: bool,
 }
 
 const fn one() -> f64 {
@@ -228,6 +233,7 @@ impl TransportState {
             locating: None,
             play_rate: 1.0,
             anchor_fraction: 0.0,
+            preserve_pitch: false,
         }
     }
 
@@ -572,6 +578,10 @@ impl TransportState {
                 }
             },
             TransportAction::SetPlayRate { rate } | TransportAction::SetPlayRateAt { rate, .. } => Ok(Self { play_rate: rate, ..moved }),
+            TransportAction::SetPlayPreservePitch { on } => Ok(Self {
+                preserve_pitch: on,
+                ..moved
+            }),
         }
     }
 
@@ -630,13 +640,15 @@ pub enum TransportAction {
     /// Set the time signature: `numerator` beats (1 to 64) of
     /// `1 / denominator` notes (1, 2, 4… 64) to a bar.
     SetMeter { numerator: u16, denominator: u16 },
-    /// Play faster or slower (varispeed), 0.25 to 4 times: 1 is as
-    /// recorded.
+    /// Play faster or slower, 0.25 to 4 times: 1 is as recorded. Pitch
+    /// goes with it (varispeed) unless it's preserved.
     SetPlayRate { rate: f64 },
     /// Play at `rate` from frame `at` of the engine's clock (stopped, at
     /// once): a tempo nudged on a bar line. While a set goes to another
     /// song, from that song's first frame.
     SetPlayRateAt { rate: f64, at: u64 },
+    /// Whether recordings keep their pitch when played faster or slower.
+    SetPlayPreservePitch { on: bool },
 }
 
 /// Why an action was refused.
@@ -710,6 +722,16 @@ mod tests {
         assert_eq!(coming.apply(Stop, 600).unwrap().position_at(600), Samples(0));
         let sought = playing().apply(Seek { seconds: 2.0 }, 500).unwrap();
         assert_eq!(sought.apply(Stop, 600).unwrap().position_at(600), Samples(96_000));
+    }
+
+    #[test]
+    fn preserving_pitch_moves_nothing_else() {
+        let slow = playing().apply(SetPlayRate { rate: 0.8 }, 500).unwrap();
+        assert!(!slow.preserve_pitch);
+        let kept = slow.apply(SetPlayPreservePitch { on: true }, 1_000).unwrap();
+        assert!(kept.preserve_pitch && kept.play_rate == 0.8);
+        assert_eq!(kept.exact_at(5_000), slow.exact_at(5_000));
+        assert!(!kept.apply(SetPlayPreservePitch { on: false }, 2_000).unwrap().preserve_pitch);
     }
 
     #[test]

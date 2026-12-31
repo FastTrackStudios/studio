@@ -658,7 +658,8 @@ fn ask_of_transport(action: &TransportAction) -> Option<Ask> {
         | TransportAction::SetMetronome { .. }
         | TransportAction::SetMeter { .. }
         | TransportAction::SetPlayRate { .. }
-        | TransportAction::SetPlayRateAt { .. } => None,
+        | TransportAction::SetPlayRateAt { .. }
+        | TransportAction::SetPlayPreservePitch { .. } => None,
     }
 }
 

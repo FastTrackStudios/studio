@@ -334,6 +334,9 @@ impl WebEngine {
                 {
                     self.players.values().for_each(|player| player.land(seconds));
                 }
+                if let TransportAction::SetPlayPreservePitch { on } = action {
+                    self.audio_items.keep_pitch.stretch(on);
+                }
                 self.transport.execute(action).map_err(|why| Refused::Transport { why })
             }
             Command::Clock(exchange) => {

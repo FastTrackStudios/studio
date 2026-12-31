@@ -582,20 +582,25 @@ pub fn rate_angle(rate: f64) -> f64 {
 }
 
 /// The play rate's dial (dragged up or down, locked; a double press puts it
-/// back to its own speed) and the project's timebase (its menu on a press),
-/// together at the bar's right: how the song's time runs.
+/// back to its own speed), and whether recordings keep their pitch at it.
+/// In the title bar, and in the phone's sliding track panel.
 #[component]
-fn RateAndTimebase(screen: ScreenHandle) -> Element {
+pub(crate) fn PlayRate(screen: ScreenHandle) -> Element {
     let screen = screen.0;
-    let timebase = screen.project.read().timebases.project;
-    let rate = (screen.transport)().play_rate;
+    let Shown {
+        play_rate: rate,
+        preserve_pitch: preserves,
+        ..
+    } = (screen.transport)();
+    let preserving = screen.clone();
     let from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(1.0f64)));
     let (turning, resetting) = (screen.clone(), screen.clone());
     let angle = rate_angle(rate).to_radians();
     let (tip_x, tip_y) = (8.0 + 5.0 * angle.sin(), 8.0 - 5.0 * angle.cos());
     let lit = if (rate - 1.0).abs() > 1e-6 { YELLOW } else { INK };
+    let note = if preserves { YELLOW } else { INK };
     rsx! {
-        Group { mark: "rate",
+        div { style: "display:flex; align-items:stretch;",
             DragNumber {
                 mark: "rate",
                 place: value_drag::Place::TitleRate,
@@ -613,6 +618,38 @@ fn RateAndTimebase(screen: ScreenHandle) -> Element {
                     span { style: "min-width:34px; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; color:{lit};", "{rate:.2}×" }
                 }
             }
+            div {
+                "data-title-preserve-pitch": "{preserves}",
+                title: if preserves { "Pitch is kept at any play rate: press to let it follow the speed" } else { "Pitch follows the play rate: press to keep it" },
+                style: "padding:0 8px 0 2px; display:flex; align-items:center; cursor:pointer;",
+                onpointerdown: move |event| event.stop_propagation(),
+                onclick: move |event: MouseEvent| {
+                    event.stop_propagation();
+                    preserving.run_action(transport::TransportAction::SetPlayPreservePitch { on: !preserves }.into());
+                },
+                // A note, held (a line under it) while its pitch is kept.
+                svg { width: "14", height: "16", view_box: "0 0 14 16", style: "width:14px; height:16px;",
+                    ellipse { cx: "5", cy: "10", rx: "2.8", ry: "2.1", fill: note }
+                    path { d: "M7.6 10V2.5l3.4 1.6", fill: "none", stroke: note, stroke_width: "1.4", stroke_linecap: "round" }
+                    if preserves {
+                        path { d: "M1.5 14.5h11", fill: "none", stroke: YELLOW, stroke_width: "1.4", stroke_linecap: "round" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The play rate and the project's timebase (its menu on a press), together
+/// at the bar's right: how the song's time runs.
+#[component]
+fn RateAndTimebase(screen: ScreenHandle) -> Element {
+    let handle = screen.clone();
+    let screen = screen.0;
+    let timebase = screen.project.read().timebases.project;
+    rsx! {
+        Group { mark: "rate",
+            PlayRate { screen: handle }
             Divider {}
             div {
                 "data-title-timebase": "{timebase_name(timebase)}",

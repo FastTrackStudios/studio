@@ -1375,6 +1375,7 @@ actions! {
         SetMetronome "set_metronome" Changes,
         SetMeter "set_meter" Changes,
         SetPlayRate "set_play_rate" Changes,
+        SetPlayPreservePitch "set_play_preserve_pitch" Changes,
     }
     Track("track", track::TrackAction, track::TrackAction) {
         AddTrack "add_track" Changes,
