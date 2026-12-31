@@ -54,10 +54,7 @@ fn one_bypassed_with_a_key_down_ends_what_it_played() {
 fn a_layer_beside_it_plays_the_keys_as_they_are() {
     let layer = |name: &str, keys: Span, blocks: &[(&str, &str)]| Layer {
         name: name.into(),
-        notes: Notes {
-            keys,
-            ..Notes::default()
-        },
+        notes: Notes { keys, ..Notes::default() },
         ..chain(blocks).lanes[0].clone()
     };
     let split = Chain {

@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 
 use effect_chains::{EffectsAction, Owner};
-use item::{Item, ItemAction, ItemId};
+use item::{Item, ItemAction};
 use item_editing::{ArrangeError, Edited, On, Outcome, plays, reached};
 use midi_item::{Body, MidiItem, Note, NoteId, TICKS_PER_QUARTER};
 use note_effects::NoteEffect;
@@ -55,7 +55,9 @@ pub(crate) fn print_effects(project: &ProjectState, on: &On) -> Result<Outcome, 
         let running = running(project, track);
         if let Some((_, block)) = running.iter().find(|(_, block)| is_automated(project, block)) {
             let name = effect_of(block).map_or("an effect", NoteEffect::title);
-            return Err(cant(&format!("{name} is automated, and that can't be printed: remove its automation first")));
+            return Err(cant(&format!(
+                "{name} is automated, and that can't be printed: remove its automation first"
+            )));
         }
         if running.is_empty() {
             continue;
@@ -83,7 +85,10 @@ fn print_track(project: &ProjectState, track: TrackId, running: &[Running<'_>], 
     let (heard, quiet): (Vec<&Item>, Vec<&Item>) = items.partition(|item| !item.muted && plays(project, item));
     let alone = quiet.iter().map(std::slice::from_ref);
     for together in std::iter::once(heard.as_slice()).chain(alone).filter(|items| !items.is_empty()) {
-        let sources = together.iter().map(|item| Source::of(project, item)).collect::<Result<Vec<_>, _>>()?;
+        let sources = together
+            .iter()
+            .map(|item| Source::of(project, item))
+            .collect::<Result<Vec<_>, _>>()?;
         for (source, notes) in sources.iter().zip(play(&project.tempo, &sources, running)) {
             source.write(&notes, to)?;
         }
@@ -101,7 +106,10 @@ fn running(project: &ProjectState, track: TrackId) -> Vec<Running<'_>> {
     let Some(chain) = project.effects.chain(Owner::Track(track)) else {
         return Vec::new();
     };
-    let blocks = chain.lanes.iter().flat_map(|layer| layer.blocks.iter().map(move |block| (layer, block)));
+    let blocks = chain
+        .lanes
+        .iter()
+        .flat_map(|layer| layer.blocks.iter().map(move |block| (layer, block)));
     blocks
         .filter(|(layer, block)| effect_of(block).is_some() && block.wet > 0.0 && !chain.is_block_off(layer, block))
         .map(|(layer, block)| (layer.name.as_str(), block))
@@ -236,7 +244,11 @@ impl<'a> Source<'a> {
     fn write(&self, notes: &[Played], to: &mut Edited) -> Result<(), ArrangeError> {
         let mut content = self.unrolled();
         let mut before = std::mem::take(&mut content.notes);
-        let muted: BTreeMap<NoteId, Note> = before.iter().filter(|(_, note)| note.muted).map(|(id, note)| (*id, *note)).collect();
+        let muted: BTreeMap<NoteId, Note> = before
+            .iter()
+            .filter(|(_, note)| note.muted)
+            .map(|(id, note)| (*id, *note))
+            .collect();
         before.retain(|_, note| !note.muted);
         let mut fresh = before.keys().chain(muted.keys()).map(|id| id.0).max().unwrap_or(0);
         content.notes = muted;
@@ -281,10 +293,7 @@ impl<'a> Source<'a> {
         // Its notes are its own now, whatever it shared them with.
         let mut data = content.write_into(&self.item.data);
         data.remove(midi_item::POOL);
-        to.make(ItemAction::SetItemData {
-            id,
-            data,
-        })?;
+        to.make(ItemAction::SetItemData { id, data })?;
         if last > self.end() {
             to.make(ItemAction::TrimItem {
                 id,

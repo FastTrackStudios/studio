@@ -70,6 +70,7 @@ pitch-correction-engine.workspace = true
 transient-engine.workspace = true
 bass-enhancer-engine.workspace = true
 drum-trigger-engine.workspace = true
+note-effects.workspace = true
 note-effects-engine.workspace = true
 nam-engine.workspace = true
 amp-sim-engine.workspace = true

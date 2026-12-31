@@ -21,8 +21,8 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use parameters::Normalized;
 use note_effects::NoteEffect;
+use parameters::Normalized;
 use processor::Processor;
 use signal::Block;
 use signal_engine::patches::{MadeBlock, MakeBlock, Making, Values};

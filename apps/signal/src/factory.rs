@@ -201,7 +201,10 @@ mod tests {
         let read = |rel: &str| -> serde_json::Value { serde_json::from_slice(&std::fs::read(presets.join(rel)).unwrap()).unwrap() };
         let mut set = Vec::new();
         for rel in files(&presets) {
-            let kind = rel.strip_prefix("blocks/").and_then(|rest| rest.split_once('/')).map(|(kind, _)| kind);
+            let kind = rel
+                .strip_prefix("blocks/")
+                .and_then(|rest| rest.split_once('/'))
+                .map(|(kind, _)| kind);
             if let Some(effect) = kind.and_then(NoteEffect::named) {
                 set.push((effect.name().to_owned(), read(&rel)["params"].clone()));
             } else if rel.starts_with("modules/Notes/") {

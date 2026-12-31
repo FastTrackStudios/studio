@@ -125,9 +125,7 @@ pub fn scale_keys(inputs: &CurveInputs) -> Vec<Series> {
 }
 
 pub fn chord_keys(inputs: &CurveInputs) -> Vec<Series> {
-    let voices: Vec<i32> = (0..CHORD_VOICES)
-        .map(|n| inputs.or(&format!("p{n}"), 0.0).round() as i32)
-        .collect();
+    let voices: Vec<i32> = (0..CHORD_VOICES).map(|n| inputs.or(&format!("p{n}"), 0.0).round() as i32).collect();
     over(-24..25, |key| key == 0 || voices.contains(&key))
 }
 
@@ -185,7 +183,12 @@ mod tests {
     fn the_keys_of_a_scale_and_of_a_chord_are_lit() {
         let lit = |all: Vec<Series>| -> Vec<f64> {
             let points = series(all, "lit");
-            points.iter().step_by(2).filter(|(_, high)| *high == 1.0).map(|(key, _)| *key).collect()
+            points
+                .iter()
+                .step_by(2)
+                .filter(|(_, high)| *high == 1.0)
+                .map(|(key, _)| *key)
+                .collect()
         };
         // D major.
         assert_eq!(lit(scale_keys(&inputs().with("root", 2.0))), [1.0, 2.0, 4.0, 6.0, 7.0, 9.0, 11.0]);

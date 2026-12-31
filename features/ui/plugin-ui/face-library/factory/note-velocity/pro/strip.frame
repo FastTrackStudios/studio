@@ -1,0 +1,27 @@
+<Document id="fc8e7b55-bc2a-5379-bf12-ac6af3bb8b46">
+  <Page name="Surface" id="c400b720-58ed-5b8d-b69a-4c22614c6a02">
+    <Frame name="Velocity curve in a strip" id="7772cf5e-582a-5851-b7f6-2d8e1a0657e9" w=94 h=96>
+      <Frame name="picture" id="9237e35a-7db7-5fdc-9ce3-d341783d011a" x=6 y=4 w=81 h=84 radius=9 clip=true fill="#111111">
+        <Frame name="picture" id="d7fd74c4-1582-5b6e-9c44-f4df62c306e4" w=81 h=84 clip=true>
+          <Rectangle name="line" id="4eb05b3b-4b51-53f3-b049-8d6ab81e04d6" x=20.25 w=1 h=84 fill="#c2c2c214" />
+          <Rectangle name="line" id="c1b6c7c9-e6f2-525a-b252-c7d61fece31a" y=21 w=81 h=1 fill="#c2c2c214" />
+          <Rectangle name="line" id="36d0914b-5a3e-5921-8c5b-efc6c17cb661" x=40.5 w=1 h=84 fill="#c2c2c214" />
+          <Rectangle name="line" id="a6a57f8e-ab65-532d-8609-5c79178c040c" y=42 w=81 h=1 fill="#c2c2c214" />
+          <Rectangle name="line" id="5bfec989-0ef7-5578-b4f1-0bfd20ebe33e" x=60.75 w=1 h=84 fill="#c2c2c214" />
+          <Rectangle name="line" id="503f158b-6265-53f4-8499-4b58bc4b92ad" y=63 w=81 h=1 fill="#c2c2c214" />
+          <Frame name="curve" id="9d628dce-4d5f-5259-ac9b-a56917a9b828" w=81 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/bend"}}},{"name":"p1","source":{"Param":{"addr":"notes/softest"}}},{"name":"p2","source":{"Param":{"addr":"notes/hardest"}}}],"provider":"notes.hardness","series":"curve","style":{"Area":{"baseline":-10.0}},"x":{"Linear":{"max":128.0,"min":0.0}},"y":{"curve":"Linear","max":134.0,"min":-4.0}}},"slots":[{"node":"e363c795-40cc-5514-9b18-527baddeea21","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="area" id="e363c795-40cc-5514-9b18-527baddeea21" w=81 h=84 fill="#2fdcec24" />
+          </Frame>
+          <Frame name="light" id="02ad3b89-43d9-5900-ad8b-1aa5aeac8a40" w=81 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/bend"}}},{"name":"p1","source":{"Param":{"addr":"notes/softest"}}},{"name":"p2","source":{"Param":{"addr":"notes/hardest"}}}],"provider":"notes.hardness","series":"curve","style":"Line","x":{"Linear":{"max":128.0,"min":0.0}},"y":{"curve":"Linear","max":134.0,"min":-4.0}}},"slots":[{"node":"33f80d8c-104d-5ec9-8c34-0678cd94b1f5","role":"Trace"},{"node":"fb3c5a83-88c6-56e3-a974-e5a7b06f6539","role":"Trace"},{"node":"a9ef6931-2d09-5e3c-ae21-692a6f9fcba8","role":"Trace"},{"node":"73d7b20c-3f1e-50b0-8049-180751ad8050","role":"Trace"},{"node":"7efd3e59-7898-5931-81a2-7dbca3610a62","role":"Trace"},{"node":"dd2171d6-b5d8-5e64-aeaa-a83718bbc960","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="33f80d8c-104d-5ec9-8c34-0678cd94b1f5" w=81 h=84 stroke="#2fdcec09" stroke-weight=10.100000000000001 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="fb3c5a83-88c6-56e3-a974-e5a7b06f6539" w=81 h=84 stroke="#2fdcec23" stroke-weight=7.600000000000001 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="a9ef6931-2d09-5e3c-ae21-692a6f9fcba8" w=81 h=84 stroke="#2fdcec55" stroke-weight=5.100000000000001 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="73d7b20c-3f1e-50b0-8049-180751ad8050" w=81 h=84 stroke="#2fdcec7a" stroke-weight=2.6000000000000014 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="7efd3e59-7898-5931-81a2-7dbca3610a62" w=81 h=84 stroke="#2fdcec0b" stroke-weight=0.10000000000000142 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="dd2171d6-b5d8-5e64-aeaa-a83718bbc960" w=81 h=84 stroke="#aaf4fa" stroke-weight=1.4 stroke-cap="round" stroke-join="round" />
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

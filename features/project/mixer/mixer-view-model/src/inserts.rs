@@ -117,7 +117,11 @@ const FORMERLY: [(&str, &str); 4] = [
 /// What an effect is called: ours by its name, another's by its own.
 #[must_use]
 pub fn effect_name(processor: &str) -> &str {
-    OFFERED.iter().chain(&NOTE_EFFECTS).find(|(id, _)| *id == processor).map_or(processor, |(_, name)| name)
+    OFFERED
+        .iter()
+        .chain(&NOTE_EFFECTS)
+        .find(|(id, _)| *id == processor)
+        .map_or(processor, |(_, name)| name)
 }
 
 /// The name a block's row shows: the one it was given, else its effect's.

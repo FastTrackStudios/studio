@@ -1,0 +1,24 @@
+<Document id="55255bca-c7c5-5af6-a024-02c6596919d9">
+  <Page name="Surface" id="a93d4726-2810-5a37-bee1-be09909b450e">
+    <Frame name="Note echo on a phone" id="7e708538-aa16-5611-bfa8-9e169819817a" w=402 h=240 clip=true>
+      <Frame name="picture" id="f9c1becc-11e9-558e-8e0d-8252ab69a80c" w=402 h=240 clip=true>
+        <Rectangle name="beat" id="03afb1fb-be8e-5b46-aef0-ebc1e5e579ba" x=100.5 w=1 h=240 fill="#c2c2c21a" />
+        <Rectangle name="beat" id="1f82346d-b95b-5452-a289-8601ea1aa9ef" x=201 w=1 h=240 fill="#c2c2c21a" />
+        <Rectangle name="beat" id="cf918375-34d6-5518-9daa-da9dcda91cf3" x=301.5 w=1 h=240 fill="#c2c2c21a" />
+        <Frame name="in" id="406dd21a-1f01-5fb7-8357-55eb6cc20cf7" w=402 h=240 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/rate"}}},{"name":"p1","source":{"Param":{"addr":"notes/repeats"}}},{"name":"p2","source":{"Param":{"addr":"notes/fade"}}},{"name":"p3","source":{"Param":{"addr":"notes/pitch"}}},{"name":"effect","source":{"Const":{"value":7.0}}}],"provider":"notes.heard","series":"in","style":"Line","x":{"Linear":{"max":4.0,"min":0.0}},"y":{"curve":"Linear","max":98.0,"min":36.0}}},"slots":[{"node":"1c777d89-ae5d-50b5-9a95-a486d9fa3e84","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="line" id="1c777d89-ae5d-50b5-9a95-a486d9fa3e84" w=402 h=240 stroke="#c2c2c247" stroke-weight=2.7096774193548385 stroke-cap="round" stroke-join="round" />
+        </Frame>
+        <Frame name="out" id="2177e460-15db-537c-8645-8a30c737d42b" w=402 h=240 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/rate"}}},{"name":"p1","source":{"Param":{"addr":"notes/repeats"}}},{"name":"p2","source":{"Param":{"addr":"notes/fade"}}},{"name":"p3","source":{"Param":{"addr":"notes/pitch"}}},{"name":"effect","source":{"Const":{"value":7.0}}}],"provider":"notes.heard","series":"out","style":"Line","x":{"Linear":{"max":4.0,"min":0.0}},"y":{"curve":"Linear","max":98.0,"min":36.0}}},"slots":[{"node":"2f3f3a3a-7393-5caa-983c-921ea458d157","role":"Trace"},{"node":"19dbca58-740a-5d0f-9531-70d4cdc1ab09","role":"Trace"},{"node":"985ec50c-38a3-5a79-909a-7c84a1b2e310","role":"Trace"},{"node":"2782b2d4-5b12-5069-a349-5680bde21dd2","role":"Trace"},{"node":"376b3776-0d1f-5422-9927-2af06078a2c2","role":"Trace"},{"node":"7e49e5a3-0611-5214-9566-c5151a0c0756","role":"Trace"},{"node":"ed2529e2-3301-5ea7-bc56-d0c4d49894d1","role":"Trace"},{"node":"bd48849e-8098-59f6-bf44-f4464e87a5d6","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+          <Vector name="line" id="2f3f3a3a-7393-5caa-983c-921ea458d157" w=402 h=240 stroke="#2fdcec06" stroke-weight=17.341935483870966 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="19dbca58-740a-5d0f-9531-70d4cdc1ab09" w=402 h=240 stroke="#2fdcec0b" stroke-weight=14.841935483870966 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="985ec50c-38a3-5a79-909a-7c84a1b2e310" w=402 h=240 stroke="#2fdcec16" stroke-weight=12.341935483870966 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="2782b2d4-5b12-5069-a349-5680bde21dd2" w=402 h=240 stroke="#2fdcec26" stroke-weight=9.841935483870966 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="376b3776-0d1f-5422-9927-2af06078a2c2" w=402 h=240 stroke="#2fdcec38" stroke-weight=7.341935483870966 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="7e49e5a3-0611-5214-9566-c5151a0c0756" w=402 h=240 stroke="#2fdcec44" stroke-weight=4.841935483870966 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="ed2529e2-3301-5ea7-bc56-d0c4d49894d1" w=402 h=240 stroke="#2fdcec37" stroke-weight=2.341935483870966 stroke-cap="round" stroke-join="round" />
+          <Vector name="line" id="bd48849e-8098-59f6-bf44-f4464e87a5d6" w=402 h=240 stroke="#aaf4fa" stroke-weight=2.7096774193548385 stroke-cap="round" stroke-join="round" />
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

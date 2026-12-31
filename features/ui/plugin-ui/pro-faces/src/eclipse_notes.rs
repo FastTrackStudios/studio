@@ -300,7 +300,11 @@ fn build(b: &mut Builder<'_>, on: Screen, root: NodeId, look: &Look, sheet: &mut
         faders(b, root, &mut deck, g.head + drawn);
     }
     // One row of controls stands in the middle of the deck.
-    let row = if look.small.is_empty() { g.row + on.pick(24.0, 30.0) } else { g.row };
+    let row = if look.small.is_empty() {
+        g.row + on.pick(24.0, 30.0)
+    } else {
+        g.row
+    };
     for (part, x) in spread(&look.big, g.w) {
         part.big(b, root, &mut deck, (x, row));
     }
@@ -419,7 +423,14 @@ fn pictured(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f
         Picture::Hardness => hardness(b, window, (w, h), small),
         Picture::Scale => {
             let of = |name: &str, id: &str| CurveInput::param(name, format!("{NS}/{id}"));
-            keys(b, window, (w, h), "notes.scale", vec![of("root", "root"), of("scale", "scale")], 0..12);
+            keys(
+                b,
+                window,
+                (w, h),
+                "notes.scale",
+                vec![of("root", "root"), of("scale", "scale")],
+                0..12,
+            );
         }
         Picture::Chord => keys(b, window, (w, h), "notes.chord", inputs(effect), -24..25),
     }
@@ -469,12 +480,25 @@ fn hardness(b: &mut Builder<'_>, window: NodeId, size: (f64, f64), small: bool) 
     let holder = b.add(window, draw::frame("light", 0.0, 0.0, w, h));
     let light = |alpha: f64| draw::solid(&at(LOOK.light, alpha));
     let mut traces = eclipse::lit_traces(b, holder, size, if small { (3.5, 1.5, 1.0) } else { (14.0, 8.0, 1.0) }, 1.25, light);
-    traces.push(eclipse::trace(b, holder, size, None, Some((draw::solid(LOOK.pale), if small { 1.4 } else { 2.0 }))));
+    traces.push(eclipse::trace(
+        b,
+        holder,
+        size,
+        None,
+        Some((draw::solid(LOOK.pale), if small { 1.4 } else { 2.0 })),
+    ));
     of.traced(b, holder, "curve", traces);
 }
 
 /// `keys` of a keyboard side by side, those `provider` says lit.
-fn keys(b: &mut Builder<'_>, window: NodeId, size: (f64, f64), provider: &'static str, inputs: Vec<CurveInput>, keys: std::ops::Range<i32>) {
+fn keys(
+    b: &mut Builder<'_>,
+    window: NodeId,
+    size: (f64, f64),
+    provider: &'static str,
+    inputs: Vec<CurveInput>,
+    keys: std::ops::Range<i32>,
+) {
     let (w, h) = size;
     let each = w / f64::from(keys.end - keys.start);
     let gap = (each * 0.06).clamp(0.5, 4.0);

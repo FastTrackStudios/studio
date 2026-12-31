@@ -95,7 +95,10 @@ fn the_effects_run_in_order_and_one_that_is_off_is_left_out() {
     let up = block("12", "note-transpose", &[("semitones", 12.0)]);
     let held = [midi(1, 0.0, 1.0, &[(0, Q, 48)])];
     let both = song(held.clone(), [up.clone(), chord.clone(), arp()]);
-    assert_eq!(notes(&printed(&both, &[1]), 1).iter().map(|note| note.2).collect::<Vec<_>>(), [60, 64, 67, 60]);
+    assert_eq!(
+        notes(&printed(&both, &[1]), 1).iter().map(|note| note.2).collect::<Vec<_>>(),
+        [60, 64, 67, 60]
+    );
     let off = Block { bypass: true, ..up };
     let without = song(held, [off, chord, arp()]);
     assert_eq!(

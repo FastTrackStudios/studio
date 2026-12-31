@@ -1127,7 +1127,12 @@ fn a_tracks_midi_goes_through_its_midi_effects_in_order_on_its_way_to_the_instru
     };
     let described = shaped_track(
         // Wherever they sit in the chain: the second is after the synth.
-        vec![slot(10, "clap:notes one"), slot(11, "clap:synth"), slot(12, "clap:notes two"), slot(13, "clap:eq")],
+        vec![
+            slot(10, "clap:notes one"),
+            slot(11, "clap:synth"),
+            slot(12, "clap:notes two"),
+            slot(13, "clap:eq"),
+        ],
         vec![midi_send(1)],
     );
     let midi = |from: Role, output, to: Role, input| described.connections().contains(&Connection::new(from, output, to, input));

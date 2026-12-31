@@ -114,7 +114,12 @@ impl Core {
         }
         // A note written on a step comes in on the frame nearest it, which
         // can be the one after.
-        let from = clock - if arp.first { now.span.per_frame } else { CLOSE * now.span.per_frame };
+        let from = clock
+            - if arp.first {
+                now.span.per_frame
+            } else {
+                CLOSE * now.span.per_frame
+            };
         (arp.song, arp.first) = (song, false);
         let place = |n: i64| arp.origin + n as f64 * every + if n.rem_euclid(2) == 1 { late } else { 0.0 };
         let mut n = ((from - arp.origin) / every).floor() as i64 - 1;
@@ -176,7 +181,11 @@ impl Core {
             Pattern::Up | Pattern::AsPlayed | Pattern::Chord => count % most,
         };
         let (nth, up) = (which % self.keys.len(), 12 * (which / self.keys.len()) as i32);
-        let key = if pattern == Pattern::AsPlayed { self.keys[nth] } else { self.nth_up(nth) };
+        let key = if pattern == Pattern::AsPlayed {
+            self.keys[nth]
+        } else {
+            self.nth_up(nth)
+        };
         self.play(key, i32::from(key.key) + up, f64::from(key.velocity) * level, ends, now, out);
     }
 

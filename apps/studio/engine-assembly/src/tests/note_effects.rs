@@ -77,7 +77,10 @@ fn printing_a_chain_gives_the_notes_the_chain_plays() {
     let mut notes: Vec<(i64, i64, u8)> = notes.values().map(|note| (note.start, note.length, note.pitch)).collect();
     notes.sort_unstable();
     let step = Q / 4;
-    let expected: Vec<(i64, i64, u8)> = (0..8).zip([60, 64, 67].into_iter().cycle()).map(|(n, key)| (n * step, step / 2, key)).collect();
+    let expected: Vec<(i64, i64, u8)> = (0..8)
+        .zip([60, 64, 67].into_iter().cycle())
+        .map(|(n, key)| (n * step, step / 2, key))
+        .collect();
     assert_eq!(notes, expected);
     for id in [10, 11] {
         assert!(after.effects.block(id).expect("there").2.bypass, "{id} is off");
@@ -119,5 +122,8 @@ fn an_effect_turned_off_while_it_plays_leaves_no_note_ringing() {
     engine.project.execute_all(vec![bypassed(11)]).unwrap();
     engine.render_wav(144_000).unwrap();
     let later = left(engine.render_wav(24_000).unwrap());
-    assert!(later.iter().all(|sample| sample.abs() < 1e-4), "silent long after the key was let go");
+    assert!(
+        later.iter().all(|sample| sample.abs() < 1e-4),
+        "silent long after the key was let go"
+    );
 }

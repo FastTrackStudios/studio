@@ -26,7 +26,12 @@ pub struct Note {
 ///
 /// `spans` gives a block's spans of the song, as the transport would
 /// (frame, frames, where to put them). The transport plays from `from`.
-pub fn print(chain: &mut [Core], notes: &[Note], (from, to, tail): (u64, u64, u64), mut spans: impl FnMut(u64, u32, &mut Vec<Span>)) -> Vec<Note> {
+pub fn print(
+    chain: &mut [Core],
+    notes: &[Note],
+    (from, to, tail): (u64, u64, u64),
+    mut spans: impl FnMut(u64, u32, &mut Vec<Span>),
+) -> Vec<Note> {
     // Every start and end: an end before a start on the same frame.
     let mut events: Vec<(u64, bool, MidiEvent)> = Vec::with_capacity(notes.len() * 2);
     for note in notes.iter().filter(|note| (from..to).contains(&note.start)) {
@@ -106,7 +111,10 @@ impl Printed {
                     turn: event.turn,
                 });
             } else if matches!(status & 0xf0, 0x80 | 0x90)
-                && let Some(n) = self.open.iter().position(|n| (self.notes[*n].channel, self.notes[*n].key) == (channel, key))
+                && let Some(n) = self
+                    .open
+                    .iter()
+                    .position(|n| (self.notes[*n].channel, self.notes[*n].key) == (channel, key))
             {
                 let note = self.open.remove(n);
                 self.notes[note].end = at;

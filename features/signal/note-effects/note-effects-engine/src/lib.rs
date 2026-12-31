@@ -14,7 +14,6 @@
 //! **Turned off** ([`note_effects::BYPASS`], told by its slot), it ends what
 //! it has sounding and passes notes through as they are.
 
-use architect::rt;
 use midi::Midi;
 use note_effects::{BYPASS, MOST_PARAMETERS, NoteEffect};
 use note_effects_dsp::{Core, Span, Values};

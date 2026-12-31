@@ -1,0 +1,25 @@
+<Document id="10a15eae-752f-5ee5-99fb-8aa6ef54a73d">
+  <Page name="Surface" id="d953aeae-a24c-5def-814b-c1a578f31d85">
+    <Frame name="Scale in a strip" id="594b8d0e-9a29-5eee-a233-fd09d53d01e1" w=94 h=96>
+      <Frame name="picture" id="69e5b954-03e5-541d-bd8b-75b93d3c6506" x=6 y=4 w=81 h=84 radius=9 clip=true fill="#111111">
+        <Frame name="picture" id="f7303fc3-e859-559e-b41c-0ab3a00670ec" w=81 h=84 clip=true>
+          <Rectangle name="key" id="1babdb0d-ef8b-523a-9886-0e384377a6b2" x=0.25 w=6.25 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="4ffd8025-6944-5d2e-9ebb-19c31462bb64" x=7 w=6.25 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="c769f323-873b-5435-82ed-51706bf4078f" x=13.75 w=6.25 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="e80eee53-ec03-530e-b024-0b97957a5ec2" x=20.5 w=6.25 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="c2324de6-afc3-5e82-a0a0-df2073f37d31" x=27.25 w=6.25 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="ed377459-45c0-5d4a-987b-a734e02cd096" x=34 w=6.25 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="3cb86c84-3c66-5571-b169-5ea7ea4e0a71" x=40.75 w=6.25 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="53016feb-5cc7-59b5-98ad-423f98faedb5" x=47.5 w=6.25 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="08d12ec5-8d8a-584f-b242-8bb1b1409926" x=54.25 w=6.25 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="9079408b-e69e-5af7-be7f-f6c9dccd5d9c" x=61 w=6.25 h=84 fill="#c2c2c226" />
+          <Rectangle name="key" id="7b964b82-5165-5e65-b152-ac35dec65083" x=67.75 w=6.25 h=84 fill="#c2c2c20d" />
+          <Rectangle name="key" id="ab037a1c-e7e4-525a-a3a7-1f2fd13a1679" x=74.5 w=6.25 h=84 fill="#c2c2c226" />
+          <Frame name="lit" id="0dc8a714-69ab-52e4-8fd5-a9c05cc36115" w=81 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"root","source":{"Param":{"addr":"notes/root"}}},{"name":"scale","source":{"Param":{"addr":"notes/scale"}}}],"provider":"notes.scale","series":"lit","style":{"Area":{"baseline":0.0}},"x":{"Linear":{"max":12.0,"min":0.0}},"y":{"curve":"Linear","max":1.0,"min":0.0}}},"slots":[{"node":"4279af88-58ea-564d-b311-8bc59d6e6132","role":"Area"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="area" id="4279af88-58ea-564d-b311-8bc59d6e6132" w=81 h=84 fill={[{"kind":{"LinearGradient":{"stops":[{"color":"#2fdcecb3","position":0.0},{"color":"#2fdcec47","position":1.0}],"transform":{"a":1.6653345369377348e-16,"b":-1.0,"c":1.0,"d":1.6653345369377348e-16,"tx":1.0,"ty":-1.942890293094024e-16}}}}]} />
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

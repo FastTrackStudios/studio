@@ -105,7 +105,11 @@ impl Later {
         if self.ends.len() == MOST {
             return false;
         }
-        let start = self.starts.iter().find(|(_, strike)| strike.tag == tag).map(|(due, _)| due.next(per_frame));
+        let start = self
+            .starts
+            .iter()
+            .find(|(_, strike)| strike.tag == tag)
+            .map(|(due, _)| due.next(per_frame));
         self.ends.push((start.filter(|start| due.before(*start)).unwrap_or(due), tag));
         true
     }

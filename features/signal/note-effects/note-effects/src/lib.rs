@@ -151,7 +151,9 @@ impl NoteEffect {
                     whole("seed", "Seed", 0, 127, 0),
                     whole("steps", "Steps", 1, STEPS as i32, STEPS as i32),
                 ];
-                all.extend((1..=STEPS).map(|n| Parameter::new(format!("step_{n}").as_str(), format!("Step {n}"), Unit::Percent, 0.0, 1.0, 1.0)));
+                all.extend(
+                    (1..=STEPS).map(|n| Parameter::new(format!("step_{n}").as_str(), format!("Step {n}"), Unit::Percent, 0.0, 1.0, 1.0)),
+                );
                 all
             }
             NoteEffect::Repeat => alloc::vec![

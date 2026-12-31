@@ -1,0 +1,23 @@
+<Document id="42c1ed72-5254-50aa-bc7a-95b90d197c9b">
+  <Page name="Surface" id="cf7be4d1-505f-5479-9896-7132e1094335">
+    <Frame name="Transpose in a strip" id="938a2c26-510a-5a50-bf54-129ef1a1412b" w=94 h=96>
+      <Frame name="picture" id="3dabc659-9a1b-5b7a-9c9a-54f06b57e4e2" x=6 y=4 w=81 h=84 radius=9 clip=true fill="#111111">
+        <Frame name="picture" id="9a25dee6-5b85-5d51-96bc-95f31eae5930" w=81 h=84 clip=true>
+          <Rectangle name="beat" id="e49bcbf8-7248-5c3c-9dc6-55d9128dcfee" x=20.25 w=1 h=84 fill="#c2c2c21a" />
+          <Rectangle name="beat" id="27d732e2-c4e9-56ad-83ba-102e69a16253" x=40.5 w=1 h=84 fill="#c2c2c21a" />
+          <Rectangle name="beat" id="b83b8ce5-1a0f-5960-bf5a-dcda96d60aaf" x=60.75 w=1 h=84 fill="#c2c2c21a" />
+          <Frame name="in" id="eb339020-ef61-5afb-a59e-b55a27c11b15" w=81 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/semitones"}}},{"name":"effect","source":{"Const":{"value":0.0}}}],"provider":"notes.heard","series":"in","style":"Line","x":{"Linear":{"max":4.0,"min":0.0}},"y":{"curve":"Linear","max":98.0,"min":36.0}}},"slots":[{"node":"8404894c-ffa9-5120-8658-8f2c0d38f742","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="8404894c-ffa9-5120-8658-8f2c0d38f742" w=81 h=84 stroke="#c2c2c247" stroke-weight=1.5 stroke-cap="round" stroke-join="round" />
+          </Frame>
+          <Frame name="out" id="5974fb1e-299e-538b-8e2b-019c87723a2a" w=81 h=84 control={{"kind":{"Curve":{"inputs":[{"name":"p0","source":{"Param":{"addr":"notes/semitones"}}},{"name":"effect","source":{"Const":{"value":0.0}}}],"provider":"notes.heard","series":"out","style":"Line","x":{"Linear":{"max":4.0,"min":0.0}},"y":{"curve":"Linear","max":98.0,"min":36.0}}},"slots":[{"node":"81a8696d-8688-5d7e-a116-8082a48c2128","role":"Trace"},{"node":"3cd89699-9e63-5189-b430-b362ced153e3","role":"Trace"},{"node":"2c422df7-8a56-5349-b786-f713f4fd822f","role":"Trace"},{"node":"ae1b1862-7521-5246-97d9-f50fd3bd6f9e","role":"Trace"},{"node":"de60ef39-af9b-5c57-8fad-9831d0df15de","role":"Trace"}],"tint_shades":false,"to_edges":false}}>
+            <Vector name="line" id="81a8696d-8688-5d7e-a116-8082a48c2128" w=81 h=84 stroke="#2fdcec09" stroke-weight=9.600000000000001 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="3cd89699-9e63-5189-b430-b362ced153e3" w=81 h=84 stroke="#2fdcec23" stroke-weight=7.100000000000001 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="2c422df7-8a56-5349-b786-f713f4fd822f" w=81 h=84 stroke="#2fdcec52" stroke-weight=4.600000000000001 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="ae1b1862-7521-5246-97d9-f50fd3bd6f9e" w=81 h=84 stroke="#2fdcec67" stroke-weight=2.1000000000000014 stroke-cap="round" stroke-join="round" />
+            <Vector name="line" id="de60ef39-af9b-5c57-8fad-9831d0df15de" w=81 h=84 stroke="#aaf4fa" stroke-weight=1.5 stroke-cap="round" stroke-join="round" />
+          </Frame>
+        </Frame>
+      </Frame>
+    </Frame>
+  </Page>
+</Document>

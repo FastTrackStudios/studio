@@ -121,7 +121,10 @@ enum Late {
     Not,
     Frames(u64),
     /// Struck again this many times, so many quarters apart.
-    Echoes { repeats: u32, apart: f64 },
+    Echoes {
+        repeats: u32,
+        apart: f64,
+    },
 }
 
 /// Tags a key's notes have: an echo's sixteen, and its own.
@@ -503,26 +506,33 @@ impl Core {
                     hardest: v.whole(2).clamp(1, 127) as u8,
                 };
                 let played = loud(f64::from(strength.played(velocity)));
-                self.sounding.start(strike(tag, pitch, played).expect("a key that came in"), at, out);
+                self.sounding
+                    .start(strike(tag, pitch, played).expect("a key that came in"), at, out);
             }
             NoteEffect::Scale => {
                 let tag = self.hold(channel, key, velocity, turn, Late::Not, now, out);
-                let into = into_scale(key, v.choice(0) as u8, ScaleKind::from_index(v.choice(1)), Outside::from_index(v.choice(2)));
+                let into = into_scale(
+                    key,
+                    v.choice(0) as u8,
+                    ScaleKind::from_index(v.choice(1)),
+                    Outside::from_index(v.choice(2)),
+                );
                 if let Some(strike) = into.and_then(|key| strike(tag, key, velocity)) {
                     self.sounding.start(strike, at, out);
                 }
             }
             NoteEffect::Chord => {
                 let tag = self.hold(channel, key, velocity, turn, Late::Not, now, out);
-                self.sounding.start(strike(tag, pitch, velocity).expect("a key that came in"), at, out);
+                self.sounding
+                    .start(strike(tag, pitch, velocity).expect("a key that came in"), at, out);
                 let apart = v.at(CHORD_VOICES) * 0.001 * self.hz;
                 let share = 1.0 - v.at(CHORD_VOICES + 1).clamp(0.0, 1.0);
                 let mut after = 0;
                 for n in 0..CHORD_VOICES {
                     let above = v.whole(n);
                     // 0 is no note: the key itself plays already.
-                    let Some(strike) = strike(tag + n as u32 + 1, pitch + above, loud(f64::from(velocity) * share.powi(after + 1)))
-                        .filter(|_| above != 0)
+                    let Some(strike) =
+                        strike(tag + n as u32 + 1, pitch + above, loud(f64::from(velocity) * share.powi(after + 1))).filter(|_| above != 0)
                     else {
                         continue;
                     };
@@ -537,7 +547,8 @@ impl Core {
             }
             NoteEffect::Length => {
                 let tag = self.tag();
-                self.sounding.start(strike(tag, pitch, velocity).expect("a key that came in"), at, out);
+                self.sounding
+                    .start(strike(tag, pitch, velocity).expect("a key that came in"), at, out);
                 let due = if v.on(0) {
                     Due::Quarter(self.quarter + now.into() + Rate::from_index(v.choice(2)).quarters())
                 } else {
@@ -559,7 +570,8 @@ impl Core {
                 let apart = Rate::from_index(v.choice(0)).quarters();
                 let repeats = v.whole(1).clamp(1, 16) as u32;
                 let tag = self.hold(channel, key, velocity, turn, Late::Echoes { repeats, apart }, now, out);
-                self.sounding.start(strike(tag, pitch, velocity).expect("a key that came in"), at, out);
+                self.sounding
+                    .start(strike(tag, pitch, velocity).expect("a key that came in"), at, out);
                 let share = 1.0 - v.at(2).clamp(0.0, 1.0);
                 for n in 1..=repeats {
                     let softer = f64::from(velocity) * share.powi(n as i32);
@@ -575,7 +587,11 @@ impl Core {
             }
             NoteEffect::Random => {
                 let place = if now.span.playing { now.span.quarter } else { self.quarter } + now.into();
-                let mut dice = Dice::new(v.whole(3) as u64, (place * 960.0).round() as i64, u32::from(channel) * 128 + u32::from(key));
+                let mut dice = Dice::new(
+                    v.whole(3) as u64,
+                    (place * 960.0).round() as i64,
+                    u32::from(channel) * 128 + u32::from(key),
+                );
                 let (chance, wait, louder) = (dice.throw(), dice.throw(), dice.throw());
                 if chance >= v.at(2) {
                     return;
@@ -608,7 +624,11 @@ impl Core {
 
     /// Key `key` let go of: its notes end, each as late as it began.
     fn release(&mut self, channel: u8, key: u8, now: Now, out: &mut Events<MidiEvent>) {
-        let Some(n) = self.keys.iter().position(|held| held.channel == channel && held.key == key && !held.latched) else {
+        let Some(n) = self
+            .keys
+            .iter()
+            .position(|held| held.channel == channel && held.key == key && !held.latched)
+        else {
             return;
         };
         if self.latches() {
@@ -683,7 +703,9 @@ struct Dice(u64);
 impl Dice {
     fn new(seed: u64, place: i64, what: u32) -> Dice {
         Dice(
-            seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (place as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ u64::from(what).wrapping_mul(0x94d0_49bb_1331_11eb),
+            seed.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                ^ (place as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9)
+                ^ u64::from(what).wrapping_mul(0x94d0_49bb_1331_11eb),
         )
     }
 

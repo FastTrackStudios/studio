@@ -8297,6 +8297,9 @@ dependencies = [
  "media",
  "midi-conventions",
  "midi-item",
+ "note-effects",
+ "note-effects-dsp",
+ "parameters",
  "part-tightening-dsp",
  "placement-dsp",
  "project",
@@ -8304,6 +8307,7 @@ dependencies = [
  "render",
  "serde",
  "serde_json",
+ "signal",
  "slicing-dsp",
  "slip-dsp",
  "tempfile",
@@ -8495,6 +8499,8 @@ dependencies = [
  "kurbo 0.13.1",
  "modulation",
  "modulation-dsp",
+ "note-effects",
+ "note-effects-dsp",
  "parameters",
  "pitch",
  "plugin-input",
@@ -8525,6 +8531,7 @@ dependencies = [
  "mic-modeling",
  "modulation",
  "nam",
+ "note-effects",
  "pitch",
  "pitch-correction",
  "reverb",
@@ -8542,6 +8549,7 @@ dependencies = [
  "automation",
  "curve",
  "dsp-core",
+ "held-notes",
  "libm",
  "midi",
  "parameter-modulation",
@@ -16671,6 +16679,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "note-effects"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "note-effects-dsp"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "midi",
+ "note-effects",
+ "note-range",
+ "processor",
+]
+
+[[package]]
+name = "note-effects-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "held-notes",
+ "midi",
+ "note-effects",
+ "note-effects-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "time 26.12.3",
+ "transport",
+]
+
+[[package]]
 name = "note-map"
 version = "26.12.3"
 dependencies = [
@@ -19335,6 +19377,7 @@ dependencies = [
  "modulation",
  "modulation-dsp",
  "nam",
+ "note-effects",
  "parameters",
  "pitch",
  "pitch-correction",
@@ -22788,6 +22831,7 @@ dependencies = [
  "mcp-client",
  "modulation",
  "nam",
+ "note-effects",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
@@ -22889,6 +22933,7 @@ dependencies = [
  "midi-ports",
  "modulation-engine",
  "nam-engine",
+ "note-effects-engine",
  "parameters",
  "peak-store",
  "pitch-correction-engine",
@@ -23242,6 +23287,7 @@ dependencies = [
  "limiter",
  "modulation",
  "nam",
+ "note-effects",
  "parameters",
  "pitch",
  "pitch-correction",
@@ -23307,6 +23353,7 @@ dependencies = [
  "modulation",
  "modulation-view",
  "nam",
+ "note-effects",
  "parameters",
  "pitch",
  "pitch-correction",
@@ -23364,6 +23411,8 @@ dependencies = [
  "midi",
  "modulation-engine",
  "nam-engine",
+ "note-effects",
+ "note-effects-engine",
  "parameters",
  "pitch-correction-engine",
  "pitch-engine",
@@ -24885,6 +24934,8 @@ dependencies = [
  "modulation-engine",
  "nam",
  "nam-engine",
+ "note-effects",
+ "note-effects-engine",
  "old-session",
  "parameters",
  "pitch",
@@ -25129,6 +25180,8 @@ dependencies = [
  "modulation-engine",
  "nam",
  "nam-engine",
+ "note-effects",
+ "note-effects-engine",
  "note-map",
  "null-device",
  "offline-device",
@@ -25513,6 +25566,8 @@ dependencies = [
  "mixer",
  "modulation",
  "modulation-engine",
+ "note-effects",
+ "note-effects-engine",
  "parameter-modulation",
  "parameters",
  "pitch",

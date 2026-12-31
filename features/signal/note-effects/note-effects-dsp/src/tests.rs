@@ -59,7 +59,10 @@ impl Played {
         while self.at < to {
             let frames = u64::from(self.block).min(to - self.at) as u32;
             let mut input = events();
-            for (frame, bytes) in notes.iter().filter(|(frame, _)| (self.at..self.at + u64::from(frames)).contains(frame)) {
+            for (frame, bytes) in notes
+                .iter()
+                .filter(|(frame, _)| (self.at..self.at + u64::from(frames)).contains(frame))
+            {
                 input.push(MidiEvent {
                     offset: (frame - self.at) as u32,
                     bytes: *bytes,
@@ -86,7 +89,8 @@ impl Played {
     }
 
     fn keep(&mut self, out: &Events<MidiEvent>) {
-        self.out.extend(out.iter().map(|event| (self.at + u64::from(event.offset), event.bytes)));
+        self.out
+            .extend(out.iter().map(|event| (self.at + u64::from(event.offset), event.bytes)));
     }
 
     /// The notes started: frame and key.
@@ -124,7 +128,7 @@ const fn off(key: u8) -> [u8; 3] {
 fn one(effect: NoteEffect, set: &[(&str, f64)]) -> Vec<(u64, [u8; 3])> {
     let mut played = Played::new(core(effect, set), 256);
     played.until(200_000, &[(100, on(60)), (1_100, off(60))]);
-    assert_eq!(played.sounding(), [], "{effect:?}");
+    assert!(played.sounding().is_empty(), "{effect:?}");
     played.out
 }
 
@@ -155,7 +159,7 @@ fn a_note_outside_the_scale_goes_where_it_says() {
     let into = |outside: f64| {
         let mut played = Played::new(core(NoteEffect::Scale, &[("outside", outside)]), 256);
         played.until(2_000, &[(0, on(61)), (500, off(61)), (1_000, on(64)), (1_500, off(64))]);
-        assert_eq!(played.sounding(), []);
+        assert!(played.sounding().is_empty());
         played.starts()
     };
     // C major: a C♯ is as near C as D.
@@ -168,19 +172,26 @@ fn a_note_outside_the_scale_goes_where_it_says() {
 #[test]
 fn a_chord_is_strummed_and_ends_with_its_key() {
     let out = one(NoteEffect::Chord, &[("strum", 5.0)]);
-    let starts: Vec<_> = out.iter().filter(|(_, bytes)| bytes[0] == 0x90).map(|(at, bytes)| (*at, bytes[1])).collect();
+    let starts: Vec<_> = out
+        .iter()
+        .filter(|(_, bytes)| bytes[0] == 0x90)
+        .map(|(at, bytes)| (*at, bytes[1]))
+        .collect();
     assert_eq!(starts, [(100, 60), (340, 64), (580, 67)]);
     assert!(out[3..].iter().all(|(at, bytes)| *at == 1_100 && bytes[0] == 0x80));
     // Let go of before the strum is over: what hadn't started never does.
     let mut played = Played::new(core(NoteEffect::Chord, &[("strum", 5.0)]), 256);
     played.until(5_000, &[(100, on(60)), (400, off(60))]);
     assert_eq!(played.starts(), [(100, 60), (340, 64)]);
-    assert_eq!(played.sounding(), []);
+    assert!(played.sounding().is_empty());
 }
 
 #[test]
 fn length_is_what_it_says_however_long_the_key_is_held() {
-    assert_eq!(one(NoteEffect::Length, &[("milliseconds", 100.0)]), [(100, on(60)), (4_900, off(60))]);
+    assert_eq!(
+        one(NoteEffect::Length, &[("milliseconds", 100.0)]),
+        [(100, on(60)), (4_900, off(60))]
+    );
     let eighth = Rate::ALL.iter().position(|rate| *rate == Rate::Eighth).expect("listed") as f64;
     assert_eq!(
         one(NoteEffect::Length, &[("by", 1.0), ("rate", eighth)]),
@@ -193,9 +204,23 @@ fn an_arp_at_sixteenths_emits_on_the_exact_frames_across_a_block_boundary() {
     // Blocks no sixteenth is a multiple of, and one frame alone.
     for block in [512, 480, 777, 4_096, 1] {
         let mut played = Played::new(core(NoteEffect::Arpeggiator, &[]), block);
-        played.until(30_000, &[(0, on(60)), (0, on(64)), (0, on(67)), (29_000, off(60)), (29_000, off(64)), (29_000, off(67))]);
-        assert_eq!(played.starts(), [(0, 60), (6_000, 64), (12_000, 67), (18_000, 60), (24_000, 64)], "blocks of {block}");
-        assert_eq!(played.sounding(), []);
+        played.until(
+            30_000,
+            &[
+                (0, on(60)),
+                (0, on(64)),
+                (0, on(67)),
+                (29_000, off(60)),
+                (29_000, off(64)),
+                (29_000, off(67)),
+            ],
+        );
+        assert_eq!(
+            played.starts(),
+            [(0, 60), (6_000, 64), (12_000, 67), (18_000, 60), (24_000, 64)],
+            "blocks of {block}"
+        );
+        assert!(played.sounding().is_empty());
     }
 }
 
@@ -231,7 +256,10 @@ fn each_order_plays_its_own() {
 
 #[test]
 fn a_step_at_nothing_is_a_rest_and_swing_is_late() {
-    let mut played = Played::new(core(NoteEffect::Arpeggiator, &[("steps", 4.0), ("step_2", 0.0), ("swing", 1.0)]), 512);
+    let mut played = Played::new(
+        core(NoteEffect::Arpeggiator, &[("steps", 4.0), ("step_2", 0.0), ("swing", 1.0)]),
+        512,
+    );
     played.until(30_000, &[(0, on(60))]);
     // Every second sixteenth is a third of one late; the second is silent.
     assert_eq!(played.starts(), [(0, 60), (12_000, 60), (20_000, 60), (24_000, 60)]);
@@ -245,7 +273,7 @@ fn a_latch_holds_a_chord_until_another_or_until_the_song_stops() {
     played.playing = false;
     played.until(40_000, &[]);
     assert_eq!(played.starts().len(), 3, "stopped, it lets go");
-    assert_eq!(played.sounding(), []);
+    assert!(played.sounding().is_empty());
     assert!(played.core.is_quiet());
 }
 
@@ -255,7 +283,7 @@ fn an_arp_plays_under_live_keys_with_the_song_stopped() {
     played.playing = false;
     played.until(20_000, &[(1_000, on(60)), (19_500, off(60))]);
     assert_eq!(played.starts(), [(1_000, 60), (7_000, 60), (13_000, 60), (19_000, 60)]);
-    assert_eq!(played.sounding(), []);
+    assert!(played.sounding().is_empty());
 }
 
 #[test]
@@ -301,9 +329,14 @@ fn a_tempo_change_in_the_middle_of_a_block_moves_the_steps_after_it() {
 fn repeat_strikes_the_held_keys_again_and_fades() {
     let mut played = Played::new(core(NoteEffect::Repeat, &[("fade", 0.5)]), 512);
     played.until(20_000, &[(0, on(60)), (19_000, off(60))]);
-    let struck: Vec<_> = played.out.iter().filter(|(_, bytes)| bytes[0] == 0x90).map(|(at, bytes)| (*at, bytes[2])).collect();
+    let struck: Vec<_> = played
+        .out
+        .iter()
+        .filter(|(_, bytes)| bytes[0] == 0x90)
+        .map(|(at, bytes)| (*at, bytes[2]))
+        .collect();
     assert_eq!(struck, [(0, 100), (6_000, 50), (12_000, 25), (18_000, 13)]);
-    assert_eq!(played.sounding(), []);
+    assert!(played.sounding().is_empty());
 }
 
 #[test]
@@ -327,7 +360,7 @@ fn random_is_the_same_every_time_and_stays_within_what_it_says() {
     let play = |block| {
         let mut played = Played::new(core(NoteEffect::Random, &set), block);
         played.until(70_000, &notes);
-        assert_eq!(played.sounding(), []);
+        assert!(played.sounding().is_empty());
         played.out
     };
     let out = play(512);
@@ -341,7 +374,15 @@ fn random_is_the_same_every_time_and_stays_within_what_it_says() {
 fn the_filter_lets_some_through_onto_a_channel() {
     let set = [("low_key", 60.0), ("softest", 50.0), ("to_channel", 3.0)];
     let mut played = Played::new(core(NoteEffect::Filter, &set), 256);
-    let notes = [(0, on(59)), (1, [0x90, 60, 20]), (2, off(60)), (3, on(60)), (4, off(60)), (5, off(59)), (6, [0xb0, 64, 127])];
+    let notes = [
+        (0, on(59)),
+        (1, [0x90, 60, 20]),
+        (2, off(60)),
+        (3, on(60)),
+        (4, off(60)),
+        (5, off(59)),
+        (6, [0xb0, 64, 127]),
+    ];
     played.until(256, &notes);
     assert_eq!(played.out, [(3, [0x92, 60, 100]), (4, [0x82, 60, 0]), (6, [0xb2, 64, 127])]);
 }
@@ -349,16 +390,29 @@ fn the_filter_lets_some_through_onto_a_channel() {
 #[test]
 fn turned_off_everything_ends_and_notes_pass_as_they_are() {
     for effect in NoteEffect::ALL {
-        let latch: &[(&str, f64)] = if effect == NoteEffect::Arpeggiator { &[("latch", 1.0)] } else { &[] };
+        let latch: &[(&str, f64)] = if effect == NoteEffect::Arpeggiator {
+            &[("latch", 1.0)]
+        } else {
+            &[]
+        };
         let mut played = Played::new(core(effect, latch), 512);
         played.until(7_000, &[(0, on(60)), (0, on(64)), (6_900, on(67))]);
         let mut out = events();
         played.core.bypass(true, &mut out);
         played.keep(&out);
-        assert_eq!(played.sounding(), [], "{effect:?}");
+        assert!(played.sounding().is_empty(), "{effect:?}");
         let before = played.out.len();
         // The keys still down come up, and a new one goes through.
-        played.until(9_000, &[(8_000, off(60)), (8_000, off(64)), (8_000, off(67)), (8_500, on(50)), (8_600, off(50))]);
+        played.until(
+            9_000,
+            &[
+                (8_000, off(60)),
+                (8_000, off(64)),
+                (8_000, off(67)),
+                (8_500, on(50)),
+                (8_600, off(50)),
+            ],
+        );
         assert_eq!(played.out[before..], [(8_500, on(50)), (8_600, off(50))], "{effect:?}");
     }
 }
@@ -437,7 +491,7 @@ fn printing_a_chain_gives_the_notes_the_chain_plays() {
     for core in chain() {
         let mut played = Played::new(core, 333);
         played.until(150_000, &events_in);
-        assert_eq!(played.sounding(), []);
+        assert!(played.sounding().is_empty());
         events_in = played.out;
     }
     let starts: Vec<_> = events_in
