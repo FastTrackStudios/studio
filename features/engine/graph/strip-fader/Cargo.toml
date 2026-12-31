@@ -27,3 +27,4 @@ architect = { workspace = true, features = ["rt"] }
 [dev-dependencies]
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true
+mix-snapshot.workspace = true

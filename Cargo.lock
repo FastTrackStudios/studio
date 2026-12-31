@@ -5121,7 +5121,9 @@ dependencies = [
 name = "clap-extensions"
 version = "26.12.3"
 dependencies = [
+ "automation",
  "clap-sys",
+ "curve",
  "serde",
  "serde_json",
 ]
@@ -15467,6 +15469,7 @@ name = "mix-snapshot"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "curve",
  "effect-chains",
  "item",
  "mixer",
@@ -24242,6 +24245,7 @@ dependencies = [
  "automation",
  "curve",
  "item",
+ "mix-snapshot",
  "mixer",
  "parameters",
  "processor",
@@ -24378,6 +24382,7 @@ dependencies = [
  "comment",
  "comping",
  "components",
+ "control-surface",
  "crash-report",
  "curve",
  "desk-items",
@@ -25601,6 +25606,7 @@ dependencies = [
  "mixer",
  "project",
  "serde_json",
+ "tracing",
  "track",
 ]
 
@@ -26573,13 +26579,6 @@ dependencies = [
  "time 26.12.3",
  "timeline",
  "track",
-]
-
-[[package]]
-name = "timeline-state"
-version = "26.12.3"
-dependencies = [
- "web-time",
 ]
 
 [[package]]

@@ -1,52 +1,70 @@
 //! Control surfaces hosted: the [`control_surface::Surfaces`] the
-//! `control_surface.*` actions change, and for each surface on Mackie
-//! Control (MCU, X-Touch) its wire both ways. Only an assembly depends on
-//! it; the MIDI ports are the assembly's.
+//! `control_surface.*` actions change, and for each surface its wire both
+//! ways: Mackie Control (MCU, X-Touch), HUI, OSC over the network, or any
+//! MIDI controller's own messages. Only an assembly depends on it; the
+//! ports are the assembly's.
 //!
 //! - **In** ([`SurfaceHost::input`]): a message from the surface is a
-//!   gesture ([`wire::gesture`]) on one of its controls; the control's
+//!   gesture ([`wire::Gesture`]) on one of its controls; the control's
 //!   mapping in the zone shown, with the modifier buttons held, says what
 //!   it does: a call to run through the same dispatch every front end uses
 //!   (`mixer.set_volume` with the banked strip's track as `id`, a toggle
 //!   flipped from what it shows now, `control_surface.bank_surface` for a
 //!   bank button). The host runs nothing itself.
+//! - **Learn**: while something waits for a control, the next one moved is
+//!   told to `control_surface.hear_control` and does nothing else.
 //! - **Out** ([`SurfaceHost::feedback`]): what each control that shows
-//!   something shows in the project now, as MCU messages, only those that
-//!   changed since they were last sent (mackie-control's shadow): motor
-//!   faders, button lights, scribble strips, pan rings.
+//!   something shows in the project now, only what changed since it was
+//!   last sent: motor faders, button lights, scribble strips, pan rings.
 //!   [`SurfaceHost::meters`] sends levels at most every
 //!   [`METER_EVERY_US`].
 //! - **Touch**: while a motor fader is touched it isn't moved (the hand
 //!   has it); let go, it's sent where its value is, once.
+//! - **Pickup** (`Takeover::Pickup`): a control with no motor does nothing
+//!   until it comes to where its value is, or passes it.
 //!
-//! [`mackie_control_profile`]: the Mackie Control surface as data.
+//! [`profile`]: each kind of surface as data, `FTS_CSI_ZONES`'s own buttons
+//! on it. A surface added with no controls is given its wire's.
 
+pub mod osc;
 pub mod wire;
+pub mod zones;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use action_call::{Call, Value};
-use control_surface::{ControlKind, Shown, Shows, Surface, SurfaceAction, SurfaceError, Surfaces, Target, shown};
+use control_surface::{
+    Control, ControlKind, Shown, Shows, Surface, SurfaceAction, SurfaceError, Surfaces, Takeover, Target, Wire, shown, strip_of,
+};
+use mackie_control::hui;
 use mackie_control::mcu::{self, RingMode};
 use mackie_control::shadow::Shadow;
 use mackie_control::taper;
+use mackie_control::zones::ZoneSet;
+use mixer::StripId;
 use project::ProjectState;
 use track::TrackId;
 
-use wire::Gesture;
+use wire::{Gesture, TOP};
 
-/// The volume addressed by a physical fader.
-pub enum Volume {
-    Track(TrackId),
-    Master,
+/// What a touched fader rides: a strip's volume or its pan.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ride {
+    pub strip: StripId,
+    pub what: Shows,
 }
 
 /// Meters go out at most this often, per surface (10 a second).
 pub const METER_EVERY_US: u64 = 100_000;
+/// How often HUI is told the host is there.
+const PING_EVERY_US: u64 = 1_000_000;
 /// A pan ring's step per encoder detent.
 const PAN_STEP: f64 = 0.02;
 /// A volume's step per encoder detent, dB.
 const VOLUME_STEP_DB: f64 = 0.5;
+/// How near a control with no motor comes to its value to have it, of its
+/// whole travel.
+const NEAR: f64 = 0.02;
 
 /// The Mackie Control surface (8 strips and the master, the transport
 /// and bank buttons), as data, called `id`, heard on `input` and sent to
@@ -61,16 +79,65 @@ pub fn mackie_control_profile(id: &str, input: Option<String>, output: Option<St
     }
 }
 
+/// [`mackie_control_profile`]'s controls as a surface on `wire` has them.
+/// Another MIDI controller's aren't known until each is moved.
+#[must_use]
+pub fn profile(wire: Wire, id: &str, input: Option<String>, output: Option<String>) -> Surface {
+    let mut surface = mackie_control_profile(id, input, output);
+    surface.wire = wire;
+    match wire {
+        Wire::Mackie => {}
+        // Eight faders and no master, one line on each display.
+        Wire::Hui => {
+            surface.name = "HUI".into();
+            let has = |control: &Control| !matches!(wire::on_strip(&control.id), Some(("value", _))) && control.id != "master";
+            surface
+                .controls
+                .retain(|control| has(control) && (control.strip.is_some() || hui::switch(&control.id).is_some()));
+        }
+        // Its knobs say where they are, not how far they were turned.
+        Wire::Osc => {
+            surface.name = "OSC".into();
+            for control in surface.controls.iter_mut().filter(|control| control.kind == ControlKind::Encoder) {
+                control.kind = ControlKind::Knob;
+            }
+        }
+        Wire::Midi => {
+            surface.name = "MIDI controller".into();
+            surface.controls.clear();
+        }
+    }
+    let Surface { controls, mappings, .. } = &mut surface;
+    mappings.retain(|mapping| controls.iter().any(|control| control.id == mapping.control));
+    surface
+}
+
 /// What the host keeps for one surface between messages.
 #[derive(Default)]
 struct Live {
     shadow: Shadow,
+    /// What each control was last told, on a wire with no shadow of its own.
+    said: BTreeMap<String, Vec<Vec<u8>>>,
+    /// What HUI's last message says of its next.
+    hui: hui::Decoder,
     /// Motor faders sent, by strip (8 the master); `None` sends again.
     faders: [Option<u16>; 9],
-    touched: [bool; 9],
+    /// The faders held.
+    touched: BTreeSet<String>,
     /// Modifier buttons held.
     held: BTreeSet<String>,
+    /// Where each control with no motor is, of its whole travel.
+    at: BTreeMap<String, f64>,
     meters_at: Option<u64>,
+    pinged_at: Option<u64>,
+}
+
+/// Whether a control with no motor, moved from `at` (none: not seen yet) to
+/// `to`, has its value, which is at `now`: it was there, it's there now, or
+/// it passed it. All of the control's whole travel.
+fn picks_up(at: Option<f64>, to: f64, now: f64) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() <= NEAR;
+    near(to, now) || at.is_some_and(|at| near(at, now) || (at - now) * (to - now) <= 0.0)
 }
 
 /// Every surface, and what each has been sent.
@@ -89,13 +156,44 @@ fn is_modifier(surface: &Surface, control: &str) -> bool {
             .any(|mapping| mapping.modifiers.iter().any(|held| held == control))
 }
 
+/// A gain in dB; silence far under anything a meter shows.
+pub(crate) fn decibels_of(gain: f64) -> f64 {
+    if gain > 0.0 { 20.0 * gain.log10() } else { -150.0 }
+}
+
 /// A gain as a scribble strip shows it: `-6.0dB`, `-inf`.
-fn decibels(gain: f64) -> String {
+pub(crate) fn decibels(gain: f64) -> String {
     if gain <= 0.0 {
         "-inf".to_string()
     } else {
-        format!("{:.1}dB", 20.0 * gain.log10())
+        format!("{:.1}dB", decibels_of(gain))
     }
+}
+
+/// Where a fader or knob showing `shows` of strip `id` is, of its travel.
+fn place(shows: &Shows, id: Option<StripId>, project: &ProjectState) -> Option<f64> {
+    let strip = strip_of(project, id?);
+    match shows {
+        Shows::Volume => Some(f64::from(taper::volume_to_fader(strip.gain)) / f64::from(TOP)),
+        Shows::Pan => Some((strip.pan + 1.0) / 2.0),
+        _ => None,
+    }
+}
+
+/// The value a control at `pos` gives what it moves.
+#[must_use]
+pub fn value_at(what: Option<&Shows>, pos: u16) -> f64 {
+    let place = f64::from(pos) / f64::from(TOP);
+    match what {
+        Some(Shows::Pan) => place * 2.0 - 1.0,
+        Some(Shows::Volume) => taper::fader_to_volume(pos),
+        _ => place,
+    }
+}
+
+/// What a move of `argument` moves: what it shows, else a gain's volume.
+fn moved<'a>(argument: &str, shows: Option<&'a Shows>) -> Option<&'a Shows> {
+    shows.or((argument == "gain").then_some(&Shows::Volume))
 }
 
 impl SurfaceHost {
@@ -113,8 +211,16 @@ impl SurfaceHost {
     }
 
     /// Change the surfaces by the contract's rule. A surface added (or
-    /// banked, or shown another zone) is sent everything again.
+    /// banked, or shown another zone) is sent everything again. One added
+    /// with no controls has its wire's own ([`profile`]).
     pub fn apply(&mut self, action: &SurfaceAction) -> Result<(), SurfaceError> {
+        let whole = match action {
+            SurfaceAction::AddSurface { surface } if surface.controls.is_empty() && surface.mappings.is_empty() => {
+                Some(SurfaceAction::AddSurface { surface: whole(surface) })
+            }
+            _ => None,
+        };
+        let action = whole.as_ref().unwrap_or(action);
         self.surfaces = self.surfaces.apply(action, &self.is_action)?;
         match action {
             SurfaceAction::AddSurface { surface } => {
@@ -123,117 +229,159 @@ impl SurfaceHost {
             SurfaceAction::RemoveSurface { id } => {
                 self.live.remove(id);
             }
-            SurfaceAction::MapControl { .. }
-            | SurfaceAction::UnmapControl { .. }
-            | SurfaceAction::BankSurface { .. }
-            | SurfaceAction::GoToZone { .. } => {}
+            // Each control is on something else now: caught again.
+            SurfaceAction::BankSurface { surface, .. }
+            | SurfaceAction::GoToZone { surface, .. }
+            | SurfaceAction::SetFlip { surface, .. }
+            | SurfaceAction::MapControl { surface, .. }
+            | SurfaceAction::UnmapControl { surface, .. }
+            | SurfaceAction::HearControl { surface, .. } => {
+                if let Some(live) = self.live.get_mut(surface) {
+                    live.at.clear();
+                }
+            }
+            SurfaceAction::LearnControl { .. } | SurfaceAction::CancelLearn {} => {}
         }
         Ok(())
     }
 
-    /// Resolve the current bank and modifiers once, at finger down.
-    pub fn volume_touch(&self, id: &str, strip: u8, project: &ProjectState) -> Option<Volume> {
+    /// What the fader `control` is on now, by the bank and the modifiers
+    /// held: resolved once, at finger down.
+    pub fn ride(&self, id: &str, control: &str, project: &ProjectState) -> Option<Ride> {
         let surface = self.surfaces.surface(id)?;
         let held: Vec<_> = self.live.get(id)?.held.iter().cloned().collect();
-        let control = if strip == 8 {
-            "master".to_owned()
-        } else {
-            format!("fader{}", strip.checked_add(1)?)
-        };
-        let target = surface.target(&control, &held)?;
-        let Target::Move { call, argument, .. } = target else { return None };
-        if call.name != "mixer.set_volume" || argument != "gain" {
+        let mapping = surface.mapping(control, &held)?;
+        let Target::Move { call, argument, .. } = &mapping.target else {
             return None;
-        }
-        match surface.control(&control)?.strip {
-            Some(index) => Some(Volume::Track(surface.track_of(index, project)?)),
-            None if matches!(call.args.get("id"), Some(Value::Text(word)) if word == "master") => Some(Volume::Master),
-            None => None,
-        }
+        };
+        let what = match (call.name.as_str(), argument.as_str()) {
+            ("mixer.set_volume", "gain") => Shows::Volume,
+            ("mixer.set_pan", "pan") => Shows::Pan,
+            _ => return None,
+        };
+        let strip = surface.acts_on(mapping, control, project).ok()??;
+        Some(Ride { strip, what })
+    }
+
+    /// What `bytes` from surface `id` are, in order.
+    pub fn hear(&mut self, id: &str, bytes: &[u8]) -> Vec<Gesture> {
+        let (Some(surface), Some(live)) = (self.surfaces.surface(id), self.live.get_mut(id)) else {
+            return Vec::new();
+        };
+        wire::gestures(surface.wire, &mut live.hui, bytes)
     }
 
     /// The calls a message from surface `id` makes, against `project` as it
     /// is now. Run each through the dispatch.
     pub fn input(&mut self, id: &str, bytes: &[u8], project: &ProjectState) -> Vec<Call> {
-        let (Some(surface), Some(live)) = (self.surfaces.surface(id), self.live.get_mut(id)) else {
-            return Vec::new();
-        };
-        let Some(gesture) = wire::gesture(bytes) else { return Vec::new() };
-        let control = match &gesture {
-            Gesture::Touched { strip, touched } => {
-                if let Some(cell) = live.touched.get_mut(usize::from(*strip)) {
-                    *cell = *touched;
-                }
-                if !*touched && let Some(sent) = live.faders.get_mut(usize::from(*strip)) {
-                    // Let go: sent where its value is, once.
-                    *sent = None;
-                }
-                return Vec::new();
+        let gestures = self.hear(id, bytes);
+        gestures.iter().filter_map(|gesture| self.call(id, gesture, project)).collect()
+    }
+
+    /// The call `gesture` on surface `id` makes, if any.
+    pub fn call(&mut self, id: &str, gesture: &Gesture, project: &ProjectState) -> Option<Call> {
+        let (surface, live) = (self.surfaces.surface(id)?, self.live.get_mut(id)?);
+        let control = gesture.control();
+        // A button that says where it is, as many a controller's do: pressed
+        // as it passes the middle.
+        let button = match gesture {
+            Gesture::Moved { pos, .. } if surface.control(control).is_some_and(|control| control.kind == ControlKind::Button) => {
+                let to = f64::from(*pos) / f64::from(TOP);
+                let was = live.at.insert(control.to_owned(), to);
+                Some(Gesture::Pressed {
+                    control: control.to_owned(),
+                    pressed: to > 0.5 && was.is_none_or(|was| was <= 0.5),
+                })
             }
-            Gesture::Pressed { control, pressed } if is_modifier(surface, control) => {
+            _ => None,
+        };
+        let gesture = button.as_ref().filter(|_| self.surfaces.learning().is_none()).unwrap_or(gesture);
+        match gesture {
+            Gesture::Touched { touched, .. } => {
+                if *touched {
+                    live.touched.insert(control.to_owned());
+                } else {
+                    live.touched.remove(control);
+                    // Let go: sent where its value is, once.
+                    live.said.remove(control);
+                    let strip = wire::on_strip(control).map_or(mcu::MASTER, |(_, strip)| strip);
+                    if let Some(sent) = live.faders.get_mut(usize::from(strip)) {
+                        *sent = None;
+                    }
+                }
+                return None;
+            }
+            Gesture::Pressed { pressed, .. } | Gesture::Switched { on: pressed, .. } if is_modifier(surface, control) => {
                 if *pressed {
-                    live.held.insert(control.clone());
+                    live.held.insert(control.to_owned());
                 } else {
                     live.held.remove(control);
                 }
-                return Vec::new();
+                return None;
             }
-            Gesture::Pressed { pressed: false, .. } => return Vec::new(),
-            Gesture::Moved { control, .. } | Gesture::Turned { control, .. } | Gesture::Pressed { control, .. } => control.clone(),
-        };
-        let held: Vec<String> = live.held.iter().cloned().collect();
-        let Some(target) = surface.target(&control, &held) else {
-            return Vec::new();
-        };
-        let strip = surface.control(&control).and_then(|control| control.strip);
-        let track = strip.and_then(|strip| surface.track_of(strip, project));
-        if strip.is_some() && track.is_none() {
-            return Vec::new(); // a strip past the last track
+            Gesture::Pressed { pressed: false, .. } => return None,
+            Gesture::Moved { .. } | Gesture::Turned { .. } | Gesture::Pressed { .. } | Gesture::Switched { .. } => {}
         }
-        let call = match (target, &gesture) {
-            (Target::Run { .. }, _) => Surface::call_for(target, track),
+        if let Some(learning) = self.surfaces.learning()
+            && learning.surface.as_ref().is_none_or(|of| of == id)
+        {
+            return heard(surface, gesture, &learning.target);
+        }
+        let held: Vec<String> = live.held.iter().cloned().collect();
+        let mapping = surface.mapping(control, &held)?;
+        // A strip past the last track does nothing.
+        let on = surface.acts_on(mapping, control, project).ok()?;
+        let track = match on {
+            Some(StripId::Track(track)) => Some(track),
+            Some(StripId::Master(_)) | None => None,
+        };
+        let target = &mapping.target;
+        let call = Surface::call_for(target, track);
+        let pressed = !matches!(gesture, Gesture::Switched { on: false, .. });
+        match (target, gesture) {
+            (Target::Toggle { argument, .. }, Gesture::Switched { on, .. }) => call.map(|call| call.with(argument, Value::Bool(*on))),
             (Target::Toggle { argument, shows, .. }, _) => {
-                let now = matches!(shown(shows, track, project), Shown::On(true));
-                Surface::call_for(target, track).map(|call| call.with(argument, Value::Bool(!now)))
+                let now = matches!(shown(shows, on, project), Shown::On(true));
+                call.map(|call| call.with(argument, Value::Bool(!now)))
             }
+            (Target::Run { .. }, _) => call.filter(|_| pressed),
             (Target::Move { argument, shows, .. }, Gesture::Moved { pos, .. }) => {
-                let value = match shows {
-                    Some(Shows::Pan) => f64::from(*pos) / 16383.0 * 2.0 - 1.0,
-                    Some(Shows::Volume) | None if argument == "gain" => taper::fader_to_volume(*pos),
-                    _ => f64::from(*pos) / 16383.0,
-                };
-                Surface::call_for(target, track).map(|call| call.with(argument, Value::Float(value)))
+                let what = moved(argument, shows.as_ref());
+                let waits = surface.control(control).is_some_and(|control| control.takeover == Takeover::Pickup);
+                if waits && let Some(now) = what.and_then(|what| place(what, on, project)) {
+                    let to = f64::from(*pos) / f64::from(TOP);
+                    if !picks_up(live.at.insert(control.to_owned(), to), to, now) {
+                        return None;
+                    }
+                }
+                call.map(|call| call.with(argument, Value::Float(value_at(what, *pos))))
             }
             (Target::Move { argument, shows, .. }, Gesture::Turned { detents, .. }) => {
-                let Some(track) = track else { return Vec::new() };
-                let strip = project.mixer.strip(track);
-                let value = match shows {
+                let strip = strip_of(project, on?);
+                let value = match moved(argument, shows.as_ref()) {
                     Some(Shows::Pan) => (strip.pan + f64::from(*detents) * PAN_STEP).clamp(-1.0, 1.0),
                     Some(Shows::Volume) => (strip.gain * 10f64.powf(f64::from(*detents) * VOLUME_STEP_DB / 20.0)).clamp(0.0, 4.0),
-                    _ => return Vec::new(),
+                    _ => return None,
                 };
-                Surface::call_for(target, Some(track)).map(|call| call.with(argument, Value::Float(value)))
+                call.map(|call| call.with(argument, Value::Float(value)))
             }
-            (Target::Bank { by }, _) => Some(
-                Call::new("control_surface.bank_surface")
-                    .with("surface", Value::Text(id.to_string()))
-                    .with(
-                        "by",
-                        if *by < 0 {
-                            Value::Int(i64::from(*by))
-                        } else {
-                            Value::Uint(*by as u64)
-                        },
-                    ),
-            ),
-            (Target::GoToZone { zone }, _) => Some(
-                Call::new("control_surface.go_to_zone")
-                    .with("surface", Value::Text(id.to_string()))
-                    .with("zone", Value::Text(zone.clone())),
-            ),
-            (Target::Move { .. } | Target::Show { .. }, _) => None,
-        };
-        call.into_iter().collect()
+            (Target::Bank { by }, _) if pressed => {
+                // At least the last track stays on the surface.
+                let last = u32::try_from(project.tracks.all().len()).unwrap_or(u32::MAX).saturating_sub(1);
+                let by = (*by).min(i32::try_from(last.saturating_sub(surface.bank)).unwrap_or(i32::MAX));
+                let by = match u64::try_from(by) {
+                    Ok(0) => return None,
+                    Ok(by) => Value::Uint(by),
+                    Err(_) => Value::Int(i64::from(by)),
+                };
+                Some(on_surface("control_surface.bank_surface", id).with("by", by))
+            }
+            (Target::GoToZone { zone }, _) if pressed => {
+                Some(on_surface("control_surface.go_to_zone", id).with("zone", Value::Text(zone.clone())))
+            }
+            (Target::Flip, _) if pressed => Some(on_surface("control_surface.set_flip", id).with("on", Value::Bool(!surface.flipped))),
+            (Target::Bank { .. } | Target::GoToZone { .. } | Target::Flip | Target::Move { .. } | Target::Show { .. }, _) => None,
+        }
     }
 
     /// What surface `id` must be sent to show `project` now: only what
@@ -245,66 +393,44 @@ impl SurfaceHost {
         let held: Vec<String> = live.held.iter().cloned().collect();
         let mut out = Vec::new();
         for control in &surface.controls {
-            let Some(shows) = surface.target(&control.id, &held).and_then(Target::shows) else {
+            if control.kind == ControlKind::Fader && live.touched.contains(&control.id) {
+                continue;
+            }
+            if control.id == "flip" {
+                live.show(&mut out, surface.wire, control, &Shows::Muted, &Shown::On(surface.flipped), None);
+                continue;
+            }
+            let Some(mapping) = surface.mapping(&control.id, &held) else {
                 continue;
             };
-            let track = control.strip.and_then(|strip| surface.track_of(strip, project));
-            let what = shown(shows, track, project);
-            let strip_of = wire::on_strip(&control.id);
-            match (control.kind, strip_of) {
-                (ControlKind::Fader, _) => {
-                    let index = control.strip.map_or(mcu::MASTER, |strip| strip as u8);
-                    let pos = match what {
-                        Shown::Number(gain) => taper::volume_to_fader(gain),
-                        _ => 0,
-                    };
-                    let i = usize::from(index);
-                    if !live.touched[i] && live.faders[i] != Some(pos) {
-                        live.faders[i] = Some(pos);
-                        out.push(mcu::encode_fader(index, pos).to_vec());
-                    }
-                }
-                (ControlKind::Encoder, Some((_, strip))) => {
-                    let value = match (shows, track) {
-                        (Shows::Pan, Some(track)) => mcu::pan_to_ring(project.mixer.strip(track).pan),
-                        _ => 0,
-                    };
-                    live.shadow.ring(&mut out, strip, RingMode::BoostCut, value, false);
-                }
-                (ControlKind::Button | ControlKind::Led, _) => {
-                    if let Some(button) = wire::light(&control.id) {
-                        live.shadow.led(&mut out, button, matches!(what, Shown::On(true)));
-                    }
-                }
-                (ControlKind::Display, Some((kind, strip))) => {
-                    let row = u8::from(kind != "name");
-                    let text = match what {
-                        Shown::Text(text) => text,
-                        Shown::Number(gain) => decibels(gain),
-                        Shown::On(on) => if on { "on" } else { "off" }.to_string(),
-                        Shown::Live | Shown::Nothing => String::new(),
-                    };
-                    live.shadow.lcd(&mut out, strip, row, &text);
-                }
-                _ => {}
-            }
+            let Some(shows) = mapping.target.shows() else { continue };
+            let on = surface.acts_on(mapping, &control.id, project).ok().flatten();
+            let place = matches!(control.kind, ControlKind::Fader | ControlKind::Knob | ControlKind::Encoder)
+                .then(|| place(shows, on, project))
+                .flatten();
+            live.show(&mut out, surface.wire, control, shows, &shown(shows, on, project), place);
         }
         out
     }
 
     /// Each strip's meter (`level`: a track's peak now, 1 is full scale),
     /// sent at most every [`METER_EVERY_US`] and only as it rises (the
-    /// surface lets a bar fall by itself).
+    /// surface lets a bar fall by itself; on another wire, as it changes).
+    /// HUI hears once a second that the host is there with them.
     pub fn meters(&mut self, id: &str, project: &ProjectState, now_us: u64, level: impl Fn(TrackId) -> Option<f64>) -> Vec<Vec<u8>> {
         let (Some(surface), Some(live)) = (self.surfaces.surface(id), self.live.get_mut(id)) else {
             return Vec::new();
         };
+        let mut out = Vec::new();
+        if surface.wire == Wire::Hui && live.pinged_at.is_none_or(|at| now_us >= at + PING_EVERY_US) {
+            live.pinged_at = Some(now_us);
+            out.push(hui::PING.to_vec());
+        }
         if live.meters_at.is_some_and(|at| now_us < at + METER_EVERY_US) {
-            return Vec::new();
+            return out;
         }
         live.meters_at = Some(now_us);
         let held: Vec<String> = live.held.iter().cloned().collect();
-        let mut out = Vec::new();
         for control in surface.controls.iter().filter(|control| control.kind == ControlKind::Meter) {
             if !matches!(surface.target(&control.id, &held).and_then(Target::shows), Some(Shows::Level)) {
                 continue;
@@ -313,8 +439,13 @@ impl SurfaceHost {
                 continue;
             };
             let peak = level(track).unwrap_or(0.0);
+            if surface.wire != Wire::Mackie {
+                let says = wire::meter(surface.wire, strip as u8, peak);
+                live.say(&mut out, &control.id, says);
+                continue;
+            }
             // 12 bars over 60 dB, the top one at full scale.
-            let db = if peak > 0.0 { 20.0 * peak.log10() } else { -120.0 };
+            let db = decibels_of(peak);
             let bars = ((db + 60.0) / 5.0).clamp(0.0, 12.0) as u8;
             live.shadow.meter(&mut out, strip as u8, bars);
         }
@@ -325,10 +456,113 @@ impl SurfaceHost {
     /// no hand is on it any more).
     pub fn refresh(&mut self, id: &str) {
         if let Some(live) = self.live.get_mut(id) {
-            live.shadow.invalidate();
-            live.faders = [None; 9];
-            live.touched = [false; 9];
-            live.held.clear();
+            *live = Live::default();
+        }
+    }
+}
+
+/// `surface` with the controls its wire has, doing what `FTS_CSI_ZONES`
+/// says where it names a file.
+fn whole(surface: &Surface) -> Surface {
+    let own = profile(surface.wire, &surface.id, surface.input.clone(), surface.output.clone());
+    let whole = Surface {
+        controls: own.controls,
+        mappings: own.mappings,
+        ..surface.clone()
+    };
+    match ZoneSet::from_env() {
+        Ok(None) => whole,
+        Ok(Some(zones)) => {
+            let (whole, without) = zones::with_zones(whole, &zones);
+            if !without.is_empty() {
+                tracing::warn!(surface = %surface.id, lines = ?without, "a zones file asks for what isn't here");
+            }
+            whole
+        }
+        Err(why) => {
+            tracing::warn!(surface = %surface.id, %why, "the zones file wasn't read: the built-in buttons");
+            whole
+        }
+    }
+}
+
+/// An action about surface `id`.
+fn on_surface(name: &str, id: &str) -> Call {
+    Call::new(name).with("surface", Value::Text(id.to_string()))
+}
+
+/// `gesture`'s control told as the one waited for. One not known yet picks
+/// its value up: nothing says it has a motor.
+/// Another controller's own says where it is whatever it's like: it's a
+/// button when it's to switch something.
+fn heard(surface: &Surface, gesture: &Gesture, target: &Target) -> Option<Call> {
+    let known = surface.control(gesture.control()).filter(|_| surface.wire != Wire::Midi);
+    let control = known.cloned().unwrap_or_else(|| Control {
+        id: gesture.control().to_owned(),
+        kind: match gesture.kind() {
+            ControlKind::Knob if !matches!(target, Target::Move { .. }) => ControlKind::Button,
+            kind => kind,
+        },
+        strip: None,
+        takeover: Takeover::Pickup,
+    });
+    let control = serde_json::to_value(control).ok()?;
+    let control = serde_json::from_value(control).ok()?;
+    Some(on_surface("control_surface.hear_control", &surface.id).with("control", control))
+}
+
+impl Live {
+    /// `messages` sent to `control`, unless it was last told the same.
+    fn say(&mut self, out: &mut Vec<Vec<u8>>, control: &str, messages: Vec<Vec<u8>>) {
+        if self.said.get(control) != Some(&messages) {
+            out.extend(messages.iter().cloned());
+            self.said.insert(control.to_owned(), messages);
+        }
+    }
+
+    /// `control` told that it shows `what`, a fader or knob at `place`.
+    fn show(&mut self, out: &mut Vec<Vec<u8>>, wire: Wire, control: &Control, shows: &Shows, what: &Shown, place: Option<f64>) {
+        if wire != Wire::Mackie {
+            if control.kind != ControlKind::Meter {
+                self.say(out, &control.id, wire::say(wire, &control.id, what, place));
+            }
+            return;
+        }
+        match (control.kind, wire::on_strip(&control.id)) {
+            (ControlKind::Fader, _) => {
+                let index = control.strip.map_or(mcu::MASTER, |strip| strip as u8);
+                let pos = (place.unwrap_or(0.0) * f64::from(TOP)).round() as u16;
+                let sent = &mut self.faders[usize::from(index)];
+                if *sent != Some(pos) {
+                    *sent = Some(pos);
+                    out.push(mcu::encode_fader(index, pos).to_vec());
+                }
+            }
+            (ControlKind::Encoder, Some((_, strip))) => {
+                let ring = place.map_or(0, |place| mcu::pan_to_ring(place * 2.0 - 1.0));
+                let shape = if *shows == Shows::Volume {
+                    RingMode::Wrap
+                } else {
+                    RingMode::BoostCut
+                };
+                self.shadow.ring(out, strip, shape, ring, false);
+            }
+            (ControlKind::Button | ControlKind::Led, _) => {
+                if let Some(button) = wire::light(&control.id) {
+                    self.shadow.led(out, button, *what == Shown::On(true));
+                }
+            }
+            (ControlKind::Display, Some((kind, strip))) => {
+                let row = u8::from(kind != "name");
+                let text = match what {
+                    Shown::Text(text) => text.clone(),
+                    Shown::Number(gain) => decibels(*gain),
+                    Shown::On(on) => if *on { "on" } else { "off" }.to_string(),
+                    Shown::Live | Shown::Nothing => String::new(),
+                };
+                self.shadow.lcd(out, strip, row, &text);
+            }
+            _ => {}
         }
     }
 }

@@ -73,6 +73,56 @@ pub struct Track {
     /// Protect the track from deletion and its items from editing. Mixing stays available.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub edit_locked: bool,
+    /// What it's for, when someone said so. A hint, never a rule: any track
+    /// can hold any item. None: told from what it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<TrackKind>,
+}
+
+/// What a track is for: what its icon shows, and how its lanes are laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackKind {
+    Audio,
+    Midi,
+    Lighting,
+    Video,
+    Folder,
+    Bus,
+    /// Several kinds of item, each kind on a lane of its own.
+    Mixed,
+}
+
+impl TrackKind {
+    pub const ALL: [TrackKind; 7] = [
+        TrackKind::Audio,
+        TrackKind::Midi,
+        TrackKind::Lighting,
+        TrackKind::Video,
+        TrackKind::Folder,
+        TrackKind::Bus,
+        TrackKind::Mixed,
+    ];
+
+    /// The word it's saved as.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            TrackKind::Audio => "audio",
+            TrackKind::Midi => "midi",
+            TrackKind::Lighting => "lighting",
+            TrackKind::Video => "video",
+            TrackKind::Folder => "folder",
+            TrackKind::Bus => "bus",
+            TrackKind::Mixed => "mixed",
+        }
+    }
+
+    /// The kind saved as `word`. None for a word a newer Studio wrote.
+    #[must_use]
+    pub fn from_word(word: &str) -> Option<TrackKind> {
+        TrackKind::ALL.into_iter().find(|kind| kind.word() == word)
+    }
 }
 
 /// The tallest a track can be drawn, pixels.
@@ -87,6 +137,7 @@ impl Track {
             parent: None,
             height: None,
             edit_locked: false,
+            kind: None,
         }
     }
 }
@@ -211,6 +262,7 @@ impl Tracks {
                 next.list.remove(at);
             }
             TrackAction::SetTrackEditLock { id, locked } => next.track_mut(*id)?.edit_locked = *locked,
+            TrackAction::SetTrackType { id, kind } => next.track_mut(*id)?.kind = *kind,
             TrackAction::RenameTrack { id, name } => next.track_mut(*id)?.name.clone_from(name),
             TrackAction::SetHeight { id, height } => {
                 if let Some(height) = height.filter(|height| !(1..=MAX_HEIGHT).contains(height)) {
@@ -249,6 +301,12 @@ pub enum TrackAction {
     RemoveTrack { id: TrackId },
     /// Protect all items on this track, independently of the volume lock.
     SetTrackEditLock { id: TrackId, locked: bool },
+    /// Say what a track is for, or leave it to what it holds (none).
+    SetTrackType {
+        id: TrackId,
+        #[serde(default)]
+        kind: Option<TrackKind>,
+    },
     /// Rename a track.
     RenameTrack { id: TrackId, name: String },
     /// Draw a track `height` pixels tall (at a rows' zoom of 1), or the

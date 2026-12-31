@@ -34,6 +34,9 @@ pub struct Arrangement {
     heights: Vec<(TrackId, u32)>,
     /// The tracks whose lanes (their takes) are shown.
     lanes: Vec<TrackId>,
+    /// The tracks with a lane for each kind of item, or told not to.
+    #[serde(default)]
+    kinds: Vec<(TrackId, bool)>,
     automation: bool,
     #[serde(default)]
     master: Option<bool>,
@@ -65,6 +68,7 @@ impl Arrangement {
             met,
             heights: view.heights.clone(),
             lanes: view.lanes_shown.clone(),
+            kinds: view.kinds_split.clone(),
             automation: view.automation,
             master: view.master,
             tracks: presence.tracks.clone(),
@@ -90,6 +94,7 @@ impl Arrangement {
             && self.folded == view.folded
             && self.heights == view.heights
             && self.lanes == view.lanes_shown
+            && self.kinds == view.kinds_split
             && self.automation == view.automation
             && self.master == view.master
             && self.tracks == presence.tracks
@@ -116,6 +121,7 @@ impl Arrangement {
         }
         view.heights.clone_from(&self.heights);
         view.lanes_shown.clone_from(&self.lanes);
+        view.kinds_split.clone_from(&self.kinds);
         (view.automation, view.master) = (self.automation, self.master);
         presence.tracks.clone_from(&self.tracks);
         presence.edit_cursor = self.edit_cursor;

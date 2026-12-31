@@ -269,10 +269,10 @@ reasons! {
         Limit: NotesTooLong;
     }
     automation::AutomationError {
-        NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated;
+        NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated NoSuchSection NothingPicked;
         Conflict: EnvelopeExists TargetTaken PointIdTaken HasPoints RiddenByHand;
         Refused: NotATime ValueOutOfRange TensionOutOfRange OutOfOrder BackwardsRange NotAutomatable Unreadable PointIdsDontMatch
-            NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert;
+            NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert SectionsNotMeasured NeedsTheSong;
     }
     comping::CompingError {
         NotFound: NoSuchLane NoSuchComp NoSuchArea;
@@ -290,9 +290,9 @@ reasons! {
         Refused: SlotOutOfRange NotLinked NoRole VcaLoop;
     }
     mix_snapshot::SnapshotError {
-        NotFound: NoSuchSnapshot NoSuchTrack;
-        Conflict: SnapshotExists NameTaken;
-        Refused: EmptyName OutOfRange;
+        NotFound: NoSuchSnapshot NoSuchTrack NothingPlaced;
+        Conflict: SnapshotExists NameTaken PlaceTaken;
+        Refused: EmptyName OutOfRange BadPlace;
     }
     reference_compare::Refused {
         NotFound: NoReference NoSuchTrack;
@@ -436,8 +436,8 @@ reasons! {
     }
     control_surface::SurfaceError {
         NotFound: NoSuchSurface NoSuchControl UnknownAction NotMapped NoSuchZone;
-        Conflict: SurfaceExists ControlTaken;
-        Refused: NoStrips ControlTwice WrongKind;
+        Conflict: SurfaceExists ControlTaken NotLearning;
+        Refused: NoStrips ControlTwice WrongKind NothingToLearn NoAddress;
     }
     midi_device::MidiDeviceError {
         NotFound: NoSuchPort;

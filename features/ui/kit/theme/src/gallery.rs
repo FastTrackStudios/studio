@@ -819,7 +819,7 @@ pub const SHOTS: &[Shot] = &[
         size: PHONE,
         frame: Frame::OPENING,
         tokens: &[INK, STRIP],
-        parts: &[&["mcp.strip", "rails"]],
+        parts: &[&["mcp.strip", "mcp.overview", "rails"]],
     },
     Shot {
         name: "editor.drums.phone",
@@ -914,6 +914,8 @@ pub const UNSHOWN: &[(&str, &str)] = &[
         "strip.touch",
         "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
     ),
+    ("lane.name", PHONE_PAGE),
+    ("cursor.play.knob", PHONE_PAGE),
     (
         "item.score",
         "a MIDI item engraved once zoomed in: the gallery's arrangement shots are zoomed out; the showcase's orchestra shot shows it (#1139)",
@@ -961,6 +963,9 @@ const HOME: &str = "Home is its own place, not a view of the golden session: `ho
 
 /// Why the setlist bar's pages aren't in a gallery shot.
 const SETLIST: &str = "the setlist shows only with a setlist open (in the window's title bar, and its navigator): the gallery's shots are of the golden session alone; `setlist-bar`'s own tests draw it";
+
+/// Why what only a phone's arrangement draws is not in this gallery.
+const PHONE_PAGE: &str = "drawn where an arrangement has no track panel, a phone's page: the gallery's shots all have one; `arrangement-canvas`'s own tests draw it";
 
 /// Why the engraved page's parts are not in this gallery.
 const ENGRAVED: &str = "drawn by the engraved page (notation-view), which this gallery's views don't host: the showcase's chart shots show them (`just shot Chart`)";

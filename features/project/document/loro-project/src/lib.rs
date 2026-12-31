@@ -1708,6 +1708,9 @@ struct TrackRecord {
     height: Option<u32>,
     #[serde(default)]
     edit_locked: bool,
+    /// [`track::TrackKind::word`]. A word this Studio doesn't know reads as none.
+    #[serde(default)]
+    kind: Option<String>,
 }
 
 fn yes() -> bool {
@@ -1827,6 +1830,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
                 name: record.name,
                 parent: record.parent,
                 edit_locked: record.edit_locked,
+                kind: record.kind.as_deref().and_then(track::TrackKind::from_word),
                 height: record.height,
             },
             strip: record.strip,
@@ -3440,6 +3444,7 @@ fn track_records(project: &ProjectState, other: &ProjectState) -> BTreeMap<Strin
                 parent_send: project.routing.parent_send(track.id),
                 timebase: project.timebases.track(track.id),
                 edit_locked: track.edit_locked,
+                kind: track.kind.map(|kind| kind.word().to_owned()),
                 height: track.height,
             };
             let ports = project.mixer.ports(track.id);
@@ -5165,11 +5170,17 @@ mod items_read_again {
             }
             .into(),
             ItemAction::SetItemLock { id, locked: true }.into(),
+            track::TrackAction::SetTrackType {
+                id: track,
+                kind: Some(track::TrackKind::Mixed),
+            }
+            .into(),
             track::TrackAction::SetTrackEditLock { id: track, locked: true }.into(),
         ])
         .unwrap();
         let saved = LoroProject::restore(3, &[doc.snapshot()]).unwrap().state();
         assert!(saved.tracks.get(track).unwrap().edit_locked);
+        assert_eq!(saved.tracks.get(track).unwrap().kind, Some(track::TrackKind::Mixed));
         let clip = saved.items.get(id).unwrap();
         assert_eq!(clip.name, "Quiet");
         assert_eq!(clip.notes, "Keep this take");
@@ -5177,6 +5188,7 @@ mod items_read_again {
         assert!(doc.execute_all(&[ItemAction::RemoveItem { id }.into()]).is_err());
         doc.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
         assert!(!doc.state().tracks.get(track).unwrap().edit_locked);
+        assert_eq!(doc.state().tracks.get(track).unwrap().kind, None);
         assert!(doc.state().items.get(id).unwrap().name.is_empty());
         doc.execute_all(&[ProjectAction::History(HistoryAction::Redo)]).unwrap();
         assert_eq!(doc.state(), saved);
