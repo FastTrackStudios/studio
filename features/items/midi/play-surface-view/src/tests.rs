@@ -177,10 +177,8 @@ fn the_octave_moves_by_its_buttons_and_the_overview() {
 #[test]
 fn chords_play_on_a_phone_one_kind_at_a_time() {
     for size in [PANEL, PHONE] {
-        let starts = Surface {
-            shown: Shown::Chords,
-            ..Surface::default()
-        };
+        let mut starts = Surface::default();
+        starts.shown = Shown::Chords;
         let mut room = Room::new(starts, true, size);
         room.picture(if size == PHONE { "chords-phone" } else { "chords" });
         room.all_there(size, &["[data-chord=C]", "[data-chord=B]", "[data-song-chords] [data-chord=Dm]"]);
@@ -204,10 +202,8 @@ fn a_kits_pads_start_at_the_bottom_left() {
             controller: None,
         })
         .collect();
-    let mut starts = Surface {
-        kit: true,
-        ..Surface::default()
-    };
+    let mut starts = Surface::default();
+    starts.kit = true;
     starts.set_pads(pads);
     for size in [PANEL, PHONE] {
         let mut room = Room::new(starts.clone(), true, size);
