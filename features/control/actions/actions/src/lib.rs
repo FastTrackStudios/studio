@@ -1341,6 +1341,7 @@ actions! {
         ToggleTrackOrganizer "toggle_track_organizer" Changes,
         ToggleBigClock "toggle_big_clock" Changes,
         TogglePerformer "toggle_performer" Changes,
+        ToggleTakesPanel "toggle_takes_panel" Changes,
         ToggleOverview "toggle_overview" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
@@ -1502,6 +1503,7 @@ actions! {
         ClearSolo "clear_solo" Changes,
         MuteAll "mute_all" Changes,
         SetRecordArm "set_record_arm" Changes,
+        ArmAll "arm_all" Changes,
         SetMonitoring "set_monitoring" Changes,
         SetRecord "set_record" Changes,
         SetInput "set_input" Changes,
@@ -1619,6 +1621,7 @@ actions! {
         SetPostRoll "set_post_roll" Changes,
         SetPostRollOn "set_post_roll_on" Changes,
         SetRecordOffset "set_record_offset" Changes,
+        SetClickWhen "set_click_when" Changes,
     }
     Group("group", group::GroupAction, group::GroupAction) {
         CreateGroup "create_group" Changes,
@@ -1748,6 +1751,7 @@ actions! {
         StartRecording "start_recording" Changes,
         RecordAnyway "record_anyway" Changes,
         StopRecording "stop_recording" Changes,
+        RestartRecording "restart_recording" Destroys,
         ToggleRecording "toggle_recording" Changes,
     }
     Grouped("grouped", project::Gesture, project::Gesture) {

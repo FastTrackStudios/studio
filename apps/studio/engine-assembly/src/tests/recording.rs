@@ -474,6 +474,109 @@ fn a_recording_ends_with_the_set_stopped_or_closed() {
     }
 }
 
+/// A false start: thrown away and recorded again from where it began, with
+/// one press. The song has the second take alone, one undo away, and the
+/// first one's file is put aside, not deleted.
+#[test]
+fn a_recording_started_again_leaves_the_second_take_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    let nothing = run(&engine, "recorder.restart_recording", json!({})).unwrap_err();
+    assert!(
+        matches!(nothing, Refusal::Recording(recording::RecordingError::NotRecording)),
+        "{nothing:?}"
+    );
+    run(&engine, "transport.seek", json!({ "seconds": 0.5 })).unwrap();
+    engine.render_wav(u64::from(BLOCK)).unwrap();
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    engine.render_wav(36_000).unwrap();
+    let from = run(&engine, "recorder.restart_recording", json!({})).unwrap().unwrap();
+    assert_eq!(from, json!(0.5));
+    assert!(engine.recorder_state().recording());
+    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 0, "nothing of the first");
+    engine.render_wav(24_000).unwrap();
+    run(&engine, "recorder.stop_recording", json!({})).unwrap();
+    let state = engine.project.state();
+    let takes: Vec<_> = state
+        .items
+        .on(TrackId(2))
+        .map(|take| (frames(take.position), frames(take.length)))
+        .collect();
+    assert_eq!(takes, [(24_000, 24_000)]);
+    let lanes = state.compings.get(Owner::Track(TrackId(2))).unwrap();
+    assert_eq!(lanes.lanes().len(), 1);
+    let waves = |folder: &Path| {
+        let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        files
+            .filter(|file| file.path().extension().is_some_and(|extension| extension == "wav"))
+            .count()
+    };
+    assert_eq!((waves(folder.path()), waves(&folder.path().join(media::ASIDE))), (1, 1));
+    run(&engine, "history.undo", json!({})).unwrap();
+    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 0);
+}
+
+/// The metronome round a recording from 2 s with a bar's pre-roll: which of
+/// the bar before it, and the second after it starts, has a click.
+#[test]
+fn the_click_sounds_only_when_its_wanted_round_a_recording() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    engine
+        .project
+        .execute_all(vec![ItemAction::RemoveItem { id: ItemId(1) }.into()])
+        .unwrap();
+    run(&engine, "transport.set_metronome", json!({ "on": true })).unwrap();
+    run(&engine, "recording.set_pre_roll", json!({ "measures": 1.0 })).unwrap();
+    run(&engine, "recording.set_pre_roll_on", json!({ "on": true })).unwrap();
+    run(&engine, "recording.set_count_in", json!({ "on": true })).unwrap();
+    let sounds = |part: &[f32]| part.iter().any(|sample| *sample != 0.0);
+    for (when, before, during) in [
+        ("always", true, true),
+        ("count_in", true, false),
+        ("pre_roll", true, false),
+        ("recording", false, true),
+    ] {
+        run(&engine, "recording.set_click_when", json!({ "when": when })).unwrap();
+        run(&engine, "transport.seek", json!({ "seconds": 2.0 })).unwrap();
+        engine.render_wav(u64::from(BLOCK)).unwrap();
+        let play_from = run(&engine, "recorder.start_recording", json!({})).unwrap().unwrap();
+        assert_eq!(play_from, json!(0.0), "{when}");
+        let heard = left(engine.render_wav(3 * RATE as u64).unwrap());
+        run(&engine, "recorder.stop_recording", json!({})).unwrap();
+        // The input hears what's played: the take has the clicks on it.
+        run(&engine, "history.undo", json!({})).unwrap();
+        let said = (sounds(&heard[..2 * RATE]), sounds(&heard[2 * RATE..]));
+        assert_eq!(said, (before, during), "{when}");
+    }
+    run(&engine, "transport.play", json!({})).unwrap();
+    let after = left(engine.render_wav(2 * RATE as u64).unwrap());
+    assert!(sounds(&after), "played, it clicks as it's set");
+}
+
+/// Everything played armed for a pass of the whole band by one action, and
+/// one undo; the click isn't played.
+#[test]
+fn every_track_is_armed_by_one_action() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    let track = Track::new(TrackId(3), "Bass");
+    engine.project.execute_all(vec![TrackAction::AddTrack { track }.into()]).unwrap();
+    let armed = || {
+        let state = engine.project.state();
+        [1, 2, 3].map(|track| state.mixer.strip(TrackId(track)).armed)
+    };
+    run(&engine, "mixer.arm_all", json!({ "armed": true })).unwrap();
+    assert_eq!(armed(), [false, true, true]);
+    run(&engine, "history.undo", json!({})).unwrap();
+    assert_eq!(armed(), [false, true, false]);
+    run(&engine, "mixer.arm_all", json!({ "armed": false })).unwrap();
+    assert_eq!(armed(), [false, false, false]);
+}
+
 /// A take put aside as unused may be what an undo brings back: the next one
 /// isn't given its name, or the undo would play that.
 #[test]
@@ -583,6 +686,12 @@ fn a_recording_the_app_ended_in_is_back_when_the_song_opens() {
     let takes: Vec<&item::Item> = state.items.on(TrackId(2)).collect();
     assert_eq!(takes.len(), 1, "back in the song");
     assert!(frames(takes[0].length) >= 12_000, "{}", takes[0].length);
+    assert!(recording::is_recovered(takes[0]), "till somebody has looked at it");
+    let keep = ItemAction::SetItemData {
+        id: takes[0].id,
+        data: recording::recovered(&takes[0].data, false),
+    };
+    again.project.execute_all(vec![keep.into()]).unwrap();
     again.session.flush();
     assert!(!song.join(".session-recording").exists(), "let go once the takes are on disk");
     again.new_session(&root.path().join("Other")).unwrap();
@@ -650,13 +759,14 @@ fn freezing_or_recording_cannot_write_to_a_replacement_drive() {
 }
 
 #[test]
-fn both_take_formats_reopen_on_a_comp_lane_and_export() {
-    for pcm24 in [false, true] {
+fn every_take_format_reopens_on_a_comp_lane_and_export() {
+    for (pcm16, pcm24, bits) in [(false, false, 32), (false, true, 24), (true, false, 16)] {
         let song = tempfile::tempdir().unwrap();
         let takes = tempfile::tempdir().unwrap();
         let engine = engine(song.path());
         engine
             .change_settings(device_settings::DeviceAction::Recording(device_settings::RecordingDefaults {
+                pcm16,
                 pcm24,
                 folder: takes.path().display().to_string(),
                 pattern: "Live $track".into(),
@@ -670,7 +780,7 @@ fn both_take_formats_reopen_on_a_comp_lane_and_export() {
         let file = std::fs::read_dir(takes.path()).unwrap().next().unwrap().unwrap().path();
         assert!(file.file_name().unwrap().to_string_lossy().contains("Live"));
         let spec = hound::WavReader::open(&file).unwrap().spec();
-        assert_eq!(spec.bits_per_sample, if pcm24 { 24 } else { 32 });
+        assert_eq!(spec.bits_per_sample, bits);
         engine
             .project
             .execute_all(vec![

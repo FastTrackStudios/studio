@@ -234,6 +234,8 @@ studio-config.workspace = true
 # The preset library in its folders (a load's changes found by session-text).
 preset-library.workspace = true
 device-settings.workspace = true
+# The day and the time a take is named after.
+jiff.workspace = true
 macros.workspace = true
 device-settings-file.workspace = true
 jobs.workspace = true

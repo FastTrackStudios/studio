@@ -114,6 +114,7 @@ device-settings.workspace = true
 studio-engine.workspace = true
 # The recorder's actions, from the transport bar's record button.
 recording.workspace = true
+recording-view.workspace = true
 # The contracts the app reads and acts through.
 project.workspace = true
 project-file.workspace = true

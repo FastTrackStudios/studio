@@ -197,6 +197,7 @@ impl AudioChange {
             AudioChange::Midi(action) => actions::Action::MidiDevice(action),
             AudioChange::SeekPrerollPlayback(on) => actions::Action::SeekPreroll(project::SeekPrerollAction::SetForPlayback { on }),
             AudioChange::SeekPrerollLiveInput(on) => actions::Action::SeekPreroll(project::SeekPrerollAction::SetForLiveInput { on }),
+            AudioChange::Click(when) => actions::Action::Recording(recording::RecordingAction::SetClickWhen { when }),
             AudioChange::Count(on) => actions::Action::Recording(recording::RecordingAction::SetCountIn { on }),
             AudioChange::Roll(pre, on) => actions::Action::Recording(if pre {
                 recording::RecordingAction::SetPreRollOn { on }
@@ -290,6 +291,8 @@ pub enum AudioChange {
     SeekPrerollLength(u32),
     Chase(midi_item::Chased, bool),
     Count(bool),
+    /// When the metronome clicks round a recording.
+    Click(recording::ClickWhen),
     Roll(bool, bool),
     Bars(bool, u32),
 }

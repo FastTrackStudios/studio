@@ -493,6 +493,7 @@ quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
 realtime-thread = { path = "features/engine/devices/realtime-thread" }
 recorder = { path = "features/project/recording/recorder" }
 recording = { path = "features/project/recording/recording" }
+recording-view = { path = "features/project/recording/recording-view" }
 render = { path = "features/project/render/render" }
 render-ahead = { path = "features/engine/render-ahead/render-ahead" }
 render-ahead-player = { path = "features/engine/render-ahead/render-ahead-player" }
