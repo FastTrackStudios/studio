@@ -1614,6 +1614,7 @@ fn the_floating_meter_follows_the_effect_shown_without_a_chain_panel() {
     let read = |slot| crate::live::effect(&room.engine, slot).unwrap().compressors;
     assert!(read(1).is_empty(), "the EQ has no compressor meter");
     let comp = read(2);
+    assert!(crate::screen::strip_meter::reduction(&room.engine, &room.engine.project.state(), KICK).is_some());
     assert_eq!(comp.len(), 1);
     assert_eq!(comp[0].0, "2");
     assert!(read(1).is_empty(), "back to the EQ");
@@ -1981,6 +1982,36 @@ fn an_effects_key_is_picked_from_its_list_with_the_mouse() {
     settle(&mut window, 2_150.0);
     assert!(window.find("[data-key-list]").is_none(), "a press beside it closes it");
     assert_eq!(key(), Some(format!("Key from: {seen}")));
+}
+
+#[test]
+fn strip_meter_points_on_phone_and_desktop() {
+    for (size, file) in [((402, 874), "a59-meter-phone.png"), ((1440, 900), "a59-meter.png")] {
+        let song = ProjectState::from_parts([Track::new(DRUMS, "Drums"), Track::new(VERB, "Verb")], []);
+        let (_room, _studio, mut window, screen) = mixing_over(song, size);
+        let input = PointerInput::Press {
+            at: Target::parse("mixer.name[track=Drums]").unwrap(),
+            held: Held::NONE,
+            button: Button::Right,
+            clicks: 1,
+        };
+        window.in_runtime(|| crate::control::point_in(&screen, input)).unwrap();
+        settle(&mut window, 200.);
+        hover(&mut window, "Gain stage", 400.);
+        pick(&mut window, "Gain stage", "Live meter…", 500.);
+        settle(&mut window, 600.);
+        assert!(window.find("[data-meter-gr]").is_none());
+        for (i, place) in ["input", "pre", "post"].into_iter().enumerate() {
+            let time = 700. + i as f64 * 100.;
+            click(&mut window, &format!("[data-meter-point={place}]"), time);
+            settle(&mut window, time + 50.);
+            assert!(window.find(&format!("[data-meter-showing={place}]")).is_some());
+        }
+        picture(&mut window, file);
+        click(&mut window, "[data-meter-close]", 1100.);
+        settle(&mut window, 1200.);
+        assert!(window.find("[data-meter-showing]").is_none());
+    }
 }
 
 #[test]
