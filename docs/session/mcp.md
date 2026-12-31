@@ -217,6 +217,39 @@ folder and its name here. A track that's removed takes its own along.
 5. **Save.** `project_file_save_session` writes the song; `history_undo` takes a
    step back; `mix_snapshot_recall_snapshot` puts a mix back.
 
+## Workflows: a job done step by step, each step checked
+
+A workflow is a folder of `workflows/`: its steps, the read that says each is
+done, its guide, and a proof that does the whole job on a made-up song. From
+that folder come the MCP prompt of its name, `workflow export` and its page in
+[`docs/workflows`](../workflows/). The tools are the `workflow` set:
+
+| Tool | What it does |
+|---|---|
+| `workflow_list`, `workflow_get` | the workflows, with what each is told and what it waits on if it can't be begun; the runs of this song |
+| `workflow_begin {name, args}` | a run, kept in the song's folder (`workflows/<run>.json`), with a history mark from before it |
+| `workflow_step_done {run, step}` | reads the step's checks now. One that doesn't hold refuses it, with what was read and what must be there. Otherwise a mark, and the next step with its guide |
+| `workflow_status {run}` | where a run is; another agent can go on from it |
+| `workflow_abandon {run, restore}` | given up; `restore` puts the song back to how it was before, as one undo step |
+
+A step with nothing to do in this song is left out with the reason
+(`leave_out`), which the run keeps. The window shows the run and its step with
+the song's steps, and ends it or puts the song back.
+
+`session workflow list` names them; `session workflow export mix-a-kit --to
+~/.claude/skills` writes one as a skill (`mix-a-kit/SKILL.md`).
+
+| Workflow | Offered by |
+|---|---|
+| `mix-a-kit`, `comp-takes` | Session, Studio |
+| `lighting-from-chart` | Ignition, Studio |
+| `chart-from-recording` | listed, can't be begun yet: `workflow_get` says what it waits on |
+
+To add one: a folder with `workflow.json`, `guide.md` (a `## <step>` for each
+step) and `proof.luau`, its line in `features/control/workflows/workflows/src/shipped.rs`,
+a proof in `apps/studio/src/tests/workflows.rs`, and `UPDATE_WORKFLOWS=1 cargo
+test -p workflows` for its page.
+
 ## The jobs (each a prompt)
 
 | Prompt | The calls, in order |

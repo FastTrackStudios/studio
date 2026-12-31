@@ -471,6 +471,7 @@ pub(crate) fn List() -> Element {
                     }
                 }
                 Agents {}
+                crate::guided::Strip {}
                 if all_of_us {
                     EveryonesList { now: shown.now }
                 } else {

@@ -25135,6 +25135,7 @@ dependencies = [
  "wgpu_context",
  "which-key",
  "window-parts",
+ "workflows",
  "workspace",
 ]
 
@@ -25649,6 +25650,7 @@ dependencies = [
  "signal-lens",
  "signal-live",
  "song-notes-lens",
+ "workflows",
 ]
 
 [[package]]
@@ -31759,6 +31761,17 @@ dependencies = [
 [[package]]
 name = "word-merge"
 version = "26.12.3"
+
+[[package]]
+name = "workflows"
+version = "26.12.3"
+dependencies = [
+ "architect-surface",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "workspace"

@@ -13,6 +13,7 @@ kind = "library"
 architect-mcp.workspace = true
 architect-surface.workspace = true
 serde_json.workspace = true
+workflows.workspace = true
 
 [dev-dependencies]
 # The lighting lens joined as the apps join it, for the tool list's size (tests).

@@ -895,15 +895,6 @@ impl Drop for Started {
 /// A headless engine of this process's own, no window: what `--offline`
 /// serves (tests, a machine with no Studio open).
 fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
-    struct Engined(Arc<studio_engine::Engine>);
-    impl action_surface::Runner for Engined {
-        fn run(&self, request: actions::Request) -> Result<Option<Value>, actions::Refusal> {
-            self.0.run_from_outside(request)
-        }
-        fn edits_alone(&self) -> bool {
-            true
-        }
-    }
     let engine = Arc::new(
         crate::start_engine(studio_engine::Config {
             output: studio_engine::Output::Offline,
@@ -914,6 +905,20 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     if let Some(folder) = session {
         engine.open(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     }
+    Ok(over_engine(engine))
+}
+
+/// Everything an agent reaches of `engine` with no window.
+pub(crate) fn over_engine(engine: Arc<studio_engine::Engine>) -> Arc<dyn Surface> {
+    struct Engined(Arc<studio_engine::Engine>);
+    impl action_surface::Runner for Engined {
+        fn run(&self, request: actions::Request) -> Result<Option<Value>, actions::Refusal> {
+            self.0.run_from_outside(request)
+        }
+        fn edits_alone(&self) -> bool {
+            true
+        }
+    }
     let actions: Arc<dyn Surface> = Arc::new(ActionSurface::new(Engined(engine), session::Author::LOCAL));
     let signal: Arc<dyn Surface> = Arc::new(signal_lens::Lens::new(actions.clone()));
     let notes: Arc<dyn Surface> = Arc::new(song_notes_lens::Notes::new(actions.clone()));
@@ -922,7 +927,7 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
     surfaces.push(signal);
     surfaces.push(notes);
     surfaces.push(Arc::new(crate::mix_transfer::Tools::new(actions.clone())));
-    Ok(crate::scripting::with_scripting(Arc::new(Joined::new(surfaces))))
+    crate::scripting::with_scripting(Arc::new(Joined::new(surfaces)))
 }
 
 /// `--start`: a headless app of its own started (on `session`, if
@@ -1234,6 +1239,41 @@ pub fn pass(args: &[String]) -> i32 {
             eprintln!("studio agent-pass: {why}");
             exit::NO_STUDIO
         }
+    }
+}
+
+/// `studio workflow list`, `studio workflow export <name> --to <folder>`: a
+/// workflow as a skill for an agent's own tooling, `<folder>/<name>/SKILL.md`.
+/// Run by an agent as `workflow.begin` and what follows it.
+///
+/// # Errors
+/// No such workflow, or the file couldn't be written.
+pub fn workflow(args: &[String]) -> Result<(), String> {
+    match args.first().map(String::as_str) {
+        Some("list") => {
+            for workflow in workflows::shipped() {
+                let waits = if workflow.waits_on.is_empty() {
+                    ""
+                } else {
+                    " (can't be begun yet)"
+                };
+                println!("{}{waits}: {}", workflow.name, workflow.says);
+            }
+            Ok(())
+        }
+        Some("export") => {
+            let name = args.get(1).map_or("", String::as_str);
+            let workflow = workflows::shipped().iter().find(|workflow| workflow.name == name);
+            let workflow = workflow.ok_or_else(|| format!("there's no workflow called {name}"))?;
+            let folder = PathBuf::from(flag(args, "--to").ok_or("--to <folder>: where the skill goes")?).join(name);
+            let file = folder.join("SKILL.md");
+            std::fs::create_dir_all(&folder)
+                .and_then(|()| std::fs::write(&file, workflows::words::skill(workflow)))
+                .map_err(|why| format!("{}: {why}", file.display()))?;
+            println!("{}", file.display());
+            Ok(())
+        }
+        _ => Err("workflow list | workflow export <name> --to <folder>".into()),
     }
 }
 

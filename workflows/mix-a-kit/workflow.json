@@ -1,0 +1,118 @@
+{
+  "name": "mix-a-kit",
+  "says": "Mix a multitrack drum kit from its microphones: polarity and alignment, even hits, the level everything else is mixed against, gates, then tone.",
+  "args": [
+    { "name": "kit", "says": "The kit's folder or bus, by track id." },
+    { "name": "pieces", "says": "Each drum with more than one microphone: {sum, mics, hits}: the track they add up in, the microphones' track ids, and a few seconds at which that drum is hit alone." },
+    { "name": "span", "says": "The stretch measured, {from, to} in seconds: a loud section, 4 s or more." },
+    { "name": "target_lufs", "says": "The kit's integrated loudness.", "default": -23.0 }
+  ],
+  "sets": ["edit", "mix", "listen"],
+  "steps": [
+    {
+      "name": "find",
+      "goal": "Know the kit's tracks and hear that it plays in the stretch.",
+      "uses": ["read.get_tracks", "read.get_items", "effects_read.list_chains", "listen.measure_mix"],
+      "checks": [
+        {
+          "says": "the kit sounds in the stretch",
+          "read": "listen.measure_mix",
+          "with": { "tracks": [{ "arg": "kit" }], "span": { "arg": "span" }, "master": false },
+          "at": "rows/*/figures/loudness/integrated_lufs",
+          "must": { "at_least": -60.0 }
+        }
+      ]
+    },
+    {
+      "name": "align",
+      "goal": "Each drum's microphones add up: none is late, early or the wrong way up against the others.",
+      "uses": ["listen.align_mics", "effects.add_block", "effects.set_block_parameter", "listen.listen_hits"],
+      "checks": [
+        {
+          "says": "no microphone would add more moved or turned over",
+          "read": "listen.align_mics",
+          "each": "pieces",
+          "with": { "sum": { "arg": "sum" }, "mics": { "arg": "mics" }, "hits": { "arg": "hits" }, "max_ms": 8.0 },
+          "at": "mics/*/chosen",
+          "must": { "be_empty": true }
+        }
+      ]
+    },
+    {
+      "name": "even",
+      "goal": "Strokes meant alike sound alike, before anything compresses them.",
+      "uses": ["edit.set_up_kit", "edit.detect", "edit_read.events", "edit.level"],
+      "checks": [
+        {
+          "says": "the kit's hits are found",
+          "read": "edit_read.events",
+          "with": { "group": 1 },
+          "at": "events",
+          "must": { "be_empty": false }
+        }
+      ]
+    },
+    {
+      "name": "stage",
+      "goal": "The kit at its level, set once. Everything else is mixed against it.",
+      "uses": ["gain_staging.match_loudness", "listen.measure_mix", "mixer.set_volume"],
+      "checks": [
+        {
+          "says": "the kit is at its level",
+          "read": "listen.measure_mix",
+          "with": { "tracks": [{ "arg": "kit" }], "span": { "arg": "span" }, "master": false },
+          "at": "rows/*/figures/loudness/integrated_lufs",
+          "must": { "near": { "to": { "arg": "target_lufs" }, "within": 0.5 } }
+        }
+      ]
+    },
+    {
+      "name": "gate",
+      "goal": "Each close microphone open for its own drum only, with nothing of the drum lost.",
+      "uses": ["effects.add_block", "effects.set_block_parameter", "effects.set_block_key", "listen.compare", "listen.listen_hits"],
+      "checks": [
+        {
+          "says": "the gates took nothing the level was set on",
+          "read": "listen.measure_mix",
+          "with": { "tracks": [{ "arg": "kit" }], "span": { "arg": "span" }, "master": false },
+          "at": "rows/*/figures/loudness/integrated_lufs",
+          "must": { "near": { "to": { "arg": "target_lufs" }, "within": 1.0 } }
+        }
+      ]
+    },
+    {
+      "name": "tone",
+      "goal": "Compression and EQ for each drum and the bus, each matched in level so it is chosen by its sound.",
+      "uses": ["effects.add_block", "effects.set_block_parameter", "effects_read.get_block_analysis", "listen.compare"],
+      "checks": [
+        {
+          "says": "nothing clips",
+          "read": "listen.measure_mix",
+          "with": { "tracks": [{ "arg": "kit" }], "span": { "arg": "span" }, "master": false },
+          "at": "rows/*/figures/loudness/true_peak_dbtp",
+          "must": { "at_most": -1.0 }
+        }
+      ]
+    },
+    {
+      "name": "leave",
+      "goal": "The kit back at its level after the tone, a snapshot to come back to, saved.",
+      "uses": ["listen.measure_mix", "mixer.set_volume", "mix_snapshot.take_snapshot", "project_file.save_session"],
+      "checks": [
+        {
+          "says": "the kit is at its level",
+          "read": "listen.measure_mix",
+          "with": { "tracks": [{ "arg": "kit" }], "span": { "arg": "span" }, "master": false },
+          "at": "rows/*/figures/loudness/integrated_lufs",
+          "must": { "near": { "to": { "arg": "target_lufs" }, "within": 0.5 } }
+        },
+        {
+          "says": "the song is saved",
+          "read": "project_file_read.list_versions",
+          "at": "versions/unsaved",
+          "must": { "be": false }
+        }
+      ]
+    }
+  ]
+}

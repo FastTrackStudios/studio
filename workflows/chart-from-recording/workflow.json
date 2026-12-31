@@ -1,0 +1,66 @@
+{
+  "name": "chart-from-recording",
+  "says": "Write a song's chord chart from its recording: tempo and bars, sections, key and chords, with what isn't sure left as a question.",
+  "args": [
+    { "name": "title", "says": "The song's title, as the chart has it." },
+    { "name": "bars", "says": "How many bars the recording has, once they are counted." }
+  ],
+  "sets": ["chart", "listen"],
+  "waits_on": [
+    "a read that hears the chords of each bar of a recording, with how sure it is of each"
+  ],
+  "steps": [
+    {
+      "name": "tempo",
+      "goal": "The song's bars are the recording's bars.",
+      "uses": ["song.tempo_from_recording", "listen.analyze_song", "read.get_items"],
+      "checks": [
+        {
+          "says": "the song has a recording to hear",
+          "read": "listen.analyze_song",
+          "at": "tracks",
+          "must": { "be_empty": false }
+        }
+      ]
+    },
+    {
+      "name": "sections",
+      "goal": "The song in sections, each with its name and its bars.",
+      "uses": ["chart.add_section", "chart.name_section", "marker.add_region"],
+      "checks": [
+        {
+          "says": "the song has sections",
+          "read": "lighting.song",
+          "at": "sections",
+          "must": { "be_empty": false }
+        }
+      ]
+    },
+    {
+      "name": "chords",
+      "goal": "The key, and the chords of every bar; a bar that isn't sure says so.",
+      "uses": ["chart.set_key", "chart.write_bars", "chart.set_chord", "chart.set_cue"],
+      "checks": [
+        {
+          "says": "the chart reads",
+          "read": "read.get_chart",
+          "at": "",
+          "must": { "be_empty": false }
+        }
+      ]
+    },
+    {
+      "name": "leave",
+      "goal": "The chart saved with the song, its open questions listed.",
+      "uses": ["read.get_chart", "read.get_chart_at", "project_file.save_session"],
+      "checks": [
+        {
+          "says": "the song is saved",
+          "read": "project_file_read.list_versions",
+          "at": "versions/unsaved",
+          "must": { "be": false }
+        }
+      ]
+    }
+  ]
+}
