@@ -1568,6 +1568,19 @@ impl Engine {
             .collect()
     }
 
+    /// Where each of `block`'s parameters its modulation swings is: what it's
+    /// set or automated to, and how far below and above that it was heard
+    /// over the last block (all 0 to 1). What a control draws its ring from.
+    pub fn rings_on(&self, block: u64) -> Vec<(ParameterId, effect_slot::Ring)> {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(node) = mix.effects.get(&project_graph::Effect::Block(block)) else {
+            return Vec::new();
+        };
+        let rings = node.controller.as_ref().map(|slot| slot.rings()).unwrap_or_default();
+        let named = |ring: effect_slot::Ring| Some((node.ids.get(ring.place as usize)?.clone(), ring));
+        rings.into_iter().filter_map(named).collect()
+    }
+
     /// What hands ride now, in `seen` as it was last asked (only what's new of
     /// each pass is added: asked every frame), and the envelopes made ready
     /// for those the song has none of. None when nothing changed.

@@ -4213,3 +4213,157 @@ fn edit_lock_covers_both_sides_of_moves_and_batched_removal() {
     assert!(changed.apply_all(&changed.clearing_actions()).unwrap().tracks.all().is_empty());
     assert!(changed.apply_all(&[lock(false), remove(10)]).is_ok());
 }
+
+/// A knob's envelope is on its place in the chain: it goes where the knob
+/// goes, keeps through a new name, and leaves with it.
+#[test]
+fn a_macro_knob_s_envelope_stays_with_its_knob() {
+    use automation::{AutomationAction, Envelope, EnvelopeId};
+    use effect_chains::EffectsAction;
+    use parameters::{Address, Holder, names};
+    use track::{Track, TrackId};
+    let on_1 = |action| EffectsAction {
+        owner: Chain::Track(TrackId(1)),
+        action,
+    };
+    let add = |name: &str| on_1(signal::ChainAction::AddMacro { name: name.into() });
+    let knob = |n: u8| Address::new(Holder::Track(1), names::macro_knob(n));
+    let song = ProjectState::default()
+        .apply_all(&[
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Bass"),
+            }
+            .into(),
+            add("Drive").into(),
+            add("Air").into(),
+            AutomationAction::AddEnvelope {
+                envelope: Envelope {
+                    points: vec![Point::new(0.0, 0.5)],
+                    ..Envelope::new(EnvelopeId(1), knob(2))
+                },
+            }
+            .into(),
+        ])
+        .unwrap();
+    let on = |song: &ProjectState| song.automation.get(EnvelopeId(1)).map(|envelope| envelope.target.clone());
+    let then = |song: &ProjectState, action| song.apply(&on_1(action).into()).unwrap();
+    let moved = then(&song, signal::ChainAction::MoveMacro { name: "Air".into(), to: 0 });
+    assert_eq!(on(&moved), Some(knob(1)));
+    let gone = |song: &ProjectState, name: &str| then(song, signal::ChainAction::RemoveMacro { name: name.into() });
+    assert_eq!(on(&gone(&song, "Drive")), Some(knob(1)), "the one before it taken out");
+    assert_eq!(on(&gone(&song, "Air")), None);
+    let renamed = then(
+        &song,
+        signal::ChainAction::RenameMacro {
+            name: "Air".into(),
+            to: "Sky".into(),
+        },
+    );
+    assert_eq!(on(&renamed), Some(knob(2)));
+}
+
+/// Modulation written as automation plays the same as the slot summed it,
+/// leaves the rest of the lane as it was, and is off afterwards.
+#[test]
+fn modulation_is_baked_into_its_envelope_and_switched_off() {
+    use automation::{AutomationAction, AutomationError, Envelope};
+    use effect_chains::EffectsAction;
+    use parameter_modulation::{Listen, Rate, Route, Source};
+    use parameters::{Address, Holder, ParameterId};
+    use track::{Track, TrackId};
+    let on_1 = |action| {
+        ProjectAction::from(EffectsAction {
+            owner: Chain::Track(TrackId(1)),
+            action,
+        })
+    };
+    let swing = |source| {
+        on_1(signal::ChainAction::SetModulation {
+            layer: signal::MAIN.into(),
+            block: "7".into(),
+            route: Route {
+                id: 1,
+                source,
+                parameter: "cutoff".into(),
+                depth: 0.2,
+                bipolar: true,
+                enabled: true,
+            },
+        })
+    };
+    let wave = Source::Wave {
+        wave: curve::Wave::Sine,
+        rate: Rate::Quarters(1.0),
+        phase: 0.0,
+    };
+    let cutoff = Address::new(Holder::Slot(7), ParameterId::name("cutoff"));
+    let song = ProjectState::default()
+        .apply_all(&[
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Bass"),
+            }
+            .into(),
+            on_1(signal::ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: signal::Block::signal("7", "eq"),
+                at: None,
+            }),
+        ])
+        .unwrap();
+    let bake = |around| {
+        ProjectAction::from(AutomationAction::BakeModulation {
+            address: cutoff.clone(),
+            from: 1.0,
+            to: 3.0,
+            around,
+        })
+    };
+    let refused = |song: &ProjectState, around, why: AutomationError| {
+        assert_eq!(song.apply(&bake(around)).unwrap_err(), ProjectError::from(why));
+    };
+    refused(&song, Some(0.5), AutomationError::NotModulated);
+    let swung = song.apply(&swing(wave.clone())).unwrap();
+    refused(&swung, None, AutomationError::NeedsItsValue);
+    let follower = Source::Follower {
+        of: Listen::Key,
+        attack: 0.0,
+        release: 0.1,
+    };
+    refused(&song.apply(&swing(follower)).unwrap(), Some(0.5), AutomationError::FollowsASound);
+
+    // Over a ramp from 0.3 to 0.7 in four seconds.
+    let ramp = [Point::new(0.0, 0.3), Point::new(4.0, 0.7)];
+    let ridden = swung
+        .apply(
+            &AutomationAction::AddEnvelope {
+                envelope: Envelope {
+                    points: ramp.to_vec(),
+                    ..Envelope::new(EnvelopeId(1), cutoff.clone())
+                },
+            }
+            .into(),
+        )
+        .unwrap();
+    let baked = ridden.apply(&bake(None)).unwrap();
+    let envelope = baked.automation.on(&cutoff).unwrap();
+    assert!(envelope.points.len() < 400, "thinned: {}", envelope.points.len());
+    for n in 0..400 {
+        let at = f64::from(n) / 100.0 + 0.003;
+        let base = curve::value_at(&ramp, at).unwrap();
+        // Two beats a second at the default 120.
+        let swing = if (1.0..3.0).contains(&at) {
+            0.2 * (std::f64::consts::TAU * 2.0 * at).sin()
+        } else {
+            0.0
+        };
+        let plays = envelope.value_at(at).unwrap();
+        assert!((plays - base - swing).abs() < 0.005, "at {at}: {plays}, not {}", base + swing);
+    }
+    let (_, _, block) = baked.effects.block(7).unwrap();
+    assert!(!block.modulation[0].enabled, "off: its envelope plays it now");
+    // With no envelope, around what it's set to, which it's at outside.
+    let alone = swung.apply(&bake(Some(0.5))).unwrap();
+    let envelope = alone.automation.on(&cutoff).unwrap();
+    assert_eq!((envelope.value_at(0.5), envelope.value_at(3.5)), (Some(0.5), Some(0.5)));
+    assert!((envelope.value_at(1.125).unwrap() - 0.7).abs() < 0.005, "a quarter of a beat in");
+}

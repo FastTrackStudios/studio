@@ -35,6 +35,8 @@ song-chart.workspace = true
 light-safety.workspace = true
 # The show's typed palettes (`palette.*`, #868).
 palette.workspace = true
+# What MIDI sends where playing starts in the middle (`midi_chase.*`).
+midi-item.workspace = true
 # The show's desk (`desk.*`, #1149).
 playback.workspace = true
 vocal-leveling.workspace = true
@@ -47,6 +49,8 @@ signal.workspace = true
 automation.workspace = true
 # A placed snapshot's glides, as points.
 curve.workspace = true
+# What modulation makes of a parameter, written as points.
+parameter-modulation.workspace = true
 parameters.workspace = true
 recording.workspace = true
 group.workspace = true

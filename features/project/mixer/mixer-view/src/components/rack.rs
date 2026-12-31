@@ -375,6 +375,10 @@ fn RackFace(viewport: Memo<RackViewport>, x: f64, y: f64, slot: EmbeddedFx) -> E
     rsx! {}
 }
 
+/// The effects other people have open, and who: tagged on their rows.
+#[derive(Clone, Copy)]
+pub struct EffectsOpen(pub ReadSignal<Vec<(BlockId, theme_widget::Here)>>);
+
 /// The rack over the strips shown (`owners`, in order), scrolled with them
 /// (`scroll`), in a mixer `room` wide and tall.
 #[component]
@@ -434,14 +438,17 @@ pub(super) fn InsertRack(
     let ground = look.mixer.strip.css();
     let ink = look.chrome.text.css();
     let rule = look.chrome.text.alpha(0.06).css();
-    // The inserts whose curve their row has room for.
+    let here = try_use_context::<EffectsOpen>().map(|open| (open.0)()).unwrap_or_default();
+    let open_to = |slot: BlockId| here.iter().filter(move |(block, _)| *block == slot).map(|(_, who)| who);
+    // The inserts whose curve their row has room for: who has one open is
+    // said in the curve's place.
     let curves: Rc<HashMap<BlockId, String>> = Rc::new(
         rack.columns
             .iter()
             .enumerate()
             .filter(|(index, _)| near(*index))
             .flat_map(|(_, column)| &column.rows)
-            .filter(|row| matches!(row.plugin_name.as_str(), "fts:eq" | "fts:comp"))
+            .filter(|row| matches!(row.plugin_name.as_str(), "fts:eq" | "fts:comp") && open_to(row.slot).next().is_none())
             .filter_map(|row| Some((row.slot, (preview?.0)(project.effects.block(row.slot.0)?.2)?)))
             .collect(),
     );
@@ -561,7 +568,7 @@ pub(super) fn InsertRack(
                             let all = height - add_tall;
                             let says = |row: &mixer_view_model::FxRow| {
                                 let curve = curves.contains_key(&row.slot);
-                                let (name, size) = row_name(&row.name, drawn.read().room(curve));
+                                let (name, size) = row_name(&row.name, drawn.read().room(curve) - open_to(row.slot).count() as f64 * theme_widget::HERE_W);
                                 RowSays {
                                     name: name.into_owned(),
                                     size,
@@ -608,6 +615,9 @@ pub(super) fn InsertRack(
                                             aria_label: "{row.name}",
                                             style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{row_tall}px;",
                                             div { "data-fx-slot-list": "{row.name}", style: "position:absolute; left:{more[0]}px; top:{more[1]}px; width:{more[2] - more[0]}px; height:{more[3] - more[1]}px;" }
+                                            div { style: "position:absolute; right:{width - more[0]}px; top:0; height:{row_tall}px; display:flex; align-items:center;",
+                                                for who in open_to(row.slot) { theme_widget::HereTag { key: "{who.name}", who: who.clone() } }
+                                            }
                                         }
                                     }
                                     if let Some(top) = kept {

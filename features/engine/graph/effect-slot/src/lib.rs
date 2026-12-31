@@ -41,6 +41,12 @@
 //!   says so (every built-in today) runs every block. `FTS_PLUGIN_SLEEP=0`
 //!   turns it off, for an A/B.
 //!
+//! - **Modulation** ([`Lanes::swung`]): what a route adds is summed onto
+//!   what the parameter's envelope (or its control) plays, on each frame,
+//!   before the effect is told. Its followers hear the effect's own input or
+//!   its sidechain. [`EffectSlotController::rings`] says where each swung
+//!   parameter is.
+//!
 //! - **Levels** ([`EffectSlotController::levels`]): the peaks into and out of
 //!   the effect, measured while a window reads them, wherever the effect
 //!   plays, with nothing added to the graph.
@@ -63,6 +69,8 @@ use transport::{Follow, Run, Timeline};
 use audio::Audio;
 use dsp_core::levels::{Levels, Reader, Side};
 use midi::Midi;
+use modulation::{Rings, Swing};
+use parameter_modulation::{Listen, Place};
 use processor::sleep::{Heard, SILENCE, SleepState};
 use processor::{Direction, Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
@@ -99,6 +107,8 @@ pub struct EffectSlotController {
     /// Blocks its effect slept through, all told.
     slept: Arc<AtomicU64>,
     levels: Arc<Reader>,
+    /// Where its swung parameters are.
+    rings: Arc<Rings>,
     /// Envelopes on their way to the slot, and those coming back.
     lanes: Arc<Mutex<LanesOut>>,
 }
@@ -129,6 +139,10 @@ impl LanesOut {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Lanes {
     lanes: Vec<Lane>,
+    /// Envelopes on its routes' depths, before it has its routes.
+    depths: Vec<(u32, Vec<Point>)>,
+    /// What swings its lanes ([`Lanes::swung`]).
+    swings: Vec<Swing>,
     /// Tell the effect only on frames that are a multiple of this (1: every
     /// frame the value changes). See [`Lanes::stepped`].
     step: u32,
@@ -147,6 +161,8 @@ struct Lane {
     next: Option<i64>,
     /// Its first point not yet reached ([`Lane::corner_at`]).
     corner: usize,
+    /// What swings it, by its place in [`Lanes::swings`].
+    swings: Vec<usize>,
 }
 
 impl Lane {
@@ -191,10 +207,11 @@ impl Lanes {
     /// slot numbering), each in time order.
     #[must_use]
     pub fn new(lanes: impl IntoIterator<Item = (u32, Vec<Point>)>) -> Lanes {
+        let playing = lanes.into_iter().filter(|(_, points)| !points.is_empty());
+        let (depths, lanes): (Vec<_>, Vec<_>) = playing.partition(|(index, _)| modulation::is_depth(*index));
         Lanes {
             lanes: lanes
                 .into_iter()
-                .filter(|(_, points)| !points.is_empty())
                 .map(|(index, points)| Lane {
                     index,
                     points,
@@ -202,8 +219,11 @@ impl Lanes {
                     told: None,
                     next: None,
                     corner: 0,
+                    swings: Vec::new(),
                 })
                 .collect(),
+            depths,
+            swings: Vec::new(),
             step: 1,
         }
     }
@@ -219,6 +239,25 @@ impl Lanes {
             step: frames.max(1),
             ..self
         }
+    }
+
+    /// Swung by `routes`, each around what its lane plays: a parameter with
+    /// no envelope needs a lane of one point, at what it is set to. One
+    /// whose lane isn't here does nothing.
+    #[must_use]
+    pub fn swung(mut self, routes: Vec<Routed>) -> Lanes {
+        let (swings, on) = modulation::swings(routes, std::mem::take(&mut self.depths));
+        self.swings = swings;
+        for (n, index) in on.into_iter().enumerate() {
+            if let Some(lane) = self
+                .lanes
+                .iter_mut()
+                .find(|lane| Some(lane.index) == index && index != Some(BYPASS_LANE))
+            {
+                lane.swings.push(n);
+            }
+        }
+        self
     }
 
     #[must_use]
@@ -290,6 +329,12 @@ impl EffectSlotController {
     #[must_use]
     pub fn levels(&self) -> [[f32; 2]; 2] {
         self.levels.read()
+    }
+
+    /// Where each parameter its routes swing is, as last played.
+    #[must_use]
+    pub fn rings(&self) -> Vec<Ring> {
+        self.rings.read()
     }
 }
 
@@ -389,6 +434,10 @@ pub struct EffectSlot {
     /// where the timeline comes in.
     ports: Vec<Port>,
     timeline: usize,
+    /// Where its sidechain comes in, its effect's or one put in for its
+    /// followers ([`EffectSlot::with_a_key`]).
+    key_in: Option<usize>,
+    rings: Arc<Rings>,
     /// The envelopes it plays, those on their way, and those going back.
     playing: Box<Lanes>,
     arriving: rtrb::Consumer<Box<Lanes>>,
@@ -463,6 +512,7 @@ impl EffectSlot {
             touched: Arc::new(AtomicU64::new(0)),
             slept: Arc::new(AtomicU64::new(0)),
             levels: Arc::new(Reader::new(levels.clone())),
+            rings: Arc::new(Rings::default()),
             lanes: Arc::new(Mutex::new(LanesOut {
                 sender,
                 collector,
@@ -493,6 +543,8 @@ impl EffectSlot {
             prepare_after: 0,
             motion: matches!(effect.name(), "pitch" | "reverb"),
             sound_in: sound_port(ports, Direction::Input, "in"),
+            key_in: sound_port(ports, Direction::Input, "key"),
+            rings: controller.rings.clone(),
             sound_out: sound_port(ports, Direction::Output, "out"),
             returns_out: ports
                 .iter()
@@ -542,6 +594,18 @@ impl EffectSlot {
     pub fn over_a_wide_chain(mut self) -> EffectSlot {
         self.share_out = Some(self.ports.iter().filter(|port| port.direction == Direction::Output).count());
         self.ports.push(SHARE);
+        self
+    }
+
+    /// With a sidechain (`key`) for its followers to listen to, where its
+    /// effect has none of its own: the effect never hears it. Before
+    /// [`over_a_wide_chain`](Self::over_a_wide_chain).
+    #[must_use]
+    pub fn with_a_key(mut self) -> EffectSlot {
+        if self.key_in.is_none() {
+            self.key_in = Some(self.ports.iter().filter(|port| port.direction == Direction::Input).count());
+            self.ports.push(KEY);
+        }
         self
     }
 
@@ -987,13 +1051,7 @@ impl EffectSlot {
             }
         }
         // Envelopes still arriving or playing keep it awake (they move it).
-        while let Ok(lanes) = self.arriving.pop() {
-            let replaced = core::mem::replace(&mut self.playing, lanes);
-            self.returns.give(replaced);
-            // Its new envelopes say again what they hold, if they do.
-            self.bypass_lane = None;
-            self.effect.release_automation();
-        }
+        self.take_arrivals();
         let key = self.touched.load(Ordering::Relaxed);
         let automated = !self.playing.is_empty();
         if !automated && self.sleep.skip(input_silent, events, key) {
@@ -1034,17 +1092,26 @@ impl EffectSlot {
         self.sleep.ran(self.effect.status(), heard, self.effect.latency(), key);
     }
 
-    /// Tell the effect, before it runs `block`, each envelope's value on
-    /// each frame it changes (at the transport's place on that frame;
-    /// stopped, at the playhead).
-    fn automate(&mut self, block: &Block, inputs: &Inputs<'_>) {
-        while let Ok(lanes) = self.arriving.pop() {
+    /// Play the envelopes and routes that have come, if any have.
+    fn take_arrivals(&mut self) {
+        while let Ok(mut lanes) = self.arriving.pop() {
+            for swing in &mut lanes.swings {
+                swing.take_over(&self.playing.swings, self.rate);
+            }
             let replaced = core::mem::replace(&mut self.playing, lanes);
             self.returns.give(replaced);
             // Its new envelopes say again what they hold, if they do.
             self.bypass_lane = None;
+            self.rings.clear_from(0);
             self.effect.release_automation();
         }
+    }
+
+    /// Tell the effect, before it runs `block`, each envelope's value on
+    /// each frame it changes (at the transport's place on that frame;
+    /// stopped, at the playhead), swung by its routes.
+    fn automate(&mut self, block: &Block, inputs: &Inputs<'_>) {
+        self.take_arrivals();
         if self.playing.is_empty() {
             return;
         }
@@ -1063,7 +1130,12 @@ impl EffectSlot {
         }
         let (rate, effect, runs, step) = (self.rate, &mut self.effect, &self.runs, u64::from(self.playing.step));
         let mut bypass_lane = self.bypass_lane;
-        for lane in &mut self.playing.lanes {
+        let sound = |port: Option<usize>| port.and_then(|port| inputs.get::<Audio>(port));
+        let (own, key) = (sound(self.sound_in), sound(self.key_in));
+        let Lanes { lanes, swings, .. } = &mut *self.playing;
+        let mut rings = 0;
+        for lane in lanes {
+            let mut ring = None::<Ring>;
             let mut run = 0;
             for k in 0..block.frames as usize {
                 while run + 1 < runs.len() && runs[run + 1].offset as usize <= k {
@@ -1073,10 +1145,58 @@ impl EffectSlot {
                 let into = (k as i64 - i64::from(at.offset)).max(0);
                 let position = if at.playing { at.position.0 + into } else { at.position.0 };
                 let seconds = position as f64 / rate;
-                let Some(value) = lane.cursor.value(&lane.points, seconds) else {
+                let Some(mut value) = lane.cursor.value(&lane.points, seconds) else {
                     continue;
                 };
                 let frame = block.start + k as u64;
+                if !lane.swings.is_empty() {
+                    let place = if at.playing {
+                        Place {
+                            seconds,
+                            quarters: at.quarters_at(position as f64, rate),
+                        }
+                    } else {
+                        let seconds = frame as f64 / rate;
+                        Place {
+                            seconds,
+                            quarters: seconds * at.bpm / 60.0,
+                        }
+                    };
+                    let now = modulation::Frame {
+                        place,
+                        at: seconds,
+                        peak: |of| {
+                            peak_at(
+                                match of {
+                                    Listen::Input => own,
+                                    Listen::Key => key,
+                                },
+                                k,
+                            )
+                        },
+                    };
+                    let mut moved = 0.0;
+                    for &n in &lane.swings {
+                        moved += modulation::offset(swings, n, &now);
+                    }
+                    let base = value.clamp(0.0, 1.0) as f32;
+                    value = parameter_modulation::heard(value, moved);
+                    let heard = value as f32;
+                    ring = Some(ring.map_or(
+                        Ring {
+                            place: lane.index,
+                            base,
+                            low: heard,
+                            high: heard,
+                        },
+                        |ring| Ring {
+                            base,
+                            low: ring.low.min(heard),
+                            high: ring.high.max(heard),
+                            ..ring
+                        },
+                    ));
+                }
                 // Playing from somewhere it wasn't heading: a value told while
                 // stopped (or before the jump) may never have reached what the
                 // plug-in plays, so it's told again on this frame.
@@ -1099,9 +1219,20 @@ impl EffectSlot {
                 }
                 lane.told = Some(value);
             }
+            if ring.is_some() {
+                self.rings.say(rings, ring);
+                rings += 1;
+            }
         }
         self.bypass_lane = bypass_lane;
     }
+}
+
+/// How loud `sound` is on frame `k`: the louder of its first two channels.
+fn peak_at(sound: Option<&audio::AudioBuffer>, k: usize) -> f64 {
+    let Some(sound) = sound else { return 0.0 };
+    let of = |channel: usize| sound.channel(channel).get(k).map_or(0.0, |sample| f64::from(sample.abs()));
+    (0..sound.channels().min(2)).map(of).fold(0.0, f64::max)
 }
 
 /// In place of a two-capsule microphone whose models are missing.
@@ -1244,8 +1375,10 @@ impl Processor for Unavailable {
     }
 }
 
+mod modulation;
 pub mod phase;
 mod wide;
+pub use modulation::{DEPTH_LANES, Ring, Routed, depth_lane};
 pub use wide::{PinMap, WideSlot};
 
 #[cfg(test)]

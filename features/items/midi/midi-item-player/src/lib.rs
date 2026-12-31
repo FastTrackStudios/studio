@@ -15,8 +15,9 @@
 //! note under the new place on its first frame, at its own velocity, as
 //! REAPER does with "chase MIDI note-ons". An edit doesn't: a note muted and
 //! unmuted while the playhead is inside it waits for its next start. The
-//! patch, controllers, pedal and pitch bend are sent as they are there too,
-//! those that differ from what was last sent.
+//! patch, controllers, pedal, pressure and pitch bend are sent as they are
+//! there too, those that differ from what was last sent. Each of them can be
+//! left out ([`midi_item::Chase`], which comes with the items).
 //!
 //! **No note is left hanging.** The schedule ends every note at the item's
 //! end (and at the end of a looped item's content, each time round). The
@@ -33,10 +34,14 @@
 //! events no instrument is sent. A program change and channel pressure use
 //! two of the three bytes; the third is 0.
 //!
+//! **Played by hand.** Notes heard while an item is edited ([`ItemPlayer::hear`])
+//! go out beside the song's, playing or not ([`by_hand`]).
+//!
 //! **Not yet:** a MIDI item's rate other than through its
 //! ruler (an item played at rate 2 plays its content twice as fast, as
 //! `Placed` says); pooled content.
 
+mod by_hand;
 mod timeline;
 mod turns;
 
@@ -113,6 +118,8 @@ pub struct Schedule {
     /// Each note's articulation, as its notation names it (`staccato`…):
     /// what a timeline gives as its typed articulation.
     pub articulations: std::collections::BTreeMap<(u64, u64), String>,
+    /// What's sent as it is where playing starts in the middle.
+    pub chase: midi_item::Chase,
 }
 
 impl Schedule {
@@ -148,14 +155,20 @@ impl Schedule {
     }
 
     /// How the messages before `at` leave the channels. Real-time safe;
-    /// costs what [`under`](Self::under) does.
-    fn left(&self, at: i64) -> Channels {
+    /// costs what [`under`](Self::under) does. Only what `chase` says.
+    fn left(&self, at: i64, chase: midi_item::Chase) -> Channels {
         let mut left = Channels::UNSAID;
         for [status, one, two] in self.back_from(at) {
             let channel = usize::from(status & 0x0f);
             let (said, value) = match status & 0xf0 {
+                0xb0 if one == SUSTAIN && !chase.pedal => continue,
+                0xb0 if one != SUSTAIN && !chase.controllers => continue,
+                0xc0 if !chase.program => continue,
+                0xd0 if !chase.pressure => continue,
+                0xe0 if !chase.bend => continue,
                 0xb0 => (&mut left.controllers[channel][usize::from(one)], two),
                 0xc0 => (&mut left.programs[channel], one),
+                0xd0 => (&mut left.pressures[channel], one),
                 0xe0 if left.bends[channel].is_none() => {
                     left.bends[channel] = Some([one, two]);
                     continue;
@@ -178,11 +191,13 @@ const CURVE_STEP: i64 = 10;
 /// No value: a message's are 0 to 127.
 const UNSAID: u8 = 0xff;
 
-/// What was last said on each channel: its controllers, program and bend.
+/// What was last said on each channel: its controllers, program, pressure
+/// and bend.
 #[derive(Debug, Clone)]
 struct Channels {
     controllers: [[u8; 128]; 16],
     programs: [u8; 16],
+    pressures: [u8; 16],
     bends: [Option<[u8; 2]>; 16],
 }
 
@@ -190,6 +205,7 @@ impl Channels {
     const UNSAID: Channels = Channels {
         controllers: [[UNSAID; 128]; 16],
         programs: [UNSAID; 16],
+        pressures: [UNSAID; 16],
         bends: [None; 16],
     };
 
@@ -205,12 +221,13 @@ impl Channels {
                 }
             }
             0xc0 => self.programs[channel] = bytes[1],
+            0xd0 => self.pressures[channel] = bytes[1],
             0xe0 => self.bends[channel] = Some([bytes[1], bytes[2]]),
             _ => {}
         }
     }
 
-    /// Send the controllers and programs that `said` has otherwise, a
+    /// Send the controllers, programs and pressures that `said` has otherwise, a
     /// channel's controllers before its program, as a bank is chosen first;
     /// whether `send` had room for all of them. Real-time safe.
     fn catch_up(&self, said: &mut Channels, mut send: impl FnMut([u8; 3]) -> bool) -> bool {
@@ -232,6 +249,10 @@ impl Channels {
             }
             let other = self.programs[at] != UNSAID && self.programs[at] != said.programs[at];
             if other && !say([0xc0 | channel, self.programs[at], 0], said) {
+                return false;
+            }
+            let other = self.pressures[at] != UNSAID && self.pressures[at] != said.pressures[at];
+            if other && !say([0xd0 | channel, self.pressures[at], 0], said) {
                 return false;
             }
         }
@@ -286,7 +307,10 @@ fn schedule_with(
     rate: SampleRate,
     mut content: impl FnMut(&Item) -> Option<std::sync::Arc<MidiItem>>,
 ) -> Schedule {
-    let mut schedule = Schedule::default();
+    let mut schedule = Schedule {
+        chase: items.first().map_or_else(Default::default, |item| midi_item::Chase::of(&item.data)),
+        ..Schedule::default()
+    };
     let mut left_down = Vec::new();
     for item in items.iter().filter(|item| !item.muted) {
         if let Some(content) = content(item) {
@@ -645,6 +669,13 @@ pub struct MidiItemPlayer {
     #[value]
     #[init(Schedule::default())]
     schedule: Schedule,
+    /// The notes heard by hand: only the latest matters, as it says all of
+    /// them.
+    #[value]
+    #[init(by_hand::Asked::default())]
+    asked: by_hand::Asked,
+    #[init(by_hand::ByHand::default())]
+    by_hand: by_hand::ByHand,
     /// Where the transport was, carried from block to block.
     #[init(Follow::default())]
     follow: Follow,
@@ -698,6 +729,11 @@ impl Processor for MidiItemPlayerProcessor {
             return;
         };
         let mut changed = self.schedule.updated();
+        if self.asked.updated() {
+            self.by_hand.ask(self.asked.read());
+        }
+        self.by_hand
+            .block(block.frames, out, |channel, pitch| self.playing.is_on(channel, pitch));
         let schedule: &Schedule = self.schedule.read();
         let (playing, next, owed) = (&mut self.playing, &mut self.next, &mut self.owed);
         let (pedals, bent, said) = (&mut self.pedals, &mut self.bent, &mut self.said);
@@ -711,8 +747,14 @@ impl Processor for MidiItemPlayerProcessor {
                 *said = Channels::UNSAID;
             }
             *behind = run.playing && (jumped || *behind);
+            // An edit goes on from what sounds: only a new place is chased.
+            let chase = if jumped || *owed || *behind {
+                schedule.chase
+            } else {
+                midi_item::Chase::default()
+            };
             let left = if run.playing && (jumped || changed || *owed || *behind) {
-                schedule.left(position)
+                schedule.left(position, chase)
             } else {
                 Channels::UNSAID
             };
@@ -728,7 +770,7 @@ impl Processor for MidiItemPlayerProcessor {
                     *behind = !catch_up(&left, said, out, run.offset);
                 }
                 // …and, playing, every note under the playhead starts here.
-                if jumped && run.playing {
+                if jumped && run.playing && schedule.chase.notes {
                     for span in schedule.under(position) {
                         let on = MidiEvent {
                             turn: Some(span.turn),
@@ -787,9 +829,10 @@ impl Processor for MidiItemPlayerProcessor {
             }
             *next = Some(until);
         });
-        self.sounding.set(self.playing.count());
+        let by_hand = self.by_hand.sounding();
+        self.sounding.set(self.playing.count() + by_hand.count());
         let held = held_notes::Held {
-            notes: self.playing.0,
+            notes: std::array::from_fn(|channel| self.playing.0[channel] | by_hand.0[channel]),
             leaned: held_notes::LEANED_ON.map(|controller| if controller == SUSTAIN { self.pedals } else { 0 }),
             bent: self.bent,
         };
@@ -833,6 +876,7 @@ impl KindPlayer for MidiItems {
                 controller,
                 rate: self.rate,
                 held,
+                asked: std::sync::Mutex::default(),
                 decoded: std::sync::Mutex::default(),
             }),
         )
@@ -844,6 +888,8 @@ struct Follower {
     controller: MidiItemPlayerController,
     rate: SampleRate,
     held: Arc<held_notes::Shared>,
+    /// What's heard by hand, as last asked.
+    asked: std::sync::Mutex<by_hand::Asked>,
     /// Each item's content decoded, by its data's shared map (the copy kept
     /// so the address stays its own): decoded once a map, not on every
     /// follow (going to another song of a setlist and back decoded every
@@ -874,6 +920,13 @@ impl ItemPlayer for Follower {
         let schedule = schedule_with(items, song, self.rate, content);
         drop(decoded);
         self.controller.play(schedule);
+    }
+
+    fn hear(&self, notes: &[[u8; 3]], frames: u64, afresh: bool) -> bool {
+        let mut asked = self.asked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        asked.hear(notes, frames, afresh);
+        self.controller.set_asked(*asked);
+        true
     }
 
     fn let_go(&self) -> Option<(Box<dyn Processor>, Arc<AtomicBool>)> {
