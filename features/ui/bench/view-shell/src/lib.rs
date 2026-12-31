@@ -478,6 +478,9 @@ pub struct Bench {
     pub midi_selection: Signal<midi_selection::MidiSelection>,
     /// What the MIDI editor asked to be heard, in order.
     pub midi_heard: Rc<RefCell<Vec<midi_audition::MidiAuditionAction>>>,
+    /// The items it was asked to open in the full editor, in order (the
+    /// bench shows one view, the host's).
+    pub midi_opened: Rc<RefCell<Vec<item::ItemId>>>,
     /// The factory keymap: what a key in the MIDI editor runs.
     keys: Rc<key_bindings::KeyBindings>,
     /// What the arrangement costs, taken into each frame-rate report.
@@ -530,6 +533,7 @@ impl Bench {
             midi_view: Signal::new(midi_editor::MidiView::default()),
             midi_selection: Signal::new(midi_selection::MidiSelection::default()),
             midi_heard: Rc::default(),
+            midi_opened: Rc::default(),
             keys: Rc::new(factory_keys()),
             arrangement_meter: timeline_view::ArrangementMeter::new(),
             pointer: timeline_view::AgentPointer::new(),
@@ -607,6 +611,10 @@ impl Bench {
                 self.midi_heard.borrow_mut().push(action);
                 Ok(())
             }
+            midi_editor_view::Edit::Open(item) => {
+                self.midi_opened.borrow_mut().push(item);
+                Ok(())
+            }
             midi_editor_view::Edit::View(action) => {
                 let next = self.midi_view.peek().apply(&action).map_err(|why| why.to_string())?;
                 let mut view = self.midi_view;
@@ -644,6 +652,23 @@ impl Bench {
                 true
             }
             None => false,
+        }
+    }
+
+    /// A key gone down over MIDI notes: [`Bench::midi_key`]'s, and nobody
+    /// else's when the keymap takes it.
+    pub fn midi_key_down(&self, evt: &KeyboardEvent) {
+        let held = evt.modifiers();
+        let modifiers = key_bindings::Modifiers {
+            ctrl: held.ctrl(),
+            alt: held.alt(),
+            shift: held.shift(),
+            meta: held.meta(),
+        };
+        let chord = key_bindings::Chord::from_key(&evt.key().to_string(), modifiers);
+        if chord.is_some_and(|chord| self.midi_key(chord)) {
+            evt.prevent_default();
+            evt.stop_propagation();
         }
     }
 
@@ -911,13 +936,27 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
     let (running, pointing, holding) = (bench.clone(), bench.clone(), bench.clone());
     let execute = use_callback(move |edit: Edit| running.run(edit));
     let published = bench.geometry.clone();
+    let opening = bench.clone();
+    let inlined = (bench.midi_view)()
+        .inlined()
+        .filter(|item| bench.project.read().items.get(*item).is_some());
+    let draw_inside = use_callback(move |at: timeline_view::InItem| rsx! { MidiInline { at } });
+    let keyed = bench.clone();
     let (barred, adding) = (bench.host.window_bar, bench.clone());
     let add_track = use_callback(move |()| {
         let new = timeline_view_model::gesture::add_track(&adding.project.peek());
         let _ = adding.run(new.edit);
     });
     rsx! {
-        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex; outline:none;",
+            tabindex: "0",
+            // The one MIDI key there is over the arrangement: the item
+            // selected edited where it lies (the rest are the window's).
+            onkeydown: move |evt: KeyboardEvent| {
+                if evt.modifiers().shift() && evt.key().to_string().eq_ignore_ascii_case("e") {
+                    keyed.midi_key_down(&evt);
+                }
+            },
             timeline_view::ArrangementView {
                 rows_for: match bench.host.tracks_alone {
                     true => timeline_view::tcp::RowsFor::Fingers { arm: false },
@@ -936,6 +975,12 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
                 people: Some(bench.people.into()),
                 dropping: Some(bench.dropping.into()),
                 me,
+                inside: inlined.map(|item| timeline_view::Inside { item, draw: draw_inside }),
+                on_open: move |what| {
+                    if let timeline_view_model::tools::Opens::Item(item) = what {
+                        let _ = opening.run_midi_edit(midi_editor_view::Edit::Open(item)); // Said on the window's line.
+                    }
+                },
                 on_pointer: move |at| pointing.host.source.borrow_mut().pointer(at),
                 on_gesture: {
                     let said = bench.gesture.clone();
@@ -947,6 +992,57 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
                 view_settle_ms,
                 meter: Some(bench.arrangement_meter.clone()),
                 pointer: Some(bench.pointer.clone()),
+            }
+        }
+    }
+}
+
+/// The MIDI item edited where it lies: the same editor, in the box the
+/// arrangement has for it.
+#[component]
+fn MidiInline(at: timeline_view::InItem) -> Element {
+    let bench: Bench = use_context();
+    let gone = bench.midi_geometry.clone();
+    use_drop(move || drop(gone.take()));
+    let running = bench.clone();
+    let execute = use_callback(move |edit: midi_editor_view::Edit| running.run_midi_edit(edit));
+    let project = bench.project.read().clone();
+    let view = (bench.midi_view)();
+    let Some(item) = view.inlined().and_then(|id| project.items.get(id).cloned()) else {
+        return rsx! {};
+    };
+    let timebase = project.timebases.resolve(item.timebase, item.track);
+    let drawn = (at.from, at.seconds_per_pixel);
+    let Some(inline) = midi_editor_view::Inline::of((&item, &project.tempo, timebase), drawn, (at.width, at.height), at.strip) else {
+        return rsx! {};
+    };
+    let selection = bench.selected_in(item.id);
+    let named = project
+        .note_maps
+        .resolve(item.id, item.track, None)
+        .map(|(owner, map)| (owner, map.clone()));
+    let (keyed, picking, id) = (bench.clone(), bench.clone(), item.id);
+    let published = bench.midi_geometry.clone();
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; display:flex;",
+            onkeydown: move |evt: KeyboardEvent| keyed.midi_key_down(&evt),
+            // Its keys are the selected item's: pressed, it's that.
+            onmousedown: move |_| {
+                if !picking.timeline.peek().presence.items.contains(&id) {
+                    let picked = timeline::TimelineAction::SelectItems { items: vec![id], how: timeline::Pick::Only };
+                    let _ = picking.run(picked.into()); // Said on the window's line.
+                }
+            },
+            midi_editor_view::MidiEditor {
+                item,
+                tempo: project.tempo.clone(),
+                selection,
+                view,
+                execute,
+                named,
+                inline: Some(inline),
+                on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
+                meter: Some(bench.midi_meter.clone()),
             }
         }
     }
@@ -1005,15 +1101,7 @@ fn MidiEditorPanel() -> Element {
             onmounted: move |evt: MountedEvent| async move {
                 let _ = evt.set_focus(true).await; // A window that can't: its first click does.
             },
-            onkeydown: move |evt: KeyboardEvent| {
-                let held = evt.modifiers();
-                let modifiers = key_bindings::Modifiers { ctrl: held.ctrl(), alt: held.alt(), shift: held.shift(), meta: held.meta() };
-                let Some(chord) = key_bindings::Chord::from_key(&evt.key().to_string(), modifiers) else { return };
-                if keyed.midi_key(chord) {
-                    evt.prevent_default();
-                    evt.stop_propagation();
-                }
-            },
+            onkeydown: move |evt: KeyboardEvent| keyed.midi_key_down(&evt),
             midi_editor_view::MidiEditor {
                 item,
                 tempo: project.tempo.clone(),

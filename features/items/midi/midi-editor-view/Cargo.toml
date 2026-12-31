@@ -55,6 +55,8 @@ view-test.workspace = true
 view-fixtures.workspace = true
 view-shell.workspace = true
 timeline-view-model.workspace = true
+# The arrangement's own words, for the clips of an item edited in it.
+timeline-view.workspace = true
 project.workspace = true
 # The interaction clips (src/tests/interactions.rs): apps/showcase/midi-editor.styx
 # run through the showcase kit's runner, as the showcase runs the arrangement's.

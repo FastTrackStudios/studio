@@ -4,6 +4,7 @@
 mod frames;
 mod gestures;
 mod hearing;
+mod inline;
 mod interactions;
 mod keys;
 mod lanes;

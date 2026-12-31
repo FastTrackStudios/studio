@@ -36,6 +36,7 @@ mod sounding;
 pub mod view;
 
 pub use model::beside::{Opened, in_front, key_edits, opened_all, opened_named, rgb_of};
+pub use model::inline::Inline;
 pub use model::pointer::{Edit, Selected, send_edits};
 pub use remote::MidiRemote;
 pub use view::{MidiEditor, Other, Pointing};
@@ -89,6 +90,8 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the grid {division}", "[data-grid={division}]"),
     ("the snap button", "[data-control=snap]"),
     ("the hear button", "[data-control=hear]"),
+    ("the full editor button", "[data-control=full]"),
+    ("the leave button", "[data-control=leave]"),
     ("the solo button", "[data-control=solo]"),
     ("the {tool} tool", "[data-midi-tool={tool}]"),
     ("the {panel} panel", "[data-midi-panel={panel}]"),
@@ -222,6 +225,16 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("hear a chord", "H: the selected notes, or those under the cursor"),
     ("hear the open items alone", "Solo"),
     ("edit in silence", "Hear"),
+];
+
+/// The gestures only an item edited in the arrangement has: each has a
+/// clip there.
+pub const INLINE_GESTURES: &[(&str, &str)] = &[
+    ("edit an item where it lies", "shift+E with it selected, or Edit notes here"),
+    ("draw a note in the arrangement", "alt+drag, as in the editor"),
+    ("move a note in the arrangement", "drag it: the item stays"),
+    ("make a note louder in the arrangement", "alt+drag it up"),
+    ("open the full editor", "Editor, or double-click the item's name"),
 ];
 
 #[cfg(test)]
