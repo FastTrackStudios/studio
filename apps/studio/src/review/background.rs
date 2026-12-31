@@ -176,7 +176,9 @@ fn run(
     use std::io::Write as _;
     let result = (|| -> Result<String> {
         file.write_all(&wav)?;
-        let rate = hound::WavReader::new(std::io::Cursor::new(&wav))?.spec().sample_rate;
+        let mut audio = hound::WavReader::new(std::io::Cursor::new(&wav))?;
+        let rate = audio.spec().sample_rate;
+        let lufs = integrated(&mut audio)?;
         let seconds = duration as f64 / f64::from(rate);
         let first = state.tempo.bar_at(time::Seconds(start)).bar;
         let bars = (first..first.saturating_add(8192))
@@ -197,8 +199,8 @@ fn run(
                 note: String::new(),
                 start,
                 bars,
-                sections: vec![],
-                lufs: None,
+                sections: sections(&state.marks, start, seconds),
+                lufs,
             },
             || {
                 if !valid() {
@@ -229,6 +231,44 @@ fn run(
     result
 }
 
+// The engine renders float WAV. Match the render report's BS.1770 channel
+// layout, with a silent right channel for mono, in bounded blocks.
+fn integrated(audio: &mut hound::WavReader<impl std::io::Read>) -> Result<Option<f64>> {
+    let spec = audio.spec();
+    if !(1..=2).contains(&spec.channels) {
+        return Err("Choose a mono or stereo WAV".into());
+    }
+    let mut meter = dsp_core::audio::loudness::LoudnessMeter::new();
+    meter.update(f64::from(spec.sample_rate));
+    let (mut left, mut right) = ([0.; 1024], [0.; 1024]);
+    let mut used = 0;
+    let mut samples = audio.samples::<f32>();
+    while let Some(sample) = samples.next() {
+        left[used] = sample?;
+        if spec.channels == 2 {
+            right[used] = samples.next().ok_or("Incomplete stereo frame")??;
+        }
+        used += 1;
+        if used == left.len() {
+            meter.process_f32(&left, &right);
+            used = 0;
+        }
+    }
+    if used != 0 {
+        meter.process_f32(&left[..used], &right[..used]);
+    }
+    let db = meter.integrated();
+    Ok((db.is_finite() && db > render::SILENCE).then_some(db))
+}
+
+fn sections(marks: &marker::Marks, start: f64, seconds: f64) -> Vec<(String, f64)> {
+    song_base::sections(marks)
+        .into_iter()
+        .filter(|r| r.end > start && r.start < start + seconds && !r.name.trim().is_empty())
+        .map(|r| (r.name.clone(), (r.start - start).max(0.0)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,6 +276,48 @@ mod tests {
     use item::{ItemAction, ItemId};
     use track::{Track, TrackAction, TrackId};
     use transport::{Transport as _, TransportAction};
+
+    #[test]
+    fn review_sections_follow_the_song_lane_and_render_start() {
+        let marks: marker::Marks = serde_json::from_value(serde_json::json!({"regions":[
+            {"id":1,"name":"Before","start":0.0,"end":2.0},
+            {"id":2,"name":"Verse","start":2.0,"end":6.0},
+            {"id":3,"name":"Cue","start":4.0,"end":5.0,"lane":1},
+            {"id":4,"name":"Chorus","start":6.0,"end":10.0},
+            {"id":5,"name":"After","start":10.0,"end":12.0}
+        ]}))
+        .unwrap();
+        assert_eq!(sections(&marks, 3., 7.), [("Verse".into(), 0.), ("Chorus".into(), 3.)]);
+    }
+
+    #[test]
+    fn review_loudness_measures_the_rendered_channels() {
+        let measure = |channels, gain: f32| {
+            let mut wav = std::io::Cursor::new(Vec::new());
+            let mut writer = hound::WavWriter::new(
+                &mut wav,
+                hound::WavSpec {
+                    channels,
+                    sample_rate: 48000,
+                    bits_per_sample: 32,
+                    sample_format: hound::SampleFormat::Float,
+                },
+            )
+            .unwrap();
+            for frame in 0..48000 {
+                let x = gain * (frame as f32 * std::f32::consts::TAU / 48.).sin();
+                for _ in 0..channels {
+                    writer.write_sample(x).unwrap();
+                }
+            }
+            writer.finalize().unwrap();
+            wav.set_position(0);
+            integrated(&mut hound::WavReader::new(wav).unwrap()).unwrap()
+        };
+        let mono = measure(1, 0.1).unwrap();
+        assert!((mono + 23.).abs() < 0.2);
+        assert!((measure(2, 0.1).unwrap() - mono - 3.).abs() < 0.1);
+    }
 
     fn pulse(path: &std::path::Path) {
         let mut signal = hound::WavWriter::create(
