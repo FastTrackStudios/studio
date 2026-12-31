@@ -27,7 +27,7 @@
 //! - its own envelopes (volume, pan, width, mute, trim, and any kept by
 //!   REAPER's name), their points, shapes and state, its automation items
 //!   and the pools they play, and its automation mode ([`envelopes`]);
-//! - the master's volume and pan envelopes, and an item's volume, pan and
+//! - the master's volume, pan, width and trim envelopes, and an item's volume, pan and
 //!   mute; an envelope timed in beats, in seconds, as REAPER keeps them all;
 //! - a track's effects, its input effects and the master's, when every one
 //!   of a chain is a JS effect, a VST3, a VST2, a CLAP or an Audio Unit:
@@ -35,8 +35,8 @@
 //!   REAPER finds it, with its state and its parameters' envelopes
 //!   ([`effects`]).
 //!
-//! The rest is listed: other effects, other envelopes (the master's trim or
-//! width, one timed in beats that plays automation items), a send REAPER's lines can't hold ([`sends`]), MIDI and
+//! The rest is listed: other effects, other envelopes (one timed in beats whose
+//! automation items share a pool with one timed in seconds), a send REAPER's lines can't hold ([`sends`]), MIDI and
 //! video items, takes, lanes and comps, groups, and the other things in
 //! [`What`].
 

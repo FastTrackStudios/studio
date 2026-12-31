@@ -220,7 +220,7 @@ pub fn EffectBeside(
     });
     let held = use_callback(move |on: bool| {
         if let Some(there) = &there {
-            there.song.borrow().hold(on);
+            there.song.borrow_mut().hold(on);
         }
     });
     let levels = use_signal(Vec::new);
@@ -442,7 +442,7 @@ pub fn TouchedSession(
         move |on: bool| {
             history.borrow_mut().hold(on);
             if let Some(there) = &there {
-                there.song.borrow().hold(on);
+                there.song.borrow_mut().hold(on);
             }
         }
     });

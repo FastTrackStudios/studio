@@ -42,6 +42,10 @@
 //! from REAPER's header). Either one's automation items are its
 //! `POOLEDENVINST` lines, as on a track's envelope.
 //!
+//! **A parameter's modulation** (REAPER's LFO, audio control or link) is the
+//! `<PROGRAMENV>` block REAPER wrote, which its effect keeps
+//! ([`rpp::original::MODULATION`]): Studio plays the parameter unmodulated.
+//!
 //! **On a track wider than a pair** (REAPER's `NCHAN`, which the import
 //! reads as its chains' width), each VST and CLAP is on the pins REAPER
 //! gave it: a VST's every pin in its header, a CLAP's moved ones in its
@@ -390,7 +394,8 @@ pub(crate) fn parameter_written(project: &ProjectState, envelope: &Envelope) -> 
 
 /// Slot `slot`'s block, if it's one this writes, set only through its
 /// state, with its parameters' envelopes.
-fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, instances: &mut i32) -> Option<String> {
+fn block(project: &ProjectState, slot: &Slot, kept: &Kept, instances: &mut i32) -> Option<String> {
+    let pins = kept.pins.as_ref();
     if !slot.params.is_empty() {
         return None;
     }
@@ -419,6 +424,7 @@ fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, insta
         for line in original_envelopes(project, slot, instances).into_iter().flatten() {
             let _ = writeln!(envelopes, "      {line}");
         }
+        envelopes.push_str(&kept.modulation());
         return Some(format!(
             "      BYPASS {} {} 0\n{plugin}{wet}      FLOATPOS 0 0 0 0\n{envelopes}      WAK 0 0\n",
             u8::from(!slot.enabled),
@@ -444,24 +450,29 @@ fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, insta
     text.push_str(&wet);
     let _ = writeln!(text, "      FLOATPOS 0 0 0 0");
     text.push_str(&parameter_envelopes(project, slot, instances));
+    text.push_str(&kept.modulation());
     let _ = writeln!(text, "      WAK 0 0");
     Some(text)
 }
 
-/// A chain's slots and each one's pins: a block keyed through its pins (a
+/// A chain's slots and what each keeps beside them (its pins, its
+/// parameters' modulation): a block keyed through its pins (a
 /// sidechain on the track's channels 3 and up, as the import reads one) is
 /// that plug-in on those pins, its key with them. A key with no pins is
 /// refused, as everything else a slot can't hold. An effect of REAPER's
 /// played as Studio's own is its original while its values are untouched.
-fn pinned_slots(chain: &signal::Chain) -> Result<(Vec<Slot>, Vec<Option<signal::Pins>>), effect_chains::slots::MappingError> {
+fn pinned_slots(chain: &signal::Chain) -> Result<(Vec<Slot>, Vec<Kept>), effect_chains::slots::MappingError> {
     // A macro whose values are in its effects is written with them.
     let mut plain = chain.clone().with_running_macros();
-    let mut pins = Vec::new();
+    let mut kept = Vec::new();
     for block in plain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
         if block.pins.is_some() {
             block.key = None;
         }
-        pins.push(block.pins.take());
+        kept.push(Kept {
+            pins: block.pins.take(),
+            modulation: block.texts.remove(rpp::original::MODULATION),
+        });
         if let Some(original) = block.state.as_deref().and_then(Original::parse) {
             if original.untouched(&block.params) {
                 block.params.clear();
@@ -470,7 +481,26 @@ fn pinned_slots(chain: &signal::Chain) -> Result<(Vec<Slot>, Vec<Option<signal::
             }
         }
     }
-    Ok((effect_chains::slots::slots_of(&plain)?, pins))
+    Ok((effect_chains::slots::slots_of(&plain)?, kept))
+}
+
+/// What a block keeps of REAPER's that a slot can't hold.
+struct Kept {
+    pins: Option<signal::Pins>,
+    /// Its parameters' `<PROGRAMENV>` blocks, a line each.
+    modulation: Option<String>,
+}
+
+impl Kept {
+    /// The modulation at a slot's indent.
+    fn modulation(&self) -> String {
+        let mut text = String::new();
+        for line in self.modulation.iter().flat_map(|lines| lines.lines()) {
+            let deeper = if line.starts_with(['<', '>']) { "" } else { "  " };
+            let _ = writeln!(text, "      {deeper}{line}");
+        }
+        text
+    }
 }
 
 /// `owner`'s chain played as it would be with its own switch on, and its
@@ -484,7 +514,7 @@ fn slots_written(project: &ProjectState, owner: Owner, instances: &mut i32) -> O
         bypass: false,
         ..chain.clone()
     };
-    let Ok((slots, pins)) = pinned_slots(&playing) else {
+    let Ok((slots, kept)) = pinned_slots(&playing) else {
         return Some(Err(chain.lanes.iter().map(|lane| lane.blocks.len()).sum::<usize>().max(1)));
     };
     if slots.is_empty() {
@@ -492,8 +522,8 @@ fn slots_written(project: &ProjectState, owner: Owner, instances: &mut i32) -> O
     }
     let blocks: Option<Vec<String>> = slots
         .iter()
-        .zip(&pins)
-        .map(|(slot, pins)| block(project, slot, pins.as_ref(), instances))
+        .zip(&kept)
+        .map(|(slot, kept)| block(project, slot, kept, instances))
         .collect();
     let Some(blocks) = blocks else {
         return Some(Err(slots.len()));
