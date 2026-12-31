@@ -118,6 +118,7 @@ pub mod meter;
 pub mod missing_media;
 mod mix_overview;
 mod mix_transfer;
+mod mixer_layout;
 mod monitor;
 pub mod opening;
 mod own_song;

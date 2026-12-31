@@ -2163,3 +2163,31 @@ fn recall_keeps_a_protected_child_and_its_automation() {
     assert_eq!(song.mixer.strip(KICK).gain, 0.25);
     assert_eq!(song.automation.get(lane).unwrap().points[0].value, 0.8);
 }
+
+#[test]
+fn mixer_layout_pins_a_bus_outside_the_bank() {
+    let (_room, _studio, mut window, screen) = mixing();
+    click(&mut window, "[data-mixer-layout]", 200.);
+    click(&mut window, "[data-strip-width=wide]", 400.);
+    click(&mut window, "[data-toggle-rack]", 600.);
+    click(&mut window, "[data-pin=1]", 800.);
+    settle(&mut window, 900.);
+    picture(&mut window, "layout.png");
+    assert!(window.find("[data-pinned=1]").is_some());
+
+    let recall = |window: &mut Headless, name: &str, at| {
+        window.in_runtime(|| {
+            screen.run_action(
+                workspace::WorkspaceAction::RecallScreenset {
+                    screenset: workspace::ScreensetRef::Name(name.into()),
+                }
+                .into(),
+            )
+        });
+        settle(window, at);
+    };
+    recall(&mut window, "Edit", 1100.);
+    assert!(window.find("[data-pinned=1]").is_none());
+    recall(&mut window, "Mix", 1300.);
+    assert!(window.find("[data-pinned=1]").is_some());
+}

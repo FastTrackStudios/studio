@@ -3,6 +3,63 @@ use project::ProjectState;
 use timeline::Timeline;
 use track::{TrackId, TrackView};
 
+/// Window-local choices. Track identities survive renames and reordering.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Layout {
+    pub width: Width,
+    pub hide_rack: bool,
+    pub hide_channel: bool,
+    pub filter: String,
+    pub view: Option<String>,
+    pub pins: Vec<TrackId>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Width {
+    #[default]
+    Auto,
+    Narrow,
+    Wide,
+}
+
+impl Layout {
+    pub fn bank(
+        &self,
+        project: &ProjectState,
+        strips: &[crate::Strip],
+        folded: &[TrackId],
+        scope: Option<(TrackId, bool)>,
+    ) -> (Vec<crate::Strip>, Vec<u32>) {
+        let view = project.mixer.track_views.iter().find(|view| self.view.as_ref() == Some(&view.name));
+        let filter = self.filter.trim().to_lowercase();
+        let (rows, depths) = if scope.is_none()
+            && let Some(view) = view
+        {
+            let mut rows = strips.to_vec();
+            for row in &mut rows {
+                if let mixer::StripId::Track(id) = row.id
+                    && view.tracks.contains(&id)
+                {
+                    row.hidden_in_mixer = !view.mixer.contains(&id);
+                }
+            }
+            crate::visible_in_mixer(&rows, &view.folded)
+        } else {
+            crate::spill::shown(project, strips, folded, scope)
+        };
+        if self.pins.is_empty() && filter.is_empty() {
+            return (rows, depths);
+        }
+        rows.into_iter()
+            .zip(depths)
+            .filter(|(row, _)| {
+                !matches!(row.id,mixer::StripId::Track(id) if self.pins.contains(&id))
+                    && (scope.is_some() || filter.is_empty() || row.name.to_lowercase().contains(&filter))
+            })
+            .unzip()
+    }
+}
+
 pub fn capture(project: &ProjectState, timeline: &Timeline, name: String) -> TrackView {
     let mut view = TrackView {
         name,
@@ -84,6 +141,35 @@ pub fn slot(project: &ProjectState, slot: u8) -> Option<TrackView> {
 mod tests {
     use super::*;
     use track::{Track, Tracks};
+
+    #[test]
+    fn saved_visibility_filter_and_pins_leave_the_arrangement_alone() {
+        let mut song = ProjectState::from_parts(
+            [
+                Track::new(TrackId(1), "Keys"),
+                Track::new(TrackId(2), "Key bus"),
+                Track::new(TrackId(3), "Click"),
+            ],
+            [],
+        );
+        let mut view = capture(&song, &Timeline::default(), "Band".into());
+        view.mixer.retain(|id| *id != TrackId(3));
+        song.mixer.track_views.push(view);
+        let rows = crate::strips(&song, None);
+        let mut layout = Layout {
+            view: Some("Band".into()),
+            pins: vec![TrackId(2)],
+            ..Default::default()
+        };
+        let (shown, depths) = layout.bank(&song, &rows, &[], None);
+        assert_eq!(depths, [0]);
+        assert_eq!(shown[0].name, "Keys");
+        layout.filter = "CLICK".into();
+        assert!(layout.bank(&song, &rows, &[], None).0.is_empty());
+        layout.view = None;
+        assert_eq!(layout.bank(&song, &rows, &[], None).0[0].name, "Click");
+        assert_eq!(crate::visible(&rows, &[]).0.len(), 3);
+    }
 
     #[test]
     fn track_views_recall_only_the_window_and_keep_new_tracks() {

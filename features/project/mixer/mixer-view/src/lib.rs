@@ -87,6 +87,7 @@ const FIELDS: &[&str] = &[
     "meter.hold_left",
     "meter.hold_right",
     "meter.peak",
+    "meter.correlation",
     "meter.clip",
     "ui.hover",
     "ui.pressed",

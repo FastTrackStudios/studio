@@ -76,6 +76,7 @@ pub fn MixerPanel(
     /// The master's strip alone, to stand beside the tracks'.
     #[props(default)]
     master: bool,
+    #[props(default)] layout: mixer_view_model::views::Layout,
 ) -> Element {
     let hand = super::fingers::use_hand(fingers);
     let selected: Vec<track::TrackId> = timeline
@@ -119,7 +120,7 @@ pub fn MixerPanel(
         .and_then(|h| h.scope)
         .and_then(|scope| scope())
         .filter(|(id, _)| project.tracks.get(*id).is_some());
-    let visible = || mixer_view_model::spill::shown(&project, &strips, &folded, scope);
+    let visible = || layout.bank(&project, &strips, &folded, scope);
     let (track_list, depths) = if master {
         (vec![mixer_view_model::master(&project)], vec![0])
     } else if let Some(id) = only {
@@ -217,14 +218,22 @@ pub fn MixerPanel(
         })
         .collect();
 
-    let width = if only.is_some() {
+    let pinned = matches!(only,Some(StripId::Track(id)) if layout.pins.contains(&id));
+    let width = if pinned || master && fingers.is_none() {
+        super::strip::strip_width(&look)
+    } else if only.is_some() {
         56.
     } else if compact {
         super::fingers::compact_width(strip_h)
     } else if fingers.is_some() {
         super::fingers::width(strip_h)
     } else {
-        super::strip::width_in(super::strip::strip_width(&look), shown.len(), measured_w())
+        use mixer_view_model::views::Width;
+        match layout.width {
+            Width::Narrow => 68.,
+            Width::Wide => 120.,
+            Width::Auto => super::strip::width_in(super::strip::strip_width(&look), shown.len(), measured_w()),
+        }
     };
     let canvas_strips = {
         let strips: Vec<mixer_canvas::Strip> = shown
@@ -235,7 +244,7 @@ pub fn MixerPanel(
                 let values = super::strip::strip_values(&look, track, (width, (strip_h - top).max(1.0)), Levels::default(), None)
                     .flag("ui.fingers", fingers.is_some())
                     .flag("ui.compact", compact)
-                    .flag("ui.mixing", fingers.is_some())
+                    .flag("ui.mixing", fingers.is_some() || layout.hide_channel)
                     .flag("track.collapsed", *collapsed)
                     .text("ui.pressed", super::strip::pressed(&track.guid, drafts));
                 let step = stepped.then(|| {
@@ -399,7 +408,7 @@ pub fn MixerPanel(
             Ok(())
         })
     };
-    let bank = try_use_context::<Signal<super::overview::Bank>>().filter(|_| !master);
+    let bank = try_use_context::<Signal<super::overview::Bank>>().filter(|_| !master && only.is_none());
     let room = measured_w();
     let overflow = !compact && room > 0. && length > room + 0.5;
     if let Some(bank) = bank {
@@ -807,7 +816,7 @@ pub fn MixerPanel(
     let (mut follow_move, mut follow_up, mut follow_leave) = (follow.clone(), follow.clone(), follow);
 
     // The master's panel is one strip wide: its lists open over the tracks'.
-    let (cut, aside) = if master { ("visible", 600.0) } else { ("hidden", 0.0) };
+    let (cut, aside) = if master || pinned { ("visible", 600.0) } else { ("hidden", 0.0) };
 
     rsx! {
         if bank.is_some() && overflow {
@@ -850,7 +859,7 @@ pub fn MixerPanel(
             }
 
             // The tracks' inserts, over their strips.
-            if fingers.is_none() { super::rack::InsertRack {
+            if fingers.is_none() && !layout.hide_rack { super::rack::InsertRack {
                 project: project.clone(),
                 owners: shown.iter().map(|(track, ..)| owner_of(track.id)).collect::<Vec<_>>(),
                 beside,
