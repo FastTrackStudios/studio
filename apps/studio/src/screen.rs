@@ -2264,7 +2264,7 @@ impl Screen {
 
     /// What this person has open beside the arrangement, for the others: the
     /// effects whose windows are up, and the clip picked in the cue editor.
-    fn say_open(&self) {
+    pub(crate) fn say_open(&self) {
         let mut open: Vec<session::Open> = self.dock.get().map_or_else(Vec::new, |dock| {
             dock.space()
                 .of_kind(EFFECT)

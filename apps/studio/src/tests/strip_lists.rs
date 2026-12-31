@@ -176,6 +176,8 @@ fn pick(window: &mut Headless, of: &str, item: &str, at_ms: f64) {
 fn hover(window: &mut Headless, label: &str, at_ms: f64) {
     let selector = format!("[data-menu-submenu={}]", value(label));
     let at = window.middle(&selector).unwrap_or_else(|| panic!("{label} is on the list"));
+    // A list that came up under the pointer hasn't been entered.
+    window.move_to((1.0, 1.0), false, at_ms);
     window.move_to(at, false, at_ms);
     settle(window, at_ms);
     assert!(
@@ -2490,12 +2492,22 @@ fn two_desks_see_the_live_fader() {
     shared_drag(true)
 }
 
+/// What `from` has open said to everyone and drawn in `window`, as the
+/// frame loop does a few times a second.
+fn heard(room: &mut Room, from: &Rc<RefCell<Studio>>, window: &mut Headless, screen: &Screen, at_ms: f64) {
+    room.now_ms += 1_000.0;
+    from.borrow_mut().send_presence(room.now_ms);
+    room.pump();
+    window.in_runtime(|| screen.redraw());
+    settle(window, at_ms);
+}
+
 /// An effect's window open says so to the others, and an effect someone
 /// else has open wears their tag on its row.
 #[test]
 fn an_effect_open_on_another_computer_is_tagged_with_who() {
-    let (mut room, cody, mut window, _screen) = an_effects_window();
-    settle(&mut window, 1_300.0);
+    let (mut room, cody, mut window, screen) = an_effects_window();
+    window.in_runtime(|| screen.say_open());
     let open = |block| vec![session::Open::Effect { block }];
     assert_eq!(cody.borrow().presence().open, open(1), "Cody's EQ");
     let ana = room.join(2, "Ana");
@@ -2503,10 +2515,7 @@ fn an_effect_open_on_another_computer_is_tagged_with_who() {
     assert!(window.find("[data-here]").is_none());
     let mut says = |open, at| {
         ana.borrow_mut().show_open(open);
-        ana.borrow_mut().send_presence(room.now_ms);
-        room.pump();
-        settle(&mut window, at);
-        settle(&mut window, at + 100.0);
+        heard(&mut room, &ana, &mut window, &screen, at);
         let row = window.find("[data-fx-slot-named=Compressor]").expect("its row");
         if window.find("[data-here]").is_some() {
             picture(&mut window, "effect-open-elsewhere.png");
@@ -2541,19 +2550,16 @@ fn a_clip_picked_on_another_computer_is_tagged_with_who() {
     }
     let item = item::ItemId(1);
     let song = ProjectState::from_parts([Track::new(KICK, "Wash")], [lights.item(item, KICK, 0.0, 12.0)]);
-    let (mut room, cody, mut window, _screen) = shown_over(song, (1280, 800), "Ignition");
+    let (mut room, cody, mut window, screen) = shown_over(song, (1280, 800), "Ignition");
     let ana = room.join(2, "Ana");
     room.pump();
     ana.borrow_mut().show_open(vec![session::Open::Clip { item, clip: 2 }]);
-    ana.borrow_mut().send_presence(room.now_ms);
-    room.pump();
-    settle(&mut window, 300.0);
-    settle(&mut window, 400.0);
+    heard(&mut room, &ana, &mut window, &screen, 300.0);
     assert!(window.find("[data-here=Ana]").is_some(), "Ana's tag");
     picture(&mut window, "clip-open-elsewhere.png");
     assert_eq!(cody.borrow().presence().open, []);
     click(&mut window, "[data-clip-row]", 600.0);
-    settle(&mut window, 700.0);
+    window.in_runtime(|| screen.say_open());
     assert!(
         matches!(cody.borrow().presence().open[..], [session::Open::Clip { item: of, .. }] if of == item),
         "Cody's own, said"
