@@ -23,7 +23,7 @@ use tool_host::host::{Effects, Host, Preview, Raw};
 use crate::bar::{self, Comes, QuantiseBar};
 use crate::controls::{Gap, Number, Press, Refocus, icon};
 use crate::drawn::{self, Marks, Sounds};
-use crate::heads::{Drum, Drums, HEADS, Mic, Mics};
+use crate::heads::{Drum, Drums, HEADS, Mic, Mics, NAMES};
 use crate::judge::{JudgeLine, Judging, LINE, Listed, NARROW};
 use crate::model::asking::Asking;
 use crate::model::cuts;
@@ -1353,6 +1353,9 @@ pub fn AudioEditor(
     let bars = BAR + if barred { bar::TALL } else { 0.0 };
     let under = bars + overview::TALL;
     let narrow = page() > 0.0 && page() < NARROW;
+    // On a phone names alone take less; a kit's mics have their buttons too.
+    let named = opened.read().as_ref().is_none_or(|shown| shown.group.is_none());
+    let heads = if narrow && named { NAMES } else { HEADS };
     let tall = if narrow { ((size().1 + LINE) * 0.8).max(240.0) } else { size().1 };
     let more = judged
         .read()
@@ -1522,7 +1525,7 @@ pub fn AudioEditor(
             }
             div { style: "flex:1 1 0; min-height:0; display:flex;",
                 div { style: "position:relative; flex:1 1 0; min-width:0; align-self:stretch;",
-                    div { style: "position:absolute; left:0; top:0; bottom:0; width:{HEADS}px; overflow:hidden; border-right:1px solid {chrome.border.css()};",
+                    div { style: "position:absolute; left:0; top:0; bottom:0; width:{heads}px; overflow:hidden; border-right:1px solid {chrome.border.css()};",
                         Mics {
                             mics,
                             stand,
@@ -1532,7 +1535,7 @@ pub fn AudioEditor(
                                 let (project, opened) = (project.peek(), opened.peek());
                                 if let Some(shown) = opened.as_ref() {
                                     let class = shown.mics.iter().find(|mic| mic.track == track).and_then(|mic| mic.class.as_ref());
-                                    menu.set(Some(Opened { at: (-HEADS / 2.0, down), rows: hits::drums_of(&hits::group(&project, shown), track, class) }));
+                                    menu.set(Some(Opened { at: (-heads / 2.0, down), rows: hits::drums_of(&hits::group(&project, shown), track, class) }));
                                 }
                             },
                             onalone: move |(track, alone): (track::TrackId, bool)| send.call(Edit::View(AudioEditorAction::SetTrackAlone { track, alone })),
@@ -1559,7 +1562,7 @@ pub fn AudioEditor(
                     }
                     div {
                         "data-geometry": "audio-editor",
-                        style: "position:absolute; left:{HEADS}px; top:0; right:0; bottom:0; overflow:hidden; touch-action:none; cursor:{cursor};",
+                        style: "position:absolute; left:{heads}px; top:0; right:0; bottom:0; overflow:hidden; touch-action:none; cursor:{cursor};",
                         onmouseleave: move |_| unlined.change(|live| live.line = None),
                         "data-pointer-capture": "",
                         onmousedown: pressed,
@@ -1636,10 +1639,10 @@ pub fn AudioEditor(
             if let Some(Opened { at: (x, y), rows }) = menu() {
                 Menu {
                     rows: rows.iter().map(|(word, on, _)| MenuRow::item(word.clone(), *on)).collect::<Vec<_>>(),
-                    left: HEADS + x,
+                    left: heads + x,
                     top: under + y,
                     width: 190.0,
-                    room: Some((HEADS + size().0, under + size().1)),
+                    room: Some((heads + size().0, under + size().1)),
                     on_pick: move |n: usize| {
                         if let Some((_, _, offer)) = rows.get(n) {
                             offered.call(offer.clone());
@@ -1657,7 +1660,7 @@ pub fn AudioEditor(
                     left,
                     top: bars,
                     width: 220.0,
-                    room: Some((HEADS + size().0, under + size().1)),
+                    room: Some((heads + size().0, under + size().1)),
                     on_pick: move |n: usize| {
                         if let Some(&(groove, follow_reference)) = picks.get(n) {
                             send.call(Edit::View(AudioEditorAction::SetQuantise { quantise: Quantise { groove, follow_reference, ..quantises } }));
