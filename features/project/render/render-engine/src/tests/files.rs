@@ -557,3 +557,54 @@ fn passage_keeps_earlier_hits_and_modulation_phase() {
     assert_eq!(passage[14], 0.25);
     assert!(passage == whole[4 * RATE as usize..]);
 }
+
+/// "Render the selected range of this track": the app fills in its time
+/// selection, the render is a job on the board that counts to its size, and
+/// its one file is that passage of that track, the sample the whole track's
+/// file has there, nothing of the other track in it.
+#[test]
+fn a_track_s_selected_range_is_written_by_a_job() {
+    use render::ListenAction;
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(Recorded(jobs_fake::BoardJobs::new(), std::sync::Mutex::default()));
+    let engine = RenderEngine::new(song(dir.path())).with_jobs(board.clone());
+    let keys = |range, name: &str| RenderRequest {
+        naming: Naming {
+            folder: "Renders".into(),
+            pattern: name.into(),
+        },
+        ..request(
+            Source::Alone {
+                tracks: [TrackId(2)].into(),
+            },
+            range,
+        )
+    };
+    let whole = engine.render(&keys(Range::WholeSong, "Whole")).unwrap();
+    board.1.lock().unwrap().clear();
+
+    let asked = ListenAction::StartRender(render::RenderMix {
+        request: keys(Range::TimeSelection, "Passage"),
+        bypass_signal: false,
+        exact: true,
+        full: false,
+    })
+    .with_time_selection(Some((0.75, 1.75)));
+    let ListenAction::StartRender(mix) = asked else {
+        panic!("still a render")
+    };
+    let started = engine.start_render(mix).unwrap();
+    engine.wait_render(started.id);
+
+    let done = engine.read_render(Some(started.id), false, None).unwrap();
+    assert_eq!(
+        done.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
+        ["Renders/Passage.wav"]
+    );
+    let seen = board.1.lock().unwrap().clone();
+    assert_eq!(seen.last(), Some(&(48_000, 48_000)), "a job, counted to its second of sound");
+    let (_, whole) = read(&dir.path().join(&whole[0].path));
+    let (_, passage) = read(&dir.path().join(&done.files[0].path));
+    assert_eq!(passage[..], whole[2 * 36_000..2 * 84_000], "0.75 s to 1.75 s, sample for sample");
+    assert!(passage[..2 * 12_000].iter().all(|s| *s == 0.0), "the bass there isn't in it");
+}

@@ -1,7 +1,7 @@
 //! Round-trip tests: write a project, read it back, assert key fields match.
 
 use crate::dawproject::{
-    Application, Arrangement, AudioContent, AutomationPoint, AutomationPoints, AutomationTarget, BuiltinDeviceContent, Channel,
+    Application, Arrangement, AudioContent, AutomationPoint, AutomationPoints, AutomationTarget, BuiltinDeviceContent, Channel, ChannelIds,
     ChannelRole, Clip, ClipContent, CompressorParams, ContentType, DawProject, Device, DeviceFormat, EqBand, EqBandType, ExpressionType,
     FileReference, Interpolation, Lane, LaneContent, Marker, NoiseGateParams, Note, ProjectMetadata, Scene, Send, TempoPoint,
     TimeSignaturePoint, TimeUnit, Track, Transport, Warps,
@@ -42,6 +42,7 @@ fn minimal_project() -> DawProject {
                     pan: -0.25,
                     muted: false,
                     solo: true,
+                    ids: ChannelIds::default(),
                     sends: vec![Send {
                         destination: "ch-master".to_string(),
                         volume: 1.0,
@@ -70,6 +71,7 @@ fn minimal_project() -> DawProject {
                     pan: 0.0,
                     muted: false,
                     solo: false,
+                    ids: ChannelIds::default(),
                     sends: vec![],
                     devices: vec![],
                 }),
@@ -82,6 +84,8 @@ fn minimal_project() -> DawProject {
             color: None,
             comment: None,
             time_unit: TimeUnit::Beats,
+            marker_unit: TimeUnit::Beats,
+            tempo_unit: TimeUnit::Beats,
             markers: vec![],
             lanes: vec![
                 Lane {
@@ -105,6 +109,7 @@ fn minimal_project() -> DawProject {
                         fade_out_time: Some(0.5),
                         fade_time_unit: Some(TimeUnit::Beats),
                         loop_settings: None,
+                        points: vec![],
                         content: ClipContent::Notes(vec![
                             Note {
                                 time: 0.0,
@@ -353,6 +358,7 @@ fn round_trip_builtin_devices_and_warps() {
                 pan: 0.0,
                 muted: false,
                 solo: false,
+                ids: ChannelIds::default(),
                 sends: vec![],
                 devices: vec![
                     Device {
@@ -443,6 +449,8 @@ fn round_trip_builtin_devices_and_warps() {
             color: None,
             comment: None,
             time_unit: TimeUnit::Beats,
+            marker_unit: TimeUnit::Beats,
+            tempo_unit: TimeUnit::Beats,
             markers: vec![],
             lanes: vec![Lane {
                 id: "lane-audio".to_string(),
@@ -465,6 +473,7 @@ fn round_trip_builtin_devices_and_warps() {
                     play_stop: None,
                     reference: None,
                     loop_settings: None,
+                    points: vec![],
                     content: ClipContent::Audio(AudioContent {
                         file: Some(FileReference {
                             path: "audio/kick.wav".to_string(),

@@ -763,6 +763,10 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
                     move |at| list(Listing::Input, input_names.clone(), on.clone(), at)
                 } }
             }
+            Field { label: "Test sound",
+                Press { "data-settings-press": "test-sound", style: BUTTON, onclick: move |()| on_change.call(AudioChange::TestSound), "Play left, then right" }
+            }
+            Field { label: "Input level", InputLevel { access: reading.input_access, on_allow: move |()| on_change.call(AudioChange::AllowInput) } }
             Note {"Changing devices or buffer size restarts audio."}
         }
         Group { title: "Format",
@@ -818,6 +822,100 @@ fn AudioPage(saved: audio_device::OutputChoice, reading: Reading, on_change: Eve
                     Toggle { on: chase.has(what), mark, ontoggle: move |on| on_change.call(AudioChange::Chase(what, on)) }
                 }
             }
+        }
+    }
+}
+
+/// How often the input meter is drawn, ms, and how much of a peak is left
+/// at the next: it falls to nothing in about half a second.
+const METER_MS: u64 = 50;
+const METER_FALL: f32 = 0.7;
+
+/// The open inputs' levels, drawn while the page is; or why there are none.
+#[component]
+fn InputLevel(access: audio_device::InputAccess, on_allow: EventHandler<()>) -> Element {
+    use audio_device::InputAccess;
+    let engine = use_context::<View>().engine;
+    let mut peaks = use_signal(Vec::<f32>::new);
+    use_future(move || {
+        let engine = engine.clone();
+        async move {
+            let Some(engine) = engine else { return };
+            loop {
+                let next = fallen(&peaks.peek(), engine.take_input_peaks());
+                if *peaks.peek() != next {
+                    peaks.set(next);
+                }
+                futures_timer::Delay::new(std::time::Duration::from_millis(METER_MS)).await;
+            }
+        }
+    });
+    match access {
+        InputAccess::NotAsked => rsx! {
+            div { "data-input-access": "not-asked", style: "display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;line-height:17px;",
+                "To record and to hear your input, this app needs the microphone permission. Your computer asks next."
+                Press { "data-settings-press": "allow-input", style: BUTTON, onclick: move |()| on_allow.call(()), "Allow input…" }
+            }
+        },
+        InputAccess::Denied => rsx! {
+            div { "data-input-access": "denied", style: "line-height:17px;color:{WARN};", {DENIED} }
+        },
+        InputAccess::Granted => rsx! { Levels { peaks: peaks() } },
+    }
+}
+
+/// Where the permission is changed once it was refused.
+const DENIED: &str = if cfg!(target_os = "ios") {
+    "This app may not hear your input. Turn Microphone on for it in the Settings app."
+} else {
+    "This app may not hear your input. Turn it on in System Settings › Privacy & Security › Microphone, then open this app again."
+};
+
+/// The meter's next reading: each channel's new peak, or its last one falling.
+fn fallen(before: &[f32], now: Vec<f32>) -> Vec<f32> {
+    now.into_iter()
+        .enumerate()
+        .map(|(channel, peak)| {
+            let left = before.get(channel).copied().unwrap_or(0.0) * METER_FALL;
+            let peak = peak.max(left);
+            // Under −70 dB: nothing.
+            if peak < 0.0003 { 0.0 } else { peak }
+        })
+        .collect()
+}
+
+/// How full a meter is at `peak`: −60 dB empty, 0 dB full.
+fn full(peak: f32) -> f32 {
+    (1.0 + 20.0 * peak.max(1e-6).log10() / 60.0).clamp(0.0, 1.0)
+}
+
+/// A bar for each input, and in words the loudest.
+#[component]
+fn Levels(peaks: Vec<f32>) -> Element {
+    if peaks.is_empty() {
+        return rsx! { span { "data-input-level": "none", style: "color:{DIM};", "No input open" } };
+    }
+    let loudest = peaks.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1));
+    let said = match loudest {
+        Some((channel, peak)) if peak > 0.0 => format!("Input {} · {:.0} dB", channel + 1, 20.0 * peak.log10()),
+        _ => "Silent".to_owned(),
+    };
+    rsx! {
+        div { "data-input-level": "{said}", style: "display:flex;align-items:center;gap:10px;min-width:0;",
+            div { style: "display:flex;flex-wrap:wrap;gap:2px;max-width:320px;",
+                for (channel, peak) in peaks.into_iter().enumerate() {
+                    {
+                        let height = full(peak) * 20.0;
+                        let ink = if peak >= 1.0 { BAD } else if peak >= 0.5 { WARN } else { GOOD };
+                        rsx! {
+                            div { key: "{channel}", style: "width:8px;height:20px;display:flex;align-items:flex-end;background:{GROUND};border-radius:2px;overflow:hidden;",
+                                div { style: "width:8px;height:{height}px;background:{ink};" }
+                            }
+                        }
+                    }
+                }
+            }
+            span { style: "color:{DIM};font-size:12px;white-space:nowrap;", "{said}" }
         }
     }
 }
@@ -1387,6 +1485,9 @@ fn field_matches(label: &str, query: &str) -> bool {
         "If a plug-in stops during an export" => "plugin crash warn me stop the export finish and report",
         "Keys and mouse" => "reaper import action list shortcuts bindings",
         "Open Session on" => "startup home last song",
+        "Start here" => "first run welcome example song old settings",
+        "Test sound" => "tone speaker check",
+        "Input level" => "meter microphone permission",
         "Settings file" => "import export",
         "Format" => "aiff wav",
         "Depth" | "WAV depth" => "format 24-bit pcm 32-bit float",

@@ -18,7 +18,7 @@ name = "kf"
 path = "src/main.rs"
 
 [features]
-default = []
+default = ["reaper"]
 # Self-contained lyrics-to-audio alignment + Demucs separation (embeds the ort
 # native lib). Off by default so the stock `kf` binary stays lean; model weights
 # are always pulled separately. Build with `--features onnx` for `kf sync`.
@@ -30,12 +30,11 @@ whisper = ["lyric-alignment/sync-whisper", "download"]
 whisper-cuda = ["lyric-alignment/sync-whisper-cuda", "whisper"]
 # Download model weights (`kf models pull`).
 download = ["lyric-alignment/sync-download"]
-# Reaper `.rpp` export (audio + lyrics MIDI). Needs `dawfile-reaper`, which is
-# not in this workspace yet (the project/import port): turning this on fails
-# to build until it is, and then it gets `dep:dawfile-reaper` back.
-reaper = []
+# Reaper `.rpp` export (audio + lyrics MIDI).
+reaper = ["dep:rpp"]
 # `kf score` and `kf orchestrate`. Need keyflow-lang's orchestra module, which
-# moves to the instruments feature; the same as `reaper` until it lands.
+# moves to the instruments feature: turning this on fails to build until
+# it does.
 orchestra = []
 
 [dependencies]
@@ -49,6 +48,8 @@ finale-import.workspace = true
 keyflow-export.workspace = true
 keyflow-import.workspace = true
 lyric-alignment.workspace = true
+# REAPER projects, written.
+rpp = { workspace = true, optional = true }
 # `kf book`: concatenating part PDFs into instrument books (same lopdf
 # engraver's PDF export uses).
 lopdf = "0.36"

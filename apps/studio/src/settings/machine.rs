@@ -30,6 +30,11 @@ pub(crate) fn serve(engine: &Engine, args: &Value) -> Result<Value, String> {
                     return Err("Warning expired".into());
                 }
             }
+            "start_here" => {
+                engine
+                    .change_settings(DeviceAction::Started(!boolean()?))
+                    .map_err(|e| e.to_string())?;
+            }
             "open_home" => {
                 engine
                     .change_settings(DeviceAction::OpenHome(boolean()?))
@@ -506,7 +511,7 @@ pub(super) fn General(keep_playing: bool, stay: bool, home: bool) -> Element {
     let apply = use_context::<Apply>().0;
     let mut path = use_signal(String::new);
     let mut result = use_signal(String::new);
-    let engine = use_context::<View>().engine;
+    let View { engine, command, .. } = use_context::<View>();
     let transfer = move |export: bool| -> Result<String, String> {
         let engine = engine.as_ref().ok_or("No engine")?;
         let file = std::path::PathBuf::from(path().trim());
@@ -534,6 +539,9 @@ pub(super) fn General(keep_playing: bool, stay: bool, home: bool) -> Element {
                 Field {label:"Open Session on",
                     Segments {values:vec![0,1],on:Some(u32::from(home)),mark:"home",words:|n:u32|if n==0{"Last song".to_owned()}else{"Home".to_owned()},
                         onpick:move |n|apply.call(json!({"open_home":n==1}))}
+                }
+                Field {label:"Start here",
+                    Press {"data-settings-press":"start-here",style:BUTTON,onclick:move |()|command.set(Some(key_bindings::Command::ShowStartHere)),"Show again"}
                 }
             }
         }

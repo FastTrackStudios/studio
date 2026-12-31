@@ -375,6 +375,12 @@ dioxus-native = { workspace = true, optional = true }
 jobs.workspace = true
 setlist.workspace = true
 setlist-import.workspace = true
+# Which other programs' projects Open takes, and a show in one of them split into its songs.
+project-import.workspace = true
+# The first run: its example song, and old Studio's settings read.
+example-song.workspace = true
+old-settings.workspace = true
+daw-convert.workspace = true
 # The setlist bar across the window's top, and the setlists open.
 setlist-bar.workspace = true
 set-performance-view.workspace = true

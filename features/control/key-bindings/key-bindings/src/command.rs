@@ -451,6 +451,12 @@ pub enum Command {
     OpenSettings,
     /// Settings on its Audio page (⌘⇧,; REAPER's audio device settings).
     OpenAudioSettings,
+    /// The card a first run shows (sound, a song, old settings), again.
+    ShowStartHere,
+    /// Make the example song and open it.
+    OpenExampleSong,
+    /// Old Studio's own settings (its sound card and keys) read and taken up here. Its files are left as they are.
+    BringOldSettings,
     /// The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015).
     OpenRender,
     /// Insert media from the browser at the edit cursor.
@@ -868,6 +874,9 @@ impl Command {
             Command::ToggleRoutingMatrix => "command.toggle_routing_matrix",
             Command::OpenSettings => "command.open_settings",
             Command::OpenAudioSettings => "command.open_audio_settings",
+            Command::ShowStartHere => "command.show_start_here",
+            Command::OpenExampleSong => "command.open_example_song",
+            Command::BringOldSettings => "command.bring_old_settings",
             Command::InsertMedia => "command.insert_media",
             Command::PrintPath => "command.print_path",
             Command::MixVersions => "command.mix_versions",
@@ -1081,6 +1090,9 @@ impl Command {
             | Command::ToggleRoutingMatrix
             | Command::OpenSettings
             | Command::OpenAudioSettings
+            | Command::ShowStartHere
+            | Command::OpenExampleSong
+            | Command::BringOldSettings
             | Command::InsertMedia
             | Command::PrintPath
             | Command::MixVersions

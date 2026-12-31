@@ -54,6 +54,53 @@ fn the_song_is_written_as_a_reaper_project_beside_its_file_and_reads_back_the_sa
     );
 }
 
+/// Asked as a DAWproject: beside the song too, over its own last export,
+/// and read back with the song's tracks, items and markers.
+#[test]
+fn the_song_is_written_as_a_dawproject_and_reads_back() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let song = dir.path().join("Song");
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .expect("an offline engine");
+    engine.new_session(&song).expect("a session");
+    let r1 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../reference/6985ad98f/sessions/multitrack-click/multitrack-click.RPP");
+    engine.open(&r1).expect("R1 imports");
+    engine.save().expect("saved");
+    let export = || {
+        let exported = run(
+            &engine,
+            serde_json::json!({"action": "project_export.export_project", "format": "dawproject"}),
+        )
+        .expect("exported")
+        .expect("an answer");
+        std::path::PathBuf::from(exported["file"].as_str().expect("a file"))
+    };
+    let file = export();
+    assert_eq!(file, song.join("Song (Studio).dawproject"));
+    let read = interchange::dawproject::read_project(&file).expect("it parses");
+    let opened = dawproject_to_project::open(&read, dawproject_to_project::Files::AS_NAMED);
+    let state = engine.project.state();
+    let names = |state: &ProjectState| state.tracks.all().iter().map(|track| track.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&opened.project), names(&state));
+    assert_eq!(opened.project.items.all().len(), state.items.all().len());
+    assert_eq!(
+        opened.project.marks.markers().len(),
+        state.marks.markers().len() + state.marks.regions().len()
+    );
+
+    add_track(&engine, 90);
+    assert_eq!(export(), file, "as we left it: written over");
+    let mut changed = std::fs::read(&file).expect("reads");
+    changed.push(0);
+    std::fs::write(&file, &changed).expect("saved elsewhere");
+    add_track(&engine, 91);
+    assert_eq!(export(), song.join("Song (Studio) 2.dawproject"), "somebody's now: beside it");
+    assert_eq!(std::fs::read(&file).expect("still there"), changed);
+}
+
 /// Opened from a REAPER project and not saved as a session: written beside
 /// that project, which itself is never written over.
 #[test]

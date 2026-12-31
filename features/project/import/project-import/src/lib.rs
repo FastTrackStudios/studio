@@ -1,5 +1,5 @@
 //! What the engine asks of whoever imports and exports songs: a REAPER
-//! project read into document actions and written from the song, and a
+//! project, or another program's ([`ImportSource`]), read into document actions and written from the song, and a
 //! song old Studio saved found and imported. The engine keeps opening,
 //! the session folder, the backups and the answers; what the files *are*
 //! comes from the [`Importing`] an app's assembly gives it (`studio_assembly::import`
@@ -79,22 +79,94 @@ pub struct OldImported {
     pub not_carried: Vec<NotCarried>,
 }
 
-/// The song written as a REAPER project.
+/// The song written as another program's project.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
-    pub text: String,
-    /// What the project holds that the text doesn't, in words.
+    pub bytes: Vec<u8>,
+    /// What the project holds that the file doesn't, in words.
     pub not_written: Vec<String>,
+}
+
+/// Whose project a file is, by its name: what Open takes beside a session.
+/// (A song old Studio saved is found by looking in it: [`Importing::find_old`].)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportSource {
+    Reaper,
+    Ableton,
+    ProTools,
+    Logic,
+    Aaf,
+    Dawproject,
+}
+
+impl ImportSource {
+    pub const ALL: [ImportSource; 6] = [
+        ImportSource::Reaper,
+        ImportSource::Ableton,
+        ImportSource::ProTools,
+        ImportSource::Logic,
+        ImportSource::Aaf,
+        ImportSource::Dawproject,
+    ];
+
+    /// The endings its files have, lower case.
+    #[must_use]
+    pub const fn endings(self) -> &'static [&'static str] {
+        match self {
+            ImportSource::Reaper => &["rpp"],
+            ImportSource::Ableton => &["als"],
+            ImportSource::ProTools => &["ptx", "ptf", "pts"],
+            ImportSource::Logic => &["logicx"],
+            ImportSource::Aaf => &["aaf"],
+            ImportSource::Dawproject => &["dawproject"],
+        }
+    }
+
+    /// What it is, as a person says it.
+    #[must_use]
+    pub const fn called(self) -> &'static str {
+        match self {
+            ImportSource::Reaper => "a REAPER project",
+            ImportSource::Ableton => "an Ableton Live set",
+            ImportSource::ProTools => "a Pro Tools session",
+            ImportSource::Logic => "a Logic project",
+            ImportSource::Aaf => "an AAF file",
+            ImportSource::Dawproject => "a DAWproject file",
+        }
+    }
+
+    /// Whether it is a folder that other programs show as one file (a
+    /// Logic project), not a file.
+    #[must_use]
+    pub const fn is_folder(self) -> bool {
+        matches!(self, ImportSource::Logic)
+    }
+
+    /// What `path` is by its ending; none for a session or anything else.
+    #[must_use]
+    pub fn of(path: &Path) -> Option<ImportSource> {
+        let ending = path.extension()?.to_str()?.to_ascii_lowercase();
+        Self::ALL.into_iter().find(|source| source.endings().contains(&ending.as_str()))
+    }
+
+    /// What is at `path` on this computer: of that ending, and a file or a
+    /// folder as its kind is.
+    #[must_use]
+    pub fn at(path: &Path) -> Option<ImportSource> {
+        Self::of(path).filter(|source| if source.is_folder() { path.is_dir() } else { path.is_file() })
+    }
 }
 
 /// What an app imports and exports.
 pub trait Importing: Send + Sync {
-    /// A REAPER project's text, read; its file is in `folder`, where media
-    /// it names by a path that's gone is looked for.
+    /// Another program's project at `path`, read: media it names by a path
+    /// that's gone is looked for from its folder. The project itself stays
+    /// as it is; media kept inside it is put beside it.
     ///
     /// # Errors
-    /// It isn't one: why, in words.
-    fn reaper(&self, text: &str, folder: &Path) -> Result<Imported, String>;
+    /// It isn't one, or it doesn't read: why, in words.
+    fn open(&self, source: ImportSource, path: &Path) -> Result<Imported, String>;
 
     /// The song old Studio saved at `path`, if it is one.
     fn find_old(&self, path: &Path) -> Option<OldSong>;
@@ -107,6 +179,12 @@ pub trait Importing: Send + Sync {
 
     /// The song written as a REAPER project.
     fn write_reaper(&self, state: &ProjectState) -> Written;
+
+    /// The song written as a DAWproject, its media looked at in `folder`.
+    ///
+    /// # Errors
+    /// The file couldn't be made: why, in words.
+    fn write_dawproject(&self, state: &ProjectState, folder: &Path) -> Result<Written, String>;
 }
 
 #[cfg(test)]

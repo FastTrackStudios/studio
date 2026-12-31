@@ -43,6 +43,14 @@ impl Engine {
                     self.set_buffer_guard(settings.render_ahead.on);
                     answer(serde_json::to_value(settings.render_ahead))
                 }),
+            Action::AudioOutput(audio_device::OutputAction::PlayTestSound) => {
+                self.monitor_pair.test();
+                Ok(answer(serde_json::to_value(self.device_settings().output)))
+            }
+            Action::AudioOutput(audio_device::OutputAction::AllowInput) => {
+                self.ask_for_input();
+                Ok(answer(serde_json::to_value(self.device_settings().output)))
+            }
             // Opened first, kept only once it plays: a device that refuses
             // the choice leaves the one before playing, and kept.
             Action::AudioOutput(output) => {
@@ -58,12 +66,47 @@ impl Engine {
                         })
                     })?;
                 }
+                // An input picked by hand is one wanted: the system may ask now.
+                if matches!(output, audio_device::OutputAction::ChooseInput { .. }) {
+                    self.ask_for_input();
+                }
                 let settings = self.change_settings(device_settings::DeviceAction::Output(output.clone()))?;
                 self.monitor_reference(settings.output.reference_monitor);
                 Ok(answer(serde_json::to_value(settings.output)))
             }
             _ => unreachable!("routed here by `run`"),
         }
+    }
+
+    /// Whether the system lets the sound card's input be heard; granted
+    /// with no sound card, where nothing would ask.
+    pub fn input_access(&self) -> audio_device::InputAccess {
+        match &*self.device.lock().unwrap_or_else(PoisonError::into_inner) {
+            Device::SoundCard(_) => sound_card::input_access(),
+            Device::Offline(_) | Device::Null(_) => audio_device::InputAccess::Granted,
+        }
+    }
+
+    /// Have the system ask about the input if it hasn't yet, the person
+    /// having just asked for one. Allowed, [`keep_device`](Self::keep_device)
+    /// opens it at its next look.
+    pub(crate) fn ask_for_input(&self) {
+        if self.input_access() != audio_device::InputAccess::NotAsked {
+            return;
+        }
+        let allowed = self.input_allowed.clone();
+        sound_card::ask_for_input(move |granted| {
+            tracing::info!(granted, "the system answered whether the input may be heard");
+            allowed.store(granted, std::sync::atomic::Ordering::Relaxed);
+        });
+    }
+
+    /// The loudest sample of each open input since this was last asked: one
+    /// meter's reading ([`device_input::InputReader::take_peaks`]).
+    pub fn take_input_peaks(&self) -> Vec<f32> {
+        let mut peaks = self.input_peaks.take_peaks();
+        peaks.truncate(self.physical_input_names().len());
+        peaks
     }
 
     /// Whether the transport chases a leader over the show link (a
@@ -193,6 +236,14 @@ impl Engine {
             && let Err(why) = card.wake()
         {
             tracing::warn!(%why, "the sound card didn't open again with its input");
+        }
+        // Just allowed by the person: opened for the first time.
+        if idle
+            && self.input_allowed.swap(false, std::sync::atomic::Ordering::Relaxed)
+            && let Device::SoundCard(card) = &mut *self.device.lock().unwrap_or_else(PoisonError::into_inner)
+            && let Err(why) = card.wake()
+        {
+            tracing::warn!(%why, "the sound card didn't open again with the input allowed");
         }
         // Waited for only while nothing plays: taking it up moves the sound.
         if idle {

@@ -1,5 +1,5 @@
 {
-"version": "1.71",
+"version": "1.72",
 "contracts": {
 "account": {
  "actions": {
@@ -204,8 +204,10 @@
 },
 "audio_output": {
  "actions": {
+  "allow_input": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.72"},
   "choose_input": {"effect":"changes","input":{"properties":{"input_device":{"type":"string"}},"required":["input_device"],"type":"object"},"since":"1.0"},
   "choose_output": {"effect":"changes","input":{"properties":{"buffer_size":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"output_device":{"default":null,"type":["string","null"]},"sample_rate":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]}},"required":[],"type":"object"},"since":"1.0"},
+  "play_test_sound": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.72"},
   "set_monitor": {"effect":"changes","input":{"properties":{"cut":{"type":["boolean","null"]},"dim":{"type":["boolean","null"]},"dim_db":{"format":"int16","maximum":32767,"minimum":-32768,"type":["integer","null"]},"level_db":{"format":"int16","maximum":32767,"minimum":-32768,"type":["integer","null"]},"mode":{"anyOf":[{"$ref":"#/$defs/ListenMode"},{"type":"null"}]},"reference_db":{"format":"int16","maximum":32767,"minimum":-32768,"type":["integer","null"]}},"required":[],"type":"object"},"since":"1.0"},
   "set_reference_monitor": {"effect":"changes","input":{"properties":{"master":{"default":false,"type":"boolean"},"on":{"default":null,"type":["boolean","null"]},"outputs":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]}},"required":[],"type":"object"},"since":"1.0"},
   "toggle_monitor": {"effect":"changes","input":{"properties":{"control":{"$ref":"#/$defs/MonitorSwitch"}},"required":["control"],"type":"object"},"since":"1.0"}
@@ -495,6 +497,7 @@
   "add_stretch_marker": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "align_tracks": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "bring_in_copy": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.67"},
+  "bring_old_settings": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.72"},
   "change_item_gain": {"effect":"changes","input":{"properties":{"db":{"format":"int32","type":"integer"}},"required":["db"],"type":"object"},"since":"1.0"},
   "clear_selection": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "clear_stretch_markers": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -574,6 +577,7 @@
   "nudge_time_left": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "nudge_time_right": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "open_audio_settings": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "open_example_song": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.72"},
   "open_project": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "open_render": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "open_settings": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -610,6 +614,7 @@
   "select_next_item": {"effect":"changes","input":{"properties":{"back":{"default":false,"type":"boolean"}},"required":[],"type":"object"},"since":"1.18"},
   "shift_range_left": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "shift_range_right": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
+  "show_start_here": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.72"},
   "slip_items": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"},"step":{"$ref":"#/$defs/Step"}},"required":["by","step"],"type":"object"},"since":"1.0"},
   "smart_copy": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
   "smart_cut": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.20"},
@@ -2368,7 +2373,7 @@
   "export_project": {"effect":"reads","input":{"properties":{"format":{"$ref":"#/$defs/ExportFormat","default":"reaper"},"name":{"default":null,"type":["string","null"]}},"required":[],"type":"object"},"since":"1.0"}
  },
  "definitions": {
-  "ExportFormat": {"oneOf":[{"const":"reaper","type":"string"}]}
+  "ExportFormat": {"oneOf":[{"const":"reaper","type":"string"},{"const":"dawproject","type":"string"}]}
  }
 },
 "project_file": {

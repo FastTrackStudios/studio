@@ -115,6 +115,31 @@ pub fn decode_chunk(base64_data: &str) -> Result<NamVstChunk, NamError> {
     })
 }
 
+/// The files a NAM plug-in's own state names, as its host hands it over
+/// (no REAPER header around it): its model, and its impulse response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedFiles {
+    pub model: String,
+    /// None when it plays without one.
+    pub impulse_response: Option<String>,
+}
+
+/// The files `state` names; `None` when it isn't that plug-in's, or no
+/// model is loaded in it.
+#[must_use]
+pub fn named_files(state: &[u8]) -> Option<NamedFiles> {
+    let mut cursor = 0;
+    let mut next = || read_length_prefixed_string(state, &mut cursor).ok();
+    // `###NeuralAmpModeler###` in the plug-in's later versions.
+    if next()?.trim_matches('#') != "NeuralAmpModeler" {
+        return None;
+    }
+    let _version = next()?;
+    let model = next().filter(|path| !path.is_empty())?;
+    let impulse_response = next().filter(|path| !path.is_empty());
+    Some(NamedFiles { model, impulse_response })
+}
+
 /// Encode a NAM VST3 state chunk back to base64.
 ///
 /// Patches both size fields in the REAPER VST3 header:
@@ -450,6 +475,37 @@ mod tests {
         assert_eq!(re_decoded.model_path, model);
         assert_eq!(re_decoded.ir_path, ir);
         assert_eq!(re_decoded.tail, chunk.tail);
+    }
+
+    #[test]
+    fn a_state_names_its_files() {
+        let state = |id: &str, model: &str, ir: &str| {
+            let mut data = Vec::new();
+            for text in [id, "0.7.8", model, ir] {
+                write_length_prefixed_string(&mut data, text);
+            }
+            data.extend_from_slice(&0.5f64.to_le_bytes());
+            data
+        };
+        for id in ["NeuralAmpModeler", "###NeuralAmpModeler###"] {
+            assert_eq!(
+                named_files(&state(id, "/amps/clean.nam", "/cabs/one.wav")),
+                Some(NamedFiles {
+                    model: "/amps/clean.nam".into(),
+                    impulse_response: Some("/cabs/one.wav".into()),
+                })
+            );
+        }
+        let alone = named_files(&state("NeuralAmpModeler", "/amps/clean.nam", "")).unwrap();
+        assert_eq!(alone.impulse_response, None);
+        assert_eq!(named_files(&state("NeuralAmpModeler", "", "/cabs/one.wav")), None, "no model in it");
+        assert_eq!(named_files(&state("Another", "/amps/clean.nam", "")), None);
+        assert_eq!(
+            named_files(&state("NeuralAmpModeler", "/amps/clean.nam", "")[..30]),
+            None,
+            "cut short"
+        );
+        assert_eq!(named_files(&[]), None);
     }
 
     #[test]

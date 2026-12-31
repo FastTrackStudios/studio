@@ -10,6 +10,7 @@ description = "A Pro Tools session (.ptx, .ptf, .pts) converted to a REAPER proj
 kind = "library"
 
 [dependencies]
+base64.workspace = true
 daw-convert-rpp.workspace = true
 pro-tools.workspace = true
 rpp.workspace = true

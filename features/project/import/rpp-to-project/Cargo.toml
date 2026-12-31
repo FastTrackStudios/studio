@@ -18,6 +18,8 @@ gate.workspace = true
 reverb.workspace = true
 # The reader every importer shares: what a `.RPP` holds, typed.
 rpp.workspace = true
+# The model an amp modeller's state names.
+nam-plugin-chunk.workspace = true
 # The contracts the project is opened onto.
 project.workspace = true
 track.workspace = true

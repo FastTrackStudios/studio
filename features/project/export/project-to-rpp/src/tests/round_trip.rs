@@ -8,7 +8,7 @@ use std::path::Path;
 use crate::{What, write};
 use project::ProjectState;
 
-fn read(text: &str) -> ProjectState {
+pub(super) fn read(text: &str) -> ProjectState {
     let file = rpp::parse_project_text(text).expect("the text parses");
     ProjectState::default()
         .apply_all(&rpp_to_project::open(&file).actions)
@@ -43,15 +43,6 @@ fn what_it_cannot_write_is_listed() {
   TEMPO 120 4 4 0
   <TRACK
     NAME "Synth"
-    <ITEM
-      POSITION 0
-      LENGTH 2
-      <SOURCE MIDI
-        HASDATA 1 960 QN
-        E 0 90 3c 60
-        E 960 80 3c 00
-      >
-    >
   >
   <TRACK
     NAME "Bass"
@@ -59,10 +50,16 @@ fn what_it_cannot_write_is_listed() {
   >
 >
 "#;
-    let written = write(&read(text));
+    // An item of a kind REAPER has none like.
+    let cue = item::Item {
+        kind: "lighting".into(),
+        data: item::KindData::default(),
+        ..hit(1, None)
+    };
+    let written = write(&read(text).apply_all(&[add(cue)]).expect("a cue"));
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
     assert!(
-        said.iter().any(|what| matches!(what, What::Kind { kind } if kind == "midi")),
+        said.iter().any(|what| matches!(what, What::Kind { kind } if kind == "lighting")),
         "{said:?}"
     );
     assert!(
@@ -71,7 +68,7 @@ fn what_it_cannot_write_is_listed() {
     );
 }
 
-/// An item of several takes is written as the one that plays; one tuned
+/// An item's takes are all written, the one that plays chosen; one tuned
 /// plays untuned in REAPER, and says so.
 #[test]
 fn the_take_that_plays_is_written_and_tuning_is_listed() {
@@ -110,14 +107,15 @@ fn the_take_that_plays_is_written_and_tuning_is_listed() {
     let song = ProjectState::from_parts([Track::new(TrackId(1), "Lead")], [item]);
     let song = song.apply_all(&[lanes(lane(1, "1")), lanes(lane(2, "2"))]).unwrap();
     let first = write(&song.apply_all(&[lanes(CompingAction::PlayLane { lane: LaneId(1) })]).unwrap());
-    assert!(first.text.contains("a.wav") && !first.text.contains("b.wav"), "{}", first.text);
+    assert!(first.text.contains("a.wav") && first.text.contains("b.wav"), "{}", first.text);
+    assert!(!first.text.contains("TAKE SEL"), "the first plays:\n{}", first.text);
     assert!(!first.not_written.iter().any(|entry| entry.what == What::Tuning));
     let second = write(&song.apply_all(&[lanes(CompingAction::PlayLane { lane: LaneId(2) })]).unwrap());
-    assert!(second.text.contains("b.wav") && !second.text.contains("a.wav"), "{}", second.text);
+    assert!(second.text.contains("a.wav") && second.text.contains("TAKE SEL"), "{}", second.text);
     assert!(second.text.contains("SOFFS 1.5"), "{}", second.text);
     let said: Vec<&What> = second.not_written.iter().map(|entry| &entry.what).collect();
     assert!(
-        said.contains(&&What::Tuning) && said.contains(&&What::Takes { count: 1 }),
+        said.contains(&&What::Tuning) && !said.iter().any(|what| matches!(what, What::Takes { .. })),
         "{said:?}"
     );
 }
@@ -1512,12 +1510,19 @@ fn an_item_that_plays_another_take_is_written_as_that_take_with_the_takes_ride()
     let back = read(&written.text);
     assert_eq!(back.items.all().len(), 1);
     let heard = &back.items.all()[0];
-    let source = audio_item::AudioItem::from_data(&heard.data).expect("a recording").source;
+    let comping = back.compings.get(project::lanes::Owner::Item(heard.id)).expect("both its takes");
+    assert_eq!(comping.lanes().len(), 2);
+    let Some(comping::Choice::Lane(lane)) = comping.active() else {
+        panic!("no take plays: {comping:?}");
+    };
+    assert_eq!(comping.lane_index(lane), Some(1), "the second plays");
+    let (offset, data) = heard.content(lane);
+    let source = audio_item::AudioItem::from_data(data).expect("a recording").source;
     assert!(format!("{source:?}").contains("b.wav"), "{source:?}");
-    assert_eq!((heard.position, heard.length, heard.offset), (1.0, 4.0, 0.5));
-    let own = automation::Target::ItemVolume(heard.id).address();
+    assert_eq!((heard.position, heard.length, offset), (1.0, 4.0, 0.5));
+    let own = automation::Target::TakeVolume { item: heard.id, lane }.address();
     assert_eq!(back.automation.on(&own).expect("the take's ride").value_at(0.0), Some(0.25));
-    assert_eq!(said(&project), [What::Takes { count: 1 }], "the ride is written");
+    assert_eq!(said(&project), [], "the ride and both takes are written");
 
     // A comp of the two: a second of the first, the rest the other's.
     let project = project

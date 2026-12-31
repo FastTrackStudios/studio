@@ -6,10 +6,8 @@
 //! song nor playback, so it is a request with an answer, not a document
 //! action. This contract is the request ([`ExportRequest`]), the one rule
 //! (the file name: [`file_name`]), the answer ([`Exported`]) and the
-//! refusals ([`ExportError`]). Writing the text is an implementation's: an
-//! `.RPP` writer beside the reader in `features/project/import/rpp`, the
-//! tracks the session made itself given the golden template's chains as
-//! REAPER's stock plugins.
+//! refusals ([`ExportError`]). Writing the file is a library's of its own:
+//! `project-to-rpp` for REAPER, `project-to-dawproject` for everyone else.
 //!
 //! From `engine-mix/src/mix_export.rs` at `6985ad98f` (`default_name`,
 //! `write_rpp`'s checks).
@@ -30,6 +28,8 @@ pub enum ExportFormat {
     /// A REAPER project, `.RPP`.
     #[default]
     Reaper,
+    /// A DAWproject, `.dawproject`: the exchange format other DAWs open.
+    Dawproject,
 }
 
 impl ExportFormat {
@@ -37,6 +37,7 @@ impl ExportFormat {
     pub fn extension(self) -> &'static str {
         match self {
             ExportFormat::Reaper => "RPP",
+            ExportFormat::Dawproject => "dawproject",
         }
     }
 }
@@ -110,8 +111,9 @@ pub fn file_name(request: &ExportRequest, song: &str, opened_from: Option<&str>)
     Ok(file)
 }
 
-/// Write the song as another program's project. As JSON
-/// `{"action": "export_project", "format": "rpp", "name": "Song (Studio)"}`.
+/// Write the song as another program's project: a REAPER one, or a
+/// DAWproject, which other DAWs open. As JSON
+/// `{"action": "export_project", "format": "dawproject", "name": "Song (Studio)"}`.
 /// Old `MIX_EXPORT`. Touches neither the song nor playback.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -188,6 +190,13 @@ mod tests {
     #[test]
     fn a_song_with_no_file_is_refused() {
         assert_eq!(file_name(&ExportRequest::default(), "Song", None), Err(ExportError::NoFile));
+    }
+
+    #[test]
+    fn a_dawproject_is_asked_by_its_name() {
+        let asked: ExportRequest = serde_json::from_str(r#"{"format": "dawproject"}"#).unwrap();
+        assert_eq!(asked.format, ExportFormat::Dawproject);
+        assert_eq!(file_name(&asked, "Song", Some("Song.RPP")).unwrap(), "Song (Studio).dawproject");
     }
 
     #[test]

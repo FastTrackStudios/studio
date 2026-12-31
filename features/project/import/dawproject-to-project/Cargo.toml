@@ -1,0 +1,35 @@
+[package]
+name = "dawproject-to-project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Opens a DAWproject file: its tracks, clips, notes and automation as the project's own actions, and a list of everything else it holds"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+project.workspace = true
+track.workspace = true
+item.workspace = true
+audio-item.workspace = true
+midi-item.workspace = true
+video-item.workspace = true
+mixer.workspace = true
+marker.workspace = true
+routing.workspace = true
+effect-chains.workspace = true
+automation.workspace = true
+curve.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+# The format itself.
+interchange = { workspace = true, default-features = false, features = ["dawproject"] }
+# A VST3's state, its component's and its controller's.
+plugin-host.workspace = true
+base64.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile = "3.8"

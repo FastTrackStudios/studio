@@ -170,6 +170,17 @@ pub struct Channel {
     pub sends: Vec<Send>,
     /// Devices (plugins and built-in effects).
     pub devices: Vec<Device>,
+    /// What automation calls its level, pan and mute.
+    pub ids: ChannelIds,
+}
+
+/// The ids of a channel's own parameters, which an automation lane names as
+/// its target.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChannelIds {
+    pub volume: Option<String>,
+    pub pan: Option<String>,
+    pub mute: Option<String>,
 }
 
 impl Default for Channel {
@@ -186,6 +197,7 @@ impl Default for Channel {
             solo: false,
             sends: Vec::new(),
             devices: Vec::new(),
+            ids: ChannelIds::default(),
         }
     }
 }
@@ -491,6 +503,10 @@ pub struct Arrangement {
     pub comment: Option<String>,
     /// Default time unit for lanes that don't specify their own.
     pub time_unit: TimeUnit,
+    /// The unit of its markers' times.
+    pub marker_unit: TimeUnit,
+    /// The unit of its tempo and meter changes' times.
+    pub tempo_unit: TimeUnit,
     /// Per-track content lanes.
     pub lanes: Vec<Lane>,
     /// Global arrangement markers (separate from per-track marker lanes).
@@ -595,6 +611,8 @@ pub struct Clip {
     pub reference: Option<String>,
     /// Loop parameters.
     pub loop_settings: Option<LoopSettings>,
+    /// Controllers and automation within the clip, timed in its content.
+    pub points: Vec<AutomationPoints>,
     /// Clip content.
     pub content: ClipContent,
 }
@@ -613,6 +631,8 @@ pub enum ClipContent {
     Audio(AudioContent),
     Video(VideoContent),
     Notes(Vec<Note>),
+    /// Clips within the clip, timed in its content.
+    Clips(Vec<Clip>),
     Empty,
 }
 

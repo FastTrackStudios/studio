@@ -119,6 +119,14 @@ pub enum What {
         held: Vec<String>,
         left: Vec<String>,
     },
+    /// An amp modeller, played as itself where it is installed: elsewhere
+    /// Studio's own amp plays its model, without the rest of its settings.
+    AmpModel {
+        slot: u64,
+        name: String,
+        model: String,
+        impulse_response: Option<String>,
+    },
     /// An enabled detector asks for an external signal on disconnected pins.
     EqKeyUnmapped { slot: u64 },
     /// A unique stereo receive supplies a previously disconnected detector.
@@ -165,8 +173,6 @@ pub enum What {
     Frozen,
     /// A volume above what a track or an item holds (4, about +12 dB).
     GainClamped { gain: f64 },
-    /// A take whose polarity is flipped: played as it was recorded.
-    TakePolarity,
     /// Items outside any track.
     ItemsOutsideTracks { count: usize },
     /// Effects on a take (`TAKEFX`): the item plays without them.
@@ -223,6 +229,9 @@ pub enum What {
 pub fn open(file: &ReaperProject) -> Opened {
     open_with_eq(file, false)
 }
+
+/// What a MIDI item's notation is in a REAPER file.
+pub use midi::reaper_notation;
 
 /// Media named by a path that is gone, found from the project's folder.
 pub use moved::find_moved_media;
@@ -403,7 +412,6 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                 .and_then(|lane| usize::try_from(lane).ok())
                 .and_then(|lane| lane_ids.get(lane).copied());
             let take_blocks = playing_take(item).map_or(&[][..], |take| take.extra_blocks.as_slice());
-            let take_count = item.takes.len();
             let names = take_effects(item);
             if !names.is_empty() {
                 notes.add(&place, What::TakeEffects { names: names.clone() });
@@ -490,14 +498,11 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
                         .insert("unavailable_take_fx".into(), item::KindValue::Text(names.join(", ")));
                 }
                 take_markers::carry(from, &mut item, takes.as_ref(), &place, &mut notes);
-                parts.envelopes.extend(carry::item_envelopes(
-                    item.id,
-                    take_blocks,
-                    take_count,
-                    &mut numbers,
-                    &place,
-                    &mut notes,
-                ));
+                let rides = carry::item_envelopes(item.id, take_blocks, takes.as_ref(), &mut numbers, &place, &mut notes);
+                for ride in &rides {
+                    own_take(&mut item, &ride.target);
+                }
+                parts.envelopes.extend(rides);
                 if let Some(comping) = takes {
                     parts.compings.push(OwnedComping {
                         owner: Owner::Item(item.id),
@@ -662,6 +667,17 @@ fn playing_take(item: &rpp::Item) -> Option<&Take> {
     item.takes.iter().find(|take| take.is_selected).or(item.takes.first())
 }
 
+/// The take `ride` is on made one of `item`'s own: the take that plays is
+/// the item itself, and a take's ride needs its take there.
+fn own_take(item: &mut Item, ride: &parameters::Address) {
+    let Some(automation::Target::TakeVolume { lane, .. }) = automation::Target::from_address(ride) else {
+        return;
+    };
+    if let Err(at) = item.takes.binary_search_by_key(&lane, |take| take.lane) {
+        item.takes.insert(at, item::Take::new(lane, item.offset, item.data.clone()));
+    }
+}
+
 /// An audio, MIDI or video item from a REAPER item, and the comping of its takes
 /// when it has more than one; or `None` (with a note) when it isn't one
 /// the project can hold.
@@ -759,6 +775,7 @@ fn carried_item(
         lane,
         ..audio.item(id, track, from.position, from.length)
     };
+    audio_item::set_inverted(&mut item.data, take_inverted(from, take));
     if !common(from, take, &mut item, place, notes) {
         return None;
     }
@@ -937,7 +954,8 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
         channels: channel_mode(&take.channel_mode, place, notes),
         ..AudioItem::new(source.file_path.clone())
     };
-    let data = audio.item(ItemId(0), TrackId(0), 0.0, 1.0).data;
+    let mut data = audio.item(ItemId(0), TrackId(0), 0.0, 1.0).data;
+    audio_item::set_inverted(&mut data, take_inverted(from, take));
     Some((data, take_rate(take, place, notes)))
 }
 
@@ -947,16 +965,17 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
 fn take_gain(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -> f64 {
     let item_gain = from.volpan.as_ref().map_or(1.0, |volpan| volpan.item_trim);
     let take_gain = take.volpan.as_ref().map_or(1.0, |volpan| volpan.take_volume);
-    // REAPER keeps a take's flipped polarity as a volume below 0.
-    let gain = item_gain * take_gain;
-    if gain < 0.0 {
-        notes.add(place, What::TakePolarity);
-    }
-    let gain = gain.abs();
+    let gain = (item_gain * take_gain).abs();
     if gain > audio_item::MAX_GAIN {
         notes.add(place, What::GainClamped { gain });
     }
     gain.min(audio_item::MAX_GAIN)
+}
+
+/// Whether the take's polarity is flipped: REAPER keeps it as a volume below 0.
+fn take_inverted(from: &rpp::Item, take: &Take) -> bool {
+    let below = |volume: Option<f64>| volume.is_some_and(|volume| volume < 0.0);
+    below(from.volpan.as_ref().map(|volpan| volpan.item_trim)) != below(take.volpan.as_ref().map(|volpan| volpan.take_volume))
 }
 
 /// The take's pan (`TAKEVOLPAN`'s second field), −1 left … 1 right: the

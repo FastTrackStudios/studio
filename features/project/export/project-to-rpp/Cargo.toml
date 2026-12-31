@@ -15,6 +15,11 @@ project.workspace = true
 track.workspace = true
 item.workspace = true
 audio-item.workspace = true
+# MIDI and video items, written as their own sources.
+midi-item.workspace = true
+video-item.workspace = true
+# Groups and VCAs, written as `GROUP_FLAGS`.
+group.workspace = true
 # Whether a take's notes are tuned, which REAPER doesn't do.
 vocal-tuning.workspace = true
 marker.workspace = true
@@ -35,6 +40,8 @@ routing.workspace = true
 parameters.workspace = true
 curve.workspace = true
 rpp.workspace = true
+# How a MIDI item's notation is said in a REAPER file: the import's own words.
+rpp-to-project.workspace = true
 # Effect chains: a slot's state (base64) and the chain it sits in.
 base64.workspace = true
 # A VST3 slot's state, its component's and its controller's.
@@ -46,5 +53,3 @@ serde.workspace = true
 [dev-dependencies]
 mix-snapshot.workspace = true
 editing.workspace = true
-# The round trip: the text read back by the REAPER import.
-rpp-to-project.workspace = true

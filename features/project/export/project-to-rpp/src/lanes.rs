@@ -94,6 +94,36 @@ pub(crate) fn laid_out(project: &ProjectState) -> Cow<'_, ProjectState> {
     out
 }
 
+/// An item's takes, when one of them plays whole.
+pub(crate) struct Takes<'p> {
+    pub item: &'p Item,
+    /// Every take's lane, in order.
+    pub lanes: &'p [Lane],
+    pub playing: LaneId,
+}
+
+/// Audio item `id`'s takes, when REAPER can hold them beside the one that
+/// plays: it plays whole (a comp is written as its pieces), and forwards (a
+/// section turned round is only read as the take that plays).
+pub(crate) fn takes(project: &ProjectState, id: ItemId) -> Option<Takes<'_>> {
+    let item = project
+        .items
+        .get(id)
+        .filter(|item| item.kind == audio_item::KIND && !item.reversed)?;
+    let comping = project.compings.get(Owner::Item(id))?;
+    let Some(Choice::Lane(playing)) = comping.active() else {
+        return None;
+    };
+    let several = comping.lanes().len() > 1 && comping.comps().is_empty();
+    // The take that plays is written from what it plays.
+    let heard = audio_item::AudioItem::from_data(item.content(playing).1).is_some();
+    (several && heard && comping.lane_index(playing).is_some()).then(|| Takes {
+        item,
+        lanes: comping.lanes(),
+        playing,
+    })
+}
+
 /// `actions` done to `project`; refused, it stays as it was, and only what
 /// they were for is written otherwise.
 fn run(project: &mut Cow<'_, ProjectState>, actions: &[ProjectAction]) {

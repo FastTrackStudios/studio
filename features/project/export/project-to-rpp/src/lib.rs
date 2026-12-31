@@ -18,8 +18,18 @@
 //!   monitoring and record mode (`REC`), its MIDI output (`MIDIOUT`) and
 //!   whether it sends to its parent (`MAINSEND`);
 //! - every audio item on it: position, length, its source's file and
-//!   offset, gain, fades, mute, snap offset, loop, colour, timebase
-//!   (`BEAT`), rate and pitch (`PLAYRATE`);
+//!   offset, gain, channel mode, fades and their curves, mute, snap offset,
+//!   loop, colour, group, timebase (`BEAT`), rate and pitch (`PLAYRATE`),
+//!   stretch markers (`SM`), and played backwards (a `SECTION` of its
+//!   source);
+//! - its other takes, each with its file, offset, gain and pan (`TAKE`),
+//!   while one of them plays whole; a comp of takes is written as the
+//!   pieces that are heard;
+//! - every MIDI item: its notes, controllers, texts, key signatures and
+//!   notation, its own tempo and what it shares its notes with ([`midi`]);
+//! - every video item's picture (`SOURCE VIDEO`), its own sound turned down:
+//!   here a video's sound is an audio item beside it;
+//! - the groups and VCAs, as each track's `GROUP_FLAGS`;
 //! - its fixed lanes, the lane playing, its comps' areas, and each item's
 //!   lane ([`lanes`]);
 //! - its receives (`AUXRECV`) and hardware outputs (`HWOUT`), each with
@@ -36,20 +46,22 @@
 //!   ([`effects`]).
 //!
 //! The rest is listed: other effects, other envelopes (one timed in beats whose
-//! automation items share a pool with one timed in seconds), a send REAPER's lines can't hold ([`sends`]), MIDI and
-//! video items, takes, lanes and comps, groups, and the other things in
-//! [`What`].
+//! automation items share a pool with one timed in seconds), a send REAPER's
+//! lines can't hold ([`sends`]), lighting and other items of Studio's own,
+//! and the other things in [`What`].
 
 use std::fmt::Write as _;
 
 mod effects;
 mod envelopes;
 mod lanes;
+mod midi;
 mod sends;
 
 use audio_item::{AudioItem, ChannelMode};
 use item::{Fade, FadeShape, Item};
 use marker::{Marker, Region};
+use midi_item::MidiItem;
 use mixer::Strip;
 use project::ProjectState;
 use rpp::types::RppSerialize as _;
@@ -57,6 +69,7 @@ use rpp::types::time_tempo::{TempoTimeEnvelope, TempoTimePoint};
 use serde::Serialize;
 use tempo_map::{TempoPoint, TimeSignature};
 use track::{Track, TrackId};
+use video_item::VideoItem;
 
 /// A project, written.
 #[derive(Debug, Clone, PartialEq)]
@@ -114,18 +127,25 @@ pub enum What {
     /// A track's fixed lanes and comps REAPER's lines can't hold
     /// ([`lanes`]).
     Lanes,
-    /// Groups and VCAs (`GROUP_FLAGS`).
+    /// Groups with something `GROUP_FLAGS` has no place for: a name, being
+    /// switched off, a balanced volume.
     Groups { count: usize },
     /// What an edited kit or part keeps: its hits, its fills, its settings.
     Edits { hits: usize },
-    /// An item of a kind other than audio (MIDI, video, a cue…).
+    /// An item of a kind REAPER has none like (a lighting cue, a patch…).
     Kind { kind: String },
-    /// An item's takes beyond the one playing.
+    /// An item's takes beyond the one playing, comped or played backwards:
+    /// what is heard is written.
     Takes { count: usize },
+    /// A MIDI item's expression by note, and the shapes between its
+    /// controllers (written as the messages they pass through).
+    MidiDetail { expressions: usize, shapes: usize },
+    /// A video item's crop, opacity, fit, turn or fade colour.
+    Picture,
     /// What was asked of a vocal's notes: REAPER plays it as recorded.
     Tuning,
-    /// An item's reversal, channel mode, timebase stretched at tempo
-    /// changes, group, lane, stretch markers or fade curve.
+    /// An item's timebase stretched at tempo changes, its lane, its notes,
+    /// what its stretching looks after, or its loop or stretch markers while it plays backwards.
     ItemSettings,
     /// A track's order isn't one REAPER can hold: a folder's tracks must
     /// come right after it.
@@ -148,6 +168,18 @@ impl Notes {
 
 /// How a file written here begins; saved by REAPER, it begins with REAPER's own version.
 const WRITTEN_HERE: &str = "<REAPER_PROJECT 0.1 \"7.0/studio\"";
+
+/// The project as it is heard, with nothing left to choose between: every
+/// kit playing its edit, placed snapshots as the rides they are, and every
+/// item, lane and comp made what it plays ([`lanes`]). What [`write`] writes,
+/// and any other format with one timeline a track.
+#[must_use]
+pub fn heard(project: &ProjectState) -> ProjectState {
+    let project = &*lanes::not_compared(project);
+    let rides = project.placed_as_rides();
+    let project = rides.as_ref().unwrap_or(project);
+    lanes::laid_out(&envelopes::in_seconds(project)).into_owned()
+}
 
 /// The project as a REAPER project's text, and what it can't hold.
 pub fn write(project: &ProjectState) -> Written {
@@ -200,6 +232,7 @@ pub fn write(project: &ProjectState) -> Written {
     }
     let depths = depths(tracks);
     let rides = envelopes::item_chunks(project);
+    let grouped = group::to_flags(project.groups.all().filter(|(_, group)| group.enabled));
     for (n, track) in tracks.iter().enumerate() {
         let place = Place::Track {
             track: n + 1,
@@ -217,8 +250,12 @@ pub fn write(project: &ProjectState) -> Written {
             notes.add(&place, What::FolderOrder);
         }
         write_track(
-            project,
-            &rides,
+            &Song {
+                project,
+                kept,
+                rides: &rides,
+                grouped: &grouped,
+            },
             n,
             track,
             next,
@@ -234,6 +271,16 @@ pub fn write(project: &ProjectState) -> Written {
         text,
         not_written: notes.list,
     }
+}
+
+/// What every track is written from.
+struct Song<'p> {
+    /// The project as REAPER plays it ([`lanes::laid_out`]).
+    project: &'p ProjectState,
+    /// The project before that, with every item's own takes.
+    kept: &'p ProjectState,
+    rides: &'p envelopes::ItemChunks<'p>,
+    grouped: &'p std::collections::BTreeMap<TrackId, group::Flags>,
 }
 
 /// How deep each track is: 0 at the top, 1 in a folder…
@@ -373,10 +420,13 @@ fn marks(project: &ProjectState, text: &mut String) {
     }
 }
 
-/// The items with more takes than what plays, which is all that is written.
+/// The items with takes that aren't written: comped, or played backwards.
 fn takes_notes(project: &ProjectState, notes: &mut Notes) {
     for (n, track) in project.tracks.all().iter().enumerate() {
         for item in project.items.on(track.id).filter(|item| item.kind == audio_item::KIND) {
+            if lanes::takes(project, item.id).is_some() {
+                continue;
+            }
             let comped = project.compings.get(project::lanes::Owner::Item(item.id)).is_some();
             // On its track's lane, its take there is the one written.
             let written = item.lane.and_then(|lane| item.take(lane)).is_some();
@@ -451,7 +501,11 @@ fn project_notes(kept: &ProjectState, project: &ProjectState, notes: &mut Notes)
     }) {
         notes.add(&place, What::Lanes);
     }
-    let groups = project.groups.all().count();
+    let kept_in_flags = |id: group::GroupId, one: &group::Group| {
+        let back = group::from_flags(group::to_flags([(id, one)]), []);
+        back.iter().any(|(other, back)| *other == id && back == one)
+    };
+    let groups = project.groups.all().filter(|(id, one)| !kept_in_flags(*id, one)).count();
     if groups > 0 {
         notes.add(&place, What::Groups { count: groups });
     }
@@ -466,8 +520,7 @@ fn project_notes(kept: &ProjectState, project: &ProjectState, notes: &mut Notes)
     reason = "a track's place among the others, where it's written, and the count its automation items are numbered by"
 )]
 fn write_track(
-    project: &ProjectState,
-    rides: &envelopes::ItemChunks<'_>,
+    song: &Song<'_>,
     n: usize,
     track: &Track,
     next: Option<&Track>,
@@ -477,6 +530,7 @@ fn write_track(
     notes: &mut Notes,
     instances: &mut i32,
 ) {
+    let project = song.project;
     let depth = depths.get(&track.id).copied().unwrap_or(0);
     let next_depth = next.and_then(|next| depths.get(&next.id).copied()).unwrap_or(0);
     // A folder opens when the next track is in this one; folders close
@@ -519,6 +573,9 @@ fn write_track(
     );
     if strip.inverted {
         text.push_str("    IPHASE 1\n");
+    }
+    if let Some(flags) = song.grouped.get(&track.id) {
+        text.push_str(&group_flags(flags));
     }
     let _ = writeln!(text, "    ISBUS {folder}");
     if let Some(channels) = effects::channels(project, track.id) {
@@ -591,7 +648,7 @@ fn write_track(
     }
     text.push_str(&lanes::areas(project, track.id));
     for item in project.items.all().iter().filter(|item| item.track == track.id) {
-        write_item(item, project, rides, n, text, notes, instances);
+        write_item(item, song, n, text, notes, instances);
     }
     text.push_str("  >\n");
 }
@@ -610,30 +667,51 @@ fn note_names(map: &note_map::NoteMap) -> String {
     text
 }
 
+/// A track's groups, as REAPER's masks (`GROUP_FLAGS` for groups 1 to 32,
+/// `GROUP_FLAGS_HIGH` to 64): one a field, up to the last that says anything.
+fn group_flags(flags: &group::Flags) -> String {
+    let mut text = String::new();
+    for (name, shift) in [("GROUP_FLAGS", 0), ("GROUP_FLAGS_HIGH", 32)] {
+        let masks: Vec<u32> = flags.iter().map(|mask| ((mask >> shift) & u128::from(u32::MAX)) as u32).collect();
+        if let Some(last) = masks.iter().rposition(|mask| *mask != 0) {
+            let said: Vec<String> = masks[..=last].iter().map(u32::to_string).collect();
+            let _ = writeln!(text, "    {name} {}", said.join(" "));
+        }
+    }
+    text
+}
+
+/// A fade: its shape, its length, no automatic crossfade and, bent, its
+/// curve (the sixth field, as REAPER keeps it).
 fn fade(fade: &Fade) -> String {
-    format!("{} {} 0", fade.shape.to_reaper(), fade.seconds)
+    let shape = fade.shape.to_reaper();
+    let bent = if fade.curve == 0.0 {
+        String::new()
+    } else {
+        format!(" 0 0 {}", fade.curve)
+    };
+    format!("{shape} {} 0{bent}", fade.seconds)
 }
 
 /// A take's rating, as REAPER keeps one (a marker named for it, over what
 /// the item plays), and its markers (`TKM`: where in its source, its name,
-/// its colour and how far it reaches).
-fn take_markers(item: &Item, take: &item::Take) -> String {
+/// its colour and how far it reaches). The item plays it from `from`.
+fn take_markers(item: &Item, take: &item::Take, from: f64) -> String {
     // Import keeps the original ranges as well as their overall rating.
     // Only synthesize a rank if the ranges don't already say it.
     let covered = |rating| {
-        let end = item.offset + item.length * item.rate;
+        let end = from + item.length * item.rate;
         let seconds: f64 = take
             .markers
             .iter()
             .filter(|mark| item::Rating::from_marker_name(&mark.name) == Some(rating))
-            .filter_map(|mark| Some(((mark.at + mark.length?).min(end) - mark.at.max(item.offset)).max(0.0)))
+            .filter_map(|mark| Some(((mark.at + mark.length?).min(end) - mark.at.max(from)).max(0.0)))
             .sum();
-        seconds > (end - item.offset) / 2.0
+        seconds > (end - from) / 2.0
     };
     let rating = take.rating.filter(|rating| !covered(*rating)).map(|rating| {
         format!(
-            "      TKM {} {} 0 {}\n",
-            item.offset,
+            "      TKM {from} {} 0 {}\n",
             quoted(&rating.to_marker_name()),
             item.length * item.rate
         )
@@ -650,30 +728,143 @@ fn take_markers(item: &Item, take: &item::Take) -> String {
     rating.into_iter().chain(markers).collect()
 }
 
-/// Whether item `id` is written: an audio item on a track.
+/// Whether item `id` is an audio item, whose envelopes are written with it.
 fn item_written(project: &ProjectState, id: item::ItemId) -> bool {
-    project.items.get(id).is_some_and(|item| AudioItem::from_data(&item.data).is_some())
+    project
+        .items
+        .get(id)
+        .is_some_and(|item| item.kind == audio_item::KIND && AudioItem::from_data(&item.data).is_some())
 }
 
-fn write_item(
-    item: &Item,
-    project: &ProjectState,
-    rides: &envelopes::ItemChunks<'_>,
-    n: usize,
-    text: &mut String,
-    notes: &mut Notes,
-    instances: &mut i32,
-) {
+/// What an item plays, when REAPER has a source for it.
+enum Content {
+    Audio(AudioItem),
+    Midi(MidiItem),
+    Video(VideoItem),
+}
+
+fn content(item: &Item) -> Option<Content> {
+    match item.kind.as_str() {
+        audio_item::KIND => AudioItem::from_data(&item.data).map(Content::Audio),
+        midi_item::KIND => MidiItem::from_data(&item.data).map(Content::Midi),
+        video_item::KIND => VideoItem::from_data(&item.data).map(Content::Video),
+        _ => None,
+    }
+}
+
+/// A file's own name, out of its path.
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// `CHANMODE`, when it isn't each channel to its own side.
+fn channel_mode(mode: ChannelMode) -> String {
+    let number = match mode {
+        ChannelMode::Normal => return String::new(),
+        ChannelMode::Mono => 2,
+        ChannelMode::Left => 3,
+        ChannelMode::Right => 4,
+    };
+    format!("      CHANMODE {number}\n")
+}
+
+/// How every take of `item` plays: `PLAYRATE` (the rate, whether its pitch
+/// is kept, the pitch in semitones, then REAPER's defaults: the project's
+/// pitch shifter) and its stretch markers.
+fn playing(item: &Item) -> String {
+    let mut text = format!(
+        "      PLAYRATE {} {} {} -1 0 0.0025\n",
+        item.rate,
+        u8::from(item.preserve_pitch),
+        item.pitch
+    );
+    for marker in &item.stretch_markers {
+        let _ = write!(text, "      SM {} {}", marker.position, marker.source);
+        if marker.slope != 0.0 {
+            let _ = write!(text, " {}", marker.slope);
+        }
+        text.push('\n');
+    }
+    text
+}
+
+/// An audio file as a source; `backwards`, the stretch of it the item plays
+/// (from where, how long), as a section turned round.
+fn wave(file: &str, backwards: Option<(f64, f64)>) -> String {
+    match backwards {
+        None => format!("      <SOURCE WAVE\n        FILE {}\n      >\n", quoted(file)),
+        Some((start, length)) => format!(
+            "      <SOURCE SECTION\n        LENGTH {length}\n        MODE 2\n        STARTPOS {start}\n        OVERLAP 0\n        <SOURCE WAVE\n          FILE {}\n        >\n      >\n",
+            quoted(file)
+        ),
+    }
+}
+
+/// An item's envelopes, its playing take's in REAPER, timed from its start.
+fn item_envelopes(song: &Song<'_>, item: &Item, instances: &mut i32) -> String {
+    let bpm = song.project.tempo.tempo_at(time::Seconds(0.0));
+    let rides = song.rides.get(&item.id).into_iter().flatten();
+    rides
+        .map(|(name, envelope)| envelopes::chunk(song.project, envelope, name, instances, bpm, "      "))
+        .collect()
+}
+
+/// `item`'s takes, each on a `TAKE` of its own (the first is the item's
+/// lines themselves), the one that plays marked, its envelopes with it.
+fn takes(song: &Song<'_>, item: &Item, takes: &lanes::Takes<'_>, instances: &mut i32) -> String {
+    let mut text = String::new();
+    for (n, lane) in takes.lanes.iter().enumerate() {
+        let plays = lane.id == takes.playing;
+        let (offset, data) = takes.item.content(lane.id);
+        let audio = AudioItem::from_data(data);
+        if n > 0 || audio.is_none() {
+            text.push_str(match (&audio, plays) {
+                (None, _) => "      TAKE NULL\n",
+                (Some(_), true) => "      TAKE SEL\n",
+                (Some(_), false) => "      TAKE\n",
+            });
+        }
+        let _ = writeln!(text, "      NAME {}", quoted(&lane.name));
+        let Some(audio) = audio else { continue };
+        // A flipped polarity is a take's volume below 0.
+        let gain = if audio_item::inverted(data) { -audio.gain } else { audio.gain };
+        let line = if n == 0 { "VOLPAN 1" } else { "TAKEVOLPAN" };
+        let _ = writeln!(text, "      {line} {} {gain} -1", audio.pan);
+        if offset != 0.0 {
+            let _ = writeln!(text, "      SOFFS {offset}");
+        }
+        text.push_str(&playing(item));
+        text.push_str(&channel_mode(audio.channels));
+        let take = takes.item.take(lane.id);
+        // The import keeps the playing one's colour with what it plays.
+        let color = match data.get("take_color") {
+            Some(item::KindValue::Number(color)) => Some(*color as u32),
+            _ => take.and_then(|take| take.color),
+        };
+        if let Some(color) = color {
+            let _ = writeln!(text, "      TAKECOLOR {} B", native(color));
+        }
+        if let Some(take) = take {
+            text.push_str(&take_markers(item, take, offset));
+        }
+        text.push_str(&wave(&audio.source.0, None));
+        if plays {
+            text.push_str(&item_envelopes(song, item, instances));
+        }
+    }
+    text
+}
+
+fn write_item(item: &Item, song: &Song<'_>, n: usize, text: &mut String, notes: &mut Notes, instances: &mut i32) {
+    let project = song.project;
     let place = Place::Item {
         track: n + 1,
         at: item.position,
     };
-    let Some(audio) = AudioItem::from_data(&item.data) else {
+    let Some(content) = content(item) else {
         notes.add(&place, What::Kind { kind: item.kind.clone() });
         return;
     };
-    let source = &audio.source.0;
-    let name = source.rsplit('/').next().unwrap_or(source);
     let _ = writeln!(text, "    <ITEM\n      POSITION {}\n      LENGTH {}", item.position, item.length);
     if item.snap_offset != 0.0 {
         let _ = writeln!(text, "      SNAPOFFS {}", item.snap_offset);
@@ -691,6 +882,9 @@ fn write_item(
     if let Some(color) = item.color {
         let _ = writeln!(text, "      COLOR {} R", native(color));
     }
+    if let Some(group) = item.group {
+        let _ = writeln!(text, "      GROUP {group}");
+    }
     if item.fade_in.seconds > 0.0 || item.fade_in.shape != FadeShape::Linear {
         let _ = writeln!(text, "      FADEIN {}", fade(&item.fade_in));
     }
@@ -700,43 +894,87 @@ fn write_item(
     if item.muted {
         text.push_str("      MUTE 1 0\n");
     }
-    if audio.gain != 1.0 || audio.pan != 0.0 {
-        let _ = writeln!(text, "      VOLPAN {} {} 1 -1", audio.gain, audio.pan);
-    }
-    let _ = writeln!(text, "      NAME {}", quoted(name));
-    if item.offset != 0.0 {
-        let _ = writeln!(text, "      SOFFS {}", item.offset);
-    }
-    // `PLAYRATE`: the rate, whether its pitch is kept, the pitch in
-    // semitones, then REAPER's defaults (the project's pitch shifter).
-    let _ = writeln!(
-        text,
-        "      PLAYRATE {} {} {} -1 0 0.0025",
-        item.rate,
-        u8::from(item.preserve_pitch),
-        item.pitch
-    );
-    // On its track's lane, its rating and its markers are that take's.
-    let marked = item.lane.and_then(|lane| item.take(lane));
-    text.push_str(&marked.map_or_else(String::new, |take| take_markers(item, take)));
-    let _ = writeln!(text, "      <SOURCE WAVE\n        FILE {}\n      >", quoted(source));
-    // Its envelopes, its playing take's in REAPER, timed from its start.
-    let bpm = project.tempo.tempo_at(time::Seconds(0.0));
-    for (name, envelope) in rides.get(&item.id).into_iter().flatten() {
-        text.push_str(&envelopes::chunk(project, envelope, name, instances, bpm, "      "));
+    let named = |file: &str| {
+        let name = if item.name.is_empty() { file_name(file) } else { &item.name };
+        format!("      NAME {}\n", quoted(name))
+    };
+    let from = if item.offset == 0.0 {
+        String::new()
+    } else {
+        format!("      SOFFS {}\n", item.offset)
+    };
+    // Its other takes, while one of them plays whole; else what is heard.
+    let stacked = lanes::takes(song.kept, item.id);
+    match (&content, &stacked) {
+        (Content::Audio(_), Some(of)) => text.push_str(&takes(song, item, of, instances)),
+        (Content::Audio(audio), None) => {
+            let inverted = audio_item::inverted(&item.data);
+            if audio.gain != 1.0 || audio.pan != 0.0 || inverted {
+                // A flipped polarity is a take's volume below 0.
+                let take = if inverted { -1 } else { 1 };
+                let _ = writeln!(text, "      VOLPAN {} {} {take} -1", audio.gain, audio.pan);
+            }
+            text.push_str(&named(&audio.source.0));
+            // Backwards, the section starts where the item's content does.
+            let backwards = item.reversed.then_some((item.offset, item.length * item.rate));
+            if backwards.is_none() {
+                text.push_str(&from);
+            }
+            text.push_str(&playing(item));
+            text.push_str(&channel_mode(audio.channels));
+            // On its track's lane, its rating and its markers are that take's.
+            if let Some(take) = item.lane.and_then(|lane| item.take(lane)) {
+                text.push_str(&take_markers(item, take, item.offset));
+            }
+            text.push_str(&wave(&audio.source.0, backwards));
+            text.push_str(&item_envelopes(song, item, instances));
+        }
+        (Content::Midi(content), _) => {
+            text.push_str(&named(""));
+            text.push_str(&from);
+            text.push_str(&playing(item));
+            let pool = match item.data.get(midi_item::POOL) {
+                Some(item::KindValue::Text(pool)) => Some(pool.as_str()),
+                _ => None,
+            };
+            text.push_str(&midi::source(content, item.ruler, pool));
+            let (expressions, shapes) = midi::unwritten(content);
+            if expressions + shapes > 0 {
+                notes.add(&place, What::MidiDetail { expressions, shapes });
+            }
+        }
+        (Content::Video(video), _) => {
+            // Its picture alone: its sound is the audio item beside it.
+            text.push_str("      VOLPAN 1 0 0 -1\n");
+            text.push_str(&named(&video.source.0));
+            text.push_str(&from);
+            text.push_str(&playing(item));
+            let _ = writeln!(text, "      <SOURCE VIDEO\n        FILE {}\n      >", quoted(&video.source.0));
+            let plain = VideoItem {
+                info: video.info,
+                audio: video.audio,
+                ..VideoItem::new(video.source.0.clone())
+            };
+            if *video != plain {
+                notes.add(&place, What::Picture);
+            }
+        }
     }
     text.push_str("    >\n");
     if vocal_tuning::Tuning::from_data(&item.data).is_some_and(|tuning| tuning.is_heard()) {
         notes.add(&place, What::Tuning);
     }
-    let unusual = item.reversed
-        || audio.channels != ChannelMode::Normal
+    // Only an audio item's section says it plays backwards, and a section
+    // starts over at its own ends, not its source's.
+    let turned = item.reversed
+        && (!matches!(content, Content::Audio(_)) || stacked.is_some() || item.loop_source || !item.stretch_markers.is_empty());
+    let unusual = turned
         || item.timebase.is_some_and(|timebase| beat(timebase).is_none())
-        || item.group.is_some()
         || lane.is_some_and(|place| place.is_none())
-        || !item.stretch_markers.is_empty()
-        || item.fade_in.curve != 0.0
-        || item.fade_out.curve != 0.0;
+        || !item.notes.is_empty()
+        || audio_item::stretch_mode(&item.data) != audio_item::StretchMode::default()
+        || matches!(&content, Content::Audio(audio) if audio.guide.is_some())
+        || item.data.get(midi_item::ON_OR_AFTER_BEAT) == Some(&item::KindValue::Flag(true));
     if unusual {
         notes.add(&place, What::ItemSettings);
     }
@@ -765,14 +1003,19 @@ impl std::fmt::Display for What {
                 "its trim or width, its timebase stretched at tempo changes, or its automation mode"
             ),
             What::Lanes => write!(f, "fixed lanes and comps"),
-            What::Groups { count } => write!(f, "{count} groups"),
+            What::Groups { count } => write!(f, "{count} groups' names, or that they are off or balanced"),
             What::Edits { hits } => write!(f, "the hits found ({hits}) and fills an edit is made from"),
-            What::Kind { kind } => write!(f, "a {kind} item: only audio items are written"),
-            What::Takes { count } => write!(f, "its takes ({count} besides the one playing)"),
+            What::Kind { kind } => write!(f, "a {kind} item: REAPER has none like it"),
+            What::MidiDetail { expressions, shapes } => write!(
+                f,
+                "its expression by note ({expressions}); the shapes between its controllers ({shapes}) are written as steps"
+            ),
+            What::Picture => write!(f, "its crop, opacity, fit, turn or fade colour"),
+            What::Takes { count } => write!(f, "its takes ({count} besides what is heard)"),
             What::Tuning => write!(f, "its tuning: it plays as it was sung"),
             What::ItemSettings => write!(
                 f,
-                "its reversal, channel mode, timebase stretched at tempo changes, group, lane, stretch markers or fade curve"
+                "its timebase stretched at tempo changes, its lane, its notes, how it is stretched, or how it loops backwards"
             ),
             What::FolderOrder => write!(f, "a folder whose tracks don't follow it"),
         }

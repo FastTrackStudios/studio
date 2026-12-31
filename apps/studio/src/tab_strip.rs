@@ -142,7 +142,7 @@ pub fn TopMenus(screen: ScreenHandle) -> Element {
     };
     let mut rows = vec![
         components::MenuRow::item("New Session…", false),
-        components::MenuRow::item("Open Session or REAPER project…", false),
+        components::MenuRow::item("Open Session or DAW project…", false),
     ];
     let in_sets = screen.screenset_read().as_deref() == Some(crate::launcher::LAUNCHER);
     let session = crate::launch::product() == crate::launch::Product::Session;

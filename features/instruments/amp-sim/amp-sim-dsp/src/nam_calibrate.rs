@@ -104,7 +104,7 @@ impl DiReference {
     pub fn load(path: &Path, target_sr: f64) -> Result<Self, String> {
         // The DI is measured offline and quality only has to preserve
         // loudness — linear (Low) is more than enough.
-        let (mono_f32, _) = sample_stream::load_mono_f32(path, Some(target_sr as u32), sample_stream::ResampleQuality::Low)
+        let (mono_f32, _) = audio_files::load_mono_f32(path, Some(target_sr as u32), audio_files::ResampleQuality::Low)
             .map_err(|e| format!("open DI {e}"))?;
         let resampled: Vec<f64> = mono_f32.iter().map(|&s| s as f64).collect();
         // Cap the measured window so a long "official" reamp file (NAM's

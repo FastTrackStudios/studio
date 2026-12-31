@@ -35,6 +35,9 @@ struct Shared {
     max_frames: usize,
     /// How many frames the last block wrote.
     frames: AtomicU32,
+    /// Each channel's loudest sample (`f32` bits) since it was last read:
+    /// what an input meter shows.
+    peaks: Box<[AtomicU32]>,
 }
 
 /// The device callback's end.
@@ -53,6 +56,7 @@ pub fn device_input(channels: usize, max_frames: usize) -> (InputWriter, InputRe
         channels,
         max_frames,
         frames: AtomicU32::new(0),
+        peaks: (0..channels).map(|_| AtomicU32::new(0)).collect(),
     });
     (InputWriter(Arc::clone(&shared)), InputReader(shared))
 }
@@ -66,10 +70,14 @@ impl InputWriter {
         for channel in 0..shared.channels {
             let at = channel * shared.max_frames;
             let source = (channel < input.channels()).then(|| input.channel(channel));
+            let mut peak = 0.0_f32;
             for frame in 0..frames {
                 let sample = source.and_then(|source| source.get(frame)).copied().unwrap_or(0.0);
                 shared.samples[at + frame].store(sample.to_bits(), Ordering::Relaxed);
+                peak = peak.max(sample.abs());
             }
+            // Of numbers that aren't negative, the greater has the greater bits.
+            shared.peaks[channel].fetch_max(peak.to_bits(), Ordering::Relaxed);
         }
         shared.frames.store(frames as u32, Ordering::Release);
     }
@@ -84,6 +92,17 @@ impl InputReader {
             return 0.0;
         }
         f32::from_bits(shared.samples[channel * shared.max_frames + frame].load(Ordering::Relaxed))
+    }
+
+    /// Each channel's loudest sample since this was last asked, and
+    /// counting afresh: for one meter, read as often as it's drawn.
+    #[must_use]
+    pub fn take_peaks(&self) -> Vec<f32> {
+        self.0
+            .peaks
+            .iter()
+            .map(|peak| f32::from_bits(peak.swap(0, Ordering::Relaxed)))
+            .collect()
     }
 
     fn frames(&self) -> usize {

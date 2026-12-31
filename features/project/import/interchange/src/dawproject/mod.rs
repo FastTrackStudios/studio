@@ -61,5 +61,7 @@ pub mod write;
 
 // Re-export the primary public API
 pub use error::{DawProjectError, DawProjectResult};
-pub use io::{parse_project_bytes, read_project, serialize_project_bytes, write_project};
+pub use io::{
+    embedded_file, parse_project_bytes, read_embedded_file, read_project, serialize_project_bytes, serialize_with_files, write_project,
+};
 pub use types::*;

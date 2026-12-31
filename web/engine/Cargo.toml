@@ -91,6 +91,8 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.rustfft]
 opt-level = 3
+[profile.release.package.audio-files]
+opt-level = 3
 [profile.release.package.sample-stream]
 opt-level = 3
 [profile.release.package.sampler-bank]

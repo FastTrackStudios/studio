@@ -36,13 +36,13 @@ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 name = "amp-sim-dsp"
 version = "26.12.3"
 dependencies = [
+ "audio-files",
  "dsp-core",
  "facet",
  "facet-styx",
  "hound",
  "neural-amp-modeler",
  "plugin-instance",
- "sample-stream",
  "sha2",
  "signal-support",
  "studio-utils",
@@ -128,7 +128,9 @@ dependencies = [
 name = "audio-files"
 version = "26.12.3"
 dependencies = [
+ "crossbeam-channel",
  "hound",
+ "symphonium",
  "thiserror",
  "tracing",
 ]
@@ -2213,7 +2215,6 @@ dependencies = [
  "symphonia-codec-vorbis",
  "symphonia-core",
  "symphonia-format-ogg",
- "symphonium",
  "thiserror",
  "tracing",
  "vorbis_rs",
