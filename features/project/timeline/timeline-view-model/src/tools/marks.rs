@@ -7,6 +7,8 @@ use track::TrackId;
 pub enum Target {
     Track(TrackId),
     Promote(TrackId),
+    RowChoices(TrackId),
+    RowDetails(TrackId),
     RemoveTracks(TrackId),
     Automation(mixer::StripId),
     Sends(track::TrackId),

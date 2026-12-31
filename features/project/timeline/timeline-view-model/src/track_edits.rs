@@ -19,6 +19,21 @@ pub fn plan(song: &ProjectState, selected: &[TrackId], command: Command) -> Vec<
 }
 
 pub(crate) fn at_drop(song: &ProjectState, selected: &[TrackId], command: Command, drop: Option<crate::gesture::TrackDrop>) -> Vec<Action> {
+    build(song, selected, command, drop, true)
+}
+
+/// Copy the track setup and routing, leaving the media in place.
+pub fn without_items(song: &ProjectState, selected: &[TrackId]) -> Vec<Action> {
+    build(song, selected, Command::DuplicateTracks, None, false)
+}
+
+fn build(
+    song: &ProjectState,
+    selected: &[TrackId],
+    command: Command,
+    drop: Option<crate::gesture::TrackDrop>,
+    with_items: bool,
+) -> Vec<Action> {
     let Some(&first) = selected.first() else { return vec![] };
     let roots = crate::gesture::tracks_dragged(song, first, selected);
     let Some(&first) = roots.first() else { return vec![] };
@@ -133,7 +148,7 @@ pub(crate) fn at_drop(song: &ProjectState, selected: &[TrackId], command: Comman
                     added += 1;
                 }
             }
-            map.contents(song, &mut out);
+            map.contents(song, &mut out, with_items);
             // The copy has to accept its volume envelope before it is locked.
             for (old, copy) in map.tracks {
                 if song.tracks.get(old).is_some_and(|track| track.edit_locked) {
@@ -281,11 +296,11 @@ struct Copies {
 }
 
 impl Copies {
-    fn contents(&mut self, song: &ProjectState, out: &mut Vec<Action>) {
+    fn contents(&mut self, song: &ProjectState, out: &mut Vec<Action>, with_items: bool) {
         let mut item_id = song.items.all().iter().map(|i| i.id.0).max().unwrap_or(0);
         let mut group = song.items.all().iter().filter_map(|i| i.group).max().unwrap_or(0);
         let mut groups = BTreeMap::new();
-        for original in song.items.all() {
+        for original in song.items.all().iter().filter(|_| with_items) {
             let Some(&track) = self.tracks.get(&original.track) else { continue };
             item_id += 1;
             let id = ItemId(item_id);
@@ -689,5 +704,61 @@ mod tests {
         );
         let unwrapped = wrapped.apply_all(&plan(&wrapped, &[folder], Command::DissolveFolders)).unwrap();
         assert_eq!(rows(&unwrapped), [(a, None), (b, Some(a)), (d, None), (c, None)]);
+    }
+}
+
+/// All descendants, in track order, without selecting their parent.
+pub fn children(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
+    project
+        .tracks
+        .all()
+        .iter()
+        .filter(|t| t.id != folder && project.tracks.is_within(t.id, folder))
+        .map(|t| t.id)
+        .collect()
+}
+
+#[cfg(test)]
+mod row_choices {
+    use super::*;
+    use item::{Item, ItemId};
+
+    #[test]
+    fn selected_folders_can_keep_or_delete_children_and_parent_media() {
+        let ids = [1, 2, 3, 4, 5].map(TrackId);
+        let [a, b, c, d, e] = ids;
+        let song = ProjectState::from_parts(
+            ids.into_iter().map(|id| Track {
+                parent: match id.0 {
+                    2 => Some(a),
+                    3 => Some(b),
+                    5 => Some(d),
+                    _ => None,
+                },
+                ..Track::new(id, "Audio")
+            }),
+            ids.into_iter().map(|track| Item::new(ItemId(track.0), track, "audio", 0., 1.)),
+        );
+        assert_eq!(children(&song, a), [b, c]);
+        let selected = [a, d];
+        let kept = song.apply_all(&crate::gesture::keep_children(&song, &selected).unwrap()).unwrap();
+        assert_eq!(kept.tracks.len(), 3);
+        assert_eq!(kept.tracks.get(b).unwrap().parent, None);
+        assert_eq!(kept.tracks.get(c).unwrap().parent, Some(b));
+        assert_eq!(kept.tracks.get(e).unwrap().parent, None);
+        assert_eq!(kept.items.all().len(), 3);
+        assert!(kept.items.get(ItemId(1)).is_none());
+        let taken = song.apply_all(&crate::gesture::remove_tracks(&song, &selected)).unwrap();
+        assert!(taken.tracks.is_empty() && taken.items.all().is_empty());
+        let copied = song.apply_all(&without_items(&song, &selected)).unwrap();
+        assert_eq!(copied.tracks.len(), 10);
+        assert_eq!(copied.items.all().len(), 5);
+        let group = mixer_view_model::groups::new_group(&song, &selected).unwrap();
+        let grouped = song.apply(&Action::Group(group)).unwrap();
+        assert_eq!(
+            mixer_view_model::groups::slots(&grouped, a).0,
+            mixer_view_model::groups::slots(&grouped, d).0
+        );
+        assert!(!mixer_view_model::groups::slots(&grouped, a).0.is_empty());
     }
 }

@@ -275,8 +275,50 @@ fn depth_of(tracks: &track::Tracks, track: TrackId) -> u32 {
     depth
 }
 
-/// Every track's strip, in track order, from the project and (if there is
-/// one) the arrangement's timeline: selection from its presence.
+/// Case-insensitive substring or wildcard match for track selection and visibility.
+pub fn matches_track_name(name: &str, pattern: &str) -> bool {
+    let pattern = pattern.trim();
+    if pattern.is_empty() {
+        return true;
+    }
+    let name = name.to_lowercase();
+    let pattern = pattern.to_lowercase();
+    if !pattern.contains(['*', '?']) {
+        return name.contains(&pattern);
+    }
+    // A star can consume another character or none. A question mark
+    // consumes one Unicode character. No recursive backtracking.
+    let name: Vec<_> = name.chars().collect();
+    let mut matched = vec![false; name.len() + 1];
+    matched[0] = true;
+    for token in pattern.chars() {
+        if token == '*' {
+            for i in 1..matched.len() {
+                matched[i] |= matched[i - 1];
+            }
+        } else {
+            for i in (1..matched.len()).rev() {
+                matched[i] = matched[i - 1] && (token == '?' || token == name[i - 1]);
+            }
+            matched[0] = false;
+        }
+    }
+    matched[name.len()]
+}
+
+/// The same rows are available to keyboard navigation as to the panel.
+pub fn arrangement_visible(project: &ProjectState, timeline: Option<&Timeline>, track: &track::Track) -> bool {
+    let saved = timeline
+        .and_then(|t| t.view.visibility.as_ref())
+        .filter(|v| v.tracks.contains(&track.id));
+    saved.map_or_else(
+        || !project.mixer.look(track.id).hidden_in_arrangement,
+        |v| v.arrangement.contains(&track.id),
+    ) && timeline.is_none_or(|t| matches_track_name(&track.name, &t.view.track_filter))
+}
+
+/// Mixer strips and the arrangement's per-window visibility.
+
 pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip> {
     let tracks = project.tracks.all();
     let passes = project.solo_mix().passes(&project.tracks, &project.routing);
@@ -340,7 +382,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 has_takes: tools.has_takes(track.id),
                 silenced_by_solo: passes.as_ref().is_some_and(|passes| passes[index] == mixer::Pass::Off),
                 height: track.height,
-                hidden_in_arrangement: visibility.map_or(look.hidden_in_arrangement, |v| !v.arrangement.contains(&track.id)),
+                hidden_in_arrangement: !arrangement_visible(project, timeline, track),
                 hidden_in_mixer: visibility.map_or(look.hidden_in_mixer, |v| !v.mixer.contains(&track.id)),
                 groups,
                 vca_control: project.vca_control(track.id),
@@ -670,6 +712,13 @@ pub fn icon_kind(track: &Strip) -> IconKind {
 pub fn icon_said(folder: bool, icon: &str, name: &str, midi: bool) -> IconKind {
     if folder {
         return IconKind::Folder;
+    }
+    match icon {
+        "Vocals" => return IconKind::Vocals,
+        "Drums" => return IconKind::Drums,
+        "Guitar" => return IconKind::Guitar,
+        "Keys" => return IconKind::Instrument,
+        _ => {}
     }
     let said = format!("{icon} {name}").to_lowercase();
     let says = |words: &[&str]| words.iter().any(|word| said.contains(word));

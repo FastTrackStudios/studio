@@ -574,6 +574,117 @@ fn edit_lock_phone_track_toggle_and_arrangement() {
     }
 }
 
+/// A right click on the shared row outside a control opens the same menu
+/// regardless of the pack. The optional external packs are data, not test dependencies.
+#[test]
+fn row_choices_are_reachable_with_each_installed_look() {
+    let check = |look| {
+        let geometry = published(Some(look));
+        let row = geometry.get("tcp:3").expect("the track menu surface");
+        assert_eq!(row.kind, "tcp-row");
+        assert!(row.rect.w > 0. && row.rect.h > 0.);
+        assert_eq!(row.num("track"), 3.);
+    };
+    check((*theme::Look::fts()).clone());
+    if let Some(folder) = std::env::var_os("TRACK_TEST_THEMES") {
+        for (pack, name) in [
+            ("ableton", "ableton-dark"),
+            ("ableton", "ableton-light"),
+            ("protools", "protools-dark"),
+            ("protools", "protools-classic"),
+        ] {
+            let pack = std::path::Path::new(&folder).join(pack);
+            check(theme::Look::open(&pack, Some(name), Some(&theme::Look::fts())).unwrap());
+        }
+    }
+}
+
+#[test]
+fn row_choices_apply_colour_and_icon_together_without_replacing_notes() {
+    use view_fixtures::song::BASS;
+    let mut fixture = view_fixtures::song();
+    fixture.project = fixture
+        .project
+        .apply(
+            &mixer::MixerAction::SetNotes {
+                id: BASS,
+                notes: Some("Check the cable".into()),
+            }
+            .into(),
+        )
+        .unwrap();
+    let mut view = view_test::Mounted::tracks_alone(fixture, (402, 874));
+    let (x, y, w, h) = view.anchor(&format!("tcp:{}@volume", BASS.0)).unwrap();
+    view.finger_down(1, (x + w / 2., y + h / 2.))
+        .wait(timeline_view_model::fingers::REST_MS + 60)
+        .finger_up(1);
+    for (field, value) in [
+        ("data-track-choices", "open"),
+        ("data-track-details", "open"),
+        ("data-row-colour", "559bea"),
+        ("data-row-icon", "Keys"),
+        ("data-row-notes", "apply"),
+    ] {
+        view.settle();
+        let at = view.middle(field, value).unwrap_or_else(|| panic!("{field} {value}"));
+        view.finger_down(1, at).finger_up(1);
+    }
+    view.settle();
+    let look = view.project().mixer.look(BASS);
+    assert_eq!(look.notes.as_deref(), Some("Check the cable"));
+    assert_eq!(look.color, Some(0x559bea));
+    assert_eq!(look.icon.as_deref(), Some("Keys"));
+    assert_eq!(view.applied().iter().filter(|edit| matches!(edit, Edit::Together(_))).count(), 1);
+}
+
+#[test]
+fn row_choices_show_pattern_and_group_on_the_phone() {
+    use view_fixtures::song::{BASS, KICK};
+    let mut fixture = view_fixtures::song();
+    fixture.timeline.presence.tracks = vec![KICK, BASS];
+    fixture.timeline.view.track_filter = "*".into();
+    let mut view = view_test::Mounted::tracks_alone(fixture, (402, 874));
+    let (x, y, w, h) = view.anchor(&format!("tcp:{}@volume", BASS.0)).unwrap();
+    view.finger_down(1, (x + w / 2., y + h / 2.))
+        .wait(timeline_view_model::fingers::REST_MS + 60)
+        .finger_up(1);
+    view.settle();
+    let at = view.middle("data-track-choices", "open").expect("row choices");
+    view.finger_down(1, at).finger_up(1);
+    view.settle();
+    let at = view.middle("data-selection-group", "new").expect("group");
+    if let Some(path) = std::env::var_os("ROW_PICTURE") {
+        let (width, height, rgba) = view.pixels();
+        headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+    }
+    view.finger_down(1, at).finger_up(1);
+    view.settle();
+    assert!(
+        view.project()
+            .groups
+            .all()
+            .any(|(_, g)| g.members.contains_key(&BASS) && g.members.contains_key(&KICK))
+    );
+    let at = view.middle("data-clear-track-filter", "yes").unwrap();
+    view.click(at);
+    view.settle();
+    assert!(view.timeline().view.track_filter.is_empty(), "{at:?} {:?}", view.applied());
+}
+
+#[test]
+fn folder_keyboard_delete_shows_the_same_confirmation() {
+    let id = view_fixtures::song::DRUMS;
+    let mut fixture = view_fixtures::song();
+    fixture.timeline.presence.tracks = vec![id];
+    let mut view = view_test::Mounted::sized(view_shell::View::Arrangement, fixture, (1152, 720));
+    view.run(TimelineAction::ConfirmTrackRemoval { tracks: vec![id] }.into()).unwrap();
+    view.settle();
+    assert!(view.project().tracks.get(id).is_some());
+    assert!(view.middle("data-remove-tracks", "keep").is_some());
+    assert!(view.middle("data-remove-tracks", "confirm").is_some());
+    assert!(view.timeline().view.confirm_tracks.is_empty());
+}
+
 #[test]
 fn deleting_a_folder_from_its_menu_shows_the_count_before_removing_anything() {
     use view_fixtures::song::{BASS, DRUMS, KICK};

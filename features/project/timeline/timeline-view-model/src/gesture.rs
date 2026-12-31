@@ -485,6 +485,39 @@ pub fn remove_tracks(project: &project::ProjectState, tracks: &[TrackId]) -> Vec
         .map(|track| track.id)
         .filter(|id| tracks.iter().any(|picked| picked == id || project.tracks.is_within(*id, *picked)))
         .collect();
+    remove_exact(project, going)
+}
+
+/// Delete only the selected rows and their own clips. Lift every remaining
+/// child past all deleted ancestors, preserving order and intact subfolders.
+pub fn keep_children(project: &project::ProjectState, selected: &[TrackId]) -> Option<Vec<project::ProjectAction>> {
+    let all = project.tracks.all();
+    let mut actions = Vec::new();
+    for (index, t) in all.iter().enumerate().filter(|(_, t)| !selected.contains(&t.id)) {
+        let mut parent = t.parent;
+        while let Some(id) = parent.filter(|id| selected.contains(id)) {
+            parent = project.tracks.get(id)?.parent;
+        }
+        if parent != t.parent {
+            actions.push(
+                track::TrackAction::MoveTrack {
+                    id: t.id,
+                    to: index as u32,
+                    parent,
+                }
+                .into(),
+            );
+        }
+    }
+    if actions.is_empty() {
+        return None;
+    }
+    actions.extend(remove_exact(project, selected.to_vec()));
+    Some(actions)
+}
+
+fn remove_exact(project: &project::ProjectState, going: Vec<TrackId>) -> Vec<project::ProjectAction> {
+    let all = project.tracks.all();
     let mut actions: Vec<project::ProjectAction> = project
         .items
         .all()
