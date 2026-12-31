@@ -529,7 +529,7 @@ pub fn MidiEditor(
     let previewed = drag_now
         .as_ref()
         .and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap, &near_now))
-        .or_else(|| content.apply(shaping.read().as_ref()?).ok())
+        .or_else(|| gesture::shown(&content, shaping.read().as_ref()?, &near_now))
         .or_else(|| asked.and_then(Result::ok));
     // It's heard as it's drawn, and the items open alone if they're soloed.
     let hears = drag_now
