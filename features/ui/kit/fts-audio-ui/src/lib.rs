@@ -27,6 +27,7 @@ pub mod hardware;
 pub mod marks;
 pub mod meters;
 pub mod paint;
+pub mod painting;
 pub mod param;
 /// A painted panel on a `<canvas>` — the browser's answer to the custom
 /// widget in [`widget`], replaying the same scenes.
