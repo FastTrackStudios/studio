@@ -1733,7 +1733,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 56] = [
+const SECTIONS: [&str; 57] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1771,6 +1771,7 @@ const SECTIONS: [&str; 56] = [
     "track-markers",
     "points-of-interest",
     "comments",
+    "script-state",
     "mix-variants",
     "comp-holds",
     "key-changes",
@@ -2021,6 +2022,21 @@ fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, l
         ));
     }
     out.parts.comments = kept;
+    let mut entries = Vec::new();
+    for line in list(reader, root, "script-state")? {
+        let (entry, place) = reader.mirrored::<script_state::Entry>(&line, "script state", &[])?;
+        if script_state::allowed(&entry.section, &entry.key, &entry.value).is_err() {
+            return Err(reader.at(
+                place,
+                Problem::NotKept {
+                    what: "script state",
+                    why: "it has no section or key, or it's too long",
+                },
+            ));
+        }
+        entries.push(entry);
+    }
+    out.parts.script_state = entries.into();
     let mut groups = Vec::new();
     let mut active = None;
     for line in list(reader, root, "mix-variants")? {

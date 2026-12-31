@@ -324,6 +324,12 @@ impl ProjectState {
         actions.extend(midi_item::Chase::default().actions_to(&self.midi_chase).map(ProjectAction::from));
         actions.extend(crate::SongTracks::default().action_to(&self.song_tracks).map(ProjectAction::from));
         actions.extend(Comments::default().actions_to(&self.comments).into_iter().map(ProjectAction::from));
+        actions.extend(
+            script_state::ScriptState::default()
+                .actions_to(&self.script_state)
+                .into_iter()
+                .map(ProjectAction::from),
+        );
         actions.extend(self.show.palettes.actions().into_iter().map(ProjectAction::from));
         actions.extend(self.show.desk.actions().into_iter().map(ProjectAction::from));
         for (track, leveler) in self.levelers.tracks() {
@@ -449,6 +455,12 @@ impl ProjectState {
         actions.extend(self.midi_chase.actions_to(&midi_item::Chase::default()).map(ProjectAction::from));
         actions.extend(self.song_tracks.action_to(&crate::SongTracks::default()).map(ProjectAction::from));
         actions.extend(self.comments.actions_to(&Comments::default()).into_iter().map(ProjectAction::from));
+        actions.extend(
+            self.script_state
+                .actions_to(&script_state::ScriptState::default())
+                .into_iter()
+                .map(ProjectAction::from),
+        );
         actions.extend(
             self.show
                 .desk

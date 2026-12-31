@@ -203,3 +203,49 @@ fn importing_into_its_own_folder_converts_it_there_and_keeps_the_old_in_backups(
     again.open(&song).expect("the converted song opens");
     assert!(again.project.state() == built);
 }
+
+#[test]
+fn the_old_songs_media_is_copied_when_asked_and_played_from_the_new_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = old_song(dir.path());
+    std::fs::create_dir(song.join("Media")).unwrap();
+    std::fs::write(song.join("Media/Kick.wav"), b"kick").unwrap();
+    std::fs::write(song.join("Media/Snare.wav"), b"snare").unwrap();
+    let before = contents(&song);
+    let engine = offline();
+    let to = dir.path().join("New").join("Small Song");
+    let answer = run(
+        &engine,
+        "project_file.import_old_session",
+        json!({ "from": song.display().to_string(), "to": to.display().to_string(), "copy_media": true }),
+    )
+    .expect("it imports")
+    .expect("it answers");
+    assert_eq!(answer["media_copied"], json!(["Media/Kick.wav", "Media/Snare.wav"]));
+    let not_copied: Vec<&str> = answer["media_not_copied"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["path"].as_str().unwrap().rsplit('/').next().unwrap())
+        .collect();
+    assert_eq!(
+        not_copied,
+        ["Kick 2.wav", "Vocal 1.wav", "Vocal 2.wav"],
+        "the ones that aren't there"
+    );
+    assert_eq!(std::fs::read(to.join("Media/Kick.wav")).unwrap(), b"kick");
+    assert_eq!(contents(&song), before, "the old song as it was");
+    let state = engine.project.state();
+    let played: std::collections::BTreeSet<&str> = audio_item::sources(state.items.all()).collect();
+    assert!(
+        played.contains("Media/Kick.wav") && played.contains("Media/Snare.wav"),
+        "{played:?}"
+    );
+
+    // One undo still takes the whole import back.
+    engine
+        .project
+        .execute_all(vec![ProjectAction::History(HistoryAction::Undo)])
+        .expect("undo");
+    assert!(engine.project.state().tracks.all().is_empty());
+}

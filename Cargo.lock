@@ -314,6 +314,7 @@ dependencies = [
  "room",
  "routing",
  "schemars",
+ "script-state",
  "serde",
  "serde_json",
  "session",
@@ -14472,6 +14473,7 @@ dependencies = [
  "playback",
  "project",
  "routing",
+ "script-state",
  "serde",
  "serde_json",
  "session-chart",
@@ -17525,6 +17527,7 @@ dependencies = [
  "rpp",
  "rpp-to-project",
  "ruzstd 0.8.3",
+ "script-state",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -19554,6 +19557,7 @@ dependencies = [
  "render-ahead",
  "routing",
  "schemars",
+ "script-state",
  "serde",
  "serde_json",
  "show",
@@ -21654,6 +21658,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "script-state"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "sctk-adwaita"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -22164,6 +22179,7 @@ dependencies = [
  "recording",
  "render-ahead",
  "routing",
+ "script-state",
  "serde",
  "serde_json",
  "show",

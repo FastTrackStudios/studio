@@ -1,5 +1,5 @@
 {
-"version": "1.50",
+"version": "1.52",
 "contracts": {
 "account": {
  "actions": {
@@ -2309,7 +2309,7 @@
   "check_saved_session": {"effect":"reads","input":{"properties":{"path":{"type":"string"}},"required":["path"],"type":"object"},"needs":"load","since":"1.0"},
   "checkpoint_session": {"effect":"changes","input":{"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"},"needs":"load","since":"1.0"},
   "choose_light_show": {"effect":"changes","input":{"properties":{"name":{"default":null,"type":["string","null"]}},"required":[],"type":"object"},"needs":"load","since":"1.0"},
-  "import_old_session": {"effect":"changes","input":{"properties":{"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"],"type":"object"},"needs":"load","since":"1.0"},
+  "import_old_session": {"effect":"changes","input":{"properties":{"copy_media":{"default":false,"type":"boolean"},"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"],"type":"object"},"needs":"load","since":"1.0"},
   "new_session": {"effect":"changes","input":{"$ref":"#/$defs/NewSong","properties":{},"required":[],"type":"object"},"needs":"load","since":"1.0"},
   "open_as_its_own_song": {"effect":"changes","input":{"properties":{"path":{"type":"string"}},"required":["path"],"type":"object"},"needs":"load","since":"1.0"},
   "open_session": {"effect":"changes","input":{"properties":{"name":{"default":null,"type":["string","null"]},"path":{"default":null,"type":["string","null"]}},"required":[],"type":"object"},"needs":"load","since":"1.0"},
@@ -2507,6 +2507,15 @@
   "Send": {"properties":{"audio":{"anyOf":[{"$ref":"#/$defs/Channels"},{"type":"null"}],"default":{"count":2,"start":0}},"from":{"$ref":"#/$defs/TrackId"},"gain":{"default":1.0,"format":"double","type":"number"},"id":{"$ref":"#/$defs/SendId"},"inverted":{"default":false,"type":"boolean"},"midi":{"anyOf":[{"$ref":"#/$defs/MidiRoute"},{"type":"null"}],"default":null},"mono":{"default":false,"type":"boolean"},"muted":{"default":false,"type":"boolean"},"output":{"type":["boolean","null"]},"pan":{"default":0.0,"format":"double","type":"number"},"tap":{"$ref":"#/$defs/Tap","default":"post_fader"},"to":{"$ref":"#/$defs/Destination"}},"required":["id","from","to"],"type":"object"},
   "SendId": {"format":"uint64","minimum":0,"type":"integer"},
   "Tap": {"oneOf":[{"const":"post_fader","type":"string"},{"const":"pre_fader","type":"string"},{"const":"pre_fx","type":"string"}]},
+  "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
+ }
+},
+"script_state": {
+ "actions": {
+  "remove_script_state": {"effect":"destroys","input":{"properties":{"key":{"type":"string"},"section":{"type":"string"},"track":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}]}},"required":["section","key"],"type":"object"},"needs":"edit","since":"1.52"},
+  "set_script_state": {"effect":"changes","input":{"properties":{"key":{"type":"string"},"section":{"type":"string"},"track":{"anyOf":[{"$ref":"#/$defs/TrackId"},{"type":"null"}]},"value":{"type":"string"}},"required":["section","key","value"],"type":"object"},"needs":"edit","since":"1.52"}
+ },
+ "definitions": {
   "TrackId": {"format":"uint64","minimum":0,"type":"integer"}
  }
 },
@@ -3083,6 +3092,7 @@
   "set_looping": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"needs":"transport","since":"1.0"},
   "set_meter": {"effect":"changes","input":{"properties":{"denominator":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"},"numerator":{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"}},"required":["numerator","denominator"],"type":"object"},"needs":"transport","since":"1.0"},
   "set_metronome": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"needs":"transport","since":"1.0"},
+  "set_play_preserve_pitch": {"effect":"changes","input":{"properties":{"on":{"type":"boolean"}},"required":["on"],"type":"object"},"needs":"transport","since":"1.51"},
   "set_play_rate": {"effect":"changes","input":{"properties":{"rate":{"format":"double","type":"number"}},"required":["rate"],"type":"object"},"needs":"transport","since":"1.0"},
   "set_play_rate_at": {"effect":"changes","input":{"properties":{"at":{"format":"uint64","minimum":0,"type":"integer"},"rate":{"format":"double","type":"number"}},"required":["rate","at"],"type":"object"},"needs":"transport","since":"1.47"},
   "set_tempo": {"effect":"changes","input":{"properties":{"bpm":{"format":"double","type":"number"}},"required":["bpm"],"type":"object"},"needs":"transport","since":"1.0"},

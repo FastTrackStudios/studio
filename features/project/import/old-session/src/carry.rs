@@ -35,9 +35,10 @@ pub(crate) fn open(found: &Found, source: &ModelSource, media: &Path) -> Opened 
     let mut notes = Notes::default();
     surroundings(source, &mut notes);
     let model = &source.model;
+    let tracks = Tracks::of(model);
+    let script_state = script_state(model, &tracks, &mut notes);
     project_notes(model, &mut notes);
     let mut numbers = Numbers::default();
-    let tracks = Tracks::of(model);
     let mut parts = Parts {
         tempo: tempo(model),
         marks: marks(model),
@@ -55,6 +56,7 @@ pub(crate) fn open(found: &Found, source: &ModelSource, media: &Path) -> Opened 
             text: (!model.chart.trim().is_empty()).then(|| model.chart.clone()),
             document: None,
         },
+        script_state,
         ..Parts::default()
     };
     let media = Media { base: media };
@@ -278,19 +280,49 @@ fn surroundings(source: &ModelSource, notes: &mut Notes) {
     }
 }
 
+/// The section a track's own keys (`P_EXT`, which has no sections) are
+/// kept in.
+const TRACKS_OWN: &str = "ext";
+
+/// What extensions wrote on the project and its tracks, as it was. What's
+/// too large for a song to carry ([`script_state::allowed`]) is said.
+fn script_state(model: &SessionModel, tracks: &Tracks, notes: &mut Notes) -> script_state::ScriptState {
+    let mut entries = Vec::new();
+    let mut keep = |track: Option<TrackId>, place: &Place, sections: &mut dyn Iterator<Item = (&str, &BTreeMap<String, String>)>| {
+        let mut left = Vec::new();
+        for (section, keys) in sections {
+            for (key, value) in keys {
+                if script_state::allowed(section, key, value).is_ok() {
+                    entries.push(script_state::Entry {
+                        track,
+                        section: section.to_owned(),
+                        key: key.clone(),
+                        value: value.clone(),
+                    });
+                } else {
+                    left.push(format!("{section}/{key}"));
+                }
+            }
+        }
+        if !left.is_empty() {
+            notes.add(place, What::ExtState { sections: left });
+        }
+    };
+    let mut project = model.project.ext.iter().map(|(section, keys)| (section.as_str(), keys));
+    keep(None, &Place::Project, &mut project);
+    for (n, from) in model.tracks.iter().enumerate() {
+        let own = std::iter::once((TRACKS_OWN, &from.ext));
+        let named = from.ext_sections.iter().map(|(section, keys)| (section.as_str(), keys));
+        keep(Some(Tracks::id(n)), &tracks.place(n), &mut own.chain(named));
+    }
+    entries.into()
+}
+
 /// What the project as a whole holds that no part does.
 fn project_notes(model: &SessionModel, notes: &mut Notes) {
     let project = &Place::Project;
     let settings = &model.project;
 
-    if !settings.ext.is_empty() {
-        notes.add(
-            project,
-            What::ExtState {
-                sections: settings.ext.keys().cloned().collect(),
-            },
-        );
-    }
     if !settings.ruler_lanes.is_empty() {
         notes.add(
             project,
@@ -469,13 +501,6 @@ fn strip(from: &TrackState, place: &Place, notes: &mut Notes) -> Strip {
                 mode: from.automation_mode.clone(),
             },
         );
-    }
-    let mut sections: Vec<String> = from.ext_sections.keys().cloned().collect();
-    if !from.ext.is_empty() {
-        sections.insert(0, "ext".into());
-    }
-    if !sections.is_empty() {
-        notes.add(place, What::ExtState { sections });
     }
     Strip {
         gain: gain(from.volume, place, notes),

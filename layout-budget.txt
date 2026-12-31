@@ -432,6 +432,7 @@
   23 score-items
    5 screen-surface
    4 screen-surface-view
+ 125 script-state
   42 session
    0 session-app
    6 session-chart
