@@ -2510,6 +2510,9 @@ impl Plan {
         for action in self.state.declared.actions_to(&to.declared) {
             self.push(action);
         }
+        if let Some(action) = self.state.song_tracks.action_to(&to.song_tracks) {
+            self.push(action);
+        }
         for action in self.state.seek_preroll.actions_to(&to.seek_preroll) {
             self.push(action);
         }

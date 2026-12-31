@@ -624,6 +624,7 @@ track = { path = "features/project/tracks/track" }
 track-colours = { path = "features/project/track-templates/track-colours" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }
+track-organizer = { path = "features/project/track-templates/track-organizer" }
 track-manager = { path = "features/project/tracks/track-manager" }
 track-template = { path = "features/project/track-templates/track-template" }
 transient = { path = "features/dsp/transient/transient" }

@@ -47,6 +47,7 @@ pub const REVIEW: &str = "review";
 pub const MEDIA_BAY: &str = "media bay";
 pub const FX_BAY: &str = "fx bay";
 pub const TRACK_MANAGER: &str = "track manager";
+pub const TRACK_ORGANIZER: &str = "track organizer";
 pub const ENVELOPE_MANAGER: &str = "envelope manager";
 pub const ROUTING_MATRIX: &str = "routing matrix";
 
@@ -365,6 +366,9 @@ pub enum Command {
     ToggleReview,
     /// The Track Manager: every track as a row of a table (REAPER's).
     ToggleTrackManager,
+    /// Organize Tracks: what the song's track template would change on the
+    /// selected tracks, each change ticked before it's made.
+    ToggleTrackOrganizer,
     /// The envelope manager: everything the song can automate, by track, send
     /// and effect (REAPER's).
     ToggleEnvelopeManager,
@@ -719,6 +723,7 @@ impl Command {
             Command::ToggleEffectChain => "command.toggle_effect_chain",
             Command::ToggleReview => "command.toggle_review",
             Command::ToggleTrackManager => "command.toggle_track_manager",
+            Command::ToggleTrackOrganizer => "command.toggle_track_organizer",
             Command::ToggleEnvelopeManager => "command.toggle_envelope_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
             Command::ToggleNoHitMarkers => "command.toggle_no_hit_markers",
@@ -898,6 +903,7 @@ impl Command {
             | Command::ToggleEffectChain
             | Command::ToggleReview
             | Command::ToggleTrackManager
+            | Command::ToggleTrackOrganizer
             | Command::ToggleEnvelopeManager
             | Command::ToggleCleanUp
             | Command::ToggleNoHitMarkers
@@ -965,6 +971,7 @@ impl Command {
             Command::ToggleEffectChain => Some(EFFECT_CHAIN),
             Command::ToggleReview => Some(REVIEW),
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
+            Command::ToggleTrackOrganizer => Some(TRACK_ORGANIZER),
             Command::ToggleEnvelopeManager => Some(ENVELOPE_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
             Command::ToggleNoHitMarkers => Some(NO_HIT_MARKERS),

@@ -526,6 +526,15 @@ fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState
             "one with no kind, an id of 0 or the same id twice, or a span that isn't one",
         ));
     }
+    if let project::SongTracks::Own(template) = &parts.song_tracks
+        && template.check().is_err()
+    {
+        return Err(refuse(
+            "track template".into(),
+            "track template",
+            "one with no tracks, a track with no name, or one that goes to a track it doesn't have",
+        ));
+    }
     if parts.seek_preroll.ms > project::MAX_SEEK_PREROLL_MS {
         return Err(refuse("seek pre-roll".into(), "seek pre-roll", "one longer than a second"));
     }

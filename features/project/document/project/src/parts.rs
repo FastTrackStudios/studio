@@ -88,6 +88,7 @@ pub struct Parts {
     pub declared: show::Declarations,
     #[serde(default)]
     pub seek_preroll: crate::SeekPreroll,
+    pub song_tracks: crate::SongTracks,
     #[serde(default)]
     pub comments: Comments,
     /// The items' timebase where neither they nor their track say.
@@ -217,6 +218,7 @@ impl ProjectState {
             live_tracks: LiveTracks::from_tracks(parts.live_tracks.tracks()),
             declared: parts.declared,
             seek_preroll: parts.seek_preroll,
+            song_tracks: parts.song_tracks,
             comments: Comments::from_parts(parts.comments.all().iter().cloned()),
         };
         for owned in parts.compings {
@@ -330,6 +332,7 @@ impl From<ProjectState> for Parts {
             live_tracks: project.live_tracks,
             declared: project.declared,
             seek_preroll: project.seek_preroll,
+            song_tracks: project.song_tracks,
             comments: project.comments,
         }
     }

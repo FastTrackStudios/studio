@@ -1,0 +1,26 @@
+[package]
+name = "track-organizer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Organize Tracks: what the song's track template would change on the selected tracks (colour, icon, folder), each change ticked or not before any is made, the template the song goes by, and the selection kept as a template of its own"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+project.workspace = true
+track.workspace = true
+mixer.workspace = true
+# The template, how chosen tracks are filed by it, and which one a song goes by.
+track-template.workspace = true
+track-colours.workspace = true
+# A template added to the song as tracks.
+timeline-view-model.workspace = true
+# Its dropdown.
+components.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+headless-window.workspace = true

@@ -192,6 +192,7 @@ contracts! {
     EffectLibrary: "effect_library.list_effect_files";
     LightingDeclared: "read.get_project";
     SeekPreroll: "read.get_project";
+    SongTracks: "read.get_project";
     VocalLeveling: "read.get_project";
     AutomationItems: "read.get_project";
     Effects: "effects_read.list_chains";
@@ -508,6 +509,9 @@ reasons! {
     }
     project::SeekPrerollError {
         Refused: TooLong;
+    }
+    project::SongTracksError {
+        Refused: BadTemplate;
     }
     vocal_leveling::LevelerError {
         NotFound: NotLeveled NoSuchLeveledItem;

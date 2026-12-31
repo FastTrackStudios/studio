@@ -389,6 +389,7 @@ impl Action {
             Action::LightSafety(action) => P::Safety(action.clone()),
             Action::LightingDeclared(action) => P::Declared(action.clone()),
             Action::SeekPreroll(action) => P::SeekPreroll(*action),
+            Action::SongTracks(action) => P::SongTracks(action.clone()),
             Action::Palette(action) => P::Palette(action.clone()),
             Action::Desk(action) => P::Desk(action.clone()),
             Action::VocalLeveling(action) => P::Levelers(action.clone()),
@@ -740,6 +741,8 @@ pub enum Refusal {
     #[error(transparent)]
     SeekPreroll(project::SeekPrerollError),
     #[error(transparent)]
+    SongTracks(project::SongTracksError),
+    #[error(transparent)]
     VocalLeveling(vocal_leveling::LevelerError),
     #[error(transparent)]
     AutomationItems(automation::AutomationItemError),
@@ -872,6 +875,7 @@ impl From<project::ProjectError> for Refusal {
             E::Safety(why) => Refusal::LightSafety(why),
             E::Declared(why) => Refusal::LightingDeclared(why),
             E::SeekPreroll(why) => Refusal::SeekPreroll(why),
+            E::SongTracks(why) => Refusal::SongTracks(why),
             E::Palette(why) => Refusal::Palette(why),
             E::Desk(why) => Refusal::Playback(why),
             E::Levelers(why) => Refusal::VocalLeveling(why),
@@ -1087,6 +1091,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "effect_library",
         "lighting_declared",
         "seek_preroll",
+        "song_tracks",
         "palette",
         "desk",
         "vocal_leveling",
@@ -1276,6 +1281,7 @@ actions! {
         ToggleEffectChain "toggle_effect_chain" Changes,
         ToggleReview "toggle_review" Changes,
         ToggleTrackManager "toggle_track_manager" Changes,
+        ToggleTrackOrganizer "toggle_track_organizer" Changes,
         ToggleEnvelopeManager "toggle_envelope_manager" Changes,
         ToggleCleanUp "toggle_clean_up" Changes,
         ToggleNoHitMarkers "toggle_no_hit_markers" Changes,
@@ -2271,6 +2277,11 @@ actions! {
         SetForPlayback "set_for_playback" Changes,
         SetForLiveInput "set_for_live_input" Changes,
         SetLength "set_length" Changes,
+    }
+    SongTracks("song_tracks", project::SongTracksAction, project::SongTracksAction) {
+        UseGoldenTemplate "use_golden_template" Changes,
+        UseNoTemplate "use_no_template" Changes,
+        UseTemplate "use_template" Changes,
     }
     Palette("palette", palette::PaletteAction, palette::PaletteAction) {
         AddPalette "add_palette" Changes,

@@ -26,6 +26,8 @@ editing.workspace = true
 fixture.workspace = true
 patch.workspace = true
 show.workspace = true
+# The template a song goes by, kept whole when it is someone's own.
+track-template.workspace = true
 mix-variants.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
