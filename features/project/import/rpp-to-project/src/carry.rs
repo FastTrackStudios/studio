@@ -1404,3 +1404,25 @@ pub(crate) fn lanes(
     let record = comping.record_lane.and_then(lane);
     (Some(Comping::from_parts(lanes, record, comps, choice)), ids)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_flagged_colour_field_is_a_colour() {
+        assert_eq!(color(16_576), None);
+        assert_eq!(color(0), None);
+        assert_eq!(color(-12_566_400), Some(0x80_40_40));
+        assert_eq!(color(25_184_576), Some(0x40_49_80));
+    }
+
+    #[test]
+    fn a_receive_lands_on_the_channels_it_names() {
+        let at = |field| channels(field).map(|c| (c.start, c.count));
+        assert_eq!(at(0), Some((0, 2)));
+        assert_eq!(at(2), Some((2, 2)));
+        assert_eq!(at(1024 | 3), Some((3, 1)));
+        assert_eq!(at(-1), None, "no sound sent");
+    }
+}

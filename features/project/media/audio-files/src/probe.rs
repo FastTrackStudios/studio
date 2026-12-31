@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use crate::SamplerError;
+use crate::AudioFileError;
 
 /// How samples are encoded, as the `fmt ` chunk's format tag reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,13 +77,13 @@ impl AudioInfo {
 }
 
 /// Read one WAV file's header. Header-only: no sample decode.
-pub fn probe(path: &Path) -> Result<AudioInfo, SamplerError> {
+pub fn probe(path: &Path) -> Result<AudioInfo, AudioFileError> {
     let mut file = File::open(path)?;
     inspect(&mut file, path)
 }
 
-pub(crate) fn inspect(file: &mut (impl Read + Seek), path: &Path) -> Result<AudioInfo, SamplerError> {
-    let invalid = || SamplerError::Probe(format!("{}: invalid WAVE header", path.display()));
+pub(crate) fn inspect(file: &mut (impl Read + Seek), path: &Path) -> Result<AudioInfo, AudioFileError> {
+    let invalid = || AudioFileError::Probe(format!("{}: invalid WAVE header", path.display()));
     let mut riff = [0; 12];
     file.read_exact(&mut riff)?;
     let wide = &riff[..4] == b"riff";
@@ -149,14 +149,14 @@ pub(crate) fn inspect(file: &mut (impl Read + Seek), path: &Path) -> Result<Audi
         file.seek(SeekFrom::Start(next))?;
     }
     let Some(fmt) = fmt else {
-        return Err(SamplerError::Probe(format!("{}: no fmt chunk", path.display())));
+        return Err(AudioFileError::Probe(format!("{}: no fmt chunk", path.display())));
     };
     parse_fmt(&fmt, data_size.unwrap_or(0), data_offset, path)
 }
 
-fn parse_fmt(fmt: &[u8], data_size: u64, data_offset: u64, path: &Path) -> Result<AudioInfo, SamplerError> {
+fn parse_fmt(fmt: &[u8], data_size: u64, data_offset: u64, path: &Path) -> Result<AudioInfo, AudioFileError> {
     if fmt.len() < 16 {
-        return Err(SamplerError::Probe(format!(
+        return Err(AudioFileError::Probe(format!(
             "{}: fmt chunk is {} bytes, want 16",
             path.display(),
             fmt.len()
@@ -296,6 +296,6 @@ mod tests {
         std::fs::write(&path, b"this is not a riff file at all").unwrap();
         let err = probe(&path).unwrap_err();
         std::fs::remove_file(&path).ok();
-        assert!(matches!(err, SamplerError::Probe(_)));
+        assert!(matches!(err, AudioFileError::Probe(_)));
     }
 }

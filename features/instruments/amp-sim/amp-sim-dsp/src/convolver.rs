@@ -59,7 +59,7 @@ impl Convolver {
         let path = crate::assets::on_disk(path.as_ref()).map_err(|e| format!("open IR {e}"))?;
         let path = path.as_path();
         let loaded =
-            sample_stream::load_planar_f32(path, None, sample_stream::ResampleQuality::default()).map_err(|e| format!("open IR {e}"))?;
+            audio_files::load_planar_f32(path, None, audio_files::ResampleQuality::default()).map_err(|e| format!("open IR {e}"))?;
 
         // Channel 0 only (guitar cabs are captured mono per mic).
         let ir: Vec<f32> = loaded.channels.into_iter().next().unwrap_or_default();
@@ -81,7 +81,7 @@ impl Convolver {
     /// Returns an error if the bytes do not decode or hold no samples.
     pub fn from_bytes(bytes: &[u8], name: &str, rate: f64) -> Result<Self, String> {
         let ext = name.rsplit_once('.').map(|(_, e)| e);
-        let loaded = sample_stream::decode_bytes(bytes, ext).map_err(|e| format!("decode IR {name}: {e}"))?;
+        let loaded = audio_files::decode_bytes(bytes, ext).map_err(|e| format!("decode IR {name}: {e}"))?;
         let ir: Vec<f32> = loaded.channels.into_iter().next().unwrap_or_default();
         if ir.is_empty() {
             return Err(format!("IR {name} has no samples"));
