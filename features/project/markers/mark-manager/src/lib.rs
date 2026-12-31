@@ -145,6 +145,7 @@ fn Lanes(project: ProjectState, hidden: Vec<u32>, execute: EventHandler<Vec<Acti
             for each in listed {
                 div { key: "{each.lane}", class: "lane", "data-mark-lane": "{each.lane}",
                     Tick {
+                        "data-mark-lane-shown": "{each.lane}",
                         on: each.shown,
                         label: "",
                         title: if each.shown { "Hide its marks in this window" } else { "Show its marks" },

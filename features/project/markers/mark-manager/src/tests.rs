@@ -252,7 +252,7 @@ fn a_mark_is_picked_in_the_table_and_edited_at_its_foot() {
         press_on(&mut window, "[data-choice=\"lane-MARKS\"]");
         let idea = held.0.borrow().0.marks.region(IDEA).cloned().expect("there");
         assert_eq!((idea.color, idea.lane), (Some(0x55_9b_ea), Some(2)));
-        press_on(&mut window, "[data-mark-lane=\"1\"] .fts-w-tick");
+        press_on(&mut window, "[data-mark-lane-shown=\"1\"]");
         assert_eq!(held.0.borrow().1.view.mark_lanes_hidden, [1], "the sections, hidden in this window");
         press_on(&mut window, "[data-mark-remove]");
         assert_eq!(held.0.borrow().0.marks.region(IDEA), None);
