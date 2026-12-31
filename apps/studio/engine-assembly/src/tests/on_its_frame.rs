@@ -160,3 +160,95 @@ fn every_built_in_parameter_is_heard_from_the_frame_its_envelope_moves_it() {
     let silent: Vec<_> = moved.iter().filter(|(name, heard, _)| *heard == 0 && !matches!(*name, "nam" | "amp-sim")).collect();
     assert!(silent.is_empty(), "nothing of it heard to move: {silent:?}");
 }
+
+/// A chain of two layers is one effect to the graph: an envelope on a block
+/// in it is addressed as that block's own, and heard on its frame.
+#[test]
+fn a_block_in_a_layered_chain_plays_its_envelope_on_its_frame() {
+    use audio_item::AudioItem;
+    use automation::{AutomationAction, Envelope, EnvelopeId};
+    use effect_chains::{EffectsAction, Owner};
+    use item::{ItemAction, ItemId};
+    use parameters::{Address, Holder, ParameterId};
+    use project::{Project as _, ProjectAction};
+    use signal::{ChainAction, Layer};
+    use track::{Track, TrackAction, TrackId};
+    use transport::{Transport as _, TransportAction};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    (0..48_000).for_each(|n| writer.write_sample(input(n, 0)).unwrap());
+    writer.finalize().unwrap();
+    let heard = |block_frames: u32, moves: Option<u32>| {
+        let engine = studio_parts::start(Config {
+            output: Output::Offline,
+            block_frames,
+            ..Config::default()
+        })
+        .unwrap();
+        let chain = |action| {
+            let owner = Owner::Track(TrackId(1));
+            ProjectAction::Effects(EffectsAction { owner, action })
+        };
+        let gain = signal::Block::signal("10", "gain");
+        let silent = Layer {
+            name: "Beside".into(),
+            mute: true,
+            ..Layer::default()
+        };
+        let mut actions: Vec<ProjectAction> = vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Song"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 1.0),
+            }
+            .into(),
+            chain(ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: gain,
+                at: None,
+            }),
+            chain(ChainAction::AddLayer { layer: silent, at: None }),
+        ];
+        if let Some(moves) = moves {
+            let address = Address::new(Holder::Slot(10), ParameterId::name("gain"));
+            // From 0 dB, of -60 to 24, down.
+            let unity = 60.0 / 84.0;
+            let step = |at: f64, value: f64| Point {
+                shape: Shape::Square,
+                ..Point::new(at, value)
+            };
+            let envelope = Envelope {
+                points: vec![step(0.0, unity), step(f64::from(moves) / 48_000.0, 0.3)],
+                ..Envelope::new(EnvelopeId(1), address)
+            };
+            actions.push(AutomationAction::AddEnvelope { envelope }.into());
+        }
+        engine.project.execute_all(actions).unwrap();
+        engine.wait_for_media();
+        let state = engine.project.state();
+        let whole = state.effects.chain(Owner::Track(TrackId(1))).unwrap();
+        assert!(whole.plain().is_none(), "one effect");
+        engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+        engine.transport.execute(TransportAction::Play).unwrap();
+        let wav = engine.render_wav(24_000).unwrap();
+        let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap();
+        reader.samples::<f32>().map(Result::unwrap).collect::<Vec<f32>>()
+    };
+    let still = heard(512, None);
+    assert!(still.iter().any(|sample| sample.abs() > 0.1), "the song is heard");
+    for block in [256, 512, 1024] {
+        let moved = heard(block, Some(10_333));
+        let first = apart(&still, &moved, 1e-6).expect("its envelope is heard");
+        assert!((10_333..10_340).contains(&first), "from frame {first}, in blocks of {block}");
+    }
+}

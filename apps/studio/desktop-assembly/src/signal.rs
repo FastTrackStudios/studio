@@ -109,7 +109,8 @@ fn described(spec: &plugin_processors::param::ParamSpec) -> parameters::Paramete
             },
         },
         steps: Steps::Continuous,
-        automatable: true,
+        // It would move the chain's latency under the song.
+        automatable: !spec.id.contains("lookahead"),
         own_text: false,
     }
 }

@@ -56,6 +56,23 @@ pub(crate) fn effect_lanes(project: &ProjectState, block: u64, ids: &[ParameterI
     lanes
 }
 
+/// The envelopes on the blocks of a chain that is one effect, whose
+/// parameters are `listed`: each at the number the chain has it by, as it
+/// would be its own block's ([`effect_lanes`]).
+pub(crate) fn chain_lanes(project: &ProjectState, listed: &[effect_making::ChainParameter]) -> Vec<(u32, Vec<curve::Point>)> {
+    let blocks = listed.chunk_by(|one, next| one.block == next.block);
+    let lanes = blocks.filter_map(|block| {
+        let first = block.first()?;
+        let ids: Vec<ParameterId> = block.iter().map(|one| one.parameter.id.clone()).collect();
+        // The block's bypass isn't the chain's.
+        let own = effect_lanes(project, first.block.parse().ok()?, &ids)
+            .into_iter()
+            .filter(|(place, _)| block.get(*place as usize).is_some_and(|one| one.parameter.automatable));
+        Some(own.map(|(place, points)| (first.number + place, points)))
+    });
+    lanes.flatten().collect()
+}
+
 /// What a hand holds of an effect's parameters, by block and place: the
 /// value it's held at (normalized), or none where the plug-in's own window
 /// moved it, whose value stands with no envelope over it.
