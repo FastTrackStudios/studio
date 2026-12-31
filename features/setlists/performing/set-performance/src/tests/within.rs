@@ -264,7 +264,8 @@ fn bars_are_counted_in_before_a_move_and_before_a_start() {
         when: When::Now,
     });
     band.perform(Act::CountIn { bars: 1 });
-    assert_eq!((band.engine.room().counted, band.engine.room().at), (Some((10.0, 12.0)), (10.0, true)));
+    assert_eq!(band.engine.room().counted, Some((10.0, 12.0)));
+    assert_eq!(band.engine.room().at, (10.0, true));
     band.roll(3.0);
     assert_eq!((band.engine.room().counted, band.jumps()), (None, vec![]));
     // Nothing before the song's beginning.
