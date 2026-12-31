@@ -270,7 +270,15 @@ mod tests {
             .map(|s| s * 0.25)
             .collect();
         assert_eq!(figures(&noise, RATE, Bands::Third), figures(&noise, RATE, Bands::Third));
-        assert_eq!(figures(&vec![0.0; 9600], RATE, Bands::Third), Figures::silent(Bands::Third));
+        // The floor, and all of it said to be a silent stretch.
+        let silence = figures(&vec![0.0; 9600], RATE, Bands::Third);
+        assert_eq!(
+            silence,
+            Figures {
+                silence: vec![render::Span::new(0.0, 4800.0 / f64::from(RATE))],
+                ..Figures::silent(Bands::Third)
+            }
+        );
     }
 }
 

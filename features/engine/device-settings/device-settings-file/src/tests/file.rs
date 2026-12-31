@@ -65,7 +65,7 @@ fn a_group_that_doesn_t_read_is_its_default_and_the_file_is_kept_aside() {
     let path = dir.path().join("device.styx");
     let mut good = DeviceSettings::default();
     good.render_ahead.depth_ms = 900;
-    let hand_edited = text(&good).replace(r#"transport {stop "return"}"#, r#"transport {stop "sometimes"}"#);
+    let hand_edited = text(&good).replace(r#"stop "return""#, r#"stop "sometimes""#);
     assert_ne!(hand_edited, text(&good), "the test edits the transport group: {}", text(&good));
     std::fs::write(&path, &hand_edited).unwrap();
     let store = SettingsFile::open(Some(&path), device_settings_conformance::IS_ACTION);
