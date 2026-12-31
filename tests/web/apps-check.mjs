@@ -609,6 +609,22 @@ async function run() {
     check(`${tag}: ${app.foreign} (another app's) opens Home and says where it lives`, !!lands, lands || "no note");
   };
 
+  // Signed out on the rig's page: its setlists open over it and say how to keep
+  // them, and Home there is the rig again. The button is the foot bar's on a
+  // wide window, the last of the tabs on a phone.
+  const setsOverRig = async (tag) => {
+    const button = "[data-foot=way-out], [data-signal-to=Setlists]";
+    const there = await until(`!!document.querySelector(${JSON.stringify(button)})`, 60000);
+    check(`${tag}: signed out, the rig has a Setlists button`, there === true, there ? "" : live ? "none: is this deploy older than main?" : "none");
+    if (!there) return;
+    await press(button);
+    const asks = await until(`[...document.querySelectorAll("[data-over-rig=true] [data-sign-in] button")].map((b) => b.innerText).find((words) => words === "Sign in")`, 60000);
+    check(`${tag}: signed out, the rig's Setlists shows Sign in`, asks === "Sign in", asks || "none");
+    await press("[data-over-rig=true] [data-home-place=Home]");
+    const again = await until(`!!document.querySelector("[data-over-rig=false]") && getComputedStyle(document.querySelector("[data-signal-rig-first]")).visibility === "visible"`, 10000);
+    check(`${tag}: Home is the rig again`, again === true, "");
+  };
+
   // What only a deploy has (APPS_LIVE): headers, the SPA fallback, config.json,
   // and Sign in going to the issuer with this app's own callback.
   const deployed = async (app, origin) => {
@@ -660,14 +676,7 @@ async function run() {
       await page("Page.navigate", { url: origin + "/home" });
       const rig = await until(`!!document.querySelector("[data-signal-rig-first]") && !document.querySelector("[data-sign-in]")`, 60000);
       check(`${tag}: signed out, /home is the rig (no Sign in)`, rig === true, rig ? "" : (await js(`document.body.innerText.slice(0, 120)`)).replace(/\s+/g, " "));
-      // Its setlists open over it, and say how to keep them; Home is the rig again.
-      const way = await until(`!!document.querySelector("[data-foot=way-out]")`, 60000);
-      await js(`document.querySelector("[data-foot=way-out]")?.click()`);
-      const asks = way && await until(`document.querySelector("[data-over-rig=true] [data-sign-in] button")?.innerText`, 60000);
-      check(`${tag}: signed out, the rig's Setlists shows Sign in`, asks === "Sign in", asks || "none");
-      await js(`document.querySelector("[data-over-rig=true] [data-home-place=Home]")?.click()`);
-      const again = await until(`!!document.querySelector("[data-over-rig=false]") && !!document.querySelector("[data-signal-rig-first]")`, 10000);
-      check(`${tag}: Home is the rig again`, again === true, "");
+      await setsOverRig(tag);
     }
     await page("Page.navigate", { url: origin + (app.signIn ?? "/home") });
     const button = await until(`document.querySelector("[data-sign-in] button")?.innerText`, 60000);
@@ -968,6 +977,15 @@ async function run() {
         const button = await until(`[...document.querySelectorAll('[data-sign-in] [data-home-press="sign-in"]:not(:disabled)')].find(el => el.checkVisibility({ visibilityProperty: true }))?.innerText`, 60000);
         check("session local: signed out, /home shows Sign in", button === "Sign in", button ?? "none");
         await shot("session-signed-out");
+      } else if (app.rigFirst) {
+        const signedOut = await serve(join(dx, app.package, "release/web/public"), true);
+        servers.push(signedOut);
+        for (const [label, width, height] of [["phone", 402, 874], ["desktop", 1440, 900]]) {
+          await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+          await page("Page.navigate", { url: `http://127.0.0.1:${signedOut.address().port}/home` });
+          await setsOverRig(`${app.name} ${label} local`);
+          await shot(`${app.name}-${label}-signed-out`);
+        }
       }
       const sizes = [["phone", 402, 874], ["desktop", 1440, 900]];
       if (app.touch) sizes.splice(1, 0, ["small", 360, 740], ["tablet", 834, 1194]);
