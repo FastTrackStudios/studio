@@ -8,10 +8,11 @@ the same item.
 
 | Crate | Kind | What it is |
 |---|---|---|
-| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and its 61 edits (the editor's 36, the 23 editing tools below, and the two over several items), each with its refusals |
+| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and its edits (the editor's, the editing tools', and those over several items), each with its refusals |
 | `midi-item-document` | impl | the kind's document part: which stored items are MIDI items the engine can play |
 | `midi-conventions` | library | the note numbers, velocities, text events and data keys below, as typed values |
 | `midi-item-player` | impl | the kind's player part: a track's MIDI items as `foundation/midi` events on the exact frame |
+| `midi-audition` | contract | notes heard while they're edited, and items heard alone: live, never in the project. Every ask says all that sounds, so what's left out ends, and each ends by itself within 10 seconds |
 | `click-instrument` | impl | the click's sound for the click as MIDI, until a track can hold an instrument |
 | `note-map` | contract | what notes are called: a track's or an item's named rows (name, colour, group, shape, what a drawn note starts as), notes rewritten from one map to another by what each row plays, and other editors' plain text name files |
 | `note-map-library` | library | the maps that come with the app, as data files: kits, a key switch layout, the click and the guide |

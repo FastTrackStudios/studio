@@ -18,8 +18,8 @@ use time::{Block, SampleRate};
 
 architect::rt::count_allocations!();
 
-const RATE: SampleRate = SampleRate::constant(48_000);
-const FORMAT: Format = Format {
+pub(super) const RATE: SampleRate = SampleRate::constant(48_000);
+pub(super) const FORMAT: Format = Format {
     max_frames: 256,
     channels: 2,
     events: 16,
@@ -43,7 +43,7 @@ impl Inverting {
     }
 }
 
-const THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+pub(super) const THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
 
 impl Processor for Inverting {
     fn batch(&self) -> Option<processor::Batch> {

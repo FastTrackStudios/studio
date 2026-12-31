@@ -179,6 +179,7 @@ contracts! {
     KeyBindings: "key_bindings.list";
     Macros: "macros.list_macros";
     ControlSurface: ;
+    MidiAudition: ;
     MidiDevice: ;
     PluginHost: "plugin_query.list_effects";
     SetPlayback: "read.get_set_performance";
@@ -194,6 +195,7 @@ contracts! {
     EffectLibrary: "effect_library.list_effect_files";
     LightingDeclared: "read.get_project";
     SeekPreroll: "read.get_project";
+    SongTracks: "read.get_project";
     VocalLeveling: "read.get_project";
     AutomationItems: "read.get_project";
     Effects: "effects_read.list_chains";
@@ -256,7 +258,7 @@ reasons! {
     }
     marker::MarkerError {
         NotFound: NoSuchMarker NoSuchRegion NoSuchLane;
-        Conflict: MarkExists;
+        Conflict: MarkExists RoleTaken SectionsOverlap;
         Refused: NotATime EmptyRegion;
     }
     routing::RoutingError {
@@ -271,10 +273,10 @@ reasons! {
         Limit: NotesTooLong;
     }
     automation::AutomationError {
-        NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated NoSuchSection NothingPicked;
+        NotFound: NoSuchEnvelope NoSuchPoint NoSuchPointId NotAutomated NoSuchSection NothingPicked NotModulated;
         Conflict: EnvelopeExists TargetTaken PointIdTaken HasPoints RiddenByHand;
         Refused: NotATime ValueOutOfRange TensionOutOfRange OutOfOrder BackwardsRange NotAutomatable Unreadable PointIdsDontMatch
-            NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert SectionsNotMeasured NeedsTheSong;
+            NoTrackMode EmptySelection BadRatio BadReach NotContinuous CannotConvert SectionsNotMeasured NeedsTheSong FollowsASound NeedsItsValue;
     }
     comping::CompingError {
         NotFound: NoSuchLane NoSuchComp NoSuchArea;
@@ -355,7 +357,7 @@ reasons! {
         Failed: Unreadable;
     }
     timeline::TimelineError {
-        Refused: NoItemCurve NoEnvelopePoints NoTouchedControl NotATime EmptyRange ZoomOutOfRange BadScroll RowsOutOfRange BadHeight NoSuchNote ZeroGridRate;
+        Refused: NoItemCurve NoEnvelopePoints NoTouchedControl NotATime EmptyRange ZoomOutOfRange BadScroll RowsOutOfRange BadHeight NoSuchNote ZeroGridRate SameModeTwice;
     }
     audio_item::AudioItemError {
         NotFound: NoSuchItem;
@@ -446,6 +448,10 @@ reasons! {
         Conflict: SurfaceExists ControlTaken NotLearning;
         Refused: NoStrips ControlTwice WrongKind NothingToLearn NoAddress;
     }
+    midi_audition::MidiAuditionError {
+        NotFound: NoSuchItem;
+        Refused: NotMidi BadNote TooMany TooLong;
+    }
     midi_device::MidiDeviceError {
         NotFound: NoSuchPort;
         Conflict: Disabled;
@@ -515,6 +521,9 @@ reasons! {
     }
     project::SeekPrerollError {
         Refused: TooLong;
+    }
+    project::SongTracksError {
+        Refused: BadTemplate;
     }
     vocal_leveling::LevelerError {
         NotFound: NotLeveled NoSuchLeveledItem;
@@ -594,7 +603,7 @@ reasons! {
         NotFound: NoSuchLayer NoSuchBlock NoSuchModule NoSuchMacro NoSuchTarget NoSuchParameter NoSuchSend NoSuchPreset
             NoSuchEffect UnknownParameter;
         Conflict: LayerExists BlockExists ModuleExists MacroExists TargetExists SendExists PresetExists LayerInUse;
-        Refused: FactoryPreset OutOfRange BadName BadNotes NotFinite WetOutOfRange FeedsItself WrongLevel;
+        Refused: FactoryPreset OutOfRange BadName BadNotes NotFinite WetOutOfRange FeedsItself WrongLevel Modulation;
         Failed: PresetFiles;
     }
     project_export::ExportError {
@@ -657,7 +666,7 @@ reasons! {
     }
     midi_editor::MidiEditorError {
         NotFound: NoSuchPreset;
-        Refused: NoGrid NoSuchCamera OutOfRange EmptyGroove BadLanes NoRowChosen;
+        Refused: NoGrid NoSuchCamera NoSuchCursor OutOfRange EmptyGroove BadLanes NoRowChosen;
     }
     comping::CompAnalysisError {
         Refused: NotATime EmptyStretch NoStretch PhraseTooShort;

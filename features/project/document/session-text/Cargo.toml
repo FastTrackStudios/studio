@@ -32,6 +32,8 @@ chart-document.workspace = true
 light-safety.workspace = true
 # The show's palettes checked as their own actions rebuild them.
 palette.workspace = true
+# What MIDI sends where playing starts in the middle (`midi_chase.*`).
+midi-item.workspace = true
 # The show's desk checked as its own actions rebuild it.
 playback.workspace = true
 vocal-leveling.workspace = true
@@ -54,6 +56,8 @@ thiserror = { workspace = true, features = ["std"] }
 styx-tree = "5.0.0-rc.5"
 
 [dev-dependencies]
+# A song's own track template, kept.
+track-template.workspace = true
 # A hosted block, built by its processor id (the old-file test).
 plugin-host.workspace = true
 # Every project the contract's own suite passes through, each kept by the text.

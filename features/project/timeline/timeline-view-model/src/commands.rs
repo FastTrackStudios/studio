@@ -367,6 +367,15 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
                 .into(),
             ))
         }
+        Command::InsertSection => {
+            let Some(range) = presence.time_selection else { return Vec::new() };
+            // One it can't be (over another section) says so where it's refused.
+            let (id, made) = crate::song_lanes::kinds::section(&now.project.marks, range);
+            let mut asked = edit(made);
+            // Selected, so the inspector has its name to type.
+            asked.extend(edit(TimelineAction::SelectMarks { marks: vec![id], how: Pick::Only }.into()));
+            asked
+        }
         Command::InsertMarker => {
             let marks = &now.project.marks;
             let id = marks.markers().iter().map(|marker| marker.id.0).chain(marks.regions().iter().map(|region| region.id.0)).max().unwrap_or(0) + 1;
@@ -485,6 +494,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::ToggleAutomationFollowsItems => edit(ProjectAction::from(automation::AutomationAction::SetAutomationFollowsItems { on: now.project.automation.leave_points }).into()),
         Command::ToggleMasterTrack => edit(TimelineAction::ShowMaster {on:!crate::envelope::master_shown(&now.project,&now.timeline.view)}.into()),
         Command::RecallTrackView { slot } => mixer_view_model::views::slot(now.project, slot).map_or_else(Vec::new, |layout| edit(TimelineAction::ApplyTrackView { layout: Some(layout) }.into())),
+        Command::ToggleOverview => edit(TimelineAction::ShowOverview { on: !now.timeline.view.overview }.into()),
         Command::ToggleSnap => edit(TimelineAction::SetSnap { on: !now.timeline.view.snap }.into()),
         Command::RecallScreenset { slot } => vec![Asked::Screenset(slot)],
         // The window's layout is the window's: it shows or hides the panel
@@ -498,6 +508,9 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleEffectChain
         | Command::ToggleReview
         | Command::ToggleTrackManager
+        | Command::ToggleMarkManager
+        | Command::ToggleTrackOrganizer
+        | Command::ToggleBigClock
         | Command::ToggleEnvelopeManager
         | Command::ToggleCleanUp
         | Command::ToggleNoHitMarkers
@@ -507,6 +520,7 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::InsertMedia
         | Command::PrintPath
             | Command::ToggleProgressBar
+            | Command::ToggleMultiTool
             | Command::ToggleMixerMaster
             | Command::MixVersions
             | Command::OpenSteps
@@ -532,6 +546,11 @@ fn the_rest(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::MidiSpellSharps
         | Command::MidiSpellFlats
         | Command::MidiSpellByRule
+        | Command::MidiMoveCursor { .. }
+        | Command::MidiInsertNote
+        | Command::MidiHearNotes
+        | Command::MidiLengthenNotes { .. }
+        | Command::MidiChangeVelocity { .. }
         | Command::MidiApplyPanel => Vec::new(),
         // A kind of instrument's tracks at the selection, from the golden
         // template, as one step; its folder selected after.
@@ -1096,6 +1115,7 @@ mod tests {
             Command::ShiftRangeLeft,
             Command::ShiftRangeRight,
             Command::InsertRegion,
+            Command::InsertSection,
             Command::InsertTrack,
             Command::InsertEq,
             Command::InsertCompressor,

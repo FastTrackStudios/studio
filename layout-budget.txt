@@ -288,6 +288,7 @@
   15 mic-modeling-view
   55 midi
   63 midi-conventions
+  28 midi-audition
   26 midi-device
    2 midi-device-conformance
    0 midi-device-fake

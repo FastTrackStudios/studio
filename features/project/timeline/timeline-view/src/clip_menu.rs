@@ -101,7 +101,7 @@ pub fn show(
 
 /// Keep untouched mixed fields distinct from an intentional empty string.
 #[component]
-pub(crate) fn Inspector(values: clip_menu::Properties, done: EventHandler<Option<Edit>>) -> Element {
+pub fn Inspector(values: clip_menu::Properties, done: EventHandler<Option<Edit>>) -> Element {
     let mut name = use_signal(|| None::<String>);
     let mut notes = use_signal(|| None::<String>);
     let mut locked = use_signal(|| None::<bool>);

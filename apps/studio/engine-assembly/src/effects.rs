@@ -93,8 +93,12 @@ pub fn midi_out(block: &Block, built_ins: &BuiltInsRef) -> bool {
 
 /// Whether `block`'s effect has a `key` input, without making it: a
 /// built-in that takes one, or a hosted plug-in with a sidechain
-/// (`plugin_host::Ports::key_input`), made by its processor.
+/// (`plugin_host::Ports::key_input`), made by its processor; or any whose
+/// modulation follows it.
 pub fn key_in(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>) -> bool {
+    if follows_its_key(block) {
+        return true;
+    }
     let id = block.kind.processor();
     if id.format == Format::BuiltIn {
         return built_ins.key_in(&id.id);
@@ -103,6 +107,12 @@ pub fn key_in(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>)
         && hosting
             .and_then(|hosting| hosting.host.find(id))
             .is_some_and(|described| described.ports.key_input().is_some())
+}
+
+/// Whether one of `block`'s modulation routes follows its sidechain.
+pub fn follows_its_key(block: &Block) -> bool {
+    let listens = |route: &parameter_modulation::Route| route.enabled && route.source.listens_to_the_key();
+    block.modulation.iter().any(listens)
 }
 
 /// Whether `block`'s effect takes live notes apart from its track's

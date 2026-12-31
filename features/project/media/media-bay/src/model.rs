@@ -344,9 +344,8 @@ impl Show {
 /// The rows `show` keeps whose path holds `text`, ignoring case.
 #[must_use]
 pub fn filtered(rows: &[MediaRow], text: &str, show: Show) -> Vec<MediaRow> {
-    let text = text.trim().to_lowercase();
     rows.iter()
-        .filter(|row| show.keeps(row) && (text.is_empty() || row.id.to_lowercase().contains(&text)))
+        .filter(|row| show.keeps(row) && window_parts::matches(text, &[&row.id]))
         .cloned()
         .collect()
 }

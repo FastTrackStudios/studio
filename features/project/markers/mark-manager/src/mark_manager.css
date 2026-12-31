@@ -1,0 +1,30 @@
+/* The Marker Manager's columns, its lanes and the editor of the marks
+   selected; the rest is window-parts'. */
+.fts-mm .c-swatch { flex: none; width: 18px; display: flex; align-items: center; }
+.fts-mm .c-swatch .swatch { width: 10px; height: 14px; border-radius: 2px; }
+.fts-mm .c-num { flex: none; width: 26px; color: #969eab; }
+.fts-mm .c-name { flex: 1 1 0; min-width: 70px; padding-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fts-mm .c-kind { flex: none; width: 76px; color: #969eab; }
+.fts-mm .c-place { flex: none; width: 58px; text-align: right; }
+.fts-mm .c-time { flex: none; width: 78px; text-align: right; color: #969eab; }
+.fts-mm .c-lane { flex: none; width: 96px; padding-left: 14px; box-sizing: border-box; color: #969eab; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 560px) { .fts-mm .c-time, .fts-mm .c-lane { display: none; } }
+
+.fts-mm-lanes {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 10px;
+  border-bottom: 1px solid #2a2c31; background: #1b1c20;
+}
+.fts-mm-lanes .lane { display: flex; align-items: center; gap: 4px; }
+.fts-mm-lanes .lane .fts-w-field { width: 104px; height: 22px; font-size: 12px; }
+.fts-mm-lanes .many { min-width: 14px; color: #969eab; }
+.fts-mm-foot { flex: none; border-top: 1px solid #2a2c31; background: #1b1c20; }
+
+.fts-me { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 10px; color: #e8e9ec; font-size: 12px; }
+.fts-me .line { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.fts-me label { display: flex; align-items: center; gap: 6px; color: #969eab; }
+.fts-me label .fts-w-field { width: 68px; height: 26px; font-size: 12px; }
+.fts-me label.wide { flex: 1 1 140px; }
+.fts-me label.wide .fts-w-field { flex: 1 1 0; width: auto; }
+.fts-me .swatch { flex: none; width: 20px; height: 20px; padding: 0; border: 2px solid transparent; border-radius: 5px; cursor: pointer; }
+.fts-me .swatch.lit { border-color: #ffffff; }
+.fts-me .gap { flex: 1 1 0; }
