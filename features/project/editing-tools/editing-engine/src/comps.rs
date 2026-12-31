@@ -105,6 +105,28 @@ fn lane_name(comping: &Comping, lane: LaneId) -> String {
         .unwrap_or_default()
 }
 
+/// The area of `comp` that ends at `seam`, by its place among them.
+fn before_seam(comp: &comping::Comp, seam: f64) -> Option<usize> {
+    comp.areas
+        .windows(2)
+        .position(|pair| (pair[0].end - seam).abs() < 1e-6 || (pair[1].start - seam).abs() < 1e-6)
+}
+
+/// The comp's seam at `seam` put at `to`, on every track of the group.
+fn seam_moved(song: &Song, members: &[Member], seam: f64, to: f64) -> Vec<(TrackId, CompingAction)> {
+    let moved = |member: &Member| {
+        let comp = song.lanes.get(&member.track)?.active_comp()?;
+        let edge = CompingAction::MoveCompAreaEdge {
+            comp: comp.id,
+            index: u32::try_from(before_seam(comp, seam)?).ok()?,
+            edge: Edge::End,
+            to,
+        };
+        Some((member.track, edge))
+    };
+    members.iter().filter_map(moved).collect()
+}
+
 /// The group comped as one: the tracks in `folder`, in folders in it too
 /// (and it), with lanes;
 /// with none named, the song's first edit group, else every track with two
@@ -1027,6 +1049,7 @@ impl EditingEngine {
                         .map_or_else(|| format!("lane {}", lane.0), |(n, _)| n.clone())
                 };
                 let mut seams = Vec::new();
+                let mut actions = Vec::new();
                 for (at, before, after) in comping_dsp::seams(&areas, span) {
                     let window = (at - 0.1, at + 0.1);
                     let mut heard_tracks = Vec::new();
@@ -1050,6 +1073,10 @@ impl EditingEngine {
                     let candidates: Vec<f64> = (0..=100).map(|k| 0.05 + f64::from(k) * 0.001).collect();
                     let best = quantize_dsp::seam::best(&sources, rate, &candidates, (0.1, 0.05));
                     let (best_at, heard_best) = best.map_or((at, here), |s| (window.0 + s.at, s.heard));
+                    let moves = comping_dsp::moves(at, here, best_at, heard_best);
+                    if moves {
+                        actions.extend(seam_moved(song, &members, at, best_at));
+                    }
                     seams.push(SeamSurvey {
                         at,
                         before: Take(name(before)),
@@ -1057,12 +1084,12 @@ impl EditingEngine {
                         heard: here,
                         best_at,
                         heard_best,
-                        moves: comping_dsp::moves(at, here, best_at, heard_best),
+                        moves,
                     });
                 }
                 Ok(CompAnalysis {
                     answer: CompAnalysisAnswer::Seams { seams },
-                    actions: Vec::new(),
+                    actions,
                 })
             }
         }
@@ -1111,13 +1138,7 @@ impl EditingEngine {
         for member in members {
             let Some(comping) = song.lanes.get(&member.track) else { continue };
             let Some(comp) = comping.active_comp() else { continue };
-            let Some(k) = comp
-                .areas
-                .windows(2)
-                .position(|pair| (pair[0].end - seam).abs() < 1e-6 || (pair[1].start - seam).abs() < 1e-6)
-            else {
-                continue;
-            };
+            let Some(k) = before_seam(comp, seam) else { continue };
             let index = u32::try_from(k).unwrap_or(u32::MAX);
             let (left, right) = (&comp.areas[k], &comp.areas[k + 1]);
             actions.push((

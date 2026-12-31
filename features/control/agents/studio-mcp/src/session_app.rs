@@ -44,6 +44,7 @@ pub const SESSION: Profile = Profile {
         "session",
         "devices",
         "window",
+        "workflow",
     ]),
     more: false,
     // Small on purpose: what a client holds from the first message (the

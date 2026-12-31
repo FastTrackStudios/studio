@@ -618,6 +618,7 @@ studio-mcp = { path = "features/control/agents/studio-mcp" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 studio-web-engine = { path = "apps/studio-web/engine-assembly" }
 studio-web-assembly = { path = "apps/studio-web/web-assembly" }
+workflows = { path = "features/control/workflows/workflows" }
 surface-host = { path = "features/control/control-surfaces/surface-host" }
 sync = { path = "features/session/sync/sync" }
 sync-conformance = { path = "features/session/sync/sync-conformance" }

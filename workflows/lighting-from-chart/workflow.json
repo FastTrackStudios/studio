@@ -1,0 +1,45 @@
+{
+  "name": "lighting-from-chart",
+  "says": "Make a song's light show from its sections: a look for each, checked section by section with no rig and no light output.",
+  "args": [
+    { "name": "sections", "says": "Each section and its look: [{section, nth, colour, level}], the colours by their palettes' names." },
+    { "name": "groups", "says": "The groups of the rig that carry the show, by name." },
+    { "name": "aims", "says": "Where each group that moves points: {group: a focus point or a position palette, by name}.", "default": {} }
+  ],
+  "sets": ["lighting"],
+  "steps": [
+    {
+      "name": "read",
+      "goal": "Know the song's sections and the rig's groups, and light only what is there.",
+      "uses": ["lighting.song", "lighting.brief", "lighting.rig", "lighting.palettes"],
+      "checks": [
+        { "says": "the song has sections", "read": "lighting.song", "at": "sections", "must": { "be_empty": false } },
+        { "says": "the rig has groups", "read": "lighting.rig", "at": "groups", "must": { "be_empty": false } }
+      ]
+    },
+    {
+      "name": "program",
+      "goal": "Every section has a look, its level following the song's dynamics.",
+      "uses": ["lighting.start_show", "lighting.place", "lighting.change", "lighting.shows"],
+      "checks": [
+        { "says": "the show has lighting items", "read": "lighting.shows", "at": "items/*/clips", "must": { "be_empty": false } }
+      ]
+    },
+    {
+      "name": "check",
+      "goal": "Nothing dark, flashing or unlit that isn't meant.",
+      "uses": ["lighting.check", "lighting.picture", "lighting.declare", "lighting.change"],
+      "checks": [
+        { "says": "nothing is found that wasn't declared as meant", "read": "lighting.check", "with": { "per_second": 4 }, "at": "findings", "must": { "be_empty": true } }
+      ]
+    },
+    {
+      "name": "leave",
+      "goal": "The show saved with the song. Turning on light output is a person's to do.",
+      "uses": ["project_file.save_session"],
+      "checks": [
+        { "says": "the song is saved", "read": "project_file_read.list_versions", "at": "versions/unsaved", "must": { "be": false } }
+      ]
+    }
+  ]
+}

@@ -24,6 +24,8 @@ pub(crate) struct Status {
     pub steps_open: Signal<bool>,
     /// The agents at work here.
     pub agents: Signal<Vec<crate::steps::AgentShown>>,
+    /// The workflow an agent is in the middle of ([`crate::guided`]).
+    pub guided: Signal<Option<crate::guided::Shown>>,
     /// Everyone's, beside them.
     pub everyones: Signal<crate::steps::Everyones>,
     pub save_error: Signal<Option<String>>,
@@ -188,6 +190,12 @@ impl Status {
         let agents = screen.agents_shown();
         if *self.agents.peek() != agents {
             self.agents.set(agents);
+        }
+        if slow {
+            let guided = crate::guided::here(screen);
+            if *self.guided.peek() != guided {
+                self.guided.set(guided);
+            }
         }
         let Some(hub) = &screen.platform.hub else { return };
         let engine = hub.borrow().engine().clone();

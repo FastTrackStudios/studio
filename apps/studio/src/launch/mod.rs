@@ -646,6 +646,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             std::process::exit(crate::agent::act(&call))
         }
         Some(("agent-pass", rest)) => std::process::exit(crate::agent::pass(rest)),
+        Some(("workflow", rest)) => return crate::agent::workflow(rest),
         Some(("look", rest)) => std::process::exit(crate::agent::look(rest)),
         Some(("point", rest)) => std::process::exit(crate::agent::point(rest)),
         Some(("gallery", rest)) => std::process::exit(crate::gallery::gallery(rest)),

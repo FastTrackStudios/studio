@@ -84,6 +84,7 @@ mod framed;
 mod freeze;
 pub mod freezes;
 pub mod gallery;
+mod guided;
 #[cfg(feature = "showcase")]
 pub mod harness;
 mod held;

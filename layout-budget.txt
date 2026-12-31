@@ -632,5 +632,6 @@
    7 web-page
    4 which-key
   32 window-parts
+   7 workflows
   23 workspace
    0 xtask

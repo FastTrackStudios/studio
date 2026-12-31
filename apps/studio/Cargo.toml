@@ -163,6 +163,7 @@ architect-mcp.workspace = true
 lighting-lens.workspace = true
 signal-lens.workspace = true
 song-notes-lens.workspace = true
+workflows.workspace = true
 # The effect library the lens lays over its offline check (agent.rs `effects`).
 light-effect-library.workspace = true
 architect-surface.workspace = true
@@ -476,6 +477,8 @@ objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", 
 [dev-dependencies]
 # A macro in a file beside a song (tests/macros.rs).
 macro-files.workspace = true
+# The made-up rig a workflow lights (src/tests/workflows.rs).
+view-fixtures.workspace = true
 jobs-fake.workspace = true
 group.workspace = true
 tool-conformance.workspace = true

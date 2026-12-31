@@ -245,7 +245,8 @@ pub enum CompAnalysisAction {
     /// Every take of the group ranked for each stretch (`COMP_CANDIDATES`).
     RankTakes { stretches: Vec<Stretch> },
     /// Every seam of the comp within `start..end` (none: all), with where
-    /// each is heard least (`COMP_SEAMS`'s survey; a dry run).
+    /// each is heard least (`COMP_SEAMS`'s survey; a dry run). Its actions
+    /// put those worth moving there.
     SurveySeams {
         #[serde(default)]
         start: Option<f64>,
