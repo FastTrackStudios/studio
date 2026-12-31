@@ -1174,8 +1174,8 @@ mod tests {
         }
         let mut screen = Headless::new(VirtualDom::new(Slow), (300, 300), 0.0);
         screen.double_click((50.0, 50.0), 100.0);
-        assert!(screen.find("[data-doubles='1']").is_some(), "one double click");
-        assert!(screen.find("[data-clicks='3']").is_some(), "the slow press, then two quick ones");
+        assert!(screen.find("[data-doubles=1]").is_some(), "one double click");
+        assert!(screen.find("[data-clicks=3]").is_some(), "the slow press, then two quick ones");
     }
 
     /// Blitz took a press that moved more than 2 px over a button's words for
@@ -1227,18 +1227,22 @@ mod tests {
             screen.down((x, y), now_ms);
             screen.move_to((x, y - by / 2.0), true, now_ms + 10.0);
             screen.move_to((x, y - by), true, now_ms + 20.0);
+            // Where the finger has it: let go, the list runs on by the
+            // wall's clock.
+            let held = screen.find("[data-row=1]").expect("still visible").1;
             screen.up((x, y - by), now_ms + 30.0);
             screen.settle(now_ms + 40.0);
+            held
         };
         let top = screen.find("[data-row=1]").expect("drawn").1;
         swipe(&mut screen, 6.0, 100.0);
         assert_eq!(pressed(&screen), "1", "6 points of slip");
         assert_eq!(screen.find("[data-row=1]").expect("drawn").1, top);
-        swipe(&mut screen, 40.0, 1_000.0);
+        let held = swipe(&mut screen, 40.0, 1_000.0);
         assert_eq!(pressed(&screen), "1", "a drag is no tap");
         // The first move crosses the tap threshold and starts the pan.
         // The second moves the list by the remaining 20 points.
-        assert_eq!(screen.find("[data-row=1]").expect("still visible").1, top - 20.0);
+        assert_eq!(held, top - 20.0);
     }
 
     #[test]
