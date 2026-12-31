@@ -17,7 +17,10 @@ use time::{SampleRate, Samples};
 use track::TrackId;
 use transport::{TransportAction, TransportState};
 
-use crate::desk::{News, Say};
+use crate::{
+    desk::{News, Say},
+    strips::{StripPoint, StripReading},
+};
 
 /// Levels waiting to be heard: over a minute of them.
 const MOST_WAITING: usize = 2_048;
@@ -51,6 +54,15 @@ pub struct Far {
     moved: u32,
     waiting: VecDeque<Reading>,
     meters: Meters,
+    strip: Option<Strip>,
+}
+
+/// The channel whose meter card is open here.
+struct Strip {
+    point: StripPoint,
+    /// How many readings came, and the last.
+    readings: u64,
+    last: Option<StripReading>,
 }
 
 /// Nothing new has been played for this long, in parts of a second: it's
@@ -100,8 +112,47 @@ impl Far {
                     gone,
                 });
             }
+            News::Strip { point, reading } => {
+                // One of a point that isn't looked at any more was on its way.
+                if let Some(strip) = self.strip.as_mut().filter(|strip| strip.point == point) {
+                    strip.readings += 1;
+                    strip.last = Some(reading);
+                }
+            }
             News::Kit { .. } | News::Open(_) | News::Review { .. } => {}
         }
+    }
+
+    /// The meter card here shows `point` from now on: what to say to home.
+    /// Saying it again keeps what was read.
+    pub fn watches_strip(&mut self, point: StripPoint) -> Say {
+        if self.strip.as_ref().is_none_or(|strip| strip.point != point) {
+            self.strip = Some(Strip {
+                point,
+                readings: 0,
+                last: None,
+            });
+        }
+        Say::Strip { point: Some(point) }
+    }
+
+    /// The card of `point` closed: what to say, unless another took its place.
+    pub fn leaves_strip(&mut self, point: StripPoint) -> Option<Say> {
+        self.strip.take_if(|strip| strip.point == point)?;
+        Some(Say::Strip { point: None })
+    }
+
+    #[must_use]
+    pub fn strip_watched(&self) -> Option<StripPoint> {
+        self.strip.as_ref().map(|strip| strip.point)
+    }
+
+    /// How many readings of the watched point came, and the last. It isn't
+    /// held back till its sound is heard: it's of the last seconds, and there
+    /// may be no sound here at all.
+    #[must_use]
+    pub fn strip(&self) -> (u64, Option<&StripReading>) {
+        self.strip.as_ref().map_or((0, None), |strip| (strip.readings, strip.last.as_ref()))
     }
 
     /// This device's clock, at `now` of its `rate`, counted at home's: a

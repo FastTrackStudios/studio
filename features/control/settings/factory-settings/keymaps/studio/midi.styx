@@ -54,6 +54,7 @@ bindings (
     {keys "<C-down>", action "command.midi_change_velocity by=-8", context @Midi, desc "The selected notes softer"}
     {keys "<D-up>", action "command.midi_change_velocity by=8", context @Midi, desc "The selected notes louder"}
     {keys "<D-down>", action "command.midi_change_velocity by=-8", context @Midi, desc "The selected notes softer"}
+    {keys "<S-e>", action "command.midi_edit_inline", desc "Edit the selected MIDI item in the arrangement, or leave it"}
     // The tools: a number takes one up, a letter held is one until it's
     // let go. The letter's plain binding keeps the arrangement's from running.
     {keys "1", action "midi_editor.set_midi_tool tool=pointer", context @Midi, desc "Point: select, move, resize"}

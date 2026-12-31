@@ -22,10 +22,11 @@ use crate::model::{
     bar::{self, Button, Placed},
     beside::{self, Beside, Ghost, Opened},
     camera::Camera,
-    cursor,
+    cursor, dense,
     gesture::{self, At, Editing, Grab},
     grid, heard,
     index::NoteIndex,
+    inline::{self, Inline},
     lanes,
     layout::{BAND_H, KEYS_W, Layout, NAMES_W, RULER_H, Spot, UNMEASURED, VELOCITY_H},
     measure::Measure,
@@ -215,6 +216,10 @@ pub fn MidiEditor(
     /// the editor is in the window ([`crate::MidiRemote`]).
     #[props(default)]
     remote: Option<crate::MidiRemote>,
+    /// In an item of the arrangement: only the roll and its keys, where the
+    /// arrangement has them, the rows those `view` says.
+    #[props(default)]
+    inline: Option<Inline>,
     /// The multi-tool on: its zones over the velocity lane for the notes
     /// selected.
     #[props(default)]
@@ -238,6 +243,9 @@ pub fn MidiEditor(
         let mut view = view;
         if let Some((dial, value)) = turning() {
             view.turn(dial, value);
+        }
+        if inline.is_some() {
+            view.panel = None;
         }
         view
     };
@@ -336,7 +344,8 @@ pub fn MidiEditor(
     let song = open_items::song_bands(&bands, &view, (&item, &tempo, ahead));
     let measure = Measure::of(&item, &tempo).ahead(ahead);
     let guess = window.map_or(UNMEASURED, |(w, h)| (f64::from(w), f64::from(h)));
-    let (width, height) = size().unwrap_or(guess);
+    let measured = size();
+    let (width, height) = inline.map_or_else(|| measured.unwrap_or(guess), |inline| inline.size);
     let Selected {
         notes: chosen,
         points: points_chosen,
@@ -344,7 +353,10 @@ pub fn MidiEditor(
     } = beside.selected(selection).kept(&content);
     // The lanes under the roll, one being resized as tall as it's dragged.
     let shown_lanes = {
-        let mut shown = view.shown_lanes(&lanes::lanes(&content));
+        let mut shown = match inline {
+            Some(_) => Vec::new(),
+            None => view.shown_lanes(&lanes::lanes(&content)),
+        };
         if let Some(Dragging {
             grab: Grab::LaneSize { lane, height },
             value,
@@ -381,28 +393,37 @@ pub fn MidiEditor(
         view.camera_on(item.id).map_or(0, |camera| camera.left.round() as i64) + ahead,
     );
     let key_text = key.map_or_else(|| "C major".to_owned(), |key| key.name());
-    let bar = bar::lay(
-        &view,
-        &asks,
-        &bar::Says {
-            key: &key_text,
-            notes: content.notes.len(),
-            selected: chosen.len(),
-            refused: refusal.as_deref(),
-            found: found.as_ref().map(BTreeSet::len),
-            lanes: &shown_lanes,
-            offers: &offers,
-            names: Some(&names),
-            open: &open,
-            front: Some(item.id),
-        },
-        width,
-    );
+    let bar = match inline {
+        Some(_) => bar::inline(item.id, width, refusal.as_deref()),
+        None => bar::lay(
+            &view,
+            &asks,
+            &bar::Says {
+                key: &key_text,
+                notes: content.notes.len(),
+                selected: chosen.len(),
+                refused: refusal.as_deref(),
+                found: found.as_ref().map(BTreeSet::len),
+                lanes: &shown_lanes,
+                offers: &offers,
+                names: Some(&names),
+                open: &open,
+                front: Some(item.id),
+            },
+            width,
+        ),
+    };
     let body = Layout {
         width,
         height: (height - bar.height).max(0.0),
-        keys: if lines.is_some() { NAMES_W } else { KEYS_W },
+        keys: match inline {
+            Some(inline) => inline.keys,
+            None if lines.is_some() => NAMES_W,
+            None => KEYS_W,
+        },
         bar: bar.height,
+        ruler: if inline.is_some() { 0.0 } else { RULER_H },
+        velocity: if inline.is_some() { 0.0 } else { VELOCITY_H },
         bands: BAND_H * song.len() as f64,
         lanes: Layout::fitted(
             height - bar.height - BAND_H * song.len() as f64,
@@ -416,8 +437,15 @@ pub fn MidiEditor(
         .map(|(shown, height)| midi_editor::ShownLane { height: *height, ..shown })
         .collect();
     let (_, _, roll_w, roll_h) = body.roll();
-    let cam = match view.camera_on(item.id) {
-        Some(kept) => Camera {
+    // The pitches an item shows, as its keys' wheel last left them.
+    let inline_rows = inline.map(|_| {
+        view.inline
+            .and_then(|inline| inline.rows)
+            .unwrap_or_else(|| inline::rows_of(&own_content))
+    });
+    let cam = match (inline.zip(inline_rows), view.camera_on(item.id)) {
+        (Some((inline, rows)), _) => inline.camera(rows, lines.map(Lines::len), roll_h),
+        (None, Some(kept)) => Camera {
             zoom: kept.zoom,
             row: kept.row,
             left: (kept.left + ahead as f64).max(first),
@@ -426,7 +454,7 @@ pub fn MidiEditor(
             lines: lines.map_or(crate::model::camera::PITCHES, |lines| lines.len() as f64),
         }
         .held(roll_h),
-        None => {
+        (None, None) => {
             let cam = fit(
                 &fitted,
                 (item.id, bounds.len()),
@@ -442,7 +470,10 @@ pub fn MidiEditor(
             lines.map_or(cam, |lines| cam.over(lines.len(), roll_h))
         }
     };
-    let cam = {
+    // (In an item it looks where the arrangement does, whatever the cursor.)
+    let cam = if inline.is_some() {
+        cam
+    } else {
         let cursor = view.cursor_on(item.id);
         let mut kept = followed.borrow_mut();
         let shown = Followed::now(kept.as_ref(), cam, (cursor, view.camera), |cam| {
@@ -484,9 +515,20 @@ pub fn MidiEditor(
 
     // While a drag moves: what letting go would leave, drawn instead.
     let drag_now = dragging();
+    // The notes near the screen: a screen either side across, every row a
+    // screen up and down, so a scroll's frames before the next render still
+    // have them.
+    let near_in = |index: &NoteIndex| {
+        let (left, right) = (cam.ticks_at(-roll_w).floor() as i64, cam.ticks_at(2.0 * roll_w).ceil() as i64);
+        let rows = (roll_h / cam.row.max(1.0)).ceil();
+        let low = (cam.top - 2.0 * rows - 1.0).clamp(0.0, 127.0) as u8;
+        let high = (cam.top + rows).clamp(0.0, 127.0) as u8;
+        index.within((left, right), (low, high)).0
+    };
+    let near_now = near_in(&on_rows.index);
     let previewed = drag_now
         .as_ref()
-        .and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap))
+        .and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap, &near_now))
         .or_else(|| content.apply(shaping.read().as_ref()?).ok())
         .or_else(|| asked.and_then(Result::ok));
     // It's heard as it's drawn, and the items open alone if they're soloed.
@@ -501,28 +543,19 @@ pub fn MidiEditor(
     sounding.borrow_mut().now(hears.unwrap_or_default(), alone, &execute);
     let drawn: &MidiItem = previewed.as_ref().unwrap_or(&content);
     let drawn_end = if previewed.is_some() { drawn.end() } else { read.end };
-    // A drag's preview is a new content: spelt and indexed afresh (a batch
-    // transform instead is #899's next step); else what was kept.
+    // A preview is a new content (a drag's, only what's near and held); else
+    // what was kept.
     let (spelt, index, drawn_lined) = match &previewed {
         Some(preview) => {
             let lined = lines.map(|lines| Rc::new(lines.lined(preview)));
             let index = NoteIndex::of(lined.as_deref().unwrap_or(preview));
-            (Rc::new(roll::spellings(preview)), Rc::new(index), lined)
+            (Rc::new(roll::respelt(preview, &content, &read.spelt)), Rc::new(index), lined)
         }
         None => (read.spelt.clone(), on_rows.index.clone(), lines.map(|_| lined.clone())),
     };
     // Each note on the row it's drawn on.
     let on_lines: &MidiItem = drawn_lined.as_deref().unwrap_or(drawn);
-    // The notes near the screen: a screen either side across, every row
-    // a screen up and down, so a scroll's frames before the next render
-    // still have them.
-    let near = {
-        let (left, right) = (cam.ticks_at(-roll_w).floor() as i64, cam.ticks_at(2.0 * roll_w).ceil() as i64);
-        let rows = (roll_h / cam.row.max(1.0)).ceil();
-        let low = (cam.top - 2.0 * rows - 1.0).clamp(0.0, 127.0) as u8;
-        let high = (cam.top + rows).clamp(0.0, 127.0) as u8;
-        index.within((left, right), (low, high)).0
-    };
+    let near = if previewed.is_some() { near_in(&index) } else { near_now };
     let after = drag_now
         .as_ref()
         .map(|drag| gesture::release(&ed, &drag.grab, drag.at, drag.value, drag.snap))
@@ -629,7 +662,19 @@ pub fn MidiEditor(
         cam.ticks_at(2.0 * roll_w)
             .min((drawn_end.max(read.end) as f64) + 8.0 * crate::model::TPQ * 4.0),
     );
-    let named = roll::named_among(drawn, &near, &spelt, &shown_selection, |at| measure.bar_at(at as f64).bar);
+    // Far out, neighbours too narrow to tell apart are drawn as one.
+    let (alone, runs) = dense::runs(on_lines, &near, cam.zoom / crate::model::TPQ, |id| {
+        let note = on_lines
+            .notes
+            .get(&id)
+            .filter(|note| !lines.is_some_and(|lines| lines.hits(note.pitch)))?;
+        Some(dense::Looks {
+            selected: shown_selection.contains(&id),
+            muted: note.muted,
+            dimmed: found.as_ref().is_some_and(|found| !found.contains(&id)),
+        })
+    });
+    let named = roll::named_among(drawn, &alone, &spelt, &shown_selection, |at| measure.bar_at(at as f64).bar);
     let sheet = {
         let hues = look.hues.pitch;
         let own = look.chrome.text;
@@ -656,7 +701,7 @@ pub fn MidiEditor(
                 start: note.start as f64,
                 end: note.end() as f64,
                 pitch: on,
-                hit: lines.is_some_and(|lines| lines.hits(on)),
+                kind: note_kind(lines.is_some_and(|lines| lines.hits(on))),
                 ghost: false,
                 name: called.map(|(name, _)| name.clone()),
                 key: hash_of((
@@ -673,8 +718,32 @@ pub fn MidiEditor(
                 stem: lanes::y_of(None, f64::from(note.velocity), VELOCITY_H) / VELOCITY_H,
             })
         });
+        let own_runs = runs.iter().filter_map(|run| {
+            let (pitch, on) = (drawn.notes.get(&run.first)?.pitch, on_lines.notes.get(&run.first)?.pitch);
+            // In steps, so runs alike are drawn from one picture.
+            let filled = (run.filled() * 8.0).ceil() / 8.0;
+            let values = ::theme::pages::Values::new()
+                .color("note.color", hues[usize::from(pitch % 12)])
+                .num("note.velocity", f64::from(run.velocity / 8 * 8) / 127.0)
+                .num("note.density", filled)
+                .flag("note.selected", run.looks.selected)
+                .flag("note.muted", run.looks.muted)
+                .flag("note.dimmed", run.looks.dimmed);
+            let looks = (run.looks.selected, run.looks.muted, run.looks.dimmed);
+            Some(midi_editor_canvas::Note {
+                start: run.start as f64,
+                end: run.end as f64,
+                pitch: on,
+                kind: midi_editor_canvas::NoteKind::Run,
+                ghost: false,
+                name: None,
+                key: hash_of(("run", pitch % 12, run.velocity / 8, filled.to_bits(), looks, look_id(&look))),
+                values,
+                stem: lanes::y_of(None, f64::from(run.velocity), VELOCITY_H) / VELOCITY_H,
+            })
+        });
         // The others' first, under the front one's.
-        let notes = ghosts.into_iter().chain(own_notes).collect();
+        let notes = ghosts.into_iter().chain(own_runs).chain(own_notes).collect();
         let person = |other: &Other| {
             ::theme::pages::Values::new()
                 .text("person.name", &other.name)
@@ -713,9 +782,9 @@ pub fn MidiEditor(
             sizes: midi_editor_canvas::Sizes {
                 keys: body.keys,
                 bar: bar.height,
-                ruler: RULER_H,
+                ruler: body.ruler,
                 band: BAND_H,
-                velocity: VELOCITY_H,
+                velocity: body.velocity,
             },
             bar: bar.buttons.iter().map(|placed| painted(placed, &open, &view, own)).collect(),
             trail,
@@ -789,6 +858,7 @@ pub fn MidiEditor(
             keys: body.keys,
             roll_y: body.bar + body.over_roll(),
             roll: (roll_w, roll_h),
+            inline: inline.is_some(),
             sizes,
             edges: edges.clone(),
         };
@@ -876,6 +946,7 @@ pub fn MidiEditor(
             let pages = look.pages.clone();
             Rc::new(move |width| open_items::chip_parts(&pages, width))
         },
+        inline: inline_rows,
         beside: beside.clone(),
         ghosts: behind.ghosts.clone(),
     };
@@ -1062,6 +1133,11 @@ pub fn MidiEditor(
         move |evt: WheelEvent| {
             let on = evt.element_coordinates();
             let dy = evt.delta().strip_units().y;
+            // Over an item's roll it's the arrangement's: only its keys take it.
+            if inline.is_some_and(|inline| on.x >= inline.keys) {
+                return;
+            }
+            evt.stop_propagation();
             evt.prevent_default();
             feed(tool_host::host::Raw::Wheel {
                 at: tool::Point { x: on.x, y: on.y },
@@ -1091,6 +1167,12 @@ pub fn MidiEditor(
         div {
             "data-midi-editor": "{item.id.0}",
             tabindex: "0",
+            // In an item it has the keys as it opens, with no click first.
+            onmounted: move |evt: MountedEvent| async move {
+                if inline.is_some() {
+                    let _ = evt.set_focus(true).await; // Where nothing can, a press gives it.
+                }
+            },
             onkeydown: escaped,
             // Sized as a flex item that stretches (its host is a flex box):
             // all it holds is placed absolutely, so it has no height of its own.
@@ -1474,6 +1556,15 @@ pub(crate) fn hash_of(parts: impl std::hash::Hash) -> u64 {
     hasher.finish()
 }
 
+/// How a note is drawn on its row: a mark where its row's are.
+pub(crate) fn note_kind(hit: bool) -> midi_editor_canvas::NoteKind {
+    if hit {
+        midi_editor_canvas::NoteKind::Mark
+    } else {
+        midi_editor_canvas::NoteKind::Bar
+    }
+}
+
 /// A number for the look, so a page drawn in one look isn't kept for another.
 fn look_id(look: &std::sync::Arc<::theme::Look>) -> usize {
     std::sync::Arc::as_ptr(look) as usize
@@ -1619,6 +1710,8 @@ fn bar_anchor(n: usize, placed: &Placed, button_h: f64) -> tool::Anchor {
         Button::Dial(dial) => Anchor::new(format!("dial:{dial:?}"), "dial", place)
             .with("dial", text(&placed.label))
             .with("value", text(placed.value.as_deref().unwrap_or_default())),
+        Button::Full(_) => control("control:full".into(), "full"),
+        Button::Leave => control("control:leave".into(), "leave"),
         Button::Apply => control("control:apply".into(), "apply").with("says", text(&placed.label)),
         Button::Groove => control("control:groove".into(), "groove").with("on", Value::Flag(placed.on)),
         Button::Keep => control("control:keep".into(), "keep"),
@@ -1675,6 +1768,8 @@ struct Placing {
     /// The roll's top.
     roll_y: f64,
     roll: (f64, f64),
+    /// In an item of the arrangement: no ruler and no velocities.
+    inline: bool,
     sizes: Sized,
     edges: Edges,
 }
@@ -1754,7 +1849,7 @@ fn geometry(
     let keys_w = at.keys;
     let (roll_x, roll_y) = (keys_w, at.roll_y);
     let velocity_y = roll_y + roll_h;
-    let lane_y = velocity_y + VELOCITY_H;
+    let lane_y = velocity_y + if at.inline { 0.0 } else { VELOCITY_H };
     // The whole editor, under everything: what the pointer's tool is
     // picked over.
     let mut anchors = vec![Anchor::new(
@@ -1772,8 +1867,10 @@ fn geometry(
         anchors.push(bar_anchor(n, placed, at.sizes.button_h));
     }
     // The ruler and its beats.
-    anchors.push(Anchor::new("ruler", "ruler", rect(roll_x, bar.height, roll_w, RULER_H)).with("roll_ruler", text("true")));
-    for mark in marks {
+    if !at.inline {
+        anchors.push(Anchor::new("ruler", "ruler", rect(roll_x, bar.height, roll_w, RULER_H)).with("roll_ruler", text("true")));
+    }
+    for mark in marks.iter().filter(|_| !at.inline) {
         let x = roll_x + cam.x_of(mark.ticks);
         let mut anchor = Anchor::new(
             format!("beat:{}.{}", mark.bar, mark.beat),
@@ -1822,8 +1919,11 @@ fn geometry(
         );
     }
     // The notes on screen, and their stems.
-    anchors
-        .push(Anchor::new("velocity", "velocity-lane", rect(roll_x, velocity_y, roll_w, VELOCITY_H)).with("velocity_lane", text("true")));
+    if !at.inline {
+        anchors.push(
+            Anchor::new("velocity", "velocity-lane", rect(roll_x, velocity_y, roll_w, VELOCITY_H)).with("velocity_lane", text("true")),
+        );
+    }
     for note in notes {
         anchors.push(
             Anchor::new(
@@ -1861,6 +1961,9 @@ fn geometry(
                 )
                 .inside(inside.clone()),
             );
+        }
+        if at.inline {
+            continue;
         }
         let top = lanes::y_of(None, f64::from(note.velocity), VELOCITY_H);
         let stem_w = at.sizes.stem_w;

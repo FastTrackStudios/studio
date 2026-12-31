@@ -50,7 +50,7 @@ pub struct Fixture {
 }
 
 /// Every fixture's name, in the order `view-bench --fixture` lists them.
-pub const NAMES: [&str; 19] = [
+pub const NAMES: [&str; 20] = [
     "empty",
     "one-track",
     "song",
@@ -66,6 +66,7 @@ pub const NAMES: [&str; 19] = [
     "live",
     "midi",
     "midi-items",
+    "midi-inline",
     "lantern",
     "people",
     "harbor-lights",
@@ -91,6 +92,8 @@ pub fn named(name: &str) -> Option<Fixture> {
         "live" => live::live(),
         "midi" => midi::midi(),
         "midi-items" => midi::midi_items(),
+        "midi-inline" => midi::midi_inline(),
+        "midi-dense" => midi::midi_dense(),
         "lantern" => charts::lantern(),
         "harbor-lights" => charts::harbor_lights(),
         "paper-boats" => charts::paper_boats(),

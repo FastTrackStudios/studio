@@ -244,6 +244,13 @@
       <Rectangle name="Selected" x=4 y=4 w=12 h=12 radius=1 rotation=45 stroke-weight=2 bind:x="w * 0.18" bind:y="h * 0.18" bind:w="w * 0.64" bind:h="h * 0.64" bind:visible="note.selected" bind:stroke="$selected" />
     </Frame>
   </Page>
+  <!-- Far out: neighbours on a row too narrow to tell apart, the stronger
+       the more of it they fill. -->
+  <Page name="editor.note.density">
+    <Frame name="Density" w=8 h=12 bind:w="w" bind:h="h" bind:opacity="note.dimmed ? 0.18 : (note.muted ? 0.35 : 1)">
+      <Rectangle name="Body" w=8 h=12 bind:w="w" bind:h="h" bind:opacity="0.35 + 0.65 * note.density" bind:fill="note.selected ? $selected : mix(note.color, $editor.row_a, 0.6 * (1 - note.velocity))" />
+    </Frame>
+  </Page>
   <!-- Where an item starts and ends, with more than one open. -->
   <Page name="editor.item.bounds">
     <Frame name="Bounds" w=200 h=400 bind:w="w" bind:h="h">

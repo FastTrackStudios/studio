@@ -136,6 +136,37 @@ with its last note.
 - **`move_notes_to_item`** takes notes to another item, or copies them,
   to when they played. `NoBeats` refuses an item with no beats to be on.
 
+## Long items
+
+100,000 notes in an item stay quick to edit (#899; numbers in `PERF.md`).
+The view asks an index for the notes near the screen and draws those. A
+drag applies its edit to those and to the notes held, when the edit reads
+no others (`model/gesture.rs`, `reads_only`). Far out, notes under 3 px that
+are neighbours on a row are drawn as one (`model/dense.rs`), on the pack's
+`editor.note.density` page.
+
+## Edited where it lies
+
+One MIDI item at a time can be edited in the arrangement itself: Shift+E with
+it selected, or "Edit notes here" in its menu. It's the editor's own component
+(`MidiEditor`, its `inline` set) in the item's body, so the selection, the
+grid, the tools, the row names and every gesture are the editor's, and each is
+the same action. What differs:
+
+- **Across** it lies where the arrangement has the item, at the arrangement's
+  zoom; the wheel over the notes is the arrangement's.
+- **Down** it shows its notes and a little room. The wheel over the keys
+  scrolls the rows (with the editor's row zoom keys, shows fewer or more);
+  double-click the keys and they fit again (`set_midi_inline_rows`).
+- **No velocity lane**, so Alt and drag a note up or down for its velocity
+  (`midi.inline.note` in the mouse map).
+- **The item's name** over it is still the item's: drag it to move the item,
+  double-click it for the full editor. So does "Editor" at its right; × or
+  Escape leaves it.
+
+The arrangement (`timeline-view`) knows none of this: its `inside` slot says
+where an item's body is and keeps the presses there from being its own.
+
 ## Roles
 
 `role` is one of `click`, `count`, `guide` or `chart` (`midi_conventions::Role`).

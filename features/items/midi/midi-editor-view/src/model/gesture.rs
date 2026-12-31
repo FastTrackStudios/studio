@@ -12,12 +12,12 @@
 //! content, no pitch past 0 or 127), as the contract asks of a view that
 //! wants a clamp; a key that would go past them is sent, and refused.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use item::ItemId;
 use key_bindings::CursorStep;
 use midi_editor::{Asks, Dial, LANE_HEIGHTS, LaneDraw, MidiEditorAction, MidiTool, MidiView, ShownLane};
-use midi_item::filter::{NoteFilter, Span};
+use midi_item::filter::{NoteFilter, Span, Target};
 use midi_item::tools::Scale;
 use midi_item::{EventId, MidiItem, MidiItemAction, NewNote, Note, NoteId, TICKS_PER_QUARTER};
 use midi_selection::{Likeness, MidiSelection, Pick, SelectionAction};
@@ -757,6 +757,8 @@ pub enum Key {
     Louder(i32),
     /// The selected notes heard, or those under the cursor.
     Hear,
+    /// The item edited where it lies in the arrangement, or no longer.
+    Inline,
 }
 
 /// How [`Key::Spell`] writes the notes.
@@ -785,8 +787,16 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
         Key::Insert => return cursor::written(ed),
         // Heard, not done ([`super::heard`]).
         Key::Hear => return Done::default(),
-        // Escape: the panel's preview first, the selection next.
+        Key::Inline => {
+            let item = (ed.view.inlined() != Some(item)).then_some(item);
+            return Done::shows(MidiEditorAction::EditMidiInline { item });
+        }
+        // Escape: the panel's preview first, the selection next, and with
+        // neither an item edited in the arrangement is left.
         Key::SelectNone if ed.view.panel.is_some() => return Done::shows(MidiEditorAction::SetMidiPanel { panel: None }),
+        Key::SelectNone if ed.selection.is_empty() && ed.points.is_empty() && ed.view.inlined() == Some(item) => {
+            return Done::shows(MidiEditorAction::EditMidiInline { item: None });
+        }
         Key::SelectNone => return Done::selects(BTreeSet::new()),
         Key::InvertSelection => return selecting(ed, &SelectionAction::InvertSelection { item }),
         // With points selected, a key is theirs.
@@ -883,9 +893,14 @@ pub fn key(ed: &Editing<'_>, key: Key) -> Done {
             notes: notes.into(),
             by,
         },
-        Key::SelectAll | Key::SelectNone | Key::InvertSelection | Key::ApplyPanel | Key::MoveCursor { .. } | Key::Insert | Key::Hear => {
-            return Done::default();
-        }
+        Key::SelectAll
+        | Key::SelectNone
+        | Key::InvertSelection
+        | Key::ApplyPanel
+        | Key::MoveCursor { .. }
+        | Key::Insert
+        | Key::Hear
+        | Key::Inline => return Done::default(),
     };
     ed.settled(Done::sends(action, None))
 }
@@ -943,6 +958,7 @@ pub fn key_of(command: key_bindings::Command) -> Option<Key> {
         C::MidiMoveCursor { to, by, extend } => Key::MoveCursor { to, by, extend },
         C::MidiInsertNote => Key::Insert,
         C::MidiHearNotes => Key::Hear,
+        C::MidiEditInline => Key::Inline,
         C::MidiLengthenNotes { cells } => Key::Lengthen(cells),
         C::MidiChangeVelocity { by } => Key::Louder(by),
         _ => return None,
@@ -965,7 +981,57 @@ pub fn selection_action(item: ItemId, notes: &BTreeSet<NoteId>) -> SelectionActi
 /// What [`release`] would leave if let go now: the content with its action
 /// applied by the contract's rule, for drawing while the pointer moves.
 /// `None` when it changes nothing or would be refused.
-pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap) -> Option<MidiItem> {
+///
+/// Only the notes `near` the screen and those the edit names are in it, for
+/// the edits that read no others: a drag in an item of 100,000 notes costs
+/// what's seen and held, not what's there (#899).
+pub fn preview(ed: &Editing<'_>, grab: &Grab, at: At, y_value: f64, snap: Snap, near: &[NoteId]) -> Option<MidiItem> {
     let action = release(ed, grab, at, y_value, snap).action?;
-    ed.real().apply(&action).ok()
+    let real = ed.real();
+    let Some(named) = reads_only(&action) else {
+        return real.apply(&action).ok();
+    };
+    let kept = || near.iter().chain(named).copied();
+    let some = MidiItem {
+        length: real.length,
+        notes: kept().filter_map(|id| Some((id, *real.notes.get(&id)?))).collect(),
+        events: real.events.clone(),
+        notation: BTreeMap::new(),
+    };
+    some.apply(&action).ok()
+}
+
+/// The notes `action` reads, when it reads those it names and no others;
+/// none when it may read any.
+fn reads_only(action: &MidiItemAction) -> Option<&[NoteId]> {
+    use MidiItemAction as A;
+    match action {
+        A::MoveNotes {
+            notes: Target::Notes(notes),
+            ..
+        }
+        | A::CopyNotes {
+            notes: Target::Notes(notes),
+            ..
+        }
+        | A::RemoveNotes {
+            notes: Target::Notes(notes),
+            ..
+        }
+        | A::SetVelocity {
+            notes: Target::Notes(notes),
+            ..
+        }
+        | A::NudgeVelocity {
+            notes: Target::Notes(notes),
+            ..
+        }
+        | A::SetNotesMuted {
+            notes: Target::Notes(notes),
+            ..
+        } => Some(notes),
+        A::ResizeNote { note, .. } => Some(std::slice::from_ref(note)),
+        A::AddNotes { .. } => Some(&[]),
+        _ => None,
+    }
 }

@@ -45,11 +45,16 @@ struct Interaction {
     expect: Option<Vec<String>>,
 }
 
-fn clips() -> Clips {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../apps/showcase/midi-editor.styx");
+/// The clips of `apps/showcase/<file>.styx`.
+fn clips(file: &str) -> Clips {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../../../apps/showcase/{file}.styx"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()));
-    facet_styx::from_str(&text).expect("apps/showcase/midi-editor.styx reads")
+    facet_styx::from_str(&text).unwrap_or_else(|why| panic!("{}: {why}", path.display()))
 }
+
+/// Each file of clips, and the gestures it has one of each of: the
+/// editor's, and those of an item edited in the arrangement.
+const FILES: [(&str, &[(&str, &str)]); 2] = [("midi-editor", crate::GESTURES), ("midi-inline", crate::INLINE_GESTURES)];
 
 /// The gestures not done yet: each a gap in the editor.
 const NOT_YET: &[&str] = &[];
@@ -100,18 +105,23 @@ impl Editor {
     /// (notes, rows, keys, the lane's points) as elements.
     fn shown(&self) -> headless_window::Tree {
         let tree = self.screen.tree();
+        // In the arrangement, what that draws too.
+        let tree = match self.bench.geometry.borrow().clone() {
+            Some(geometry) => headless_window::with_anchors(tree, &geometry, SIZE),
+            None => tree,
+        };
         match self.bench.midi_geometry.borrow().clone() {
             Some(geometry) => headless_window::with_anchors(tree, &geometry, SIZE),
             None => tree,
         }
     }
 
-    fn open(fixture: &str, theme: &str) -> Editor {
+    fn open(view: &str, fixture: &str, theme: &str) -> Editor {
         NOW_MS.with(|now| now.set(0.0));
         let fixture = view_fixtures::named(fixture).expect("a fixture");
         let look = chrome::look(theme).expect("a look");
         let desk = Rc::new(RefCell::new(Desk::new(fixture)));
-        let host = Host::new(desk.clone(), View::MidiEditor, now_ms, view_shell::never);
+        let host = Host::new(desk.clone(), View::parse(view).expect("a view"), now_ms, view_shell::never);
         let bench_slot = host.bench.clone();
         let slot = Slot::default();
         let vdom = VirtualDom::new(Clip)
@@ -121,7 +131,9 @@ impl Editor {
         let screen = Headless::new(vdom, SIZE, 0.0);
         let bench = bench_slot.borrow().clone().expect("the shell made its bench");
         let caption = (*slot.0.borrow()).expect("the clip made its caption");
-        let words = Vocabulary::new().with_pairs("midi editor", crate::POINTING);
+        let words = Vocabulary::new()
+            .with_pairs("midi editor", crate::POINTING)
+            .with_pairs("arrangement", timeline_view::POINTING);
         Editor {
             screen,
             bench,
@@ -139,7 +151,10 @@ impl Editor {
         let mut out = String::new();
         let desk = self.desk.borrow();
         for item in &desk.timeline().presence.items {
-            if *item != view_fixtures::midi::ids::ITEM {
+            if self.bench.view() == View::Arrangement {
+                let at = desk.project().items.get(*item).map(|item| (item.position, item.length));
+                out.push_str(&format!("item {} at {at:?}\n", item.0));
+            } else if *item != view_fixtures::midi::ids::ITEM {
                 out.push_str(&format!("item {}\n", item.0));
             }
             out.push_str(&self.item_outcome(*item));
@@ -152,6 +167,14 @@ impl Editor {
             .filter_map(|e| e.attr("data-note"))
             .collect();
         out.push_str(&format!("selected: {selected:?}\n"));
+        if self.bench.view() == View::Arrangement {
+            let inline = self.bench.midi_opened.borrow();
+            out.push_str(&format!(
+                "open in the arrangement: {}\n",
+                tree.elements.iter().any(|e| e.attr("data-midi-editor").is_some())
+            ));
+            out.push_str(&format!("opened in the editor: {inline:?}\n"));
+        }
         out
     }
 
@@ -161,6 +184,12 @@ impl Editor {
         let item = desk.project().items.get(item).cloned().expect("the item");
         let content = midi_item::MidiItem::of(&item).expect("a MIDI item");
         let mut out = String::new();
+        // A long item's by how many and what they add up to.
+        if content.notes.len() > 1_000 {
+            let sum = |of: fn(&midi_item::Note) -> i64| content.notes.values().map(of).sum::<i64>();
+            let (starts, pitches) = (sum(|note| note.start), sum(|note| i64::from(note.pitch)));
+            return format!("{} notes, starts {starts}, pitches {pitches}\n", content.notes.len());
+        }
         for (id, note) in &content.notes {
             let spelt = note.spelling.map(|s| format!(" spelt {s}")).unwrap_or_default();
             let muted = if note.muted { " muted" } else { "" };
@@ -261,7 +290,7 @@ fn film_one(clips: &Clips, interaction: &Interaction, theme: &str, filming: &Fil
         clients: vec![Client::new("You", theme, "MIDI editor")],
         steps: interaction.steps.clone(),
     };
-    let mut room = Editor::open(fixture, theme);
+    let mut room = Editor::open(&clips.view, fixture, theme);
     let run = runner::run(&script, &mut room, filming).expect("the clip runs");
     let tree = room.shown();
     let mut unmet = Vec::new();
@@ -299,8 +328,15 @@ fn done(run: &Run, unmet: &[String]) -> Result<(), String> {
 
 #[test]
 fn every_clip_leaves_what_its_snapshot_says() {
-    let clips = clips();
-    assert_eq!(clips.view, View::MidiEditor.name());
+    leave_their_snapshots(&clips("midi-editor"));
+}
+
+#[test]
+fn every_clip_in_the_arrangement_leaves_what_its_snapshot_says() {
+    leave_their_snapshots(&clips("midi-inline"));
+}
+
+fn leave_their_snapshots(clips: &Clips) {
     let filming = Filming {
         frames: false,
         ..Filming::default()
@@ -310,7 +346,7 @@ fn every_clip_leaves_what_its_snapshot_says() {
     let film = || {
         let mut found = Vec::new();
         while let Some(interaction) = clips.interactions.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-            let (run, outcome, unmet) = film_one(&clips, interaction, "studio", &filming);
+            let (run, outcome, unmet) = film_one(clips, interaction, "studio", &filming);
             headless_window::assert_snapshot(&format!("interactions/{}", file_name(&interaction.name)), &outcome);
             if let Err(why) = done(&run, &unmet) {
                 eprintln!("not yet: {}: {why}", interaction.name);
@@ -335,13 +371,12 @@ fn every_clip_leaves_what_its_snapshot_says() {
 
 #[test]
 fn every_gesture_the_editor_has_has_a_clip() {
-    let clips = clips();
-    let missing: Vec<&str> = crate::GESTURES
-        .iter()
-        .map(|(name, _)| *name)
-        .filter(|name| !clips.interactions.iter().any(|clip| clip.name == *name))
-        .collect();
-    assert!(missing.is_empty(), "gestures with no clip: {missing:?}");
+    for (file, gestures) in FILES {
+        let clips = clips(file);
+        let clipped = |name: &str| clips.interactions.iter().any(|clip| clip.name == name);
+        let missing: Vec<&str> = gestures.iter().map(|(name, _)| *name).filter(|name| !clipped(name)).collect();
+        assert!(missing.is_empty(), "gestures with no clip in {file}: {missing:?}");
+    }
 }
 
 /// With `UPDATE_CLIPS=1`: each clip in the Studio look (one look keeps
@@ -351,7 +386,6 @@ fn the_clips_and_their_page_are_made_on_request() {
     if std::env::var_os("UPDATE_CLIPS").is_none() {
         return;
     }
-    let clips = clips();
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/showcase/interactions/midi-editor");
     let filming = Filming {
         shrink: 2,
@@ -359,15 +393,17 @@ fn the_clips_and_their_page_are_made_on_request() {
     };
     let theme = "studio";
     let mut rows = Vec::new();
-    for interaction in &clips.interactions {
-        let (run, _, unmet) = film_one(&clips, interaction, theme, &filming);
-        let bytes = film::gif(&run.frames, (100 / filming.fps) as u16);
-        film::write(&out.join(theme).join(format!("{}.gif", file_name(&interaction.name))), &bytes).expect("written");
-        rows.push((interaction.name.clone(), interaction.binding.clone(), done(&run, &unmet)));
+    for clips in FILES.map(|(file, _)| clips(file)) {
+        for interaction in &clips.interactions {
+            let (run, _, unmet) = film_one(&clips, interaction, theme, &filming);
+            let bytes = film::gif(&run.frames, (100 / filming.fps) as u16);
+            film::write(&out.join(theme).join(format!("{}.gif", file_name(&interaction.name))), &bytes).expect("written");
+            rows.push((interaction.name.clone(), interaction.binding.clone(), done(&run, &unmet)));
+        }
     }
     let done_count = rows.iter().filter(|(_, _, state)| state.is_ok()).count();
     let mut page = format!(
-        "# The MIDI editor, gesture by gesture\n\nOne clip per gesture, made by `UPDATE_CLIPS=1 cargo test -p midi-editor-view --lib tests::interactions` from `apps/showcase/midi-editor.styx`: real pointer and modifier events through the editor on the `midi` fixture, the held keys in the key badge. *Not yet* is a gesture the editor can't do yet (the run says why).\n\n{done_count} of {} gestures done.\n\n| clip | gesture | binding | |\n|---|---|---|---|\n",
+        "# The MIDI editor, gesture by gesture\n\nOne clip per gesture, made by `UPDATE_CLIPS=1 cargo test -p midi-editor-view --lib tests::interactions` from `apps/showcase/midi-editor.styx` and `midi-inline.styx` (in the arrangement): real pointer and modifier events through the editor on the `midi` fixture, the held keys in the key badge. *Not yet* is a gesture the editor can't do yet (the run says why).\n\n{done_count} of {} gestures done.\n\n| clip | gesture | binding | |\n|---|---|---|---|\n",
         rows.len()
     );
     for (name, binding, state) in &rows {

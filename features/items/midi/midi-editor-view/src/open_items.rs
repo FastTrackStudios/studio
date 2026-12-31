@@ -102,7 +102,7 @@ pub fn painted_ghosts<'a>(
                 start: note.start as f64,
                 end: note.end() as f64,
                 pitch: note.pitch,
-                hit: lines.is_some_and(|lines| lines.hits(note.pitch)),
+                kind: crate::view::note_kind(lines.is_some_and(|lines| lines.hits(note.pitch))),
                 ghost: true,
                 name: None,
                 key: super::view::hash_of((values.key(), look)),

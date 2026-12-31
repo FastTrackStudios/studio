@@ -937,6 +937,10 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("editor.row.named", NAMED),
     ("editor.row.group", NAMED),
     ("editor.note.hit", NAMED),
+    (
+        "editor.note.density",
+        "far out in a long item: a gallery shot is of four bars; drawn in the showcase's clip of 100,000 notes (#899)",
+    ),
     ("editor.itemlist", SEVERAL),
     ("editor.item.bounds", SEVERAL),
     ("editor.band.chords", SEVERAL),
@@ -1099,7 +1103,7 @@ mod tests {
             .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
             .collect();
-        assert_eq!(all.len(), 32, "the spec's editor pages");
+        assert_eq!(all.len(), 33, "the spec's editor pages");
         let unshown = |name: &&str| UNSHOWN.iter().any(|(page, _)| page == name);
         let pages: Vec<&str> = all.into_iter().filter(|name| !unshown(name)).collect();
         for name in tokens.chain(pages) {
