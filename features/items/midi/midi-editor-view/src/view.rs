@@ -22,7 +22,7 @@ use crate::model::{
     bar::{self, Button, Placed},
     beside::{self, Beside, Ghost, Opened},
     camera::Camera,
-    cursor,
+    cursor, dense,
     gesture::{self, At, Editing, Grab},
     grid, heard,
     index::NoteIndex,
@@ -386,22 +386,22 @@ pub fn MidiEditor(
     let bar = match inline {
         Some(_) => bar::inline(item.id, width, refusal.as_deref()),
         None => bar::lay(
-        &view,
-        &asks,
-        &bar::Says {
-            key: &key_text,
-            notes: content.notes.len(),
-            selected: chosen.len(),
-            refused: refusal.as_deref(),
-            found: found.as_ref().map(BTreeSet::len),
-            lanes: &shown_lanes,
-            offers: &offers,
-            names: Some(&names),
-            open: &open,
-            front: Some(item.id),
-        },
-        width,
-    ),
+            &view,
+            &asks,
+            &bar::Says {
+                key: &key_text,
+                notes: content.notes.len(),
+                selected: chosen.len(),
+                refused: refusal.as_deref(),
+                found: found.as_ref().map(BTreeSet::len),
+                lanes: &shown_lanes,
+                offers: &offers,
+                names: Some(&names),
+                open: &open,
+                front: Some(item.id),
+            },
+            width,
+        ),
     };
     let body = Layout {
         width,
@@ -428,7 +428,11 @@ pub fn MidiEditor(
         .collect();
     let (_, _, roll_w, roll_h) = body.roll();
     // The pitches an item shows, as its keys' wheel last left them.
-    let inline_rows = inline.map(|_| view.inline.and_then(|inline| inline.rows).unwrap_or_else(|| inline::rows_of(&own_content)));
+    let inline_rows = inline.map(|_| {
+        view.inline
+            .and_then(|inline| inline.rows)
+            .unwrap_or_else(|| inline::rows_of(&own_content))
+    });
     let cam = match (inline.zip(inline_rows), view.camera_on(item.id)) {
         (Some((inline, rows)), _) => inline.camera(rows, lines.map(Lines::len), roll_h),
         (None, Some(kept)) => Camera {
@@ -501,9 +505,20 @@ pub fn MidiEditor(
 
     // While a drag moves: what letting go would leave, drawn instead.
     let drag_now = dragging();
+    // The notes near the screen: a screen either side across, every row a
+    // screen up and down, so a scroll's frames before the next render still
+    // have them.
+    let near_in = |index: &NoteIndex| {
+        let (left, right) = (cam.ticks_at(-roll_w).floor() as i64, cam.ticks_at(2.0 * roll_w).ceil() as i64);
+        let rows = (roll_h / cam.row.max(1.0)).ceil();
+        let low = (cam.top - 2.0 * rows - 1.0).clamp(0.0, 127.0) as u8;
+        let high = (cam.top + rows).clamp(0.0, 127.0) as u8;
+        index.within((left, right), (low, high)).0
+    };
+    let near_now = near_in(&on_rows.index);
     let previewed = drag_now
         .as_ref()
-        .and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap))
+        .and_then(|drag| gesture::preview(&ed, &drag.grab, drag.at, drag.value, drag.snap, &near_now))
         .or_else(|| asked.and_then(Result::ok));
     // It's heard as it's drawn, and the items open alone if they're soloed.
     let hears = drag_now
@@ -517,28 +532,19 @@ pub fn MidiEditor(
     sounding.borrow_mut().now(hears.unwrap_or_default(), alone, &execute);
     let drawn: &MidiItem = previewed.as_ref().unwrap_or(&content);
     let drawn_end = if previewed.is_some() { drawn.end() } else { read.end };
-    // A drag's preview is a new content: spelt and indexed afresh (a batch
-    // transform instead is #899's next step); else what was kept.
+    // A preview is a new content (a drag's, only what's near and held); else
+    // what was kept.
     let (spelt, index, drawn_lined) = match &previewed {
         Some(preview) => {
             let lined = lines.map(|lines| Rc::new(lines.lined(preview)));
             let index = NoteIndex::of(lined.as_deref().unwrap_or(preview));
-            (Rc::new(roll::spellings(preview)), Rc::new(index), lined)
+            (Rc::new(roll::respelt(preview, &content, &read.spelt)), Rc::new(index), lined)
         }
         None => (read.spelt.clone(), on_rows.index.clone(), lines.map(|_| lined.clone())),
     };
     // Each note on the row it's drawn on.
     let on_lines: &MidiItem = drawn_lined.as_deref().unwrap_or(drawn);
-    // The notes near the screen: a screen either side across, every row
-    // a screen up and down, so a scroll's frames before the next render
-    // still have them.
-    let near = {
-        let (left, right) = (cam.ticks_at(-roll_w).floor() as i64, cam.ticks_at(2.0 * roll_w).ceil() as i64);
-        let rows = (roll_h / cam.row.max(1.0)).ceil();
-        let low = (cam.top - 2.0 * rows - 1.0).clamp(0.0, 127.0) as u8;
-        let high = (cam.top + rows).clamp(0.0, 127.0) as u8;
-        index.within((left, right), (low, high)).0
-    };
+    let near = if previewed.is_some() { near_in(&index) } else { near_now };
     let after = drag_now
         .as_ref()
         .map(|drag| gesture::release(&ed, &drag.grab, drag.at, drag.value, drag.snap))
@@ -645,7 +651,19 @@ pub fn MidiEditor(
         cam.ticks_at(2.0 * roll_w)
             .min((drawn_end.max(read.end) as f64) + 8.0 * crate::model::TPQ * 4.0),
     );
-    let named = roll::named_among(drawn, &near, &spelt, &shown_selection, |at| measure.bar_at(at as f64).bar);
+    // Far out, neighbours too narrow to tell apart are drawn as one.
+    let (alone, runs) = dense::runs(on_lines, &near, cam.zoom / crate::model::TPQ, |id| {
+        let note = on_lines
+            .notes
+            .get(&id)
+            .filter(|note| !lines.is_some_and(|lines| lines.hits(note.pitch)))?;
+        Some(dense::Looks {
+            selected: shown_selection.contains(&id),
+            muted: note.muted,
+            dimmed: found.as_ref().is_some_and(|found| !found.contains(&id)),
+        })
+    });
+    let named = roll::named_among(drawn, &alone, &spelt, &shown_selection, |at| measure.bar_at(at as f64).bar);
     let sheet = {
         let hues = look.hues.pitch;
         let own = look.chrome.text;
@@ -672,7 +690,7 @@ pub fn MidiEditor(
                 start: note.start as f64,
                 end: note.end() as f64,
                 pitch: on,
-                hit: lines.is_some_and(|lines| lines.hits(on)),
+                kind: note_kind(lines.is_some_and(|lines| lines.hits(on))),
                 ghost: false,
                 name: called.map(|(name, _)| name.clone()),
                 key: hash_of((
@@ -689,8 +707,32 @@ pub fn MidiEditor(
                 stem: lanes::y_of(None, f64::from(note.velocity), VELOCITY_H) / VELOCITY_H,
             })
         });
+        let own_runs = runs.iter().filter_map(|run| {
+            let (pitch, on) = (drawn.notes.get(&run.first)?.pitch, on_lines.notes.get(&run.first)?.pitch);
+            // In steps, so runs alike are drawn from one picture.
+            let filled = (run.filled() * 8.0).ceil() / 8.0;
+            let values = ::theme::pages::Values::new()
+                .color("note.color", hues[usize::from(pitch % 12)])
+                .num("note.velocity", f64::from(run.velocity / 8 * 8) / 127.0)
+                .num("note.density", filled)
+                .flag("note.selected", run.looks.selected)
+                .flag("note.muted", run.looks.muted)
+                .flag("note.dimmed", run.looks.dimmed);
+            let looks = (run.looks.selected, run.looks.muted, run.looks.dimmed);
+            Some(midi_editor_canvas::Note {
+                start: run.start as f64,
+                end: run.end as f64,
+                pitch: on,
+                kind: midi_editor_canvas::NoteKind::Run,
+                ghost: false,
+                name: None,
+                key: hash_of(("run", pitch % 12, run.velocity / 8, filled.to_bits(), looks, look_id(&look))),
+                values,
+                stem: lanes::y_of(None, f64::from(run.velocity), VELOCITY_H) / VELOCITY_H,
+            })
+        });
         // The others' first, under the front one's.
-        let notes = ghosts.into_iter().chain(own_notes).collect();
+        let notes = ghosts.into_iter().chain(own_runs).chain(own_notes).collect();
         let pointers = others
             .iter()
             .map(|other| {
@@ -1472,6 +1514,15 @@ pub(crate) fn hash_of(parts: impl std::hash::Hash) -> u64 {
     hasher.finish()
 }
 
+/// How a note is drawn on its row: a mark where its row's are.
+pub(crate) fn note_kind(hit: bool) -> midi_editor_canvas::NoteKind {
+    if hit {
+        midi_editor_canvas::NoteKind::Mark
+    } else {
+        midi_editor_canvas::NoteKind::Bar
+    }
+}
+
 /// A number for the look, so a page drawn in one look isn't kept for another.
 fn look_id(look: &std::sync::Arc<::theme::Look>) -> usize {
     std::sync::Arc::as_ptr(look) as usize
@@ -1827,8 +1878,9 @@ fn geometry(
     }
     // The notes on screen, and their stems.
     if !at.inline {
-        anchors
-            .push(Anchor::new("velocity", "velocity-lane", rect(roll_x, velocity_y, roll_w, VELOCITY_H)).with("velocity_lane", text("true")));
+        anchors.push(
+            Anchor::new("velocity", "velocity-lane", rect(roll_x, velocity_y, roll_w, VELOCITY_H)).with("velocity_lane", text("true")),
+        );
     }
     for note in notes {
         anchors.push(

@@ -108,11 +108,56 @@ pub fn midi() -> Fixture {
     built("midi", &actions, timeline)
 }
 
+/// The most notes one item is measured with.
+const DENSE: u64 = 100_000;
+
+/// One item of 100,000 notes: eight a sixteenth, each a sixteenth to a
+/// quarter long, over five octaves. Not in `NAMES`: what walks them all
+/// needn't draw it.
+pub fn midi_dense() -> Fixture {
+    let note = |k: u64| {
+        let (start, length) = ((k / 8) as i64 * Q / 4, Q / 4 * (1 + (k % 4) as i64));
+        (
+            NoteId(k + 1),
+            Note::new(start, length, 36 + ((k * 7) % 60) as u8, 40 + (k % 80) as u8),
+        )
+    };
+    let content = MidiItem {
+        length: DENSE as i64 / 8 * Q / 4,
+        notes: (0..DENSE).map(note).collect(),
+        ..MidiItem::new()
+    };
+    let seconds = content.length as f64 / Q as f64 / 2.0;
+    let actions: Vec<ProjectAction> = vec![
+        TempoAction::SetSongTempo { bpm: 120.0 }.into(),
+        TrackAction::AddTrack {
+            track: Track::new(ids::TRACK, "Keys"),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: content.item(ids::ITEM, ids::TRACK, 0.0, seconds),
+        }
+        .into(),
+    ];
+    let timeline = Timeline::default()
+        .apply(&TimelineAction::SelectItems {
+            items: vec![ids::ITEM],
+            how: Pick::Only,
+        })
+        .expect("selecting an item is a plain value");
+    built("midi-dense", &actions, timeline)
+}
+
 /// `midi`'s item from bar 2, its track tall enough to edit it where it lies
 /// in the arrangement, over an empty one.
 pub fn midi_inline() -> Fixture {
     let tracks = [(ids::TRACK, "Keys"), (beside::BASS, "Bass")];
-    let tracks = tracks.map(|(id, name)| TrackAction::AddTrack { track: Track::new(id, name) }.into());
+    let tracks = tracks.map(|(id, name)| {
+        TrackAction::AddTrack {
+            track: Track::new(id, name),
+        }
+        .into()
+    });
     let mut item = content().item(ids::ITEM, ids::TRACK, 2.0, 8.0);
     item.name = "Small Room".into();
     let actions: Vec<ProjectAction> = [TempoAction::SetSongTempo { bpm: 120.0 }.into()]
@@ -122,8 +167,14 @@ pub fn midi_inline() -> Fixture {
         .collect();
     let seen = [
         TimelineAction::SetZoom { zoom: 90.0 },
-        TimelineAction::SetTrackHeight { track: ids::TRACK, height: Some(480) },
-        TimelineAction::SelectItems { items: vec![ids::ITEM], how: Pick::Only },
+        TimelineAction::SetTrackHeight {
+            track: ids::TRACK,
+            height: Some(480),
+        },
+        TimelineAction::SelectItems {
+            items: vec![ids::ITEM],
+            how: Pick::Only,
+        },
     ];
     let timeline = seen.iter().fold(Timeline::default(), |timeline, action| {
         timeline.apply(action).expect("a view is plain values")

@@ -926,7 +926,9 @@ fn ArrangementPanel(#[props(default)] view_settle_ms: u32) -> Element {
     let execute = use_callback(move |edit: Edit| running.run(edit));
     let published = bench.geometry.clone();
     let opening = bench.clone();
-    let inlined = (bench.midi_view)().inlined().filter(|item| bench.project.read().items.get(*item).is_some());
+    let inlined = (bench.midi_view)()
+        .inlined()
+        .filter(|item| bench.project.read().items.get(*item).is_some());
     let draw_inside = use_callback(move |at: timeline_view::InItem| rsx! { MidiInline { at } });
     let keyed = bench.clone();
     let (barred, adding) = (bench.host.window_bar, bench.clone());

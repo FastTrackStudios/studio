@@ -41,7 +41,8 @@ fn rows(view: &mut Mounted) -> Option<PitchRange> {
 }
 
 fn note(view: &Mounted, id: NoteId) -> (f32, f32, f32, f32) {
-    view.find("data-note", &id.0.to_string()).unwrap_or_else(|| panic!("note {} is drawn", id.0))
+    view.find("data-note", &id.0.to_string())
+        .unwrap_or_else(|| panic!("note {} is drawn", id.0))
 }
 
 fn middle((x, y, w, h): (f32, f32, f32, f32)) -> At {
@@ -147,7 +148,14 @@ fn a_note_is_made_louder_where_theres_no_velocity_lane() {
     view.hold(Modifiers::ALT).drag(from, (from.0, from.1 - 20.0));
     let now = content(&view).notes[&ids::FIRST_MELODY];
     assert!(now.velocity > was.velocity, "{} to {}", was.velocity, now.velocity);
-    assert_eq!(Note { velocity: was.velocity, ..now }, was, "nothing else of it");
+    assert_eq!(
+        Note {
+            velocity: was.velocity,
+            ..now
+        },
+        was,
+        "nothing else of it"
+    );
 }
 
 #[test]
@@ -205,7 +213,10 @@ fn it_looks_where_the_arrangement_does() {
     let whole = at(2.0, 220.0).expect("all of it");
     assert!((whole.zoom - 50.0).abs() < 1e-6 && whole.left.abs() < 1e-6, "{whole:?}");
     let scrolled = at(3.0, 120.0).expect("its second half");
-    assert!((scrolled.zoom - 50.0).abs() < 1e-6 && (scrolled.left - 1920.0).abs() < 1e-3, "{scrolled:?}");
+    assert!(
+        (scrolled.zoom - 50.0).abs() < 1e-6 && (scrolled.left - 1920.0).abs() < 1e-3,
+        "{scrolled:?}"
+    );
     assert_eq!(at(9.0, 120.0), None, "past its end");
     let camera = whole.camera(PitchRange { low: 60, high: 69 }, None, 200.0);
     assert_eq!((camera.row, camera.top), (20.0, 70.0), "ten rows in 200 px");

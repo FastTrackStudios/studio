@@ -185,7 +185,10 @@ impl PitchRange {
     pub fn from_low(self, low: i32) -> PitchRange {
         let rows = self.rows().min(128);
         let low = low.clamp(0, 128 - i32::from(rows)) as u8;
-        PitchRange { low, high: low + (rows - 1) }
+        PitchRange {
+            low,
+            high: low + (rows - 1),
+        }
     }
 
     /// `rows` rows round the same middle, as near as the pitches there are.

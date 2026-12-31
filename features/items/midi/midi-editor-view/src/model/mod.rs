@@ -6,6 +6,7 @@ pub mod bar;
 pub mod beside;
 pub mod camera;
 pub mod cursor;
+pub mod dense;
 pub mod gesture;
 pub mod grid;
 pub mod heard;

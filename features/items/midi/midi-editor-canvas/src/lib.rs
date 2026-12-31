@@ -107,6 +107,17 @@ pub struct Button {
     pub key: u64,
 }
 
+/// What's drawn of a note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteKind {
+    Bar,
+    /// A mark where it starts.
+    Mark,
+    /// Neighbours too narrow to tell apart, in one box as filled as they
+    /// fill it (`note.density`).
+    Run,
+}
+
 /// A note: from `start` to `end` ticks at `pitch` (the row it's on), its page's fields
 /// (`note.*`, the name and whether it shows decided when it's placed),
 /// where its velocity stem's head is down the velocity lane (0 to 1).
@@ -115,8 +126,7 @@ pub struct Note {
     pub start: f64,
     pub end: f64,
     pub pitch: u8,
-    /// A mark where it starts, not a bar.
-    pub hit: bool,
+    pub kind: NoteKind,
     /// Another item's, behind this one's: no stem.
     pub ghost: bool,
     /// Its row's name; none: its pitch's.
@@ -262,6 +272,7 @@ mod page {
     pub const NAMED: &str = "editor.row.named";
     pub const GROUP: &str = "editor.row.group";
     pub const HIT: &str = "editor.note.hit";
+    pub const RUN: &str = "editor.note.density";
     pub const TRAIL: &str = "editor.trail";
     pub const RULER: &str = "editor.ruler";
     pub const TICK: &str = "editor.tick";
@@ -401,7 +412,11 @@ impl Painter {
             place(self, 0, page::RULER, (width, s.ruler), &none, (0.0, s.bar), scene);
         }
         scene.push_clip_layer(peniko::Fill::NonZero, window, &Rect::new(roll_x, s.bar, width, s.bar + s.ruler));
-        for mark in sheet.marks.iter().filter(|mark| s.ruler > 0.0 && mark.ticks >= from - sheet.tpq && mark.ticks <= to) {
+        for mark in sheet
+            .marks
+            .iter()
+            .filter(|mark| s.ruler > 0.0 && mark.ticks >= from - sheet.tpq && mark.ticks <= to)
+        {
             let values = Values::new()
                 .flag("tick.bar", mark.bar)
                 .text("tick.label", &mark.label)
@@ -564,12 +579,17 @@ impl Painter {
             }
             let (x0, x1) = (x_of(note.start), x_of(note.end));
             let h = (camera.row - 1.0).max(1.0);
-            if note.hit {
+            if note.kind == NoteKind::Mark {
                 let at = (roll_x + (x0 - h / 2.0).round(), roll_y + y);
                 place(self, note.key, page::HIT, (h, h), &note.values, at, scene);
                 continue;
             }
             let w = (x1 - x0).max(2.0).round();
+            if note.kind == NoteKind::Run {
+                let at = (roll_x + x0.round(), roll_y + y);
+                place(self, note.key, page::RUN, (w, h), &note.values, at, scene);
+                continue;
+            }
             let labelled = w >= 22.0 && camera.row >= 9.0;
             let values = note.values.clone().flag("note.labelled", labelled);
             // A pixel short of its row: rows apart.
@@ -1095,7 +1115,7 @@ mod tests {
                 start: n as f64 * 960.0,
                 end: n as f64 * 960.0 + 480.0,
                 pitch: 60 + (n % 12) as u8,
-                hit: false,
+                kind: NoteKind::Bar,
                 ghost: false,
                 name: None,
                 key: key_of(values.key()),
