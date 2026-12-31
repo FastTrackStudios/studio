@@ -10,6 +10,7 @@
 //!   transport, what the meters read and what the waveforms look like.
 //!   [`desk::House`] is what home does about it.
 //! - [`effects`]: what an effect that's looked at shows of itself.
+//! - [`strips`]: what one channel measures, while its meter card is open.
 //! - [`heard`]: moves and levels as they're heard: later than home made
 //!   them, by as long as the sound took.
 //!
@@ -21,6 +22,7 @@ pub mod desk;
 pub mod effects;
 pub mod heard;
 pub mod machines;
+pub mod strips;
 
 #[cfg(test)]
 mod tests;

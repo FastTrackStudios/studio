@@ -11,6 +11,7 @@ use crate::{
     effects::{Looks, Packed, Reading},
     heard::Far,
     machines::{GOOD_FOR, Listed, Machines, Rights, shown},
+    strips::{StripPoint, StripReading, StripTap},
 };
 
 const RATE: SampleRate = SampleRate::constant(48_000);
@@ -604,4 +605,39 @@ fn a_list_from_before_there_were_accounts_still_opens() {
     signed_in.hear_account("me", "ann", &[listed("a", "linux"), listed("b", "ios")], 10);
     let again: Machines = serde_json::from_str(&serde_json::to_string(&signed_in).unwrap()).unwrap();
     assert_eq!(again, signed_in);
+}
+
+#[test]
+fn a_meter_card_shows_the_readings_of_its_own_point_alone() {
+    let point = |track| StripPoint {
+        track: TrackId(track),
+        tap: StripTap::PreFader,
+    };
+    let told = |track, reduction_db| {
+        let reading = StripReading {
+            figures: Ok(None),
+            reduction_db: Some(reduction_db),
+        };
+        let news = News::Strip {
+            point: point(track),
+            reading,
+        };
+        desk::hear_told::<News>(&desk::told(&news)).unwrap()
+    };
+    let reduction = |far: &Far| (far.strip().0, far.strip().1.and_then(|reading| reading.reduction_db));
+    let mut far = Far::default();
+    far.hear(told(1, 9.0));
+    assert_eq!(reduction(&far), (0, None), "no card is open");
+    let say = far.watches_strip(point(1));
+    assert_eq!(say, Say::Strip { point: Some(point(1)) });
+    assert_eq!(desk::hear_said::<Say>(&desk::said(&say)).unwrap(), say);
+    far.hear(told(1, 3.0));
+    far.watches_strip(point(1));
+    assert_eq!(reduction(&far), (1, Some(3.0)), "asked again, what was read stays");
+    far.watches_strip(point(2));
+    far.hear(told(1, 3.0));
+    assert_eq!(reduction(&far), (0, None), "that one was on its way");
+    assert_eq!(far.leaves_strip(point(1)), None, "another card is open");
+    assert_eq!(far.leaves_strip(point(2)), Some(Say::Strip { point: None }));
+    assert_eq!(far.strip_watched(), None);
 }

@@ -16,6 +16,10 @@ pub fn width(height: f32) -> f32 {
     if height < 414. { 134. } else { 67. }
 }
 
+/// How long a folder's name is held for its meter, milliseconds: let go
+/// sooner it folds.
+const HELD_MS: f64 = 450.;
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Fingers {
     pub bank: Signal<f64>,
@@ -46,6 +50,20 @@ pub(super) struct Hand {
     pub(super) notice: mixer_store::LockNotice,
     drag: Signal<Option<Drag>>,
     tap: Signal<Option<(StripId, bool, f64)>>,
+    /// When a folder's name was pressed.
+    pressed: Signal<Option<f64>>,
+    meter: Option<super::mixer::TrackMeter>,
+}
+
+impl Hand {
+    /// `track`'s meter card, or away with it when it's the one open.
+    fn meters(self, track: TrackId, at: f64) {
+        let Some(super::mixer::TrackMeter(mut shown)) = self.meter else {
+            return;
+        };
+        let other = shown.peek().is_none_or(|(on, _)| on != track);
+        shown.set(other.then_some((track, at)));
+    }
 }
 
 pub(super) fn use_hand(host: Option<Fingers>) -> Hand {
@@ -55,6 +73,8 @@ pub(super) fn use_hand(host: Option<Fingers>) -> Hand {
         notice: mixer_store::LockNotice::use_new(),
         drag: use_signal(|| None),
         tap: use_signal(|| None),
+        pressed: use_signal(|| None),
+        meter: try_use_context(),
     };
     use_drop(move || {
         if let Some(host) = host
@@ -328,8 +348,15 @@ impl Controls {
             }
             "folder" if let StripId::Track(track) = id => rsx! {
                 button {
-                    style, "data-touch-into": "", aria_label: "Fold {name}",
-                    onclick: move |_| {
+                    style, "data-touch-into": "",
+                    aria_label: if hand.meter.is_some() { "Fold {name}, or hold for its meter" } else { "Fold {name}" },
+                    onpointerdown: move |_| hand.pressed.set(Some(host.now.call(()))),
+                    onclick: move |e| {
+                        let held = hand.pressed.take().is_some_and(|then| host.now.call(()) - then >= HELD_MS);
+                        if held && hand.meter.is_some() {
+                            hand.meters(track, e.client_coordinates().x);
+                            return;
+                        }
                         let mut folded = host.folded.write();
                         if let Some(i) = folded.iter().position(|f| *f == track) {
                             folded.remove(i);
@@ -341,6 +368,12 @@ impl Controls {
             },
             "name" if master && let Some(open) = host.buses => rsx! {
                 button { style, "data-touch": "buses", aria_label: "Choose monitor mix", onclick: move |_| open.call(()) }
+            },
+            "name" if let (StripId::Track(track), Some(_)) = (id, hand.meter) => rsx! {
+                button {
+                    style, "data-touch": "meter", aria_label: "Live meter of {name}",
+                    onclick: move |e| hand.meters(track, e.client_coordinates().x)
+                }
             },
             _ => rsx! {},
         }
