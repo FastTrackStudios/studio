@@ -1339,7 +1339,7 @@ fn a_fader_is_learned_from_its_own_list() {
             action: control_surface::SurfaceAction::AddSurface { surface }.into(),
         })
         .expect("added");
-    let mut right = |window: &mut Headless, target: &str, at_ms: f64| {
+    let right = |window: &mut Headless, target: &str, at_ms: f64| {
         let input = PointerInput::Press {
             at: Target::parse(target).expect("a target"),
             held: Held::NONE,
