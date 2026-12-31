@@ -108,6 +108,10 @@ pub struct SongPlan {
     /// song's own on the same track and channel, all through the song.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub patches: Vec<PatchOverride>,
+    /// What timecode sent from here says where the song starts, as each
+    /// song of a show has its own hour; not given: the song's own time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timecode: Option<SongTimecode>,
     /// The pad played under its end ([`Transition::Pad`](crate::Transition::Pad)),
     /// or when it's asked for: a sound file, or a folder of them named by
     /// their keys ("C", "Eb pad", "F# minor"), the one in the key it's
@@ -115,6 +119,63 @@ pub struct SongPlan {
     /// folder that's in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pad: Option<RelativePath>,
+}
+
+/// Where a song starts on the show's timecode: `01:00:00:00`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "String", into = "String")]
+#[schemars(with = "String")]
+pub struct SongTimecode {
+    pub hours: u8,
+    pub minutes: u8,
+    pub seconds: u8,
+    /// Counted at the rate timecode is sent at.
+    pub frames: u8,
+}
+
+/// It isn't a timecode: `01:00:00:00`, to `23:59:59:29`.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("`{0}` isn't a timecode: hours, minutes, seconds and frames, like 01:00:00:00")]
+pub struct NotATimecode(pub String);
+
+impl core::str::FromStr for SongTimecode {
+    type Err = NotATimecode;
+
+    /// Drop-frame's `;` before the frames is a colon too.
+    fn from_str(text: &str) -> Result<SongTimecode, NotATimecode> {
+        let mut parts = text.trim().split([':', ';']).map(|part| part.trim().parse::<u8>().ok());
+        let mut next = |below: u8| parts.next().flatten().filter(|part| *part < below);
+        let read = (next(24), next(60), next(60), next(30));
+        match (read, parts.next()) {
+            ((Some(hours), Some(minutes), Some(seconds), Some(frames)), None) => Ok(SongTimecode {
+                hours,
+                minutes,
+                seconds,
+                frames,
+            }),
+            _ => Err(NotATimecode(text.into())),
+        }
+    }
+}
+
+impl TryFrom<String> for SongTimecode {
+    type Error = NotATimecode;
+
+    fn try_from(text: String) -> Result<SongTimecode, NotATimecode> {
+        text.parse()
+    }
+}
+
+impl core::fmt::Display for SongTimecode {
+    fn fmt(&self, to: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(to, "{:02}:{:02}:{:02}:{:02}", self.hours, self.minutes, self.seconds, self.frames)
+    }
+}
+
+impl From<SongTimecode> for String {
+    fn from(at: SongTimecode) -> String {
+        alloc::format!("{at}")
+    }
 }
 
 /// A stem on this date: every track of the song named `stem`, a folder of

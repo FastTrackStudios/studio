@@ -177,6 +177,11 @@ pub fn it_keeps_a_songs_plan<S: SetlistStore>(new: impl Fn() -> S) {
                 trim_tenths_db: -30,
             }],
         },
+        SetlistAction::SetEntryTimecode {
+            setlist: setlist(),
+            entry,
+            timecode: Some("03:00:00:00".parse().expect("a timecode")),
+        },
         SetlistAction::SetEntryPatches {
             setlist: setlist(),
             entry,

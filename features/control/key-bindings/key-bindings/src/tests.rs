@@ -425,6 +425,7 @@ fn a_command_is_called_by_its_name_and_read_back_from_the_call() {
         (Command::TogglePerformer, "command.toggle_performer", "performer"),
         (Command::ToggleCollect, "command.toggle_collect", "collect"),
         (Command::TogglePlayers, "command.toggle_players", "players"),
+        (Command::ToggleShowButtons, "command.toggle_show_buttons", "show buttons"),
         (Command::ToggleShow, "command.toggle_show", "show"),
         (Command::ToggleTakesPanel, "command.toggle_takes_panel", "takes"),
         (

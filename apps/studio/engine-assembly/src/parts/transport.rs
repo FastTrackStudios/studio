@@ -1312,6 +1312,10 @@ pub(crate) struct Lead {
     pub(crate) clock_port: Option<String>,
     /// The port the clock is led to.
     pub(crate) clock_to: Option<midi_device::PortId>,
+    /// The song's time less the outside clock's as the link has it, before
+    /// the song's own place on the show's timecode.
+    offset: f64,
+    timecode: Option<setlist::SongTimecode>,
 }
 
 impl Lead {
@@ -1323,10 +1327,32 @@ impl Lead {
             leading.plugging = leading.plugging.wrapping_add(1);
             self.clock_port = clock_port;
         }
-        self.leading = leading;
+        leading.song = self.leading.song;
+        self.offset = leading.offset;
+        self.lead(leading);
+    }
+
+    fn lead(&mut self, leading: midi_ports::lead::Leading) {
+        let start = self.timecode.map_or(0.0, |at| {
+            midi_sync::seconds_at([at.hours, at.minutes, at.seconds, at.frames], leading.frame_rate)
+        });
+        self.leading = midi_ports::lead::Leading {
+            offset: self.offset - start,
+            ..leading
+        };
         if let Some((_, tell)) = &mut self.node {
-            let _ = tell.push(leading);
+            let _ = tell.push(self.leading);
         }
+    }
+
+    /// The open song starts at `timecode`; `comes`: from where it lands on.
+    pub(crate) fn song_at(&mut self, timecode: Option<setlist::SongTimecode>, comes: bool) {
+        if self.timecode == timecode {
+            return;
+        }
+        self.timecode = timecode;
+        let song = self.leading.song.wrapping_add(u32::from(comes));
+        self.lead(midi_ports::lead::Leading { song, ..self.leading });
     }
 }
 

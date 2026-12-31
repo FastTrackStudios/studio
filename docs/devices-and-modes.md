@@ -447,6 +447,14 @@ round trip) shows in the chip.
 corrects drift. Lights and Signal follow it for song changes and timeline
 cues.
 
+What a follower is told is of the moment the host stamped it, not of when it
+arrives: a message overtaken on the way by a later one is dropped
+(`show_link::STALE_MS`), so nothing late takes the song back. Out to other
+gear, the clock stays even over a set's landings (`midi-sync`'s
+`the_clock_stays_even_over_a_sets_landings`), and a song with its own timecode
+(`setlist.set_entry_timecode`, `01:00:00:00`) starts there whenever it's
+played. **(built)**
+
 **When a link is lost** (no answer for 2 s **(guess)**, much shorter than
 presence's 6 s):
 

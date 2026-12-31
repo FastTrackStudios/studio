@@ -4964,6 +4964,11 @@ impl Screen {
             let mut refused = self.refused;
             refused.set(Some(why));
         }
+        // What a surface's buttons ask of a window, run as its menus run it.
+        let asked = self.platform.hub.as_ref().map(|hub| hub.borrow().engine().asked_of_the_window());
+        for action in asked.into_iter().flatten() {
+            self.run_action(action);
+        }
         // Before the answers: an edit that lands is drawn first, and what
         // the Clean Up window wants of the song after it asked then.
         self.ask_clean_up();
@@ -6929,6 +6934,14 @@ fn catalog() -> Catalog {
             floating(180.0, 100.0, 520.0, 480.0),
             Chrome::Bare,
             |_| rsx! { crate::dialogs::Floats { crate::players::PlayersHere {} } },
+        ),
+        kind(
+            key_bindings::command::SHOW_BUTTONS,
+            "Show Buttons",
+            "SHOW BUTTONS",
+            floating(200.0, 90.0, 620.0, 620.0),
+            Chrome::Bare,
+            |_| rsx! { crate::dialogs::Floats { crate::show_buttons::ShowButtonsHere {} } },
         ),
         kind(
             key_bindings::command::CLEAN_UP,

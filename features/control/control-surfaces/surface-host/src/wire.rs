@@ -1,7 +1,7 @@
 //! Each wire to and from the profile's control ids
 //! (`profiles/mackie-control.json`), whichever a surface talks: strip
 //! controls are `fader1`–`fader8`,
-//! `vpot`, `rec`, `solo`, `mute`, `select`, `name` and `value` (the
+//! `vpot`, `press` (the knob pushed), `rec`, `solo`, `mute`, `select`, `name` and `value` (the
 //! scribble strip's rows), `meter`; the master fader is `master`; the
 //! named buttons are their names (`play`, `bank_right`, `shift`).
 //!
@@ -11,7 +11,7 @@
 //! |---|---|
 //! | `/strip/<n>/volume`, `/master/volume` | the fader's place, 0 to 1 |
 //! | `/strip/<n>/pan` | −1 to 1 |
-//! | `/strip/<n>/mute`, `solo`, `rec` | 1 or 0; nothing swaps it |
+//! | `/strip/<n>/mute`, `solo`, `rec`, `select`, `press` | 1 or 0; nothing swaps it |
 //! | `/strip/<n>/touch`, `/master/touch` | 1 held, 0 let go |
 //! | `/bank/next`, `previous`, `/channel/next`, `previous`, `/flip`, `/<button>` | a press: nothing, or 1 |
 //!
@@ -19,9 +19,12 @@
 //! `/value` and `/meter`. Any other MIDI controller's are the messages
 //! themselves: `cc1.20` (channel 1, controller 20), `note1.60`, `bend1`.
 
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
 use control_surface::{ControlKind, Shown, Wire};
 use mackie_control::hui;
-use mackie_control::mcu::{self, Button, RingMode, SurfaceInput};
+use mackie_control::mcu::{self, AssignKey, Button, RingMode, SurfaceInput};
 
 use crate::osc::{self, Argument, Message};
 
@@ -122,13 +125,14 @@ const PAGED: [(&str, &str); 4] = [
 ];
 
 /// A strip's (or the master's) controls, by the last word of their address.
-const ON_STRIP: [(&str, &str); 9] = [
+const ON_STRIP: [(&str, &str); 10] = [
     ("volume", "fader"),
     ("pan", "vpot"),
     ("mute", "mute"),
     ("solo", "solo"),
     ("rec", "rec"),
     ("select", "select"),
+    ("press", "press"),
     ("name", "name"),
     ("value", "value"),
     ("meter", "meter"),
@@ -178,7 +182,7 @@ fn of_osc(message: &Message) -> Option<Gesture> {
             control: name("vpot"),
             pos: at((number? + 1.0) / 2.0),
         }),
-        "mute" | "solo" | "rec" | "select" => Some(on(name(what))),
+        "mute" | "solo" | "rec" | "select" | "press" => Some(on(name(what))),
         _ => None,
     }
 }
@@ -332,7 +336,35 @@ pub(crate) fn button_name(button: Button) -> Option<String> {
         Button::AutoTouch => "auto_touch".into(),
         Button::AutoLatch => "auto_latch".into(),
         Button::AutoWrite => "auto_write".into(),
-        _ => return None,
+        Button::AutoGroup => "auto_group".into(),
+        Button::Assign(key) => match key {
+            AssignKey::Track => "assign_track",
+            AssignKey::Send => "assign_send",
+            AssignKey::Pan => "assign_pan",
+            AssignKey::Plugin => "assign_plugin",
+            AssignKey::Eq => "assign_eq",
+            AssignKey::Inst => "assign_instrument",
+        }
+        .into(),
+        Button::GlobalView => "global_view".into(),
+        Button::NameValue => "name_value".into(),
+        Button::SmpteBeats => "smpte_beats".into(),
+        Button::Function(key) => format!("function_{}", key + 1),
+        Button::Cancel => "cancel".into(),
+        Button::Enter => "enter".into(),
+        Button::Marker => "marker".into(),
+        Button::Nudge => "nudge".into(),
+        Button::Cycle => "cycle".into(),
+        Button::Drop => "drop".into(),
+        Button::Replace => "replace".into(),
+        Button::Click => "click".into(),
+        Button::Up => "up".into(),
+        Button::Down => "down".into(),
+        Button::Left => "left".into(),
+        Button::Right => "right".into(),
+        Button::Zoom => "zoom".into(),
+        Button::Scrub => "scrub".into(),
+        Button::Other(_) => return None,
     })
 }
 
@@ -363,30 +395,38 @@ pub fn gesture(bytes: &[u8]) -> Option<Gesture> {
             control: button_name(button)?,
             pressed,
         },
-        SurfaceInput::VPotPress { .. } | SurfaceInput::Jog { .. } => return None,
+        SurfaceInput::VPotPress { strip, pressed } => Gesture::Pressed {
+            control: strip_name("press", strip),
+            pressed,
+        },
+        SurfaceInput::Jog { delta } => Gesture::Turned {
+            control: "jog".into(),
+            detents: delta,
+        },
     })
 }
 
 /// A strip control's kind and strip (0 to 7) from its id: `mute3` is
 /// (`mute`, 2).
 pub fn on_strip(control: &str) -> Option<(&str, u8)> {
-    let at = control.find(|c: char| c.is_ascii_digit())?;
+    // `function_3` is no strip's.
+    let at = control
+        .find(|c: char| c.is_ascii_digit())
+        .filter(|at| !control[..*at].ends_with('_'))?;
     let strip: u8 = control[at..].parse().ok()?;
     (1..=8).contains(&strip).then(|| (&control[..at], strip - 1))
 }
 
 /// The button whose light a control id is.
 pub fn light(control: &str) -> Option<Button> {
-    if control == "flip" {
-        return Some(Button::Flip);
-    }
-    Some(match on_strip(control)? {
-        ("rec", strip) => Button::Rec(strip),
-        ("solo", strip) => Button::Solo(strip),
-        ("mute", strip) => Button::Mute(strip),
-        ("select", strip) => Button::Select(strip),
-        _ => return None,
-    })
+    static NAMED: LazyLock<BTreeMap<String, Button>> = LazyLock::new(|| {
+        let pressed = |note| match mcu::decode(&[0x90, note, 0x7f])? {
+            SurfaceInput::Button { button, .. } => Some((button_name(button)?, button)),
+            _ => None,
+        };
+        (0..0x80).filter_map(pressed).collect()
+    });
+    NAMED.get(control).copied()
 }
 
 #[cfg(test)]
@@ -441,6 +481,10 @@ mod tests {
         assert_eq!(
             (on_strip("value8"), on_strip("master"), light("solo4")),
             (Some(("value", 7)), None, Some(Button::Solo(3)))
+        );
+        assert_eq!(
+            (light("play"), light("function_3"), light("fader1")),
+            (Some(Button::Play), Some(Button::Function(2)), None)
         );
     }
 }

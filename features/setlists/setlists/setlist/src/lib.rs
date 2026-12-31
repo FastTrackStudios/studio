@@ -79,8 +79,8 @@ mod plan;
 pub use event::{Event, EventId, EventReport, Recurrence, Slot, SlotItem, VenueId, VenueRef};
 pub use lineup::{HandOver, Holder, Lineup, Player, Playing, Position, Takes};
 pub use plan::{
-    AlbumTrack, CAPO_MAX, COUNT_IN_MAX, Gap, Hears, PatchOverride, PresetRef, SeatRig, ShowChoice, SongPlan, StemMix, TRIM_TENTHS_DB,
-    Tracks, Words, gaps, song_name,
+    AlbumTrack, CAPO_MAX, COUNT_IN_MAX, Gap, Hears, NotATimecode, PatchOverride, PresetRef, SeatRig, ShowChoice, SongPlan, SongTimecode,
+    StemMix, TRIM_TENTHS_DB, Tracks, Words, gaps, song_name,
 };
 
 /// A day.
@@ -643,6 +643,14 @@ pub enum SetlistAction {
         entry: EntryId,
         #[serde(default)]
         patches: Vec<PatchOverride>,
+    },
+    /// What timecode sent from here says where the song starts on this date
+    /// (`01:00:00:00`); none: the song's own time.
+    SetEntryTimecode {
+        setlist: SetlistId,
+        entry: EntryId,
+        #[serde(default)]
+        timecode: Option<SongTimecode>,
     },
     /// The pad played under a song's end: a sound file, or a folder of them
     /// named by their keys; none: no pad.
@@ -1235,6 +1243,9 @@ impl Setlists {
             }
             SetlistAction::SetEntryStems { setlist, entry, stems } => {
                 next.put(self.with_plan(setlist, *entry, |plan| plan.stems.clone_from(stems))?)?;
+            }
+            SetlistAction::SetEntryTimecode { setlist, entry, timecode } => {
+                next.put(self.with_plan(setlist, *entry, |plan| plan.timecode = *timecode)?)?;
             }
             SetlistAction::SetEntryPatches { setlist, entry, patches } => {
                 next.put(self.with_plan(setlist, *entry, |plan| plan.patches.clone_from(patches))?)?;

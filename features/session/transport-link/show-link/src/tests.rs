@@ -258,3 +258,36 @@ fn a_host_started_again_is_read_on_its_new_clock() {
     assert_eq!(wanted.entry, Some(3));
     assert!((wanted.seconds - 5.0).abs() < 0.01, "{wanted:?}");
 }
+
+/// The old follower's three: a place said before a seek, before a stop and
+/// before the next song, each arriving after it. None takes the song back.
+#[test]
+fn what_was_overtaken_on_the_network_never_takes_the_song_back() {
+    let network = FakeNetwork::new();
+    let carrier = network.join(HOST);
+    let mut link = ShowLink::new(Arc::new(network.join(IGNITION)));
+    link.poll(0.0);
+    let say = |cue: Cue| carrier.send(To::Everyone, encode(&ToFollower::Cue(cue))).expect("it's there");
+    let _ = carrier.receive();
+    carrier
+        .send(To::Everyone, encode(&ToFollower::Pong { sent: 0.0, host: 0.0 }))
+        .expect("it's there");
+    let later = [
+        cue(1, 60.0, true, 1_000.0),
+        cue(1, 61.0, false, 2_000.0),
+        cue(2, 0.0, true, 3_000.0),
+    ];
+    let late = [cue(1, 0.9, true, 900.0), cue(1, 60.9, true, 1_900.0), cue(1, 61.0, false, 2_900.0)];
+    for (known, overtaken) in later.into_iter().zip(late) {
+        let now = known.position.stamp;
+        say(known.clone());
+        assert!(link.poll(now));
+        let wanted = link.wanted(now);
+        say(overtaken);
+        assert!(!link.poll(now), "no news");
+        assert_eq!((link.cue(), link.wanted(now)), (Some(&known), wanted));
+    }
+    // Started again with nobody told: its clock is another.
+    say(cue(1, 5.0, false, -60_000.0));
+    assert!(link.poll(3_100.0));
+}

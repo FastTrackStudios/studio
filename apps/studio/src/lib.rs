@@ -148,6 +148,7 @@ mod set_editing;
 pub mod setlist_import;
 pub mod sets;
 pub mod settings;
+mod show_buttons;
 pub mod show_follow;
 mod show_page;
 #[cfg(feature = "showcase")]

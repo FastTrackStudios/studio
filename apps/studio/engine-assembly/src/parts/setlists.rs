@@ -1196,6 +1196,10 @@ impl set_performance::Engine for SetStage {
             .mix_stems(stems, &self.project.state());
     }
 
+    fn play_timecode(&self, start: Option<setlist::SongTimecode>, comes: bool) {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).lead.song_at(start, comes);
+    }
+
     fn play_patches(&self, patches: &[setlist::PatchOverride]) {
         self.mix
             .lock()
