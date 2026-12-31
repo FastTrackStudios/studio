@@ -54,9 +54,9 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("audio_editor_view.set_drawn", ApiVersion::new(1, 35)),
     ("audio_editor_view.set_spectral_range", ApiVersion::new(1, 35)),
-    ("arrange_read.item_levels", ApiVersion::new(1, 32)),
-    ("audio_editor_view.set_item_line", ApiVersion::new(1, 32)),
-    ("audio_editor_view.show_takes", ApiVersion::new(1, 32)),
+    ("arrange_read.item_levels", ApiVersion::new(1, 33)),
+    ("audio_editor_view.set_item_line", ApiVersion::new(1, 33)),
+    ("audio_editor_view.show_takes", ApiVersion::new(1, 33)),
     ("midi_editor.focus_midi_item", ApiVersion::new(1, 34)),
     ("midi_editor.lock_midi_item", ApiVersion::new(1, 34)),
     ("midi_editor.show_midi_item", ApiVersion::new(1, 34)),
