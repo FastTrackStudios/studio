@@ -218,6 +218,9 @@ pub struct DeviceSettings {
     /// look's id. An effect left out opens with the factory's.
     #[serde(default)]
     pub effect_looks: BTreeMap<String, String>,
+    /// The MIDI editor's panels kept by name.
+    #[serde(default)]
+    pub midi_presets: alloc::vec::Vec<midi_editor::MidiPreset>,
 }
 
 impl DeviceSettings {
@@ -285,6 +288,7 @@ pub enum DeviceAction {
     OpenHome(bool),
     PluginFolders(alloc::vec::Vec<String>),
     EffectLooks(BTreeMap<String, String>),
+    MidiPresets(alloc::vec::Vec<midi_editor::MidiPreset>),
     Import(alloc::boxed::Box<DeviceSettings>),
 }
 
@@ -320,6 +324,7 @@ impl DeviceSettings {
             DeviceAction::OpenHome(on) => next.open_home = *on,
             DeviceAction::PluginFolders(folders) => next.plugin_folders = folders.clone(),
             DeviceAction::EffectLooks(looks) => next.effect_looks = looks.clone(),
+            DeviceAction::MidiPresets(presets) => next.midi_presets = presets.clone(),
             DeviceAction::Midi(state) => {
                 next.midi = state.clone();
                 next.midi.ports.clear();
