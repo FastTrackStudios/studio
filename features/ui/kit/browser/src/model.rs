@@ -120,8 +120,12 @@ pub struct Item {
     /// In use where the browser points (the rig's block in a slot, the
     /// open session).
     pub live: bool,
-    /// Its colour, `#rrggbb` (a module's).
+    /// Its colour, `#rrggbb` (a module's, an effect's).
     pub colour: Option<String>,
+    /// A sign of its own in place of its kind's: lines on a 16 by 16 ground.
+    pub symbol: Option<&'static str>,
+    /// Used lately: the library lists these first, and they're drawn so.
+    pub recent: bool,
     /// It's loaded, whatever it holds (a plug-in: opened, its presets;
     /// added, itself): its row has a + for loading it, a press picks it, and
     /// only its arrow opens it.
@@ -279,6 +283,11 @@ pub trait Library {
     /// from. None: where the selection is.
     fn target(&self) -> Option<String> {
         None
+    }
+    /// Whether a tap on `item`'s row loads it at once. Not: a tap picks it,
+    /// and it's loaded by a button of its own.
+    fn tap_loads(&self, _item: &Item) -> bool {
+        false
     }
     /// What's picked goes where the selection is again.
     fn leave_target(&self) {}

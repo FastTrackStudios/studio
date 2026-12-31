@@ -18,7 +18,9 @@
 //! | Right · Left | opens the picked row; back up a step |
 //! | Esc | ends what is heard, and leaves the slot or gap it was opened for; in the search, clears it too |
 //!
-//! Narrow, or under a finger (`touch`), its sources are a rail of icons.
+//! Narrow, its sources are a rail of icons. Under a finger (`touch`) they're
+//! one choice by name beside the search, a step in has one row back, and a tap
+//! loads a row where the library says so ([`Library::tap_loads`]).
 
 use dioxus::prelude::*;
 
@@ -70,6 +72,10 @@ const TEXT: &str = "#e5e7eb";
 const DIM: &str = "#8b9099";
 const LIT: &str = "#2f6fea";
 const RAISED: &str = "#26282d";
+/// A finger's: a field's ground, a row that's picked, and what a button that
+/// matters is.
+const GLASS: &str = "#ffffff14";
+const BRIGHT: &str = "#f5f6f8";
 
 /// The browser: the app's [`Libraries`] in context draw what's in it.
 /// `revision`: a number the app moves on when what's in its library
@@ -96,6 +102,8 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
     let Setting { order, hears } = setting();
     // The chips asked for with nothing searched.
     let mut filtering = use_signal(|| false);
+    // Under a finger: the sources listed, to choose one.
+    let mut choosing = use_signal(|| false);
     // An act asking for a name, and the name so far.
     let mut asking = use_signal(|| None::<(Act, String)>);
     // Linked, it goes where the selection asks.
@@ -109,6 +117,7 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
             picked.set(None);
             files.write().clear();
             asking.set(None);
+            choosing.set(false);
         }
     });
     // Shut, it's silent.
@@ -139,21 +148,38 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
     let steps = library.0.names(&at.source, &at.path);
     let adds_to = library.0.adds_to();
     let target = library.0.target();
-    let rail = touch || across().is_some_and(|across| across < NARROW);
-    let (tall, source_tall, source_wide) = match (touch, rail) {
-        (true, _) => (44, 44, 48),
-        (false, true) => (24, 28, 34),
-        (false, false) => (24, 24, 108),
-    };
-    let (act_tall, act_room) = if touch { (36, 14) } else { (20, 8) };
+    let rail = across().is_some_and(|across| across < NARROW);
+    let tall = if touch { 44 } else { 24 };
+    let (source_tall, source_wide) = if rail { (28, 34) } else { (24, 108) };
+    let (act_tall, act_room) = if touch { (44, 12) } else { (20, 8) };
+    let act_edge = if touch { "transparent" } else { RULE };
     let hears_ink = if hears { TEXT } else { DIM };
-    let filter_ground = if filtering() { LIT } else { SIDE };
-    let search_tall = if touch { 40 } else { 26 };
+    // A finger's have no boxes.
+    let (top_room, search_look, filter_look) = if touch {
+        let ink = if filtering() { BRIGHT } else { DIM };
+        (
+            "0 6px 4px 16px",
+            format!("height:44px; padding:0 16px; border-radius:22px; min-width:90px; border:0; background:{GLASS}; font-size:16px;"),
+            format!("width:44px; height:44px; border:0; background:transparent; color:{ink};"),
+        )
+    } else {
+        let ground = if filtering() { LIT } else { SIDE };
+        (
+            "8px 10px 4px",
+            format!(
+                "height:26px; padding:0 9px; border-radius:7px; min-width:0; border:1px solid {RULE}; background:{SIDE}; font-size:12px;"
+            ),
+            format!("width:26px; height:26px; border-radius:7px; border:1px solid {RULE}; background:{ground}; color:{TEXT};"),
+        )
+    };
+    let filter_size = if touch { 18 } else { 13 };
+    let letters = if touch { 16 } else { 12 };
     let (source_pad, source_sits, source_room) = if rail {
         ("2px", "center", "0")
     } else {
         ("4px", "flex-start", "0 6px")
     };
+    let list_room = if touch { "0 0 8px" } else { "3px" };
     let source_name = sources
         .iter()
         .find(|source| source.id == at.source)
@@ -178,6 +204,8 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
         picked_row.as_ref().map_or(at.path.as_slice(), |(path, _)| path.as_slice()),
         picked_row.as_ref().map(|(_, item)| item),
     );
+    // Under a finger the footer is there only with something to press.
+    let footed = !touch || asking.read().is_some() || picked_row_loads || !acts.is_empty();
     let count_said = if count == 1 {
         "1 item".to_owned()
     } else {
@@ -251,6 +279,17 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
         }
     };
     let loading = library.clone();
+    let choose = {
+        let library = library.clone();
+        move |id: &str| {
+            library.0.stop_audition();
+            place.set(Place::at(id));
+            query.set(Query::default());
+            picked.set(None);
+            files.write().clear();
+            choosing.set(false);
+        }
+    };
     let load_picked = move |separate| {
         if !files.peek().is_empty() {
             loading.0.load_files(&place.peek().source, &files.peek(), separate);
@@ -267,7 +306,7 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
         div {
             "data-browser": "",
             tabindex: "0",
-            style: "position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:{GROUND}; color:{TEXT}; font-size:12px; outline:none; min-width:0; min-height:0;",
+            style: "position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:{GROUND}; color:{TEXT}; font-size:{letters}px; outline:none; min-width:0; min-height:0;",
             onmouseup: {
                 let library = library.clone();
                 move |_| library.0.let_go_row()
@@ -334,7 +373,18 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                 }
             }
             // The slot or the gap it was opened for.
-            if let Some(target) = target {
+            if let Some(target) = target.clone().filter(|_| touch) {
+                div { "data-browser-target": "{target}", style: "flex:none; height:52px; display:flex; align-items:center; padding:0 6px 0 16px;",
+                    span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:17px; font-weight:600;", "{target}" }
+                    button {
+                        "data-browser-target-leave": "",
+                        aria_label: "Close",
+                        style: "flex:none; width:44px; height:44px; padding:0; display:flex; align-items:center; justify-content:center; border:0; background:transparent; color:{DIM}; cursor:pointer;",
+                        onclick: { let library = library.clone(); move |_| { library.0.stop_audition(); library.0.leave_target(); } },
+                        Lines { path: "M3.5 3.5l9 9M12.5 3.5l-9 9", size: 18 }
+                    }
+                }
+            } else if let Some(target) = target {
                 div { "data-browser-target": "{target}", style: "flex:none; height:{tall}px; display:flex; align-items:center; gap:8px; padding:0 4px 0 10px; background:#1f3a6e; color:#ffffff;",
                     span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{target}" }
                     button {
@@ -347,82 +397,91 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                     }
                 }
             }
-            // The search, and its chips.
-            div { style: "flex:none; padding:8px 10px 4px; display:flex; flex-direction:column; gap:6px;",
+            // The search, and its chips; under a finger, what kind of thing is
+            // listed is chosen beside it.
+            div { style: "flex:none; padding:{top_room}; display:flex; flex-direction:column; gap:6px;",
                 div { style: "display:flex; gap:6px; align-items:center;",
-                input {
-                    "data-browser-search": "",
-                    r#type: "text",
-                    placeholder: "Search",
-                    value: "{asked.text}",
-                    style: "height:{search_tall}px; padding:0 9px; border-radius:7px; flex:1 1 0; min-width:0; border:1px solid {RULE}; background:{SIDE}; color:{TEXT}; font-size:12px;",
-                    oninput: move |event| query.write().text = event.value(),
-                    onkeydown: move |event| {
-                        match event.key().to_string().as_str() {
-                            "Escape" => query.set(Query::default()),
-                            // The letters' own.
-                            "ArrowLeft" | "ArrowRight" => event.stop_propagation(),
-                            _ => {}
+                    if touch {
+                        button {
+                            "data-browser-choice": "{at.source}",
+                            aria_label: "What's listed: {source_name}",
+                            aria_expanded: "{choosing()}",
+                            style: "flex:0 1 auto; min-width:0; height:44px; padding:0 10px 0 0; display:flex; align-items:center; gap:6px; border:0; background:transparent; color:{TEXT}; font-size:16px; cursor:pointer;",
+                            onclick: move |_| choosing.toggle(),
+                            span { style: "min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{source_name}" }
+                            Lines { path: if choosing() { "M3.5 10.5L8 6l4.5 4.5" } else { "M3.5 6L8 10.5 12.5 6" }, size: 14 }
                         }
-                    },
-                }
-                button {
-                    "data-browser-filter": "{filtering()}",
-                    title: "Filter by tag",
-                    aria_label: "Filter by tag",
-                    aria_pressed: "{filtering()}",
-                    style: "flex:none; width:{search_tall}px; height:{search_tall}px; padding:0; display:flex; align-items:center; justify-content:center; border-radius:7px; border:1px solid {RULE}; background:{filter_ground}; color:{TEXT}; cursor:pointer;",
-                    onclick: move |_| {
-                        filtering.toggle();
-                        if !*filtering.peek() {
-                            query.write().tags.clear();
-                        }
-                    },
-                    svg { width: "13", height: "13", view_box: "0 0 16 16", style: "width:13px; height:13px;",
-                        path { d: "M2.5 4h11M4.5 8h7M6.5 12h3", fill: "none", stroke: "currentColor", stroke_width: "1.5", stroke_linecap: "round" }
                     }
-                }
+                    input {
+                        "data-browser-search": "",
+                        r#type: "text",
+                        placeholder: "Search",
+                        value: "{asked.text}",
+                        style: "flex:1 1 0; color:{TEXT}; {search_look}",
+                        oninput: move |event| {
+                            choosing.set(false);
+                            query.write().text = event.value();
+                        },
+                        onkeydown: move |event| {
+                            match event.key().to_string().as_str() {
+                                "Escape" => query.set(Query::default()),
+                                // The letters' own.
+                                "ArrowLeft" | "ArrowRight" => event.stop_propagation(),
+                                _ => {}
+                            }
+                        },
+                    }
+                    button {
+                        "data-browser-filter": "{filtering()}",
+                        title: "Filter by tag",
+                        aria_label: "Filter by tag",
+                        aria_pressed: "{filtering()}",
+                        style: "flex:none; padding:0; display:flex; align-items:center; justify-content:center; cursor:pointer; {filter_look}",
+                        onclick: move |_| {
+                            choosing.set(false);
+                            filtering.toggle();
+                            if !*filtering.peek() {
+                                query.write().tags.clear();
+                            }
+                        },
+                        Lines { path: "M2.5 4h11M4.5 8h7M6.5 12h3", size: filter_size }
+                    }
                 }
                 if !asked.tags.is_empty() || !chips.is_empty() {
                     div { style: "display:flex; flex-wrap:wrap; gap:4px;",
                         for tag in asked.tags.clone() {
-                            Chip { key: "on{tag}", tag: tag.clone(), on: true, onpress: move |tag: String| query.write().toggle(&tag) }
+                            Chip { key: "on{tag}", tag: tag.clone(), on: true, touch, onpress: move |tag: String| query.write().toggle(&tag) }
                         }
                         for tag in chips {
-                            Chip { key: "{tag}", tag: tag.clone(), on: false, onpress: move |tag: String| query.write().toggle(&tag) }
+                            Chip { key: "{tag}", tag: tag.clone(), on: false, touch, onpress: move |tag: String| query.write().toggle(&tag) }
                         }
                     }
                 }
             }
             div { style: "flex:1 1 0; min-height:0; display:flex;",
                 // The sources.
-                div { "data-browser-sources": if rail { "rail" } else { "named" }, style: "flex:none; width:{source_wide}px; box-sizing:border-box; padding:{source_pad}; display:flex; flex-direction:column; gap:1px; border-right:1px solid {RULE}; background:{SIDE}; overflow-y:scroll;",
-                    for (source, divides) in divided(&sources) {
-                        {
-                            let on = source.id == at.source;
-                            let id = source.id.clone();
-                            let library = library.clone();
-                            let (ground, ink) = if on { (RAISED, TEXT) } else { ("transparent", DIM) };
-                            rsx! {
-                                Fragment { key: "{source.id}",
-                                    if divides {
-                                        div { "data-browser-divider": "", style: "flex:none; height:1px; margin:3px 4px; background:{RULE};" }
-                                    }
-                                    div {
-                                        class: "fts-browse-source",
-                                        "data-browser-source": "{source.id}",
-                                        title: "{source.name}",
-                                        aria_label: "{source.name}",
-                                        style: "flex:none; height:{source_tall}px; display:flex; align-items:center; justify-content:{source_sits}; gap:6px; padding:{source_room}; border-radius:5px; cursor:pointer; background:{ground}; color:{ink};",
-                                        onclick: move |_| {
-                                            library.0.stop_audition();
-                                            place.set(Place::at(&id));
-                                            query.set(Query::default());
-                                            picked.set(None); files.write().clear();
-                                        },
-                                        Glyph { kind: source.kind, ink: ink.to_owned() }
-                                        if !rail {
-                                            span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{source.name}" }
+                if touch && choosing() {
+                    div { "data-browser-sources": "choice", style: "flex:1 1 0; min-width:0; overflow-y:scroll; padding-bottom:8px;",
+                        for (source, divides) in divided(&sources) {
+                            {
+                                let id = source.id.clone();
+                                let mut choose = choose.clone();
+                                let on = source.id == at.source;
+                                rsx! {
+                                    Fragment { key: "{source.id}",
+                                        if divides {
+                                            div { "data-browser-divider": "", style: "height:1px; margin:4px 16px; background:{GLASS};" }
+                                        }
+                                        button {
+                                            "data-browser-source": "{source.id}",
+                                            aria_pressed: "{on}",
+                                            style: "width:100%; height:44px; display:flex; align-items:center; gap:14px; padding:0 16px; border:0; background:transparent; color:{TEXT}; font-size:16px; text-align:left; cursor:pointer;",
+                                            onclick: move |_| choose(&id),
+                                            Glyph { kind: source.kind, ink: DIM.to_owned(), size: 20 }
+                                            span { style: "flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{source.name}" }
+                                            if on {
+                                                Lines { path: "M3 8.5l3.5 3.5L13 4.5", size: 16 }
+                                            }
                                         }
                                     }
                                 }
@@ -430,171 +489,233 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
                         }
                     }
                 }
-                div { style: "flex:1 1 0; min-width:0; display:flex; flex-direction:column;",
-                    // The path bar: the source, then each step in.
-                    div { "data-browser-path": "", style: "flex:none; min-height:24px; display:flex; align-items:center; flex-wrap:wrap; gap:2px; padding:2px 8px; color:{DIM}; border-bottom:1px solid {RULE};",
-                        span {
-                            style: "cursor:pointer; color:{top_ink};",
-                            onclick: move |_| {
-                                let up = place.peek().up_to(0);
-                                place.set(up);
-                            },
-                            "{source_name}"
-                        }
-                        for (depth, step, ink) in steps.into_iter().enumerate().map(|(depth, step)| (depth, step, if depth + 1 == depth_now { TEXT } else { DIM })) {
-                            span { key: "{depth}", style: "display:flex; align-items:center; gap:2px;",
-                                span { "›" }
-                                span {
-                                    style: "cursor:pointer; color:{ink};",
-                                    onclick: move |_| {
-                                        let up = place.peek().up_to(depth + 1);
-                                        place.set(up);
-                                    },
-                                    "{step}"
-                                }
-                            }
-                        }
-                    }
-                    // What's here, or what search found.
-                    div { "data-browser-list": "", style: "flex:1 1 0; min-height:0; overflow-y:scroll; padding:3px;",
-                        if rows.is_empty() {
-                            div { style: "padding:10px; color:{DIM};", if asked.is_empty() { "Nothing here" } else { "Nothing found" } }
-                        }
-                        for (path, item) in rows {
-                            Row {
-                                key: "{path.join(\"/\")}/{item.id}",
-                                path: path.clone(),
-                                item: item.clone(),
-                                searching: !asked.is_empty(),
-                                adds_to: adds_to.clone(),
-                                tall,
-                                picked: if item.kind.media() {files.read().iter().any(|(p,f)|p==&path&&f.id==item.id)} else {picked() == Some((path.clone(), item.id.clone()))},
-                                ondown: {
-                                    let library=library.clone();
-                                    move |(path,item,extend):(Vec<String>,Item,bool)|{
-                                        if !item.kind.media() {
-                                            library.0.press_row(&place.peek().source, &path, &item);
-                                            return;
+                if !touch {
+                    div { "data-browser-sources": if rail { "rail" } else { "named" }, style: "flex:none; width:{source_wide}px; box-sizing:border-box; padding:{source_pad}; display:flex; flex-direction:column; gap:1px; border-right:1px solid {RULE}; background:{SIDE}; overflow-y:scroll;",
+                        for (source, divides) in divided(&sources) {
+                            {
+                                let on = source.id == at.source;
+                                let id = source.id.clone();
+                                let mut choose = choose.clone();
+                                let (ground, ink) = if on { (RAISED, TEXT) } else { ("transparent", DIM) };
+                                rsx! {
+                                    Fragment { key: "{source.id}",
+                                        if divides {
+                                            div { "data-browser-divider": "", style: "flex:none; height:1px; margin:3px 4px; background:{RULE};" }
                                         }
-                                        let mut selected=files.write();
-                                        if let Some(i)=selected.iter().position(|(p,f)|p==&path&&f.id==item.id){
-                                            if extend{selected.remove(i);}
-                                        }else{
-                                            if !extend{selected.clear()}
-                                            selected.push((path,item));
-                                        }
-                                        library.0.press_files(&place.peek().source,&selected);
-                                    }
-                                },
-                                onpress: {
-                                    let library = library.clone();
-                                    move |(path, item): (Vec<String>, Item)| {
-                                        let source = place.peek().source.clone();
-                                        if !item.kind.media() {files.write().clear();}
-                                        picked.set(Some((path.clone(), item.id.clone())));
-                                        if hears {
-                                            library.0.audition(&source, &path, &item);
-                                        }
-                                    }
-                                },
-                                onopen: move |(path, item): (Vec<String>, Item)| {
-                                    let source = place.peek().source.clone();
-                                    place.set(Place { source, path }.inside(&item.id));
-                                    query.set(Query::default());
-                                    picked.set(None); files.write().clear();
-                                },
-                                onload: {
-                                    let library = library.clone();
-                                    move |(path, item): (Vec<String>, Item)| {
-                                        let source = place.peek().source.clone();
-                                        library.0.load(&source, &path, &item);
-                                    }
-                                },
-                            }
-                        }
-                    }
-                    if left_out > 0 {
-                        div { "data-browser-left-out": "{left_out}", style: "flex:none; padding:5px 10px; color:{DIM}; border-top:1px solid {RULE};", "{left_out} more: search for them" }
-                    }
-                    // The footer: how many, and what can be done here.
-                    div { "data-browser-footer": "", style: "flex:none; min-height:28px; display:flex; align-items:center; gap:6px; padding:3px 8px; border-top:1px solid {RULE}; color:{DIM}; font-size:11px;",
-                        if let Some((act, name)) = asking() {
-                            input {
-                                "data-browser-name": "",
-                                r#type: "text",
-                                value: "{name}",
-                                style: "flex:1 1 auto; min-width:0; height:22px; padding:0 7px; border-radius:5px; border:1px solid {LIT}; background:{SIDE}; color:{TEXT}; font-size:12px;",
-                                oninput: move |event| {
-                                    if let Some((_, name)) = asking.write().as_mut() {
-                                        *name = event.value();
-                                    }
-                                },
-                                onkeydown: {
-                                    let act = act.clone();
-                                    let do_act = do_act.clone();
-                                    move |event: KeyboardEvent| match event.key().to_string().as_str() {
-                                        "Enter" => {
-                                            event.prevent_default();
-                                            let name = asking.peek().as_ref().map(|(_, name)| name.trim().to_owned()).unwrap_or_default();
-                                            asking.set(None);
-                                            if !name.is_empty() {
-                                                do_act(act.clone(), Some(name));
+                                        div {
+                                            class: "fts-browse-source",
+                                            "data-browser-source": "{source.id}",
+                                            title: "{source.name}",
+                                            aria_label: "{source.name}",
+                                            style: "flex:none; height:{source_tall}px; display:flex; align-items:center; justify-content:{source_sits}; gap:6px; padding:{source_room}; border-radius:5px; cursor:pointer; background:{ground}; color:{ink};",
+                                            onclick: move |_| choose(&id),
+                                            Glyph { kind: source.kind, ink: ink.to_owned() }
+                                            if !rail {
+                                                span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{source.name}" }
                                             }
                                         }
-                                        "Escape" => asking.set(None),
-                                        _ => {}
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !(touch && choosing()) {
+                    div { style: "flex:1 1 0; min-width:0; display:flex; flex-direction:column;",
+                        // The path bar: the source, then each step in. Under a
+                        // finger the source is said above, and one row goes back.
+                        if let Some(step) = steps.last().filter(|_| touch) {
+                            button {
+                                "data-browser-back": "",
+                                aria_label: "Back from {step}",
+                                style: "flex:none; height:44px; display:flex; align-items:center; gap:14px; padding:0 16px; border:0; background:transparent; color:{TEXT}; font-size:16px; font-weight:600; text-align:left; cursor:pointer;",
+                                onclick: move |_| {
+                                    let at = place.peek().clone();
+                                    place.set(at.up_to(at.path.len().saturating_sub(1)));
+                                    query.set(Query::default());
+                                    picked.set(None);
+                                    files.write().clear();
                                 },
+                                Lines { path: "M10.5 3.5L6 8l4.5 4.5", size: 20 }
+                                span { style: "flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{step}" }
                             }
-                            span { style: "flex:none;", "↩︎" }
-                        } else {
-                            button {
-                                "data-browser-hears": "{hears}",
-                                title: if hears { "Hear a row as it's picked: on" } else { "Hear a row as it's picked: off" },
-                                aria_label: "Hear a row as it's picked",
-                                aria_pressed: "{hears}",
-                                style: "flex:none; width:{act_tall}px; height:{act_tall}px; padding:0; display:flex; align-items:center; justify-content:center; border:0; border-radius:5px; background:transparent; color:{hears_ink}; cursor:pointer;",
-                                onclick: { let library = library.clone(); move |_| {
-                                    let on = !setting.peek().hears;
-                                    setting.write().hears = on;
-                                    if !on { library.0.stop_audition(); }
-                                } },
-                                svg { width: "14", height: "14", view_box: "0 0 16 16", style: "width:14px; height:14px;",
-                                    path { d: if hears { "M2.5 6h2.5l3-2.5v9L5 10H2.5zM10.5 6a3 3 0 0 1 0 4M12.3 4.2a5.5 5.5 0 0 1 0 7.6" } else { "M2.5 6h2.5l3-2.5v9L5 10H2.5zM11 6l3.5 4M14.5 6L11 10" }, fill: "none", stroke: "currentColor", stroke_width: "1.3", stroke_linejoin: "round", stroke_linecap: "round" }
+                        }
+                        if !touch {
+                            div { "data-browser-path": "", style: "flex:none; min-height:24px; display:flex; align-items:center; flex-wrap:wrap; gap:2px; padding:2px 8px; color:{DIM}; border-bottom:1px solid {RULE};",
+                                span {
+                                    style: "cursor:pointer; color:{top_ink};",
+                                    onclick: move |_| {
+                                        let up = place.peek().up_to(0);
+                                        place.set(up);
+                                    },
+                                    "{source_name}"
                                 }
-                            }
-                            span { style: "flex:0 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{count_said}" }
-                            button {
-                                "data-browser-order": "{order.said()}",
-                                title: "Sorted by {order.said()}: press for {order.next().said()}",
-                                style: "flex:0 1 auto; min-width:0; height:{act_tall}px; padding:0 4px; border:0; background:transparent; color:{DIM}; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;",
-                                onclick: move |_| setting.write().order = order.next(),
-                                "by {order.said()}"
-                            }
-                            div { style: "flex:1 1 0;" }
-                            if touch && picked_row_loads {
-                                button {
-                                    "data-browser-use": "",
-                                    style: "flex:none; height:36px; padding:0 18px; border:0; border-radius:18px; background:{LIT}; color:#ffffff; font-size:14px;",
-                                    onclick: { let load = load_picked.clone(); move |_| load(false) },
-                                    "Use"
-                                }
-                            }
-                            for act in acts {
-                                {
-                                    let pressed = act.clone();
-                                    let do_act = do_act.clone();
-                                    rsx! {
-                                        div {
-                                            key: "{act.id}",
-                                            class: "fts-browse-chip",
-                                            "data-browser-act": "{act.id}",
-                                            style: "flex:none; height:{act_tall}px; display:flex; align-items:center; padding:0 {act_room}px; border-radius:5px; border:1px solid {RULE}; color:{TEXT}; cursor:pointer;",
-                                            onclick: move |_| match pressed.asks.clone() {
-                                                Some(name) => asking.set(Some((pressed.clone(), name))),
-                                                None => do_act(pressed.clone(), None),
+                                for (depth, step, ink) in steps.into_iter().enumerate().map(|(depth, step)| (depth, step, if depth + 1 == depth_now { TEXT } else { DIM })) {
+                                    span { key: "{depth}", style: "display:flex; align-items:center; gap:2px;",
+                                        span { "›" }
+                                        span {
+                                            style: "cursor:pointer; color:{ink};",
+                                            onclick: move |_| {
+                                                let up = place.peek().up_to(depth + 1);
+                                                place.set(up);
                                             },
-                                            "{act.label}"
+                                            "{step}"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // What's here, or what search found.
+                        div { "data-browser-list": "", style: "flex:1 1 0; min-height:0; overflow-y:scroll; padding:{list_room};",
+                            if rows.is_empty() {
+                                div { style: "padding:10px; color:{DIM};", if asked.is_empty() { "Nothing here" } else { "Nothing found" } }
+                            }
+                            for (said, path, item) in headed(rows, asked.is_empty() && order == Order::Listed) {
+                                Fragment { key: "{path.join(\"/\")}/{item.id}",
+                                    if let Some(said) = said {
+                                        div { "data-browser-heading": "{said}", style: "padding:8px 16px 2px; color:{DIM}; font-size:13px;", "{said}" }
+                                    }
+                                    Row {
+                                        touch,
+                                        tap_loads: library.0.tap_loads(&item),
+                                        path: path.clone(),
+                                        item: item.clone(),
+                                        searching: !asked.is_empty(),
+                                        adds_to: adds_to.clone(),
+                                        tall,
+                                        picked: if item.kind.media() {files.read().iter().any(|(p,f)|p==&path&&f.id==item.id)} else {picked() == Some((path.clone(), item.id.clone()))},
+                                        ondown: {
+                                            let library=library.clone();
+                                            move |(path,item,extend):(Vec<String>,Item,bool)|{
+                                                if !item.kind.media() {
+                                                    library.0.press_row(&place.peek().source, &path, &item);
+                                                    return;
+                                                }
+                                                let mut selected=files.write();
+                                                if let Some(i)=selected.iter().position(|(p,f)|p==&path&&f.id==item.id){
+                                                    if extend{selected.remove(i);}
+                                                }else{
+                                                    if !extend{selected.clear()}
+                                                    selected.push((path,item));
+                                                }
+                                                library.0.press_files(&place.peek().source,&selected);
+                                            }
+                                        },
+                                        onpress: {
+                                            let library = library.clone();
+                                            move |(path, item): (Vec<String>, Item)| {
+                                                let source = place.peek().source.clone();
+                                                if !item.kind.media() {files.write().clear();}
+                                                picked.set(Some((path.clone(), item.id.clone())));
+                                                if hears {
+                                                    library.0.audition(&source, &path, &item);
+                                                }
+                                            }
+                                        },
+                                        onopen: move |(path, item): (Vec<String>, Item)| {
+                                            let source = place.peek().source.clone();
+                                            place.set(Place { source, path }.inside(&item.id));
+                                            query.set(Query::default());
+                                            picked.set(None); files.write().clear();
+                                        },
+                                        onload: {
+                                            let library = library.clone();
+                                            move |(path, item): (Vec<String>, Item)| {
+                                                let source = place.peek().source.clone();
+                                                library.0.load(&source, &path, &item);
+                                            }
+                                        },
+                                    }
+                                }
+                            }
+                        }
+                        if left_out > 0 {
+                            div { "data-browser-left-out": "{left_out}", style: "flex:none; padding:5px 10px; color:{DIM}; border-top:1px solid {RULE};", "{left_out} more: search for them" }
+                        }
+                        // The footer: how many, and what can be done here.
+                        if footed {
+                            div { "data-browser-footer": "", style: "flex:none; min-height:28px; display:flex; align-items:center; gap:6px; padding:3px 8px; border-top:1px solid {RULE}; color:{DIM}; font-size:11px;",
+                                if let Some((act, name)) = asking() {
+                                    input {
+                                        "data-browser-name": "",
+                                        r#type: "text",
+                                        value: "{name}",
+                                        style: "flex:1 1 auto; min-width:0; height:22px; padding:0 7px; border-radius:5px; border:1px solid {LIT}; background:{SIDE}; color:{TEXT}; font-size:12px;",
+                                        oninput: move |event| {
+                                            if let Some((_, name)) = asking.write().as_mut() {
+                                                *name = event.value();
+                                            }
+                                        },
+                                        onkeydown: {
+                                            let act = act.clone();
+                                            let do_act = do_act.clone();
+                                            move |event: KeyboardEvent| match event.key().to_string().as_str() {
+                                                "Enter" => {
+                                                    event.prevent_default();
+                                                    let name = asking.peek().as_ref().map(|(_, name)| name.trim().to_owned()).unwrap_or_default();
+                                                    asking.set(None);
+                                                    if !name.is_empty() {
+                                                        do_act(act.clone(), Some(name));
+                                                    }
+                                                }
+                                                "Escape" => asking.set(None),
+                                                _ => {}
+                                            }
+                                        },
+                                    }
+                                    span { style: "flex:none;", "↩︎" }
+                                } else {
+                                    button {
+                                        "data-browser-hears": "{hears}",
+                                        title: if hears { "Hear a row as it's picked: on" } else { "Hear a row as it's picked: off" },
+                                        aria_label: "Hear a row as it's picked",
+                                        aria_pressed: "{hears}",
+                                        style: "flex:none; width:{act_tall}px; height:{act_tall}px; padding:0; display:flex; align-items:center; justify-content:center; border:0; border-radius:5px; background:transparent; color:{hears_ink}; cursor:pointer;",
+                                        onclick: { let library = library.clone(); move |_| {
+                                            let on = !setting.peek().hears;
+                                            setting.write().hears = on;
+                                            if !on { library.0.stop_audition(); }
+                                        } },
+                                        svg { width: "14", height: "14", view_box: "0 0 16 16", style: "width:14px; height:14px;",
+                                            path { d: if hears { "M2.5 6h2.5l3-2.5v9L5 10H2.5zM10.5 6a3 3 0 0 1 0 4M12.3 4.2a5.5 5.5 0 0 1 0 7.6" } else { "M2.5 6h2.5l3-2.5v9L5 10H2.5zM11 6l3.5 4M14.5 6L11 10" }, fill: "none", stroke: "currentColor", stroke_width: "1.3", stroke_linejoin: "round", stroke_linecap: "round" }
+                                        }
+                                    }
+                                    if !touch {
+                                        span { style: "flex:0 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{count_said}" }
+                                        button {
+                                            "data-browser-order": "{order.said()}",
+                                            title: "Sorted by {order.said()}: press for {order.next().said()}",
+                                            style: "flex:0 1 auto; min-width:0; height:{act_tall}px; padding:0 4px; border:0; background:transparent; color:{DIM}; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;",
+                                            onclick: move |_| setting.write().order = order.next(),
+                                            "by {order.said()}"
+                                        }
+                                    }
+                                    div { style: "flex:1 1 0;" }
+                                    if touch && picked_row_loads {
+                                        button {
+                                            "data-browser-use": "",
+                                            style: "flex:none; height:44px; padding:0 22px; border:0; border-radius:22px; background:{BRIGHT}; color:{GROUND}; font-size:16px; font-weight:600;",
+                                            onclick: { let load = load_picked.clone(); move |_| load(false) },
+                                            "Use"
+                                        }
+                                    }
+                                    for act in acts {
+                                        {
+                                            let pressed = act.clone();
+                                            let do_act = do_act.clone();
+                                            rsx! {
+                                                div {
+                                                    key: "{act.id}",
+                                                    class: "fts-browse-chip",
+                                                    "data-browser-act": "{act.id}",
+                                                    style: "flex:none; height:{act_tall}px; display:flex; align-items:center; padding:0 {act_room}px; border-radius:5px; border:1px solid {act_edge}; color:{TEXT}; cursor:pointer;",
+                                                    onclick: move |_| match pressed.asks.clone() {
+                                                        Some(name) => asking.set(Some((pressed.clone(), name))),
+                                                        None => do_act(pressed.clone(), None),
+                                                    },
+                                                    "{act.label}"
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -605,6 +726,24 @@ pub fn Browser(#[props(default)] revision: u64, #[props(default = true)] follows
             }
         }
     }
+}
+
+/// `rows`, each with what's said over it: where those used lately begin, and
+/// where the rest do. Only as the library lists them (`listed`).
+fn headed(rows: Vec<(Vec<String>, Item)>, listed: bool) -> Vec<(Option<&'static str>, Vec<String>, Item)> {
+    let mut before = None;
+    let mut out = Vec::with_capacity(rows.len());
+    for (path, item) in rows {
+        let said = match (before, item.recent) {
+            _ if !listed => None,
+            (None | Some(false), true) => Some("Recently used"),
+            (Some(true), false) => Some("All"),
+            _ => None,
+        };
+        before = Some(item.recent);
+        out.push((said, path, item));
+    }
+    out
 }
 
 /// The sources, each with whether a line goes over it: the first of its group.
@@ -627,6 +766,8 @@ fn Row(
     searching: bool,
     adds_to: Option<String>,
     tall: u32,
+    touch: bool,
+    tap_loads: bool,
     picked: bool,
     ondown: EventHandler<(Vec<String>, Item, bool)>,
     onpress: EventHandler<(Vec<String>, Item)>,
@@ -634,17 +775,22 @@ fn Row(
     onload: EventHandler<(Vec<String>, Item)>,
 ) -> Element {
     let ink = item.colour.clone().unwrap_or_else(|| DIM.to_owned());
-    let (ground, text) = if picked { (LIT, "#ffffff") } else { ("transparent", TEXT) };
-    let class = if picked { "" } else { "fts-browse-row" };
-    let dim = if picked { "#dbe6ff" } else { DIM };
+    let (ground, text) = match (picked, touch) {
+        (true, true) => (GLASS, BRIGHT),
+        (true, false) => (LIT, "#ffffff"),
+        (false, _) => ("transparent", TEXT),
+    };
+    let class = if picked || touch { "" } else { "fts-browse-row" };
+    let dim = if picked && !touch { "#dbe6ff" } else { DIM };
+    // A finger's rows go from edge to edge.
+    let (gap, room, round, glyph, small) = if touch { (14, 16, 0, 20, 13) } else { (7, 7, 5, 13, 11) };
     let detailed = !item.detail.is_empty() && (searching || item.kind != Kind::Folder);
     let name_grows = u8::from(!detailed);
     let (add_tip, add_class, add_look) = match adds_to {
         Some(to) => (format!("Add to {to}"), "fts-browse-chip", "cursor:pointer;"),
         None => ("No track selected".to_owned(), "", "cursor:default; opacity:0.4;"),
     };
-    // A finger's.
-    let (add_wide, add_tall, open_wide) = if tall > 40 { (44, 34, 44) } else { (18, 16, 16) };
+    let (open_wide, open_out) = if touch { (44, 12) } else { (16, 6) };
     let down = (path, item.clone());
     let (pressing, loading, adding, opening) = (down.clone(), down.clone(), down.clone(), down.clone());
     // A double press on a folder opens it with the first: the second falls on
@@ -673,7 +819,7 @@ fn Row(
             "data-browser-kind": "{item.kind:?}",
             "data-picked": "{picked}",
             title: item.said(),
-            style: "height:{tall}px; display:flex; align-items:center; gap:7px; padding:0 7px; border-radius:5px; cursor:default; background:{ground}; color:{text};",
+            style: "height:{tall}px; display:flex; align-items:center; gap:{gap}px; padding:0 {room}px; border-radius:{round}px; cursor:default; background:{ground}; color:{text};",
             onmousedown: move |e| {
                 presses += 1;
                 if down.1.kind.media() || down.1.kind.drags() {
@@ -681,28 +827,35 @@ fn Row(
                 }
             },
             onclick: move |_| {
-                let press = if pressing.1.press_opens() { onopen } else { onpress };
+                let press = if pressing.1.press_opens() {
+                    onopen
+                } else if tap_loads {
+                    onload
+                } else {
+                    onpress
+                };
                 press.call(pressing.clone());
             },
             ondoubleclick: move |_| {
-                if *presses.peek() > 1 && !loading.1.press_opens() {
+                if *presses.peek() > 1 && !tap_loads && !loading.1.press_opens() {
                     onload.call(loading.clone());
                 }
             },
-            Glyph { kind: item.kind, ink: if picked { "#ffffff".to_owned() } else { ink } }
+            Glyph { kind: item.kind, symbol: item.symbol, ink: if picked && !touch { "#ffffff".to_owned() } else { ink }, size: glyph }
             span { style: "flex:{name_grows} 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{item.name}" }
             if detailed {
-                span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:{dim}; font-size:11px;", "{item.detail}" }
+                span { style: "flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:{dim}; font-size:{small}px;", "{item.detail}" }
             }
             if item.live {
                 div { title: "In use", style: "flex:none; width:6px; height:6px; border-radius:3px; background:#22c55e;" }
             }
-            if item.adds {
+            // Under a finger the whole row does it.
+            if item.adds && !touch {
                 div {
                     "data-browser-add": "{item.name}",
                     title: add_tip,
                     class: add_class,
-                    style: "flex:none; width:{add_wide}px; height:{add_tall}px; display:flex; align-items:center; justify-content:center; border-radius:4px; border:1px solid {RULE}; color:{TEXT}; font-size:12px; {add_look}",
+                    style: "flex:none; width:18px; height:16px; display:flex; align-items:center; justify-content:center; border-radius:4px; border:1px solid {RULE}; color:{TEXT}; font-size:12px; {add_look}",
                     onclick: move |event| {
                         event.stop_propagation();
                         onload.call(adding.clone());
@@ -716,7 +869,7 @@ fn Row(
                 div {
                     "data-browser-open": "{item.name}",
                     // As tall as the row and wider than the sign, to press.
-                    style: "flex:none; width:{open_wide}px; height:{tall}px; margin:0 -6px; display:flex; align-items:center; justify-content:center; color:{dim}; cursor:pointer;",
+                    style: "flex:none; width:{open_wide}px; height:{tall}px; margin:0 -{open_out}px 0 -6px; display:flex; align-items:center; justify-content:center; color:{dim}; cursor:pointer;",
                     onclick: move |event| {
                         event.stop_propagation();
                         onopen.call(opening.clone());
@@ -731,14 +884,15 @@ fn Row(
 
 /// A tag chip: lit while it filters.
 #[component]
-fn Chip(tag: String, on: bool, onpress: EventHandler<String>) -> Element {
+fn Chip(tag: String, on: bool, touch: bool, onpress: EventHandler<String>) -> Element {
     let (ground, ink, border) = if on { (LIT, "#ffffff", LIT) } else { ("transparent", DIM, RULE) };
     let pressed = tag.clone();
+    let (tall, room, round, letters) = if touch { (36, 14, 18, 14) } else { (18, 7, 9, 11) };
     rsx! {
         div {
             class: "fts-browse-chip",
             "data-browser-chip": "{tag}",
-            style: "height:18px; display:flex; align-items:center; gap:4px; padding:0 7px; border-radius:9px; border:1px solid {border}; background:{ground}; color:{ink}; font-size:11px; cursor:pointer;",
+            style: "height:{tall}px; display:flex; align-items:center; gap:4px; padding:0 {room}px; border-radius:{round}px; border:1px solid {border}; background:{ground}; color:{ink}; font-size:{letters}px; cursor:pointer;",
             onclick: move |_| onpress.call(pressed.clone()),
             "{tag}"
             if on {
@@ -748,10 +902,20 @@ fn Chip(tag: String, on: bool, onpress: EventHandler<String>) -> Element {
     }
 }
 
-/// An item's glyph by its kind.
+/// A sign of a few lines, in the colour of the letters it's among.
 #[component]
-fn Glyph(kind: Kind, ink: String) -> Element {
-    let path = match kind {
+fn Lines(path: String, size: u32) -> Element {
+    rsx! {
+        svg { width: "{size}", height: "{size}", view_box: "0 0 16 16", style: "flex:none; width:{size}px; height:{size}px; pointer-events:none;",
+            path { d: path, fill: "none", stroke: "currentColor", stroke_width: "1.5", stroke_linecap: "round", stroke_linejoin: "round" }
+        }
+    }
+}
+
+/// An item's glyph: its own `symbol`, or its kind's.
+#[component]
+fn Glyph(kind: Kind, ink: String, #[props(default)] symbol: Option<&'static str>, #[props(default = 13)] size: u32) -> Element {
+    let path = symbol.unwrap_or(match kind {
         Kind::Folder => "M2 4.5h4l1.5 1.5H14v6.5H2z",
         Kind::Rig => "M3 3h10v10H3zM6 3v10M10 3v10",
         Kind::Module => "M2.5 3.5h11v9h-11zM2.5 6.5h11",
@@ -768,9 +932,9 @@ fn Glyph(kind: Kind, ink: String) -> Element {
         Kind::Snapshot => "M3 4h10v8.5H3zM6 4l1-1.5h2L10 4M8 6.3a2 2 0 1 0 0 4 2 2 0 0 0 0-4",
         Kind::File => "M4 2.5h5l3 3v8H4z",
         Kind::Template => "M2.5 3.5h11M5.5 7h8M5.5 10.5h8M2.5 3.5v7h3",
-    };
+    });
     rsx! {
-        svg { width: "13", height: "13", view_box: "0 0 16 16", style: "flex:none; width:13px; height:13px;",
+        svg { width: "{size}", height: "{size}", view_box: "0 0 16 16", style: "flex:none; width:{size}px; height:{size}px;",
             path { d: path, fill: "none", stroke: ink, stroke_width: "1.4", stroke_linejoin: "round", stroke_linecap: "round" }
         }
     }
