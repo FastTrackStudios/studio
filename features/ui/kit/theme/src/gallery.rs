@@ -1004,7 +1004,8 @@ pub const UNSHOWN: &[(&str, &str)] = &[
 ];
 
 /// Why the staff over the roll isn't in a gallery shot.
-const STAFF: &str = "off until it's asked for: the gallery's editor shots are of the roll; drawn and pressed by midi-editor-view's staff tests (#851)";
+const STAFF: &str =
+    "off until it's asked for: the gallery's editor shots are of the roll; drawn and pressed by midi-editor-view's staff tests (#851)";
 /// Why the MIDI editor's named rows aren't in a gallery shot.
 const SEVERAL: &str = "with several items open, or a song with chords and markers: the gallery's editor shots have one item and neither; drawn in the showcase's clips (#842)";
 const NAMED: &str = "a track whose notes have names: no gallery fixture has any; drawn in the showcase's clips of the rows (#843)";

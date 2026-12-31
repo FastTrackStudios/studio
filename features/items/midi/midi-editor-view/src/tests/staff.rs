@@ -212,7 +212,10 @@ fn a_double_click_writes_a_note_on_its_line_and_takes_one_off() {
 fn a_drag_past_the_keyboard_stays_where_it_was() {
     let scene = scene(four(0));
     let from = head(&scene, 1, (0, 0.0));
-    let far = Point { y: from.y - 4000.0, ..from };
+    let far = Point {
+        y: from.y - 4000.0,
+        ..from
+    };
     let edit = dragged(&scene, from, far, Held::NONE);
     assert!(!matches!(edit, Some(Edit::Item(_))), "{edit:?}");
 }
@@ -227,7 +230,9 @@ fn a_transposing_part_is_edited_as_it_is_written() {
     let (left, top, right, bottom) = head.area;
     let at = ((left + right) / 2.0, (top + bottom) / 2.0);
     let from = strip.pressed(at, Some((NoteId(1), content.notes[&NoteId(1)])));
-    let up = strip.dragged(&from, (at.0, at.1 - strip.geometry.spatium / 2.0), &CAM).expect("on the keyboard");
+    let up = strip
+        .dragged(&from, (at.0, at.1 - strip.geometry.spatium / 2.0), &CAM)
+        .expect("on the keyboard");
     assert_eq!((up.ticks, up.pitch), (0, 65));
 }
 
@@ -282,7 +287,11 @@ fn the_marks_panel_writes_what_its_notes_agree_on() {
         scene.bar = bar.buttons.clone();
         scene.selection.notes = [NoteId(1), NoteId(2)].into();
     }
-    let voice = bar.buttons.iter().find(|placed| placed.button == Button::Voice(2)).expect("offered");
+    let voice = bar
+        .buttons
+        .iter()
+        .find(|placed| placed.button == Button::Voice(2))
+        .expect("offered");
     let at = Point {
         x: voice.x + 2.0,
         y: voice.y + 2.0,
@@ -301,7 +310,9 @@ fn the_marks_panel_writes_what_its_notes_agree_on() {
 #[test]
 fn putting_the_staff_away_puts_its_panel_away() {
     let on = MidiView::default().apply(&MidiEditorAction::SetMidiStaff { on: None }).expect("on");
-    let open = on.apply(&MidiEditorAction::SetMidiPanel { panel: Some(Panel::Marks) }).expect("open");
+    let open = on
+        .apply(&MidiEditorAction::SetMidiPanel { panel: Some(Panel::Marks) })
+        .expect("open");
     let off = open.apply(&MidiEditorAction::SetMidiStaff { on: Some(false) }).expect("off");
     assert_eq!((on.staff, off.staff, off.panel), (true, false, None));
 }

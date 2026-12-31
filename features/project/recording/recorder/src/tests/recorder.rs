@@ -1463,7 +1463,11 @@ fn after(on_track: &[Item], done: &Done) -> Vec<(Vec<(u8, i64, i64)>, f64)> {
 /// ringing into it, one in it and one after, a key played in its middle.
 fn punched(merge: MidiMerge) -> Vec<(u8, i64, i64)> {
     let mut bench = Bench::new();
-    let there = [there(0.0, 2.0, &[(40, 0, 400), (41, 480, 960), (42, 1000, 100), (43, 1600, 100), (44, 2000, 100)])];
+    let there = [there(
+        0.0,
+        2.0,
+        &[(40, 0, 400), (41, 480, 960), (42, 1000, 100), (43, 1600, 100), (44, 2000, 100)],
+    )];
     let settings = RecordingSettings {
         mode: RecordMode::Punch { start: 0.5, end: 1.0 },
         ..RecordingSettings::default()
@@ -1473,27 +1477,46 @@ fn punched(merge: MidiMerge) -> Vec<(u8, i64, i64)> {
     bench.play(0, 200);
     let done = bench.stop_into(&there, merge, None);
     assert!(done.takes.is_empty(), "no take of its own");
-    let [(notes, end)] = &after(&there, &done)[..] else { panic!("one item") };
+    let [(notes, end)] = &after(&there, &done)[..] else {
+        panic!("one item")
+    };
     assert_eq!(*end, 2.0);
     notes.clone()
 }
 
 #[test]
 fn overdubbed_notes_go_beside_those_there() {
-    let all = [(40, 0, 400), (41, 480, 960), (42, 1000, 100), (60, 1200, 300), (43, 1600, 100), (44, 2000, 100)];
+    let all = [
+        (40, 0, 400),
+        (41, 480, 960),
+        (42, 1000, 100),
+        (60, 1200, 300),
+        (43, 1600, 100),
+        (44, 2000, 100),
+    ];
     assert_eq!(punched(MidiMerge::Overdub), all);
 }
 
 #[test]
 fn replace_clears_only_the_punched_range() {
-    assert_eq!(punched(MidiMerge::Replace), [(40, 0, 400), (41, 480, 480), (60, 1200, 300), (44, 2000, 100)]);
+    assert_eq!(
+        punched(MidiMerge::Replace),
+        [(40, 0, 400), (41, 480, 480), (60, 1200, 300), (44, 2000, 100)]
+    );
 }
 
 /// The held note is cut where the key went down, not where the punch did,
 /// and what was there before and after the key stays.
 #[test]
 fn touch_replace_clears_only_under_the_keys() {
-    let left = [(40, 0, 400), (41, 480, 720), (42, 1000, 100), (60, 1200, 300), (43, 1600, 100), (44, 2000, 100)];
+    let left = [
+        (40, 0, 400),
+        (41, 480, 720),
+        (42, 1000, 100),
+        (60, 1200, 300),
+        (43, 1600, 100),
+        (44, 2000, 100),
+    ];
     assert_eq!(punched(MidiMerge::TouchReplace), left);
 }
 
@@ -1594,7 +1617,10 @@ fn input_quantize_is_kept_as_data_and_restore_played_gives_the_exact_performance
         strength: 1.0,
         ends: true,
     });
-    let restore = midi_item::MidiItemAction::RestorePlayed { id: ItemId(10), notes: all };
+    let restore = midi_item::MidiItemAction::RestorePlayed {
+        id: ItemId(10),
+        notes: all,
+    };
     let restored = act(&restore);
     assert_eq!(restored[1..], [(60, 470, 230), (62, 733, 167), (64, 960, 40)]);
 }
@@ -1617,7 +1643,10 @@ fn controllers_are_recorded_with_the_notes() {
         shape: midi_item::CurveShape::Square,
     };
     let (pedal, bend) = (
-        midi_item::Message::Controller { controller: 64, value: 127 },
+        midi_item::Message::Controller {
+            controller: 64,
+            value: 127,
+        },
         midi_item::Message::PitchBend { value: 4096 },
     );
     assert_eq!(events, [(10, channel(pedal)), (20, channel(bend))]);
@@ -1629,14 +1658,20 @@ fn controllers_are_recorded_with_the_notes() {
 fn what_was_just_played_is_captured_where_it_was_played() {
     let mut bench = Bench::new();
     assert_eq!(
-        bench.with_context(&[], MidiMerge::NewTake, None, |context| bench.recorder.capture_recent(midi_keys(2), 0.0, context)),
+        bench.with_context(&[], MidiMerge::NewTake, None, |context| bench.recorder.capture_recent(
+            midi_keys(2),
+            0.0,
+            context
+        )),
         Err(RecordingError::NothingCaptured.into())
     );
     // Struck in the second bar of 4/4 at 120 (3,840 ticks).
     bench.key(60, 4_800, 5_280);
     bench.play(0, 1_000);
     let captured = bench
-        .with_context(&[], MidiMerge::NewTake, None, |context| bench.recorder.capture_recent(midi_keys(2), 9.0, context))
+        .with_context(&[], MidiMerge::NewTake, None, |context| {
+            bench.recorder.capture_recent(midi_keys(2), 9.0, context)
+        })
         .unwrap();
     assert_eq!(captured.tempo, None);
     let [item] = items(&captured.done)[..] else { panic!("one take") };
@@ -1658,13 +1693,18 @@ fn captured_with_the_transport_stopped_its_beats_are_the_songs() {
         bench.block(0, false, None);
     }
     let captured = bench
-        .with_context(&[], MidiMerge::NewTake, None, |context| bench.recorder.capture_recent(midi_keys(2), 3.0, context))
+        .with_context(&[], MidiMerge::NewTake, None, |context| {
+            bench.recorder.capture_recent(midi_keys(2), 3.0, context)
+        })
         .unwrap();
     assert!((captured.tempo.unwrap() - 90.0).abs() < 0.3, "{:?}", captured.tempo);
     let [item] = items(&captured.done)[..] else { panic!("one take") };
     assert_eq!((item.position, item.end()), (2.0, 6.0), "the playhead's bar, and whole ones");
     for (n, (_, start, length)) in notes(&captured.done)[0].iter().enumerate() {
-        assert!((start - n as i64 * 960).abs() <= 10 && (length - 480).abs() <= 5, "{n}: {start} {length}");
+        assert!(
+            (start - n as i64 * 960).abs() <= 10 && (length - 480).abs() <= 5,
+            "{n}: {start} {length}"
+        );
     }
 }
 
@@ -1682,7 +1722,10 @@ fn notes_are_seen_as_they_are_recorded() {
     bench.play(i64::from(4 * BLOCK), 8);
     let base = seconds(i64::from(4 * BLOCK));
     let live = bench.recorder.live_notes();
-    let seen: Vec<_> = live.iter().map(|note| (note.pitch, note.start - base, note.end.map(|end| end - base))).collect();
+    let seen: Vec<_> = live
+        .iter()
+        .map(|note| (note.pitch, note.start - base, note.end.map(|end| end - base)))
+        .collect();
     let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
     assert_eq!((seen[0].0, seen[1].0, seen.len()), (60, 62, 2));
     assert!(near(seen[0].1, 0.01) && near(seen[0].2.unwrap(), 0.03) && near(seen[1].1, 0.02) && seen[1].2.is_none());
