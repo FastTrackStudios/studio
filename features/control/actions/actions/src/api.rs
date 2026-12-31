@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 38);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 39);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,18 +52,23 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
-    ("command.toggle_big_clock", ApiVersion::new(1, 38)),
-    ("command.toggle_overview", ApiVersion::new(1, 38)),
-    ("timeline.set_clock", ApiVersion::new(1, 38)),
-    ("timeline.show_overview", ApiVersion::new(1, 38)),
-    ("command.toggle_track_organizer", ApiVersion::new(1, 37)),
-    ("song_tracks.use_golden_template", ApiVersion::new(1, 37)),
-    ("song_tracks.use_no_template", ApiVersion::new(1, 37)),
-    ("song_tracks.use_template", ApiVersion::new(1, 37)),
-    ("command.insert_section", ApiVersion::new(1, 36)),
-    ("command.toggle_mark_manager", ApiVersion::new(1, 36)),
-    ("timeline.show_mark_lane", ApiVersion::new(1, 36)),
-    ("command.toggle_multi_tool", ApiVersion::new(1, 35)),
+    ("command.toggle_big_clock", ApiVersion::new(1, 39)),
+    ("command.toggle_overview", ApiVersion::new(1, 39)),
+    ("timeline.set_clock", ApiVersion::new(1, 39)),
+    ("timeline.show_overview", ApiVersion::new(1, 39)),
+    ("command.toggle_track_organizer", ApiVersion::new(1, 38)),
+    ("song_tracks.use_golden_template", ApiVersion::new(1, 38)),
+    ("song_tracks.use_no_template", ApiVersion::new(1, 38)),
+    ("song_tracks.use_template", ApiVersion::new(1, 38)),
+    ("command.insert_section", ApiVersion::new(1, 37)),
+    ("command.toggle_mark_manager", ApiVersion::new(1, 37)),
+    ("timeline.show_mark_lane", ApiVersion::new(1, 37)),
+    ("command.toggle_multi_tool", ApiVersion::new(1, 36)),
+    ("audio_editor_view.set_drawn", ApiVersion::new(1, 35)),
+    ("audio_editor_view.set_spectral_range", ApiVersion::new(1, 35)),
+    ("arrange_read.item_levels", ApiVersion::new(1, 33)),
+    ("audio_editor_view.set_item_line", ApiVersion::new(1, 33)),
+    ("audio_editor_view.show_takes", ApiVersion::new(1, 33)),
     ("midi_editor.focus_midi_item", ApiVersion::new(1, 34)),
     ("midi_editor.lock_midi_item", ApiVersion::new(1, 34)),
     ("midi_editor.show_midi_item", ApiVersion::new(1, 34)),
@@ -95,9 +100,6 @@ pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("note_map.remove_note_name", ApiVersion::new(1, 34)),
     ("note_map.set_note_name", ApiVersion::new(1, 34)),
     ("note_map.set_note_names", ApiVersion::new(1, 34)),
-    ("arrange_read.item_levels", ApiVersion::new(1, 33)),
-    ("audio_editor_view.set_item_line", ApiVersion::new(1, 33)),
-    ("audio_editor_view.show_takes", ApiVersion::new(1, 33)),
     ("macros.list_macros", ApiVersion::new(1, 32)),
     ("macros.save_macro", ApiVersion::new(1, 32)),
     ("macros.delete_macro", ApiVersion::new(1, 32)),

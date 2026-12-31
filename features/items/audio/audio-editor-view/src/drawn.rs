@@ -5,11 +5,11 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use audio_editor_canvas::{Class, Hit, Inks, Lane, Move, Piece, Sheet, Trace};
+use audio_editor_canvas::{Class, Hit, Inks, Lane, Move, Piece, Sheet, Spectral, Trace};
 use audio_item::{AudioItem, warp::Warp};
 use editing::ClassLabel;
 use item::{Item, ItemId};
-use media::PeakStoreRef;
+use media::{PeakStore as _, PeakStoreRef};
 use peniko::Color;
 use project::ProjectState;
 use theme::Look;
@@ -18,6 +18,8 @@ use theme::pages::paint_of;
 use crate::model::{Mic, Shown};
 use crate::recording::{Recording, Warped};
 use crate::samples::Samples;
+use crate::spectra::{self, Spectrums};
+use crate::view::Stores;
 
 /// Where waveforms come from: the engine's peaks, and its media for the
 /// samples under them.
@@ -25,6 +27,28 @@ use crate::samples::Samples;
 pub struct Sounds {
     pub peaks: PeakStoreRef,
     pub samples: Option<Rc<RefCell<Samples>>>,
+    pub spectrums: Option<Rc<RefCell<Spectrums>>>,
+}
+
+impl Sounds {
+    /// From the window's own stores: with its frequencies too when
+    /// `spectrum` says.
+    #[must_use]
+    pub fn of(stores: Stores, spectrum: bool) -> Sounds {
+        Sounds {
+            spectrums: spectrum.then(|| Rc::new(RefCell::new(Spectrums::new(stores.media.clone())))),
+            samples: Some(Rc::new(RefCell::new(Samples::new(stores.media)))),
+            peaks: stores.peaks,
+        }
+    }
+
+    /// Another number as anything of them arrives.
+    #[must_use]
+    pub fn arrived(&self) -> u64 {
+        let samples = self.samples.as_ref().map_or(0, |samples| samples.borrow().arrived());
+        let spectrums = self.spectrums.as_ref().map_or(0, |spectrums| spectrums.borrow().arrived());
+        self.peaks.version().wrapping_add(samples.wrapping_add(spectrums) << 32)
+    }
 }
 
 #[must_use]
@@ -87,6 +111,11 @@ pub(crate) fn piece(item: &Item, sounds: Option<&Sounds>, selected: bool) -> Pie
             sounds.samples.clone(),
         ))
     });
+    let spectrums = sounds.and_then(|sounds| sounds.spectrums.as_ref());
+    let spectrum = audio
+        .as_ref()
+        .zip(spectrums)
+        .map(|(audio, shelf)| spectra::heard(item, audio, shelf));
     let speed = (warp.at(item.length) - warp.at(0.0)).abs() / item.length.max(1e-9);
     let stretched = (!item.stretch_markers.is_empty() || (item.rate - 1.0).abs() > 1e-6).then_some(speed);
     let (trace, heard_from, rate): (Option<Rc<dyn Trace>>, f64, f64) = if warp.is_straight() {
@@ -105,6 +134,7 @@ pub(crate) fn piece(item: &Item, sounds: Option<&Sounds>, selected: bool) -> Pie
         trace,
         heard_from,
         rate,
+        spectrum,
         gain: audio.map_or(1.0, |audio| audio.gain),
         fade_in: item.fade_in,
         fade_out: item.fade_out,
@@ -202,7 +232,7 @@ pub fn redrawn(
 
 /// The lanes with the hits over them.
 #[must_use]
-pub fn sheet(project: &ProjectState, look: &Look, shown: &Shown, lanes: Rc<Vec<Lane>>, marks: Marks) -> Sheet {
+pub fn sheet(project: &ProjectState, look: &Look, shown: &Shown, lanes: Rc<Vec<Lane>>, spectral: Spectral, marks: Marks) -> Sheet {
     let classes = marks
         .classes
         .iter()
@@ -222,6 +252,7 @@ pub fn sheet(project: &ProjectState, look: &Look, shown: &Shown, lanes: Rc<Vec<L
         inks: inks(look),
         tempo: Rc::new(project.tempo.clone()),
         grid: None,
+        spectral,
         lanes,
         classes,
         hits: marks.hits,

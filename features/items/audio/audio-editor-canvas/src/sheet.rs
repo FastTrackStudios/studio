@@ -6,6 +6,7 @@ use item::Fade;
 use peniko::Color;
 use tempo_map::TempoMap;
 
+use crate::spectrum::{Heard, Spectral};
 use crate::trace::Trace;
 
 /// The colours that aren't a lane's or a class's own.
@@ -35,6 +36,8 @@ pub struct Piece {
     pub trace: Option<Rc<dyn Trace>>,
     pub heard_from: f64,
     pub rate: f64,
+    /// Its frequencies, drawn as the sheet says ([`Sheet::spectral`]).
+    pub spectrum: Option<Heard>,
     pub gain: f64,
     pub fade_in: Fade,
     pub fade_out: Fade,
@@ -98,6 +101,8 @@ pub struct Sheet {
     /// The grid under the lanes, quarter notes a line; none, beats alone.
     pub grid: Option<f64>,
     pub lanes: std::rc::Rc<Vec<Lane>>,
+    /// Whether waveforms are drawn, frequencies, or both.
+    pub spectral: Spectral,
     pub classes: Vec<Class>,
     /// In time order.
     pub hits: Rc<[Hit]>,
