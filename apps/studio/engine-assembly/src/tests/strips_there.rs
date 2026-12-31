@@ -221,6 +221,9 @@ fn a_song(engine: &Engine, folder: &Path) {
         action,
     }));
     engine.wait_for_media();
+    // As one that's running has: offline the changes wait for a block, and a
+    // full queue would leave the taps out.
+    engine.render_wav(512).unwrap();
 }
 
 /// The points home has tapped, once they're `wanted`.
