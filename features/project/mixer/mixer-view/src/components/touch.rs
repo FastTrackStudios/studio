@@ -69,7 +69,7 @@ pub(super) fn RideCopy(meters: mixer_canvas::Meters, drafts: mixer_store::Drafts
             if let Some(strip) = strip {
                 strip.volume = ride.value;
             }
-        } else {
+        } else if drag == Drag::Pan {
             let pan = ride.value.clamp(-1.0, 1.0);
             to.pan = Some(pan);
             if let Some(strip) = strip {
@@ -89,5 +89,58 @@ impl PartialEq for Shared {
     fn eq(&self, _: &Shared) -> bool {
         // The mixer drawn again has put the strips' own levels back in it.
         false
+    }
+}
+
+/// A peer's display value and identity on a control of this bank.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeerHand {
+    pub ride: Ride,
+    pub name: String,
+    pub hue: u16,
+}
+
+#[derive(Clone, Copy)]
+pub struct Hands {
+    pub others: ReadSignal<Vec<PeerHand>>,
+    pub warn: Callback<String>,
+}
+
+impl Hands {
+    pub(super) fn busy(self, id: StripId, drag: Drag) -> bool {
+        let Some(name) = self.others.peek().iter().find(|p| p.ride.on == (id, drag)).map(|p| p.name.clone()) else {
+            return false;
+        };
+        self.warn.call(name);
+        true
+    }
+}
+
+impl PeerHand {
+    pub(super) fn show(&self, track: &mut mixer_view_model::Strip) {
+        let value = self.ride.value;
+        match self.ride.on.1 {
+            Drag::Volume => track.volume = value,
+            Drag::Pan => track.pan = value,
+            Drag::Width => track.width = value,
+            Drag::Send(id) => {
+                if let Some(send) = track.send.as_mut().filter(|s| s.id == id) {
+                    send.gain = value
+                }
+            }
+            Drag::Trim => track.trim = value,
+        }
+    }
+
+    pub(super) fn badge(&self, values: ::theme::pages::Values) -> ::theme::pages::Values {
+        let (field, color) = match self.ride.on.1 {
+            Drag::Volume => ("track.held_by", "track.held_color"),
+            Drag::Pan => ("track.pan_holder", "track.pan_color"),
+            Drag::Width => ("track.width_holder", "track.width_color"),
+            Drag::Send(_) => ("track.send_holder", "track.send_color"),
+            Drag::Trim => ("track.trim_holder", "track.trim_color"),
+        };
+        let (label, _) = ::theme::pages::fit_label(&self.name, 38., 10., 9., 0.);
+        values.text(field, &label).color(color, ::theme::pages::person_color(self.hue))
     }
 }

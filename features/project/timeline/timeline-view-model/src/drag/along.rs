@@ -19,7 +19,14 @@ pub fn along<'a>(project: &'a ProjectState, timeline: &Timeline, grabbed: ItemId
     } else {
         &[grabbed]
     };
-    unlocked(project, grabbed, &with_groups(project, picked))
+    if timeline.view.independent {
+        return unlocked(project, grabbed, picked);
+    }
+    let group = with_groups(project, picked);
+    if item_editing::held_in_group(project, group.iter().filter_map(|id| project.items.get(*id))).is_some() {
+        return Vec::new();
+    }
+    unlocked(project, grabbed, &group)
 }
 
 /// [`along`], without the other mics of its kit: for what one mic has of
@@ -59,10 +66,14 @@ fn unlocked<'a>(project: &'a ProjectState, grabbed: ItemId, picked: &[ItemId]) -
     let Some(first) = project.items.get(grabbed) else {
         return Vec::new();
     };
+    let locked = |item: &Item| item.locked || project.tracks.get(item.track).is_some_and(|t| t.edit_locked);
+    if locked(first) {
+        return Vec::new();
+    }
     let rest = picked
         .iter()
         .filter(|id| **id != grabbed)
         .filter_map(|id| project.items.get(*id))
-        .filter(|item| !item.locked);
+        .filter(|item| !locked(item));
     std::iter::once(first).chain(rest).collect()
 }

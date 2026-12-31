@@ -270,3 +270,42 @@ fn the_audio_thread_never_waits_for_the_window() {
     assert!(before.iter().all(|levels| levels.clips == 0));
     assert!(window.iter().all(|strip| strip.levels().clips == 100));
 }
+
+/// Release diagnostic with a prefilled input. Includes the controller
+/// read and the rig's dispatch, excludes allocation and tone generation.
+#[test]
+#[ignore = "measure in a quiet release slot"]
+fn active_strip_cost() {
+    for loudness in [false, true] {
+        let (controller, mut meter) = if loudness {
+            StripMeter::with_loudness(48_000.)
+        } else {
+            StripMeter::new()
+        };
+        let mut rig = Rig::new(&meter, &FORMAT);
+        for channel in 0..2 {
+            for (i, sample) in rig.input::<Audio>(0).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                *sample = sine(i, 0.25);
+            }
+        }
+        let mut block = Block::new(0, FRAMES, RATE);
+        let mut play = || {
+            rig.run(&mut meter, &block);
+            std::hint::black_box(controller.levels());
+            block = block.next();
+        };
+        for _ in 0..500 {
+            play();
+        }
+        let mut samples = [0.; 9];
+        for sample in &mut samples {
+            let start = std::time::Instant::now();
+            for _ in 0..2000 {
+                play();
+            }
+            *sample = start.elapsed().as_secs_f64() * 1e6 / 2000.;
+        }
+        samples.sort_by(f64::total_cmp);
+        eprintln!("loudness={loudness}, median {:.3} us per {FRAMES} frames", samples[4]);
+    }
+}

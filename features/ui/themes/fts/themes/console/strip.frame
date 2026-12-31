@@ -133,6 +133,21 @@
       </Frame>
       <Rectangle name="Pan readout" w=29 h=15 radius=3 fill="#09090b" stroke="#52525b" stroke-weight=1 bind:x="(w >= 172 ? 86 : w) / 2 + 13" bind:y="106 + (h >= 480 ? 134 : 0)" bind:visible="ui.pressed == \"pan\" && w >= 78" />
       <Text name="Pan readout value" w=29 h=15 size=10 text-align="center" fill="#fafafa" bind:x="(w >= 172 ? 86 : w) / 2 + 13" bind:y="106 + (h >= 480 ? 134 : 0) + 1" bind:text="round(track.pan * 100) == 0 ? \"C\" : (track.pan < 0 ? \"L\" : \"R\") + fmt(abs(track.pan) * 100, 0)" bind:visible="ui.pressed == \"pan\" && w >= 78">C</Text>
+      <Frame name="Holder pan" w=42 h=15 radius=4 bind:x="(w - 42) / 2" bind:y="ui.fingers ? 159 : h >= 480 ? 239 : 106" bind:visible="!ui.compact && track.pan_holder != \"\"" bind:fill="track.pan_color">
+        <Text name="Identity" x=1 y=1 w=40 h=14 size=10 weight=600 text-align="center" fill="#09090b" bind:text="track.pan_holder"></Text>
+      </Frame>
+      <Frame name="Holder send" w=42 h=15 radius=4 bind:x="w - 44" bind:y="h >= 480 ? 96 : 31" bind:visible="!ui.fingers && track.send_holder != \"\"" bind:fill="track.send_color">
+        <Text name="Identity" x=1 y=1 w=40 h=14 size=10 weight=600 text-align="center" fill="#09090b" bind:text="track.send_holder"></Text>
+      </Frame>
+      <Frame name="Holder trim" w=42 h=15 radius=4 bind:x="h >= 480 ? 4 : w - 44" bind:y="h >= 480 ? 52 : 62" bind:visible="!ui.fingers && track.trim_holder != \"\"" bind:fill="track.trim_color">
+        <Text name="Identity" x=1 y=1 w=40 h=14 size=10 weight=600 text-align="center" fill="#09090b" bind:text="track.trim_holder"></Text>
+      </Frame>
+      <Frame name="Holder width" w=42 h=15 radius=4 bind:x="w - 44" bind:y="74" bind:visible="!ui.fingers && h >= 480 && track.width_holder != \"\"" bind:fill="track.width_color">
+        <Text name="Identity" x=1 y=1 w=40 h=14 size=10 weight=600 text-align="center" fill="#09090b" bind:text="track.width_holder"></Text>
+      </Frame>
+      <Frame name="Holder held" w=42 h=15 radius=4 bind:x="(w - 42) / 2" bind:y="h - 68" bind:visible="ui.compact && track.held_by != \"\"" bind:fill="track.held_color">
+        <Text name="Identity" x=1 y=1 w=40 h=14 size=10 weight=600 text-align="center" fill="#09090b" bind:text="track.held_by"></Text>
+      </Frame>
       <Rectangle name="Name selected" w=86 h=21 fill="#ffffff2b" bind:w="w" bind:y="h - 38" bind:visible="!ui.compact && (track.selected)" />
       <Rectangle name="Name selected line" w=86 h=2 bind:fill="$text.bright" bind:w="w" bind:y="h - 38" bind:visible="!ui.compact && (track.selected)" />
       <Text name="Bus" w=40 h=16 bind:x="(w - 40) / 2" bind:y="ui.fingers ? h - 48 : h - 36" size=9 weight=700 text-align="center" bind:fill="track.number == 0 ? #ffd27c : #9ed6ff" bind:visible="!ui.compact && !track.vca_control && !track.vca_muted && (track.number == 0 || (!track.folder && track.receives > 0))" bind:text="track.number == 0 ? \"MAIN\" : \"BUS\"">BUS</Text>
@@ -195,6 +210,9 @@
             <Rectangle x=5 y=8 w=2 h=4 radius=1 fill="#27272a" />
           </Frame>
         </Frame>
+      <Frame name="Holder held" w=42 h=15 radius=4 bind:x="-6" bind:y="max(0, min(ph - 15, ph * (1 - track.fader) - 7.5))" bind:visible="!ui.compact && track.held_by != \"\"" bind:fill="track.held_color">
+        <Text name="Identity" x=1 y=1 w=40 h=14 size=10 weight=600 text-align="center" fill="#09090b" bind:text="track.held_by"></Text>
+      </Frame>
         <!-- What the hand reads: beside the cap, inside the strip (the next
              strip's ground is drawn over what sticks out). -->
         <Rectangle name="Readout" w=40 h=15 radius=3 fill="#09090b" stroke="#52525b" stroke-weight=1 bind:x="min(26, ((w >= 172 ? 86 : w) + 30) / 2 - track.volume_label_w - 1)" bind:y="max(clamp(ph * (1 - track.fader), min(21.2, ph * 0.25), max(ph - 21.2, ph * 0.75)) - 7.5, 0)" bind:w="track.volume_label_w" bind:visible="ui.pressed == \"fader\"" />

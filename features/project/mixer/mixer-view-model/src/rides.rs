@@ -160,6 +160,8 @@ fn control(address: &Address) -> Option<(StripId, Drag)> {
     let is = |name: &str| address.parameter == name.into();
     if is(strip::VOLUME) {
         Some((id, Drag::Volume))
+    } else if is(crate::faders::INPUT_TRIM) {
+        Some((id, Drag::Trim))
     } else if is(strip::WIDTH) {
         Some((id, Drag::Width))
     } else if is(strip::PAN) {

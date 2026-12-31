@@ -1,4 +1,4 @@
-# Every action, version 1.29
+# Every action, version 1.30
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -197,6 +197,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `remove_track` | Remove a track. | destroys | `id` | 1.0 |
 | `rename_track` | Rename a track. | changes | `id`, `name` | 1.0 |
 | `move_track` | Move a track to position `to` from the top (0 is first), in a folder or none. | changes | `id`, `parent`?, `to` | 1.0 |
+| `set_track_edit_lock` | Protect all items on this track, independently of the volume lock. | changes | `id`, `locked` | 1.0 |
 | `set_height` | Draw a track `height` pixels tall (at a rows' zoom of 1), or the look's height (none). | changes | `height`?, `id` | 1.0 |
 
 ## item
@@ -229,6 +230,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_stretch_marker` | Move an item's stretch marker `index` (in order of position) or change its slope. | changes | `id`, `index`, `marker` | 1.0 |
 | `remove_stretch_marker` | Remove an item's stretch marker `index`. | changes | `id`, `index` | 1.0 |
 | `set_item_color` | Colour an item (`0xRRGGBB`), or `null` for its track's colour. | changes | `color`?, `id` | 1.0 |
+| `rename_item` | Give this item a display name. | changes | `id`, `name` | 1.0 |
 | `set_item_notes` | Write notes on an item. | changes | `id`, `notes` | 1.0 |
 | `set_item_lane` | Put an item on one of its track's lanes, or on none. | changes | `id`, `lane`? | 1.0 |
 | `set_take` | Set a take's own content and marks (by its lane), replacing any it had. | changes | `id`, `take` | 1.0 |
@@ -704,13 +706,17 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scroll_to` | Put `at` seconds at the window's left edge. | changes | `at` | 1.0 |
 | `scroll_tracks` | Scroll the tracks down to `top` pixels. | changes | `top` | 1.0 |
 | `set_rows` | Draw the tracks `rows` times the look's track height. | changes | `rows` | 1.0 |
+| `set_track_filter` | A case-insensitive name or wildcard pattern. | changes | `pattern` | 1.0 |
+| `confirm_track_removal` | Open the track deletion preview. | changes | `tracks` | 1.0 |
 | `apply_track_view` | Recall a layout here only. | changes | `layout`? | 1.0 |
 | `fold_track` | Shut a folder, or open it. | changes | `folded`, `track` | 1.0 |
 | `set_track_height` | Draw a track at a height of its own, or the default. | changes | `height`?, `track` | 1.0 |
 | `show_lanes` | Show a track's lanes, or only what sounds. | changes | `shown`, `track` | 1.0 |
 | `cycle_ripple` | Cycle off, per track, all tracks. | changes |  | 1.19 |
 | `set_snap` | Snapping on or off. | changes | `on` | 1.0 |
+| `set_group_follow` | Keep linked edits together in this window. | changes | `on` | 1.30 |
 | `set_grid` | What snapping snaps to. | changes | `grid` | 1.0 |
+| `set_rulers` | Change the primary ruler, companion rulers or timecode rate in this window. | changes | `rulers` | 1.0 |
 | `set_snap_relative` | Items dragged snap relative to where they were (in grid steps) or absolutely (their start on a line). | changes | `on` | 1.0 |
 | `set_snap_targets` | Choose the extra points that attract items and edges during a drag. | changes | `targets` | 1.27 |
 | `set_follow` | The arrangement following the playhead, or not. | changes | `on` | 1.0 |

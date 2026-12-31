@@ -1074,7 +1074,10 @@ pub(crate) fn release_indexed(
     ranges: &mut Ranges,
 ) -> Vec<Edit> {
     if timeline.view.ripple != timeline::Ripple::Off {
-        let on = |item| item_editing::On::items(along::along(project, timeline, item).iter().map(|i| i.id).collect());
+        let on = |item| item_editing::On {
+            independent: timeline.view.independent,
+            ..item_editing::On::items(along::along(project, timeline, item).iter().map(|i| i.id).collect())
+        };
         match grab {
             Grab::Move {
                 item,
@@ -1197,7 +1200,8 @@ pub(crate) fn release_indexed(
             };
             let mut tracks = tracks_between(project, from.track, at.track.or(from.track));
             crate::folds::expand_razor(project, &timeline.view.folded, &mut tracks, range);
-            let areas = tracks.into_iter().map(|track| RazorArea { track, range }).collect();
+            let areas: Vec<_> = tracks.into_iter().map(|track| RazorArea { track, range }).collect();
+            let areas = over_groups(project, timeline, &areas);
             one(TimelineAction::SetRazor {
                 areas,
                 how: if add { Pick::Add } else { Pick::Only },
@@ -1289,17 +1293,36 @@ fn marqueed(project: &ProjectState, timeline: &Timeline, from: PointerAt, at: Po
     if shut.is_empty() && !grouped && project.editing.groups().is_empty() && (!project.groups.ganging || project.groups.is_empty()) {
         return items;
     }
-    along::with_groups(project, &items)
+    if timeline.view.independent {
+        items
+    } else {
+        along::with_groups(project, &items)
+    }
 }
 
 /// `areas`, and the same stretches of the other mics of their kits: every
 /// mic all of what any of them has.
-fn over_kits(project: &ProjectState, areas: &[RazorArea]) -> Vec<RazorArea> {
+fn over_groups(project: &ProjectState, timeline: &Timeline, areas: &[RazorArea]) -> Vec<RazorArea> {
+    if timeline.view.independent {
+        return areas.to_vec();
+    }
     let mut over: Vec<RazorArea> = Vec::new();
     for area in areas {
         let kit = project.editing.group_of(area.track);
         let mics = kit.iter().flat_map(|kit| kit.tracks.iter().map(|member| member.track));
-        for track in mics.filter(|track| *track != area.track).chain([area.track]) {
+        let selected: Vec<_> = project
+            .items
+            .on(area.track)
+            .filter(|i| i.position < area.range.end && i.end() > area.range.start && item_editing::plays(project, i))
+            .map(|i| i.id)
+            .collect();
+        let group = along::with_groups(project, &selected);
+        let others = group
+            .iter()
+            .filter_map(|id| project.items.get(*id))
+            .filter(|i| i.position < area.range.end && i.end() > area.range.start)
+            .map(|i| i.track);
+        for track in mics.chain(others).filter(|track| *track != area.track).chain([area.track]) {
             // What it touches there becomes one with it.
             let mut range = area.range;
             over.retain(|one| {
@@ -1345,7 +1368,8 @@ pub fn razor_by(areas: &[RazorArea], by: f64) -> f64 {
 /// (a copy of the part inside added, the original left whole), all as one
 /// step; then the areas follow. Nothing when an item refuses it.
 pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bool) -> Vec<Edit> {
-    let areas = &timeline.presence.razor;
+    let expanded = over_groups(project, timeline, &timeline.presence.razor);
+    let areas = &expanded;
     let by = razor_by(areas, by);
     if by == 0.0 || areas.is_empty() {
         return Vec::new();
@@ -1442,7 +1466,23 @@ fn razored(
     follow: bool,
 ) -> Result<Vec<ProjectAction>, ArrangeError> {
     let lanes = TakeLanes::of(project, timeline);
-    let stretches = razor_stretches(&over_kits(project, areas));
+    let stretches = razor_stretches(&over_groups(project, timeline, areas));
+    for (range, tracks) in &stretches {
+        if tracks.iter().any(|&id| project.tracks.get(id).is_some_and(|t| t.edit_locked))
+            || (!copy
+                && tracks.len() > 1
+                && project.items.all().iter().any(|i| {
+                    i.locked
+                        && tracks.contains(&i.track)
+                        && i.end().min(range.end) - i.position.max(range.start) > SLIVER
+                        && lanes.razored(i, *range)
+                }))
+        {
+            return Err(ArrangeError::NothingToDo {
+                why: "A grouped razor edit crosses locked material".into(),
+            });
+        }
+    }
     let mut edited = Edited::new(project);
     if copy {
         for (range, tracks) in &stretches {
@@ -1547,6 +1587,22 @@ pub(crate) fn swipe_edit(
     from: f64,
     to: f64,
 ) -> Option<Edit> {
+    let held = |id| {
+        project.tracks.get(id).is_some_and(|t| t.edit_locked)
+            || project
+                .items
+                .on(id)
+                .any(|i| i.locked && i.position <= from.max(to) && i.end() > from.min(to))
+    };
+    if held(track)
+        || (!timeline.view.independent
+            && project
+                .editing
+                .group_of(track)
+                .is_some_and(|g| g.tracks.iter().any(|m| held(m.track))))
+    {
+        return None;
+    }
     let swipe = |track, comp, lane| {
         let actions = match stretch(from, to) {
             Some(Range { start, end }) => {
@@ -1598,7 +1654,24 @@ pub(crate) fn swipe_edit(
         (!changes.is_empty()).then_some(Edit::Together(changes))
     } else {
         let actions = swipe(track, comp, lane);
-        (!actions.is_empty()).then(|| comped_across_group(project, track, &actions))
+        if actions.is_empty() {
+            return None;
+        }
+        if timeline.view.independent {
+            return Some(Edit::Together(
+                actions
+                    .into_iter()
+                    .map(|action| {
+                        LaneAction {
+                            owner: Owner::Track(track),
+                            action,
+                        }
+                        .into()
+                    })
+                    .collect(),
+            ));
+        }
+        Some(comped_across_group(project, track, &actions))
     }
 }
 
@@ -2609,6 +2682,19 @@ mod tests {
         let bass = done.comping(Owner::Track(BASS));
         let comp = bass.comps().iter().find(|comp| comp.name == "Comp").expect("the bass has the comp");
         assert_eq!(comp.areas, [seamed(1.0, 3.0, LaneId(7))], "from its own Take 2");
+        let locked = grouped
+            .apply(
+                &ItemAction::AddItem {
+                    item: Item {
+                        locked: true,
+                        lane: Some(LaneId(7)),
+                        ..Item::new(ItemId(500), BASS, "audio", 1., 2.)
+                    },
+                }
+                .into(),
+            )
+            .unwrap();
+        assert!(swipe_edit(&locked, &Timeline::default(), GUITAR, COMP, TAKE_2, 1., 3.).is_none());
     }
 
     /// Two mics of a kit cut and quantized: each plays its Edit lane, of
