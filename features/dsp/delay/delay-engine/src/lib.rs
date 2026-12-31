@@ -702,6 +702,15 @@ impl Processor for DelayProcessor {
         PORTS
     }
 
+    /// Its mix rides every frame; the rest at the start of a block.
+    fn automation(&self, index: u32) -> processor::Automation {
+        if index as usize == MIX {
+            processor::Automation::EveryFrame
+        } else {
+            processor::Automation::BlockStart
+        }
+    }
+
     fn automate(&mut self, at: u64, index: u32, value: f64) {
         if index as usize == MIX && value.is_finite() && self.mix_events.len() < self.mix_events.capacity() {
             self.mix_events.push((at, value.clamp(0., 1.)));
