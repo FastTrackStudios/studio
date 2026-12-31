@@ -15,9 +15,10 @@ use session::SessionHost as _;
 use set_playback::SetPlayback as _;
 
 pub(crate) mod holding;
+pub(crate) mod pads;
 
-pub use holding::Readiness;
 pub(crate) use holding::Holder;
+pub use holding::Readiness;
 
 impl Engine {
     /// [`run`](Self::run)'s setlists actions (its arms, as they were).
@@ -240,6 +241,7 @@ impl Engine {
             rate: self.config.rate.hz(),
             loading: self.loading.clone(),
             prepare_set: self.config.prepare_set,
+            pads: self.pads.clone(),
         };
         let performer = Arc::new(Performer::new(stage, store.clone()));
         *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists { store, performer, ready });
@@ -846,9 +848,20 @@ pub(crate) struct SetStage {
     pub(crate) loading: crate::load_feed::Feed,
     /// Whether every song is made ready ahead ([`crate::Config::prepare_set`]).
     pub(crate) prepare_set: bool,
+    /// The pads under the songs' ends.
+    pub(crate) pads: Arc<pads::Pads>,
 }
 
 impl SetStage {
+    /// Frame `at` of the clock as it's heard: what the graph plays on it
+    /// comes out its latency after (0: now).
+    fn as_heard(&self, at: u64) -> u64 {
+        if at == 0 {
+            return 0;
+        }
+        at + u64::from(self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.latency())
+    }
+
     /// Recordings are found, and heard, in `folder` from now on.
     fn media_moves(&self, folder: &Path) {
         let folder = folder.to_string_lossy().into_owned();
@@ -1141,6 +1154,45 @@ impl set_performance::Engine for SetStage {
         // Nothing on its way is called off already.
         let _ = self.transport.execute(TransportAction::CancelSeek);
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).master.fade_out(None);
+    }
+
+    fn mix_stems(&self, stems: &[setlist::StemMix]) {
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .mix_stems(stems, &self.project.state());
+    }
+
+    fn prepare_pad(&self, file: &Path) {
+        self.pads.prepare(file, self.rate);
+    }
+
+    fn play_pad(&self, file: &Path, at: u64, fade: u64) -> Result<(), String> {
+        self.pads.pad.play(self.pads.read(file, self.rate)?, self.as_heard(at), fade)
+    }
+
+    fn stop_pad(&self, at: u64, fade: u64) {
+        if let Err(why) = self.pads.pad.stop(self.as_heard(at), fade) {
+            tracing::warn!(%why, "the pad plays on");
+        }
+    }
+
+    fn pad_level(&self, db: f64) {
+        self.pads.pad.set_level(db);
+    }
+
+    fn set_speed(&self, rate: f64, at: u64) -> Result<(), String> {
+        {
+            // Kept on as a song goes back to its own speed, where it does
+            // nothing: what's still sounding isn't moved.
+            let playing = self.playing();
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            mix.nudged = rate != 1.0 || playing;
+            mix.keep_pitch.set(mix.nudged || mix.following || mix.chasing);
+        }
+        self.transport
+            .execute(TransportAction::SetPlayRateAt { rate, at })
+            .map_err(|why| why.to_string())
     }
 
     fn count(&self, span: Option<(f64, f64)>) {

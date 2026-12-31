@@ -5,7 +5,7 @@ use setlist::{MoveTo, PerformAction as Act, StopWhen, When};
 
 use super::*;
 
-const SECOND: u64 = RATE as u64;
+pub(super) const SECOND: u64 = RATE as u64;
 /// A bar of 4/4 at 120.
 const BAR: i64 = 2 * RATE as i64;
 const BLOCK: u64 = 480;
@@ -13,11 +13,11 @@ const BLOCK: u64 = 480;
 /// Intro 4 s, verse 8 s, chorus 8 s, outro 4 s: 24 s, 12 bars.
 const SECTIONS: [(u64, &str, u32, u32); 4] = [(1, "Intro", 0, 4), (2, "Verse", 4, 12), (3, "Chorus", 12, 20), (4, "Outro", 20, 24)];
 
-struct Band {
-    performer: Performer<FakeEngine>,
-    engine: FakeEngine,
+pub(super) struct Band {
+    pub(super) performer: Performer<FakeEngine>,
+    pub(super) engine: FakeEngine,
     /// Each frame's place in the song, while it played.
-    played: Vec<i64>,
+    pub(super) played: Vec<i64>,
 }
 
 /// The set's first song in four sections, `start` its `=START` marker.
@@ -36,11 +36,11 @@ fn sectioned(start: Option<f64>) -> ProjectState {
 }
 
 impl Band {
-    fn new() -> Band {
+    pub(super) fn new() -> Band {
         Band::starting(None)
     }
 
-    fn starting(start: Option<f64>) -> Band {
+    pub(super) fn starting(start: Option<f64>) -> Band {
         let (performer, engine) = sunday();
         {
             let mut room = engine.room();
@@ -56,7 +56,7 @@ impl Band {
     }
 
     /// Playing, `seconds` into the song.
-    fn playing_at(seconds: f64) -> Band {
+    pub(super) fn playing_at(seconds: f64) -> Band {
         let mut band = Band::new();
         band.perform(Act::PlaySetlist);
         band.engine.room().transport(TransportAction::SeekNow { seconds }).unwrap();
@@ -66,15 +66,15 @@ impl Band {
     }
 
     #[track_caller]
-    fn perform(&self, action: Act) {
+    pub(super) fn perform(&self, action: Act) {
         self.performer.perform(action).unwrap();
     }
 
-    fn refused(&self, action: Act) -> PerformError {
+    pub(super) fn refused(&self, action: Act) -> PerformError {
         self.performer.perform(action).unwrap_err()
     }
 
-    fn roll(&mut self, seconds: f64) {
+    pub(super) fn roll(&mut self, seconds: f64) {
         for _ in 0..((seconds * f64::from(RATE)) as u64).div_ceil(BLOCK) {
             let clock = {
                 let mut room = self.engine.room();
@@ -230,7 +230,11 @@ fn a_song_vamped_or_with_a_move_to_come_does_not_hand_over() {
 
 #[test]
 fn a_set_stops_on_the_frame_and_is_faded_up_to_it() {
-    for (when, at) in [(StopWhen::EndOfBar, 12.0), (StopWhen::EndOfSection, 12.0), (StopWhen::EndOfSong, 24.0)] {
+    for (when, at) in [
+        (StopWhen::EndOfBar, 12.0),
+        (StopWhen::EndOfSection, 12.0),
+        (StopWhen::EndOfSong, 24.0),
+    ] {
         let mut band = Band::playing_at(10.5);
         band.perform(Act::StopSetAt { when, fade_ms: 1_000 });
         band.roll(at - 10.5 + 1.0);
@@ -254,7 +258,10 @@ fn bars_are_counted_in_before_a_move_and_before_a_start() {
     let mut band = Band::playing_at(5.0);
     band.perform(Act::NextSection { when: When::EndOfSection });
     band.perform(Act::CountIn { bars: 2 });
-    assert_eq!((band.engine.room().counted, band.queued().unwrap().count_in), (Some((8.0, 12.0)), 2));
+    assert_eq!(
+        (band.engine.room().counted, band.queued().unwrap().count_in),
+        (Some((8.0, 12.0)), 2)
+    );
     band.roll(8.0);
     assert_eq!(band.engine.room().counted, None, "not again");
     // Stopped, from as many bars before here.
@@ -264,7 +271,8 @@ fn bars_are_counted_in_before_a_move_and_before_a_start() {
         when: When::Now,
     });
     band.perform(Act::CountIn { bars: 1 });
-    assert_eq!((band.engine.room().counted, band.engine.room().at), (Some((10.0, 12.0)), (10.0, true)));
+    assert_eq!(band.engine.room().counted, Some((10.0, 12.0)));
+    assert_eq!(band.engine.room().at, (10.0, true));
     band.roll(3.0);
     assert_eq!((band.engine.room().counted, band.jumps()), (None, vec![]));
     // Nothing before the song's beginning.
@@ -317,7 +325,10 @@ fn what_cannot_be_done_says_why() {
         PerformError::NoSuchSection { section: None }
     );
     let playing = Band::playing_at(21.0);
-    assert_eq!(playing.refused(Act::NextSection { when }), PerformError::NoSuchSection { section: None });
+    assert_eq!(
+        playing.refused(Act::NextSection { when }),
+        PerformError::NoSuchSection { section: None }
+    );
     assert_eq!(playing.refused(Act::CountIn { bars: 1 }), PerformError::NothingQueued);
     assert_eq!(
         playing.refused(Act::StopSetAt {

@@ -274,9 +274,34 @@ fn a_jump_put_for_a_frame_tells_the_master_a_fade_ahead_and_is_there_on_it() {
                 .filter(|(_, playing)| *playing)
                 .map(|(offset, _)| n * 512 + u64::from(offset)),
         );
-        jumped.extend(timeline(&rig).into_iter().skip(1).map(|(offset, to, _)| (n * 512 + u64::from(offset), to)));
+        jumped.extend(
+            timeline(&rig)
+                .into_iter()
+                .skip(1)
+                .map(|(offset, to, _)| (n * 512 + u64::from(offset), to)),
+        );
     }
     // On frame 2,000 it's at 96,000: jumped to 256 before it, 256 ahead,
     // and faded for 256 before that.
     assert_eq!((told, jumped), (vec![1_488], vec![(1_744, 95_744)]));
+}
+
+#[test]
+fn a_play_rate_put_for_a_frame_is_on_the_timeline_from_it_with_no_fade() {
+    let (controller, mut processor) = transport(START);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    controller.execute(Play).unwrap();
+    controller.execute(SetPlayRateAt { rate: 1.05, at: 812 }).unwrap();
+    rig.run(&mut processor, &Block::new(0, 512, RATE));
+    rig.run(&mut processor, &Block::new(512, 512, RATE));
+    let rates = |rig: &Rig| -> Vec<(u32, f64)> {
+        let events = rig.output::<Timeline>(0).unwrap();
+        events.iter().map(|event| (event.offset, event.rate)).collect()
+    };
+    assert_eq!(timeline(&rig), [(0, 512, true), (300, 812, true)]);
+    assert_eq!(rates(&rig), [(0, 1.0), (300, 1.05)]);
+    assert!(rig.output::<Timeline>(1).unwrap().iter().next().is_none(), "no fade");
+    rig.run(&mut processor, &Block::new(1_024, 512, RATE));
+    // 212 frames on at 1.05: 1,034.6.
+    assert_eq!((timeline(&rig), rates(&rig)), (vec![(0, 1_034, true)], vec![(0, 1.05)]));
 }

@@ -9,8 +9,8 @@ use people::{Org, OrgId, PersonKey, SeatId};
 use proptest::prelude::*;
 use setlist::{
     Date, Details, Entry, EntryId, Event, EventId, Hearing, Hears, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, PresetRef,
-    Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, Takes, TimeOfDay, Tracks, Transition,
-    VenueId, VenueRef, Words,
+    Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, StemMix, Takes, TimeOfDay, Tracks,
+    Transition, VenueId, VenueRef, Words,
 };
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
@@ -736,8 +736,10 @@ fn plans() -> impl Strategy<Value = SongPlan> {
         0..=setlist::CAPO_MAX,
         count_in,
         proptest::option::of(words()),
+        proptest::option::of((words(), any::<bool>(), -600i16..=120)),
+        proptest::option::of(paths()),
     )
-        .prop_map(|(hears, rigs, show, words, capo, count_in, reference)| SongPlan {
+        .prop_map(|(hears, rigs, show, words, capo, count_in, reference, stem, pad)| SongPlan {
             album: Default::default(),
             hears,
             rigs,
@@ -746,6 +748,15 @@ fn plans() -> impl Strategy<Value = SongPlan> {
             capo,
             count_in,
             reference: reference.unwrap_or_default(),
+            stems: stem
+                .into_iter()
+                .map(|(stem, muted, trim_tenths_db)| StemMix {
+                    stem,
+                    muted,
+                    trim_tenths_db,
+                })
+                .collect(),
+            pad,
         })
 }
 
@@ -851,7 +862,11 @@ fn setlists() -> impl Strategy<Value = Setlist> {
                 piece,
                 notes,
                 colour,
-                transition: if segue { Transition::Segue } else { Transition::Stop },
+                transition: if segue {
+                    Transition::Segue
+                } else {
+                    Transition::Pad { fade_ms: 1_500 }
+                },
             })
             .collect()
     });
@@ -953,10 +968,23 @@ fn what_a_date_plans_for_a_song_is_written_and_read_back() {
         capo: 2,
         count_in: Some(1),
         reference: "https://example.com/listen".into(),
+        stems: vec![
+            StemMix {
+                stem: "Keys".into(),
+                muted: true,
+                trim_tenths_db: 0,
+            },
+            StemMix {
+                stem: "BGVs".into(),
+                muted: false,
+                trim_tenths_db: -35,
+            },
+        ],
+        pad: Some(path("Pads/Warm")),
     };
     let text = setlist_to_text(&set);
     let heard = r#"crossfade-ms 250, fade-in-ms 20, fade-out-ms 1500, drive-tenths-db 10, other-drive 11, other-trim -28, other-ceiling -8, ceiling-tenths-db -12, trim-tenths-db -15, master-a "{\"name\":\"A\"}", master-b "{\"name\":\"B\"}", version-b true, isrc "USAAA2600001", click false, guide false, tracks ("Keys" "BGVs"), rigs ({seat guitar, library user, preset "Chains/Lead"})"#;
-    let shown = r#"show busk, words lyrics-and-titles, capo 2, count-in 1, reference "https://example.com/listen""#;
+    let shown = r#"show busk, words lyrics-and-titles, capo 2, count-in 1, reference "https://example.com/listen", stems ({stem "Keys", muted true} {stem "BGVs", trim-tenths-db -35}), pad "Pads/Warm""#;
     let line = format!(r#"{{id 3, song drive-to-la, title "Drive To LA", {heard}, {shown}}}"#);
     assert!(text.contains(&line), "{text}");
     assert_eq!(setlist_from_text(&text).unwrap(), set);

@@ -4,14 +4,19 @@
 use super::*;
 
 /// A beat at 240, a bar of four, frames.
-const BEAT: usize = RATE as usize / 4;
+pub(super) const BEAT: usize = RATE as usize / 4;
 
 /// `Songs/<name>/` at 240: Intro 2 bars (its second bar's end 2 s), Verse 2,
 /// Chorus 2, Outro 1: 7 s; with a constant tone all through if `tone`.
-fn sectioned(engine: &Engine, songs: &Path, name: &str, tone: Option<f32>) {
+pub(super) fn sectioned(engine: &Engine, songs: &Path, name: &str, tone: Option<f32>) {
     use project::Project as _;
     let folder = make_song_at(engine, songs, name, 240.0);
-    for (id, name, start, end) in [(1, "Intro", 0.0, 2.0), (2, "Verse", 2.0, 4.0), (3, "Chorus", 4.0, 6.0), (4, "Outro", 6.0, 7.0)] {
+    for (id, name, start, end) in [
+        (1, "Intro", 0.0, 2.0),
+        (2, "Verse", 2.0, 4.0),
+        (3, "Chorus", 4.0, 6.0),
+        (4, "Outro", 6.0, 7.0),
+    ] {
         engine
             .project
             .execute(
@@ -36,7 +41,7 @@ fn sectioned(engine: &Engine, songs: &Path, name: &str, tone: Option<f32>) {
 }
 
 /// A set of `One` and `Two`, open and playing with the click `on`.
-fn playing(tone: Option<f32>, click: bool) -> (Engine, tempfile::TempDir) {
+pub(super) fn playing(tone: Option<f32>, click: bool) -> (Engine, tempfile::TempDir) {
     let root = tempfile::tempdir().unwrap();
     let folders = Folders {
         songs: root.path().join("Songs"),
@@ -59,13 +64,13 @@ fn playing(tone: Option<f32>, click: bool) -> (Engine, tempfile::TempDir) {
 }
 
 /// The left side of the next `seconds`.
-fn hear(engine: &Engine, seconds: f64) -> Vec<f32> {
+pub(super) fn hear(engine: &Engine, seconds: f64) -> Vec<f32> {
     let mut samples = Vec::new();
     engine.render_into((seconds * f64::from(RATE)) as u64, &mut samples).unwrap();
     samples.iter().step_by(2).copied().collect()
 }
 
-fn at(engine: &Engine) -> f64 {
+pub(super) fn at(engine: &Engine) -> f64 {
     use transport::Transport as _;
     let state = engine.transport.sent();
     state.position_at(engine.transport.now()).0 as f64 / f64::from(RATE)

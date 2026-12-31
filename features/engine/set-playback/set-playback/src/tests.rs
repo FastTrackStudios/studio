@@ -150,6 +150,7 @@ fn a_frame_is_the_nearest_never_before_the_song_began() {
         song: A,
         from: 10.0,
         since: 1_000,
+        speed: 1.0,
     };
     assert_eq!(song.frame_of(10.5, RATE), 25_000);
     assert_eq!(song.frame_of(9.0, RATE), 1_000);
@@ -196,9 +197,17 @@ fn songs_behind_are_let_go_first_and_those_asked_for_come_first() {
     songs[3].behind = true;
     assert_eq!(held::held_ready(&songs, 100), [true, true, false, false]);
     songs[3].asked = Some(true);
-    assert_eq!(held::held_ready(&songs, 100), [true, false, false, true], "asked for: before the next in line");
+    assert_eq!(
+        held::held_ready(&songs, 100),
+        [true, false, false, true],
+        "asked for: before the next in line"
+    );
     songs[3].asked = Some(false);
-    assert_eq!(held::held_ready(&songs, 100), [true, true, true, false], "without the one let go, the rest fit");
+    assert_eq!(
+        held::held_ready(&songs, 100),
+        [true, true, true, false],
+        "without the one let go, the rest fit"
+    );
 }
 
 #[test]
@@ -214,7 +223,10 @@ fn a_set_is_not_held_whole_before_each_songs_need_is_known() {
 fn asking_for_a_song_past_the_budget_is_refused_with_what_it_needs() {
     let songs = needs(&[60, 30, 41]);
     assert_eq!(held::may_prepare(&songs, 1, 100), Ok(()));
-    assert_eq!(held::may_prepare(&songs, 2, 100), Err(SetError::OverBudget { needs: 101, has: 100 }));
+    assert_eq!(
+        held::may_prepare(&songs, 2, 100),
+        Err(SetError::OverBudget { needs: 101, has: 100 })
+    );
     assert_eq!(held::may_prepare(&songs, 0, 10), Ok(()), "the song it stands on is held anyway");
 }
 
@@ -227,4 +239,17 @@ fn what_is_held_ready_changes_nothing_that_plays() {
     ] {
         assert_eq!(playing().apply(&action, 0, 48_000), Ok(playing()));
     }
+}
+
+/// Played faster, its end comes sooner: on the nearest frame.
+#[test]
+fn a_song_played_at_another_speed_ends_that_much_sooner() {
+    let song = Playing {
+        song: A,
+        from: 10.0,
+        since: 1_000,
+        speed: 1.25,
+    };
+    assert_eq!(song.frame_of(20.0, RATE), 1_000 + 8 * u64::from(RATE));
+    assert_eq!(song.at(1_000 + 4 * u64::from(RATE), RATE), 15.0);
 }

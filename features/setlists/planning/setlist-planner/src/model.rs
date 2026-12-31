@@ -204,7 +204,7 @@ pub fn toggle_segue(setlist: &Setlist, entry: EntryId) -> Option<SetlistAction> 
     let now = setlist.entry(entry)?.transition;
     let transition = match now {
         Transition::Stop => Transition::Segue,
-        Transition::Segue => Transition::Stop,
+        Transition::Segue | Transition::Pad { .. } => Transition::Stop,
     };
     Some(SetlistAction::SetEntryTransition {
         setlist: setlist.id.clone(),

@@ -100,6 +100,57 @@ pub struct SongPlan {
     /// is learned from. Empty: none.
     #[serde(default)]
     pub reference: String,
+    /// Stems muted or trimmed on this date, each named once: a layer over
+    /// the song's own mix, which it never changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stems: Vec<StemMix>,
+    /// The pad played under its end ([`Transition::Pad`](crate::Transition::Pad)),
+    /// or when it's asked for: a sound file, or a folder of them named by
+    /// their keys ("C", "Eb pad", "F# minor"), the one in the key it's
+    /// played in chosen. Looked for in the song's folder, then in each
+    /// folder that's in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pad: Option<RelativePath>,
+}
+
+/// A stem on this date: every track of the song named `stem`, a folder of
+/// them included, letter case aside.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct StemMix {
+    pub stem: String,
+    #[serde(default)]
+    pub muted: bool,
+    /// Tenths of a dB on top of its fader.
+    #[serde(default)]
+    pub trim_tenths_db: i16,
+}
+
+/// The furthest a stem is trimmed, and a pad's level: tenths of a dB.
+pub const TRIM_TENTHS_DB: core::ops::RangeInclusive<i16> = -600..=120;
+
+impl StemMix {
+    /// Whether it's the stem of a track named `name`.
+    #[must_use]
+    pub fn is(&self, name: &str) -> bool {
+        same_name(&self.stem, name)
+    }
+
+    /// Its trim, dB.
+    #[must_use]
+    pub fn trim_db(&self) -> f64 {
+        f64::from(self.trim_tenths_db) / 10.0
+    }
+
+    /// Whether it changes nothing.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        !self.muted && self.trim_tenths_db == 0
+    }
+}
+
+fn same_name(one: &str, other: &str) -> bool {
+    let letters = |name: &str| name.trim().chars().flat_map(char::to_lowercase).collect::<String>();
+    letters(one) == letters(other)
 }
 
 /// What's heard with the band.
@@ -228,6 +279,12 @@ impl SongPlan {
             && (groups.is_empty() || groups.iter().any(|name| name.trim().is_empty()))
         {
             return Err(SetlistError::NoTracksNamed);
+        }
+        for (at, mix) in self.stems.iter().enumerate() {
+            let again = self.stems[..at].iter().any(|other| other.is(&mix.stem));
+            if mix.stem.trim().is_empty() || again || !TRIM_TENTHS_DB.contains(&mix.trim_tenths_db) {
+                return Err(SetlistError::NotAStemMix { stem: mix.stem.clone() });
+            }
         }
         for (at, SeatRig { seat, preset }) in self.rigs.iter().enumerate() {
             if people::seat(seat).is_none() {

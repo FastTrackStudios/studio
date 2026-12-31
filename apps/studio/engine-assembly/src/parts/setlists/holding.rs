@@ -180,7 +180,11 @@ impl Songs {
                 return Step::Prepare(song.key.clone());
             }
         }
-        match places.iter().map(|(at, _)| &self.songs[*at]).find(|song| song.is_ready() && song.to_hear) {
+        match places
+            .iter()
+            .map(|(at, _)| &self.songs[*at])
+            .find(|song| song.is_ready() && song.to_hear)
+        {
             Some(song) => Step::Hear(song.key.clone()),
             None => Step::Done,
         }
@@ -640,7 +644,9 @@ impl Holder {
 
     /// The tuned takes of the song at `key` listened to ahead.
     fn hear(&self, key: &Path, folder: &Path, opening: u64) {
-        let Some(project) = self.session.prepared_state(folder) else { return };
+        let Some(project) = self.session.prepared_state(folder) else {
+            return;
+        };
         let named = folder.to_string_lossy().into_owned();
         let mut kept = Vec::new();
         for (source, tuning) in tuned_takes(&project) {
@@ -650,7 +656,9 @@ impl Holder {
             kept.extend(self.tuner.take_ahead(named.clone(), source, tuning, self.lighting.rate.hz()));
         }
         // Held till its players, told again what to play, have them.
-        let Some(project) = self.session.prepared_state(folder) else { return };
+        let Some(project) = self.session.prepared_state(folder) else {
+            return;
+        };
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         if self.is_over(opening) {
             return;

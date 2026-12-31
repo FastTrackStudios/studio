@@ -22057,6 +22057,7 @@ version = "26.12.3"
 dependencies = [
  "project",
  "reference-playback",
+ "render",
  "serde_json",
  "set-playback",
  "set-playback-conformance",
@@ -22064,8 +22065,14 @@ dependencies = [
  "setlist-conformance",
  "setlist-fake",
  "song",
+ "song-base",
  "song-key",
+ "tempfile",
+ "tempo-map",
  "thiserror 2.0.21",
+ "time 26.12.3",
+ "tracing",
+ "transport",
 ]
 
 [[package]]
