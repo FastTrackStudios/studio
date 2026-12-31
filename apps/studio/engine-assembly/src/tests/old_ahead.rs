@@ -181,7 +181,7 @@ fn split_song(name: &str, ahead: bool, looped: Option<(i64, i64)>) -> Song {
     song
 }
 
-fn set_render_ahead(song: &Song, on: bool) {
+pub(super) fn set_render_ahead(song: &Song, on: bool) {
     let mut value: Value = json!({"on": on});
     value["action"] = json!("render_ahead.set_render_ahead");
     let body: Body = serde_json::from_value(value).expect("an object");
