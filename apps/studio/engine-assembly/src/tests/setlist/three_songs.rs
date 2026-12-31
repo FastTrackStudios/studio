@@ -192,6 +192,15 @@ fn played(songs: &Path, setlists: &Path, click: bool) -> (Vec<Vec<f32>>, std::ti
         }
     }
     run(serde_json::json!({"action": "open_setlist", "setlist": "gig"}));
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !engine.setlist_ready().unwrap().done {
+        assert!(std::time::Instant::now() < until, "the set isn't ready");
+        std::thread::yield_now();
+    }
+    let prepared = engine.set_playback().unwrap().prepared();
+    eprintln!("held with three songs prepared: {} bytes", prepared.used);
+    // Three files a song, of a mono float each.
+    assert_eq!(prepared.used, 3 * 3 * 4 * u64::from(SECONDS * RATE));
     run(serde_json::json!({"action": "set_metronome", "on": click}));
     run(serde_json::json!({"action": "play_setlist"}));
     let mut samples = Vec::with_capacity(80 * FRAMES * WIDTH);
