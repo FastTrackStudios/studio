@@ -234,6 +234,34 @@ fn the_sliding_panel_edits_the_songs_tempo() {
 
 #[test]
 #[ignore = "sets the phone window's process environment, run alone"]
+fn the_section_band_stays_above_the_first_track_when_scrolled() {
+    let root = tempfile::tempdir().expect("a folder");
+    let (folders, setlist) = library(root.path(), None);
+    let mut run = Run::open(root.path(), &folders, &setlist);
+    run.go(&format!("setlist={setlist},set=session,tab=editor,song=0"));
+    run.until("the arrangement", Duration::from_secs(20), |run| drawn_across(run) > 401.);
+    run.until("the song's sections", Duration::from_secs(10), |run| {
+        !run.harness.people[0].screen.project.peek().marks.regions().is_empty() && view(run).follow
+    });
+    run.run_for(Duration::from_millis(400));
+    run.shot("phone-whole");
+    let phone = &mut run.harness.people[0];
+    let screen = phone.screen.clone();
+    phone
+        .window
+        .in_runtime(|| screen.run_action(timeline::TimelineAction::SetZoom { zoom: 24. }.into()));
+    run.until("the song start", Duration::from_secs(5), |run| view(run).zoom > 20.);
+    run.shot("phone-start");
+    let first_row = caption_y(&run);
+    let before = view(&run).scroll;
+    run.harness.swipe("Phone", (300., 400.), (-180., 0.), 12).expect("scroll the lanes");
+    run.until("the scrolled arrangement", Duration::from_secs(5), |run| view(run).scroll > before);
+    run.shot("phone-scrolled");
+    assert_eq!(caption_y(&run), first_row);
+}
+
+#[test]
+#[ignore = "sets the phone window's process environment, run alone"]
 fn group_follow_switch() {
     let root = tempfile::tempdir().expect("a folder");
     let (folders, setlist) = library(root.path(), None);

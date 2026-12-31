@@ -639,6 +639,31 @@ fn edit_lock_inspector_applies_to_the_selection_in_one_step() {
 }
 
 #[test]
+fn track_height_presets_are_offered_only_for_mouse_rows() {
+    use view_test::Mounted;
+    for phone in [true, false] {
+        let mut view = if phone {
+            Mounted::tracks_alone(view_fixtures::song(), (402, 874))
+        } else {
+            Mounted::sized(view_shell::View::Arrangement, view_fixtures::song(), (1280, 850))
+        };
+        let (x, y, w, h) = view.anchor(&format!("tcp:{}@volume", view_fixtures::song::BASS.0)).unwrap();
+        view.finger_down(1, (x + w / 2., y + h / 2.))
+            .wait(timeline_view_model::fingers::REST_MS + 60)
+            .finger_up(1);
+        view.settle();
+        assert!(view.find("data-track-edit-lock", "toggle").is_some());
+        if phone && let Some(path) = std::env::var_os("HEIGHT_PICTURE") {
+            let (width, height, rgba) = view.pixels();
+            headless_window::write_png(std::path::Path::new(&path), &headless_window::Picture { width, height, rgba }).unwrap();
+        }
+        for label in ["Short", "Tall", "Reset"] {
+            assert_eq!(view.find("data-track-height", label).is_some(), !phone);
+        }
+    }
+}
+
+#[test]
 fn edit_lock_phone_track_toggle_and_arrangement() {
     let mut view = view_test::Mounted::tracks_alone(view_fixtures::song(), (402, 874));
     let id = view_fixtures::song::BASS;

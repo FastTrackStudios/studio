@@ -826,6 +826,9 @@ pub trait Project {
     /// person's own), so a window groups on its own copy.
     fn begin_group(&self);
 
+    /// Like begin_group, with the title to carry to other copies.
+    fn begin_named_group(&self, name: &str);
+
     /// The steps since [`begin_group`](Project::begin_group) are one undo.
     fn end_group(&self);
 }

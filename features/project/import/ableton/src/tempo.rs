@@ -92,18 +92,43 @@ impl TempoMap {
     /// (REAPER's square tempo points, the engine's) wants neither: two
     /// points at one moment read as either tempo depending on who reads
     /// them. The last breakpoint at a beat is the tempo from it. A ramp
-    /// comes out as its breakpoints, each held.
+    /// comes out as a step a beat ([`Self::ramps`] names them), each as fast
+    /// as the ramp is over that beat, so every beat starts when it does in
+    /// Live.
     #[must_use]
     pub fn steps(&self) -> Vec<(f64, f64)> {
         let mut out: Vec<(f64, f64)> = Vec::with_capacity(self.points.len());
-        for &(beat, bpm) in &self.points {
-            match out.last_mut() {
-                Some(last) if (beat - last.0).abs() < 1e-9 => last.1 = bpm,
-                _ => out.push((beat, bpm)),
+        let mut step = |beat: f64, bpm: f64| match out.last_mut() {
+            Some(last) if (beat - last.0).abs() < 1e-9 => last.1 = bpm,
+            _ => out.push((beat, bpm)),
+        };
+        for (i, &(from, bpm)) in self.points.iter().enumerate() {
+            let next = self.points.get(i + 1).filter(|next| is_ramp((from, bpm), **next));
+            let Some(&(to, _)) = next else {
+                step(from, bpm);
+                continue;
+            };
+            let mut at = from;
+            while to - at > 1e-9 {
+                let until = (at + 1e-9).floor() + 1.0;
+                let until = if to - until > 1e-9 { until } else { to };
+                step(at, 60.0 * (until - at) / self.span(at, until - at));
+                at = until;
             }
         }
         out.dedup_by(|later, earlier| (later.1 - earlier.1).abs() < 1e-9);
         out
+    }
+
+    /// The map's ramps, `(from beat, to beat, from bpm, to bpm)`: what
+    /// [`Self::steps`] can only follow a beat at a time.
+    #[must_use]
+    pub fn ramps(&self) -> Vec<(f64, f64, f64, f64)> {
+        let pairs = self.points.iter().zip(self.points.iter().skip(1));
+        pairs
+            .filter(|(a, b)| is_ramp(**a, **b))
+            .map(|(a, b)| (a.0, b.0, a.1, b.1))
+            .collect()
     }
 
     /// The map's steps with the set's metre changes laid in
@@ -119,7 +144,8 @@ impl TempoMap {
         let mut meters: Vec<(f64, TimeSignature)> = meters.to_vec();
         meters.sort_by(|a, b| a.0.total_cmp(&b.0));
         let start = meters.iter().rev().find(|m| m.0 <= 1e-9).map_or(start, |m| m.1);
-        let mut beats: Vec<f64> = self.steps().iter().map(|s| s.0).collect();
+        let steps = self.steps();
+        let mut beats: Vec<f64> = steps.iter().map(|s| s.0).collect();
         beats.extend(meters.iter().filter(|m| m.0 > 1e-9).map(|m| m.0));
         beats.push(0.0);
         beats.sort_by(f64::total_cmp);
@@ -134,7 +160,11 @@ impl TempoMap {
                 in_force = signature;
                 Change {
                     beat,
-                    bpm: self.bpm_at(beat),
+                    bpm: steps
+                        .iter()
+                        .rev()
+                        .find(|s| s.0 <= beat + 1e-9)
+                        .map_or_else(|| self.bpm_at(beat), |s| s.1),
                     signature: named,
                 }
             })
@@ -146,6 +176,11 @@ impl TempoMap {
     pub fn span(&self, at: f64, beats: f64) -> f64 {
         self.seconds_at(at + beats) - self.seconds_at(at)
     }
+}
+
+/// Whether the tempo slides from one breakpoint to the next.
+fn is_ramp(from: (f64, f64), to: (f64, f64)) -> bool {
+    to.0 - from.0 > 1e-12 && (to.1 - from.1).abs() > 1e-9
 }
 
 /// A change of tempo or metre on the arrangement ([`TempoMap::changes`]).
@@ -196,7 +231,7 @@ pub fn warp_pins(map: &TempoMap, markers: &[WarpMarker], at: f64, content: f64, 
     // A ramp is a curve in seconds: a pin every beat keeps it close.
     for pair in map.points.windows(2) {
         let ((from, bpm), (to, bpm_to)) = (pair[0], pair[1]);
-        if to - from > 1e-12 && (bpm_to - bpm).abs() > 1e-9 {
+        if is_ramp((from, bpm), (to, bpm_to)) {
             places.extend(
                 (from.ceil() as i64..=to.floor() as i64)
                     .map(|beat| beat as f64)
@@ -293,8 +328,33 @@ mod tests {
             "one point per change, the tempo taken, nothing repeated"
         );
         // A step back to the tempo before it is no change at all.
-        let back = TempoMap::new(120.0, &[tempo(0.0, 100.0), tempo(8.0, 140.0), tempo(8.0, 100.0)]);
+        let back = TempoMap::new(120.0, &[tempo(0.0, 100.0), tempo(8.0, 100.0), tempo(8.0, 140.0), tempo(8.0, 100.0)]);
         assert_eq!(back.steps(), [(0.0, 100.0)]);
+    }
+
+    #[test]
+    fn a_ramp_is_a_step_a_beat_that_keeps_every_beat_where_live_has_it() {
+        let map = TempoMap::new(120.0, &[tempo(0.0, 60.0), tempo(2.5, 60.0), tempo(6.0, 95.0), tempo(8.0, 95.0)]);
+        assert_eq!(map.ramps(), [(2.5, 6.0, 60.0, 95.0)]);
+        let steps = map.steps();
+        let beats: Vec<f64> = steps.iter().map(|step| step.0).collect();
+        assert_eq!(beats, [0.0, 2.5, 3.0, 4.0, 5.0, 6.0]);
+        let held = TempoMap::new(
+            120.0,
+            &steps
+                .iter()
+                .enumerate()
+                .flat_map(|(i, &(beat, bpm))| {
+                    let before = i.checked_sub(1).map(|i| tempo(beat, steps[i].1));
+                    before.into_iter().chain([tempo(beat, bpm)])
+                })
+                .collect::<Vec<_>>(),
+        );
+        assert!(held.ramps().is_empty());
+        for beat in 0..12 {
+            let beat = f64::from(beat);
+            assert!((held.seconds_at(beat) - map.seconds_at(beat)).abs() < 1e-9, "beat {beat}");
+        }
     }
 
     #[test]
