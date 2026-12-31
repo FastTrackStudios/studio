@@ -767,7 +767,11 @@ impl MidiItem {
     /// Those of `notes` that say when they were played, and by how much.
     fn marked(&self, notes: &[NoteId]) -> Result<Vec<(NoteId, (i64, i64))>, Refused> {
         let marked: Vec<_> = notes.iter().filter_map(|id| Some((*id, self.played(*id)?))).collect();
-        if marked.is_empty() { Err(Refused::NothingPlayed) } else { Ok(marked) }
+        if marked.is_empty() {
+            Err(Refused::NothingPlayed)
+        } else {
+            Ok(marked)
+        }
     }
 
     /// Every note that says when it was played says the same time as in
@@ -1886,10 +1890,9 @@ impl MidiItemAction {
             A::SplitNotesAtGrid { id, .. } => *id = item,
             A::GlueNotes { id, .. } => *id = item,
             A::RemoveDuplicateNotes { id, .. } | A::RestorePlayed { id, .. } | A::ForgetPlayed { id, .. } => *id = item,
-            A::SetNotesVoice { id, .. }
-            | A::SetNotesStaff { id, .. }
-            | A::SetNotesWritten { id, .. }
-            | A::MarkNotes { id, .. } => *id = item,
+            A::SetNotesVoice { id, .. } | A::SetNotesStaff { id, .. } | A::SetNotesWritten { id, .. } | A::MarkNotes { id, .. } => {
+                *id = item
+            }
             A::Transform { id, .. } => *id = item,
         }
     }

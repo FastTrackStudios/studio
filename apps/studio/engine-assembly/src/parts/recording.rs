@@ -179,8 +179,16 @@ impl Engine {
         let track = track
             .filter(|track| state.tracks.get(*track).is_some())
             .or_else(|| {
-                let listening = |armed: bool| state.mixer.strips().find(|(_, strip)| takes_midi(strip) && (!armed || strip.records()));
-                listening(true).or_else(|| listening(false)).map(|(track, _)| track).filter(|_| track.is_none())
+                let listening = |armed: bool| {
+                    state
+                        .mixer
+                        .strips()
+                        .find(|(_, strip)| takes_midi(strip) && (!armed || strip.records()))
+                };
+                listening(true)
+                    .or_else(|| listening(false))
+                    .map(|(track, _)| track)
+                    .filter(|_| track.is_none())
             })
             .ok_or(recording::RecordingError::NoMidiTrack)?;
         let armed = armed_as(state, track, state.mixer.strip(track).input, self.midi_ports().as_deref());

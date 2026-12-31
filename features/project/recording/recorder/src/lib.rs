@@ -56,7 +56,8 @@ use item::{Item, ItemAction, ItemId, KindData};
 use midi_item::{MidiItem, MidiItemAction};
 use mixer::{Input, MidiPort, Monitoring};
 use recording::{
-    Compensation, Finished, InputQuantize, LanePolicy, MidiMerge, Pass, RecorderAction, RecorderContext, RecorderStep, RecordingError, RecordingSettings, Take,
+    Compensation, Finished, InputQuantize, LanePolicy, MidiMerge, Pass, RecorderAction, RecorderContext, RecorderStep, RecordingError,
+    RecordingSettings, Take,
 };
 use tempo_map::TempoMap;
 use track::TrackId;

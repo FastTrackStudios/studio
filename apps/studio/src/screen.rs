@@ -3199,7 +3199,11 @@ impl Screen {
         let mut incoming = self.incoming;
         if recording || !incoming.peek().is_empty() {
             let now = playing(f64::from(*self.playhead.peek()));
-            let live = if recording { hub.borrow().engine().live_notes() } else { Vec::new() };
+            let live = if recording {
+                hub.borrow().engine().live_notes()
+            } else {
+                Vec::new()
+            };
             let notes: Vec<_> = live
                 .iter()
                 .map(|note| {

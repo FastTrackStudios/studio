@@ -260,9 +260,7 @@ fn a_tie_lengthens_what_ends_at_the_cursor_and_back_undoes_it() {
 
 #[test]
 fn delete_with_nothing_selected_takes_the_last_step_back_only_in_step_input() {
-    let on = at(240, 60)
-        .apply(&MidiEditorAction::SetMidiStep { on: Some(true) })
-        .expect("on");
+    let on = at(240, 60).apply(&MidiEditorAction::SetMidiStep { on: Some(true) }).expect("on");
     let delete = |view: &MidiView| asked(view, &[], |ed| gesture::key(ed, Key::Delete));
     assert_eq!(gone(&delete(&on)).0, Some((0, 60)));
     assert_eq!(gone(&delete(&at(240, 60))).0, None);
@@ -279,6 +277,9 @@ fn a_note_coming_in_is_drawn_where_its_played() {
         velocity: 80,
     };
     let (start, end, row) = note.on(&item, &tempo, None).expect("on a beat ruler");
-    assert!((start - Q as f64).abs() < 1e-6 && (end - 2.0 * Q as f64).abs() < 1e-6, "{start} {end}");
+    assert!(
+        (start - Q as f64).abs() < 1e-6 && (end - 2.0 * Q as f64).abs() < 1e-6,
+        "{start} {end}"
+    );
     assert_eq!(row, 61);
 }

@@ -15,14 +15,7 @@ use crate::written::score;
 
 /// The articulations MusicXML has as elements of `<articulations>`; what's
 /// named otherwise is left out of the file.
-const ARTICULATIONS: [&str; 6] = [
-    "accent",
-    "strong-accent",
-    "staccato",
-    "tenuto",
-    "detached-legato",
-    "staccatissimo",
-];
+const ARTICULATIONS: [&str; 6] = ["accent", "strong-accent", "staccato", "tenuto", "detached-legato", "staccatissimo"];
 const ORNAMENTS: [&str; 5] = ["trill-mark", "turn", "inverted-turn", "mordent", "inverted-mordent"];
 
 /// `staff` as a MusicXML document.
@@ -176,7 +169,11 @@ fn contents(out: &mut String, measure: &Measure, staves: u8) {
                         format_args!(
                             "<note>{whole}<duration>{}</duration>{}</note>",
                             rest.duration,
-                            place.after(if rest.measure_rest { WrittenDuration::default() } else { rest.written })
+                            place.after(if rest.measure_rest {
+                                WrittenDuration::default()
+                            } else {
+                                rest.written
+                            })
                         ),
                     );
                     rest.duration
@@ -245,7 +242,13 @@ fn type_name(kind: NoteTypeValue) -> &'static str {
 fn sounded(out: &mut String, chord: &Chord, place: &Place) {
     for (n, note) in chord.notes.iter().enumerate() {
         let tie = |tag: &str| {
-            let on = |tied: bool, which: &str| if tied { format!("<{tag} type=\"{which}\"/>") } else { String::new() };
+            let on = |tied: bool, which: &str| {
+                if tied {
+                    format!("<{tag} type=\"{which}\"/>")
+                } else {
+                    String::new()
+                }
+            };
             on(note.tie_stop, "stop") + &on(note.tie_start, "start")
         };
         let mut notations = tie("tied");
