@@ -153,7 +153,7 @@ fn listening(track: TrackId, strip: &Strip) -> Vec<Action> {
     });
     let armed = (!strip.armed).then_some(MixerAction::SetRecordArm { id: track, armed: true });
     let all = [input, monitored, armed].into_iter().flatten();
-    all.map(|change| Action::from(project::ProjectAction::from(change))).collect()
+    all.map(Action::Mixer).collect()
 }
 
 /// `track` made to play what's played, in one step.
