@@ -857,7 +857,7 @@ fn a_window_that_only_joins_keeps_what_was_refused() {
 fn a_page_whose_song_was_opened_anew_has_a_copy_to_let_go_of() {
     use elsewhere_view::Song;
     use timeline_view_model::Edit;
-    use view_shell::Source as _;
+    use timeline_view_model::source::Source as _;
 
     struct Silent;
     impl elsewhere_view::Way for Silent {

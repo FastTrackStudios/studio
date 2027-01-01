@@ -20,9 +20,9 @@ use std::{cell::Cell, cell::RefCell, future::Future, pin::Pin, rc::Rc};
 use dioxus::prelude::*;
 use project::ProjectState;
 use timeline::Timeline;
+use timeline_view_model::source::{Shown, Source};
 use timeline_view_model::{Edit, Refusal, gesture::PointerAt, people::Someone};
 use transport::TransportAction;
-use view_fixtures::Desk;
 
 #[cfg(feature = "window")]
 pub mod window;
@@ -83,87 +83,6 @@ impl View {
             return Some(View::MidiEditor);
         }
         View::ALL.into_iter().chain([View::Session]).find(|view| view.name() == name)
-    }
-}
-
-/// What the transport bar shows.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Shown {
-    pub playing: bool,
-    pub looping: bool,
-}
-
-/// Where a bench's project, timeline and transport come from, and where
-/// its edits go.
-pub trait Source {
-    fn project(&self) -> &ProjectState;
-    fn timeline(&self) -> &Timeline;
-    /// The playhead at `now_ms` on the window's clock, in seconds.
-    fn playhead(&self, now_ms: f64) -> f64;
-    fn shown(&self) -> Shown;
-    /// Apply one edit: the one way the view changes anything.
-    fn execute(&mut self, edit: Edit, now_ms: f64) -> Result<(), Refusal>;
-    /// Once a frame: take in whatever arrived from elsewhere.
-    fn tick(&mut self, now_ms: f64) {
-        let _ = now_ms;
-    }
-    /// The pointer over the arrangement, or none when it left.
-    fn pointer(&mut self, at: Option<PointerAt>) {
-        let _ = at;
-    }
-    /// What this person is in the middle of in the arrangement, and the
-    /// tool the pointer would take up: their presence.
-    fn gesture(&mut self, tool: timeline::Tool, gesture: Option<timeline::Gesture>) {
-        let _ = (tool, gesture);
-    }
-    /// Everyone else here and what each is doing, at `now_ms`.
-    fn people(&mut self, now_ms: f64) -> Vec<Someone> {
-        let _ = now_ms;
-        Vec::new()
-    }
-    /// Who this person is.
-    fn me(&self) -> Someone {
-        Someone {
-            name: "You".into(),
-            initials: "YO".into(),
-            is_me: true,
-            ..Someone::default()
-        }
-    }
-}
-
-/// Frames of the desk's transport at `now_ms`.
-pub fn desk_clock(now_ms: f64) -> u64 {
-    (now_ms.max(0.0) * f64::from(view_fixtures::RATE.hz()) / 1_000.0) as u64
-}
-
-impl Source for Desk {
-    fn project(&self) -> &ProjectState {
-        Desk::project(self)
-    }
-
-    fn timeline(&self) -> &Timeline {
-        Desk::timeline(self)
-    }
-
-    fn playhead(&self, now_ms: f64) -> f64 {
-        Desk::playhead(self, desk_clock(now_ms))
-    }
-
-    fn shown(&self) -> Shown {
-        let transport = self.transport();
-        Shown {
-            playing: transport.playing,
-            looping: transport.looping,
-        }
-    }
-
-    fn execute(&mut self, edit: Edit, now_ms: f64) -> Result<(), Refusal> {
-        Desk::execute(self, edit, desk_clock(now_ms))
-    }
-    fn people(&mut self, now_ms: f64) -> Vec<Someone> {
-        let _ = now_ms;
-        Desk::people(self).to_vec()
     }
 }
 

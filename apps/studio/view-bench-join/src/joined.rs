@@ -16,9 +16,9 @@ use session_link::{
 use sync::{SharedDocument, SharedDocumentRef};
 use timeline::Timeline;
 use timeline::Tool;
+use timeline_view_model::source::{Shown, Source};
 use timeline_view_model::{Edit, Refusal, gesture::PointerAt};
 use transport::TransportState;
-use view_shell::{Shown, Source};
 
 /// Presence goes out at most this often, milliseconds (30 a second).
 const PRESENCE_EVERY_MS: f64 = 33.0;
@@ -331,7 +331,7 @@ mod tests {
         )
         .expect("selects");
         pump(&mut [&mut cody, &mut bench], 100.0);
-        let people = view_shell::Source::people(&mut bench, 100.0);
+        let people = Source::people(&mut bench, 100.0);
         let cody_there = people
             .iter()
             .find(|someone| someone.name == "Person 1")

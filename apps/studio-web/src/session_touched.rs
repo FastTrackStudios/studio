@@ -16,7 +16,7 @@ use session_touch::undo::History;
 use session_touch::{Kept, Page, SetSong, Slots, Touch, TouchSession};
 use show_position::SongOf;
 use timeline_view_model::Edit;
-use view_shell::Source;
+use timeline_view_model::source::Source;
 
 use crate::elsewhere::{LineTo, SongThere};
 use crate::library::SongRead;

@@ -24,7 +24,7 @@
   25 annotations
   16 app-frame
   26 arrangement-canvas
-  17 arrangement-overview
+  16 arrangement-overview
    0 arrangement-raw
    4 arrangement-table
   10 au-host
@@ -49,14 +49,14 @@
    7 automation-writer
   25 automation-writing
    1 automation-writing-conformance
-  33 bass-channel
-  26 bass-channel-dsp
+  32 bass-channel
+  25 bass-channel-dsp
   13 bass-channel-engine
-  16 bass-channel-view
-  40 bass-enhancer
+  15 bass-channel-view
+  39 bass-enhancer
   14 bass-enhancer-dsp
   13 bass-enhancer-engine
-  16 bass-enhancer-view
+  15 bass-enhancer-view
    1 benchmark-scenarios
    4 big-clock
   10 block-faces
@@ -399,7 +399,7 @@
   18 people-text
   24 performance-meter
   64 pitch
-  39 pitch-correction
+  38 pitch-correction
   13 pitch-correction-dsp
   12 pitch-correction-engine
   14 pitch-detection-dsp
@@ -584,7 +584,7 @@
    1 sound-space
   19 sound-stream
   30 sound-tags
-  22 spectrum-dsp
+  21 spectrum-dsp
  164 spelling
    8 stage-3d
    4 stage-feed-inprocess

@@ -27,7 +27,7 @@ pub mod lighting;
 pub mod live;
 pub mod midi;
 
-pub use desk::{Desk, RATE, Sent};
+pub use desk::{Desk, RATE, Sent, desk_clock};
 
 use audio_item::AudioItem;
 use comping::{Area, CompId, CompingAction, Lane, LaneId};

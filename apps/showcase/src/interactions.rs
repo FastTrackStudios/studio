@@ -265,7 +265,7 @@ impl Fast {
                 playing: transport.playing,
                 looping: transport.looping,
                 metronome: transport.metronome,
-                playhead: desk.playhead(view_shell::desk_clock(now_ms())),
+                playhead: desk.playhead(view_fixtures::desk_clock(now_ms())),
                 loop_range: timeline.presence.loop_range.map(|range| (range.start, range.end)),
             };
             timeline_view_model::commands::resolve(command, &now)
@@ -291,7 +291,7 @@ impl Fast {
         let mut out = format!(
             "presence: {:?}\nplayhead: {:.3}\n",
             timeline.presence,
-            desk.playhead(view_shell::desk_clock(now_ms()))
+            desk.playhead(view_fixtures::desk_clock(now_ms()))
         );
         let mut items: Vec<_> = desk
             .project()
@@ -462,7 +462,7 @@ impl Window for Fast {
 
     fn state(&self) -> [String; 3] {
         let desk = self.desk.borrow();
-        let playhead = desk.playhead(view_shell::desk_clock(now_ms()));
+        let playhead = desk.playhead(view_fixtures::desk_clock(now_ms()));
         // The view, the presets the bench keeps (a preset saved changes no
         // document: the library is the engine's), and the strip faces the
         // mixer has open ("Controls in the strip" in an insert's list opens one, the mixer's own).

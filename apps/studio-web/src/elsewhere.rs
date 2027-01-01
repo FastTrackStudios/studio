@@ -15,7 +15,7 @@ use elsewhere_view::{Do, Known, SET, Shapes, Song};
 use launcher_model::RunningOrder;
 use launcher_model::navigation::Tab;
 use show_position::{ShowAction, ShowError, ShowPlayer, ShowPosition, SongOf};
-use view_shell::Source as _;
+use timeline_view_model::source::Source as _;
 
 use crate::library::SongRead;
 use crate::opening::Opening;

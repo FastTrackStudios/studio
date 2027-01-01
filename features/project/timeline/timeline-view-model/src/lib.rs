@@ -61,6 +61,7 @@ pub mod pointing;
 pub mod riding;
 pub mod snapping;
 pub mod song_lanes;
+pub mod source;
 pub mod stretch;
 pub mod take_marks;
 pub mod takes;
