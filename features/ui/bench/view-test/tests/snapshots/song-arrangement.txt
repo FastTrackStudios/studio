@@ -24,10 +24,23 @@
                           text [] @0,0 0x0 "Row reset"
                     div [data-toolbar=concert-pitch] @751,4 101x22
                           text [] @0,0 0x0 "Concert pitch"
+                  div [data-take-stars=] @343,150 4777x1269
+                    div [data-lane-stars=1 data-stars=0] @5045,871 71x16
+                      button [data-star=1] @5048,871 13x16
+                      button [data-star=2] @5061,871 13x16
+                      button [data-star=3] @5074,871 13x16
+                      button [data-star=4] @5087,871 13x16
+                      button [data-star=5] @5100,871 13x16
+                    div [data-lane-stars=2 data-stars=0] @5045,911 71x16
+                      button [data-star=1] @5048,911 13x16
+                      button [data-star=2] @5061,911 13x16
+                      button [data-star=3] @5074,911 13x16
+                      button [data-star=4] @5087,911 13x16
+                      button [data-star=5] @5100,911 13x16
                   object [data-lanes-canvas= data-drawn=1] @0,30 5120x1389
                   object [data-lanes-panel=] @0,30 343x1389
                   object [data-lanes-moving= data-edits=1 data-play=0] @0,30 5120x1389
-                  div [data-pointer-capture=lanes] @0,30 5120x1389
+                  div [data-pointer-capture=lanes data-tips=] @0,30 5120x1389
                     div [data-lanes=origin data-geometry=arrangement] @343,150 4777x1269
                     div [data-cursor=default] @343,150 4777x1269
           div [] @0,1419 5120x21 "arrangement · measuring…"
