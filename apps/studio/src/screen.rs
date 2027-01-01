@@ -2781,6 +2781,24 @@ impl Screen {
             return self.run_action(actions.into_iter().next().expect("one"));
         }
         let _noting = self.macros.note(self, || actions.clone());
+        // A shut folder's clips are one launch: they wait for the same beat.
+        let launches = actions.iter().map(|action| match action {
+            Action::ClipLaunch(clip_grid::ClipLaunchAction::RecordClip { .. }) => None,
+            Action::ClipLaunch(launch) => Some(*launch),
+            _ => None,
+        });
+        if let Some(launches) = launches.collect::<Option<Vec<_>>>().filter(|all| !all.is_empty()) {
+            for action in &actions {
+                self.hear(|| serde_json::to_value(action).expect("our own values serialize"));
+            }
+            self.unrefuse();
+            let done = self.platform.studio.borrow().launch_clips(&launches);
+            if let Err(why) = done {
+                let mut refused = self.refused;
+                refused.set(Some(self.words(&why)));
+            }
+            return;
+        }
         // Only project actions are one step together. Anything else runs one
         // a frame: a transport command is applied by the next audio block,
         // and the one after it is checked against what blocks have applied

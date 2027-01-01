@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::{cell::RefCell, rc::Rc};
 
 use actions::{Action, Refusal};
+use clip_grid::ClipLaunchAction;
 use common::{Room, Window, engine, run};
 use dioxus::prelude::*;
 use dock_model::dockspace::AreaRef;
@@ -206,6 +207,7 @@ struct Slow {
     began: mpsc::Sender<()>,
     go: Mutex<mpsc::Receiver<()>>,
     previews: Arc<AtomicUsize>,
+    launched: Mutex<Vec<Vec<ClipLaunchAction>>>,
 }
 
 /// The test's side of a [`Slow`] engine.
@@ -224,6 +226,7 @@ fn slow() -> (Arc<Slow>, Hold) {
         began,
         go: Mutex::new(goes),
         previews: previews.clone(),
+        launched: Mutex::default(),
     };
     let hold = Hold {
         began: begins,
@@ -298,6 +301,10 @@ impl crate::studio::Recording for Slow {
             return Ok(Some(serde_json::json!({"done":"saved"})));
         }
         Ok(None)
+    }
+    fn launch_clips(&self, actions: &[ClipLaunchAction], _: session::Author) -> Result<(), Refusal> {
+        self.launched.lock().unwrap().push(actions.to_vec());
+        Ok(())
     }
     fn input_names(&self) -> Vec<String> {
         Vec::new()
@@ -449,6 +456,21 @@ fn undo_waits_for_an_edit_run_by_name_and_then_takes_it_back() {
     undo(&mut window).expect("undone now");
     // The edit taken back, on the window's worker, not the take.
     until(&mut window, "the undo", |_| position(&studio) == 1.0);
+}
+
+#[test]
+fn a_shut_folders_clips_are_launched_as_one() {
+    let (_room, studio) = person();
+    let (engine, _hold) = slow();
+    studio.borrow_mut().set_recorder(engine.clone());
+    let mut window = Window::open_on(studio, None, "Session");
+    let launches = [1, 2, 3].map(|track| ClipLaunchAction::LaunchClip {
+        track: TrackId(track),
+        scene: clip_grid::SceneId(1),
+    });
+    window.does(|screen| screen.run_actions(launches.into_iter().map(Action::from).collect()));
+    assert_eq!(*engine.launched.lock().unwrap(), [launches.to_vec()]);
+    assert_eq!(working(&mut window), 0, "none is left for the next frame");
 }
 
 /// A line further back in the list of steps is several undos: each waits
