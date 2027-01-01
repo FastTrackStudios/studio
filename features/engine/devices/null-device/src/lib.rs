@@ -51,6 +51,7 @@ struct Counts {
     /// bits order as the numbers do).
     loudest: AtomicU32,
     times: BlockTimes,
+    work: BlockTimes,
     /// The scheduling the clock thread was given, once it started.
     granted: OnceLock<realtime_thread::Granted>,
     /// What it played, interleaved, as `f32` bits: made at `open`, as long
@@ -106,6 +107,14 @@ impl Heard {
     /// How long each block took the engine, against its deadline.
     pub fn times(&self) -> &BlockTimes {
         &self.counts.times
+    }
+
+    /// The processor time each block took the clock thread (its whole time
+    /// where the system doesn't say): what the engine did there, without
+    /// what the thread was off its core for. Nor is what the engine waited
+    /// for in it, or what its workers did.
+    pub fn work(&self) -> &BlockTimes {
+        &self.counts.work
     }
 
     /// What it played from its first frame, interleaved, and its channels:
@@ -227,11 +236,15 @@ impl AudioDevice for NullDevice {
                     let late = woke.saturating_duration_since(due);
 
                     let late_ns = u64::try_from(late.as_nanos()).unwrap_or(u64::MAX);
+                    let worked = realtime_thread::cpu_time();
                     callback.block(&Block::new(frames, config.block_frames, config.rate), late_ns, &input, &mut out);
                     let took = u64::try_from(woke.elapsed().as_nanos()).unwrap_or(u64::MAX);
-                    counts
-                        .times
-                        .record(late_ns, took, u64::try_from(block.as_nanos()).unwrap_or(u64::MAX));
+                    let work = realtime_thread::cpu_time().zip(worked).map_or(took, |(after, before)| {
+                        u64::try_from(after.saturating_sub(before).as_nanos()).unwrap_or(u64::MAX)
+                    });
+                    let block_ns = u64::try_from(block.as_nanos()).unwrap_or(u64::MAX);
+                    counts.times.record(late_ns, took, block_ns);
+                    counts.work.record(0, work, block_ns);
                     if let Some(tape) = counts.tape.get() {
                         let first = usize::try_from(frames).unwrap_or(usize::MAX);
                         for channel in 0..out.channels().min(tape.channels) {
