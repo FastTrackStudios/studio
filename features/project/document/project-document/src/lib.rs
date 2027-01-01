@@ -459,7 +459,7 @@ impl ProjectDocument {
 
     fn edit(&self, actions: &[ProjectAction], publish: bool) -> Result<Vec<u8>, ProjectError> {
         let change = {
-            let mut copy = self.read_copy();
+            let mut copy = tracing::debug_span!("document.edit", part = "copy").in_scope(|| self.read_copy());
             let from = copy.version();
             // A step belongs to the window that publishes it. Whether that
             // window reads remote updates in place or on another thread has
@@ -478,7 +478,7 @@ impl ProjectDocument {
                 None
             };
             if let Some(reader) = self.reader.get() {
-                reader.feed(&copy, Some((&from, &change)), retained);
+                tracing::debug_span!("document.edit", part = "feed").in_scope(|| reader.feed(&copy, Some((&from, &change)), retained));
             } else if let Some(side) = retained.and_then(|side| side.upgrade()) {
                 // As on the reader thread, use the confirmed document's
                 // fields. Preserve the layout only for identical items.
@@ -497,7 +497,7 @@ impl ProjectDocument {
                 });
             change
         };
-        self.changed();
+        tracing::debug_span!("document.edit", part = "followers").in_scope(|| self.changed());
         Ok(change)
     }
 

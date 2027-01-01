@@ -485,11 +485,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
     let mut shown_items: Vec<(bool, Shown)> = Vec::with_capacity(items.len());
     let index: rustc_hash::FxHashMap<&str, usize> = tracks.iter().enumerate().map(|(i, track)| (track.guid.as_str(), i)).collect();
     // The real items by id: what a shut folder's spans are made of.
-    let project_items: HashMap<item::ItemId, &Item> = items
-        .iter()
-        .filter(|item| &*item.kind != "folder")
-        .map(|item| (item.id, item))
-        .collect();
+    let project_items = ById::of(items);
     let waves = waves.map(|(waves, _)| waves);
     let kit = look.hues.kit.map(::theme::pages::paint_of);
     // Each file's availability and peaks, asked once a build: a service
@@ -499,8 +495,16 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
     let mut peaks_of: HashMap<media::MediaId, Option<Arc<media::MediaPeaks>>> = HashMap::new();
     let (mut was, mut memo_now) = (
         std::mem::take(&mut *memo.borrow_mut()),
-        ShownMemo::with_capacity_and_hasher(items.len(), rustc_hash::FxBuildHasher),
+        ShownMemo {
+            items: rustc_hash::FxHashMap::with_capacity_and_hasher(items.len(), rustc_hash::FxBuildHasher),
+            scales: HashMap::new(),
+        },
     );
+    // What a shut folder's waveforms are drawn from, as a number.
+    let folder_key = |folder: track::TrackId| {
+        let (serials, around) = below.folders?;
+        Some(key_of((serials.get(&folder)?, around, version)))
+    };
     let look_key = std::ptr::from_ref(look) as usize;
     let mut peaks_for = |waves: Stores<'_>, media: &media::MediaId| match peaks_of.get(media) {
         Some(held) => held.clone(),
@@ -514,7 +518,8 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
     let mut folder_peak: HashMap<_, Vec<f32>> = HashMap::new();
     if let Some(waves) = waves {
         let mut sources = std::collections::HashSet::new();
-        for span in spans.iter().filter(|span| span.lane.is_some()) {
+        let kept = |folder: track::TrackId| was.scales.get(&folder).filter(|(key, _)| Some(*key) == folder_key(folder));
+        for span in spans.iter().filter(|span| span.lane.is_some() && kept(span.folder).is_none()) {
             for item in folder_sources(span, &project_items, below.roles) {
                 let Some(media) = item.media.as_ref() else { continue };
                 if !sources.insert((span.folder, media)) {
@@ -531,16 +536,28 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             }
         }
     }
-    let scales: HashMap<_, _> = folder_peak
+    let mut scales: HashMap<track::TrackId, f64> = folder_peak
         .into_iter()
         .map(|(folder, mut peaks)| (folder, folder_scale(&mut peaks)))
+        .collect();
+    for (folder, (key, scale)) in was.scales.drain() {
+        if folder_key(folder) == Some(key) {
+            scales.entry(folder).or_insert(scale);
+        }
+    }
+    memo_now.scales = scales
+        .iter()
+        .filter_map(|(folder, scale)| Some((*folder, (folder_key(*folder)?, *scale))))
         .collect();
     let mut gates = kit_gate::Gates::default();
     // Where each track with a muted clip is heard: what's under that has no
     // name of its own to show through.
     let muted: std::collections::HashSet<&str> = items.iter().filter(|item| item.muted).map(|item| &*item.track_guid).collect();
     let mut heard: HashMap<&str, Vec<(f64, f64)>> = HashMap::new();
-    for item in items.iter().filter(|item| !item.muted && muted.contains(&*item.track_guid)) {
+    for item in items
+        .iter()
+        .filter(|item| !muted.is_empty() && !item.muted && muted.contains(&*item.track_guid))
+    {
         // Of its take lanes, only what plays lies over the rest.
         let plays = item
             .lane
@@ -640,8 +657,11 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             .and_then(|(waves, media)| peaks_for(waves, media))
             .map_or(0, |peaks| Arc::as_ptr(&peaks) as usize);
         // Drawn as last time when nothing it's drawn from changed.
-        let drawn_from = (&*item.kind != "folder").then(|| {
+        // (A shut folder's row: while nothing in it changed.)
+        let folded = span.map(|span| folder_key(span.folder));
+        let drawn_from = (folded != Some(None) && (span.is_some() || &*item.kind != "folder")).then(|| {
             key_of((
+                folded,
                 (
                     &item.guid,
                     &item.track_guid,
@@ -682,11 +702,11 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             ))
         });
         if let Some(key) = drawn_from
-            && let Some((kept_key, shown)) = was.remove(&*item.guid)
+            && let Some((kept_key, shown)) = was.items.remove(&*item.guid)
             && kept_key == key
         {
             shown_items.extend(shown.iter().map(|shown| (item.muted, shown.clone())));
-            memo_now.insert(item.guid.clone(), (key, shown));
+            memo_now.items.insert(item.guid.clone(), (key, shown));
             continue;
         }
         let mut mine: Vec<Shown> = Vec::with_capacity(2);
@@ -916,7 +936,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         }
         shown_items.extend(mine.iter().map(|shown| (item.muted, shown.clone())));
         if let Some(key) = drawn_from {
-            memo_now.insert(item.guid.clone(), (key, mine));
+            memo_now.items.insert(item.guid.clone(), (key, mine));
         }
     }
     *memo.borrow_mut() = memo_now;
@@ -992,13 +1012,15 @@ pub(crate) fn track_lanes(
     project: &project::ProjectState,
     shut: &[track::TrackId],
     open: &[track::TrackId],
+    memo: &timeline_view_model::ItemsMemo,
 ) -> HashMap<String, TrackLanes> {
     project
         .tracks
         .all()
         .iter()
         .filter_map(|track| {
-            let comping = timeline_view_model::folds::stack(project, shut, track.id);
+            let source = memo.lanes_from(track.id);
+            let comping = project.compings.get(project::lanes::Owner::Track(source))?;
             let order: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
             if order.is_empty() {
                 return None;
@@ -1015,14 +1037,13 @@ pub(crate) fn track_lanes(
                 mixer_view_model::guid_of(mixer::StripId::Track(track.id)),
                 TrackLanes {
                     labels: if open.contains(&track.id) && shut.contains(&track.id) {
-                        let reference = timeline_view_model::folds::stack_track(project, track.id);
                         order
                             .iter()
                             .enumerate()
                             .map(|(i, lane)| {
                                 let rating = project
                                     .items
-                                    .on(reference)
+                                    .on(source)
                                     .filter(|item| item.lane == Some(*lane))
                                     .find_map(timeline_view_model::rating_of);
                                 let name = &comping.lanes()[i].name;
@@ -1048,7 +1069,7 @@ pub(crate) fn track_lanes(
                     order,
                     plays,
                     hits: if open.contains(&track.id) {
-                        timeline_view_model::hits::take_hits(project, track.id, &comping)
+                        timeline_view_model::hits::take_hits(project, track.id, comping)
                     } else {
                         Vec::new()
                     },
@@ -1069,6 +1090,10 @@ pub struct Stores<'a> {
 
 /// What's drawn on the rows besides their grounds and items.
 pub(crate) struct Below<'a> {
+    /// Each shut folder's serial, and a number for what else its waveforms
+    /// are drawn by (the drums, the hits, the lanes): a folder's drawn as last
+    /// time while neither changed. None: drawn each time.
+    pub folders: Option<(&'a rustc_hash::FxHashMap<track::TrackId, u64>, u64)>,
     /// Each track whose take lanes show: its guid, how many lanes, and its
     /// comp's areas (lane index, start, end in seconds).
     pub takes: &'a [LaneBand],
@@ -1101,7 +1126,13 @@ pub(crate) struct Below<'a> {
 
 /// What each item was drawn as last time, by its guid, and the key of
 /// what it was drawn from: drawn again only when that changed.
-pub(crate) type ShownMemo = rustc_hash::FxHashMap<std::sync::Arc<str>, (u64, Vec<Shown>)>;
+#[derive(Default)]
+pub(crate) struct ShownMemo {
+    items: rustc_hash::FxHashMap<std::sync::Arc<str>, (u64, Vec<Shown>)>,
+    /// How much each shut folder's waveforms are drawn up by, and the key of
+    /// what it was measured from.
+    scales: HashMap<track::TrackId, (u64, f64)>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum FolderRole {
@@ -1324,16 +1355,31 @@ pub(crate) struct Heads<'a> {
     pub width: f32,
 }
 
+/// The project's items' rows by id: they come first, in id order, the shut
+/// folders' after them.
+struct ById<'a>(&'a [Item]);
+
+impl<'a> ById<'a> {
+    fn of(rows: &'a [Item]) -> ById<'a> {
+        let end = rows.iter().rposition(|row| &*row.kind != "folder").map_or(0, |last| last + 1);
+        ById(&rows[..end])
+    }
+
+    fn get(&self, id: item::ItemId) -> Option<&'a Item> {
+        self.0.binary_search_by_key(&id, |row| row.id).ok().map(|at| &self.0[at])
+    }
+}
+
 /// A trigger is still a member of the span for edits and detection.
 /// Neither the combined waveform nor its gain should follow its pulses.
 fn folder_sources<'a>(
     span: &'a timeline_view_model::folds::Span,
-    items: &'a HashMap<item::ItemId, &Item>,
+    items: &'a ById<'a>,
     roles: &'a HashMap<String, FolderRole>,
 ) -> impl Iterator<Item = &'a Item> {
     span.items
         .iter()
-        .filter_map(|id| items.get(id).copied())
+        .filter_map(|id| items.get(*id))
         .filter(|row| roles.get(&*row.track_guid) != Some(&FolderRole::Trigger))
 }
 
@@ -1345,7 +1391,7 @@ fn folder_sources<'a>(
 fn folded_wave(
     span_row: &Item,
     span: &timeline_view_model::folds::Span,
-    items: &HashMap<item::ItemId, &Item>,
+    items: &ById<'_>,
     waves: Option<Stores<'_>>,
     peaks_for: &mut impl FnMut(Stores<'_>, &media::MediaId) -> Option<Arc<media::MediaPeaks>>,
     (gates, hits, stack): (&mut kit_gate::Gates, &[timeline_view_model::hits::HitMark], Option<&TrackLanes>),
@@ -1595,7 +1641,7 @@ fn folded_kit_draws_the_mics_without_the_trigger_pulses() {
     for row in &mut rows {
         row.media = Some(media::MediaId(format!("{}.wav", row.id.0)));
     }
-    let items = rows.iter().map(|row| (row.id, row)).collect();
+    let items = ById::of(&rows);
     let spans = timeline_view_model::folds::spans(&song, &[TrackId(1)]);
     assert_eq!(spans[0].items.len(), 3, "a folder edit still reaches all tracks");
     let folder = timeline_view_model::folds::rows(&song, &spans, &[]);

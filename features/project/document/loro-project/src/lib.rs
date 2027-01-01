@@ -234,13 +234,18 @@ const UNSTEPPED: &str = "unstepped";
 /// its strip is some twenty.
 pub const A_SONG: usize = 1000;
 
+/// One part of an edit's write, timed by name.
+fn part<T>(part: &'static str, work: impl FnOnce() -> T) -> T {
+    tracing::debug_span!("document.edit", part).in_scope(work)
+}
+
 fn validated(shown: &ProjectState, before: &ProjectState, actions: &[ProjectAction], mending: bool) -> Result<ProjectState, ProjectError> {
-    let mut after = key::apply(shown, actions)?;
+    let mut after = part("apply", || key::apply(shown, actions))?;
     let changed = if mending {
         mend_recordings(before, &mut after);
         before.changed_items(&after)
     } else {
-        project::prints::mark_changes(before, &mut after)?
+        part("prints", || project::prints::mark_changes(before, &mut after))?
     };
     after.items.publish_changes(&before.items, changed);
     Ok(after)
@@ -849,20 +854,20 @@ impl LoroProject {
                     _ => None,
                 };
                 // From what's shown, over what's there: a chart laid again is written with it.
-                let shown = self.state();
-                let before = self.raw();
+                let shown = part("state", || self.state());
+                let before = part("raw", || self.raw());
                 let mut after = match (&reverted, prepared) {
                     (Some(reverted), _) => reverted.after.clone(),
                     (None, Some(ready)) if ready.version == version && ready.actions == actions => ready.after,
-                    (None, _) => validated(&shown, &before, actions, mending)?,
+                    (None, _) => part("validated", || validated(&shown, &before, actions, mending))?,
                 };
                 let passes = number_passes(&self.doc, actions, &mut after);
                 self.start_from_read();
                 let changed = after.items.changed_since(&before.items);
                 if !mending && !self.grouping && actions.iter().any(|action| action.undo() != Undo::Unstepped) {
-                    show(&shown, &after);
+                    part("show", || show(&shown, &after));
                 }
-                write_changed(&self.doc, &before, &after, &changed).expect("an edit to our own document");
+                part("write", || write_changed(&self.doc, &before, &after, &changed)).expect("an edit to our own document");
                 schema::stamp(&self.doc).expect("a number in our own document");
                 if let Some(reverted) = &reverted {
                     revert::same_passes(&self.doc, &reverted.passes).expect("a span in our own document");
@@ -885,22 +890,24 @@ impl LoroProject {
                 if !steps && !self.group_steps {
                     self.doc.set_next_commit_origin(UNSTEPPED);
                 } else {
-                    self.past.mark(
-                        &self.doc,
-                        &version,
-                        self.grouping,
-                        (&before, &after, actions),
-                        reverted.as_ref().map(|reverted| reverted.title.as_str()),
-                    );
+                    part("mark", || {
+                        self.past.mark(
+                            &self.doc,
+                            &version,
+                            self.grouping,
+                            (&before, &after, actions),
+                            reverted.as_ref().map(|reverted| reverted.title.as_str()),
+                        );
+                    });
                 }
-                self.doc.commit();
+                part("commit", || self.doc.commit());
                 // What the rules made of it is what the document now reads
                 // as: kept, so the next read isn't the whole project again.
                 *self.laid.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((self.doc.state_frontiers(), None));
                 *self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((self.doc.state_frontiers(), after));
             }
         }
-        Ok(changes_since(&self.doc, &version))
+        Ok(part("encode", || changes_since(&self.doc, &version)))
     }
 
     /// Take in changes from other copies (or from where they were kept),
@@ -3566,14 +3573,19 @@ fn owner(key: &str) -> Option<project::lanes::Owner> {
 /// unchanged. A master move has none, a strip move just its own. Adding,
 /// removing or renaming tracks still compares the complete records.
 fn track_records(project: &ProjectState, other: &ProjectState) -> BTreeMap<String, Fields> {
-    let all = project.tracks != other.tracks;
+    // The other project's tracks by id, when the lists differ: a track is
+    // written when its own record does, not when any track's does (each of
+    // them turned into fields was 5 ms of every rename in a large song).
+    let theirs: Option<std::collections::HashMap<TrackId, &track::Track>> =
+        (project.tracks != other.tracks).then(|| other.tracks.all().iter().map(|track| (track.id, track)).collect());
     project
         .tracks
         .all()
         .iter()
         .filter(|track| {
             let id = track.id;
-            all || project.mixer.strip(id) != other.mixer.strip(id)
+            theirs.as_ref().is_some_and(|theirs| theirs.get(&id) != Some(track))
+                || project.mixer.strip(id) != other.mixer.strip(id)
                 || project.mixer.look(id) != other.mixer.look(id)
                 || project.mixer.ports(id) != other.mixer.ports(id)
                 || project.routing.parent_send(id) != other.routing.parent_send(id)
@@ -5276,6 +5288,57 @@ mod items_read_again {
             peer.receive(&[undo]).unwrap();
             assert_eq!(host.state(), before);
             assert_eq!(peer.state(), before);
+        }
+    }
+
+    /// Whichever way they're compared, a track that is in both projects is
+    /// picked in both or in neither: picked one way alone, it would be
+    /// written as new over what others made of it, or taken away.
+    #[test]
+    fn a_change_to_the_tracks_picks_only_those_that_changed_from_both_sides() {
+        use track::TrackAction;
+        let mut host = imported_song();
+        for id in 2..=4 {
+            let track = Track::new(TrackId(id), format!("Track {id}"));
+            host.execute_all(&[TrackAction::AddTrack { track }.into()]).unwrap();
+        }
+        let edits: [(TrackAction, &[&str], &[&str]); 4] = [
+            (
+                TrackAction::RenameTrack {
+                    id: TrackId(2),
+                    name: "Room".into(),
+                },
+                &["2"],
+                &["2"],
+            ),
+            (
+                TrackAction::AddTrack {
+                    track: Track::new(TrackId(5), "New"),
+                },
+                &[],
+                &["5"],
+            ),
+            (TrackAction::RemoveTrack { id: TrackId(3) }, &["3"], &[]),
+            (
+                TrackAction::MoveTrack {
+                    id: TrackId(4),
+                    to: 1,
+                    parent: Some(TrackId(1)),
+                },
+                &["4"],
+                &["4"],
+            ),
+        ];
+        for (edit, was, is) in edits {
+            let before = host.state();
+            let mut peer = host.for_window(2).unwrap();
+            let change = host.execute_all(&[edit.clone().into()]).unwrap();
+            let after = host.state();
+            let picked = |a, b| track_records(a, b).into_keys().collect::<Vec<_>>();
+            assert_eq!(picked(&before, &after), was, "{edit:?}");
+            assert_eq!(picked(&after, &before), is, "{edit:?}");
+            peer.receive(&[change]).unwrap();
+            assert_eq!(peer.state(), after, "{edit:?}");
         }
     }
 

@@ -1701,6 +1701,7 @@ pub fn ArrangementView(
                     width: row_w,
                 };
                 let below = crate::canvas::Below {
+                    folders: None,
                     takes: &lane_bands,
                     kinds: &kinds,
                     envelopes: &env_lanes_snapshot,
@@ -4645,6 +4646,7 @@ pub fn lanes_for(
         width: row_w,
     };
     let below = crate::canvas::Below {
+        folders: None,
         takes: &lane_bands,
         kinds: &kinds_by_guid(project, &view),
         envelopes: &env_lanes,
@@ -4806,7 +4808,7 @@ impl Driver {
 
 /// What [`Derived`] is made from (its project by [`ProjectState::same_as`]:
 /// its items by whether they're the same list).
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct DerivedFrom {
     kinds: Vec<(track::TrackId, bool)>,
     open_takes: Vec<track::TrackId>,
@@ -4856,6 +4858,8 @@ pub(crate) struct Derived {
     /// what the lanes keep each item's drawing by.
     pub(crate) fields: std::sync::Arc<HashMap<std::sync::Arc<str>, u64>>,
     pub(crate) tempo: u64,
+    /// Each shut folder's serial ([`timeline_view_model::ItemsMemo::folder_serials`]).
+    pub(crate) folders: std::sync::Arc<rustc_hash::FxHashMap<track::TrackId, u64>>,
     /// Each lighting item's face's key, by its guid ([`crate::canvas::Below::faces`]).
     pub(crate) faces: std::sync::Arc<HashMap<std::sync::Arc<str>, u64>>,
     /// The show lighting items' pictures are drawn from, and its key: the
@@ -4879,11 +4883,11 @@ impl Derived {
         // Not what's selected: that's drawn over them (presence's
         // `selection.item`, this person's too), so picking an item never
         // makes 25,000 items again.
-        let mut items = memo.items(project, None);
-        let spans = timeline_view_model::folds::spans(project, shut);
-        items.extend(timeline_view_model::folds::rows(project, &spans, &[]));
-        let mut previews = memo.note_previews(project);
-        let lights = timeline_view_model::light_previews(project);
+        let mut items = tracing::info_span!("arrangement.derive.rows").in_scope(|| memo.items(project, None));
+        let (spans, folded) = tracing::info_span!("arrangement.derive.folds").in_scope(|| memo.folded(project, shut));
+        items.extend(folded);
+        let mut previews = tracing::info_span!("arrangement.derive.notes").in_scope(|| memo.note_previews(project));
+        let lights = tracing::info_span!("arrangement.derive.lights").in_scope(|| memo.light_previews(project));
         // A lighting item's face draws from the show as well as its own
         // fields: keyed by what it shows, so a scene renamed or recoloured
         // in the library is drawn again.
@@ -4900,18 +4904,21 @@ impl Derived {
             })
             .collect();
         let kinds = timeline_view_model::kind_lanes::of(project, &timeline.view);
+        let placing = tracing::info_span!("arrangement.derive.placed").entered();
         let mut placed: Vec<crate::presence::Placed> = project
             .items
             .all()
             .iter()
-            .map(|item| crate::presence::Placed {
+            .zip(&items)
+            .zip(memo.gains_db())
+            .map(|((item, row), gain)| crate::presence::Placed {
                 id: item.id,
                 track: item.track,
                 start: item.position,
                 end: item.end(),
-                name: memo.name_of(item.id).unwrap_or_else(|| timeline_view_model::item_name(item).into()),
+                name: row.name.clone(),
                 colour: colours.get(&item.track).copied().unwrap_or(look.tracks.none),
-                gain: memo.gain_db(item.id),
+                gain: *gain,
                 band: kinds
                     .get(&item.track)
                     .and_then(|kinds| timeline_view_model::kind_lanes::place(kinds, item)),
@@ -4919,16 +4926,20 @@ impl Derived {
             .collect();
         // By id: what presence finds a selected item by (`Lanes::item`).
         placed.sort_unstable_by_key(|placed| placed.id);
+        drop(placing);
         let end = items
             .iter()
             .map(|it| it.position.as_seconds() + it.length.as_seconds())
             .fold(0.0, f64::max);
-        let lanes = std::sync::Arc::new(crate::canvas::track_lanes(project, shut, &timeline.view.lanes_shown));
-        let roles = std::sync::Arc::new(crate::canvas::roles(project));
-        let hits = std::sync::Arc::new(timeline_view_model::hits::hit_marks(project));
+        let lanes = tracing::info_span!("arrangement.derive.lanes")
+            .in_scope(|| std::sync::Arc::new(crate::canvas::track_lanes(project, shut, &timeline.view.lanes_shown, memo)));
+        let roles = tracing::info_span!("arrangement.derive.roles").in_scope(|| std::sync::Arc::new(crate::canvas::roles(project)));
+        let hits =
+            tracing::info_span!("arrangement.derive.hits").in_scope(|| std::sync::Arc::new(timeline_view_model::hits::hit_marks(project)));
         let (fields, tempo) = (memo.serials(), key_of_parts(format!("{:?}", project.tempo)));
         let chart = memo.chart_item(project).cloned();
-        let show = lighting_show(project, &items, (&fields, tempo), memo.lighting_parts(project));
+        let show = tracing::info_span!("arrangement.derive.show")
+            .in_scope(|| lighting_show(project, &items, (&fields, tempo), memo.lighting_parts(project)));
         Derived {
             revision,
             items: std::sync::Arc::new(items),
@@ -4942,6 +4953,7 @@ impl Derived {
             strips: std::sync::Arc::new(timeline_view_model::hits::strips(project)),
             fields,
             tempo,
+            folders: std::sync::Arc::new(memo.folder_serials()),
             faces: std::sync::Arc::new(faces),
             show,
             chart,
