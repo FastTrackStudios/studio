@@ -275,6 +275,25 @@ impl Watched {
     }
 }
 
+/// The processor time the calling thread has used: what it was off its
+/// core for, pre-empted or asleep, isn't in it. `None` where the system
+/// doesn't say. Real-time safe.
+#[must_use]
+pub fn cpu_time() -> Option<Duration> {
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+    {
+        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: the calling thread's own clock, written to `now`.
+        let said = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut now) } == 0;
+        let (seconds, nanos) = (u64::try_from(now.tv_sec).ok()?, u32::try_from(now.tv_nsec).ok()?);
+        said.then(|| Duration::new(seconds, nanos))
+    }
+    #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+    {
+        None
+    }
+}
+
 /// The other way: the calling thread made a background worker's, so work
 /// that can wait (pictures made for a view) never takes the cores the
 /// window, the GPU's driver and the audio run on. macOS: the background

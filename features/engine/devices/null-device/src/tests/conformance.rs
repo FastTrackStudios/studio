@@ -151,3 +151,36 @@ fn its_tape_keeps_what_it_played_frame_by_frame_up_to_its_length() {
     }
     assert!(NullDevice::new().heard().tape().is_none(), "no tape unless asked");
 }
+
+/// A block the thread is off its core for takes time and no work: what
+/// tells a slow engine from a busy computer.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_blocks_work_is_what_it_computes_not_what_it_waits() {
+    let heard = |callback: fn()| {
+        let config = audio_device::Config {
+            rate: time::SampleRate::new(48_000).expect("a rate"),
+            block_frames: 256,
+            channels: 2,
+            inputs: 0,
+        };
+        let mut device = NullDevice::new();
+        device
+            .open(
+                config,
+                Box::new(move |_: &time::Block, _: u64, _: &audio::AudioBuffer, _: &mut audio::AudioBuffer| callback()),
+            )
+            .expect("it opens");
+        run(&mut device, 256 * 20);
+        let heard = device.heard();
+        (heard.times().summary().p50_ns, heard.work().summary().p50_ns)
+    };
+    const MS: u64 = 1_000_000;
+    let (took, work) = heard(|| std::thread::sleep(std::time::Duration::from_millis(2)));
+    assert!(took >= 2 * MS && work < MS, "asleep: {took} ns, {work} ns of work");
+    let (_, work) = heard(|| {
+        let from = realtime_thread::cpu_time().expect("the system says");
+        while realtime_thread::cpu_time().expect("the system says") - from < std::time::Duration::from_millis(2) {}
+    });
+    assert!(work >= 2 * MS, "computing: {work} ns of work");
+}
