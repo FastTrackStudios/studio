@@ -35,7 +35,6 @@ const LIVE: &[&str] = &[
     "sync",
     "connection",
     "room",
-    "account",
     "jobs",
     "timeline",
     "mixer_view",
@@ -72,6 +71,10 @@ const LIVE_ONES: &[&str] = &[
     "light_safety.panic",
     "light_safety.clear_panic",
     "macros.run_macro",
+    // Who one is, not who else is in an organisation.
+    "account.sign_in",
+    "account.sign_out",
+    "account.switch_organisation",
     // A plug-in that crashed comes back.
     "plugin_query.reload_plugin",
     "plugin_query.close_editor",

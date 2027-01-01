@@ -146,6 +146,9 @@ media-link.workspace = true
 home-machine.workspace = true
 # And the account those machines are signed in with.
 account-devices.workspace = true
+# Their teams, asked for with that login.
+account.workspace = true
+account-auth.workspace = true
 drive-access.workspace = true
 web-drive-access.workspace = true
 pollster.workspace = true

@@ -342,14 +342,14 @@ studio	STUDIO_NAVIGATE	not carried: a window's page, not an action of Studio's c
 studio	STUDIO_ROUTE	not carried: a window's page	screens
 studio	STUDIO_ORGS	covered: read.get_account	organisations and the one Studio is in
 studio	STUDIO_ORG_SWITCH	covered: account.switch_organisation
-studio	STUDIO_ORG_CREATE	missing: account	auth-client has the request (orgs::create_request, created_from): an account.create_organisation in account-auth is a small step
+studio	STUDIO_ORG_CREATE	covered: account.create_organisation
 studio	STUDIO_ACCOUNT	covered: read.get_account, account.refresh	signed in or out, who, organisations; refresh asks the account server again
 studio	STUDIO_SIGN_IN	covered: account.sign_in	already signed in is refused (AlreadySignedIn); the flow (browser or device code) is the app's
 studio	STUDIO_FIRST_RUN	not carried: a screen's view of read.get_account and read.get_setlists
-studio	STUDIO_ORG_MEMBERS	missing: account	the auth server has the route (listMembers); auth-client has no request or reader for it
-studio	STUDIO_ORG_INVITE	missing: account	auth server route createInvitation; nothing in auth-client
-studio	STUDIO_ORG_JOIN	missing: account	auth server route acceptInvitation; nothing in auth-client
-studio	STUDIO_ORG_REMOVE	missing: account	auth server routes; nothing in auth-client
+studio	STUDIO_ORG_MEMBERS	covered: read.get_account, account.refresh	who is in the organisation one is in; changing a role is on the account's own page
+studio	STUDIO_ORG_INVITE	covered: account.invite	a link good for a week, shown on this device only
+studio	STUDIO_ORG_JOIN	covered: account.join_organisation	by the link
+studio	STUDIO_ORG_REMOVE	covered: account.remove_from_organisation
 studio	STUDIO_SETLIST_FILES	covered: read.get_setlists	the setlists are the files under the setlists' folder (no Drive space or location)
 studio	STUDIO_RECORDS	covered: read.get_setlists	a record is a setlist of kind record (old `# kind: studio`); a track's state is read.get_setlist's Availability
 studio	STUDIO_SETLIST_FILE_OPEN	covered: perform.open_setlist	showing it in a page is a screen's

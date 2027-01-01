@@ -859,8 +859,9 @@ an account.
 - **A device on the account has the rights of a paired one**: it may listen and
   edit. Only the account's own; never an organisation's or anyone else's.
 - **A device speaks by its own key**, the one its connections prove
-  (`device.key`). The login's token puts that key on the account, once, and is
-  then forgotten: no token is ever written down. Each question to the server is
+  (`device.key`). The login's token puts that key on the account, once, and no
+  token is ever written down. It's held in memory for at most an hour after, to
+  read and change the person's organisations (`features/session/accounts/README.md`). Each question to the server is
   signed for that server, that call and that moment.
 - **The server only introduces**: it keeps a name, a kind, the key, the relay and
   when the device was last seen. No project's name, no sound, no song. Whether a

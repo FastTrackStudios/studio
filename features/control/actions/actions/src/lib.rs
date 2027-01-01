@@ -2518,6 +2518,10 @@ actions! {
         SignOut "sign_out" Changes,
         SwitchOrganisation "switch_organisation" Changes,
         Refresh "refresh" Reads,
+        CreateOrganisation "create_organisation" Changes,
+        Invite "invite" Changes,
+        JoinOrganisation "join_organisation" Changes,
+        RemoveFromOrganisation "remove_from_organisation" Destroys,
     }
     TrackMarks("track_marks", marker::TrackMarkAction, marker::TrackMarkAction) {
         AddTrackMarker "add_track_marker" Changes,

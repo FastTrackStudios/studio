@@ -658,8 +658,12 @@ reasons! {
         => inside: Setlist;
     }
     account::AccountError {
-        Conflict: AlreadySignedIn NotSignedIn;
-        NotAllowed: NotAMember;
+        Conflict: AlreadySignedIn NotSignedIn NoOrganisation NameTaken;
+        BadCall: NoName NotALink;
+        NotFound: NoSuchMember;
+        Refused: OwnerByLink InvitationSpent Myself;
+        NotAllowed: NotAMember NotAllowed LogInAgain;
+        Unavailable: Offline;
         Failed: NoAccountServer SignInStopped Server;
     }
     signal::SignalError {

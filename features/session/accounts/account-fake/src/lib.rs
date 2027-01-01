@@ -5,7 +5,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use account::{AccountAction, AccountError, AccountState, Accounts, Me, Organisation};
+use account::{AccountAction, AccountError, AccountState, Accounts, Invitation, JOIN_PAGE, Me, Member, OrgId, OrgRole, Organisation};
 
 pub struct ScriptedAccounts {
     local: Me,
@@ -50,6 +50,39 @@ impl Accounts for ScriptedAccounts {
                 next.signed_in(me, organisations)
             }
             AccountAction::SignOut | AccountAction::SwitchOrganisation { .. } => next,
+            AccountAction::CreateOrganisation { name } => {
+                let mine = Member {
+                    account: next.me.account.clone().unwrap_or_default(),
+                    name: next.me.name.clone(),
+                    role: OrgRole::Owner,
+                    address: next.me.email.clone(),
+                };
+                let made = Organisation {
+                    id: OrgId(name.to_lowercase().replace(' ', "-")),
+                    name,
+                    role: OrgRole::Owner,
+                };
+                AccountState {
+                    current: Some(made.id.clone()),
+                    organisations: next.organisations.iter().cloned().chain([made]).collect(),
+                    members: vec![mine],
+                    ..next
+                }
+            }
+            AccountAction::Invite { role } => AccountState {
+                invitation: next.current.clone().map(|org| Invitation {
+                    org,
+                    role,
+                    link: format!("https://account.example.test{JOIN_PAGE}made-up-invitation"),
+                }),
+                ..next
+            },
+            // Whatever it lets into is the test's to say, by `signs_in_as`.
+            AccountAction::JoinOrganisation { .. } => return Err(AccountError::InvitationSpent),
+            AccountAction::RemoveFromOrganisation { account } => AccountState {
+                members: next.members.iter().filter(|member| member.account != account).cloned().collect(),
+                ..next
+            },
         };
         Ok(())
     }

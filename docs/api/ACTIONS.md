@@ -1,4 +1,4 @@
-# Every action, version 1.74
+# Every action, version 1.75
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1389,10 +1389,14 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 
 | action | does | effect | takes | since |
 |---|---|---|---|---|
-| `sign_in` | Sign in at the account server (old `STUDIO_SIGN_IN`). | changes |  | 1.0 |
+| `sign_in` | Sign in at the account server (old `STUDIO_SIGN_IN`), or again when the login has run out. | changes |  | 1.0 |
 | `sign_out` | Sign out: Studio is the local person again. | changes |  | 1.0 |
 | `switch_organisation` | Put Studio in organisation `org`, one of mine (old `STUDIO_ORG_SWITCH`). | changes | `org` | 1.0 |
 | `refresh` | Ask the account server again who I am and which organisations I'm in (old `STUDIO_ACCOUNT`, `STUDIO_ORGS`). | reads |  | 1.0 |
+| `create_organisation` | Make an organisation called `name`; I'm its owner (old `STUDIO_ORG_CREATE`). | changes | `name` | 1.75 |
+| `invite` | Make a link that lets one person into the organisation Studio is in, as `role`, within a week (old `STUDIO_ORG_INVITE`). | changes | `role` | 1.75 |
+| `join_organisation` | Join the organisation an invitation's `link` lets into (old `STUDIO_ORG_JOIN`). | changes | `link` | 1.75 |
+| `remove_from_organisation` | Take the member whose account is `account` out of the organisation Studio is in (old `STUDIO_ORG_REMOVE`). | destroys | `account` | 1.75 |
 
 ## track_marks
 

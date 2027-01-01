@@ -25,7 +25,13 @@ impl Accounts for LocalAccount {
         match action {
             AccountAction::SignIn => Err(AccountError::NoAccountServer),
             // The rule refuses each of these signed out, and this is never signed in.
-            AccountAction::SignOut | AccountAction::Refresh | AccountAction::SwitchOrganisation { .. } => Ok(()),
+            AccountAction::SignOut
+            | AccountAction::Refresh
+            | AccountAction::SwitchOrganisation { .. }
+            | AccountAction::CreateOrganisation { .. }
+            | AccountAction::Invite { .. }
+            | AccountAction::JoinOrganisation { .. }
+            | AccountAction::RemoveFromOrganisation { .. } => Ok(()),
         }
     }
 

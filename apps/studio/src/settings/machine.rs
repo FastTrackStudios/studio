@@ -312,6 +312,7 @@ pub(super) fn Computers() -> Element {
     };
     rsx! {
         if signed.is_some() { YourDevices {devices:on_account} }
+        if signed_in { super::teams::Teams {} }
         {review_provider()}
         Group {title:others,
             if signed_in {

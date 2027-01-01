@@ -4,7 +4,8 @@
 //! A sign-in's tokens are never written down. They're held for the moment it
 //! takes to put this device's own key on the account, which asks for itself
 //! from then on; what's kept is the account's name and address, with the
-//! machines.
+//! machines. The person's teams ([`teams`]) are asked for with the login
+//! itself, held in memory for at most an hour after.
 
 use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -23,6 +24,8 @@ use web_drive_access::{
 };
 
 use super::{MACHINES, Remote, alone, write};
+
+pub mod teams;
 
 /// Where this device's person may sign in, and how that goes.
 pub(super) struct Account {
@@ -45,6 +48,8 @@ struct Talk {
     /// Logged in then, to an account that takes no devices until its
     /// person has confirmed the address: that login is held on to.
     unconfirmed: Option<Instant>,
+    /// What the person's teams are asked for with.
+    login: Option<teams::Login>,
     problem: Option<String>,
 }
 
@@ -70,6 +75,7 @@ pub struct Signed {
 }
 
 /// How the person is shown the account server's page, and comes back.
+#[derive(Clone, Copy)]
 pub enum Page {
     /// In the system's browser, which comes back to this program: opens it.
     Browser(fn(&str) -> Result<(), String>),
@@ -179,14 +185,8 @@ impl Remote {
                 let mut talk = account.talk();
                 (talk.signing_in, talk.unconfirmed) = (true, None);
             }
-            let done = match page {
-                Page::Browser(open) => sign_in::by_browser_with(&account.server, Login::Afresh, open).await,
-                Page::Sheet { back, show } => {
-                    let show = |page: String| async move { show(&page) };
-                    sign_in::by_sheet_with(&account.server, back, Login::Afresh, show).await
-                }
-            };
-            done.map_err(|why| Refused::NotAsked { why })?;
+            let shown = show(account, page, Login::Afresh).await;
+            shown.map_err(|why| Refused::NotAsked { why })?;
             self.introduce().await
         });
         let waits = account.talk().unconfirmed.is_some();
@@ -232,12 +232,13 @@ impl Remote {
     }
 
     async fn introduce(&self) -> Result<(), Refused> {
-        let token = sign_in::fresh_token(0.0).await.ok_or(Refused::LogInAgain)?;
+        let token = sign_in::fresh(0.0).await.ok_or(Refused::LogInAgain)?.token;
         let (address, name) = (sign_in::email().await, sign_in::name().await);
         self.apply(|machines| machines.leaving = false);
-        self.ask(Some(token), |me, sign, at| me.introduce(sign, at))
+        self.ask(Some(token.clone()), |me, sign, at| me.introduce(sign, at))
             .await
             .map_err(Refused::at_introduction)?;
+        self.hold_for_teams(token);
         self.apply(|machines| {
             if let Some(account) = &mut machines.account {
                 account.address = address;
@@ -256,6 +257,7 @@ impl Remote {
     pub fn sign_out(&self) -> Result<(), String> {
         let account = self.account()?;
         let others = self.accounts_homes();
+        account.talk().login = None;
         self.apply(|machines| {
             machines.leaving = machines.account.is_some();
             machines.leave_account();
@@ -498,6 +500,17 @@ fn same_but_for_time(before: &Machines, now: &Machines) -> bool {
         before.heard = now.heard;
     }
     before == *now
+}
+
+/// Show the person `page` until they've logged in there, as `login` says.
+async fn show(account: &Account, page: Page, login: Login) -> Result<(), String> {
+    match page {
+        Page::Browser(open) => sign_in::by_browser_with(&account.server, login, open).await,
+        Page::Sheet { back, show } => {
+            let show = |page: String| async move { show(&page) };
+            sign_in::by_sheet_with(&account.server, back, login, show).await
+        }
+    }
 }
 
 /// Whether a sign-in may be sent there: nobody on the way can read it.
