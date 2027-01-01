@@ -1171,6 +1171,7 @@ pub fn to_text(project: &ProjectState) -> String {
         song_tracks,
         comments,
         script_state,
+        clip_grid,
     } = Parts::from(project.in_place().into_owned());
     let mut out = String::new();
     let _ = writeln!(
@@ -1287,6 +1288,13 @@ pub fn to_text(project: &ProjectState) -> String {
             &mut out,
             "script-state",
             script_state.all().map(|entry| mirror::json(&mirror::exact_form(&entry))),
+        );
+    }
+    if !clip_grid.is_empty() {
+        list(
+            &mut out,
+            "clip-grid",
+            clip_grid.entries().map(|entry| mirror::json(&mirror::exact_form(&entry))),
         );
     }
     list(

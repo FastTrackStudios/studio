@@ -177,6 +177,7 @@ pub fn needs(project: &ProjectState, action: &ProjectAction) -> Needs {
         | ProjectAction::AutomationItems(_)
         | ProjectAction::LiveTracks(_)
         | ProjectAction::NoteMap(_)
+        | ProjectAction::ClipGrid(_)
         | ProjectAction::Declared(_)
         | ProjectAction::SeekPreroll(_)
         | ProjectAction::MidiChase(_)

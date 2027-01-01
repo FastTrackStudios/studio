@@ -443,6 +443,8 @@ pub struct Engine {
     show_log: Mutex<parts::show_log::ShowLogging>,
     /// The cue line as last looked at (`parts::calls`).
     calls: Mutex<parts::calls::CallsHere>,
+    /// What plays from the clip grid (`parts::clips`).
+    clips: Mutex<parts::clips::ClipsHere>,
     /// The project file the open song was imported from, until it's saved
     /// in a folder of its own.
     imported_from: Mutex<Option<PathBuf>>,
@@ -1170,6 +1172,7 @@ fn start_output(
         heard_beside: config.heard_beside,
         heard: None,
         chart_piano: None,
+        clips: clip_launch::Launcher::default(),
         alone: Vec::new(),
         held: BTreeMap::new(),
         checked: std::collections::HashMap::new(),
@@ -1512,6 +1515,7 @@ fn start_output(
         standby: parts::standby::StandbyHere::over(keep_alive),
         show_log: Mutex::default(),
         calls: Mutex::default(),
+        clips: Mutex::default(),
         show_mode: parts::show_mode::ShowModeHere::over(board),
         imported_from: Mutex::default(),
         not_imported: Mutex::default(),
@@ -1684,6 +1688,7 @@ impl Engine {
             | Action::PointsOfInterest(_)
             | Action::Comments(_)
             | Action::ScriptState(_)
+            | Action::ClipGrid(_)
             | Action::MixVariants(_)
             | Action::CompHolds(_)
             | Action::SongKey(_)
@@ -1746,6 +1751,7 @@ impl Engine {
             Action::ShowRecording(_) | Action::Read(ReadAction::GetShowRecording) => self.run_show_recording(&action, request.by),
             Action::Standby(_) | Action::Read(ReadAction::GetStandby) => self.run_standby(&action),
             Action::Call(_) | Action::Read(ReadAction::GetCall) => self.run_call(&action, request.by),
+            Action::ClipLaunch(_) | Action::Read(ReadAction::GetClips) => self.run_clips(&action, request.by),
             Action::PlayerClick(_) | Action::Read(ReadAction::GetPlayersClicks) => self.run_player_click(&action, request.by),
             Action::Package(_) | Action::Read(ReadAction::GetNeeds) => self.run_packaging(&action),
             Action::ShowMode(_) | Action::Read(ReadAction::GetShowMode) => self.run_show_mode(&action),

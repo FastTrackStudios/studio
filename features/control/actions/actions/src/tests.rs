@@ -223,6 +223,9 @@ fn each_action_says_what_it_does() {
 #[test]
 fn each_action_says_what_permission_it_needs() {
     let needs = |json: &str| action(json).map(|action| action.needs());
+    let clip = |name: &str| needs(&std::format!(r#"{{"action":"{name}","track":1,"scene":1}}"#)).unwrap();
+    assert_eq!(clip("clip_launch.launch_clip"), Some(Permission::Transport));
+    assert_eq!(clip("clip_launch.record_clip"), Some(Permission::Edit), "its take is in the song");
     assert_eq!(needs(r#"{"action": "undo"}"#), Ok(Some(Permission::Edit)));
     let revert = r#"{"action": "revert_step", "step": "18446744073709551615-47"}"#;
     assert_eq!(needs(revert), Ok(Some(Permission::Edit)));

@@ -73,6 +73,9 @@
   15 clap-extensions
   10 clap-host
    7 click-instrument
+ 138 clip-grid
+   4 clip-grid-view
+   8 clip-launch
   68 color-palette
  120 comment
   68 comp

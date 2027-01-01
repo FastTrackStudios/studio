@@ -1,0 +1,25 @@
+[package]
+name = "clip-grid-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The song's clips on screen: a column a track, a row a scene, each slot launched, filled and recorded into with a press, with how far through it is and what comes next"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+clip-grid.workspace = true
+project.workspace = true
+track.workspace = true
+item.workspace = true
+# Its buttons, fields and rows, and its lists to choose from.
+window-parts.workspace = true
+components.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# The grid drawn and pressed with no screen.
+headless-window.workspace = true
+mixer.workspace = true

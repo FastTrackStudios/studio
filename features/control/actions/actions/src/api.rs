@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 73);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 74);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,22 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("clip_grid.add_scene", ApiVersion::new(1, 74)),
+    ("clip_grid.rename_scene", ApiVersion::new(1, 74)),
+    ("clip_grid.move_scene", ApiVersion::new(1, 74)),
+    ("clip_grid.remove_scene", ApiVersion::new(1, 74)),
+    ("clip_grid.set_clip", ApiVersion::new(1, 74)),
+    ("clip_grid.remove_clip", ApiVersion::new(1, 74)),
+    ("clip_grid.set_clip_follow", ApiVersion::new(1, 74)),
+    ("clip_grid.set_quantize", ApiVersion::new(1, 74)),
+    ("clip_launch.launch_clip", ApiVersion::new(1, 74)),
+    ("clip_launch.launch_scene", ApiVersion::new(1, 74)),
+    ("clip_launch.stop_track", ApiVersion::new(1, 74)),
+    ("clip_launch.stop_clips", ApiVersion::new(1, 74)),
+    ("clip_launch.back_to_arrangement", ApiVersion::new(1, 74)),
+    ("clip_launch.record_clip", ApiVersion::new(1, 74)),
+    ("read.get_clips", ApiVersion::new(1, 74)),
+    ("command.toggle_clips", ApiVersion::new(1, 74)),
     ("command.toggle_performance", ApiVersion::new(1, 73)),
     ("audio_output.play_test_sound", ApiVersion::new(1, 72)),
     ("audio_output.allow_input", ApiVersion::new(1, 72)),

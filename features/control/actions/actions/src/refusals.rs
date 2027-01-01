@@ -188,12 +188,14 @@ contracts! {
     ShowRecording: "read.get_show_recording";
     Standby: "read.get_standby";
     Call: "read.get_call";
+    ClipLaunch: "read.get_clips";
     PlayerClick: "read.get_players_clicks";
     Package: "read.get_needs";
     TrackMarks: "read.get_project";
     PointsOfInterest: "read.get_project";
     Comments: "review_read.list_comments";
     ScriptState: "read.get_project";
+    ClipGrid: "read.get_project";
     MixVariants: "read.get_project";
     NoteMap: "read.get_project";
     CompHolds: "read.get_project";
@@ -532,6 +534,16 @@ reasons! {
         NotFound: NoSuchComment;
         Conflict: CommentExists;
         Refused: NoWords NotATime NotYours NoSuchPlace NoOneTrack;
+    }
+    clip_grid::ClipGridError {
+        NotFound: NoSuchScene EmptySlot;
+        Conflict: SceneExists;
+        Refused: NotOnTrack NotALength NotABarCount;
+    }
+    clip_grid::ClipLaunchError {
+        NotFound: NoClip NoScene;
+        Conflict: SlotFilled;
+        Refused: NotArmed NotRecorded Elsewhere;
     }
     script_state::ScriptStateError {
         NotFound: NoSuchState;

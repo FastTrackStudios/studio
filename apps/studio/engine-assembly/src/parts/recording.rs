@@ -494,7 +494,8 @@ impl Engine {
         if let Some(failed) = &done.failed {
             self.tell(format!("Recording stopped: {failed}. What was recorded until then is in its song."));
         }
-        let (actions, answer) = (takes_of(&done, project)?, answer_of(&done));
+        let (mut actions, answer) = (takes_of(&done, project)?, answer_of(&done));
+        actions.extend(self.into_slot(&actions, project));
         // The recording before this one: its step is here, or on its way.
         self.settle_handed(true);
         if actions.is_empty() {
@@ -708,7 +709,10 @@ impl Engine {
         by: session::Author,
         called: &str,
     ) -> Result<(), recording::RecordingError> {
-        let actions = takes_of(done, into)?;
+        let mut actions = takes_of(done, into)?;
+        if home.is_none() {
+            actions.extend(self.into_slot(&actions, into));
+        }
         if !actions.is_empty() {
             let refused = |why: ProjectError| recording::RecordingError::Write {
                 path: done.media.join(", "),

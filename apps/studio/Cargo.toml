@@ -388,6 +388,9 @@ set-performance-view.workspace = true
 # What's called to the band, across every window.
 call.workspace = true
 call-view.workspace = true
+# The song's clips, launched from a grid beside the arrangement.
+clip-grid.workspace = true
+clip-grid-view.workspace = true
 player-click.workspace = true
 seat-screens.workspace = true
 show-log.workspace = true

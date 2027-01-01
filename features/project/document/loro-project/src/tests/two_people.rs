@@ -1026,6 +1026,57 @@ fn what_scripts_keep_reaches_another_person_key_by_key_and_is_undone() {
     assert_eq!((at(&state, "low"), at(&state, "high").as_deref()), (None, Some("880")));
 }
 
+#[test]
+fn two_people_fill_the_clip_grid_and_each_slot_is_whose_it_is() {
+    use clip_grid::{Clip, ClipGridAction, Follow, FollowTo, SceneId};
+    let scene = |id, name: &str| {
+        ProjectAction::from(ClipGridAction::AddScene {
+            id: SceneId(id),
+            name: name.into(),
+            at: Some(0),
+        })
+    };
+    let clip = |scene, item| {
+        ProjectAction::from(ClipGridAction::SetClip {
+            clip: Clip::new(TrackId(1), SceneId(scene), ItemId(item)),
+        })
+    };
+    let item = |id| {
+        ProjectAction::from(ItemAction::AddItem {
+            item: item::Item::new(ItemId(id), TrackId(1), "audio", id as f64, 1.0),
+        })
+    };
+    let mut pair = copies::<2>(&[track(1, "Drums"), item(1), item(2), scene(1, "Verse")]);
+    run(&mut pair[0], &[scene(2, "Chorus"), clip(2, 1)]);
+    let follow = ProjectAction::from(ClipGridAction::SetClipFollow {
+        track: TrackId(1),
+        scene: SceneId(1),
+        follow: Some(Follow {
+            after_bars: Some(4),
+            to: FollowTo::Next,
+        }),
+    });
+    run(&mut pair[1], &[scene(3, "Bridge"), clip(1, 2), follow]);
+    let grid = meet(&mut pair).clip_grid;
+    // Both put theirs on top.
+    assert_eq!(grid.scenes().iter().map(|scene| scene.id.0).collect::<Vec<_>>(), [2, 3, 1]);
+    assert_eq!(
+        grid.clips().map(|clip| (clip.scene.0, clip.item.0)).collect::<Vec<_>>(),
+        [(1, 2), (2, 1)]
+    );
+    // One takes the item away while the other fills a slot with it.
+    run(&mut pair[0], &[ItemAction::RemoveItem { id: ItemId(2) }.into()]);
+    run(&mut pair[1], &[clip(3, 2)]);
+    let grid = meet(&mut pair).clip_grid;
+    assert_eq!(grid.clips().map(|clip| clip.item.0).collect::<Vec<_>>(), [1]);
+    run(&mut pair[0], &[ProjectAction::History(HistoryAction::Undo)]);
+    assert_eq!(
+        meet(&mut pair).clip_grid.clips().count(),
+        3,
+        "the item is back, and what was made of it"
+    );
+}
+
 /// What Ana (copy 0) and Ben (copy 1) say about the mix, and an agent in
 /// Ana's window.
 mod comments {

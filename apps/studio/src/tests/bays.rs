@@ -76,6 +76,37 @@ fn each_opens_floating_from_its_command_and_closes_by_it() {
     assert_eq!(window.does(|screen| screen.refused.peek().clone()), None);
 }
 
+/// Beside the arrangement, and the arrangement stays: its presses are the
+/// window's person's, all of a scene one step.
+#[test]
+fn the_clips_open_beside_the_arrangement_and_a_scene_from_here_is_one_step() {
+    let (_room, studio) = person();
+    let track = track::Track::new(TrackId(1), "Drums");
+    run(&studio, track::TrackAction::AddTrack { track }).expect("a track");
+    let item = item::Item::new(ItemId(1), TrackId(1), "midi", 0.0, 4.0);
+    run(&studio, ItemAction::AddItem { item }).expect("an item");
+    let mut window = Window::open_on(studio.clone(), None, "Session");
+    window.does(|screen| screen.run_named("command.toggle_clips"));
+    window.settle();
+    assert_eq!(
+        area_of(&mut window, "clips"),
+        Some(AreaRef::Edge(dock_model::dockspace::Side::Right)),
+        "at the right"
+    );
+    let html = window.html();
+    assert!(html.contains("data-clips") && html.contains("data-lanes"), "both are drawn");
+    window.does(|screen| crate::clips::grant(screen, clip_grid_view::Wish::SceneFromHere));
+    window.settle();
+    let grid = studio.borrow().project().clip_grid.clone();
+    assert_eq!((grid.scenes().len(), grid.clips().count()), (1, 1));
+    window.does(|screen| screen.run_named("command.undo"));
+    window.settle();
+    assert!(studio.borrow().project().clip_grid.is_empty(), "one step");
+    window.does(|screen| screen.run_named("command.toggle_clips"));
+    window.settle();
+    assert!(!window.html().contains("data-clips"), "the command again closes it");
+}
+
 /// Clean Up put away while the Track Manager was open, the Track Manager
 /// closed by its own button since, Clean Up opened again: it came alone.
 #[test]

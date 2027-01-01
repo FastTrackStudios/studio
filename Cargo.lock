@@ -270,6 +270,7 @@ dependencies = [
  "changes",
  "chart",
  "chart-document",
+ "clip-grid",
  "comment",
  "comping",
  "control-surface",
@@ -5285,6 +5286,47 @@ dependencies = [
  "processor",
  "processor-conformance",
  "time 26.12.3",
+]
+
+[[package]]
+name = "clip-grid"
+version = "26.12.3"
+dependencies = [
+ "item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "clip-grid-view"
+version = "26.12.3"
+dependencies = [
+ "clip-grid",
+ "components",
+ "dioxus",
+ "headless-window",
+ "item",
+ "mixer",
+ "project",
+ "track",
+ "window-parts",
+]
+
+[[package]]
+name = "clip-launch"
+version = "26.12.3"
+dependencies = [
+ "clip-grid",
+ "item",
+ "midi-item",
+ "project",
+ "tempo-map",
+ "time 26.12.3",
+ "timebase",
+ "track",
 ]
 
 [[package]]
@@ -14549,6 +14591,7 @@ dependencies = [
  "chart",
  "chart-document",
  "chart-editing",
+ "clip-grid",
  "comment",
  "comping",
  "curve",
@@ -19789,6 +19832,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "automation",
+ "clip-grid",
  "comment",
  "comping",
  "curve",
@@ -22475,6 +22519,7 @@ version = "26.12.3"
 dependencies = [
  "automation",
  "chart-document",
+ "clip-grid",
  "comment",
  "comping",
  "curve",
@@ -25028,6 +25073,8 @@ dependencies = [
  "chart-editing",
  "chart-reader",
  "clean-up-view",
+ "clip-grid",
+ "clip-grid-view",
  "comment",
  "comping",
  "components",
@@ -25501,6 +25548,8 @@ dependencies = [
  "chart-reader",
  "clap-host",
  "click-instrument",
+ "clip-grid",
+ "clip-launch",
  "comment",
  "comp",
  "comp-engine",

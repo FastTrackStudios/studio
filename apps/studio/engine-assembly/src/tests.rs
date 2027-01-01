@@ -14,6 +14,7 @@ mod automation_timing;
 mod chains;
 mod chart;
 mod chart_piano;
+mod clips;
 mod connect_ableton;
 mod device;
 mod device_hosts;

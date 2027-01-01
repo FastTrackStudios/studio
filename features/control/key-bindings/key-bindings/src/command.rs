@@ -62,6 +62,9 @@ pub const COLLECT: &str = "collect";
 /// Who sits where and each player's click, which [`Command::TogglePlayers`]
 /// opens.
 pub const PLAYERS: &str = "players";
+/// The clips launched from a grid, which [`Command::ToggleClips`] opens
+/// beside the arrangement.
+pub const CLIPS: &str = "clips";
 /// The keyboard and pads to play from, which [`Command::ToggleKeyboard`]
 /// opens.
 pub const KEYBOARD: &str = "keyboard";
@@ -424,6 +427,9 @@ pub enum Command {
     ToggleCollect,
     /// Who sits where tonight, and how finely each player's click goes.
     TogglePlayers,
+    /// The song's clips, a row a scene, launched on the beat: beside the
+    /// arrangement.
+    ToggleClips,
     /// The keyboard: keys, chords or a kit's pads, played on the selected
     /// track from the screen or the computer's own keys.
     ToggleKeyboard,
@@ -869,6 +875,7 @@ impl Command {
             Command::TogglePerformer => "command.toggle_performer",
             Command::ToggleCollect => "command.toggle_collect",
             Command::TogglePlayers => "command.toggle_players",
+            Command::ToggleClips => "command.toggle_clips",
             Command::ToggleKeyboard => "command.toggle_keyboard",
             Command::ToggleShowButtons => "command.toggle_show_buttons",
             Command::ToggleShow => "command.toggle_show",
@@ -1086,6 +1093,7 @@ impl Command {
             | Command::TogglePerformer
             | Command::ToggleCollect
             | Command::TogglePlayers
+            | Command::ToggleClips
             | Command::ToggleKeyboard
             | Command::ToggleShowButtons
             | Command::ToggleShow
@@ -1175,6 +1183,7 @@ impl Command {
             Command::TogglePerformer => Some(PERFORMER),
             Command::ToggleCollect => Some(COLLECT),
             Command::TogglePlayers => Some(PLAYERS),
+            Command::ToggleClips => Some(CLIPS),
             Command::ToggleKeyboard => Some(KEYBOARD),
             Command::ToggleShowButtons => Some(SHOW_BUTTONS),
             Command::ToggleShow => Some(SHOW),

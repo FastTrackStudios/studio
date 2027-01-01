@@ -175,6 +175,8 @@ pub(crate) struct Mix {
     /// The piano the song's chart is played on, if it is: a track of its
     /// own in what's heard, never in the project.
     pub(crate) chart_piano: Option<chart_playback::ChartPiano>,
+    /// The clips launched from the song's grid (`parts::clips`).
+    pub(crate) clips: clip_launch::Launcher,
     /// The items an editor has heard alone; none: all.
     pub(crate) alone: Vec<item::ItemId>,
     /// The notes held by hand while they're edited.
@@ -1345,7 +1347,8 @@ impl Mix {
 
     /// What's heard of `project`: in reference mode a playback session, its
     /// references alone and no effect anywhere; with its chart played
-    /// ([`Mix::chart_piano`]), the piano's track beside its own; with an
+    /// ([`Mix::chart_piano`]), the piano's track beside its own; with clips
+    /// launched, those in place of their tracks' items; with an
     /// editor's items soloed, every other muted (each kept
     /// while the project is the same); nothing that sounds while another app
     /// plays it ([`Mix::heard_beside`]); `None` when it's heard as it is.
@@ -1362,7 +1365,7 @@ impl Mix {
             self.set_compared(compared);
         }
         let against = self.hearing.is_reference() || self.compared.on;
-        if !against && self.chart_piano.is_none() && !self.hears_alone(project) {
+        if !against && self.chart_piano.is_none() && self.clips.is_idle() && !self.hears_alone(project) {
             self.heard = None;
             return None;
         }
@@ -1406,9 +1409,11 @@ impl Mix {
         heard
     }
 
-    /// `project` with its chart played, and an editor's items heard alone.
+    /// `project` with its launched clips and its chart played, and an
+    /// editor's items heard alone.
     fn with_additions(&self, project: &ProjectState) -> Option<ProjectState> {
-        let charted = self.with_chart(project);
+        let launched = self.clips.heard(project);
+        let charted = self.with_chart(launched.as_ref().unwrap_or(project)).or(launched);
         if !self.hears_alone(project) {
             return charted;
         }
@@ -1434,6 +1439,16 @@ impl Mix {
             self.forget_players();
         }
         self.chart_piano = piano;
+        self.heard = None;
+        self.follow(project);
+    }
+
+    /// Hear `clips` from the grid from now, in place of what their tracks play.
+    pub(crate) fn launch(&mut self, clips: clip_launch::Launcher, project: &ProjectState) {
+        if self.clips == clips {
+            return;
+        }
+        self.clips = clips;
         self.heard = None;
         self.follow(project);
     }
