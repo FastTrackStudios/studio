@@ -231,7 +231,7 @@ fn bypassing_fades_to_the_delayed_dry_sound_over_ten_milliseconds_with_no_step()
 }
 
 #[test]
-fn a_bypassed_instrument_fades_out_and_back_in() {
+fn a_bypassed_instrument_fades_out_and_back_in_and_allocates_nothing() {
     let (controller, mut slot) = EffectSlot::new(Box::new(Drone), RATE, 2, true, 1.0);
     let mut rig = Rig::new(&slot, &FORMAT);
     let mut block = Block::new(0, 256, RATE);
@@ -701,7 +701,7 @@ mod automation {
 }
 
 #[test]
-fn a_missing_mic_uses_the_front_capsule_at_unity_unless_bypassed() {
+fn a_missing_mic_uses_the_front_capsule_at_unity_unless_bypassed_and_allocates_nothing() {
     for enabled in [true, false] {
         let (_, mut slot) = EffectSlot::new(Box::new(crate::FrontCapsule), RATE, 2, enabled, 1.0);
         let mut rig = Rig::new(&slot, &FORMAT);
@@ -803,7 +803,7 @@ fn bypass_rest_preserves_wrapped_history_for_every_delay() {
 }
 
 #[test]
-fn processor_group_keeps_delayed_dry_audio_for_the_next_bypass() {
+fn processor_group_keeps_delayed_dry_audio_for_the_next_bypass_and_allocates_nothing() {
     use processor::PortBuffer;
     let (control, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 1.0);
     assert!(slot.batch().is_some());

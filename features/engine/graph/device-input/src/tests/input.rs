@@ -117,7 +117,7 @@ fn a_block_allocates_nothing_however_the_input_is_heard() {
 /// What an input meter shows: the loudest sample either way since it was
 /// last read, whatever is monitored.
 #[test]
-fn a_meter_reads_each_channels_loudest_since_it_last_did() {
+fn a_meter_reads_each_channels_loudest_since_it_last_did_and_allocates_nothing() {
     let (mut writer, reader) = device_input(2, FRAMES as usize);
     let mut device = AudioBuffer::new(1, FRAMES);
     assert_eq!(reader.take_peaks(), [0.0, 0.0]);

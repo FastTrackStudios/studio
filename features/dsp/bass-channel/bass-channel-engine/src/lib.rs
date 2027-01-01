@@ -229,7 +229,7 @@ mod tests {
         );
     }
     #[test]
-    fn transpose_waits_for_delay_compensation() {
+    fn transpose_waits_for_delay_compensation_and_allocates_nothing() {
         let (control, mut processor) = BassChannel::make(RATE, [None, None]).unwrap();
         let mut rig = Rig::new(
             &processor,

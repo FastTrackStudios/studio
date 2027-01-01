@@ -1014,7 +1014,7 @@ mod tests {
     }
 
     #[test]
-    fn album_monitor_crosses_the_exact_gap_and_compares_at_the_quieter_level() {
+    fn album_monitor_crosses_the_exact_gap_and_compares_at_the_quieter_level_and_allocates_nothing() {
         let mut ready = Prepared::default();
         ready.append(source(1, 0.6), RATE, &mut vec![]).unwrap();
         ready.append(source(2, 0.3), RATE, &mut vec![]).unwrap();
@@ -1255,7 +1255,7 @@ mod tests {
     }
 
     #[test]
-    fn album_parallel_renders_match_serial_samples_and_allow_early_cues() {
+    fn album_parallel_renders_match_serial_samples_and_allow_early_cues_and_allocates_nothing() {
         let make = |id| {
             let mut s = source(id, id as f64 * 0.1);
             if id == 1 {

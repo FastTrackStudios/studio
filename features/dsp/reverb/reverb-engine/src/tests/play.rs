@@ -501,7 +501,7 @@ fn its_feeds_are_the_spectra_and_the_tail_and_a_held_tail_is_finite() {
 }
 
 #[test]
-fn a_new_play_repeats_the_opening_but_a_rolling_locate_keeps_the_tail() {
+fn a_new_play_repeats_the_opening_but_a_rolling_locate_keeps_the_tail_and_allocates_nothing() {
     let (_control, mut effect) = Reverb::new(RATE, FRAMES);
 
     let mut rig = Rig::new(&effect, &FORMAT);

@@ -524,30 +524,27 @@ fn a_ruler_click_with_the_lanes_scrolled_down_keeps_the_selection() {
 
 /// The margin an item's edge is grabbed within is the pack's (#1138): FTS
 /// declares its edges 6 px either side, so a press 3 px left of an item
-/// with nothing before it trims its start; the absurd test pack declares
-/// them inside the item only, so the same press is on empty lane and
-/// trims nothing.
+/// with nothing before it trims its start, and one 10 px left is on empty
+/// lane and trims nothing; the absurd test pack declares them 13 px either
+/// side, so the press 10 px left trims too.
 #[test]
 fn the_edge_a_trim_is_grabbed_within_is_where_the_pack_declares_it() {
-    let trims_from_just_outside = |view: &mut Mounted| {
+    let trims_from_outside = |view: &mut Mounted, by: f32| {
         let (x, y, _, h) = view.find_anchor("item", "name", "Guitar L Verse 1").expect("the guitar's verse");
-        let from = (x - 3.0, y + h / 2.0);
+        let from = (x - by, y + h / 2.0);
         view.drag(from, (from.0 + 40.0, from.1));
         view.applied()
             .iter()
             .any(|edit| matches!(edit, Edit::Project(project::ProjectAction::Item(ItemAction::TrimItem { .. }))))
     };
-    let mut fts = opened();
-    assert!(trims_from_just_outside(&mut fts), "FTS: within its declared margin");
+    assert!(trims_from_outside(&mut opened(), 3.0), "FTS: within its declared margin");
+    assert!(!trims_from_outside(&mut opened(), 10.0), "FTS: outside its declared margin");
     let mut absurd = opened();
     let pack = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../project/timeline/timeline-view/tests/packs/absurd");
     absurd.set_look(std::sync::Arc::new(
         theme::Look::open(&pack, None, Some(&theme::Look::fts())).expect("the test pack reads"),
     ));
-    assert!(
-        !trims_from_just_outside(&mut absurd),
-        "the absurd pack: its edges are inside the item"
-    );
+    assert!(trims_from_outside(&mut absurd, 10.0), "the absurd pack: within its wider margin");
 }
 
 /// A folder shut by its fold button shows its children's items merged on

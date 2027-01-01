@@ -43,7 +43,7 @@ fn feed(feeds: &[(String, Vec<f64>)], name: &str) -> Vec<f64> {
 }
 
 #[test]
-fn looking_changes_no_sample() {
+fn looking_changes_no_sample_and_allocates_nothing() {
     for values in [Values::default(), drum()] {
         let (_, mut alone) = Gate::with_values(values, RATE);
         let (controller, mut watched) = Gate::with_values(values, RATE);

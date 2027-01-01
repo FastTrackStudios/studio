@@ -12,7 +12,7 @@ const FORMAT: Format = Format {
 const RATE: SampleRate = SampleRate::constant(48_000);
 
 #[test]
-fn a_pumped_clock_runs_once_and_wakes_the_mix_in_the_same_block() {
+fn a_pumped_clock_runs_once_and_wakes_the_mix_in_the_same_block_and_allocates_nothing() {
     struct Clock(u32);
     impl Processor for Clock {
         fn name(&self) -> &'static str {

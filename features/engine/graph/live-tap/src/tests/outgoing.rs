@@ -68,7 +68,7 @@ fn exact(reader: &mut OutgoingReader, frames: usize) -> crate::Taken {
 }
 
 #[test]
-fn every_frame_comes_out_bit_for_bit_in_any_size_of_piece() {
+fn every_frame_comes_out_bit_for_bit_in_any_size_of_piece_and_allocates_nothing() {
     let (tap, outgoing) = outgoing(1_000);
     let mut feed = Feed::new(tap);
     let mut reader = outgoing.read();

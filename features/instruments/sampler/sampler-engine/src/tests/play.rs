@@ -199,7 +199,7 @@ fn a_pedal_pressed_before_the_bank_came_is_down() {
 }
 
 #[test]
-fn a_kit_tunes_the_piece_on_both_returns_without_doubling_on_master() {
+fn a_kit_tunes_the_piece_on_both_returns_without_doubling_on_master_and_allocates_nothing() {
     let fixture = Fixture::new();
     let root = &fixture.root;
     let wave = root.join("sine.wav");

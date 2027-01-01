@@ -43,7 +43,7 @@ fn feed(feeds: &[(String, Vec<f64>)], name: &str) -> Vec<f64> {
 }
 
 #[test]
-fn looking_changes_no_sample() {
+fn looking_changes_no_sample_and_allocates_nothing() {
     let (_, mut alone) = Limiter::new(RATE, FRAMES);
     let (controller, mut watched) = Limiter::new(RATE, FRAMES);
     let reader = controller.reader();

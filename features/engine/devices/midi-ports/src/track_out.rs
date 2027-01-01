@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chosen_patch_replaces_the_songs_on_its_channel() {
+    fn a_chosen_patch_replaces_the_songs_on_its_channel_and_allocates_nothing() {
         let mut chosen = Sending {
             slot: Some(1),
             ..Sending::default()

@@ -91,7 +91,7 @@ impl Monitor {
 }
 
 #[test]
-fn audition_escape_also_cancels_unfinished_reads() {
+fn audition_escape_also_cancels_unfinished_reads_and_allocates_nothing() {
     let (play, mut monitor) = pair(48000);
     let old = play.stop();
     let new = play.stop();
@@ -103,7 +103,7 @@ fn audition_escape_also_cancels_unfinished_reads() {
 }
 
 #[test]
-fn a_stopped_audition_fades_out_and_is_then_silent() {
+fn a_stopped_audition_fades_out_and_is_then_silent_and_allocates_nothing() {
     let (play, mut monitor) = pair(48000);
     play.play(play.stop(), vec![[0.5, 0.5]; 2000]).unwrap();
     let mut heard = |frames| {

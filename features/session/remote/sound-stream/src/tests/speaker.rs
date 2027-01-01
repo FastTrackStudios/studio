@@ -31,7 +31,7 @@ fn whole() -> Buffer {
 }
 
 #[test]
-fn what_is_fed_is_heard_and_where_the_song_is() {
+fn what_is_fed_is_heard_and_where_the_song_is_and_allocates_nothing() {
     let (mut feed, mut speaker, hearing) = speaker(48_000, whole());
     assert_eq!(hearing.moment(), None);
     packets(200).for_each(|packet| feed.give(packet));
@@ -72,7 +72,7 @@ fn fed_from_another_thread_the_devices_still_allocates_nothing() {
 }
 
 #[test]
-fn a_device_closed_by_a_call_is_with_home_again_at_once() {
+fn a_device_closed_by_a_call_is_with_home_again_at_once_and_allocates_nothing() {
     // Five seconds, all of which waited, and a minute, which didn't fit.
     for closed in [1_100, 12_000] {
         let (mut feed, mut speaker, hearing) = speaker(48_000, Buffer::mixing(48_000, Duration::ZERO));
@@ -101,7 +101,7 @@ fn tone(hz: f64, rate: u32) -> Vec<f32> {
 }
 
 #[test]
-fn a_device_at_another_rate_hears_the_same_and_knows_where_the_song_is() {
+fn a_device_at_another_rate_hears_the_same_and_knows_where_the_song_is_and_allocates_nothing() {
     for (there, here) in [(44_100, 48_000), (48_000, 44_100), (96_000, 48_000)] {
         for hz in [40.0, 1_000.0, 19_000.0] {
             let (mut feed, mut speaker, hearing) = speaker_at(there, here, whole());

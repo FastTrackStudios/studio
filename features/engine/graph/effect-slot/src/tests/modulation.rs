@@ -156,7 +156,7 @@ fn held(value: f64) -> Vec<Point> {
 }
 
 #[test]
-fn an_lfo_rides_on_top_of_an_automated_cutoff() {
+fn an_lfo_rides_on_top_of_an_automated_cutoff_and_allocates_nothing() {
     let route = sine(1, Rate::Quarters(0.25), 0.3);
     let mut playing = Playing::new(false);
     playing

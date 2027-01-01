@@ -235,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pad_rises_on_its_frame_goes_round_and_falls_on_its_frame() {
+    fn a_pad_rises_on_its_frame_goes_round_and_falls_on_its_frame_and_allocates_nothing() {
         let (pad, mut deck) = pad(48_000);
         let mut clock = 0;
         pad.play(Arc::new(vec![[0.5; 2]; 50]), 100, 100).unwrap();
