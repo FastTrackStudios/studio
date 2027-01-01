@@ -755,7 +755,7 @@ mod starvation {
     }
 
     #[test]
-    fn a_starved_guard_leaves_the_callback_the_unclaimed_work() {
+    fn a_starved_guard_leaves_the_callback_the_unclaimed_work_and_allocates_nothing() {
         without_worker(false, false);
     }
 

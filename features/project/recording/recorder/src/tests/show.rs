@@ -81,7 +81,7 @@ fn lengths(show: &Show) -> Vec<(u64, Option<u64>)> {
 }
 
 #[test]
-fn every_block_of_the_device_is_in_the_files_from_the_first() {
+fn every_block_of_the_device_is_in_the_files_from_the_first_and_allocates_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let (recorder, mut card) = card();
     card.plays(3);

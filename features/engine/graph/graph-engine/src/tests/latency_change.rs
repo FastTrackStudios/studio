@@ -257,7 +257,7 @@ fn preparing_ports_is_repeatable_and_leaves_no_signal_or_clock() {
 }
 
 #[test]
-fn monitor_paths_keep_their_own_delays_without_moving_playback() {
+fn monitor_paths_keep_their_own_delays_without_moving_playback_and_allocates_nothing() {
     for frames in [32, 64] {
         let (mut graph, mut player) = graph(FORMAT, 12);
         let clicks = graph.add(Clicks).unwrap();

@@ -42,7 +42,7 @@ fn played(trigger: &mut TriggerProcessor, look: Option<&dyn Fn()>) -> (Vec<u32>,
 }
 
 #[test]
-fn looking_changes_nothing_and_shows_every_hit() {
+fn looking_changes_nothing_and_shows_every_hit_and_allocates_nothing() {
     let (_, mut alone) = Trigger::new(RATE, FRAMES);
     let (controller, mut watched) = Trigger::new(RATE, FRAMES);
     let reader = controller.reader();

@@ -37,7 +37,7 @@ fn played(transient: &mut TransientProcessor, look: Option<&dyn Fn()>) -> [Vec<f
 }
 
 #[test]
-fn looking_changes_no_sample_and_shows_what_is_added_and_taken() {
+fn looking_changes_no_sample_and_shows_what_is_added_and_taken_and_allocates_nothing() {
     let (_, mut alone) = Transient::with_values(SHAPED, RATE);
     let (controller, mut watched) = Transient::with_values(SHAPED, RATE);
     let reader = controller.reader();

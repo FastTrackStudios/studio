@@ -418,7 +418,7 @@ fn psola_follows_a_falling_voice_without_allocating() {
 }
 
 #[test]
-fn a_new_play_repeats_the_opening_but_a_rolling_locate_keeps_the_tail() {
+fn a_new_play_repeats_the_opening_but_a_rolling_locate_keeps_the_tail_and_allocates_nothing() {
     let (control, mut effect) = Pitch::new(RATE, FRAMES);
     control.set(&ParameterId::name(id::SEMITONES), Normalized::new(0.25)).unwrap();
     let mut rig = Rig::new(&effect, &FORMAT);

@@ -126,7 +126,7 @@ fn by_hand() -> [Vec<f32>; 2] {
 /// Looking at it changes no sample of the sound, and allocates nothing on
 /// the audio thread.
 #[test]
-fn a_panel_that_looks_changes_no_sample() {
+fn a_panel_that_looks_changes_no_sample_and_allocates_nothing() {
     let bits = |look: bool| through(CHANGES, look).map(|side| side.iter().map(|s| s.to_bits()).collect::<Vec<_>>());
     assert!(bits(false) == bits(true));
 }

@@ -122,7 +122,7 @@ fn render(workers: usize, grouped: bool, decline: bool) -> Vec<f32> {
 }
 
 #[test]
-fn independent_groups_match_with_workers_reassignment_and_refusal() {
+fn independent_groups_match_with_workers_reassignment_and_refusal_and_allocates_nothing() {
     let ordinary = render(0, false, false);
     assert!(ordinary.iter().any(|&v| v != 0.));
     for workers in [0, 2] {

@@ -553,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn the_live_limit_never_carries_over_to_whole_graph_work() {
+    fn the_live_limit_never_carries_over_to_whole_graph_work_and_allocates_nothing() {
         let mut pool = Pool::new(3);
         let steps = Counts((0..8).map(|_| AtomicU32::new(0)).collect());
         for _ in 0..32 {

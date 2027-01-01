@@ -521,7 +521,7 @@ fn multiband_key_is_independent_and_linear_phase_reports_exact_latency_and_alloc
 }
 
 #[test]
-fn bypass_rest_wakes_for_a_strip_meter_without_analyzer() {
+fn bypass_rest_wakes_for_a_strip_meter_without_analyzer_and_allocates_nothing() {
     let (control, mut comp) = Comp::new(RATE, FRAMES);
     let mut rig = Rig::new(&comp, &FORMAT);
     let block = Block::new(0, FRAMES, RATE);
@@ -536,7 +536,7 @@ fn bypass_rest_wakes_for_a_strip_meter_without_analyzer() {
 }
 
 #[test]
-fn processor_group_returns_the_same_audio_and_published_meters() {
+fn processor_group_returns_the_same_audio_and_published_meters_and_allocates_nothing() {
     use processor::{BatchLane, Direction, Inputs, Outputs, PortBuffer};
     let make = || Comp::new(RATE, FRAMES);
     let mut grouped = [make(), make()];
@@ -648,7 +648,7 @@ fn opening_automation_overrides_the_slot_before_the_first_sample() {
 }
 
 #[test]
-fn level_on_landing_matches_a_sustained_signal_even_at_a_zero_crossing() {
+fn level_on_landing_matches_a_sustained_signal_even_at_a_zero_crossing_and_allocates_nothing() {
     let (_controller, mut effect) = Comp::new(RATE, FRAMES);
     let mut rig = Rig::new(&effect, &FORMAT);
     let mut block = Block::new(0, 128, RATE);

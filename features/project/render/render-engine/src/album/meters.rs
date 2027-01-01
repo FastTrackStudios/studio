@@ -115,7 +115,7 @@ impl Meter {
 }
 
 #[test]
-fn album_history_follows_lookahead_and_holds_the_largest_intervening_block() {
+fn album_history_follows_lookahead_and_holds_the_largest_intervening_block_and_allocates_nothing() {
     let (mut meter, mut readings) = Meter::new(48000);
     let audio = audio::AudioBuffer::new(2, 4800);
     let mut blocks = vec![[0.1, 0.1, 0.]; 8];

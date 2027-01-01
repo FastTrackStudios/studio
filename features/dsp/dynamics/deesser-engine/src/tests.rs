@@ -101,7 +101,7 @@ fn its_envelopes_are_heard() {
 }
 
 #[test]
-fn meters_show_the_stereo_signal_not_just_the_detection_band() {
+fn meters_show_the_stereo_signal_not_just_the_detection_band_and_allocates_nothing() {
     let rate = SampleRate::constant(48000);
     let (control, mut p) = Deesser::new(rate);
     let mut rig = Rig::new(
@@ -132,7 +132,7 @@ fn meters_show_the_stereo_signal_not_just_the_detection_band() {
 
 /// Looking changes no sample, and reads how loud what it listens for is.
 #[test]
-fn a_panel_reads_what_it_catches_and_changes_nothing() {
+fn a_panel_reads_what_it_catches_and_changes_nothing_and_allocates_nothing() {
     let rate = SampleRate::constant(48_000);
     let play = |look: bool| {
         let (controller, mut deesser) = Deesser::new(rate);

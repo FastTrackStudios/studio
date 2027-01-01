@@ -141,7 +141,7 @@ impl Frames for File {
 }
 
 #[test]
-fn a_tuned_take_plays_to_the_sample_what_it_renders_wherever_playing_starts() {
+fn a_tuned_take_plays_to_the_sample_what_it_renders_wherever_playing_starts_and_allocates_nothing() {
     let (whole, part) = (
         heard_of(tuned(&item(), SUNG.clone()), 0, 72_000),
         heard_of(tuned(&item(), SUNG.clone()), 30_001, 40_000),

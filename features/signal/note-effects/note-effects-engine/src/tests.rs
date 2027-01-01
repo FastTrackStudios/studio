@@ -84,7 +84,7 @@ impl Played {
 }
 
 #[test]
-fn an_arp_follows_the_transports_tempo_from_one_event() {
+fn an_arp_follows_the_transports_tempo_from_one_event_and_allocates_nothing() {
     let mut played = Played::new(NoteEffect::Arpeggiator);
     played.play(60.0);
     // A sixteenth at 60 bpm is 12,000 frames.

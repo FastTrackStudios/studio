@@ -210,7 +210,7 @@ fn nothing_is_allocated_on_the_audio_thread_while_another_thread_sets_the_slot()
 /// An envelope plays any of a chain's parameters by its number, over what
 /// the slot sets, and letting go of it goes back to that.
 #[test]
-fn an_envelope_plays_a_blocks_parameter_and_lets_it_go_again() {
+fn an_envelope_plays_a_blocks_parameter_and_lets_it_go_again_and_allocates_nothing() {
     let play = |automated: bool, set: f64, let_go: bool| {
         let (slot, mut processor) = with_slot(FRAMES, chain());
         let (n, ..) = preset_parameter(slot.numbered());

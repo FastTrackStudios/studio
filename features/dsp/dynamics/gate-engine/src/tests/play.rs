@@ -463,7 +463,7 @@ fn drum_cpu() {
 }
 
 #[test]
-fn bypass_rest_keeps_gate_latency_and_refuses_automation() {
+fn bypass_rest_keeps_gate_latency_and_refuses_automation_and_allocates_nothing() {
     for values in [Values::default(), drum()] {
         let (_, mut gate) = Gate::with_values(values, RATE);
         let mut rig = Rig::new(&gate, &FORMAT);
@@ -481,7 +481,7 @@ fn bypass_rest_keeps_gate_latency_and_refuses_automation() {
 }
 
 #[test]
-fn level_on_landing_matches_a_sustained_signal_even_at_a_zero_crossing() {
+fn level_on_landing_matches_a_sustained_signal_even_at_a_zero_crossing_and_allocates_nothing() {
     let (_controller, mut effect) = Gate::new(RATE);
     let mut rig = Rig::new(&effect, &FORMAT);
     let mut block = Block::new(0, 128, RATE);

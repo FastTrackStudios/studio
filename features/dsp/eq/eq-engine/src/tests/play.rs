@@ -724,7 +724,7 @@ fn a_reader_sees_a_bands_gain_move_and_nothing_is_measured_unread() {
 }
 
 #[test]
-fn bypass_rest_respects_the_analyzer_and_scheduled_edits() {
+fn bypass_rest_respects_the_analyzer_and_scheduled_edits_and_allocates_nothing() {
     let (control, eq) = Eq::new(RATE, FRAMES);
     let mut eq = eq.with_sidechain().with_midi();
     let mut rig = Rig::new(&eq, &FORMAT);
@@ -745,7 +745,7 @@ fn bypass_rest_respects_the_analyzer_and_scheduled_edits() {
 }
 
 #[test]
-fn processor_group_keeps_eq_history_on_return_to_single_tracks() {
+fn processor_group_keeps_eq_history_on_return_to_single_tracks_and_allocates_nothing() {
     use processor::{BatchLane, Direction, Inputs, Outputs, PortBuffer};
     let make = || Eq::new(RATE, FRAMES);
     let mut grouped = [make(), make()];
@@ -839,7 +839,7 @@ fn processor_group_leaves_hardware_models_out_of_the_plan() {
 }
 
 #[test]
-fn a_new_passage_forgets_auto_threshold_history_and_sampling_phase() {
+fn a_new_passage_forgets_auto_threshold_history_and_sampling_phase_and_allocates_nothing() {
     let dynamic = [
         (id::BAND_ON, 2, 1.0),
         (id::BAND_GAIN, 2, 3.0),

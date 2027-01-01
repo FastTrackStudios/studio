@@ -170,7 +170,7 @@ impl Pair {
 mod tests {
     use super::*;
     #[test]
-    fn the_test_sound_is_heard_left_then_right_then_ends() {
+    fn the_test_sound_is_heard_left_then_right_then_ends_and_allocates_nothing() {
         let (control, mut pair) = pair(48_000);
         let mut audio = AudioBuffer::new(2, 480);
         let mut heard = |pair: &mut Pair| {
@@ -203,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn monitor_laws_dim_cut_and_reference_ramp_only_on_the_first_pair() {
+    fn monitor_laws_dim_cut_and_reference_ramp_only_on_the_first_pair_and_allocates_nothing() {
         let (control, mut pair) = pair(48000);
         let mut audio = AudioBuffer::new(4, 256);
         let mut hear = |m| {

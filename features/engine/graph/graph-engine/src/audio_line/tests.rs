@@ -252,7 +252,7 @@ fn a_change_never_clicks_on_a_steady_sound() {
 }
 
 #[test]
-fn block_transfers_keep_every_sample_and_the_exact_ring_through_wraps() {
+fn block_transfers_keep_every_sample_and_the_exact_ring_through_wraps_and_allocates_nothing() {
     for delay in [1, 2, 7, 31, 64, 127, 128, 129, 512, 1023, 1024, 1025, 4097] {
         let mut ring = vec![0.; delay];
         let mut reference = ring.clone();
