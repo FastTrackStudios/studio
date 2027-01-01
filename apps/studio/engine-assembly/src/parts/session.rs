@@ -625,6 +625,14 @@ impl Engine {
         self.session.has(version)
     }
 
+    /// Whether the song open has just what a copy of it at `version` has:
+    /// two copies with the same in them write their versions in different
+    /// orders, so the bytes say nothing. Not while it's being changed;
+    /// never waits.
+    pub fn is_at(&self, version: &sync::Version) -> bool {
+        self.session.is_at(version) == std::task::Poll::Ready(true)
+    }
+
     /// This computer's folder for what was worked out of songs' files.
     pub fn reads_folder(&self) -> Option<std::path::PathBuf> {
         self.session.reads_folder()

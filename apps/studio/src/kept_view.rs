@@ -35,7 +35,6 @@ use std::{
 
 use song_view::{Arrangement, ByHand, Looped, Panels, SongView};
 use studio_engine::Engine;
-use sync::SharedDocument as _;
 use transport::Transport as _;
 
 use crate::screen::Screen;
@@ -373,7 +372,7 @@ impl Waiting {
         }
         if !self.arranged {
             let studio = screen.studio();
-            let here = studio.borrow().latest().current && studio.borrow().version() == engine.shared().version();
+            let here = studio.borrow().latest().current && engine.is_at(&studio.borrow().version());
             if !here {
                 let since = *self.since.get_or_insert(now);
                 return (now - since > ARRIVES_WITHIN_MS).then_some(false);

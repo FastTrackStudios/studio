@@ -3,6 +3,7 @@
 //! none is lost for having been on its way.
 
 use std::path::Path;
+use std::task::Poll;
 
 use crate::{Much, SessionHistory, SortError, sort_out};
 use project::{Project, ProjectAction};
@@ -734,4 +735,40 @@ fn a_copy_from_before_the_history_was_let_go_of_loses_and_breaks_nothing() {
     let _said = bring(&home, &old);
     assert!(kept.iter().all(|name| names(&old).contains(name)), "{:?}", names(&old));
     assert_eq!(names(&reopened(&home)), ["B1", "since", "after"]);
+}
+
+/// Two copies with the same in them write their versions in the order each
+/// came by it: the bytes differ, and it is the same version. A song opened
+/// again got its look back only when the bytes happened to be the same.
+#[test]
+fn a_copy_with_the_same_in_it_is_at_the_same_version_however_it_came_by_it() {
+    let session = SessionHistory::new(1);
+    add_track(&session, 1, "theirs");
+    let whole = || session.updates_since(Version::NOTHING).unwrap().expect("the song");
+    let edits: Vec<Update> = (2..42_u64)
+        .map(|person| {
+            // Anywhere, as a session's numbers are: evenly apart, no two
+            // would want the same place, and the order would be one.
+            let theirs = SessionHistory::new((person * person * person).wrapping_mul(0xBF58_476D_1CE4_E5B9) ^ (person << 7));
+            theirs.receive(vec![whole()]).unwrap();
+            let before = theirs.version();
+            add_track(&theirs, person, "theirs");
+            theirs.updates_since(before).unwrap().expect("the track")
+        })
+        .collect();
+    let window = SessionHistory::new(9);
+    window.receive(vec![whole()]).unwrap();
+    for (one, other) in edits.iter().zip(edits.iter().rev()) {
+        session.receive(vec![one.clone()]).unwrap();
+        window.receive(vec![other.clone()]).unwrap();
+    }
+    assert_eq!(session.updates_since(window.version()), Ok(None), "nothing missing");
+    assert_eq!(window.updates_since(session.version()), Ok(None), "nor the other way");
+    assert_ne!(session.version(), window.version(), "written in different orders");
+    assert_eq!(session.is_at(&window.version()), Poll::Ready(true));
+    let before = window.version();
+    add_track(&window, 50, "one more");
+    assert_eq!(session.is_at(&window.version()), Poll::Ready(false), "it has more");
+    add_track(&session, 51, "another");
+    assert_eq!(session.is_at(&before), Poll::Ready(false), "it has less");
 }
