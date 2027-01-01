@@ -143,5 +143,9 @@ fn a_patch_change_reaches_hardware_as_the_program_its_track_names() {
     clock.set(1_000_000);
     ports.send_due();
     let heard: Vec<u8> = heard.lock().unwrap().concat();
-    assert_eq!(heard, [0xb2, 0, 2, 0xb2, 32, 5, 0xc2, 40], "the bank, then the program, on channel 3");
+    assert_eq!(
+        heard,
+        [0xb2, 0, 2, 0xb2, 32, 5, 0xc2, 40],
+        "the bank, then the program, on channel 3"
+    );
 }

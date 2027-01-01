@@ -134,7 +134,9 @@ fn a_sound_the_tracks_own_rig_has_isnt_sent_as_a_program_too() {
         ..note_map::NoteMap::default()
     };
     let owner = note_map::MapOwner::Track(track::TrackId(3));
-    let project = project().apply(&note_map::NoteMapAction::SetNoteNames { owner, map }.into()).unwrap();
+    let project = project()
+        .apply(&note_map::NoteMapAction::SetNoteNames { owner, map }.into())
+        .unwrap();
     assert!(crate::as_program(&project, &asking(3, &sound)).is_none());
     assert!(crate::as_program(&project, &asking(3, "Tuner")).is_some(), "one it hasn't is");
 }
@@ -152,7 +154,10 @@ fn values_turn_the_knob_of_their_name_from_each_items_start() {
         setting(3, 2.0, &[("Drive", 0.7), ("Tone", 0.9)]),
     ];
     let at = |knob: &str| -> Vec<(f64, f64)> {
-        crate::knob_points(&items, knob, 0.25).iter().map(|point| (point.at, point.value)).collect()
+        crate::knob_points(&items, knob, 0.25)
+            .iter()
+            .map(|point| (point.at, point.value))
+            .collect()
     };
     assert_eq!(at("Drive"), [(0.0, 0.25), (2.0, 0.7), (6.0, 1.0)]);
     assert_eq!(at("Tone"), [(0.0, 0.25), (2.0, 0.9), (4.0, 0.2)]);

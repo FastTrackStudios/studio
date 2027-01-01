@@ -661,7 +661,9 @@ fn is_separated_record(work: &Work) -> bool {
                 || top.eq_ignore_ascii_case("Guide")
                 || top.eq_ignore_ascii_case("Reference")
                 || is_chart_folder(&top)
-                || work.top_of(t.id).is_some_and(|id| utility::is_folder(&work.state, id) || utility::is_information(&work.state, id))
+                || work
+                    .top_of(t.id)
+                    .is_some_and(|id| utility::is_folder(&work.state, id) || utility::is_information(&work.state, id))
         })
 }
 

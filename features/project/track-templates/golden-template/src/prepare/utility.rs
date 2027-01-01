@@ -74,7 +74,9 @@ pub fn gather(state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> Vec<Proje
                     break TrackId(id);
                 }
             };
-            actions.push(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(id, FOLDER) }));
+            actions.push(ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(id, FOLDER),
+            }));
             id
         },
         |t| t.id,
