@@ -1,53 +1,53 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
-   8 ableton
-   7 ableton-remote
-  34 account
+  14 ableton
+   8 ableton-remote
+  33 account
    9 account-auth
    3 account-conformance
   13 account-devices
    0 account-fake
    8 account-local
-  92 action-call
+ 193 action-call
   30 action-list
   11 action-surface
-  22 actions
+  27 actions
    5 agent-socket
-   1 alignment
-   0 alignment-dsp
-  32 amp-sim
-  18 amp-sim-dsp
-  10 amp-sim-engine
+  11 alignment
+  10 alignment-dsp
+  37 amp-sim
+  32 amp-sim-dsp
+  12 amp-sim-engine
   15 amp-sim-view
-   9 analysis
+  11 analysis
    0 analysis-dsp
   25 annotations
   16 app-frame
-  26 arrangement-canvas
+  31 arrangement-canvas
   16 arrangement-overview
    0 arrangement-raw
    4 arrangement-table
-  10 au-host
- 111 audio
-  17 audio-controls
-  33 audio-device
+  12 au-host
+ 112 audio
+  18 audio-controls
+  37 audio-device
    3 audio-device-conformance
-   8 audio-editor
-   6 audio-editor-canvas
-   5 audio-editor-view
-  49 audio-files
-  81 audio-item
-   7 audio-item-document
-  10 audio-item-player
-  10 audio-session
+  41 audio-editor
+  19 audio-editor-canvas
+   6 audio-editor-view
+  48 audio-files
+ 129 audio-item
+   8 audio-item-document
+   9 audio-item-player
+  12 audio-session
    0 audio-session-fake
-   7 audio-session-ios
-   7 audio-session-none
- 109 automation
+   9 audio-session-ios
+   9 audio-session-none
+ 174 automation
    2 automation-conformance
-  35 automation-lane
-   7 automation-writer
-  25 automation-writing
+  34 automation-lane
+   8 automation-writer
+  73 automation-writing
    1 automation-writing-conformance
   32 bass-channel
   25 bass-channel-dsp
@@ -64,645 +64,644 @@
   38 call
    4 call-view
   19 card-canvas
-  61 carrier
+  68 carrier
    8 carrier-conformance
-  12 carrier-fake
-  25 changes
+  14 carrier-fake
+  30 changes
    2 changes-conformance
    0 changes-fake
-  51 chart
-  43 chart-apply
+  72 chart
+  65 chart-apply
    0 chart-bench
- 104 chart-document
-   7 chart-document-text
-  39 chart-editing
-   9 chart-heard
-  48 chart-midi
-   8 chart-part
+ 145 chart-document
+  30 chart-document-text
+  61 chart-editing
+  11 chart-heard
+  69 chart-midi
+  10 chart-part
   12 chart-playback
-  42 chart-reader
-  65 chord-chart
+  64 chart-reader
+  90 chord-chart
    5 chord-chart-view
-  15 clap-extensions
-  10 clap-host
+  17 clap-extensions
+  12 clap-host
    4 clean-up-view
-   7 click-instrument
- 138 clip-grid
+   8 click-instrument
+ 143 clip-grid
    4 clip-grid-view
    8 clip-launch
-  68 color-palette
- 120 comment
-  68 comp
-  11 comp-engine
- 200 comping
-   8 comping-dsp
-  25 components
+  93 color-palette
+ 143 comment
+  92 comp
+  13 comp-engine
+ 265 comping
+   9 comping-dsp
+  30 components
   22 connected-drives
-  24 control-surface
+  29 control-surface
    0 cradle-mix
-   4 crash-report
- 199 curve
+   5 crash-report
+ 283 curve
    0 daslight
-   1 daw-convert
-   2 daw-convert-ableton
+  11 daw-convert
+  12 daw-convert-ableton
    0 daw-convert-cli
-   2 daw-convert-interchange
-   2 daw-convert-logic
-   2 daw-convert-protools
-   6 daw-convert-rpp
+  12 daw-convert-interchange
+  12 daw-convert-logic
+  12 daw-convert-protools
+  15 daw-convert-rpp
   14 dawproject-to-project
-  32 deesser
-  11 deesser-dsp
-  10 deesser-engine
+  39 deesser
+  14 deesser-dsp
+  13 deesser-engine
   15 deesser-view
-  60 delay
-  40 delay-dsp
-  11 delay-engine
+  73 delay
+  42 delay-dsp
+  13 delay-engine
   15 delay-view
-  14 desk-items
+  15 desk-items
    4 desk-view
-   9 deterministic
-   7 device-input
+  10 deterministic
+   9 device-input
    8 device-link
    0 device-relay
-  10 device-settings
+  12 device-settings
    2 device-settings-conformance
    0 device-settings-fake
-   7 device-settings-file
-  31 dmx
-   7 dmx-artnet
-  37 dmx-encode
-  30 dmx-out
+   8 device-settings-file
+  34 dmx
+   8 dmx-artnet
+  44 dmx-encode
+  34 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
-   7 dmx-outlet
+   8 dmx-outlet
    4 dock
    6 dock-model
-  15 drive-access
+  22 drive-access
    3 drive-access-conformance
-  10 drive-access-fake
+  12 drive-access-fake
    3 drive-carrier
-   9 drive-walk
-  17 drum-hits
-  30 drum-trigger
-  15 drum-trigger-dsp
-  10 drum-trigger-engine
+  11 drive-walk
+  19 drum-hits
+  42 drum-trigger
+  32 drum-trigger-dsp
+  12 drum-trigger-engine
    0 drum-trigger-view
- 105 dsp-core
-  35 dynamics-dsp
+ 119 dsp-core
+  43 dynamics-dsp
   15 dynamics-view
-  29 edit-classes-dsp
-   8 edit-plan-dsp
- 112 editing
+  45 edit-classes-dsp
+   9 edit-plan-dsp
+ 153 editing
    2 editing-conformance
-   7 editing-engine
+   8 editing-engine
    0 editing-fake
- 114 effect-chains
-  23 effect-face
-  25 effect-library
+ 177 effect-chains
+  26 effect-face
+  30 effect-library
    1 effect-library-conformance
-   7 effect-library-folder
-  13 effect-library-show
-   9 effect-making
-  19 effect-panel
-  22 effect-schemas
-   9 effect-slot
+   8 effect-library-folder
+  14 effect-library-show
+  10 effect-making
+  20 effect-panel
+  25 effect-schemas
+  11 effect-slot
   31 effect-stack
    6 elsewhere-view
    0 engine
-  10 engine-part
-   7 engine-readings
+  11 engine-part
+   8 engine-readings
   48 engraver
   43 engraving-canvas
    4 envelope-manager
-  76 eq
-  45 eq-dsp
-  11 eq-engine
-   0 eq-regions
+  97 eq
+  52 eq-dsp
+  13 eq-engine
+  29 eq-regions
   18 eq-view
-   8 event-dsp
-   8 event-report
-   9 example-song
-  26 face
-  29 face-form
-  20 face-library
+   9 event-dsp
+   9 event-report
+   4 example-song
+  30 face
+  33 face-form
+  21 face-library
   20 factory-settings
    0 fasttrackstudio
   36 finale-import
- 139 fixture
-  14 fixture-test
+ 182 fixture
+  24 fixture-test
    5 follower
-  47 fts-audio-ui
-  66 fts-theme
+  55 fts-audio-ui
+  76 fts-theme
    4 fx-bay
-  40 gain-staging
-  56 gate
-  11 gate-engine
+  51 gain-staging
+  79 gate
+  13 gate-engine
    9 gdtf
-   8 golden-prepare
+  10 golden-prepare
    5 golden-session
-  27 golden-template
-  14 graph
+  37 golden-template
+  16 graph
    2 graph-conformance
-   7 graph-engine
+   9 graph-engine
    0 graph-fake
- 102 group
-  28 guide
-   8 guide-instrument
-  20 headless-window
+ 143 group
+  44 guide
+  11 guide-instrument
+  47 headless-window
   19 held-notes
-  26 history
+  32 history
    2 history-conformance
    0 history-fake
-   8 hits-dsp
-  13 home-link
-  17 home-machine
+  10 hits-dsp
+  14 home-link
+  27 home-machine
    0 ignition
    6 ignition-arrangement
    7 ignition-desk
    2 ignition-engine
-  23 ignition-library
+  31 ignition-library
    6 ignition-link
    6 ignition-pages
   10 image-item
-  18 input-select
+  19 input-select
   15 interchange
-   9 iroh-carrier
- 198 item
-  70 item-editing
-   7 job-board
-  30 jobs
+  13 iroh-carrier
+ 263 item
+  69 item-editing
+   8 job-board
+  36 jobs
    2 jobs-conformance
-   2 jobs-fake
-   8 jsfx-host
-   2 kept-drive-access
-  86 key-bindings
+   3 jobs-fake
+  10 jsfx-host
+   9 kept-drive-access
+ 101 key-bindings
   21 key-profiles
    4 key-sequence
-  34 keyboard-focus
+  54 keyboard-focus
   15 keyflow-annotate
    0 keyflow-app
    1 keyflow-desktop-assembly
-   2 keyflow-drive
+   3 keyflow-drive
    6 keyflow-export
    7 keyflow-import
-  57 keyflow-lang
+  78 keyflow-lang
    2 keyflow-live-assembly
    0 keyflow-lsp
    4 keyflow-pages
    1 keyflow-web-assembly
    0 kf
-  15 kit-lanes
-   9 lan-carrier
+  16 kit-lanes
+  11 lan-carrier
    0 launcher-dev
-   6 launcher-home
-  22 launcher-model
-  10 launcher-view
+  11 launcher-home
+  30 launcher-model
+  17 launcher-view
   19 level-scale
    6 library-bundle
-  45 light-arena
+  52 light-arena
    9 light-beams
-  44 light-colour
-  28 light-effect-library
-  40 light-fixture
+  51 light-colour
+  30 light-effect-library
+  47 light-fixture
    3 light-frames
-  33 light-patch
-  27 light-playback
- 110 light-safety
-  26 light-safety-engine
-  32 light-show
+  36 light-patch
+  29 light-playback
+ 151 light-safety
+  28 light-safety-engine
+  34 light-show
    0 light-show-authoring
-  44 lighting-data
-  91 lighting-item
-   7 lighting-item-document
-   7 lighting-item-player
+  48 lighting-data
+  90 lighting-item
+   8 lighting-item-document
+   8 lighting-item-player
   33 lighting-item-preview
   15 lighting-item-view
   17 lighting-lane
    7 lighting-lens
-   7 lighting-pictures
-  28 lights
-  33 limiter
-  11 limiter-engine
+   9 lighting-pictures
+  33 lights
+  38 limiter
+  13 limiter-engine
   10 live-tap
-   8 loading
+   9 loading
    4 loading-view
-   3 logic
-   7 loop-info
-   7 loopback-carrier
-  17 loro-project
-  30 luau-web
+  13 logic
+   8 loop-info
+   9 loopback-carrier
+  23 loro-project
+  32 luau-web
    1 lyric-alignment
-  45 lyrics
+  67 lyrics
    6 lyrics-view
-   8 mackie-control
+   9 mackie-control
   12 macro-cells
    8 macro-files
   24 macro-modulation
    7 macro-page
    8 macro-sets
-  35 macros
+  34 macros
    4 mark-manager
- 134 marker
+ 179 marker
    3 mcp-client
-  88 media
+ 141 media
    4 media-bay
    3 media-conformance
-  24 media-finding
+  36 media-finding
    9 media-link
    9 media-pictures
    0 media-pieces
-   7 media-store
-  27 media-streaming
+   8 media-store
+  33 media-streaming
    2 media-streaming-conformance
    0 media-streaming-fake
   10 media-transfer
-  10 metronome
-  35 mic-modeling
-   9 mic-modeling-dsp
-   8 mic-modeling-engine
+   9 metronome
+  44 mic-modeling
+  11 mic-modeling-dsp
+  10 mic-modeling-engine
   15 mic-modeling-view
   88 midi
-  28 midi-audition
-  63 midi-conventions
-  26 midi-device
+  36 midi-audition
+ 100 midi-conventions
+  37 midi-device
    2 midi-device-conformance
    0 midi-device-fake
-  33 midi-editor
+  51 midi-editor
   15 midi-editor-canvas
   14 midi-editor-view
-    7 midi-file
-  95 midi-item
-   7 midi-item-document
-  10 midi-item-player
-   8 midi-ports
-  53 midi-selection
-  10 midi-sync
-   8 mix-review
- 103 mix-snapshot
- 102 mix-variants
-   0 mix-wave
- 116 mixer
-  17 mixer-canvas
-  18 mixer-store
-  16 mixer-view
-  25 mixer-view-model
-  45 modulation
-  36 modulation-dsp
-  11 modulation-engine
+   8 midi-file
+ 182 midi-item
+   8 midi-item-document
+   9 midi-item-player
+  10 midi-ports
+  58 midi-selection
+  12 midi-sync
+  12 mix-review
+ 144 mix-snapshot
+ 143 mix-variants
+   8 mix-wave
+ 159 mixer
+  18 mixer-canvas
+  19 mixer-store
+  17 mixer-view
+  35 mixer-view-model
+  50 modulation
+  41 modulation-dsp
+  13 modulation-engine
   15 modulation-view
   30 multi-tool
-  38 multiband
-  36 multiband-dsp
-  67 music-catalog
-  37 nam
-  10 nam-engine
+  46 multiband
+  44 multiband-dsp
+  92 music-catalog
+  42 nam
+  12 nam-engine
    0 nam-library
-   0 nam-plugin-chunk
+  17 nam-plugin-chunk
    4 no-hit-view
    2 notation
    1 notation-conformance
    0 notation-fake
   23 notation-view
-  40 note-effects
-  31 note-effects-dsp
+  39 note-effects
+  30 note-effects-dsp
   13 note-effects-engine
- 122 note-map
-  14 note-map-library
- 199 note-range
+ 151 note-map
+  15 note-map-library
+ 207 note-range
    4 notes-view
-   7 null-device
-   7 offline-device
-   9 old-session
-   9 old-settings
+   8 null-device
+   8 offline-device
+  11 old-session
+   4 old-settings
    1 old-signal-import
-  30 package
+  29 package
    8 package-files
- 128 palette
- 202 parameter-modulation
- 328 parameters
+ 171 palette
+ 201 parameter-modulation
+ 336 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
    9 part-tightening-dsp
- 137 patch
+ 180 patch
   42 patch-change
    2 patch-change-conformance
    0 patch-change-fake
-   7 patch-change-local
-   8 peak-store
-  58 people
+   8 patch-change-local
+   9 peak-store
+  74 people
    0 people-account
    2 people-conformance
    0 people-fake
    0 people-files
-  18 people-text
-  24 performance-meter
-  64 pitch
+  21 people-text
+  29 performance-meter
+  81 pitch
   38 pitch-correction
   13 pitch-correction-dsp
   12 pitch-correction-engine
-  14 pitch-detection-dsp
-  45 pitch-dsp
-  10 pitch-engine
-   8 placement-dsp
+  23 pitch-detection-dsp
+  52 pitch-dsp
+  13 pitch-engine
+   9 placement-dsp
    5 play-surface
    4 play-surface-view
- 127 playback
-  60 player-click
+ 170 playback
+  57 player-click
    8 player-click-tracks
-  17 plugin-audio
+  19 plugin-audio
   29 plugin-core
   21 plugin-editor
   18 plugin-faces
- 154 plugin-host
+ 216 plugin-host
    9 plugin-host-conformance
    5 plugin-host-fake
-  49 plugin-input
-  24 plugin-instance
-  13 plugin-processors
-   8 plugin-router
-  10 plugin-sandbox
-  10 plugin-scan
-  10 plugin-window
+  56 plugin-input
+  38 plugin-instance
+  15 plugin-processors
+  10 plugin-router
+  12 plugin-sandbox
+  12 plugin-scan
+  12 plugin-window
   19 preset-browser
-   7 preset-library
+   8 preset-library
    0 pro-faces
-   3 pro-tools
- 328 processor
+  13 pro-tools
+ 344 processor
   54 processor-conformance
-  22 progress-view
-  26 progress-view-model
- 101 project
+  23 progress-view
+  33 progress-view-model
+ 142 project
    3 project-conformance
-  10 project-document
-  23 project-export
-  26 project-file
+  16 project-document
+  28 project-export
+  31 project-file
    2 project-file-conformance
    0 project-file-fake
-  10 project-graph
-   9 project-import
+  12 project-graph
+  10 project-import
   10 project-to-dawproject
-   8 project-to-rpp
-   8 quantize-dsp
-  16 realtime-thread
+  14 project-to-rpp
+   9 quantize-dsp
+  44 realtime-thread
   20 reaper-notation
-   7 recorder
- 103 recording
+   8 recorder
+ 144 recording
    8 recording-tempo
    4 recording-view
-  23 reference-compare
+  28 reference-compare
   12 reference-lane
   12 reference-playback
- 107 render
- 105 render-ahead
-   7 render-ahead-player
+ 149 render
+ 147 render-ahead
+   8 render-ahead-player
    3 render-conformance
-   7 render-engine
+   8 render-engine
    0 render-fake
-   9 render-page
+  10 render-page
    4 render-view
-  60 reverb
-  40 reverb-dsp
-  11 reverb-engine
+  78 reverb
+  44 reverb-dsp
+  13 reverb-engine
   15 reverb-view
    7 review-view
-  26 room
+  31 room
    2 room-conformance
    0 room-fake
-   7 room-files
- 124 routing
+   8 room-files
+ 192 routing
    4 routing-matrix
-  28 rpp
-  13 rpp-to-project
-  24 sample-stream
+  31 rpp
+  16 rpp-to-project
+  20 sample-stream
   22 sampler
   14 sampler-bank
   19 sampler-dsp
   11 sampler-engine
    0 sampler-pack-builder
    0 sandboxed-plugin
-  58 saturation
-  40 saturation-dsp
-  11 saturation-engine
+  70 saturation
+  42 saturation-dsp
+  13 saturation-engine
   15 saturation-view
   34 score-items
    5 screen-surface
    4 screen-surface-view
- 125 script-state
+ 143 script-state
    4 seat-screens
-  42 session
+  49 session
    0 session-app
-   6 session-chart
+  29 session-chart
    2 session-conformance
    0 session-fake
-   7 session-history
-  10 session-host
-  12 session-link
-   5 session-people
-  34 session-text
+   8 session-history
+  11 session-host
+  17 session-link
+   8 session-people
+  41 session-text
    6 session-touch
    8 set-performance
    4 set-performance-view
-  27 set-playback
+  32 set-playback
    2 set-playback-conformance
    0 set-playback-fake
-  52 setlist
-   6 setlist-bar
-   3 setlist-conformance
-   7 setlist-drive
-   2 setlist-fake
+  68 setlist
+   4 setlist-bar
+   7 setlist-conformance
+   8 setlist-drive
+   6 setlist-fake
   19 setlist-files
    4 setlist-import
    6 setlist-planner
    5 setlist-send
- 122 show
-  25 show-cook
+ 163 show
+  27 show-cook
    0 show-engine
-   7 show-follow
-  16 show-import
+  11 show-follow
+  18 show-import
    6 show-link
-  32 show-log
+  31 show-log
    8 show-log-file
-  30 show-mode
+  29 show-mode
    4 show-mode-view
-  26 show-player
-  10 show-position
-  37 show-recording
+  28 show-player
+  14 show-position
+  36 show-recording
    8 show-recording-import
    0 showcase
    6 showcase-kit
- 138 signal
+ 200 signal
    0 signal-app
    3 signal-arrangement-view
    1 signal-assembly
    0 signal-clap
    2 signal-conformance
   11 signal-cues
-  12 signal-dsp
-  10 signal-engine
+  14 signal-dsp
+  12 signal-engine
    0 signal-fake
    0 signal-grid
    5 signal-lens
-  23 signal-live
+  28 signal-live
    9 signal-live-view
   23 signal-model
    2 signal-pages
   56 signal-performance
    6 signal-performance-conformance
    4 signal-performance-fake
-   9 signal-performance-store
+  11 signal-performance-store
    0 signal-reaper-extension
   10 signal-rig-link
-  19 signal-support
+  33 signal-support
   14 signal-view
   16 signal-view-model
    0 signal-web
   10 signal-widgets
-   7 silence-watch
-   9 slicing-dsp
-   8 slip-dsp
-   9 socket-carrier
-  53 song
+   8 silence-watch
+  12 slicing-dsp
+   9 slip-dsp
+  10 socket-carrier
+  70 song
   10 song-arrangement
-  39 song-base
+  62 song-base
    2 song-base-project
- 103 song-chart
+ 144 song-chart
    3 song-fixture
- 119 song-key
-  33 song-map
+ 166 song-key
+  35 song-map
    5 song-notes-lens
-   7 song-place
+  16 song-place
    3 song-room
-   7 song-structure
-   9 song-template
+  52 song-structure
+  11 song-template
    4 song-view
-  10 sound-card
+   9 sound-card
   23 sound-layers
   10 sound-layers-engine
   16 sound-layers-view
   13 sound-link
    1 sound-space
-  19 sound-stream
+  29 sound-stream
   30 sound-tags
-  21 spectrum-dsp
- 164 spelling
+  20 spectrum-dsp
+ 219 spelling
    8 stage-3d
    4 stage-feed-inprocess
    4 stage-link
    0 stage-page
-  15 stage-picture
+  16 stage-picture
    5 stage-view
    1 stage-web
-  35 standby
+  34 standby
    4 step-words
-   7 streaming-store
+   8 streaming-store
   11 stretch-dsp
-  17 strip-art
-   7 strip-fader
-   7 strip-meter
+   9 strip-fader
+   9 strip-meter
    3 studio
-   6 studio-assembly
-  10 studio-config
+   8 studio-assembly
+  12 studio-config
    0 studio-connect-ableton
-   6 studio-engine
+   7 studio-engine
    0 studio-ios-assembly
    6 studio-mcp
    1 studio-sandbox-assembly
-  50 studio-utils
+  51 studio-utils
    4 studio-web
    6 studio-web-assembly
-   0 studio-web-engine
-   7 surface-host
-  48 sync
+   1 studio-web-engine
+   8 surface-host
+  57 sync
    3 sync-conformance
    3 sync-fake
-  30 synth
+  29 synth
   14 synth-dsp
   13 synth-engine
-   7 system-clock
+   8 system-clock
    9 system-motion
-   8 system-video-decoder
-   8 system-video-writer
-  30 telemetry
+  10 system-video-decoder
+  10 system-video-writer
+  40 telemetry
   11 telemetry-view
-   0 tempo-detect
- 211 tempo-map
+  10 tempo-detect
+ 284 tempo-map
    8 test-plugins
   21 text-files
-  64 theme
-  18 theme-widget
- 359 time
+  75 theme
+  20 theme-widget
+ 372 time
    3 time-conformance
- 199 timebase
-  11 timecode
-  66 timeline
-  30 timeline-editing
-  25 timeline-lanes
+ 264 timebase
+  13 timecode
+  81 timeline
+  35 timeline-editing
+  26 timeline-lanes
   15 timeline-view
-  21 timeline-view-model
-  51 tool
+  29 timeline-view-model
+  78 tool
    9 tool-conformance
-  29 tool-host
+  31 tool-host
    4 tool-script
- 226 track
-   9 track-colours
+ 294 track
+  12 track-colours
    2 track-conformance
-   7 track-fader
+   8 track-fader
    4 track-manager
    4 track-organizer
-  28 track-template
-  36 transient
-  15 transient-dsp
-  10 transient-engine
- 109 transport
+ 143 track-template
+  42 transient
+  33 transient-dsp
+  13 transient-engine
+ 110 transport
   15 transport-bar
    2 transport-conformance
-  10 transport-engine
+   9 transport-engine
    0 transport-fake
-  28 transport-link
-  11 transport-sync
+  34 transport-link
+  14 transport-sync
   10 tuner-dsp
    6 tuning-editor
    4 tuning-editor-view
-  41 unison
-  10 unison-engine
-  39 value-drag
+  54 unison
+  13 unison-engine
+  51 value-drag
    0 valverig-nam
-  56 video
-  31 video-decoder
+  66 video
+  37 video-decoder
    3 video-decoder-conformance
    4 video-decoder-fake
-  42 video-device
+  53 video-device
    0 video-device-conformance
-   7 video-edit-list
-  40 video-item
-   8 video-item-document
-   8 video-item-player
-   9 video-making
-   7 video-outlet
-   8 video-recorder
+   8 video-edit-list
+  51 video-item
+  10 video-item-document
+  10 video-item-player
+  10 video-making
+   8 video-outlet
+  10 video-recorder
   15 video-view
    0 view-bench
    0 view-bench-join
-  17 view-fixtures
-  13 view-shell
+  19 view-fixtures
+  14 view-shell
    4 view-test
    0 visualizer-3d
    9 vocal-cleanup-dsp
- 102 vocal-leveling
-  17 vocal-leveling-dsp
-  30 vocal-tuning
-  12 vocal-tuning-dsp
-   7 vocal-tuning-engine
-  10 vst3-host
-  36 web-canvas
+ 143 vocal-leveling
+  18 vocal-leveling-dsp
+  69 vocal-tuning
+  20 vocal-tuning-dsp
+   9 vocal-tuning-engine
+  12 vst3-host
+  45 web-canvas
    8 web-carrier
   14 web-drive-access
    7 web-page
    4 which-key
-  32 window-parts
+  39 window-parts
   30 word-merge
    7 workflows
-  23 workspace
+  28 workspace
    0 xtask
