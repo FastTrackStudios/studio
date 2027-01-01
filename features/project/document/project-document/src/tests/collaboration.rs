@@ -589,6 +589,52 @@ fn reversible_view(apart: bool) {
     assert!(window.step_view().is_none());
 }
 
+/// The arrangement keeps its layout while the item list is the same one: an
+/// edit of something else, and its undo, must not swap it for an equal one.
+#[test]
+fn a_colour_and_its_undo_keep_the_item_list_after_an_item_moved() {
+    use project::Project;
+    for apart in [false, true] {
+        let window = ProjectDocument::new(1);
+        window.execute_all(&song().building_actions()).unwrap();
+        if apart {
+            window.read_apart(1);
+        }
+        let shown = || {
+            let start = std::time::Instant::now();
+            loop {
+                let latest = window.latest();
+                if latest.current {
+                    break latest.project;
+                }
+                assert!(start.elapsed() < std::time::Duration::from_secs(5));
+                std::thread::yield_now();
+            }
+        };
+        let moved = ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(1),
+            position: 2.0,
+        };
+        let colour = MixerAction::SetColor {
+            id: TrackId(1),
+            color: Some(77),
+        };
+        for undone in [false, true] {
+            Project::execute(&window, moved.clone().into()).unwrap();
+            let mut items = shown().items;
+            if undone {
+                Project::execute(&window, ProjectAction::History(HistoryAction::Undo)).unwrap();
+                items = shown().items;
+            }
+            for action in [colour.clone().into(), ProjectAction::History(HistoryAction::Undo)] {
+                Project::execute(&window, action.clone()).unwrap();
+                assert!(shown().items.shares(&items), "apart {apart}, move undone {undone}: {action:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn one_item_and_a_track_rename_each_keep_their_own_reversible_view() {
     use project::Project;
