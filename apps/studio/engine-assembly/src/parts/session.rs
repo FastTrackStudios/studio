@@ -215,6 +215,7 @@ impl Engine {
                 }
                 let _writing = match file {
                     ProjectFileAction::SaveSession { .. } | ProjectFileAction::CheckpointSession { .. } => {
+                        self.take_in_before_saving();
                         self.keep_windows_changes(Windows::All).map_err(|error| {
                             Refusal::ProjectFile(project_file::ProjectFileError::Disk {
                                 path: error.folder,
@@ -536,8 +537,9 @@ impl Engine {
     /// Write the session's text, in the file it was opened from
     /// (`<folder>/<name>.session` for a new one). Gives the file.
     /// What was done in a plug-in's window still open, or not yet kept, is
-    /// kept first.
+    /// kept first, and what the windows did is taken in.
     pub fn save(&self) -> Result<std::path::PathBuf, OpenError> {
+        self.take_in_before_saving();
         self.keep_windows_changes(Windows::All)?;
         let _job = crate::Activity::start(&self.jobs, "Saving song");
         Ok(self.session.save()?)
@@ -645,8 +647,10 @@ impl Engine {
         self.session.which()
     }
 
-    /// A recovery file outside the song needs absolute media paths.
+    /// A recovery file outside the song needs absolute media paths. It has
+    /// what the windows did.
     pub fn recovery_state(&self) -> project::ProjectState {
+        self.take_in_windows(std::time::Duration::ZERO);
         self.session.for_another_folder()
     }
 

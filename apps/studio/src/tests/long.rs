@@ -23,8 +23,8 @@ use super::common::{Room, Window, engine};
 use crate::screen::Screen;
 use crate::studio::{Recording, Studio};
 
-const LONG: Duration = Duration::from_secs(60);
-const BASS: TrackId = TrackId(1);
+pub(super) const LONG: Duration = Duration::from_secs(60);
+pub(super) const BASS: TrackId = TrackId(1);
 /// What the bottom line calls it.
 const LISTENING: &str = "Best comp, Bass";
 
@@ -123,18 +123,18 @@ impl Recording for Slow {
 
 /// A song in a folder, open in a window: a bass with two takes, the first
 /// playing.
-struct Song {
-    folder: PathBuf,
-    room: Room,
-    studio: Rc<RefCell<Studio>>,
-    window: Window,
+pub(super) struct Song {
+    pub(super) folder: PathBuf,
+    pub(super) room: Room,
+    pub(super) studio: Rc<RefCell<Studio>>,
+    pub(super) window: Window,
     began: mpsc::Receiver<()>,
     go: mpsc::Sender<()>,
     _root: tempfile::TempDir,
 }
 
 impl Song {
-    fn open() -> Song {
+    pub(super) fn open() -> Song {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("River");
         let engine = engine();
@@ -204,7 +204,7 @@ impl Song {
         }
     }
 
-    fn does(&mut self, action: impl Into<Action>) -> Result<(), String> {
+    pub(super) fn does(&mut self, action: impl Into<Action>) -> Result<(), String> {
         let action = action.into();
         let done = self.window.does(|screen| screen.run_request(action));
         self.frame();
@@ -224,21 +224,21 @@ impl Song {
         self.begun();
     }
 
-    fn begun(&self) {
+    pub(super) fn begun(&self) {
         self.began.recv_timeout(LONG).expect("the engine is asked");
     }
 
-    fn go_on(&self) {
+    pub(super) fn go_on(&self) {
         self.go.send(()).expect("the engine is there");
     }
 
-    fn frame(&mut self) {
+    pub(super) fn frame(&mut self) {
         self.window.tick();
         self.room.pump();
         self.window.settle();
     }
 
-    fn until(&mut self, what: &str, mut there: impl FnMut(&mut Song) -> bool) {
+    pub(super) fn until(&mut self, what: &str, mut there: impl FnMut(&mut Song) -> bool) {
         let begun = Instant::now();
         while !there(self) {
             assert!(begun.elapsed() < LONG, "never {what}: {:?}", self.refused());
@@ -261,7 +261,7 @@ impl Song {
         self.window.does(|screen| screen.still_working().0)
     }
 
-    fn song(&self) -> ProjectState {
+    pub(super) fn song(&self) -> ProjectState {
         self.studio.borrow().state()
     }
 
@@ -275,7 +275,7 @@ impl Song {
     }
 
     /// The song as its file alone has it, opened somewhere else.
-    fn in_its_file(&self) -> ProjectState {
+    pub(super) fn in_its_file(&self) -> ProjectState {
         let elsewhere = tempfile::tempdir().unwrap();
         let file = std::fs::read_dir(&self.folder)
             .unwrap()
@@ -307,7 +307,7 @@ impl Song {
     }
 }
 
-fn opened(folder: &Path) -> ProjectState {
+pub(super) fn opened(folder: &Path) -> ProjectState {
     let engine = engine();
     engine.open(folder).expect("it opens");
     let state = engine.project.state();
@@ -315,14 +315,14 @@ fn opened(folder: &Path) -> ProjectState {
     state
 }
 
-fn volume(gain: f64) -> MixerAction {
+pub(super) fn volume(gain: f64) -> MixerAction {
     MixerAction::SetVolume {
         id: StripId::Track(BASS),
         gain,
     }
 }
 
-fn gain(song: &ProjectState) -> f64 {
+pub(super) fn gain(song: &ProjectState) -> f64 {
     song.mixer.strip(BASS).gain
 }
 

@@ -45,7 +45,8 @@ pub(crate) enum Prompt {
 fn waiting(screen: &Screen) -> bool {
     let Some(hub) = &screen.platform.hub else { return false };
     let engine = hub.borrow().engine().clone();
-    screen.history_wait(true) != Ok(false)
+    screen.edits_being_made()
+        || screen.history_wait(true) != Ok(false)
         || crate::screen::pending::writing()
         || !engine.safe_to_close()
         || !matches!(engine.unwritten(), std::task::Poll::Ready(None))

@@ -603,7 +603,7 @@ fn an_edit_made_before_the_song_reached_the_window_is_in_it() {
 }
 
 /// Heartbeats with the time going on, as in the app.
-fn as_time_goes_by(studios: &mut [&mut Running]) {
+pub(super) fn as_time_goes_by(studios: &mut [&mut Running]) {
     for _ in 0..8 {
         for _ in 0..12 {
             for studio in studios.iter_mut() {
@@ -1045,7 +1045,7 @@ fn home_at(network: &FakeNetwork, song: &std::path::Path) -> Running {
 
 /// A device's engine with its own songs, or one that keeps none (no window,
 /// or a window that only joins); what's kept beside goes in `folder` too.
-fn device(folder: &std::path::Path, keeps_songs: bool) -> Arc<studio_engine::Engine> {
+pub(super) fn device(folder: &std::path::Path, keeps_songs: bool) -> Arc<studio_engine::Engine> {
     if keeps_songs {
         return kept_in(folder);
     }

@@ -751,6 +751,7 @@ impl Engine {
     ///
     /// It couldn't be given one: it isn't to be left.
     pub(crate) fn leave_song(&self) -> Result<(), Unkept> {
+        self.take_in_before_leaving();
         self.stop_before_leaving();
         self.end_rides();
         self.keep_windows_changes(Windows::All)?;
@@ -768,6 +769,7 @@ impl Engine {
             self.stop_before_leaving();
             self.end_rides();
         }
+        self.take_in_windows(Duration::ZERO);
         self.settle_before_leaving();
         self.keep_windows_changes(if self.transport.sent().playing {
             Windows::Changed
@@ -820,6 +822,7 @@ impl Engine {
     /// is whole on disk as this returns. The files are written before the
     /// plug-ins are asked, as one may never answer.
     pub fn finish(&self) {
+        self.take_in_before_leaving();
         self.session_host.receive(now_seconds() as f64 * 1_000.0);
         self.stop_before_leaving();
         self.end_rides();
