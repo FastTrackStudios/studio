@@ -53,6 +53,10 @@ pub struct Loaded {
     pub missing: Vec<String>,
     /// Those of a name several of its tracks have ([`render::Buses::shared`]).
     pub shared: Vec<String>,
+    /// The step of its history it's as, and whether it was edited since
+    /// ([`BouncedSong::revision`]).
+    pub revision: Option<u64>,
+    pub edited_since: bool,
 }
 
 #[derive(Default)]
@@ -249,6 +253,8 @@ impl Run {
                 self.tell(|report| {
                     report.songs[n].missing.clone_from(&loaded.missing);
                     report.songs[n].shared.clone_from(&loaded.shared);
+                    report.songs[n].revision = loaded.revision;
+                    report.songs[n].edited_since = loaded.edited_since;
                 });
                 self.song(&loaded, request, folder, &name)
             });

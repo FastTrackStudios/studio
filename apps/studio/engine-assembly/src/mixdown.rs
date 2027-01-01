@@ -71,7 +71,10 @@ impl EngineMixdown {
     /// The song as it is now, kept: what's done to it, or which song is
     /// open, doesn't change what this plays.
     pub(crate) fn as_it_is(&self) -> SongAsItWas {
+        let mut at = self.session.at();
         let state = self.project.state();
+        // Edited as it was read: it may have that too.
+        at.edited_since |= self.session.at() != at;
         let (plugins, tuner) = if self.live {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             (mix.plugin_states(), Some(mix.tuner.clone()))
@@ -87,6 +90,7 @@ impl EngineMixdown {
             media: self.folder(),
             session: self.session.folder(),
             state,
+            at,
             plugins,
             tuner,
             as_played: false,
@@ -103,13 +107,13 @@ impl EngineMixdown {
     pub(crate) fn song_in(&self, folder: &Path) -> Result<SongAsItWas, String> {
         let is_open = || self.session.folder().is_some_and(|open| crate::parts::songs::same(&open, folder));
         for _ in 0..3 {
-            let state = match self.session.song_state(folder).map_err(|why| why.to_string())? {
-                Some(state) => state,
+            let (state, at) = match self.session.song_state(folder).map_err(|why| why.to_string())? {
+                Some(read) => read,
                 None => {
-                    let state = is_open().then(|| self.project.state());
+                    let read = is_open().then(|| (self.project.state(), self.session.at()));
                     // Another opened meanwhile: that was its project.
-                    let Some(state) = state.filter(|_| is_open()) else { continue };
-                    state
+                    let Some(read) = read.filter(|_| is_open()) else { continue };
+                    read
                 }
             };
             return Ok(SongAsItWas {
@@ -121,6 +125,7 @@ impl EngineMixdown {
                 media: folder.display().to_string(),
                 session: Some(folder.to_path_buf()),
                 state,
+                at,
                 plugins: Vec::new(),
                 tuner: None,
                 as_played: false,
@@ -143,6 +148,8 @@ pub(crate) struct SongAsItWas {
     /// Its session's folder, when it has one.
     session: Option<PathBuf>,
     pub(crate) state: ProjectState,
+    /// Where that is in its history.
+    pub(crate) at: session_history::SongAt,
     /// What its instances held, for the copies' own.
     plugins: Vec<(crate::Effect, plugin_host::State)>,
     tuner: Option<crate::TunerRef>,
