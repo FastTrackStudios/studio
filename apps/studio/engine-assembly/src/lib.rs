@@ -55,6 +55,7 @@ pub mod rig;
 mod song_analysis;
 mod song_differences;
 mod song_transport;
+mod sound_path;
 mod stop;
 mod taps;
 

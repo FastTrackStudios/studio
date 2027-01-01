@@ -103,6 +103,7 @@ mod signal_clap;
 mod signal_live;
 mod signal_view;
 mod song_analysis;
+mod sound_path;
 mod standby;
 mod streaming;
 mod strips_there;

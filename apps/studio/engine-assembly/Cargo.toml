@@ -50,6 +50,7 @@ home-machine.workspace = true
 sound-stream.workspace = true
 # Each strip's fader, playing its automation.
 strip-fader.workspace = true
+sound-path.workspace = true
 automation-writing.workspace = true
 # The mix against a reference track at one loudness (`reference.*`).
 reference-compare.workspace = true

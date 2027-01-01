@@ -429,6 +429,7 @@ fn sample(name: &str) -> Option<serde_json::Value> {
         "listen.listen" => json!({"points": [{"track": 1}, {"track": 2, "at": "pre_fx"}], "span": span}),
         "listen.listen_hits" => json!({"sum": 1, "mics": [1, 2], "hits": [0.3, 0.6]}),
         "listen.align_mics" => json!({"sum": 1, "mics": [1, 2], "hits": [0.3, 0.6]}),
+        "listen.trace_sound" => json!({"tracks": [1]}),
         "listen.compare" => json!({"span":span}),
         "listen.measure_mix" => json!({"tracks": [1], "span": span}),
         "listen.render_points" => json!({"points": [{"track": 2}], "span": span}),
@@ -464,7 +465,7 @@ fn every_listening_name_is_answered_or_waits_with_its_reason() {
         .filter(|e| e.name.contract == "listen")
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 28);
+    assert_eq!(names.len(), 29);
     let dir = tempfile::tempdir().unwrap();
     let engine = session(dir.path());
     // A report kept beside the song's files, for `listen.open_render` to
@@ -543,6 +544,9 @@ impl render::Listening for Listens {
     }
     fn measure_mix(&self, request: render::MeasureMix) -> Result<render::Measured, render::ListenError> {
         self.0.listening.measure_mix(request)
+    }
+    fn trace_sound(&self, request: render::TraceSound) -> Result<render::SoundTraced, render::ListenError> {
+        self.0.listening.trace_sound(request)
     }
     fn measure_sections(&self) -> Result<render::SectionsMeasured, render::ListenError> {
         self.0.listening.measure_sections()

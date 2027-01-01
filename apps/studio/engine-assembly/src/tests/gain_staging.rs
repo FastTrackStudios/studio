@@ -19,7 +19,7 @@ fn song(dir: &std::path::Path, amplitudes: &[f64]) -> Engine {
     tones(dir, amplitudes, 2)
 }
 
-fn tones(dir: &std::path::Path, amplitudes: &[f64], seconds: u32) -> Engine {
+pub(super) fn tones(dir: &std::path::Path, amplitudes: &[f64], seconds: u32) -> Engine {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: RATE,

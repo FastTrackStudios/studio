@@ -451,6 +451,7 @@ fn renders_the_mix(listen: &render::ListenAction) -> bool {
         L::OpenLiveTap { .. }
             | L::CloseLiveTap { .. }
             | L::ReadLiveTaps(_)
+            | L::TraceSound(_)
             | L::ReadListenCache
             | L::SetListenCacheLimit { .. }
             | L::ForgetListenCache
@@ -497,6 +498,7 @@ pub(crate) fn listen_with(
             });
         }
         A::Listen(request) => value(serde_json::to_value(listening.listen(request)?)),
+        A::TraceSound(request) => value(serde_json::to_value(listening.trace_sound(request)?)),
         A::ListenHits(request) => value(serde_json::to_value(listening.listen_hits(request)?)),
         A::AlignMics(request) => value(serde_json::to_value(listening.align_mics(request)?)),
         A::MeasureMix(request) => value(serde_json::to_value(listening.measure_mix(request)?)),

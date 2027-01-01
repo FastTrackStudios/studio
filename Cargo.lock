@@ -24373,6 +24373,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sound-path"
+version = "26.12.3"
+dependencies = [
+ "automation",
+ "curve",
+ "edit-classes-dsp",
+ "editing",
+ "effect-chains",
+ "eq",
+ "eq-dsp",
+ "mixer",
+ "mixer-view-model",
+ "parameters",
+ "project",
+ "render",
+ "routing",
+ "signal",
+ "track",
+]
+
+[[package]]
 name = "sound-space"
 version = "26.12.3"
 dependencies = [
@@ -25643,6 +25664,7 @@ dependencies = [
  "sound-card",
  "sound-layers",
  "sound-layers-engine",
+ "sound-path",
  "sound-stream",
  "stage-picture",
  "standby",

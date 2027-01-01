@@ -1843,6 +1843,38 @@ fn rack_reorders_copies_and_restores_a_mixed_bypass() {
     }
 }
 
+/// A strip's effects list shows its way to the master: the kick's EQ drawn,
+/// its compressor named and left out, and the gain of every stage, which
+/// follows the fader while it's open.
+#[test]
+fn a_strips_way_to_the_master_is_shown_and_follows_the_mix() {
+    let (mut room, studio, old, _) = an_effects_window();
+    drop(old);
+    room.pump();
+    let (mut window, screen) = super::window_point::draw_with_hub(studio.clone(), "Mix", Some(room.hub.clone()));
+    let has = |window: &mut Headless, text: &str| window.tree().elements.iter().any(|element| element.text == text);
+    window.in_runtime(|| screen.sound_path.clone().set(Some(KICK)));
+    settle(&mut window, 1300.);
+    settle(&mut window, 1400.);
+    picture(&mut window, "way-to-the-master.png");
+    assert!(window.find("[data-sound-path-graph]").is_some(), "the graph");
+    assert!(window.find("[data-eq-sum]").is_some() && window.find("[data-left-out]").is_some());
+    assert!(has(&mut window, "Altogether") && has(&mut window, "Master"));
+    assert!(!has(&mut window, "−6.0 dB"));
+    window.in_runtime(|| {
+        screen.run_action(
+            mixer::MixerAction::SetVolume {
+                id: KICK.into(),
+                gain: 0.501_187,
+            }
+            .into(),
+        )
+    });
+    settle(&mut window, 1500.);
+    settle(&mut window, 1600.);
+    assert!(has(&mut window, "−6.0 dB"), "the fader's stage");
+}
+
 #[test]
 fn strip_insert_comparison_swaps_settings_and_undoes_together() {
     use mixer::view::InsertOperation as Op;

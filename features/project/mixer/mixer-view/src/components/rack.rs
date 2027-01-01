@@ -54,6 +54,8 @@ pub struct InsertsHost {
     pub timeline: ReadSignal<timeline::Timeline>,
     pub replace: Callback<Option<BlockId>>,
     pub compare: Option<Callback<Owner>>,
+    /// A track's way to the master, shown.
+    pub trace: Option<Callback<TrackId>>,
     pub scope: Option<ReadSignal<Option<(TrackId, bool)>>>,
     pub show_only: Option<Callback<(TrackId, bool)>>,
     pub previews: Option<Callback<mixer::StripId, Vec<Row<Ask>>>>,
@@ -115,6 +117,11 @@ pub(super) fn done(
         Ask::CompareInserts(owner) => {
             if let Some(show) = host.and_then(|h| h.compare) {
                 show.call(owner)
+            }
+        }
+        Ask::TraceSound(track) => {
+            if let Some(show) = host.and_then(|h| h.trace) {
+                show.call(track)
             }
         }
         Ask::ShowOnly(track, vca) => {

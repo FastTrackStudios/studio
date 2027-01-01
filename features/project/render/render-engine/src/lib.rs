@@ -759,6 +759,10 @@ impl Listening for RenderEngine {
         })
     }
 
+    fn trace_sound(&self, request: render::TraceSound) -> Result<render::SoundTraced, ListenError> {
+        self.mix.trace(&request)
+    }
+
     fn measure_sections(&self) -> Result<SectionsMeasured, ListenError> {
         let (analysed, _) = self.analysed(false)?;
         Ok(analyze::sections_measured(&analysed, self.mix.song().marks.regions()))

@@ -105,6 +105,20 @@ pub trait Mixdown: Send + Sync {
     /// couldn't be made.
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String>;
 
+    /// What's between the sounds asked for and the master, read off the song
+    /// as it is now ([`crate::TraceSound`]).
+    ///
+    /// # Errors
+    ///
+    /// The request's own refusal, a track that isn't there, and a mix that
+    /// has no mixer to read.
+    fn trace(&self, asked: &crate::TraceSound) -> Result<crate::SoundTraced, crate::ListenError> {
+        let _ = asked;
+        Err(crate::ListenError::NotYet {
+            why: "this mix has no mixer to read".into(),
+        })
+    }
+
     /// Whether something is soloed now. The master is what is heard, so it
     /// has the solo; a point is written whatever is soloed: the two aren't
     /// one mix then.

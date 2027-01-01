@@ -582,6 +582,7 @@
   10 sound-layers-engine
   16 sound-layers-view
   13 sound-link
+  12 sound-path
    1 sound-space
   29 sound-stream
   30 sound-tags
