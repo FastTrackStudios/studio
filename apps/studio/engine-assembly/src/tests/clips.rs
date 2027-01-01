@@ -6,7 +6,7 @@ use super::recording::{click_and_mic, engine as recording_engine};
 
 use action_call::Value as Body;
 use actions::{Action, Refusal, Request};
-use clip_grid::{Plays, SceneId};
+use clip_grid::{ClipLaunchAction, Plays, SceneId};
 use item::{Item, ItemAction, ItemId};
 use midi_conventions::{Role, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
@@ -168,6 +168,85 @@ fn whats_recorded_for_a_slot_fills_it_in_whole_bars_and_is_one_step() {
     run(&engine, "history.undo", json!({})).unwrap();
     let state = engine.project.state();
     assert_eq!((state.items.on(TrackId(2)).count(), state.clip_grid.clips().count()), (0, 0));
+}
+
+/// Two tracks with a clip each in the scene 1: what a shut folder launches.
+fn folder_of_two(folder: &std::path::Path) -> (Engine, [ClipLaunchAction; 2]) {
+    let engine = with_a_clip(folder);
+    let track = Track::new(TrackId(2), "Shaker");
+    let item = Item {
+        track: track.id,
+        ..clicks(3, 100.0, 4.0, &[0.0])
+    };
+    engine
+        .project
+        .execute_all(vec![TrackAction::AddTrack { track }.into(), ItemAction::AddItem { item }.into()])
+        .unwrap();
+    run(&engine, "clip_grid.set_clip", json!({"track": 2, "scene": 1, "item": 3})).unwrap();
+    let launch = |track| ClipLaunchAction::LaunchClip {
+        track: TrackId(track),
+        scene: SceneId(1),
+    };
+    (engine, [launch(1), launch(2)])
+}
+
+/// What each of the two plays now, and the beats until what's next.
+fn both(engine: &Engine) -> [(Plays, bool); 2] {
+    let now = engine.clips_now();
+    [1, 2].map(|track| {
+        now.track(TrackId(track))
+            .map_or((Plays::Arrangement, false), |now| (now.now, now.next.is_some()))
+    })
+}
+
+const PLAYS: (Plays, bool) = (Plays::Clip { scene: SceneId(1) }, false);
+const WAITS: (Plays, bool) = (Plays::Arrangement, true);
+
+#[test]
+fn a_folders_clips_start_the_stopped_song_together() {
+    let folders = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    // One after another, the first starts the song and the second waits a bar.
+    let (engine, launches) = folder_of_two(folders[0].path());
+    for launch in &launches {
+        engine.launch_clips(std::slice::from_ref(launch), session::Author::LOCAL).unwrap();
+    }
+    heard(&engine, 1);
+    assert_eq!(both(&engine), [PLAYS, WAITS]);
+
+    let (engine, launches) = folder_of_two(folders[1].path());
+    engine.launch_clips(&launches, session::Author::LOCAL).unwrap();
+    heard(&engine, 1);
+    assert_eq!(both(&engine), [PLAYS; 2]);
+}
+
+#[test]
+fn a_folders_clips_land_on_one_bar_when_its_beat_comes_up_as_theyre_launched() {
+    let folder = tempfile::tempdir().unwrap();
+    let (engine, launches) = folder_of_two(folder.path());
+    engine.transport.execute(TransportAction::Play).unwrap();
+    // Just in time for the bar at beat 4; a tenth of a beat on, it isn't.
+    engine.render_wav(4 * BEAT - 3_600).unwrap();
+    engine.launch_clips(&launches[..1], session::Author::LOCAL).unwrap();
+    engine.render_wav(2_400).unwrap();
+    engine.launch_clips(&launches[1..], session::Author::LOCAL).unwrap();
+    heard(&engine, 1);
+    assert_eq!(both(&engine), [PLAYS, WAITS], "apart, a bar lies between them");
+    engine.launch_clips(&launches, session::Author::LOCAL).unwrap();
+    heard(&engine, 4);
+    assert_eq!(both(&engine), [PLAYS; 2]);
+}
+
+#[test]
+fn a_folder_with_a_clip_that_cant_be_launched_launches_none() {
+    let folder = tempfile::tempdir().unwrap();
+    let (engine, [first, _]) = folder_of_two(folder.path());
+    let gone = ClipLaunchAction::LaunchClip {
+        track: TrackId(2),
+        scene: SceneId(9),
+    };
+    engine.launch_clips(&[first, gone], session::Author::LOCAL).unwrap_err();
+    assert!(!engine.transport.state().playing);
+    assert_eq!(engine.clips_now(), clip_grid::ClipsNow::default());
 }
 
 #[test]

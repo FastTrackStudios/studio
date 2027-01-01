@@ -590,6 +590,10 @@ pub trait Recording {
     /// What only the engine serves (it listens to the audio: hits, comp
     /// analysis, quantising), run on its own copy; its answer, if any.
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
+    /// Clips launched as one, all on the same beat.
+    fn launch_clips(&self, _actions: &[clip_grid::ClipLaunchAction], _by: Author) -> Result<(), Refusal> {
+        Err(clip_grid::ClipLaunchError::Elsewhere.into())
+    }
     /// What a computed edit comes to for `project`, for the window to make
     /// on its own copy (its undo's then).
     /// Until `stop`.
@@ -715,6 +719,10 @@ impl Recording for studio_engine::Engine {
 
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal> {
         self.run(request)
+    }
+
+    fn launch_clips(&self, actions: &[clip_grid::ClipLaunchAction], by: Author) -> Result<(), Refusal> {
+        Ok(self.launch_clips(actions, by)?)
     }
 
     fn read_comments(
@@ -1463,6 +1471,17 @@ impl Studio {
             }
             .into()),
         }
+    }
+
+    /// Clips launched as one (a shut folder's): all on the same beat, or
+    /// none of them.
+    pub(crate) fn launch_clips(&self, actions: &[clip_grid::ClipLaunchAction]) -> Result<(), Refusal> {
+        for action in actions.iter().map(|action| Action::from(*action)) {
+            self.may(action.needs())?;
+            self.unlocked(&action)?;
+        }
+        let engine = self.recorder.as_ref().ok_or(clip_grid::ClipLaunchError::Elsewhere)?;
+        engine.launch_clips(actions, self.who.author)
     }
 
     /// The route the player hears on this input, with its delay.

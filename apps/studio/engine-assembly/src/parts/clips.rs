@@ -31,7 +31,7 @@ impl Engine {
     pub(crate) fn run_clips(&self, action: &actions::Action, by: session::Author) -> Result<Option<serde_json::Value>, actions::Refusal> {
         use actions::{Action, read::ReadAction};
         match action {
-            Action::ClipLaunch(action) => self.launch_clips(action, by)?,
+            Action::ClipLaunch(action) => self.launch_clips(std::slice::from_ref(action), by)?,
             Action::Read(ReadAction::GetClips) => {}
             _ => unreachable!("routed here by `run`"),
         }
@@ -61,23 +61,33 @@ impl Engine {
         }
     }
 
-    /// `action`, on the grid's next beat; the song starts when it's stopped.
+    /// `actions`, all of them or none, on the grid's next beat; the song
+    /// starts when it's stopped. Where the song is is asked once for them
+    /// all: asked for each, the beat could go by between two, and the first
+    /// starting a stopped song had the others wait a bar. A recording into a
+    /// slot is one on its own.
     ///
     /// # Errors
     /// Nothing is launched: why.
-    pub fn launch_clips(&self, action: &ClipLaunchAction, by: session::Author) -> Result<(), ClipLaunchError> {
+    pub fn launch_clips(&self, actions: &[ClipLaunchAction], by: session::Author) -> Result<(), ClipLaunchError> {
         if self.is_elsewhere() || self.config.heard_beside {
             return Err(ClipLaunchError::Elsewhere);
         }
-        if let ClipLaunchAction::RecordClip { track, scene } = *action {
+        if let [ClipLaunchAction::RecordClip { track, scene }] = *actions {
             return self.record_clip(track, scene, by);
         }
         let project = self.project.state();
         let here = self.here_in(&project);
-        self.with_launcher(|launcher| launcher.launch(action, &project, &here))?;
+        self.with_launcher(|launcher| {
+            let mut all = launcher.clone();
+            actions.iter().try_for_each(|action| all.launch(action, &project, &here))?;
+            *launcher = all;
+            Ok::<_, ClipLaunchError>(())
+        })?;
         self.hear_clips(&project);
-        let launches = matches!(action, ClipLaunchAction::LaunchClip { .. } | ClipLaunchAction::LaunchScene { .. });
-        if launches && !here.playing {
+        let launches =
+            |action: &ClipLaunchAction| matches!(action, ClipLaunchAction::LaunchClip { .. } | ClipLaunchAction::LaunchScene { .. });
+        if actions.iter().any(launches) && !here.playing {
             // Refused only while something else has the transport (a leader
             // followed): its play starts the clips.
             let _ = self.move_transport(transport::TransportAction::Play);

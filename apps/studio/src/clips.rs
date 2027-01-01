@@ -125,9 +125,7 @@ fn granted(screen: &Screen, wish: Wish) -> Result<Ask, &'static str> {
 fn run(screen: &Screen, ask: Ask) {
     match ask {
         Ask::Edit(actions) => screen.run_actions(actions.into_iter().map(Action::from).collect()),
-        // Not `run_actions`, which runs these one a frame: a folder's clips
-        // wait for the same beat.
-        Ask::Launch(actions) => actions.into_iter().for_each(|action| screen.run_action(action.into())),
+        Ask::Launch(actions) => screen.run_actions(actions.into_iter().map(Action::from).collect()),
         Ask::Fold(track, folded) => screen.run_action(TimelineAction::FoldTrack { track, folded }.into()),
     }
 }
