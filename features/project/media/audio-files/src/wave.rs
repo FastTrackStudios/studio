@@ -1,5 +1,5 @@
 //! Seekable PCM with 64-bit positions. Scalar and block reads share one sample position.
-use crate::{WavFormat, probe};
+use crate::{probe, WavFormat};
 use hound::{Error, Sample, SampleFormat, WavSpec};
 use std::{
     fs::File,

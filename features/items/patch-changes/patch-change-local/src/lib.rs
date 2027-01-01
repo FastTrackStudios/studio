@@ -98,7 +98,11 @@ impl SoundTarget for LocalRig {
 #[must_use]
 pub fn as_program(project: &project::ProjectState, item: &Item) -> Option<Item> {
     let change = PatchChange::from_data(&item.data).filter(|_| item.kind == patch_change::KIND)?;
-    let program = project.note_maps.programs(item.track).iter().find(|each| each.name == change.sound)?;
+    let program = project
+        .note_maps
+        .programs(item.track)
+        .iter()
+        .find(|each| each.name == change.sound)?;
     if LocalRig::on_track(project, item.track).is_some_and(|rig| rig.resolve(&change.sound).is_some()) {
         return None;
     }
@@ -110,9 +114,7 @@ pub fn as_program(project: &project::ProjectState, item: &Item) -> Option<Item> 
             controller,
             value: value as u8,
         })
-        .chain([Message::Program {
-            program: program.program,
-        }]);
+        .chain([Message::Program { program: program.program }]);
     let mut content = MidiItem::new();
     for (id, message) in (0..).zip(messages) {
         let body = Body::Channel {
@@ -124,10 +126,7 @@ pub fn as_program(project: &project::ProjectState, item: &Item) -> Option<Item> 
     }
     // From its start, wherever a cut left its offset.
     let made = content.item(item.id, item.track, item.position, item.length);
-    Some(Item {
-        muted: item.muted,
-        ..made
-    })
+    Some(Item { muted: item.muted, ..made })
 }
 
 /// Where `items` (one track's) turn its macro knob called `knob`: a step at

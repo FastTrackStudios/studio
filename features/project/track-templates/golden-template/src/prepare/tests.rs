@@ -801,7 +801,12 @@ fn the_tracks_that_carry_information_go_in_one_utility_folder() {
     let prepared = song.prepare();
     assert!(!prepared.notes.iter().any(|note| note.contains("UNSORTED")), "{:?}", prepared.notes);
     let outline = song.outline();
-    let at = |path: &str| outline.iter().position(|p| p == path).unwrap_or_else(|| panic!("no {path}: {outline:#?}"));
+    let at = |path: &str| {
+        outline
+            .iter()
+            .position(|p| p == path)
+            .unwrap_or_else(|| panic!("no {path}: {outline:#?}"))
+    };
     assert_eq!(at("Utility/Ignition"), at("Utility") + 1);
     assert_eq!(at("Utility/Ignition/Looks"), at("Utility") + 2);
     assert_eq!(at("Utility/Program changes"), at("Utility") + 3);
@@ -815,7 +820,12 @@ fn the_tracks_that_carry_information_go_in_one_utility_folder() {
 
     let mut plain = Session::of(&[("Kick In", None, Some(0.5))]);
     plain.prepare();
-    assert!(!plain.outline().iter().any(|path| path.starts_with("Utility") && !path.starts_with("UTILITY")));
+    assert!(
+        !plain
+            .outline()
+            .iter()
+            .any(|path| path.starts_with("Utility") && !path.starts_with("UTILITY"))
+    );
 }
 
 /// One made by hand later is put in the folder that's there, after what's
