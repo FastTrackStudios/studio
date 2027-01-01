@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Instant, SystemTime};
 
+use chart_playback::Plays;
 use item::{Item, ItemAction, ItemId};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::playback::{Heard, heard};
-use keyflow_pages::practise::{Plays, Practice};
+use keyflow_pages::practise::Practice;
 use keyflow_web_assembly::recordings::{Coming, Wanted};
 use mixer::MixerAction;
 use project::{Project as _, ProjectState};

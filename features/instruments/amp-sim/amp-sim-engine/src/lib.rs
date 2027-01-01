@@ -22,7 +22,7 @@ use amp_sim::{PARAMETER_COUNT, number};
 use amp_sim_dsp::{Convolver, NamProcessor};
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
-pub use dsp_core::audio::sides::Reader;
+use dsp_core::audio::sides::Reader;
 use dsp_core::audio::sides::{self, Tap};
 use dsp_core::playable;
 use parameters::{Automated, Normalized, Parameter, ParameterId};

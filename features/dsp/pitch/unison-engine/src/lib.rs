@@ -16,7 +16,7 @@
 //! is heard at once.
 
 use audio::Audio;
-pub use dsp_core::audio::sides::Reader;
+use dsp_core::audio::sides::Reader;
 use dsp_core::audio::sides::{self, Tap};
 use dsp_core::playable;
 use parameters::{Automated, Normalized, Parameter, ParameterId};

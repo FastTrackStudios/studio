@@ -28,7 +28,7 @@ use audio::Audio;
 use dynamics_dsp::gate::classic::{Gate as ClassicGate, GateConfig};
 use dynamics_dsp::gate::{DrumGate, Settings};
 use dynamics_dsp::history::Point;
-pub use dynamics_dsp::panel::Reader;
+use dynamics_dsp::panel::Reader;
 use dynamics_dsp::panel::{self, Tap};
 use gate::{Mode, PARAMETER_COUNT, Style, id};
 use parameters::{Automated, Normalized, Parameter, ParameterId};

@@ -18,6 +18,7 @@ launcher-view.workspace = true
 signal-live-view.workspace = true
 # The main area's Arrangement view, and the cue sheet's cues it edits.
 signal-arrangement-view.workspace = true
+song-arrangement.workspace = true
 signal-cues.workspace = true
 signal-performance.workspace = true
 # The window every app of the family is drawn in: tabs, bars, accents.

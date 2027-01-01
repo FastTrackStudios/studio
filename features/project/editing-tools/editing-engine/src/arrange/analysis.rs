@@ -36,7 +36,7 @@ impl Analysis {
             .collect::<Vec<_>>();
         let quiet = std::cell::RefCell::new(std::collections::BTreeMap::new());
         let settings = super::tightening::Settings {
-            material: super::tightening::Material::HarmonicInstrument,
+            material: alignment::Material::HarmonicInstrument,
             strength: 1.,
             window: 0.05,
             ..Default::default()

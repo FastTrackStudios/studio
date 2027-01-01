@@ -38,7 +38,7 @@ pub struct ProjectCopy {
 }
 
 /// A local window already at the engine's version.
-pub fn local_copy(copy: project_document::LoroProject, peer: u64, apart: bool) -> ProjectCopy {
+pub fn local_copy(copy: loro_project::LoroProject, peer: u64, apart: bool) -> ProjectCopy {
     let document = Arc::new(Traced(ProjectDocument::local(copy, peer, apart)));
     ProjectCopy {
         project: document.clone(),

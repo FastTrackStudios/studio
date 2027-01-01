@@ -129,6 +129,7 @@ golden-prepare.workspace = true
 sync.workspace = true
 carrier.workspace = true
 project-document.workspace = true
+loro-project.workspace = true
 loopback-carrier.workspace = true
 # Between the app's processes: a Unix socket behind a per-session pass,
 # and who hosts a session folder.

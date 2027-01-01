@@ -137,7 +137,7 @@ const CONTROLS: &[&str] = &[
     "lanes",
 ];
 
-pub use mixer_view_model::{IconKind, icon_kind, icon_said};
+use mixer_view_model::icon_kind;
 
 /// Where a row's icon is: its place and size (px), and whether it's the
 /// big one, centred under a tall row's second line.
@@ -823,6 +823,8 @@ pub fn TrackPanel(
 
 #[cfg(test)]
 mod tests {
+    use mixer_view_model::{IconKind, icon_said};
+
     use super::*;
 
     #[test]

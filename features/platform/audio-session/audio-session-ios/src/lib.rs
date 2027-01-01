@@ -45,6 +45,7 @@ mod ios {
     use objc2_foundation::{NSNotification, NSNotificationCenter, NSNumber, NSString};
 
     /// What the system did last, until it's asked for.
+    // layout:allow(static) iOS has one audio session per process, and its notices carry nothing of ours
     static NEWS: Mutex<Option<News>> = Mutex::new(None);
 
     pub fn news() -> Option<News> {

@@ -484,12 +484,14 @@ struct Fault {
 }
 
 /// Every panic since the last look, the engraving's threads' too: where, and what it said.
+// layout:allow(static) the panic hook is the process's, and can be handed nothing
 static PANICS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 /// How often a walk went back to the chart as it opened, and how many of
 /// someone else's words came: that it did what it's for.
 static UNDONE: AtomicU32 = AtomicU32::new(0);
 static ARRIVED: AtomicU32 = AtomicU32::new(0);
 /// One walk at a time: a panic is that walk's.
+// layout:allow(static) guards PANICS, which is the process's
 static WALKING: Mutex<()> = Mutex::new(());
 
 fn panics() -> Vec<(String, String)> {

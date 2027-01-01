@@ -17,9 +17,9 @@ pub mod writing;
 
 use comment::{CommentAction, Writer};
 use dioxus::prelude::*;
+use mix_wave::Shapes;
 use project::ProjectState;
 
-pub use mix_wave::Shapes;
 pub use page::{ReviewPage, ReviewPanel};
 
 /// What the page shows and where a press goes: the host's, shared down.

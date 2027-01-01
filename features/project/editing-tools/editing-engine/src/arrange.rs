@@ -350,8 +350,8 @@ impl EditingEngine {
                     window: window.unwrap_or_else(|| against.window()).max(0.0),
                     // What's cut is played, what's stretched is sung.
                     material: match method {
-                        Method::Slice => tightening::Material::HarmonicInstrument,
-                        Method::Stretch => tightening::Material::DoubleTrack,
+                        Method::Slice => alignment::Material::HarmonicInstrument,
+                        Method::Stretch => alignment::Material::DoubleTrack,
                     },
                     ..tightening::Settings::default()
                 };

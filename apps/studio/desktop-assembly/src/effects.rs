@@ -858,7 +858,7 @@ fn built_in(
             gate_engine::Gate::new(making.rate),
             latency,
             |_| None,
-            |controller: &gate_engine::GateController| read_by_panel(controller.reader(), gate_engine::Reader::feeds)
+            |controller: &gate_engine::GateController| read_by_panel(controller.reader(), |reader| reader.feeds())
         ),
         "bass-channel" => {
             let files = bass_channel_engine::paths(block.state.as_deref()).map_err(failed)?;
@@ -909,19 +909,19 @@ fn built_in(
         ),
         "pitch" => {
             let (controller, processor) = pitch_engine::Pitch::new(making.rate, making.max_frames);
-            let feeds = read_by_panel(controller.reader(), pitch_engine::Reader::feeds);
+            let feeds = read_by_panel(controller.reader(), |reader| reader.feeds());
             made!((controller, processor), latency_collect, fed_by feeds)
         }
         "unison" => made!(
             unison_engine::Unison::new(making.rate, making.max_frames),
             latency,
             |_| None,
-            |controller: &unison_engine::UnisonController| read_by_panel(controller.reader(), unison_engine::Reader::feeds)
+            |controller: &unison_engine::UnisonController| read_by_panel(controller.reader(), |reader| reader.feeds())
         ),
         "pitch-correction" => Ok(pitch_correction_made(making)),
         "transient" => {
             let (controller, processor) = transient_engine::Transient::new(making.rate);
-            let feeds = read_by_panel(controller.reader(), transient_engine::Reader::feeds);
+            let feeds = read_by_panel(controller.reader(), |reader| reader.feeds());
             made!((controller, processor), fed_by feeds)
         }
         "bass-enhancer" => made!(
@@ -952,7 +952,7 @@ fn built_in(
             if let Some(capture) = block.state.as_deref().filter(|path| !path.is_empty()) {
                 controller.load(Path::new(capture)).map_err(|why| failed(why.to_string()))?;
             }
-            let feeds = read_by_panel(controller.reader(), nam_engine::Reader::feeds);
+            let feeds = read_by_panel(controller.reader(), |reader| reader.feeds());
             made!((controller, processor), latency_collect, fed_by feeds)
         }
         "amp-sim" => {
@@ -964,7 +964,7 @@ fn built_in(
                     controller.load(&rig).map_err(|why| failed(why.to_string()))?;
                 }
             }
-            let feeds = read_by_panel(controller.reader(), amp_sim_engine::Reader::feeds);
+            let feeds = read_by_panel(controller.reader(), |reader| reader.feeds());
             made!((controller, processor), latency_collect, fed_by feeds)
         }
         "synth" => {

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use dioxus::prelude::{ReadableExt as _, WritableExt as _};
-use kept_drive_access::Device;
+use drive_access::device::Device;
 use keyflow_drive::Debounce;
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow};

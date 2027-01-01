@@ -8335,6 +8335,7 @@ dependencies = [
 name = "editing-engine"
 version = "26.12.3"
 dependencies = [
+ "alignment",
  "analysis",
  "audio-files",
  "audio-item",
@@ -23503,6 +23504,7 @@ dependencies = [
  "signal-live-view",
  "signal-performance",
  "signal-widgets",
+ "song-arrangement",
  "telemetry-view",
  "tracing",
 ]
@@ -25253,6 +25255,7 @@ dependencies = [
  "limiter-engine",
  "live-tap",
  "loopback-carrier",
+ "loro-project",
  "media",
  "media-link",
  "media-pictures",
@@ -25803,6 +25806,7 @@ dependencies = [
  "serde",
  "serde_json",
  "session",
+ "session-people",
  "session-text",
  "session-touch",
  "setlist",
@@ -27218,6 +27222,7 @@ dependencies = [
  "headless-window",
  "input-select",
  "item",
+ "item-editing",
  "key-bindings",
  "kit-lanes",
  "kurbo 0.13.1",
@@ -29574,6 +29579,7 @@ dependencies = [
  "item",
  "jobs",
  "media",
+ "pitch-detection-dsp",
  "tempfile",
  "tracing",
  "track",

@@ -1156,8 +1156,8 @@ fn ArrangementNow(
             },
             on_transport: {
                 let host = host.clone();
-                move |(ask, here): (signal_arrangement_view::Ask, f64)| {
-                    use signal_arrangement_view::Ask;
+                move |(ask, here): (song_arrangement::Ask, f64)| {
+                    use song_arrangement::Ask;
                     host.0.transport(match ask {
                         Ask::Play => Transport::Play { from: here },
                         Ask::Pause => Transport::Stop,

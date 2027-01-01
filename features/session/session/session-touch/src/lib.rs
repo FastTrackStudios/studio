@@ -51,7 +51,7 @@ pub use frame::{Frame, FxDepth, FxPlace, Kept, Mode, Page, Slots, Stay};
 pub use heard::Heard;
 use icon::{I, Icon};
 pub use live::{Feeds, Live};
-pub use mix_wave::Shapes;
+use mix_wave::Shapes;
 use sheet::Sheets;
 pub use strip::Browsing;
 use strip::Fx;

@@ -13,6 +13,7 @@ kind = "impl"
 architect.workspace = true
 vocal-tuning.workspace = true
 vocal-tuning-dsp.workspace = true
+pitch-detection-dsp.workspace = true
 audio-item.workspace = true
 item.workspace = true
 media.workspace = true

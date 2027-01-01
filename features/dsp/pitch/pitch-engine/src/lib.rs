@@ -27,7 +27,7 @@
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
 use dsp_core::Glide;
-pub use dsp_core::audio::sides::Reader;
+use dsp_core::audio::sides::Reader;
 use dsp_core::audio::sides::{self, Tap};
 use dsp_core::audio::{AudioConfig, Processor as _};
 use parameters::{Automated, Normalized, Parameter, ParameterId};

@@ -6,8 +6,7 @@
 
 use alloc::{vec, vec::Vec};
 
-pub use curve::Wave;
-use curve::{Point, Shape};
+use curve::{Point, Shape, Wave};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

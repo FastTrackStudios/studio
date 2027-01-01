@@ -7,7 +7,7 @@ use project::ProjectState;
 use timeline::Timeline;
 use track::TrackId;
 
-pub use item_editing::with_followers as with_groups;
+pub(crate) use item_editing::with_followers as with_groups;
 
 /// The item grabbed, first, and what goes with it: the whole selection when
 /// it's selected, their groups and their kits. A locked one stays where it is.

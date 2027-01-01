@@ -8,9 +8,10 @@ use comment::{Comment, CommentAction, Moment, Writer};
 use dioxus::prelude::*;
 use headless_window::Headless;
 use media::{Decoded, MediaId, MediaPeaks};
+use mix_wave::Shapes;
 use project::ProjectState;
 
-use crate::{Review, ReviewPage, Shapes};
+use crate::{Review, ReviewPage};
 
 /// A phone's page, between the bars round it.
 const ROOM: (u32, u32) = (402, 646);

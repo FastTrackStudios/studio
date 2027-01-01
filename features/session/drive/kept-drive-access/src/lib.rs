@@ -24,7 +24,7 @@ use std::cell::{Cell, RefCell};
 use std::pin::pin;
 use std::rc::Rc;
 
-pub use drive_access::device::{Claim, Device};
+use drive_access::device::{Claim, Device};
 use drive_access::{
     ByteRange, Comment, DocPath, DriveAccess, DriveError, Entry, Listing, OnChange, OrgId, ProjectInfo, Session, ShareInfo, ShareLink,
     ShareRequest, Shared, SignedUrl, Subscription,

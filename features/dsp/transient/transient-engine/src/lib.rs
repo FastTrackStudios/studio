@@ -17,7 +17,7 @@
 use audio::Audio;
 use dsp_core::Glide;
 use dynamics_dsp::history::Point;
-pub use dynamics_dsp::panel::Reader;
+use dynamics_dsp::panel::Reader;
 use dynamics_dsp::panel::{self, Tap};
 use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
