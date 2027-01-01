@@ -24,6 +24,7 @@
   25 annotations
   16 app-frame
   26 arrangement-canvas
+  17 arrangement-overview
    0 arrangement-raw
    4 arrangement-table
   10 au-host
@@ -48,9 +49,20 @@
    7 automation-writer
   25 automation-writing
    1 automation-writing-conformance
+  33 bass-channel
+  26 bass-channel-dsp
+  13 bass-channel-engine
+  16 bass-channel-view
+  40 bass-enhancer
+  14 bass-enhancer-dsp
+  13 bass-enhancer-engine
+  16 bass-enhancer-view
    1 benchmark-scenarios
+   4 big-clock
   10 block-faces
    4 browser
+  38 call
+   4 call-view
   19 card-canvas
   61 carrier
    8 carrier-conformance
@@ -67,11 +79,13 @@
    9 chart-heard
   48 chart-midi
    8 chart-part
+  12 chart-playback
   42 chart-reader
   65 chord-chart
    5 chord-chart-view
   15 clap-extensions
   10 clap-host
+   4 clean-up-view
    7 click-instrument
  138 clip-grid
    4 clip-grid-view
@@ -127,6 +141,7 @@
   15 drive-access
    3 drive-access-conformance
   10 drive-access-fake
+   3 drive-carrier
    9 drive-walk
   17 drum-hits
   30 drum-trigger
@@ -204,14 +219,17 @@
   17 home-machine
    0 ignition
    6 ignition-arrangement
+   7 ignition-desk
    2 ignition-engine
   23 ignition-library
    6 ignition-link
+   6 ignition-pages
   10 image-item
   18 input-select
   15 interchange
    9 iroh-carrier
  198 item
+  70 item-editing
    7 job-board
   30 jobs
    2 jobs-conformance
@@ -229,6 +247,7 @@
    6 keyflow-export
    7 keyflow-import
   57 keyflow-lang
+   2 keyflow-live-assembly
    0 keyflow-lsp
    4 keyflow-pages
    1 keyflow-web-assembly
@@ -277,19 +296,27 @@
   45 lyrics
    6 lyrics-view
    8 mackie-control
+  12 macro-cells
    8 macro-files
   24 macro-modulation
+   7 macro-page
+   8 macro-sets
+  35 macros
+   4 mark-manager
  134 marker
    3 mcp-client
   88 media
    4 media-bay
    3 media-conformance
   24 media-finding
+   9 media-link
    9 media-pictures
+   0 media-pieces
    7 media-store
   27 media-streaming
    2 media-streaming-conformance
    0 media-streaming-fake
+  10 media-transfer
   10 metronome
   35 mic-modeling
    9 mic-modeling-dsp
@@ -324,6 +351,7 @@
   36 modulation-dsp
   11 modulation-engine
   15 modulation-view
+  30 multi-tool
   38 multiband
   36 multiband-dsp
   67 music-catalog
@@ -331,6 +359,7 @@
   10 nam-engine
    0 nam-library
    0 nam-plugin-chunk
+   4 no-hit-view
    2 notation
    1 notation-conformance
    0 notation-fake
@@ -347,11 +376,15 @@
    9 old-session
    9 old-settings
    1 old-signal-import
+  30 package
+   8 package-files
  128 palette
+ 202 parameter-modulation
  328 parameters
    1 parameters-conformance
    0 parameters-fake
    6 part-charts
+   9 part-tightening-dsp
  137 patch
   42 patch-change
    2 patch-change-conformance
@@ -366,11 +399,18 @@
   18 people-text
   24 performance-meter
   64 pitch
+  39 pitch-correction
+  13 pitch-correction-dsp
+  12 pitch-correction-engine
   14 pitch-detection-dsp
   45 pitch-dsp
   10 pitch-engine
    8 placement-dsp
+   5 play-surface
+   4 play-surface-view
  127 playback
+  60 player-click
+   8 player-click-tracks
   17 plugin-audio
   29 plugin-core
   21 plugin-editor
@@ -409,8 +449,10 @@
    7 recorder
  103 recording
    8 recording-tempo
+   4 recording-view
   23 reference-compare
   12 reference-lane
+  12 reference-playback
  107 render
  105 render-ahead
    7 render-ahead-player
@@ -423,6 +465,7 @@
   40 reverb-dsp
   11 reverb-engine
   15 reverb-view
+   7 review-view
   26 room
    2 room-conformance
    0 room-fake
@@ -446,6 +489,7 @@
    5 screen-surface
    4 screen-surface-view
  125 script-state
+   4 seat-screens
   42 session
    0 session-app
    6 session-chart
@@ -456,7 +500,9 @@
   12 session-link
    5 session-people
   34 session-text
+   6 session-touch
    8 set-performance
+   4 set-performance-view
   27 set-playback
    2 set-playback-conformance
    0 set-playback-fake
@@ -475,8 +521,14 @@
    7 show-follow
   16 show-import
    6 show-link
+  32 show-log
+   8 show-log-file
+  30 show-mode
+   4 show-mode-view
   26 show-player
   10 show-position
+  37 show-recording
+   8 show-recording-import
    0 showcase
    6 showcase-kit
  138 signal
@@ -515,10 +567,12 @@
   39 song-base
    2 song-base-project
  103 song-chart
+   3 song-fixture
  119 song-key
   33 song-map
    5 song-notes-lens
    7 song-place
+   3 song-room
    7 song-structure
    9 song-template
    4 song-view
@@ -530,6 +584,7 @@
    1 sound-space
   19 sound-stream
   30 sound-tags
+  22 spectrum-dsp
  164 spelling
    8 stage-3d
    4 stage-feed-inprocess
@@ -538,6 +593,8 @@
   15 stage-picture
    5 stage-view
    1 stage-web
+  35 standby
+   4 step-words
    7 streaming-store
   11 stretch-dsp
   17 strip-art
@@ -567,6 +624,7 @@
    8 system-video-decoder
    8 system-video-writer
   30 telemetry
+  11 telemetry-view
    0 tempo-detect
  211 tempo-map
    8 test-plugins
@@ -591,6 +649,7 @@
    2 track-conformance
    7 track-fader
    4 track-manager
+   4 track-organizer
   28 track-template
   36 transient
   15 transient-dsp
@@ -629,6 +688,7 @@
   13 view-shell
    4 view-test
    0 visualizer-3d
+   9 vocal-cleanup-dsp
  102 vocal-leveling
   17 vocal-leveling-dsp
   30 vocal-tuning
@@ -641,6 +701,7 @@
    7 web-page
    4 which-key
   32 window-parts
+  30 word-merge
    7 workflows
   23 workspace
    0 xtask
