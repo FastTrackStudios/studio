@@ -156,7 +156,7 @@ fn Held(
 ) -> Element {
     let known = use_signal(|| 0_u64);
     let of = use_callback(|id: MediaId| Some(recorded(&id)));
-    let shapes = Some(review_view::Shapes { of, version: known.into() });
+    let shapes = Some(mix_wave::Shapes { of, version: known.into() });
     let me = use_signal(|| comment::Writer::person(1, "Ada"));
     let mut project = use_signal(|| {
         let mut project = with(effects);

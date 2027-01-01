@@ -11,6 +11,7 @@ pub(super) struct Models(Mutex<Vec<(Vec<u8>, MicModel)>>);
 /// Render copies construct new providers. Drop the cache with the last
 /// installed provider, including when the engine closes its project.
 pub(super) fn shared() -> Arc<Models> {
+    // layout:allow(static) read-only decoded models, held weakly: gone with the last provider
     static LIVE: Mutex<Weak<Models>> = Mutex::new(Weak::new());
     let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(models) = live.upgrade() {

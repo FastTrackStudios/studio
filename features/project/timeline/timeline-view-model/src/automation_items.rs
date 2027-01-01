@@ -110,7 +110,8 @@ pub fn plan(project: &ProjectState, presence: &Presence, edit: ItemCurve) -> Opt
             ])
         }
         ItemCurve::Shape { id, wave, denominator } => {
-            use automation::generate::{Generator, Wave};
+            use automation::generate::Generator;
+            use curve::Wave;
             let i = items.item(id)?;
             let env = project.automation.get(i.envelope)?;
             if !matches!(denominator, 1 | 2 | 4 | 8 | 16 | 32 | 64) {

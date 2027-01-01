@@ -534,8 +534,9 @@ fn every_shape_over_a_sine_nulls_against_the_curve_at_every_block_size() {
 /// nulls against `AutomationItems::value_at` at every block size.
 #[test]
 fn a_looped_triangle_item_on_the_volume_nulls_at_every_block_size() {
-    use automation::generate::{Generator, Wave};
+    use automation::generate::Generator;
     use automation::{AutomationItem, AutomationItemAction, AutomationItemId, PoolId};
+    use curve::Wave;
     let dir = tempfile::tempdir().expect("a folder");
     let floor = 10_f32.powf(-140.0 / 20.0);
     for block in [32, 333, 1024] {

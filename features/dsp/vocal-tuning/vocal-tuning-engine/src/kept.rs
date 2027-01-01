@@ -19,7 +19,8 @@ use std::{
 };
 
 use media::{MediaId, PEAKS_FOLDER, REAPER_PEAKS_FOLDER};
-use vocal_tuning_dsp::{F0Frame, Heard, Mark, Run};
+use pitch_detection_dsp::swift_f0::F0Frame;
+use vocal_tuning_dsp::{Heard, Mark, Run};
 
 const MAGIC: [u8; 4] = *b"FTSH";
 /// Raised when the file's layout changes.

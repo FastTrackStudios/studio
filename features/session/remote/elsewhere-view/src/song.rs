@@ -25,9 +25,9 @@ use sound_stream::Moment;
 use sync::{SharedDocument as _, SharedDocumentRef, Update};
 use time::SampleRate;
 use timeline::{Timeline, Tool};
+use timeline_view_model::source::{Shown, Source};
 use timeline_view_model::{Edit, Refusal, gesture::PointerAt, people::Someone};
 use transport::{TransportAction, TransportError, TransportState};
-use view_shell::{Shown, Source};
 
 use crate::Unsent;
 

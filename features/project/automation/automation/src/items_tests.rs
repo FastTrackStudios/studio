@@ -531,7 +531,9 @@ fn item_actions_read_as_json() {
 
 mod heard {
     use super::*;
-    use crate::generate::{Generator, Wave, generate};
+    use curve::Wave;
+
+    use crate::generate::{Generator, generate};
 
     /// Pool 8: pan from −1 to 1 over 1 s; an item of it on pan from 2 to 6.
     fn ramped() -> AutomationItems {

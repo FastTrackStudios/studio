@@ -1,7 +1,8 @@
 //! The host supplies the writer. The frame owns the song and transport.
 use comment::{CommentAction, Writer};
 use dioxus::prelude::*;
-use review_view::{Review, ReviewPage, Shapes};
+use mix_wave::Shapes;
+use review_view::{Review, ReviewPage};
 
 use crate::Touch;
 

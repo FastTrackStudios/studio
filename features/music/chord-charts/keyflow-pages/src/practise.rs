@@ -8,7 +8,7 @@
 
 use app_frame::look::{DIM, INK, PILL, RIM};
 use chart::ChartPage;
-pub use chart_playback::Plays;
+use chart_playback::Plays;
 use dioxus::prelude::*;
 
 use crate::actions::Action;

@@ -419,6 +419,7 @@ pub fn on_strip(control: &str) -> Option<(&str, u8)> {
 
 /// The button whose light a control id is.
 pub fn light(control: &str) -> Option<Button> {
+    // layout:allow(static) the surface's own button names, worked out once and never changed
     static NAMED: LazyLock<BTreeMap<String, Button>> = LazyLock::new(|| {
         let pressed = |note| match mcu::decode(&[0x90, note, 0x7f])? {
             SurfaceInput::Button { button, .. } => Some((button_name(button)?, button)),

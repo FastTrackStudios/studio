@@ -32,8 +32,6 @@ timeline-view-model.workspace = true
 track.workspace = true
 transport.workspace = true
 time.workspace = true
-# What the song is a source for.
-view-shell.workspace = true
 serde = { workspace = true, features = ["derive"] }
 # What a page keeps of the changes that haven't got there.
 serde_json.workspace = true

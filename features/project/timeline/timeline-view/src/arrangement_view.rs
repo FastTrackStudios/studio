@@ -1486,7 +1486,7 @@ pub fn ArrangementView(
             let found = if from.1.is_empty() || from.2 {
                 Vec::new()
             } else {
-                let all = timeline_view_model::drag::along::with_groups(&project, &from.1);
+                let all = item_editing::with_followers(&project, &from.1);
                 all.into_iter().skip(from.1.len()).collect()
             };
             *was = Some(Along {

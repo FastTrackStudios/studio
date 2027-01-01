@@ -8,7 +8,8 @@
 use project::{HistoryAction, ProjectAction, ProjectError, ProjectRefusal, ProjectState};
 use time::SampleRate;
 use timeline::Timeline;
-use timeline_view_model::{Edit, Refusal};
+use timeline_view_model::source::{Shown, Source};
+use timeline_view_model::{Edit, Refusal, people::Someone};
 use transport::TransportState;
 
 use crate::Fixture;
@@ -170,5 +171,40 @@ impl Desk {
             |item| project.items.get(item).is_some(),
             |mark| project.marks.markers().iter().any(|m| m.id == mark) || project.marks.regions().iter().any(|r| r.id == mark),
         );
+    }
+}
+
+/// Frames of the desk's transport at `now_ms`.
+pub fn desk_clock(now_ms: f64) -> u64 {
+    (now_ms.max(0.0) * f64::from(RATE.hz()) / 1_000.0) as u64
+}
+
+impl Source for Desk {
+    fn project(&self) -> &ProjectState {
+        Desk::project(self)
+    }
+
+    fn timeline(&self) -> &Timeline {
+        Desk::timeline(self)
+    }
+
+    fn playhead(&self, now_ms: f64) -> f64 {
+        Desk::playhead(self, desk_clock(now_ms))
+    }
+
+    fn shown(&self) -> Shown {
+        let transport = self.transport();
+        Shown {
+            playing: transport.playing,
+            looping: transport.looping,
+        }
+    }
+
+    fn execute(&mut self, edit: Edit, now_ms: f64) -> Result<(), Refusal> {
+        Desk::execute(self, edit, desk_clock(now_ms))
+    }
+    fn people(&mut self, now_ms: f64) -> Vec<Someone> {
+        let _ = now_ms;
+        Desk::people(self).to_vec()
     }
 }

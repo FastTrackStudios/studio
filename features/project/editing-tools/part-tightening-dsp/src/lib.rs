@@ -9,6 +9,7 @@
 //!
 //! All times are seconds on one clock: the notes', the hits', the samples'.
 
+use alignment::Material;
 mod hits;
 mod lead;
 mod markers;
@@ -24,9 +25,6 @@ pub use pieces::{Piece, pieces};
 const SURE: f64 = 0.5;
 /// A shorter move than this is none at all, seconds.
 const STILL: f64 = 1e-4;
-
-/// What a part and its lead are, for how the two are compared.
-pub use alignment::Material;
 
 /// One played note, or one drum hit.
 #[derive(Clone, Copy, Debug, PartialEq)]

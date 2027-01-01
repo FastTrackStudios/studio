@@ -65,9 +65,10 @@ mod views {
     use project::{ProjectAction, ProjectState};
     use show_position::{ShowAction, ShowPlayer, SongOf};
     use timeline::Timeline;
+    use timeline_view_model::source::{Shown, Source};
     use timeline_view_model::{Edit, Refusal};
     use transport::TransportAction;
-    use view_shell::{Host, Shell, Shown, Source, SourceRef, View};
+    use view_shell::{Host, Shell, SourceRef, View};
 
     use super::{Forward, Keep, Played};
     use crate::session_touched::{BESIDE_PX, Benched, EffectBeside, Opened};

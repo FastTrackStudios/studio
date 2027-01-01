@@ -10,7 +10,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 use dioxus::prelude::{ReadableExt as _, WritableExt as _};
-use kept_drive_access::Device;
+use drive_access::device::Device;
 use keyflow_pages::handout::{HandOut, Handed, file_name};
 use keyflow_pages::state::Keyflow;
 use keyflow_pages::supply::{Banner, Offer};

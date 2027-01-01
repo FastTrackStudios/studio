@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 
-pub use loro_project::LoroProject;
+use loro_project::LoroProject;
 use project::{Latest, ProjectAction, ProjectError, ProjectState};
 use sync::{SyncError, Update, Version};
 use track::{TrackAction, TrackError, Tracks};

@@ -170,6 +170,7 @@ fn settings(was: &Block, now: &Block, tracks: &[&str]) -> String {
 }
 
 /// The instruments an EQ's regions come from.
+// layout:allow(static) the built-in EQ profiles, read once and never changed
 static PROFILES: LazyLock<Profiles> = LazyLock::new(Profiles::factory);
 
 /// What band `number` of an EQ is called, by hand or as its region: "Mud",

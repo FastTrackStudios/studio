@@ -17,8 +17,8 @@ use session::{Author, DeviceId, DeviceKind, PersonId};
 use sound_stream::Moment;
 use studio_web_assembly::elsewhere::{Elsewhere, Heard, Listens, Signed, Visit, Way as Desk, after};
 use time::SampleRate;
+use timeline_view_model::source::Source as _;
 use transport::TransportAction;
-use view_shell::Source as _;
 
 use super::{Keeps, SongThere};
 use crate::library::SongRead;

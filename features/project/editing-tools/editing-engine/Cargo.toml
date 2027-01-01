@@ -20,6 +20,7 @@ automation.workspace = true
 curve.workspace = true
 vocal-cleanup-dsp.workspace = true
 part-tightening-dsp.workspace = true
+alignment.workspace = true
 comping.workspace = true
 item.workspace = true
 track.workspace = true

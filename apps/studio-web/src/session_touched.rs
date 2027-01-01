@@ -16,7 +16,7 @@ use session_touch::undo::History;
 use session_touch::{Kept, Page, SetSong, Slots, Touch, TouchSession};
 use show_position::SongOf;
 use timeline_view_model::Edit;
-use view_shell::Source;
+use timeline_view_model::source::Source;
 
 use crate::elsewhere::{LineTo, SongThere};
 use crate::library::SongRead;
@@ -312,7 +312,7 @@ pub fn TouchedSession(
     let mut levels = use_signal(Vec::new);
     let mut known_shapes = use_signal(|| 0_u64);
     let mut beat = use_signal(|| 0_u64);
-    let mut people = use_signal(elsewhere_view::Here::default);
+    let mut people = use_signal(session_people::Here::default);
     let mut songs = use_signal(|| touch.songs.clone());
     let mut open = use_signal(|| song.song);
     if *songs.peek() != touch.songs {

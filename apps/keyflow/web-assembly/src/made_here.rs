@@ -7,8 +7,8 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use drive_access::device::Device;
 use drive_access::{DocPath, DriveAccess, OrgId};
-use kept_drive_access::Device;
 use keyflow_drive::{Account, Waiting, session_path};
 use keyflow_pages::made_here::MadeHere;
 use keyflow_pages::naming::filed;

@@ -16,10 +16,10 @@ use mixer::{MixerAction, StripId};
 use session::{Author, DeviceId, DeviceKind, PersonId};
 use sound_stream::Moment;
 use time::SampleRate;
+use timeline_view_model::source::Source as _;
 use timeline_view_model::{Edit, Refusal};
 use track::{Track, TrackAction, TrackId};
 use transport::{TransportAction, TransportError};
-use view_shell::Source as _;
 
 /// A line that takes what's said, or doesn't, and what's heard over it.
 struct Line(Cell<bool>, Cell<(Option<Moment>, u64)>);

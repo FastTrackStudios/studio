@@ -1014,6 +1014,7 @@ fn unknown_area(page: &str, area: &str) -> Option<String> {
 }
 fn report_area(page: &str, area: &str) {
     if let Some(target) = unknown_area(page, area) {
+        // layout:allow(static) each unknown area is logged once per run; nothing is decided by it
         static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
         if SEEN
             .get_or_init(Default::default)

@@ -23,6 +23,7 @@ pub fn names(state: &ProjectState) -> Vec<(TrackId, String)> {
 }
 
 /// The golden template, read once.
+// layout:allow(static) the built-in template, read once and never changed
 static GOLDEN: std::sync::LazyLock<Option<TrackTemplate>> = std::sync::LazyLock::new(|| golden_template::golden().template().ok());
 
 /// The template a song goes by: what colours a renamed track. None: it

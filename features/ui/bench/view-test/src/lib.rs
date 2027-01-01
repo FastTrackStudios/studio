@@ -355,7 +355,7 @@ impl Mounted {
 
     /// The playhead, in seconds, now.
     pub fn playhead(&self) -> f64 {
-        self.desk.borrow().playhead(view_shell::desk_clock(now_ms()))
+        self.desk.borrow().playhead(view_fixtures::desk_clock(now_ms()))
     }
 
     /// `f` with the bench, inside the view's runtime (where its signals

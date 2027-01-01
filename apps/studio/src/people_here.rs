@@ -4,8 +4,9 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
-use elsewhere_view::{Go, Here, People};
+use elsewhere_view::{Go, People};
 use session::SessionAction;
+use session_people::Here;
 
 use crate::screen::Screen;
 
