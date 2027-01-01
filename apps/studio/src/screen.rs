@@ -1583,6 +1583,12 @@ impl Screen {
                 .any(|group| group.events.len().saturating_mul(group.tracks.len()) >= 4096)
     }
 
+    /// Edits asked for that aren't in the song yet, those that take [`long`]
+    /// apart: they're stopped.
+    pub(crate) fn edits_being_made(&self) -> bool {
+        self.working.get() != 0
+    }
+
     pub(crate) fn history_wait(&self, disk: bool) -> Result<bool, &'static str> {
         if self.choice_wait()? || self.nearly_done() {
             return Ok(true);
@@ -3601,7 +3607,7 @@ impl Screen {
         let hearing = held.get_or_insert_with(EngineAsks::start);
         hearing.answers();
         let source = self.platform.studio.borrow().source.get();
-        hearing.ask(apart, vec![Action::MidiAudition(action)], AskedFor::Done, source);
+        hearing.ask(apart, vec![Action::MidiAudition(action)], AskedFor::Done, source, None);
     }
 
     /// Notes played on the window's keyboard, in turn, on the thread edited
@@ -3626,7 +3632,7 @@ impl Screen {
         }
         let source = self.platform.studio.borrow().source.get();
         for action in played {
-            playing.ask(apart.clone(), vec![action], AskedFor::Done, source);
+            playing.ask(apart.clone(), vec![action], AskedFor::Done, source, None);
         }
     }
 
@@ -4417,7 +4423,9 @@ impl Screen {
             let apart = apart.taking(long.then(|| self.begins(&actions, &asked)));
             let mut held = queue.borrow_mut();
             let asking = held.get_or_insert_with(EngineAsks::start);
-            asking.ask(apart, actions, asked, self.platform.studio.borrow().source.get());
+            // What takes long isn't waited for: nor is a save by itself.
+            let edit = (!long && asked.changes_the_song()).then(|| apart.at_window.edit());
+            asking.ask(apart, actions, asked, self.platform.studio.borrow().source.get(), edit);
         }
     }
 
@@ -8346,20 +8354,33 @@ type EngineAnswer = (crate::studio::RanApart, AskedFor, crate::studio::Source);
 /// window's thread for as long as it took. Each ask brings the copy it's
 /// for: the window may have another song open by the next.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(crate::studio::Apart, Vec<Action>, AskedFor, crate::studio::Source)>,
+    asks: std::sync::mpsc::Sender<Ask>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
     tail: Option<Reversal>,
     lag: Option<lag::Lag>,
 }
 
+/// The last: the edit it is, over once it's in the window's copy.
+type Ask = (
+    crate::studio::Apart,
+    Vec<Action>,
+    AskedFor,
+    crate::studio::Source,
+    Option<studio_engine::Edit>,
+);
+
 impl EngineAsks {
     fn start() -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(crate::studio::Apart, Vec<Action>, AskedFor, crate::studio::Source)>();
+        let (asks, asked) = std::sync::mpsc::channel::<Ask>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
             let mut next = None;
             let mut costly = None;
-            while let Some((apart, mut actions, wanted, source)) = next.take().or_else(|| asked.recv().ok()) {
+            // `edit` is over with each turn, however it ends.
+            while let Some((apart, mut actions, wanted, source, edit)) = next.take().or_else(|| asked.recv().ok()) {
+                if edit.is_some() {
+                    apart.at_window.works_here();
+                }
                 if let AskedFor::Reverse(key) = &wanted
                     && let Some(interval) = key.wait_for_opposite(costly.as_ref(), std::time::Instant::now())
                 {
@@ -8423,7 +8444,14 @@ impl EngineAsks {
         }
     }
 
-    fn ask(&mut self, apart: crate::studio::Apart, actions: Vec<Action>, mut asked: AskedFor, source: crate::studio::Source) {
+    fn ask(
+        &mut self,
+        apart: crate::studio::Apart,
+        actions: Vec<Action>,
+        mut asked: AskedFor,
+        source: crate::studio::Source,
+        edit: Option<studio_engine::Edit>,
+    ) {
         if let AskedFor::Reverse(key) = &mut asked {
             key.number = self.lag.get_or_insert_with(lag::Lag::start).shown();
             key.enqueue(&mut self.tail);
@@ -8432,7 +8460,7 @@ impl EngineAsks {
             self.tail = None;
         }
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((apart, actions, asked, source));
+        let _ = self.asks.send((apart, actions, asked, source, edit));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {

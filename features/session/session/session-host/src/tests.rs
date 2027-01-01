@@ -936,3 +936,53 @@ fn a_second_device_of_someone_who_sits_sits_there_too() {
     assert_eq!(theirs.devices_of(PersonId(1)).count(), 2);
     assert!(theirs.devices_of(PersonId(1)).all(|device| device.presence.seat.is_some()));
 }
+
+/// What's asked of who shares the session goes another way than the edits
+/// do, and would overtake them: it waits till they're known to be there.
+#[test]
+fn what_waits_for_an_edit_to_be_heard_is_done_once_it_is() {
+    let network = FakeNetwork::new();
+    let [(sharing, host), (joined, guest)] = shared_and_joined(&network);
+    let had = Arc::new(Mutex::new(Vec::new()));
+    let asks = || {
+        let (had, there) = (had.clone(), sharing.song(1));
+        guest.once_heard(move || {
+            had.lock().unwrap().push(there.state().len());
+            true
+        })
+    };
+    let beat = |now_ms: f64| {
+        host.heartbeat(now_ms);
+        run(&[&host, &guest]);
+        guest.receive(now_ms);
+    };
+    beat(2_000.0);
+    assert!(asks());
+    assert_eq!(*had.lock().unwrap(), [1], "at once with nothing on its way");
+
+    joined.song(1).edit(11);
+    guest.announce();
+    assert!(asks());
+    guest.receive(2_100.0);
+    assert_eq!(had.lock().unwrap().len(), 1, "not without it");
+    // It gets there with the first, and that it did is said by the next.
+    beat(4_000.0);
+    beat(4_500.0);
+    assert_eq!(*had.lock().unwrap(), [1, 2]);
+
+    // One who never stops isn't kept waiting for good.
+    guest.receive(5_000.0);
+    joined.song(1).edit(12);
+    guest.announce();
+    assert!(asks());
+    guest.receive(14_000.0);
+    assert_eq!(had.lock().unwrap().len(), 2);
+    guest.receive(15_000.0);
+    assert_eq!(had.lock().unwrap().len(), 3);
+
+    host.connect(ConnectionAction::Disconnect).expect("goes");
+    guest.receive(15_100.0);
+    joined.song(1).edit(13);
+    guest.announce();
+    assert!(!guest.once_heard(|| false), "said at once that nobody is there");
+}

@@ -409,8 +409,13 @@ impl crate::Engine {
         };
         match action {
             Action::ProjectFile(ProjectFileAction::SaveSession { to: None }) => {
-                let said = self.elsewhere.with(|now| now.away.say(Say::Save));
-                Some(if said == Some(true) {
+                // It goes another way than the edits do, and home saves what
+                // it has: asked once that's all of them.
+                self.take_in_windows(std::time::Duration::ZERO);
+                self.session_host.announce();
+                let away = self.elsewhere.with(|now| now.away.clone())?;
+                let said = self.session_host.once_heard(move || away.say(Say::Save));
+                Some(if said {
                     Ok(None)
                 } else {
                     Err(Refusal::Transport(TransportError::HomeAway))

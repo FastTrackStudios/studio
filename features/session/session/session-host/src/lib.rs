@@ -188,7 +188,17 @@ struct Inner {
     lost: bool,
     /// How many steps they may lack, and when the last of those was made.
     waits: (u32, f64),
+    /// What's done once they have what's been done here, and since when it
+    /// waits.
+    once_heard: Vec<(f64, OnceHeard)>,
 }
+
+/// Whether it could be done.
+type OnceHeard = Box<dyn FnOnce() -> bool + Send>;
+
+/// Whoever goes on editing is always a step ahead: what waits for them to
+/// be heard is done after this, ms.
+const HEARD_WITHIN_MS: f64 = 10_000.0;
 
 /// Changes closer together than this are one drag, a single step.
 const A_DRAG_GOES_ON_MS: f64 = 300.0;
@@ -238,6 +248,7 @@ impl Host {
             on_its_own: false,
             unheard: false,
             waits: (0, 0.0),
+            once_heard: Vec::new(),
             lost: false,
         };
         inner.join_me(now_ms);
@@ -312,6 +323,20 @@ impl Host {
     /// here goes on by itself.
     pub fn is_on_its_own(&self) -> bool {
         self.inner().on_its_own
+    }
+
+    /// `then`, once whoever shares the session we joined is known to have
+    /// everything done here so far: at once when they are, or when nobody is
+    /// there to say so. Whether it was done, or will be.
+    pub fn once_heard(&self, then: impl FnOnce() -> bool + Send + 'static) -> bool {
+        let mut inner = self.inner();
+        if !inner.unheard || inner.is_gone || inner.sharer.is_none() {
+            drop(inner);
+            return then();
+        }
+        let now_ms = inner.now_ms;
+        inner.once_heard.push((now_ms, Box::new(then)));
+        true
     }
 
     /// About how many steps made here wait for whoever shares the session to
@@ -436,6 +461,15 @@ impl Host {
         }
     }
 
+    /// Our copy is about to be let go of: everything in it that wasn't sent
+    /// is, an undo still on its way through it included.
+    pub fn last_words(&self) {
+        let mut inner = self.inner();
+        inner.reversals = 0;
+        let before = inner.deferred.take().unwrap_or_else(|| inner.announced.clone());
+        inner.announce_since(before);
+    }
+
     /// Everyone gets the step just made here: what our copy gained since
     /// `before`, its version just before the step. Only the step, whatever
     /// else came in since we last announced (taken in apart, say, a whole
@@ -448,7 +482,17 @@ impl Host {
     /// Take in what arrived: the project's updates, versions to answer,
     /// session actions; someone new is told who we are and what we have.
     pub fn receive(&self, now_ms: f64) -> Arrived {
-        self.inner().receive(now_ms)
+        let (arrived, heard) = {
+            let mut inner = self.inner();
+            let arrived = inner.receive(now_ms);
+            (arrived, inner.heard(now_ms))
+        };
+        for then in heard {
+            if !then() {
+                tracing::warn!("what waited for the other computer to have the last edit couldn't be done");
+            }
+        }
+        arrived
     }
 
     /// How many are here.
@@ -593,6 +637,7 @@ impl Inner {
             if link.document.is_some() && link.document != document {
                 // What isn't known to be there was of the last one.
                 (self.unheard, self.lost) = (false, false);
+                self.once_heard.clear();
             }
             link.document = document;
         }
@@ -753,6 +798,7 @@ impl Inner {
         (self.shown, self.refused) = (Some(theirs), None);
         self.announced = self.shared.version();
         (self.is_gone, self.unheard, self.lost) = (false, false, false);
+        self.once_heard.clear();
         // Answered with the whole song.
         self.say_version();
     }
@@ -763,6 +809,19 @@ impl Inner {
             let calls = Frame::Call(self.calls.clone());
             self.send(to, &calls);
         }
+    }
+
+    /// What waited for them to have what's done here, and needn't now.
+    fn heard(&mut self, now_ms: f64) -> Vec<OnceHeard> {
+        if self.once_heard.is_empty() || self.is_gone {
+            return Vec::new();
+        }
+        let all = !self.unheard;
+        let (due, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.once_heard)
+            .into_iter()
+            .partition(|(since, _)| all || now_ms - since >= HEARD_WITHIN_MS);
+        self.once_heard = wait;
+        due.into_iter().map(|(_, then)| then).collect()
     }
 
     fn hello(&self, now_ms: f64) -> Option<Frame> {

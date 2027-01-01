@@ -520,6 +520,7 @@ impl Hub {
         // Of the engine's song (none known while nothing is in it: said once
         // something is, `follow`).
         studio.borrow().set_document(self.engine.session_document().1);
+        self.engine.has_window(studio.borrow().at_window());
         self.following.windows.push((studio, reads));
     }
 

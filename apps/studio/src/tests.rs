@@ -63,6 +63,7 @@ mod render_window;
 mod rerenders;
 mod reverted_step;
 mod review;
+mod saved_whole;
 mod seeing;
 #[cfg(feature = "showcase")]
 mod setlist_everywhere;

@@ -60,6 +60,7 @@ mod taps;
 
 pub use elsewhere::Away;
 pub use load_feed::LOADING_AUDIO;
+pub use parts::at_windows::{AtWindow, Edit, STILL_ON_ITS_WAY};
 pub use parts::chart_piano::ChartPiano;
 pub(crate) use parts::devices::Device;
 pub use parts::devices::{at_startup, on_saved_output};
@@ -490,6 +491,8 @@ pub struct Engine {
     /// `session.*`, `sync.*`, `connection.*` and `read.get_session`
     /// through `session_service`, the same host.
     session_host: session_host::Host,
+    /// The windows' copies of the song ([`Engine::has_window`]).
+    windows: Mutex<Vec<Arc<parts::at_windows::AtWindow>>>,
     session_service: session::SessionHostRef,
     /// What pairing the session open with its venue dropped and found
     /// (`patch_import.pairing`): a session that copied a venue in, opened,
@@ -1544,6 +1547,7 @@ fn start_output(
         rooms: Mutex::new(None),
         session_service: Arc::new(Traced(session_host.clone())),
         session_host,
+        windows: Mutex::default(),
         timelines: Mutex::default(),
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         plugin_roots: Mutex::default(),

@@ -116,6 +116,7 @@ pub struct Apart {
     by: Author,
     /// Who else is here, and what they're working on.
     host: Host,
+    pub(crate) at_window: Arc<studio_engine::AtWindow>,
     /// The song this copy is of, and the one the window has open now
     /// ([`Studio::song`]).
     song: u64,
@@ -438,6 +439,9 @@ pub struct Studio {
     /// This person's part in the session: frames, who is here, the lock,
     /// the connection.
     host: Host,
+    /// This copy as the engine takes in what's done in it before it writes
+    /// the song.
+    at_window: Arc<studio_engine::AtWindow>,
     transport: TransportRef,
     timeline: Timeline,
     /// How the arrangement draws items and the page it frames: this
@@ -963,6 +967,12 @@ fn short(what: &[String]) -> String {
     if more == 0 { shown } else { format!("{shown} and {more} more") }
 }
 
+impl Drop for Studio {
+    fn drop(&mut self) {
+        self.at_window.goes();
+    }
+}
+
 impl Studio {
     /// The MIDI editor's kept panels, as this device has them.
     pub(crate) fn take_midi_presets(&mut self, presets: Vec<midi_editor::MidiPreset>) {
@@ -1013,6 +1023,7 @@ impl Studio {
             touched_control: None,
             copied_points: None,
             project: parts.project,
+            at_window: studio_engine::AtWindow::new(host.clone(), shared.clone()),
             shared,
             host,
             transport: parts.transport,
@@ -1081,8 +1092,10 @@ impl Studio {
             role: self.who.role,
             device: self.who.device,
         };
-        // A step still open was of that song: what it holds goes there.
+        // A step still open was of that song: what it holds goes there, with
+        // what was made apart and not looked at since.
         self.end_step();
+        self.host.last_words();
         (self.named, self.hand) = (history::History::default(), None);
         // History rows are scoped to the song.
         self.steps = Default::default();
@@ -1100,6 +1113,7 @@ impl Studio {
             self.project.remember_as(*owner);
         }
         self.shared = parts.shared;
+        self.at_window.is_on(self.host.clone(), self.shared.clone());
         self.transport = parts.transport;
         // Stretches of the song before: Loop pressed in this one goes round its own bars.
         self.left_loop = self.transport.state().loop_range;
@@ -1155,6 +1169,11 @@ impl Studio {
     /// says): frames of another document are dropped, never merged.
     pub fn set_document(&self, document: Option<u64>) {
         self.host.set_document(document);
+    }
+
+    /// This window's copy, for the engine to take in what's done in it.
+    pub(crate) fn at_window(&self) -> Arc<studio_engine::AtWindow> {
+        self.at_window.clone()
     }
 
     /// Which song this window is on, counted from the one it opened with:
@@ -1404,6 +1423,7 @@ impl Studio {
             engine,
             by: self.who.author,
             host: self.host.clone(),
+            at_window: self.at_window.clone(),
             song: self.song(),
             open: self.song.clone(),
             preparation: self.preparation.clone(),
