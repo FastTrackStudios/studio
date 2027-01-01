@@ -26,6 +26,10 @@ pub enum Icon {
     Drums,
     Keys,
     Synth,
+    /// A microphone: a voice's track.
+    Mic,
+    /// Tracks inside a track.
+    Folder,
     // Panels.
     Browser,
     Midi,
@@ -95,6 +99,8 @@ impl Icon {
             ],
             Icon::Keys => &["M3 5h18v14H3z", "M8 5v9", "M13 5v9", "M18 5v9"],
             Icon::Synth => &["M3 15c3 0 3-8 6-8s3 8 6 8 3-8 6-8", "M3 20h18"],
+            Icon::Mic => &["M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z", "M6 11a6 6 0 0 0 12 0", "M12 17v4"],
+            Icon::Folder => &["M3 6h6l2 2h10v11H3z"],
             Icon::Browser => &["M4 5h16v14H4z", "M4 9h16", "M8 13h8", "M8 16h5"],
             Icon::Midi => &[
                 "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
