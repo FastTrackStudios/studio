@@ -74,10 +74,9 @@ impl Planned {
             (&mut Default::default(), &mut Default::default()),
             &Default::default(),
         );
-        let old = cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(job.inputs, job.look, built);
+        let (inputs, look) = (job.inputs.clone(), job.look.clone());
+        let made = Made { built, job: Arc::new(job) };
+        let old = cache.lock().unwrap_or_else(PoisonError::into_inner).insert(inputs, look, made);
         drop(old);
     }
 }
@@ -120,6 +119,9 @@ pub(crate) struct Built {
 struct Pending {
     song: Option<Job>,
     geometry: Option<Publish>,
+    /// An earlier layout is shown again: what the builder keeps is to be
+    /// brought to it, once nothing else waits.
+    behind: bool,
 }
 
 #[derive(Default)]
@@ -141,6 +143,7 @@ pub(crate) type Publish = Box<dyn FnOnce(&Layout) -> Published + Send>;
 enum Work {
     Song(Box<Job>),
     Geometry(Publish),
+    CatchUp,
 }
 
 impl Pending {
@@ -148,11 +151,50 @@ impl Pending {
         if let Some(job) = self.song.take() {
             return Some(Work::Song(Box::new(job)));
         }
-        self.geometry.take().map(Work::Geometry)
+        if let Some(make) = self.geometry.take() {
+            return Some(Work::Geometry(make));
+        }
+        std::mem::take(&mut self.behind).then_some(Work::CatchUp)
     }
 }
 
-type Layouts = Recent<(crate::arrangement_view::DerivedFrom, u64), Look, Built>;
+type Layouts = Recent<(crate::arrangement_view::DerivedFrom, u64), Look, Made>;
+
+/// A layout, and what it was made from.
+#[derive(Clone)]
+struct Made {
+    built: Built,
+    job: Arc<Job>,
+}
+
+/// What one build keeps for the next, and the job it's as of.
+#[derive(Default)]
+struct Keeps {
+    items: timeline_view_model::ItemsMemo,
+    around: Around,
+    shown: std::cell::RefCell<ShownMemo>,
+    of: Option<Arc<Job>>,
+}
+
+impl Keeps {
+    fn build(&mut self, job: &Arc<Job>) -> Built {
+        let built = build(job, job.asked, (&mut self.items, &mut self.around), &self.shown);
+        self.of = Some(job.clone());
+        built
+    }
+
+    /// As of `job`, whose layout is shown again without a build (an undo):
+    /// the next edit then makes only what it changes, not what the undo
+    /// took back as well. Whether there was anything to do.
+    fn catch_up(&mut self, job: &Arc<Job>) -> bool {
+        if self.of.as_ref().is_some_and(|of| Arc::ptr_eq(of, job)) {
+            return false;
+        }
+        let _span = tracing::info_span!("arrangement.catch_up").entered();
+        drop(self.build(job));
+        true
+    }
+}
 
 /// The thread, the ask waiting for it, and what it made last.
 pub(crate) struct Builder {
@@ -183,11 +225,7 @@ impl Builder {
         let thread = std::thread::Builder::new()
             .name("arrangement".into())
             .spawn(move || {
-                let (mut items, mut around, shown) = (
-                    timeline_view_model::ItemsMemo::default(),
-                    Around::default(),
-                    std::cell::RefCell::new(ShownMemo::default()),
-                );
+                let mut keeps = Keeps::default();
                 let layout = Layout::default();
                 loop {
                     let work = {
@@ -225,16 +263,23 @@ impl Builder {
                             // Do all the heavy work outside the lock. The view
                             // can take the opposite side while this runs.
                             let cached = layouts.lock().unwrap_or_else(PoisonError::into_inner).get(&job.inputs, &job.look);
-                            let built = if let Some(mut built) = cached {
+                            let built = if let Some(Made { mut built, .. }) = cached {
+                                asks.0.lock().unwrap_or_else(PoisonError::into_inner).behind = true;
                                 built.asked = job.asked;
                                 built.derived.revision = job.asked;
                                 built
                             } else {
-                                let built = build(&job, job.asked, (&mut items, &mut around), &shown);
-                                old = layouts
-                                    .lock()
-                                    .unwrap_or_else(PoisonError::into_inner)
-                                    .insert(job.inputs, job.look, built.clone());
+                                let job: Arc<Job> = Arc::from(job);
+                                let built = keeps.build(&job);
+                                let made = Made {
+                                    built: built.clone(),
+                                    job: job.clone(),
+                                };
+                                old = layouts.lock().unwrap_or_else(PoisonError::into_inner).insert(
+                                    job.inputs.clone(),
+                                    job.look.clone(),
+                                    made,
+                                );
                                 built
                             };
                             *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
@@ -243,6 +288,14 @@ impl Builder {
                             let geometry = make(&layout);
                             let replaced = results.lock().unwrap_or_else(PoisonError::into_inner).replace(geometry);
                             drop(replaced);
+                        }
+                        Work::CatchUp => {
+                            let shown = layouts.lock().unwrap_or_else(PoisonError::into_inner).front().map(|made| made.job);
+                            if let Some(job) = shown {
+                                keeps.catch_up(&job);
+                            }
+                            // Nothing new to show: nobody is woken.
+                            continue;
                         }
                     }
                     wake(scope);
@@ -265,7 +318,10 @@ impl Builder {
     /// A return to one of the two completed layouts can be drawn in this
     /// frame. Never wait for a busy builder, even while it publishes.
     pub(crate) fn reuse(&self, from: &crate::arrangement_view::DerivedFrom, rows: u64, look: &Arc<Look>, number: u64) -> Option<Built> {
-        let mut built = self.recent.try_lock().ok()?.get(&(from.clone(), rows), look)?;
+        let Made { mut built, .. } = self.recent.try_lock().ok()?.get(&(from.clone(), rows), look)?;
+        let (lock, ready) = &*self.waiting;
+        lock.lock().unwrap_or_else(PoisonError::into_inner).behind = true;
+        ready.notify_one();
         built.asked = number;
         built.derived.revision = number;
         tracing::debug!(target: "studio::edits", phase = "arrangement reused", "edit");
@@ -412,6 +468,11 @@ impl<K: PartialEq, L, V: Clone> Recent<K, L, V> {
             .position(|(prior, theme, _)| Arc::ptr_eq(theme, look) && key == prior)?;
         self.0.swap(0, at);
         Some(self.0[0].2.clone())
+    }
+
+    /// The one made or returned to last.
+    fn front(&self) -> Option<V> {
+        self.0.front().map(|(.., value)| value.clone())
     }
 
     fn insert(&mut self, key: K, look: Arc<L>, built: V) -> Option<(K, Arc<L>, V)> {
@@ -566,8 +627,8 @@ fn a_build_that_keeps_what_did_not_change_draws_what_a_new_one_does() {
         let shown = built.items.iter().find(|shown| &*shown.id == id).expect("a folder's span");
         Arc::as_ptr(shown.wave.as_ref().expect("its waveforms")).cast::<()>()
     };
-    let (mut memo, mut around, shown) = (Default::default(), Default::default(), std::cell::RefCell::default());
-    let mut built = build(&job(&song), 1, (&mut memo, &mut around), &shown);
+    let mut keeps = Keeps::default();
+    let mut built = keeps.build(&Arc::new(job(&song)));
     let moved = |id, track, position| {
         let (id, track) = (ItemId(id), TrackId(track));
         ProjectAction::from(ItemAction::MoveItem { id, track, position })
@@ -593,14 +654,20 @@ fn a_build_that_keeps_what_did_not_change_draws_what_a_new_one_does() {
         (ItemAction::RemoveItem { id: ItemId(10) }.into(), true),
     ];
     let mut song = song;
-    for (edit, keeps) in edits {
+    for (edit, same) in edits {
+        let before = Arc::new(job(&song));
         song = song.apply(&edit).expect("applies");
-        let job = job(&song);
-        let next = build(&job, 2, (&mut memo, &mut around), &shown);
+        let job = Arc::new(job(&song));
+        // Made, undone (the layout before it shown again) and made once
+        // more: what's kept follows all three.
+        keeps.build(&job);
+        assert!(keeps.catch_up(&before), "{edit:?}");
+        assert!(!keeps.catch_up(&before), "already there");
+        let next = keeps.build(&job);
         let new = build(&job, 2, (&mut Default::default(), &mut Default::default()), &Default::default());
         assert!(!next.items.is_empty());
         assert_eq!(drawn(&next), drawn(&new), "{edit:?}");
-        assert_eq!(wave(&next, "folded:4:1") == wave(&built, "folded:4:1"), keeps, "{edit:?}");
+        assert_eq!(wave(&next, "folded:4:1") == wave(&built, "folded:4:1"), same, "{edit:?}");
         built = next;
     }
 }

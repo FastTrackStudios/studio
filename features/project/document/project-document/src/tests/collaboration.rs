@@ -635,6 +635,61 @@ fn a_colour_and_its_undo_keep_the_item_list_after_an_item_moved() {
     }
 }
 
+/// An item somebody else changed between a move and a colour is shown, and
+/// neither the colour nor its undo brings back the list from before it.
+#[test]
+fn an_item_edit_from_elsewhere_is_kept_by_the_colour_after_it() {
+    use project::Project;
+    for apart in [false, true] {
+        let window = ProjectDocument::new(1);
+        let peer = ProjectDocument::new(2);
+        window.execute_all(&song().building_actions()).unwrap();
+        if apart {
+            window.read_apart(1);
+        }
+        let shown = || {
+            let start = std::time::Instant::now();
+            loop {
+                let latest = window.latest();
+                if latest.current {
+                    break latest.project;
+                }
+                assert!(start.elapsed() < std::time::Duration::from_secs(5));
+                std::thread::yield_now();
+            }
+        };
+        sync(&window, &peer);
+        let moved = ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(1),
+            position: 2.0,
+        };
+        Project::execute(&window, moved.into()).unwrap();
+        // Not waited for: theirs may reach the reader with the move.
+        let mut data = peer.state().items.get(ItemId(10)).unwrap().data.clone();
+        data.insert("gain".into(), KindValue::Number(0.75));
+        peer.execute_all(&[ItemAction::SetItemData { id: ItemId(10), data }.into()])
+            .unwrap();
+        sync(&peer, &window);
+        let colour = MixerAction::SetColor {
+            id: TrackId(1),
+            color: Some(77),
+        };
+        for action in [colour.into(), ProjectAction::History(HistoryAction::Undo)] {
+            Project::execute(&window, action).unwrap();
+            let project = shown();
+            let item = project.items.get(ItemId(10)).unwrap();
+            assert_eq!(
+                (item.position, &item.data["gain"]),
+                (2.0, &KindValue::Number(0.75)),
+                "apart {apart}"
+            );
+            sync(&window, &peer);
+            assert_eq!(peer.state(), project);
+        }
+    }
+}
+
 #[test]
 fn one_item_and_a_track_rename_each_keep_their_own_reversible_view() {
     use project::Project;

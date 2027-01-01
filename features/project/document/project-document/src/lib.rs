@@ -160,15 +160,19 @@ impl Reader {
                         let _span = tracing::info_span!("project.read.apart", changes = batch.len()).entered();
                         copy.raw()
                     };
-                    // A reader materialises undo into a new list. Keep the
+                    // A reader materialises a step into a new list. Keep the
                     // window's list if every item matches, so accepting the
                     // read cannot evict both sides of the displayed edit.
                     // All other fields always come from this actual read.
                     let mut project = project;
                     if let Some(side) = retained.and_then(|side| side.upgrade())
-                        && project.items == side.items
+                        && !project.items.shares(&side.items)
+                        && tracing::info_span!("project.read.same_items").in_scope(|| project.items == side.items)
                     {
                         project.items = side.items.clone();
+                        // The next read starts from this list too: one that
+                        // changes no item then answers the window's own.
+                        copy.adopt(&copy.at(), project.clone());
                     }
                     *out.lock().unwrap_or_else(PoisonError::into_inner) = Some((copy.at(), project));
                 }
@@ -465,15 +469,15 @@ impl ProjectDocument {
             // window reads remote updates in place or on another thread has
             // no bearing on the two local states it can display.
             let mut change = self.write(&mut copy, &from, actions, publish)?;
-            let retained = if publish && matches!(actions, [ProjectAction::History(_)]) {
+            // The list the window shows for this step, whichever step it is:
+            // a reader that kept one of its own would hand it over at the
+            // next edit of something else, and the layout be made again.
+            let retained = if publish {
                 self.view
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .as_ref()
-                    .and_then(|(_, pair)| {
-                        (!pair.before.items.shares(&pair.after.items))
-                            .then(|| Arc::downgrade(if pair.undone { &pair.before } else { &pair.after }))
-                    })
+                    .map(|(_, pair)| Arc::downgrade(if pair.undone { &pair.before } else { &pair.after }))
             } else {
                 None
             };
@@ -483,7 +487,7 @@ impl ProjectDocument {
                 // As on the reader thread, use the confirmed document's
                 // fields. Preserve the layout only for identical items.
                 let mut project = copy.raw();
-                if project.items == side.items {
+                if !project.items.shares(&side.items) && project.items == side.items {
                     project.items = side.items.clone();
                     copy.adopt(&copy.at(), project);
                 }
