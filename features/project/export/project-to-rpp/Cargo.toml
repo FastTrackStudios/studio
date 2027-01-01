@@ -41,7 +41,7 @@ parameters.workspace = true
 curve.workspace = true
 rpp.workspace = true
 # How a MIDI item's notation is said in a REAPER file: the import's own words.
-rpp-to-project.workspace = true
+reaper-notation.workspace = true
 # Effect chains: a slot's state (base64) and the chain it sits in.
 base64.workspace = true
 # A VST3 slot's state, its component's and its controller's.
@@ -51,5 +51,7 @@ signal.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+# What's written is read again.
+rpp-to-project.workspace = true
 mix-snapshot.workspace = true
 editing.workspace = true

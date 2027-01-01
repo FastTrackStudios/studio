@@ -5241,6 +5241,7 @@ version = "26.12.3"
 dependencies = [
  "audio-editor-view",
  "audio-item",
+ "components",
  "dioxus",
  "headless-window",
  "item",
@@ -8641,7 +8642,6 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 name = "elsewhere-view"
 version = "26.12.3"
 dependencies = [
- "actions",
  "base64 0.22.1",
  "carrier",
  "comment",
@@ -16624,7 +16624,7 @@ dependencies = [
 name = "no-hit-view"
 version = "26.12.3"
 dependencies = [
- "audio-editor-view",
+ "components",
  "dioxus",
  "editing",
  "theme",
@@ -19933,6 +19933,7 @@ dependencies = [
  "parameters",
  "plugin-host",
  "project",
+ "reaper-notation",
  "routing",
  "rpp",
  "rpp-to-project",
@@ -20492,6 +20493,13 @@ name = "realtime-thread"
 version = "26.12.3"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "reaper-notation"
+version = "26.12.3"
+dependencies = [
+ "midi-item",
 ]
 
 [[package]]
@@ -21291,6 +21299,7 @@ dependencies = [
  "player-click",
  "plugin-host",
  "project",
+ "reaper-notation",
  "reverb",
  "reverb-dsp",
  "routing",
@@ -25762,6 +25771,7 @@ name = "studio-web"
 version = "26.12.3"
 dependencies = [
  "account",
+ "actions",
  "app-frame",
  "audio-item",
  "carrier",

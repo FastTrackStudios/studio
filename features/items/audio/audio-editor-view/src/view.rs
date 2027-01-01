@@ -10,7 +10,7 @@ use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, Drawn, EditTo
 use audio_editor_canvas::{
     Aim, Arrived, HIT_ROW, Held, Hit, Lane, Lanes, Live, Marked, Marking, Meter, Over, RULER, Sheet, Spectral, head_height,
 };
-use components::{Menu, MenuRow};
+use components::{Menu, MenuRow, Press};
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use item::{Item, ItemId};
@@ -21,7 +21,7 @@ use tool::{Anchor, Geometry, Point, Rect, Value};
 use tool_host::host::{Effects, Host, Preview, Raw};
 
 use crate::bar::{self, Comes, QuantiseBar};
-use crate::controls::{Gap, Number, Press, Refocus, icon};
+use crate::controls::{Gap, Number, Refocus, icon};
 use crate::drawn::{self, Marks, Sounds};
 use crate::heads::{Drum, Drums, HEADS, Mic, Mics, NAMES};
 use crate::judge::{JudgeLine, Judging, LINE, Listed, NARROW};

@@ -36,6 +36,16 @@ impl Way for Line {
     fn rate(&self) -> SampleRate {
         SampleRate::constant(48_000)
     }
+
+    fn may(
+        &self,
+        session: &session::Session,
+        by: session::Author,
+        project: &project::ProjectState,
+        edits: &[project::ProjectAction],
+    ) -> Result<(), session::SessionError> {
+        actions::claims::check(session, by, project, edits)
+    }
 }
 
 const VOCAL: StripId = StripId::Track(TrackId(1));

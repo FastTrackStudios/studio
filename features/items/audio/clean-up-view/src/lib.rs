@@ -12,7 +12,8 @@ mod asks;
 
 use std::rc::Rc;
 
-use audio_editor_view::{Number, Press};
+use audio_editor_view::Number;
+use components::Press;
 use dioxus::prelude::*;
 use item_editing::{ArrangeRequest, Measure, Method, On, Report, Spot};
 use project::ProjectState;

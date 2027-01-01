@@ -1,0 +1,13 @@
+[package]
+name = "reaper-notation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "How a REAPER file says a MIDI item's notation: its type-15 texts read onto notes and places, and written back word for word"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+midi-item.workspace = true

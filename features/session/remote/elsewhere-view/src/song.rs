@@ -45,6 +45,14 @@ pub trait Way {
     fn heard(&self) -> (Option<Moment>, u64);
     /// That clock's frames a second.
     fn rate(&self) -> SampleRate;
+    /// Whether `by` may make `edits`, one step, with who else is in `session`
+    /// and what they're working on. The app answers with the rule every
+    /// front end has, `actions::claims::check`.
+    ///
+    /// # Errors
+    ///
+    /// What somebody else holds, or is working on.
+    fn may(&self, session: &Session, by: Author, project: &ProjectState, edits: &[ProjectAction]) -> Result<(), SessionError>;
 }
 
 /// The song on that computer.
@@ -285,7 +293,7 @@ impl Song {
     }
 
     fn edit(&mut self, mut actions: Vec<ProjectAction>) -> Result<(), Refusal> {
-        if let Err(why) = actions::claims::check(&self.session, self.author, &self.state, &actions) {
+        if let Err(why) = self.way.may(&self.session, self.author, &self.state, &actions) {
             return Err(Refusal::Said(
                 session_people::in_words(&self.session, &why).unwrap_or_else(|| why.to_string()),
             ));

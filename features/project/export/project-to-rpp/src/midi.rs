@@ -94,7 +94,7 @@ pub(crate) fn source(content: &MidiItem, ruler: Ruler, pool: Option<&str>) -> St
     for (at, on, of) in content.curved(CURVE_STEP) {
         add(at, 1, message(on, of));
     }
-    for (at, text) in rpp_to_project::reaper_notation(content) {
+    for (at, text) in reaper_notation::texts(content) {
         let kind = TextKind::Notation.meta_type();
         add(at, 2, What::Block([&[0xff, kind], text.as_bytes()].concat()));
     }

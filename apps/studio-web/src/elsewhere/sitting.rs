@@ -147,6 +147,16 @@ impl Way for Through {
     fn rate(&self) -> SampleRate {
         self.1.get().unwrap_or(SampleRate::constant(LIKELY))
     }
+
+    fn may(
+        &self,
+        session: &session::Session,
+        by: session::Author,
+        project: &project::ProjectState,
+        edits: &[project::ProjectAction],
+    ) -> Result<(), session::SessionError> {
+        actions::claims::check(session, by, project, edits)
+    }
 }
 
 fn storage() -> Option<web_sys::Storage> {

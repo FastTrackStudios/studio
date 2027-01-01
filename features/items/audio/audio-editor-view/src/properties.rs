@@ -8,7 +8,8 @@ use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId};
 use item_editing::{Levels, TRUE_PEAK_LIMIT};
 use project::ProjectState;
 
-use crate::{Edit, Number, Press, Reads};
+use crate::{Edit, Number, Reads};
+use components::Press;
 
 fn add(project: &ProjectState, target: Target, at: f64) -> AutomationAction {
     if let Some(lane) = project.automation.on(&target.address()) {

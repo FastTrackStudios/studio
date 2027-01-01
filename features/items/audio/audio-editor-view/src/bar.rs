@@ -4,8 +4,9 @@
 use audio_editor::{Method, Quantise};
 use dioxus::prelude::*;
 
-use crate::controls::{Gap, Number, Press};
+use crate::controls::{Gap, Number};
 use crate::model::quantise::{joined, split};
+use components::Press;
 
 /// How tall it is.
 pub const TALL: f64 = 36.0;
