@@ -73,6 +73,7 @@ fn run(args: &[String]) -> Result<(), String> {
         options.screenset = screenset.to_owned();
     }
     options.gpu = args.iter().any(|arg| arg == "--gpu");
+    options.agents = true;
     // `--shell`: each window inside app-shell's window, as the desktop mounts it.
     #[cfg(feature = "window")]
     {

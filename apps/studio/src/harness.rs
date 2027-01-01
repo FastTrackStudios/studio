@@ -99,6 +99,11 @@ pub struct Options {
     /// Home's places for the first window (its songs, setlists, recent
     /// projects): none, no Home (a session's window).
     pub home: Option<Rc<crate::launcher::Places>>,
+    /// Each window takes agents in, as the running app's does: those at work
+    /// are listed ([`Harness::run_by_agent`]). Such a window also follows
+    /// `STUDIO_LAUNCHER_FOLLOW`'s file, its transport too, as the gallery
+    /// has it: one steered with that file goes without.
+    pub agents: bool,
 }
 
 impl Default for Options {
@@ -112,6 +117,7 @@ impl Default for Options {
             #[cfg(feature = "window")]
             shell: false,
             home: None,
+            agents: false,
         }
     }
 }
@@ -338,7 +344,7 @@ impl Harness {
             themes: None,
             keymaps: None,
             // Its own, asked by nobody: the agents at work are listed from it.
-            control: Some(crate::control::Slot {
+            control: self.options.agents.then(|| crate::control::Slot {
                 inbox: crate::control::Inbox::default(),
                 window: 0,
             }),
