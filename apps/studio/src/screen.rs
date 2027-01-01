@@ -2403,7 +2403,6 @@ impl Screen {
         if switching {
             // follow_session starts with an empty copy. A missing insert
             // only means something once the new document has arrived.
-            use sync::SharedDocument as _;
             removed.clear();
             if self.project_behind.get()
                 || current.tracks.is_empty()
@@ -2411,7 +2410,7 @@ impl Screen {
                         .platform
                         .hub
                         .as_ref()
-                        .is_some_and(|hub| self.studio().borrow().version() != hub.borrow().engine().shared().version())
+                        .is_some_and(|hub| !hub.borrow().engine().is_at(&self.studio().borrow().version()))
             {
                 return;
             }

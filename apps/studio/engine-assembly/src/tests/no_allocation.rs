@@ -60,6 +60,7 @@ use std::collections::BTreeMap;
 use crate::registry;
 use effect_making::Making;
 use midi::{Midi, MidiEvent};
+use note_effects::NoteEffect;
 use parameters::{Parameter, Steps, Unit};
 use processor::{Format, Rig};
 use signal::Block as Effect;
@@ -123,6 +124,9 @@ const FORMAT: Format = Format {
 /// chain's (numbered as the Signal plug-in: swept by number instead).
 /// Every built-in is here, or the test says which isn't.
 fn parameters_of(name: &str) -> Result<Option<Vec<Parameter>>, String> {
+    if let Some(effect) = NoteEffect::named(name) {
+        return Ok(Some(effect.parameters()));
+    }
     Ok(Some(match name {
         "reverb" => reverb::parameters(),
         "delay" => delay::parameters(),
@@ -146,6 +150,8 @@ fn parameters_of(name: &str) -> Result<Option<Vec<Parameter>>, String> {
         "amp-sim" => amp_sim::parameters(),
         "synth" => synth::parameters(),
         "sampler" => sampler::parameters(),
+        // A kit's controls are in its state ([`Files::states`]).
+        "layers" => Vec::new(),
         name if name == "signal" || registry::BLOCKS.contains(&name) => return Ok(None),
         other => return Err(format!("{other}: no parameter list in this test's table")),
     }))
@@ -210,6 +216,7 @@ fn sweep(parameters: Option<&[Parameter]>) -> Vec<Vec<ParamValue>> {
 /// What a built-in needs beside its id: a capture, a rig, an instrument, a chain.
 struct Files {
     folder: tempfile::TempDir,
+    pack: super::kit::Pack,
 }
 
 impl Files {
@@ -247,7 +254,34 @@ impl Files {
             "name Sine\narticulations (\n    { id Sus, label Sustain, kind @Sustain, rr 1 }\n)\nzones (\n    { file sine.wav, key_min 0, key_max 127, root_key 60, articulation Sus }\n)\n",
         )
         .expect("write the spec");
-        Files { folder }
+        Files {
+            folder,
+            pack: super::kit::Pack::new(),
+        }
+    }
+
+    /// The states a built-in is given as it plays, beside its parameters: a
+    /// kit's layer with each of its controls at each of a few values.
+    fn states(&self, name: &str) -> Vec<String> {
+        use sound_layers::LayerChange as To;
+        if name != "layers" {
+            return Vec::new();
+        }
+        let across = |from: f32, to: f32| (0..5_u8).map(move |k| from + (to - from) * f32::from(k) / 4.0);
+        let cuts = || [None, Some(80.0), Some(2_000.0)];
+        let changes = across(-24.0, 6.0)
+            .map(To::LevelDb)
+            .chain(across(-1.0, 1.0).map(To::Pan))
+            .chain(across(-12.0, 12.0).map(To::TuneSemitones))
+            .chain(across(0.0, 200.0).map(To::StartMs))
+            .chain(across(0.0, 20.0).map(To::ShiftMs))
+            .chain(cuts().map(To::LowCutHz))
+            .chain(cuts().map(To::HighCutHz))
+            .chain([false, true].map(To::On))
+            .chain([true, false].map(To::Soloed))
+            .chain([true, false].map(To::Inverted));
+        let kit = self.pack.kit();
+        changes.map(|change| super::kit::text(&super::kit::set(&kit, change))).collect()
     }
 
     fn state(&self, name: &str) -> Option<String> {
@@ -262,6 +296,7 @@ impl Files {
                 .expect("a rig"),
             ),
             "sampler" => Some(path("library.styx")),
+            "layers" => Some(super::kit::text(&self.pack.kit())),
             "signal" => Some(serde_json::to_string(&registry::one_block("drive")).expect("a chain")),
             _ => None,
         }
@@ -530,13 +565,17 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
     };
     let made =
         registry::make(&slot, &studio_parts::built_in_effects::all(), None, making).map_err(|why| format!("{name}: not made: {why:?}"))?;
-    let (count, started) = (lists.len(), std::time::Instant::now());
+    let states = files.states(name);
+    let (count, started) = (lists.len() + states.len(), std::time::Instant::now());
     let mut processor = made.processor;
     let set = made.parameters;
+    let takes = made.state;
     let blocks = Arc::new(AtomicU64::new(0));
     let done = Arc::new(AtomicBool::new(false));
+    let sounds = Arc::new(AtomicBool::new(false));
+    let has_states = !states.is_empty();
     let control = {
-        let (blocks, done) = (blocks.clone(), done.clone());
+        let (blocks, done, sounds) = (blocks.clone(), done.clone(), sounds.clone());
         thread::spawn(move || {
             // Paced: each list is heard for a block at least.
             for list in &lists {
@@ -546,12 +585,29 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
                     thread::yield_now();
                 }
             }
+            let take = |state: &String| takes.as_ref().is_some_and(|takes| takes(Some(state.as_str())));
+            // Once its sounds are loaded, or there is nothing to change.
+            let begun = std::time::Instant::now();
+            while !states.is_empty() && !sounds.load(Ordering::Acquire) && begun.elapsed().as_secs() < 30 {
+                thread::yield_now();
+            }
+            let mut refused = 0;
+            for state in &states {
+                refused += usize::from(!take(state));
+                // Another thread loads it and hands it over.
+                let seen = blocks.load(Ordering::Acquire);
+                while blocks.load(Ordering::Acquire) < seen + 200 && !done.load(Ordering::Relaxed) {
+                    thread::yield_now();
+                }
+            }
             // As fast as it can.
             for list in lists.iter().rev() {
                 set(list);
             }
+            refused += states.iter().rev().filter(|state| !take(state)).count();
             set(&BTreeMap::new());
             done.store(true, Ordering::Release);
+            refused
         })
     };
     let mut rig = Rig::new(&*processor, &FORMAT);
@@ -563,10 +619,20 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
             found = Some(ours(trace));
             done.store(true, Ordering::Release);
         }
+        if has_states
+            && !sounds.load(Ordering::Relaxed)
+            && let Some(out) = rig.output::<Audio>(0)
+        {
+            let is_heard = out.channel(0).iter().any(|sample| sample.abs() > 0.001);
+            sounds.store(is_heard, Ordering::Release);
+        }
         block = block.next();
         blocks.fetch_add(1, Ordering::Release);
     }
-    control.join().map_err(|_| format!("{name}: the control thread panicked"))?;
+    let refused = control.join().map_err(|_| format!("{name}: the control thread panicked"))?;
+    if found.is_none() && has_states && (refused > 0 || !sounds.load(Ordering::Relaxed)) {
+        return Err(format!("{name}: {refused} states refused, or it never sounded"));
+    }
     eprintln!(
         "{name}: {count} lists, {} blocks, {:.1} s",
         block.start / u64::from(FRAMES),

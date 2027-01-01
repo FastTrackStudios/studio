@@ -77,7 +77,7 @@ impl App {
         let begun = std::time::Instant::now();
         loop {
             self.window.tick();
-            let here = self.person.borrow().version() == self.engine.shared().version();
+            let here = self.engine.is_at(&self.person.borrow().version());
             let is_opening = self.hub.borrow().opening_in_window();
             if here && !is_opening {
                 // Its whole length across, unless it was left another way.
