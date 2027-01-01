@@ -565,9 +565,12 @@ fn whats_left_to_hear_is_stepped_through_accepted_and_put_back() {
         .id;
     let gone = item::ItemAction::RemoveItem { id: item };
     assert!(common::run(&cody, gone.clone()).is_err());
-    room.pump();
     let engine = room.engine.clone();
-    assert_eq!(engine.project.state().compared(), heard.compared(), "the engine plays it too");
+    // It takes edits in on a thread of its own.
+    until(&mut window, "the engine plays it too", |_| {
+        room.pump();
+        engine.project.state().compared() == heard.compared()
+    });
     assert!(engine.execute(studio_engine::EngineAction::Project(gone.into())).is_err());
     assert!(key(&mut window, "b"));
     window.settle();

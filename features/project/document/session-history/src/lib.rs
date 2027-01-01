@@ -1870,6 +1870,15 @@ impl SessionHistory {
         })
     }
 
+    /// Whether the song has just what a copy of it at `version` has, in
+    /// whatever order that copy wrote it. `Pending` while it's being
+    /// changed; never waits.
+    pub fn is_at(&self, version: &Version) -> std::task::Poll<bool> {
+        self.shared.inner.try_lock().map_or(std::task::Poll::Pending, |inner| {
+            std::task::Poll::Ready(inner.doc.is_at(&version.0))
+        })
+    }
+
     /// [`trouble`](Self::trouble) of this one song.
     fn own_trouble(&self) -> std::task::Poll<Option<String>> {
         let Ok(mut inner) = self.shared.inner.try_lock() else {
