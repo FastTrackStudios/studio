@@ -439,6 +439,10 @@ pub fn patch_look(item: &item::Item, rigs: &Rigs) -> Option<(String, Option<u32>
 /// (`lighting_item_preview::preview`, on the song's tempo map and in the
 /// show's colours).
 pub fn light_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
+    light_previews_of(project, project.items.all().iter())
+}
+
+fn light_previews_of<'a>(project: &ProjectState, items: impl Iterator<Item = &'a item::Item>) -> HashMap<String, ItemPreview> {
     let colours = lighting_item_preview::ShowColours::of(&project.show);
     // A clip that goes with a recording is drawn where that is, as it plays.
     let around = lighting_item::Around {
@@ -446,10 +450,7 @@ pub fn light_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
         tempo: &project.tempo,
         lists: &project.show.lists,
     };
-    project
-        .items
-        .all()
-        .iter()
+    items
         .filter_map(|item| {
             Some((
                 item_guid(item.id),
@@ -1124,6 +1125,19 @@ pub fn lanes_shown(project: &ProjectState, view: &timeline::View) -> Vec<track::
 #[derive(Default)]
 pub struct ItemsMemo {
     previous: Option<item::Items>,
+    /// Every item's row with none picked, as last asked for, and the take
+    /// lanes its take markers were placed by.
+    rows: Vec<ItemRow>,
+    rows_lanes: project::lanes::Compings,
+    /// Each row's own gain, in dB ([`ItemsMemo::gains_db`]).
+    gains: Vec<Option<f64>>,
+    /// The items with notes, the lighting items and the song's charts: what
+    /// few items a view looks for, kept so it needn't look at every one.
+    noted: std::collections::BTreeSet<ItemId>,
+    lit: std::collections::BTreeSet<ItemId>,
+    charts: std::collections::BTreeSet<ItemId>,
+    /// The shut folders' lanes.
+    folds: folds::Folds,
     #[cfg(test)]
     visited: usize,
     scores: HashMap<ItemId, Engraved>,
@@ -1222,8 +1236,9 @@ impl Memo {
 
 impl ItemsMemo {
     /// The memo of each of `project`'s items, made again for those whose
-    /// fields changed; the rest of what was kept let go.
-    fn update(&mut self, project: &ProjectState) {
+    /// fields changed; the rest of what was kept let go. Gives the items
+    /// changed since the last look, or none when any of them may have.
+    fn update(&mut self, project: &ProjectState) -> Option<Vec<ItemId>> {
         // In place: an item's memo made again only when its fields changed,
         // and the memos of items gone let go (none, mostly: then nothing's
         // looked for).
@@ -1261,7 +1276,7 @@ impl ItemsMemo {
             self.rigs = rigs(project);
             self.kept.retain(|_, memo| *memo.kind != *patch_change::KIND);
         }
-        let delta = self.previous.as_ref().map(|old| project.items.changed_since(old));
+        let delta = self.previous.as_ref().map(|old| project.items.changed_since(old).into_owned());
         if let Some(ids) = &delta {
             for &id in ids.iter() {
                 if project.items.get(id).is_none()
@@ -1269,6 +1284,9 @@ impl ItemsMemo {
                 {
                     std::sync::Arc::make_mut(&mut self.serials).remove(&old.guid);
                     self.scores.remove(&id);
+                    for few in [&mut self.noted, &mut self.lit, &mut self.charts] {
+                        few.remove(&id);
+                    }
                 }
             }
         }
@@ -1305,14 +1323,29 @@ impl ItemsMemo {
                 }
             };
             std::sync::Arc::make_mut(&mut self.serials).insert(made.guid.clone(), made.serial);
+            for (few, is_one) in [
+                (&mut self.noted, made.notes.is_some()),
+                (&mut self.lit, *made.kind == *lighting_item::KIND),
+                (&mut self.charts, made.chart),
+            ] {
+                if is_one {
+                    few.insert(item.id);
+                } else {
+                    few.remove(&item.id);
+                }
+            }
         }
         self.previous = Some(project.items.clone());
         if self.kept.len() != items.len() {
             let here: rustc_hash::FxHashSet<ItemId> = items.iter().map(|item| item.id).collect();
             self.kept.retain(|id, _| here.contains(id));
+            for few in [&mut self.noted, &mut self.lit, &mut self.charts] {
+                few.retain(|id| here.contains(id));
+            }
             let kept: std::collections::HashSet<&str> = self.kept.values().map(|memo| &*memo.guid).collect();
             std::sync::Arc::make_mut(&mut self.serials).retain(|guid, _| kept.contains(&**guid));
         }
+        delta
     }
 
     /// An item's name, as its row has it (call after [`ItemsMemo::items`]).
@@ -1328,58 +1361,117 @@ impl ItemsMemo {
         self.kept.get(&id)?.gain.map(drag::gain::to_db)
     }
 
+    /// [`ItemsMemo::gain_db`] of every item, in the rows' order (call after
+    /// [`ItemsMemo::items`]).
+    #[must_use]
+    pub fn gains_db(&self) -> &[Option<f64>] {
+        &self.gains
+    }
+
     /// [`items`], each item's fields read only when they changed.
     pub fn items(&mut self, project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow> {
-        self.update(project);
-        let (kept, tracks) = (&self.kept, &mut self.tracks);
-        let picked = picked(timeline);
-        project
-            .items
-            .all()
-            .iter()
-            .map(|item| {
-                let memo = &kept[&item.id];
-                let track_guid = tracks
-                    .entry(item.track)
-                    .or_insert_with(|| mixer_view_model::guid_of(item.track.into()).into())
-                    .clone();
-                ItemRow {
-                    id: item.id,
-                    guid: memo.guid.clone(),
-                    track_guid,
-                    position: Seconds(item.position),
-                    length: Seconds(item.length),
-                    locked: item.locked,
-                    label: Some(clip_label(item, item.locked, &memo.name)),
-                    name: memo.name.clone(),
-                    muted: item.muted,
-                    selected: picked.contains(&item.id),
-                    color: item.color.or(memo.colour),
-                    kind: memo.kind.clone(),
-                    media: memo.media.clone(),
-                    offset: Seconds(item.offset),
-                    rate: item.rate,
-                    warp: warp_of(item),
-                    looped: item.loop_source,
-                    take_marks: take_marks::shown(project, item),
-                    fade_in: item.fade_in.seconds,
-                    fade_out: item.fade_out.seconds,
-                    level: level::Level::of(item, memo.gain),
-                    lane: item.lane,
+        let changed = self.update(project);
+        // In id order, as the items are: the changed ones put in place. One
+        // added or removed, or any take lane changed, makes them all again.
+        let held = std::mem::take(&mut self.rows);
+        let in_place = |rows: &[ItemRow], id: ItemId| rows.binary_search_by_key(&id, |row| row.id).ok();
+        self.rows = match changed {
+            Some(ids)
+                if held.len() == project.items.all().len()
+                    && self.rows_lanes == project.compings
+                    && ids
+                        .iter()
+                        .all(|id| project.items.get(*id).is_some() && in_place(&held, *id).is_some()) =>
+            {
+                let mut rows = held;
+                for item in ids.iter().filter_map(|id| project.items.get(*id)) {
+                    if let Some(at) = in_place(&rows, item.id) {
+                        rows[at] = self.row(project, item);
+                        self.gains[at] = self.gain_db(item.id);
+                    }
                 }
-            })
-            .collect()
+                rows
+            }
+            _ => {
+                self.rows_lanes = project.compings.clone();
+                self.gains = project.items.all().iter().map(|item| self.gain_db(item.id)).collect();
+                project.items.all().iter().map(|item| self.row(project, item)).collect()
+            }
+        };
+        let mut rows = self.rows.clone();
+        let picked = picked(timeline);
+        if !picked.is_empty() {
+            for row in &mut rows {
+                row.selected = picked.contains(&row.id);
+            }
+        }
+        rows
+    }
+
+    /// One item's row, not picked.
+    fn row(&mut self, project: &ProjectState, item: &item::Item) -> ItemRow {
+        let (memo, tracks) = (&self.kept[&item.id], &mut self.tracks);
+        let track_guid = tracks
+            .entry(item.track)
+            .or_insert_with(|| mixer_view_model::guid_of(item.track.into()).into())
+            .clone();
+        ItemRow {
+            id: item.id,
+            guid: memo.guid.clone(),
+            track_guid,
+            position: Seconds(item.position),
+            length: Seconds(item.length),
+            locked: item.locked,
+            label: Some(clip_label(item, item.locked, &memo.name)),
+            name: memo.name.clone(),
+            muted: item.muted,
+            selected: false,
+            color: item.color.or(memo.colour),
+            kind: memo.kind.clone(),
+            media: memo.media.clone(),
+            offset: Seconds(item.offset),
+            rate: item.rate,
+            warp: warp_of(item),
+            looped: item.loop_source,
+            take_marks: take_marks::shown(project, item),
+            fade_in: item.fade_in.seconds,
+            fade_out: item.fade_out.seconds,
+            level: level::Level::of(item, memo.gain),
+            lane: item.lane,
+        }
+    }
+
+    /// The shut folders' lanes ([`folds::spans`], [`folds::rows`]), each made
+    /// again only when something in it changed.
+    pub fn folded(&mut self, project: &ProjectState, shut: &[TrackId]) -> (Vec<folds::Span>, Vec<ItemRow>) {
+        self.folds.of(project, shut)
+    }
+
+    /// Each shut folder's serial: the same while nothing in it changed
+    /// (call after [`ItemsMemo::folded`]).
+    #[must_use]
+    pub fn folder_serials(&self) -> rustc_hash::FxHashMap<TrackId, u64> {
+        self.folds.serials()
+    }
+
+    /// The track whose take lanes `track`'s row shows (call after
+    /// [`ItemsMemo::folded`]).
+    #[must_use]
+    pub fn lanes_from(&self, track: TrackId) -> TrackId {
+        self.folds.source(track)
     }
 
     /// The song's chord chart's item, if it has one (each item's role read
     /// only when its fields changed: call after [`ItemsMemo::items`]).
     #[must_use]
     pub fn chart_item<'a>(&self, project: &'a ProjectState) -> Option<&'a item::Item> {
-        project
-            .items
-            .all()
-            .iter()
-            .find(|item| self.kept.get(&item.id).is_some_and(|memo| memo.chart))
+        self.charts.iter().find_map(|id| project.items.get(*id))
+    }
+
+    /// [`light_previews`] (call after [`ItemsMemo::items`]).
+    #[must_use]
+    pub fn light_previews(&self, project: &ProjectState) -> HashMap<String, ItemPreview> {
+        light_previews_of(project, self.lit.iter().filter_map(|id| project.items.get(*id)))
     }
 
     /// A key of the project's fixtures, patch and show (what lighting items'
@@ -1424,11 +1516,10 @@ impl ItemsMemo {
         }
         self.scores
             .retain(|id, old| self.kept.get(id).is_some_and(|memo| memo.serial == old.serial));
-        project
-            .items
-            .all()
+        self.noted
             .iter()
-            .filter_map(|item| {
+            .filter_map(|id| {
+                let item = project.items.get(*id)?;
                 let memo = self.kept.get(&item.id)?;
                 let notes = memo.notes.as_ref()?;
                 let track = project.tracks.get(item.track).map_or("", |t| t.name.as_str());

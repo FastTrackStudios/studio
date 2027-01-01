@@ -68,7 +68,12 @@ impl Planned {
         job.inputs.0.project.items = after.items.clone();
         job.inputs.0.project.editing = after.editing.clone();
         job.inputs.0.project.compings = after.compings.clone();
-        let built = build(&job, job.asked, &mut Default::default(), &Default::default());
+        let built = build(
+            &job,
+            job.asked,
+            (&mut Default::default(), &mut Default::default()),
+            &Default::default(),
+        );
         let old = cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -178,8 +183,9 @@ impl Builder {
         let thread = std::thread::Builder::new()
             .name("arrangement".into())
             .spawn(move || {
-                let (mut items, shown) = (
+                let (mut items, mut around, shown) = (
                     timeline_view_model::ItemsMemo::default(),
+                    Around::default(),
                     std::cell::RefCell::new(ShownMemo::default()),
                 );
                 let layout = Layout::default();
@@ -197,7 +203,9 @@ impl Builder {
                             waiting = ready.wait(waiting).unwrap_or_else(PoisonError::into_inner);
                         }
                     };
-                    drop(std::mem::take(&mut *done_with.lock().unwrap_or_else(PoisonError::into_inner)));
+                    // Layouts nobody draws any more, let go once this work is
+                    // handed over: freeing one takes as long as an edit's build.
+                    let mut old = None;
                     match work {
                         Work::Song(job) => {
                             if let Some(planned) = &planned {
@@ -222,24 +230,24 @@ impl Builder {
                                 built.derived.revision = job.asked;
                                 built
                             } else {
-                                let built = build(&job, job.asked, &mut items, &shown);
-                                let old =
-                                    layouts
-                                        .lock()
-                                        .unwrap_or_else(PoisonError::into_inner)
-                                        .insert(job.inputs, job.look, built.clone());
-                                drop(old);
+                                let built = build(&job, job.asked, (&mut items, &mut around), &shown);
+                                old = layouts
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .insert(job.inputs, job.look, built.clone());
                                 built
                             };
                             *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
                         }
                         Work::Geometry(make) => {
                             let geometry = make(&layout);
-                            let old = results.lock().unwrap_or_else(PoisonError::into_inner).replace(geometry);
-                            drop(old);
+                            let replaced = results.lock().unwrap_or_else(PoisonError::into_inner).replace(geometry);
+                            drop(replaced);
                         }
                     }
                     wake(scope);
+                    drop(old);
+                    drop(std::mem::take(&mut *done_with.lock().unwrap_or_else(PoisonError::into_inner)));
                 }
             })
             .ok();
@@ -302,13 +310,44 @@ impl Drop for Builder {
     }
 }
 
+/// What a shut folder's waveforms are drawn by besides its items: its
+/// tracks' drums, the hits and the take lanes. Numbered, for the next build
+/// to know them unchanged.
+#[derive(Default)]
+struct Around {
+    roles: Arc<HashMap<String, crate::canvas::FolderRole>>,
+    hits: Arc<Vec<timeline_view_model::hits::HitMark>>,
+    lanes: Arc<HashMap<String, crate::canvas::TrackLanes>>,
+    number: u64,
+}
+
+impl Around {
+    fn number(&mut self, derived: &Derived) -> u64 {
+        if self.roles != derived.roles || self.hits != derived.hits || self.lanes != derived.lanes {
+            *self = Around {
+                roles: derived.roles.clone(),
+                hits: derived.hits.clone(),
+                lanes: derived.lanes.clone(),
+                number: self.number + 1,
+            };
+        }
+        self.number
+    }
+}
+
 /// `job` made: what's derived from its items, and every item drawn.
-fn build(job: &Job, revision: u64, items: &mut timeline_view_model::ItemsMemo, shown: &std::cell::RefCell<ShownMemo>) -> Built {
+fn build(
+    job: &Job,
+    revision: u64,
+    (items, around): (&mut timeline_view_model::ItemsMemo, &mut Around),
+    shown: &std::cell::RefCell<ShownMemo>,
+) -> Built {
     let _span = tracing::info_span!("arrangement.build", items = job.project.items.all().len()).entered();
     let derived = Derived::of(&job.project, &job.timeline, &job.look, &job.tracks, &job.shut, revision, items);
     let (row_of, lane_height) = crate::canvas::row_index(&job.tracks, &job.plan, &job.envelopes, &job.takes);
     let heights = crate::canvas::row_heights(job.tracks.len(), &job.plan);
     let below = Below {
+        folders: Some((&derived.folders, around.number(&derived))),
         selected_hits: None,
         takes: &job.takes,
         kinds: &job.kinds,
@@ -452,4 +491,116 @@ fn alternating_views_build_twice_and_a_changed_zoom_or_look_rebuilds() {
     assert_eq!(ask(1, 2, &look), 3);
     assert_eq!(ask(1, 2, &Arc::new(())), 4);
     assert_eq!(ask(0, 1, &look), 5);
+}
+
+/// Every item and shut folder drawn with what earlier builds kept is drawn
+/// as by a build that kept nothing, whatever was edited between; and a folder
+/// nothing changed in keeps its waveforms.
+#[test]
+fn a_build_that_keeps_what_did_not_change_draws_what_a_new_one_does() {
+    use item::{Item, ItemAction, ItemId};
+    use project::ProjectAction;
+    use track::{Track as SongTrack, TrackAction, TrackId};
+
+    const KIT: TrackId = TrackId(1);
+    const KEYS: TrackId = TrackId(4);
+    let tracks = [
+        (1, "Drums", None),
+        (2, "Kick", Some(KIT)),
+        (3, "Snare", Some(KIT)),
+        (4, "Keys", None),
+        (5, "Organ", Some(KEYS)),
+    ];
+    let items = [(10, 2, 0.0), (11, 2, 4.0), (12, 3, 0.5), (13, 5, 1.0), (14, 5, 8.0)].map(|(id, track, at)| {
+        let mut item = Item::new(ItemId(id), TrackId(track), audio_item::KIND, at, 1.0);
+        item.data = audio_item::AudioItem::new(format!("{track}.wav")).to_data();
+        item
+    });
+    let song = ProjectState::from_parts(
+        tracks.map(|(id, name, parent)| SongTrack {
+            parent,
+            ..SongTrack::new(TrackId(id), name)
+        }),
+        items,
+    );
+    let peaks = Arc::new(media::MediaPeaks::of(&media::Decoded::new(8_000, 8_000, vec![vec![0.5; 8_000]])));
+    let store = media::FakePeakStore::new();
+    store.on_peaks(move |_| Some(peaks.clone()));
+    let store: media::PeakStoreRef = Arc::new(store);
+    let look = Look::fts();
+    let shut = vec![KIT, KEYS];
+    let mut timeline = Timeline::default();
+    timeline.view.folded = shut.clone();
+    let job = |project: &ProjectState| {
+        let strips = mixer_view_model::strips(project, Some(&timeline));
+        let (tracks, _) = mixer_view_model::visible(&strips, &shut);
+        Job {
+            inputs: Default::default(),
+            asked: 1,
+            project: project.clone(),
+            timeline: timeline.clone(),
+            look: look.clone(),
+            plan: (0..tracks.len())
+                .map(|row| (ArrangeRowKind::Track(row), row as f32 * 40.0, 40.0))
+                .collect(),
+            tracks,
+            shut: shut.clone(),
+            takes: Vec::new(),
+            kinds: HashMap::new(),
+            envelopes: HashMap::new(),
+            waves: Some((store.clone(), None, 1, 1.0)),
+            pictures: None,
+        }
+    };
+    let drawn = |built: &Built| -> Vec<_> {
+        let of = |shown: &Shown| {
+            (
+                (shown.id.clone(), shown.row, shown.start.to_bits(), shown.length.to_bits()),
+                (shown.key, shown.values.key(), shown.name.clone(), shown.look),
+                shown.wave.as_ref().map(|wave| wave.key()),
+            )
+        };
+        built.items.iter().map(of).collect()
+    };
+    let wave = |built: &Built, id: &str| {
+        let shown = built.items.iter().find(|shown| &*shown.id == id).expect("a folder's span");
+        Arc::as_ptr(shown.wave.as_ref().expect("its waveforms")).cast::<()>()
+    };
+    let (mut memo, mut around, shown) = (Default::default(), Default::default(), std::cell::RefCell::default());
+    let mut built = build(&job(&song), 1, (&mut memo, &mut around), &shown);
+    let moved = |id, track, position| {
+        let (id, track) = (ItemId(id), TrackId(track));
+        ProjectAction::from(ItemAction::MoveItem { id, track, position })
+    };
+    let quieter = {
+        let mut audio = audio_item::AudioItem::new("5.wav");
+        audio.gain = 0.5;
+        ItemAction::SetItemData {
+            id: ItemId(13),
+            data: audio.to_data(),
+        }
+    };
+    let renamed = TrackAction::RenameTrack {
+        id: KIT,
+        name: "Kit".into(),
+    };
+    // Each with whether the keys' waveforms are as they were.
+    let edits: [(ProjectAction, bool); 5] = [
+        (moved(11, 2, 5.0), true),
+        (renamed.into(), true),
+        (quieter.into(), false),
+        (moved(12, 5, 3.0), false),
+        (ItemAction::RemoveItem { id: ItemId(10) }.into(), true),
+    ];
+    let mut song = song;
+    for (edit, keeps) in edits {
+        song = song.apply(&edit).expect("applies");
+        let job = job(&song);
+        let next = build(&job, 2, (&mut memo, &mut around), &shown);
+        let new = build(&job, 2, (&mut Default::default(), &mut Default::default()), &Default::default());
+        assert!(!next.items.is_empty());
+        assert_eq!(drawn(&next), drawn(&new), "{edit:?}");
+        assert_eq!(wave(&next, "folded:4:1") == wave(&built, "folded:4:1"), keeps, "{edit:?}");
+        built = next;
+    }
 }

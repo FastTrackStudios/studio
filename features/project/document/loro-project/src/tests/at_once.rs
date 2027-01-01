@@ -80,6 +80,23 @@ fn two_people_move_one_item_and_it_lands_whole() {
 }
 
 #[test]
+fn a_track_renamed_by_one_and_coloured_and_sized_by_another_is_all_three() {
+    both_ways(&song(), |people, one, other| {
+        let id = TrackId(1);
+        let name = "Renamed".to_owned();
+        run(&mut people[one], &[TrackAction::RenameTrack { id, name }.into()]);
+        let color = Some(0x0012_3456);
+        run(&mut people[other], &[MixerAction::SetColor { id, color }.into()]);
+        let height = Some(90);
+        run(&mut people[other], &[TrackAction::SetHeight { id, height }.into()]);
+        let state = meet(people);
+        let track = state.tracks.get(id).unwrap();
+        assert_eq!((track.name.as_str(), track.height), ("Renamed", height));
+        assert_eq!(state.mixer.look(id).color, color);
+    });
+}
+
+#[test]
 fn an_item_moved_by_one_and_trimmed_by_another_is_both() {
     both_ways(&song(), |people, one, other| {
         run(&mut people[one], &[place(10, 2, 4.0)]);
