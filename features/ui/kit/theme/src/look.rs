@@ -147,6 +147,13 @@ impl Color {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
+    /// Whichever of `inks` reads best on it.
+    #[must_use]
+    pub fn ink_on(self, inks: [Color; 2]) -> Color {
+        let [one, other] = inks;
+        if self.contrast(one) >= self.contrast(other) { one } else { other }
+    }
+
     /// How far apart two colours look: the distance in OKLab (0 the same,
     /// about 0.02 the least a person notices side by side, 1 black to white).
     #[must_use]

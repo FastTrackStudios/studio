@@ -1,6 +1,6 @@
 /* The comments on a mix. The phone's frame names the colours and the sizes;
    a dock panel, which has none, gets the ones after the commas. */
-.rv { --rv-tx: var(--tx, var(--ink, #f5f6f8)); --rv-t2: var(--t2, var(--ink-2, #ffffff8f)); --rv-t3: var(--t3, var(--ink-3, #ffffff6b)); --rv-glass: var(--glass, var(--surface-2, #ffffff17)); --rv-acc: var(--acc, var(--accent, #62b8ff)); --rv-on: var(--bg, #0b0c0f); --rv-main: var(--s-main, 17px); --rv-side: var(--s-side, 15px); --rv-small: var(--s-small, 13px); position: absolute; inset: 0; display: flex; flex-direction: column; color: var(--rv-tx); }
+.rv { --rv-tx: var(--tx, var(--ink, #f5f6f8)); --rv-t2: var(--t2, var(--ink-2, #ffffff8f)); --rv-t3: var(--t3, var(--ink-3, #ffffff6b)); --rv-glass: var(--glass, var(--surface-2, #ffffff17)); --rv-acc: var(--accent, #62b8ff); --rv-on: var(--bg, #0b0c0f); --rv-main: var(--s-main, 17px); --rv-side: var(--s-side, 15px); --rv-small: var(--s-small, 13px); position: absolute; inset: 0; display: flex; flex-direction: column; color: var(--rv-tx); }
 .rv * { box-sizing: border-box; }
 .rv button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; touch-action: manipulation; }
 .rv button:focus-visible { outline: 2px solid var(--rv-acc); outline-offset: -2px; border-radius: 12px; }
@@ -18,7 +18,7 @@
 .rv-by span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rv-by b { flex: none; padding: 2px 7px; border-radius: 7px; background: var(--rv-glass); font-size: var(--rv-small); line-height: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
 /* The one that's playing. */
-.rv-comment[aria-current=true] > .rv-top b { background: var(--rv-acc); color: var(--rv-on); }
+.rv-comment[aria-current=true] > .rv-top b { background: var(--rv-acc); color: var(--accent-ink, var(--rv-on)); }
 .rv .rv-tick { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: var(--rv-t3); }
 .rv .rv-comment.done .rv-tick { color: #5fe0a8; }
 /* It ends the thin line at the comment's letter. */

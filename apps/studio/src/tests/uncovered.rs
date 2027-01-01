@@ -115,8 +115,7 @@ fn nothing_lies_over_what_a_show_is_run_from() {
     }
 }
 
-#[cfg(not(feature = "phone"))]
-fn names_are_whole(window: &Headless) {
+pub(super) fn names_are_whole(window: &Headless) {
     let tree = window.tree();
     let names: Vec<_> = tree.elements.iter().filter(|one| one.attr("data-show-words").is_some()).collect();
     assert_eq!(names.len(), 17);

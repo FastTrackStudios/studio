@@ -29,16 +29,6 @@ fn button(chrome: &::theme::look::Chrome) -> String {
     )
 }
 
-/// Ink that reads on `ground`: the look's darkest surface or its brightest text.
-fn ink_on(ground: Color, chrome: &::theme::look::Chrome) -> Color {
-    let [dark, bright] = [chrome.surface_deep, chrome.text_bright];
-    if ground.contrast(bright) >= ground.contrast(dark) {
-        bright
-    } else {
-        dark
-    }
-}
-
 /// How wide it is folded, and its edge that folds it (in its padding), px.
 const FOLDED: u32 = 14;
 
@@ -178,7 +168,7 @@ pub fn MasterLoudness(
     let ground = look.mixer.strip.css();
     let rule = look.chrome.text.alpha(0.06).css();
     let button = button(&look.chrome);
-    let lit = ink_on(look.chrome.accent, &look.chrome).css();
+    let lit = look.chrome.accent.ink_on([look.chrome.text_bright, look.chrome.surface_deep]).css();
     let edge = on_fold.map(|fold| {
         rsx! {
             button {

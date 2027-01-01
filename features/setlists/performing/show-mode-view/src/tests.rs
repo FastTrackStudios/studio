@@ -146,7 +146,7 @@ impl PartialEq for Asked {
 fn Host(page: Shown, width: f64, asked: Asked) -> Element {
     let shown = use_signal(|| page);
     rsx! {
-        div { style: "position:absolute; inset:0; background:#141518; --accent:#262626;",
+        div { style: "position:absolute; inset:0; background:#141518; --accent:#1e40af; --accent-ink:#ffffff;",
             ShowPage { shown, width, back: true, on_ask: move |ask| asked.0.borrow_mut().push(ask) }
         }
     }
@@ -218,25 +218,7 @@ fn every_size_starts_ends_and_records_a_show_with_a_finger() {
     }
 }
 
-/// How far apart `name`'s ground and its words are in brightness (WCAG's).
-fn contrast(window: &mut Headless, name: &str) -> f64 {
-    let (left, top, width, height) = window.find(&format!("[data-show={name}]")).expect("it's there");
-    let picture = window.pixels();
-    let light = |x: usize, y: usize| {
-        let at = (y * picture.width as usize + x) * 4;
-        let part = |n: usize| (f64::from(picture.rgba[at + n]) / 255.0).powf(2.2);
-        0.2126 * part(0) + 0.7152 * part(1) + 0.0722 * part(2)
-    };
-    let inside = |from: f32, long: f32| (from + 8.0) as usize..(from + long - 8.0) as usize;
-    let all = inside(top, height).flat_map(|y| inside(left, width).map(move |x| (x, y)));
-    let (dark, bright) = all
-        .map(|(x, y)| light(x, y))
-        .fold((1.0, 0.0), |(dark, bright), one| (one.min(dark), one.max(bright)));
-    (bright + 0.05) / (dark + 0.05)
-}
-
-/// A computer's window has an `--accent` of its own, a dark ground: the
-/// start was dark on it.
+/// The accent is the window's, and may be a dark one: the start was dark on it.
 #[test]
 fn the_start_can_be_read_whatever_the_window_calls_its_accent() {
     let checking = Given {
@@ -248,7 +230,7 @@ fn the_start_can_be_read_whatever_the_window_calls_its_accent() {
     };
     for (state, given) in [("ready", rehearsing()), ("no set", Given::default()), ("checking", checking)] {
         let (mut window, _) = drawn(given, SIZES[1].1);
-        let contrast = contrast(&mut window, "enter");
+        let contrast = window.contrast("[data-show=enter]");
         assert!(contrast >= 4.5, "{state}: {contrast:.1}");
     }
 }

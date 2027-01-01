@@ -414,6 +414,10 @@ pub struct Options {
     pub save: Option<Callback<()>>,
     /// Shows or puts away the keyboard to play from ([`Slots::keyboard`]).
     pub keyboard: Option<Callback<()>>,
+    /// The Show page and Show Buttons, in place of what a set is run from
+    /// ([`Slots::perform`]): there while a set is open.
+    pub show: Option<Callback<()>>,
+    pub show_buttons: Option<Callback<()>>,
 }
 
 #[component]
@@ -436,6 +440,8 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
     });
     let commands = [
         ("Keyboard", options.keyboard),
+        ("Show", options.show),
+        ("Show Buttons", options.show_buttons),
         ("Show master", master),
         ("View", None),
         ("Settings", options.settings),
@@ -487,11 +493,16 @@ pub(crate) fn More(options: Options, on_back: Callback<()>) -> Element {
                     }, "Back" }
                 }
             }
-            for (name, action) in commands.into_iter().filter(|(name, action)| *name != "Keyboard" || action.is_some()) {
+            for (name, action) in commands.into_iter().filter(|(name, action)| !matches!(*name, "Keyboard" | "Show" | "Show Buttons") || action.is_some()) {
                 button { key: "{name}", "data-touch-option": name, "data-touch": match name { "View" => Some("mode"), "All sessions" => Some("sessions"), _ => None }, disabled: name == "Save" && action.is_none(),
                     onclick: move |_| {
                         if let Some(action) = action {
                             shows.set(None);
+                            if matches!(name, "Show" | "Show Buttons") {
+                                // Live's first page is where they are.
+                                frame.keep(Kept { mode: Mode::Live, ..kept });
+                                frame.go(Page::Play);
+                            }
                             action.call(());
                         } else {
                             shows.set(Some(if name == "View" { Showing::Menu } else { Showing::Line }));

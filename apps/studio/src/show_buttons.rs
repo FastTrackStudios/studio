@@ -88,16 +88,35 @@ fn rows(surfaces: &Surfaces) -> Vec<Row> {
     offered().into_iter().map(row).collect()
 }
 
-const CHOICE: &str = "flex:none; width:96px; height:28px; padding:0 8px; border:1px solid #2a2c31; border-radius:5px; background:#26282d; color:#e8e9ec; font:inherit;";
+const CHOICE: &str =
+    "flex:none; width:96px; padding:0 8px; border:1px solid #2a2c31; border-radius:5px; background:#26282d; color:#e8e9ec; font:inherit;";
 /// In a panel too narrow for both, what a row's button does is a line over
 /// its controls.
 const LINE: &str = "flex:none; flex-wrap:wrap; gap:2px 12px; height:auto; min-height:32px; padding:2px 10px;";
 /// The least room for that beside them, px.
 const NAMED: u32 = 230;
+/// How high what a finger presses is, px.
+const FINGER: u32 = 44;
+/// Its ground there, which the phone's frame takes from every button.
+const TILE: &str = "padding:0 12px; border-radius:6px; background:#26282d;";
+const LIT_TILE: &str = "padding:0 12px; border-radius:6px; background:var(--accent); color:var(--accent-ink);";
+
+/// A button's own style, `high` px: a finger's has its ground said again.
+fn press(high: u32, lit: bool) -> String {
+    let ground = if high < FINGER {
+        ""
+    } else if lit {
+        LIT_TILE
+    } else {
+        TILE
+    };
+    format!("height:{high}px; {ground}")
+}
+
 const WORDS: &str = "min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;";
 
 #[component]
-fn ShowButton(row: Row, guard: Guard, ask: Callback<Vec<SurfaceAction>>, onguard: Callback<Guard>) -> Element {
+fn ShowButton(row: Row, guard: Guard, high: u32, ask: Callback<Vec<SurfaceAction>>, onguard: Callback<Guard>) -> Element {
     let at = PRESSES.iter().position(|(_, is)| *is == guard);
     let usual = row.usual;
     let by = if row.waiting {
@@ -122,7 +141,7 @@ fn ShowButton(row: Row, guard: Guard, ask: Callback<Vec<SurfaceAction>>, onguard
             }
             div { style: "flex:none; margin-left:auto; display:flex; align-items:center; gap:12px;",
                 components::Dropdown {
-                    style: CHOICE,
+                    style: "{CHOICE} height:{high}px;",
                     aria_label: "{row.words}: how it's pressed",
                     shown: pressed(guard),
                     rows: components::choices(PRESSES.map(|(words, _)| words), at),
@@ -132,12 +151,14 @@ fn ShowButton(row: Row, guard: Guard, ask: Callback<Vec<SurfaceAction>>, onguard
                 Button {
                     tone: if waiting { Tone::Main } else { Tone::default() },
                     "data-show-learn": "{row.call.name}",
+                    style: press(high, waiting),
                     onpress: move |()| ask.call(vec![if waiting { SurfaceAction::CancelLearn {} } else { learn.clone() }]),
                     if waiting { "Cancel" } else { "Learn" }
                 }
                 Button {
                     disabled: !has,
                     "data-show-forget": "{row.call.name}",
+                    style: press(high, false),
                     onpress: move |()| {
                         let now = screen.platform.hub.as_ref().map(|hub| hub.borrow().engine().control_surfaces());
                         ask.call(now.map_or_else(Vec::new, |now| forgotten(&now, &forget)));
@@ -149,8 +170,11 @@ fn ShowButton(row: Row, guard: Guard, ask: Callback<Vec<SurfaceAction>>, onguard
     }
 }
 
+/// `on_back` where another page opened it, on a phone or a tablet: its
+/// buttons are a finger's size then.
 #[component]
-pub(crate) fn ShowButtonsHere() -> Element {
+pub(crate) fn ShowButtonsHere(on_back: Option<EventHandler<()>>) -> Element {
+    let high = if on_back.is_some() { FINGER } else { 28 };
     let screen: Screen = use_context();
     let engine: Option<Arc<Engine>> = screen.platform.hub.as_ref().map(|hub| hub.borrow().engine().clone());
     let read = use_callback(move |()| {
@@ -183,6 +207,9 @@ pub(crate) fn ShowButtonsHere() -> Element {
     rsx! {
         components::DropdownRoom { class: "fts-w-panel", style: "position:relative;", "data-show-buttons": "true",
             div { class: "fts-w-list-head",
+                if let Some(back) = on_back {
+                    Button { "data-show-buttons-back": "true", style: press(high, false), onpress: move |()| back.call(()), "Back" }
+                }
                 span { class: "fts-w-list-title", "Show buttons" }
                 span { class: "fts-w-list-count", "Learn, then press the button or pedal" }
             }
@@ -202,7 +229,7 @@ pub(crate) fn ShowButtonsHere() -> Element {
                             }
                         };
                         rsx! {
-                            ShowButton { key: "{key}", row, guard, ask, onguard: set }
+                            ShowButton { key: "{key}", row, guard, high, ask, onguard: set }
                         }
                     }
                 }
