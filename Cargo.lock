@@ -25158,6 +25158,7 @@ dependencies = [
  "timebase",
  "timeline",
  "timeline-editing",
+ "timeline-lanes",
  "timeline-view",
  "timeline-view-model",
  "tokio",
