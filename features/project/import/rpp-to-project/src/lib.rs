@@ -46,7 +46,6 @@ mod carry;
 mod cockos;
 mod midi;
 mod moved;
-mod notation;
 mod pro_c;
 pub use pro_c::studio_compressor_settings;
 mod pro_q;
@@ -229,9 +228,6 @@ pub enum What {
 pub fn open(file: &ReaperProject) -> Opened {
     open_with_eq(file, false)
 }
-
-/// What a MIDI item's notation is in a REAPER file.
-pub use midi::reaper_notation;
 
 /// Media named by a path that is gone, found from the project's folder.
 pub use moved::find_moved_media;

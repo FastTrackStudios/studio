@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use audio_editor_view::Press;
+use components::Press;
 use dioxus::prelude::*;
 use editing::{EditGroupId, EditRequest, Editing, EditingAction, EventMark, NoHit, NoHits, Origin, Shift};
 use track::TrackId;

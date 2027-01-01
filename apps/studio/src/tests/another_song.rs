@@ -870,6 +870,15 @@ fn a_page_whose_song_was_opened_anew_has_a_copy_to_let_go_of() {
         fn rate(&self) -> time::SampleRate {
             time::SampleRate::constant(48_000)
         }
+        fn may(
+            &self,
+            session: &session::Session,
+            by: session::Author,
+            project: &project::ProjectState,
+            edits: &[project::ProjectAction],
+        ) -> Result<(), session::SessionError> {
+            actions::claims::check(session, by, project, edits)
+        }
     }
 
     let root = tempfile::tempdir().unwrap();

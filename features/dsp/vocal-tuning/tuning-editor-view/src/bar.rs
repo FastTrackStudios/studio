@@ -3,7 +3,8 @@
 
 use std::rc::Rc;
 
-use audio_editor_view::{Gap, Press};
+use audio_editor_view::Gap;
+use components::Press;
 use components::{Menu, MenuRow};
 use dioxus::prelude::*;
 use tuning_editor::{TuningTool, gesture};

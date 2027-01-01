@@ -11,7 +11,7 @@ kind = "ui"
 
 [dependencies]
 # The toolbar's button, one look for every audio tool.
-audio-editor-view.workspace = true
+components.workspace = true
 editing.workspace = true
 theme.workspace = true
 track.workspace = true

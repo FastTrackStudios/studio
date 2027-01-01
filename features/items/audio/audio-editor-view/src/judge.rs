@@ -6,7 +6,8 @@ use std::rc::Rc;
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
 
-use crate::controls::{FINGER, Press, icon};
+use crate::controls::icon;
+use components::{FINGER, Press};
 
 /// How wide it is beside the lanes.
 pub const WIDE: f64 = 264.0;

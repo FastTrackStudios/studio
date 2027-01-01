@@ -10,8 +10,9 @@ description = "The Clean Up window: silence, breaths, timing and levels of recor
 kind = "ui"
 
 [dependencies]
-# The toolbar's button and number, one look for every audio tool.
+# The toolbar's number and button, one look for every audio tool.
 audio-editor-view.workspace = true
+components.workspace = true
 item.workspace = true
 item-editing.workspace = true
 project.workspace = true

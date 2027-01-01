@@ -24,7 +24,7 @@ default = ["chart-pages", "session-pages", "signal-pages", "lights-pages"]
 chart-pages = ["dep:notation-view", "dep:lyrics-view"]
 # Session, Mixer, Editor, FX: the desktop's arrangement and mixer. A rig in a
 # song opens from its mixer in the rig editor, which is Signal's pages.
-session-pages = ["dep:app-frame", "dep:elsewhere-view", "dep:session-people", "dep:media", "dep:progress-view-model", "dep:effect-panel", "dep:effect-schemas", "dep:view-shell", "dep:session-touch", "dep:sound-layers-view", "dep:signal-view", "dep:eq-view", "dep:timeline", "dep:timeline-view", "dep:timeline-view-model", "dep:transport", "signal-pages"]
+session-pages = ["dep:app-frame", "dep:actions", "dep:elsewhere-view", "dep:session-people", "dep:media", "dep:progress-view-model", "dep:effect-panel", "dep:effect-schemas", "dep:view-shell", "dep:session-touch", "dep:sound-layers-view", "dep:signal-view", "dep:eq-view", "dep:timeline", "dep:timeline-view", "dep:timeline-view-model", "dep:transport", "signal-pages"]
 # Signal, Switches, Macros, Browser: Signal's pages over the rig's link.
 signal-pages = ["dep:effect-panel", "dep:signal", "dep:signal-live-view", "dep:signal-performance"]
 # Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
@@ -107,6 +107,8 @@ signal-performance = { workspace = true, optional = true }
 view-shell = { workspace = true, optional = true }
 # A song on another of the person's computers, as the same pages show it.
 elsewhere-view = { workspace = true, optional = true }
+# What an edit there asks of who else is working in the song.
+actions = { workspace = true, optional = true }
 session-people = { workspace = true, optional = true }
 # What its recordings look like.
 media = { workspace = true, optional = true }

@@ -3,7 +3,7 @@
 //! REAPER keeps its notation editor's data as text meta events of type 15
 //! (`FF 0F`) in the MIDI source. What is known for certain, from the
 //! reader's fixture `key-signatures.RPP` (REAPER 7's own file) and
-//! `rpp::notation`: `TRAC <what> <value>` is notation at a place on no
+//! the reader's `notation` module: `TRAC <what> <value>` is notation at a place on no
 //! note (`TRAC dynamic pp`, `TRAC text "Something Here"`). `NOTE <channel>
 //! <pitch> <what> <value>…` attaches notation to the note of that channel
 //! and pitch starting at that place (`NOTE 0 60 articulation staccato`);
@@ -24,18 +24,18 @@
 //! as one custom event (`reaper.note` / `reaper.trac`) and written back
 //! word for word.
 
-use midi_item::{Notation, NotationKind};
+use midi_item::{Body, MidiItem, Notation, NotationKind};
 
 /// The custom event a `TRAC` text that doesn't map is kept whole in.
-pub(crate) const RAW_PLACE: &str = "reaper.trac";
+pub const RAW_PLACE: &str = "reaper.trac";
 /// The custom event a `NOTE` text that doesn't map is kept whole in.
-pub(crate) const RAW_NOTE: &str = "reaper.note";
+pub const RAW_NOTE: &str = "reaper.note";
 /// The prefix of an unknown REAPER notation word kept as a custom event.
 const REAPER: &str = "reaper.";
 
 /// What a type-15 text says.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Read {
+pub enum Read {
     /// Notation at a place (`TRAC`).
     Place(Notation),
     /// Notation on the note of `channel` and `pitch` starting here (`NOTE`).
@@ -113,7 +113,7 @@ fn pair_text(notation: &Notation) -> Option<String> {
 }
 
 /// What a type-15 text says, if it's a `TRAC` or `NOTE` one.
-pub(crate) fn read(text: &str) -> Option<Read> {
+pub fn read(text: &str) -> Option<Read> {
     if let Some(rest) = text.strip_prefix("TRAC ") {
         let words = words(rest);
         let mapped = match words.as_slice() {
@@ -142,7 +142,7 @@ pub(crate) fn read(text: &str) -> Option<Read> {
 }
 
 /// Notation at a place, as REAPER's `TRAC` text.
-pub(crate) fn place_text(notation: &Notation) -> String {
+pub fn place_text(notation: &Notation) -> String {
     match (notation.name.as_str(), notation.values.as_slice()) {
         (RAW_PLACE, [raw]) => format!("TRAC {raw}"),
         _ => format!("TRAC {}", pair_text(notation).unwrap_or_else(|| native(notation))),
@@ -151,7 +151,7 @@ pub(crate) fn place_text(notation: &Notation) -> String {
 
 /// A note's notation, as REAPER's `NOTE` text. One kept whole goes back
 /// word for word (channel and pitch as they were read).
-pub(crate) fn note_text(channel: u8, pitch: u8, list: &[Notation]) -> String {
+pub fn note_text(channel: u8, pitch: u8, list: &[Notation]) -> String {
     if let [raw] = list
         && raw.name == RAW_NOTE
         && let [whole] = raw.values.as_slice()
@@ -168,6 +168,28 @@ fn native(notation: &Notation) -> String {
     let mut values = vec![notation.name.clone()];
     values.extend(notation.values.iter().cloned());
     format!("{} {}", notation.kind.word(), quoted(&values.join(" "), true))
+}
+
+/// The item's notation as REAPER's type-15 texts, `(tick, text)` in time
+/// order: what writing it back into a REAPER file puts there.
+pub fn texts(content: &MidiItem) -> Vec<(i64, String)> {
+    let mut out: Vec<(i64, String)> = Vec::new();
+    for event in content.events.values() {
+        if let Body::Notation { notation } = &event.body {
+            let text = if notation.name == RAW_NOTE {
+                format!("NOTE {}", notation.values.first().map_or("", String::as_str))
+            } else {
+                place_text(notation)
+            };
+            out.push((event.at, text));
+        }
+    }
+    for (id, list) in &content.notation {
+        let note = &content.notes[id];
+        out.push((note.start, note_text(note.channel, note.pitch, list)));
+    }
+    out.sort();
+    out
 }
 
 #[cfg(test)]

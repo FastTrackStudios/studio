@@ -11,13 +11,13 @@
 //! item's own tempo. Old Studio kept the whole source as an opaque blob
 //! (`session/import.rs:717`), so these rules are REAPER's file format's.
 //! REAPER's notation events (type 15, `TRAC` and `NOTE`) become the item's
-//! own notation ([`crate::notation`]): on its note, or at its place.
+//! own notation ([`reaper_notation`]): on its note, or at its place.
 
 use std::collections::BTreeMap;
 
 use midi_item::{Body, CurveShape, Event, EventId, Message, MidiItem, Notation, Note, NoteId, TICKS_PER_QUARTER, TextKind};
 
-use crate::notation::{self, Read};
+use reaper_notation::Read;
 use rpp::types::item::{MidiExtendedEvent, MidiSource, MidiSourceEvent};
 use timebase::Ruler;
 
@@ -135,7 +135,7 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
                     Some(Body::Text {
                         kind: TextKind::Notation,
                         text,
-                    }) => match notation::read(&text) {
+                    }) => match reaper_notation::read(&text) {
                         Some(Read::Place(notation)) => add(
                             &mut content,
                             Event {
@@ -189,8 +189,8 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
                     at,
                     body: Body::Notation {
                         notation: Notation::custom(
-                            notation::RAW_NOTE,
-                            [notation::note_text(channel, pitch, &list)["NOTE ".len()..].to_string()],
+                            reaper_notation::RAW_NOTE,
+                            [reaper_notation::note_text(channel, pitch, &list)["NOTE ".len()..].to_string()],
                         ),
                     },
                 },
@@ -198,28 +198,6 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
         }
     }
     content
-}
-
-/// The item's notation as REAPER's type-15 texts, `(tick, text)` in time
-/// order: what writing it back into a REAPER file puts there.
-pub fn reaper_notation(content: &MidiItem) -> Vec<(i64, String)> {
-    let mut out: Vec<(i64, String)> = Vec::new();
-    for event in content.events.values() {
-        if let Body::Notation { notation } = &event.body {
-            let text = if notation.name == notation::RAW_NOTE {
-                format!("NOTE {}", notation.values.first().map_or("", String::as_str))
-            } else {
-                notation::place_text(notation)
-            };
-            out.push((event.at, text));
-        }
-    }
-    for (id, list) in &content.notation {
-        let note = &content.notes[id];
-        out.push((note.start, notation::note_text(note.channel, note.pitch, list)));
-    }
-    out.sort();
-    out
 }
 
 /// What an `<X>` block holds, if it's one a MIDI item has.
@@ -343,10 +321,10 @@ mod tests {
             let Ok(project) = rpp::parse_project_text(&text) else { continue };
             for source in sources(&project) {
                 let content = content(source);
-                let written = reaper_notation(&content);
+                let written = reaper_notation::texts(&content);
                 assert_eq!(written, texts(source), "{}", path.display());
-                let again: Vec<Option<Read>> = written.iter().map(|(_, text)| notation::read(text)).collect();
-                let first: Vec<Option<Read>> = texts(source).iter().map(|(_, text)| notation::read(text)).collect();
+                let again: Vec<Option<Read>> = written.iter().map(|(_, text)| reaper_notation::read(text)).collect();
+                let first: Vec<Option<Read>> = texts(source).iter().map(|(_, text)| reaper_notation::read(text)).collect();
                 assert_eq!(again, first, "{}", path.display());
                 seen += written.len();
             }
@@ -398,7 +376,11 @@ mod tests {
         assert!(places.contains(&&Body::Notation {
             notation: midi_item::Notation::new(midi_item::NotationKind::Dynamic, "mf")
         }));
-        assert_eq!(reaper_notation(&content), texts(source), "and every text goes back out as it came");
+        assert_eq!(
+            reaper_notation::texts(&content),
+            texts(source),
+            "and every text goes back out as it came"
+        );
     }
 
     #[test]
