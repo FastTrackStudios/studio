@@ -6,7 +6,7 @@ use super::{Mix, Plays, Song};
 use mixer::{MixerAction, StripId};
 use project::ProjectState;
 use strip_fader::strips;
-use track::TrackId;
+use track::{Track, TrackId};
 
 /// One pass when player membership changes. Moving an item along a
 /// track doesn't change membership or the order (item id).
@@ -63,6 +63,40 @@ impl Last {
             heard.items.restore(*id, Some(item.clone()));
         }
         Some((item.track, kind))
+    }
+
+    /// Whether nothing between the song followed last and `now` is heard:
+    /// what no player, fader or effect reads. This is the one it's followed
+    /// by then. `by_name`: a set's stems or patches find their tracks by
+    /// name, so another name is another mix.
+    fn unheard(&mut self, now: &ProjectState, by_name: bool) -> bool {
+        let sounds_alike = |was: &[Track], is: &[Track]| {
+            was.len() == is.len()
+                && was.iter().zip(is).all(|(was, is)| {
+                    (!by_name || was.name == is.name)
+                        && *was
+                            == Track {
+                                name: was.name.clone(),
+                                height: was.height,
+                                edit_locked: was.edit_locked,
+                                ..is.clone()
+                            }
+                })
+        };
+        let was = &mut self.original;
+        if !sounds_alike(was.tracks.all(), now.tracks.all()) || !self.files.unchanged() {
+            return false;
+        }
+        was.tracks.clone_from(&now.tracks);
+        was.clip_grid.clone_from(&now.clip_grid);
+        was.comments.clone_from(&now.comments);
+        was.script_state.clone_from(&now.script_state);
+        let Some(mixer) = with_looks_of(was, now) else { return false };
+        was.mixer = mixer;
+        if let Some(heard) = &mut self.frozen {
+            heard.tracks.clone_from(&now.tracks);
+        }
+        was.same_as(now)
     }
 
     fn level(&mut self, now: &ProjectState) -> Option<StripId> {
@@ -150,6 +184,10 @@ impl Mix {
                 }
                 return self.follow(project);
             }
+            // The clips launched are none, so their grid isn't heard either.
+            if previous.unheard(project, !self.stems.is_empty() || !self.live.patches.is_empty()) {
+                return;
+            }
             let Some(strip) = previous.level(project) else {
                 return self.follow(project);
             };
@@ -175,6 +213,23 @@ impl Mix {
         }
         self.follow(project);
     }
+}
+
+/// `was`'s mixer with each track's colour, icon and notes as `now` has them.
+fn with_looks_of(was: &ProjectState, now: &ProjectState) -> Option<mixer::Mixer> {
+    let looked = was.mixer.looks().chain(now.mixer.looks()).map(|(id, _)| id);
+    let others: std::collections::BTreeSet<_> = looked.filter(|id| was.mixer.look(*id) != now.mixer.look(*id)).collect();
+    others.into_iter().try_fold(was.mixer.clone(), |mixer, id| {
+        let mixer::Look { color, icon, notes, .. } = now.mixer.look(id);
+        let actions = [
+            MixerAction::SetColor { id, color },
+            MixerAction::SetIcon { id, icon },
+            MixerAction::SetNotes { id, notes },
+        ];
+        actions
+            .iter()
+            .try_fold(mixer, |mixer, action| mixer.apply(&was.tracks, action).ok())
+    })
 }
 
 /// Advance the last read by one gain or pan. A failed match discards
@@ -657,7 +712,6 @@ impl Mix {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use track::{Track, TrackId};
 
     fn level(previous: &mut ProjectState, now: &ProjectState) -> Option<StripId> {
         super::level(previous, now).map(|(id, _)| id)
@@ -784,6 +838,81 @@ mod tests {
             })
         });
         assert_eq!(previous.moved(&moved), None);
+    }
+
+    #[test]
+    fn a_name_a_scene_or_a_height_leaves_the_mix_be_and_what_sounds_doesnt() {
+        use clip_grid::{ClipGridAction, SceneId};
+        use project::ProjectAction;
+        use track::TrackAction;
+        let (kit, pad) = (TrackId(1), TrackId(2));
+        let song = ProjectState::from_parts([Track::new(kit, "Kit"), Track::new(pad, "Pad")], []);
+        let last = |song: &ProjectState| Last {
+            preview: None,
+            original: song.clone(),
+            frozen: None,
+            files: Default::default(),
+            by_track: ByTrack::new(song),
+        };
+        let rename = ProjectAction::from(TrackAction::RenameTrack {
+            id: kit,
+            name: "Drums".into(),
+        });
+        let scene = ClipGridAction::AddScene {
+            id: SceneId(1),
+            name: String::new(),
+            at: None,
+        };
+        let colour = MixerAction::SetColor {
+            id: kit,
+            color: Some(0x00ff_0000),
+        };
+        let quiet = [rename.clone(), scene.into(), colour.into()];
+        let mut previous = last(&song);
+        for action in &quiet {
+            let now = previous.original.apply(action).unwrap();
+            assert!(previous.unheard(&now, false), "{action:?}");
+            assert!(previous.original == now, "the next edit is measured from it");
+        }
+        assert!(previous.unheard(&song, false), "and undone");
+
+        // A set that mixes its stems by name hears a track's new one.
+        assert!(!last(&song).unheard(&song.apply(&rename).unwrap(), true));
+        let heard = [
+            MixerAction::SetMute {
+                id: kit.into(),
+                muted: true,
+            }
+            .into(),
+            TrackAction::MoveTrack {
+                id: pad,
+                to: 0,
+                parent: None,
+            }
+            .into(),
+            TrackAction::MoveTrack {
+                id: pad,
+                to: 1,
+                parent: Some(kit),
+            }
+            .into(),
+            TrackAction::RemoveTrack { id: pad }.into(),
+        ];
+        for action in heard {
+            let action: ProjectAction = action;
+            let now = song.apply(&action).unwrap_or_else(|why| panic!("{action:?}: {why}"));
+            assert!(now != song, "{action:?} does something");
+            assert!(!last(&song).unheard(&now, false), "{action:?}");
+            // Together with a name too.
+            assert!(!last(&song).unheard(&now.apply(&rename).unwrap(), false), "{action:?}");
+        }
+        // A fader moved after a name is still one fader.
+        let mut previous = last(&song);
+        let named = song.apply(&rename).unwrap();
+        assert!(previous.unheard(&named, false));
+        let moved = named.apply(&MixerAction::SetVolume { id: kit.into(), gain: 0.5 }.into()).unwrap();
+        assert!(!previous.unheard(&moved, false));
+        assert_eq!(previous.level(&moved), Some(kit.into()));
     }
 
     #[test]
