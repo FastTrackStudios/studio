@@ -316,10 +316,9 @@ impl crate::Engine {
         let path = folder.join("Media").join(kind).join(&name);
         let point = render::Point { track, at };
         self.session.check_media_folder(folder).map_err(|why| why.to_string())?;
-        if !render_engine::files::tapped(&*self.mixdown, &[point], 0.0, frames, std::slice::from_ref(&path), None)
-            .map_err(|e| e.to_string())?
-        {
-            return Err(format!("No aligned {what} tap"));
+        let printed = render_engine::files::tapped(&*self.mixdown, &[point], 0.0, frames, std::slice::from_ref(&path), None);
+        if let render_engine::files::OnePass::Cant { why } = printed.map_err(|e| e.to_string())? {
+            return Err(format!("No aligned {what} tap: {why}"));
         }
         let mut file = audio_files::wave::Reader::open(&path).map_err(|e| e.to_string())?;
         if file.duration() != frames || file.spec().sample_rate != rate || file.spec().channels != 2 {
