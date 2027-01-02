@@ -701,6 +701,8 @@ The same component handles gestures in any window (`timeline_view_model::fingers
 | two taps | the item fills the page, and back; beside items, the whole song |
 | a long press | an item is selected and its menu opens; a section's or a marker's; on empty lanes, a marker there |
 | one on what's selected, still for a moment, then moved | the item, its edge or its fade goes along |
+| one along a track's name or its level | the level, at once or after a rest |
+| a long press on a track, then up or down | the track goes along |
 
 The view follows the playhead until a finger leaves it out of sight.
 Following resumes when the playhead comes back into view.

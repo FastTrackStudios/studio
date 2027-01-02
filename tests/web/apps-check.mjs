@@ -885,8 +885,9 @@ async function run() {
     // Chart opens with CHORD and Bells visible. Fold it to bring Drums up.
     await touch(22, 30);
     check(`${tag}: the chart folder closes`, (await until(`${folded} === 1`, 3000)) === true);
-    // A 72 px row and a one-pixel divider. Hold the fader
-    // past the 150 ms drag threshold, then drag it.
+    // A 72 px row and a one-pixel divider. Rest on the fader past the
+    // long press (450 ms), then drag it: a page that draws slowly sees
+    // any drag that late, and it must still be the fader's (#2976).
     const row = (index) => 73 * index + 36;
     const swipe = async (x, y, dx, dy, hold = 0) => {
       const move = (type, t) => page("Input.dispatchTouchEvent", {
@@ -899,7 +900,7 @@ async function run() {
       await wait(200);
     };
     // The row's fader lies flat under the name: its cap goes left to turn down.
-    await swipe(panel[0] + panel[2] - 216, panel[1] + row(1) + 12, -60, 0, 200);
+    await swipe(panel[0] + panel[2] - 216, panel[1] + row(1) + 12, -60, 0, 600);
     await touch(panel[2] - 67, row(1));
     await shot(`${app.name}-${label}-tcp`);
     await touch(22, 30);

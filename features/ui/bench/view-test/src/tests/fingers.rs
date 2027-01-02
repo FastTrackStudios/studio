@@ -432,6 +432,45 @@ fn a_finger_along_the_name_or_its_level_takes_the_volume_with_it_as_one_step() {
     assert!((after[0] - after[1]).abs() < 1e-6, "the same from either: {after:?}");
 }
 
+/// A busy page sees the first moves late, after the long press's time: the
+/// level went nowhere, and the finger had the track instead (#2976).
+#[test]
+fn a_finger_that_rests_on_a_level_and_goes_along_it_turns_it_and_leaves_no_menu() {
+    for part in ["name", "volume"] {
+        let mut view = tracks_page(1200);
+        let at = on_control(&view, song::KICK, part);
+        let (was, steps, order) = (strip(&view, song::KICK).gain, undoable(&view), view.project().tracks);
+        view.finger_down(1, at).wait(REST_MS + 60);
+        slid(&mut view, 1, at, (-80.0, 5.0));
+        assert!(track_menu(&view).is_none(), "{part}: put away by the drag");
+        view.finger_up(1);
+        let now = strip(&view, song::KICK).gain;
+        assert!(now > 0.0 && now < was, "{part}: {was} to {now}");
+        assert_eq!(undoable(&view), steps + 1, "{part}: one step to undo");
+        assert!(view.project().tracks == order, "{part}: no track moved");
+    }
+}
+
+/// A flick the page is told of in one move turns the level as one in ten does.
+#[test]
+fn a_flick_along_a_level_seen_in_one_move_turns_it_all_the_way() {
+    let after = [1, 10].map(|moves| {
+        let mut view = tracks_page(500);
+        let at = on_control(&view, song::KICK, "volume");
+        let (was, steps) = (strip(&view, song::KICK).gain, undoable(&view));
+        view.finger_down(1, at);
+        for n in 1..=moves {
+            view.finger_moved(1, (at.0 - 80.0 * n as f32 / moves as f32, at.1));
+        }
+        view.finger_up(1);
+        let now = strip(&view, song::KICK).gain;
+        assert!(now < was, "{moves} moves: {was} to {now}");
+        assert_eq!(undoable(&view), steps + 1, "{moves} moves: one step to undo");
+        now
+    });
+    assert!((after[0] - after[1]).abs() < 1e-6, "{after:?}");
+}
+
 #[test]
 fn a_finger_moves_the_master_fader_as_one_step() {
     let mut view = tracks_page(2000);
@@ -452,11 +491,12 @@ fn a_finger_that_brings_the_volume_back_changes_nothing() {
     let at = on_control(&view, song::KICK, "name");
     let (before, steps) = (strip(&view, song::KICK), undoable(&view));
     view.finger_down(1, at);
-    for by in [-20.0, -30.0, -70.0, -30.0] {
+    for by in [-20.0, -30.0, -70.0, -10.0] {
         view.finger_moved(1, (at.0 + by, at.1));
     }
     view.finger_up(1);
-    // It was taken at 20 and turned from 30: there again, it's where it was.
+    // It's turned from 10, where the finger wasn't still any more: there
+    // again, it's where it was.
     assert_eq!((strip(&view, song::KICK), undoable(&view)), (before, steps));
 }
 

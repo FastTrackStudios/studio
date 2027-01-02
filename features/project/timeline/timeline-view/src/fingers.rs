@@ -13,7 +13,7 @@ use std::time::Duration;
 use dioxus::html::InteractionLocation as _;
 use timeline::TimelineAction;
 use timeline_view_model::fingers::seen::{Room, Seen, eased};
-use timeline_view_model::fingers::{Fingers, Fling, Holds, REST_MS, Said, TWICE_MS, aim};
+use timeline_view_model::fingers::{Fingers, Fling, Holds, REST_MS, STILL_PX, Said, TWICE_MS, aim};
 use timeline_view_model::tools::{SceneRef, Target};
 use tool::{Button, Geometry, Held, Point};
 
@@ -102,9 +102,9 @@ struct Slide {
     level: aim::Level,
     /// Where a mouse pressed for it, in the window.
     on: (f64, f64),
-    /// Where across the finger was when it began: the level goes on from
-    /// what it was, and never leaps to the finger.
-    from: Option<f64>,
+    /// Where across the finger had gone as far as one that is still goes: the
+    /// level goes on from what it was there, and never leaps to the finger.
+    from: f64,
 }
 
 /// The fingers down now, in the window.
@@ -328,7 +328,7 @@ impl Hand {
                 self.0.left.set(self.0.left.get() || does.room.has_lanes());
             }
             Said::Took(at) => self.take(&does, at),
-            Said::Slid(at) => self.slide(&does, at),
+            Said::Slid { from, to } => self.slide(&does, from, to),
             Said::Moved(at) => {
                 (does.pointing.motion)(self.holding(at), Held::default(), true);
             }
@@ -356,9 +356,7 @@ impl Hand {
     /// Where a mouse would have what's held, for a finger at `at`.
     fn holding(&self, at: Point) -> (f64, f64) {
         if let Some(slide) = self.0.slide.get() {
-            let from = slide.from.unwrap_or(at.x);
-            self.0.slide.set(Some(Slide { from: Some(from), ..slide }));
-            return (slide.on.0, slide.on.1 - slide.level.turned(at.x - from));
+            return (slide.on.0, slide.on.1 - slide.level.turned(at.x - slide.from));
         }
         let (x, y) = self.0.beside.get();
         ((at.x + x).max(self.0.least.get()), at.y + y)
@@ -385,23 +383,25 @@ impl Hand {
         self.0.beside.set(beside);
         self.0.least.set(least);
         (does.pointing.press)((at.x + press.0, at.y + press.1), Held::default(), Button::Left);
-        // The menu the rest opened: a finger that goes on drags instead.
-        let mut menu = does.menu;
-        if menu.peek().is_some() {
-            menu.set(None);
-        }
+        put_menu_away(does);
     }
 
-    /// The level under the finger pressed as a mouse would press its knob.
-    fn slide(&self, does: &Does, at: Point) {
+    /// The level under the finger that came down at `at` pressed as a mouse
+    /// would press its knob, and turned as far as it has gone: a page that was
+    /// busy may be told of a whole flick at once.
+    fn slide(&self, does: &Does, at: Point, to: Point) {
         let Some((level, on)) = self.level(at) else {
             // Gone since the finger came down: nothing is held.
             self.0.fingers.borrow_mut().cancelled();
             return;
         };
         let on = (at.x + level.on.x - on.x, at.y + level.on.y - on.y);
-        self.0.slide.set(Some(Slide { level, on, from: None }));
+        let gone = to.x - at.x;
+        let from = at.x + gone.signum() * gone.abs().min(STILL_PX);
+        self.0.slide.set(Some(Slide { level, on, from }));
         (does.pointing.press)(on, Held::default(), Button::Left);
+        put_menu_away(does);
+        (does.pointing.motion)(self.holding(to), Held::default(), true);
     }
 
     /// A track's level tapped twice: back to 0 dB, as the desktop's volume
@@ -605,6 +605,14 @@ fn rest(does: &Does, at: Point) {
     (does.pointing.press)(place, Held::default(), Button::Right);
     (does.pointing.release)(place, Held::default());
     menu_by_finger(does);
+}
+
+/// The menu a rest opened goes: the finger went on, and drags instead.
+fn put_menu_away(does: &Does) {
+    let mut menu = does.menu;
+    if menu.peek().is_some() {
+        menu.set(None);
+    }
 }
 
 /// The menu a finger's press opened, if it opened one, with rows as tall as
