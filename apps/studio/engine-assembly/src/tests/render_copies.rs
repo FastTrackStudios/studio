@@ -79,6 +79,7 @@ fn render_master(song: &Song) -> Vec<f32> {
                 },
                 ..render::RenderRequest::default()
             },
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,
@@ -507,6 +508,7 @@ mod dying_plugin {
                     },
                     ..Default::default()
                 },
+                change: Vec::new(),
                 bypass_signal: false,
                 exact: true,
                 full: false,

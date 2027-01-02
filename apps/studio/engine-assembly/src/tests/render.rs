@@ -161,6 +161,7 @@ pub(super) fn render_mix(engine: &Engine, request: render::RenderRequest) -> Vec
         .listening
         .render_mix(render::RenderMix {
             request,
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,
@@ -475,6 +476,7 @@ fn every_listening_name_is_answered_or_waits_with_its_reason() {
         .listening
         .start_render(render::RenderMix {
             request: render::RenderRequest::default(),
+            change: Vec::new(),
             bypass_signal: false,
             exact: false,
             full: false,

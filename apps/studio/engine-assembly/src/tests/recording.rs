@@ -844,6 +844,7 @@ fn every_take_format_reopens_on_a_comp_lane_and_export() {
                     },
                     ..Default::default()
                 },
+                change: Vec::new(),
                 bypass_signal: false,
                 exact: true,
                 full: false,

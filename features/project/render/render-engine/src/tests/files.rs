@@ -588,6 +588,7 @@ fn a_track_s_selected_range_is_written_by_a_job() {
 
     let asked = ListenAction::StartRender(render::RenderMix {
         request: keys(Range::TimeSelection, "Passage"),
+        change: Vec::new(),
         bypass_signal: false,
         exact: true,
         full: false,

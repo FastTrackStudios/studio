@@ -33,6 +33,8 @@ fn song_marked(title: &str, marks: Marks) -> SongToBounce {
     );
     SongToBounce {
         title: title.into(),
+        place: None,
+        version: render::Version::default(),
         load: Box::new(move || {
             Ok(Loaded {
                 mix: mix as Arc<dyn Mixdown>,

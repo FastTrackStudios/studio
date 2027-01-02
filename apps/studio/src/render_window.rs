@@ -481,6 +481,7 @@ pub fn RenderHere() -> Element {
                     request.naming.folder = from_home(&request.naming.folder, std::env::home_dir()).display().to_string();
                     let mix = RenderMix {
                         request,
+                        change: Vec::new(),
                         bypass_signal: false,
                         exact: true,
                         full: false,

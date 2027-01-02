@@ -85,39 +85,6 @@ impl Engine {
         }
     }
 
-    /// `song` with `change` made to a copy: edits of the mix alone.
-    pub(crate) fn tried(&self, song: &ProjectState, change: Vec<action_call::Call>) -> Result<ProjectState, render::ListenError> {
-        let failed = |why: String| render::ListenError::Failed { why };
-        let actions = change
-            .into_iter()
-            .map(actions::Action::from_call)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|why| failed(why.to_string()))?;
-        // A read must never introduce files or load a new plug-in on
-        // behalf of someone who can only measure the current song.
-        for action in &actions {
-            let name = action.name();
-            if !matches!(name.contract, "mixer" | "routing")
-                && !matches!(name.to_string().as_str(), "effects.set_block_parameter" | "effects.bypass_block")
-            {
-                return Err(failed(format!(
-                    "cannot compare {name}: use mixer or routing edits, block parameters or bypass"
-                )));
-            }
-        }
-        let mut complete = true;
-        let proposed = self
-            .try_each(song.clone(), None, &actions, None, |_, state| match state {
-                Some(_) => (),
-                None => complete = false,
-            })
-            .map_err(|why| failed(why.to_string()))?;
-        if !complete {
-            return Err(failed("a change could not be tried on the copy".into()));
-        }
-        Ok(proposed)
-    }
-
     /// Freeze the song and the plug-in state once for both exact passes.
     fn compare_mix(&self, request: render::Compare) -> Result<serde_json::Value, render::ListenError> {
         use render::ListenError;
@@ -140,11 +107,7 @@ impl Engine {
             }
             render::Hears::Point { point } => check(point.track)?,
         }
-        let after = if request.change.is_empty() {
-            song.clone()
-        } else {
-            self.tried(song, request.change)?
-        };
+        let after = self.tried_on(song, request.change).map_err(failed)?;
         render_engine::compare::compare(frozen, |copy| copy.state = after, span, source, request.inline, &self.jobs)
     }
 
@@ -155,6 +118,9 @@ impl Engine {
         }
         if let render::ListenAction::ListenHits(request) = action {
             return self.hits_of_a_drum(request);
+        }
+        if let Some(answer) = self.listen_to_trial(&self.mixdown, &action) {
+            return answer;
         }
         listen_with(&self.listening, action)
     }

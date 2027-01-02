@@ -21,7 +21,9 @@ impl Engine {
             name_hits(&before.state, &mut request, &of)?;
         }
         let mut after = before.clone();
-        after.state = self.tried(&before.state, std::mem::take(&mut request.change))?;
+        after.state = self
+            .tried_on(&before.state, std::mem::take(&mut request.change))
+            .map_err(|why| ListenError::Failed { why })?;
         let engine = |mix| render_engine::RenderEngine::new(Arc::new(mix)).with_jobs(self.jobs.clone());
         answer(render_engine::before_and_after(&engine(before), &engine(after), &request)?)
     }

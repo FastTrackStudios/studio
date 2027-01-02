@@ -96,7 +96,10 @@ Use seconds or one-based bars at either end, or a unique named
 `{"marker":"In"}` or `{"section":"Bridge"}`. The left boundary uses a
 section's start, the right its end. Omit the source for the master or use
 `{"hears":"solo","tracks":[2,3]}` for a group through the master.
-A change can set mixer and routing controls, block parameters or bypass.
+A change can set mixer and routing controls, and on a chain add, remove,
+move, bypass or set an effect of ours. `listen_start_bounce` and
+`listen_render_mix` take the same list, for the whole song at full quality
+([`render.md`](render.md), "Trial changes").
 Omit it to measure the original. Both passes are exact even with
 `exact: false`. Limit a comparison to 14,400,000 frames (five minutes
 at 48 kHz).

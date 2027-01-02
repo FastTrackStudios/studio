@@ -848,6 +848,7 @@ fn an_offline_render_keeps_the_song_it_began_with() {
                     },
                     ..render::RenderRequest::default()
                 },
+                change: Vec::new(),
                 bypass_signal: false,
                 exact: true,
                 full: false,

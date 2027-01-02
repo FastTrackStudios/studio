@@ -34,6 +34,7 @@ fn song(dir: &std::path::Path) -> Arc<Tones> {
 fn mix(request: RenderRequest) -> RenderMix {
     RenderMix {
         request,
+        change: Vec::new(),
         bypass_signal: false,
         exact: true,
         full: false,

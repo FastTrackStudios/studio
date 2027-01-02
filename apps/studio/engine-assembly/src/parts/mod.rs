@@ -34,6 +34,7 @@ pub(crate) mod player_clicks;
 pub(crate) mod playing;
 pub(crate) mod prepare;
 pub(crate) mod preview;
+pub(crate) mod trial;
 pub(crate) mod project;
 pub(crate) mod recording;
 pub(crate) mod reference;

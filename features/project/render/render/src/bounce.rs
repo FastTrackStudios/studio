@@ -41,6 +41,20 @@ pub enum BounceSongs {
     Named(Vec<String>),
 }
 
+/// One version of an export: edits tried on a private copy of the song.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BounceVersion {
+    /// What it's called: in its files' names (`Song (Ceiling -1).wav`) and
+    /// in the report.
+    pub name: String,
+    /// The edits, in order; none for the song as it is.
+    #[serde(default)]
+    pub change: Vec<action_call::Call>,
+}
+
+/// The most versions one export makes.
+pub const MOST_VERSIONS: usize = 16;
+
 fn yes() -> bool {
     true
 }
@@ -93,6 +107,16 @@ pub struct BounceRequest {
     /// song, or beside the songs' folders for several.
     #[serde(default)]
     pub folder: Option<String>,
+    /// Edits tried on a private copy of each song, which is what's
+    /// exported: the same list as `listen.compare`'s (mixer and routing
+    /// edits; adding, removing, moving, bypassing or setting our own
+    /// effects). The song, its history and what plays have nothing of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub change: Vec<action_call::Call>,
+    /// Several versions of each song, 16 at most, each with its own files
+    /// and figures: `change` first, then the version's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<BounceVersion>,
 }
 
 impl Default for BounceRequest {
@@ -107,6 +131,8 @@ impl Default for BounceRequest {
             tail_ms: tail(),
             tail_until_db: quiet(),
             folder: None,
+            change: Vec::new(),
+            versions: Vec::new(),
         }
     }
 }
@@ -138,7 +164,33 @@ impl BounceRequest {
         {
             return Err(RenderError::TailLevel { db });
         }
+        if self.versions.len() > MOST_VERSIONS {
+            return Err(RenderError::TooManyVersions { count: self.versions.len() });
+        }
+        for (n, version) in self.versions.iter().enumerate() {
+            let same = |other: &BounceVersion| safe_name(other.name.trim()).eq_ignore_ascii_case(&safe_name(version.name.trim()));
+            if version.name.trim().is_empty() || self.versions[..n].iter().any(same) {
+                return Err(RenderError::VersionName { name: version.name.clone() });
+            }
+        }
         Ok(())
+    }
+
+    /// What is made of each song: one version with no name when none is
+    /// asked for, each with all its edits.
+    #[must_use]
+    pub fn each_version(&self) -> Vec<BounceVersion> {
+        if self.versions.is_empty() {
+            return alloc::vec![BounceVersion {
+                name: String::new(),
+                change: self.change.clone(),
+            }];
+        }
+        let whole = |version: &BounceVersion| BounceVersion {
+            name: version.name.trim().to_string(),
+            change: self.change.iter().chain(&version.change).cloned().collect(),
+        };
+        self.versions.iter().map(whole).collect()
     }
 
     /// The files' format, for a project playing at `rate`.
@@ -250,13 +302,18 @@ fn called(tracks: &Tracks, name: &str) -> Vec<TrackId> {
 }
 
 /// A song's files' name, without the extension: its title, numbered by its
-/// place when there are several (`03 Song`).
+/// place when there are several (`03 Song`), its version after it when it
+/// has a name (`Song (Ceiling -1)`).
 #[must_use]
-pub fn song_name(title: &str, place: Option<usize>) -> String {
-    match place {
-        Some(place) => safe_name(&format!("{place:02} {}", title.trim())),
-        None => safe_name(title.trim()),
+pub fn song_name(title: &str, place: Option<usize>, version: &str) -> String {
+    let mut name = title.trim().to_string();
+    if let Some(place) = place {
+        name = format!("{place:02} {name}");
     }
+    if !version.is_empty() {
+        name = format!("{name} ({version})");
+    }
+    safe_name(&name)
 }
 
 /// What one bounced file holds.
@@ -326,6 +383,13 @@ pub enum BouncePhase {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BouncedSong {
     pub title: String,
+    /// Which version of it, when several were asked for.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub version: String,
+    /// The edits tried on the copy that was exported, which the song hasn't
+    /// got: give them to a batch to make them the song's, as one undo step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub change: Vec<action_call::Call>,
     #[serde(flatten)]
     pub phase: BouncePhase,
     /// The step of the song's history that was exported: the last there was
@@ -556,8 +620,9 @@ mod tests {
 
     #[test]
     fn songs_are_numbered_in_an_album_and_safe_as_file_names() {
-        assert_eq!(song_name(" AC/DC ", Some(3)), "03 AC-DC");
-        assert_eq!(song_name("Song", None), "Song");
+        assert_eq!(song_name(" AC/DC ", Some(3), ""), "03 AC-DC");
+        assert_eq!(song_name("Song", None, ""), "Song");
+        assert_eq!(song_name("Song", Some(3), "Ceiling -1"), "03 Song (Ceiling -1)");
     }
 
     #[test]

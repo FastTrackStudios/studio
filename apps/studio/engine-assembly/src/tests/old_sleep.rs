@@ -273,6 +273,7 @@ fn an_offline_render_sleeps_as_the_live_one_does_and_says_how_much() {
                 },
                 ..render::RenderRequest::default()
             },
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,

@@ -89,6 +89,7 @@ mod reference;
 mod reference_compare;
 mod reference_mode;
 mod render;
+mod trial;
 mod render_copies;
 mod resting;
 mod review;
@@ -225,6 +226,7 @@ fn compare_with_export(name: &str, engine: crate::Engine) {
                 },
                 ..Default::default()
             },
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,

@@ -387,6 +387,7 @@ fn a_realtime_render_is_the_offline_render_sample_for_sample() {
         .listening
         .render_mix(render::RenderMix {
             request: render::RenderRequest::default(),
+            change: Vec::new(),
             bypass_signal: false,
             exact: true,
             full: false,
