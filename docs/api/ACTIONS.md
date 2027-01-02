@@ -1,4 +1,4 @@
-# Every action, version 1.80
+# Every action, version 1.81
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -1813,7 +1813,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `align_mics` | LISTEN_ALIGN, without `apply`. | reads |  | 1.0 |
 | `measure_mix` | MIX_MEASURE (and `balance`, by [`balance`]). | reads |  | 1.0 |
 | `compare` | Compare a proposed mix on an offline copy. | reads | `change`?, `exact`?, `inline`?, `source`?, `span` | 1.29 |
-| `trace_sound` | What's between tracks' sounds and the master, added up, read off the song at one time: every gain (trim, EQ output, sends, faders with their automation, folders and buses) and one curve of every EQ on the way, with each one's share; the other layers of the same drum beside it, and the ranges several EQs boost or cut together. | reads | `alone`?, `at`?, `tracks` | 1.79 |
+| `trace_sound` | What's between tracks' sounds and the master, added up, read off the song at one time: every gain (trim, EQ output, sends, faders with their automation, folders and buses) and one curve of every EQ on the way, with each one's share; the other layers of the same drum beside it, and the ranges several EQs boost or cut together. | reads | `alone`?, `at`?, `tracks` | 1.80 |
 | `compare_sounds` | Two of the song, an export and any sound file, lined up in time and at the same loudness: what differs in words first, then loudness, tone in thirds of an octave, width, mono and punch (how far the hits stand out), overall and in each section. | reads | `a`?, `b`, `sections`?, `span`? | 1.76 |
 | `measure_sections` | AUTOMATION_SECTIONS. | reads |  | 1.0 |
 | `render_points` | LISTEN_RENDER. | reads |  | 1.0 |
@@ -1872,6 +1872,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `set_effect_settings` | Set settings of one of our own effects, as one undo step: all of them or, when one is refused, none. | changes | `settings`, `slot` | 1.78 |
+| `key_from` | Key an effect from another track, as one undo step: what its insert's "Key from" does. | changes | `band`?, `from`, `slot` | 1.79 |
+| `release_key` | Let an effect listen to itself again, as one undo step: its key off, and the send that fed it taken off when nothing else hears it. | changes | `band`?, `slot` | 1.79 |
 
 ## workspace
 

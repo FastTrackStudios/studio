@@ -22,6 +22,8 @@ mix-snapshot.workspace = true
 group.workspace = true
 routing.workspace = true
 effect-chains.workspace = true
+# What keys an effect, and where a key does nothing.
+effect-keying.workspace = true
 timeline.workspace = true
 # A strip's automation mode.
 automation.workspace = true

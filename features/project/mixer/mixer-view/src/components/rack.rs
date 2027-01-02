@@ -327,7 +327,8 @@ fn row_name(name: &str, room: f64) -> (std::borrow::Cow<'_, str>, f64) {
 }
 
 /// What the pointer resting on `spot` is told: the whole name where the row
-/// had to cut it, why an effect isn't running, and what a sign does.
+/// had to cut it, why an effect isn't running or its key does nothing, and
+/// what a sign does.
 fn spot_says(
     column: &Column,
     spot: Spot,
@@ -337,6 +338,9 @@ fn spot_says(
     let row = |insert: BlockId| column.rows.iter().find(|row| row.slot == insert);
     match spot {
         Spot::Lamp(insert) | Spot::Name(insert) if let Some(why) = not_running(insert) => Some(format!("{}: {why}", row(insert)?.name)),
+        Spot::Lamp(insert) | Spot::Name(insert) if let Some(why) = row(insert).and_then(|row| row.key_problem.as_ref()) => {
+            Some(format!("{}: {why}", row(insert)?.name))
+        }
         Spot::Lamp(insert) => {
             let row = row(insert)?;
             Some(format!("Turn {} {}", row.name, if row.enabled { "off" } else { "on" }))
@@ -602,7 +606,9 @@ pub(super) fn InsertRack(
                                     size,
                                     bypassed: !row.enabled,
                                     unloaded: project.effects.block(row.slot.0).is_some_and(|(_, _, block)| block.unloaded),
-                                    missing: missing.contains(&row.slot.0),
+                                    // Not as it's meant either way: what, the row
+                                    // says under the pointer.
+                                    missing: missing.contains(&row.slot.0) || row.key_problem.is_some(),
                                     held: dragged == Some(row.slot),
                                     curve,
                                 }
@@ -638,6 +644,7 @@ pub(super) fn InsertRack(
                                             "data-fx-slot": "{row.guid}",
                                             "data-fx-slot-named": "{row.name}",
                                             "data-bypassed": "{!row.enabled}",
+                                            "data-key-problem": row.key_problem.clone(),
                                             "data-unavailable": missing.contains(&row.slot.0).then(|| row.guid.clone()),
                                             "data-insert-curve": curves.contains_key(&row.slot).then_some(""),
                                             aria_label: "{row.name}",
@@ -922,6 +929,7 @@ mod tests {
                 plugin_name: "probe".into(),
                 name: "Probe".into(),
                 enabled: true,
+                key_problem: None,
             };
             rsx! { RackFace { viewport, x: 0., y: 80., slot: EmbeddedFx { fx, width: 64., height: 80. } } }
         }
@@ -969,6 +977,30 @@ mod tests {
         let missing = Some("EQ: not on this computer");
         assert_eq!(says(Spot::Lamp(eq), Some("not on this computer")).as_deref(), missing);
         assert_eq!(says(Spot::Name(eq), Some("not on this computer")).as_deref(), missing);
+    }
+
+    /// An effect listening to a key nothing feeds says so on its row.
+    #[test]
+    fn a_row_says_its_key_does_nothing() {
+        let on = Owner::Track(TrackId(1));
+        let song = ProjectState::from_parts([track::Track::new(TrackId(1), "Bass")], []);
+        let Some((gate, mixer_view_model::Edit::Project(add))) = inserts::add(&song, on, "fts:gate") else {
+            panic!("added")
+        };
+        let listen = signal::ChainAction::SetBlockParameter {
+            layer: "Main".into(),
+            block: gate.0.to_string(),
+            parameter: "key".into(),
+            value: 1.0,
+        };
+        let listen = effect_chains::EffectsAction { owner: on, action: listen }.into();
+        let song = song.apply_all(&[add, listen]).expect("allowed");
+        let column = Column::of(&song, on);
+        let says = spot_says(&column, Spot::Lamp(gate), |_| ROOM, |_| None);
+        assert_eq!(
+            says.as_deref(),
+            Some("Gate: listens to a key from another track, and nothing is sent to it")
+        );
     }
 
     /// The room for a name in a strip 86 px wide.

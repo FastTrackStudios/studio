@@ -705,6 +705,19 @@ always the number shown (`held` in the listing, where it differs): a percent's
 `q_1` of 1 is a Q of 0.71. `effect_settings_*` and every text read and take
 the real Q; what saved songs hold, and how they sound, is as it was.
 
+**Keying an effect from another track** is one action and one undo step:
+`effect_settings_key_from {slot, from: <track>, band?}` makes the send, before
+the source's fader and onto channels nothing else uses, sets the effect's key
+to them and tells it to listen, as the insert's "Key from" does. `band` keys
+one band of an EQ (give it a `dynrange_#`, or it has nothing to move) or of a
+split compressor. `effect_settings_release_key {slot, band?}` takes it back.
+An effect listening to a key nothing feeds (a gate so never opens), or fed one
+it doesn't listen to, says so: `problem` in those two's answer, `keys` in the
+answer of any other edit that leaves one so (a send removed, its track
+deleted, a switch turned), `key_problem` in `plugin_query_list_effects`, and a
+warning on the insert in the app. A hosted plug-in's own sidechain switch
+can't be read, so nothing is said of one.
+
 Signal loads on a track like a plug-in; Signal's own server
 (`signal mcp`) is the rig.
 

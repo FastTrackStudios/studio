@@ -426,6 +426,7 @@ impl Engine {
                 let blocks = plain
                     .iter()
                     .flat_map(|(chain, layer)| layer.blocks.iter().map(move |block| (chain, layer, block)));
+                let faults = effect_keying::faults(&state, effect_chains::Owner::Track(TrackId(*track)));
                 let listed: Vec<EffectListing> = blocks
                     .enumerate()
                     .filter_map(|(place, (chain, layer, block))| {
@@ -448,6 +449,7 @@ impl Engine {
                             on: !chain.is_block_off(layer, block),
                             parameters: parameters as u32,
                             instance,
+                            key_problem: faults.iter().find(|fault| fault.slot == id).map(ToString::to_string),
                         })
                     })
                     .collect();

@@ -93,17 +93,14 @@ fn Panel(track: TrackId) -> Element {
     let mut traced = use_signal(|| None::<Result<SoundTraced, String>>);
     let asking = screen.clone();
     use_effect(move || {
-        // Asked again when anything in the song changed.
-        let _song = asking.project.read();
+        // Again when anything in the song changed, and of this window's own
+        // copy: the engine may not have the edit yet.
         let asked = TraceSound {
             tracks: vec![track],
             at: at(),
             alone: false,
         };
-        let answer = asking
-            .run_request(actions::Action::Listen(render::ListenAction::TraceSound(asked)))
-            .map_err(|why| why.to_string())
-            .and_then(|answer| serde_json::from_value::<SoundTraced>(answer.unwrap_or_default()).map_err(|why| why.to_string()));
+        let answer = studio_engine::sound_traced(&asking.project.read(), &asked).map_err(|why| why.to_string());
         if traced.peek().as_ref() != Some(&answer) {
             traced.set(Some(answer));
         }

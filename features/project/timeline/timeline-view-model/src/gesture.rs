@@ -527,7 +527,7 @@ fn remove_exact(project: &project::ProjectState, going: Vec<TrackId>) -> Vec<pro
         .collect();
     actions.extend(mixer_view_model::output::buses_gone(project, &going));
     // A gate they opened would never open again.
-    actions.extend(mixer_view_model::sources_gone(project, &going));
+    actions.extend(effect_keying::sources_gone(project, &going));
     let mut left = going;
     while !left.is_empty() {
         let (leaves, folders): (Vec<TrackId>, Vec<TrackId>) = left

@@ -1,5 +1,5 @@
 {
-"version": "1.80",
+"version": "1.81",
 "contracts": {
 "account": {
  "actions": {
@@ -1163,6 +1163,8 @@
 },
 "effect_settings": {
  "actions": {
+  "key_from": {"effect":"changes","input":{"properties":{"band":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"from":{"format":"uint64","minimum":0,"type":"integer"},"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot","from"],"type":"object"},"needs":"edit","since":"1.79"},
+  "release_key": {"effect":"changes","input":{"properties":{"band":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot"],"type":"object"},"needs":"edit","since":"1.79"},
   "set_effect_settings": {"effect":"changes","input":{"properties":{"settings":{"additionalProperties":{"$ref":"#/$defs/Setting"},"type":"object"},"slot":{"format":"uint64","minimum":0,"type":"integer"}},"required":["slot","settings"],"type":"object"},"needs":"edit","since":"1.78"}
  },
  "definitions": {
@@ -1622,7 +1624,7 @@
   "set_listen_cache_limit": {"effect":"reads","input":{"properties":{"limit_mb":{"default":null,"format":"uint64","minimum":0,"type":["integer","null"]}},"required":[],"type":"object"},"since":"1.0"},
   "start_bounce": {"effect":"reads","input":{"$ref":"#/$defs/BounceRequest","properties":{},"required":[],"type":"object"},"since":"1.15"},
   "start_render": {"effect":"reads","input":{"$ref":"#/$defs/RenderMix","properties":{},"required":[],"type":"object"},"since":"1.0"},
-  "trace_sound": {"effect":"reads","input":{"additionalProperties":false,"properties":{"alone":{"default":false,"type":"boolean"},"at":{"default":0.0,"format":"double","type":"number"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":["tracks"],"type":"object"},"since":"1.79"}
+  "trace_sound": {"effect":"reads","input":{"additionalProperties":false,"properties":{"alone":{"default":false,"type":"boolean"},"at":{"default":0.0,"format":"double","type":"number"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":["tracks"],"type":"object"},"since":"1.80"}
  },
  "definitions": {
   "AlbumCommand": {"oneOf":[{"properties":{"op":{"const":"prepare","type":"string"},"reference":{"default":null,"type":["string","null"]},"setlist":{"type":"string"}},"required":["op","setlist"],"type":"object"},{"properties":{"op":{"const":"read","type":"string"}},"required":["op"],"type":"object"},{"properties":{"entry":{"format":"uint64","minimum":0,"type":["integer","null"]},"matched":{"default":false,"type":"boolean"},"offset_s":{"default":0.0,"format":"double","type":"number"},"op":{"const":"play","type":"string"}},"required":["op"],"type":"object"},{"properties":{"op":{"const":"stop","type":"string"}},"required":["op"],"type":"object"}]},

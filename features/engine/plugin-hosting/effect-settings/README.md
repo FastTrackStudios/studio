@@ -8,6 +8,9 @@ in one step:
  "settings": {"on_1": true, "type_1": "low shelf", "gain_1": -3, "q_1": 0.7}}
 ```
 
+`key_from` keys an effect, or one band of it, from another track, and
+`release_key` lets it go; `effect-keying` is their rule.
+
 `settle` is the rule: what each one named is held as, or why it isn't taken
 (no such setting, out of its range, not one of its choices). It reads the
 effect's own list (`parameters::Parameter`), the one its window, its processor

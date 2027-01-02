@@ -21,6 +21,7 @@ mod device_hosts;
 mod drum_hits;
 mod ears;
 mod editing;
+mod effect_keys;
 mod effect_settings;
 mod effects;
 mod engine;

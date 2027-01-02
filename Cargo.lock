@@ -8483,6 +8483,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "effect-keying"
+version = "26.12.3"
+dependencies = [
+ "comp",
+ "effect-chains",
+ "effect-settings",
+ "eq",
+ "parameters",
+ "plugin-host",
+ "project",
+ "routing",
+ "saturation",
+ "signal",
+ "track",
+]
+
+[[package]]
 name = "effect-library"
 version = "26.12.3"
 dependencies = [
@@ -15834,6 +15851,7 @@ dependencies = [
  "edit-classes-dsp",
  "editing",
  "effect-chains",
+ "effect-keying",
  "eq",
  "gain-staging",
  "gate",
@@ -24999,6 +25017,7 @@ dependencies = [
  "editing",
  "effect-chains",
  "effect-face",
+ "effect-keying",
  "effect-library",
  "effect-making",
  "effect-panel",
@@ -25480,6 +25499,7 @@ dependencies = [
  "editing",
  "editing-engine",
  "effect-chains",
+ "effect-keying",
  "effect-library",
  "effect-library-folder",
  "effect-library-show",
@@ -27323,6 +27343,7 @@ dependencies = [
  "edit-classes-dsp",
  "editing",
  "effect-chains",
+ "effect-keying",
  "golden-template",
  "group",
  "item",
