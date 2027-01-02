@@ -207,3 +207,24 @@ fn a_show_takes_what_plays_it_and_saves_between_songs() {
     assert_eq!(let_in(show, false), [true, false, false, true]);
     assert_eq!(let_in(Mode::Rehearsal, true), [true; 4]);
 }
+
+#[test]
+fn listening_keeps_agents_from_editing_and_nothing_else() {
+    let listening = Listening { since: 3 };
+    let lets = [Class::Live, Class::Edit, Class::Background, Class::Save].map(|class| listening.lets_an_agent(class));
+    assert_eq!(lets, [true, false, true, true]);
+}
+
+#[test]
+fn background_work_waits_for_a_show_and_for_whoever_listens() {
+    let quiet = ShowModeNow::default();
+    let show = ShowModeNow {
+        mode: Mode::Show { since: 1 },
+        ..ShowModeNow::default()
+    };
+    let listening = ShowModeNow {
+        listening: Some(Listening { since: 1 }),
+        ..ShowModeNow::default()
+    };
+    assert_eq!([quiet, show, listening].map(|now| now.background_waits()), [false, true, true]);
+}

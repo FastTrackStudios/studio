@@ -759,7 +759,9 @@ impl Mixing for Copy {
     fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String> {
         // Check on every pull, including during a long export, off the
         // audio thread. Recording and stopped input monitoring count too.
-        self.workers.set_serial_export((self.device_busy)());
+        let busy = (self.device_busy)();
+        self.workers.set_serial_export(busy);
+        realtime_thread::give_way_while(busy);
         if !self.lined_up {
             self.lined_up = true;
             let late = self.engine.latency().map_err(|why| why.to_string())?;

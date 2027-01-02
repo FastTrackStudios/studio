@@ -214,6 +214,27 @@ never warned of. Files are mono or stereo, up to 30 minutes: WAV, AIFF, FLAC,
 MP3, AAC or Ogg. A reference is for judging by. Nothing here changes the song,
 and nothing makes a mix follow a reference's curve.
 
+**While somebody listens.** `show_mode_start_listening` says that somebody
+listens, here or on a phone, and `show_mode_stop_listening` that they've
+finished; the app's status list (F8) has the same switch.
+`read_get_show_mode` answers `listening` with since when. Meanwhile:
+
+- reading, playing and a person's own edits in the app go on;
+- an edit over MCP, the command line or the control socket is refused with
+  `somebody_listens`, and a history step begun before can still be ended;
+- a render or a bounce in the background waits at its next block, and goes on
+  afterwards. A listen or measurement that answers when it's done waits for a
+  minute at most and is then refused the same way: nothing was rendered;
+- what waits or runs is in `jobs_list_jobs` and the status list, and
+  `jobs_cancel_job` stops it.
+
+It ends with the app. Even with it off, a render made while the song plays
+uses one thread and leaves the cores to the sound.
+
+To leave the computer that plays alone, work on another: `studio_devices`
+lists the owner's others, `studio_use_device` turns every tool to one, and
+the song must be there too ([`../mcp/devices.md`](../mcp/devices.md)).
+
 **Rendering.** `listen_start_render` starts a render in the background and
 `listen_read_render` reads its progress and each file's numbers (peak,
 clips, LUFS-M, LUFS-S, LUFS-I, LRA) as it goes: what the Render window

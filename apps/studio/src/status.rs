@@ -12,6 +12,8 @@ pub(crate) struct Status {
     /// Where across the window it was last asked for, px: it opens over there.
     at: Signal<f64>,
     jobs: Signal<Vec<Job>>,
+    /// Somebody listens: background work waits, and agents don't edit.
+    listening: Signal<bool>,
     pub(crate) standstill: Signal<Option<String>>,
     device: Signal<Device>,
     /// The dropouts, and the samples read too late.
@@ -215,6 +217,10 @@ impl Status {
         if *self.jobs.peek() != jobs {
             self.jobs.set(jobs);
         }
+        let listening = engine.show_mode().listening.is_some();
+        if *self.listening.peek() != listening {
+            self.listening.set(listening);
+        }
         if !slow {
             return;
         }
@@ -403,6 +409,9 @@ fn notices(screen: &Screen) -> Notices {
             list.other.push(count(finding.found.len(), "file found", "files found"));
         }
     }
+    if *screen.status.listening.read() {
+        list.other.push("Listening".into());
+    }
     let off = screen.effects_not_running.read().iter().map(|one| one.on.len()).sum();
     if off > 0 {
         list.other.push(count(off, "effect off", "effects off"));
@@ -475,6 +484,34 @@ fn JobsList() -> Element {
                     },"Cancel"}
                 }
             }
+        }
+    }
+}
+
+/// Somebody listens, or no more: the one press that says so.
+#[component]
+fn ListeningHere() -> Element {
+    let screen: Screen = use_context();
+    let on = (screen.status.listening)();
+    // A window with no engine of its own has nothing to hold.
+    let Some(hub) = screen.platform.hub.clone() else { return rsx! {} };
+    let said = if on {
+        "Listening · renders wait, agents don't edit"
+    } else {
+        "Keep the sound undisturbed while I listen"
+    };
+    rsx! {
+        button {
+            "data-testid": "status-listening",
+            aria_pressed: on,
+            title: "Renders, measurements and agents' edits wait while this is on. Playing and your own edits go on.",
+            style: "flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 12px; \
+                    text-align:left; color:inherit; background:transparent; cursor:pointer;",
+            onclick: move |_| {
+                hub.borrow().engine().listening_now(!on);
+            },
+            span { "{said}" }
+            span { if on { "Done listening" } else { "Turn on" } }
         }
     }
 }
@@ -737,6 +774,7 @@ pub(crate) fn Bar() -> Element {
             if !stage || list.save_refused { crate::screen::RefusedLine {} }
             if !stage {
                 if open() { JobsList {} }
+                ListeningHere {}
                 crate::missing_media::MissingMediaHere {}
                 crate::effects_not_running::EffectsNotRunningHere { review }
                 crate::late_parts::LatePartsHere {}

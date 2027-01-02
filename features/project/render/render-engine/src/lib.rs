@@ -101,7 +101,9 @@ pub trait Watch {
 }
 
 impl<'a> Work<'a> {
-    fn start(jobs: Option<&'a JobsRef>, label: String) -> Work<'a> {
+    /// A job called `label` on `jobs` until it's dropped; on none, work
+    /// nobody sees or stops.
+    pub fn start(jobs: Option<&'a JobsRef>, label: String) -> Work<'a> {
         Work {
             losses: vec![],
             id: jobs.map(|jobs| jobs.start(label, 0, true)),
@@ -321,6 +323,7 @@ impl RenderEngine {
     ) {
         let (mix, jobs, renders) = (self.mix.clone(), self.jobs.clone(), self.renders.clone());
         let started = std::thread::Builder::new().name(format!("render-{id}")).spawn(move || {
+            realtime_thread::give_way();
             let mut watcher = live::Watcher::new(renders.clone(), id, mix.rate(), total);
             let done = {
                 let mut work = Work::start(jobs.as_ref(), "Rendering".into()).watched(&mut watcher, stop);
@@ -435,7 +438,10 @@ impl RenderEngine {
     /// mix's rate, from the cache when nothing it hears has changed: and
     /// whether it came from there.
     fn heard(&self, hears: &Hears, span: Span, fresh: bool) -> Result<(Arc<Vec<f32>>, bool), ListenError> {
-        self.heard_at_work(hears, span, fresh, &mut Work::start(None, String::new()))
+        // A job like a render, so the app shows it and can stop it.
+        let mut work = Work::start(self.jobs.as_ref(), "Listening to the mix".into());
+        work.total(((span.seconds() * f64::from(self.mix.rate())) + 0.5) as u64);
+        self.heard_at_work(hears, span, fresh, &mut work)
     }
 
     /// [`heard`](Self::heard), `work` told as it's rendered and, rendered
@@ -454,6 +460,8 @@ impl RenderEngine {
                 return Ok((samples.clone(), true));
             }
         }
+        // Its turn, before the song is copied: that is work too.
+        work.advance(0)?;
         // Interactive listens keep their short run-up, even late in a song.
         let mut playing = self
             .mix
@@ -949,7 +957,16 @@ impl Listening for RenderEngine {
                 why: format!("the song plays at {} Hz and the files are {rate} Hz", self.mix.rate()),
             }
         } else {
-            files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths, master.as_deref())?
+            let mut work = Work::start(self.jobs.as_ref(), "Rendering points of the mix".into());
+            files::tapped(
+                &*self.mix,
+                &request.points,
+                request.span.from,
+                frames,
+                &paths,
+                master.as_deref(),
+                &mut work,
+            )?
         };
         let count = request.points.len() as u32;
         let seconds = request.span.seconds();

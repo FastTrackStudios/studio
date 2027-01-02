@@ -7,6 +7,8 @@
 //!   `actions::Action::class`), and [`Mode::lets`].
 //! - [`check::Facts`] and [`check::findings`]: what was looked at, and what
 //!   it comes to.
+//! - [`Listening`]: somebody listens, in no show: background work waits and
+//!   agents' edits are refused, a person's own are made.
 //! - [`ShowModeAction`] and [`ShowModeError`]: entering, leaving, checking.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -89,6 +91,26 @@ impl Mode {
     }
 }
 
+/// Somebody listens to the song, on this computer or a phone, and nothing
+/// may disturb it. Anyone switches it on or off; it ends with the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Listening {
+    /// Since then, milliseconds since 1970, UTC.
+    pub since: i64,
+}
+
+impl Listening {
+    /// Whether an agent's action of `class` is done now. Background work is
+    /// taken: it waits until the listening is over.
+    #[must_use]
+    pub fn lets_an_agent(self, class: Class) -> bool {
+        match class {
+            Class::Live | Class::Background | Class::Save => true,
+            Class::Edit => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ShowModeAction {
@@ -100,6 +122,16 @@ pub enum ShowModeAction {
     LeaveShow,
     /// The check alone: read it with `read.get_show_mode`.
     CheckShow,
+    /// Somebody listens now, here or on a phone: renders, bounces, listens
+    /// and measurements wait in `jobs.list_jobs` until `stop_listening`, and
+    /// edits by agents are refused with the reason. A listen or measurement
+    /// that answers with what it heard waits 60 s at most and is then
+    /// refused too. Reads, playing and a person's own edits go on. On
+    /// already: nothing changes. Ends with the app.
+    StartListening,
+    /// What waited goes on, and agents may edit again. Off already:
+    /// nothing changes.
+    StopListening,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
@@ -120,10 +152,21 @@ pub enum ShowModeError {
 pub struct ShowModeNow {
     #[serde(flatten)]
     pub mode: Mode,
+    /// Somebody listens: background work waits, and agents don't edit.
+    #[serde(default)]
+    pub listening: Option<Listening>,
     /// A check is being made now.
     pub checking: bool,
     /// The last check of this run of the app.
     pub report: Option<Report>,
+}
+
+impl ShowModeNow {
+    /// Whether work in the background waits.
+    #[must_use]
+    pub fn background_waits(&self) -> bool {
+        self.mode.is_show() || self.listening.is_some()
+    }
 }
 
 pub fn action_schema() -> schemars::Schema {

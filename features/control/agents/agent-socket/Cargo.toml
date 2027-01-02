@@ -15,6 +15,8 @@ actions.workspace = true
 action-call.workspace = true
 history.workspace = true
 session.workspace = true
+# What an action is to somebody listening.
+show-mode.workspace = true
 timeline.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json.workspace = true

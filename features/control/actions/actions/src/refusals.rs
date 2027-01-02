@@ -790,7 +790,7 @@ reasons! {
         NotServed: NotServed NotInThisApp;
         Unavailable: WindowsOwn SongElsewhere;
         NotAllowed: NotForThisAgent;
-        Conflict: Locked;
+        Conflict: Locked SomebodyListens;
         BadCall: NotAnObject NoName Ambiguous BadArguments;
     }
 }

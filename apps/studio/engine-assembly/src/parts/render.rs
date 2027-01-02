@@ -114,15 +114,41 @@ impl Engine {
     /// A listening request answered by the render engine.
     pub(crate) fn listen(&self, action: render::ListenAction) -> Result<serde_json::Value, render::ListenError> {
         if let render::ListenAction::Compare(request) = action {
-            return self.compare_mix(request);
+            return beside_the_sound(|| self.compare_mix(request));
         }
         if let render::ListenAction::ListenHits(request) = action {
-            return self.hits_of_a_drum(request);
+            return beside_the_sound(|| self.hits_of_a_drum(request));
         }
-        if let Some(answer) = self.listen_to_trial(&self.mixdown, &action) {
-            return answer;
+        let answered = || match self.listen_to_trial(&self.mixdown, &action) {
+            Some(answer) => answer,
+            None => listen_with(&self.listening, action.clone()),
+        };
+        if answers_when_done(&action) {
+            beside_the_sound(answered)
+        } else {
+            answered()
         }
-        listen_with(&self.listening, action)
+    }
+
+    /// Wait for the turn of an action that plays the mix before it answers
+    /// ([`plays_the_mix`]), as a job anyone can see and stop: while somebody
+    /// listens, at most [`TURN`]. Any other goes straight on.
+    pub(crate) fn wait_its_turn(&self, action: &actions::Action) -> Result<(), actions::Refusal> {
+        use job_board::Turn;
+        use jobs::Jobs as _;
+        let board = self.show_mode.jobs();
+        if !board.is_paused() || !plays_the_mix(action) {
+            return Ok(());
+        }
+        let name = action.name().to_string();
+        let job = board.start(format!("Waiting while somebody listens: {name}"), 0, true);
+        let turn = board.turn(job, TURN);
+        board.finish(job);
+        match turn {
+            Turn::Begins => Ok(()),
+            Turn::Cancelled => Err(actions::Refusal::Listen(render::ListenError::Cancelled)),
+            Turn::StillPaused => Err(actions::Refusal::Action(actions::ActionError::SomebodyListens { name })),
+        }
     }
 
     /// `setlist` and where each of its songs is (none: the one being
@@ -185,6 +211,7 @@ impl Engine {
         std::thread::Builder::new()
             .name("analyze-setlist".into())
             .spawn(move || {
+                realtime_thread::give_way();
                 for (n, folder) in folders.iter().enumerate() {
                     if jobs.is_cancelled(job) {
                         break;
@@ -428,6 +455,57 @@ pub(crate) fn span_of(song: &ProjectState, range: &render::ListenRange) -> Resul
         place_at(song, &range.from, false)?,
         place_at(song, &range.to, true)?,
     ))
+}
+
+/// How long a listen that answers when it's done waits for its turn: whoever
+/// asked is told before they give up on the answer.
+const TURN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Whether `listen` plays the mix and answers with what it heard, so whoever
+/// asked waits for it. `start_render` and `start_bounce` answer at once, and
+/// wait for their turn on threads of their own.
+fn answers_when_done(listen: &render::ListenAction) -> bool {
+    use render::ListenAction as L;
+    matches!(
+        listen,
+        L::Listen(_)
+            | L::ListenHits(_)
+            | L::AlignMics(_)
+            | L::MeasureMix(_)
+            | L::MeasureSections
+            | L::RenderPoints(_)
+            | L::RenderMix(_)
+            | L::AnalyzeSong(_)
+            | L::Compare(_)
+            | L::CompareSounds(_)
+    )
+}
+
+/// Whether `action` plays the mix before it answers, whichever feature asks.
+fn plays_the_mix(action: &actions::Action) -> bool {
+    use actions::Action;
+    match action {
+        Action::Listen(listen) => answers_when_done(listen),
+        Action::MixCheck(mix_check::MixCheckQuery::CheckMix { listen, .. }) => listen.is_some(),
+        Action::Reference(asked) => matches!(asked, reference_compare::ReferenceAction::Match { .. }),
+        Action::GainStaging(asked) => matches!(asked, gain_staging::GainStagingAction::MatchLoudness(_)),
+        _ => false,
+    }
+}
+
+/// `work` on a thread that lets the sound's through, waited for here.
+pub(crate) fn beside_the_sound<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    let span = tracing::Span::current();
+    std::thread::scope(|scope| {
+        let working = std::thread::Builder::new().name("listen".into()).spawn_scoped(scope, move || {
+            realtime_thread::give_way();
+            span.in_scope(work)
+        });
+        match working.expect("a thread to listen on").join() {
+            Ok(done) => done,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
 }
 
 /// Whether `listen` renders the song through its effects (so waits for the

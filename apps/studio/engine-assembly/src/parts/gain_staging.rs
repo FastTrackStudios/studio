@@ -125,7 +125,7 @@ impl Engine {
         let actions::Action::GainStaging(GainStagingAction::MatchLoudness(asked)) = action else {
             unreachable!("routed here by `run`")
         };
-        let staged = self.match_loudness(asked).map_err(actions::Refusal::GainStaging)?;
+        let staged = crate::parts::render::beside_the_sound(|| self.match_loudness(asked)).map_err(actions::Refusal::GainStaging)?;
         if staged.done {
             let made = gain_staged(&staged, &self.project.state());
             if !made.is_empty() {

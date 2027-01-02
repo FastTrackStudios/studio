@@ -210,3 +210,29 @@ fn a_dropout_stands_out_for_a_minute_in_the_bar_and_the_icon() {
         assert_eq!(window.in_runtime(|| screen.status_now().dropping), amber, "{count} at {now} s");
     }
 }
+
+#[test]
+fn listening_is_switched_on_from_the_list_and_said_in_the_bar() {
+    let mut room = Room::new(engine(), 0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let (mut window, screen) = draw_with_hub(cody, "Edit", Some(room.hub.clone()));
+    rested(&mut window, 100.0);
+    let engine = room.hub.borrow().engine().clone();
+    let press = |window: &mut Headless, name: &str, at_ms: f64| {
+        let at = window.middle(&format!("[data-testid={name}]")).expect("it's there");
+        window.down(at, at_ms);
+        window.up(at, at_ms + 20.0);
+        rested(window, at_ms + 400.0);
+        window.in_runtime(|| screen.status.sample(&screen, false));
+        rested(window, at_ms + 500.0);
+    };
+    press(&mut window, "status-toggle", 200.0);
+    press(&mut window, "status-listening", 1_000.0);
+    assert!(engine.show_mode().listening.is_some());
+    let said = |window: &mut Headless| window.in_runtime(|| crate::status::describe(&screen))["notices"]["other"].to_string();
+    assert!(said(&mut window).contains("Listening"), "{}", said(&mut window));
+    press(&mut window, "status-listening", 2_000.0);
+    assert!(engine.show_mode().listening.is_none());
+    assert!(!said(&mut window).contains("Listening"));
+}

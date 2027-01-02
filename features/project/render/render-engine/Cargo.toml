@@ -16,6 +16,8 @@ audio.workspace = true
 # Nothing is made where a drive goes that isn't connected.
 connected-drives.workspace = true
 rtrb.workspace = true
+# A render's thread lets the sound's through.
+realtime-thread.workspace = true
 render.workspace = true
 track.workspace = true
 # A song's sections (its regions), for its analysis; the analysis kept beside the song.

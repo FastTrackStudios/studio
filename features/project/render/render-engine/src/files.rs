@@ -106,6 +106,7 @@ pub fn rendered(
     let tail = ((tail_s * f64::from(rate)) + 0.5) as u64;
     let range = total.saturating_sub(tail.min(total));
     let upto = file.from + total as f64 / f64::from(rate);
+    work.advance(0)?;
     let mut mixing = mix
         .start(hears, file.from.min(0.), upto)
         .map_err(|why| ListenError::Failed { why })?;
@@ -361,7 +362,11 @@ pub fn tapped(
     frames: u64,
     paths: &[PathBuf],
     master: Option<&Path>,
+    work: &mut Work<'_>,
 ) -> Result<OnePass, ListenError> {
+    work.total(frames);
+    // Its turn, before the song is copied: that is work too.
+    work.advance(0)?;
     // A mix that can't tap them (a point inside Signal, a mix with no
     // taps) has each rendered alone.
     let upto = from + frames as f64 / f64::from(mix.rate());
@@ -407,6 +412,7 @@ pub fn tapped(
                     writer.write_sample(sample).map_err(|why| failed(path, why.to_string()))?;
                 }
             }
+            work.advance(now)?;
             left -= now;
         }
         for (writer, path) in writers.drain(..).zip(paths) {

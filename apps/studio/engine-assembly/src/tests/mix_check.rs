@@ -115,3 +115,39 @@ fn listening_finds_what_cancels_and_a_gate_that_never_opens() {
     assert!(long.unwrap_err().to_string().contains("120 s at most"));
     assert!(run(&engine, "mix_check.check_mix", json!({ "tracks": [99] })).is_err());
 }
+
+/// Listening for the check is a job: it waits while somebody listens, and
+/// once stopped isn't tried again a point at a time.
+#[test]
+fn the_listen_is_a_job_that_waits_and_can_be_stopped() {
+    use jobs::Jobs as _;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = song(dir.path());
+    engine.listening_now(true);
+    let asked = mix_check::MixCheckQuery::CheckMix {
+        tracks: std::collections::BTreeSet::default(),
+        listen: Some(render::Span::new(0.0, 1.0)),
+        intended: false,
+    };
+    let listening = || {
+        engine
+            .jobs
+            .list()
+            .into_iter()
+            .find(|job| job.label == "Listening for the mix check")
+    };
+    std::thread::scope(|scope| {
+        let checking = scope.spawn(|| engine.run_mix_check(&asked));
+        let job = loop {
+            if let Some(job) = listening() {
+                break job;
+            }
+            assert!(!checking.is_finished(), "it listened with no job");
+            std::thread::yield_now();
+        };
+        engine.jobs.cancel(job.id).unwrap();
+        let stopped = checking.join().unwrap();
+        assert_eq!(stopped, Err(actions::Refusal::MixCheck(render::ListenError::Cancelled)));
+    });
+    assert_eq!(listening(), None);
+}

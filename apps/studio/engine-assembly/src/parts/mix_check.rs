@@ -15,7 +15,7 @@ const LONGEST: f64 = 120.0;
 impl Engine {
     /// [`run`](Self::run)'s check of the mix.
     pub(crate) fn run_mix_check(&self, asked: &MixCheckQuery) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        let report = self.check_mix(asked).map_err(actions::Refusal::MixCheck)?;
+        let report = crate::parts::render::beside_the_sound(|| self.check_mix(asked)).map_err(actions::Refusal::MixCheck)?;
         Ok(Some(serde_json::to_value(report).expect("our own values serialize")))
     }
 
@@ -39,7 +39,10 @@ impl Engine {
             if !points.is_empty() {
                 // One pass for them all; a mix that can't be heard so has
                 // each rendered alone.
-                let levels = mix_checking::levels(&*self.mixdown, points.clone(), *span).or_else(|_| self.each_level(points, *span))?;
+                let levels = match self.levels_together(points.clone(), *span)? {
+                    Some(levels) => levels,
+                    None => self.each_level(points, *span)?,
+                };
                 found.extend(mix_checking::heard(&project, *span, &levels));
             }
         }
@@ -47,6 +50,18 @@ impl Engine {
             notes: mix_checking::notes(&project, &kits),
             ..Report::of(&project, found, tracks, *intended, listen.is_some())
         })
+    }
+
+    /// How loud each of `points` is over `span`, in one pass: a job the app
+    /// shows and can stop. Nothing when this mix can't be heard so.
+    pub(crate) fn levels_together(
+        &self,
+        points: Vec<render::Point>,
+        span: render::Span,
+    ) -> Result<Option<mix_checking::Levels>, ListenError> {
+        let mut work = render_engine::Work::start(Some(&self.jobs), "Listening for the mix check".into());
+        work.total(mix_checking::frames(&*self.mixdown, span));
+        mix_checking::levels(&*self.mixdown, points, span, &mut |frames| work.advance(frames))
     }
 
     /// The same, each point rendered alone.

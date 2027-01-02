@@ -1,5 +1,5 @@
 {
-"version": "1.84",
+"version": "1.85",
 "contracts": {
 "account": {
  "actions": {
@@ -2958,7 +2958,9 @@
  "actions": {
   "check_show": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"needs":"transport","since":"1.56"},
   "enter_show": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"needs":"transport","since":"1.56"},
-  "leave_show": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"needs":"transport","since":"1.56"}
+  "leave_show": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"needs":"transport","since":"1.56"},
+  "start_listening": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"needs":"transport","since":"1.85"},
+  "stop_listening": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"needs":"transport","since":"1.85"}
  },
  "definitions": {}
 },

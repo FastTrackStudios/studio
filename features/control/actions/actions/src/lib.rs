@@ -315,6 +315,13 @@ pub enum ActionError {
     /// Show mode is on (`show_mode::Mode::lets`).
     #[error("the show is on, and {name} waits until {until}")]
     Locked { name: String, until: String },
+    /// Somebody listens (`show_mode::Listening`): an agent's edit isn't
+    /// made, and a listen that waited its minute isn't either.
+    #[error(
+        "somebody is listening, and {name} waits until they've finished (show_mode.stop_listening). Reading is fine; \
+         listen.start_render and listen.start_bounce wait in the queue by themselves"
+    )]
+    SomebodyListens { name: String },
 }
 
 impl From<CallError> for ActionError {
@@ -2416,6 +2423,8 @@ actions! {
     ShowMode("show_mode", show_mode::ShowModeAction, show_mode::ShowModeAction) {
         EnterShow "enter_show" Changes,
         LeaveShow "leave_show" Changes,
+        StartListening "start_listening" Changes,
+        StopListening "stop_listening" Changes,
         CheckShow "check_show" Changes,
     }
     // The whole show recorded, whatever song is open.

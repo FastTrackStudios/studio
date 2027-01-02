@@ -1658,6 +1658,7 @@ impl Engine {
             self.log_action(&action.name().to_string(), request.by, Some(&why), false);
             return Err(why);
         }
+        self.wait_its_turn(&action)?;
         // A step someone opened and left: closed before this could join it
         // (more than document actions record: an edit, an import, a take).
         history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));

@@ -29,7 +29,7 @@ impl Engine {
         let actions::Action::Reference(action) = action else {
             unreachable!("routed here by `run`")
         };
-        let compared = self.compare(action).map_err(actions::Refusal::Reference)?;
+        let compared = crate::parts::render::beside_the_sound(|| self.compare(action)).map_err(actions::Refusal::Reference)?;
         Ok(Some(serde_json::to_value(compared).expect("our own values serialize")))
     }
 

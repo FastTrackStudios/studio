@@ -1187,6 +1187,10 @@ impl agent_socket::Host for Host {
         }))
     }
 
+    fn held(&self, name: &str, class: show_mode::Class) -> Option<Refusal> {
+        self.engine.held_from_agents(name, class)
+    }
+
     fn settings(&self, args: &Value) -> Result<Value, String> {
         crate::settings::serve(&self.engine, args)
     }
