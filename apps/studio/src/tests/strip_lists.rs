@@ -1848,6 +1848,7 @@ fn rack_reorders_copies_and_restores_a_mixed_bypass() {
 /// follows the fader while it's open.
 #[test]
 fn a_strips_way_to_the_master_is_shown_and_follows_the_mix() {
+    use dioxus::prelude::WritableExt as _;
     let (mut room, studio, old, _) = an_effects_window();
     drop(old);
     room.pump();

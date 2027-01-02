@@ -1,5 +1,5 @@
 {
-"version": "1.76",
+"version": "1.77",
 "contracts": {
 "account": {
  "actions": {
@@ -1614,7 +1614,7 @@
   "set_listen_cache_limit": {"effect":"reads","input":{"properties":{"limit_mb":{"default":null,"format":"uint64","minimum":0,"type":["integer","null"]}},"required":[],"type":"object"},"since":"1.0"},
   "start_bounce": {"effect":"reads","input":{"$ref":"#/$defs/BounceRequest","properties":{},"required":[],"type":"object"},"since":"1.15"},
   "start_render": {"effect":"reads","input":{"$ref":"#/$defs/RenderMix","properties":{},"required":[],"type":"object"},"since":"1.0"},
-  "trace_sound": {"effect":"reads","input":{"$ref":"#/$defs/TraceSound","properties":{},"required":[],"type":"object"},"since":"1.76"}
+  "trace_sound": {"effect":"reads","input":{"additionalProperties":false,"properties":{"alone":{"default":false,"type":"boolean"},"at":{"default":0.0,"format":"double","type":"number"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":["tracks"],"type":"object"},"since":"1.77"}
  },
  "definitions": {
   "AlbumCommand": {"oneOf":[{"properties":{"op":{"const":"prepare","type":"string"},"reference":{"default":null,"type":["string","null"]},"setlist":{"type":"string"}},"required":["op","setlist"],"type":"object"},{"properties":{"op":{"const":"read","type":"string"}},"required":["op"],"type":"object"},{"properties":{"entry":{"format":"uint64","minimum":0,"type":["integer","null"]},"matched":{"default":false,"type":"boolean"},"offset_s":{"default":0.0,"format":"double","type":"number"},"op":{"const":"play","type":"string"}},"required":["op"],"type":"object"},{"properties":{"op":{"const":"stop","type":"string"}},"required":["op"],"type":"object"}]},
@@ -1649,7 +1649,6 @@
   "Source": {"oneOf":[{"properties":{"source":{"const":"master","type":"string"}},"required":["source"],"type":"object"},{"properties":{"source":{"const":"solo","type":"string"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true}},"required":["source","tracks"],"type":"object"},{"properties":{"source":{"const":"stems","type":"string"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true}},"required":["source","tracks"],"type":"object"},{"properties":{"source":{"const":"alone","type":"string"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array","uniqueItems":true}},"required":["source","tracks"],"type":"object"},{"properties":{"source":{"const":"versions","type":"string"},"versions":{"items":{"$ref":"#/$defs/Version"},"type":"array"}},"required":["source","versions"],"type":"object"}]},
   "Span": {"properties":{"from":{"format":"double","type":"number"},"to":{"format":"double","type":"number"}},"required":["from","to"],"type":"object"},
   "Tap": {"oneOf":[{"const":"input","type":"string"},{"const":"pre_fx","type":"string"},{"additionalProperties":false,"properties":{"fx_in":{"properties":{"place":{"format":"uint32","minimum":0,"type":"integer"}},"required":["place"],"type":"object"}},"required":["fx_in"],"type":"object"},{"additionalProperties":false,"properties":{"fx_out":{"properties":{"place":{"format":"uint32","minimum":0,"type":"integer"}},"required":["place"],"type":"object"}},"required":["fx_out"],"type":"object"},{"const":"post_fx","type":"string"},{"const":"post_fader","type":"string"},{"additionalProperties":false,"properties":{"block_pre":{"properties":{"block":{"type":"string"}},"required":["block"],"type":"object"}},"required":["block_pre"],"type":"object"},{"additionalProperties":false,"properties":{"block_post":{"properties":{"block":{"type":"string"}},"required":["block"],"type":"object"}},"required":["block_post"],"type":"object"}]},
-  "TraceSound": {"properties":{"alone":{"default":false,"type":"boolean"},"at":{"default":0.0,"format":"double","type":"number"},"tracks":{"items":{"$ref":"#/$defs/TrackId"},"type":"array"}},"required":["tracks"],"type":"object"},
   "TrackId": {"format":"uint64","minimum":0,"type":"integer"},
   "TrackPeaks": {"properties":{"db":{"default":false,"type":"boolean"},"points":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"span":{"$ref":"#/$defs/Span"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","span"],"type":"object"},
   "TrackSamples": {"properties":{"channels":{"default":1,"format":"uint16","maximum":65535,"minimum":0,"type":"integer"},"rate":{"default":8000,"format":"uint32","minimum":0,"type":"integer"},"span":{"$ref":"#/$defs/Span"},"track":{"$ref":"#/$defs/TrackId"}},"required":["track","span"],"type":"object"},
