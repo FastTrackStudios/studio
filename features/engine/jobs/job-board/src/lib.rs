@@ -8,7 +8,10 @@
 //! it's to stop, as it does between its blocks, waits there until the board
 //! goes on or the job is cancelled.
 
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::{
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
 
 use jobs::{Job, JobBoard, JobError, JobId, Jobs};
 
@@ -29,6 +32,23 @@ struct Shared {
 struct Held {
     board: JobBoard,
     paused: bool,
+}
+
+impl Held {
+    /// Whether job `id` waits: the board is paused, and it isn't stopped.
+    fn waits(&self, id: JobId) -> bool {
+        self.paused && self.board.job(id).is_some_and(|job| !job.cancelled)
+    }
+}
+
+/// What a job that asked for its [turn](EngineJobs::turn) does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    Begins,
+    /// Somebody stopped it as it waited.
+    Cancelled,
+    /// The board was paused all that time.
+    StillPaused,
 }
 
 impl EngineJobs {
@@ -52,6 +72,24 @@ impl EngineJobs {
     pub fn is_paused(&self) -> bool {
         self.held().paused
     }
+
+    /// Wait, on the caller's thread, until job `id` may begin: at most
+    /// `limit`, where the board stays paused that long.
+    pub fn turn(&self, id: JobId, limit: Duration) -> Turn {
+        let waits = |held: &mut Held| held.waits(id);
+        let (held, timed) = self
+            .shared
+            .moved
+            .wait_timeout_while(self.held(), limit, waits)
+            .unwrap_or_else(PoisonError::into_inner);
+        if timed.timed_out() {
+            Turn::StillPaused
+        } else if held.board.is_cancelled(id) {
+            Turn::Cancelled
+        } else {
+            Turn::Begins
+        }
+    }
 }
 
 impl Jobs for EngineJobs {
@@ -74,8 +112,7 @@ impl Jobs for EngineJobs {
     }
 
     fn is_cancelled(&self, id: JobId) -> bool {
-        let waits = |held: &mut Held| held.paused && held.board.job(id).is_some_and(|job| !job.cancelled);
-        let held = self.shared.moved.wait_while(self.held(), waits);
+        let held = self.shared.moved.wait_while(self.held(), |held| held.waits(id));
         held.unwrap_or_else(PoisonError::into_inner).board.is_cancelled(id)
     }
 

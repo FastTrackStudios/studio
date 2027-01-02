@@ -148,6 +148,7 @@ impl Engine {
         if let Some(why) = self.locked(&request.action) {
             return Err(why);
         }
+        self.wait_its_turn(&request.action)?;
         // The effect library is the app's, the same whichever song is
         // open: a song's document alone has none.
         if matches!(request.action, Action::EffectLibrary(_)) {
@@ -176,7 +177,9 @@ impl Engine {
             // The work going on is the engine's, whichever song it's for.
             Some(_) if matches!(request.action, Action::Jobs(_)) => self.run(request),
             Some(doc) => match &request.action {
-                Action::Listen(listen) => self.listen_on_song(&doc, &target.folder, listen.clone()),
+                Action::Listen(listen) => {
+                    crate::parts::render::beside_the_sound(|| self.listen_on_song(&doc, &target.folder, listen.clone()))
+                }
                 Action::Preview(asked) => {
                     let preview = self.preview(doc.state(), None, asked);
                     Ok(Some(serde_json::to_value(preview).expect("our own values serialize")))

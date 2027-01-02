@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use effect_chains::Owner;
 use project::ProjectState;
-use render::{Mixdown, Point, Span, Tap};
+use render::{ListenError, Mixdown, Point, Span, Tap};
 use routing::Destination;
 use track::TrackId;
 
@@ -84,27 +84,46 @@ pub type Levels = BTreeMap<Point, f64>;
 const READ: u64 = 12_000;
 
 /// How loud each of `points` is over `span`, in one pass of the mix however
-/// many they are.
+/// many they are: nothing when this mix can't be heard at them so. `advance`
+/// is told the frames rendered since it was last asked, 0 before the song is
+/// copied, and is where the pass waits or is stopped.
 ///
 /// # Errors
-/// This mix can't be heard at those points in one pass.
-pub fn levels(mix: &dyn Mixdown, points: Vec<Point>, span: Span) -> Result<Levels, String> {
-    let frames = (span.seconds() * f64::from(mix.rate())).round() as u64;
-    let mut mixing = mix.start_tapped(&points, false, span.from, span.to, READ as usize)?;
+/// What `advance` refused with.
+pub fn levels(
+    mix: &dyn Mixdown,
+    points: Vec<Point>,
+    span: Span,
+    advance: &mut dyn FnMut(u64) -> Result<(), ListenError>,
+) -> Result<Option<Levels>, ListenError> {
+    advance(0)?;
+    let frames = frames(mix, span);
+    let Ok(mut mixing) = mix.start_tapped(&points, false, span.from, span.to, READ as usize) else {
+        return Ok(None);
+    };
     let mut power = vec![0.0; points.len()];
     let mut played = Vec::new();
     let mut left = frames;
     while left > 0 {
         let now = left.min(READ);
         played.clear();
-        mixing.render(now, &mut played)?;
+        if mixing.render(now, &mut played).is_err() {
+            return Ok(None);
+        }
         for (sum, heard) in power.iter_mut().zip(mixing.tapped(now as usize)) {
             *sum += heard.iter().map(|sample| f64::from(*sample).powi(2)).sum::<f64>();
         }
         left -= now;
+        advance(now)?;
     }
     let rms = |sum: f64| (10.0 * (sum / (2.0 * frames.max(1) as f64)).log10()).max(render::SILENCE);
-    Ok(points.into_iter().zip(power.into_iter().map(rms)).collect())
+    Ok(Some(points.into_iter().zip(power.into_iter().map(rms)).collect()))
+}
+
+/// How many frames [`levels`] renders over `span`.
+#[must_use]
+pub fn frames(mix: &dyn Mixdown, span: Span) -> u64 {
+    (span.seconds() * f64::from(mix.rate())).round() as u64
 }
 
 /// What `levels` ([`points`] of this song, listened to over `span`) tell.

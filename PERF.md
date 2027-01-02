@@ -2025,3 +2025,41 @@ than their length says. Wherever both were measured, the files' bytes are the sa
 effects made, so a whole song played again for one point fails it.
 
 `cargo bench --profile release-fast -p studio-engine --bench short_renders -- --only early` (and `late`)
+
+## Does a render disturb what plays? (2027-01-02, #2969)
+
+The `short_renders` bench again, with the song playing through the engine's own
+callback at its real pace, for a device that isn't there (512 frames at 48 kHz:
+10.7 ms a block), and a stand-in for another device that is sent the sound and
+notes the longest time without any. The Mac Pro VM (24 threads), other builds
+on it paused. "Before" is without the renders' own threads giving way (nice 10).
+
+A block is missed when it's ready after the device needed it. Each run first
+plays alone, then during the work.
+
+| Song, work | Real-time priority, cores | Missed alone | Missed during, before | Missed during, now |
+| --- | --- | ---: | ---: | ---: |
+| 40 tracks, the whole song exported | yes, 4 | 0 of 1,876 | 0 of 3,930 | 0 of 3,516 |
+| the same | no, 4 | 0 of 1,875 | 3 of 2,960 | 0 of 2,938 |
+| the same again | no, 4 | 0 of 1,875 (before: 119) | 0 of 2,737 | 0 of 2,479 |
+| 150 tracks, the whole song exported | yes, 24 | 2 of 1,875 (before: 1,334) | not measured | 11 of 9,932 |
+| 150 tracks of 240 s, 1 to 20 points rendered, six renders | yes, 24 | 0 of 1,876 (before: 65) | 0 in four, 34 and 74 in two | 0 in five, 62 in one |
+
+The other device went at most 13 ms without sound wherever at most 11 blocks
+were missed, and never missed a frame in any run.
+
+What this says and doesn't:
+
+- **A render doesn't measurably disturb playback here**, before or now: while
+  the song plays it uses one thread (#2288). Giving way is for a computer with
+  no core to spare, and made no difference that these runs can prove.
+- This VM stalls by itself for 40 to 190 ms, with or without a render; the
+  large counts above are those stalls, each a single one or a few. A first pair
+  of four-core runs, made while other builds were winding down, is left out:
+  42 and 62 missed alone, 614 (before) and 15 (now) during.
+- Exporting 30 s of the large song while it plays took 53 s.
+- Not measured: a real phone over a real network, a real sound card, and macOS,
+  where the work's threads give way by quality of service instead.
+
+`cargo bench --profile release-fast -p studio-engine --bench short_renders -- --playing --tracks 40 --items 10 --processors 1 --song 30 --only export`
+under `taskset -c 0-3`, and with `--tracks 150 --items 60 --processors 1 --song 240 --only late`.

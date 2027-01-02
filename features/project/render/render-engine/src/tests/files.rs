@@ -665,3 +665,29 @@ fn a_folder_looked_at_by_several_renders_at_once_takes_files() {
     });
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing left there");
 }
+
+/// Nothing showed a listen going on, and nothing could stop it or make it
+/// wait.
+#[test]
+fn a_listen_and_rendered_points_are_jobs_that_stop_before_the_song_is_copied() {
+    let dir = tempfile::tempdir().unwrap();
+    let span = Span { from: 0.0, to: 0.5 };
+    let points = render::RenderPoints {
+        points: vec![Point::post_fader(TrackId(1))],
+        span,
+        folder: Some(dir.path().join("Listen").display().to_string()),
+        exact: true,
+        master: None,
+    };
+    let board = Arc::new(Recorded(jobs_fake::BoardJobs::new(), std::sync::Mutex::default()));
+    let engine = RenderEngine::new(song(dir.path())).with_jobs(board.clone());
+    engine.listen(listen(span)).unwrap();
+    let seen = std::mem::take(&mut *board.1.lock().unwrap());
+    assert_eq!(seen.last(), Some(&(24_000, 24_000)), "counted to the end: {seen:?}");
+    assert!(jobs::Jobs::list(&*board).is_empty(), "off the board when it's done");
+    let stopping = Arc::new(StopAtOnce(jobs_fake::BoardJobs::new()));
+    let engine = RenderEngine::new(song(dir.path())).with_jobs(stopping);
+    assert_eq!(engine.listen(listen(span)).unwrap_err(), ListenError::Cancelled);
+    assert_eq!(engine.render_points(points).unwrap_err(), ListenError::Cancelled);
+    assert!(!dir.path().join("Listen").exists(), "nothing written");
+}

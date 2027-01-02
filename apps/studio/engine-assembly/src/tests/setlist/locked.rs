@@ -1,7 +1,9 @@
 //! Show mode (#1038): the set checked and locked, by name as anybody asks.
 
+use std::sync::Arc;
+
 use serde_json::json;
-use show_mode::{Mode, ShowModeError, ShowModeNow, check::Severity};
+use show_mode::{Class, Mode, ShowModeError, ShowModeNow, check::Severity};
 
 use super::{within::playing, *};
 
@@ -106,4 +108,82 @@ fn jobs_wait_from_when_the_show_starts_to_when_it_is_left() {
     engine.leave_show().unwrap();
     let (cancelled, went_on) = work.join().unwrap();
     assert!(!cancelled && went_on > left);
+}
+
+/// Runs `json` as anybody asks, on a thread of its own, once it waits as a
+/// job: that job with what comes of it.
+fn waiting(
+    engine: &Arc<Engine>,
+    json: serde_json::Value,
+) -> (
+    jobs::Job,
+    std::thread::JoinHandle<Result<Option<serde_json::Value>, actions::Refusal>>,
+) {
+    use jobs::Jobs as _;
+    let asked = engine.clone();
+    let answer = std::thread::spawn(move || by_name(&asked, json));
+    loop {
+        if let Some(job) = engine.jobs.list().into_iter().find(|job| job.label.starts_with("Waiting")) {
+            return (job, answer);
+        }
+        assert!(!answer.is_finished(), "it didn't wait: {:?}", answer.join());
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn while_somebody_listens_a_measurement_waits_and_can_be_stopped() {
+    use jobs::Jobs as _;
+    let (engine, _root) = playing(None, false);
+    let engine = Arc::new(engine);
+    let measure = json!({"action": "listen.measure_sections"});
+    by_name(&engine, json!({"action": "show_mode.start_listening"})).unwrap();
+    let since = now(&engine).listening.unwrap();
+    by_name(&engine, json!({"action": "show_mode.start_listening"})).unwrap();
+    assert_eq!(now(&engine).listening, Some(since), "on already, it's as it was");
+
+    let (job, answer) = waiting(&engine, measure.clone());
+    assert!(job.cancellable && job.label.contains("listen.measure_sections"), "{job:?}");
+    by_name(&engine, json!({"action": "jobs.cancel_job", "id": job.id})).unwrap();
+    assert_eq!(
+        answer.join().unwrap(),
+        Err(actions::Refusal::Listen(render::ListenError::Cancelled))
+    );
+    // So does everything else that plays the mix before it answers.
+    for asked in [
+        json!({"action": "mix_check.check_mix", "listen": {"from": 0.0, "to": 1.0}}),
+        json!({"action": "reference.match"}),
+        json!({"action": "gain_staging.match_loudness", "tracks": [1]}),
+    ] {
+        let (job, answer) = waiting(&engine, asked);
+        by_name(&engine, json!({"action": "jobs.cancel_job", "id": job.id})).unwrap();
+        assert!(answer.join().unwrap().is_err());
+    }
+
+    let (_, answer) = waiting(&engine, measure);
+    by_name(&engine, json!({"action": "show_mode.stop_listening"})).unwrap();
+    let went_on = answer.join().unwrap();
+    assert!(
+        !is_locked(went_on.clone()) && went_on != Err(actions::Refusal::Listen(render::ListenError::Cancelled)),
+        "{went_on:?}"
+    );
+    assert_eq!((now(&engine).listening, engine.jobs.list().len()), (None, 0));
+}
+
+#[test]
+fn while_somebody_listens_only_agents_edits_are_held() {
+    let (engine, _root) = playing(None, false);
+    set_ready(&engine);
+    assert_eq!(engine.held_from_agents("rename_track", Class::Edit), None);
+    engine.listening_now(true);
+    let held = engine.held_from_agents("rename_track", Class::Edit).unwrap();
+    assert!(held.to_string().contains("somebody is listening"), "{held}");
+    assert_eq!(engine.held_from_agents("play", Class::Live), None);
+    by_name(&engine, json!({"action": "add_track", "track": {"id": 2, "name": "Mine"}})).unwrap();
+    // A show begun and left leaves the listening as it was.
+    engine.enter_show().unwrap();
+    engine.leave_show().unwrap();
+    assert!(engine.show_mode.jobs().is_paused());
+    engine.listening_now(false);
+    assert!(!engine.show_mode.jobs().is_paused());
 }

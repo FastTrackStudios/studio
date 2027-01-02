@@ -186,6 +186,12 @@ pub trait Host: Send + Sync {
             name: format!("{} on another song", request.action.name()),
         }))
     }
+    /// Why an agent's request called `name`, which to a show is `class`,
+    /// isn't done now (somebody listens). None when it may be.
+    fn held(&self, name: &str, class: show_mode::Class) -> Option<Refusal> {
+        let _ = (name, class);
+        None
+    }
     fn settings(&self, _args: &Value) -> Result<Value, String> {
         Err("Device settings unavailable".into())
     }
@@ -773,6 +779,24 @@ impl Gate {
     }
 }
 
+/// Why `action` isn't done for an agent now, if `host` holds it. A step that
+/// was begun may always be ended.
+fn held(host: &dyn Host, action: &actions::Action) -> Option<Refusal> {
+    let ends = matches!(
+        action,
+        actions::Action::ProjectHistory(history::HistoryAction::EndHistoryStep { .. })
+    );
+    (!ends).then(|| host.held(&action.name().to_string(), action.class())).flatten()
+}
+
+/// What a request that is no action is called, when it may change the song
+/// or the app.
+fn edit_named(request: &Value) -> Option<&str> {
+    const BESIDE: &[&str] = &["id", "window", "song", "as", "tail", "thaw", "passes"];
+    let named = request.as_object()?.keys().find(|key| !BESIDE.contains(&key.as_str()))?;
+    (Scope::of_request(request) >= Scope::Edit).then_some(named)
+}
+
 /// One client: its hello, then each request answered in turn.
 fn answer(stream: UnixStream, host: &dyn Host, gate: &Gate, mut hello: Value) -> io::Result<()> {
     let mut out = stream.try_clone()?;
@@ -825,6 +849,13 @@ fn answer(stream: UnixStream, host: &dyn Host, gate: &Gate, mut hello: Value) ->
             writeln!(out, "{}", json!({ "id": id, "error": why.to_string() }))?;
             continue;
         }
+        if request.get("run").is_none()
+            && let Some(name) = edit_named(&request)
+            && let Some(why) = host.held(name, show_mode::Class::Edit)
+        {
+            writeln!(out, "{}", json!({ "id": id, "error": why.to_string() }))?;
+            continue;
+        }
         let reply = if let Some(run) = request.get("run") {
             // The action alone, its author beside it (an action may have a
             // field called `by` of its own).
@@ -839,7 +870,10 @@ fn answer(stream: UnixStream, host: &dyn Host, gate: &Gate, mut hello: Value) ->
             match parsed {
                 Ok(parsed) => {
                     let ran = match gate.passes.check(&standing, named, Scope::of(&parsed.action)) {
-                        Ok(()) => steps.run(window, song, parsed),
+                        Ok(()) => match held(host, &parsed.action) {
+                            Some(why) => Err(why),
+                            None => steps.run(window, song, parsed),
+                        },
                         Err(why) => Err(Refusal::Action(ActionError::NotForThisAgent {
                             name: parsed.action.name().to_string(),
                             why: why.to_string(),

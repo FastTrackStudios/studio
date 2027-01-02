@@ -5,7 +5,7 @@ use std::{
 };
 
 use action_surface::Runner;
-use actions::{Action, Refusal, Request};
+use actions::{Action, ActionError, Refusal, Request};
 use serde_json::{Value, json};
 
 use crate::{ANSWER_WITHIN, Agent, Card, Client, Host, Look, Passes, PointStep, Pointing, Which, find, running, serve, waits_for};
@@ -506,4 +506,63 @@ fn a_stopped_agents_next_call_is_refused_and_its_card_is_gone() {
     run(&person, json!({ "action": "transport.play" })).expect("a person's own");
     host.passes.let_in("Mix");
     run(&named, json!({ "action": "transport.play" })).expect("let in again");
+}
+
+/// A host where somebody listens: edits are held, and what ran is kept.
+#[derive(Default)]
+struct Listened {
+    ran: Mutex<Vec<String>>,
+}
+
+impl Host for Listened {
+    fn held(&self, name: &str, class: show_mode::Class) -> Option<Refusal> {
+        let lets = show_mode::Listening { since: 0 }.lets_an_agent(class);
+        (!lets).then(|| Refusal::Action(ActionError::SomebodyListens { name: name.to_owned() }))
+    }
+    fn run(&self, _: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
+        self.ran.lock().unwrap().push(request.action.name().to_string());
+        Ok(None)
+    }
+    fn freeze(&self, _: Option<usize>, _: u64, _: Option<f64>) -> Result<Value, String> {
+        self.ran.lock().unwrap().push("freeze".into());
+        Ok(json!({}))
+    }
+    fn windows(&self) -> Value {
+        json!([])
+    }
+    fn look(&self, _: Option<usize>, _: Look) -> Result<Value, String> {
+        Ok(json!({ "looked": true }))
+    }
+}
+
+#[test]
+fn while_somebody_listens_an_agent_reads_and_plays_and_its_edits_say_why_not() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let host = Arc::new(Listened::default());
+    let _serving = serve(host.clone(), "Studio", dir.path(), None).unwrap();
+    let client = Client::connect(&find(dir.path(), &Which::Newest).unwrap()).unwrap();
+    for allowed in [
+        json!({ "action": "read.get_project" }),
+        json!({ "action": "transport.play" }),
+        json!({ "action": "listen.measure_sections" }),
+        json!({ "action": "show_mode.stop_listening" }),
+        // Begun before, it may be ended.
+        json!({ "action": "project_history.end_history_step", "name": "Balance" }),
+    ] {
+        run(&client, allowed.clone()).unwrap_or_else(|why| panic!("{allowed}: {why}"));
+    }
+    let before = host.ran.lock().unwrap().len();
+    let refused = run(&client, json!({ "action": "track.rename_track", "id": 1, "name": "Other" })).unwrap_err();
+    assert_eq!(
+        refused,
+        Refusal::Action(ActionError::SomebodyListens {
+            name: "track.rename_track".into()
+        })
+    );
+    assert!(refused.to_string().contains("somebody is listening"), "{refused}");
+    let frozen = client.ask(json!({ "freeze_track": 1, "tail": 0.0 })).unwrap();
+    assert!(frozen["error"].as_str().unwrap().contains("freeze_track"), "{frozen}");
+    assert_eq!(host.ran.lock().unwrap().len(), before, "nothing held was run");
+    client.look(Look::default()).unwrap();
 }

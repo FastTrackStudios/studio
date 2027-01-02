@@ -437,7 +437,7 @@ fn one_pass_is_each_alone(engine: &Engine, ids: &BTreeMap<String, u64>) {
         at("Top", Tap::PostFader),
     ];
     let span = Span::new(0.5, 1.5);
-    let together = mix_checking::levels(&*engine.mixdown, points.clone(), span).unwrap();
+    let together = engine.levels_together(points.clone(), span).unwrap().unwrap();
     let alone = engine.each_level(points, span).unwrap();
     for (point, level) in &alone {
         assert!(

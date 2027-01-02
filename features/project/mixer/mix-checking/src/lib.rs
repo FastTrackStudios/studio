@@ -26,7 +26,7 @@ use signal::Block;
 use track::TrackId;
 
 pub use kits::{Drum, Kits, Mic};
-pub use listened::{Levels, heard, levels, points};
+pub use listened::{Levels, frames, heard, levels, points};
 
 /// The settings of one of our own effects and what each is at; none for a
 /// hosted plug-in, or a whole chain.

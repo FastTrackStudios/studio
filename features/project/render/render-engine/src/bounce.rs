@@ -148,7 +148,10 @@ impl Bounces {
         drop(kept);
         let thread = std::thread::Builder::new()
             .name(format!("bounce-{id}"))
-            .spawn(move || run.songs(songs, &request, &folder))
+            .spawn(move || {
+                realtime_thread::give_way();
+                run.songs(songs, &request, &folder);
+            })
             .map_err(|why| {
                 self.kept().reports.remove(&id);
                 ListenError::Failed {

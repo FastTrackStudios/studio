@@ -322,6 +322,48 @@ pub fn lower_current() -> bool {
     }
 }
 
+thread_local! {
+    /// What [`give_way`] made of this thread: none, it's as any other; else
+    /// whether it gives way now (none yet: not asked).
+    static GIVING: std::cell::Cell<Option<Option<bool>>> = const { std::cell::Cell::new(None) };
+}
+
+/// The calling thread made one that works beside the sound: a render or a
+/// listen, for as long as the thread lasts. Its [`give_way_while`] is heard
+/// from here on. Linux: nice 10 from now on, which costs it nothing while
+/// the cores are free.
+pub fn give_way() {
+    GIVING.set(Some(None));
+    #[cfg(target_os = "linux")]
+    {
+        // Refused: it works as any other thread does, as before.
+        let _ = lower_current();
+    }
+}
+
+/// Whether something plays now that a thread made by [`give_way`] is to let
+/// through; of any other thread, nothing. macOS: the utility QoS class
+/// while it does and the default one while it doesn't, since a class there
+/// costs a thread its speed even with the cores free, and can be taken back.
+/// The system is asked only when `busy` changes.
+pub fn give_way_while(busy: bool) {
+    if GIVING.get().is_none_or(|now| now == Some(busy)) {
+        return;
+    }
+    GIVING.set(Some(Some(busy)));
+    #[cfg(target_os = "macos")]
+    {
+        let class = if busy {
+            libc::qos_class_t::QOS_CLASS_UTILITY
+        } else {
+            libc::qos_class_t::QOS_CLASS_DEFAULT
+        };
+        // Refused: it stays as it was.
+        // SAFETY: the calling thread's own class.
+        let _ = unsafe { libc::pthread_set_qos_class_self_np(class, 0) };
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use super::Granted;
@@ -605,5 +647,29 @@ mod tests {
         assert!(Role::Audio.priority() > Role::Worker.priority());
         assert!(Role::Worker.priority() > Role::Ahead.priority());
         assert_eq!(Granted::Fifo(59).to_string(), "SCHED_FIFO 59");
+    }
+
+    /// A render's thread took the cores from the sound's helpers as any
+    /// other did.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_thread_that_gives_way_is_niced_and_its_neighbour_is_not() {
+        fn nice() -> i32 {
+            // SAFETY: the calling thread's own id and priority.
+            unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::syscall(libc::SYS_gettid) as libc::id_t) }
+        }
+        let before = nice();
+        let gave = std::thread::spawn(|| {
+            give_way();
+            give_way_while(true);
+            nice()
+        });
+        // Run nicer than that already, it stays as nice.
+        assert_eq!(gave.join().unwrap(), before.max(10));
+        let other = std::thread::spawn(|| {
+            give_way_while(true);
+            nice()
+        });
+        assert_eq!((other.join().unwrap(), nice()), (before, before));
     }
 }

@@ -6,7 +6,7 @@
 use crate::*;
 
 use ::show_mode::{
-    Class, ShowModeAction, ShowModeError, ShowModeNow,
+    Class, Listening, ShowModeAction, ShowModeError, ShowModeNow,
     check::{Facts, Held, Late, Report, Song, Tried, report},
 };
 use std::collections::BTreeSet;
@@ -31,6 +31,16 @@ impl ShowModeHere {
     fn now(&self) -> std::sync::MutexGuard<'_, ShowModeNow> {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// The engine's jobs, as the board that can be paused.
+    pub(crate) fn jobs(&self) -> &job_board::EngineJobs {
+        &self.jobs
+    }
+
+    /// Background work waits, or goes on, as `now` has it.
+    fn pause(&self, now: &ShowModeNow) {
+        self.jobs.pause(now.background_waits());
+    }
 }
 
 /// The engine gone: whoever waits for work of its own to end isn't left
@@ -50,6 +60,14 @@ impl Engine {
             Action::ShowMode(ShowModeAction::EnterShow) => self.enter_show().map(|()| None),
             Action::ShowMode(ShowModeAction::LeaveShow) => self.leave_show().map(|()| None),
             Action::ShowMode(ShowModeAction::CheckShow) => self.check_show().map(|report| answer(serde_json::to_value(report))),
+            Action::ShowMode(ShowModeAction::StartListening) => {
+                self.listening_now(true);
+                Ok(None)
+            }
+            Action::ShowMode(ShowModeAction::StopListening) => {
+                self.listening_now(false);
+                Ok(None)
+            }
             _ => unreachable!("routed here by `run`"),
         }
         .map_err(actions::Refusal::ShowMode)
@@ -73,7 +91,7 @@ impl Engine {
         {
             let mut now = self.show_mode.now();
             now.mode = now.mode.enter(wall(), &report)?;
-            self.show_mode.jobs.pause(true);
+            self.show_mode.pause(&now);
         }
         self.show_recording_with_show();
         self.say_in_log(show_log::Kind::ShowMode { on: true });
@@ -88,11 +106,27 @@ impl Engine {
         {
             let mut now = self.show_mode.now();
             now.mode = now.mode.leave()?;
-            self.show_mode.jobs.pause(false);
+            self.show_mode.pause(&now);
         }
         self.say_in_log(show_log::Kind::ShowMode { on: false });
         self.show_recording_after_show();
         Ok(())
+    }
+
+    /// Somebody listens from now on, or no more: background work waits and
+    /// agents don't edit ([`Engine::held_from_agents`]). As it is already:
+    /// nothing changes.
+    pub fn listening_now(&self, on: bool) {
+        let mut now = self.show_mode.now();
+        now.listening = on.then(|| now.listening.unwrap_or(Listening { since: wall() }));
+        self.show_mode.pause(&now);
+    }
+
+    /// Why an agent's action called `name`, of `class`, isn't done now:
+    /// somebody listens. None when it may be.
+    pub fn held_from_agents(&self, name: &str, class: Class) -> Option<actions::Refusal> {
+        let listening = self.show_mode.now().listening?;
+        (!listening.lets_an_agent(class)).then(|| actions::Refusal::Action(actions::ActionError::SomebodyListens { name: name.to_owned() }))
     }
 
     /// Everything that would stop the set open, or spoil it. While the show
