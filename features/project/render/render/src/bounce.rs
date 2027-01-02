@@ -165,12 +165,16 @@ impl BounceRequest {
             return Err(RenderError::TailLevel { db });
         }
         if self.versions.len() > MOST_VERSIONS {
-            return Err(RenderError::TooManyVersions { count: self.versions.len() });
+            return Err(RenderError::TooManyVersions {
+                count: self.versions.len(),
+            });
         }
         for (n, version) in self.versions.iter().enumerate() {
             let same = |other: &BounceVersion| safe_name(other.name.trim()).eq_ignore_ascii_case(&safe_name(version.name.trim()));
             if version.name.trim().is_empty() || self.versions[..n].iter().any(same) {
-                return Err(RenderError::VersionName { name: version.name.clone() });
+                return Err(RenderError::VersionName {
+                    name: version.name.clone(),
+                });
             }
         }
         Ok(())

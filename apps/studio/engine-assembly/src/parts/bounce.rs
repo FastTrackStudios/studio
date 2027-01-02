@@ -105,7 +105,10 @@ impl Engine {
     ) -> Result<Vec<SongToBounce>, Refusal> {
         let mut now = self.as_it_is_now(&found);
         let is_tried = versions.iter().any(|version| !version.change.is_empty());
-        if now.is_none() && is_tried && let Ok(folder) = &found {
+        if now.is_none()
+            && is_tried
+            && let Ok(folder) = &found
+        {
             now = Some(self.mixdown.song_in(folder).map_err(|why| not_made(&title, why))?);
         }
         let each = versions.iter().map(|version| {
@@ -152,7 +155,11 @@ impl Engine {
             }
         }
         // Not read now: asked again, and why said, when its turn comes.
-        let is_edited = self.session.songs_edited().iter().any(|edited| crate::parts::songs::same(edited, folder));
+        let is_edited = self
+            .session
+            .songs_edited()
+            .iter()
+            .any(|edited| crate::parts::songs::same(edited, folder));
         is_edited.then(|| self.mixdown.song_in(folder).ok()).flatten()
     }
 

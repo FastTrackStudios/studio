@@ -9,8 +9,8 @@
 #[allow(unused_imports)]
 use crate::*;
 
-use actions::Action;
 use action_call::Call;
+use actions::Action;
 
 /// The chain edits a trial may make, beside the mixer's and the routing's.
 const ON_A_CHAIN: [&str; 7] = [

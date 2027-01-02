@@ -34,7 +34,7 @@ fn song_marked(title: &str, marks: Marks) -> SongToBounce {
     SongToBounce {
         title: title.into(),
         place: None,
-        version: render::Version::default(),
+        version: render::BounceVersion::default(),
         load: Box::new(move || {
             Ok(Loaded {
                 mix: mix as Arc<dyn Mixdown>,
@@ -126,6 +126,8 @@ fn a_set_is_numbered_in_order_and_a_song_that_cant_be_played_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let bounces = bounces();
     let gone = SongToBounce {
+        place: None,
+        version: render::BounceVersion::default(),
         title: "Two".into(),
         load: Box::new(|| Err("its session isn't here".into())),
     };
@@ -225,6 +227,8 @@ fn a_drive_that_goes_during_a_set_is_said_and_not_made_again() {
     let (from, to) = (drive.clone(), away.clone());
     let two = song("Two");
     let unplugged = SongToBounce {
+        place: None,
+        version: render::BounceVersion::default(),
         title: "Two".into(),
         load: Box::new(move || {
             std::fs::rename(from, to).unwrap();
