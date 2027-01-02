@@ -96,6 +96,32 @@ class LayoutGate(unittest.TestCase):
             self.assertEqual(gate.compare(known, known), ([], []))
 
 
+class Hooks(unittest.TestCase):
+    def loose(self, body: str, name: str = "Panel", gives: str = " -> Element"):
+        return [(hook, where) for _, hook, where in gate.loose_hooks(f"fn {name}(){gives} {{ {body} }}")]
+
+    def test_a_hook_in_the_body_is_fine_whatever_is_around_it(self):
+        self.assertEqual(self.loose("let a = use_signal(|| 1); let b = use_memo(move || a() | 2); rsx! { \"{b}\" }"), [])
+
+    def test_the_two_faults_release_20_had(self):
+        nested = "let window = use_hook(|| { let w: Option<W> = try_use_context(); w });"
+        self.assertEqual(self.loose(nested), [("try_use_context", "a closure")])
+        sometimes = "let w = tcp.unwrap_or_else(|| width(&theme::current::use_look())); use_drop(|| {});"
+        self.assertEqual(self.loose(sometimes), [("use_look", "a closure")])
+
+    def test_a_branch_counts_when_hooks_come_after_it(self):
+        self.assertEqual(self.loose("if wide { use_drop(|| {}); } use_signal(|| 1);"), [("use_drop", "`if`")])
+        self.assertEqual(self.loose("use_signal(|| 1); if wide { use_drop(|| {}); }"), [])
+        self.assertEqual(self.loose("for x in xs { use_drop(|| {}); } use_signal(|| 1);"), [("use_drop", "`for`")])
+
+    def test_a_hook_made_of_hooks_is_held_to_it_to_its_end(self):
+        self.assertEqual(self.loose("match a { None => use_signal(|| 1), Some(b) => b }", "use_it", ""), [("use_signal", "`match`")])
+
+    def test_words_strings_and_other_functions_are_not_hooks(self):
+        self.assertEqual(self.loose("// if x { use_drop() }\n let s = \"{ use_drop(\"; if a { x.use_it(); } use_signal(|| s);"), [])
+        self.assertEqual(gate.loose_hooks("fn plain() { if a { use_it(); } use_it(); }"), [])
+
+
 class FollowedBranches(unittest.TestCase):
     """A git dependency that follows a branch needs a comment that says why."""
 

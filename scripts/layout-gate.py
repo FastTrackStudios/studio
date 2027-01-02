@@ -22,6 +22,12 @@ us whenever someone pushes there, so it is a problem unless a comment on its
 line, or just above it, says why it follows a branch (the comment must hold the
 word "branch"). A `rev` or a `tag` needs none.
 
+And one about hooks: a hook (`use_…`) runs at every render, in one order, or the
+window is replaced by an error. So one called in a closure (a `use_hook`'s, an
+`unwrap_or_else`'s, a `filter`'s), or in an `if`, a `match` or a loop with other
+hooks after it, is a problem. Those in the baseline were read: what they depend
+on can't change while the component is there.
+
     scripts/layout-gate.py                 run `cargo xtask layout` and check it
     scripts/layout-gate.py --from FILE     check a saved output (the tests use this)
     scripts/layout-gate.py --record        write the baseline (refuses a worse one)
@@ -70,6 +76,17 @@ INPUT_EXEMPT = re.compile(r"(^|/)(tests?|benches|examples|spikes|vendor|target)(
 TEST_PROGRAM = re.compile(r"^(?!spikes/)((?:(?!/src/).)+)/tests/([\w-]+)(?:\.rs|/main\.rs)$")
 # A manifest line cut into its code and its comment: a `#` inside a string isn't one.
 MANIFEST_LINE = re.compile(r"""^((?:[^"'#]|"(?:[^"\\]|\\.)*"|'[^']*')*)(#.*)?$""")
+# What Rust is made of, as far as the hook rule needs it: comments and strings whole, so their braces don't count.
+RUST_TOKEN = re.compile(
+    r"""//[^\n]*|/\*.*?\*/|b?r(\#*)".*?"\1|b?"(?:\\.|[^"\\])*"|b?'(?:\\.[^']*|[^'\\])'|'[a-z_]\w*"""
+    r"""|[A-Za-z_]\w*|\d[\w.]*|=>|->|::|&&|\|\||[<>=!]=|\S""",
+    re.DOTALL,
+)
+HOOK = re.compile(r"(?:try_)?use_[a-z]\w*$")
+OPENS, CLOSES = {"(", "[", "{"}, {")", "]", "}"}
+BRANCHES = {"if", "else", "match", "for", "while", "loop"}
+# What a closure's `|` comes after (after anything else it is an "or").
+BEFORE_CLOSURE = {"(", ",", "=", "move", "{", "=>", ";", "return", "&", "[", ":", "else"}
 # Whose manifests aren't ours to hold to a rule: throwaway trials, and other people's crates.
 MANIFEST_EXEMPT = re.compile(r"^(spikes|vendor)/")
 
@@ -162,6 +179,87 @@ def input_problems(sources: dict[str, str]) -> list[str]:
         "Action List: bind it in the keymap, or take it through the tool host)"
         for path, count in sorted((path, direct_inputs(path, text)) for path, text in sources.items())
         if count
+    ]
+
+
+class Rust:
+    """A file's tokens, with where each bracket closes."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.tokens = [match.group() for match in RUST_TOKEN.finditer(text) if not match.group().startswith(("//", "/*"))]
+        self.end: dict[int, int] = {}
+        opened: list[int] = []
+        for i, token in enumerate(self.tokens):
+            if token in OPENS:
+                opened.append(i)
+            elif token in CLOSES and opened:
+                self.end[opened.pop()] = i
+
+    def until(self, i: int, stops: set[str]) -> int:
+        """The next of `stops` from `i` on, brackets skipped whole."""
+        while i < len(self.tokens) and self.tokens[i] not in stops:
+            i = self.end.get(i, i) + 1
+        return i
+
+    def functions(self) -> list[tuple[str, int, int, bool]]:
+        """Each function with a body: its name, where the body opens and closes, whether it draws."""
+        found = []
+        for i, token in enumerate(self.tokens[:-1]):
+            if token == "fn" and self.tokens[i + 1].isidentifier():
+                body = self.until(i + 2, {"{", ";"})
+                if body in self.end and self.tokens[body] == "{":
+                    found.append((self.tokens[i + 1], body, self.end[body], "Element" in self.tokens[i:body]))
+        return found
+
+    def is_hook(self, i: int) -> bool:
+        called = self.tokens[i + 1 : i + 3]
+        return bool(HOOK.match(self.tokens[i])) and self.tokens[i - 1] not in {"fn", "."} and (called[:1] == ["("] or called == ["::", "<"])
+
+
+def loose_hooks(text: str) -> list[tuple[str, str, str]]:
+    """(function, hook, where) of each hook that may not run at every render, in order."""
+    if "use_" not in text:
+        return []
+    rust, found = Rust(text), []
+    functions = rust.functions()
+    for name, start, end, draws in functions:
+        if not draws and not HOOK.match(name):
+            continue
+        skip = {a: b for _, a, b, _ in functions if start < a and b < end}  # functions inside it
+        around: list[tuple[int, int, str]] = []  # (from, to, what) of the closures and branches
+        hooks: list[int] = []
+        i = start + 1
+        while i < end:
+            if i in skip:
+                i = skip[i] + 1
+                continue
+            token, before = rust.tokens[i], rust.tokens[i - 1]
+            if token in BRANCHES and before != "." and (body := rust.until(i + 1, {"{"})) in rust.end:
+                around.append((body, rust.end[body], token))
+            elif token in {"|", "||"} and before in BEFORE_CLOSURE:
+                body = i + 1 if token == "||" else rust.until(i + 1, {"|"}) + 1
+                around.append((body - 1, rust.until(body, {",", ";"} | CLOSES), "closure"))
+            elif rust.is_hook(i):
+                hooks.append(i)
+            i += 1
+        for hook in hooks:
+            inside = [(a, b, what) for a, b, what in around if a < hook < b]
+            if any(what == "closure" for *_, what in inside):
+                found.append((name, rust.tokens[hook], "a closure"))
+            elif inside and (HOOK.match(name) or hooks[-1] > max(b for _, b, _ in inside)):
+                found.append((name, rust.tokens[hook], f"`{inside[-1][2]}`"))
+    return found
+
+
+def hook_problems(sources: dict[str, str]) -> list[str]:
+    """A `layout:` line for each hook that may not run at every render."""
+    return [
+        f"layout: {path}: `{name}` calls `{hook}` in {where}: a hook runs at every render, in one order, or the window "
+        "goes empty (call it above, and use what it gave)"
+        for path, text in sorted(sources.items())
+        if path.startswith(("apps/", "features/")) and not INPUT_EXEMPT.search(path)
+        for name, hook, where in loose_hooks(text)
     ]
 
 
@@ -268,7 +366,9 @@ def main(argv: list[str]) -> int:
         status, output = run_layout()
         files = tracked_files()
         output += "\n" + "\n".join(stray_test_programs(files))
-        output += "\n" + "\n".join(input_problems(tracked_sources(files)))
+        sources = tracked_sources(files)
+        output += "\n" + "\n".join(input_problems(sources))
+        output += "\n" + "\n".join(hook_problems(sources))
         output += "\n" + "\n".join(branch_problems(tracked_manifests(files)))
     found = problems(output)
     if status != 0 and not found:

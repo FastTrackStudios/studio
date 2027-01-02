@@ -99,6 +99,9 @@ gate and clippy (reported only).
   isn't listed is red. Fix a test and delete its line; never add one to get green.
 - A git dependency is pinned by `rev` or `tag`. One that follows a `branch` needs a
   comment on its line or just above saying why; the layout gate is red without it.
+- A hook (`use_…`) is called at the top of its component, never in a closure or a
+  branch with hooks after it: one that runs at some renders only empties the
+  window (#2978, #2980). `local/layout` is red for a new one.
 - Run `cargo fmt --all` before you commit: the tree is rustfmt-clean (#1811).
   clippy is not in `PR checks`: it has findings. Add it the day it passes on `main`.
 
