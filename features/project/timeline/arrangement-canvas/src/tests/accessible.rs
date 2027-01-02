@@ -139,6 +139,51 @@ fn what_is_not_an_item_has_no_selection() {
     assert_eq!(accessible(&lanes, &view(), &selected(&[""]))[1].selected, None);
 }
 
+/// Takes stacked on one place with one name are one key here: a client
+/// still takes the page and reaches each.
+#[test]
+fn takes_stacked_on_one_place_are_each_read() {
+    let mut lanes = two_tracks();
+    let items = Arc::make_mut(&mut lanes.items);
+    for id in ["12", "13"] {
+        let again = Shown {
+            id: Arc::from(id),
+            ..items[0].clone()
+        };
+        items.insert(1, again);
+    }
+    let shown = accessible(&lanes, &view(), &HashSet::new());
+    let read = read_by_a_client(shown);
+    let takes = read.iter().filter(|label| label.starts_with("Kick In")).count();
+    assert_eq!(takes, 3, "{read:?}");
+}
+
+/// A page that draws `children`, read as a platform's adapter reads it
+/// (it panics on a tree that isn't one): the labels a client reaches.
+fn read_by_a_client(children: Vec<blitz_dom::AccessibleChild>) -> Vec<String> {
+    struct Draws(Vec<blitz_dom::AccessibleChild>);
+    impl blitz_dom::Widget for Draws {
+        fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
+            self.0.clone()
+        }
+    }
+    let mut document = blitz_dom::BaseDocument::new(blitz_dom::DocumentConfig::default());
+    let root = document.root_node().id;
+    let mut edit = document.mutate();
+    let canvas = edit.create_element(blitz_dom::qual_name!("div"), Vec::new());
+    edit.append_children(root, &[canvas]);
+    drop(edit);
+    document.set_custom_widget(canvas, Box::new(Draws(children)));
+    let tree = accesskit_consumer::Tree::new(document.build_accessibility_tree(), true);
+    let mut labels = Vec::new();
+    let mut left = vec![tree.state().root()];
+    while let Some(node) = left.pop() {
+        left.extend(node.children());
+        labels.extend(node.label());
+    }
+    labels
+}
+
 fn selected(ids: &[&str]) -> HashSet<Arc<str>> {
     ids.iter().map(|id| Arc::from(*id)).collect()
 }
